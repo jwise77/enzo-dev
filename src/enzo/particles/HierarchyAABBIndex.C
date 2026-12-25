@@ -78,10 +78,19 @@ std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_ou
     if (cnt == 0) {
       rank_found = grank;
     }
+    h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur));
+    h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur->GridHierarchyEntry));
+    h = fnv1a_mix_u64(
+        h, reinterpret_cast<std::uintptr_t>((cur->GridHierarchyEntry != nullptr)
+                                                ? cur->GridHierarchyEntry->NextGridNextLevel
+                                                : nullptr));
     h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(g));
     h = fnv1a_mix_u64(
         h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(g->ReturnProcessorNumber())));
     h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(g->GetGridID())));
+    const int store_slice_idx =
+        g->IsStoreBackedParticleSlice() ? g->GetParticleStoreLocalGridIdx() : -1;
+    h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(store_slice_idx)));
     for (int d = 0; d < grank && d < 3; ++d) {
       std::uint64_t bits_l = 0;
       std::uint64_t bits_r = 0;

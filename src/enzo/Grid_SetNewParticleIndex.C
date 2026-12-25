@@ -24,7 +24,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
+#include "StarTypeDescriptors.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 
 void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   NewStarCount = 0;
@@ -59,6 +61,8 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
   const int slice_begin = this->GetParticleSliceBegin();
+  auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  const bool check_pending_chem = chem_tbl.has_pending_grid_births(this);
   int first_assigned = -1;
   int last_assigned = -1;
   for (int n = 0; n < NumberOfParticles; n++) {
@@ -80,7 +84,23 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
         enzo::particles::RankParticleStore::instance().register_special_slot(
             assigned_id, slice_begin + n, ParticleType[n]);
       }
+      if (check_pending_chem && enzo::star::IsIndividualStarFamilyType(ParticleType[n])) {
+        const Real attr_bmass = (NumberOfParticleAttributes > 3 && ParticleAttribute[3] != NULL)
+                                    ? ParticleAttribute[3][n]
+                                    : static_cast<Real>(-1);
+        Coord ppos[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+        for (int d = 0; d < GridRank && d < 3; ++d) {
+          if (ParticlePosition[d] != NULL) {
+            ppos[d] = ParticlePosition[d][n];
+          }
+        }
+        chem_tbl.claim_next_pending_grid_birth(this, assigned_id, enzo::abs(ParticleType[n]),
+                                               attr_bmass, ppos);
+      }
     }
+  }
+  if (check_pending_chem) {
+    chem_tbl.clear_pending_grid_births(this);
   }
   if (store_backed && first_assigned >= 0) {
     enzo::particles::RankParticleStore::instance().sync_assigned_ids_to_device(

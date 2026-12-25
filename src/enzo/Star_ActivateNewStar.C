@@ -57,7 +57,13 @@ void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
         }
         break;
       case PopIII_CF:
-        type = StarType;
+      case IndividualStar:
+      case IndividualStarWD:
+      case IndividualStarRemnant:
+      case IndividualStarPopIII:
+      case IndividualStarUnresolved:
+      case NSBinary:
+        type = static_cast<star_type>(StarType);
         break;
       case BlackHole:
         // nothing to do

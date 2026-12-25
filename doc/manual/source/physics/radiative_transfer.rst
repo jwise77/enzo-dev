@@ -50,7 +50,63 @@ Both the adaptive ray-tracing and flux-limited diffusion methods work
 in both unigrid and adaptive mesh simulations.  In general, the
 adaptive ray-tracing method provides a more accurate solution for
 point-based radiation sources (i.e., it captures radiation shadowing
-more accurately), but the computational cost scales roughly with the
-number of sources.  The cost of the flux-limited diffusion solver, on
+more accurately), but the computational cost scales roughly with
+the number of sources.  The cost of the flux-limited diffusion solver, on
 the other hand, has a cost that is independent of the number of
 sources, which can make it more efficient for large-volume calculations.
+
+Far-Ultraviolet (FUV) Transport & Photoelectric Heating
+-------------------------------------------------------
+*Source: cooling/PhotoelectricHeating.h, rt/DistributedSourceLET.C, rt/MorayDeviceKernels.h, Grid_AddH2DissociationFromSources.C*
+
+When ``IndividualStarFUVHeating = 1``, Enzo tracks far-ultraviolet
+(:math:`5.6\text{--}11.2\ \mathrm{eV}`) stellar radiation in ``FUV_FluxDensity``
+(``FUVRate``) and computes spatially varying dust-grain photoelectric heating in
+``Pe_heating_rate`` (``PeHeatingRate``, coupled directly into Enzo's single-source
+CPU/GPU ``RateCoolKernels`` and Grackle without uniform ``PhotoelectricHeating``
+double-counting) using `Wolfire et al. (2003)
+<https://ui.adsabs.harvard.edu/abs/2003ApJ...587..278W>`_ and the
+`Rémy-Ruyer et al. (2014)
+<https://ui.adsabs.harvard.edu/abs/2014A%26A...563A..31R>`_ broken power-law
+dust-to-gas ratio (:math:`D(Z_\odot = 0.014) = 1`):
+
+* **Optically Thin Barnes-Hut LET Mode** (default, ``RadiativeTransferOpticallyThinFUV = 1``,
+  also available when ``RadiativeTransfer = 0``): ``DistributedSourceLET`` carries
+  an independent 4th multipole channel (``fuv_flux_r2`` and FUV luminosity-weighted
+  center of mass ``com_fuv[3]``) with local cell dust self-shielding
+  :math:`\exp(-1.33 \times 10^{-21}\,D(Z)\,n_{\mathrm{H}}\,\Delta x)`.
+* **Moray Adaptive Ray-Tracing Mode** (``RadiativeTransfer = 1`` and
+  ``RadiativeTransferOpticallyThinFUV = 0``): ``FUVPEHEATING`` (:math:`8.4\ \mathrm{eV}`)
+  photon packages are attenuated along 3D Amanatides-Woo DDA segments by the
+  microscopic dust absorption cross-section per H nucleon
+  :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2 \cdot D(Z)`
+  and accumulated via Lucy's path-length estimator :math:`\Delta\ell / V_{\mathrm{cell}}`.
+
+Following the conventions of `Emerick et al. (2019)
+<https://ui.adsabs.harvard.edu/abs/2019MNRAS.482.1304E/abstract>`_, the two FUV
+transport modes differ intentionally in three physical details:
+
+#. **Spectral Coverage**: Optically-thin LET mode integrates only the dedicated
+   :math:`5.6\text{--}11.2\ \mathrm{eV}` FUV band, whereas Moray ray-tracing mode
+   also adds the unabsorbed :math:`11.2\text{--}13.6\ \mathrm{eV}` Lyman-Werner
+   ray flux passing through each cell into ``FUVRate`` (as LW photons also
+   contribute to dust-grain photoelectric emission).
+#. **Dust Attenuation & Metagalactic Background**: Optically-thin LET mode adds
+   the Haardt & Madau (2012) FUV background before applying the local cell-scale
+   self-shielding factor
+   :math:`\exp(-1.33 \times 10^{-21}\,D(Z)\,n_{\mathrm{H}}\,\Delta x)` inside
+   ``ComputePhotoelectricHeatingRateCgs``. Moray ray-tracing mode integrates
+   cumulative column optical depth :math:`\tau_{\mathrm{FUV}}` along each ray
+   using :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2`,
+   omits local cell self-shielding to avoid double-attenuating stellar rays, and
+   adds the isotropic HM2012 FUV background once per radiation step in
+   ``Grid::FinalizeRadiationFields`` without column shielding.
+#. **Photochemical Coupling & Habing Unit**: Optically-thin FUV mode additionally
+   couples :math:`5.6\text{--}11.2\ \mathrm{eV}` stellar FUV photons to
+   :math:`\mathrm{H}^-` photodetachment (``kphHM``) and :math:`\mathrm{H}_2^+`
+   photodissociation (``kdissH2II``) when ``MultiSpecies > 1``, whereas Moray
+   ``FUVPEHEATING`` rays update only ``FUVRate`` and ``PeHeatingRate``. In both modes,
+   effective :math:`G_0` is normalized by the `Wolfire et al. (2003)
+   <https://ui.adsabs.harvard.edu/abs/2003ApJ...587..278W>`_ Habing flux
+   constant :math:`1.59 \times 10^{-3}\ \mathrm{erg\ s^{-1}\ cm^{-2}}` (so the
+   solar-neighborhood Draine field corresponds to :math:`G_0 \approx 1.7`).

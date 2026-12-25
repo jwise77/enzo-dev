@@ -30,6 +30,7 @@
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
 #include "cooling/RateCoolTypes.h"
+#include "star/IndividualStarParams.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -143,6 +144,8 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     fidx.metal = (ctx.colours.Metal != -1) ? ctx.colours.Metal : -1;
     fidx.sn_colour = (ctx.colours.SNColour != -1) ? ctx.colours.SNColour : -1;
     fidx.photogamma = addRT ? ctx.rt.gamma : -1;
+    fidx.pe_heating =
+        (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
     const int ct_start[3] = {0, 0, 0};
     const int ct_end[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
@@ -297,6 +300,19 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
     my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
 
+    const bool want_pe_vheat =
+        (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 && ctx.rt.peHeating >= 0);
+    if (want_pe_vheat) {
+      const Real pe_conv = static_cast<Real>(enzo::pe::VolumetricHeatingCodeToCgs(
+          static_cast<double>(ctx.units.DensityUnits), static_cast<double>(ctx.units.VelocityUnits),
+          static_cast<double>(ctx.units.TimeUnits)));
+      volumetric_heating_rate = scratch.alloc<Real>(static_cast<std::size_t>(size));
+      const Real *pe_src = BaryonField[ctx.rt.peHeating];
+      for (int i = 0; i < size; ++i) {
+        volumetric_heating_rate[i] = pe_src[i] * pe_conv;
+      }
+    }
+
     my_fields.volumetric_heating_rate = buf_vol_heat.prepare(volumetric_heating_rate, size);
     my_fields.specific_heating_rate = buf_spec_heat.prepare(specific_heating_rate, size);
 
@@ -334,8 +350,14 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
     gr_float *cool_time_ptr = buf_cool_time.prepare(cooling_time, size, false);
 
-    if (calculate_cooling_time(&grackle_units, &my_fields, cool_time_ptr) == FAIL) {
-      ENZO_FAIL("Error in Grackle calculate_cooling_time.\n");
+    chemistry_data my_chem = *grackle_data;
+    if (want_pe_vheat) {
+      my_chem.use_volumetric_heating_rate = 1;
+      my_chem.photoelectric_heating = 0;
+    }
+    if (local_calculate_cooling_time(&my_chem, &grackle_rates, &grackle_units, &my_fields,
+                                     cool_time_ptr) == FAIL) {
+      ENZO_FAIL("Error in Grackle local_calculate_cooling_time.\n");
     }
     buf_cool_time.copy_back();
 

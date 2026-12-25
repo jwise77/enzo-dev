@@ -51,6 +51,7 @@
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
 
 int Enzo_Dims_create(int nnodes, int ndims, int *dims);
@@ -3206,6 +3207,8 @@ class RankParticleRebinAccess {
 
     RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl, outgoing_special_to_proc,
                                                      did_particle_nbx);
+    RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
+                                                             did_particle_nbx);
     RankActiveParticleTable::instance().rebin_and_migrate(
         LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
 
@@ -3659,6 +3662,8 @@ class RankParticleRebinAccess {
     }
     RankStarTable::instance().migrate_with_particles(nullptr, target_lvl, lb_outgoing_special,
                                                      NumberOfProcessors > 1);
+    RankStarChemicalTable::instance().migrate_with_particles(lb_outgoing_special,
+                                                             NumberOfProcessors > 1);
     for (int i = 0; i < NumberOfGrids; ++i) {
       grid *gp = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
       if (gp != nullptr) {

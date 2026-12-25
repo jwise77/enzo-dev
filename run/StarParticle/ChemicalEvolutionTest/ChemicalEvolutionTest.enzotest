@@ -1,0 +1,12 @@
+name = 'ChemicalEvolutionTest'
+answer_testing_script = 'test_chemical_evolution.py'
+nprocs = 1
+runtime = 'short'
+hydro = True
+gravity = False
+star = True
+chemistry = True
+cooling = True
+AMR = True
+dimensionality = 3
+max_time_minutes = 2

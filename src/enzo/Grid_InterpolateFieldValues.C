@@ -1576,11 +1576,15 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
               for (int d = 0; d < GridRank; ++d) {
                 p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
               }
+              const bool is_passive = enzo::chem::is_passive_mass_scalar(FieldType[f]);
               const bool pos_floor =
-                  (FieldType[f] == InternalEnergy || FieldType[f] == TotalEnergy);
+                  (FieldType[f] == InternalEnergy || FieldType[f] == TotalEnergy || is_passive);
+              const Real floor_val = is_passive
+                                         ? enzo::chem::passive_scalar_floor(Real(tiny_number))
+                                         : Real(tiny_number);
               enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                              Refinement, LocalTempField, TempDim, LocalInterpMethod,
-                                             pos_floor, Real(tiny_number));
+                                             pos_floor, floor_val);
             } else {
               FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim,
                                         ParentTempStartIndex, ParentTempEndIndex, Refinement,

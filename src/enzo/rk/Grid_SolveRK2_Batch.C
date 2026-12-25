@@ -89,10 +89,13 @@ inline std::size_t align_up_64(std::size_t n) noexcept {
 }
 #endif
 
+ENZO_BEGIN_DECLARE_TARGET
+inline constexpr int kMaxCorePlusSpecies = enzo::rk::kMaxRkCoreEq + 12;
+ENZO_END_DECLARE_TARGET
+static_assert(kMaxCorePlusSpecies >= enzo::rk::kMaxRkCoreEq + 11,
+              "kMaxCorePlusSpecies must fit core RK equations + MultiSpecies == 3");
+
 inline int compute_species_renorm_count_host() noexcept {
-  if (NoMultiSpeciesButColors) {
-    return NSpecies;
-  }
   switch (MultiSpecies) {
     case 1:
       return 5;
@@ -113,8 +116,11 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   const bool use_cr = (is_mhd && CRModel != 0);
 
   sp.eq = enzo::rk::make_rk_eq_layout(is_mhd, use_de, use_cr, NSpecies, NColor,
-                                      compute_species_renorm_count_host(),
-                                      NoMultiSpeciesButColors ? 1 : 0);
+                                      compute_species_renorm_count_host());
+  if (sp.eq.neq + sp.eq.nspecies > kMaxCorePlusSpecies) {
+    ENZO_VFAIL("SolveRK2_Batch: eq.neq ({}) + eq.nspecies ({}) exceeds kMaxCorePlusSpecies ({}).\n",
+               sp.eq.neq, sp.eq.nspecies, kMaxCorePlusSpecies);
+  }
 
   sp.eos_p = enzo::eos::make_params_at_time(EOSType, ref_time);
   const enzo::rk::RkStageWeights sw = enzo::rk::rk_stage_weights(TimeStepping, stage);
@@ -284,43 +290,32 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.hei_idx = ctx.species.HeI;
     gd.heii_idx = ctx.species.HeII;
     gd.heiii_idx = ctx.species.HeIII;
-    gd.bf_map[nf++] = ctx.species.HI;
-    gd.bf_map[nf++] = ctx.species.HII;
-    gd.bf_map[nf++] = ctx.species.HeI;
-    gd.bf_map[nf++] = ctx.species.HeII;
-    gd.bf_map[nf++] = ctx.species.HeIII;
     if (MultiSpecies > 1) {
       gd.hm_idx = ctx.species.HM;
       gd.h2i_idx = ctx.species.H2I;
       gd.h2ii_idx = ctx.species.H2II;
-      gd.bf_map[nf++] = ctx.species.HM;
-      gd.bf_map[nf++] = ctx.species.H2I;
-      gd.bf_map[nf++] = ctx.species.H2II;
     }
     if (MultiSpecies > 2) {
       gd.di_idx = ctx.species.DI;
       gd.dii_idx = ctx.species.DII;
       gd.hdi_idx = ctx.species.HDI;
-      gd.bf_map[nf++] = ctx.species.DI;
-      gd.bf_map[nf++] = ctx.species.DII;
-      gd.bf_map[nf++] = ctx.species.HDI;
     }
   }
-  if (ctx.colours.Metal != -1) {
-    gd.bf_map[nf++] = ctx.colours.Metal;
-    if (StarMakerTypeIaSNe) {
-      gd.bf_map[nf++] = ctx.colours.MetalIa;
-    }
-    if (StarMakerTypeIISNeMetalField) {
-      gd.bf_map[nf++] = ctx.colours.MetalII;
-    }
-    if (MultiMetals || TestProblemData.MultiMetals) {
-      gd.bf_map[nf++] = ctx.colours.Metal + 1;
-      gd.bf_map[nf++] = ctx.colours.Metal + 2;
-    }
+  int passive_slots[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int nsp_chk = 0;
+  int ncol_chk = 0;
+  if (g->CollectRKPassiveScalarFields(nsp_chk, ncol_chk, passive_slots,
+                                      MAX_NUMBER_OF_BARYON_FIELDS) == FAIL) {
+    ENZO_FAIL("SolveRK2_Batch: Error in CollectRKPassiveScalarFields.\n");
   }
-  if (ctx.colours.SNColour != -1) {
-    gd.bf_map[nf++] = ctx.colours.SNColour;
+  if (nsp_chk != sp.eq.nspecies || ncol_chk != sp.eq.ncolor) {
+    ENZO_VFAIL(
+        "SolveRK2_Batch: grid passive-scalar layout (NSpecies={}, NColor={}) mismatches cached "
+        "stage layout (NSpecies={}, NColor={}).\n",
+        nsp_chk, ncol_chk, sp.eq.nspecies, sp.eq.ncolor);
+  }
+  for (int idx = 0; idx < nsp_chk + ncol_chk; ++idx) {
+    gd.bf_map[nf++] = passive_slots[idx];
   }
 
   if (UseDrivingField) {
@@ -857,8 +852,12 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   base[t1_a] = t1;
   base[t2_a] = t2;
 
-  Real flx_hi[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  Real flx_lo[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  /* Fixed compile-time buffer sized strictly to core equations (<= 12) + primordial
+     renormalized MultiSpecies (<= 11), keeping GPU local/stack memory at 0 B regardless of
+     MAX_NUMBER_OF_BARYON_FIELDS; non-renormalized passive colours stream 1 scalar at a time. */
+  const int n_core_sp = eq.neq + eq.nspecies;
+  Real flx_hi[kMaxCorePlusSpecies] = {};
+  Real flx_lo[kMaxCorePlusSpecies] = {};
   const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
                          (sp.recon == WENO5 || sp.recon == PPM5);
   if (use_trans) {
@@ -868,24 +867,40 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   }
   eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo, flx_lo);
 
-  if (eq.ntotal > eq.neq) {
-    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, flx_hi[eq.iD],
+  RkStageParams sp_cs = sp;
+  sp_cs.eq.ncolor = 0;
+  sp_cs.eq.ntotal = n_core_sp;
+  RkStageParams sp_lo_cs = sp_lo;
+  sp_lo_cs.eq.ncolor = 0;
+  sp_lo_cs.eq.ntotal = n_core_sp;
+
+  if (eq.nspecies > 0) {
+    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_cs, flx_hi[eq.iD],
                                 flx_hi, 1);
-    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo, flx_lo[eq.iD],
+    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo_cs, flx_lo[eq.iD],
                                 flx_lo, 1);
   }
+  const Real fd_hi_pre = flx_hi[eq.iD];
+  std::size_t lap_ig_l = 0, lap_ig_r = 0;
+  Real lap_diffc = Real(0.0);
   if (sp.ppm_diffusion != 0) {
-    apply_cw84_lapidus_flux_strided(gd, sp, axis, base[0], base[1], base[2], f_idx, flx_hi, 1);
+    apply_cw84_lapidus_flux_strided(gd, sp_cs, axis, base[0], base[1], base[2], f_idx, flx_hi, 1);
+    if (eq.ncolor > 0) {
+      lap_diffc = compute_cw84_lapidus_diffc(gd, sp, axis, base[0], base[1], base[2], f_idx,
+                                             lap_ig_l, lap_ig_r);
+    }
   }
-  Real df_all[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  for (int f = 0; f < eq.ntotal; ++f) {
-    df_all[f] = flx_lo[f] - flx_hi[f];
+  Real df_cs[kMaxCorePlusSpecies] = {};
+  for (int f = 0; f < n_core_sp; ++f) {
+    df_cs[f] = flx_lo[f] - flx_hi[f];
   }
 
   const int act_x = gd.active[0];
   const int act_y = gd.active[1];
   const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
 
+  Real sc_l = Real(0.0);
+  Real *dubase_l = nullptr;
   /* Left adjacent cell (axis coord = f_idx - 1; face f_idx is its RIGHT face -> geofacr). */
   if (f_idx > 0) {
     int c[3] = {0, 0, 0};
@@ -895,16 +910,18 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
     FLOAT sd = FLOAT(0.0);
     compute_axis_geo_factors(gd, sp, axis, gd.start[0] + c[0], gd.start[1] + c[1], gl, gr, sd, sr);
-    const Real sc_l = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
+    sc_l = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
     const std::size_t aidx = static_cast<std::size_t>(c[0] + act_x * (c[1] + act_y * c[2]));
-    Real *dubase = dU_all + gd.du_offset + aidx;
-    for (int f = 0; f < eq.ntotal; ++f) {
+    dubase_l = dU_all + gd.du_offset + aidx;
+    for (int f = 0; f < n_core_sp; ++f) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-      dubase[static_cast<std::size_t>(f) * du_stride] -= sc_l * df_all[f];
+      dubase_l[static_cast<std::size_t>(f) * du_stride] -= sc_l * df_cs[f];
     }
   }
+  Real sc_r = Real(0.0);
+  Real *dubase_r = nullptr;
   /* Right adjacent cell (axis coord = f_idx; face f_idx is its LEFT face -> geofacl). */
   if (f_idx < gd.active[axis]) {
     int c[3] = {0, 0, 0};
@@ -914,14 +931,14 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
     FLOAT sd = FLOAT(0.0);
     compute_axis_geo_factors(gd, sp, axis, gd.start[0] + c[0], gd.start[1] + c[1], gl, gr, sd, sr);
-    const Real sc_r = eq.is_mhd ? static_cast<Real>(gl * sd) : (gl * sr);
+    sc_r = eq.is_mhd ? static_cast<Real>(gl * sd) : (gl * sr);
     const std::size_t aidx = static_cast<std::size_t>(c[0] + act_x * (c[1] + act_y * c[2]));
-    Real *dubase = dU_all + gd.du_offset + aidx;
-    for (int f = 0; f < eq.ntotal; ++f) {
+    dubase_r = dU_all + gd.du_offset + aidx;
+    for (int f = 0; f < n_core_sp; ++f) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-      dubase[static_cast<std::size_t>(f) * du_stride] += sc_r * df_all[f];
+      dubase_r[static_cast<std::size_t>(f) * du_stride] += sc_r * df_cs[f];
     }
   }
   /* Keep Monte Carlo tracer face mass fluxes consistent with FOFC-corrected density flux. */
@@ -949,7 +966,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
       compute_axis_geo_factors(gd, sp, axis, lc_pad[0], lc_pad[1], gl, gr, sd, sr);
       f_scale = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
     }
-    const Real dmf = sp.flux_coef * f_scale * df_all[eq.iD];
+    const Real dmf = sp.flux_coef * f_scale * df_cs[eq.iD];
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -957,8 +974,10 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   }
 
   /* Keep AMR subgrid flux registers consistent with the FOFC-corrected face flux. */
-  if (sp.flux_correction != 0 && axis_subfaces != nullptr && gd.subface_count[axis] > 0) {
-    int fc[3] = {0, 0, 0};
+  const bool do_subface =
+      (sp.flux_correction != 0 && axis_subfaces != nullptr && gd.subface_count[axis] > 0);
+  int fc[3] = {0, 0, 0};
+  if (do_subface) {
     fc[axis] = f_idx;
     fc[t1_a] = t1 - gd.start[t1_a];
     fc[t2_a] = t2 - gd.start[t2_a];
@@ -981,13 +1000,80 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
           static_cast<std::size_t>(lo[2] * sf.fdim[1] * sf.fdim[0] + lo[1] * sf.fdim[0] + lo[0]);
       const std::size_t face_sz = static_cast<std::size_t>(sf.face_size);
       const Real coef_dtdx = sp.flux_coef * sf.dtdx;
-      for (int rf = 0; rf < eq.ntotal; ++rf) {
+      for (int rf = 0; rf < n_core_sp; ++rf) {
         const int bf = gd.bf_map[rf];
         if (bf < 0 || bf >= sf.nbf) {
           continue;
         }
         const std::size_t dst_off = static_cast<std::size_t>(bf) * face_sz + iflux;
-        const Real dsf = coef_dtdx * df_all[rf];
+        const Real dsf = coef_dtdx * df_cs[rf];
+        if (match_left) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          sf.left_base[dst_off] += dsf;
+        }
+        if (match_right) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          sf.right_base[dst_off] += dsf;
+        }
+      }
+    }
+  }
+
+  /* Stream non-renormalized passive colours one scalar register at a time (0 stack arrays),
+     using the pre-Lapidus density flux `fd_hi_pre` and updating both cells and AMR flux registers
+     from a single `df_c` evaluation per colour. */
+  for (int c_i = 0; c_i < eq.ncolor; ++c_i) {
+    const int f = n_core_sp + c_i;
+    const int bf = gd.bf_map[f];
+    Real f_hi = eval_single_color_interface_flux(gd, base[0], base[1], base[2], axis, f_idx, sp,
+                                                 fd_hi_pre, bf);
+    if (lap_diffc > Real(0.0) && bf >= 0) {
+      f_hi += lap_diffc * (load_bf(gd.baryon_slab, gd.baryon_stride, bf, lap_ig_l) -
+                           load_bf(gd.baryon_slab, gd.baryon_stride, bf, lap_ig_r));
+    }
+    const Real f_lo = eval_single_color_interface_flux(gd, base[0], base[1], base[2], axis, f_idx,
+                                                       sp_lo, flx_lo[eq.iD], bf);
+    const Real df_c = f_lo - f_hi;
+    if (dubase_l != nullptr) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase_l[static_cast<std::size_t>(f) * du_stride] -= sc_l * df_c;
+    }
+    if (dubase_r != nullptr) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase_r[static_cast<std::size_t>(f) * du_stride] += sc_r * df_c;
+    }
+    if (do_subface && bf >= 0) {
+      const int nsf = gd.subface_count[axis];
+      const RkSubgridFaceDesc *slist = axis_subfaces + gd.subface_offset[axis];
+      for (int s = 0; s < nsf; ++s) {
+        const RkSubgridFaceDesc &sf = slist[s];
+        if (bf >= sf.nbf) {
+          continue;
+        }
+        const bool match_left = (f_idx == sf.start[axis]);
+        const bool match_right = (f_idx == sf.right_axis_idx);
+        if (!match_left && !match_right) {
+          continue;
+        }
+        if (fc[t1_a] < sf.start[t1_a] || fc[t1_a] > sf.end[t1_a] || fc[t2_a] < sf.start[t2_a] ||
+            fc[t2_a] > sf.end[t2_a]) {
+          continue;
+        }
+        int lo[3] = {fc[0] - sf.start[0], fc[1] - sf.start[1], fc[2] - sf.start[2]};
+        lo[axis] = 0;
+        const std::size_t iflux =
+            static_cast<std::size_t>(lo[2] * sf.fdim[1] * sf.fdim[0] + lo[1] * sf.fdim[0] + lo[0]);
+        const std::size_t dst_off =
+            static_cast<std::size_t>(bf) * static_cast<std::size_t>(sf.face_size) + iflux;
+        const Real dsf = (sp.flux_coef * sf.dtdx) * df_c;
         if (match_left) {
 #ifdef _OPENMP
 #pragma omp atomic update

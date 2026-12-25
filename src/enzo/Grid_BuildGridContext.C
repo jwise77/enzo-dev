@@ -105,6 +105,8 @@ enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
   if (opts.include_rt) {
     this->IdentifyRadiativeTransferFields(ctx.rt.kphHI, ctx.rt.gamma, ctx.rt.kphHeI, ctx.rt.kphHeII,
                                           ctx.rt.kdissH2I, ctx.rt.kphHM, ctx.rt.kdissH2II);
+    ctx.rt.fuvRate = FindField(FUVRate, FieldType, NumberOfBaryonFields);
+    ctx.rt.peHeating = FindField(PeHeatingRate, FieldType, NumberOfBaryonFields);
   }
 
   if (opts.include_units) {

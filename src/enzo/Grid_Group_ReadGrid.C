@@ -33,6 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoChemicalRegistry.h"
 #include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
 void my_exit(int status);
@@ -168,8 +169,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
     if (NumberOfBaryonFields > 0) {
       if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-        ENZO_VFAIL("NumberOfBaryonFields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n",
-                   NumberOfBaryonFields, MAX_NUMBER_OF_BARYON_FIELDS)
+        enzo::chem::ValidateBaryonFieldCapacity(NumberOfBaryonFields, nullptr, 0,
+                                                "grid::Group_ReadGrid");
       }
 
       fscanf(fptr, "FieldType = ");

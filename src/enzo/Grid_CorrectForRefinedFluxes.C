@@ -194,8 +194,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
   //For correction of the Parent Grid (this grid) boundary flux.
   int CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
   Real CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
-  //Floor for colour fields, the same as min_color in euler.F
-  const Real min_color = 1e-5 * tiny_number;
+  // Floor for colour fields, the same as min_color in euler.F
+  const Real min_color = enzo::chem::passive_scalar_floor(static_cast<Real>(tiny_number));
 
   std::int64_t GlobalDim;
 
@@ -497,7 +497,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           // like density, total energy, and internal energy
           if (FluxCorrection == 2) {
             for (field = 0; field < NumberOfBaryonFields; field++) {
-              if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) {
+              if (enzo::chem::is_passive_mass_scalar(FieldType[field])) {
                 fieldNumberList.push_back(field);
               }
             }
@@ -507,10 +507,11 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             for (field = 0; field < NumberOfBaryonFields; field++) {
               if (FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                   FieldType[field] != Density && FieldType[field] != TotalEnergy &&
-                  FieldType[field] != InternalEnergy && FieldType[field] < ElectronDensity &&
-                  FieldType[field] != DrivingField1 && FieldType[field] != DrivingField2 &&
-                  FieldType[field] != DrivingField3 && FieldType[field] != GravPotential &&
-                  FieldType[field] != DebugField) {
+                  FieldType[field] != InternalEnergy &&
+                  !enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
+                  FieldType[field] < ElectronDensity && FieldType[field] != DrivingField1 &&
+                  FieldType[field] != DrivingField2 && FieldType[field] != DrivingField3 &&
+                  FieldType[field] != GravPotential && FieldType[field] != DebugField) {
                 fieldNumberList.push_back(field);
               }
             }
@@ -538,9 +539,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       ? 1
                       : 0;
               h_meta.is_species_scale[f] =
-                  (FluxCorrection == 1 &&
-                   ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-                    FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) &&
+                  (FluxCorrection == 1 && enzo::chem::is_passive_mass_scalar(FieldType[f]) &&
                    FieldTypeNoInterpolate(FieldType[f]) == FALSE &&
                    FieldTypeIsRadiation(FieldType[f]) == FALSE)
                       ? 1
@@ -847,9 +846,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               // see the next comment).  This ensures that the species are changed
               // to keep the same fractional density.
               if (FluxCorrection == 1) {  // Skip this routine when FluxCorrection = 2
-                if (((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-                     FieldType[field] == MetalSNIaDensity ||
-                     FieldType[field] == MetalSNIIDensity) &&
+                if (enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
                     FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                     FieldTypeIsRadiation(FieldType[field]) == FALSE) {
                   for (k = Start[2]; k <= End[2]; k++) {
@@ -1265,9 +1262,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
             if (FluxCorrection == 1) {
               for (field = 0; field < NumberOfBaryonFields; field++)
-                if (((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-                     FieldType[field] == MetalSNIaDensity ||
-                     FieldType[field] == MetalSNIIDensity) &&
+                if (enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
                     FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                     FieldTypeIsRadiation(FieldType[field]) == FALSE)
                   for (k = Start[2]; k <= End[2]; k++)
@@ -1471,7 +1466,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   }
   if (FluxCorrection == 2) {
     for (int f = 0; f < ref_nbf; ++f) {
-      if (ref_ft[f] >= ElectronDensity && ref_ft[f] <= ExtraType1) {
+      if (enzo::chem::is_passive_mass_scalar(ref_ft[f])) {
         fieldNumberList.push_back(f);
       }
     }
@@ -1502,9 +1497,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
             ? 1
             : 0;
     h_meta.is_species_scale[f] =
-        (FluxCorrection == 1 &&
-         ((ref_ft[f] >= ElectronDensity && ref_ft[f] <= ExtraType1) ||
-          ref_ft[f] == MetalSNIaDensity || ref_ft[f] == MetalSNIIDensity) &&
+        (FluxCorrection == 1 && enzo::chem::is_passive_mass_scalar(ref_ft[f]) &&
          FieldTypeNoInterpolate(ref_ft[f]) == FALSE && FieldTypeIsRadiation(ref_ft[f]) == FALSE)
             ? 1
             : 0;
@@ -1941,7 +1934,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   const int b2_f = B2Num;
   const int b3_f = B3Num;
   const Real tiny_v = static_cast<Real>(tiny_number);
-  const Real min_col = Real(1e-5) * static_cast<Real>(tiny_number);
+  const Real min_col = enzo::chem::passive_scalar_floor(tiny_v);
 
   for (std::size_t w = 0; w < n_waves; ++w) {
     const std::int32_t ntiles = wave_tiles[w];

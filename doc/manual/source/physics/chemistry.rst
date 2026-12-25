@@ -185,3 +185,37 @@ control the UV backgrounds.
 
 **If using Grackle**, the UV background is instead enabled via the ``UVbackground``
 parameter, and specified with the ``grackle_data_file`` parameter.
+
+.. _extensible_chemical_element_registry:
+
+Extensible Multi-Element Chemical Tracers (``MultiMetals = 2``)
+---------------------------------------------------------------
+*Source: EnzoChemicalRegistry.h, EnzoChemicalRegistry.C*
+
+Setting ``MultiMetals = 2`` enables Enzo's periodic-table chemical element
+registry covering all elements from hydrogen through uranium (:math:`Z = 1..92`),
+together with optional nucleosynthetic source-channel metal tracers (AGB winds,
+intermediate- and massive-star winds, core-collapse supernovae, Type Ia
+supernovae including sub-Chandrasekhar / SDS / HeRS subchannels, Population III
+core-collapse and pair-instability supernovae, and r-process enrichment).
+
+Extending a simulation to track additional elements requires **zero source-code
+changes**: list the desired element symbols (case-insensitive) via
+``StellarYieldsElements`` or atomic numbers via ``StellarYieldsAtomicNumbers``:
+
+.. code-block:: text
+
+   MultiMetals           = 2
+   StellarYieldsElements = H He C N O Mg Si Fe Sr Ba Eu
+
+For every active element with :math:`Z \ge 3`, Enzo automatically registers its
+canonical baryon density field ``<Sym>_Density`` (for example, ``C_Density``,
+``Fe_Density``, ``Eu_Density``; plus ``<Sym>_Density_2`` when
+``IndividualStarPopIIISeparateYields = 1``), advects all passive element and
+channel tracers conservatively across PPM, Runge-Kutta hydro/MHD, and AMR
+prolongation/restriction, and scales unmodeled or solar-initialized abundances
+using the `Asplund et al. (2009) <https://ui.adsabs.harvard.edu/abs/2009ARA%26A..47..481A>`_
+photospheric solar mass fractions (:math:`Z_\odot = 0.0134`). If the total number
+of requested baryon fields exceeds the compile-time ``ENZO_MAX_BARYONS`` capacity
+(default ``40``), Enzo halts at startup with a category-by-category breakdown and
+the exact ``-DENZO_MAX_BARYONS=<N>`` CMake flag needed.

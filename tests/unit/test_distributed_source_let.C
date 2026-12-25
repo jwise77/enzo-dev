@@ -4,7 +4,8 @@
 /                              RankActiveParticleTable / SmartStar
 /
 /  PURPOSE:
-/    Verifies PR 10E across 1, 2, and 4 MPI ranks (CPU & OpenMP GPU offload):
+/    Verifies distributed optically-thin radiation and active-particle tables
+/    across 1, 2, and 4 MPI ranks (CPU & OpenMP GPU offload):
 /      1. DistributedSourceLET Barnes-Hut 1/r^2 LW & IR accuracy:
 /         - theta_LW = 0.0 exact point-to-point parity across 1P/2P/4P
 /         - theta_LW = 0.25 (< 1% max cellwise error with quadrupole-bounded

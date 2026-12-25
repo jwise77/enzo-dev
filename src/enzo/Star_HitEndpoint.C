@@ -21,12 +21,169 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include <algorithm>
+#include "EnzoChemicalRegistry.h"
 #include "StarTypeDescriptors.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
+#include "phys_constants.h"
+#include "star/IndividualStarParams.h"
+#include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
 #define KILL_ALL 2
+
+namespace {
+
+int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star) {
+  const auto &params = enzo::star::GlobalIndividualStarParams();
+  const auto &nsm_params = enzo::star::GlobalPopIIINSMParams();
+  auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  const bool fb_enabled = is_individual_star ? (STARFEED_METHOD(INDIVIDUAL_STAR) != 0)
+                                             : (STARFEED_METHOD(POP3_STAR) != 0);
+
+  auto will_component_explode = [&](double mc) noexcept -> bool {
+    if (PopIIISupernovaExplosions != TRUE) {
+      return false;
+    }
+    if (is_individual_star) {
+      return (mc >= static_cast<double>(params.type2_lower_mass) &&
+              mc <= static_cast<double>(params.type2_upper_mass)) ||
+             (mc >= static_cast<double>(params.pisn_lower_mass) &&
+              mc <= static_cast<double>(params.pisn_upper_mass));
+    }
+    return enzo::star::WillPopIIIExplode(mc, true);
+  };
+
+  auto sync_binary_chem = [&]() {
+    chem_tbl.update_binary_state(
+        star.ReturnID(), static_cast<std::int32_t>(star.ReturnType()), star.GetBirthMassValue(),
+        star.ReturnBirthTime(), star.ReturnMetallicity(), star.GetBinaryStageValue(),
+        star.GetSecondaryBirthMassValue(), star.GetRemnantMass1Value(), star.GetRemnantMass2Value(),
+        star.GetPrimaryRemnantKindValue(), star.GetSecondaryRemnantKindValue(),
+        star.GetOriginIndividualStarValue(), 1U);
+  };
+
+  const auto stage = static_cast<enzo::star::PopIIIBinaryStage>(star.GetBinaryStageValue());
+  const bool fb_done = (star.ReturnFeedbackFlag() == DEATH ||
+                        star.ReturnFeedbackFlag() == INDIVIDUAL_STAR_SN_COMPLETE);
+
+  if (stage == enzo::star::PopIIIBinaryStage::kBothAlive) {
+    const double m1 = static_cast<double>((star.GetBirthMassValue() > static_cast<Real>(0))
+                                              ? star.GetBirthMassValue()
+                                              : star.ReturnMass());
+    const double m2 = static_cast<double>(star.GetSecondaryBirthMassValue());
+    if (fb_enabled && will_component_explode(m1) && !fb_done) {
+      star.SetFeedbackFlag(is_individual_star ? INDIVIDUAL_STAR_POPIIISN : SUPERNOVA);
+      return NO_DEATH;
+    }
+    if (!fb_done) {
+      star.SetRemnantMass1(static_cast<Real>(m1));
+      star.SetPrimaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kBH));
+    }
+
+    Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+    GetUnits(&du, &lu, &tu, &time_u, &vu, Time);
+    const Real tau2_code = static_cast<Real>(enzo::star::ComputePopIIILifetimeSeconds(m2) /
+                                             static_cast<double>(time_u));
+    star.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kSecondaryAlive));
+    star.SetLifetime(tau2_code);
+    star.SetMass(star.GetRemnantMass1Value() + static_cast<Real>(m2));
+    star.SetFeedbackFlag(NO_FEEDBACK);
+    sync_binary_chem();
+    return NO_DEATH;
+  }
+
+  if (stage == enzo::star::PopIIIBinaryStage::kSecondaryAlive) {
+    const double m2 = static_cast<double>(star.GetSecondaryBirthMassValue());
+    if (fb_enabled && will_component_explode(m2) && !fb_done) {
+      star.SetFeedbackFlag(is_individual_star ? INDIVIDUAL_STAR_POPIIISN : SUPERNOVA);
+      return NO_DEATH;
+    }
+    if (!fb_done) {
+      star.SetRemnantMass2(static_cast<Real>(m2));
+      star.SetSecondaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kBH));
+    }
+
+    const Real rem_total = star.GetRemnantMass1Value() + star.GetRemnantMass2Value();
+    const auto rk1 = static_cast<enzo::star::PopIIIRemnantKind>(star.GetPrimaryRemnantKindValue());
+    const auto rk2 =
+        static_cast<enzo::star::PopIIIRemnantKind>(star.GetSecondaryRemnantKindValue());
+
+    if (nsm_params.enabled != 0 && rk1 == enzo::star::PopIIIRemnantKind::kNS &&
+        rk2 == enzo::star::PopIIIRemnantKind::kNS &&
+        enzo::star::DrawNSMBinarySurvivesKicks(star.ReturnID(), nsm_params)) {
+      Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+      GetUnits(&du, &lu, &tu, &time_u, &vu, Time);
+      const double delay_myr = enzo::star::SampleNSMDelayTimeMyr(star.ReturnID(), nsm_params);
+      const Real delay_code =
+          static_cast<Real>(delay_myr * 1.0e6 * yr_s / static_cast<double>(time_u));
+      star.SetType(NSBinary);
+      star.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kNSBinary));
+      star.SetBirthTime(Time);
+      star.SetLifetime(delay_code);
+      star.SetMass(rem_total);
+      star.SetFeedbackFlag(NO_FEEDBACK);
+      sync_binary_chem();
+      return NO_DEATH;
+    }
+
+    if (rk1 == enzo::star::PopIIIRemnantKind::kNone &&
+        rk2 == enzo::star::PopIIIRemnantKind::kNone) {
+      // Double PISN: total disruption (0 remnant mass).
+      star.SetLifetime(static_cast<Real>(Time - star.ReturnBirthTime()));
+      star.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead));
+      const Real pre_birth_tot = star.GetBirthMassValue() + star.GetSecondaryBirthMassValue();
+      if (StarParticleTrueDeletion == TRUE) {
+        if (!(star.ReturnMass() > static_cast<Real>(0))) {
+          star.SetMass(pre_birth_tot);
+        }
+        star.SetDeletionReason(
+            static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
+        chem_tbl.retire_to_deleted_ledger(star.ReturnID(), static_cast<Coord>(Time));
+        return KILL_ALL;
+      }
+      star.SetMass(pre_birth_tot * static_cast<Real>(tiny_number));
+      star.SetType(is_individual_star ? IndividualStarRemnant : PARTICLE_TYPE_DARK_MATTER);
+      star.SetFeedbackFlag(NO_FEEDBACK);
+      sync_binary_chem();
+      return KILL_STAR;
+    }
+
+    // Surviving non-NSB remnant (BH+BH, BH+NS, PISN+BH/NS, or kick-unbound NS+NS).
+    star.SetMass(rem_total);
+    star.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead));
+    star.SetFeedbackFlag(NO_FEEDBACK);
+    if (is_individual_star) {
+      star.SetType(IndividualStarRemnant);
+      sync_binary_chem();
+      return KILL_STAR;
+    }
+    if (PopIIIBlackHoles) {
+      star.SetType(BlackHole);
+      star.SetLifetime(static_cast<Real>(huge_number));
+      sync_binary_chem();
+      return NO_DEATH;
+    }
+    star.SetType(PARTICLE_TYPE_DARK_MATTER);
+    sync_binary_chem();
+    return KILL_STAR;
+  }
+
+  // Fallback for already-merged/dead binary state.
+  star.SetFeedbackFlag(NO_FEEDBACK);
+  if (is_individual_star) {
+    star.SetType(IndividualStarRemnant);
+  } else {
+    star.SetType(PARTICLE_TYPE_DARK_MATTER);
+  }
+  sync_binary_chem();
+  return KILL_STAR;
+}
+
+}  // namespace
 
 int Star::HitEndpoint(FLOAT Time) {
   /* First check if the star's past its active lifetime (unified with
@@ -41,6 +198,39 @@ int Star::HitEndpoint(FLOAT Time) {
 
   switch (this->type) {
     case PopIII:
+      if (this->HasBinaryState()) {
+        result = AdvancePopIIIBinaryEndpoint(*this, Time, /*is_individual_star=*/false);
+        break;
+      }
+      // Single classic PopIII routed through multi-element feedback already subtracted
+      // ejecta mass (leaving 0 for PISN or M_rem < FinalMass for CCSN) and set DEATH.
+      if (this->FeedbackFlag == DEATH && this->FinalMass > static_cast<Real>(1.0e-9) &&
+          this->Mass < this->FinalMass - static_cast<Real>(1.0e-6)) {
+        this->LifeTime = Time - this->BirthTime;
+        if (!(this->Mass > static_cast<Real>(1.0e-9))) {
+          if (StarParticleTrueDeletion == TRUE) {
+            this->Mass = this->FinalMass;
+            this->SetDeletionReason(static_cast<std::uint8_t>(
+                enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
+            result = KILL_ALL;
+          } else {
+            this->Mass = this->FinalMass * tiny_number;
+            this->FeedbackFlag = NO_FEEDBACK;
+            result = KILL_STAR;
+          }
+        } else {
+          this->FeedbackFlag = NO_FEEDBACK;
+          if (PopIIIBlackHoles) {
+            this->type = BlackHole;
+            this->LifeTime = huge_number;
+            result = NO_DEATH;
+          } else {
+            this->type = PARTICLE_TYPE_DARK_MATTER;
+            result = KILL_STAR;
+          }
+        }
+        break;
+      }
       // If a Pop III star is going supernova, only kill it after it has
       // applied its feedback sphere
       if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE)) {
@@ -97,6 +287,216 @@ int Star::HitEndpoint(FLOAT Time) {
       break;
 
     case PopIII_CF:
+      break;
+
+    case IndividualStar: {
+      this->EnsureIndividualStarProperties();
+      const auto &params = enzo::star::GlobalIndividualStarParams();
+      const auto &chem_cfg = enzo::chem::GlobalConfig();
+      auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+      const double mproj = static_cast<double>(this->BirthMass);
+      const bool do_fb = (STARFEED_METHOD(INDIVIDUAL_STAR) != 0);
+
+      if (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
+          mproj < static_cast<double>(params.direct_collapse_threshold)) {
+        if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+          this->FeedbackFlag =
+              (params.stellar_winds != 0) ? INDIVIDUAL_STAR_WIND_AND_SN : INDIVIDUAL_STAR_SNII;
+          result = NO_DEATH;
+        } else {
+          this->type = IndividualStarRemnant;
+          this->FeedbackFlag = NO_FEEDBACK;
+          chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+                                          -1, this->PopIIIFlag);
+          result = KILL_STAR;
+        }
+      } else if (mproj >= static_cast<double>(params.direct_collapse_threshold)) {
+        if (do_fb && params.stellar_winds != 0 &&
+            this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+          this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
+          result = NO_DEATH;
+        } else {
+          this->type = IndividualStarRemnant;
+          this->FeedbackFlag = NO_FEEDBACK;
+          chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+                                          -1, this->PopIIIFlag);
+          result = KILL_STAR;
+        }
+      } else if (mproj >= static_cast<double>(params.wd_min_mass) &&
+                 mproj <= static_cast<double>(params.wd_max_mass)) {
+        if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+          this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
+          result = NO_DEATH;
+        } else {
+          const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
+          if (!do_fb) {
+            this->Mass = static_cast<Real>(enzo::star::ComputeCummings2019WDMassMsun(mproj));
+          } else if (follow_yields) {
+            // Keep post-yield remaining star mass as M_WD (avoids dual competing IFMRs).
+            this->Mass = std::max(this->Mass, static_cast<Real>(1.0e-6));
+          } else {
+            const double m_wd_cum = enzo::star::ComputeCummings2019WDMassMsun(mproj);
+            this->Mass = static_cast<Real>(std::min(static_cast<double>(this->Mass), m_wd_cum));
+          }
+          this->type = IndividualStarWD;
+          this->FeedbackFlag = NO_FEEDBACK;
+
+          Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+               VelocityUnits = 1;
+          GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   Time);
+          const double dt_code = (this->CurrentGrid != NULL)
+                                     ? static_cast<double>(this->CurrentGrid->ReturnTimeStep())
+                                     : 0.0;
+          const double age_code = std::max(0.0, static_cast<double>(Time - this->BirthTime));
+          const auto draw = enzo::star::SampleWhiteDwarfSNIaFate(
+              this->Identifier, mproj, age_code, dt_code, static_cast<double>(TimeUnits),
+              chem_cfg.snia_model, params);
+
+          if (do_fb && draw.will_explode) {
+            this->SNIaChannel =
+                (draw.snia_channel >= 0) ? draw.snia_channel : static_cast<std::int8_t>(0);
+            this->LifeTime = static_cast<Real>(draw.total_lifetime_code);
+            chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_WD,
+                                            this->SNIaChannel, this->PopIIIFlag);
+            result = NO_DEATH;
+          } else {
+            // Non-SNIa WDs (~95.7%) keep LifeTime = tau_MS (< Time - BirthTime) and demote
+            // immediately out of RankStarTable so they remain strictly passive across restarts.
+            this->SNIaChannel = -1;
+            chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_WD, -1,
+                                            this->PopIIIFlag);
+            result = KILL_STAR;
+          }
+        }
+      } else {
+        this->type = IndividualStarRemnant;
+        this->FeedbackFlag = NO_FEEDBACK;
+        chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT, -1,
+                                        this->PopIIIFlag);
+        result = KILL_STAR;
+      }
+      break;
+    }
+
+    case IndividualStarWD: {
+      if (STARFEED_METHOD(INDIVIDUAL_STAR) && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+        this->FeedbackFlag = INDIVIDUAL_STAR_SNIA;
+        result = NO_DEATH;
+      } else {
+        this->LifeTime = static_cast<Real>(Time - this->BirthTime);
+        auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+        if (StarParticleTrueDeletion == TRUE) {
+          if (!(this->Mass > static_cast<Real>(0))) {
+            this->Mass = static_cast<Real>(
+                enzo::star::ComputeCummings2019WDMassMsun(static_cast<double>(this->BirthMass)));
+          }
+          this->SetDeletionReason(
+              static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kTypeIaSN));
+          chem_tbl.retire_to_deleted_ledger(this->Identifier, static_cast<Coord>(Time));
+          result = KILL_ALL;
+        } else {
+          this->Mass = static_cast<Real>(enzo::star::ComputeCummings2019WDMassMsun(
+                           static_cast<double>(this->BirthMass))) *
+                       static_cast<Real>(tiny_number);
+          this->type = IndividualStarRemnant;
+          this->FeedbackFlag = NO_FEEDBACK;
+          chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+                                          this->SNIaChannel, this->PopIIIFlag);
+          result = KILL_STAR;
+        }
+      }
+      break;
+    }
+
+    case IndividualStarPopIII: {
+      if (this->HasBinaryState()) {
+        result = AdvancePopIIIBinaryEndpoint(*this, Time, /*is_individual_star=*/true);
+        break;
+      }
+      const auto &params = enzo::star::GlobalIndividualStarParams();
+      auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+      const double mproj = static_cast<double>(this->BirthMass);
+      const bool is_type2 = (mproj >= static_cast<double>(params.type2_lower_mass) &&
+                             mproj <= static_cast<double>(params.type2_upper_mass));
+      const bool is_pisn = (mproj >= static_cast<double>(params.pisn_lower_mass) &&
+                            mproj <= static_cast<double>(params.pisn_upper_mass));
+
+      if ((is_type2 || is_pisn) && PopIIISupernovaExplosions == TRUE &&
+          STARFEED_METHOD(INDIVIDUAL_STAR)) {
+        if (this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+          this->FeedbackFlag = INDIVIDUAL_STAR_POPIIISN;
+          result = NO_DEATH;
+        } else {
+          this->LifeTime = static_cast<Real>(Time - this->BirthTime);
+          if (is_pisn) {
+            if (StarParticleTrueDeletion == TRUE) {
+              if (!(this->Mass > static_cast<Real>(0))) {
+                this->Mass = this->BirthMass;
+              }
+              this->SetDeletionReason(static_cast<std::uint8_t>(
+                  enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
+              chem_tbl.retire_to_deleted_ledger(this->Identifier, static_cast<Coord>(Time));
+              result = KILL_ALL;
+            } else {
+              this->Mass = this->BirthMass * static_cast<Real>(tiny_number);
+              this->type = IndividualStarRemnant;
+              this->FeedbackFlag = NO_FEEDBACK;
+              chem_tbl.update_lifecycle_state(this->Identifier,
+                                              PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT, -1, 1U);
+              result = KILL_STAR;
+            }
+          } else {
+            this->type = IndividualStarRemnant;
+            this->FeedbackFlag = NO_FEEDBACK;
+            chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+                                            -1, 1U);
+            result = KILL_STAR;
+          }
+        }
+      } else {
+        this->type = IndividualStarRemnant;
+        this->FeedbackFlag = NO_FEEDBACK;
+        chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT, -1,
+                                        1U);
+        result = KILL_STAR;
+      }
+      break;
+    }
+
+    case NSBinary: {
+      const bool do_fb = (STARFEED_METHOD(INDIVIDUAL_STAR) != 0 || STARFEED_METHOD(POP3_STAR) != 0);
+      if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
+        this->FeedbackFlag = INDIVIDUAL_STAR_NSM;
+        result = NO_DEATH;
+      } else {
+        auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+        this->BinaryStage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead);
+        this->FeedbackFlag = NO_FEEDBACK;
+        if (this->OriginIndividualStar != 0U) {
+          this->type = IndividualStarRemnant;
+          result = KILL_STAR;
+        } else if (PopIIIBlackHoles) {
+          this->type = BlackHole;
+          this->LifeTime = static_cast<Real>(huge_number);
+          result = NO_DEATH;
+        } else {
+          this->type = PARTICLE_TYPE_DARK_MATTER;
+          result = KILL_STAR;
+        }
+        chem_tbl.update_binary_state(
+            this->Identifier, static_cast<std::int32_t>(this->type), this->BirthMass,
+            this->BirthTime, this->Metallicity, this->BinaryStage, this->SecondaryBirthMass,
+            this->RemnantMass1, this->RemnantMass2, this->PrimaryRemnantKind,
+            this->SecondaryRemnantKind, this->OriginIndividualStar, 1U);
+      }
+      break;
+    }
+
+    case IndividualStarRemnant:
+    case IndividualStarUnresolved:
+      this->FeedbackFlag = NO_FEEDBACK;
+      result = KILL_STAR;
       break;
 
   }  // ENDSWITCH

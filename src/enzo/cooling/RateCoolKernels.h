@@ -741,8 +741,9 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
                static_cast<double>(p.piHeII) * d_HeII * 0.25 *
                    static_cast<double>(enzo::exp(-p.avgsighe2p * Real(0.25) * HeII * p.dom))) *
               d_dom_inv;
-      edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI +
-              edot_rt_he_val;
+      if (p.iradtrans == 1) {
+        edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI;
+      }
     } else {
       if (p.iradshield == 0) {
         if (p.iradtype == 8) {
@@ -773,11 +774,11 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
                 d_dom_inv;
       }
       if (p.iradtrans == 1) {
-        edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI +
-                edot_rt_he_val;
+        edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI;
       }
     }
   }
+  edot += edot_rt_he_val;
 
   /* Metal cooling: JHW 2D table (imcool == 1) or Cloudy N-D table (imcool == 3) */
   if constexpr (kCloudy9Species) {
@@ -1513,8 +1514,8 @@ inline void rc_make_consistent_rate(const RateCoolParams &p, StiffCellWorkItem &
 ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &tv,
                                                       const RateCoolParams &p,
                                                       StiffCellWorkItem &st, Real ke_spec,
-                                                      Real photogamma_v, int iter_start,
-                                                      int iter_end) noexcept {
+                                                      Real photogamma_v, double edot_ext_v,
+                                                      int iter_start, int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
@@ -1524,7 +1525,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, st.tgasold, iter);
+        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_ext_v, st.tgasold, iter);
     st.tgasold = cs.tgas;
 
     double edot = cs.edot;
@@ -1559,8 +1560,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
 
 /* Single-cell equilibrium cooling advance in-place (solve_cool.F: cool_method = 1 or 3 Koyama) */
 inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
-                                       StiffCellWorkItem &st, Real ke_spec, int iter_start,
-                                       int iter_end) noexcept {
+                                       StiffCellWorkItem &st, Real ke_spec, Real edot_pe_v,
+                                       int iter_start, int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
@@ -1600,6 +1601,9 @@ inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCo
                                h_val / static_cast<double>(mh)) *
                               static_cast<double>(p.koyama_scale));
       }
+    }
+    if (edot_pe_v > Real(0.0) && st.d > Real(0.0)) {
+      edot += edot_pe_v / st.d;
     }
 
     if (tgas <= p.temstart && edot < Real(0.0)) {

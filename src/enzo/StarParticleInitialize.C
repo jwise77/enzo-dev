@@ -20,9 +20,15 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
+#include "EnzoChemicalRegistry.h"
 #include "Star.h"
 #include "particles/RankParticleRebin.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
+#include "star/IndividualStarParams.h"
+#include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
+#include "star/StellarYieldTables.h"
 
 int StarParticlePopIII_IMFInitialize(void);
 int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]);
@@ -43,8 +49,31 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
 
-  if (PopIIIInitialMassFunction) {
+  if (PopIIIInitialMassFunction && !STARMAKE_METHOD(INDIVIDUAL_STAR)) {
     StarParticlePopIII_IMFInitialize();
+  }
+
+  if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) {
+    const auto &iprm = enzo::star::GlobalIndividualStarParams();
+    const bool need_rad =
+        ((RadiativeTransfer != 0 && iprm.blackbody_only == 0) || iprm.fuv_heating != 0 ||
+         iprm.lw_radiation != 0 || iprm.ir_radiation != 0);
+    if (enzo::star::EnsureIndividualStarTablesInitialized(need_rad) == FAIL) {
+      ENZO_FAIL("Error in EnsureIndividualStarTablesInitialized.");
+    }
+    if (enzo::chem::GlobalConfig().follow_stellar_yields != 0 || MultiMetals == 2) {
+      if (enzo::star::StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
+        ENZO_FAIL("Error loading IndividualStarYields.h5.");
+      }
+    }
+    enzo::particles::RankStarChemicalTable::instance().ensure_schema(enzo::chem::GlobalConfig());
+  } else if (enzo::star::GlobalPopIIINSMParams().enabled != 0) {
+    if (enzo::chem::GlobalConfig().follow_stellar_yields != 0 && MultiMetals == 2) {
+      if (enzo::star::StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
+        ENZO_FAIL("Error loading IndividualStarYields.h5.");
+      }
+    }
+    enzo::particles::RankStarChemicalTable::instance().ensure_schema(enzo::chem::GlobalConfig());
   }
 
   auto &table = enzo::particles::RankStarTable::instance();

@@ -32,6 +32,7 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 #include "EnzoScratchPool.h"
+#include "star/IndividualStarParams.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -179,8 +180,13 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
     fidx.kphHI = addRT ? ctx.rt.kphHI : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeI : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeII : -1;
-    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? ctx.rt.kdissH2I : -1;
+    const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+    const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
+    fidx.kdissH2I = (addRT && MultiSpecies > 1)
+                        ? ctx.rt.kdissH2I
+                        : (ot_lw_only ? FindField(kdissH2I, FieldType, NumberOfBaryonFields) : -1);
     fidx.photogamma = addRT ? ctx.rt.gamma : -1;
+    fidx.pe_heating = (indiv_p.fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat,
@@ -436,8 +442,21 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.kphHI = addRT ? kphHINum : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
-    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? kdissH2INum : -1;
+    const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+    const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
+    int g_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    const bool need_ft_scan = ot_lw_only || (indiv_p.fuv_heating != 0);
+    if (need_ft_scan) {
+      g->ReturnFieldType(g_ft);
+    }
+    fidx.kdissH2I =
+        (addRT && MultiSpecies > 1)
+            ? kdissH2INum
+            : (ot_lw_only ? FindField(kdissH2I, g_ft, g->ReturnNumberOfBaryonFields()) : -1);
     fidx.photogamma = addRT ? gammaNum : -1;
+    fidx.pe_heating = (indiv_p.fuv_heating != 0)
+                          ? FindField(PeHeatingRate, g_ft, g->ReturnNumberOfBaryonFields())
+                          : -1;
 
     enzo::cooling::RateCoolBatchItem item{};
     item.bslab = d_slab;

@@ -20,6 +20,9 @@
 #include <time.h>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "EnzoChemicalRegistry.h"
+#include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 #include "EnzoHydroConfig.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -869,6 +872,9 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "StarMakerTypeIISNeMetalField", StarMakerTypeIISNeMetalField);
   enzo::write_param(fptr, "StarMakerPlanetaryNebulae", StarMakerPlanetaryNebulae);
   enzo::write_param(fptr, "MultiMetals", MultiMetals);
+  enzo::chem::WriteChemicalRegistryParams(fptr);
+  enzo::star::WriteIndividualStarParams(fptr);
+  enzo::star::WritePopIIINSMParams(fptr);
   std::fputc('\n', fptr);
   enzo::write_param(fptr, "IsotropicConduction", IsotropicConduction);
   enzo::write_param(fptr, "AnisotropicConduction", AnisotropicConduction);

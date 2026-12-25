@@ -12,6 +12,7 @@
 #include "TopGridData.h"
 #include "EnzoEOS.h"
 #include "EnzoHydroConfig.h"
+#include "EnzoChemicalRegistry.h"
 #include "EnzoProblemInitHelpers.h"
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -22,6 +23,11 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 TopGridData *MetaData = NULL);
 
 void grid::ApplyFieldSchema(const enzo::init::FieldSchema &schema) {
+  int tmp_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int tmp_n = 0;
+  schema.apply_to_fields(tmp_types, tmp_n);
+  enzo::chem::ValidateBaryonFieldCapacity(schema.total_requested(), tmp_types, tmp_n,
+                                          "grid::ApplyFieldSchema");
   schema.apply_to_fields(FieldType, NumberOfBaryonFields);
 }
 
@@ -36,8 +42,11 @@ FieldSchema BuildUniformGridFieldSchema(int rank) {
   schema.add_cr(CRModel != 0);
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
   schema.add_species(TestProblemData.MultiSpecies);
+  const int mm =
+      (TestProblemData.MultiMetals > MultiMetals) ? TestProblemData.MultiMetals : MultiMetals;
   schema.add_metals(TestProblemData.UseMetallicityField != 0, StarMakerTypeIaSNe != 0,
-                    StarMakerTypeIISNeMetalField != 0, TestProblemData.MultiMetals != 0);
+                    StarMakerTypeIISNeMetalField != 0, mm == 1);
+  enzo::chem::AppendChemicalTracersToSchema(schema, mm);
   schema.add_glover(TestProblemData.GloverChemistryModel);
   return schema;
 }
@@ -46,8 +55,10 @@ FieldSchema BuildCoolingTestFieldSchema(int rank) {
   FieldSchema schema;
   schema.add_hydro(rank, false, DualEnergyFormalism != 0);
   schema.add_species(TestProblemData.MultiSpecies);
-  schema.add_metals(TestProblemData.UseMetallicityField != 0, false, false,
-                    TestProblemData.MultiMetals != 0);
+  const int mm =
+      (TestProblemData.MultiMetals > MultiMetals) ? TestProblemData.MultiMetals : MultiMetals;
+  schema.add_metals(TestProblemData.UseMetallicityField != 0, false, false, mm == 1);
+  enzo::chem::AppendChemicalTracersToSchema(schema, mm);
   return schema;
 }
 
@@ -79,6 +90,7 @@ FieldSchema BuildSphereCollapseFieldSchema(int rank, bool use_metals, bool use_c
   schema.add_hydro(rank, false, DualEnergyFormalism != 0);
   schema.add_species(MultiSpecies);
   schema.add_if(use_metals, Metallicity, "Metal_Density");
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
   schema.add_if(use_colour, Metallicity, colour_label);
   return schema;
@@ -93,6 +105,7 @@ FieldSchema BuildGalaxySimulationFieldSchema(int rank, bool use_metallicity) {
   schema.add_species(MultiSpecies);
   schema.add_if(use_metallicity, Metallicity, "Metal_Density");
   schema.add_if(StarMakerTypeIaSNe != 0, MetalSNIaDensity, "MetalSNIa_Density");
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
   return schema;
 }
 
@@ -201,7 +214,8 @@ FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity) {
   }
 #endif
   schema.add_species(MultiSpecies);
-  schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
+  schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals == 1);
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
   schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
 #ifdef EMISSIVITY
@@ -220,7 +234,8 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(int rank, bool has_baryons
     schema.add_mhd(mhd, HydroMethod == MHD_RK,
                    HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
     schema.add_species(MultiSpecies);
-    schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
+    schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals == 1);
+    enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
     schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
     schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
     schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
@@ -327,6 +342,11 @@ FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
 }
 
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels) {
+  int tmp_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int tmp_n = 0;
+  schema.apply_to_fields(tmp_types, tmp_n);
+  enzo::chem::ValidateBaryonFieldCapacity(schema.total_requested(), tmp_types, tmp_n,
+                                          "enzo::init::RegisterGlobalFieldSchema");
   schema.apply_to_labels(DataLabel, DataUnits);
   if (setup_mhdct_labels && enzo::hydro::is_mhd_ct(HydroMethod)) {
     MHDCTSetupFieldLabels();

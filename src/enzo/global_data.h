@@ -992,7 +992,7 @@ struct LibytAllocatedBuffer {
   void (*deleter)(void *);
 };
 EXTERN std::vector<LibytAllocatedBuffer> libyt_generated_data;
-EXTERN int libyt_field_lookup[FieldUndefined];
+EXTERN int libyt_field_lookup[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN int NumberOfLibytCalls;
 EXTERN int NumberOfLibytTopGridCalls;
 EXTERN int NumberOfLibytSubcycleCalls;
@@ -1244,20 +1244,120 @@ EXTERN Real MagneticSupernovaEnergy;
 /* Rotating Pop III Stars Model */
 EXTERN int PopIIIRotating;
 
+#ifdef TRANSFER
+#include "star/IndividualStarParams.h"
+#endif
+
 namespace enzo::rt {
 
+/* Single-source query helpers for FUV (5.6 - 11.2 eV), IR (< 5.6 eV), and LW (11.2 - 13.6 eV)
+   ray-traced vs. optically-thin 1/r^2 Barnes-Hut LET transport modes. Photon transport in
+   Moray and DistributedSourceLET depends strictly on photon energy band and these active
+   transport flags rather than on which star or active-particle model emitted the photons. */
+inline bool IsFUVPhotoelectricHeatingEnabled() noexcept {
+#ifdef TRANSFER
+  return enzo::star::GlobalIndividualStarParams().fuv_heating != 0;
+#else
+  return false;
+#endif
+}
+
+inline bool IsRayTracedFUVActive() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer != FALSE) && (p.fuv_heating != 0) && (p.rt_optically_thin_fuv == 0);
+#else
+  return false;
+#endif
+}
+
+inline bool IsOpticallyThinFUVActive() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (p.fuv_heating != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_fuv != 0);
+#else
+  return false;
+#endif
+}
+
+inline bool IsRayTracedIRActive() noexcept {
+#ifdef TRANSFER
+  if (RadiativeTransfer == FALSE) {
+    return false;
+  }
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  if (p.ir_radiation != 0 || p.rt_optically_thin_ir == 0) {
+    return p.rt_optically_thin_ir == 0;
+  }
+  return RadiativeTransferOpticallyThinH2 == FALSE;
+#else
+  return false;
+#endif
+}
+
+inline bool IsOpticallyThinIRActive() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (p.ir_radiation != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_ir != 0);
+#else
+  return false;
+#endif
+}
+
+inline bool IsOpticallyThinLWActive() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer != FALSE && RadiativeTransferOpticallyThinH2 != FALSE) ||
+         (RadiativeTransfer == FALSE && p.lw_radiation != 0);
+#else
+  return false;
+#endif
+}
+
+inline bool IsStandaloneOpticallyThinActive() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer == FALSE) && (RadiativeTransferFLD == FALSE) &&
+         ((p.fuv_heating != 0) ||
+          ((p.lw_radiation != 0 || p.ir_radiation != 0) && MultiSpecies > 1));
+#else
+  return false;
+#endif
+}
+
+inline std::uint64_t OpticallyThinTransportModeSignature() noexcept {
+#ifdef TRANSFER
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (static_cast<std::uint64_t>(RadiativeTransfer != 0) << 0) |
+         (static_cast<std::uint64_t>(RadiativeTransferOpticallyThinH2 != 0) << 1) |
+         (static_cast<std::uint64_t>(p.lw_radiation != 0) << 2) |
+         (static_cast<std::uint64_t>(p.fuv_heating != 0) << 3) |
+         (static_cast<std::uint64_t>(p.ir_radiation != 0) << 4) |
+         (static_cast<std::uint64_t>(p.rt_optically_thin_fuv != 0) << 5) |
+         (static_cast<std::uint64_t>(p.rt_optically_thin_ir != 0) << 6) |
+         (static_cast<std::uint64_t>(p.pop3_radiation_model & 0x7) << 7) |
+         (static_cast<std::uint64_t>(p.blackbody_only != 0) << 10);
+#else
+  return 0;
+#endif
+}
+
 /* Returns true when the H- photodetachment rate field (kphHM / HM_kph) is
-   actually populated by radiative transfer.  With optically thin H2 enabled
-   (RadiativeTransferOpticallyThinH2 == TRUE), Moray skips ray-tracing all
-   E <= 13.6 eV bands, and standard AllStars runs only accumulate kdissH2I;
-   only ProblemType == 50 (PhotonTestMultiFrequency) and active-particle
-   sources (EnabledActiveParticlesCount > 0) accumulate IR/H2II 1/r^2 rates. */
+   actually populated by radiative transfer or optically-thin FUV / IR
+   radiation. With optically thin H2 enabled (RadiativeTransferOpticallyThinH2 == TRUE),
+   Moray skips ray-tracing E <= 13.6 eV bands unless IR rays are active, while
+   ProblemType == 50, active-particle sources, and optically thin FUV / IR
+   accumulate 1/r^2 H- and H2+ photoreaction rates. */
 inline bool NeedsHMRadiationField() noexcept {
 #ifdef TRANSFER
-  if (MultiSpecies <= 1 || !RadiativeTransfer)
+  if (MultiSpecies <= 1 || RadiativeTransferFLD)
     return false;
+  if (!RadiativeTransfer) {
+    return IsOpticallyThinFUVActive() || IsOpticallyThinIRActive();
+  }
   return (RadiativeTransferOpticallyThinH2 == FALSE) || (ProblemType == 50) ||
-         (EnabledActiveParticlesCount > 0);
+         (EnabledActiveParticlesCount > 0) || IsOpticallyThinFUVActive() ||
+         IsOpticallyThinIRActive() || IsRayTracedIRActive();
 #else
   return false;
 #endif

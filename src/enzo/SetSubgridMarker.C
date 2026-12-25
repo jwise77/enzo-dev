@@ -79,8 +79,8 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   int i, grid1, grid2, StartLevel;
   HierarchyEntry *Subgrid;
 
-  ChainingMeshStructure ChainingMesh;
-  SiblingGridList SiblingList;
+  ChainingMeshStructure ChainingMesh{};
+  SiblingGridList SiblingList{};
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
   int NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
   char *UpdateMask[MAX_DEPTH_OF_HIERARCHY];

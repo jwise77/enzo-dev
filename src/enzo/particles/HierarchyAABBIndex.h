@@ -95,6 +95,9 @@ class HierarchyAABBIndex {
                                   bool include_ghost_reach,
                                   std::vector<int> &remote_ranks_out) const;
 
+  // Returns true if point `pt` lies inside the active interior of any grid on `level`.
+  bool point_in_any_grid(int level, const Coord pt[3]) const noexcept;
+
  private:
   struct LevelTree {
     std::uint64_t built_topology_epoch = 0;
@@ -108,7 +111,6 @@ class HierarchyAABBIndex {
 
   void rebuild_level(int level, LevelHierarchyEntry *head);
   int build_bvh_recursive(LevelTree &tree, int begin, int end);
-  bool point_in_any_grid(int level, const Coord pt[3]) const noexcept;
 
   int ndim_ = 3;
   int max_populated_level_ = -1;

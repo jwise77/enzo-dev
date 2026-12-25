@@ -27,7 +27,7 @@
 #define KILL_ALL 2
 
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
-                      std::vector<std::uint8_t> &local_added_feedback) {
+                      std::vector<std::uint8_t> &local_added_feedback, int *output_now) {
   if (G_TotalNumberOfStars <= 0) {
     return SUCCESS;
   }
@@ -50,7 +50,23 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
             : LevelArray[level]->GridData->ReturnTime();
     const int orig_type = static_cast<int>(s.ReturnType());
     const Real pre_mass_msun = s.ReturnMass();
+    const Real orig_life = s.ReturnLifetime();
+    const FLOAT orig_bt = s.ReturnBirthTime();
+    const int orig_fb = s.ReturnFeedbackFlag();
+    const std::uint8_t orig_bs = s.GetBinaryStageValue();
     const int death = s.HitEndpoint(TimeNow);
+
+    const bool had_fb = (i < static_cast<int>(local_added_feedback.size()) &&
+                         local_added_feedback[static_cast<std::size_t>(i)] != 0U);
+    if (had_fb && PopIIIOutputOnFeedback && output_now != nullptr) {
+      if ((orig_type == PopIII && PopIIIOutputOnFeedback == TRUE) ||
+          (orig_type == IndividualStarPopIII && PopIIIOutputOnFeedback == 2) ||
+          (orig_type == NSBinary &&
+           ((PopIIIOutputOnFeedback == TRUE && s.GetOriginIndividualStarValue() == 0U) ||
+            (PopIIIOutputOnFeedback == 2 && s.GetOriginIndividualStarValue() != 0U)))) {
+        *output_now = TRUE;
+      }
+    }
 
     if (death == KILL_STAR) {
       // Passive demotion (or StarParticleTrueDeletion == 0 legacy zombie retention):
@@ -66,21 +82,26 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
       act.delete_backing_particle = false;
       removals.push_back(act);
     } else if (death == KILL_ALL) {
-      // Remnant-less Pop III PISN true deletion: preserve exact pre-explosion mass_msun
-      // in <output>.deleted_particles and physically delete from RankParticleStore.
+      // Remnant-less Pop III PISN or WD Type Ia SN true deletion: preserve exact pre-explosion
+      // mass_msun in <output>.deleted_particles and physically delete from RankParticleStore.
       table.star_to_record(s, i, /*mark_dirty=*/false);
       enzo::particles::StarRemovalAction act{};
       act.id = s.GetIDValue();
       act.merged_into_id = -1;
       act.death_time = TimeNow;
-      act.pre_death_mass_msun = pre_mass_msun;
+      act.pre_death_mass_msun = (s.ReturnMass() > pre_mass_msun) ? s.ReturnMass() : pre_mass_msun;
       act.original_type = orig_type;
       act.reason = static_cast<enzo::particles::ParticleDeletionReason>(s.ReturnDeletionReason());
       act.delete_backing_particle = true;
       removals.push_back(act);
     } else {
-      // Surviving active star (may have transitioned PopIII -> BlackHole inside HitEndpoint).
-      table.star_to_record(s, i, /*mark_dirty=*/(static_cast<int>(s.ReturnType()) != orig_type));
+      // Surviving active star (may have transitioned PopIII -> BlackHole or advanced binary stage
+      // / NSBinary inside HitEndpoint).
+      const bool dirty = (static_cast<int>(s.ReturnType()) != orig_type) ||
+                         (s.ReturnLifetime() != orig_life) || (s.ReturnBirthTime() != orig_bt) ||
+                         (s.ReturnMass() != pre_mass_msun) || (s.ReturnFeedbackFlag() != orig_fb) ||
+                         (s.GetBinaryStageValue() != orig_bs);
+      table.star_to_record(s, i, /*mark_dirty=*/dirty);
       const std::uint8_t fb_bit = (i < static_cast<int>(local_added_feedback.size()))
                                       ? local_added_feedback[static_cast<std::size_t>(i)]
                                       : 0U;
@@ -107,7 +128,12 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   return SUCCESS;
 }
 
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                      std::vector<std::uint8_t> &local_added_feedback) {
+  return StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, nullptr);
+}
+
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData) {
   std::vector<std::uint8_t> dummy_feedback;
-  return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback);
+  return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback, nullptr);
 }

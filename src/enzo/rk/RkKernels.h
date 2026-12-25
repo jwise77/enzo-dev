@@ -2461,6 +2461,83 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &g
   return err;
 }
 
+/* Reconstructs upwind passive-scalar mass fraction (rho_s / rho) at face index f_idx. */
+inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t base_cell,
+                                               std::size_t s_axis, int axis, int iprim,
+                                               const RkStageParams &sp, Real f_dens_flux,
+                                               int bf) noexcept {
+  if (bf < 0) {
+    return Real(0.0);
+  }
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const int f_dens = gd.bf_map[sp.eq.iden];
+  const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
+  const bool use_hp_sp =
+      (sp.fallback == 0) && (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
+
+  if (use_zero) {
+    const std::size_t c =
+        base_cell +
+        static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
+    return load_species_frac(slab, fs, bf, f_dens, c);
+  }
+  if (use_hp_sp) {
+    const int c_ctr = (f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1);
+    const int ldim = gd.dims[axis];
+    auto s_at = [&](int pos) noexcept {
+      const int cp = (pos < 0) ? 0 : ((pos >= ldim) ? (ldim - 1) : pos);
+      return load_species_frac(slab, fs, bf, f_dens,
+                               base_cell + static_cast<std::size_t>(cp) * s_axis);
+    };
+    Real vl = Real(0.0), vr = Real(0.0);
+    hp::reconstruct_scalar_hp(sp.recon, s_at(c_ctr - 2), s_at(c_ctr - 1), s_at(c_ctr),
+                              s_at(c_ctr + 1), s_at(c_ctr + 2), Real(0.0), vl, vr);
+    return (f_dens_flux >= Real(0.0)) ? vl : vr;
+  }
+  if (f_dens_flux >= Real(0.0)) {
+    return plm_left_state(
+        load_species_frac(slab, fs, bf, f_dens,
+                          base_cell + static_cast<std::size_t>(iprim - 1) * s_axis),
+        load_species_frac(slab, fs, bf, f_dens,
+                          base_cell + static_cast<std::size_t>(iprim) * s_axis),
+        load_species_frac(slab, fs, bf, f_dens,
+                          base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
+        sp.theta_limiter);
+  }
+  return plm_right_state(
+      load_species_frac(slab, fs, bf, f_dens, base_cell + static_cast<std::size_t>(iprim) * s_axis),
+      load_species_frac(slab, fs, bf, f_dens,
+                        base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
+      load_species_frac(slab, fs, bf, f_dens,
+                        base_cell + static_cast<std::size_t>(iprim + 2) * s_axis),
+      sp.theta_limiter);
+}
+
+/* Evaluates a single non-renormalized passive colour interface flux at face f_idx. */
+inline Real eval_single_color_interface_flux(const RkGridDesc &gd, int base_i, int base_j,
+                                             int base_k, int axis, int f_idx,
+                                             const RkStageParams &sp, Real f_dens_flux,
+                                             int bf) noexcept {
+  if (bf < 0) {
+    return Real(0.0);
+  }
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const std::size_t s_axis =
+      (axis == 0) ? std::size_t(1)
+                  : ((axis == 1) ? static_cast<std::size_t>(d0)
+                                 : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
+  const std::size_t base_cell = (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(base_j)) *
+                                    static_cast<std::size_t>(d0) +
+                                static_cast<std::size_t>(base_i);
+  const int iprim = f_idx + gd.start[axis] - 1;
+  return reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp, f_dens_flux,
+                                            bf) *
+         f_dens_flux;
+}
+
 /* Evaluates species/colour interface fluxes at face index f_idx given mass flux f_dens_flux.
    Stores Flux3D[f] for f in [eq.neq, eq.ntotal-1] in flux_dst with stride flux_stride. */
 inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
@@ -2481,68 +2558,18 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
                                  static_cast<std::size_t>(base_j)) *
                                     static_cast<std::size_t>(d0) +
                                 static_cast<std::size_t>(base_i);
-
-  const Real *slab = gd.baryon_slab;
-  const std::size_t fs = gd.baryon_stride;
-  const int f_dens = gd.bf_map[eq.iden];
   const int iprim = f_idx + gd.start[axis] - 1;
-  const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
-  const bool use_hp_sp =
-      (sp.fallback == 0) && (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
 
   if (eq.nspecies > 0) {
     Real sum = Real(0.0);
     for (int s = 0; s < eq.nspecies; ++s) {
       const int f = eq.neq + s;
-      const int bf = gd.bf_map[f];
-      Real val = Real(0.0);
-      if (bf >= 0) {
-        if (use_zero) {
-          const std::size_t c =
-              base_cell +
-              static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
-          val = load_species_frac(slab, fs, bf, f_dens, c);
-        } else if (use_hp_sp) {
-          const int c_ctr = (f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1);
-          const int ldim = gd.dims[axis];
-          auto s_at = [&](int idx) noexcept {
-            if (idx < 0)
-              idx = 0;
-            if (idx >= ldim)
-              idx = ldim - 1;
-            return load_species_frac(slab, fs, bf, f_dens,
-                                     base_cell + static_cast<std::size_t>(idx) * s_axis);
-          };
-          Real vl = Real(0.0), vr = Real(0.0);
-          hp::reconstruct_scalar_hp(sp.recon, s_at(c_ctr - 2), s_at(c_ctr - 1), s_at(c_ctr),
-                                    s_at(c_ctr + 1), s_at(c_ctr + 2), Real(0.0), vl, vr);
-          val = (f_dens_flux >= Real(0.0)) ? vl : vr;
-        } else if (f_dens_flux >= Real(0.0)) {
-          val = plm_left_state(
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim - 1) * s_axis),
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim) * s_axis),
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
-              sp.theta_limiter);
-        } else {
-          val = plm_right_state(
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim) * s_axis),
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
-              load_species_frac(slab, fs, bf, f_dens,
-                                base_cell + static_cast<std::size_t>(iprim + 2) * s_axis),
-              sp.theta_limiter);
-        }
-      }
+      const Real val = reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp,
+                                                          f_dens_flux, gd.bf_map[f]);
       flux_dst[static_cast<std::size_t>(f) * flux_stride] = val;
-      if (eq.no_ms_but_colors == 0) {
-        sum += val;
-      }
+      sum += val;
     }
-    if (eq.no_ms_but_colors == 0 && sum > Real(0.0)) {
+    if (sum > Real(0.0)) {
       const Real inv_sum = Real(1.0) / sum;
       for (int s = 0; s < eq.nspecies; ++s) {
         const int f = eq.neq + s;
@@ -2558,46 +2585,8 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
 
   for (int c_i = 0; c_i < eq.ncolor; ++c_i) {
     const int f = eq.neq + eq.nspecies + c_i;
-    const int bf = gd.bf_map[f];
-    Real val = Real(0.0);
-    if (bf >= 0) {
-      if (use_zero) {
-        const std::size_t c =
-            base_cell +
-            static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
-        val = load_species_frac(slab, fs, bf, f_dens, c);
-      } else if (use_hp_sp) {
-        const int c_ctr = (f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1);
-        const int ldim = gd.dims[axis];
-        auto s_at = [&](int pos) noexcept {
-          const int cp = (pos < 0) ? 0 : ((pos >= ldim) ? (ldim - 1) : pos);
-          return load_species_frac(slab, fs, bf, f_dens,
-                                   base_cell + static_cast<std::size_t>(cp) * s_axis);
-        };
-        Real vl = Real(0.0), vr = Real(0.0);
-        hp::reconstruct_scalar_hp(sp.recon, s_at(c_ctr - 2), s_at(c_ctr - 1), s_at(c_ctr),
-                                  s_at(c_ctr + 1), s_at(c_ctr + 2), Real(0.0), vl, vr);
-        val = (f_dens_flux >= Real(0.0)) ? vl : vr;
-      } else if (f_dens_flux >= Real(0.0)) {
-        val = plm_left_state(
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim - 1) * s_axis),
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim) * s_axis),
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
-            sp.theta_limiter);
-      } else {
-        val = plm_right_state(
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim) * s_axis),
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim + 1) * s_axis),
-            load_species_frac(slab, fs, bf, f_dens,
-                              base_cell + static_cast<std::size_t>(iprim + 2) * s_axis),
-            sp.theta_limiter);
-      }
-    }
+    const Real val = reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp,
+                                                        f_dens_flux, gd.bf_map[f]);
     flux_dst[static_cast<std::size_t>(f) * flux_stride] = val * f_dens_flux;
   }
 }
@@ -3107,65 +3096,44 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
                        omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
                        c2 * du_base[static_cast<std::size_t>(f) * du_stride];
       slab[static_cast<std::size_t>(bf) * fs + igrid] = val;
-      if (eq.no_ms_but_colors != 1) {
-        D_sum += val;
-      }
+      D_sum += val;
     }
-    if (eq.no_ms_but_colors != 1) {
-      Real sum = Real(0.0);
-      for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
-        const int bf = gd.bf_map[f];
-        if (bf < 0) {
-          continue;
-        }
-        Real v = (D_sum > Real(0.0)) ? (slab[static_cast<std::size_t>(bf) * fs + igrid] / D_sum)
-                                     : sp.small_x;
-        v = enzo::min(Real(1.0), enzo::max(v, sp.small_x));
-        slab[static_cast<std::size_t>(bf) * fs + igrid] = v;
-        sum += v;
+    Real sum = Real(0.0);
+    for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
       }
-      for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
-        const int bf = gd.bf_map[f];
-        if (bf < 0) {
-          continue;
-        }
-        Real v = slab[static_cast<std::size_t>(bf) * fs + igrid];
-        if (sum > Real(0.0)) {
-          v /= sum;
-        }
-        slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
-      }
-      /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
-         conservatively below without multiplying density-valued colours by D_new. */
+      Real v = (D_sum > Real(0.0)) ? (slab[static_cast<std::size_t>(bf) * fs + igrid] / D_sum)
+                                   : sp.small_x;
+      v = enzo::min(Real(1.0), enzo::max(v, sp.small_x));
+      slab[static_cast<std::size_t>(bf) * fs + igrid] = v;
+      sum += v;
     }
+    for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
+      }
+      Real v = slab[static_cast<std::size_t>(bf) * fs + igrid];
+      if (sum > Real(0.0)) {
+        v /= sum;
+      }
+      slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
+    }
+    /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
+       conservatively below without multiplying density-valued colours by D_new. */
   }
-  /* Conservatively update all non-renormalized passive/colour fields (covers
-     MultiSpecies == 0 with NColor > 0 and NoMultiSpeciesButColors == 1). */
-  const int unrenorm_start =
-      (eq.nspecies_renorm > 0 && eq.no_ms_but_colors == 1) ? eq.neq : (eq.neq + eq.nspecies_renorm);
-  if (eq.no_ms_but_colors == 1 && eq.nspecies_renorm > 0) {
-    /* Fields [eq.neq, eq.neq + eq.nspecies_renorm) were already updated above. */
-    for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
-      const int bf = gd.bf_map[f];
-      if (bf < 0) {
-        continue;
-      }
-      slab[static_cast<std::size_t>(bf) * fs + igrid] =
-          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
+  /* Conservatively update all non-renormalized passive/colour fields. */
+  for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
+    const int bf = gd.bf_map[f];
+    if (bf < 0) {
+      continue;
     }
-  } else {
-    for (int f = unrenorm_start; f < eq.ntotal; ++f) {
-      const int bf = gd.bf_map[f];
-      if (bf < 0) {
-        continue;
-      }
-      slab[static_cast<std::size_t>(bf) * fs + igrid] =
-          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
-    }
+    slab[static_cast<std::size_t>(bf) * fs + igrid] =
+        c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
+        omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
+        c2 * du_base[static_cast<std::size_t>(f) * du_stride];
   }
 
   const Real v2 = vx_new * vx_new + vy_new * vy_new + vz_new * vz_new;

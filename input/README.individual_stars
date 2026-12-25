@@ -1,0 +1,70 @@
+Datasets needed to run the individual star routines in Enzo
+
+This *should* all be combined into a single or small number
+of hdf5 files, but for now they are all ascii files
+
+
+parsec_zams.in:
+    PARSEC zero age main sequence (ZAMS) data set containing
+    columns of:
+      stellar mass (Msun)
+      metallicity (fraction)
+      log(luminosity) (solar units)
+      log(T_eff)      (solar units)
+      log(Radius)     (solar units)
+      lifetime        (s)
+      agb-phase       (S)
+
+    agb-phase is the start time of the AGB phase of the star's
+    lifetime (if there is one). If there is no AGB phase, this
+    is equal to the lifetime.
+
+qx_photon_rates.in:
+
+    Ionizing photon rates for HI (q0), HeI (q1), and HeII (q2)
+    ionizing photon as tabulated from the OSTAR2002 model
+    of stellar atmosphere grid. Columns are:
+
+       T_eff    (K)
+       log(g)   (cgs)
+
+       col 3 - 12 photon_flux (1/s/cm^2) for each
+                  metallicity bin
+
+LW_energy_rates.in, IR_energy_rates.in, FUV_energy_rates.in:
+
+    Energy fluxes in certain bands from the OSTAR2002 model.
+    Same columns as the ionizing photon rate files, but
+    units are erg/s/cm^2.
+
+    LW band  : 11.2 - 13.6 eV
+    FUV band :  5.6 - 11.2 eV
+    IR band  : 0.76 - 5.6  eV
+
+IndividualStarYields.h5:
+
+    Consolidated HDF5 stellar yield tables loaded on rank 0 and broadcast
+    across MPI ranks (`/SN`, `/Wind`, `/AGB`, `/PopIII`, and W7 Type Ia SN):
+      - Core-collapse SN & massive-star wind ejecta (`IndividualStarFollowStellarYields = 1`)
+        are proportionally bounded by the star's remaining mass so `M_gas + M_star`
+        is strictly conserved across winds, AGB mass loss, WD transitions, and CCSNe.
+      - White dwarf transitions at `BirthTime + LifeTime` conserve `M_gas + M_star`
+        both when `IndividualStarFollowStellarYields = 1` (retaining post-AGB-yield
+        particle mass) and when `IndividualStarFollowStellarYields = 0` (ejecting
+        `M_star - M_WD_Cummings(M_ZAMS)` to the gas before updating `M_star`).
+      - W7 Type Ia supernovae intentionally deposit the full Chandrasekhar-mass
+        `1.38 Msun` ejecta while deleting the `< 1.38 Msun` white dwarf particle;
+        the `+(1.38 - M_WD) Msun` difference represents mass accreted from an
+        unresolved subgrid binary companion prior to detonation.
+
+Restart Abundance Reset Parameters:
+
+    On checkpoint restart, gas chemical abundances can be reinitialized using:
+      ResetStellarAbundances           = 1
+      StellarYieldsResetElements       = Z C O Fe      # symbols, names, or 0/Z/Metal
+      StellarYieldsResetAtomicNumbers  = 0 6 8 26      # 0 resets total Metallicity
+      StellarYieldsInitialElementFractions = -1 2.4e-3 -1 1.3e-3
+    Passing `0` (or `Z` / `Metal` / `Metallicity`) in the reset list resets total
+    `Metal_Density` alongside selected individual `Z = 1..92` element fields, and
+    negative entries (`-1`) in `StellarYieldsInitialElementFractions` preserve
+    per-element alignment while falling back to scaled solar abundances for those slots.

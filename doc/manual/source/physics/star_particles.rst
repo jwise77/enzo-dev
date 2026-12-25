@@ -676,5 +676,66 @@ particle formation. Middle: Thermal feedback. Thermal energy by Type II
 supernova explosion is injected into the gas cell in which a star cluster
 particle of age less than 120 Myr resides. Right: Magnetic
 feedback. Toroidal magnetic fields are seeded within three finest cells
-from a star cluster particle. 
+from a star particle.
 
+.. _individual_star_particles:
+
+Method 15: Individual Star Particles & Multi-Element Chemical Feedback
+----------------------------------------------------------------------
+*Source: star/IndividualStarMaker.C, star/IndividualStarFeedback.C, star/IndividualStarTables.C, star/StellarYieldTables.C, particles/RankStarChemicalTable.C*
+
+Select this method by setting ``StarParticleCreation = 32768`` (:math:`2^{15}`)
+and ``StarParticleFeedback = 32768``.
+
+Rather than representing an entire Simple Stellar Population (SSP) inside a
+single particle, Method 15 stochastically samples individual stars directly from
+a configurable Initial Mass Function (Salpeter, Chabrier 2003, or Kroupa 2001
+above ``IndividualStarIMFMassFloor``, with optional unresolved low-mass stars
+pooled into passive ``PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED`` particles) and
+switches to Population III individual stars (``PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII``)
+below the `Chiaki et al. (2017) <https://ui.adsabs.harvard.edu/abs/2017MNRAS.471.2240C>`_
+carbon- and iron-dependent dust-cooling threshold when
+``IndividualStarPopIIIFormation = 1``.
+
+Key architectural and physical features include:
+
+* **Zero Dark-Matter Memory Overhead**: ``RankParticleStore`` keeps
+  ``MAX_NUMBER_OF_PARTICLE_ATTRIBUTES = 4`` (birth time, lifetime, metallicity,
+  and ZAMS birth mass in :math:`M_\odot`). Birth chemical abundance tags for all
+  active :math:`Z = 1..92` elements and source channels live in the star-only
+  rank-local SoA sidecar ``RankStarChemicalTable``, serialized at checkpoints to
+  ``<output>.star_abundances`` HDF5 (including ``/DeletedStarAbundances`` for
+  remnant-less pair-instability and Type Ia supernovae).
+* **Stellar Evolution, Atmospheres, & Yields**: Rank 0 loads and broadcasts the
+  PARSEC ZAMS stellar tracks (``parsec_zams.in``), OSTAR2002 multi-band
+  atmospheres (``*_rates.in`` with bounded Planck blackbody fallback), and HDF5
+  yield tables (``IndividualStarYields.h5``: Limongi & Chieffi 2018 CCSN and
+  massive winds, FRUITY AGB yields, and Heger & Woosley 2002/2010 Pop III yields).
+* **Distributed Multi-Rank Feedback**: Continuous AGB / massive-star winds,
+  core-collapse supernovae, white-dwarf formation via the Cummings et al. (2019)
+  MIST IFMR, Ruiter et al. (2011) 4-channel / Maoz et al. (2012) Type Ia
+  supernovae, r-process events, and Pop III pair-instability supernovae deposit
+  mass, momentum, thermal/kinetic energy (preserving fixed magnetic energy
+  :math:`B^2/2` in MHD), H/He ionization species, and all active element tracers
+  across grid and MPI rank boundaries through ``DistributedSphereEngine``.
+* **Mass Conservation & W7 Type Ia Companion Budget**: Stellar wind, AGB,
+  core-collapse SN, Pop III SN/PISN, and white-dwarf transition events strictly
+  conserve :math:`M_{\mathrm{gas}} + M_{\mathrm{star}}` (clamping table ejecta
+  proportionally if needed when pre-SN winds already shed part of the envelope,
+  and ejecting :math:`M_{\mathrm{star}} - M_{\mathrm{WD,Cummings}}(M_{\mathrm{ZAMS}})`
+  at WD formation when ``IndividualStarFollowStellarYields = 0``). By contrast,
+  Type Ia supernovae intentionally inject the full W7 Chandrasekhar-mass
+  :math:`1.38\ M_\odot` ejecta while deleting the :math:`< 1.38\ M_\odot` white
+  dwarf particle; the net :math:`+(1.38 - M_{\mathrm{WD}})\ M_\odot` increment
+  represents mass donated by an implicit unresolved binary companion.
+* **Passive Scalar Advection, Star Formation Scaling, & Restart Resets**:
+  All active ``MultiMetals = 2`` element and nucleosynthetic channel densities
+  are advected as passive mass scalars and scaled proportionally with gas
+  density (:math:`\rho_c \propto \rho`) during spherical star-formation gas
+  removal (``Grid::AddFeedbackSphere`` ``FORMATION`` mode on both CPU and GPU)
+  so local mass fractions :math:`Z_c = \rho_c / \rho` remain invariant. On
+  checkpoint restarts, ``ResetStellarAbundances = 1`` together with
+  ``StellarYieldsResetElements`` or ``StellarYieldsResetAtomicNumbers`` (accepting
+  ``0`` or ``Z`` / ``Metal`` / ``Metallicity`` for total ``Metal_Density`` as well
+  as :math:`Z = 1..92` elements, and preserving ``-1`` scaled-solar sentinels in
+  ``StellarYieldsInitialElementFractions``) reinitializes selected gas tracer fields.

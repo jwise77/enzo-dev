@@ -30,6 +30,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
+#include "EnzoChemicalRegistry.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -41,6 +42,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "star/IndividualStarParams.h"
 
 // Function prototypes
 
@@ -124,6 +126,8 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
                                    TopGridData &MetaData);
 int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData);
+int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData);
 int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                   TopGridData &MetaData);
 int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -256,18 +260,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   }
 
   // Set the number of particle attributes, if left unset
-
-  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
-    if (StarParticleCreation || StarParticleFeedback) {
-      NumberOfParticleAttributes = 3;
-      if (StarMakerTypeIaSNe)
-        NumberOfParticleAttributes++;
-      if (StarMakerTypeIISNeMetalField)
-        NumberOfParticleAttributes++;
-    } else {
-      NumberOfParticleAttributes = 0;
-    }
-  }
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/true);
 
   // Give unset parameters their default values
 
@@ -706,6 +699,10 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
     ret = TestRadiatingStarParticleInitialize(fptr, Outfptr, TopGrid, MetaData, Initialdt);
 #endif /* TRANSFER */
 
+  // 260) Chemical evolution and individual-star feedback test
+  if (ProblemType == 260)
+    ret = ChemicalEvolutionTestInitialize(fptr, Outfptr, TopGrid, MetaData);
+
   if (ret == INT_UNDEFINED) {
     ENZO_VFAIL("Problem Type {} undefined.\n", ProblemType)
   }
@@ -723,8 +720,13 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   int nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
   if (nFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_VFAIL("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields,
-               MAX_NUMBER_OF_BARYON_FIELDS)
+    int ft_tmp[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    const int n_copy =
+        (nFields <= MAX_NUMBER_OF_BARYON_FIELDS) ? nFields : MAX_NUMBER_OF_BARYON_FIELDS;
+    if (nFields <= MAX_NUMBER_OF_BARYON_FIELDS) {
+      TopGrid.GridData->ReturnFieldType(ft_tmp);
+    }
+    enzo::chem::ValidateBaryonFieldCapacity(nFields, ft_tmp, n_copy, "InitializeNew");
   }
 
   PrintMemoryUsage("1st Initialization done");
@@ -831,7 +833,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   // If using StarParticles, set the number to zero
   // (assuming it hasn't already been set)
-  if (NumberOfStarParticles != 0)
+  if (NumberOfStarParticles != 0 && ProblemType != 252 && ProblemType != 260)
     if (StarParticleCreation || StarParticleFeedback)
       NumberOfStarParticles = 0;
 

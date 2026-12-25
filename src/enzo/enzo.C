@@ -65,6 +65,7 @@
 #include "lb/EnzoTopology.h"
 #include "mctp/RankMCTracerStore.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 #ifdef USE_PYTHON
 int InitializePythonInterface(int argc, char **argv);
 int FinalizePythonInterface();
@@ -499,6 +500,10 @@ int MAIN_NAME(int argc, char *argv[]) {
         ENZO_FAIL("Error finalizing Monte Carlo tracer particles on restart.\n");
       }
     }
+    if (restart && enzo::particles::RankStarChemicalTable::instance().read_hdf5_for_restart(
+                       ParameterFile) == FAIL) {
+      ENZO_FAIL("Error reading star_abundances HDF5 archive on restart.\n");
+    }
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
@@ -692,6 +697,7 @@ int MAIN_NAME(int argc, char *argv[]) {
       enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
       enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
                                                                                          &MetaData);
+      enzo::particles::RankStarChemicalTable::instance().reconcile_after_initial_partition();
       if (MCTracerParams.Enabled) {
         if (enzo::mctp::RankMCTracerStore::instance().seed_initial_tracers(LevelArray, MetaData) ==
             FAIL) {

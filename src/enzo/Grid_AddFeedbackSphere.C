@@ -162,9 +162,17 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   MetalNum = enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, cstar->type);
   MetallicityField = (MetalNum >= 0) ? TRUE : FALSE;
 
-  constexpr int ncolor = enzo::subgrid::kNumColourChannels;
-  int MetalNumArray[ncolor] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
-                               MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+  const int LegacyColourFields[enzo::subgrid::kNumColourChannels] = {
+      SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
+      MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+  int ncolor = 0;
+  int MetalNumArray[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  for (int f = 0; f < NumberOfBaryonFields; ++f) {
+    const field_type ft = FieldType[f];
+    if (enzo::chem::is_passive_mass_scalar(ft) && !enzo::chem::is_primordial_species_density(ft)) {
+      MetalNumArray[ncolor++] = f;
+    }
+  }
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
@@ -301,8 +309,12 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
         enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, NormalStar));
     sprm.f_sn_colour = static_cast<std::int16_t>(SNColourNum);
     sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
+    for (int lc = 0; lc < enzo::subgrid::kNumColourChannels; ++lc) {
+      sprm.legacy_colour_fields[lc] = static_cast<std::int16_t>(LegacyColourFields[lc]);
+    }
     for (int nc = 0; nc < ncolor; nc++)
       sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
+    sprm.n_color_fields = static_cast<std::int32_t>(ncolor);
 
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const std::int32_t mod_cnt = enzo::star::ApplyFeedbackSphereDevice(

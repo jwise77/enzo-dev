@@ -31,6 +31,7 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 #include "EnzoScratchPool.h"
+#include "star/IndividualStarParams.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -155,6 +156,8 @@ int grid::SolveRadiativeCooling() {
       fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
       fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
       fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
+      fidx.pe_heating =
+          (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
       fidx.de = ctx.species.De;
       fidx.hi = ctx.species.HI;
       fidx.hii = ctx.species.HII;
@@ -170,6 +173,8 @@ int grid::SolveRadiativeCooling() {
       fidx.metal = (ctx.colours.Metal != -1) ? ctx.colours.Metal : -1;
       fidx.sn_colour = (ctx.colours.SNColour != -1) ? ctx.colours.SNColour : -1;
       fidx.photogamma = addRT ? ctx.rt.gamma : -1;
+      fidx.pe_heating =
+          (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
@@ -279,6 +284,8 @@ int grid::SolveRadiativeCooling() {
       fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
       fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
       fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
+      fidx.pe_heating =
+          (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,

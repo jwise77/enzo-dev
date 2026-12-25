@@ -49,4 +49,60 @@ hid_t openH5File(const char *filename);
 
 nativeTypeId h5Type2NativeType(const hid_t h5type);
 
+#ifdef __cplusplus
+#include <cstddef>
+#include <vector>
+
+namespace enzo::h5 {
+
+inline bool write_dataset_1d(hid_t loc_id, const char *name, hid_t file_type, hid_t mem_type,
+                             hsize_t count, const void *data) noexcept {
+  const hid_t dspace = H5Screate_simple(1, &count, nullptr);
+  if (dspace < 0) {
+    return false;
+  }
+  const hid_t dset =
+      H5Dcreate2(loc_id, name, file_type, dspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  if (dset < 0) {
+    H5Sclose(dspace);
+    return false;
+  }
+  const herr_t st = (count > 0 && data != nullptr)
+                        ? H5Dwrite(dset, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data)
+                        : static_cast<herr_t>(0);
+  H5Dclose(dset);
+  H5Sclose(dspace);
+  return st >= 0;
+}
+
+template <typename T>
+inline bool read_dataset_1d(hid_t loc_id, const char *name, hid_t mem_type, std::vector<T> &out) {
+  if (H5Lexists(loc_id, name, H5P_DEFAULT) <= 0) {
+    return false;
+  }
+  const hid_t dset = H5Dopen2(loc_id, name, H5P_DEFAULT);
+  if (dset < 0) {
+    return false;
+  }
+  const hid_t dspace = H5Dget_space(dset);
+  const hssize_t npts = (dspace >= 0) ? H5Sget_simple_extent_npoints(dspace) : -1;
+  if (dspace >= 0) {
+    H5Sclose(dspace);
+  }
+  if (npts < 0) {
+    H5Dclose(dset);
+    return false;
+  }
+  out.resize(static_cast<std::size_t>(npts));
+  herr_t st = 0;
+  if (npts > 0) {
+    st = H5Dread(dset, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, out.data());
+  }
+  H5Dclose(dset);
+  return st >= 0;
+}
+
+}  // namespace enzo::h5
+#endif  // __cplusplus
+
 #endif

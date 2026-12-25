@@ -89,6 +89,8 @@ struct RTFieldIndices {
   int kdissH2I = 0;
   int kphHM = 0;
   int kdissH2II = 0;
+  int fuvRate = -1;
+  int peHeating = -1;
 };
 
 struct CosmoUnitContext {

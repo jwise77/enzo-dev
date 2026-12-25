@@ -7,7 +7,7 @@
 /    1. Hoisted 1-shot Tier-1 primary thin-proxy overlay (set up once
 /       before `while (GridTime > PhotonTime)` and torn down once at exit):
 /       - Parks `home_proc[g]`'s full 28-field BaryonSlab_ in place (zero
-/         PR 9 level_neighborhood_plans invalidations!).
+/         level_neighborhood_plans invalidations!).
 /       - Packs ONLY active interior `nx * ny * nz` cells over MPI and
 /         unpacks on `primary_proc[g]` into standard ghost-padded
 /         `GridDimension` stride across `K_active` compact RT+chemistry
@@ -63,10 +63,14 @@ namespace enzo::rt {
 // zeroed buffers reduced onto `primary_proc[g]` at the end of `EvolvePhotonsSoADDA`).
 bool IsOverlayLocalTransportGridPtr(const grid *g, int my_proc) noexcept;
 
+inline constexpr std::size_t kMaxTier2SlotCap = 16;
+
 struct Tier2HostReplicaView {
   const enzo::Real *density = nullptr;
   const enzo::Real *fields[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const enzo::Real *de_field = nullptr;
+  const enzo::Real *metal = nullptr;
+  const enzo::Real *sn_colour = nullptr;
   const enzo::Real *temp_h2_shield = nullptr;
   const enzo::Real *temp_compton = nullptr;
   const enzo::Real *temp_h2ii = nullptr;
@@ -76,6 +80,7 @@ struct Tier2HostReplicaView {
   enzo::Real *kdissH2I = nullptr;
   enzo::Real *kphHM = nullptr;
   enzo::Real *kdissH2II = nullptr;
+  enzo::Real *fuv_rate = nullptr;
   enzo::Real *rpres[3] = {nullptr, nullptr, nullptr};
   enzo::Real *ray_segments = nullptr;
   std::uint8_t *ifront_mask = nullptr;
@@ -244,8 +249,8 @@ class RTLoadBalanceOverlay {
     std::size_t shm_meta_offset = 0;
     std::size_t shm_sm_offset = 0;
     int n_abs_fields = 0;
-    std::array<int, 12> abs_field_types{};
-    std::array<std::size_t, 12> shm_abs_offsets{};
+    std::array<int, kMaxTier2SlotCap> abs_field_types{};
+    std::array<std::size_t, kMaxTier2SlotCap> shm_abs_offsets{};
     std::vector<grid *> host_subgrid_marker;
 
     // Rank-private CPU absorber fallback when `MPI_Win_allocate_shared` is unavailable:
@@ -254,7 +259,7 @@ class RTLoadBalanceOverlay {
 
     // Rank-private CPU rate accumulators (`n_acc_fields * grid_size`):
     int n_acc_fields = 0;
-    std::array<int, 12> acc_field_types{};
+    std::array<int, kMaxTier2SlotCap> acc_field_types{};
     std::vector<enzo::Real> host_acc_slab;
     std::vector<std::uint8_t> host_ifront_mask;
 

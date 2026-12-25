@@ -138,8 +138,11 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
      kdissH2I was already populated in parallel on every grid (and returned from any Tier-1
      RTLoadBalanceOverlay primaries on teardown), so skip the redundant second full-hierarchy
      evaluation. Otherwise run the fallback pass in parallel across all local grids. */
-  if (enzo::rt::should_run_restart_optically_thin_lw_fallback(RadiativeTransferOpticallyThinH2,
-                                                              PhotonTime, SavedPhotonTime)) {
+  const bool want_ot_indiv_rt = enzo::rt::IsOpticallyThinFUVActive() ||
+                                (enzo::rt::IsOpticallyThinIRActive() && MultiSpecies > 1);
+  if (enzo::rt::should_run_restart_optically_thin_lw_fallback(
+          (RadiativeTransferOpticallyThinH2 || want_ot_indiv_rt) ? TRUE : FALSE, PhotonTime,
+          SavedPhotonTime)) {
     std::vector<grid *> lw_grids;
     for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
@@ -181,7 +184,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
           ENZO_FAIL("Error in RestartPhotons InitializeTemperatureFieldForH2Shield.\n");
         }
       }
-      if (enzo::target::gpu_active()) {
+      if (want_ot_indiv_rt || enzo::target::gpu_active()) {
         if (!lw_grids.empty()) {
           grid::AddH2DissociationBatch(lw_grids.data(), n_lw, NumberOfSources);
         }

@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -34,6 +35,63 @@ inline bool sparse_nbx_enabled() noexcept {
 }
 
 #ifdef USE_MPI
+namespace detail {
+
+inline int &nbx_epoch_keyval() noexcept {
+  static int kv = MPI_KEYVAL_INVALID;
+  return kv;
+}
+
+inline void cleanup_nbx_world_epoch_attr() noexcept {
+  int &kv = nbx_epoch_keyval();
+  if (kv == MPI_KEYVAL_INVALID) {
+    return;
+  }
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (!finalized) {
+    MPI_Comm_delete_attr(MPI_COMM_WORLD, kv);
+    MPI_Comm_free_keyval(&kv);
+  }
+  kv = MPI_KEYVAL_INVALID;
+}
+
+// Rotates per-(comm, base_tag) NBX tags across 4 disjoint windows of stride 4096
+// (staying strictly below the MPI-mandated minimum MPI_TAG_UB >= 32767) so a fast
+// rank completing epoch e's non-blocking MPI_Ibarrier and entering epoch e+1 can
+// never have its epoch-(e+1) MPI_Issend matched by a slower rank's final
+// MPI_Improbe poll in epoch e.
+inline int next_nbx_epoch_tag(MPI_Comm comm, int base_tag) {
+  using TagEpochMap = std::unordered_map<int, std::uint32_t>;
+  int &kv = nbx_epoch_keyval();
+  if (kv == MPI_KEYVAL_INVALID) {
+    auto delete_fn = [](MPI_Comm, int, void *attr_val, void *) -> int {
+      delete static_cast<TagEpochMap *>(attr_val);
+      return MPI_SUCCESS;
+    };
+    MPI_Comm_create_keyval(MPI_COMM_NULL_COPY_FN, +delete_fn, &kv, nullptr);
+    register_finalize_callback(&cleanup_nbx_world_epoch_attr);
+  }
+  void *attr_ptr = nullptr;
+  int flag = 0;
+  MPI_Comm_get_attr(comm, kv, &attr_ptr, &flag);
+  TagEpochMap *epoch_map = nullptr;
+  if (!flag || attr_ptr == nullptr) {
+    epoch_map = new TagEpochMap();
+    MPI_Comm_set_attr(comm, kv, epoch_map);
+  } else {
+    epoch_map = static_cast<TagEpochMap *>(attr_ptr);
+  }
+  const std::uint32_t ep = (*epoch_map)[base_tag]++;
+  constexpr int kEpochTagStride = 4096;
+  if (base_tag >= 0 && base_tag < kEpochTagStride) {
+    return base_tag + static_cast<int>(ep & 3U) * kEpochTagStride;
+  }
+  return base_tag;
+}
+
+}  // namespace detail
+
 // Exchanges sparse per-peer vectors of trivially-copyable T.
 // on_receive_chunk(int src_rank, const T *data, std::size_t count) is called
 // for each arrived message chunk.
@@ -48,6 +106,7 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
   if (size <= 1) {
     return;
   }
+  tag = detail::next_nbx_epoch_tag(comm, tag);
 
   const MPI_Datatype dtype = contiguous_type<T>();
   const std::size_t eff_limit = (chunk_limit > 0) ? chunk_limit : kLargeChunkLimit;

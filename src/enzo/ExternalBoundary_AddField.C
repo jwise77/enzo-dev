@@ -20,6 +20,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoChemicalRegistry.h"
 #include "Grid.h"
 
 // This routine reads the external boundary from the provided file pointer
@@ -40,7 +41,8 @@ int ExternalBoundary::AddField(int FieldType) {
 #endif
 
   if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_FAIL("ExternalBoundary::AddField: MAX_NUMBER_OF_BARYON_FIELDS exceeded.");
+    enzo::chem::ValidateBaryonFieldCapacity(NumberOfBaryonFields + 1, BoundaryFieldType,
+                                            NumberOfBaryonFields, "ExternalBoundary::AddField");
   }
 
   ifield = NumberOfBaryonFields;

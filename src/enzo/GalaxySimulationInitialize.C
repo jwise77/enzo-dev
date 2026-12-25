@@ -38,6 +38,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoChemicalRegistry.h"
 
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, double floats[]);
@@ -136,6 +137,10 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   GalaxySimulationCR = .01;
 
   /* read input from file */
+  double pending_disk_z_solar = -1.0;
+  double pending_halo_z_solar = -1.0;
+  bool has_pending_disk_z = false;
+  bool has_pending_halo_z = false;
   char *filename_holder = new char[MAX_LINE_LENGTH];
   filename_holder[0] = 0;
 
@@ -202,6 +207,26 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                             GalaxySimulationGasHaloRotationIndex);
     ret += enzo::read_param(line, "GalaxySimulationDiskMetallicityEnhancementFactor",
                             GalaxySimulationDiskMetallicityEnhancementFactor);
+    if (enzo::chem::ParseFractionListParam(line, "GalaxySimulationInitialSpeciesFractionsDisk",
+                                           enzo::chem::GlobalConfig().galaxy_disk_fractions)) {
+      ret++;
+    }
+    if (enzo::chem::ParseFractionListParam(line, "GalaxySimulationInitialSpeciesFractionsHalo",
+                                           enzo::chem::GlobalConfig().galaxy_halo_fractions)) {
+      ret++;
+    }
+    double disk_z_solar = -1.0;
+    if (enzo::read_param(line, "GalaxySimulationInitialDiskMetallicity", disk_z_solar) == 1) {
+      ret++;
+      pending_disk_z_solar = disk_z_solar;
+      has_pending_disk_z = true;
+    }
+    double halo_z_solar = -1.0;
+    if (enzo::read_param(line, "GalaxySimulationInitialHaloMetallicity", halo_z_solar) == 1) {
+      ret++;
+      pending_halo_z_solar = halo_z_solar;
+      has_pending_halo_z = true;
+    }
     ret += enzo::read_param(line, "GalaxySimulationInflowTime", GalaxySimulationInflowTime);
     ret += enzo::read_param(line, "GalaxySimulationInflowDensity", GalaxySimulationInflowDensity);
     ret += enzo::read_param_array(line, "GalaxySimulationAngularMomentum",
@@ -214,6 +239,19 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   }  // end input from parameter file
+
+  if (has_pending_halo_z && pending_halo_z_solar >= 0.0) {
+    GalaxySimulationGasHaloMetallicity = pending_halo_z_solar;
+  }
+  if (has_pending_disk_z && pending_disk_z_solar >= 0.0) {
+    if (!(GalaxySimulationGasHaloMetallicity > 0.0)) {
+      ENZO_FAIL(
+          "GalaxySimulationInitialize: GalaxySimulationInitialDiskMetallicity requires a positive "
+          "GalaxySimulationGasHaloMetallicity / GalaxySimulationInitialHaloMetallicity.\n");
+    }
+    GalaxySimulationDiskMetallicityEnhancementFactor =
+        pending_disk_z_solar / GalaxySimulationGasHaloMetallicity;
+  }
 
   // If using DiskGravity, make two GalaxySimulation parameters consistent
   if (DiskGravity > 0 && DiskGravityDarkMatterUseNFW) {
@@ -250,6 +288,10 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     for (i = 0; i < MAX_DIMENSION; i++)
       DiskGravityAngularMomentum[i] = GalaxySimulationAngularMomentum[i];
   }  // end DiskGravity if
+
+  if (enzo::chem::GlobalConfig().has_any_baryon_chemical_fields(MultiMetals)) {
+    GalaxySimulationUseMetallicityField = TRUE;
+  }
 
   /* set up grid */
 
@@ -455,6 +497,17 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     WriteListOfFloats(Outfptr, MetaData.TopGridRank, GalaxySimulationDiskPosition);
     enzo::print(Outfptr, "GalaxySimulationAngularMomentum = ");
     WriteListOfFloats(Outfptr, MetaData.TopGridRank, GalaxySimulationAngularMomentum);
+    const auto &gcfg = enzo::chem::GlobalConfig();
+    if (!gcfg.galaxy_disk_fractions.empty()) {
+      enzo::write_param_array(Outfptr, "GalaxySimulationInitialSpeciesFractionsDisk",
+                              gcfg.galaxy_disk_fractions.data(),
+                              static_cast<int>(gcfg.galaxy_disk_fractions.size()));
+    }
+    if (!gcfg.galaxy_halo_fractions.empty()) {
+      enzo::write_param_array(Outfptr, "GalaxySimulationInitialSpeciesFractionsHalo",
+                              gcfg.galaxy_halo_fractions.data(),
+                              static_cast<int>(gcfg.galaxy_halo_fractions.size()));
+    }
   }
 
 #ifdef USE_MPI

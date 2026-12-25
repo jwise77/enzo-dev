@@ -33,6 +33,7 @@
 #include "cooling/RateCoolKernels.h"
 #include "global_data.h"
 #include "macros_and_parameters.h"
+#include "star/IndividualStarParams.h"
 #include "typedefs.h"
 
 namespace enzo::cooling {
@@ -401,11 +402,26 @@ struct RcCellRTInput {
   bool skip = false;
 };
 
+inline double rc_load_pe_edot(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
+                              const RateCoolParams &p, std::size_t cell) noexcept {
+  if (fidx.pe_heating < 0) {
+    return 0.0;
+  }
+  const Real pe_raw = rc_load_field(bslab, fstride, fidx.pe_heating, cell);
+  return (pe_raw > Real(0.0)) ? (static_cast<double>(pe_raw) * static_cast<double>(p.inv_a3)) : 0.0;
+}
+
 inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
                                       const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                       std::size_t cell, bool with_heating) noexcept {
   RcCellRTInput rt{};
   if (p.iradtrans != 1) {
+    if (p.ispecies > 1 && fidx.kdissH2I >= 0) {
+      rt.kdissH2I = rc_load_field(bslab, fstride, fidx.kdissH2I, cell);
+    }
+    if (with_heating) {
+      rt.edot_he = rc_load_pe_edot(bslab, fstride, fidx, p, cell);
+    }
     return rt;
   }
   rt.kphHI = (fidx.kphHI >= 0) ? rc_load_field(bslab, fstride, fidx.kphHI, cell) : Real(0.0);
@@ -425,20 +441,23 @@ inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
     rt.kdissH2I = rc_load_field(bslab, fstride, fidx.kdissH2I, cell);
   }
   if (with_heating) {
-    const Real photogamma_raw =
-        (fidx.photogamma >= 0) ? rc_load_field(bslab, fstride, fidx.photogamma, cell) : Real(0.0);
-    const Real hi_0 =
-        (p.ispecies >= 1) ? (rc_load_field(bslab, fstride, fidx.hi, cell) * p.inv_a3) : Real(0.0);
-    const Real hei_0 = (p.irt_honly == 0 && p.ispecies >= 1)
-                           ? (rc_load_field(bslab, fstride, fidx.hei, cell) * p.inv_a3)
-                           : Real(0.0);
-    const Real heii_0 = (p.irt_honly == 0 && p.ispecies >= 1)
-                            ? (rc_load_field(bslab, fstride, fidx.heii, cell) * p.inv_a3)
-                            : Real(0.0);
-    const RTPhotoHeatSplit split = rc_split_rt_photoheating(p, photogamma_raw, hi_0, rt.kphHI,
-                                                            hei_0, rt.kphHeI, heii_0, rt.kphHeII);
-    rt.photogamma_hi = split.photogamma_hi;
-    rt.edot_he = split.edot_he;
+    if (p.ipiht != 0) {
+      const Real photogamma_raw =
+          (fidx.photogamma >= 0) ? rc_load_field(bslab, fstride, fidx.photogamma, cell) : Real(0.0);
+      const Real hi_0 =
+          (p.ispecies >= 1) ? (rc_load_field(bslab, fstride, fidx.hi, cell) * p.inv_a3) : Real(0.0);
+      const Real hei_0 = (p.irt_honly == 0 && p.ispecies >= 1)
+                             ? (rc_load_field(bslab, fstride, fidx.hei, cell) * p.inv_a3)
+                             : Real(0.0);
+      const Real heii_0 = (p.irt_honly == 0 && p.ispecies >= 1)
+                              ? (rc_load_field(bslab, fstride, fidx.heii, cell) * p.inv_a3)
+                              : Real(0.0);
+      const RTPhotoHeatSplit split = rc_split_rt_photoheating(p, photogamma_raw, hi_0, rt.kphHI,
+                                                              hei_0, rt.kphHeI, heii_0, rt.kphHeII);
+      rt.photogamma_hi = split.photogamma_hi;
+      rt.edot_he = split.edot_he;
+    }
+    rt.edot_he += rc_load_pe_edot(bslab, fstride, fidx, p, cell);
   }
   return rt;
 }
@@ -505,12 +524,13 @@ inline bool rc_run_multi_cool_cell(const RateCoolTableView &tv, const RateCoolPa
   const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
                                 ? rc_load_field(bslab, fstride, fidx.photogamma, st.cell)
                                 : Real(0.0);
+  const double edot_pe = rc_load_pe_edot(bslab, fstride, fidx, p, st.cell);
   if (load_initial) {
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, false, st);
   }
   const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
   const bool conv =
-      rc_advance_multi_cool_cell(tv, p, st, ke_spec, photogamma_v, iter_start, iter_end);
+      rc_advance_multi_cool_cell(tv, p, st, ke_spec, photogamma_v, edot_pe, iter_start, iter_end);
   if (conv || iter_end >= kMaxSubcycleIters) {
     rc_store_energy_only(bslab, fstride, fidx, p, st);
   }
@@ -525,7 +545,8 @@ inline bool rc_run_solve_cool_cell(const RateCoolTableView &tv, const RateCoolPa
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, false, st);
   }
   const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
-  const bool conv = rc_advance_solve_cool_cell(tv, p, st, ke_spec, iter_start, iter_end);
+  const Real edot_pe = static_cast<Real>(rc_load_pe_edot(bslab, fstride, fidx, p, st.cell));
+  const bool conv = rc_advance_solve_cool_cell(tv, p, st, ke_spec, edot_pe, iter_start, iter_end);
   if (conv || iter_end >= kMaxSubcycleIters) {
     rc_store_energy_only(bslab, fstride, fidx, p, st);
   }
@@ -1060,9 +1081,10 @@ inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const Rate
   const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
                                 ? rc_load_field(bslab, fstride, fidx.photogamma, cell)
                                 : Real(0.0);
+  const double edot_pe = rc_load_pe_edot(bslab, fstride, fidx, p, cell);
   const CoolStepOut co = rc_eval_cool_multi_cell(
       tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-      st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, Real(0.0), 1);
+      st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_pe, Real(0.0), 1);
   const Real energy = enzo::max(co.p2d / (p.gamma - Real(1.0)), p.tiny_val);
   if (cool_only == 1) {
     out_ct[cell] =
@@ -1325,7 +1347,8 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.use_mhd = use_mhd;
   p.ih2co = CoolData.ih2co;
   p.ipiht = CoolData.ipiht;
-  p.igammah = PhotoelectricHeating;
+  p.igammah =
+      (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? 0 : PhotoelectricHeating;
   p.iradtype = RadiationFieldType;
   p.iradshield = RadiationData.RadiationShield;
   p.iradtrans = add_rt;

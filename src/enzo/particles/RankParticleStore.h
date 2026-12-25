@@ -44,6 +44,7 @@ enum class ParticleDeletionReason : std::uint8_t {
   kSmartStarDeath = 6,
   kParticleSplitParent = 7,
   kExplicitRemoval = 8,
+  kTypeIaSN = 9,
 };
 
 struct DeletedParticleRecordPOD {

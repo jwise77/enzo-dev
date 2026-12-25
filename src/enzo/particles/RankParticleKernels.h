@@ -11,7 +11,9 @@
 /      3. InterpolateRankParticleAccelerationsLevel (store-backed CIC gather)
 /      4. DepositRankParticleFlaggingLevel (Method 4 + Method 8 + 1-bit GPU
 /                                           PMFF cache + SparseExchangeNBX)
-/      5. ComputeRankParticleCflTimestepLevel (unpadded particle CFL min)
+/      5. ExchangeAndDepositRefinementZones (shared distributed AMR refinement
+/                                            zone NBX + CPU/GPU bitmask stamp)
+/      6. ComputeRankParticleCflTimestepLevel (unpadded particle CFL min)
 /
 ************************************************************************/
 
@@ -19,7 +21,10 @@
 #define ENZO_PARTICLES_RANK_PARTICLE_KERNELS_H_
 
 #include <cstdint>
+#include <vector>
 
+#include "EnzoMpiTags.h"
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
 class grid;
@@ -27,6 +32,21 @@ struct HierarchyEntry;
 struct LevelHierarchyEntry;
 
 namespace enzo::particles {
+
+ENZO_BEGIN_DECLARE_TARGET
+enum class RefinementZoneShape : std::uint8_t {
+  kBoxLinf = 0,   // Active-interior cubic zone: max_d |c_d - p_d| <= radius
+  kSphereL2 = 1,  // Full-grid spherical zone: sum_d |c_d - p_d|^2 <= (radius + dx)^2
+};
+
+struct RefinementZonePOD {
+  Coord pos[3];
+  Coord radius;
+  std::uint8_t shape;
+  std::uint8_t include_ghost_reach;
+  std::uint8_t pad[2];
+};
+ENZO_END_DECLARE_TARGET
 
 bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level);
 
@@ -41,6 +61,18 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
 
 bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int level,
                                       int ParticleMassMethod, int MustRefineMethod, bool AllLocal);
+
+int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZonePOD &zone,
+                                       int ParticleMassMethod = INT_UNDEFINED,
+                                       int MustRefineMethod = INT_UNDEFINED, bool additive = false,
+                                       bool allocate_pmff_if_missing = true);
+
+int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int level,
+                                      const std::vector<RefinementZonePOD> &local_zones,
+                                      int nbx_tag = enzo::mpi::Tag::kDepositPmFlagNbx,
+                                      int ParticleMassMethod = INT_UNDEFINED,
+                                      int MustRefineMethod = INT_UNDEFINED, bool additive = false,
+                                      bool allocate_pmff_if_missing = true);
 
 bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                          FLOAT a_exp, Real &out_dt_particles);

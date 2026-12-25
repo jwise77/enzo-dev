@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoChemicalRegistry.h"
 
 int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
                                 Real UniformInternalEnergy, Real UniformVelocity[],
@@ -199,7 +200,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
       if (StarMakerTypeIISNeMetalField)
         BaryonField[MetalIINum][i] = 0.0;
 
-      if (TestProblemData.MultiMetals) {
+      if (TestProblemData.MultiMetals == 1) {
         BaryonField[ExtraField[0]][i] = TestProblemData.MultiMetalsField1_Fraction * UniformDensity;
         BaryonField[ExtraField[1]][i] = TestProblemData.MultiMetalsField2_Fraction * UniformDensity;
       }
@@ -266,6 +267,8 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
     }  // if(TestProblemData.GloverChemistryModel)
 
   }  // for (i = 0; i < size; i++)
+
+  enzo::chem::InitializeGridChemicalTracerFields(*this);
 
   if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
     for (field = 0; field < 3; field++)

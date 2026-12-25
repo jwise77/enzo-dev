@@ -44,6 +44,7 @@
 #include "error.h"
 #include "CommunicationUtilities.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoChemicalRegistry.h"
 #include "EnzoTableBroadcast.h"
 #include "InitsReadFile.h"
 
@@ -627,7 +628,7 @@ int grid::CosmologySimulationInitializeGridImpl(
             BaryonField[MetalIaNum][i] =
                 CosmologySimulationInitialFractionMetalIa * BaryonField[0][i];
 
-        if (MultiMetals) {
+        if (MultiMetals == 1 && ExtraField[0] > 0 && ExtraField[1] > 0) {
           for (i = 0; i < size; i++) {
             BaryonField[ExtraField[0]][i] =
                 CosmologySimulationInitialFractionMetal * BaryonField[0][i];
@@ -640,6 +641,9 @@ int grid::CosmologySimulationInitializeGridImpl(
           for (i = 0; i < size; i++)
             BaryonField[ForbidNum][i] = 0.0;
         }
+      }
+      if (ReadData) {
+        enzo::chem::InitializeGridChemicalTracerFields(*this);
       }
 
 #ifdef EMISSIVITY

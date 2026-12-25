@@ -25,8 +25,7 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 #include "StarTypeDescriptors.h"
-
-int search_lower_bound(Real *arr, Real value, int low, int high, int total);
+#include "star/PopIIINSMPhysics.h"
 
 void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SNe_dt,
                                        double &EjectaDensity, double &EjectaThermalEnergy,
@@ -39,22 +38,8 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
   const Real WhalenTemperature = 20000;  // K
   const Real WhalenDensity = 1;          // cm^-3
 
-  // From Nomoto et al. (2006)
-  const Real HypernovaMetals[] = {3.36, 3.53, 5.48, 7.03, 8.59};      // SolarMass
-  const Real HypernovaEnergy[] = {10, 10, 20, 25, 30};                // 1e51 erg
-  const Real CoreCollapseMetals[] = {3.63, 4.41, 6.71, 8.95, 11.19};  // SolarMass
-  const Real CoreCollapseEnergy[] = {1, 1, 1, 1, 1};                  // 1e51 erg
-
-  const Real SNExplosionMass[] = {19.99, 25, 30, 35, 40.01};  // SolarMass
-  const Real *SNExplosionMetals =
-      (PopIIIUseHypernova == TRUE) ? HypernovaMetals : CoreCollapseMetals;
-  const Real *SNExplosionEnergy =
-      (PopIIIUseHypernova == TRUE) ? HypernovaEnergy : CoreCollapseEnergy;
-
   Real StarLevelCellWidth, tdyn, frac;
-  double EjectaVolume = 0.0, SNEnergy = 0.0, HeliumCoreMass = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
-
-  int bin;
+  double EjectaVolume = 0.0, SNEnergy = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
   Real mdot;
 
   SphereCheck = true;
@@ -71,30 +56,16 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
       EjectaVolume = 4.0 / 3.0 * pi * pow(Radius * LengthUnits, 3);
       EjectaDensity = Mass * SolarMass / EjectaVolume / DensityUnits;
 
-      // pair-instability SNe
-      if (enzo::star::IsPISNMass(this->Mass)) {
-        HeliumCoreMass = enzo::star::ComputePISNHeliumCoreMass(Mass);
-        SNEnergy = enzo::star::ComputePISNEnergyErgs(Mass);
-        EjectaMetalDensity = HeliumCoreMass * SolarMass / EjectaVolume / DensityUnits;
-      }
-
-      // Type II SNe
-      else if (enzo::star::IsTypeIIMass(this->Mass)) {
-        if (this->Mass < 20.0) {  // Normal Type II
-          SNEnergy = 1e51;
-          MetalMass = 0.1077 + 0.3383 * (this->Mass - 11.0);  // Fit to Nomoto+06
-        } else {  // Hypernova (should we add the "failed" SNe?)
-          bin = search_lower_bound((Real *)SNExplosionMass, this->Mass, 0, 5, 5);
-          bin = enzo::min(enzo::max(bin, int(0)), int(3));
-          frac = enzo::min(enzo::max((this->Mass - SNExplosionMass[bin]) /
-                                         (SNExplosionMass[bin + 1] - SNExplosionMass[bin]),
-                                     Real(0)),
-                           Real(1));
-          SNEnergy = 1e51 * (SNExplosionEnergy[bin] +
-                             frac * (SNExplosionEnergy[bin + 1] - SNExplosionEnergy[bin]));
-          MetalMass = (SNExplosionMetals[bin] +
-                       frac * (SNExplosionMetals[bin + 1] - SNExplosionMetals[bin]));
-        }
+      {
+        double ejecta_msun_unused = 0.0;
+        double remnant_msun_unused = 0.0;
+        auto rem_kind_unused = enzo::star::PopIIIRemnantKind::kNone;
+        bool is_pisn_unused = false;
+        enzo::star::ComputeClassicPopIIISNAnalytic(
+            static_cast<double>(this->Mass), PopIIIUseHypernova == TRUE,
+            /*subtract_remnant_mass=*/false, SNEnergy, MetalMass, ejecta_msun_unused,
+            remnant_msun_unused, rem_kind_unused, is_pisn_unused,
+            enzo::star::GlobalPopIIINSMParams());
         EjectaMetalDensity = MetalMass * SolarMass / EjectaVolume / DensityUnits;
       }
       EjectaThermalEnergy = SNEnergy / (Mass * SolarMass) / VelocityUnits / VelocityUnits;

@@ -485,7 +485,9 @@ int main(int argc, char **argv) {
       sp.f_metal = 15;
       sp.f_mbh_col = 16;
       sp.f_color_forbid = 17;
+      sp.legacy_colour_fields[1] = 15;
       sp.color_fields[0] = 15;
+      sp.n_color_fields = 1;
 
       const std::int32_t m_cpu =
           enzo::star::ApplyFeedbackSphereDevice(h_cpu.data(), fstride, sp, false);
@@ -570,8 +572,11 @@ int main(int argc, char **argv) {
       sp.f_heiii = 14;
       sp.f_metal = 15;
       sp.f_sn_colour = 18;
+      sp.legacy_colour_fields[0] = 18;
+      sp.legacy_colour_fields[1] = 15;
       sp.color_fields[0] = 18;
       sp.color_fields[1] = 15;
+      sp.n_color_fields = 2;
 
       const std::int32_t m_cpu =
           enzo::star::ApplyFeedbackSphereDevice(h_cpu.data(), fstride, sp, false);

@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 
@@ -222,12 +223,84 @@ inline Real particle_cfl_cell_dt(Real vx, Real vy, Real vz, int ndim, Real dc0, 
   return v;
 }
 
+struct ZoneStampGridDescPOD {
+  std::uint32_t *d_bits;
+  Coord origin_left[3];
+  Coord dx[3];
+  Coord dom_w[3];
+  int dims[3];
+  int start_idx[3];
+  int end_idx[3];
+  int gsize;
+  int nwords;
+  int ndim;
+  int zone_beg;
+  int zone_end;
+  std::uint8_t per[3];
+  std::uint8_t valid;
+};
+
+inline Coord min_image_abs_dist_dev(Coord c, Coord p, Coord dom_w, bool periodic) noexcept {
+  Coord d = (c >= p) ? (c - p) : (p - c);
+  if (periodic && dom_w - d < d) {
+    d = dom_w - d;
+  }
+  return d;
+}
+
+inline bool cell_matches_refinement_zone_dev(int cell_idx, const ZoneStampGridDescPOD &gd,
+                                             const RefinementZonePOD &z) noexcept {
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const int plane = d0 * d1;
+  const int k = (gd.ndim > 2) ? (cell_idx / plane) : 0;
+  const int rem = (gd.ndim > 2) ? (cell_idx - k * plane) : cell_idx;
+  const int j = (gd.ndim > 1) ? (rem / d0) : 0;
+  const int i = (gd.ndim > 1) ? (rem - j * d0) : rem;
+
+  const bool is_sphere = (z.shape == static_cast<std::uint8_t>(RefinementZoneShape::kSphereL2));
+  if (!is_sphere) {
+    if (i < gd.start_idx[0] || i > gd.end_idx[0]) {
+      return false;
+    }
+    if (gd.ndim > 1 && (j < gd.start_idx[1] || j > gd.end_idx[1])) {
+      return false;
+    }
+    if (gd.ndim > 2 && (k < gd.start_idx[2] || k > gd.end_idx[2])) {
+      return false;
+    }
+  }
+
+  const int idx_arr[3] = {i, j, k};
+  if (is_sphere) {
+    const Coord r_eff = z.radius + gd.dx[0];
+    const Coord rad2 = r_eff * r_eff;
+    Coord dist2 = Coord(0);
+    for (int d = 0; d < gd.ndim; ++d) {
+      const Coord c = gd.origin_left[d] + (static_cast<Coord>(idx_arr[d]) + Coord(0.5)) * gd.dx[d];
+      const Coord ad = min_image_abs_dist_dev(c, z.pos[d], gd.dom_w[d], gd.per[d] != 0U);
+      dist2 += ad * ad;
+    }
+    return dist2 <= rad2;
+  }
+
+  for (int d = 0; d < gd.ndim; ++d) {
+    const Coord c = gd.origin_left[d] + (static_cast<Coord>(idx_arr[d]) + Coord(0.5)) * gd.dx[d];
+    const Coord ad = min_image_abs_dist_dev(c, z.pos[d], gd.dom_w[d], gd.per[d] != 0U);
+    if (ad > z.radius) {
+      return false;
+    }
+  }
+  return true;
+}
+
 ENZO_END_DECLARE_TARGET
 
 // 1-bit-per-cell GPU ParticleMassFlaggingField level cache consumed by FindSubgridsLevelDevice.
 struct RankDevicePMFFCache {
   bool valid = false;
   int level = -1;
+  std::size_t used_words = 0;
   std::vector<grid *> grids;
   std::vector<std::int64_t> word_offs;
   enzo::staging::PersistentDeviceBuffer bits_buf;
@@ -236,6 +309,7 @@ struct RankDevicePMFFCache {
     bits_buf.release();
     valid = false;
     level = -1;
+    used_words = 0;
     grids.clear();
     word_offs.clear();
   }
@@ -1754,6 +1828,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
     if (!any_grid_hit) {
       cache.bits_buf.release();
+      cache.used_words = 0;
+    } else {
+      cache.used_words = total_bit_words;
     }
     cache.valid = true;
     return true;
@@ -2168,6 +2245,399 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
 #endif
 
   return true;
+}
+
+namespace {
+
+Real ResolveMustRefineFlagMass(int level, int ParticleMassMethod, int MustRefineMethod) noexcept {
+  int ref_method = (ParticleMassMethod != INT_UNDEFINED && ParticleMassMethod >= 0)
+                       ? ParticleMassMethod
+                       : MustRefineMethod;
+  if (ref_method < 0 || ref_method >= MAX_FLAGGING_METHODS) {
+    ref_method = 0;
+    for (int m = 0; m < MAX_FLAGGING_METHODS; ++m) {
+      if (CellFlaggingMethod[m] == 4) {
+        ref_method = m;
+        break;
+      }
+    }
+  }
+  Real base_min_mass = MinimumMassForRefinement[ref_method];
+  if (!(base_min_mass > Real(0))) {
+    base_min_mass = Real(1.0);
+  }
+  return (ProblemType == 28)
+             ? Real(0)
+             : (Real(1.001) * base_min_mass *
+                enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ref_method]));
+}
+
+void QueryDomainPeriodicity(int ndim, Coord dom_w[3], bool per[3]) noexcept {
+  for (int d = 0; d < 3; ++d) {
+    dom_w[d] = Coord(1);
+    per[d] = false;
+  }
+  for (int d = 0; d < ndim && d < 3; ++d) {
+    dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+    per[d] =
+        (DomainRightEdge[d] > DomainLeftEdge[d]) &&
+        (DomainLeftBoundaryCondition[d] == periodic || DomainRightBoundaryCondition[d] == periodic);
+  }
+}
+
+void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
+                                               const HierarchyAABBIndex &aabb, int level,
+                                               const std::vector<RefinementZonePOD> &rank_zones) {
+  const int nloc = static_cast<int>(cache.grids.size());
+  if (nloc <= 0 || rank_zones.empty()) {
+    return;
+  }
+  const auto &lvl_leaves = aabb.level_leaves(level);
+  if (lvl_leaves.empty()) {
+    return;
+  }
+
+  std::unordered_map<const grid *, int> grid_to_gi;
+  grid_to_gi.reserve(static_cast<std::size_t>(nloc));
+  for (int gi = 0; gi < nloc; ++gi) {
+    grid_to_gi.emplace(cache.grids[static_cast<std::size_t>(gi)], gi);
+  }
+
+  std::vector<std::vector<RefinementZonePOD>> per_grid_zones(static_cast<std::size_t>(nloc));
+  std::vector<int> hit_leaves;
+  for (const RefinementZonePOD &z : rank_zones) {
+    if (!(z.radius > Coord(0))) {
+      continue;
+    }
+    aabb.query_overlapping_grids(level, z.pos, z.radius, z.include_ghost_reach != 0U, hit_leaves);
+    for (int li : hit_leaves) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+      if (lf.owner_proc != MyProcessorNumber || lf.grid_ptr == nullptr) {
+        continue;
+      }
+      const auto it = grid_to_gi.find(lf.grid_ptr);
+      if (it != grid_to_gi.end()) {
+        per_grid_zones[static_cast<std::size_t>(it->second)].push_back(z);
+      }
+    }
+  }
+
+  std::vector<int> hit_gis;
+  std::size_t extra_words = 0;
+  for (int gi = 0; gi < nloc; ++gi) {
+    if (per_grid_zones[static_cast<std::size_t>(gi)].empty()) {
+      continue;
+    }
+    hit_gis.push_back(gi);
+    if (cache.word_offs[static_cast<std::size_t>(gi)] < 0) {
+      grid *g = cache.grids[static_cast<std::size_t>(gi)];
+      const int gsize = g->GetGridDimension(0) * g->GetGridDimension(1) * g->GetGridDimension(2);
+      extra_words += static_cast<std::size_t>((gsize + 31) >> 5);
+    }
+  }
+  if (hit_gis.empty()) {
+    return;
+  }
+
+  if (extra_words > 0) {
+    const std::size_t old_words = cache.used_words;
+    const std::size_t new_words = old_words + extra_words;
+    const std::size_t old_bytes = old_words * sizeof(std::uint32_t);
+    const std::size_t new_bytes = new_words * sizeof(std::uint32_t);
+    if (old_bytes > 0 && !cache.bits_buf.empty() &&
+        enzo::staging::align128(new_bytes) > cache.bits_buf.capacity()) {
+      void *tmp = enzo::device_pool::alloc_device_slab(old_bytes);
+      enzo::device_pool::memcpy_d2d(tmp, cache.bits_buf.raw(), old_bytes);
+      cache.bits_buf.ensure_bytes(new_bytes);
+      enzo::device_pool::memcpy_d2d(cache.bits_buf.raw(), tmp, old_bytes);
+      enzo::device_pool::free_device_slab(tmp, old_bytes);
+    } else {
+      cache.bits_buf.ensure_bytes(new_bytes);
+    }
+    enzo::device_pool::zero_device_slab(cache.bits_buf.as<std::uint32_t>() + old_words,
+                                        extra_words * sizeof(std::uint32_t));
+    std::size_t cursor = old_words;
+    for (int gi : hit_gis) {
+      if (cache.word_offs[static_cast<std::size_t>(gi)] < 0) {
+        grid *g = cache.grids[static_cast<std::size_t>(gi)];
+        const int gsize = g->GetGridDimension(0) * g->GetGridDimension(1) * g->GetGridDimension(2);
+        cache.word_offs[static_cast<std::size_t>(gi)] = static_cast<std::int64_t>(cursor);
+        cursor += static_cast<std::size_t>((gsize + 31) >> 5);
+      }
+    }
+    cache.used_words = new_words;
+  }
+
+  Coord dom_w[3] = {};
+  bool per[3] = {};
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  QueryDomainPeriodicity(ndim, dom_w, per);
+
+  std::uint32_t *d_bits_base = cache.bits_buf.as<std::uint32_t>();
+  std::vector<ZoneStampGridDescPOD> h_descs;
+  std::vector<RefinementZonePOD> h_flat_zones;
+  std::vector<enzo::batch::BatchTile> h_wtiles;
+  h_descs.reserve(hit_gis.size());
+
+  for (std::size_t hi = 0; hi < hit_gis.size(); ++hi) {
+    const int gi = hit_gis[hi];
+    grid *g = cache.grids[static_cast<std::size_t>(gi)];
+    const auto &zlist = per_grid_zones[static_cast<std::size_t>(gi)];
+
+    ZoneStampGridDescPOD gd{};
+    gd.d_bits = d_bits_base + cache.word_offs[static_cast<std::size_t>(gi)];
+    gd.ndim = std::clamp(g->GetGridRank(), 1, 3);
+    gd.gsize = 1;
+    for (int d = 0; d < 3; ++d) {
+      gd.dims[d] = (d < gd.ndim) ? g->GetGridDimension(d) : 1;
+      gd.gsize *= gd.dims[d];
+      gd.origin_left[d] = (d < gd.ndim) ? g->GetCellLeftEdgeOrigin(d) : Coord(0);
+      gd.dx[d] = (d < gd.ndim) ? g->GetCellWidthSafe(d) : Coord(1);
+      gd.start_idx[d] = (d < gd.ndim) ? g->GetGridStartIndex(d) : 0;
+      gd.end_idx[d] = (d < gd.ndim) ? g->GetGridEndIndex(d) : 0;
+      gd.dom_w[d] = dom_w[d];
+      gd.per[d] = per[d] ? 1U : 0U;
+    }
+    gd.nwords = (gd.gsize + 31) >> 5;
+    gd.zone_beg = static_cast<int>(h_flat_zones.size());
+    h_flat_zones.insert(h_flat_zones.end(), zlist.begin(), zlist.end());
+    gd.zone_end = static_cast<int>(h_flat_zones.size());
+    gd.valid = 1U;
+
+    h_descs.push_back(gd);
+    enzo::batch::append_batch_tiles(h_wtiles, static_cast<std::int32_t>(hi),
+                                    static_cast<std::int32_t>(gd.nwords));
+  }
+
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve(h_descs);
+  const auto s_zones = pack.reserve(h_flat_zones);
+  const auto s_wt = pack.reserve(h_wtiles);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_zones, h_flat_zones);
+  pack.copy_in(s_wt, h_wtiles);
+  pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+
+  const ZoneStampGridDescPOD *d_descs = pack.device_ptr(s_descs);
+  const RefinementZonePOD *d_zones = pack.device_ptr(s_zones);
+  const enzo::batch::BatchTile *d_wt = pack.device_ptr(s_wt);
+
+  enzo::batch::for_each_tiled_batch<256>(
+      d_wt, h_wtiles.size(),
+      [d_descs, d_zones](std::int32_t desc_idx, std::int32_t widx_i32) noexcept {
+        const ZoneStampGridDescPOD gd = d_descs[desc_idx];
+        const int widx = static_cast<int>(widx_i32);
+        if (gd.valid == 0U || gd.d_bits == nullptr || widx >= gd.nwords) {
+          return;
+        }
+        const int c0 = widx << 5;
+        const int rem = gd.gsize - c0;
+        const int cnt = (rem < 32) ? rem : 32;
+        std::uint32_t add_mask = 0u;
+        for (int b = 0; b < cnt; ++b) {
+          const int cidx = c0 + b;
+          for (int zi = gd.zone_beg; zi < gd.zone_end; ++zi) {
+            if (cell_matches_refinement_zone_dev(cidx, gd, d_zones[zi])) {
+              add_mask |= (1u << b);
+              break;
+            }
+          }
+        }
+        if (add_mask != 0u) {
+          gd.d_bits[widx] |= add_mask;
+        }
+      });
+}
+
+}  // namespace
+
+int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZonePOD &zone,
+                                       int ParticleMassMethod, int MustRefineMethod, bool additive,
+                                       bool allocate_pmff_if_missing) {
+  if (g.ReturnProcessorNumber() != MyProcessorNumber || !(zone.radius > Coord(0))) {
+    return SUCCESS;
+  }
+
+  const int ndim = std::clamp(g.GetGridRank(), 1, 3);
+  Coord dom_w[3] = {};
+  bool per[3] = {};
+  QueryDomainPeriodicity(ndim, dom_w, per);
+
+  int dims[3] = {1, 1, 1};
+  int lo[3] = {0, 0, 0};
+  int hi[3] = {0, 0, 0};
+  Coord origin_left[3] = {Coord(0), Coord(0), Coord(0)};
+  Coord dx[3] = {Coord(1), Coord(1), Coord(1)};
+  const bool is_sphere = (zone.shape == static_cast<std::uint8_t>(RefinementZoneShape::kSphereL2));
+
+  for (int d = 0; d < ndim; ++d) {
+    dims[d] = g.GetGridDimension(d);
+    origin_left[d] = g.GetCellLeftEdgeOrigin(d);
+    dx[d] = g.GetCellWidthSafe(d);
+    lo[d] = is_sphere ? 0 : g.GetGridStartIndex(d);
+    hi[d] = is_sphere ? (dims[d] - 1) : g.GetGridEndIndex(d);
+
+    const Coord box_lo = origin_left[d] + static_cast<Coord>(lo[d]) * dx[d];
+    const Coord box_hi = origin_left[d] + static_cast<Coord>(hi[d] + 1) * dx[d];
+    const Coord reach = is_sphere ? (zone.radius + dx[0]) : zone.radius;
+    const Coord box_mid = Coord(0.5) * (box_lo + box_hi);
+    const Coord box_hw = Coord(0.5) * (box_hi - box_lo);
+    if (min_image_abs_dist_dev(box_mid, zone.pos[d], dom_w[d], per[d]) > box_hw + reach) {
+      return SUCCESS;
+    }
+  }
+
+  if (g.GetParticleMassFlaggingFieldHost() == nullptr) {
+    if (!allocate_pmff_if_missing) {
+      ENZO_FAIL("Particle Mass Flagging Field is undefined!");
+    }
+    g.ClearParticleMassFlaggingField();
+  }
+  Real *pmff = g.GetParticleMassFlaggingFieldHost();
+  if (pmff == nullptr) {
+    return SUCCESS;
+  }
+
+  const Real mrp_mass = ResolveMustRefineFlagMass(level, ParticleMassMethod, MustRefineMethod);
+  const Coord r_eff = is_sphere ? (zone.radius + dx[0]) : zone.radius;
+  const Coord rad2 = r_eff * r_eff;
+
+  for (int k = lo[2]; k <= hi[2]; ++k) {
+    Coord dz = Coord(0);
+    if (ndim > 2) {
+      const Coord cz = origin_left[2] + (static_cast<Coord>(k) + Coord(0.5)) * dx[2];
+      dz = min_image_abs_dist_dev(cz, zone.pos[2], dom_w[2], per[2]);
+      if (dz > r_eff) {
+        continue;
+      }
+    }
+    const Coord dz2 = dz * dz;
+    for (int j = lo[1]; j <= hi[1]; ++j) {
+      Coord dy = Coord(0);
+      if (ndim > 1) {
+        const Coord cy = origin_left[1] + (static_cast<Coord>(j) + Coord(0.5)) * dx[1];
+        dy = min_image_abs_dist_dev(cy, zone.pos[1], dom_w[1], per[1]);
+        if (dy > r_eff) {
+          continue;
+        }
+      }
+      const Coord dyz2 = dz2 + dy * dy;
+      if (is_sphere && dyz2 > rad2) {
+        continue;
+      }
+      const int row_base = (k * dims[1] + j) * dims[0];
+      for (int i = lo[0]; i <= hi[0]; ++i) {
+        const Coord cx = origin_left[0] + (static_cast<Coord>(i) + Coord(0.5)) * dx[0];
+        const Coord dx_c = min_image_abs_dist_dev(cx, zone.pos[0], dom_w[0], per[0]);
+        const bool inside = is_sphere ? ((dyz2 + dx_c * dx_c) <= rad2) : (dx_c <= r_eff);
+        if (inside) {
+          const int idx = row_base + i;
+          if (additive) {
+            pmff[idx] += mrp_mass;
+          } else if (pmff[idx] < mrp_mass) {
+            pmff[idx] = mrp_mass;
+          }
+        }
+      }
+    }
+  }
+  return SUCCESS;
+}
+
+int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int level,
+                                      const std::vector<RefinementZonePOD> &local_zones,
+                                      int nbx_tag, int ParticleMassMethod, int MustRefineMethod,
+                                      bool additive, bool allocate_pmff_if_missing) {
+  if (LevelArray == nullptr || level < 0 || level >= MaximumRefinementLevel ||
+      LevelArray[level] == nullptr) {
+    return SUCCESS;
+  }
+
+  int loc_any = local_zones.empty() ? 0 : 1;
+  int glb_any = loc_any;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_any == 0) {
+    return SUCCESS;
+  }
+
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, level, level);
+  const auto &lvl_leaves = aabb.level_leaves(level);
+  if (lvl_leaves.empty()) {
+    return SUCCESS;
+  }
+
+  std::vector<RefinementZonePOD> rank_zones;
+  rank_zones.reserve(local_zones.size() + 8);
+  std::map<int, std::vector<RefinementZonePOD>> peer_sends;
+  std::vector<int> hit_leaves;
+  std::vector<int> remote_ranks;
+
+  for (const RefinementZonePOD &z : local_zones) {
+    if (!(z.radius > Coord(0))) {
+      continue;
+    }
+    aabb.query_overlapping_grids(level, z.pos, z.radius, z.include_ghost_reach != 0U, hit_leaves);
+    bool hits_local = false;
+    remote_ranks.clear();
+    for (int li : hit_leaves) {
+      const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+      if (owner == MyProcessorNumber) {
+        hits_local = true;
+      } else if (owner >= 0 && owner < NumberOfProcessors) {
+        remote_ranks.push_back(owner);
+      }
+    }
+    if (hits_local) {
+      rank_zones.push_back(z);
+    }
+    if (!remote_ranks.empty()) {
+      std::sort(remote_ranks.begin(), remote_ranks.end());
+      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      for (int dst : remote_ranks) {
+        peer_sends[dst].push_back(z);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<RefinementZonePOD>(peer_sends, nbx_tag, MPI_COMM_WORLD,
+                                                           rank_zones);
+  }
+#else
+  (void)nbx_tag;
+#endif
+
+  if (rank_zones.empty()) {
+    return SUCCESS;
+  }
+
+  RankDevicePMFFCache &cache = get_rank_pmff_cache();
+  if (cache.valid && cache.level == level) {
+    StampRefinementZonesIntoDevicePMFFBitmask(cache, aabb, level, rank_zones);
+    return SUCCESS;
+  }
+
+  for (const RefinementZonePOD &z : rank_zones) {
+    aabb.query_overlapping_grids(level, z.pos, z.radius, z.include_ghost_reach != 0U, hit_leaves);
+    for (int li : hit_leaves) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+      if (lf.owner_proc == MyProcessorNumber && lf.grid_ptr != nullptr) {
+        if (DepositLocalGridRefinementZoneHost(*lf.grid_ptr, level, z, ParticleMassMethod,
+                                               MustRefineMethod, additive,
+                                               allocate_pmff_if_missing) == FAIL) {
+          return FAIL;
+        }
+      }
+    }
+  }
+  return SUCCESS;
 }
 
 // ============================================================================

@@ -51,6 +51,27 @@ class Star {
   int OriginalTypeForLedger;
   std::uint8_t DeletionReason;
 
+  // Individual-star & Pop III binary/NSM runtime sidecar state
+  // (0 B overhead on StarRecordPOD in RankStarTable)
+  Real BirthMass;
+  Real WindMassEjected;
+  Real SNMassEjected;
+  Real SecondaryBirthMass;
+  Real RemnantMass1;
+  Real RemnantMass2;
+  double TeffK;
+  double RadiusCm;
+  double SurfaceGravityCgs;
+  double LuminosityLsun;
+  double AgbStartSec;
+  std::int8_t SNIaChannel;  // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
+  std::uint8_t PopIIIFlag;  // 1 if Pop III progenitor
+  std::uint8_t IndivPropsValid;
+  std::uint8_t BinaryStage;           // enzo::star::PopIIIBinaryStage
+  std::uint8_t PrimaryRemnantKind;    // enzo::star::PopIIIRemnantKind
+  std::uint8_t SecondaryRemnantKind;  // enzo::star::PopIIIRemnantKind
+  std::uint8_t OriginIndividualStar;  // 1 if IndividualStarPopIII, 0 if classic PopIII
+
   void FreeAccretionSchedule(void) noexcept;
 
   friend class grid;
@@ -82,6 +103,65 @@ class Star {
                          Real not_ej_msun, FLOAT birth_t, Real life_t, Real z_metal, Real dz_metal,
                          Real last_mdot, bool added_emis, int nacc, const FLOAT *acc_t,
                          const Real *acc_r);
+  void LoadIndividualSidecarFields(Real birth_mass_msun, Real wind_ej_msun, Real sn_ej_msun,
+                                   double teff_k, double radius_cm, double surf_grav_cgs,
+                                   double lum_lsun, double agb_start_s, std::int8_t snia_ch,
+                                   std::uint8_t pop3_fl, std::uint8_t props_valid,
+                                   Real secondary_birth_mass_msun = static_cast<Real>(0),
+                                   Real remnant_mass1_msun = static_cast<Real>(0),
+                                   Real remnant_mass2_msun = static_cast<Real>(0),
+                                   std::uint8_t binary_stage = 0, std::uint8_t primary_rem_kind = 0,
+                                   std::uint8_t secondary_rem_kind = 0,
+                                   std::uint8_t origin_indiv = 0) noexcept;
+  bool IsIndividualStarFamily(void) const noexcept;
+  bool HasBinaryState(void) const noexcept {
+    return BinaryStage != 0U || SecondaryBirthMass > static_cast<Real>(0) || type == NSBinary ||
+           type == -NSBinary;
+  }
+  bool NeedsStarSidecar(void) const noexcept {
+    return IsIndividualStarFamily() || HasBinaryState();
+  }
+  void EnsureIndividualStarProperties(void);
+
+  Real GetBirthMassValue(void) const noexcept { return BirthMass; }
+  Real ReturnBirthMass(void) const noexcept { return BirthMass; }
+  void SetBirthMass(Real v) noexcept { BirthMass = v; }
+  Real GetSecondaryBirthMassValue(void) const noexcept { return SecondaryBirthMass; }
+  void SetSecondaryBirthMass(Real v) noexcept { SecondaryBirthMass = v; }
+  Real GetRemnantMass1Value(void) const noexcept { return RemnantMass1; }
+  void SetRemnantMass1(Real v) noexcept { RemnantMass1 = v; }
+  Real GetRemnantMass2Value(void) const noexcept { return RemnantMass2; }
+  void SetRemnantMass2(Real v) noexcept { RemnantMass2 = v; }
+  std::uint8_t GetBinaryStageValue(void) const noexcept { return BinaryStage; }
+  void SetBinaryStage(std::uint8_t s) noexcept { BinaryStage = s; }
+  std::uint8_t GetPrimaryRemnantKindValue(void) const noexcept { return PrimaryRemnantKind; }
+  void SetPrimaryRemnantKind(std::uint8_t k) noexcept { PrimaryRemnantKind = k; }
+  std::uint8_t GetSecondaryRemnantKindValue(void) const noexcept { return SecondaryRemnantKind; }
+  void SetSecondaryRemnantKind(std::uint8_t k) noexcept { SecondaryRemnantKind = k; }
+  std::uint8_t GetOriginIndividualStarValue(void) const noexcept { return OriginIndividualStar; }
+  void SetOriginIndividualStar(std::uint8_t o) noexcept { OriginIndividualStar = o; }
+  Real GetWindMassEjectedValue(void) const noexcept { return WindMassEjected; }
+  Real ReturnWindMassEjected(void) const noexcept { return WindMassEjected; }
+  void SetWindMassEjected(Real v) noexcept { WindMassEjected = v; }
+  void AddWindMassEjected(Real dm) noexcept { WindMassEjected += dm; }
+  Real GetSNMassEjectedValue(void) const noexcept { return SNMassEjected; }
+  Real ReturnSNMassEjected(void) const noexcept { return SNMassEjected; }
+  void SetSNMassEjected(Real v) noexcept { SNMassEjected = v; }
+  void AddSNMassEjected(Real dm) noexcept { SNMassEjected += dm; }
+  double GetTeffKValue(void) const noexcept { return TeffK; }
+  double GetRadiusCmValue(void) const noexcept { return RadiusCm; }
+  double GetSurfaceGravityCgsValue(void) const noexcept { return SurfaceGravityCgs; }
+  double GetLuminosityLsunValue(void) const noexcept { return LuminosityLsun; }
+  double GetAgbStartSecValue(void) const noexcept { return AgbStartSec; }
+  std::int8_t GetSNIaChannelValue(void) const noexcept { return SNIaChannel; }
+  void SetSNIaChannel(std::int8_t ch) noexcept { SNIaChannel = ch; }
+  std::uint8_t GetPopIIIFlagValue(void) const noexcept { return PopIIIFlag; }
+  void SetPopIIIFlag(std::uint8_t f) noexcept { PopIIIFlag = f; }
+  bool IsPopIIIProgenitor(void) const noexcept {
+    return PopIIIFlag != 0 || type == IndividualStarPopIII || type == -IndividualStarPopIII ||
+           type == PopIII || type == -PopIII || type == NSBinary || type == -NSBinary;
+  }
+  std::uint8_t GetIndivPropsValidValue(void) const noexcept { return IndivPropsValid; }
 
   const grid *GetCurrentGridPtr(void) const noexcept { return CurrentGrid; }
   const FLOAT *GetPositionPtr(void) const noexcept { return pos; }
@@ -174,6 +254,7 @@ class Star {
   void MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio);
   void ConvertAllMassesToSolar(void);
   void ConvertMassToSolar(void);
+  void RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id);
   int CalculateMassAccretion(Real &BondiRadius, Real &density);
   Real CalculateMassLoss(const Real dt);
   int ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]);

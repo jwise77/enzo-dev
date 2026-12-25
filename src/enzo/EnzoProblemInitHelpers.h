@@ -40,6 +40,7 @@ class FieldSchema {
   FieldSchema() = default;
 
   FieldSchema &add(field_type type, const char *label, const char *units = NULL) {
+    ++requested_count_;
     if (count_ < MAX_NUMBER_OF_BARYON_FIELDS) {
       entries_[count_].type = type;
       entries_[count_].label = label;
@@ -47,6 +48,17 @@ class FieldSchema {
       ++count_;
     }
     return *this;
+  }
+
+  FieldSchema &add_unique(field_type type, const char *label, const char *units = NULL) {
+    if (type != FieldUndefined) {
+      for (int i = 0; i < count_; ++i) {
+        if (entries_[i].type == type) {
+          return *this;
+        }
+      }
+    }
+    return add(type, label, units);
   }
 
   FieldSchema &add_if(bool cond, field_type type, const char *label, const char *units = NULL) {
@@ -118,16 +130,16 @@ class FieldSchema {
   FieldSchema &add_metals(bool use_metals, bool snia = false, bool snii = false,
                           bool multi_metals = false, const char *metal_label = "Metal_Density") {
     if (use_metals) {
-      add(Metallicity, metal_label);
+      add_unique(Metallicity, metal_label);
       if (snia) {
-        add(MetalSNIaDensity, "MetalSNIa_Density");
+        add_unique(MetalSNIaDensity, "MetalSNIa_Density");
       }
       if (snii) {
-        add(MetalSNIIDensity, "MetalSNII_Density");
+        add_unique(MetalSNIIDensity, "MetalSNII_Density");
       }
       if (multi_metals) {
-        add(ExtraType0, "Z_Field1");
-        add(ExtraType1, "Z_Field2");
+        add_unique(ExtraType0, "Z_Field1");
+        add_unique(ExtraType1, "Z_Field2");
       }
     }
     return *this;
@@ -171,6 +183,14 @@ class FieldSchema {
       add(OHIDensity, "OHI_Density");
       add(H2OIDensity, "H2OI_Density");
       add(O2IDensity, "O2I_Density");
+    }
+    return *this;
+  }
+
+  FieldSchema &add_fuv_pe_heating(bool active) {
+    if (active) {
+      add(FUVRate, "FUV_FluxDensity");
+      add(PeHeatingRate, "Pe_heating_rate");
     }
     return *this;
   }
@@ -299,6 +319,8 @@ class FieldSchema {
   }
 
   int count() const { return count_; }
+  int total_requested() const { return requested_count_; }
+  bool exceeds_active_capacity() const { return requested_count_ >= MAX_NUMBER_OF_BARYON_FIELDS; }
 
   const FieldEntry &entry(int idx) const { return entries_[idx]; }
 
@@ -357,6 +379,7 @@ class FieldSchema {
 
   FieldEntry entries_[MAX_NUMBER_OF_BARYON_FIELDS];
   int count_ = 0;
+  int requested_count_ = 0;
 };
 
 inline Real ComputeDefaultMinMassForRefinement(Real overdensity, int rank, const FLOAT left_edge[],

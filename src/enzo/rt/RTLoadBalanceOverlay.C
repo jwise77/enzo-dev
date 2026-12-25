@@ -72,8 +72,8 @@ void register_rt_overlay_mpi_cleanup_once() {
 
 inline bool is_rt_rate_or_output_field(int ft) noexcept {
   return (ft == kphHI || ft == PhotoGamma || ft == kphHeI || ft == kphHeII || ft == kdissH2I ||
-          ft == kphHM || ft == kdissH2II || ft == RadPressure0 || ft == RadPressure1 ||
-          ft == RadPressure2 || ft == RaySegments);
+          ft == kphHM || ft == kdissH2II || ft == FUVRate || ft == PeHeatingRate ||
+          ft == RadPressure0 || ft == RadPressure1 || ft == RadPressure2 || ft == RaySegments);
 }
 
 inline bool is_species_field(int ft) noexcept {
@@ -149,8 +149,10 @@ Tier1FieldSelection select_tier1_compact_fields(const int *orig_ft, int orig_nbf
 }
 
 void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] int nbf,
-                         [[maybe_unused]] std::array<int, 12> &out_abs_ft, int &out_n_abs,
-                         [[maybe_unused]] std::array<int, 12> &out_acc_ft, int &out_n_acc) {
+                         [[maybe_unused]] std::array<int, kMaxTier2SlotCap> &out_abs_ft,
+                         int &out_n_abs,
+                         [[maybe_unused]] std::array<int, kMaxTier2SlotCap> &out_acc_ft,
+                         int &out_n_acc) {
   out_n_abs = 0;
   out_n_acc = 0;
 #ifdef TRANSFER
@@ -163,41 +165,57 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
     return false;
   };
   auto push_abs = [&](int ft) {
-    if (out_n_abs < 12 && has_ft(ft)) {
+    if (out_n_abs < static_cast<int>(kMaxTier2SlotCap) && has_ft(ft)) {
+      for (int i = 0; i < out_n_abs; ++i) {
+        if (out_abs_ft[static_cast<std::size_t>(i)] == ft) {
+          return;
+        }
+      }
       out_abs_ft[static_cast<std::size_t>(out_n_abs++)] = ft;
     }
   };
   auto push_acc = [&](int ft) {
-    if (out_n_acc < 12 && has_ft(ft)) {
+    if (out_n_acc < static_cast<int>(kMaxTier2SlotCap) && has_ft(ft)) {
+      for (int i = 0; i < out_n_acc; ++i) {
+        if (out_acc_ft[static_cast<std::size_t>(i)] == ft) {
+          return;
+        }
+      }
       out_acc_ft[static_cast<std::size_t>(out_n_acc++)] = ft;
     }
   };
 
-  // Read-only absorber fields (1 to 5 fields depending on active physics):
+  const bool fuv_ray_active = enzo::rt::IsRayTracedFUVActive();
+
+  // Read-only absorber fields:
   push_abs(HIDensity);
   if (!RadiativeTransferHydrogenOnly) {
     push_abs(HeIDensity);
     push_abs(HeIIDensity);
   }
   if (MultiSpecies > 1) {
-    if (!RadiativeTransferOpticallyThinH2 || ProblemType == 50) {
+    if (!RadiativeTransferOpticallyThinH2 || ProblemType == 50 || fuv_ray_active) {
       push_abs(H2IDensity);
     }
-    if (enzo::rt::NeedsHMRadiationField()) {
+    if (enzo::rt::NeedsHMRadiationField() || fuv_ray_active) {
       push_abs(HMDensity);
     }
-    if (enzo::rt::NeedsH2IIRadiationField()) {
+    if (enzo::rt::NeedsH2IIRadiationField() || fuv_ray_active) {
       push_abs(H2IIDensity);
     }
   }
-  if (RadiationXRaySecondaryIon) {
+  if (RadiationXRaySecondaryIon || fuv_ray_active) {
     push_abs(HIIDensity);
   }
   if (RadiationXRayComptonHeating) {
     push_abs(ElectronDensity);
   }
-  if (RadiationPressure) {
+  if (RadiationPressure || fuv_ray_active) {
     push_abs(Density);
+  }
+  if (fuv_ray_active) {
+    push_abs(Metallicity);
+    push_abs(SNColour);
   }
 
   // Write-only rate accumulator fields:
@@ -217,6 +235,9 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
     if (enzo::rt::NeedsH2IIRadiationField()) {
       push_acc(kdissH2II);
     }
+  }
+  if (fuv_ray_active) {
+    push_acc(FUVRate);
   }
   if (RadiationPressure) {
     push_acc(RadPressure0);
@@ -723,7 +744,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
 
   const Tier1FieldSelection t1_sel =
       select_tier1_compact_fields(canonical_ft_.data(), canonical_nbf_);
-  std::array<int, 12> t2_abs{}, t2_acc{};
+  std::array<int, kMaxTier2SlotCap> t2_abs{}, t2_acc{};
   int n_t2_abs = 0, n_t2_acc = 0;
   select_tier2_fields(canonical_ft_.data(), canonical_nbf_, t2_abs, n_t2_abs, t2_acc, n_t2_acc);
 
@@ -1394,8 +1415,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       });
 #endif  // USE_MPI
 
-  // Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without invalidating PR 9
-  // hydro/gravity neighborhood plans!).
+  // Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without invalidating
+  // persistent hydro/gravity MPI neighborhood plans!).
   for (int fid = 0; fid < total_grids_; ++fid) {
     flat_grids_[static_cast<std::size_t>(fid)]->SetProcessorNumber(
         plan_.primary_proc[static_cast<std::size_t>(fid)]);
@@ -1413,7 +1434,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     return SUCCESS;
   }
 
-  std::array<int, 12> abs_ft{}, acc_ft{};
+  std::array<int, kMaxTier2SlotCap> abs_ft{}, acc_ft{};
   int n_abs = 0, n_acc = 0;
   select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc);
 
@@ -1454,7 +1475,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
 
     std::size_t meta_off = 0;
     std::size_t sm_off = 0;
-    std::array<std::size_t, 12> abs_offs{};
+    std::array<std::size_t, kMaxTier2SlotCap> abs_offs{};
     if (!gpu_on && any_on_my_node) {
       meta_off = enzo::staging::align128(node_shm_bytes);
       sm_off = enzo::staging::align128(meta_off + 128u);
@@ -1462,7 +1483,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
           enzo::staging::align128(sm_off + static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
       // Reserve extra optional temp absorber slots (+2 for temp_h2_shield & temp_compton)
       const int tot_abs_slots = n_abs + 2;
-      for (int a = 0; a < tot_abs_slots && a < 12; ++a) {
+      for (int a = 0; a < tot_abs_slots && a < static_cast<int>(kMaxTier2SlotCap); ++a) {
         abs_offs[static_cast<std::size_t>(a)] = node_shm_bytes;
         node_shm_bytes = enzo::staging::align128(node_shm_bytes + static_cast<std::size_t>(gsz) *
                                                                       sizeof(enzo::Real));
@@ -1710,130 +1731,130 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   // Helper writing packed absorber payload directly into `cpu_node_arena_` on CPU shared memory,
   // into `host_abs_fallback` when CPU shared memory fell back to private heap, or into a local
   // secondary replica's GPU `d_slab` on GPU.
-  auto unpack_absorber_payload_on_node = [&](int fid, std::size_t shm_meta_off,
-                                             std::size_t shm_sm_off,
-                                             const std::array<std::size_t, 12> &shm_abs_offs,
-                                             int n_abs_f, std::uint8_t extra_temp_mask,
-                                             const std::uint8_t *sm_bytes,
-                                             const std::uint8_t *tight_abs_bytes) {
-    grid *g = flat_grids_[static_cast<std::size_t>(fid)];
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
-    const std::size_t field_tight_bytes = static_cast<std::size_t>(act) * sizeof(enzo::Real);
+  auto unpack_absorber_payload_on_node =
+      [&](int fid, std::size_t shm_meta_off, std::size_t shm_sm_off,
+          const std::array<std::size_t, kMaxTier2SlotCap> &shm_abs_offs, int n_abs_f,
+          std::uint8_t extra_temp_mask, const std::uint8_t *sm_bytes,
+          const std::uint8_t *tight_abs_bytes) {
+        grid *g = flat_grids_[static_cast<std::size_t>(fid)];
+        int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
+        get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
+        const std::size_t field_tight_bytes = static_cast<std::size_t>(act) * sizeof(enzo::Real);
 
-    if (use_cpu_shm) {
-      char *shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
-      if (shm_base == nullptr) {
-        return;
-      }
-      shm_base[shm_meta_off] = static_cast<char>(extra_temp_mask);
-      if (need_sm && sm_bytes != nullptr) {
-        std::memcpy(shm_base + shm_sm_off, sm_bytes,
-                    static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
-      }
-      std::size_t f_byte_cursor = 0;
-      for (int a = 0; a < n_abs_f; ++a) {
-        auto *dst =
-            reinterpret_cast<enzo::Real *>(shm_base + shm_abs_offs[static_cast<std::size_t>(a)]);
-        std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-        f_byte_cursor += field_tight_bytes;
-      }
-      if ((extra_temp_mask & 1u) != 0u) {
-        auto *dst = reinterpret_cast<enzo::Real *>(shm_base +
-                                                   shm_abs_offs[static_cast<std::size_t>(n_abs_f)]);
-        std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-        f_byte_cursor += field_tight_bytes;
-      }
-      if ((extra_temp_mask & 2u) != 0u) {
-        auto *dst = reinterpret_cast<enzo::Real *>(
-            shm_base + shm_abs_offs[static_cast<std::size_t>(n_abs_f + 1)]);
-        std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-      }
-    } else if (!gpu_on) {
-      auto it = tier2_sec_states_.find(fid);
-      if (it == tier2_sec_states_.end()) {
-        return;
-      }
-      Tier2SecondaryState &sec = it->second;
-      sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
-      sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
-      if (need_sm && sm_bytes != nullptr &&
-          sec.host_sm_ids_fallback.size() >= static_cast<std::size_t>(gsz)) {
-        std::memcpy(sec.host_sm_ids_fallback.data(), sm_bytes,
-                    static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
-      }
-      std::size_t f_byte_cursor = 0;
-      const std::size_t ugsz = static_cast<std::size_t>(gsz);
-      for (int a = 0; a < n_abs_f; ++a) {
-        enzo::Real *dst = sec.host_abs_fallback.data() + static_cast<std::size_t>(a) * ugsz;
-        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-        f_byte_cursor += field_tight_bytes;
-      }
-      if ((extra_temp_mask & 1u) != 0u) {
-        enzo::Real *dst = sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f) * ugsz;
-        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-        f_byte_cursor += field_tight_bytes;
-      }
-      if ((extra_temp_mask & 2u) != 0u) {
-        enzo::Real *dst =
-            sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f + 1) * ugsz;
-        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
-        enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
-                                                          sidx, adims, dst);
-      }
-    } else {
-      auto it = tier2_sec_states_.find(fid);
-      if (it == tier2_sec_states_.end()) {
-        return;
-      }
-      Tier2SecondaryState &sec = it->second;
-      sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
-      sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
-      if (need_sm && sm_bytes != nullptr) {
-        sec.d_subgrid_marker.upload_from(sm_bytes,
-                                         static_cast<std::size_t>(gsz) * sizeof(std::int32_t), 0,
-                                         enzo::target::FieldGroupIndex::kRtFields);
-      }
-      const int n_extra = ((extra_temp_mask & 1u) ? 1 : 0) + ((extra_temp_mask & 2u) ? 1 : 0);
-      const std::size_t tot_tight_elems =
-          static_cast<std::size_t>(n_abs_f + n_extra) * static_cast<std::size_t>(act);
-      if (tot_tight_elems > 0) {
-        const auto stg = enzo::staging::ScopedTypedStage<enzo::Real>::upload_from(
-            tight_abs_bytes, tot_tight_elems, 0, enzo::target::FieldGroupIndex::kRtFields);
-        const enzo::Real *d_tight = stg.device_ptr();
-        enzo::Real *d_base = sec.d_slab.as<enzo::Real>();
-        const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
-        std::size_t f_cursor = 0;
-        for (int a = 0; a < n_abs_f; ++a) {
-          enzo::staging::device_unpack_subbox_3d(d_base + static_cast<std::size_t>(a) * stride,
-                                                 d_tight + f_cursor, dims[0], dims[1], sidx[0],
-                                                 sidx[1], sidx[2], adims[0], adims[1], adims[2]);
-          f_cursor += static_cast<std::size_t>(act);
+        if (use_cpu_shm) {
+          char *shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
+          if (shm_base == nullptr) {
+            return;
+          }
+          shm_base[shm_meta_off] = static_cast<char>(extra_temp_mask);
+          if (need_sm && sm_bytes != nullptr) {
+            std::memcpy(shm_base + shm_sm_off, sm_bytes,
+                        static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
+          }
+          std::size_t f_byte_cursor = 0;
+          for (int a = 0; a < n_abs_f; ++a) {
+            auto *dst = reinterpret_cast<enzo::Real *>(shm_base +
+                                                       shm_abs_offs[static_cast<std::size_t>(a)]);
+            std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+            f_byte_cursor += field_tight_bytes;
+          }
+          if ((extra_temp_mask & 1u) != 0u) {
+            auto *dst = reinterpret_cast<enzo::Real *>(
+                shm_base + shm_abs_offs[static_cast<std::size_t>(n_abs_f)]);
+            std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+            f_byte_cursor += field_tight_bytes;
+          }
+          if ((extra_temp_mask & 2u) != 0u) {
+            auto *dst = reinterpret_cast<enzo::Real *>(
+                shm_base + shm_abs_offs[static_cast<std::size_t>(n_abs_f + 1)]);
+            std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+          }
+        } else if (!gpu_on) {
+          auto it = tier2_sec_states_.find(fid);
+          if (it == tier2_sec_states_.end()) {
+            return;
+          }
+          Tier2SecondaryState &sec = it->second;
+          sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
+          sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
+          if (need_sm && sm_bytes != nullptr &&
+              sec.host_sm_ids_fallback.size() >= static_cast<std::size_t>(gsz)) {
+            std::memcpy(sec.host_sm_ids_fallback.data(), sm_bytes,
+                        static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
+          }
+          std::size_t f_byte_cursor = 0;
+          const std::size_t ugsz = static_cast<std::size_t>(gsz);
+          for (int a = 0; a < n_abs_f; ++a) {
+            enzo::Real *dst = sec.host_abs_fallback.data() + static_cast<std::size_t>(a) * ugsz;
+            std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+            f_byte_cursor += field_tight_bytes;
+          }
+          if ((extra_temp_mask & 1u) != 0u) {
+            enzo::Real *dst =
+                sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f) * ugsz;
+            std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+            f_byte_cursor += field_tight_bytes;
+          }
+          if ((extra_temp_mask & 2u) != 0u) {
+            enzo::Real *dst =
+                sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f + 1) * ugsz;
+            std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+            enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
+                                                              sidx, adims, dst);
+          }
+        } else {
+          auto it = tier2_sec_states_.find(fid);
+          if (it == tier2_sec_states_.end()) {
+            return;
+          }
+          Tier2SecondaryState &sec = it->second;
+          sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
+          sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
+          if (need_sm && sm_bytes != nullptr) {
+            sec.d_subgrid_marker.upload_from(sm_bytes,
+                                             static_cast<std::size_t>(gsz) * sizeof(std::int32_t),
+                                             0, enzo::target::FieldGroupIndex::kRtFields);
+          }
+          const int n_extra = ((extra_temp_mask & 1u) ? 1 : 0) + ((extra_temp_mask & 2u) ? 1 : 0);
+          const std::size_t tot_tight_elems =
+              static_cast<std::size_t>(n_abs_f + n_extra) * static_cast<std::size_t>(act);
+          if (tot_tight_elems > 0) {
+            const auto stg = enzo::staging::ScopedTypedStage<enzo::Real>::upload_from(
+                tight_abs_bytes, tot_tight_elems, 0, enzo::target::FieldGroupIndex::kRtFields);
+            const enzo::Real *d_tight = stg.device_ptr();
+            enzo::Real *d_base = sec.d_slab.as<enzo::Real>();
+            const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
+            std::size_t f_cursor = 0;
+            for (int a = 0; a < n_abs_f; ++a) {
+              enzo::staging::device_unpack_subbox_3d(
+                  d_base + static_cast<std::size_t>(a) * stride, d_tight + f_cursor, dims[0],
+                  dims[1], sidx[0], sidx[1], sidx[2], adims[0], adims[1], adims[2]);
+              f_cursor += static_cast<std::size_t>(act);
+            }
+            if ((extra_temp_mask & 1u) != 0u) {
+              enzo::staging::device_unpack_subbox_3d(
+                  d_base + static_cast<std::size_t>(n_abs_f) * stride, d_tight + f_cursor, dims[0],
+                  dims[1], sidx[0], sidx[1], sidx[2], adims[0], adims[1], adims[2]);
+              f_cursor += static_cast<std::size_t>(act);
+            }
+            if ((extra_temp_mask & 2u) != 0u) {
+              enzo::staging::device_unpack_subbox_3d(
+                  d_base + static_cast<std::size_t>(n_abs_f + 1) * stride, d_tight + f_cursor,
+                  dims[0], dims[1], sidx[0], sidx[1], sidx[2], adims[0], adims[1], adims[2]);
+            }
+          }
         }
-        if ((extra_temp_mask & 1u) != 0u) {
-          enzo::staging::device_unpack_subbox_3d(
-              d_base + static_cast<std::size_t>(n_abs_f) * stride, d_tight + f_cursor, dims[0],
-              dims[1], sidx[0], sidx[1], sidx[2], adims[0], adims[1], adims[2]);
-          f_cursor += static_cast<std::size_t>(act);
-        }
-        if ((extra_temp_mask & 2u) != 0u) {
-          enzo::staging::device_unpack_subbox_3d(
-              d_base + static_cast<std::size_t>(n_abs_f + 1) * stride, d_tight + f_cursor, dims[0],
-              dims[1], sidx[0], sidx[1], sidx[2], adims[0], adims[1], adims[2]);
-        }
-      }
-    }
-  };
+      };
 
   // Precompute deterministic node-shared offsets and node-representative secondary ranks on every
   // rank so hierarchical 1-message-per-remote-node broadcast works identically on CPU and GPU!
@@ -1843,7 +1864,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   struct LocalNodeGroupLayout {
     std::size_t meta_off = 0;
     std::size_t sm_off = 0;
-    std::array<std::size_t, 12> abs_offs{};
+    std::array<std::size_t, kMaxTier2SlotCap> abs_offs{};
     bool has_sec_on_my_node = false;
     int rep_rank_on_my_node = -1;
     std::vector<int> local_node_sec_comm_ranks;
@@ -1864,7 +1885,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   }
   {
-    std::array<int, 12> abs_ft{}, acc_ft{};
+    std::array<int, kMaxTier2SlotCap> abs_ft{}, acc_ft{};
     int n_abs = 0, n_acc = 0;
     select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc);
     std::size_t cur_shm = 0;
@@ -1894,7 +1915,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         lay.sm_off = enzo::staging::align128(lay.meta_off + 128u);
         cur_shm = enzo::staging::align128(lay.sm_off +
                                           static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
-        for (int a = 0; a < n_abs + 2 && a < 12; ++a) {
+        for (int a = 0; a < n_abs + 2 && a < static_cast<int>(kMaxTier2SlotCap); ++a) {
           lay.abs_offs[static_cast<std::size_t>(a)] = cur_shm;
           cur_shm =
               enzo::staging::align128(cur_shm + static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
@@ -1920,7 +1941,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     const int nbf = g->ReturnNumberOfBaryonFields();
     g->ReturnFieldType(ft);
 
-    std::array<int, 12> abs_ft{}, acc_ft{};
+    std::array<int, kMaxTier2SlotCap> abs_ft{}, acc_ft{};
     int n_abs = 0, n_acc = 0;
     select_tier2_fields(ft, nbf, abs_ft, n_abs, acc_ft, n_acc);
 
@@ -2252,6 +2273,10 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
       out_view.de_field = ptr;
     else if (ft == Density)
       out_view.density = ptr;
+    else if (ft == Metallicity)
+      out_view.metal = ptr;
+    else if (ft == SNColour)
+      out_view.sn_colour = ptr;
   }
   if (sec.has_temp_h2_shield) {
     out_view.temp_h2_shield = resolve_abs_ptr(sec.n_abs_fields);
@@ -2278,6 +2303,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
       out_view.kphHM = ptr;
     else if (ft == kdissH2II)
       out_view.kdissH2II = ptr;
+    else if (ft == FUVRate)
+      out_view.fuv_rate = ptr;
     else if (ft == RadPressure0)
       out_view.rpres[0] = ptr;
     else if (ft == RadPressure1)
@@ -2328,6 +2355,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   io_dctx.f_hm = -1;
   io_dctx.f_h2ii = -1;
   io_dctx.f_de = -1;
+  io_dctx.f_metal = -1;
+  io_dctx.f_sn_colour = -1;
   for (int a = 0; a < sec.n_abs_fields; ++a) {
     const int ft = sec.abs_field_types[static_cast<std::size_t>(a)];
     const auto sl = static_cast<std::int16_t>(a);
@@ -2349,6 +2378,10 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
       io_dctx.f_de = sl;
     else if (ft == Density)
       io_dctx.f_dens = sl;
+    else if (ft == Metallicity)
+      io_dctx.f_metal = sl;
+    else if (ft == SNColour)
+      io_dctx.f_sn_colour = sl;
   }
 
   const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
@@ -2372,6 +2405,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   io_dctx.f_rpres1 = -1;
   io_dctx.f_rpres2 = -1;
   io_dctx.f_ray_seg = -1;
+  io_dctx.f_fuv_rate = -1;
   const int acc_base = sec.n_abs_fields + 2;
   for (int k = 0; k < sec.n_acc_fields; ++k) {
     const int ft = sec.acc_field_types[static_cast<std::size_t>(k)];
@@ -2390,6 +2424,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
       io_dctx.f_kphHM = sl;
     else if (ft == kdissH2II)
       io_dctx.f_kdissH2II = sl;
+    else if (ft == FUVRate)
+      io_dctx.f_fuv_rate = sl;
     else if (ft == RadPressure0)
       io_dctx.f_rpres0 = sl;
     else if (ft == RadPressure1)
@@ -2709,7 +2745,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
               return a.replica_slot < b.replica_slot;
             });
 
-  std::array<int, 12> abs_ft{}, acc_ft{};
+  std::array<int, kMaxTier2SlotCap> abs_ft{}, acc_ft{};
   int n_abs = 0, n_acc_ref = 0;
   select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc_ref);
 

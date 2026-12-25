@@ -26,6 +26,9 @@
 #include <vector>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "EnzoChemicalRegistry.h"
+#include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -999,6 +1002,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MovieTimestepCounter", MetaData.MovieTimestepCounter);
 
     ret += enzo::read_param(line, "MultiMetals", MultiMetals);
+    ret += enzo::chem::ReadChemicalRegistryParam(line);
+    ret += enzo::star::ReadIndividualStarParam(line);
+    ret += enzo::star::ReadPopIIINSMParam(line);
     ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
     ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
     ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -1456,6 +1462,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     if (strstr(line, "PopIII"))
       ret++;
     if (strstr(line, "TestStar"))
+      ret++;
+    if (strstr(line, "ChemicalEvolutionTest"))
       ret++;
 #ifdef TRANSFER
     if (strstr(line, "Radiative"))
@@ -1971,6 +1979,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
         "CRModel is not supported with HydroMethod == HD_RK (use MHD_RK or PPM_DirectEuler).");
   }
 
+  enzo::star::FinalizePopIIINSMParams();
+  enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
+  enzo::star::FinalizeIndividualStarParams();
+
   // Determine color fields (NColor) later inside a grid object.
   // Don't include free electron field
   switch (MultiSpecies) {
@@ -2301,6 +2313,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       my_exit(EXIT_FAILURE);
     }
   }  // if(StarFeedbackThermalEfficiencyRamp > 0)
+
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/false);
 
   return SUCCESS;
 }

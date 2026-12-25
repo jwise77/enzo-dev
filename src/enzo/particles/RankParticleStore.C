@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "particles/RankParticleStore.h"
+#include "particles/SpecialParticleSidecar.h"
 
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
@@ -118,22 +119,8 @@ inline bool is_device_valid_state(enzo::target::Residency r) noexcept {
 
 int write_1d_hdf5_dataset(hid_t loc_id, const char *name, hid_t file_type, hid_t mem_type,
                           hsize_t count, const void *data) {
-  const hid_t space_id = H5Screate_simple(1, &count, nullptr);
-  if (space_id < 0) {
-    return FAIL;
-  }
-  const hid_t dset_id = H5Dcreate(loc_id, name, file_type, space_id, H5P_DEFAULT);
-  if (dset_id < 0) {
-    H5Sclose(space_id);
-    return FAIL;
-  }
-  herr_t status = 0;
-  if (count > 0 && data != nullptr) {
-    status = H5Dwrite(dset_id, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
-  }
-  H5Dclose(dset_id);
-  H5Sclose(space_id);
-  return (status < 0) ? FAIL : SUCCESS;
+  return enzo::h5::write_dataset_1d(loc_id, name, file_type, mem_type, count, data) ? SUCCESS
+                                                                                    : FAIL;
 }
 
 int read_1d_hdf5_hyperslab(hid_t group_id, const char *name, hid_t mem_type, hsize_t src_offset,
@@ -3265,38 +3252,7 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
   }
 
   std::vector<DeletedParticleRecordPOD> gathered;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    const int local_n = static_cast<int>(local_n64);
-    std::vector<int> counts;
-    std::vector<int> displs;
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      counts.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
-      displs.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
-    }
-    MPI_Gather(&local_n, 1, MPI_INT,
-               (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr, 1, MPI_INT,
-               ROOT_PROCESSOR, MPI_COMM_WORLD);
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      for (int r = 1; r < NumberOfProcessors; ++r) {
-        displs[static_cast<std::size_t>(r)] =
-            displs[static_cast<std::size_t>(r - 1)] + counts[static_cast<std::size_t>(r - 1)];
-      }
-      gathered.resize(static_cast<std::size_t>(global_n));
-    }
-    const MPI_Datatype mpi_rec = enzo::mpi::contiguous_type<DeletedParticleRecordPOD>();
-    MPI_Gatherv((local_n > 0) ? deleted_ledger_.data() : nullptr, local_n, mpi_rec,
-                (MyProcessorNumber == ROOT_PROCESSOR && global_n > 0) ? gathered.data() : nullptr,
-                (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr,
-                (MyProcessorNumber == ROOT_PROCESSOR) ? displs.data() : nullptr, mpi_rec,
-                ROOT_PROCESSOR, MPI_COMM_WORLD);
-  } else {
-    gathered = deleted_ledger_;
-  }
-#else
-  gathered = deleted_ledger_;
-#endif
-
+  GatherPodRecordsToRoot(deleted_ledger_, global_n64, gathered);
   deleted_ledger_.clear();
 
   int root_ok = 1;
@@ -3338,8 +3294,8 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
           writeStringAttribute(
               fid, "ReasonLegend",
               "1=MergedPreBirth,2=SuppressedBinaryCandidate,3=MergedMBH,4=MergedSink,"
-              "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval") !=
-              0 ||
+              "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval,"
+              "9=TypeIaSN") != 0 ||
           writeStringAttribute(fid, "ParticleTypeLegend",
                                "Standard particles record PARTICLE_TYPE_*; ActiveParticles record "
                                "-(1000 + enabled_active_particle_id)") != 0) {

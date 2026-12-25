@@ -23,6 +23,9 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 #include "phys_constants.h"
+#include "EnzoChemicalRegistry.h"
+#include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
@@ -639,6 +642,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   StarFeedbackDistTotalCells = 1;
   StarMakerUseJeansMass = TRUE;
   MultiMetals = FALSE;
+  enzo::chem::ResetGlobalConfigDefaults();
   NumberOfParticleAttributes = INT_UNDEFINED;
   ParticleTypeInFile = TRUE;
   ReadGhostZones = FALSE;
@@ -1126,6 +1130,10 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   /* Rotating Pop III Stars Model */
   PopIIIRotating = 0;  // 0 = off; 1 = rotating; 2 = non-rotating
+
+  enzo::chem::ResetGlobalConfigDefaults();
+  enzo::star::ResetIndividualStarParamsDefaults();
+  enzo::star::ResetPopIIINSMParamsDefaults();
 
   return SUCCESS;
 }

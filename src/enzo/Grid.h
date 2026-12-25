@@ -3259,6 +3259,8 @@ iveParticles;
 
   int AddH2Dissociation(int NumberOfSources);
   static int AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources);
+  static int EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, FLOAT EvalTime,
+                                                 int NumberOfSources = 0);
 
   int AddH2DissociationFromTree(void);
   int AddH2DissociationFromSources(void);
@@ -3390,13 +3392,14 @@ iveParticles;
   int OldStarFeedback();
   int AddStellarWind();
   int SetNumberOfColours(void);
+  int CollectAdvectedColourFields(int colnum[], int max_col, int &num_colours_out) const;
+  int CollectRKPassiveScalarFields(int &nspecies_out, int &ncolor_out, int *bf_slots_out,
+                                   int max_slots) const;
   void ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids);
   int RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
   int RungeKutta2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
-  int ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
-  int ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
   int UpdateElectronDensity(void);
   static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],

@@ -24,6 +24,7 @@
 
 #include "EnzoSubgridKernels.h"
 #include "EnzoTypes.h"
+#include "macros_and_parameters.h"
 
 namespace enzo::particles {
 struct DeviceAppendRecordPOD;
@@ -107,8 +108,7 @@ struct NormalStarFeedbackParams {
   std::int16_t f_vx = -1, f_vy = -1, f_vz = -1;
   std::int16_t f_bx = -1, f_by = -1, f_bz = -1;
   std::int16_t f_metal = -1, f_cr = -1;
-  std::int16_t scale_fields[20] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-                                   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+  std::int16_t scale_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   std::int32_t n_scale_fields = 0;
 };
 
@@ -162,7 +162,10 @@ struct FeedbackSphereParams {
   std::int16_t f_hm = -1, f_h2i = -1, f_h2ii = -1;
   std::int16_t f_di = -1, f_dii = -1, f_hdi = -1;
   std::int16_t f_metal = -1, f_sn_colour = -1, f_mbh_col = -1, f_color_forbid = -1;
-  std::int16_t color_fields[enzo::subgrid::kNumColourChannels] = {-1, -1, -1, -1, -1, -1, -1};
+  std::int16_t legacy_colour_fields[enzo::subgrid::kNumColourChannels] = {-1, -1, -1, -1,
+                                                                          -1, -1, -1};
+  std::int16_t color_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  std::int32_t n_color_fields = 0;
 };
 
 // 1. Filter candidate star-forming cells on device (or host).
@@ -260,8 +263,7 @@ struct NormalStarFormationParams {
   std::int16_t f_de = -1, f_hi = -1, f_hii = -1;
   std::int16_t f_hei = -1, f_heii = -1, f_heiii = -1;
   std::int16_t f_metal = -1;
-  std::int16_t drain_fields[24] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-                                   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+  std::int16_t drain_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   std::int32_t n_drain_fields = 0;
 };
 

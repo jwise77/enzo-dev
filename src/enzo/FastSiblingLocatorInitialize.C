@@ -32,11 +32,16 @@ int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopG
   /* Fill out structure. */
 
   int dim, size = 1;
+  const int safe_rank = enzo::max(int(0), enzo::min(Rank, int(MAX_DIMENSION)));
+  Mesh->Rank = safe_rank;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Mesh->Dimension[dim] = 1;
+    Mesh->LeftEdge[dim] = DomainLeftEdge[dim];
+    Mesh->RightEdge[dim] = DomainRightEdge[dim];
+    Mesh->CellSize[dim] = Mesh->RightEdge[dim] - Mesh->LeftEdge[dim];
+    Mesh->BoundaryType[dim] = periodic;
   }
-  for (dim = 0; dim < Rank; dim++) {
-    Mesh->Rank = Rank;
+  for (dim = 0; dim < safe_rank; dim++) {
     //Mesh->Dimension[dim] = 128;  // this should be tuned
     Mesh->Dimension[dim] = enzo::max(int(1), enzo::min(TopGridDims[dim] / 4, int(128)));
 

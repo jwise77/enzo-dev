@@ -2,7 +2,6 @@
 /
 /  FLAT MORTON/LBVH SUPERSOURCE TREE BUILDER, RAMPED SUB-CELL BIRTH
 /  COALESCING, & TWO-TIER DISTRIBUTED CLUSTERING CACHE
-/  (PR 12: perf/moray-rt-load-balancing)
 /
 ************************************************************************/
 
@@ -1002,44 +1001,66 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   std::vector<EmitBin> active_bins;
   active_bins.reserve(static_cast<std::size_t>(energy_bins));
 
+  const bool fuv_pe_enabled = enzo::rt::IsFUVPhotoelectricHeatingEnabled();
+  const bool ray_fuv = enzo::rt::IsRayTracedFUVActive();
+  const bool ray_ir = enzo::rt::IsRayTracedIRActive();
+  const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
+  const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
+
+  // Source-agnostic Moray energy-band classifier: maps photon energy [eV] directly to its
+  // Moray ray package type (-2 = invalid/undefined, -1 = handled by optically-thin transport).
+  auto classify_moray_energy_bin = [&](Real energy) noexcept -> std::int32_t {
+    if (fuv_pe_enabled && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
+        energy < enzo_rt::kEnergyThresholds[LW]) {
+      return ray_fuv ? FUVPEHEATING : -1;
+    }
+    if (energy < enzo_rt::kEnergyThresholds[LW]) {
+      const bool use_ir_flag = (energy < static_cast<Real>(FUV_threshold_energy_eV));
+      if (use_ir_flag ? !ray_ir : !ray_lw) {
+        return -1;
+      }
+      return (energy >= Real(0.01)) ? IR : -2;
+    }
+    if (energy < enzo_rt::kEnergyThresholds[iHI]) {
+      return ray_lw ? LW : -1;
+    }
+    if (!ray_ion) {
+      return -1;
+    }
+    if (energy < enzo_rt::kEnergyThresholds[iHeI]) {
+      return iHI;
+    }
+    if (energy < enzo_rt::kEnergyThresholds[iHeII]) {
+      return iHeI;
+    }
+    if (energy < enzo_rt::kEnergyThresholds[XRAYS]) {
+      return iHeII;
+    }
+    return (energy >= enzo_rt::kEnergyThresholds[XRAYS]) ? XRAYS : -2;
+  };
+
   for (int ebin = 0; ebin < energy_bins; ++ebin) {
     const Real energy = energy_arr[ebin];
     if (energy <= Real(0.0)) {
       continue;
     }
-    if (energy <= enzo_rt::kEnergyThresholds[iHI] && RadiativeTransferOpticallyThinH2 == 1) {
+    std::int32_t this_type = classify_moray_energy_bin(energy);
+    if (this_type == -1) {
       continue;
     }
-    if (RadiativeTransferNoIonisingRadiation == TRUE && energy >= enzo_rt::kEnergyThresholds[iHI]) {
-      continue;
+    if (this_type < 0) {
+      enzo::print(stderr, "Undefined energy bin found\n");
+      return FAIL;
     }
 
     const Real photons_per_package =
         static_cast<Real>(eff_luminosity * static_cast<double>(sed_arr[ebin]) *
                           static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
 
-    std::int32_t this_type = 0;
-    if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
-      this_type = IR;
-    } else if (energy < enzo_rt::kEnergyThresholds[iHI]) {
-      this_type = LW;
-    } else if (energy < enzo_rt::kEnergyThresholds[iHeI]) {
-      this_type = iHI;
-    } else if (energy < enzo_rt::kEnergyThresholds[iHeII]) {
-      this_type = iHeI;
-    } else if (energy < enzo_rt::kEnergyThresholds[XRAYS]) {
-      this_type = iHeII;
-    } else if (energy >= enzo_rt::kEnergyThresholds[XRAYS]) {
-      this_type = XRAYS;
-    } else {
-      enzo::print(stderr, "Undefined energy bin found\n");
-      return FAIL;
-    }
-
-    if (RadiativeTransferTraceSpectrum) {
+    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
       this_type = TRACINGSPECTRUM;
     }
-    if (RadiativeTransferHydrogenOnly) {
+    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
       this_type = 0;
     }
 

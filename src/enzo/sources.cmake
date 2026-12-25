@@ -81,6 +81,7 @@ set(ENZO_CORE_SOURCES
     lb/EnzoRebuildLoadBalance.C
     mpi/EnzoMpi.C
     mpi/EnzoMpiExchange.C
+    ChemicalEvolutionTestInitialize.C
     CommunicationBufferedSend.C
     CommunicationCombineGrids.C
     CommunicationInitialize.C
@@ -888,6 +889,7 @@ set(ENZO_CORE_SOURCES
     Star_SubtractAccretedMassFromCell.C
     star_feedback_pn_snia.F
     EnzoSubgridKernels.C
+    EnzoChemicalRegistry.C
     EnzoProblemInitHelpers.C
     star_maker_common.F90
     star_maker1.F
@@ -1002,11 +1004,18 @@ set(ENZO_CORE_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
+    star/IndividualStarParams.C
+    star/IndividualStarTables.C
+    star/StellarYieldTables.C
+    star/IndividualStarMaker.C
+    star/IndividualStarFeedback.C
+    star/PopIIINSMPhysics.C
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
     particles/RankParticleKernels.C
     particles/HierarchyAABBIndex.C
+    particles/RankStarChemicalTable.C
     particles/RankStarTable.C
     particles/RankActiveParticleTable.C
     particles/DistributedSphereEngine.C

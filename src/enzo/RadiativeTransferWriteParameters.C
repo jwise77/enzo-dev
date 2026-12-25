@@ -18,6 +18,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "star/IndividualStarParams.h"
 #include "typedefs.h"
 #include "global_data.h"
 
@@ -46,6 +47,10 @@ int RadiativeTransferWriteParameters(FILE *fptr) {
                          RadiativeTransferPropagationDistance);
   enzo::write_param(fptr, "RadiativeTransferCoupledRateSolver", RadiativeTransferCoupledRateSolver);
   enzo::write_param(fptr, "RadiativeTransferOpticallyThinH2", RadiativeTransferOpticallyThinH2);
+  enzo::write_param(fptr, "RadiativeTransferOpticallyThinFUV",
+                    enzo::star::GlobalIndividualStarParams().rt_optically_thin_fuv);
+  enzo::write_param(fptr, "RadiativeTransferOpticallyThinIR",
+                    enzo::star::GlobalIndividualStarParams().rt_optically_thin_ir);
   enzo::write_param_full(fptr, "RadiativeTransferOpticallyThinH2CharLength",
                          RadiativeTransferOpticallyThinH2CharLength);
   enzo::write_param(fptr, "RadiativeTransferNoIonisingRadiation",

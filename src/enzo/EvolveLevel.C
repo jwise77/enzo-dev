@@ -94,6 +94,9 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#ifdef TRANSFER
+#include "rt/DistributedSourceLET.h"
+#endif
 #include "SuperNova.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -644,6 +647,35 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           ENZO_FAIL("Error in RadiationFieldCalculateRates.");
         }
       }
+
+#ifdef TRANSFER
+      /* Standalone optically thin FUV photoelectric heating & LW H2 dissociation when Moray
+         ray tracing is disabled (RadiativeTransfer == 0): collectively build DistributedSourceLET
+         across all ranks and evaluate 1/r^2 FUVRate, PeHeatingRate, and kdissH2I before cooling. */
+      {
+        if (enzo::rt::IsStandaloneOpticallyThinActive() && NumberOfGrids > 0) {
+          const FLOAT ot_eval_time =
+              Grids[0]->GridData->ReturnTime() + Real(0.5) * dtThisLevel[level];
+          std::vector<grid *> ot_local_grids;
+          ot_local_grids.reserve(static_cast<std::size_t>(local_grids));
+          for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+            if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              ot_local_grids.push_back(Grids[g1]->GridData);
+            }
+          }
+          enzo::rt::DistributedSourceLET::instance().ensure_built(
+              ot_local_grids.empty() ? nullptr : ot_local_grids.data(),
+              static_cast<int>(ot_local_grids.size()), ot_eval_time);
+          if (!ot_local_grids.empty()) {
+            if (grid::EvaluateOpticallyThinRadiationBatch(
+                    ot_local_grids.data(), static_cast<int>(ot_local_grids.size()), ot_eval_time,
+                    enzo::rt::DistributedSourceLET::instance().global_source_count()) == FAIL) {
+              ENZO_FAIL("Error in grid::EvaluateOpticallyThinRadiationBatch.\n");
+            }
+          }
+        }
+      }
+#endif
 
       /* Order grids by descending work (cells + weighted particles) so star-rich
          grids start first and dominant-grid levels switch to inner-loop threads. */

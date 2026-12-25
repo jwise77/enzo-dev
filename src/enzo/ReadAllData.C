@@ -40,6 +40,7 @@
 #include "TopGridData.h"
 #include "DumpPathHelpers.h"
 #include "CommunicationUtilities.h"
+#include "star/IndividualStarParams.h"
 void my_exit(int status);
 
 /* function prototypes */
@@ -157,19 +158,8 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   }
 
   /* Set the number of particle attributes, if left unset. */
-
-  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
-    if (StarParticleCreation || StarParticleFeedback) {
-      NumberOfParticleAttributes = 3;
-      if (StarMakerTypeIaSNe)
-        NumberOfParticleAttributes++;
-      if (StarMakerTypeIISNeMetalField)
-        NumberOfParticleAttributes++;
-      AddParticleAttributes = TRUE;
-    } else {
-      NumberOfParticleAttributes = 0;
-    }
-  }
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/true,
+                                                         &AddParticleAttributes);
 
   /* Read Boundary condition info. */
   if (!enzo::io::HasSavedDatasetBoundaryFile(MetaData)) {
