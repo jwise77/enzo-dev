@@ -16,6 +16,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "CosmologyCache.h"
 #include "CosmologyParameters.h"
 
 // function prototypes
@@ -29,33 +30,24 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt) {
     ENZO_FAIL("The cosmology parameters seem to be improperly set.\n");
   }
 
-  /* Small thread-local exact-match cache: batch level loops query identical (time, cosmo params)
-     thousands of times per step (e.g. gravity, particle deposit, cooling, accelerations). */
-  struct CosmoExpandCacheEntry {
-    bool valid = false;
-    FLOAT time = FLOAT(0);
-    Real omega_m = Real(0);
-    Real omega_l = Real(0);
-    Real omega_r = Real(0);
-    FLOAT init_z = FLOAT(0);
-    Real h0 = Real(0);
-    FLOAT init_t = FLOAT(0);
+  struct CosmoExpandVal {
     FLOAT a = FLOAT(0);
     FLOAT dadt = FLOAT(0);
   };
-  constexpr int kCacheSize = 4;
-  thread_local CosmoExpandCacheEntry cache[kCacheSize];
-  thread_local int next_slot = 0;
-
-  for (int i = 0; i < kCacheSize; ++i) {
-    const CosmoExpandCacheEntry &e = cache[i];
-    if (e.valid && e.time == time && e.omega_m == OmegaMatterNow && e.omega_l == OmegaLambdaNow &&
-        e.omega_r == OmegaRadiationNow && e.init_z == InitialRedshift &&
-        e.h0 == HubbleConstantNow && e.init_t == InitialTimeInCodeUnits) {
-      *a = e.a;
-      *dadt = e.dadt;
-      return SUCCESS;
-    }
+  thread_local enzo::cosmo::ThreadLocalRingCache<enzo::cosmo::CosmoParamKey, CosmoExpandVal, 4>
+      cache;
+  const enzo::cosmo::CosmoParamKey key{time,
+                                       OmegaMatterNow,
+                                       OmegaLambdaNow,
+                                       OmegaRadiationNow,
+                                       InitialRedshift,
+                                       HubbleConstantNow,
+                                       InitialTimeInCodeUnits,
+                                       Real(0)};
+  if (const CosmoExpandVal *hit = cache.lookup(key)) {
+    *a = hit->a;
+    *dadt = hit->dadt;
+    return SUCCESS;
   }
 
   /* Find Omega due to curvature. */
@@ -83,18 +75,7 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt) {
                (OmegaMatterNow + OmegaCurvatureNow * TempVal +
                 OmegaLambdaNow * TempVal * TempVal * TempVal + OmegaRadiationNow / TempVal));
 
-  CosmoExpandCacheEntry &dst = cache[next_slot];
-  next_slot = (next_slot + 1) & (kCacheSize - 1);
-  dst.valid = true;
-  dst.time = time;
-  dst.omega_m = OmegaMatterNow;
-  dst.omega_l = OmegaLambdaNow;
-  dst.omega_r = OmegaRadiationNow;
-  dst.init_z = InitialRedshift;
-  dst.h0 = HubbleConstantNow;
-  dst.init_t = InitialTimeInCodeUnits;
-  dst.a = *a;
-  dst.dadt = *dadt;
+  cache.insert(key, CosmoExpandVal{*a, *dadt});
 
   return SUCCESS;
 }

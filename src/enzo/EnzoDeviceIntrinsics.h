@@ -1,0 +1,451 @@
+/***********************************************************************
+/
+/  LOW-LEVEL TARGET DEVICE INTRINSICS, BARRIERS, WARP REDUCTIONS, &
+/  FAST 32-BIT RECIPROCAL INTEGER DIVISION (LAYER 1)
+/
+/  PURPOSE:
+/    Centralizes vendor-specific GPU hardware primitives so physics and
+/    solver translation units (MultigridSolver, RateCoolKernels,
+/    PotentialBatchTypes, etc.) never embed raw PTX/AMDGCN inline
+/    assembly or Barrett-division magic arithmetic directly.
+/
+/  NOTE:
+/    Header-firewalled: do not include from macros_and_parameters.h,
+/    Grid.h, or global_data.h.
+/
+************************************************************************/
+
+#ifndef ENZO_DEVICE_INTRINSICS_H_
+#define ENZO_DEVICE_INTRINSICS_H_
+
+#include <cstddef>
+#include <cstdint>
+
+#include "EnzoTarget.h"
+#include "EnzoTypes.h"
+
+namespace enzo::device {
+
+// Reciprocal-multiplication descriptor for fast unsigned 32-bit integer
+// division by a runtime-constant positive divisor `d`:
+//   - If `d` is a power of two (2^shift), `magic == 0` and quotient = x >> shift.
+//   - Otherwise quotient = ((uint64_t(x) * magic) >> 32) >> shift.
+struct FastDiv32 {
+  std::uint32_t magic = 0;
+  std::uint32_t shift = 0;
+};
+
+// Host-side factory for FastDiv32 (valid for 1 <= d_in <= 2^31 - 1).
+inline FastDiv32 make_fast_div32(int d_in) noexcept {
+  const std::uint32_t d = (d_in > 1) ? static_cast<std::uint32_t>(d_in) : 1u;
+  std::uint32_t sh = 0;
+  while ((1ULL << sh) < d) {
+    ++sh;
+  }
+  if ((1u << sh) == d) {
+    return FastDiv32{0u, sh};
+  }
+  const std::uint64_t m = ((1ULL << (32 + sh - 1)) / d) + 1ULL;
+  return FastDiv32{static_cast<std::uint32_t>(m), sh - 1};
+}
+
+// Persistent cross-SM cooperative barrier counters stored in device global memory.
+// Callers must initialize both fields to 0 before launching the persistent grid
+// and pass a per-thread local `epoch` initialized to 0.
+struct CooperativeBarrierState {
+  int bar_cnt = 0;
+  int bar_epoch = 0;
+};
+
+#if defined(__clang__) || defined(__GNUC__)
+#define ENZO_DEV_ALWAYS_INLINE [[gnu::always_inline]] inline
+#else
+#define ENZO_DEV_ALWAYS_INLINE inline
+#endif
+
+#if defined(__clang__)
+#define ENZO_DEV_NO_UNROLL _Pragma("clang loop unroll(disable)")
+#else
+#define ENZO_DEV_NO_UNROLL
+#endif
+
+ENZO_BEGIN_DECLARE_TARGET
+
+// ---------------------------------------------------------------------------
+// L1-bypassing L2-coherent loads and stores for cross-SM data exchange.
+//
+// Inside a persistent cooperative GPU kernel, teams may modify boundary
+// cells on one SM and read them on another SM after `grid_barrier()`.
+// Standard loads can hit stale per-SM L1 lines; `load_coherent` emits
+// `ld.cg` (cache at L2 only) and `store_coherent` emits `st.wt` (write
+// through L1 to L2) on NVPTX, with relaxed atomics on AMDGCN.
+// ---------------------------------------------------------------------------
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE T load_coherent(const T *p) noexcept {
+#if defined(__NVPTX__)
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
+                "load_coherent expects a 4- or 8-byte scalar type");
+  if constexpr (sizeof(T) == 4) {
+    std::uint32_t v = 0;
+    asm volatile("ld.cg.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
+    return __builtin_bit_cast(T, v);
+  } else {
+    std::uint64_t v = 0;
+    asm volatile("ld.cg.u64 %0, [%1];" : "=l"(v) : "l"(p) : "memory");
+    return __builtin_bit_cast(T, v);
+  }
+#elif defined(__AMDGCN__)
+  return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+  return *p;
+#endif
+}
+
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE void store_coherent(T *p, T val) noexcept {
+#if defined(__NVPTX__)
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
+                "store_coherent expects a 4- or 8-byte scalar type");
+  if constexpr (sizeof(T) == 4) {
+    const std::uint32_t v = __builtin_bit_cast(std::uint32_t, val);
+    asm volatile("st.wt.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
+  } else {
+    const std::uint64_t v = __builtin_bit_cast(std::uint64_t, val);
+    asm volatile("st.wt.u64 [%0], %1;" : : "l"(p), "l"(v) : "memory");
+  }
+#elif defined(__AMDGCN__)
+  __atomic_store_n(p, val, __ATOMIC_RELAXED);
+#else
+  *p = val;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Fast 32-bit reciprocal division and 3D index unflattening
+// ---------------------------------------------------------------------------
+ENZO_DEV_ALWAYS_INLINE int fast_div_q(int x, const FastDiv32 &f) noexcept {
+  const std::uint32_t ux = static_cast<std::uint32_t>(x);
+  if (f.magic == 0u) {
+    return static_cast<int>(ux >> f.shift);
+  }
+  const std::uint32_t hi = static_cast<std::uint32_t>(
+      (static_cast<std::uint64_t>(ux) * static_cast<std::uint64_t>(f.magic)) >> 32);
+  return static_cast<int>(hi >> f.shift);
+}
+
+// Fixed-point Q15 partition index: floor((n * frac) / 2^15).
+ENZO_DEV_ALWAYS_INLINE int fast_q15_idx(int n, std::uint32_t frac) noexcept {
+  return static_cast<int>((static_cast<std::uint64_t>(static_cast<std::uint32_t>(n)) *
+                           static_cast<std::uint64_t>(frac)) >>
+                          15);
+}
+
+ENZO_DEV_ALWAYS_INLINE void unflatten_3d_fast(int flat, int d1, int plane, const FastDiv32 &fd1,
+                                              const FastDiv32 &fpl, int &i, int &j,
+                                              int &k) noexcept {
+  k = fast_div_q(flat, fpl);
+  const int rem = flat - k * plane;
+  j = fast_div_q(rem, fd1);
+  i = rem - j * d1;
+}
+
+// ---------------------------------------------------------------------------
+// Intra-team and cross-SM cooperative barriers
+// ---------------------------------------------------------------------------
+ENZO_DEV_ALWAYS_INLINE void team_barrier() noexcept {
+#if defined(__NVPTX__)
+  __syncthreads();
+#elif defined(__AMDGCN__)
+  __builtin_amdgcn_s_barrier();
+#elif defined(_OPENMP)
+#pragma omp barrier
+#endif
+}
+
+// Sense-reversing global barrier across `n_teams` co-resident GPU CTAs/teams.
+// Precondition: caller MUST launch <= 1 resident team per SM/CU (verified by
+// query_device_multiprocessor_count) so spinning teams never deadlock waiting
+// for an unscheduled team. Any global-memory writes made visible across this
+// barrier must be read via load_coherent() or flushed via store_coherent().
+ENZO_DEV_ALWAYS_INLINE void grid_barrier(int *bar_cnt, int *bar_epoch, int n_teams, int tid,
+                                         int &epoch) noexcept {
+  team_barrier();
+  if (n_teams <= 1) {
+    ++epoch;
+    return;
+  }
+#if defined(__NVPTX__)
+  if (tid == 0) {
+    __nvvm_membar_gl();
+    int arrived = 0;
+    asm volatile("atom.add.s32 %0, [%1], 1;" : "=r"(arrived) : "l"(bar_cnt) : "memory");
+    const int target = epoch + 1;
+    if (arrived == n_teams - 1) {
+      store_coherent(bar_cnt, 0);
+      __nvvm_membar_gl();
+      store_coherent(bar_epoch, target);
+    } else {
+      while (load_coherent(bar_epoch) != target) {
+      }
+    }
+    __nvvm_membar_gl();
+  }
+#elif defined(__AMDGCN__)
+  if (tid == 0) {
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    const int arrived = __atomic_fetch_add(bar_cnt, 1, __ATOMIC_ACQ_REL);
+    const int target = epoch + 1;
+    if (arrived == n_teams - 1) {
+      __atomic_store_n(bar_cnt, 0, __ATOMIC_RELAXED);
+      __atomic_store_n(bar_epoch, target, __ATOMIC_RELEASE);
+    } else {
+      while (__atomic_load_n(bar_epoch, __ATOMIC_ACQUIRE) != target) {
+      }
+    }
+  }
+#endif
+  ++epoch;
+  team_barrier();
+}
+
+// ---------------------------------------------------------------------------
+// Warp-level primitives and reductions (NVPTX SM >= 7.0 ITS safe)
+// ---------------------------------------------------------------------------
+#if defined(__NVPTX__)
+ENZO_DEV_ALWAYS_INLINE std::uint32_t warp_active_mask() noexcept {
+  std::uint32_t mask = 0u;
+  asm volatile("activemask.b32 %0;" : "=r"(mask));
+  return mask;
+}
+
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_lane_id() noexcept {
+  return __nvvm_read_ptx_sreg_laneid();
+}
+
+ENZO_DEV_ALWAYS_INLINE float warp_reduce_sum_f32_full(float val) noexcept {
+  for (int off = 16; off >= 1; off >>= 1) {
+    val += __nvvm_shfl_sync_bfly_f32(0xFFFFFFFFu, val, off, 31);
+  }
+  return val;
+}
+#endif
+
+// Reduces a pair of team-local scalar accumulators `(loc_a, loc_b)` to thread 0
+// `(out_a, out_b)` using scratch buffers `t_a[actual_nth]`, `t_b[actual_nth]`.
+// Uses two-stage NVPTX warp-shuffle butterfly for FP32 power-of-warp teams.
+template <typename ScalarT>
+ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, ScalarT loc_a,
+                                                 ScalarT loc_b, int tid, int actual_nth,
+                                                 ScalarT &out_a, ScalarT &out_b) noexcept {
+#if defined(__NVPTX__)
+  if constexpr (sizeof(ScalarT) == 4) {
+    if (actual_nth >= 32 && (actual_nth & 31) == 0 && actual_nth <= 1024) {
+      const float s_a = warp_reduce_sum_f32_full(static_cast<float>(loc_a));
+      const float s_b = warp_reduce_sum_f32_full(static_cast<float>(loc_b));
+      const int lane = tid & 31;
+      const int warp = tid >> 5;
+      const int nwarps = actual_nth >> 5;
+      if (lane == 0) {
+        t_a[warp] = static_cast<ScalarT>(s_a);
+        t_b[warp] = static_cast<ScalarT>(s_b);
+      }
+      team_barrier();
+      if (tid < 32) {
+        const float w_a =
+            warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_a[tid]) : 0.0f);
+        const float w_b =
+            warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_b[tid]) : 0.0f);
+        if (tid == 0) {
+          out_a = static_cast<ScalarT>(w_a);
+          out_b = static_cast<ScalarT>(w_b);
+        }
+      }
+      return;
+    }
+  }
+#endif
+  t_a[tid] = loc_a;
+  t_b[tid] = loc_b;
+  team_barrier();
+  if (tid < 32) {
+    ScalarT s_a = ScalarT(0);
+    ScalarT s_b = ScalarT(0);
+    ENZO_DEV_NO_UNROLL
+    for (int k = tid; k < actual_nth; k += 32) {
+      s_a += t_a[k];
+      s_b += t_b[k];
+    }
+    t_a[tid] = s_a;
+    t_b[tid] = s_b;
+  }
+  team_barrier();
+  if (tid == 0) {
+    const int nlanes = (actual_nth < 32) ? actual_nth : 32;
+    ScalarT s_a = ScalarT(0);
+    ScalarT s_b = ScalarT(0);
+    ENZO_DEV_NO_UNROLL
+    for (int k = 0; k < nlanes; ++k) {
+      s_a += t_a[k];
+      s_b += t_b[k];
+    }
+    out_a = s_a;
+    out_b = s_b;
+  }
+}
+
+// Accumulates per-item warp-max counts into `d_counts[item_idx]`.
+// Fast path: full uniform warp emits a single atomic add from lane 0.
+// Fallback: partial or tile-straddling warp segments contiguous runs of
+// `item_idx` on the lowest active lane via `shfl.sync.idx`.
+inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int32_t item_idx,
+                                              std::uint32_t lane_val) noexcept {
+  if (d_counts == nullptr) {
+    return;
+  }
+#if defined(__NVPTX__)
+  const std::uint32_t active = warp_active_mask();
+  if (active == 0u) {
+    return;
+  }
+  const std::int32_t my_lane = warp_lane_id();
+  if (active == 0xFFFFFFFFu) {
+    std::int32_t vmax = static_cast<std::int32_t>(lane_val);
+    std::int32_t id_min = item_idx;
+    std::int32_t id_max = item_idx;
+    for (int offset = 16; offset >= 1; offset >>= 1) {
+      const std::int32_t ov = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, offset, 31);
+      const std::int32_t omin = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, id_min, offset, 31);
+      const std::int32_t omax = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, id_max, offset, 31);
+      if (ov > vmax) {
+        vmax = ov;
+      }
+      if (omin < id_min) {
+        id_min = omin;
+      }
+      if (omax > id_max) {
+        id_max = omax;
+      }
+    }
+    if (id_min == id_max) {
+      if (my_lane == 0 && vmax > 0 && item_idx >= 0) {
+        const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_counts[item_idx] += umax;
+      }
+      return;
+    }
+  }
+  const std::int32_t leader = __builtin_ctz(active);
+  const std::int32_t v_self = static_cast<std::int32_t>(lane_val);
+  std::uint32_t rem = active;
+  std::int32_t cur_id = -1;
+  std::int32_t cur_max = 0;
+  while (rem != 0u) {
+    const std::int32_t src = __builtin_ctz(rem);
+    rem &= (rem - 1u);
+    const std::int32_t s_id = __nvvm_shfl_sync_idx_i32(active, item_idx, src, 31);
+    const std::int32_t s_v = __nvvm_shfl_sync_idx_i32(active, v_self, src, 31);
+    if (my_lane == leader && s_id >= 0 && s_v > 0) {
+      if (s_id == cur_id) {
+        if (s_v > cur_max) {
+          cur_max = s_v;
+        }
+      } else {
+        if (cur_id >= 0 && cur_max > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+        }
+        cur_id = s_id;
+        cur_max = s_v;
+      }
+    }
+  }
+  if (my_lane == leader && cur_id >= 0 && cur_max > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+  }
+#else
+  if (lane_val > 0u && item_idx >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_counts[item_idx] += lane_val;
+  }
+#endif
+}
+
+// Attributes the active warp's maximum count across mixed `item_idx` lanes to
+// the lane achieving that maximum (tie-breaking by lowest lane ID) with one
+// atomic add per warp.
+inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t item_idx,
+                                       std::uint32_t lane_val) noexcept {
+  if (d_counts == nullptr) {
+    return;
+  }
+#if defined(__NVPTX__)
+  const std::uint32_t active = warp_active_mask();
+  if (active == 0u) {
+    return;
+  }
+  const std::int32_t my_lane = warp_lane_id();
+  std::int32_t vmax = static_cast<std::int32_t>(lane_val);
+  std::int32_t best_lane = my_lane;
+  if (active == 0xFFFFFFFFu) {
+    for (int offset = 16; offset >= 1; offset >>= 1) {
+      const std::int32_t other_v = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, offset, 31);
+      const std::int32_t other_l = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, best_lane, offset, 31);
+      if (other_v > vmax || (other_v == vmax && other_l < best_lane)) {
+        vmax = other_v;
+        best_lane = other_l;
+      }
+    }
+    if (vmax > 0 && my_lane == best_lane && item_idx >= 0) {
+      const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      d_counts[item_idx] += umax;
+    }
+    return;
+  }
+  const std::int32_t leader = __builtin_ctz(active);
+  std::uint32_t rem = active;
+  std::int32_t win_v = 0;
+  std::int32_t win_id = -1;
+  while (rem != 0u) {
+    const std::int32_t src = __builtin_ctz(rem);
+    rem &= (rem - 1u);
+    const std::int32_t s_id = __nvvm_shfl_sync_idx_i32(active, item_idx, src, 31);
+    const std::int32_t s_v = __nvvm_shfl_sync_idx_i32(active, vmax, src, 31);
+    if (my_lane == leader && s_v > win_v && s_id >= 0) {
+      win_v = s_v;
+      win_id = s_id;
+    }
+  }
+  if (my_lane == leader && win_v > 0 && win_id >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_counts[win_id] += static_cast<std::uint32_t>(win_v);
+  }
+#else
+  if (lane_val > 0u && item_idx >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_counts[item_idx] += lane_val;
+  }
+#endif
+}
+
+ENZO_END_DECLARE_TARGET
+
+}  // namespace enzo::device
+
+#endif  // ENZO_DEVICE_INTRINSICS_H_

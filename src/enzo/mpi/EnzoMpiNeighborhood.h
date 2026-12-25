@@ -824,6 +824,54 @@ inline void exchange_peer_spans_collective_async(
                             recv_counts, recv_displs, mpi_type, tag, plan, reqs_out, comm);
 }
 
+// High-level chunked (> INT_MAX safe) P2P super-buffer exchange for host and
+// GPU sub-box staging. Posts all non-blocking Irecvs, runs `pack_fn()`, posts
+// all Isends, runs `local_fn()` to overlap local work with MPI transit, waits
+// for completion, and invokes `unpack_fn()`.
+template <typename ElemT, typename SpanT, typename PackFn, typename LocalFn, typename UnpackFn>
+inline void exchange_peer_subboxes_p2p(const SendRecvSlabPair<ElemT> &send_slab,
+                                       const std::vector<SpanT> &send_spans,
+                                       const SendRecvSlabPair<ElemT> &recv_slab,
+                                       const std::vector<SpanT> &recv_spans, int tag, MPI_Comm comm,
+                                       int level, enzo::target::FieldGroupIndex group,
+                                       PackFn &&pack_fn, LocalFn &&local_fn, UnpackFn &&unpack_fn) {
+  const MPI_Datatype dtype = enzo::mpi_type<ElemT>();
+  std::vector<MPI_Request> reqs;
+  std::vector<int> dst_peers, src_peers;
+  std::vector<std::size_t> send_counts, send_displs, recv_counts, recv_displs;
+  unpack_peer_spans(send_spans, dst_peers, send_counts, send_displs);
+  unpack_peer_spans(recv_spans, src_peers, recv_counts, recv_displs);
+
+  const std::size_t elem_bytes = type_extent_bytes(dtype);
+  auto *rbase = static_cast<std::uint8_t *>(static_cast<void *>(recv_slab.mpi_ptr()));
+  const auto *sbase =
+      static_cast<const std::uint8_t *>(static_cast<const void *>(send_slab.mpi_ptr()));
+  for (std::size_t i = 0; i < src_peers.size(); ++i) {
+    if (recv_counts[i] > 0) {
+      irecv_large(rbase + recv_displs[i] * elem_bytes, recv_counts[i], dtype, src_peers[i], tag,
+                  comm, reqs);
+    }
+  }
+  if (!send_spans.empty()) {
+    pack_fn();
+    send_slab.sync_d2h(level, group);
+    for (std::size_t i = 0; i < dst_peers.size(); ++i) {
+      if (send_counts[i] > 0) {
+        isend_large(sbase + send_displs[i] * elem_bytes, send_counts[i], dtype, dst_peers[i], tag,
+                    comm, reqs);
+      }
+    }
+  }
+  local_fn();
+  if (!reqs.empty()) {
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!recv_spans.empty()) {
+    recv_slab.sync_h2d(level, group);
+    unpack_fn();
+  }
+}
+
 template <typename SpanT>
 inline void exchange_peer_spans_collective_async(int slot, const void *send_ptr,
                                                  const std::vector<SpanT> &send_spans,

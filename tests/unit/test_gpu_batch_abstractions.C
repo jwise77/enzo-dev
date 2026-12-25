@@ -58,10 +58,12 @@
 
 #include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
+#include "EnzoHollowShell3D.h"
 #include "EnzoParticleSlabLayout.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoScratchPool.h"
@@ -458,6 +460,105 @@ int test_thread_local_scratch_pool() {
   return 0;
 }
 
+struct MiniTileItem {
+  int count;
+  int offset;
+};
+
+struct MiniTileCount {
+  ENZO_BEGIN_DECLARE_TARGET
+  inline std::int32_t operator()(const MiniTileItem &it) const noexcept { return it.count; }
+  ENZO_END_DECLARE_TARGET
+};
+
+int test_phase1_shell_intrinsics_and_tiled_launch() {
+  // 1. HollowShell3D bijection: asymmetric and symmetric holes, plus empty hole degenerate case
+  const enzo::shell3d::HollowShell3D shells[3] = {
+      enzo::shell3d::HollowShell3D::make_symmetric(7, 8, 9, 1),
+      enzo::shell3d::HollowShell3D::make_with_hole(8, 7, 6, 2, 5, 1, 4, 2, 3),
+      enzo::shell3d::HollowShell3D::make_with_hole(4, 5, 3, 2, 1, 0, 4, 0, 2),
+  };
+  for (const auto &sh : shells) {
+    const int tot = sh.dim0 * sh.dim1 * sh.dim2;
+    std::vector<int> seen(static_cast<std::size_t>(tot), 0);
+    const std::int32_t cnt = sh.count();
+    for (std::int32_t idx = 0; idx < cnt; ++idx) {
+      int i = -1, j = -1, k = -1;
+      sh.decode(idx, i, j, k);
+      REQUIRE(i >= 0 && i < sh.dim0 && j >= 0 && j < sh.dim1 && k >= 0 && k < sh.dim2);
+      if (sh.has_hole()) {
+        const bool in_hole = (i >= sh.hx0 && i <= sh.hx1 && j >= sh.hy0 && j <= sh.hy1 &&
+                              k >= sh.hz0 && k <= sh.hz1);
+        REQUIRE(!in_hole);
+      }
+      const std::size_t off = enzo::geo::grid_offset_3d(i, j, k, sh.dim0, sh.dim1);
+      REQUIRE(seen[off] == 0);
+      seen[off] = 1;
+    }
+    int covered = 0;
+    for (int v : seen) {
+      covered += v;
+    }
+    REQUIRE(covered == cnt);
+  }
+
+  // 2. FastDiv32 exactness across power-of-two and prime divisors
+  const int divs[6] = {1, 2, 3, 7, 16, 37};
+  for (int d : divs) {
+    const auto fd = enzo::device::make_fast_div32(d);
+    for (int x = 0; x < 1000; ++x) {
+      REQUIRE(enzo::device::fast_div_q(x, fd) == x / d);
+    }
+  }
+
+  // 3. launch_tiled_items & reduce_min_tiled_items
+  std::vector<MiniTileItem> items;
+  int running = 0;
+  for (int cnt : {0, 1, 7, 256, 257, 513}) {
+    items.push_back(MiniTileItem{cnt, running});
+    running += cnt;
+  }
+  enzo::staging::StagingPack out_pack;
+  const auto sl_out = out_pack.reserve<int>(static_cast<std::size_t>(running));
+  out_pack.allocate();
+  out_pack.zero_in(sl_out);
+  out_pack.upload();
+  int *d_out = out_pack.device_ptr(sl_out);
+  enzo::batch::launch_tiled_items<64>(
+      items, MiniTileCount{},
+      [d_out](const MiniTileItem &it, std::int32_t item_idx, std::int32_t local) noexcept {
+        d_out[it.offset + local] = item_idx * 10000 + local;
+      });
+  std::vector<int> h_out(static_cast<std::size_t>(running), -1);
+  out_pack.download_into(sl_out, h_out.data(), static_cast<std::size_t>(running));
+  for (std::size_t ii = 0; ii < items.size(); ++ii) {
+    for (int l = 0; l < items[ii].count; ++l) {
+      REQUIRE(h_out[static_cast<std::size_t>(items[ii].offset + l)] ==
+              static_cast<int>(ii) * 10000 + l);
+    }
+  }
+  const int min_val = enzo::batch::reduce_min_tiled_items<64, int>(
+      items, MiniTileCount{}, 999999,
+      [](const MiniTileItem &it, std::int32_t item_idx, std::int32_t local) noexcept -> int {
+        return (item_idx == 4 && local == 123) ? -42 : (it.offset + local);
+      });
+  REQUIRE(min_val == -42);
+
+  // 4. EnzoBoxGeometry wrap/unwrap/intersect helpers
+  REQUIRE(enzo::geo::wrap_domain_coord(1.25, 0.0, 1.0, 1.0) == 0.25);
+  REQUIRE(enzo::geo::wrap_domain_coord(-0.25, 0.0, 1.0, 1.0) == 0.75);
+  REQUIRE(std::fabs(enzo::geo::unwrap_near_anchor(0.9, 0.1, 1.0) - (-0.1)) < 1.0e-12);
+  const int a_lo[3] = {0, 2, 4}, a_hi[3] = {5, 6, 8};
+  const int b_lo[3] = {3, 4, 1}, b_hi[3] = {9, 7, 5};
+  int o_lo[3]{}, o_hi[3]{};
+  REQUIRE(enzo::geo::intersect_boxes_3d(a_lo, a_hi, b_lo, b_hi, o_lo, o_hi));
+  REQUIRE(o_lo[0] == 3 && o_hi[0] == 5 && o_lo[1] == 4 && o_hi[1] == 6 && o_lo[2] == 4 &&
+          o_hi[2] == 5);
+  const int c_lo[3] = {6, 0, 0}, c_hi[3] = {8, 8, 8};
+  REQUIRE(!enzo::geo::intersect_boxes_3d(a_lo, a_hi, c_lo, c_hi, o_lo, o_hi));
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -482,6 +583,9 @@ int main() {
     return rc;
   }
   if ((rc = test_thread_local_scratch_pool()) != 0) {
+    return rc;
+  }
+  if ((rc = test_phase1_shell_intrinsics_and_tiled_launch()) != 0) {
     return rc;
   }
 

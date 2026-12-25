@@ -360,11 +360,10 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
         }
       }
       constexpr std::size_t kMiB = 1024ull * 1024ull;
-      const std::size_t default_low =
-          enzo::device_pool::compute_evict_low_water_bytes(total_bytes, -1);
-      const std::size_t demand_low =
-          enzo::max<std::size_t>(3072ull * kMiB, 2u * finer_baryon_bytes + 2560ull * kMiB);
-      eff_low_water_mb = static_cast<long long>(enzo::min(default_low, demand_low) / kMiB);
+      const std::size_t eff_low =
+          enzo::device_pool::compute_finer_level_evict_low_water_bytes(total_bytes,
+                                                                       finer_baryon_bytes);
+      eff_low_water_mb = static_cast<long long>(eff_low / kMiB);
     }
     bool probe_state = s_pressure_evict_active;
     if (vram_ok &&

@@ -71,6 +71,10 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
                                           long long env_low_water_mb = -1) noexcept;
 std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
                                            long long env_low_water_mb = -1) noexcept;
+// Scales the Old* eviction low-water mark to the actual VRAM demand of finer levels
+// (>= target_level + 2) plus workspace headroom, capped by the default 20% watermark.
+std::size_t compute_finer_level_evict_low_water_bytes(std::size_t total_bytes,
+                                                      std::size_t finer_baryon_bytes) noexcept;
 bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
                                       std::size_t total_bytes, std::size_t resident_bytes,
                                       std::size_t min_level_bytes, bool vram_ok,
@@ -169,6 +173,8 @@ struct VramInfoCache {
 bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept;
 bool query_vram_info_cached(std::size_t need_bytes, std::size_t *free_bytes,
                             std::size_t *total_bytes) noexcept;
+// Returns the active GPU's SM (CUDA) or CU (HIP) count, or 0 if unavailable.
+int query_device_multiprocessor_count() noexcept;
 std::uint64_t vram_info_cached_call_count() noexcept;
 void record_pressure_eviction(std::size_t evicted_bytes) noexcept;
 bool check_vram_swap_warning(double window_wall_s, bool final_summary = false,

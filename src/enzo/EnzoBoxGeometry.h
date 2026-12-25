@@ -13,6 +13,7 @@
 #ifndef ENZO_BOX_GEOMETRY_H_
 #define ENZO_BOX_GEOMETRY_H_
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -44,6 +45,87 @@ inline std::size_t grid_offset_3d(IntT i, IntT j, IntT k, IntT dim0, IntT dim1) 
           static_cast<std::size_t>(j)) *
              static_cast<std::size_t>(dim0) +
          static_cast<std::size_t>(i);
+}
+
+// Wraps `x` into `[dom_lo, dom_hi)` for a periodic axis of width `width = dom_hi - dom_lo`.
+template <typename CoordT>
+inline CoordT wrap_domain_coord(CoordT x, CoordT dom_lo, CoordT dom_hi, CoordT width) noexcept {
+  if (!(width > CoordT(0))) {
+    return x;
+  }
+  while (x < dom_lo) {
+    x += width;
+  }
+  while (x >= dom_hi) {
+    x -= width;
+  }
+  return x;
+}
+
+// Shifts `x` by an integer multiple of `width` so it lies in the nearest periodic image to `anchor`.
+template <typename CoordT>
+inline CoordT unwrap_near_anchor(CoordT x, CoordT anchor, CoordT width) noexcept {
+  if (!(width > CoordT(0))) {
+    return x;
+  }
+  const CoordT half = CoordT(0.5) * width;
+  CoordT dx = x - anchor;
+  while (dx > half) {
+    x -= width;
+    dx -= width;
+  }
+  while (dx < -half) {
+    x += width;
+    dx += width;
+  }
+  return x;
+}
+
+// Minimum squared distance between point `p[3]` and axis-aligned box `[b_lo[3], b_hi[3]]`
+// under optional per-axis periodicity (`is_periodic[d]`).
+template <typename CoordT>
+inline CoordT min_periodic_dist_sq_point_box(const CoordT p[3], const CoordT b_lo[3],
+                                             const CoordT b_hi[3], const CoordT dom_w[3],
+                                             const bool is_periodic[3]) noexcept {
+  CoordT d2 = CoordT(0);
+  for (int d = 0; d < 3; ++d) {
+    CoordT delta = CoordT(0);
+    if (is_periodic[d] && dom_w[d] > CoordT(0)) {
+      const CoordT half = CoordT(0.5) * dom_w[d];
+      const CoordT c = CoordT(0.5) * (b_lo[d] + b_hi[d]);
+      const CoordT hw = CoordT(0.5) * (b_hi[d] - b_lo[d]);
+      CoordT dc = p[d] - c;
+      if (dc > half) {
+        dc -= dom_w[d];
+      } else if (dc < -half) {
+        dc += dom_w[d];
+      }
+      const CoordT adc = (dc >= CoordT(0)) ? dc : -dc;
+      delta = (adc > hw) ? (adc - hw) : CoordT(0);
+    } else if (p[d] < b_lo[d]) {
+      delta = b_lo[d] - p[d];
+    } else if (p[d] > b_hi[d]) {
+      delta = p[d] - b_hi[d];
+    }
+    d2 += delta * delta;
+  }
+  return d2;
+}
+
+// Inclusive 3D intersection of `[a_lo, a_hi]` and `[b_lo, b_hi]`; returns false if empty.
+template <typename CoordT>
+inline bool intersect_boxes_3d(const CoordT a_lo[3], const CoordT a_hi[3], const CoordT b_lo[3],
+                               const CoordT b_hi[3], CoordT out_lo[3], CoordT out_hi[3]) noexcept {
+  for (int d = 0; d < 3; ++d) {
+    const CoordT lo = (a_lo[d] > b_lo[d]) ? a_lo[d] : b_lo[d];
+    const CoordT hi = (a_hi[d] < b_hi[d]) ? a_hi[d] : b_hi[d];
+    if (lo > hi) {
+      return false;
+    }
+    out_lo[d] = lo;
+    out_hi[d] = hi;
+  }
+  return true;
 }
 
 ENZO_END_DECLARE_TARGET

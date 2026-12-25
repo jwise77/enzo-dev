@@ -12,6 +12,8 @@
 #ifndef ENZO_GRID_CONTEXT_DEFINED__
 #define ENZO_GRID_CONTEXT_DEFINED__
 
+#include <cstring>
+
 #include "EnzoGridContextFwd.h"
 #include "EnzoTypes.h"
 
@@ -179,6 +181,33 @@ struct GridPhysicsContext {
   ColourFieldIndices colours;
   RTFieldIndices rt;
   CosmoUnitContext units;
+};
+
+// Reusable memo cache keyed on a grid's `(num_fields, FieldType[0..num_fields))`
+// layout. Eliminates ad-hoc per-file `std::memcmp(g->FieldType, cached_ft, ...)`
+// boilerplate across batched level loops.
+template <typename MetaT, int kMaxFields = 64>
+struct FieldLayoutMemo {
+  bool valid = false;
+  int num_fields = 0;
+  int field_types[kMaxFields]{};
+  MetaT meta{};
+
+  bool matches(int nf, const int *ft) const noexcept {
+    return valid && nf == num_fields && nf >= 0 && nf <= kMaxFields &&
+           std::memcmp(ft, field_types, static_cast<std::size_t>(nf) * sizeof(int)) == 0;
+  }
+
+  void store(int nf, const int *ft, const MetaT &m) noexcept {
+    meta = m;
+    if (nf >= 0 && nf <= kMaxFields) {
+      num_fields = nf;
+      std::memcpy(field_types, ft, static_cast<std::size_t>(nf) * sizeof(int));
+      valid = true;
+    } else {
+      valid = false;
+    }
+  }
 };
 
 }  // namespace ctx

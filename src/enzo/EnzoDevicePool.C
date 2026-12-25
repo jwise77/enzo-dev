@@ -20,8 +20,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
-    defined(__unix__)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__unix__)
 #include <dlfcn.h>
 #endif
 
@@ -137,9 +136,92 @@ std::size_t pinned_host_pool_max_bytes() noexcept {
 }
 
 #if defined(__unix__)
+// Copies a contiguous byte range using up to 8 OpenMP threads when large enough
+// to amortize fork/join overhead (used to feed/drain the pinned DMA bounce ring).
+inline void parallel_host_memcpy(unsigned char *dst, const unsigned char *src,
+                                 std::size_t bytes) noexcept {
+#ifdef _OPENMP
+  const int copy_nt = std::min(8, enzo_omp::max_threads());
+  if (bytes >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
+#pragma omp parallel num_threads(copy_nt)
+    {
+      const int tid = omp_get_thread_num();
+      const int nt = omp_get_num_threads();
+      const std::size_t beg = (bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+      const std::size_t end =
+          (bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+      if (end > beg) {
+        std::memcpy(dst + beg, src + beg, end - beg);
+      }
+    }
+    return;
+  }
+#endif
+  std::memcpy(dst, src, bytes);
+}
+
+// Copies a list of packed chunks (sorted by ascending `slot_off`) into `slot_base`
+// in one OpenMP parallel region by evenly partitioning `[0, total_bytes)` across
+// threads and locating the starting chunk via binary search.
+template <typename SlotChunkT>
+inline void parallel_slot_chunks_memcpy(unsigned char *slot_base, const SlotChunkT *chunks_ptr,
+                                        std::size_t n_chunks, std::size_t total_bytes) noexcept {
+  if (n_chunks == 0 || total_bytes == 0) {
+    return;
+  }
+  if (n_chunks == 1) {
+    parallel_host_memcpy(slot_base + chunks_ptr[0].slot_off, chunks_ptr[0].src, chunks_ptr[0].len);
+    return;
+  }
+#ifdef _OPENMP
+  const int copy_nt = std::min(8, enzo_omp::max_threads());
+  if (total_bytes >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
+#pragma omp parallel num_threads(copy_nt)
+    {
+      const int tid = omp_get_thread_num();
+      const int nt = omp_get_num_threads();
+      const std::size_t my_beg =
+          (total_bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+      const std::size_t my_end =
+          (total_bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+      if (my_end > my_beg) {
+        std::size_t lo = 0;
+        std::size_t hi = n_chunks;
+        while (lo + 1 < hi) {
+          const std::size_t mid = lo + ((hi - lo) >> 1);
+          if (chunks_ptr[mid].slot_off <= my_beg) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        for (std::size_t ci = lo; ci < n_chunks; ++ci) {
+          const SlotChunkT &c = chunks_ptr[ci];
+          if (c.slot_off >= my_end) {
+            break;
+          }
+          const std::size_t c_end = c.slot_off + c.len;
+          const std::size_t seg_beg = (my_beg > c.slot_off) ? my_beg : c.slot_off;
+          const std::size_t seg_end = (my_end < c_end) ? my_end : c_end;
+          if (seg_end > seg_beg) {
+            std::memcpy(slot_base + seg_beg, c.src + (seg_beg - c.slot_off), seg_end - seg_beg);
+          }
+        }
+      }
+    }
+    return;
+  }
+#endif
+  for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+    std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
+  }
+}
+
 struct CudaPinRuntime {
   using CuInitFn = int (*)(unsigned int);
   using CuDevGetFn = int (*)(int *, int);
+  using CuDevGetAttrFn = int (*)(int *, int, int);
+  static constexpr int kCuAttrMultiprocessorCount = 16;
   using CuRetainPrimaryCtxFn = int (*)(void **, int);
   using CuReleasePrimaryCtxFn = int (*)(int);
   using CuCtxGetCurrentFn = int (*)(void **);
@@ -180,6 +262,7 @@ struct CudaPinRuntime {
   std::atomic<int> retained_cudev_handle{-1};
   std::atomic<void *> primary_ctx{nullptr};
   CuDevGetFn fn_dev_get = nullptr;
+  CuDevGetAttrFn fn_dev_get_attr = nullptr;
   CuRetainPrimaryCtxFn fn_retain = nullptr;
   CuReleasePrimaryCtxFn fn_release = nullptr;
   CuCtxGetCurrentFn fn_ctx_get = nullptr;
@@ -246,6 +329,7 @@ struct CudaPinRuntime {
 
       auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
       fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
+      fn_dev_get_attr = reinterpret_cast<CuDevGetAttrFn>(dlsym(lib, "cuDeviceGetAttribute"));
       fn_retain = reinterpret_cast<CuRetainPrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRetain"));
       fn_release = reinterpret_cast<CuReleasePrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRelease"));
       fn_ctx_get = reinterpret_cast<CuCtxGetCurrentFn>(dlsym(lib, "cuCtxGetCurrent"));
@@ -567,73 +651,7 @@ struct CudaPinRuntime {
       auto *slot_base = static_cast<unsigned char *>(bounce_buf[cur_slot]);
       const std::size_t n_chunks = slot_chunks.size();
       const SlotChunk *chunks_ptr = slot_chunks.data();
-#ifdef _OPENMP
-      const int copy_nt = std::min(8, enzo_omp::max_threads());
-      if (cur_off >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
-        if (n_chunks == 1) {
-          const SlotChunk c0 = chunks_ptr[0];
-#pragma omp parallel num_threads(copy_nt)
-          {
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-            const std::size_t beg =
-                (c0.len * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
-            const std::size_t end =
-                (c0.len * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
-            if (end > beg) {
-              std::memcpy(slot_base + c0.slot_off + beg, c0.src + beg, end - beg);
-            }
-          }
-        } else {
-          // Partition total slot bytes evenly across copy_nt threads using binary search on
-          // chunk slot_off so both many-small-slab batches (4,673 L1 grids) and mixed-size
-          // batches achieve full multi-core host->pinned bandwidth in one single fork/join.
-          const std::size_t tot_bytes = cur_off;
-#pragma omp parallel num_threads(copy_nt)
-          {
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-            const std::size_t my_beg =
-                (tot_bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
-            const std::size_t my_end =
-                (tot_bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
-            if (my_end > my_beg) {
-              std::size_t lo = 0;
-              std::size_t hi = n_chunks;
-              while (lo + 1 < hi) {
-                const std::size_t mid = lo + ((hi - lo) >> 1);
-                if (chunks_ptr[mid].slot_off <= my_beg) {
-                  lo = mid;
-                } else {
-                  hi = mid;
-                }
-              }
-              for (std::size_t ci = lo; ci < n_chunks; ++ci) {
-                const SlotChunk &c = chunks_ptr[ci];
-                if (c.slot_off >= my_end) {
-                  break;
-                }
-                const std::size_t c_end = c.slot_off + c.len;
-                const std::size_t seg_beg = (my_beg > c.slot_off) ? my_beg : c.slot_off;
-                const std::size_t seg_end = (my_end < c_end) ? my_end : c_end;
-                if (seg_end > seg_beg) {
-                  const std::size_t rel = seg_beg - c.slot_off;
-                  std::memcpy(slot_base + seg_beg, c.src + rel, seg_end - seg_beg);
-                }
-              }
-            }
-          }
-        }
-      } else {
-        for (std::size_t ci = 0; ci < n_chunks; ++ci) {
-          std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
-        }
-      }
-#else
-      for (std::size_t ci = 0; ci < n_chunks; ++ci) {
-        std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
-      }
-#endif
+      parallel_slot_chunks_memcpy(slot_base, chunks_ptr, n_chunks, cur_off);
       for (std::size_t ci = 0; ci < n_chunks; ++ci) {
         const SlotChunk &c = chunks_ptr[ci];
         if (fn_memcpy_htod_async(c.dptr, slot_base + c.slot_off, c.len, bounce_stream) != 0) {
@@ -732,27 +750,7 @@ struct CudaPinRuntime {
         const std::size_t copy_len = inflight[drain_slot].len;
         unsigned char *dst_slot = dst_b + inflight[drain_slot].off;
         const auto *src_slot = static_cast<const unsigned char *>(bounce_buf[drain_slot]);
-#ifdef _OPENMP
-        const int copy_nt = std::min(8, enzo_omp::max_threads());
-        if (copy_len >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
-#pragma omp parallel num_threads(copy_nt)
-          {
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-            const std::size_t beg =
-                (copy_len * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
-            const std::size_t end =
-                (copy_len * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
-            if (end > beg) {
-              std::memcpy(dst_slot + beg, src_slot + beg, end - beg);
-            }
-          }
-        } else {
-          std::memcpy(dst_slot, src_slot, copy_len);
-        }
-#else
-        std::memcpy(dst_slot, src_slot, copy_len);
-#endif
+        parallel_host_memcpy(dst_slot, src_slot, copy_len);
         inflight[drain_slot].active = false;
         drain_slot = (drain_slot + 1) & (kBounceSlots - 1);
         --in_flight_cnt;
@@ -3111,6 +3109,79 @@ void trim_free_caches() noexcept {
     hp.release_all_locked(/*unregister_cuda=*/true);
   }
   trim_device_free_caches();
+}
+
+std::size_t compute_finer_level_evict_low_water_bytes(std::size_t total_bytes,
+                                                      std::size_t finer_baryon_bytes) noexcept {
+  // Floor at 3 GiB and scale as 2x finer-level baryon footprint + 2.5 GiB workspace/headroom,
+  // capped by the default 20% watermark so small GPUs do not thrash prematurely.
+  const std::size_t default_low = compute_evict_low_water_bytes(total_bytes, -1);
+  const std::size_t demand_low =
+      std::max<std::size_t>(3072ull * kMiB, 2u * finer_baryon_bytes + 2560ull * kMiB);
+  return std::min(default_low, demand_low);
+}
+
+int query_device_multiprocessor_count() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__unix__)
+  if (!enzo::target::gpu_active() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    return 0;
+  }
+  const int dev = enzo::target::target_device();
+#if !defined(ENZO_OMP_UNIFIED_MEMORY)
+  CudaPinRuntime &rt = cuda_pin_runtime();
+  if (rt.ensure_ready() && rt.fn_dev_get_attr != nullptr) {
+    const int cudev = rt.retained_cudev_handle.load(std::memory_order_acquire);
+    int sms = 0;
+    if (cudev >= 0 &&
+        rt.fn_dev_get_attr(&sms, CudaPinRuntime::kCuAttrMultiprocessorCount, cudev) == 0 &&
+        sms > 0) {
+      return sms;
+    }
+  }
+#endif
+  // Fallback for USM builds or AMD HIP devices.
+  using CuInitFn = int (*)(unsigned int);
+  using CuDevGetFn = int (*)(int *, int);
+  using CuAttrFn = int (*)(int *, int, int);
+  constexpr int kCuAttrSM = 16;
+  constexpr int kHipAttrCU = 63;
+  auto fn_init = reinterpret_cast<CuInitFn>(dlsym(RTLD_DEFAULT, "cuInit"));
+  auto fn_dev = reinterpret_cast<CuDevGetFn>(dlsym(RTLD_DEFAULT, "cuDeviceGet"));
+  auto fn_attr = reinterpret_cast<CuAttrFn>(dlsym(RTLD_DEFAULT, "cuDeviceGetAttribute"));
+  if (!fn_init || !fn_dev || !fn_attr) {
+    void *h = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_GLOBAL);
+    if (h != nullptr) {
+      fn_init = reinterpret_cast<CuInitFn>(dlsym(h, "cuInit"));
+      fn_dev = reinterpret_cast<CuDevGetFn>(dlsym(h, "cuDeviceGet"));
+      fn_attr = reinterpret_cast<CuAttrFn>(dlsym(h, "cuDeviceGetAttribute"));
+    }
+  }
+  if (fn_init && fn_dev && fn_attr && fn_init(0) == 0) {
+    int cudev = 0;
+    int sms = 0;
+    if (fn_dev(&cudev, dev) == 0 && fn_attr(&sms, kCuAttrSM, cudev) == 0 && sms > 0) {
+      return sms;
+    }
+  }
+  using HipAttrFn = int (*)(int *, int, int);
+  auto fn_hip = reinterpret_cast<HipAttrFn>(dlsym(RTLD_DEFAULT, "hipDeviceGetAttribute"));
+  if (!fn_hip) {
+    void *h = dlopen("libamdhip64.so", RTLD_LAZY | RTLD_GLOBAL);
+    if (h != nullptr) {
+      fn_hip = reinterpret_cast<HipAttrFn>(dlsym(h, "hipDeviceGetAttribute"));
+    }
+  }
+  if (fn_hip) {
+    int cus = 0;
+    if (fn_hip(&cus, kHipAttrCU, dev) == 0 && cus > 0) {
+      return cus;
+    }
+  }
+  return 0;
+#else
+  return 0;
+#endif
 }
 
 void shutdown() noexcept {
