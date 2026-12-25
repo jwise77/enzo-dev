@@ -117,12 +117,47 @@ void TestCostModel() {
             "Adaptive hp keeps >= 2 ghosts for sensor i+-2");
 }
 
+void TestExtremumPreservingSensor() {
+  using namespace enzo::hp;
+  /* Exact quadratic peak: curvature is constant-sign & uniform -> indicator == 0. */
+  const Real q_quad =
+      lohner_indicator_5pt(Real(6.0), Real(9.0), Real(10.0), Real(9.0), Real(6.0), Real(1.0e-20));
+  CheckTrue(q_quad < Real(1.0e-12), "Smooth quadratic peak gives zero Lohner-5pt");
+
+  /* Resolved smooth cosmological wave crest (lambda = 12 dx, A = 0.5): must stay < 0.18. */
+  constexpr double kPi = 3.14159265358979323846;
+  auto wave = [&](int m) { return Real(1.0 + 0.5 * std::cos(2.0 * kPi * m / 12.0)); };
+  const Real q_crest =
+      lohner_indicator_5pt(wave(-2), wave(-1), wave(0), wave(1), wave(2), Real(1.0e-20));
+  CheckTrue(q_crest < Real(0.18), "Smooth cosmological cosine crest stays below smooth_threshold");
+
+  /* Step shock & 2:1 contact discontinuity & 1-cell spike: must exceed shock_threshold (0.45). */
+  const Real q_step =
+      lohner_indicator_5pt(Real(1.0), Real(1.0), Real(1.0), Real(6.0), Real(6.0), Real(1.0e-20));
+  CheckTrue(q_step > Real(0.45), "Step shock exceeds shock_threshold");
+  const Real q_contact =
+      lohner_indicator_5pt(Real(1.0), Real(1.0), Real(1.0), Real(2.0), Real(2.0), Real(1.0e-20));
+  CheckTrue(q_contact > Real(0.45), "2:1 contact discontinuity exceeds shock_threshold");
+  const Real q_spike =
+      lohner_indicator_5pt(Real(1.0), Real(1.0), Real(6.0), Real(1.0), Real(1.0), Real(1.0e-20));
+  CheckTrue(q_spike > Real(0.45), "1-cell spike exceeds shock_threshold");
+
+  /* Patch shock indicator ignores gentle adiabatic compression (dp/p=0.5) & flags strong shock. */
+  const Real s_weak =
+      patch_shock_indicator(Real(1.0), Real(1.0), Real(1.5), Real(1.5), Real(1.0), Real(0.5));
+  CheckTrue(s_weak == Real(0.0), "Gentle adiabatic compression (dp/p=0.5) does not trip shock");
+  const Real s_strong =
+      patch_shock_indicator(Real(1.0), Real(1.0), Real(4.0), Real(4.0), Real(2.0), Real(0.0));
+  CheckTrue(s_strong > Real(0.45), "Strong compressive shock (dp/p=3.0) trips shock indicator");
+}
+
 }  // namespace
 
 int main() {
   TestThreeRegimeClassifier();
   TestValidationAndGhostPromotion();
   TestCostModel();
+  TestExtremumPreservingSensor();
   if (g_failures != 0) {
     std::fprintf(stderr, "test_hp_sensor_and_halos FAILED (%d failures)\n", g_failures);
     return EXIT_FAILURE;

@@ -174,6 +174,58 @@ inline constexpr int compute_effective_ghosts(int max_ghosts, int active_ghosts,
   return req;
 }
 
+/* Extremum-preserving 5-point Lohner discontinuity indicator in [0, 1].
+   At resolved smooth local peaks/troughs (same-sign curvature across i-1, i, i+1),
+   measures relative curvature variation instead of raw 3-point |d2| / (|dL| + |dR|),
+   preventing smooth cosmological density/pressure extrema from locking patches at p=1
+   while still returning O(1) at step shocks, contacts, and grid-scale spikes. */
+inline Real lohner_indicator_5pt(Real qm2, Real qm1, Real q0, Real qp1, Real qp2,
+                                 Real q_floor) noexcept {
+  constexpr Real kEpsL = Real(0.10);
+  const Real d2_m = q0 - Real(2.0) * qm1 + qm2;
+  const Real d2_0 = qp1 - Real(2.0) * q0 + qm1;
+  const Real d2_p = qp2 - Real(2.0) * qp1 + q0;
+
+  const Real den3 = enzo::abs(qp1 - q0) + enzo::abs(q0 - qm1) +
+                    kEpsL * (enzo::abs(qp1) + Real(2.0) * enzo::abs(q0) + enzo::abs(qm1) + q_floor);
+  Real l3 = (den3 > Real(0.0)) ? (enzo::abs(d2_0) / den3) : Real(0.0);
+  if (l3 > Real(1.0)) {
+    l3 = Real(1.0);
+  }
+
+  if (d2_m * d2_0 > Real(0.0) && d2_0 * d2_p > Real(0.0)) {
+    const Real num_ext = enzo::max(enzo::abs(d2_0 - d2_m), enzo::abs(d2_p - d2_0));
+    const Real den_ext =
+        enzo::abs(d2_m) + enzo::abs(d2_0) + enzo::abs(d2_p) +
+        kEpsL * (enzo::abs(qm2) + Real(2.0) * enzo::abs(q0) + enzo::abs(qp2) + q_floor);
+    Real l_ext = (den_ext > Real(0.0)) ? (num_ext / den_ext) : Real(0.0);
+    if (l_ext > Real(1.0)) {
+      l_ext = Real(1.0);
+    }
+    return enzo::min(l3, l_ext);
+  }
+  return l3;
+}
+
+/* Patch-level compressive shock indicator in [0, 1] for hp order classification.
+   Uses the Colella & Woodward (1984) pressure-steepness ramp with a shock-scale
+   jump threshold (dp/p_min > 1.0, i.e., Mach >= ~1.35) so gentle adiabatic
+   cosmological compressions do not demote smooth patches from WENO5-Z to PLM. */
+inline Real patch_shock_indicator(Real pm2, Real pm1, Real pp1, Real pp2, Real vm1,
+                                  Real vp1) noexcept {
+  if (!(vm1 > vp1)) {
+    return Real(0.0);
+  }
+  const Real p_min = enzo::min(pm1, pp1);
+  const Real dp1 = enzo::abs(pp1 - pm1);
+  const Real dp2 = enzo::abs(pp2 - pm2);
+  if (!(dp1 > Real(1.0) * p_min) || !(dp2 > Real(1.0e-30))) {
+    return Real(0.0);
+  }
+  const Real f = (dp1 / dp2 - Real(0.75)) * Real(10.0);
+  return (f <= Real(0.0)) ? Real(0.0) : ((f >= Real(1.0)) ? Real(1.0) : f);
+}
+
 /* 3-regime hysteretic hp-order classifier:
    - Shock / front (S_patch > shock_threshold) -> kOrderPLM (p=1)
    - Smooth & feature-rich (S_patch < smooth_threshold && E_trunc > trunc_high) -> max_order
