@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
@@ -270,7 +271,228 @@ inline void restore_def_total_energy_cell(Real *slab, std::size_t stride, std::s
       enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
 }
 
+// Computes the center value `q_bar` and [q_min, q_max] range of an intensive
+// (specific) parent quantity over the 3^rank stencil centered at `(pi, pj, pk)`.
+template <typename SpecificLoaderT>
+inline void compute_specific_stencil_bounds_3d(SpecificLoaderT &&load_q, int pi, int pj, int pk,
+                                               int rank, Real &q_bar, Real &q_min,
+                                               Real &q_max) noexcept {
+  q_bar = load_q(pi, pj, pk);
+  q_min = q_bar;
+  q_max = q_bar;
+  const int dj_max = (rank >= 2) ? 1 : 0;
+  const int dk_max = (rank >= 3) ? 1 : 0;
+  for (int dk = -dk_max; dk <= dk_max; ++dk) {
+    for (int dj = -dj_max; dj <= dj_max; ++dj) {
+      for (int di = -1; di <= 1; ++di) {
+        const Real q = load_q(pi + di, pj + dj, pk + dk);
+        if (q < q_min) {
+          q_min = q;
+        }
+        if (q > q_max) {
+          q_max = q;
+        }
+      }
+    }
+  }
+}
+
+// Zhang-Shu bound-preserving slope limiter for conservative SecondOrderA
+// prolongation of Q = rho * q. Scales only the subgrid specific-gradient slope
+// (Q_d - q_bar * rho_d) by theta in [0, 1] so that q_c = Q_c / rho_c remains
+// within the 3^rank parent stencil bounds [q_min, q_max] at all child cells
+// while preserving exact parent conservation (<Q_c> = rho_bar * q_bar).
+inline void limit_conservative_second_order_a_slopes_3d(Real rho_bar, Real rho_x, Real rho_y,
+                                                        Real rho_z, Real q_bar, Real q_min,
+                                                        Real q_max, int r0, int r1, int r2,
+                                                        Real &Qx, Real &Qy, Real &Qz) noexcept {
+  if (!(rho_bar > Real(0.0))) {
+    Qx = Real(0.0);
+    Qy = Real(0.0);
+    Qz = Real(0.0);
+    return;
+  }
+
+  const Real ax =
+      (r0 > 1) ? (Real(0.5) * static_cast<Real>(r0 - 1) / static_cast<Real>(r0)) : Real(0.0);
+  const Real ay =
+      (r1 > 1) ? (Real(0.5) * static_cast<Real>(r1 - 1) / static_cast<Real>(r1)) : Real(0.0);
+  const Real az =
+      (r2 > 1) ? (Real(0.5) * static_cast<Real>(r2 - 1) / static_cast<Real>(r2)) : Real(0.0);
+
+  const Real dQx = Qx - q_bar * rho_x;
+  const Real dQy = Qy - q_bar * rho_y;
+  const Real dQz = Qz - q_bar * rho_z;
+
+  const Real scale = enzo::max(enzo::max(enzo::abs(q_bar), Real(1.0)),
+                               enzo::max(enzo::abs(q_min), enzo::abs(q_max)));
+  const Real tol = Real(16.0) * std::numeric_limits<Real>::epsilon() * scale;
+  const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
+  const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
+
+  Real theta = Real(1.0);
+  for (int corner = 0; corner < 8; ++corner) {
+    const Real ox = (corner & 1) ? ax : -ax;
+    const Real oy = (corner & 2) ? ay : -ay;
+    const Real oz = (corner & 4) ? az : -az;
+    const Real rho_c = rho_bar + ox * rho_x + oy * rho_y + oz * rho_z;
+    if (!(rho_c > Real(0.0))) {
+      theta = Real(0.0);
+      break;
+    }
+    const Real dq_c = (ox * dQx + oy * dQy + oz * dQz) / rho_c;
+    if (dq_c > hi_allow + tol) {
+      theta = enzo::min(theta, hi_allow / dq_c);
+    } else if (dq_c < lo_allow - tol) {
+      theta = enzo::min(theta, lo_allow / dq_c);
+    }
+  }
+
+  if (theta < Real(1.0)) {
+    theta = enzo::max(Real(0.0), theta);
+    Qx = q_bar * rho_x + theta * dQx;
+    Qy = q_bar * rho_y + theta * dQy;
+    Qz = q_bar * rho_z + theta * dQz;
+  }
+}
+
+// Positive-internal-energy quadratic scaling factor gamma in [0, 1] for a child
+// cell under ConservativeInterpolation with DualEnergyFormalism == 0:
+//   e_int(gamma) = [E_bar + gamma*(E_c - E_bar)] - 0.5*|v_bar + gamma*(v_c - v_bar)|^2 - e_mag_c
+// Returns 1.0 when e_int(1) >= e_floor, or the exact root in [0, 1) when
+// e_int(0) > e_floor > e_int(1).
+inline Real non_def_child_energy_positivity_gamma(Real E_bar, Real vx_bar, Real vy_bar, Real vz_bar,
+                                                  Real E_c, Real vx_c, Real vy_c, Real vz_c,
+                                                  Real e_mag_c, Real e_floor) noexcept {
+  const Real ke_c = Real(0.5) * (vx_c * vx_c + vy_c * vy_c + vz_c * vz_c);
+  if (E_c - ke_c - e_mag_c >= e_floor) {
+    return Real(1.0);
+  }
+  const Real ke_bar = Real(0.5) * (vx_bar * vx_bar + vy_bar * vy_bar + vz_bar * vz_bar);
+  const Real c0 = E_bar - ke_bar - e_mag_c;
+  if (!(c0 > e_floor)) {
+    return Real(0.0);
+  }
+  const Real dE = E_c - E_bar;
+  const Real dvx = vx_c - vx_bar;
+  const Real dvy = vy_c - vy_bar;
+  const Real dvz = vz_c - vz_bar;
+  const Real A = Real(0.5) * (dvx * dvx + dvy * dvy + dvz * dvz);
+  const Real B = dE - (vx_bar * dvx + vy_bar * dvy + vz_bar * dvz);
+  const Real C = c0 - e_floor;
+  const Real disc = enzo::max(Real(0.0), B * B + Real(4.0) * A * C);
+  const Real denom = std::sqrt(disc) - B;
+  if (!(denom > Real(0.0))) {
+    return Real(0.0);
+  }
+  return enzo::min(Real(1.0), enzo::max(Real(0.0), (Real(2.0) * C) / denom));
+}
+
 ENZO_END_DECLARE_TARGET
+
+// Host coarse-block Zhang-Shu bound-preserving limiter applied immediately after
+// `div3d` converts a conservatively prolonged child buffer `child_q` (dimensions
+// `temp_dim`) back to specific values. Works across 1D/2D/3D and all prolongation
+// methods (SecondOrderA/B/C, FourthOrderPPM5, FifthOrderWENOZ) while preserving
+// exact parent conservation sum_{c in P} rho_c * q_c = N_c * rho_bar * q_bar.
+inline void limit_conservative_prolonged_specific_grid(int rank, const Real *parent_conserved,
+                                                       const Real *parent_density,
+                                                       const int parent_dim[3],
+                                                       const int parent_temp_start_index[3],
+                                                       const int refinement[3], Real *child_q,
+                                                       const int temp_dim[3]) noexcept {
+  if (rank < 1 || rank > 3 || parent_conserved == nullptr || parent_density == nullptr ||
+      child_q == nullptr) {
+    return;
+  }
+
+  const int r0 = (rank >= 1 && refinement[0] > 0) ? refinement[0] : 1;
+  const int r1 = (rank >= 2 && refinement[1] > 0) ? refinement[1] : 1;
+  const int r2 = (rank >= 3 && refinement[2] > 0) ? refinement[2] : 1;
+  const int pad0 = (rank >= 1) ? (parent_temp_start_index[0] / r0) : 0;
+  const int pad1 = (rank >= 2) ? (parent_temp_start_index[1] / r1) : 0;
+  const int pad2 = (rank >= 3) ? (parent_temp_start_index[2] / r2) : 0;
+  const int cdim0 = (rank >= 1) ? (temp_dim[0] / r0) : 1;
+  const int cdim1 = (rank >= 2) ? (temp_dim[1] / r1) : 1;
+  const int cdim2 = (rank >= 3) ? (temp_dim[2] / r2) : 1;
+
+  const std::size_t pd0 = static_cast<std::size_t>(parent_dim[0]);
+  const std::size_t pplane = pd0 * static_cast<std::size_t>((rank >= 2) ? parent_dim[1] : 1);
+  const std::size_t td0 = static_cast<std::size_t>(temp_dim[0]);
+  const std::size_t tplane = td0 * static_cast<std::size_t>((rank >= 2) ? temp_dim[1] : 1);
+
+  const int pmax0 = parent_dim[0] - 1;
+  const int pmax1 = ((rank >= 2) ? parent_dim[1] : 1) - 1;
+  const int pmax2 = ((rank >= 3) ? parent_dim[2] : 1) - 1;
+
+  auto load_q_clamped = [&](int px, int py, int pz) -> Real {
+    const int cx = enzo::min(enzo::max(px, 0), pmax0);
+    const int cy = enzo::min(enzo::max(py, 0), pmax1);
+    const int cz = enzo::min(enzo::max(pz, 0), pmax2);
+    const std::size_t idx = static_cast<std::size_t>(cz) * pplane +
+                            static_cast<std::size_t>(cy) * pd0 + static_cast<std::size_t>(cx);
+    const Real rho = parent_density[idx];
+    return (rho > Real(0.0)) ? (parent_conserved[idx] / rho) : Real(0.0);
+  };
+
+  for (int k = 0; k < cdim2; ++k) {
+    const int pk = pad2 + k;
+    for (int j = 0; j < cdim1; ++j) {
+      const int pj = pad1 + j;
+      for (int i = 0; i < cdim0; ++i) {
+        const int pi = pad0 + i;
+        const std::size_t p_center = static_cast<std::size_t>(pk) * pplane +
+                                     static_cast<std::size_t>(pj) * pd0 +
+                                     static_cast<std::size_t>(pi);
+        if (!(parent_density[p_center] > Real(0.0))) {
+          continue;
+        }
+
+        Real q_bar = Real(0.0), q_min = Real(0.0), q_max = Real(0.0);
+        compute_specific_stencil_bounds_3d(load_q_clamped, pi, pj, pk, rank, q_bar, q_min, q_max);
+
+        const Real scale = enzo::max(enzo::max(enzo::abs(q_bar), Real(1.0)),
+                                     enzo::max(enzo::abs(q_min), enzo::abs(q_max)));
+        const Real tol = Real(16.0) * std::numeric_limits<Real>::epsilon() * scale;
+        const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
+        const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
+
+        Real theta = Real(1.0);
+        const int ck0 = k * r2;
+        const int cj0 = j * r1;
+        const int ci0 = i * r0;
+        for (int k1 = 0; k1 < r2; ++k1) {
+          const std::size_t k_off = static_cast<std::size_t>(ck0 + k1) * tplane;
+          for (int j1 = 0; j1 < r1; ++j1) {
+            const std::size_t row = k_off + static_cast<std::size_t>(cj0 + j1) * td0;
+            for (int i1 = 0; i1 < r0; ++i1) {
+              const Real dq = child_q[row + static_cast<std::size_t>(ci0 + i1)] - q_bar;
+              if (dq > hi_allow + tol) {
+                theta = enzo::min(theta, hi_allow / dq);
+              } else if (dq < lo_allow - tol) {
+                theta = enzo::min(theta, lo_allow / dq);
+              }
+            }
+          }
+        }
+
+        if (theta < Real(1.0)) {
+          theta = enzo::max(Real(0.0), theta);
+          for (int k1 = 0; k1 < r2; ++k1) {
+            const std::size_t k_off = static_cast<std::size_t>(ck0 + k1) * tplane;
+            for (int j1 = 0; j1 < r1; ++j1) {
+              const std::size_t row = k_off + static_cast<std::size_t>(cj0 + j1) * td0;
+              for (int i1 = 0; i1 < r0; ++i1) {
+                Real &qc = child_q[row + static_cast<std::size_t>(ci0 + i1)];
+                qc = q_bar + theta * (qc - q_bar);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
 
 }  // namespace enzo::prolong
 

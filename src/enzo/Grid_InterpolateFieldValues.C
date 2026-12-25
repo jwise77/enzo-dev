@@ -421,6 +421,24 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
             Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
             enzo::prolong::compute_second_order_a_slopes_3d(load_p, pi, pj, pk, tiny_val, eps_denom,
                                                             err_ptr, fbar, fx, fy, fz);
+            if (prho != nullptr) {
+              auto load_rho = [=](int px, int py, int pz) -> Real {
+                return prho[static_cast<std::size_t>(pz) * pplane +
+                            static_cast<std::size_t>(py) * p0 + static_cast<std::size_t>(px)];
+              };
+              auto load_q = [=](int px, int py, int pz) -> Real {
+                return pf[static_cast<std::size_t>(pz) * pplane +
+                          static_cast<std::size_t>(py) * p0 + static_cast<std::size_t>(px)];
+              };
+              Real rho_bar = Real(0.0), rhox = Real(0.0), rhoy = Real(0.0), rhoz = Real(0.0);
+              enzo::prolong::compute_second_order_a_slopes_3d(
+                  load_rho, pi, pj, pk, tiny_val, eps_denom, err_ptr, rho_bar, rhox, rhoy, rhoz);
+              Real q_bar = Real(0.0), q_min = Real(0.0), q_max = Real(0.0);
+              enzo::prolong::compute_specific_stencil_bounds_3d(load_q, pi, pj, pk, 3, q_bar, q_min,
+                                                                q_max);
+              enzo::prolong::limit_conservative_second_order_a_slopes_3d(
+                  rho_bar, rhox, rhoy, rhoz, q_bar, q_min, q_max, sd.r0, sd.r1, sd.r2, fx, fy, fz);
+            }
             const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
             const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
             const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
@@ -545,6 +563,134 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                 sd.b2_f, sd.b3_f, sd.use_mhd != 0);
           }
         });
+
+    // When DualEnergyFormalism == 0 under ConservativeInterpolation, enforce
+    // positive inferred specific internal energy across each full parent block
+    // while conserving exact mass, vector momentum, and total energy.
+    std::vector<enzo::batch::BatchTile> h_non_def_tiles;
+    for (std::size_t s = 0; s < h_subs.size(); ++s) {
+      const IfvSubDesc &sd = h_subs[s];
+      if (sd.conservative_interp && !sd.dual_energy && sd.dens_f >= 0 && sd.te_f >= 0 &&
+          sd.v1_f >= 0 && h_metas[sd.meta_off + sd.te_f].is_conservative) {
+        enzo::batch::append_batch_tiles(h_non_def_tiles, static_cast<std::int32_t>(s),
+                                        static_cast<std::int64_t>(sd.ncoarse));
+      }
+    }
+    if (!h_non_def_tiles.empty()) {
+      const Real tiny_e = static_cast<Real>(tiny_number);
+      enzo::staging::StagingPack nd_pack;
+      const enzo::batch::BatchTile *nd_t_ptr = h_non_def_tiles.data();
+      if (on_device) {
+        const auto s_ndt = nd_pack.reserve<enzo::batch::BatchTile>(h_non_def_tiles);
+        nd_pack.allocate();
+        nd_pack.copy_in(s_ndt, h_non_def_tiles);
+        nd_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        nd_t_ptr = nd_pack.device_ptr(s_ndt);
+      }
+      enzo::batch::for_each_tiled_batch<256>(
+          nd_t_ptr, h_non_def_tiles.size(), [=](std::int32_t sub_idx, std::int64_t c_i64) {
+            const IfvSubDesc sd = subs_ptr[sub_idx];
+            if (c_i64 < 0 || c_i64 >= static_cast<std::int64_t>(sd.ncoarse)) {
+              return;
+            }
+            int i = 0, j = 0, k = 0;
+            enzo::geo::unflatten_3d_plane(static_cast<int>(c_i64), sd.cdim0, sd.cplane, i, j, k);
+            const int ci_lo = i * sd.r0 - sd.off0;
+            const int cj_lo = j * sd.r1 - sd.off1;
+            const int ck_lo = k * sd.r2 - sd.off2;
+            if (ci_lo < 0 || ci_lo + sd.r0 > sd.gd0 || cj_lo < 0 || cj_lo + sd.r1 > sd.gd1 ||
+                ck_lo < 0 || ck_lo + sd.r2 > sd.gd2) {
+              return;
+            }
+
+            const std::size_t p0 = static_cast<std::size_t>(sd.pd0);
+            const std::size_t pplane = p0 * static_cast<std::size_t>(sd.pd1);
+            const std::size_t pidx = static_cast<std::size_t>(sd.ps2 + 1 + k) * pplane +
+                                     static_cast<std::size_t>(sd.ps1 + 1 + j) * p0 +
+                                     static_cast<std::size_t>(sd.ps0 + 1 + i);
+            const std::size_t ps = sd.parent_stride;
+            const Real rho_bar = sd.d_parent[static_cast<std::size_t>(sd.dens_f) * ps + pidx];
+            const Real E_bar = sd.d_parent[static_cast<std::size_t>(sd.te_f) * ps + pidx];
+            const Real vx_bar = sd.d_parent[static_cast<std::size_t>(sd.v1_f) * ps + pidx];
+            const Real vy_bar = (sd.v2_f >= 0)
+                                    ? sd.d_parent[static_cast<std::size_t>(sd.v2_f) * ps + pidx]
+                                    : Real(0.0);
+            const Real vz_bar = (sd.v3_f >= 0)
+                                    ? sd.d_parent[static_cast<std::size_t>(sd.v3_f) * ps + pidx]
+                                    : Real(0.0);
+            Real emag_bar = Real(0.0);
+            if (sd.use_mhd && rho_bar > Real(0.0)) {
+              const Real bx = sd.d_parent[static_cast<std::size_t>(sd.b1_f) * ps + pidx];
+              const Real by = sd.d_parent[static_cast<std::size_t>(sd.b2_f) * ps + pidx];
+              const Real bz = sd.d_parent[static_cast<std::size_t>(sd.b3_f) * ps + pidx];
+              emag_bar = Real(0.5) * (bx * bx + by * by + bz * bz) / rho_bar;
+            }
+            const Real eint_bar =
+                E_bar - Real(0.5) * (vx_bar * vx_bar + vy_bar * vy_bar + vz_bar * vz_bar) -
+                emag_bar;
+            if (!(eint_bar > Real(0.0))) {
+              return;
+            }
+            const Real e_floor = enzo::min(tiny_e, Real(0.1) * eint_bar);
+
+            const std::size_t cs = sd.child_stride;
+            const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+            const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+            Real gamma = Real(1.0);
+            for (int k1 = 0; k1 < sd.r2; ++k1) {
+              const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+              for (int j1 = 0; j1 < sd.r1; ++j1) {
+                const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                for (int i1 = 0; i1 < sd.r0; ++i1) {
+                  const std::size_t cu = row + static_cast<std::size_t>(ci_lo + i1);
+                  const Real rho_c = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cs + cu];
+                  const Real E_c = sd.d_child[static_cast<std::size_t>(sd.te_f) * cs + cu];
+                  const Real vx_c = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cs + cu];
+                  const Real vy_c = (sd.v2_f >= 0)
+                                        ? sd.d_child[static_cast<std::size_t>(sd.v2_f) * cs + cu]
+                                        : Real(0.0);
+                  const Real vz_c = (sd.v3_f >= 0)
+                                        ? sd.d_child[static_cast<std::size_t>(sd.v3_f) * cs + cu]
+                                        : Real(0.0);
+                  Real emag_c = Real(0.0);
+                  if (sd.use_mhd && rho_c > Real(0.0)) {
+                    const Real bx = sd.d_child[static_cast<std::size_t>(sd.b1_f) * cs + cu];
+                    const Real by = sd.d_child[static_cast<std::size_t>(sd.b2_f) * cs + cu];
+                    const Real bz = sd.d_child[static_cast<std::size_t>(sd.b3_f) * cs + cu];
+                    emag_c = Real(0.5) * (bx * bx + by * by + bz * bz) / rho_c;
+                  }
+                  gamma = enzo::min(gamma, enzo::prolong::non_def_child_energy_positivity_gamma(
+                                               E_bar, vx_bar, vy_bar, vz_bar, E_c, vx_c, vy_c, vz_c,
+                                               emag_c, e_floor));
+                }
+              }
+            }
+
+            if (gamma < Real(1.0)) {
+              for (int k1 = 0; k1 < sd.r2; ++k1) {
+                const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                for (int j1 = 0; j1 < sd.r1; ++j1) {
+                  const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                  for (int i1 = 0; i1 < sd.r0; ++i1) {
+                    const std::size_t cu = row + static_cast<std::size_t>(ci_lo + i1);
+                    Real &E_c = sd.d_child[static_cast<std::size_t>(sd.te_f) * cs + cu];
+                    E_c = E_bar + gamma * (E_c - E_bar);
+                    Real &vx_c = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cs + cu];
+                    vx_c = vx_bar + gamma * (vx_c - vx_bar);
+                    if (sd.v2_f >= 0) {
+                      Real &vy_c = sd.d_child[static_cast<std::size_t>(sd.v2_f) * cs + cu];
+                      vy_c = vy_bar + gamma * (vy_c - vy_bar);
+                    }
+                    if (sd.v3_f >= 0) {
+                      Real &vz_c = sd.d_child[static_cast<std::size_t>(sd.v3_f) * cs + cu];
+                      vz_c = vz_bar + gamma * (vz_c - vz_bar);
+                    }
+                  }
+                }
+              }
+            }
+          });
+    }
   }
 
   const std::int32_t final_err =
@@ -1458,6 +1604,9 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
               FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
                                   &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
                                   &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
+              enzo::prolong::limit_conservative_prolonged_specific_grid(
+                  GridRank, ParentTemp[f], ParentTemp[densfield], ParentTempDim,
+                  ParentTempStartIndex, Refinement, LocalTempField, TempDim);
             }
 
           Real *LocalFieldPtr = (FieldType[f] == Density) ? TemporaryDensityField : LocalTempField;
@@ -1600,10 +1749,138 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
        to maintain consistency between the total and internal energy fields
        (unless MHDProlongActive deferred finalization to Stage 3e-B). */
 
-    if (DualEnergyFormalism && !MHDProlongActive)
+    if (DualEnergyFormalism && !MHDProlongActive) {
       if (this->RestoreEnergyConsistency(ENTIRE_REGION) == FAIL) {
         ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
       }
+    } else if (!DualEnergyFormalism && ConservativeInterpolation && !MHDProlongActive) {
+      const int te_f = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
+      const int v1_f = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+      const int v2_f = FindField(Velocity2, FieldType, NumberOfBaryonFields);
+      const int v3_f = FindField(Velocity3, FieldType, NumberOfBaryonFields);
+      if (te_f >= 0 && v1_f >= 0 && MakeFieldConservative(TotalEnergy)) {
+        const bool is_mhd_rk = (HydroMethod == MHD_RK);
+        const int b1_f = is_mhd_rk ? FindField(Bfield1, FieldType, NumberOfBaryonFields) : -1;
+        const int b2_f = is_mhd_rk ? FindField(Bfield2, FieldType, NumberOfBaryonFields) : -1;
+        const int b3_f = is_mhd_rk ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
+        const bool use_mhd_e = is_mhd_rk && b1_f >= 0 && b2_f >= 0 && b3_f >= 0;
+
+        const int r0 = (GridRank >= 1) ? Refinement[0] : 1;
+        const int r1 = (GridRank >= 2) ? Refinement[1] : 1;
+        const int r2 = (GridRank >= 3) ? Refinement[2] : 1;
+        const int pad0 = (GridRank >= 1) ? (ParentTempStartIndex[0] / r0) : 0;
+        const int pad1 = (GridRank >= 2) ? (ParentTempStartIndex[1] / r1) : 0;
+        const int pad2 = (GridRank >= 3) ? (ParentTempStartIndex[2] / r2) : 0;
+        const int cdim0 = (GridRank >= 1) ? (TempDim[0] / r0) : 1;
+        const int cdim1 = (GridRank >= 2) ? (TempDim[1] / r1) : 1;
+        const int cdim2 = (GridRank >= 3) ? (TempDim[2] / r2) : 1;
+        const std::size_t pd0 = static_cast<std::size_t>(ParentTempDim[0]);
+        const std::size_t pplane =
+            pd0 * static_cast<std::size_t>((GridRank >= 2) ? ParentTempDim[1] : 1);
+        const std::size_t gd0_s = static_cast<std::size_t>(GridDimension[0]);
+        const std::size_t gplane =
+            gd0_s * static_cast<std::size_t>((GridRank >= 2) ? GridDimension[1] : 1);
+        const Real tiny_e = static_cast<Real>(tiny_number);
+
+        for (int k = 0; k < cdim2; ++k) {
+          const int ck_lo = (GridRank >= 3) ? (k * r2 - Offset[2]) : 0;
+          if (GridRank >= 3 && (ck_lo < 0 || ck_lo + r2 > GridDimension[2])) {
+            continue;
+          }
+          for (int j = 0; j < cdim1; ++j) {
+            const int cj_lo = (GridRank >= 2) ? (j * r1 - Offset[1]) : 0;
+            if (GridRank >= 2 && (cj_lo < 0 || cj_lo + r1 > GridDimension[1])) {
+              continue;
+            }
+            for (int i = 0; i < cdim0; ++i) {
+              const int ci_lo = i * r0 - Offset[0];
+              if (ci_lo < 0 || ci_lo + r0 > GridDimension[0]) {
+                continue;
+              }
+              const std::size_t pidx = static_cast<std::size_t>(pad2 + k) * pplane +
+                                       static_cast<std::size_t>(pad1 + j) * pd0 +
+                                       static_cast<std::size_t>(pad0 + i);
+              const Real rho_bar = ParentTemp[densfield][pidx];
+              if (!(rho_bar > Real(0.0))) {
+                continue;
+              }
+              const Real E_bar = ParentTemp[te_f][pidx] / rho_bar;
+              const Real vx_bar = MakeFieldConservative(Velocity1)
+                                      ? (ParentTemp[v1_f][pidx] / rho_bar)
+                                      : ParentTemp[v1_f][pidx];
+              const Real vy_bar = (v2_f >= 0) ? (MakeFieldConservative(Velocity2)
+                                                     ? (ParentTemp[v2_f][pidx] / rho_bar)
+                                                     : ParentTemp[v2_f][pidx])
+                                              : Real(0.0);
+              const Real vz_bar = (v3_f >= 0) ? (MakeFieldConservative(Velocity3)
+                                                     ? (ParentTemp[v3_f][pidx] / rho_bar)
+                                                     : ParentTemp[v3_f][pidx])
+                                              : Real(0.0);
+              Real emag_bar = Real(0.0);
+              if (use_mhd_e) {
+                const Real bx = ParentTemp[b1_f][pidx];
+                const Real by = ParentTemp[b2_f][pidx];
+                const Real bz = ParentTemp[b3_f][pidx];
+                emag_bar = Real(0.5) * (bx * bx + by * by + bz * bz) / rho_bar;
+              }
+              const Real eint_bar =
+                  E_bar - Real(0.5) * (vx_bar * vx_bar + vy_bar * vy_bar + vz_bar * vz_bar) -
+                  emag_bar;
+              if (!(eint_bar > Real(0.0))) {
+                continue;
+              }
+              const Real e_floor = enzo::min(tiny_e, Real(0.1) * eint_bar);
+
+              Real gamma = Real(1.0);
+              for (int k1 = 0; k1 < r2; ++k1) {
+                const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                for (int j1 = 0; j1 < r1; ++j1) {
+                  const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                  for (int i1 = 0; i1 < r0; ++i1) {
+                    const std::size_t cu = row + static_cast<std::size_t>(ci_lo + i1);
+                    const Real rho_c = BaryonField[densfield][cu];
+                    const Real E_c = BaryonField[te_f][cu];
+                    const Real vx_c = BaryonField[v1_f][cu];
+                    const Real vy_c = (v2_f >= 0) ? BaryonField[v2_f][cu] : Real(0.0);
+                    const Real vz_c = (v3_f >= 0) ? BaryonField[v3_f][cu] : Real(0.0);
+                    Real emag_c = Real(0.0);
+                    if (use_mhd_e && rho_c > Real(0.0)) {
+                      const Real bx = BaryonField[b1_f][cu];
+                      const Real by = BaryonField[b2_f][cu];
+                      const Real bz = BaryonField[b3_f][cu];
+                      emag_c = Real(0.5) * (bx * bx + by * by + bz * bz) / rho_c;
+                    }
+                    gamma = enzo::min(gamma, enzo::prolong::non_def_child_energy_positivity_gamma(
+                                                 E_bar, vx_bar, vy_bar, vz_bar, E_c, vx_c, vy_c,
+                                                 vz_c, emag_c, e_floor));
+                  }
+                }
+              }
+
+              if (gamma < Real(1.0)) {
+                for (int k1 = 0; k1 < r2; ++k1) {
+                  const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                  for (int j1 = 0; j1 < r1; ++j1) {
+                    const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                    for (int i1 = 0; i1 < r0; ++i1) {
+                      const std::size_t cu = row + static_cast<std::size_t>(ci_lo + i1);
+                      BaryonField[te_f][cu] = E_bar + gamma * (BaryonField[te_f][cu] - E_bar);
+                      BaryonField[v1_f][cu] = vx_bar + gamma * (BaryonField[v1_f][cu] - vx_bar);
+                      if (v2_f >= 0) {
+                        BaryonField[v2_f][cu] = vy_bar + gamma * (BaryonField[v2_f][cu] - vy_bar);
+                      }
+                      if (v3_f >= 0) {
+                        BaryonField[v3_f][cu] = vz_bar + gamma * (BaryonField[v3_f][cu] - vz_bar);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
 
   }  // end: if (NumberOfBaryonFields > 0)
 

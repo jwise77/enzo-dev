@@ -1193,13 +1193,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   /* Clean up the sibling list. */
 
-  if ((NumberOfGrids > 1) || (StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
+  const bool aliases_static_level_zero =
+#ifdef STATIC_SIBLING_LIST
+      (StaticLevelZero == 1 && level == 0 && NumberOfGrids > 1);
+#else
+      false;
+#endif
+  if (!aliases_static_level_zero) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       delete[] SiblingList[grid1].GridList;
     }
-    delete[] SiblingList;
-    SiblingGridListStorage[level] = NULL;
   }
+  delete[] SiblingList;
+  SiblingGridListStorage[level] = NULL;
 
   return SUCCESS;
 }

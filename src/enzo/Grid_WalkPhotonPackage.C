@@ -1166,8 +1166,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
     prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
     prm.kphHI_bg = RateData.k24;
-    prm.kphHeI_bg = RateData.k25;
-    prm.kphHeII_bg = RateData.k26;
+    prm.kphHeI_bg = RateData.k26;
+    prm.kphHeII_bg = RateData.k25;
     prm.kdissH2I_bg = RateData.k31;
     prm.kphHM_bg = RateData.k27;
     prm.total_grids = static_cast<std::int32_t>(total_grids);
@@ -2553,9 +2553,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       if (type == iHI)
                         phys_cache.flux_floor *= RateData.k24;
                       else if (type == iHeI)
-                        phys_cache.flux_floor *= RateData.k25;
-                      else if (type == iHeII)
                         phys_cache.flux_floor *= RateData.k26;
+                      else if (type == iHeII)
+                        phys_cache.flux_floor *= RateData.k25;
                     }
                   }
 

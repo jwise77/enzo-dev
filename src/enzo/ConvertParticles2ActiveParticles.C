@@ -43,12 +43,8 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
                                 LevelHierarchyEntry *LevelArray[]);
 #endif
 
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-                       TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                       ImplicitProblemABC *ImplicitSolver,
-#endif
-                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
+#include "DumpPathHelpers.h"
+
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
 #ifdef TRANSFER
@@ -70,26 +66,15 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
   int maxlevel = 0;
   while (LevelArray[maxlevel] != NULL)
     maxlevel++;
-  /* Determine the parameter name prefix */
+  /* Determine the parameter name prefix and output number */
 
-  char *cptr;
-  int DumpNumber;
+  int DumpNumber = 0;
   char DumpName[MAX_LINE_LENGTH];
-  char NumberString[MAX_LINE_LENGTH];
-  if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    enzo::copy_str(DumpName, MetaData.DataDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RestartDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
-  } else
+  const char *DumpDir = NULL;
+  if (!enzo::io::ParseExistingDumpParameterPath(ParameterFile, MetaData, DumpName, DumpNumber,
+                                                DumpDir)) {
     ENZO_FAIL("Cannot determine output type.");
-
-  /* Extract output number */
-
-  strncpy(NumberString, ParameterFile + 2, 4);
-  NumberString[4] = '\0';
-  DumpNumber = atoi(NumberString);
+  }
 
   enzo::append_str(MetaData.GlobalDir, MAX_LINE_LENGTH, "/ActiveParticles");
   int Masterarray[MAX_ACTIVE_PARTICLE_TYPES], RMasterarray[MAX_ACTIVE_PARTICLE_TYPES];
@@ -201,12 +186,11 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
    * The new active particle types have now been created and the star objects destroyed.
    * Write the particles and active particles back to disk
    */
-  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior
+  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior,
 #ifdef TRANSFER
-                     ,
-                     ImplicitSolver
+                     ImplicitSolver,
 #endif
-  );
+                     -1, FALSE, DumpDir);
 
   return SUCCESS;
 }

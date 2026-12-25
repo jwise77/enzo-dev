@@ -283,7 +283,8 @@ void PrintUsage(char *myname) {
       "-P(roject_to_plane version 2) dimension\n         -m(smooth projection)\n      -o(utput as "
       "particle data)\n      -g (Write Potential field only)\n      -M (Write smoothed DM field "
       "only)\n      -F(riends-of-friends halo finder only)\n      -C(ooling time write only)\n     "
-      " -D(ust temperature write only)\n      -h(elp)\n      -i(nformation output)\n      -V (show "
+      " -D(ust temperature write only)\n      -h(elp)\n      -i(nformation output for saved "
+      "restart dump)\n      -V (show "
       "compiler options and flags)\n      -s(tart  index region) dim0 [dim1] [dim2]\n      -e(nd   "
       " index region) dim0 [dim1] [dim2]\n      -b(egin  coordinate region) dim0 [dim1] [dim2]\n   "
       "   -f(inish coordinate region) dim0 [dim1] [dim2]\n",

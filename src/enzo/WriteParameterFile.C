@@ -209,11 +209,13 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   enzo::write_param(fptr, "RestartDumpNumber", MetaData.RestartDumpNumber);
   enzo::write_param(fptr, "DataDumpNumber", MetaData.DataDumpNumber);
+  enzo::write_param(fptr, "TimeDumpNumber", MetaData.TimeDumpNumber);
   enzo::write_param(fptr, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
   enzo::write_param(fptr, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
   enzo::write_param_if_set(fptr, "RestartDumpName", MetaData.RestartDumpName);
   enzo::write_param_if_set(fptr, "DataDumpName", MetaData.DataDumpName);
+  enzo::write_param_if_set(fptr, "TimeDumpName", MetaData.TimeDumpName);
   enzo::write_param_if_set(fptr, "HistoryDumpName", MetaData.HistoryDumpName);
   enzo::write_param_if_set(fptr, "TracerParticleDumpName", MetaData.TracerParticleDumpName);
   enzo::write_param_if_set(fptr, "RedshiftDumpName", MetaData.RedshiftDumpName);
@@ -221,6 +223,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   enzo::write_param_if_set(fptr, "RestartDumpDir", MetaData.RestartDumpDir);
   enzo::write_param_if_set(fptr, "DataDumpDir", MetaData.DataDumpDir);
+  enzo::write_param_if_set(fptr, "TimeDumpDir", MetaData.TimeDumpDir);
   enzo::write_param_if_set(fptr, "HistoryDumpDir", MetaData.HistoryDumpDir);
   enzo::write_param_if_set(fptr, "TracerParticleDumpDir", MetaData.TracerParticleDumpDir);
   if (MetaData.RedshiftDumpDir != NULL) {

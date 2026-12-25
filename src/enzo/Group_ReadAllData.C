@@ -45,10 +45,14 @@
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "DumpPathHelpers.h"
 #include "RepartitionRootGrids.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
 void my_exit(int status);
+#ifdef TRANSFER
+int RadiativeTransferReadParameters(FILE *fptr);
+#endif
 
 // HDF5 function prototypes
 
@@ -136,6 +140,13 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
     ENZO_FAIL("Error in ReadParameterFile.");
   }
+#ifdef TRANSFER
+  rewind(fptr);
+  if (RadiativeTransferReadParameters(fptr) == FAIL) {
+    fclose(fptr);
+    ENZO_FAIL("Error in RadiativeTransferReadParameters.");
+  }
+#endif
 
   /* Close main file. */
 
@@ -194,6 +205,13 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   enzo::append_str(groupfilename, pid);
 
   /* Read Boundary condition info. */
+  if (!enzo::io::HasSavedDatasetBoundaryFile(MetaData)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Error reading dataset '{}': {}\n", name,
+                  enzo::io::SavedDatasetRequiredMessage());
+    }
+    my_exit(EXIT_FAILURE);
+  }
   int BRerr = 0;
   if ((fptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
     enzo::print(stderr, "Error opening boundary condition file: {}\n",

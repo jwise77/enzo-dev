@@ -1864,6 +1864,39 @@ void launch_gpu_conservative_prolong_shell(const InterpSubDesc *d_subs,
           fbar, at_w(i, j, k), at_w(i + 1, j, k), at_w(i, j + 1, k), at_w(i + 1, j + 1, k),
           at_w(i, j, k + 1), at_w(i + 1, j, k + 1), at_w(i, j + 1, k + 1),
           at_w(i + 1, j + 1, k + 1), tiny_val, eps_denom, d_err, fx, fy, fz);
+      if (fm.is_conservative && sd.dens_f >= 0 &&
+          d_metas[sd.meta_off + sd.dens_f].method == kMethodSecondOrderA) {
+        const Real *prho =
+            sd.d_ptemp + static_cast<std::size_t>(sd.dens_f) * static_cast<std::size_t>(sd.ptsz);
+        const int pi_c = sd.psc0 + i;
+        const int pj_c = sd.psc1 + j;
+        const int pk_c = sd.psc2 + k;
+        const Real rho_bar = prho[enzo::geo::grid_offset_3d(pi_c, pj_c, pk_c, sd.ptd0, sd.ptd1)];
+        const InterpField3DLoader at_w_rho{
+            sd.d_work +
+                static_cast<std::size_t>(sd.dens_f) * static_cast<std::size_t>(sd.ncorners),
+            static_cast<std::size_t>(sd.w0), static_cast<std::size_t>(sd.wplane)};
+        Real rhox = Real(0.0), rhoy = Real(0.0), rhoz = Real(0.0);
+        enzo::prolong::compute_second_order_a_slopes_from_corners(
+            rho_bar, at_w_rho(i, j, k), at_w_rho(i + 1, j, k), at_w_rho(i, j + 1, k),
+            at_w_rho(i + 1, j + 1, k), at_w_rho(i, j, k + 1), at_w_rho(i + 1, j, k + 1),
+            at_w_rho(i, j + 1, k + 1), at_w_rho(i + 1, j + 1, k + 1), tiny_val, eps_denom, d_err,
+            rhox, rhoy, rhoz);
+        const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
+        const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
+        auto load_q = [=](int px, int py, int pz) -> Real {
+          const std::size_t pidx = static_cast<std::size_t>(pz) * pplane +
+                                   static_cast<std::size_t>(py) * p0 +
+                                   static_cast<std::size_t>(px);
+          const Real r = prho[pidx];
+          return (r > Real(0.0)) ? (parent[pidx] / r) : Real(0.0);
+        };
+        Real q_bar = Real(0.0), q_min = Real(0.0), q_max = Real(0.0);
+        enzo::prolong::compute_specific_stencil_bounds_3d(load_q, pi_c, pj_c, pk_c, 3, q_bar,
+                                                          q_min, q_max);
+        enzo::prolong::limit_conservative_second_order_a_slopes_3d(
+            rho_bar, rhox, rhoy, rhoz, q_bar, q_min, q_max, sd.r0, sd.r1, sd.r2, fx, fy, fz);
+      }
       write_soa_fine_ghost_block_3d(dst_f, geom, ci_lo, cj_lo, ck_lo, fbar, fx, fy, fz);
     } else {
       prolong_coarse_cell_to_ghost_shell_3d(at_p, dst_f, fm.method, fm.posflag,
@@ -2436,6 +2469,11 @@ void run_host_temp_prolongation_pipeline(
           FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
                               &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
                               &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
+          if (!accel_mode && densfield >= 0) {
+            enzo::prolong::limit_conservative_prolonged_specific_grid(
+                GridRank, ParentTemp[f], ParentTemp[densfield], ParentTempDim,
+                ParentTempStartIndex, Refinement, LocalTempField, TempDim);
+          }
         }
 
         const Real *LocalFieldPtr =

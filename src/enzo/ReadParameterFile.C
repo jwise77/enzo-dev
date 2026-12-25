@@ -184,6 +184,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "RestartDumpNumber", MetaData.RestartDumpNumber);
     ret += enzo::read_param(line, "DataDumpNumber", MetaData.DataDumpNumber);
+    ret += enzo::read_param(line, "TimeDumpNumber", MetaData.TimeDumpNumber);
     ret += enzo::read_param(line, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
     ret += enzo::read_param(line, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
@@ -191,6 +192,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MetaData.RestartDumpName = dummy;
     if (enzo::read_param_str(line, "DataDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpName = dummy;
+    if (enzo::read_param_str(line, "TimeDumpName", dummy, MAX_LINE_LENGTH) == 1)
+      MetaData.TimeDumpName = dummy;
     if (enzo::read_param_str(line, "HistoryDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.HistoryDumpName = dummy;
     if (enzo::read_param_str(line, "TracerParticleDumpName", dummy, MAX_LINE_LENGTH) == 1)
@@ -202,6 +205,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MetaData.RestartDumpDir = dummy;
     if (enzo::read_param_str(line, "DataDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpDir = dummy;
+    if (enzo::read_param_str(line, "TimeDumpDir", dummy, MAX_LINE_LENGTH) == 1)
+      MetaData.TimeDumpDir = dummy;
     if (enzo::read_param_str(line, "HistoryDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.HistoryDumpDir = dummy;
     if (enzo::read_param_str(line, "TracerParticleDumpDir", dummy, MAX_LINE_LENGTH) == 1)
@@ -2064,12 +2069,23 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
           "use CellFlaggingMethod = 2.");
     }
   }
+  bool has_mrp_flagging = false;
   bool TurnOnParticleMassRefinement = false;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
     if (CellFlaggingMethod[method] == 8) {
+      has_mrp_flagging = true;
       TurnOnParticleMassRefinement = true;
       break;
     }
+  const bool mrp_requested =
+      (MustRefineParticlesCreateParticles > 0) || (MustRefineParticlesRefineToLevel > 0) ||
+      (MustRefineParticlesRefineToLevelAutoAdjust > 0) ||
+      (MustRefineParticlesMinimumMass > Real(0.0)) || (ParticleSplitterMustRefine == TRUE);
+  if (mrp_requested && !has_mrp_flagging) {
+    ENZO_FAIL(
+        "Must-refine particle parameters are set, but CellFlaggingMethod does not include 8 "
+        "(MustRefineParticles). Add 8 to CellFlaggingMethod.\n");
+  }
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
     if (CellFlaggingMethod[method] == 4) {
       TurnOnParticleMassRefinement = false;
@@ -2151,6 +2167,20 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (CRDiffusion > 0 && CRModel == 0) {
     ENZO_FAIL("CRDiffusion can only be used if CRModel is turned on!!\n");
   }
+
+#ifndef WINDS
+  if (StellarWindFeedback) {
+    ENZO_FAIL("StellarWindFeedback requires compiling with -DWINDS.\n");
+  }
+#endif
+
+#ifndef TRANSFER
+  if (RadiativeTransfer || RadiativeTransferFLD) {
+    ENZO_FAIL(
+        "RadiativeTransfer and RadiativeTransferFLD require compiling with "
+        "-DENZO_TRANSFER=ON (-DTRANSFER).\n");
+  }
+#endif
 
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);

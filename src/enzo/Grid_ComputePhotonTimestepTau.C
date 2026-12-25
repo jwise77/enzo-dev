@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "rt/PhotonTimestepKernels.h"
 #include "EnzoGridContext.h"
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
@@ -70,11 +71,10 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   this->ComputeTemperatureField(temperature);
 
   int nbins;
-  Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
+  Real HIIdot, a3inv, kr1, kr2, tau;
   Real logtem0, logtem9, dlogtem;
 
   a3inv = 1.0 / (a * a * a);
-  a6inv = a3inv * a3inv;
 
   const Real *k1_tab = RateData.k1;
   const Real *k2_tab = RateData.k2;
@@ -127,9 +127,9 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
                                                       dlogtem, nbins);
           }
 
-          HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
-                            kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +
-                   a3inv * BaryonField[HINum][index] * BaryonField[kphHINum][index];
+          HIIdot = enzo::rt::ComputeComovingHIIdot(
+              a3inv, kr1, kr2, BaryonField[HINum][index], BaryonField[HIINum][index],
+              BaryonField[DeNum][index], BaryonField[kphHINum][index]);
 
           this_dt = MAX_CHANGE * BaryonField[HINum][index] / (HIIdot * enzo::min(tau, 1.0));
           if (this_dt > 0)

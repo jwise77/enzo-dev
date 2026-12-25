@@ -601,6 +601,12 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
   CoolStepOut out{};
+  if (!(d > Real(0.0))) {
+    out.edot = 0.0;
+    out.p2d = Real(0.0);
+    out.tgas = p.temstart;
+    return out;
+  }
   const Real p2d = kCloudy9Species ? ((p.gamma - Real(1.0)) * d * ge)
                                    : rc_compute_gas_pressure(p, d, e, ge, ke_spec);
 
@@ -615,7 +621,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     n_tot += metal / Real(16.0);
     metallicity = (cloudy_cache != nullptr) ? cloudy_cache->metallicity : (metal / d / p.z_solar);
   }
-  Real tgas = enzo::max(p2d * p.utem / n_tot, p.temstart);
+  Real tgas = (n_tot > Real(0.0)) ? enzo::max(p2d * p.utem / n_tot, p.temstart) : p.temstart;
   const Real nh = rhoH * p.dom;
 
   if (kCloudy9Species || p.ispecies > 1) {
@@ -684,7 +690,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
         fudge = enzo::pow(h2_opt_arg, Real(-0.45));
       }
     }
-    const Real galdl = gaHI * HI + gaH2 * H2I + gaHe * HeI + gaHp * HII + gael * de;
+    const Real galdl =
+        enzo::max(gaHI * HI + gaH2 * H2I + gaHe * HeI + gaHp * HII + gael * de, p.tiny_val);
     const Real gphdl1 = gphdl / p.dom;
     edot -= static_cast<double>(p.ih2co) * static_cast<double>(fudge) * static_cast<double>(H2I) *
             static_cast<double>(gphdl) / (1.0 + static_cast<double>(gphdl1 / galdl)) /
@@ -704,7 +711,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
         hdlte = rc_interp1d(tv.hdlte, idx, tdef);
         hdlow = rc_interp1d(tv.hdlow, idx, tdef);
       }
-      const Real hdlte1 = hdlte / (HI * p.dom);
+      const Real hdlte1 = hdlte / enzo::max(HI * p.dom, p.tiny_val);
       const Real hdlow1 = enzo::max(hdlow, p.tiny_val);
       edot -= static_cast<double>(HDI) *
               static_cast<double>(hdlte / (Real(1.0) + hdlte1 / hdlow1)) / (3.0 * d_dom);
@@ -739,7 +746,9 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     } else {
       if (p.iradshield == 0) {
         if (p.iradtype == 8) {
-          const Real x = enzo::max(HII / (HI + HII), Real(1.0e-4));
+          const Real hi_tot = HI + HII;
+          const Real x =
+              (hi_tot > Real(0.0)) ? enzo::max(HII / hi_tot, Real(1.0e-4)) : Real(1.0e-4);
           const Real factor =
               Real(0.9971) *
               (Real(1.0) - enzo::pow(Real(1.0) - enzo::pow(x, Real(0.2663)), Real(1.3163)));

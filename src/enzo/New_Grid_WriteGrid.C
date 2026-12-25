@@ -727,9 +727,14 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
 
     TempIntArray[0] = NumberOfParticles;
 
+    enzo::ScratchScope part_pos_scratch;
     for (dim = 0; dim < GridRank; dim++) {
+      const bool wrap_dim = (CheckpointRestart == FALSE) && IsDomainPeriodicAxis(dim);
+      const Coord *pos_out = enzo::io::PreparePeriodicParticlePositionsForOutput(
+          ParticlePosition[dim], NumberOfParticles, wrap_dim, DomainLeftEdge[dim],
+          DomainRightEdge[dim], part_pos_scratch);
       this->write_dataset(1, TempIntArray, ParticlePositionLabel[dim], group_id,
-                          enzo::hdf5_mem_type<Coord>(), (void *)ParticlePosition[dim], FALSE);
+                          enzo::hdf5_mem_type<Coord>(), (void *)pos_out, FALSE);
     }
 
     /* Copy particle velocities to temp and write them. */

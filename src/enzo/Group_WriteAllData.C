@@ -54,6 +54,7 @@
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
+#include "DumpPathHelpers.h"
 
 void my_exit(int status);
 
@@ -115,7 +116,20 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 #ifdef TRANSFER
                        ImplicitProblemABC *ImplicitSolver,
 #endif
-                       FLOAT WriteTime = -1, int CheckpointDump = FALSE) {
+                       FLOAT WriteTime, int CheckpointDump) {
+  return Group_WriteAllData(basename, filenumber, TopGrid, MetaData, Exterior,
+#ifdef TRANSFER
+                            ImplicitSolver,
+#endif
+                            WriteTime, CheckpointDump, NULL);
+}
+
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
+#ifdef TRANSFER
+                       ImplicitProblemABC *ImplicitSolver,
+#endif
+                       FLOAT WriteTime, int CheckpointDump, const char *dumpdir_override) {
 
   TIMER_START("Group_WriteAllData");
 
@@ -132,7 +146,6 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   char forcingname[MAX_LINE_LENGTH];  // WS
   char mtname[MAX_LINE_LENGTH];
 
-  int unixresult;
   int local, global;
   int ii, pe, nn;
   double twrite0 = 0.0, twrite1 = 0.0;
@@ -183,6 +196,18 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 
   // Create main name
 
+  enzo::io::ResolvedDumpTarget dump_target{};
+#ifdef USE_NODE_LOCAL
+  constexpr bool kUseNodeLocal = true;
+#else
+  constexpr bool kUseNodeLocal = false;
+#endif
+#ifdef SYSCALL
+  constexpr bool kUseSyscall = true;
+#else
+  constexpr bool kUseSyscall = false;
+#endif
+
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
   if (ComovingCoordinates && basename != NULL && strstr(basename, "RRRR") != NULL) {
     enzo::copy_str(name, basename);
@@ -192,247 +217,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
     enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100 * ((1 + InitialRedshift) / a - 1)));
   } else {
     enzo::format_to_buf(id, "{:04d}", filenumber);
-
-    /******************** Extra Output ********************/
-
-    if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
-      if (MetaData.ExtraDumpDir != NULL) {
-        if (MetaData.LocalDir != NULL) {
-          // Local fs
-          enzo::copy_str(dumpdirname, MetaData.LocalDir);
-          enzo::append_str(dumpdirname, "/");
-          enzo::append_str(dumpdirname, MetaData.ExtraDumpDir);
-          enzo::append_str(dumpdirname, id);
-
-          // Create once per node...
-#ifdef USE_NODE_LOCAL
-          enzo::append_str(dumpdirname, "/mpi");
-          enzo::append_str(dumpdirname, pid);
-#endif /* USE_NODE_LOCAL */
-
-          enzo::copy_str(name, dumpdirname);
-          enzo::append_str(name, "/");
-          enzo::append_str(name, basename);
-        }  // if LocalDir
-
-        else
-
-        {
-          if (MetaData.GlobalDir != NULL) {
-            // Global fs
-            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
-            enzo::append_str(dumpdirname, "/");
-            enzo::append_str(dumpdirname, MetaData.ExtraDumpDir);
-            enzo::append_str(dumpdirname, id);
-            // Do mkdir on cpu 0 only
-            enzo::copy_str(name, dumpdirname);
-            enzo::append_str(name, "/");
-            enzo::append_str(name, basename);
-          }  // if GlobalDir
-
-          else
-
-          {
-            // No local or global specified
-            enzo::copy_str(name, basename);
-          }  // else GlobalDir
-
-        }  // else LocalDir
-
-      }  // if DataDumpDir
-
-      else
-
-      {
-        enzo::copy_str(name, basename);
-      }  // else DataDumpDir
-
-      if (debug)
-        enzo::print(stdout, "Extra dump: {}\n", name);
-
-    }  // if ExtraDumpName
-    /******************** CYCLE / DT BASED OUTPUTS ********************/
-
-    if ((cptr = strstr(basename, MetaData.DataDumpName))) {
-      if (MetaData.DataDumpDir != NULL) {
-        if (MetaData.LocalDir != NULL) {
-          // Local fs
-          enzo::copy_str(dumpdirname, MetaData.LocalDir);
-          enzo::append_str(dumpdirname, "/");
-          enzo::append_str(dumpdirname, MetaData.DataDumpDir);
-          enzo::append_str(dumpdirname, id);
-
-          // Create once per node...
-#ifdef USE_NODE_LOCAL
-          enzo::append_str(dumpdirname, "/mpi");
-          enzo::append_str(dumpdirname, pid);
-#endif /* USE_NODE_LOCAL */
-
-          enzo::copy_str(name, dumpdirname);
-          enzo::append_str(name, "/");
-          enzo::append_str(name, basename);
-        }  // if LocalDir
-
-        else
-
-        {
-          if (MetaData.GlobalDir != NULL) {
-            // Global fs
-            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
-            enzo::append_str(dumpdirname, "/");
-            enzo::append_str(dumpdirname, MetaData.DataDumpDir);
-            enzo::append_str(dumpdirname, id);
-            // Do mkdir on cpu 0 only
-            enzo::copy_str(name, dumpdirname);
-            enzo::append_str(name, "/");
-            enzo::append_str(name, basename);
-          }  // if GlobalDir
-
-          else
-
-          {
-            // No local or global specified
-            enzo::copy_str(name, basename);
-          }  // else GlobalDir
-
-        }  // else LocalDir
-
-      }  // if DataDumpDir
-
-      else
-
-      {
-        enzo::copy_str(name, basename);
-      }  // else DataDumpDir
-
-      if (debug)
-        enzo::print(stdout, "DATA dump: {}\n", name);
-
-    }  // if DataDumpName
-
-    /******************** REDSHIFT BASED OUTPUTS ********************/
-
-    if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
-      if (MetaData.RedshiftDumpDir != NULL) {
-        if (MetaData.LocalDir != NULL) {
-          // Local fs
-          enzo::copy_str(dumpdirname, MetaData.LocalDir);
-          enzo::append_str(dumpdirname, "/");
-          enzo::append_str(dumpdirname, MetaData.RedshiftDumpDir);
-          enzo::append_str(dumpdirname, id);
-
-          // Create once per node...
-#ifdef USE_NODE_LOCAL
-          enzo::append_str(dumpdirname, "/mpi");
-          enzo::append_str(dumpdirname, pid);
-#endif /* USE_NODE_LOCAL */
-
-          enzo::copy_str(name, dumpdirname);
-          enzo::append_str(name, "/");
-          enzo::append_str(name, basename);
-        }  // if LocalDir
-
-        else
-
-        {
-          if (MetaData.GlobalDir != NULL) {
-            // Global fs
-            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
-            enzo::append_str(dumpdirname, "/");
-            enzo::append_str(dumpdirname, MetaData.RedshiftDumpDir);
-            enzo::append_str(dumpdirname, id);
-            // Do mkdir on cpu 0 only
-            enzo::copy_str(name, dumpdirname);
-            enzo::append_str(name, "/");
-            enzo::append_str(name, basename);
-          }  // if GlobalDir
-
-          else
-
-          {
-            // No local or global specified
-            enzo::copy_str(name, basename);
-          }  // else GlobalDir
-
-        }  // else LocalDir
-
-      }  // if RedshiftDumpDir
-
-      else
-
-      {
-        enzo::copy_str(name, basename);
-      }  // else RedshiftDumpDir
-
-      if (debug)
-        enzo::print(stdout, "REDSHIFT dump: {}\n", name);
-
-    }  // if RedshiftDumpName
-
-    /******************** RESTART BASED OUTPUTS ********************/
-
-    if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
-      if (MetaData.RestartDumpDir != NULL) {
-        if (MetaData.LocalDir != NULL) {
-          // Local fs
-          enzo::copy_str(dumpdirname, MetaData.LocalDir);
-          enzo::append_str(dumpdirname, "/");
-          enzo::append_str(dumpdirname, MetaData.RestartDumpDir);
-          enzo::append_str(dumpdirname, id);
-
-          // Create once per node...
-#ifdef USE_NODE_LOCAL
-          enzo::append_str(dumpdirname, "/mpi");
-          enzo::append_str(dumpdirname, pid);
-#endif /* USE_NODE_LOCAL */
-
-          enzo::copy_str(name, dumpdirname);
-          enzo::append_str(name, "/");
-          enzo::append_str(name, basename);
-        }  // if LocalDir
-
-        else
-
-        {
-          if (MetaData.GlobalDir != NULL) {
-            // Global fs
-            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
-            enzo::append_str(dumpdirname, "/");
-            enzo::append_str(dumpdirname, MetaData.RestartDumpDir);
-            enzo::append_str(dumpdirname, id);
-            // Do mkdir on cpu 0 only
-            enzo::copy_str(name, dumpdirname);
-            enzo::append_str(name, "/");
-            enzo::append_str(name, basename);
-          }  // if GlobalDir
-
-          else
-
-          {
-            // No local or global specified
-            enzo::copy_str(name, basename);
-          }  // else GlobalDir
-
-        }  // else LocalDir
-
-      }  // if RedshiftDumpDir
-
-      else
-
-      {
-        enzo::copy_str(name, basename);
-      }  // else RedshiftDumpDir
-
-      if (debug)
-        enzo::print(stdout, "RESTART dump: {}\n", name);
-
-    }  // if RestartDumpName
-
-    if (name[0] == '\0' && basename != NULL)
-      enzo::copy_str(name, basename);
-
-    if (filenumber >= 0)
-      enzo::append_str(name, id);
+    dump_target =
+        enzo::io::FormatDumpPaths(MetaData, basename, filenumber, id, pid, kUseNodeLocal,
+                                  dumpdir_override, dumpdirname, name, stdout, debug != 0);
   }
 
   enzo::copy_str(LastFileNameWritten, name);
@@ -473,132 +260,14 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
     for (ii = 0; ii < nn; ii++) {
       CommunicationBarrier();
       if (pe == ii) {
-        if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
-          if (MetaData.ExtraDumpDir != NULL) {
-#ifdef SYSCALL
-            unixresult = SysMkdir("", dumpdirname);
-            if (debug)
-              enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                          unixresult);
-#else
-            enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-            unixresult = system(unixcommand);
-            if (debug)
-              enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
-#endif
-          }
-
-        }  // ENDIF extradump
-
-        if ((cptr = strstr(basename, MetaData.DataDumpName))) {
-          if (MetaData.DataDumpDir != NULL) {
-#ifdef SYSCALL
-            unixresult = SysMkdir("", dumpdirname);
-            if (debug)
-              enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                          unixresult);
-#else
-            enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-            unixresult = system(unixcommand);
-            if (debug)
-              enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
-#endif
-          }
-        }  // ENDIF datadump
-
-        if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
-          if (MetaData.RedshiftDumpDir != NULL) {
-#ifdef SYSCALL
-            unixresult = SysMkdir("", dumpdirname);
-            enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                        unixresult);
-#else
-            enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-            unixresult = system(unixcommand);
-            enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
-#endif
-          }
-        }  // ENDIF redshift
-
-        if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
-          if (MetaData.RestartDumpDir != NULL) {
-#ifdef SYSCALL
-            unixresult = SysMkdir("", dumpdirname);
-            enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                        unixresult);
-#else
-            enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-            unixresult = system(unixcommand);
-            enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
-#endif
-          }
-        }  // ENDIF restart
-
+        enzo::io::CreateDumpDirectory(dump_target, dumpdirname, kUseSyscall, stdout, debug != 0);
       }  // ENDIF pe == ii
     }  // ENDFOR ii
   }  // ENDIF local
 
   if (global) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
-        if (MetaData.ExtraDumpDir != NULL) {
-#ifdef SYSCALL
-          unixresult = SysMkdir("", dumpdirname);
-          if (debug)
-            enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                        unixresult);
-#else
-          enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-          unixresult = system(unixcommand);
-          if (debug)
-            enzo::print(stdout, "Extra dump: {} == {}\n", unixcommand, unixresult);
-#endif
-        }
-      }  // ENDIF datadump
-
-      if ((cptr = strstr(basename, MetaData.DataDumpName))) {
-        if (MetaData.DataDumpDir != NULL) {
-#ifdef SYSCALL
-          unixresult = SysMkdir("", dumpdirname);
-          if (debug)
-            enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                        unixresult);
-#else
-          enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-          unixresult = system(unixcommand);
-          if (debug)
-            enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
-#endif
-        }
-      }  // ENDIF datadump
-
-      if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
-        if (MetaData.RedshiftDumpDir != NULL) {
-#ifdef SYSCALL
-          unixresult = SysMkdir("", dumpdirname);
-          enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                      unixresult);
-#else
-          enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-          unixresult = system(unixcommand);
-          enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
-#endif
-        }
-      }  // ENDIF redshift
-
-      if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
-        if (MetaData.RestartDumpDir != NULL) {
-#ifdef SYSCALL
-          unixresult = SysMkdir("", dumpdirname);
-          enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
-                      unixresult);
-#else
-          enzo::append_str(enzo::copy_str(unixcommand, "mkdir -p "), dumpdirname);
-          unixresult = system(unixcommand);
-          enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
-#endif
-        }
-      }  // ENDIF restart
+      enzo::io::CreateDumpDirectory(dump_target, dumpdirname, kUseSyscall, stdout, debug != 0);
     }
   }
 

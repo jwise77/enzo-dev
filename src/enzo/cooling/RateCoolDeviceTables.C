@@ -1052,6 +1052,10 @@ inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const Rate
   const std::size_t cell = rc_active_cell_coords(aidx, p, ax, ay, ix, iy, iz);
   StiffCellWorkItem st{};
   rc_load_cell_state(bslab, fstride, fidx, p, cell, ix, iy, iz, false, st);
+  if (!(st.d > Real(0.0))) {
+    out_ct[cell] = Real(0.0);
+    return;
+  }
   const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, cell);
   const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
                                 ? rc_load_field(bslab, fstride, fidx.photogamma, cell)

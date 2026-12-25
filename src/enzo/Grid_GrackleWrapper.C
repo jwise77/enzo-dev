@@ -296,11 +296,16 @@ int grid::GrackleWrapper() {
   }
 
   Real *thermal_energy = NULL;
+  Real *ge_pre_cool = NULL;
   const bool is_mhd = ctx.mhd.active;
   if (HydroMethod == Zeus_Hydro) {
     thermal_energy = BaryonField[ctx.hydro.TE];
   } else if (DualEnergyFormalism) {
     thermal_energy = BaryonField[ctx.hydro.GE];
+    if (!is_mhd) {
+      ge_pre_cool = scratch.alloc<Real>(static_cast<std::size_t>(size));
+      std::memcpy(ge_pre_cool, thermal_energy, static_cast<std::size_t>(size) * sizeof(Real));
+    }
   } else {
     thermal_energy = scratch.alloc<Real>(static_cast<std::size_t>(size));
     for (int i = 0; i < size; i++) {
@@ -521,23 +526,33 @@ int grid::GrackleWrapper() {
 
   if (HydroMethod != Zeus_Hydro) {
     Real *te_ptr = BaryonField[ctx.hydro.TE];
-    Real *v1_ptr = BaryonField[ctx.hydro.Vel1];
-    Real *v2_ptr = (GridRank > 1) ? BaryonField[ctx.hydro.Vel2] : NULL;
-    Real *v3_ptr = (GridRank > 2) ? BaryonField[ctx.hydro.Vel3] : NULL;
-    Real *bx_ptr = is_mhd ? BaryonField[ctx.mhd.B1] : NULL;
-    Real *by_ptr = is_mhd ? BaryonField[ctx.mhd.B2] : NULL;
-    Real *bz_ptr = is_mhd ? BaryonField[ctx.mhd.B3] : NULL;
+    if (ge_pre_cool != NULL) {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_inner) schedule(static)
 #endif
-    for (int idx = 0; idx < size; idx++) {
-      const Real vy = (v2_ptr != NULL) ? v2_ptr[idx] : Real(0);
-      const Real vz = (v3_ptr != NULL) ? v3_ptr[idx] : Real(0);
-      const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
-      const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
-      const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
-      te_ptr[idx] = enzo::eos::compose_total_energy(thermal_energy[idx], dens_chk[idx], v1_ptr[idx],
-                                                    vy, vz, bx, by, bz, is_mhd);
+      for (int idx = 0; idx < size; idx++) {
+        te_ptr[idx] = enzo::eos::apply_dual_energy_cooling_delta(te_ptr[idx], ge_pre_cool[idx],
+                                                                 thermal_energy[idx]);
+      }
+    } else {
+      Real *v1_ptr = BaryonField[ctx.hydro.Vel1];
+      Real *v2_ptr = (GridRank > 1) ? BaryonField[ctx.hydro.Vel2] : NULL;
+      Real *v3_ptr = (GridRank > 2) ? BaryonField[ctx.hydro.Vel3] : NULL;
+      Real *bx_ptr = is_mhd ? BaryonField[ctx.mhd.B1] : NULL;
+      Real *by_ptr = is_mhd ? BaryonField[ctx.mhd.B2] : NULL;
+      Real *bz_ptr = is_mhd ? BaryonField[ctx.mhd.B3] : NULL;
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+      for (int idx = 0; idx < size; idx++) {
+        const Real vy = (v2_ptr != NULL) ? v2_ptr[idx] : Real(0);
+        const Real vz = (v3_ptr != NULL) ? v3_ptr[idx] : Real(0);
+        const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
+        const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
+        const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
+        te_ptr[idx] = enzo::eos::compose_total_energy(thermal_energy[idx], dens_chk[idx],
+                                                      v1_ptr[idx], vy, vz, bx, by, bz, is_mhd);
+      }
     }
   }  // if (HydroMethod != Zeus_Hydro)
 
@@ -584,9 +599,11 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     int bad_metal_cell = -1;
     int commit_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
     int n_commit = 0;
+    Real *ge_pre_cool = NULL;
     ~CoupledGridCtx() {
       if (temp_thermal == TRUE)
         delete[] thermal_energy;
+      delete[] ge_pre_cool;
       delete[] TotalMetals;
     }
   };
@@ -792,6 +809,10 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       c.thermal_energy = g->BaryonField[c.TENum];
     } else if (DualEnergyFormalism) {
       c.thermal_energy = g->BaryonField[c.GENum];
+      if (!enzo::hydro::is_mhd(HydroMethod)) {
+        c.ge_pre_cool = new Real[sz];
+        std::memcpy(c.ge_pre_cool, c.thermal_energy, static_cast<std::size_t>(sz) * sizeof(Real));
+      }
     } else {
       c.temp_thermal = TRUE;
       c.thermal_energy = new Real[sz];
@@ -1026,30 +1047,37 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
 
     if (HydroMethod != Zeus_Hydro) {
       Real *te_ptr = g->BaryonField[c.TENum];
-      Real *v1_ptr = g->BaryonField[c.Vel1Num];
-      Real *v2_ptr = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
-      Real *v3_ptr = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
-      Real *bx_ptr =
-          (enzo::hydro::is_mhd(HydroMethod) && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
-      Real *by_ptr =
-          (enzo::hydro::is_mhd(HydroMethod) && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
-      Real *bz_ptr =
-          (enzo::hydro::is_mhd(HydroMethod) && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
-      for (int idx = 0; idx < sz; idx++) {
-        Real v2 = v1_ptr[idx] * v1_ptr[idx];
-        if (v2_ptr != NULL)
-          v2 += v2_ptr[idx] * v2_ptr[idx];
-        if (v3_ptr != NULL)
-          v2 += v3_ptr[idx] * v3_ptr[idx];
-        Real te = c.thermal_energy[idx] + Real(0.5) * v2;
-        if (enzo::hydro::is_mhd(HydroMethod)) {
-          const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
-          const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
-          const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
-          if (dens_chk[idx] > Real(0))
-            te += Real(0.5) * (bx * bx + by * by + bz * bz) / dens_chk[idx];
+      if (c.ge_pre_cool != NULL) {
+        for (int idx = 0; idx < sz; idx++) {
+          te_ptr[idx] = enzo::eos::apply_dual_energy_cooling_delta(te_ptr[idx], c.ge_pre_cool[idx],
+                                                                   c.thermal_energy[idx]);
         }
-        te_ptr[idx] = te;
+      } else {
+        Real *v1_ptr = g->BaryonField[c.Vel1Num];
+        Real *v2_ptr = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
+        Real *v3_ptr = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
+        Real *bx_ptr =
+            (enzo::hydro::is_mhd(HydroMethod) && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
+        Real *by_ptr =
+            (enzo::hydro::is_mhd(HydroMethod) && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
+        Real *bz_ptr =
+            (enzo::hydro::is_mhd(HydroMethod) && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
+        for (int idx = 0; idx < sz; idx++) {
+          Real v2 = v1_ptr[idx] * v1_ptr[idx];
+          if (v2_ptr != NULL)
+            v2 += v2_ptr[idx] * v2_ptr[idx];
+          if (v3_ptr != NULL)
+            v2 += v3_ptr[idx] * v3_ptr[idx];
+          Real te = c.thermal_energy[idx] + Real(0.5) * v2;
+          if (enzo::hydro::is_mhd(HydroMethod)) {
+            const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
+            const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
+            const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
+            if (dens_chk[idx] > Real(0))
+              te += Real(0.5) * (bx * bx + by * by + bz * bz) / dens_chk[idx];
+          }
+          te_ptr[idx] = te;
+        }
       }
     }
 

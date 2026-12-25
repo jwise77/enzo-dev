@@ -171,6 +171,15 @@ constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Rea
          magnetic_specific(rho, bx, by, bz, is_mhd);
 }
 
+// Updates TotalEnergy incrementally by the radiative cooling/heating change
+// in GasEnergy so pure-hydro DualEnergyFormalism runs do not implicitly force
+// an Eta1 = 1 resynchronization (TotalEnergy = GasEnergy + E_kin) on every
+// cooling step (matching native Enzo solve_rate_cool / RateCoolKernels).
+constexpr Real apply_dual_energy_cooling_delta(Real total_energy_old, Real gas_energy_old,
+                                               Real gas_energy_new) noexcept {
+  return total_energy_old + (gas_energy_new - gas_energy_old);
+}
+
 inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx, Real by,
                                  Real bz, int rank, bool include_mhd) noexcept {
   Real etot = ge + static_cast<Real>(0.5) * vx * vx;

@@ -18,8 +18,8 @@ c=======================================================================
 
         integer(kind=4) in_seed
 
-        integer*4 i, n
-        integer*4, allocatable :: seed(:)
+        integer(kind=4) i, n
+        integer(kind=4), allocatable :: seed(:)
 
         call random_seed(size=n)
         allocate(seed(n))

@@ -43,6 +43,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "Grid_WriteGridCommon.h"
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 #ifdef TRANSFER
@@ -3527,9 +3528,13 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
   }
 
   if (can_write_direct_from_store && total_np == num_particles_) {
+    enzo::ScratchScope pos_scratch;
     for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
+      const bool wrap_dim = (CheckpointRestart == FALSE) && IsDomainPeriodicAxis(d);
+      const Coord *pos_out = enzo::io::PreparePeriodicParticlePositionsForOutput(
+          h_pos_[d], total_np, wrap_dim, DomainLeftEdge[d], DomainRightEdge[d], pos_scratch);
       rc = write_1d_hdf5_dataset(grp, kParticlePosLabels[d], enzo::hdf5_file_type<Coord>(),
-                                 enzo::hdf5_mem_type<Coord>(), hnp, h_pos_[d]);
+                                 enzo::hdf5_mem_type<Coord>(), hnp, pos_out);
     }
     for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
       rc = write_1d_hdf5_dataset(grp, kParticleVelLabels[d], enzo::hdf5_file_type<Real>(),
@@ -3582,9 +3587,30 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
     };
 
     for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
-      rc = pack_and_write(cbuf, kParticlePosLabels[d], enzo::hdf5_file_type<Coord>(),
-                          enzo::hdf5_mem_type<Coord>(),
-                          [d](grid *g) { return g->GetParticlePositionHost(d); });
+      std::size_t off = 0;
+      const bool wrap_dim = (CheckpointRestart == FALSE) && IsDomainPeriodicAxis(d);
+      for (grid *g : owned_grids) {
+        const int np = g->ReturnNumberOfParticles();
+        if (np > 0) {
+          const Coord *src = g->GetParticlePositionHost(d);
+          if (src != nullptr) {
+            if (wrap_dim) {
+              for (int i = 0; i < np; ++i) {
+                cbuf[off + static_cast<std::size_t>(i)] = enzo::io::WrapPeriodicParticleCoord(
+                    src[i], DomainLeftEdge[d], DomainRightEdge[d]);
+              }
+            } else {
+              std::memcpy(cbuf + off, src, static_cast<std::size_t>(np) * sizeof(Coord));
+            }
+          } else {
+            std::memset(cbuf + off, 0, static_cast<std::size_t>(np) * sizeof(Coord));
+          }
+          off += static_cast<std::size_t>(np);
+        }
+      }
+      rc =
+          write_1d_hdf5_dataset(grp, kParticlePosLabels[d], enzo::hdf5_file_type<Coord>(),
+                                enzo::hdf5_mem_type<Coord>(), hnp, (total_np > 0) ? cbuf : nullptr);
     }
     for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
       rc = pack_and_write(rbuf, kParticleVelLabels[d], enzo::hdf5_file_type<Real>(),

@@ -21,6 +21,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Grid_WriteGridCommon.h"
 
 //
 //
@@ -44,18 +45,19 @@ int ExternalBoundary::SetExternalBoundaryParticles(int FieldRank, int NumberOfPa
 
   /* PERIODIC BOUNDARY: wrap particles in each dimension. */
 
-  if (ParticleBoundaryType == periodic && NumberOfProcessors == 1)
-
-    for (dim = 0; dim < FieldRank; dim++)
-
+  if (ParticleBoundaryType == periodic && NumberOfProcessors == 1) {
+    for (dim = 0; dim < FieldRank; dim++) {
+      if (!IsDomainPeriodicAxis(dim))
+        continue;
+      const Coord left = DomainLeftEdge[dim];
+      const Coord right = DomainRightEdge[dim];
       for (i = 0; i < NumberOfParticles; i++) {
-        if (Position[dim][i] < DomainLeftEdge[dim])
-          Position[dim][i] += DomainRightEdge[dim] - DomainLeftEdge[dim];
-
-        if (Position[dim][i] > DomainRightEdge[dim])
-
-          Position[dim][i] -= DomainRightEdge[dim] - DomainLeftEdge[dim];
+        if (Position[dim][i] < left || Position[dim][i] >= right) {
+          Position[dim][i] = enzo::io::WrapPeriodicParticleCoord(Position[dim][i], left, right);
+        }
       }
+    }
+  }
 
   return SUCCESS;
 }
