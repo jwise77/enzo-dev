@@ -1825,9 +1825,9 @@ class RankParticleRebinAccess {
     const std::uint8_t *st_arr = state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
     // Save per-thread histogram on single-rank multi-grid rebins so Stage A scatter reuses it
     // directly without scanning dst_arr (67 MiB on L0) a second time!
+#ifdef _OPENMP
     std::vector<int> saved_tl_counts;
     int saved_tl_nt = 0;
-#ifdef _OPENMP
     const int cnt_nt = enzo_omp::max_threads();
     if (n_old >= 16384 && num_loc_grids_table > 0 && cnt_nt > 1 && !omp_in_parallel()) {
       saved_tl_counts.assign(
@@ -2924,6 +2924,7 @@ class RankParticleRebinAccess {
           std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
           std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
         }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
         if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
           /* Fill d_local_grid_idx_ and d_level_ directly on GPU from per-grid prefix
              offsets instead of uploading 5 bytes/particle (~84+ MiB) over PCIe H2D. */
@@ -2974,6 +2975,15 @@ class RankParticleRebinAccess {
           enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
                                         n_new_sz * sizeof(std::int8_t), min_lvl, grp);
         }
+#else
+        {
+          enzo::device_pool::ScopedBatchH2D meta_h2d;
+          enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
+                                        n_new_sz * sizeof(int), min_lvl, grp);
+          enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
+                                        n_new_sz * sizeof(std::int8_t), min_lvl, grp);
+        }
+#endif
         state.release_device_mass_scale();
       } else {
         state.release_device_mass_scale();

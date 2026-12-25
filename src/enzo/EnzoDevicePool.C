@@ -1295,9 +1295,9 @@ struct ZeroSlabDesc {
 };
 #endif
 
-bool is_host_slab_pinned([[maybe_unused]] const void *h_ptr) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+bool is_host_slab_pinned(const void *h_ptr) noexcept {
   if (h_ptr == nullptr) {
     return false;
   }
@@ -1305,10 +1305,8 @@ bool is_host_slab_pinned([[maybe_unused]] const void *h_ptr) noexcept {
   std::lock_guard<std::mutex> lock(pool.mtx);
   auto it = pool.live_slabs.find(h_ptr);
   return (it != pool.live_slabs.end()) && it->second.pinned;
-#else
-  return false;
-#endif
 }
+#endif
 
 void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
                          [[maybe_unused]] std::size_t xfer_bytes) noexcept {

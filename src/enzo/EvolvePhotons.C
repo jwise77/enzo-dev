@@ -303,7 +303,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     /* Recalculate timestep if this isn't the first loop.  We already
        did this in RadiativeTransferPrepare */
 
-    FLOAT dtLevelAbove;
+    FLOAT dtLevelAbove = FLOAT(0.0);
     if (!FirstTime) {
       dtLevelAbove = LevelArray[level]->GridData->ReturnTimeStep();
       RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
