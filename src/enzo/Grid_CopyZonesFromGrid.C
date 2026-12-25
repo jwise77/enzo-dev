@@ -226,6 +226,7 @@ struct CopyZoneBoxDesc {
 int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs, int local_count,
                                                 [[maybe_unused]] const LocalCopyPair *remote_pairs,
                                                 [[maybe_unused]] int remote_count) {
+#ifdef USE_MPI
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
     if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 || dst->GridRank != 3 ||
@@ -261,6 +262,7 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     }
     return true;
   };
+#endif  // USE_MPI
 
   if (!enzo::target::gpu_active()) {
     auto run_local_host_copies = [&]() {

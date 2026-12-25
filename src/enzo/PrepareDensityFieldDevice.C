@@ -278,6 +278,7 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
       });
 }
 
+#ifdef USE_MPI
 void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                            const std::vector<std::int32_t> &h_btoffs,
                            const std::vector<SubCoverBox> &h_boxes) {
@@ -297,6 +298,7 @@ void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                                static_cast<std::int32_t>(h_bdeps.size()), h_btoffs.back(),
                                pack.device_ptr(s_bx));
 }
+#endif  // USE_MPI
 
 void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
                            const std::vector<enzo::batch::BatchTile> &h_dtiles_act,
