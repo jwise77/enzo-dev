@@ -207,46 +207,38 @@
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
                          eqt1, eqt2, eqtdef, dheq, heq, dlogtem
 
-    !  row temporaries (persistent per-thread scratch to avoid per-grid malloc/free)
+    !  row temporaries (persistent per-thread contiguous 2D workspaces
+    !  to cut 85+ threadprivate allocatable descriptors down to 5)
+
+    integer(kind=4), parameter :: WS_T1 = 1, WS_T2 = 2, WS_LOGTEM = 3, WS_TDEF = 4, &
+                                WS_DTIT = 5, WS_TTOT = 6, WS_P2D = 7, WS_TGAS = 8, WS_TGASOLD = 9, &
+                                  WS_TDUST = 10, WS_METAL = 11, WS_RHOH = 12, &
+                           WS_HIP = 13, WS_HIIP = 14, WS_HEIP = 15, WS_HEIIP = 16, WS_HEIIIP = 17, &
+                             WS_HMP = 18, WS_H2IP = 19, WS_H2IIP = 20, WS_DEP = 21, WS_DEDOT = 22, &
+                       WS_HIDOT = 23, WS_DEDOT_PREV = 24, WS_DIP = 25, WS_DIIP = 26, WS_HDIP = 27, &
+                       WS_HIDOT_PREV = 28, WS_K24S = 29, WS_K25S = 30, WS_K26S = 31, WS_K31S = 32, &
+                                  WS_H2DUST = 33, WS_NCRN = 34, WS_NCRD1 = 35, WS_NCRD2 = 36, &
+                           WS_K1 = 37, WS_K2 = 38, WS_K3 = 39, WS_K4 = 40, WS_K5 = 41, WS_K6 = 42, &
+                        WS_K7 = 43, WS_K8 = 44, WS_K9 = 45, WS_K10 = 46, WS_K11 = 47, WS_K12 = 48, &
+                     WS_K13 = 49, WS_K14 = 50, WS_K15 = 51, WS_K16 = 52, WS_K17 = 53, WS_K18 = 54, &
+                     WS_K19 = 55, WS_K22 = 56, WS_K50 = 57, WS_K51 = 58, WS_K52 = 59, WS_K53 = 60, &
+                                  WS_K54 = 61, WS_K55 = 62, WS_K56 = 63, &
+                          WS_HYD01K = 64, WS_H2K01 = 65, WS_VIBH = 66, WS_ROTH = 67, WS_ROTL = 68, &
+                                  WS_GPLDL = 69, WS_GPHDL = 70, WS_HDLTE = 71, WS_HDLOW = 72, &
+                                  NUM_R_WS = 72
+
+    integer(kind=4), parameter :: LWS_CEHI = 1, LWS_CEHEI = 2, LWS_CEHEII = 3, &
+                       LWS_CIHI = 4, LWS_CIHEI = 5, LWS_CIHEIS = 6, LWS_CIHEII = 7, LWS_REHII = 8, &
+                               LWS_REHEII1 = 9, LWS_REHEII2 = 10, LWS_REHEIII = 11, LWS_BREM = 12, &
+                                  LWS_EDOT = 13, LWS_CIECO = 14, &
+                                  NUM_L_WS = 14
 
     integer(kind=4), save :: row_buf_cap = 0
-    integer(kind=4), dimension(:), allocatable, save :: indixe
-    R_PREC, dimension(:), allocatable, save :: &
-      t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
-      tdust, metallicity, rhoH
-
-    !  Rate equation row temporaries
-
-    R_PREC, dimension(:), allocatable, save :: &
-      HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
-      dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, &
-      k24shield, k25shield, k26shield, k31shield, &
-      h2dust, ncrn, ncrd1, ncrd2
-    R_PREC, dimension(:), allocatable, save :: &
-      k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
-      k12, k13, k14, k15, k16, k17, k18, k19, k22, k50, k51, &
-      k52, k53, k54, k55, k56
-    R_PREC, allocatable, save :: k13dd(:, :)
-
-    !  Cooling/heating row locals
-
-    real(kind=real64), dimension(:), allocatable, save :: &
-      ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, reHII, &
-      reHeII1, reHeII2, reHeIII, brem, edot, cieco
-    R_PREC, dimension(:), allocatable, save :: &
-      hyd01k, h2k01, vibh, roth, rotl, gpldl, gphdl, hdlte, &
-      hdlow
-
-    !  Iteration mask
-
+    integer(kind=4), allocatable, save :: indixe(:)
+    R_PREC, allocatable, save :: r_ws(:, :), k13dd(:, :)
+    real(kind=real64), allocatable, save :: l_ws(:, :)
     logical(kind=4), allocatable, save :: itmask(:)
-!$omp threadprivate(row_buf_cap, indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
-!$omp& tdust, metallicity, rhoH, HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
-!$omp& dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, k24shield, k25shield, k26shield, &
-!$omp& k31shield, h2dust, ncrn, ncrd1, ncrd2, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
-!$omp& k12, k13, k14, k15, k16, k17, k18, k19, k22, k50, k51, k52, k53, k54, k55, k56, k13dd, &
-!$omp& ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, reHII, reHeII1, reHeII2, reHeIII, brem, &
-!$omp& edot, cieco, hyd01k, h2k01, vibh, roth, rotl, gpldl, gphdl, hdlte, hdlow, itmask)
+!$omp threadprivate(row_buf_cap, indixe, r_ws, k13dd, l_ws, itmask)
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -296,109 +288,14 @@
 !$omp& dheq, heq)
     if (row_buf_cap .lt. imax) then
       if (allocated(indixe)) then
-        deallocate (indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold)
-        deallocate (HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep)
-        deallocate (dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev)
-        deallocate (k24shield, k25shield, k26shield, k31shield)
-        deallocate (k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13)
-        deallocate (k14, k15, k16, k17, k18, k19, k22)
-        deallocate (k50, k51, k52, k53, k54, k55, k56, k13dd)
-        deallocate (ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII)
-        deallocate (reHII, reHeII1, reHeII2, reHeIII, brem, edot)
-        deallocate (hyd01k, h2k01, vibh, roth, rotl, gpldl, cieco, gphdl)
-        deallocate (hdlte, hdlow, itmask, tdust, metallicity, rhoH, h2dust)
-        deallocate (ncrn, ncrd1, ncrd2)
+        deallocate (indixe, r_ws, k13dd, l_ws, itmask)
       end if
       row_buf_cap = max(imax, 128)
       allocate (indixe(row_buf_cap))
-      allocate (t1(row_buf_cap))
-      allocate (t2(row_buf_cap))
-      allocate (logtem(row_buf_cap))
-      allocate (tdef(row_buf_cap))
-      allocate (dtit(row_buf_cap))
-      allocate (ttot(row_buf_cap))
-      allocate (p2d(row_buf_cap))
-      allocate (tgas(row_buf_cap))
-      allocate (tgasold(row_buf_cap))
-      allocate (HIp(row_buf_cap))
-      allocate (HIIp(row_buf_cap))
-      allocate (HeIp(row_buf_cap))
-      allocate (HeIIp(row_buf_cap))
-      allocate (HeIIIp(row_buf_cap))
-      allocate (HMp(row_buf_cap))
-      allocate (H2Ip(row_buf_cap))
-      allocate (H2IIp(row_buf_cap))
-      allocate (dep(row_buf_cap))
-      allocate (dedot(row_buf_cap))
-      allocate (HIdot(row_buf_cap))
-      allocate (dedot_prev(row_buf_cap))
-      allocate (DIp(row_buf_cap))
-      allocate (DIIp(row_buf_cap))
-      allocate (HDIp(row_buf_cap))
-      allocate (HIdot_prev(row_buf_cap))
-      allocate (k24shield(row_buf_cap))
-      allocate (k25shield(row_buf_cap))
-      allocate (k26shield(row_buf_cap))
-      allocate (k31shield(row_buf_cap))
-      allocate (k1(row_buf_cap))
-      allocate (k2(row_buf_cap))
-      allocate (k3(row_buf_cap))
-      allocate (k4(row_buf_cap))
-      allocate (k5(row_buf_cap))
-      allocate (k6(row_buf_cap))
-      allocate (k7(row_buf_cap))
-      allocate (k8(row_buf_cap))
-      allocate (k9(row_buf_cap))
-      allocate (k10(row_buf_cap))
-      allocate (k11(row_buf_cap))
-      allocate (k12(row_buf_cap))
-      allocate (k13(row_buf_cap))
-      allocate (k14(row_buf_cap))
-      allocate (k15(row_buf_cap))
-      allocate (k16(row_buf_cap))
-      allocate (k17(row_buf_cap))
-      allocate (k18(row_buf_cap))
-      allocate (k19(row_buf_cap))
-      allocate (k22(row_buf_cap))
-      allocate (k50(row_buf_cap))
-      allocate (k51(row_buf_cap))
-      allocate (k52(row_buf_cap))
-      allocate (k53(row_buf_cap))
-      allocate (k54(row_buf_cap))
-      allocate (k55(row_buf_cap))
-      allocate (k56(row_buf_cap))
+      allocate (r_ws(row_buf_cap, NUM_R_WS))
       allocate (k13dd(row_buf_cap, 7))
-      allocate (ceHI(row_buf_cap))
-      allocate (ceHeI(row_buf_cap))
-      allocate (ceHeII(row_buf_cap))
-      allocate (ciHI(row_buf_cap))
-      allocate (ciHeI(row_buf_cap))
-      allocate (ciHeIS(row_buf_cap))
-      allocate (ciHeII(row_buf_cap))
-      allocate (reHII(row_buf_cap))
-      allocate (reHeII1(row_buf_cap))
-      allocate (reHeII2(row_buf_cap))
-      allocate (reHeIII(row_buf_cap))
-      allocate (brem(row_buf_cap))
-      allocate (edot(row_buf_cap))
-      allocate (hyd01k(row_buf_cap))
-      allocate (h2k01(row_buf_cap))
-      allocate (vibh(row_buf_cap))
-      allocate (roth(row_buf_cap))
-      allocate (rotl(row_buf_cap))
-      allocate (gpldl(row_buf_cap))
-      allocate (cieco(row_buf_cap))
-      allocate (gphdl(row_buf_cap))
-      allocate (hdlte(row_buf_cap))
-      allocate (hdlow(row_buf_cap))
+      allocate (l_ws(row_buf_cap, NUM_L_WS))
       allocate (itmask(row_buf_cap))
-      allocate (tdust(row_buf_cap))
-      allocate (metallicity(row_buf_cap))
-      allocate (rhoH(row_buf_cap))
-      allocate (h2dust(row_buf_cap))
-      allocate (ncrn(row_buf_cap))
-      allocate (ncrd1(row_buf_cap))
-      allocate (ncrd2(row_buf_cap))
     end if
 
 !$omp do schedule(dynamic, 1)
@@ -443,7 +340,7 @@
 !        Set time elapsed to zero for each cell in 1D section
 
       do i = is + 1, ie + 1
-        ttot(i) = 0.0_RKIND
+        r_ws(i, WS_TTOT) = 0.0_RKIND
       end do
 
 !        ------------------ Loop over subcycles ----------------
@@ -467,19 +364,24 @@
           piHI, piHeI, piHeII, comp1, comp2, &
           HM, H2I, H2II, DI, DII, HDI, metal, &
           hyd01ka, h2k01a, vibha, rotha, rotla, &
-          hyd01k, h2k01, vibh, roth, rotl, &
-          gpldla, gphdla, gpldl, gphdl, &
-          hdltea, hdlowa, hdlte, hdlow, &
+          r_ws(:, WS_HYD01K), r_ws(:, WS_H2K01), r_ws(:, WS_VIBH), &
+          r_ws(:, WS_ROTH), r_ws(:, WS_ROTL), &
+          gpldla, gphdla, r_ws(:, WS_GPLDL), r_ws(:, WS_GPHDL), &
+          hdltea, hdlowa, r_ws(:, WS_HDLTE), r_ws(:, WS_HDLOW), &
           gaHIa, gaH2a, gaHea, gaHpa, gaela, &
           gasgra, metala, n_xe, xe_start, xe_end, &
-          ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, &
-          reHII, reHeII1, reHeII2, reHeIII, brem, &
-          indixe, t1, t2, logtem, tdef, edot, &
-          tgas, tgasold, p2d, tdust, metallicity, rhoH, &
+          l_ws(:, LWS_CEHI), l_ws(:, LWS_CEHEI), l_ws(:, LWS_CEHEII), &
+          l_ws(:, LWS_CIHI), l_ws(:, LWS_CIHEI), l_ws(:, LWS_CIHEIS), &
+          l_ws(:, LWS_CIHEII), l_ws(:, LWS_REHII), l_ws(:, LWS_REHEII1), &
+          l_ws(:, LWS_REHEII2), l_ws(:, LWS_REHEIII), l_ws(:, LWS_BREM), &
+          indixe, r_ws(:, WS_T1), r_ws(:, WS_T2), r_ws(:, WS_LOGTEM), &
+          r_ws(:, WS_TDEF), l_ws(:, LWS_EDOT), &
+          r_ws(:, WS_TGAS), r_ws(:, WS_TGASOLD), r_ws(:, WS_P2D), &
+          r_ws(:, WS_TDUST), r_ws(:, WS_METAL), r_ws(:, WS_RHOH), &
           inutot, iradtype, nfreq, imetalregen, &
           iradshield, avgsighp, avgsighep, avgsighe2p, &
           iradtrans, photogamma, &
-          ih2optical, iciecool, ciecoa, cieco, &
+          ih2optical, iciecool, ciecoa, l_ws(:, LWS_CIECO), &
           icmbTfloor, iClHeat, &
           clEleFra, clGridRank, clGridDim, &
           clPar1, clPar2, clPar3, clPar4, clPar5, &
@@ -492,7 +394,8 @@
         call lookup_cool_rates1d(temstart, temend, nratec, j, k, &
                                  is, ie, imax, iradtype, iradshield, ithreebody, &
                                  in, jn, kn, ispecies, idust, &
-                                 tgas, d, HI, HII, HeI, HeII, H2I, tdust, metallicity, &
+                                 r_ws(:, WS_TGAS), d, HI, HII, HeI, HeII, H2I, &
+                                 r_ws(:, WS_TDUST), r_ws(:, WS_METAL), &
                                  k1a, k2a, k3a, k4a, k5a, k6a, k7a, k8a, k9a, k10a, &
                                  k11a, k12a, k13a, k13dda, k14a, k15a, k16a, &
                                  k17a, k18a, k19a, k22a, &
@@ -500,31 +403,50 @@
                                  ndratec, dtemstart, dtemend, h2dusta, &
                                  ncrna, ncrd1a, ncrd2a, &
                                  avgsighp, avgsighep, avgsighe2p, piHI, piHeI, &
-                                 k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, &
-                                 k11, k12, k13, k14, k15, k16, k17, k18, &
-                                 k19, k22, k24, k25, k26, k31, &
-                                 k50, k51, k52, k53, k54, k55, &
-                                 k56, k13dd, k24shield, k25shield, k26shield, &
-                                 k31shield, h2dust, ncrn, ncrd1, ncrd2, &
-                                 t1, t2, tdef, logtem, indixe, &
+                                 r_ws(:, WS_K1), r_ws(:, WS_K2), r_ws(:, WS_K3), &
+                                 r_ws(:, WS_K4), r_ws(:, WS_K5), r_ws(:, WS_K6), &
+                                 r_ws(:, WS_K7), r_ws(:, WS_K8), r_ws(:, WS_K9), &
+                                 r_ws(:, WS_K10), r_ws(:, WS_K11), r_ws(:, WS_K12), &
+                                 r_ws(:, WS_K13), r_ws(:, WS_K14), r_ws(:, WS_K15), &
+                                 r_ws(:, WS_K16), r_ws(:, WS_K17), r_ws(:, WS_K18), &
+                                 r_ws(:, WS_K19), r_ws(:, WS_K22), &
+                                 k24, k25, k26, k31, &
+                                 r_ws(:, WS_K50), r_ws(:, WS_K51), r_ws(:, WS_K52), &
+                                 r_ws(:, WS_K53), r_ws(:, WS_K54), r_ws(:, WS_K55), &
+                                 r_ws(:, WS_K56), k13dd, &
+                                 r_ws(:, WS_K24S), r_ws(:, WS_K25S), &
+                                 r_ws(:, WS_K26S), r_ws(:, WS_K31S), &
+                                 r_ws(:, WS_H2DUST), r_ws(:, WS_NCRN), &
+                                 r_ws(:, WS_NCRD1), r_ws(:, WS_NCRD2), &
+                                 r_ws(:, WS_T1), r_ws(:, WS_T2), r_ws(:, WS_TDEF), &
+                                 r_ws(:, WS_LOGTEM), indixe, &
                                  dom, coolunit, tbase1, xbase1, dx_cgs, iradtrans, &
                                  kdissH2I, itmask)
 
 !           Compute dedot and HIdot, the rates of change of de and HI
 !             (should add itmask to this call)
 
-        call rate_timestep(dedot, HIdot, ispecies, idust, &
+        call rate_timestep(r_ws(:, WS_DEDOT), r_ws(:, WS_HIDOT), ispecies, idust, &
                            de, HI, HII, HeI, HeII, HeIII, d, &
                            HM, H2I, H2II, &
                            in, jn, kn, is, ie, j, k, &
-                           k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
-                           k12, k13, k14, k15, k16, k17, k18, k19, k22, &
+                           r_ws(:, WS_K1), r_ws(:, WS_K2), r_ws(:, WS_K3), &
+                           r_ws(:, WS_K4), r_ws(:, WS_K5), r_ws(:, WS_K6), &
+                           r_ws(:, WS_K7), r_ws(:, WS_K8), r_ws(:, WS_K9), &
+                           r_ws(:, WS_K10), r_ws(:, WS_K11), r_ws(:, WS_K12), &
+                           r_ws(:, WS_K13), r_ws(:, WS_K14), r_ws(:, WS_K15), &
+                           r_ws(:, WS_K16), r_ws(:, WS_K17), r_ws(:, WS_K18), &
+                           r_ws(:, WS_K19), r_ws(:, WS_K22), &
                            k24, k25, k26, k27, k28, k29, k30, &
-                           k50, k51, k52, k53, k54, k55, k56, &
-                           h2dust, ncrn, ncrd1, ncrd2, rhoH, &
-                           k24shield, k25shield, k26shield, k31shield, &
+                           r_ws(:, WS_K50), r_ws(:, WS_K51), r_ws(:, WS_K52), &
+                           r_ws(:, WS_K53), r_ws(:, WS_K54), r_ws(:, WS_K55), &
+                           r_ws(:, WS_K56), &
+                           r_ws(:, WS_H2DUST), r_ws(:, WS_NCRN), &
+                           r_ws(:, WS_NCRD1), r_ws(:, WS_NCRD2), r_ws(:, WS_RHOH), &
+                           r_ws(:, WS_K24S), r_ws(:, WS_K25S), &
+                           r_ws(:, WS_K26S), r_ws(:, WS_K31S), &
                            iradtrans, irt_honly, kphHI, kphHeI, kphHeII, &
-                           itmask, edot, chunit, dom)
+                           itmask, l_ws(:, LWS_EDOT), chunit, dom)
 
 !           Find timestep that keeps relative chemical changes below 10%
 
@@ -532,21 +454,21 @@
           if (itmask(i)) then
 !              Bound from below to prevent numerical errors
 
-            if (abs(dedot(i)) .lt. tiny) then
-              dedot(i) = min(tiny, de(i, j, k))
+            if (abs(r_ws(i, WS_DEDOT)) .lt. tiny) then
+              r_ws(i, WS_DEDOT) = min(tiny, de(i, j, k))
             end if
-            if (abs(HIdot(i)) .lt. tiny) then
-              HIdot(i) = min(tiny, HI(i, j, k))
+            if (abs(r_ws(i, WS_HIDOT)) .lt. tiny) then
+              r_ws(i, WS_HIDOT) = min(tiny, HI(i, j, k))
             end if
 
 !              If the net rate is almost perfectly balanced then set
 !                  it to zero (since it is zero to available precision)
 
-            if (min(abs(k1(i)*de(i, j, k)*HI(i, j, k)), &
-                    abs(k2(i)*HII(i, j, k)*de(i, j, k)))/ &
-                max(abs(dedot(i)), abs(HIdot(i))) .gt. 1.0e6_RKIND) then
-              dedot(i) = tiny
-              HIdot(i) = tiny
+            if (min(abs(r_ws(i, WS_K1)*de(i, j, k)*HI(i, j, k)), &
+                    abs(r_ws(i, WS_K2)*HII(i, j, k)*de(i, j, k)))/ &
+                max(abs(r_ws(i, WS_DEDOT)), abs(r_ws(i, WS_HIDOT))) .gt. 1.0e6_RKIND) then
+              r_ws(i, WS_DEDOT) = tiny
+              r_ws(i, WS_HIDOT) = tiny
             end if
 
 !              If the iteration count is high then take the smaller of
@@ -556,18 +478,18 @@
 !                individual terms (which all nearly cancel).
 
             if (iter .gt. 50) then
-              dedot(i) = min(abs(dedot(i)), abs(dedot_prev(i)))
-              HIdot(i) = min(abs(HIdot(i)), abs(HIdot_prev(i)))
+              r_ws(i, WS_DEDOT) = min(abs(r_ws(i, WS_DEDOT)), abs(r_ws(i, WS_DEDOT_PREV)))
+              r_ws(i, WS_HIDOT) = min(abs(r_ws(i, WS_HIDOT)), abs(r_ws(i, WS_HIDOT_PREV)))
             end if
 
 !              compute minimum rate timestep
 
-            olddtit = dtit(i)
-            dtit(i) = min(abs(0.1_RKIND*de(i, j, k)/dedot(i)), &
-                          abs(0.1_RKIND*HI(i, j, k)/HIdot(i)), &
-                          dt - ttot(i), 0.5_RKIND*dt)
+            olddtit = r_ws(i, WS_DTIT)
+            r_ws(i, WS_DTIT) = min(abs(0.1_RKIND*de(i, j, k)/r_ws(i, WS_DEDOT)), &
+                                   abs(0.1_RKIND*HI(i, j, k)/r_ws(i, WS_HIDOT)), &
+                                   dt - r_ws(i, WS_TTOT), 0.5_RKIND*dt)
 
-            if (d(i, j, k)*dom .gt. 1.0e8_RKIND .and. edot(i) .gt. 0.0_RKIND .and. &
+            if (d(i, j, k)*dom .gt. 1.0e8_RKIND .and. l_ws(i, LWS_EDOT) .gt. 0.0_RKIND .and. &
                 ispecies .gt. 1 .and. (iradtrans .eq. 0 .or. &
                                        (iradtrans .eq. 1 .and. kphHI(i, j, k) .lt. 0.0_RKIND))) then
               ! Equilibrium value for H is:
@@ -581,8 +503,8 @@
               !   de / dt = edot
               ! Now we use our estimate of dT/de to get the estimated
               ! difference in the equilibrium
-              eqt2 = min(log(tgas(i)) + 0.1_RKIND*dlogtem, t2(i))
-              eqtdef = (eqt2 - t1(i))/(t2(i) - t1(i))
+              eqt2 = min(log(r_ws(i, WS_TGAS)) + 0.1_RKIND*dlogtem, r_ws(i, WS_T2))
+              eqtdef = (eqt2 - r_ws(i, WS_T1))/(r_ws(i, WS_T2) - r_ws(i, WS_T1))
               eqk222 = k22a(indixe(i)) + &
                        (k22a(indixe(i) + 1) - k22a(indixe(i)))*eqtdef
               eqk132 = k13a(indixe(i)) + &
@@ -590,8 +512,8 @@
               heq2 = (-1.0_RKIND/(4.0_RKIND*eqk222))*(eqk132 - &
                                     sqrt(8.0_RKIND*eqk132*eqk222*fh*d(i, j, k) + eqk132**2.0_RKIND))
 
-              eqt1 = max(log(tgas(i)) - 0.1_RKIND*dlogtem, t1(i))
-              eqtdef = (eqt1 - t1(i))/(t2(i) - t1(i))
+              eqt1 = max(log(r_ws(i, WS_TGAS)) - 0.1_RKIND*dlogtem, r_ws(i, WS_T1))
+              eqtdef = (eqt1 - r_ws(i, WS_T1))/(r_ws(i, WS_T2) - r_ws(i, WS_T1))
               eqk221 = k22a(indixe(i)) + &
                        (k22a(indixe(i) + 1) - k22a(indixe(i)))*eqtdef
               eqk131 = k13a(indixe(i)) + &
@@ -600,55 +522,36 @@
                                     sqrt(8.0_RKIND*eqk131*eqk221*fh*d(i, j, k) + eqk131**2.0_RKIND))
 
               dheq = (abs(heq2 - heq1)/(exp(eqt2) - exp(eqt1))) &
-                     *(tgas(i)/p2d(i))*edot(i)
-              heq = (-1.0_RKIND/(4.0_RKIND*k22(i)))*(k13(i) - &
-                                    sqrt(8.0_RKIND*k13(i)*k22(i)*fh*d(i, j, k) + k13(i)**2.0_RKIND))
-              !write(0,*) heq2, heq1, eqt2, eqt1, tgas(i), p2d(i),
-!     &                     edot(i)
+                     *(r_ws(i, WS_TGAS)/r_ws(i, WS_P2D))*l_ws(i, LWS_EDOT)
+              heq = (-1.0_RKIND/(4.0_RKIND*r_ws(i, WS_K22)))*(r_ws(i, WS_K13) - &
+                                    sqrt(8.0_RKIND*r_ws(i, WS_K13)*r_ws(i, WS_K22)*fh*d(i, j, k) + &
+                                                                   r_ws(i, WS_K13)**2.0_RKIND))
               if (d(i, j, k)*dom .gt. 1.0e18_RKIND .and. i .eq. 4) write (error_unit, *) &
-                HI(i, j, k)/heq, edot(i), tgas(i)
-              dtit(i) = min(dtit(i), 0.1_RKIND*heq/dheq)
+                HI(i, j, k)/heq, l_ws(i, LWS_EDOT), r_ws(i, WS_TGAS)
+              r_ws(i, WS_DTIT) = min(r_ws(i, WS_DTIT), 0.1_RKIND*heq/dheq)
             end if
-            if (iter .gt. 10) dtit(i) = min(olddtit*1.5_RKIND, dtit(i))
+            if (iter .gt. 10) r_ws(i, WS_DTIT) = min(olddtit*1.5_RKIND, r_ws(i, WS_DTIT))
 
 #define DONT_WRITE_COOLING_DEBUG
 #ifdef WRITE_COOLING_DEBUG
 !              Output some debugging information if required
-!#ifndef _OPENMP
 !$omp critical
-            if (dtit(i)/dt .gt. 1.0e-2_RKIND .and. iter .gt. 800 .and. &
-                abs((dt - ttot(i))/dt) .gt. 1.0e-3_RKIND) then
-              write (4, 1000) iter, i, j, k, dtit(i), &
-                ttot(i), dt, de(i, j, k), dedot(i), HI(i, j, k), HIdot(i), &
-                tgas(i), dedot_prev(i), HIdot_prev(i)
+            if (r_ws(i, WS_DTIT)/dt .gt. 1.0e-2_RKIND .and. iter .gt. 800 .and. &
+                abs((dt - r_ws(i, WS_TTOT))/dt) .gt. 1.0e-3_RKIND) then
+              write (4, 1000) iter, i, j, k, r_ws(i, WS_DTIT), &
+                r_ws(i, WS_TTOT), dt, de(i, j, k), r_ws(i, WS_DEDOT), HI(i, j, k), &
+                r_ws(i, WS_HIDOT), r_ws(i, WS_TGAS), r_ws(i, WS_DEDOT_PREV), r_ws(i, WS_HIDOT_PREV)
               write (4, 1100) HI(i, j, k), HII(i, j, k), &
                 HeI(i, j, k), HeII(i, j, k), HeIII(i, j, k), &
                 HM(i, j, k), H2I(i, j, k), H2II(i, j, k), de(i, j, k)
-              write (4, 1100) &
-                - k1(i)*de(i, j, k)*HI(i, j, k), &
-                -k7(i)*de(i, j, k)*HI(i, j, k), &
-                -k8(i)*HM(i, j, k)*HI(i, j, k), &
-                -k9(i)*HII(i, j, k)*HI(i, j, k), &
-                -k10(i)*H2II(i, j, k)*HI(i, j, k)/2.0_RKIND, &
-                -2.0_RKIND*k22(i)*HI(i, j, k)**2*HI(i, j, k), &
-                +k2(i)*HII(i, j, k)*de(i, j, k), &
-                +2.0_RKIND*k13(i)*HI(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
-                +k11(i)*HII(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
-                +2.0_RKIND*k12(i)*de(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
-                +k14(i)*HM(i, j, k)*de(i, j, k), &
-                +k15(i)*HM(i, j, k)*HI(i, j, k), &
-                +2.0_RKIND*k16(i)*HM(i, j, k)*HII(i, j, k), &
-                +2.0_RKIND*k18(i)*H2II(i, j, k)*de(i, j, k)/2.0_RKIND, &
-                +k19(i)*H2II(i, j, k)*HM(i, j, k)/2.0_RKIND
             end if
 !$omp end critical
-!#endif /* _OPENMP */
 
 1000        format(i5, 3(i3, 1x), 1p, 11(e11.3))
 1100        format(1p, 20(e11.3))
 #endif /* WRITE_COOLING_DEBUG */
           else  ! itmask
-            dtit(i) = dt
+            r_ws(i, WS_DTIT) = dt
           end if
         end do  ! end loop over i
 
@@ -660,40 +563,28 @@
 !              (the gamma used here is the right one even for H2 since p2d
 !               is calculated with this gamma).
 
-            energy = max(p2d(i)/(gamma - 1.0_RKIND), tiny)
-
-!              This is an alternate energy calculation, based directly on
-!              the code's specific energy field, which differs from the above
-!              only if using the dual energy formalism.
-
-!              energy = max(ge(i,j,k)*d(i,j,k), p2d(i)/(gamma-1._RKIND),
-!     &                    tiny)
-!              if (energy .lt. tiny) energy = d(i,j,k)*(e(i,j,k) -
-!     &              0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 + w(i,j,k)**2))
+            energy = max(r_ws(i, WS_P2D)/(gamma - 1.0_RKIND), tiny)
 
 !              If the temperature is at the bottom of the temperature look-up
 !              table and edot < 0, then shut off the cooling.
 
-            if (tgas(i) .le. 1.01_RKIND*temstart .and. edot(i) .lt. 0.0_RKIND) then
-              edot(i) = tiny
+            if (r_ws(i, WS_TGAS) .le. 1.01_RKIND*temstart .and. &
+                l_ws(i, LWS_EDOT) .lt. 0.0_RKIND) then
+              l_ws(i, LWS_EDOT) = tiny
             end if
-            if (abs(edot(i)) .lt. tiny) edot(i) = tiny
-!
+            if (abs(l_ws(i, LWS_EDOT)) .lt. tiny) l_ws(i, LWS_EDOT) = tiny
+
 !              Compute timestep for 10% change
 
-!              if (iter .gt. 100) then
-!                 dtit(i) = min(real(abs(0.1_RKIND*energy/edot(i))),
-!     &                        dt-ttot(i), dtit(i))
-!              else
-            dtit(i) = min(real(abs(0.1_RKIND*energy/edot(i)), RKIND), &
-                          dt - ttot(i), dtit(i))
-!              endif
+            r_ws(i, WS_DTIT) = min(real(abs(0.1_RKIND*energy/l_ws(i, LWS_EDOT)), RKIND), &
+                                   dt - r_ws(i, WS_TTOT), r_ws(i, WS_DTIT))
 
-            if (dtit(i) .ne. dtit(i)) then  !#####
+            if (r_ws(i, WS_DTIT) .ne. r_ws(i, WS_DTIT)) then  !#####
 !$omp critical
-              write (output_unit, *) "HUGE dtit :: ", energy, edot(i), dtit(i), &
-                dt, ttot(i), abs(0.1_RKIND*energy/edot(i)), &
-                real(abs(0.1_RKIND*energy/edot(i)), RKIND)
+              write (output_unit, *) "HUGE dtit :: ", energy, l_ws(i, LWS_EDOT), &
+                r_ws(i, WS_DTIT), dt, r_ws(i, WS_TTOT), &
+                abs(0.1_RKIND*energy/l_ws(i, LWS_EDOT)), &
+                real(abs(0.1_RKIND*energy/l_ws(i, LWS_EDOT)), RKIND)
 !$omp end critical
             end if
 
@@ -702,23 +593,20 @@
             if (ge(i, j, k) .le. 0.0_RKIND .and. idual .eq. 1) &
               write (output_unit, *) "a", ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
             if (idual .eq. 1 .and. &
-                ge(i, j, k) + edot(i)/d(i, j, k)*dtit(i) .le. 0.0_RKIND) &
-              write (output_unit, *) i, j, k, iter, ge(i, j, k), edot(i), tgas(i), &
-              energy, de(i, j, k), ttot(i), d(i, j, k), e(i, j, k)
+                ge(i, j, k) + l_ws(i, LWS_EDOT)/d(i, j, k)*r_ws(i, WS_DTIT) .le. 0.0_RKIND) &
+              write (output_unit, *) i, j, k, iter, ge(i, j, k), l_ws(i, LWS_EDOT), &
+              r_ws(i, WS_TGAS), energy, de(i, j, k), r_ws(i, WS_TTOT), d(i, j, k), e(i, j, k)
 #endif /* FORTRAN_DEBUG */
 
 #ifdef WRITE_COOLING_DEBUG
 !              If the timestep is too small, then output some debugging info
-
-!#ifndef _OPENMP
 !$omp critical
-            if (((dtit(i)/dt .lt. 1.0e-2_RKIND .and. iter .gt. 800) &
+            if (((r_ws(i, WS_DTIT)/dt .lt. 1.0e-2_RKIND .and. iter .gt. 800) &
                  .or. iter .gt. itmax - 100) .and. &
-                abs((dt - ttot(i))/dt) .gt. 1.0e-3_RKIND) &
-              write (3, 2000) i, j, k, iter, ge(i, j, k), edot(i), tgas(i), &
-              energy, de(i, j, k), ttot(i), d(i, j, k), e(i, j, k), dtit(i)
+                abs((dt - r_ws(i, WS_TTOT))/dt) .gt. 1.0e-3_RKIND) &
+              write (3, 2000) i, j, k, iter, ge(i, j, k), l_ws(i, LWS_EDOT), r_ws(i, WS_TGAS), &
+              energy, de(i, j, k), r_ws(i, WS_TTOT), d(i, j, k), e(i, j, k), r_ws(i, WS_DTIT)
 !$omp end critical
-!#endif /* _OPENMP */
 2000        format(4(i4, 1x), 1p, 10(e14.3))
 #endif /* WRITE_COOLING_DEBUG */
           end if  ! itmask
@@ -728,23 +616,16 @@
 
         do i = is + 1, ie + 1
           if (itmask(i)) then
-            e(i, j, k) = e(i, j, k) + edot(i)/d(i, j, k)*dtit(i)
+            e(i, j, k) = e(i, j, k) + l_ws(i, LWS_EDOT)/d(i, j, k)*r_ws(i, WS_DTIT)
 #ifdef WRITE_COOLING_DEBUG
             if (e(i, j, k) .ne. e(i, j, k)) &
-              write (3, *) edot(i), d(i, j, k), dtit(i)
+              write (3, *) l_ws(i, LWS_EDOT), d(i, j, k), r_ws(i, WS_DTIT)
 #endif /* WRITE_COOLING_DEBUG */
 
 !              If using the dual energy formalism, there are 2 energy fields
 
             if (idual .eq. 1) then
-              ge(i, j, k) = ge(i, j, k) + edot(i)/d(i, j, k)*dtit(i)
-
-!                 Alternate energy update schemes (not currently used)
-
-!                 ge(i,j,k) = max(ge(i,j,k) + edot(i)/d(i,j,k)*dtit(i),
-!     &                      0.5_RKIND*ge(i,j,k))
-!                 if (ge(i,j,k) .le. tiny) ge(i,j,k) = (energy +
-!     &              edot(i)*dtit(i))/d(i,j,k)
+              ge(i, j, k) = ge(i, j, k) + l_ws(i, LWS_EDOT)/d(i, j, k)*r_ws(i, WS_DTIT)
 #ifdef WRITE_COOLING_DEBUG
               if (ge(i, j, k) .le. 0.0_RKIND) write (3, *) &
                 "a", ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
@@ -757,17 +638,27 @@
 !           sweep of a backward Euler method ---
 
         call step_rate(de, HI, HII, HeI, HeII, HeIII, d, &
-                       HM, H2I, H2II, DI, DII, HDI, dtit, &
+                       HM, H2I, H2II, DI, DII, HDI, r_ws(:, WS_DTIT), &
                        in, jn, kn, is, ie, j, k, ispecies, idust, &
-                       k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
-                       k12, k13, k14, k15, k16, k17, k18, k19, k22, &
+                       r_ws(:, WS_K1), r_ws(:, WS_K2), r_ws(:, WS_K3), &
+                       r_ws(:, WS_K4), r_ws(:, WS_K5), r_ws(:, WS_K6), &
+                       r_ws(:, WS_K7), r_ws(:, WS_K8), r_ws(:, WS_K9), &
+                       r_ws(:, WS_K10), r_ws(:, WS_K11), r_ws(:, WS_K12), &
+                       r_ws(:, WS_K13), r_ws(:, WS_K14), r_ws(:, WS_K15), &
+                       r_ws(:, WS_K16), r_ws(:, WS_K17), r_ws(:, WS_K18), &
+                       r_ws(:, WS_K19), r_ws(:, WS_K22), &
                        k24, k25, k26, k27, k28, k29, k30, &
-                       k50, k51, k52, k53, k54, k55, k56, &
-                       h2dust, rhoH, &
-                       k24shield, k25shield, k26shield, k31shield, &
-                       HIp, HIIp, HeIp, HeIIp, HeIIIp, dep, &
-                       HMp, H2Ip, H2IIp, DIp, DIIp, HDIp, &
-                       dedot_prev, HIdot_prev, &
+                       r_ws(:, WS_K50), r_ws(:, WS_K51), r_ws(:, WS_K52), &
+                       r_ws(:, WS_K53), r_ws(:, WS_K54), r_ws(:, WS_K55), &
+                       r_ws(:, WS_K56), &
+                       r_ws(:, WS_H2DUST), r_ws(:, WS_RHOH), &
+                       r_ws(:, WS_K24S), r_ws(:, WS_K25S), &
+                       r_ws(:, WS_K26S), r_ws(:, WS_K31S), &
+                       r_ws(:, WS_HIP), r_ws(:, WS_HIIP), r_ws(:, WS_HEIP), &
+                       r_ws(:, WS_HEIIP), r_ws(:, WS_HEIIIP), r_ws(:, WS_DEP), &
+                       r_ws(:, WS_HMP), r_ws(:, WS_H2IP), r_ws(:, WS_H2IIP), &
+                       r_ws(:, WS_DIP), r_ws(:, WS_DIIP), r_ws(:, WS_HDIP), &
+                       r_ws(:, WS_DEDOT_PREV), r_ws(:, WS_HIDOT_PREV), &
                        iradtrans, irt_honly, kphHI, kphHeI, kphHeII, &
                        itmask)
 
@@ -776,9 +667,9 @@
 
         ttmin = huge
         do i = is + 1, ie + 1
-          ttot(i) = min(ttot(i) + dtit(i), dt)
-          if (abs(dt - ttot(i)) .lt. 0.001_RKIND*dt) itmask(i) = .false.
-          if (ttot(i) .lt. ttmin) ttmin = ttot(i)
+          r_ws(i, WS_TTOT) = min(r_ws(i, WS_TTOT) + r_ws(i, WS_DTIT), dt)
+          if (abs(dt - r_ws(i, WS_TTOT)) .lt. 0.001_RKIND*dt) itmask(i) = .false.
+          if (r_ws(i, WS_TTOT) .lt. ttmin) ttmin = r_ws(i, WS_TTOT)
         end do
 
 !           If all cells are done (on this slice), then exit
@@ -799,9 +690,9 @@
         write (output_unit, *) "MULTI_COOL iter > ", itmax, " at j,k =", j, k
         write (error_unit, *) "FATAL error (2) in MULTI_COOL"
         write (error_unit, '(" dt = ",1pe10.3," ttmin = ",1pe10.3)') dt, ttmin
-        write (error_unit, "((16(1pe8.1)))") (dtit(i), i=is + 1, ie + 1)
-        write (error_unit, "((16(1pe8.1)))") (ttot(i), i=is + 1, ie + 1)
-        write (error_unit, "((16(1pe8.1)))") (edot(i), i=is + 1, ie + 1)
+        write (error_unit, "((16(1pe8.1)))") (r_ws(i, WS_DTIT), i=is + 1, ie + 1)
+        write (error_unit, "((16(1pe8.1)))") (r_ws(i, WS_TTOT), i=is + 1, ie + 1)
+        write (error_unit, "((16(1pe8.1)))") (l_ws(i, LWS_EDOT), i=is + 1, ie + 1)
         write (error_unit, "((16(l3)))") (itmask(i), i=is + 1, ie + 1)
         WARNING_MESSAGE
 !$omp end critical
