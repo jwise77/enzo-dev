@@ -1279,6 +1279,72 @@ void test_kalman_warmstart_database() {
   CHECK(std::abs(pred_grid_slow - true_grid_slow) / true_grid_slow < 0.15);
 }
 
+void test_asymmetric_sibling_edges_symmetrization() {
+  const auto topo = enzo::topo::BuildSyntheticTopology(1, 1, 2, 1, 2, 8.0e9, 32.0e9, false, 1);
+  const auto comm_model = enzo::topo::MakeDefaultCalibratedPriorModel();
+  constexpr int kNumGrids = 6;
+  const double work_sec[kNumGrids] = {1.2, 0.9, 1.5, 0.7, 1.1, 1.3};
+  const int old_proc[kNumGrids] = {0, 2, 1, 3, 0, 2};
+
+  std::vector<enzo::lb::GridBalanceItem> items_asym(kNumGrids);
+  std::vector<enzo::lb::GridBalanceItem> items_sym(kNumGrids);
+  std::vector<enzo::lb::SiblingCommEdge> edges_asym;
+  std::vector<enzo::lb::SiblingCommEdge> edges_sym;
+
+  for (int g = 0; g < kNumGrids; ++g) {
+    enzo::lb::GridBalanceItem it{};
+    it.hkey = static_cast<std::uint64_t>(g + 1) * 1000ull;
+    it.work_sec = work_sec[g];
+    it.mem_bytes = 64.0 * 1024.0 * 1024.0;
+    it.old_proc = old_proc[g];
+    it.current_proc = old_proc[g];
+    it.parent_proc = -1;
+    it.root_subtree_proc = -1;
+    items_asym[static_cast<std::size_t>(g)] = it;
+    items_sym[static_cast<std::size_t>(g)] = it;
+  }
+
+  for (int g = 0; g < kNumGrids; ++g) {
+    items_asym[static_cast<std::size_t>(g)].sib_edge_begin = static_cast<int>(edges_asym.size());
+    if (g + 1 < kNumGrids) {
+      edges_asym.push_back(enzo::lb::SiblingCommEdge{g + 1, 4.0e6});
+    }
+    items_asym[static_cast<std::size_t>(g)].sib_edge_end = static_cast<int>(edges_asym.size());
+
+    // Symmetrization averages forward/reverse weights: (4.0e6 + 0.0) / 2 = 2.0e6 per direction.
+    items_sym[static_cast<std::size_t>(g)].sib_edge_begin = static_cast<int>(edges_sym.size());
+    if (g > 0) {
+      edges_sym.push_back(enzo::lb::SiblingCommEdge{g - 1, 2.0e6});
+    }
+    if (g + 1 < kNumGrids) {
+      edges_sym.push_back(enzo::lb::SiblingCommEdge{g + 1, 2.0e6});
+    }
+    items_sym[static_cast<std::size_t>(g)].sib_edge_end = static_cast<int>(edges_sym.size());
+  }
+
+  enzo::lb::LoadBalanceConfig cfg{};
+  int out_asym[kNumGrids] = {};
+  int out_sym[kNumGrids] = {};
+  enzo::lb::AssignmentTelemetry tel_asym{};
+  enzo::lb::AssignmentTelemetry tel_sym{};
+
+  enzo::lb::ComputeTopologyAwareAssignment(items_asym.data(), kNumGrids, edges_asym.data(),
+                                           static_cast<int>(edges_asym.size()), 1, topo, comm_model,
+                                           nullptr, nullptr, nullptr, 4, cfg, out_asym, &tel_asym);
+  enzo::lb::ComputeTopologyAwareAssignment(items_sym.data(), kNumGrids, edges_sym.data(),
+                                           static_cast<int>(edges_sym.size()), 1, topo, comm_model,
+                                           nullptr, nullptr, nullptr, 4, cfg, out_sym, &tel_sym);
+
+  for (int g = 0; g < kNumGrids; ++g) {
+    CHECK(out_asym[g] == out_sym[g]);
+  }
+  CHECK(std::abs(tel_asym.total_comm_sec - tel_sym.total_comm_sec) <= 1.0e-12);
+  for (int d = 0; d < enzo::topo::kNumCommTiers; ++d) {
+    CHECK(std::abs(tel_asym.tier_comm_bytes[static_cast<std::size_t>(d)] -
+                   tel_sym.tier_comm_bytes[static_cast<std::size_t>(d)]) <= 1.0e-6);
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1307,6 +1373,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_critique_regressions();
   test_kalman_cpu_robustness();
   test_kalman_warmstart_database();
+  test_asymmetric_sibling_edges_symmetrization();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

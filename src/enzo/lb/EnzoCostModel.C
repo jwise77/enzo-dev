@@ -381,7 +381,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     if (!gpu_active && tot_host_phys > 0.0 && tot_mesh_time > 0.0) {
       const double eff_threads = static_cast<double>(std::max<int>(1, enzo_omp::max_threads()));
       const double obs_fc = std::clamp(tot_host_phys / (tot_mesh_time * eff_threads), 0.05, 0.85);
-      f_cool_ = (updates_ == 0) ? obs_fc : (0.7 * f_cool_ + 0.3 * obs_fc);
+      f_cool_ = (updates_ == 0 && !warm_started_) ? obs_fc : (0.7 * f_cool_ + 0.3 * obs_fc);
     }
 
     ++updates_;

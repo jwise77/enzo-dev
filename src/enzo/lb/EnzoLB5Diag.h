@@ -30,6 +30,7 @@ void set_cycle_time(int cycle, double sim_time) noexcept;
 void set_grid_lb_meta(const void *grid_ptr, double predicted_cost, int moved_last_lb) noexcept;
 void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
                       int &moved_last_lb_out) noexcept;
+void clear_grid_lb_meta() noexcept;
 int next_rebalance_call_idx(int level) noexcept;
 int next_kalman_update_idx(int level) noexcept;
 

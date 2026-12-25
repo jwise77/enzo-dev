@@ -32,6 +32,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoHydroConfig.h"
 
 namespace enzo::io {
 
@@ -66,8 +67,10 @@ std::string &PendingRootGridFilename() {
 
 class FileHandleCache {
  public:
+  static constexpr std::size_t kMaxOpen = 64;
+
   ~FileHandleCache() {
-    for (auto &kv : handles_) {
+    for (auto &kv : entries_) {
       if (kv.second >= 0) {
         H5Fclose(kv.second);
       }
@@ -75,17 +78,26 @@ class FileHandleCache {
   }
 
   hid_t get(const std::string &path) {
-    auto it = handles_.find(path);
-    if (it != handles_.end()) {
-      return it->second;
+    for (const auto &kv : entries_) {
+      if (kv.first == path) {
+        return kv.second;
+      }
     }
-    hid_t fid = H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
-    handles_[path] = fid;
+    if (entries_.size() >= kMaxOpen) {
+      if (entries_.front().second >= 0) {
+        H5Fclose(entries_.front().second);
+      }
+      entries_.erase(entries_.begin());
+    }
+    const hid_t fid = H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    if (fid >= 0) {
+      entries_.emplace_back(path, fid);
+    }
     return fid;
   }
 
  private:
-  std::map<std::string, hid_t> handles_;
+  std::vector<std::pair<std::string, hid_t>> entries_;
 };
 
 std::vector<int> ExactDivisors(int n, int min_tile) {
@@ -190,8 +202,8 @@ bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, i
     int f_ndims = H5Sget_simple_extent_ndims(fspace);
     hsize_t actual_dims[3] = {0, 0, 0};
     if (f_ndims == 3 && H5Sget_simple_extent_dims(fspace, actual_dims, nullptr) == 3) {
-      const bool is_act = (actual_dims[0] == f_act[0] && actual_dims[1] == f_act[1] &&
-                           actual_dims[2] == f_act[2]);
+      const bool is_act =
+          (actual_dims[0] == f_act[0] && actual_dims[1] == f_act[1] && actual_dims[2] == f_act[2]);
       const bool is_full = (actual_dims[0] == f_full[0] && actual_dims[1] == f_full[1] &&
                             actual_dims[2] == f_full[2]);
       if (is_act || is_full) {
@@ -234,18 +246,79 @@ bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, i
 
 template <typename T>
 bool ReadParticleDataset(hid_t grp_id, const char *dset_name, int npart, std::vector<T> &out,
-                         bool required = true) {
+                         bool required = true, bool *found_out = nullptr) {
   out.assign(static_cast<std::size_t>(npart), static_cast<T>(0));
+  if (found_out != nullptr) {
+    *found_out = false;
+  }
   if (dset_name == nullptr || npart <= 0) {
     return true;
   }
-  hid_t dset_id = H5Dopen(grp_id, dset_name);
+  hid_t dset_id = -1;
+  if (required) {
+    dset_id = H5Dopen(grp_id, dset_name);
+  } else {
+    H5E_BEGIN_TRY {
+      dset_id = H5Dopen(grp_id, dset_name);
+    }
+    H5E_END_TRY
+  }
   if (dset_id < 0) {
     return !required;
+  }
+  if (found_out != nullptr) {
+    *found_out = true;
   }
   herr_t st = H5Dread(dset_id, enzo::hdf5_mem_type<T>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, out.data());
   H5Dclose(dset_id);
   return (st >= 0);
+}
+
+struct LoadedGridParticles {
+  std::vector<FLOAT> px, py, pz;
+  std::vector<Real> vx, vy, vz, pm;
+  std::vector<PINT> pid;
+  std::vector<int> ptype;
+  std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+};
+
+bool LoadGridParticlesFromDisk(FileHandleCache &fcache, const DiskRootGridMeta &dm,
+                               LoadedGridParticles &out) {
+  hid_t fid = fcache.get(dm.data_filename);
+  if (fid < 0) {
+    ENZO_VFAIL("RepartitionRootGrids: failed opening {} for particles in grid {}\n",
+               dm.data_filename, dm.grid_id);
+  }
+  char grp_name[64];
+  enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
+  hid_t gid = H5Gopen(fid, grp_name);
+  if (gid < 0) {
+    ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
+  }
+  bool has_ptype = false;
+  bool ok = ReadParticleDataset(gid, kParticlePositionLabel[0], dm.npart, out.px) &&
+            ReadParticleDataset(gid, kParticlePositionLabel[1], dm.npart, out.py) &&
+            ReadParticleDataset(gid, kParticlePositionLabel[2], dm.npart, out.pz) &&
+            ReadParticleDataset(gid, kParticleVelocityLabel[0], dm.npart, out.vx) &&
+            ReadParticleDataset(gid, kParticleVelocityLabel[1], dm.npart, out.vy) &&
+            ReadParticleDataset(gid, kParticleVelocityLabel[2], dm.npart, out.vz) &&
+            ReadParticleDataset(gid, "particle_mass", dm.npart, out.pm) &&
+            ReadParticleDataset(gid, "particle_index", dm.npart, out.pid) &&
+            ReadParticleDataset(gid, "particle_type", dm.npart, out.ptype, false, &has_ptype);
+  for (int a = 0; ok && a < NumberOfParticleAttributes; ++a) {
+    ok = ReadParticleDataset(gid, kParticleAttributeLabel[a], dm.npart, out.pattr[a], false);
+  }
+  H5Gclose(gid);
+  if (ok && (!has_ptype || ParticleTypeInFile == FALSE)) {
+    // Match grid::ReturnParticleType fallback on legacy checkpoints without particle_type.
+    for (int i = 0; i < dm.npart; ++i) {
+      const std::size_t si = static_cast<std::size_t>(i);
+      const bool is_star = (NumberOfParticleAttributes > 0 && StarParticleCreation > 0 &&
+                            out.pattr[0][si] > Real(0));
+      out.ptype[si] = is_star ? PARTICLE_TYPE_STAR : PARTICLE_TYPE_DARK_MATTER;
+    }
+  }
+  return ok;
 }
 
 struct RoutedParticle {
@@ -275,6 +348,12 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
   grid *src = entry->GridData;
   const int rank = src->GetGridRank();
   if (rank != 3 || axis < 0 || axis >= 3) {
+    return false;
+  }
+  // Refuse splitting L1 grids that carry particles, active particles, or face-centered
+  // MHD-CT magnetic fields so AttachOrSplitL1 preserves them intact on overlaps[0].
+  if (src->ReturnNumberOfParticles() > 0 || src->ReturnNumberOfActiveParticles() > 0 ||
+      enzo::hydro::is_mhd_ct(HydroMethod)) {
     return false;
   }
   int s_dims[MAX_DIMENSION] = {0, 0, 0};
@@ -342,9 +421,8 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
   HierarchyEntry *child = entry->NextGridNextLevel;
   while (child != nullptr) {
     HierarchyEntry *next_c = child->NextGridThisLevel;
-    const FLOAT c_mid =
-        FLOAT(0.5) * (child->GridData->GetGridLeftEdge(axis) +
-                      child->GridData->GetGridRightEdge(axis));
+    const FLOAT c_mid = FLOAT(0.5) * (child->GridData->GetGridLeftEdge(axis) +
+                                      child->GridData->GetGridRightEdge(axis));
     HierarchyEntry *target = (c_mid < cut_pos) ? left_out : right_out;
     child->ParentGrid = target;
     child->NextGridThisLevel = target->NextGridNextLevel;
@@ -471,10 +549,9 @@ void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *
 
 void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int nprocs, int ncores,
                                   int optimal_per_unit, int out_layout[3]) noexcept {
-  const int grids_per_unit =
-      (optimal_per_unit > 0) ? optimal_per_unit
-                             : (gpu_mode ? kDefaultGpuRootGridsPerUnit
-                                         : kDefaultCpuRootGridsPerUnit);
+  const int grids_per_unit = (optimal_per_unit > 0) ? optimal_per_unit
+                                                    : (gpu_mode ? kDefaultGpuRootGridsPerUnit
+                                                                : kDefaultCpuRootGridsPerUnit);
   const int units = gpu_mode ? enzo::max(1, nprocs) : enzo::max(nprocs, enzo::max(1, ncores / 8));
   const double target_n = static_cast<double>(enzo::max(1, units * grids_per_unit));
 
@@ -493,8 +570,8 @@ void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int npro
       const double sy = static_cast<double>(top_dims[1]) / static_cast<double>(ny);
       for (int nz : dz) {
         const double sz = static_cast<double>(top_dims[2]) / static_cast<double>(nz);
-        const double total = static_cast<double>(nx) * static_cast<double>(ny) *
-                             static_cast<double>(nz);
+        const double total =
+            static_cast<double>(nx) * static_cast<double>(ny) * static_cast<double>(nz);
         const double count_pen = std::fabs(std::log(total / target_n));
         const double smin = std::min({sx, sy, sz});
         const double smax = std::max({sx, sy, sz});
@@ -512,7 +589,7 @@ void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int npro
 }
 
 int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &MetaData,
-                                          ExternalBoundary * /*Exterior*/) {
+                                         ExternalBoundary * /*Exterior*/) {
   auto &disk_meta = DiskRootMetaCache();
   if (disk_meta.empty() || TopGrid == nullptr || MetaData.TopGridRank != 3) {
     return SUCCESS;
@@ -533,8 +610,9 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
 
   if (LayoutMatchesDisk(disk_meta, layout, MetaData.TopGridDims, DomainLeftEdge, DomainRightEdge)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print("RepartitionRootGrids: on-disk L0 layout already matches target; "
-                  "loading deferred L0 data directly.\n");
+      enzo::print(
+          "RepartitionRootGrids: on-disk L0 layout already matches target; "
+          "loading deferred L0 data directly.\n");
     }
     // Group_ReadDataHierarchy deferred L0 data reads (ReadData = FALSE). Load
     // baryon fields and particles directly into the existing TopGrid chain so
@@ -570,49 +648,21 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         }
       }
       if (dm.npart > 0) {
-        hid_t fid = fcache_match.get(dm.data_filename);
-        if (fid < 0) {
-          ENZO_VFAIL("RepartitionRootGrids: failed opening {} for particles in grid {}\n",
-                     dm.data_filename, dm.grid_id);
-        }
-        char grp_name[64];
-        enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
-        hid_t gid = H5Gopen(fid, grp_name);
-        if (gid < 0) {
-          ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
-        }
-        std::vector<FLOAT> px, py, pz;
-        std::vector<Real> vx, vy, vz, pm;
-        std::vector<PINT> pid;
-        std::vector<int> ptype;
-        std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-        bool ok = ReadParticleDataset(gid, kParticlePositionLabel[0], dm.npart, px) &&
-                  ReadParticleDataset(gid, kParticlePositionLabel[1], dm.npart, py) &&
-                  ReadParticleDataset(gid, kParticlePositionLabel[2], dm.npart, pz) &&
-                  ReadParticleDataset(gid, kParticleVelocityLabel[0], dm.npart, vx) &&
-                  ReadParticleDataset(gid, kParticleVelocityLabel[1], dm.npart, vy) &&
-                  ReadParticleDataset(gid, kParticleVelocityLabel[2], dm.npart, vz) &&
-                  ReadParticleDataset(gid, "particle_mass", dm.npart, pm) &&
-                  ReadParticleDataset(gid, "particle_index", dm.npart, pid) &&
-                  ReadParticleDataset(gid, "particle_type", dm.npart, ptype, false);
-        for (int a = 0; ok && a < NumberOfParticleAttributes; ++a) {
-          ok = ReadParticleDataset(gid, kParticleAttributeLabel[a], dm.npart, pattr[a], false);
-        }
-        H5Gclose(gid);
-        if (!ok) {
+        LoadedGridParticles lp;
+        if (!LoadGridParticlesFromDisk(fcache_match, dm, lp)) {
           ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
         }
         g->SetNumberOfParticles(dm.npart);
         g->AllocateNewParticles(dm.npart);
         for (int p = 0; p < dm.npart; ++p) {
           const std::size_t sp = static_cast<std::size_t>(p);
-          const FLOAT pos[MAX_DIMENSION] = {px[sp], py[sp], pz[sp]};
-          const Real vel[MAX_DIMENSION] = {vx[sp], vy[sp], vz[sp]};
+          const FLOAT pos[MAX_DIMENSION] = {lp.px[sp], lp.py[sp], lp.pz[sp]};
+          const Real vel[MAX_DIMENSION] = {lp.vx[sp], lp.vy[sp], lp.vz[sp]};
           Real attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {};
           for (int a = 0; a < NumberOfParticleAttributes; ++a) {
-            attr[a] = pattr[a][sp];
+            attr[a] = lp.pattr[a][sp];
           }
-          g->SetParticleAt(p, pm[sp], pid[sp], ptype[sp], pos, vel, attr,
+          g->SetParticleAt(p, lp.pm[sp], lp.pid[sp], lp.ptype[sp], pos, vel, attr,
                            NumberOfParticleAttributes);
         }
       }
@@ -789,8 +839,8 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
               Real *dst = entry->GridData->AccessBaryonField(f);
               if (!ReadBaryonHyperslab(fcache, dm.data_filename, dm.grid_id, label, dm.dims, d_act,
                                        dm.start, rel_st, cnt, g_dims, dst_st, dst)) {
-                ENZO_VFAIL("RepartitionRootGrids: failed hyperslab read for {} in grid {}\n",
-                           label, dm.grid_id);
+                ENZO_VFAIL("RepartitionRootGrids: failed hyperslab read for {} in grid {}\n", label,
+                           dm.grid_id);
               }
             }
           }
@@ -846,45 +896,16 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       continue;
     }
 
-    hid_t file_id = fcache.get(dm.data_filename);
-    if (file_id < 0) {
-      ENZO_VFAIL("RepartitionRootGrids: failed opening {} for particles in grid {}\n",
-                 dm.data_filename, dm.grid_id);
-    }
-    char grp_name[64];
-    enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
-    hid_t grp_id = H5Gopen(file_id, grp_name);
-    if (grp_id < 0) {
-      ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
-    }
-
-    std::vector<FLOAT> px, py, pz;
-    std::vector<Real> vx, vy, vz, pm;
-    std::vector<PINT> pid;
-    std::vector<int> ptype;
-    std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    bool ok = ReadParticleDataset(grp_id, kParticlePositionLabel[0], dm.npart, px) &&
-              ReadParticleDataset(grp_id, kParticlePositionLabel[1], dm.npart, py) &&
-              ReadParticleDataset(grp_id, kParticlePositionLabel[2], dm.npart, pz) &&
-              ReadParticleDataset(grp_id, kParticleVelocityLabel[0], dm.npart, vx) &&
-              ReadParticleDataset(grp_id, kParticleVelocityLabel[1], dm.npart, vy) &&
-              ReadParticleDataset(grp_id, kParticleVelocityLabel[2], dm.npart, vz) &&
-              ReadParticleDataset(grp_id, "particle_mass", dm.npart, pm) &&
-              ReadParticleDataset(grp_id, "particle_index", dm.npart, pid) &&
-              ReadParticleDataset(grp_id, "particle_type", dm.npart, ptype, false);
-    for (int a = 0; ok && a < NumberOfParticleAttributes; ++a) {
-      ok = ReadParticleDataset(grp_id, kParticleAttributeLabel[a], dm.npart, pattr[a], false);
-    }
-    H5Gclose(grp_id);
-    if (!ok) {
+    LoadedGridParticles lp;
+    if (!LoadGridParticlesFromDisk(fcache, dm, lp)) {
       ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
     }
 
     for (int i = 0; i < dm.npart; ++i) {
       const std::size_t si = static_cast<std::size_t>(i);
-      const double rx = static_cast<double>(px[si] - DomainLeftEdge[0]) / grid_width[0];
-      const double ry = static_cast<double>(py[si] - DomainLeftEdge[1]) / grid_width[1];
-      const double rz = static_cast<double>(pz[si] - DomainLeftEdge[2]) / grid_width[2];
+      const double rx = static_cast<double>(lp.px[si] - DomainLeftEdge[0]) / grid_width[0];
+      const double ry = static_cast<double>(lp.py[si] - DomainLeftEdge[1]) / grid_width[1];
+      const double rz = static_cast<double>(lp.pz[si] - DomainLeftEdge[2]) / grid_width[2];
       const int kx = enzo::max(0, enzo::min(layout[0] - 1, static_cast<int>(std::floor(rx))));
       const int ky = enzo::max(0, enzo::min(layout[1] - 1, static_cast<int>(std::floor(ry))));
       const int kz = enzo::max(0, enzo::min(layout[2] - 1, static_cast<int>(std::floor(rz))));
@@ -894,17 +915,17 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         continue;
       }
       RoutedParticle rp{};
-      rp.pos[0] = px[si];
-      rp.pos[1] = py[si];
-      rp.pos[2] = pz[si];
-      rp.vel[0] = vx[si];
-      rp.vel[1] = vy[si];
-      rp.vel[2] = vz[si];
-      rp.mass = pm[si];
-      rp.num = pid[si];
-      rp.type = ptype[si];
+      rp.pos[0] = lp.px[si];
+      rp.pos[1] = lp.py[si];
+      rp.pos[2] = lp.pz[si];
+      rp.vel[0] = lp.vx[si];
+      rp.vel[1] = lp.vy[si];
+      rp.vel[2] = lp.vz[si];
+      rp.mass = lp.pm[si];
+      rp.num = lp.pid[si];
+      rp.type = lp.ptype[si];
       for (int a = 0; a < NumberOfParticleAttributes; ++a) {
-        rp.attr[a] = pattr[a][si];
+        rp.attr[a] = lp.pattr[a][si];
       }
       routed_parts[static_cast<std::size_t>(gidx)].push_back(rp);
       local_l0_parts++;
@@ -951,9 +972,10 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
   }
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    enzo::print("RepartitionRootGrids: L1 re-attached={}, splits={}, L0_parts_total={} "
-                "(rank0_local={})\n",
-                n_attached, n_split, total_l0_parts, local_l0_parts);
+    enzo::print(
+        "RepartitionRootGrids: L1 re-attached={}, splits={}, L0_parts_total={} "
+        "(rank0_local={})\n",
+        n_attached, n_split, total_l0_parts, local_l0_parts);
   }
   ClearDiskRootGridMetadata();
   return SUCCESS;

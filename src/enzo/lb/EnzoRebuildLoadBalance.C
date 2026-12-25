@@ -1769,6 +1769,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 #endif
 
   if (enzo::lb5diag::enabled()) {
+    if (fine_level <= 1) {
+      enzo::lb5diag::clear_grid_lb_meta();
+    }
     const LevelCostKalman &kalman_loc = GetLevelCostKalman(fine_level);
     for (int sg = 0; sg < num_subgrids; ++sg) {
       const BroadcastDecisionPOD &dec = decisions[static_cast<std::size_t>(sg)];

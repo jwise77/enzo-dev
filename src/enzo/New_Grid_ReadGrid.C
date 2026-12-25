@@ -27,6 +27,7 @@
 #include <math.h>
 #include <assert.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <string>
@@ -138,8 +139,29 @@ bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noex
   return true;
 }
 
-bool try_query_contiguous_dset(hid_t group_id, const char *dset_name, hid_t mem_type,
-                               std::size_t expected_bytes, std::uint64_t &offset_out) noexcept {
+// Strict-aliasing-safe, alignment-safe bit-exact all-zero scan (handles FP32 Real
+// buffers whose byte offset or length is only 4-byte aligned).
+[[maybe_unused]] bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
+  const auto *raw = static_cast<const std::uint8_t *>(buf);
+  const std::size_t n_u64 = nbytes / sizeof(std::uint64_t);
+  std::uint64_t word = 0;
+  for (std::size_t u = 0; u < n_u64; ++u) {
+    std::memcpy(&word, raw + u * sizeof(std::uint64_t), sizeof(word));
+    if (word != 0) {
+      return false;
+    }
+  }
+  for (std::size_t b = n_u64 * sizeof(std::uint64_t); b < nbytes; ++b) {
+    if (raw[b] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+[[maybe_unused]] bool try_query_contiguous_dset(hid_t group_id, const char *dset_name,
+                                                hid_t mem_type, std::size_t expected_bytes,
+                                                std::uint64_t &offset_out) noexcept {
   const hid_t dset_id = H5Dopen(group_id, dset_name);
   if (dset_id < 0) {
     return false;
@@ -181,30 +203,13 @@ int FlushDeferredGroupReads() {
     return SUCCESS;
   }
 
-  std::vector<int> fds(b.files.size(), -1);
-  for (std::size_t i = 0; i < b.files.size(); ++i) {
-    fds[i] = ::open(b.files[i].c_str(), O_RDONLY);
-    if (fds[i] < 0) {
-      for (std::size_t j = 0; j < i; ++j) {
-        if (fds[j] >= 0) {
-          ::close(fds[j]);
-        }
-      }
-      const std::string bad_path = b.files[i];
-      b.clear();
-      ENZO_VFAIL("FlushDeferredGroupReads: failed to open {} for parallel pread.\n", bad_path);
-    }
-  }
-
   std::sort(b.baryons.begin(), b.baryons.end(),
             [](const DeferredBaryonRead &a, const DeferredBaryonRead &c) {
-              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx)
-                                                : (a.offset < c.offset);
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
             });
   std::sort(b.flats.begin(), b.flats.end(),
             [](const DeferredFlatRead &a, const DeferredFlatRead &c) {
-              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx)
-                                                : (a.offset < c.offset);
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
             });
 
   int io_err = 0;
@@ -214,115 +219,146 @@ int FlushDeferredGroupReads() {
   const std::size_t nb = b.baryons.size();
   const std::size_t nf = b.flats.size();
 
+  /* Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
 #ifdef _OPENMP
-#pragma omp parallel if (nz + nb + nf >= 64)
+#pragma omp parallel for if (nz >= 64) schedule(dynamic, 16)
 #endif
-  {
-    /* Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 16)
-#endif
-    for (std::size_t idx = 0; idx < nz; ++idx) {
-      if (b.zero_slabs[idx].first != nullptr && b.zero_slabs[idx].second > 0) {
-        std::memset(b.zero_slabs[idx].first, 0, b.zero_slabs[idx].second);
-      }
+  for (std::size_t idx = 0; idx < nz; ++idx) {
+    if (b.zero_slabs[idx].first != nullptr && b.zero_slabs[idx].second > 0) {
+      std::memset(b.zero_slabs[idx].first, 0, b.zero_slabs[idx].second);
+    }
+  }
+
+  // Process sorted reads in bounded file-descriptor windows so restarting checkpoints
+  // with >1024 .cpuXXXX files never exhausts process RLIMIT_NOFILE (EMFILE).
+  constexpr std::size_t kMaxOpenFds = 256;
+  std::size_t b_lo = 0;
+  std::size_t fl_lo = 0;
+  const std::size_t n_files = b.files.size();
+  for (std::size_t f_lo = 0; f_lo < n_files; f_lo += kMaxOpenFds) {
+    const std::size_t f_hi = std::min(f_lo + kMaxOpenFds, n_files);
+    std::size_t b_hi = b_lo;
+    while (b_hi < nb && static_cast<std::size_t>(b.baryons[b_hi].file_idx) < f_hi) {
+      ++b_hi;
+    }
+    std::size_t fl_hi = fl_lo;
+    while (fl_hi < nf && static_cast<std::size_t>(b.flats[fl_hi].file_idx) < f_hi) {
+      ++fl_hi;
+    }
+    if (b_lo == b_hi && fl_lo == fl_hi) {
+      continue;
     }
 
-    std::vector<Real> t_buf;
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 32)
-#endif
-    for (std::size_t idx = 0; idx < nb; ++idx) {
-      if (io_err != 0) {
-        continue;
-      }
-      const DeferredBaryonRead &r = b.baryons[idx];
-      const std::size_t nelems = (r.active_bytes + sizeof(Real) - 1) / sizeof(Real);
-      if (nelems > t_buf.size()) {
-        t_buf.resize(nelems);
-      }
-      if (!pread_all(fds[static_cast<std::size_t>(r.file_idx)], t_buf.data(), r.active_bytes,
-                     r.offset)) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-        io_err = 1;
-        continue;
-      }
-      const auto *raw = reinterpret_cast<const std::uint8_t *>(t_buf.data());
-      const std::size_t n_u64 = r.active_bytes / sizeof(std::uint64_t);
-      const auto *u64p = reinterpret_cast<const std::uint64_t *>(raw);
-      std::uint64_t or_bits = 0;
-      for (std::size_t u = 0; u < n_u64; ++u) {
-        or_bits |= u64p[u];
-        if (or_bits != 0) {
-          break;
+    const std::size_t win_files = f_hi - f_lo;
+    std::vector<int> fds(win_files, -1);
+    for (std::size_t i = 0; i < win_files; ++i) {
+      fds[i] = ::open(b.files[f_lo + i].c_str(), O_RDONLY);
+      if (fds[i] < 0) {
+        for (std::size_t j = 0; j < i; ++j) {
+          if (fds[j] >= 0) {
+            ::close(fds[j]);
+          }
         }
-      }
-      if (or_bits == 0) {
-        for (std::size_t bi = n_u64 * sizeof(std::uint64_t); bi < r.active_bytes; ++bi) {
-          or_bits |= raw[bi];
-        }
-      }
-      if (or_bits == 0) {
-        if (r.zero_mask_ptr != nullptr && r.field < 64) {
-          __atomic_fetch_or(r.zero_mask_ptr, std::uint64_t(1) << r.field, __ATOMIC_RELAXED);
-        }
-        continue;
-      }
-      const Real *src_base = t_buf.data();
-      Real *dst_base = r.dst_base;
-      for (int kk = r.gs2; kk <= r.ge2; ++kk) {
-        const std::size_t dst_z = static_cast<std::size_t>(kk) * r.dst_stride_z +
-                                  static_cast<std::size_t>(r.gs0);
-        const std::size_t src_z = static_cast<std::size_t>(kk - r.gs2) * r.src_stride_z;
-        for (int jj = r.gs1; jj <= r.ge1; ++jj) {
-          const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * r.dst_stride_y;
-          const std::size_t src_off = src_z + static_cast<std::size_t>(jj - r.gs1) * r.src_stride_y;
-          std::memcpy(dst_base + dst_off, src_base + src_off, r.row_bytes);
-        }
+        const std::string bad_path = b.files[f_lo + i];
+        b.clear();
+        ENZO_VFAIL("FlushDeferredGroupReads: failed to open {} for parallel pread.\n", bad_path);
       }
     }
 
 #ifdef _OPENMP
+    const std::size_t win_work = (b_hi - b_lo) + (fl_hi - fl_lo);
+#pragma omp parallel if (win_work >= 64)
+#endif
+    {
+      std::vector<Real> t_buf;
+#ifdef _OPENMP
 #pragma omp for schedule(dynamic, 32)
 #endif
-    for (std::size_t idx = 0; idx < nf; ++idx) {
-      if (io_err != 0) {
-        continue;
-      }
-      const DeferredFlatRead &r = b.flats[idx];
-      if (!pread_all(fds[static_cast<std::size_t>(r.file_idx)], r.dst, r.nbytes, r.offset)) {
+      for (std::size_t idx = b_lo; idx < b_hi; ++idx) {
+        if (io_err != 0) {
+          continue;
+        }
+        const DeferredBaryonRead &r = b.baryons[idx];
+        const std::size_t nelems = (r.active_bytes + sizeof(Real) - 1) / sizeof(Real);
+        if (nelems > t_buf.size()) {
+          t_buf.resize(nelems);
+        }
+        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], t_buf.data(),
+                       r.active_bytes, r.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        io_err = 1;
-        continue;
+          io_err = 1;
+          continue;
+        }
+        if (buffer_all_zero_bytes(t_buf.data(), r.active_bytes)) {
+          if (r.zero_mask_ptr != nullptr && r.field < 64) {
+            std::atomic_ref<std::uint64_t>(*r.zero_mask_ptr)
+                .fetch_or(std::uint64_t(1) << r.field, std::memory_order_relaxed);
+          }
+          continue;
+        }
+        const Real *src_base = t_buf.data();
+        Real *dst_base = r.dst_base;
+        for (int kk = r.gs2; kk <= r.ge2; ++kk) {
+          const std::size_t dst_z =
+              static_cast<std::size_t>(kk) * r.dst_stride_z + static_cast<std::size_t>(r.gs0);
+          const std::size_t src_z = static_cast<std::size_t>(kk - r.gs2) * r.src_stride_z;
+          for (int jj = r.gs1; jj <= r.ge1; ++jj) {
+            const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * r.dst_stride_y;
+            const std::size_t src_off =
+                src_z + static_cast<std::size_t>(jj - r.gs1) * r.src_stride_y;
+            std::memcpy(dst_base + dst_off, src_base + src_off, r.row_bytes);
+          }
+        }
       }
-      if (r.validate_ptype_count > 0) {
-        const int *pt = static_cast<const int *>(r.dst);
-        for (int i = 0; i < r.validate_ptype_count; ++i) {
-          const int abs_type = enzo::abs(pt[i]);
-          if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 32)
+#endif
+      for (std::size_t idx = fl_lo; idx < fl_hi; ++idx) {
+        if (io_err != 0) {
+          continue;
+        }
+        const DeferredFlatRead &r = b.flats[idx];
+        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], r.dst, r.nbytes,
+                       r.offset)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          io_err = 1;
+          continue;
+        }
+        if (r.validate_ptype_count > 0) {
+          const int *pt = static_cast<const int *>(r.dst);
+          for (int i = 0; i < r.validate_ptype_count; ++i) {
+            const int abs_type = enzo::abs(pt[i]);
+            if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
 #ifdef _OPENMP
 #pragma omp critical(deferred_ptype_err)
 #endif
-            {
-              if (bad_ptype_idx < 0) {
-                bad_ptype_idx = i;
-                bad_ptype = pt[i];
+              {
+                if (bad_ptype_idx < 0) {
+                  bad_ptype_idx = i;
+                  bad_ptype = pt[i];
+                }
               }
+              break;
             }
-            break;
           }
         }
       }
     }
-  }
 
-  for (int fd : fds) {
-    if (fd >= 0) {
-      ::close(fd);
+    for (int fd : fds) {
+      if (fd >= 0) {
+        ::close(fd);
+      }
+    }
+    b_lo = b_hi;
+    fl_lo = fl_hi;
+    if (io_err != 0 || bad_ptype_idx >= 0) {
+      break;
     }
   }
   b.clear();
@@ -779,22 +815,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         /* Fast bit-exact all-zero scan on L1-hot temp buffer: skips copying zeros into
            already-zeroed BaryonField[field] and records field in ZeroBaryonFieldMask_ so
            first GPU RequireOnDevice uses cuMemsetD8 instead of PCIe H2D. */
-        const auto *raw = reinterpret_cast<const std::uint8_t *>(temp);
-        const std::size_t n_u64 = active_bytes / sizeof(std::uint64_t);
-        std::uint64_t or_bits = 0;
-        const auto *u64p = reinterpret_cast<const std::uint64_t *>(raw);
-        for (std::size_t u = 0; u < n_u64; ++u) {
-          or_bits |= u64p[u];
-          if (or_bits != 0) {
-            break;
-          }
-        }
-        if (or_bits == 0) {
-          for (std::size_t b = n_u64 * sizeof(std::uint64_t); b < active_bytes; ++b) {
-            or_bits |= raw[b];
-          }
-        }
-        if (or_bits == 0) {
+        if (buffer_all_zero_bytes(temp, active_bytes)) {
           if (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field])) {
             ZeroBaryonFieldMask_ |= (std::uint64_t(1) << field);
           }
@@ -804,8 +825,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         for (int kk = GridStartIndex[2]; kk <= GridEndIndex[2]; kk++) {
           const std::size_t dst_z = static_cast<std::size_t>(kk) * dst_stride_z +
                                     static_cast<std::size_t>(GridStartIndex[0]);
-          const std::size_t src_z =
-              static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
+          const std::size_t src_z = static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
           for (int jj = GridStartIndex[1]; jj <= GridEndIndex[1]; jj++) {
             const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * dst_stride_y;
             const std::size_t src_off =
@@ -1011,14 +1031,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         if (use_deferred_part) {
           const std::size_t pt_bytes = static_cast<std::size_t>(NumberOfParticles) * sizeof(int);
           const haddr_t off = H5Dget_offset(dset_id);
-          if (off != HADDR_UNDEF && H5Dget_storage_size(dset_id) == static_cast<hsize_t>(pt_bytes)) {
+          if (off != HADDR_UNDEF &&
+              H5Dget_storage_size(dset_id) == static_cast<hsize_t>(pt_bytes)) {
             const hid_t dt = H5Dget_type(dset_id);
             if (dt >= 0) {
               if (H5Tequal(dt, enzo::hdf5_mem_type<int>()) > 0) {
-                def_pbatch.flats.push_back(DeferredFlatRead{def_pfidx,
-                                                            static_cast<std::uint64_t>(off),
-                                                            pt_bytes, (void *)ParticleType,
-                                                            NumberOfParticles});
+                def_pbatch.flats.push_back(
+                    DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), pt_bytes,
+                                     (void *)ParticleType, NumberOfParticles});
                 deferred_pt = true;
               }
               H5Tclose(dt);
@@ -1075,9 +1095,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
                 const hid_t dt = H5Dget_type(dset_id);
                 if (dt >= 0) {
                   if (H5Tequal(dt, enzo::hdf5_mem_type<Real>()) > 0) {
-                    def_pbatch.flats.push_back(DeferredFlatRead{
-                        def_pfidx, static_cast<std::uint64_t>(off), abytes,
-                        (void *)ParticleAttribute[j], 0});
+                    def_pbatch.flats.push_back(
+                        DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), abytes,
+                                         (void *)ParticleAttribute[j], 0});
                     deferred_attr = true;
                   }
                   H5Tclose(dt);
@@ -1221,13 +1241,12 @@ int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dim
     for (k = grid_start_index[2]; k <= grid_end_index[2]; k++) {
       const std::size_t dst_z = static_cast<std::size_t>(k) * dst_stride_z +
                                 static_cast<std::size_t>(grid_start_index[0]);
-      const std::size_t src_z =
-          static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
+      const std::size_t src_z = static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
       for (j = grid_start_index[1]; j <= grid_end_index[1]; j++) {
-        std::memcpy(copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
-                    src_base + src_z +
-                        static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
-                    row_bytes);
+        std::memcpy(
+            copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
+            src_base + src_z + static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
+            row_bytes);
       }
     }
   }

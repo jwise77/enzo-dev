@@ -40,6 +40,132 @@ int g_cur_recv_arg = 0;
 #endif
 
 constexpr std::size_t kMinSendReapInterval = 64;
+
+#ifdef USE_MPI
+// Disjoint-Set Union (DSU) conflict-free parallel receive bucket scheduler.
+//
+// Each parallel-safe receive callback writes to up to three shared objects:
+//   1. `grid_one` (always treated as writable),
+//   2. `grid_two` (writable unless `g2_readonly` is true), and
+//   3. `&SubgridFluxesEstimate[flux_parent_igrid]` (when `flux_parent_igrid >= 0`).
+//
+// Unioning the writable object keys touched by each ready callback partitions
+// `par_batch` in O(M * alpha(M)) time into connected components (`buckets`) whose
+// write sets are pairwise disjoint. This avoids O(M^2) greedy wave rescanning
+// when thousands of fine grids deposit into shared coarse grids. Sorting
+// `bucket_order` descending by bucket size schedules long serial chains first
+// under OpenMP `schedule(dynamic, 1)`, while `ScopedNestedGuard` prevents nested
+// OpenMP oversubscription and `ParallelExceptionGuard` keeps C++ exceptions from
+// escaping the parallel region.
+struct ConflictFreeReceiveBuckets {
+  std::unordered_map<const void *, int> key_to_id;
+  std::vector<int> dsu_parent;
+  std::vector<int> item_rep_key;
+  std::vector<int> root_to_bucket;
+  std::vector<std::vector<int>> buckets;
+  std::vector<int> bucket_order;
+
+  int dsu_find(int x) noexcept {
+    int r = x;
+    while (dsu_parent[static_cast<std::size_t>(r)] != r) {
+      r = dsu_parent[static_cast<std::size_t>(r)];
+    }
+    while (dsu_parent[static_cast<std::size_t>(x)] != r) {
+      const int nxt = dsu_parent[static_cast<std::size_t>(x)];
+      dsu_parent[static_cast<std::size_t>(x)] = r;
+      x = nxt;
+    }
+    return r;
+  }
+
+  void dsu_union(int a, int b) noexcept {
+    a = dsu_find(a);
+    b = dsu_find(b);
+    if (a != b) {
+      dsu_parent[static_cast<std::size_t>(b)] = a;
+    }
+  }
+
+  int intern_key(const void *ptr) {
+    auto [it, inserted] = key_to_id.emplace(ptr, static_cast<int>(dsu_parent.size()));
+    if (inserted) {
+      dsu_parent.push_back(it->second);
+    }
+    return it->second;
+  }
+
+  template <typename ReceiveVec>
+  void build(const std::vector<int> &par_batch, const ReceiveVec &receives,
+             fluxes **SubgridFluxesEstimate[]) {
+    key_to_id.clear();
+    dsu_parent.clear();
+    buckets.clear();
+    bucket_order.clear();
+    item_rep_key.resize(par_batch.size());
+
+    for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
+      const int ridx = par_batch[bi];
+      const ReceiveMeta &m = receives[static_cast<std::size_t>(ridx)].meta;
+      const void *g1 = m.grid_one;
+      const void *g2 = m.g2_readonly ? nullptr : m.grid_two;
+      const void *flux_key =
+          (m.flux_parent_igrid >= 0 && SubgridFluxesEstimate != nullptr)
+              ? static_cast<const void *>(&SubgridFluxesEstimate[m.flux_parent_igrid])
+              : nullptr;
+      int rep = -1;
+      if (g1 != nullptr) {
+        rep = intern_key(g1);
+      }
+      if (g2 != nullptr) {
+        const int k2 = intern_key(g2);
+        if (rep < 0) {
+          rep = k2;
+        } else {
+          dsu_union(rep, k2);
+        }
+      }
+      if (flux_key != nullptr) {
+        const int k3 = intern_key(flux_key);
+        if (rep < 0) {
+          rep = k3;
+        } else {
+          dsu_union(rep, k3);
+        }
+      }
+      item_rep_key[bi] = rep;
+    }
+
+    root_to_bucket.assign(dsu_parent.size(), -1);
+    for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
+      const int ridx = par_batch[bi];
+      const int rep = item_rep_key[bi];
+      if (rep < 0) {
+        buckets.emplace_back(1, ridx);
+      } else {
+        const int root = dsu_find(rep);
+        int &bidx = root_to_bucket[static_cast<std::size_t>(root)];
+        if (bidx < 0) {
+          bidx = static_cast<int>(buckets.size());
+          buckets.emplace_back();
+        }
+        buckets[static_cast<std::size_t>(bidx)].push_back(ridx);
+      }
+    }
+
+    const int nbuckets = static_cast<int>(buckets.size());
+    if (nbuckets > 1) {
+      bucket_order.resize(static_cast<std::size_t>(nbuckets));
+      for (int bi = 0; bi < nbuckets; ++bi) {
+        bucket_order[static_cast<std::size_t>(bi)] = bi;
+      }
+      std::sort(bucket_order.begin(), bucket_order.end(), [&](int a, int b) {
+        return buckets[static_cast<std::size_t>(a)].size() >
+               buckets[static_cast<std::size_t>(b)].size();
+      });
+    }
+  }
+};
+#endif  // USE_MPI
 }  // namespace
 
 ExchangeContext &ExchangeContext::global() noexcept {
@@ -460,42 +586,10 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
   done_indices_.resize(static_cast<std::size_t>(total_receives));
   done_statuses_.resize(static_cast<std::size_t>(total_receives));
 
-  std::unordered_map<const void *, int> key_to_id;
-  std::vector<int> dsu_parent;
-  std::vector<int> item_rep_key;
-  std::vector<int> root_to_bucket;
-  std::vector<std::vector<int>> buckets;
-  std::vector<int> bucket_order;
+  ConflictFreeReceiveBuckets par_buckets;
 
   bool no_error_so_far = true;
   std::size_t completed_since_reap = 0;
-
-  auto dsu_find = [&](int x) -> int {
-    int r = x;
-    while (dsu_parent[static_cast<std::size_t>(r)] != r) {
-      r = dsu_parent[static_cast<std::size_t>(r)];
-    }
-    while (dsu_parent[static_cast<std::size_t>(x)] != r) {
-      const int nxt = dsu_parent[static_cast<std::size_t>(x)];
-      dsu_parent[static_cast<std::size_t>(x)] = r;
-      x = nxt;
-    }
-    return r;
-  };
-  auto dsu_union = [&](int a, int b) {
-    a = dsu_find(a);
-    b = dsu_find(b);
-    if (a != b) {
-      dsu_parent[static_cast<std::size_t>(b)] = a;
-    }
-  };
-  auto intern_key = [&](const void *ptr) -> int {
-    auto [it, inserted] = key_to_id.emplace(ptr, static_cast<int>(dsu_parent.size()));
-    if (inserted) {
-      dsu_parent.push_back(it->second);
-    }
-    return it->second;
-  };
 
   auto run_slot = [&](int idx, bool update_global_idx) -> int {
     PendingReceive &pr = receives_[static_cast<std::size_t>(idx)];
@@ -649,72 +743,16 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
         }
       }
 
-      // 2. Drain parallel-safe ready receives using a strict O(M * alpha(M)) Disjoint-Set
-      //    connected-component bucket scheduler across all writable keys (g1, g2, flux_key).
-      //    Every resulting bucket is pairwise conflict-free and executes in a single parallel
-      //    pass (eliminating O(M^2) wave rescanning even when 100k child deposits target a few
-      //    root grids with distinct g1/g2 pairs).
+      // 2. Drain parallel-safe ready receives via ConflictFreeReceiveBuckets (see header comment
+      //    for write-set DSU invariant and descending dynamic-scheduling rationale).
       if (!ready_parallel.empty()) {
         std::vector<int> par_batch;
         par_batch.swap(ready_parallel);
+        par_buckets.build(par_batch, receives_, SubgridFluxesEstimate);
 
-        key_to_id.clear();
-        dsu_parent.clear();
-        buckets.clear();
-        item_rep_key.resize(par_batch.size());
-
-        for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
-          const int ridx = par_batch[bi];
-          const ReceiveMeta &m = receives_[static_cast<std::size_t>(ridx)].meta;
-          const void *g1 = m.grid_one;
-          const void *g2 = m.g2_readonly ? nullptr : m.grid_two;
-          const void *flux_key =
-              (m.flux_parent_igrid >= 0 && SubgridFluxesEstimate != nullptr)
-                  ? static_cast<const void *>(&SubgridFluxesEstimate[m.flux_parent_igrid])
-                  : nullptr;
-          int rep = -1;
-          if (g1 != nullptr) {
-            rep = intern_key(g1);
-          }
-          if (g2 != nullptr) {
-            const int k2 = intern_key(g2);
-            if (rep < 0) {
-              rep = k2;
-            } else {
-              dsu_union(rep, k2);
-            }
-          }
-          if (flux_key != nullptr) {
-            const int k3 = intern_key(flux_key);
-            if (rep < 0) {
-              rep = k3;
-            } else {
-              dsu_union(rep, k3);
-            }
-          }
-          item_rep_key[bi] = rep;
-        }
-
-        root_to_bucket.assign(dsu_parent.size(), -1);
-        for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
-          const int ridx = par_batch[bi];
-          const int rep = item_rep_key[bi];
-          if (rep < 0) {
-            buckets.emplace_back(1, ridx);
-          } else {
-            const int root = dsu_find(rep);
-            int &bidx = root_to_bucket[static_cast<std::size_t>(root)];
-            if (bidx < 0) {
-              bidx = static_cast<int>(buckets.size());
-              buckets.emplace_back();
-            }
-            buckets[static_cast<std::size_t>(bidx)].push_back(ridx);
-          }
-        }
-
-        const int nbuckets = static_cast<int>(buckets.size());
+        const int nbuckets = static_cast<int>(par_buckets.buckets.size());
         if (nbuckets == 1) {
-          for (int ridx : buckets[0]) {
+          for (int ridx : par_buckets.buckets[0]) {
             const int ctype = receives_[static_cast<std::size_t>(ridx)].meta.call_type;
             if (run_slot(ridx, /*update_global_idx=*/true) == FAIL) {
               ENZO_VFAIL("Error in ExchangeContext handler, method {}\n", ctype)
@@ -722,15 +760,6 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
             complete_slot_and_unblock(ridx);
           }
         } else if (nbuckets > 1) {
-          bucket_order.resize(static_cast<std::size_t>(nbuckets));
-          for (int bi = 0; bi < nbuckets; ++bi) {
-            bucket_order[static_cast<std::size_t>(bi)] = bi;
-          }
-          std::sort(bucket_order.begin(), bucket_order.end(), [&](int a, int b) {
-            return buckets[static_cast<std::size_t>(a)].size() >
-                   buckets[static_cast<std::size_t>(b)].size();
-          });
-
           int failed_idx = -1;
           enzo_omp::ScopedNestedGuard recv_guard(nbuckets, 1);
           enzo_omp::ParallelExceptionGuard exc_guard;
@@ -738,8 +767,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
 #pragma omp parallel for schedule(dynamic, 1)
 #endif
           for (int oi = 0; oi < nbuckets; ++oi) {
-            const auto &bvec =
-                buckets[static_cast<std::size_t>(bucket_order[static_cast<std::size_t>(oi)])];
+            const auto &bvec = par_buckets.buckets[static_cast<std::size_t>(
+                par_buckets.bucket_order[static_cast<std::size_t>(oi)])];
             exc_guard.run([&]() -> int {
               for (int ridx : bvec) {
                 if (run_slot(ridx, /*update_global_idx=*/false) == FAIL) {
@@ -764,7 +793,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
             }
             ENZO_FAIL("Error in ExchangeContext parallel receive wave.\n");
           }
-          for (const auto &bvec : buckets) {
+          for (const auto &bvec : par_buckets.buckets) {
             for (int ridx : bvec) {
               complete_slot_and_unblock(ridx);
             }

@@ -313,10 +313,10 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device && evict_mode == 0) {
     return;
   }
-  const std::uint32_t mask = discard_device
-                                 ? (enzo::target::kOldBaryons | enzo::target::kOldAccel |
-                                    enzo::target::kGravMass)
-                                 : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
+  const std::uint32_t mask =
+      discard_device
+          ? (enzo::target::kOldBaryons | enzo::target::kOldAccel | enzo::target::kGravMass)
+          : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
   std::size_t resident_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -360,9 +360,8 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
         }
       }
       constexpr std::size_t kMiB = 1024ull * 1024ull;
-      const std::size_t eff_low =
-          enzo::device_pool::compute_finer_level_evict_low_water_bytes(total_bytes,
-                                                                       finer_baryon_bytes);
+      const std::size_t eff_low = enzo::device_pool::compute_finer_level_evict_low_water_bytes(
+          total_bytes, finer_baryon_bytes);
       eff_low_water_mb = static_cast<long long>(eff_low / kMiB);
     }
     bool probe_state = s_pressure_evict_active;
@@ -680,7 +679,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* ------------------------------------------------------- */
       /* Prepare the density field (including particle density). */
 
-      const double t_lb_pdf0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
+      const double t_lb_pdf0 = (LoadBalancing == 5 || diag_on) ? ReturnWallTime() : 0.0;
       When = 0.5;
       PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
       const double t_lb_pdf_sec =
@@ -701,7 +700,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* ------------------------------------------------------- */
       /* Unified Euler (1-stage) and Runge-Kutta (2-stage RK2 / 3-stage SSPRK3) evolution. */
 
-      const double t_lb_hydro0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
+      const double t_lb_hydro0 = (LoadBalancing == 5 || diag_on) ? ReturnWallTime() : 0.0;
       const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod)
                                        ? ((TimeStepping == 3) ? 3 : ((TimeStepping == 1) ? 1 : 2))
                                        : 1;
@@ -994,10 +993,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         phys_part.Execute(run_phys_grid, true);
         if (LoadBalancing == 5) {
           const double t_phys_wall = std::max(0.0, ReturnWallTime() - t_phys_loop0);
-          const double eff_t =
-              (!enzo::target::gpu_active())
-                  ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
-                  : 1.0;
+          const double eff_t = (!enzo::target::gpu_active())
+                                   ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
+                                   : 1.0;
           const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
           t_lb_phys_ap_sec += t_star_local_wall;
           t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
@@ -1041,7 +1039,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
       if (LoadBalancing == 5) {
         const double t_dep_part = enzo::lb::ConsumeSubcycleDepPartSec(level);
-        [[maybe_unused]] const double t_star_barrier = enzo::lb::ConsumeSubcycleStarBarrierSec(level);
+        // Drain the per-subcycle star-barrier accumulator recorded by StarParticleFinalize.
+        enzo::lb::ConsumeSubcycleStarBarrierSec(level);
         const double t_mesh_clean =
             std::max(0.0, t_lb_pdf_sec - t_dep_part) + t_lb_hydro_sec + t_lb_phys_mesh_sec;
         const double t_part_clean = t_dep_part + t_lb_phys_part_sec;
@@ -1157,10 +1156,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           row.actual_pot_s = t_lb_pdf_sec * w_frac;
           row.actual_cool_s = diag_cool_s[dgi];
           row.actual_star_s = diag_star_s[dgi];
-          row.actual_total_s =
-              (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
-                  ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
-                  : (diag_step_tot * w_frac);
+          row.actual_total_s = (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
+                                   ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
+                                   : (diag_step_tot * w_frac);
           row.moved_last_lb = moved_lb;
           enzo::lb5diag::record_grid_timing(row);
         }

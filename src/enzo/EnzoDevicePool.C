@@ -147,7 +147,8 @@ inline void parallel_host_memcpy(unsigned char *dst, const unsigned char *src,
     {
       const int tid = omp_get_thread_num();
       const int nt = omp_get_num_threads();
-      const std::size_t beg = (bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+      const std::size_t beg =
+          (bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
       const std::size_t end =
           (bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
       if (end > beg) {
@@ -514,8 +515,7 @@ struct CudaPinRuntime {
       return false;
     }
     ensure_thread_ctx();
-    const std::uint64_t dptr =
-        static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_ptr));
+    const std::uint64_t dptr = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_ptr));
     if (fn_memset_d8(dptr, 0U, bytes) != 0) {
       return false;
     }
@@ -528,10 +528,9 @@ struct CudaPinRuntime {
     }
     if (bounce_failed || !ensure_ready() || fn_mem_alloc_host == nullptr ||
         fn_mem_free_host == nullptr || fn_stream_create == nullptr ||
-        fn_stream_destroy == nullptr || fn_event_create == nullptr ||
-        fn_event_destroy == nullptr || fn_event_record == nullptr || fn_event_sync == nullptr ||
-        fn_memcpy_htod_async == nullptr || fn_memcpy_dtoh_async == nullptr ||
-        fn_stream_sync == nullptr) {
+        fn_stream_destroy == nullptr || fn_event_create == nullptr || fn_event_destroy == nullptr ||
+        fn_event_record == nullptr || fn_event_sync == nullptr || fn_memcpy_htod_async == nullptr ||
+        fn_memcpy_dtoh_async == nullptr || fn_stream_sync == nullptr) {
       bounce_failed = true;
       return false;
     }
@@ -712,8 +711,7 @@ struct CudaPinRuntime {
     }
     ensure_thread_ctx();
 
-    const std::uint64_t dptr =
-        static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_src));
+    const std::uint64_t dptr = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_src));
     auto *dst_b = static_cast<unsigned char *>(h_dst);
 
     struct InFlight {
@@ -2572,8 +2570,8 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
     return;
   }
   if (tls_batch_h2d != nullptr) {
-    tls_batch_h2d->push_back(ScopedBatchH2D::Item{d_ptr, nullptr, bytes, 0,
-                                                  enzo::target::FieldGroupIndex::kCount});
+    tls_batch_h2d->push_back(
+        ScopedBatchH2D::Item{d_ptr, nullptr, bytes, 0, enzo::target::FieldGroupIndex::kCount});
     return;
   }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)

@@ -24,13 +24,30 @@ namespace {
 inline constexpr int kMaxLevels = 32;
 inline constexpr std::size_t kFlushThresholdBytes = 2u * 1024u * 1024u;
 
-const char *kCommCatNames[COMM_COUNT] = {
-    "EL_StarIF_local",       "EL_StarIF_comm",       "SBC_Parent",          "SBC_Sib",
-    "PDF_Pot_local",         "PDF_Pot_comm",         "RH_Collect",          "RH_CopyOld",
-    "EL_Hydro",              "RT_Total",             "RT_Transport",        "RT_Overlay_Setup",
-    "RT_Overlay_Refresh",    "RT_Overlay_Bcast",     "RT_Overlay_Emit",     "RT_Overlay_Record",
-    "RT_Overlay_Teardown",   "MPI_Isend",            "MPI_Imrecv",          "MPI_Waitall",
-    "MPI_Allgather",         "MPI_Allreduce",        "MPI_Reduce",          "MPI_Bcast"};
+const char *kCommCatNames[COMM_COUNT] = {"EL_StarIF_local",
+                                         "EL_StarIF_comm",
+                                         "SBC_Parent",
+                                         "SBC_Sib",
+                                         "PDF_Pot_local",
+                                         "PDF_Pot_comm",
+                                         "RH_Collect",
+                                         "RH_CopyOld",
+                                         "EL_Hydro",
+                                         "RT_Total",
+                                         "RT_Transport",
+                                         "RT_Overlay_Setup",
+                                         "RT_Overlay_Refresh",
+                                         "RT_Overlay_Bcast",
+                                         "RT_Overlay_Emit",
+                                         "RT_Overlay_Record",
+                                         "RT_Overlay_Teardown",
+                                         "MPI_Isend",
+                                         "MPI_Imrecv",
+                                         "MPI_Waitall",
+                                         "MPI_Allgather",
+                                         "MPI_Allreduce",
+                                         "MPI_Reduce",
+                                         "MPI_Bcast"};
 
 struct CommBucket {
   std::atomic<std::uint64_t> count{0};
@@ -40,7 +57,8 @@ struct CommBucket {
 };
 
 struct DiagState {
-  int init_flag = -1;
+  std::once_flag init_once;
+  std::atomic<int> init_flag{-1};
   std::string dir;
   int rank = 0;
   int numa_id = 0;
@@ -65,16 +83,16 @@ struct DiagState {
   std::array<std::array<CommBucket, kMaxLevels>, COMM_COUNT> comm{};
 
   bool check_enabled() noexcept {
-    if (init_flag < 0) {
+    std::call_once(init_once, [this]() noexcept {
       const char *env = std::getenv("ENZO_LB5_DIAG_DIR");
       if (env != nullptr && env[0] != '\0') {
         dir = env;
-        init_flag = 1;
+        init_flag.store(1, std::memory_order_release);
       } else {
-        init_flag = 0;
+        init_flag.store(0, std::memory_order_release);
       }
-    }
-    return init_flag == 1;
+    });
+    return init_flag.load(std::memory_order_acquire) == 1;
   }
 
   void write_file(const std::string &path, const char *header, bool &hdr_written,
@@ -198,6 +216,15 @@ void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
   }
 }
 
+void clear_grid_lb_meta() noexcept {
+  DiagState &s = state();
+  if (!s.check_enabled()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(s.mtx);
+  s.grid_lb_meta.clear();
+}
+
 int next_rebalance_call_idx(int level) noexcept {
   DiagState &s = state();
   const int lv = std::clamp(level, 0, kMaxLevels - 1);
@@ -238,14 +265,13 @@ void record_rebalance_event(const RebalanceEventRow &r) {
       r.cycle, r.level, r.sim_time, r.call_idx, r.num_grids, r.m_active, r.total_ranks, r.imb_est,
       r.max_load, r.mean_load, r.moved, r.parent_coloc_rank, r.parent_coloc_numa,
       r.parent_coloc_node, r.pre_place, r.solve_ms, r.move_ms,
-      (r.fallback_reason != nullptr) ? r.fallback_reason : "none",
-      r.parent_cut_rank_before, r.parent_cut_numa_before, r.parent_cut_node_before,
-      r.parent_cut_rank_after, r.parent_cut_numa_after, r.parent_cut_node_after,
-      r.sib_cut_rank_before, r.sib_cut_numa_before, r.sib_cut_node_before,
-      r.sib_cut_rank_after, r.sib_cut_numa_after, r.sib_cut_node_after,
-      r.comm_bytes_rank_before, r.comm_bytes_numa_before, r.comm_bytes_node_before,
-      r.comm_bytes_rank_after, r.comm_bytes_numa_after, r.comm_bytes_node_after,
-      r.est_comm_sec_before, r.est_comm_sec_after);
+      (r.fallback_reason != nullptr) ? r.fallback_reason : "none", r.parent_cut_rank_before,
+      r.parent_cut_numa_before, r.parent_cut_node_before, r.parent_cut_rank_after,
+      r.parent_cut_numa_after, r.parent_cut_node_after, r.sib_cut_rank_before,
+      r.sib_cut_numa_before, r.sib_cut_node_before, r.sib_cut_rank_after, r.sib_cut_numa_after,
+      r.sib_cut_node_after, r.comm_bytes_rank_before, r.comm_bytes_numa_before,
+      r.comm_bytes_node_before, r.comm_bytes_rank_after, r.comm_bytes_numa_after,
+      r.comm_bytes_node_after, r.est_comm_sec_before, r.est_comm_sec_after);
   if (n <= 0) {
     return;
   }
@@ -276,10 +302,10 @@ void record_kalman_trace(const KalmanTraceRow &r) {
       r.theta_part_before, r.theta_ap_before, r.last_mean_cells_before, r.p00_before, r.p01_before,
       r.p11_before, r.p_part_before, r.p_ap_before, r.theta_0_after, r.theta_cell_after,
       r.theta_part_after, r.theta_ap_after, r.last_mean_cells_after, r.p00_after, r.p01_after,
-      r.p11_after, r.p_part_after, r.p_ap_after, r.pred_mesh_sec, r.meas_mesh_sec,
-      r.innov_mesh_sec, r.last_k0_mesh, r.last_k1_mesh, r.pred_part_sec, r.meas_part_sec,
-      r.innov_part_sec, r.last_k_part, r.pred_ap_sec, r.meas_ap_sec, r.innov_ap_sec, r.last_k_ap,
-      r.num_part_leaf, r.num_ap_leaf);
+      r.p11_after, r.p_part_after, r.p_ap_after, r.pred_mesh_sec, r.meas_mesh_sec, r.innov_mesh_sec,
+      r.last_k0_mesh, r.last_k1_mesh, r.pred_part_sec, r.meas_part_sec, r.innov_part_sec,
+      r.last_k_part, r.pred_ap_sec, r.meas_ap_sec, r.innov_ap_sec, r.last_k_ap, r.num_part_leaf,
+      r.num_ap_leaf);
   if (n <= 0) {
     return;
   }
@@ -298,8 +324,8 @@ void record_grid_timing(const GridTimingRow &r) {
   char line[512];
   const int n = std::snprintf(
       line, sizeof(line),
-      "%d,%d,%d,%d,%d,%d,%d,%lld,%lld,%lld,%lld,%.6e,%.6e,%.6e,%.6e,%.6e,%.6e,%d\n",
-      r.cycle, r.level, r.grid_id, r.owner_rank, r.numa_id, r.parent_id, r.parent_rank,
+      "%d,%d,%d,%d,%d,%d,%d,%lld,%lld,%lld,%lld,%.6e,%.6e,%.6e,%.6e,%.6e,%.6e,%d\n", r.cycle,
+      r.level, r.grid_id, r.owner_rank, r.numa_id, r.parent_id, r.parent_rank,
       static_cast<long long>(r.active_cells), static_cast<long long>(r.ghost_cells),
       static_cast<long long>(r.num_particles), static_cast<long long>(r.num_stars),
       r.predicted_cost, r.actual_hydro_s, r.actual_pot_s, r.actual_cool_s, r.actual_star_s,
@@ -323,9 +349,9 @@ void record_grid_placement(const GridPlacementRow &r) {
   char line[512];
   const int n = std::snprintf(
       line, sizeof(line),
-      "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%lld,%lld,%lld,%.4f,%.4f,%.6e,%.3e,%d\n",
-      r.cycle, r.level, r.call_idx, r.grid_id, r.owner_rank, r.numa_id, r.node_id, r.old_proc,
-      r.parent_id, r.parent_rank, r.root_subtree_proc, static_cast<long long>(r.active_cells),
+      "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%lld,%lld,%lld,%.4f,%.4f,%.6e,%.3e,%d\n", r.cycle, r.level,
+      r.call_idx, r.grid_id, r.owner_rank, r.numa_id, r.node_id, r.old_proc, r.parent_id,
+      r.parent_rank, r.root_subtree_proc, static_cast<long long>(r.active_cells),
       static_cast<long long>(r.num_particles), static_cast<long long>(r.num_stars), r.eta_inh,
       r.var_inh, r.predicted_work_sec, r.mem_bytes, r.moved);
   if (n <= 0) {
@@ -385,10 +411,10 @@ void flush_all() {
         continue;
       }
       char line[256];
-      const int n = std::snprintf(line, sizeof(line), "%d,%d,%d,%s,%llu,%llu,%.6e\n", s.rank,
-                                  s.numa_id, lv, kCommCatNames[c],
-                                  static_cast<unsigned long long>(cnt),
-                                  static_cast<unsigned long long>(byt), t);
+      const int n =
+          std::snprintf(line, sizeof(line), "%d,%d,%d,%s,%llu,%llu,%.6e\n", s.rank, s.numa_id, lv,
+                        kCommCatNames[c], static_cast<unsigned long long>(cnt),
+                        static_cast<unsigned long long>(byt), t);
       if (n > 0) {
         comm_buf.append(line, static_cast<std::size_t>(std::min<int>(n, sizeof(line) - 1)));
       }

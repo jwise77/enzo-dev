@@ -344,6 +344,19 @@ struct IncrementalPartitionState {
   int num_grids = 0;
   const SiblingCommEdge *sib_edges = nullptr;
   int num_sib_edges = 0;
+  // Optional symmetrized edge list populated only when input sibling edges are asymmetric,
+  // guaranteeing that move_grid(g, new_p) followed by move_grid(g, old_p) is strictly involutive.
+  std::vector<SiblingCommEdge> sym_edges_owned;
+  std::vector<int> sym_begin_owned;
+  std::vector<int> sym_end_owned;
+  int edge_begin(int g) const noexcept {
+    return sym_begin_owned.empty() ? std::max(0, items[g].sib_edge_begin)
+                                   : sym_begin_owned[static_cast<std::size_t>(g)];
+  }
+  int edge_end(int g) const noexcept {
+    return sym_end_owned.empty() ? std::min(num_sib_edges, items[g].sib_edge_end)
+                                 : sym_end_owned[static_cast<std::size_t>(g)];
+  }
   int sib_msg_phases = 1;
   const enzo::topo::TopologyInfo *topo = nullptr;
   const enzo::topo::TierCommModel *comm = nullptr;
@@ -625,6 +638,82 @@ struct IncrementalPartitionState {
     num_grids = n_grids;
     sib_edges = in_edges;
     num_sib_edges = n_edges;
+    sym_edges_owned.clear();
+    sym_begin_owned.clear();
+    sym_end_owned.clear();
+    if (in_edges != nullptr && n_edges > 0 && n_grids > 0) {
+      bool is_symmetric = true;
+      auto pack_key = [](int a, int b) noexcept -> std::uint64_t {
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a)) << 32) |
+               static_cast<std::uint32_t>(b);
+      };
+      std::unordered_map<std::uint64_t, double> edge_w;
+      edge_w.reserve(static_cast<std::size_t>(n_edges) * 2u);
+      for (int g = 0; g < n_grids; ++g) {
+        const int eb = std::max(0, in_items[g].sib_edge_begin);
+        const int ee = std::min(n_edges, in_items[g].sib_edge_end);
+        for (int e = eb; e < ee; ++e) {
+          const int v = in_edges[e].neighbor_grid;
+          if (v < 0 || v >= n_grids || v == g) {
+            continue;
+          }
+          edge_w[pack_key(g, v)] += std::max(0.0, in_edges[e].comm_bytes);
+        }
+      }
+      for (const auto &kv : edge_w) {
+        const int u = static_cast<int>(kv.first >> 32);
+        const int v = static_cast<int>(kv.first & 0xFFFFFFFFu);
+        auto it_rev = edge_w.find(pack_key(v, u));
+        if (it_rev == edge_w.end() || std::abs(it_rev->second - kv.second) > 1.0e-12 * kv.second) {
+          is_symmetric = false;
+          break;
+        }
+      }
+      if (!is_symmetric) {
+        std::unordered_map<std::uint64_t, double> sym_map;
+        sym_map.reserve(edge_w.size());
+        for (const auto &kv : edge_w) {
+          const int u = static_cast<int>(kv.first >> 32);
+          const int v = static_cast<int>(kv.first & 0xFFFFFFFFu);
+          if (u < v) {
+            auto it_rev = edge_w.find(pack_key(v, u));
+            const double w_rev = (it_rev != edge_w.end()) ? it_rev->second : 0.0;
+            const double w_avg = 0.5 * (kv.second + w_rev);
+            if (w_avg > 0.0) {
+              sym_map[pack_key(u, v)] = w_avg;
+              sym_map[pack_key(v, u)] = w_avg;
+            }
+          } else if (edge_w.find(pack_key(v, u)) == edge_w.end()) {
+            const double w_avg = 0.5 * kv.second;
+            if (w_avg > 0.0) {
+              sym_map[pack_key(u, v)] = w_avg;
+              sym_map[pack_key(v, u)] = w_avg;
+            }
+          }
+        }
+        std::vector<int> counts(static_cast<std::size_t>(n_grids), 0);
+        for (const auto &kv : sym_map) {
+          counts[static_cast<std::size_t>(kv.first >> 32)]++;
+        }
+        sym_begin_owned.assign(static_cast<std::size_t>(n_grids), 0);
+        sym_end_owned.assign(static_cast<std::size_t>(n_grids), 0);
+        int off = 0;
+        for (int g = 0; g < n_grids; ++g) {
+          sym_begin_owned[static_cast<std::size_t>(g)] = off;
+          off += counts[static_cast<std::size_t>(g)];
+          sym_end_owned[static_cast<std::size_t>(g)] = sym_begin_owned[static_cast<std::size_t>(g)];
+        }
+        sym_edges_owned.resize(static_cast<std::size_t>(off));
+        for (const auto &kv : sym_map) {
+          const int u = static_cast<int>(kv.first >> 32);
+          const int v = static_cast<int>(kv.first & 0xFFFFFFFFu);
+          const int pos = sym_end_owned[static_cast<std::size_t>(u)]++;
+          sym_edges_owned[static_cast<std::size_t>(pos)] = SiblingCommEdge{v, kv.second};
+        }
+        sib_edges = sym_edges_owned.data();
+        num_sib_edges = static_cast<int>(sym_edges_owned.size());
+      }
+    }
     sib_msg_phases = std::max(1, sib_phases);
     topo = &in_topo;
     comm = &in_comm;
@@ -731,8 +820,8 @@ struct IncrementalPartitionState {
         adjust_mig_peer(p, it.old_proc, +1);
       }
 
-      const int eb = std::max(0, it.sib_edge_begin);
-      const int ee = std::min(num_sib_edges, it.sib_edge_end);
+      const int eb = edge_begin(g);
+      const int ee = edge_end(g);
       for (int e = eb; e < ee; ++e) {
         const int v = sib_edges[e].neighbor_grid;
         if (v < 0 || v >= n_grids || v == g) {
@@ -817,8 +906,8 @@ struct IncrementalPartitionState {
     }
 
     // 4. Symmetric 3D sibling edges (updates both endpoint g and neighbor v!).
-    const int eb = std::max(0, it.sib_edge_begin);
-    const int ee = std::min(num_sib_edges, it.sib_edge_end);
+    const int eb = edge_begin(g);
+    const int ee = edge_end(g);
     for (int e = eb; e < ee; ++e) {
       const int v = sib_edges[e].neighbor_grid;
       if (v < 0 || v >= num_grids || v == g) {
@@ -1061,8 +1150,8 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
         tel.tier_comm_bytes[static_cast<std::size_t>(d)] += it.parent_comm_bytes;
       }
     }
-    const int eb = std::max(0, it.sib_edge_begin);
-    const int ee = std::min(st.num_sib_edges, it.sib_edge_end);
+    const int eb = st.edge_begin(g);
+    const int ee = st.edge_end(g);
     for (int e = eb; e < ee; ++e) {
       const int v = st.sib_edges[e].neighbor_grid;
       if (v >= 0 && v < st.num_grids && v != g) {
@@ -1126,13 +1215,7 @@ void ComputeTopologyAwareAssignment(
     mean_par_bytes_per_grid +=
         std::max(0.0, items[g].parent_comm_bytes) + std::max(0.0, items[g].root_cic_bytes);
     max_par_msg_phases = std::max(max_par_msg_phases, items[g].parent_msg_phases);
-    const int eb = std::max(0, items[g].sib_edge_begin);
-    const int ee = std::min(num_sib_edges, items[g].sib_edge_end);
-    for (int e = eb; e < ee; ++e) {
-      mean_sib_bytes_per_grid += std::max(0.0, sib_edges[e].comm_bytes);
-    }
   }
-  mean_sib_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
   mean_par_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
 
   IncrementalPartitionState anch_state;
@@ -1140,6 +1223,15 @@ void ComputeTopologyAwareAssignment(
                   topo, comm_model, base_rank_mem_bytes, base_node_mem_bytes,
                   rank_straggler_debt_sec, expected_subcycles_per_rebuild, rank_cap, node_cap,
                   anchored_proc.data());
+
+  for (int g = 0; g < num_grids; ++g) {
+    const int eb = anch_state.edge_begin(g);
+    const int ee = anch_state.edge_end(g);
+    for (int e = eb; e < ee; ++e) {
+      mean_sib_bytes_per_grid += std::max(0.0, anch_state.sib_edges[e].comm_bytes);
+    }
+  }
+  mean_sib_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
 
   const double mean_comp_all = total_work_sec / static_cast<double>(P);
   const double anch_crit = anch_state.max_critical_path();
@@ -1811,6 +1903,8 @@ void ComputeTopologyAwareAssignment(
         }
 
         if (chosen < 0) {
+          // No rank on this node fits rank_cap: pick the least-memory rank first
+          // (ties broken by load) to minimize memory-cap overshoot on the node.
           std::pair<double, double> best_ml{std::numeric_limits<double>::infinity(),
                                             std::numeric_limits<double>::infinity()};
           for (int r : loc_node_ranks) {
@@ -1822,6 +1916,8 @@ void ComputeTopologyAwareAssignment(
             }
           }
           if (lpt_mem[static_cast<std::size_t>(chosen)] + mg > rank_cap) {
+            // Global fallback over cap-feasible ranks: pick least-work rank first
+            // (ties broken by memory) since memory capacity is already satisfied.
             std::pair<double, double> best_glob_ml{std::numeric_limits<double>::infinity(),
                                                    std::numeric_limits<double>::infinity()};
             for (int i = 0; i < best_M; ++i) {
@@ -1891,10 +1987,10 @@ void ComputeTopologyAwareAssignment(
     push_cand(it.parent_proc);
     push_cand(it.old_proc);
     push_cand(it.root_subtree_proc);
-    const int eb = std::max(0, it.sib_edge_begin);
-    const int ee = std::min(num_sib_edges, it.sib_edge_end);
+    const int eb = state.edge_begin(g);
+    const int ee = state.edge_end(g);
     for (int e = eb; e < ee; ++e) {
-      const int v = sib_edges[e].neighbor_grid;
+      const int v = state.sib_edges[e].neighbor_grid;
       if (v >= 0 && v < num_grids) {
         push_cand(state.proc[static_cast<std::size_t>(v)]);
       }
@@ -2106,10 +2202,10 @@ void ComputeTopologyAwareAssignment(
             (it1.old_proc >= 0 && it1.old_proc != p1 && it1.saved_old_bytes > 0.0) ||
             (it1.root_subtree_proc >= 0 && it1.root_subtree_proc != p1 && it1.root_cic_bytes > 0.0);
         if (!is_boundary) {
-          const int eb = std::max(0, it1.sib_edge_begin);
-          const int ee = std::min(num_sib_edges, it1.sib_edge_end);
+          const int eb = state.edge_begin(g1);
+          const int ee = state.edge_end(g1);
           for (int e = eb; e < ee; ++e) {
-            const int v = sib_edges[e].neighbor_grid;
+            const int v = state.sib_edges[e].neighbor_grid;
             if (v >= 0 && v < num_grids && state.proc[static_cast<std::size_t>(v)] != p1) {
               is_boundary = true;
               break;
