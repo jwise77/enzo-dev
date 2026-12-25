@@ -1446,8 +1446,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
         const int nloc_copy = static_cast<int>(local_copy_grids.size());
         if (nloc_copy > 0) {
-          const int copy_nt =
-              enzo::max(1, enzo::min(pot_max_t, nloc_copy));
+#if defined(_OPENMP) && !defined(BITWISE_IDENTICALITY)
+          const int copy_nt = enzo::max(1, enzo::min(pot_max_t, nloc_copy));
+#endif
           enzo_omp::ParallelExceptionGuard exc_guard;
 #if defined(_OPENMP) && !defined(BITWISE_IDENTICALITY)
 #pragma omp parallel for if (copy_nt > 1 && !use_gpu_pdf) num_threads(copy_nt) schedule(static)

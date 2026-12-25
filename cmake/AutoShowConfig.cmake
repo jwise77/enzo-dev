@@ -25,7 +25,6 @@ void auto_show_config(FILE *fp) {
    fprintf (fp,\"   MACHINE: CMake Generated Build\\n\");
    fprintf (fp,\"   MACHINE-NAME: cmake\\n\");
    fprintf (fp,\"\\n\");
-   fprintf (fp,\"   PARAMETER_MAX_SUBGRIDS  [max-subgrids-###]                : ${ENZO_MAX_SUBGRIDS}\\n\");
    fprintf (fp,\"   PARAMETER_MAX_BARYONS  [max-baryons-###]                  : ${ENZO_MAX_BARYONS}\\n\");
    fprintf (fp,\"   PARAMETER_MAX_TASKS_PER_NODE  [max-tasks-per-node-###]    : ${ENZO_MAX_TASKS_PER_NODE}\\n\");
    fprintf (fp,\"   PARAMETER_MEMORY_POOL_SIZE  [memory-pool-###]             : ${ENZO_MEMORY_POOL_SIZE}\\n\");

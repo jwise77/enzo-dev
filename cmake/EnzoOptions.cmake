@@ -2,10 +2,16 @@
 # Configurable options for Enzo build system
 
 # Parameters
-set(ENZO_MAX_SUBGRIDS "100000" CACHE STRING "Maximum number of subgrids")
 set(ENZO_MAX_BARYONS "30" CACHE STRING "Maximum number of baryon fields")
 set(ENZO_MAX_TASKS_PER_NODE "8" CACHE STRING "Maximum tasks per node")
 set(ENZO_MEMORY_POOL_SIZE "100000" CACHE STRING "Memory pool size")
+
+# Transitional guard for retired compile-time subgrid limit
+if (DEFINED ENZO_MAX_SUBGRIDS AND NOT "${ENZO_MAX_SUBGRIDS}" STREQUAL "")
+    message(WARNING
+        "ENZO_MAX_SUBGRIDS is deprecated and ignored; "
+        "subgrid and sibling lists are now dynamically sized.")
+endif()
 
 # Numeric Precisions
 set(ENZO_PRECISION "64" CACHE STRING "Baryon floating point precision (32, 64)")
@@ -77,7 +83,6 @@ set(ENZO_COMPILE_DEFINITIONS
     HAVE_UNISTD_H
     HAVE_SYS_TIME_H
     HAVE_STDLIB_H
-    __max_subgrids=${ENZO_MAX_SUBGRIDS}
     __max_baryons=${ENZO_MAX_BARYONS}
     __max_cpu_per_node=${ENZO_MAX_TASKS_PER_NODE}
     __memory_pool_size=${ENZO_MEMORY_POOL_SIZE}

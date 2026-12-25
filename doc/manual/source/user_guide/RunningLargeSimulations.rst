@@ -67,10 +67,6 @@ Important Parameters
 Compile-time options
 --------------------
 
-* ``max-subgrids``: If the number of subgrids in a single AMR level
-  exceeds this value, then the simulation will crash.  Increase as
-  necessary.  Default: 100,000
-
 * ``ooc-boundary-yes``: Stores the boundary conditions out of core,
   i.e. on disk.  Otherwise, each processor contains a complete copy of
   the external boundary conditions.  This becomes useful in runs with
