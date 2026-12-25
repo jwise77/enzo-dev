@@ -313,10 +313,10 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device && evict_mode == 0) {
     return;
   }
-  const std::uint32_t mask = discard_device
-                                 ? (enzo::target::kOldBaryons | enzo::target::kOldAccel |
-                                    enzo::target::kGravMass)
-                                 : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
+  const std::uint32_t mask =
+      discard_device
+          ? (enzo::target::kOldBaryons | enzo::target::kOldAccel | enzo::target::kGravMass)
+          : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
   std::size_t resident_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -995,10 +995,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         phys_part.Execute(run_phys_grid, true);
         if (LoadBalancing == 5) {
           const double t_phys_wall = std::max(0.0, ReturnWallTime() - t_phys_loop0);
-          const double eff_t =
-              (!enzo::target::gpu_active())
-                  ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
-                  : 1.0;
+          const double eff_t = (!enzo::target::gpu_active())
+                                   ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
+                                   : 1.0;
           const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
           t_lb_phys_ap_sec += t_star_local_wall;
           t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
@@ -1042,7 +1041,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
       if (LoadBalancing == 5) {
         const double t_dep_part = enzo::lb::ConsumeSubcycleDepPartSec(level);
-        [[maybe_unused]] const double t_star_barrier = enzo::lb::ConsumeSubcycleStarBarrierSec(level);
+        [[maybe_unused]] const double t_star_barrier =
+            enzo::lb::ConsumeSubcycleStarBarrierSec(level);
         const double t_mesh_clean =
             std::max(0.0, t_lb_pdf_sec - t_dep_part) + t_lb_hydro_sec + t_lb_phys_mesh_sec;
         const double t_part_clean = t_dep_part + t_lb_phys_part_sec;
@@ -1158,10 +1158,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           row.actual_pot_s = t_lb_pdf_sec * w_frac;
           row.actual_cool_s = diag_cool_s[dgi];
           row.actual_star_s = diag_star_s[dgi];
-          row.actual_total_s =
-              (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
-                  ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
-                  : (diag_step_tot * w_frac);
+          row.actual_total_s = (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
+                                   ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
+                                   : (diag_step_tot * w_frac);
           row.moved_last_lb = moved_lb;
           enzo::lb5diag::record_grid_timing(row);
         }
@@ -1384,13 +1383,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   /* Clean up the sibling list. */
 
-  if ((NumberOfGrids > 1) || (StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
+  const bool aliases_static_level_zero =
+#ifdef STATIC_SIBLING_LIST
+      (StaticLevelZero == 1 && level == 0 && NumberOfGrids > 1);
+#else
+      false;
+#endif
+  if (!aliases_static_level_zero) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       delete[] SiblingList[grid1].GridList;
     }
-    delete[] SiblingList;
-    SiblingGridListStorage[level] = NULL;
   }
+  delete[] SiblingList;
+  SiblingGridListStorage[level] = NULL;
 
   return SUCCESS;
 }

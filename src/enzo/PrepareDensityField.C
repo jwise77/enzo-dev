@@ -75,6 +75,8 @@ int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList Siblin
                                    HierarchyEntry *Grids[], int NumberOfGrids);
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 
 extern int CopyPotentialFieldAverage;
 
@@ -207,7 +209,31 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
   HierarchyEntry **Grids;
   int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-  SiblingGridList *SiblingList = SiblingGridListStorage[level];
+  struct OwnedSiblingListGuard {
+    SiblingGridList *list = NULL;
+    int num_grids = 0;
+    ~OwnedSiblingListGuard() {
+      if (list != NULL) {
+        for (int g = 0; g < num_grids; ++g) {
+          delete[] list[g].GridList;
+        }
+        delete[] list;
+      }
+    }
+  } owned_siblings;
+
+  SiblingGridList *SiblingList =
+      (SiblingGridListStorage != NULL) ? SiblingGridListStorage[level] : NULL;
+  if (SiblingList == NULL && NumberOfGrids > 0) {
+    owned_siblings.list = new SiblingGridList[NumberOfGrids]();
+    owned_siblings.num_grids = NumberOfGrids;
+    if (CreateSiblingList(Grids, NumberOfGrids, owned_siblings.list, FALSE, MetaData, level) ==
+        FAIL) {
+      delete[] Grids;
+      ENZO_FAIL("Error in CreateSiblingList in PrepareDensityField.\n");
+    }
+    SiblingList = owned_siblings.list;
+  }
   [[maybe_unused]] const bool use_gpu_pdf = enzo::level::LevelPipeline::DeviceOffloadActive();
 
   /************************************************************************/

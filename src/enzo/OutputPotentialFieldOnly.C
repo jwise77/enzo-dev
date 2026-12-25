@@ -90,18 +90,20 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
 
   /* Compute the potential field on all levels */
   SiblingGridList *SiblingGridListStorage[MAX_DEPTH_OF_HIERARCHY];
-  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    SiblingGridListStorage[level] = NULL;
+  int GridsPerLevel[MAX_DEPTH_OF_HIERARCHY];
+  for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    SiblingGridListStorage[lvl] = NULL;
+    GridsPerLevel[lvl] = 0;
   }
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     if (LevelArray[level] != NULL) {
       int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-      SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
+      GridsPerLevel[level] = NumberOfGrids;
+      SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids]();
       CreateSiblingList(Grids, NumberOfGrids, SiblingList, FALSE, &MetaData, level);
       SiblingGridListStorage[level] = SiblingList;
       PrepareDensityField(LevelArray, level, &MetaData, When, SiblingGridListStorage);
-      delete[] SiblingList;
       delete[] Grids;
 
       if (level > 0)
@@ -111,6 +113,16 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
 
     }  // ENDIF grids on level
   }  // ENDFOR levels
+
+  for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    if (SiblingGridListStorage[lvl] != NULL) {
+      for (int g = 0; g < GridsPerLevel[lvl]; g++) {
+        delete[] SiblingGridListStorage[lvl][g].GridList;
+      }
+      delete[] SiblingGridListStorage[lvl];
+      SiblingGridListStorage[lvl] = NULL;
+    }
+  }
 
   WritePotential = FALSE;
   CopyGravPotential = FALSE;
