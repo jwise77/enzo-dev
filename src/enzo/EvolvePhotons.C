@@ -109,10 +109,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   int prev_lw_num_sources = -1;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_ot_fuv_rt = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_ir_rt =
+      (indiv_p.ir_radiation != 0 && indiv_p.rt_optically_thin_ir != 0 && MultiSpecies > 1);
   const bool can_retain_lw =
       (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
        EnabledActiveParticlesCount == 0 && !enzo::rt::NeedsH2IIRadiationField() &&
-       !enzo::rt::NeedsHMRadiationField() && !want_ot_fuv_rt);
+       !enzo::rt::NeedsHMRadiationField() && !want_ot_fuv_rt && !want_ot_ir_rt);
 
 #ifdef REPORT_PERF
   double ep0, tt0, tt1, PerfCounter[14];
@@ -439,17 +441,18 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
       }
 
-      if (indiv_p.fuv_heating != 0) {
-        if (indiv_p.rt_optically_thin_fuv != 0) {
-          // Collective LET build across all MPI ranks + batch evaluation writes either the
-          // HM2012 FUV background floor (when use_fuv_background != 0) or exact zeros (when 0).
-          enzo::rt::DistributedSourceLET::instance().ensure_built(
-              n_nottop_bg > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop_bg, PhotonTime);
-          if (n_nottop_bg > 0) {
-            grid::EvaluateOpticallyThinRadiationBatch(AllLocalGridsNotTop.data(), n_nottop_bg,
-                                                      PhotonTime, 0);
-          }
-        } else if (indiv_p.use_fuv_background != 0) {
+      if (want_ot_fuv_rt || want_ot_ir_rt) {
+        // Collective LET build across all MPI ranks + batch evaluation writes either the
+        // HM2012 FUV background floor (when want_ot_fuv_rt && use_fuv_background != 0) or
+        // exact zeros for optically-thin FUV / IR rate fields.
+        enzo::rt::DistributedSourceLET::instance().ensure_built(
+            n_nottop_bg > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop_bg, PhotonTime);
+        if (n_nottop_bg > 0) {
+          grid::EvaluateOpticallyThinRadiationBatch(AllLocalGridsNotTop.data(), n_nottop_bg,
+                                                    PhotonTime, 0);
+        }
+      } else if (indiv_p.fuv_heating != 0) {
+        if (indiv_p.use_fuv_background != 0) {
           if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
             grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop_bg);
           } else {
@@ -849,14 +852,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 #endif
     }
 
-    /* Set the optically-thin H2 dissociation and/or FUV photoelectric heating rates */
+    /* Set the optically-thin H2 dissociation and/or FUV/IR radiation rates */
 
     START_PERF();
-    if ((RadiativeTransferOpticallyThinH2 && !retain_lw_step) || want_ot_fuv_rt) {
+    if ((RadiativeTransferOpticallyThinH2 && !retain_lw_step) || want_ot_fuv_rt || want_ot_ir_rt) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
       const bool use_cluster_tree =
           (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10 &&
-           SourceClusteringTree != NULL && !want_ot_fuv_rt);
+           SourceClusteringTree != NULL && !want_ot_fuv_rt && !want_ot_ir_rt);
       if (ProblemType != 50 && !use_cluster_tree) {
         // Build DistributedSourceLET collectively across all MPI ranks before the grid loop
         // so empty ranks (n_nottop == 0) participate symmetrically and OpenMP grid threads
@@ -864,7 +867,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         enzo::rt::DistributedSourceLET::instance().ensure_built(
             n_nottop > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop, PhotonTime);
       }
-      if (want_ot_fuv_rt || enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      if (want_ot_fuv_rt || want_ot_ir_rt || enzo::level::LevelPipeline::DeviceOffloadActive()) {
         grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, NumberOfSources);
       } else {
         enzo_omp::ParallelExceptionGuard h2_exc;

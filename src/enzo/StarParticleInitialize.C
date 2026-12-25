@@ -56,8 +56,9 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
 
   if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) {
     const auto &iprm = enzo::star::GlobalIndividualStarParams();
-    const bool need_rad = ((RadiativeTransfer != 0 && iprm.blackbody_only == 0) ||
-                           iprm.fuv_heating != 0 || iprm.lw_radiation != 0);
+    const bool need_rad =
+        ((RadiativeTransfer != 0 && iprm.blackbody_only == 0) || iprm.fuv_heating != 0 ||
+         iprm.lw_radiation != 0 || iprm.ir_radiation != 0);
     if (enzo::star::EnsureIndividualStarTablesInitialized(need_rad) == FAIL) {
       ENZO_FAIL("Error in EnsureIndividualStarTablesInitialized.");
     }

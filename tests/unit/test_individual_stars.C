@@ -95,6 +95,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                             std::vector<std::uint8_t> &local_added_feedback_out);
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                       std::vector<std::uint8_t> &local_added_feedback);
+int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -1557,6 +1558,413 @@ void test_wd_mass_conservation_and_maker_rng_decorrelation() {
         "Maker RNG advances across subcycled LevelCycleCount[level] at fixed root cycle (C10)");
 }
 
+// ============================================================================
+// 8. Round 2 C2 & I3: 35 Msun Direct-Collapse Subgrid Deferral + Zombie-Loop
+//    Prevention at HitEndpoint, & Multi-Level Pre-RankStarTable Must-Refine
+// ============================================================================
+void test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(1.0);
+  ComovingCoordinates = FALSE;
+  GlobalDensityUnits = Real(1.67262171e-24);
+  GlobalLengthUnits = Real(6.17135516e20);  // 200 pc
+  GlobalTimeUnits = Real(3.15576e14);       // 10 Myr
+  GlobalMassUnits =
+      static_cast<double>(GlobalDensityUnits) * std::pow(static_cast<double>(GlobalLengthUnits), 3);
+  NumberOfGhostZones = 3;
+
+  ComovingCoordinates = 0;
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 1;
+  MultiMetals = 2;
+  NumberOfParticleAttributes = 4;
+  StarParticleCreation = (1 << INDIVIDUAL_STAR);
+  StarParticleFeedback = (1 << INDIVIDUAL_STAR);
+  StarParticleTrueDeletion = TRUE;
+  RefineBy = 2;
+
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = Coord(0.0);
+    DomainRightEdge[d] = Coord(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+    meta.TopGridDims[d] = 16;
+  }
+
+  auto &chem_cfg = enzo::chem::GlobalConfig();
+  chem_cfg.clear();
+  chem_cfg.follow_stellar_yields = 1;
+  chem_cfg.atomic_numbers = {1, 2, 6, 8, 26};
+
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  params.reset_defaults();
+  params.stellar_winds = 1;
+  // L = 200 pc -> feedback_radius_pc = 40 pc => r_code = 0.20 > half-width of level-1 subgrid
+  // [0.375, 0.625]^3 (0.125), so StarParticleAddFeedback(1) defers injection to level 0!
+  params.feedback_radius_pc = Real(40.0);
+  params.feedback_overlap_sample = 16;
+
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(3, true, true);
+  schema.add_species(1);
+  schema.add_metals(true);
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, chem_cfg);
+
+  auto init_baryons = [&](grid &gd) {
+    gd.ApplyFieldSchema(schema);
+    gd.AllocateGrids();
+    const int sz = gd.GetGridSize();
+    for (int c = 0; c < sz; ++c) {
+      const Real d0 = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Density))[c] = d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(TotalEnergy))[c] = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))[c] = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity1))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity2))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity3))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HIDensity))[c] = Real(0.75) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HIIDensity))[c] = Real(1.0e-5) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIDensity))[c] = Real(0.24) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIIDensity))[c] = Real(1.0e-6) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIIIDensity))[c] = Real(1.0e-7) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(ElectronDensity))[c] = Real(1.0e-5) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))[c] = Real(0.014) * d0;
+    }
+    enzo::chem::InitializeGridChemicalTracerFields(gd, nullptr, chem_cfg);
+  };
+
+  HierarchyEntry root_he{};
+  HierarchyEntry sub_he{};
+  root_he.NextGridNextLevel = &sub_he;
+  sub_he.ParentGrid = &root_he;
+
+  grid *g_root = new grid;
+  int root_dims[MAX_DIMENSION] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                                  16 + 2 * NumberOfGhostZones};
+  Coord root_le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+  Coord root_re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+  g_root->SetProcessorNumber(0);
+  g_root->SetGridID(1);
+  g_root->PrepareGrid(3, root_dims, root_le, root_re, 0);
+  g_root->SetTime(Coord(1.0));
+  g_root->SetTimeStep(Real(0.20));
+  if (MyProcessorNumber == 0) {
+    init_baryons(*g_root);
+  }
+  root_he.GridData = g_root;
+
+  const int sub_owner = (1 % NumberOfProcessors);
+  grid *g_sub = new grid;
+  int sub_dims[MAX_DIMENSION] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                                 8 + 2 * NumberOfGhostZones};
+  Coord sub_le[MAX_DIMENSION] = {Coord(0.375), Coord(0.375), Coord(0.375)};
+  Coord sub_re[MAX_DIMENSION] = {Coord(0.625), Coord(0.625), Coord(0.625)};
+  g_sub->SetProcessorNumber(sub_owner);
+  g_sub->SetGridID(1);
+  g_sub->PrepareGrid(3, sub_dims, sub_le, sub_re, 0);
+  g_sub->SetTime(Coord(1.10));  // Subgrid crossed LifeTime = 1.05 ahead of root!
+  g_sub->SetTimeStep(Real(0.10));
+  if (MyProcessorNumber == sub_owner) {
+    init_baryons(*g_sub);
+    g_sub->AllocateNewParticles(1);
+    g_sub->SetNumberOfParticles(1);
+    const double dx_sub = static_cast<double>(g_sub->GetCellWidthSafe(0));
+    const double msun_to_dens = (SolarMass / GlobalMassUnits) / (dx_sub * dx_sub * dx_sub);
+    const Coord p_pos[3] = {Coord(0.50), Coord(0.50), Coord(0.50)};
+    const Real p_vel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    // BirthTime = 0.0, LifeTime = 1.05, Z = 0.014, BirthMass = 35 Msun
+    const Real p_attr[4] = {Real(0.0), Real(1.05), Real(0.014), Real(35.0)};
+    g_sub->SetParticleAt(0, static_cast<Real>(35.0 * msun_to_dens), PINT(8001),
+                         PARTICLE_TYPE_INDIVIDUAL_STAR, p_pos, p_vel, p_attr, 4);
+  }
+  sub_he.GridData = g_sub;
+
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  AddLevel(levels, &root_he, 0);
+
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.invalidate_all();
+  aabb.ensure_built(levels, 0, 1);
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+  store.initialize(3, 4);
+  store.ingest_hierarchy(levels, 0);
+
+  auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  chem_tbl.clear();
+  chem_tbl.ensure_schema(chem_cfg);
+
+  // --- I3: Before RankStarTable::initial_discovery_done(), DepositParticleMassFlaggingField on
+  // level 0 must scan level >= 1 child grids so level-1 star PINT=8001 keeps level 0 flagged! ---
+  auto &star_tbl = enzo::particles::RankStarTable::instance();
+  star_tbl.clear();
+  check(!star_tbl.initial_discovery_done(), "RankStarTable starts pre-discovery for I3 test");
+  MaximumRefinementLevel = 2;
+  CellFlaggingMethod[0] = 4;
+  CellFlaggingMethod[1] = 8;
+  CellFlaggingMethod[2] = INT_UNDEFINED;
+  MinimumMassForRefinement[0] = Real(1.0e-3);
+  MustRefineParticlesMinimumMass = Real(0.0);
+  params.refine_to_level = 2;
+  params.refine_for_radiation = 1;
+  params.radiation_min_mass = Real(8.0);
+  params.refine_buffer_size = 1;
+  check(DepositParticleMassFlaggingField(levels, /*level=*/0, /*AllLocal=*/true) == SUCCESS,
+        "DepositParticleMassFlaggingField(level=0) succeeds before RankStarTable discovery");
+  int root_flagged_cells = 0;
+  if (MyProcessorNumber == 0) {
+    const Real *pmff = g_root->GetParticleMassFlaggingFieldHost();
+    if (pmff != nullptr) {
+      for (int c = 0; c < g_root->GetGridSize(); ++c) {
+        if (pmff[c] > Real(0.0)) {
+          ++root_flagged_cells;
+        }
+      }
+    }
+    g_root->DeleteParticleMassFlaggingField();
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&root_flagged_cells, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  }
+#endif
+  check(root_flagged_cells > 0,
+        "Pre-RankStarTable must-refine scan on level 0 finds level-1 child-grid individual star");
+
+  // --- C2(a): 35 Msun star on fine level 1 whose feedback sphere defers to coarse level 0 ---
+  check(star_tbl.rebuild_from_restart(levels) == SUCCESS,
+        "RankStarTable::rebuild_from_restart enrolls 35 Msun level-1 star");
+  G_TotalNumberOfStars = 1;
+  meta.Time = Coord(1.10);
+  g_root->SetTime(Coord(1.10));
+
+  auto snapshot_leaf_dens = [&]() -> std::vector<double> {
+    std::vector<double> snap;
+    for (int l = 0; l <= 1; ++l) {
+      for (LevelHierarchyEntry *le = levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+        grid *g = le->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *rho = g->AccessBaryonField(g->FindBaryonFieldIndex(Density));
+        const int nx = g->GetGridDimension(0), ny = g->GetGridDimension(1);
+        const Coord dx = g->GetCellWidthSafe(0);
+        for (int k = g->GetGridStartIndex(2); k <= g->GetGridEndIndex(2); ++k) {
+          const Coord cz = g->GetCellLeftEdge(2, k) + Coord(0.5) * dx;
+          for (int j = g->GetGridStartIndex(1); j <= g->GetGridEndIndex(1); ++j) {
+            const Coord cy = g->GetCellLeftEdge(1, j) + Coord(0.5) * dx;
+            for (int i = g->GetGridStartIndex(0); i <= g->GetGridEndIndex(0); ++i) {
+              const Coord cx = g->GetCellLeftEdge(0, i) + Coord(0.5) * dx;
+              const Coord pt[3] = {cx, cy, cz};
+              if (l == 0 && aabb.point_in_any_grid(1, pt)) {
+                continue;
+              }
+              snap.push_back(static_cast<double>(rho[(k * ny + j) * nx + i]));
+            }
+          }
+        }
+      }
+    }
+    return snap;
+  };
+
+  auto compute_delta_leaf_gas_msun = [&](const std::vector<double> &before_snap) -> double {
+    double loc_dm = 0.0;
+    std::size_t cur = 0;
+    for (int l = 0; l <= 1; ++l) {
+      for (LevelHierarchyEntry *le = levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+        grid *g = le->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *rho = g->AccessBaryonField(g->FindBaryonFieldIndex(Density));
+        const int nx = g->GetGridDimension(0), ny = g->GetGridDimension(1);
+        const Coord dx = g->GetCellWidthSafe(0);
+        const double cell_to_msun =
+            (std::pow(static_cast<double>(dx), 3.0) * GlobalMassUnits) / SolarMass;
+        for (int k = g->GetGridStartIndex(2); k <= g->GetGridEndIndex(2); ++k) {
+          const Coord cz = g->GetCellLeftEdge(2, k) + Coord(0.5) * dx;
+          for (int j = g->GetGridStartIndex(1); j <= g->GetGridEndIndex(1); ++j) {
+            const Coord cy = g->GetCellLeftEdge(1, j) + Coord(0.5) * dx;
+            for (int i = g->GetGridStartIndex(0); i <= g->GetGridEndIndex(0); ++i) {
+              const Coord cx = g->GetCellLeftEdge(0, i) + Coord(0.5) * dx;
+              const Coord pt[3] = {cx, cy, cz};
+              if (l == 0 && aabb.point_in_any_grid(1, pt)) {
+                continue;
+              }
+              const double d_rho =
+                  static_cast<double>(rho[(k * ny + j) * nx + i]) - before_snap[cur++];
+              loc_dm += d_rho * cell_to_msun;
+            }
+          }
+        }
+      }
+    }
+    double glb_dm = loc_dm;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_dm, &glb_dm, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    return glb_dm;
+  };
+
+  // Simulate prior wind ejection (WindMassEjected = 2.0 Msun, remaining Mass = 33.0 Msun) before
+  // crossing LifeTime = 1.05 on level 1!
+  if (MyProcessorNumber == sub_owner && star_tbl.num_local_stars() == 1) {
+    Star s;
+    star_tbl.record_to_star(0, s);
+    s.SetMass(Real(33.0));
+    s.AddWindMassEjected(Real(2.0));
+    s.SetFeedbackFlag(Coord(1.10));
+    check(s.ReturnFeedbackFlag() == INDIVIDUAL_STAR_STELLAR_WIND,
+          "SetFeedbackFlag sets INDIVIDUAL_STAR_STELLAR_WIND for 35 Msun star at age > LifeTime");
+    star_tbl.star_to_record(s, 0, /*mark_dirty=*/true);
+    star_tbl.mirror_dirty_to_particle_store();
+  }
+
+  const std::vector<double> snap_before_c2a = snapshot_leaf_dens();
+  std::vector<std::uint8_t> fb_flags;
+
+  // Step 1 on fine level 1: sphere extends outside level-1 patch -> deferred!
+  check(StarParticleAddFeedback(&meta, levels, /*level=*/1, fb_flags) == SUCCESS,
+        "StarParticleAddFeedback(level=1) succeeds and defers wide 35 Msun wind sphere");
+  const double dgas_after_l1 = compute_delta_leaf_gas_msun(snap_before_c2a);
+  check(std::fabs(dgas_after_l1) < 1.0e-12,
+        "Wide level-1 sphere defers wind injection to coarse level 0");
+
+  // StarParticleDeath(level=1) MUST NOT prematurely retire the 35 Msun star before level 0 runs!
+  check(StarParticleDeath(levels, &meta, /*level=*/1, fb_flags) == SUCCESS,
+        "StarParticleDeath(level=1) succeeds");
+  int alive_after_l1_death = star_tbl.num_local_stars();
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_alive = alive_after_l1_death;
+    MPI_Allreduce(&loc_alive, &alive_after_l1_death, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  check(alive_after_l1_death == 1,
+        "35 Msun direct-collapse star survives StarParticleDeath(level=1) while wind is deferred");
+
+  // Step 2 on coarse level 0: deposits deferred final wind dump and sets SN_COMPLETE!
+  check(StarParticleAddFeedback(&meta, levels, /*level=*/0, fb_flags) == SUCCESS,
+        "StarParticleAddFeedback(level=0) deposits deferred 35 Msun final wind dump");
+  const double dgas_after_l0 = compute_delta_leaf_gas_msun(snap_before_c2a);
+  check(dgas_after_l0 > 0.1,
+        "Coarse level-0 feedback deposits positive residual wind mass for 35 Msun star");
+
+  double rem_mass_c2a = 0.0;
+  if (MyProcessorNumber == sub_owner && star_tbl.num_local_stars() == 1) {
+    Star s;
+    star_tbl.record_to_star(0, s);
+    rem_mass_c2a = static_cast<double>(s.ReturnMass());
+    check(s.ReturnFeedbackFlag() == INDIVIDUAL_STAR_SN_COMPLETE,
+          "Final wind dump sets INDIVIDUAL_STAR_SN_COMPLETE for 35 Msun direct-collapse star");
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&rem_mass_c2a, 1, MPI_DOUBLE, sub_owner, MPI_COMM_WORLD);
+  }
+#endif
+  const double rel_cons_c2a = std::fabs(dgas_after_l0 + (rem_mass_c2a - 33.0)) / 33.0;
+  check(rel_cons_c2a < ((sizeof(Real) == 4) ? 2.0e-4 : 1.0e-12),
+        "Exact M_gas + M_star conservation across deferred 35 Msun direct-collapse endpoint");
+
+  check(StarParticleDeath(levels, &meta, /*level=*/0, fb_flags) == SUCCESS,
+        "StarParticleDeath(level=0) demotes completed 35 Msun star cleanly");
+  int alive_after_l0_death = star_tbl.num_local_stars();
+  int ptype_after_c2a = 0;
+  if (MyProcessorNumber == sub_owner) {
+    store.require_level_on_host(1, enzo::target::AccessMode::kReadOnly);
+    ptype_after_c2a = g_sub->GetParticleTypeHost()[0];
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_alive = alive_after_l0_death;
+    MPI_Allreduce(&loc_alive, &alive_after_l0_death, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Bcast(&ptype_after_c2a, 1, MPI_INT, sub_owner, MPI_COMM_WORLD);
+  }
+#endif
+  check(alive_after_l0_death == 0 && ptype_after_c2a == PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+        "35 Msun star demotes to PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT after level-0 wind dump");
+
+  // --- C2(b): 35 Msun star reaching age > LifeTime with WindMassEjected == 0 and NO_FEEDBACK
+  //            must NOT enter an infinite undying zombie loop across SetFeedbackFlag + Death! ---
+  star_tbl.clear();
+  store.shutdown();
+  if (MyProcessorNumber == sub_owner) {
+    g_sub->DeleteParticles();
+    g_sub->AllocateNewParticles(1);
+    g_sub->SetNumberOfParticles(1);
+    const double dx_sub = static_cast<double>(g_sub->GetCellWidthSafe(0));
+    const double msun_to_dens = (SolarMass / GlobalMassUnits) / (dx_sub * dx_sub * dx_sub);
+    const Coord p_pos[3] = {Coord(0.50), Coord(0.50), Coord(0.50)};
+    const Real p_vel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    const Real p_attr[4] = {Real(0.0), Real(0.50), Real(0.014), Real(35.0)};
+    g_sub->SetParticleAt(0, static_cast<Real>(35.0 * msun_to_dens), PINT(8002),
+                         PARTICLE_TYPE_INDIVIDUAL_STAR, p_pos, p_vel, p_attr, 4);
+  }
+  store.initialize(3, 4);
+  store.ingest_hierarchy(levels, 0);
+  check(star_tbl.rebuild_from_restart(levels) == SUCCESS,
+        "RankStarTable::rebuild_from_restart enrolls C2(b) 35 Msun star at age > LifeTime");
+  G_TotalNumberOfStars = 1;
+
+  // First, StarParticleDeath at Time = 1.10 > LifeTime = 0.50 with NO_FEEDBACK & WindMassEjected=0
+  // defers death once (NO_DEATH).
+  check(StarParticleDeath(levels, &meta, /*level=*/0, fb_flags) == SUCCESS,
+        "StarParticleDeath defers 35 Msun star with WindMassEjected == 0");
+  // Next step's StarParticleInitialize calls SetFeedbackFlag(TimeNow = 1.10): must keep
+  // INDIVIDUAL_STAR_STELLAR_WIND instead of resetting to NO_FEEDBACK!
+  if (MyProcessorNumber == sub_owner && star_tbl.num_local_stars() == 1) {
+    Star s;
+    star_tbl.record_to_star(0, s);
+    s.SetFeedbackFlag(Coord(1.10));
+    check(s.ReturnFeedbackFlag() == INDIVIDUAL_STAR_STELLAR_WIND,
+          "SetFeedbackFlag at age > LifeTime preserves INDIVIDUAL_STAR_STELLAR_WIND (no zombie)");
+    star_tbl.star_to_record(s, 0, /*mark_dirty=*/true);
+  }
+  const std::vector<double> snap_before_c2b = snapshot_leaf_dens();
+  check(StarParticleAddFeedback(&meta, levels, /*level=*/0, fb_flags) == SUCCESS,
+        "StarParticleAddFeedback(level=0) injects final wind for C2(b) 35 Msun star");
+  check(StarParticleDeath(levels, &meta, /*level=*/0, fb_flags) == SUCCESS,
+        "StarParticleDeath(level=0) retires C2(b) 35 Msun star on the very same step");
+  const double dgas_c2b = compute_delta_leaf_gas_msun(snap_before_c2b);
+  int alive_after_c2b = star_tbl.num_local_stars();
+  int ptype_after_c2b = 0;
+  if (MyProcessorNumber == sub_owner) {
+    store.require_level_on_host(1, enzo::target::AccessMode::kReadOnly);
+    ptype_after_c2b = g_sub->GetParticleTypeHost()[0];
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_alive = alive_after_c2b;
+    MPI_Allreduce(&loc_alive, &alive_after_c2b, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Bcast(&ptype_after_c2b, 1, MPI_INT, sub_owner, MPI_COMM_WORLD);
+  }
+#endif
+  check(dgas_c2b > 0.1 && alive_after_c2b == 0 &&
+            ptype_after_c2b == PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+        "C2(b) 35 Msun star ejects final wind once and demotes to IndividualStarRemnant");
+
+  star_tbl.clear();
+  chem_tbl.clear();
+  store.shutdown();
+  aabb.invalidate_all();
+  delete levels[1];
+  delete levels[0];
+  delete g_sub;
+  delete g_root;
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -1579,6 +1987,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   run_multigrid_amr_conservation_case(/*feedback_mode=*/2, static_cast<Real>(0.40));
   test_individual_star_maker_on_grid();
   test_wd_mass_conservation_and_maker_rng_decorrelation();
+  test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine();
 
   int global_failures = g_failures;
 #ifdef USE_MPI

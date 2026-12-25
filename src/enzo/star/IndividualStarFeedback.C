@@ -223,10 +223,16 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
     out.m_metal_msun = z_star * out.m_eject_msun;
     out.is_agb_wind = true;
   } else if (params.stellar_winds != 0) {
+    const double already_ej = std::max(0.0, static_cast<double>(star.ReturnWindMassEjected()));
+    double eff_dt_s = dt_s;
+    if (age_s > lifetime_s) {
+      eff_dt_s = (already_ej > 0.0) ? std::clamp(lifetime_s - (age_s - dt_s), 0.0, dt_s)
+                                    : std::min(dt_s, std::max(0.0, lifetime_s));
+    }
     const double mdot =
         ComputeLeitherer1992WindMassLossMsunPerSec(mproj, pt.luminosity_lsun, pt.teff_k, z_star);
     out.m_eject_msun =
-        std::min(mdot * dt_s, 0.99 * std::max(0.0, static_cast<double>(star.GetMassValue())));
+        std::min(mdot * eff_dt_s, 0.99 * std::max(0.0, static_cast<double>(star.GetMassValue())));
     out.m_metal_msun = z_star * out.m_eject_msun;
   }
 
@@ -577,6 +583,10 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   const bool is_wd_final_dump = (fb == INDIVIDUAL_STAR_STELLAR_WIND && age_code > life_code &&
                                  mproj >= static_cast<double>(params.wd_min_mass) &&
                                  mproj <= static_cast<double>(params.wd_max_mass));
+  const bool is_dc_final_dump =
+      (fb == INDIVIDUAL_STAR_STELLAR_WIND && age_code > life_code && params.stellar_winds != 0 &&
+       mproj >= static_cast<double>(params.direct_collapse_threshold));
+  const bool is_final_wind_dump = (is_wd_final_dump || is_dc_final_dump);
 
   double cur_mass = std::max(0.0, static_cast<double>(star.ReturnMass()));
   double e_kin_natural_sum = 0.0;
@@ -585,7 +595,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   if (fb == INDIVIDUAL_STAR_STELLAR_WIND || fb == INDIVIDUAL_STAR_WIND_AND_SN) {
     const RawComponentYields w = ComputeWindComponent(
         star, time_now, dt_code, time_units,
-        /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN || is_wd_final_dump), params,
+        /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN || is_final_wind_dump), params,
         chem_cfg);
     if (w.m_eject_msun > 0.0 || w.e_total_erg > 0.0) {
       out_event.ejecta_mass_msun += w.m_eject_msun;
@@ -599,7 +609,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
                                       out_event.channel_yields_msun);
       cur_mass = std::max(0.0, cur_mass - w.m_eject_msun);
     }
-    if (is_wd_final_dump) {
+    if (is_final_wind_dump) {
       if (follow_yields && cur_mass <= 0.0) {
         cur_mass = 1.0e-6;
       }

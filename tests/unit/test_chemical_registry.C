@@ -43,7 +43,9 @@
 #undef DEFINE_STORAGE
 
 #include "EnzoChemicalRegistry.h"
+#include "EnzoDevicePool.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTarget.h"
 #include "EnzoTestHelpers.h"
 #include "Star.h"
 #include "rk/RkProlongHP.h"
@@ -667,6 +669,164 @@ void TestRK2FOFCLapidusDiffusionUniformColourInvariance() {
   }
 }
 
+void TestAddFeedbackSphereFormationPassiveScalarInvariance() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  ComovingCoordinates = 0;
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 1;
+  MultiMetals = 2;
+  Gamma = Real(5.0 / 3.0);
+  DomainLeftBoundaryCondition[0] = DomainLeftBoundaryCondition[1] = DomainLeftBoundaryCondition[2] =
+      periodic;
+  DomainRightBoundaryCondition[0] = DomainRightBoundaryCondition[1] =
+      DomainRightBoundaryCondition[2] = periodic;
+  meta.LeftFaceBoundaryCondition[0] = meta.LeftFaceBoundaryCondition[1] =
+      meta.LeftFaceBoundaryCondition[2] = periodic;
+  meta.RightFaceBoundaryCondition[0] = meta.RightFaceBoundaryCondition[1] =
+      meta.RightFaceBoundaryCondition[2] = periodic;
+  DomainLeftEdge[0] = DomainLeftEdge[1] = DomainLeftEdge[2] = FLOAT(0.0);
+  DomainRightEdge[0] = DomainRightEdge[1] = DomainRightEdge[2] = FLOAT(1.0);
+  CoolData.HydrogenFractionByMass = Real(0.76);
+  CoolData.DeuteriumToHydrogenRatio = Real(2.0e-5);
+
+  auto &cfg = enzo::chem::GlobalConfig();
+  cfg.clear();
+  cfg.follow_stellar_yields = 1;
+  cfg.track_wind_density = 1;
+  cfg.track_sn_metal_density = 1;
+  cfg.atomic_numbers = {6, 8, 26};
+
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(3, false, true);
+  schema.add_species(1);
+  schema.add_metals(true);
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, cfg);
+
+  grid g;
+  int dims[3] = {14, 14, 14};
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetProcessorNumber(MyProcessorNumber);
+  g.ApplyFieldSchema(schema);
+  g.AllocateGrids();
+
+  const int sz = g.GetGridSize();
+  const int f_d = g.FindBaryonFieldIndex(Density);
+  const int f_te = g.FindBaryonFieldIndex(TotalEnergy);
+  const int f_ge = g.FindBaryonFieldIndex(InternalEnergy);
+  const int f_vx = g.FindBaryonFieldIndex(Velocity1);
+  const int f_vy = g.FindBaryonFieldIndex(Velocity2);
+  const int f_vz = g.FindBaryonFieldIndex(Velocity3);
+  const int f_hi = g.FindBaryonFieldIndex(HIDensity);
+  const int f_hii = g.FindBaryonFieldIndex(HIIDensity);
+  const int f_hei = g.FindBaryonFieldIndex(HeIDensity);
+  const int f_heii = g.FindBaryonFieldIndex(HeIIDensity);
+  const int f_heiii = g.FindBaryonFieldIndex(HeIIIDensity);
+  const int f_de = g.FindBaryonFieldIndex(ElectronDensity);
+  const int f_met = g.FindBaryonFieldIndex(Metallicity);
+  const int f_c = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(6));
+  const int f_o = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(8));
+  const int f_fe = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(26));
+  const int f_wind = g.FindBaryonFieldIndex(MetalWindMassiveDensity);
+  const int f_snii = g.FindBaryonFieldIndex(MetalSNIIDensity);
+  const int f_snia = g.FindBaryonFieldIndex(MetalSNIaDensity);
+  const int f_wind_im = g.FindBaryonFieldIndex(MetalWindIntermediateDensity);
+  CheckTrue(f_met >= 0 && f_c >= 0 && f_o >= 0 && f_fe >= 0 && f_wind >= 0 && f_snii >= 0 &&
+                f_snia >= 0 && f_wind_im >= 0,
+            "All Metallicity, C, O, Fe, and Wind/SN channel tracer fields exist on 3D grid");
+
+  const Real rho0 = Real(4.0);
+  const double z_met = 0.020;
+  const double z_c = 0.0035;
+  const double z_o = 0.0090;
+  const double z_fe = 0.0018;
+  const double z_wind = 0.0040;
+  const double z_snii = 0.0120;
+  for (int c = 0; c < sz; ++c) {
+    g.AccessBaryonField(f_d)[c] = rho0;
+    g.AccessBaryonField(f_te)[c] = Real(1.5);
+    g.AccessBaryonField(f_ge)[c] = Real(1.5);
+    g.AccessBaryonField(f_vx)[c] = Real(0.0);
+    g.AccessBaryonField(f_vy)[c] = Real(0.0);
+    g.AccessBaryonField(f_vz)[c] = Real(0.0);
+    g.AccessBaryonField(f_hi)[c] = Real(0.74) * rho0;
+    g.AccessBaryonField(f_hii)[c] = Real(0.0048) * rho0;
+    g.AccessBaryonField(f_hei)[c] = Real(0.235) * rho0;
+    g.AccessBaryonField(f_heii)[c] = Real(1.0e-4) * rho0;
+    g.AccessBaryonField(f_heiii)[c] = Real(1.0e-5) * rho0;
+    g.AccessBaryonField(f_de)[c] = Real(0.00483) * rho0;
+    g.AccessBaryonField(f_met)[c] = static_cast<Real>(z_met) * rho0;
+    g.AccessBaryonField(f_c)[c] = static_cast<Real>(z_c) * rho0;
+    g.AccessBaryonField(f_o)[c] = static_cast<Real>(z_o) * rho0;
+    g.AccessBaryonField(f_fe)[c] = static_cast<Real>(z_fe) * rho0;
+    g.AccessBaryonField(f_wind)[c] = static_cast<Real>(z_wind) * rho0;
+    g.AccessBaryonField(f_wind_im)[c] = static_cast<Real>(0.5 * z_wind) * rho0;
+    g.AccessBaryonField(f_snii)[c] = static_cast<Real>(z_snii) * rho0;
+    g.AccessBaryonField(f_snia)[c] = static_cast<Real>(0.25 * z_snii) * rho0;
+    const int f_s_ch = g.FindBaryonFieldIndex(MetalSNIaSChDensity);
+    const int f_s_ds = g.FindBaryonFieldIndex(MetalSNIaSDSDensity);
+    const int f_he_rs = g.FindBaryonFieldIndex(MetalSNIaHeRSDensity);
+    if (f_s_ch >= 0)
+      g.AccessBaryonField(f_s_ch)[c] = static_cast<Real>(0.10 * z_snii) * rho0;
+    if (f_s_ds >= 0)
+      g.AccessBaryonField(f_s_ds)[c] = static_cast<Real>(0.08 * z_snii) * rho0;
+    if (f_he_rs >= 0)
+      g.AccessBaryonField(f_he_rs)[c] = static_cast<Real>(0.07 * z_snii) * rho0;
+  }
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+
+  const Coord spos[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+  const Real v0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  Star form_star;
+  form_star.LoadFromPODFields(&g, PINT(777), PopIII, FORMATION, 1, 0, spos, v0, v0, v0, Real(40.0),
+                              Real(40.0), Real(0.0), Real(0.0), Real(0.0), Real(5.0),
+                              static_cast<Real>(z_met), Real(0.0), Real(0.0), false, 0, nullptr,
+                              nullptr);
+
+  const Real rho_after_target = Real(1.25);  // < rho0 = 4.0 (gas removal during star formation)
+  const Real sphere_r = Real(0.22);
+  int cells_modified = 0;
+  CheckEqInt(
+      g.AddFeedbackSphere(&form_star, /*level=*/0, sphere_r, /*DensityUnits=*/Real(1.67e-24),
+                          /*LengthUnits=*/Real(3.086e20), /*VelocityUnits=*/Real(1.0e5),
+                          /*TemperatureUnits=*/Real(100.0), /*TimeUnits=*/Real(3.086e15),
+                          /*EjectaDensity=*/rho_after_target, /*EjectaMetalDensity=*/Real(0),
+                          /*EjectaThermalEnergy=*/Real(1.5), 0.0, 0.0, Real(0.0), cells_modified),
+      SUCCESS, "grid::AddFeedbackSphere FORMATION mode succeeds");
+  CheckTrue(cells_modified > 0, "AddFeedbackSphere FORMATION mode modified interior sphere cells");
+
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+  int drained_count = 0;
+  for (int c = 0; c < sz; ++c) {
+    const double rho = static_cast<double>(g.AccessBaryonField(f_d)[c]);
+    if (rho < static_cast<double>(rho0) - 1.0e-6) {
+      ++drained_count;
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_met)[c]) / rho, z_met, tol,
+                   "FORMATION sphere preserves Metallicity mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_c)[c]) / rho, z_c, tol,
+                   "FORMATION sphere preserves Carbon mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_o)[c]) / rho, z_o, tol,
+                   "FORMATION sphere preserves Oxygen mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_fe)[c]) / rho, z_fe, tol,
+                   "FORMATION sphere preserves Iron mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_wind)[c]) / rho, z_wind, tol,
+                   "FORMATION sphere preserves MetalWindMassiveDensity channel mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_wind_im)[c]) / rho, 0.5 * z_wind, tol,
+                   "FORMATION sphere preserves MetalWindIntermediateDensity channel mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_snii)[c]) / rho, z_snii, tol,
+                   "FORMATION sphere preserves MetalSNIIDensity channel mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_snia)[c]) / rho, 0.25 * z_snii, tol,
+                   "FORMATION sphere preserves MetalSNIaDensity channel mass fraction");
+    }
+  }
+  CheckEqInt(drained_count, cells_modified,
+             "Every modified FORMATION cell has rho_after < rho_before with invariant Z_c");
+}
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -681,7 +841,9 @@ int main() {
   TestRKMultiElementMassConservationAndHPPositivity();
   TestParamRoundTripNegativeSentinelsAndResetMetallicity();
   TestRK2FOFCLapidusDiffusionUniformColourInvariance();
+  TestAddFeedbackSphereFormationPassiveScalarInvariance();
 
+  enzo::device_pool::shutdown();
 #ifdef USE_MPI
   MPI_Finalize();
 #endif

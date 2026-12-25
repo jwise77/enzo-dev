@@ -756,6 +756,8 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
   schema.add_fuv_pe_heating(indiv_params.fuv_heating != 0);
   schema.add_if(indiv_params.lw_radiation != 0 && MultiSpecies > 1, kdissH2I, "H2I_kdiss");
+  schema.add_if(!RadiativeTransfer && enzo::rt::NeedsHMRadiationField(), kphHM, "HM_kph");
+  schema.add_if(!RadiativeTransfer && enzo::rt::NeedsH2IIRadiationField(), kdissH2II, "H2II_kdiss");
 
   if (PopulateChemicalEvolutionBaryons(TopGrid.GridData, schema, cfg, gas_dens_code, gas_temp_code,
                                        bg_dens_code, bg_temp_code, DensityUnits, LengthUnits,

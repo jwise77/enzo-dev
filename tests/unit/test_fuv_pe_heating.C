@@ -299,7 +299,7 @@ struct FourGridHarness {
     schema.add_species(2);
     schema.add(Metallicity, "Metal_Density");
     if (include_rt_fields) {
-      schema.add_rt_rates(true, 2, false, ray_fuv_mode);
+      schema.add_rt_rates(true, 2, false, /*include_h2ii_hm=*/true);
     } else {
       schema.add(kdissH2I, "H2I_kdiss");
     }
@@ -1094,6 +1094,256 @@ void TestRayFUVBackgroundZeroSourcesSpectrumAndComoving() {
   check(std::fabs(pe_cgs_got - pe_cgs_exp) / pe_cgs_exp < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12),
         "PEUnitContext round-trips comoving (a=0.25) FUV flux and PE heating identically to CGS");
 }
+
+// =====================================================================
+// Test 7: Optically-Thin kphHM / kdissH2II Non-Accumulation (C1) &
+//         NeedsHMRadiationField / Standalone OT IR Dispatch (I2)
+// =====================================================================
+void TestOpticallyThinIRNonAccumulationAndFieldRetention() {
+  TopGridData meta;
+  SetupBaseUnits(meta);
+  FourGridHarness h;
+  h.build(/*include_rt_fields=*/true, /*ray_fuv_mode=*/false);
+
+  RadiativeTransfer = 1;
+  RadiativeTransferFLD = 0;
+  MultiSpecies = 2;
+  RadiativeTransferOpticallyThinH2 = 1;
+  RadiativeTransferH2IIDiss = 1;
+  ProblemType = 0;
+  EnabledActiveParticlesCount = 0;
+
+  auto &ip = enzo::star::GlobalIndividualStarParams();
+  ip.fuv_heating = 1;
+  ip.rt_optically_thin_fuv = 0;
+  ip.ir_radiation = 0;
+  ip.rt_optically_thin_ir = 1;
+  check(!enzo::rt::NeedsHMRadiationField() && !enzo::rt::NeedsH2IIRadiationField(),
+        "NeedsHMRadiationField is false for Moray ray-FUV when OpticallyThinH2=1 and IR=0");
+
+  ip.rt_optically_thin_fuv = 1;
+  check(enzo::rt::NeedsHMRadiationField() && enzo::rt::NeedsH2IIRadiationField(),
+        "NeedsHMRadiationField is true when OpticallyThinH2=1 and optically-thin FUV is active");
+
+  ip.fuv_heating = 0;
+  ip.ir_radiation = 1;
+  ip.rt_optically_thin_ir = 1;
+  check(enzo::rt::NeedsHMRadiationField() && enzo::rt::NeedsH2IIRadiationField(),
+        "NeedsHMRadiationField is true when OpticallyThinH2=1 and optically-thin IR is active");
+
+  int pending_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  const int existing_min[2] = {Density, TotalEnergy};
+  StarParticleFeedback = 0;
+  const int npend_rt = enzo::rt::ComputePendingRestartFields(existing_min, 2, pending_ft);
+  check(FindField(kphHM, pending_ft, npend_rt) >= 0 &&
+            FindField(kdissH2II, pending_ft, npend_rt) >= 0,
+        "ComputePendingRestartFields includes kphHM and kdissH2II for optically-thin IR under RT");
+
+  RadiativeTransfer = 0;
+  const int npend_ot = enzo::rt::ComputePendingRestartFields(existing_min, 2, pending_ft);
+  check(enzo::rt::NeedsHMRadiationField() && FindField(kphHM, pending_ft, npend_ot) >= 0 &&
+            FindField(kdissH2II, pending_ft, npend_ot) >= 0,
+        "Standalone RadiativeTransfer=0 optically-thin IR retains and appends kphHM & kdissH2II");
+
+  // C1: Run InitializeRadiativeTransferFields + EvaluateOpticallyThinRadiationBatch 3 consecutive
+  // steps on rayless MultiSpecies=2 grids and verify kphHM & kdissH2II equal 1x (never 3x),
+  // add onto current-step Moray ray deposits when HasRadiation == TRUE, and zero on source expiry.
+  RadiativeTransfer = 1;
+  RadiativeTransferOpticallyThinH2 = 1;
+  RadiativeTransferH2IIDiss = 1;
+  PhotonTime = Coord(0.5);
+  dtPhoton = Real(1.0e-3);
+  ip.fuv_heating = 1;
+  ip.rt_optically_thin_fuv = 1;
+  ip.ir_radiation = 1;
+  ip.rt_optically_thin_ir = 1;
+  ip.use_fuv_background = 0;
+
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  star_table.clear();
+  let.invalidate();
+
+  const Coord spos[3] = {Coord(0.22), Coord(0.24), Coord(0.45)};
+  const Real v0[3] = {Real(0), Real(0), Real(0)};
+  grid *host_g0 = h.root_entries[0]->GridData;
+  if (host_g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    Star s30;
+    s30.LoadFromPODFields(host_g0, PINT(9100), IndividualStar, NO_FEEDBACK, 1, 0, spos, v0, v0, v0,
+                          Real(30.0), Real(30.0), Real(0), Real(0), Real(0.0), Real(5.0),
+                          Real(0.014), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    s30.SetBirthMass(Real(30.0));
+    star_table.upsert_from_star(s30);
+  }
+  star_table.rebuild_csr_partition(h.levels);
+
+  grid *all_grids[4] = {h.root_entries[0]->GridData, h.root_entries[1]->GridData,
+                        h.root_entries[2]->GridData, h.root_entries[3]->GridData};
+  let.ensure_built(all_grids, 4, PhotonTime, Real(0.0), /*collective_exchange=*/true);
+  check(let.global_source_count() == 1 && let.has_ir_or_h2ii(),
+        "DistributedSourceLET builds 1 active FUV+IR individual star across MPI ranks");
+
+  double step1_hm[4] = {};
+  double step1_h2ii[4] = {};
+  for (int step = 0; step < 3; ++step) {
+    for (int gi = 0; gi < 4; ++gi) {
+      grid *g = all_grids[gi];
+      if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+        check(g->InitializeRadiativeTransferFields(/*skip_kdiss_h2i=*/false) == SUCCESS,
+              "InitializeRadiativeTransferFields succeeds on rayless MultiSpecies=2 grid");
+      }
+    }
+    check(grid::EvaluateOpticallyThinRadiationBatch(all_grids, 4, PhotonTime, 1) == SUCCESS,
+          "EvaluateOpticallyThinRadiationBatch succeeds on rayless MultiSpecies=2 grid");
+    if (step == 0) {
+      for (int gi = 0; gi < 4; ++gi) {
+        grid *g = all_grids[gi];
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                                g->GetGridDimension(0) +
+                            NumberOfGhostZones;
+        step1_hm[gi] =
+            static_cast<double>(g->AccessBaryonField(g->FindBaryonFieldIndex(kphHM))[act_idx]);
+        step1_h2ii[gi] =
+            static_cast<double>(g->AccessBaryonField(g->FindBaryonFieldIndex(kdissH2II))[act_idx]);
+        check(step1_hm[gi] > 0.0 && step1_h2ii[gi] > 0.0,
+              "Step 1 optically-thin FUV+IR populates positive kphHM and kdissH2II");
+      }
+    }
+  }
+  // Also call EvaluateOpticallyThinRadiationBatch back-to-back without InitializeRTFields
+  // (mimicking RadiativeTransfer == 0 standalone mode) to verify direct overwrite_ir == 1.
+  check(grid::EvaluateOpticallyThinRadiationBatch(all_grids, 4, PhotonTime, 1) == SUCCESS,
+        "Back-to-back rayless EvaluateOpticallyThinRadiationBatch succeeds");
+
+  const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                            g->GetGridDimension(0) +
+                        NumberOfGhostZones;
+    const double hm_got =
+        static_cast<double>(g->AccessBaryonField(g->FindBaryonFieldIndex(kphHM))[act_idx]);
+    const double h2ii_got =
+        static_cast<double>(g->AccessBaryonField(g->FindBaryonFieldIndex(kdissH2II))[act_idx]);
+    check(std::fabs(hm_got - step1_hm[gi]) / step1_hm[gi] < tol &&
+              std::fabs(h2ii_got - step1_h2ii[gi]) / step1_h2ii[gi] < tol,
+          "3x optically-thin evaluation on rayless grid stays at 1x kphHM & kdissH2II (C1)");
+  }
+
+  // Verify I2(b): Standalone optically-thin IR dispatch inside EvolvePhotons when
+  // fuv_heating == 0 and RadiativeTransferOpticallyThinH2 == 0, followed by 0-source expiry!
+  ip.fuv_heating = 0;
+  ip.lw_radiation = 0;
+  ip.ir_radiation = 1;
+  ip.rt_optically_thin_ir = 1;
+  RadiativeTransferOpticallyThinH2 = 0;
+  RadiativeTransferAdaptiveTimestep = 0;
+  RadiativeTransferHIIRestrictedTimestep = 0;
+  RadiativeTransferCoupledRateSolver = 0;
+  RadiativeTransferLoadBalance = 0;
+  RadiativeTransferRaysPerCell = Real(2.0);
+  RadiativeTransferInitialHEALPixLevel = 1;
+  PhotonTime = Coord(0.5);
+  dtPhoton = Real(1.0e-3);
+  meta.Time = Coord(0.5005);
+  meta.TopGridRank = 3;
+  meta.TopGridDims[0] = meta.TopGridDims[1] = 16;
+  meta.TopGridDims[2] = 16;
+  check(SetSubgridMarker(meta, h.levels, 0, FALSE) == SUCCESS,
+        "SetSubgridMarker succeeds for standalone OT IR EvolvePhotons test");
+
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      std::fill_n(g->AccessBaryonField(g->FindBaryonFieldIndex(kphHM)), g->GetGridSize(),
+                  Real(0.0));
+      std::fill_n(g->AccessBaryonField(g->FindBaryonFieldIndex(kdissH2II)), g->GetGridSize(),
+                  Real(0.0));
+      g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+    }
+  }
+
+  RadiationSourceEntry head{};
+  RadiationSourceEntry ir_src{};
+  Real ir_e[1] = {Real(2.0)};
+  Real ir_sed[1] = {Real(1.0)};
+  head.NextSource = nullptr;
+  head.PreviousSource = nullptr;
+  if (host_g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    ir_src.PreviousSource = &head;
+    ir_src.NextSource = nullptr;
+    ir_src.SuperSource = nullptr;
+    ir_src.GridID = 0;
+    ir_src.GridLevel = 0;
+    ir_src.Type = Isotropic;
+    ir_src.Luminosity = Real(1.0e48);
+    ir_src.CreationTime = Coord(0.0);
+    ir_src.LifeTime = Real(5.0);
+    ir_src.RampTime = Real(0.0);
+    ir_src.EnergyBins = 1;
+    ir_src.Energy = ir_e;
+    ir_src.SED = ir_sed;
+    ir_src.Position = const_cast<Coord *>(spos);
+    ir_src.Orientation = nullptr;
+    ir_src.AddedEmissivity = FALSE;
+    ir_src.IsActiveParticle = false;
+    head.NextSource = &ir_src;
+  }
+  GlobalRadiationSources = &head;
+  let.invalidate();
+  check(CallEvolvePhotons(&meta, h.levels) == SUCCESS,
+        "EvolvePhotons succeeds with standalone optically-thin IR (fuv=0, OpticallyThinH2=0)");
+
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                            g->GetGridDimension(0) +
+                        NumberOfGhostZones;
+    check(g->AccessBaryonField(g->FindBaryonFieldIndex(kphHM))[act_idx] > Real(0.0) &&
+              g->AccessBaryonField(g->FindBaryonFieldIndex(kdissH2II))[act_idx] > Real(0.0),
+          "EvolvePhotons dispatches optically-thin IR LET pass when fuv=0 and OpticallyThinH2=0");
+  }
+
+  // Now expire all sources (NumberOfSources == 0) and verify EvolvePhotons zeroes kphHM &
+  // kdissH2II.
+  head.NextSource = nullptr;
+  star_table.clear();
+  let.invalidate();
+  PhotonTime = Coord(0.5);
+  meta.Time = Coord(0.5005);
+  check(CallEvolvePhotons(&meta, h.levels) == SUCCESS,
+        "EvolvePhotons succeeds after optically-thin IR source expires");
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                            g->GetGridDimension(0) +
+                        NumberOfGhostZones;
+    check(g->AccessBaryonField(g->FindBaryonFieldIndex(kphHM))[act_idx] == Real(0.0) &&
+              g->AccessBaryonField(g->FindBaryonFieldIndex(kdissH2II))[act_idx] == Real(0.0),
+          "Zero-source EvolvePhotons zeroes stale optically-thin kphHM and kdissH2II (C1/I2)");
+  }
+
+  GlobalRadiationSources = nullptr;
+  star_table.clear();
+  let.invalidate();
+}
 #endif  // TRANSFER
 
 }  // namespace
@@ -1117,6 +1367,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
 #ifdef TRANSFER
   TestMorayRayTracedFUV();
   TestRayFUVBackgroundZeroSourcesSpectrumAndComoving();
+  TestOpticallyThinIRNonAccumulationAndFieldRetention();
 #endif
 
   enzo::particles::RankStarTable::instance().clear();

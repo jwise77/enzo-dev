@@ -167,6 +167,13 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
                  p.fuv_temperature_cutoff);
     }
   }
+#ifndef TRANSFER
+  if (p.ir_radiation != 0) {
+    ENZO_FAIL(
+        "IndividualStarIRRadiation = 1 requires radiative-transfer / optically-thin radiation "
+        "fields (-DENZO_TRANSFER=ON).\n");
+  }
+#endif
 
   // Validate invariants once at startup when individual-star formation/feedback or FUV is active.
   if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) {

@@ -829,7 +829,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       {
         const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
         if (!RadiativeTransfer && !RadiativeTransferFLD && NumberOfGrids > 0 &&
-            (indiv_p.fuv_heating != 0 || (indiv_p.lw_radiation != 0 && MultiSpecies > 1))) {
+            (indiv_p.fuv_heating != 0 ||
+             ((indiv_p.lw_radiation != 0 || indiv_p.ir_radiation != 0) && MultiSpecies > 1))) {
           const FLOAT ot_eval_time =
               Grids[0]->GridData->ReturnTime() + Real(0.5) * dtThisLevel[level];
           std::vector<grid *> ot_local_grids;

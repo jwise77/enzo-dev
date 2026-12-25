@@ -143,9 +143,12 @@ int grid::AddH2DissociationFromSources(void) {
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_ot_fuv =
       (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_ir =
+      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
   const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
                           (!RadiativeTransfer && indiv_p.lw_radiation != 0 && MultiSpecies > 1);
-  if (ProblemType != 50 && (want_ot_fuv || let.has_fuv() || (!RadiativeTransfer && want_ot_lw))) {
+  if (ProblemType != 50 &&
+      (want_ot_fuv || let.has_fuv() || (!RadiativeTransfer && (want_ot_lw || want_ot_ir)))) {
     grid *self_ptr = this;
     const FLOAT eval_t = RadiativeTransfer ? PhotonTime : (Time + Real(0.5) * dtFixed);
     return grid::EvaluateOpticallyThinRadiationBatch(&self_ptr, 1, eval_t, 0);
@@ -307,7 +310,23 @@ int grid::AddH2DissociationFromSources(void) {
     }  // ENDFOR sources
   };
 
+  auto prepare_ir_accum_fields = [&]() {
+    if (!RadiativeTransfer || this->RadiationPresent() == FALSE) {
+      const int gsz = this->GetGridSize();
+      if (kphHMNum >= 0 && BaryonField[kphHMNum] != NULL) {
+        std::fill_n(BaryonField[kphHMNum], gsz, Real(0.0));
+      }
+      if (kdissH2IINum >= 0 && BaryonField[kdissH2IINum] != NULL) {
+        std::fill_n(BaryonField[kdissH2IINum], gsz, Real(0.0));
+      }
+    }
+    if (RadiativeTransfer && (kphHMNum >= 0 || kdissH2IINum >= 0)) {
+      this->MarkRTFieldsDirty();
+    }
+  };
+
   if (ProblemType == 50) {
+    prepare_ir_accum_fields();
     ensure_ddr2();
     add_global_radiation_sources();
   } else {
@@ -316,6 +335,7 @@ int grid::AddH2DissociationFromSources(void) {
         (EnabledActiveParticlesCount > 0 && RadiativeTransferH2ShieldType > 0);
 
     if (has_multi_band_or_shield) {
+      prepare_ir_accum_fields();
       ensure_ddr2();
       std::vector<enzo::rt::LETSourceProxyPOD> lw_proxies;
       let.collect_for_grid(this, lw_proxies);
@@ -774,6 +794,7 @@ struct OTMultiBandGridDesc {
   int gd0;
   int gd1;
   int overwrite_lw;
+  int overwrite_ir;
   int proxy_offset;
   int proxy_count;
 };
@@ -828,11 +849,19 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
   if (sp.do_lw != 0 && gd.kdiss_h2i != nullptr) {
     gd.kdiss_h2i[cell] = static_cast<Real>(acc_lw);
   }
-  if (gd.kph_hm != nullptr && acc_hm > 0.0) {
-    gd.kph_hm[cell] += static_cast<Real>(acc_hm);
+  if (gd.kph_hm != nullptr) {
+    if (gd.overwrite_ir != 0) {
+      gd.kph_hm[cell] = static_cast<Real>(acc_hm);
+    } else if (acc_hm > 0.0) {
+      gd.kph_hm[cell] += static_cast<Real>(acc_hm);
+    }
   }
-  if (gd.kdiss_h2ii != nullptr && acc_h2ii > 0.0) {
-    gd.kdiss_h2ii[cell] += static_cast<Real>(acc_h2ii);
+  if (gd.kdiss_h2ii != nullptr) {
+    if (gd.overwrite_ir != 0) {
+      gd.kdiss_h2ii[cell] = static_cast<Real>(acc_h2ii);
+    } else if (acc_h2ii > 0.0) {
+      gd.kdiss_h2ii[cell] += static_cast<Real>(acc_h2ii);
+    }
   }
   if (sp.do_fuv != 0) {
     if (gd.fuv_rate != nullptr) {
@@ -907,6 +936,8 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_ot_fuv =
       (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_ir =
+      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
   const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
                           (!RadiativeTransfer && indiv_p.lw_radiation != 0 && MultiSpecies > 1);
 
@@ -957,7 +988,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       continue;
     }
     if (g->GridRank != 3) {
-      if (want_ot_lw || want_ot_fuv || let.has_ir_or_h2ii()) {
+      if (want_ot_lw || want_ot_fuv || (want_ot_ir && MultiSpecies > 1) || let.has_ir_or_h2ii()) {
         ENZO_VFAIL(
             "EvaluateOpticallyThinRadiationBatch requires 3D grids (GridRank == 3), got "
             "GridRank = {}.\n",
@@ -978,9 +1009,15 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
 
     const bool has_lw_target = (want_ot_lw && f_kdiss_h2i >= 0);
     const bool has_fuv_target = (want_ot_fuv && (f_fuv >= 0 || f_pe >= 0));
-    const bool has_ir_target = (let.has_ir_or_h2ii() && (f_kph_hm >= 0 || f_kdiss_h2ii >= 0));
+    const bool has_ir_target =
+        ((want_ot_ir || (want_ot_fuv && MultiSpecies > 1) || let.has_ir_or_h2ii()) &&
+         (f_kph_hm >= 0 || f_kdiss_h2ii >= 0));
     if (!has_lw_target && !has_fuv_target && !has_ir_target) {
       continue;
+    }
+
+    if (RadiativeTransfer && (f_kph_hm >= 0 || f_kdiss_h2ii >= 0)) {
+      g->MarkRTFieldsDirty();
     }
 
     const bool can_overwrite_lw =
@@ -1064,6 +1101,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     gd.gd0 = g->GridDimension[0];
     gd.gd1 = g->GridDimension[1];
     gd.overwrite_lw = can_overwrite_lw ? 1 : 0;
+    gd.overwrite_ir = (!RadiativeTransfer || g->RadiationPresent() == FALSE) ? 1 : 0;
     gd.proxy_offset = p_off;
     gd.proxy_count = p_cnt;
 

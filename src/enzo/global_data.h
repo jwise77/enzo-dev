@@ -1238,20 +1238,31 @@ EXTERN Real MagneticSupernovaEnergy;
 /* Rotating Pop III Stars Model */
 EXTERN int PopIIIRotating;
 
+#ifdef TRANSFER
+#include "star/IndividualStarParams.h"
+#endif
+
 namespace enzo::rt {
 
 /* Returns true when the H- photodetachment rate field (kphHM / HM_kph) is
-   actually populated by radiative transfer.  With optically thin H2 enabled
-   (RadiativeTransferOpticallyThinH2 == TRUE), Moray skips ray-tracing all
-   E <= 13.6 eV bands, and standard AllStars runs only accumulate kdissH2I;
-   only ProblemType == 50 (PhotonTestMultiFrequency) and active-particle
-   sources (EnabledActiveParticlesCount > 0) accumulate IR/H2II 1/r^2 rates. */
+   actually populated by radiative transfer or optically-thin individual-star
+   FUV / IR radiation. With optically thin H2 enabled
+   (RadiativeTransferOpticallyThinH2 == TRUE), Moray skips ray-tracing
+   E <= 13.6 eV bands unless individual-star IR rays are active, while
+   ProblemType == 50, active-particle sources, and individual-star optically
+   thin FUV / IR accumulate 1/r^2 H- and H2+ photoreaction rates. */
 inline bool NeedsHMRadiationField() noexcept {
 #ifdef TRANSFER
-  if (MultiSpecies <= 1 || !RadiativeTransfer)
+  if (MultiSpecies <= 1 || RadiativeTransferFLD)
     return false;
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  if (!RadiativeTransfer) {
+    return (indiv_p.fuv_heating != 0) || (indiv_p.ir_radiation != 0);
+  }
   return (RadiativeTransferOpticallyThinH2 == FALSE) || (ProblemType == 50) ||
-         (EnabledActiveParticlesCount > 0);
+         (EnabledActiveParticlesCount > 0) ||
+         (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv != 0) ||
+         (indiv_p.ir_radiation != 0);
 #else
   return false;
 #endif

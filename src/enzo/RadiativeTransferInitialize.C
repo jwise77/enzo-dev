@@ -62,6 +62,8 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   const bool want_fuv_pe = (indiv_p.fuv_heating != 0);
   const bool want_standalone_lw = (!RadiativeTransfer && !RadiativeTransferFLD &&
                                    indiv_p.lw_radiation != 0 && MultiSpecies > 1);
+  const bool want_standalone_hm =
+      (!RadiativeTransfer && !RadiativeTransferFLD && NeedsHMRadiationField());
 
   if (RadiativeTransfer || StarParticleFeedback) {
     bool added_metallicity = false;
@@ -122,6 +124,12 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   }
   if (want_standalone_lw) {
     push_cand(kdissH2I);
+  }
+  if (want_standalone_hm) {
+    push_cand(kphHM);
+    if (NeedsH2IIRadiationField()) {
+      push_cand(kdissH2II);
+    }
   }
   if (want_fuv_pe) {
     push_cand(FUVRate);
@@ -195,7 +203,8 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   int ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_ot_only =
-      (indiv_p.fuv_heating != 0) || (indiv_p.lw_radiation != 0 && MultiSpecies > 1);
+      (indiv_p.fuv_heating != 0) ||
+      ((indiv_p.lw_radiation != 0 || indiv_p.ir_radiation != 0) && MultiSpecies > 1);
 
   if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0 &&
       !want_ot_only) {

@@ -101,10 +101,11 @@ transport modes differ intentionally in three physical details:
    omits local cell self-shielding to avoid double-attenuating stellar rays, and
    adds the isotropic HM2012 FUV background once per radiation step in
    ``Grid::FinalizeRadiationFields`` without column shielding.
-#. **Photochemical Coupling & Habing Unit**: Moray ``FUVPEHEATING`` rays
-   ADDITIONALLY contribute to :math:`\mathrm{H}^-` photodetachment (``kphHM``) and
-   :math:`\mathrm{H}_2^+` photodissociation (``kdissH2II``), whereas optically-thin
-   FUV mode updates only ``FUVRate`` and ``PeHeatingRate``. In both modes,
+#. **Photochemical Coupling & Habing Unit**: Optically-thin FUV mode additionally
+   couples :math:`5.6\text{--}11.2\ \mathrm{eV}` stellar FUV photons to
+   :math:`\mathrm{H}^-` photodetachment (``kphHM``) and :math:`\mathrm{H}_2^+`
+   photodissociation (``kdissH2II``) when ``MultiSpecies > 1``, whereas Moray
+   ``FUVPEHEATING`` rays update only ``FUVRate`` and ``PeHeatingRate``. In both modes,
    effective :math:`G_0` is normalized by the `Wolfire et al. (2003)
    <https://ui.adsabs.harvard.edu/abs/2003ApJ...587..278W>`_ Habing flux
    constant :math:`1.59 \times 10^{-3}\ \mathrm{erg\ s^{-1}\ cm^{-2}}` (so the

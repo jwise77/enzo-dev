@@ -70,9 +70,13 @@ int Star::SetFeedbackFlag(FLOAT Time) {
         }
       }
       // Final AGB envelope dump when intermediate-mass star crosses LifeTime before WD transition
-      // (runs unconditionally when feedback is active, even if continuous winds were disabled).
+      // (runs unconditionally when feedback is active, even if continuous winds were disabled),
+      // or final stellar-wind completion handshake for direct-collapse progenitors.
       if (age_code > life_code && mproj >= static_cast<double>(params.wd_min_mass) &&
           mproj <= static_cast<double>(params.wd_max_mass)) {
+        this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
+      } else if (params.stellar_winds != 0 && age_code > life_code &&
+                 mproj >= static_cast<double>(params.direct_collapse_threshold)) {
         this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
       }
 

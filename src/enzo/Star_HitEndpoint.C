@@ -126,8 +126,8 @@ int Star::HitEndpoint(FLOAT Time) {
           result = KILL_STAR;
         }
       } else if (mproj >= static_cast<double>(params.direct_collapse_threshold)) {
-        if (do_fb && params.stellar_winds != 0 && this->WindMassEjected <= static_cast<Real>(0) &&
-            this->FeedbackFlag != INDIVIDUAL_STAR_STELLAR_WIND) {
+        if (do_fb && params.stellar_winds != 0 &&
+            this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
           this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
           result = NO_DEATH;
         } else {

@@ -211,51 +211,61 @@ void CollectIndividualStarMustRefineBoxes(LevelHierarchyEntry *LevelArray[], int
                              r.pos);
     }
   } else {
-    // Pre-RankStarTable initialization (e.g. RefineHierarchyAtStart at t = 0): inspect local
-    // grid particle arrays so initial individual stars trigger t = 0 AMR refinement.
+    // Pre-RankStarTable initialization (e.g. RefineHierarchyAtStart / multi-pass RebuildHierarchy
+    // before StarParticleInitialize): inspect local grid particle arrays across level..max_depth
+    // so stars already moved onto child levels keep their coarse parent patches refined.
     auto &store = enzo::particles::RankParticleStore::instance();
-    if (store.is_initialized()) {
-      store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
-    }
     const double mass_units =
         static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3.0);
-    for (LevelHierarchyEntry *le = LevelArray[level]; le != nullptr; le = le->NextGridThisLevel) {
-      grid *g = le->GridData;
-      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+    for (int scan_lvl = level; scan_lvl < MAX_DEPTH_OF_HIERARCHY; ++scan_lvl) {
+      if (LevelArray[scan_lvl] == nullptr) {
         continue;
       }
-      const int npart = g->ReturnNumberOfParticles();
-      const int *pt = g->GetParticleTypeHost();
-      const Real *pm = g->GetParticleMassHost();
-      const FLOAT *px = g->GetParticlePositionHost(0);
-      const FLOAT *py = g->GetParticlePositionHost(1);
-      const FLOAT *pz = g->GetParticlePositionHost(2);
-      const Real *pa0 = (NumberOfParticleAttributes > 0) ? g->GetParticleAttributeHost(0) : nullptr;
-      const Real *pa1 = (NumberOfParticleAttributes > 1) ? g->GetParticleAttributeHost(1) : nullptr;
-      const Real *pa3 = (NumberOfParticleAttributes > 3) ? g->GetParticleAttributeHost(3) : nullptr;
-      if (npart <= 0 || pt == nullptr || px == nullptr) {
-        continue;
+      if (store.is_initialized()) {
+        store.require_level_on_host(scan_lvl, enzo::target::AccessMode::kReadOnly);
       }
-      const double cell_vol = static_cast<double>(g->GetCellWidthSafe(0)) *
-                              static_cast<double>(g->GetCellWidthSafe(1)) *
-                              static_cast<double>(g->GetCellWidthSafe(2));
-      for (int p = 0; p < npart; ++p) {
-        if (!enzo::star::IsIndividualStarFamilyType(pt[p])) {
+      for (LevelHierarchyEntry *le = LevelArray[scan_lvl]; le != nullptr;
+           le = le->NextGridThisLevel) {
+        grid *g = le->GridData;
+        if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
           continue;
         }
-        double mproj =
-            (pa3 != nullptr && pa3[p] > static_cast<Real>(0)) ? static_cast<double>(pa3[p]) : 0.0;
-        if (!(mproj > 0.0) && pm != nullptr) {
-          mproj = (static_cast<double>(pm[p]) * cell_vol * mass_units) / SolarMass;
+        const int npart = g->ReturnNumberOfParticles();
+        const int *pt = g->GetParticleTypeHost();
+        const Real *pm = g->GetParticleMassHost();
+        const FLOAT *px = g->GetParticlePositionHost(0);
+        const FLOAT *py = g->GetParticlePositionHost(1);
+        const FLOAT *pz = g->GetParticlePositionHost(2);
+        const Real *pa0 =
+            (NumberOfParticleAttributes > 0) ? g->GetParticleAttributeHost(0) : nullptr;
+        const Real *pa1 =
+            (NumberOfParticleAttributes > 1) ? g->GetParticleAttributeHost(1) : nullptr;
+        const Real *pa3 =
+            (NumberOfParticleAttributes > 3) ? g->GetParticleAttributeHost(3) : nullptr;
+        if (npart <= 0 || pt == nullptr || px == nullptr) {
+          continue;
         }
-        const Coord btime = (pa0 != nullptr) ? static_cast<Coord>(pa0[p]) : time_now;
-        const Real ltime = (pa1 != nullptr) ? pa1[p] : static_cast<Real>(0);
-        const Coord ppos[3] = {
-            px[p],
-            (py != nullptr) ? py[p] : static_cast<Coord>(0),
-            (pz != nullptr) ? pz[p] : static_cast<Coord>(0),
-        };
-        evaluate_and_emit_star(pt[p], NO_FEEDBACK, mproj, btime, ltime, -1, ppos);
+        const double cell_vol = static_cast<double>(g->GetCellWidthSafe(0)) *
+                                static_cast<double>(g->GetCellWidthSafe(1)) *
+                                static_cast<double>(g->GetCellWidthSafe(2));
+        for (int p = 0; p < npart; ++p) {
+          if (!enzo::star::IsIndividualStarFamilyType(pt[p])) {
+            continue;
+          }
+          double mproj =
+              (pa3 != nullptr && pa3[p] > static_cast<Real>(0)) ? static_cast<double>(pa3[p]) : 0.0;
+          if (!(mproj > 0.0) && pm != nullptr) {
+            mproj = (static_cast<double>(pm[p]) * cell_vol * mass_units) / SolarMass;
+          }
+          const Coord btime = (pa0 != nullptr) ? static_cast<Coord>(pa0[p]) : time_now;
+          const Real ltime = (pa1 != nullptr) ? pa1[p] : static_cast<Real>(0);
+          const Coord ppos[3] = {
+              px[p],
+              (py != nullptr) ? py[p] : static_cast<Coord>(0),
+              (pz != nullptr) ? pz[p] : static_cast<Coord>(0),
+          };
+          evaluate_and_emit_star(pt[p], NO_FEEDBACK, mproj, btime, ltime, -1, ppos);
+        }
       }
     }
   }
