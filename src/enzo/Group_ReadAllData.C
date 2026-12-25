@@ -387,7 +387,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   enzo::io::EndGroupReadH5Cache();
 #endif
   if (RepartitionRootGridsOnRestart == TRUE && LoadGridDataAtStart && !RandomForcing &&
-      !ReadParticlesOnly && MetaData.TopGridRank == 3) {
+      !MCTracerParams.Enabled && !ReadParticlesOnly && MetaData.TopGridRank == 3) {
     if (enzo::io::RepartitionRootGridsFromDiskMetadata(TopGrid, MetaData, Exterior) == FAIL) {
       delete[] InitialLBProcessors;
       delete[] RootGridProcessors;

@@ -946,6 +946,174 @@ void test_amr_subcycled_advection_and_thermo_history() {
   store.clear();
 }
 
+// ---------------------------------------------------------------------------
+// Test 6: Mass-Weighted Creation-Box Seeding, Outflow/Reflecting BCs,
+//         AddToRestart Idempotence, & Per-Axis Flux Validity Regression Guard
+// ---------------------------------------------------------------------------
+void test_mass_weighted_seeding_bcs_restart_and_flux_flags() {
+  TopGridData MetaData{};
+  SetDefaultGlobalValues(MetaData);
+  GlobalDensityUnits = Real(1.0);
+  GlobalLengthUnits = Real(1.0e6);
+  GlobalTimeUnits = Real(1.0);
+  GlobalMassUnits = 1.0e18;
+  MetaData.TopGridRank = 3;
+  MetaData.TopGridDims[0] = 8;
+  MetaData.TopGridDims[1] = 8;
+  MetaData.TopGridDims[2] = 8;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    TopGridDx[d] = FLOAT(0.125);
+  }
+  // Left x-face reflecting, right x-face outflow; y & z periodic.
+  MetaData.LeftFaceBoundaryCondition[0] = reflecting;
+  MetaData.RightFaceBoundaryCondition[0] = outflow;
+  MetaData.LeftFaceBoundaryCondition[1] = periodic;
+  MetaData.RightFaceBoundaryCondition[1] = periodic;
+  MetaData.LeftFaceBoundaryCondition[2] = periodic;
+  MetaData.RightFaceBoundaryCondition[2] = periodic;
+
+  MCTracerParams.Enabled = TRUE;
+  MCTracerParams.RecordHistory = 0;
+  MCTracerParams.NumAttributes = 0;
+  MCTracerParams.ParticlesPerCell = 0;
+  MCTracerParams.TargetPacketMass = Real(0.0);
+  MCTracerParams.TargetTotalCount = 4000;
+  MCTracerParams.AddToRestart = TRUE;
+  for (int d = 0; d < 3; ++d) {
+    MCTracerParams.CreationLeftEdge[d] = FLOAT(0.25);
+    MCTracerParams.CreationRightEdge[d] = FLOAT(0.75);
+  }
+  MCTracerParams.RandomSeed = 314159LL;
+
+  auto &store = enzo::mctp::RankMCTracerStore::instance();
+  store.clear();
+
+  const Real zero_v[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  auto g0 = std::make_unique<grid>();
+  const int ad0[3] = {8, 8, 8};
+  const FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT r0[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  setup_hydro_grid(*g0, /*proc=*/0, /*gid=*/1, ad0, l0, r0, Real(1.0), zero_v, Real(1.0),
+                   Real(0.01));
+
+  // Set 3:1 density split across x = 0.5 inside [0.25, 0.75]^3.
+  if (MyProcessorNumber == 0) {
+    Real *dens = g0->AccessBaryonField(0);
+    const int d0 = g0->GetGridDimension(0);
+    const int d1 = g0->GetGridDimension(1);
+    const int sx = g0->GetGridStartIndex(0);
+    const int sy = g0->GetGridStartIndex(1);
+    const int sz = g0->GetGridStartIndex(2);
+    const int ex = g0->GetGridEndIndex(0);
+    const int ey = g0->GetGridEndIndex(1);
+    const int ez = g0->GetGridEndIndex(2);
+    for (int k = sz; k <= ez; ++k) {
+      for (int j = sy; j <= ey; ++j) {
+        for (int i = sx; i <= ex; ++i) {
+          const double xc = (static_cast<double>(i - sx) + 0.5) * 0.125;
+          dens[(k * d1 + j) * d0 + i] = (xc > 0.5) ? Real(3.0) : Real(1.0);
+        }
+      }
+    }
+  }
+
+  HierarchyEntry e0{};
+  e0.GridData = g0.get();
+  LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+  AddLevel(LevelArray, &e0, 0);
+
+  // AddToRestart on tracer-free hierarchy must seed ~4000 equal-mass packets strictly inside box.
+  CHECK(!store.has_seeded_or_loaded());
+  CHECK(store.finalize_restart_load(LevelArray, MetaData) == SUCCESS);
+  CHECK(store.has_seeded_or_loaded());
+  const PINT seeded_cnt = store.global_tracer_count(LevelArray);
+  CHECK(seeded_cnt > 3800 && seeded_cnt < 4200);
+
+  // Calling finalize_restart_load again on an already-loaded hierarchy must be an exact no-op.
+  CHECK(store.finalize_restart_load(LevelArray, MetaData) == SUCCESS);
+  CHECK(store.global_tracer_count(LevelArray) == seeded_cnt);
+
+  const auto box_snap = gather_all_tracers(LevelArray);
+  int lo_half = 0, hi_half = 0;
+  const double ref_mass = box_snap.front().mass;
+  for (const auto &td : box_snap) {
+    CHECK(td.px >= 0.25 && td.px <= 0.75);
+    CHECK(td.py >= 0.25 && td.py <= 0.75);
+    CHECK(td.pz >= 0.25 && td.pz <= 0.75);
+    CHECK(std::abs(td.mass - ref_mass) <= 1.0e-6 * ref_mass);
+    if (td.px < 0.5) {
+      ++lo_half;
+    } else {
+      ++hi_half;
+    }
+  }
+  CHECK(lo_half + hi_half == static_cast<int>(box_snap.size()));
+  const double hi_ratio = static_cast<double>(hi_half) / static_cast<double>(box_snap.size());
+  CHECK(std::abs(hi_ratio - 0.75) < 0.03);
+
+  // Verify per-axis flux_host_valid[d] & prepare_grid_mass_flux_host(zero_init=false) preservation
+  // across axes 0, 1, 2 (CRIT-2 regression guard) + reflecting (x=0) and outflow (x=1) boundaries.
+  if (MyProcessorNumber == 0) {
+    g0->CopyBaryonFieldToOldBaryonField();
+    Real *mf0 = store.prepare_grid_mass_flux_host(g0.get(), 0, /*zero_init=*/true);
+    Real *mf1 = store.prepare_grid_mass_flux_host(g0.get(), 1, /*zero_init=*/true);
+    Real *mf2 = store.prepare_grid_mass_flux_host(g0.get(), 2, /*zero_init=*/true);
+    CHECK(mf0 != nullptr && mf1 != nullptr && mf2 != nullptr);
+
+    const auto *b_chk = store.find_bucket(g0.get());
+    CHECK(b_chk != nullptr);
+    CHECK(b_chk->flux_host_valid[0] && b_chk->flux_host_valid[1] && b_chk->flux_host_valid[2]);
+
+    // Place 20 tracers in leftmost active cell i=sx (push -x into reflecting wall)
+    // and 30 tracers in rightmost active cell i=ex (push +x across outflow boundary).
+    auto &b = store.get_or_create_bucket(g0.get());
+    b.clear_tracers();
+    const int d0 = g0->GetGridDimension(0);
+    const int d1 = g0->GetGridDimension(1);
+    const int sx = g0->GetGridStartIndex(0);
+    const int ex = g0->GetGridEndIndex(0);
+    const int sy = g0->GetGridStartIndex(1);
+    const int sz = g0->GetGridStartIndex(2);
+    const int c_left = (sz * d1 + sy) * d0 + sx;
+    const int c_right = (sz * d1 + sy) * d0 + ex;
+    for (int t = 0; t < 50; ++t) {
+      enzo::mctp::MCTracerWirePOD w{};
+      w.unique_id = static_cast<PINT>(100000 + t);
+      w.carrier_id = -1;
+      w.dst_cell_idx = (t < 20) ? c_left : c_right;
+      w.pos[0] = (t < 20) ? Coord(0.0625) : Coord(0.9375);
+      w.pos[1] = Coord(0.0625);
+      w.pos[2] = Coord(0.0625);
+      w.mass = Real(1.0);
+      w.carrier_type = static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell);
+      b.append_wire(w, 0);
+    }
+    // 100% outgoing flux on left boundary face (-x: df = -10) and right boundary face (+x: df = +10).
+    mf0[c_left] = Real(-10.0);
+    mf0[c_right + 1] = Real(10.0);
+    // Re-prepare with zero_init=false across all 3 axes: values must remain intact!
+    CHECK(store.prepare_grid_mass_flux_host(g0.get(), 0, false)[c_left] == Real(-10.0));
+    CHECK(store.prepare_grid_mass_flux_host(g0.get(), 1, false) == mf1);
+    CHECK(store.prepare_grid_mass_flux_host(g0.get(), 2, false) == mf2);
+  }
+
+  ExternalBoundary Exterior;
+  CHECK(enzo::mctp::AdvectLevelMCTracers(LevelArray, &MetaData, &Exterior, /*level=*/0, 0) ==
+        SUCCESS);
+  CHECK(enzo::mctp::FinalizeLevelMCTracers(LevelArray, /*level=*/0) == SUCCESS);
+  // 20 reflecting tracers must remain at left boundary cell; 30 outflow tracers must escape!
+  CHECK(store.global_tracer_count(LevelArray) == 20);
+  if (MyProcessorNumber == 0) {
+    CHECK(store.escaped_count() == 30);
+    CHECK(store.local_tracer_count() == 20);
+  }
+
+  clear_level_array(LevelArray);
+  store.clear();
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -963,6 +1131,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   run_periodic_poisson_flow_case(HD_RK);
   test_amr_prolongation_and_derefinement();
   test_amr_subcycled_advection_and_thermo_history();
+  test_mass_weighted_seeding_bcs_restart_and_flux_flags();
 
   if (MyProcessorNumber == 0) {
     enzo::print("test_monte_carlo_tracers: ALL TESTS PASSED (ranks={})\n", NumberOfProcessors);

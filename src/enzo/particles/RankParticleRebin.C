@@ -421,6 +421,8 @@ inline int classify_single_particle_kernel(
   return static_cast<int>(stayed);
 }
 
+ENZO_END_DECLARE_TARGET
+
 template <typename T>
 void permute_local_channel_device(T *d_tmp, const T *d_src_base, const int *d_perm_dst,
                                   int n_old) noexcept {
@@ -487,8 +489,6 @@ void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real 
     }
   }
 }
-
-ENZO_END_DECLARE_TARGET
 
 // Stable 3-pass 10-bit counting radix sort on 30-bit Morton keys for a single grid's slice.
 // Preserves exact Stage-A arrival order among particles within the same Morton cell.

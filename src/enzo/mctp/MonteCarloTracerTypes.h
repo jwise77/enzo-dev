@@ -76,8 +76,8 @@ struct MonteCarloTracerParameters {
 
   constexpr int effective_num_attributes() const noexcept {
     const int hist_n = history_num_attributes();
-    const int req_n = (NumAttributes >= 0) ? ((NumAttributes > hist_n) ? NumAttributes : hist_n)
-                                           : hist_n;
+    const int req_n =
+        (NumAttributes >= 0) ? ((NumAttributes > hist_n) ? NumAttributes : hist_n) : hist_n;
     return (req_n < 0) ? 0 : ((req_n > kMaxMCTracerAttrs) ? kMaxMCTracerAttrs : req_n);
   }
 };
@@ -138,8 +138,8 @@ inline std::uint64_t mctp_hash_counter(std::uint64_t seed, PINT uid, int cycle, 
   return h;
 }
 
-inline Real mctp_uniform01(std::uint64_t seed, PINT uid, int cycle, int level,
-                           std::uint32_t stream, std::uint32_t draw = 0u) noexcept {
+inline Real mctp_uniform01(std::uint64_t seed, PINT uid, int cycle, int level, std::uint32_t stream,
+                           std::uint32_t draw = 0u) noexcept {
   const std::uint64_t bits = mctp_hash_counter(seed, uid, cycle, level, stream, draw);
   if constexpr (sizeof(Real) == 8) {
     constexpr double kInv2Pow53 = 1.0 / 9007199254740992.0;

@@ -182,9 +182,9 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
   Coord left[3], dx[3];
   extract_grid_box(g, grank, dims, start, end, active, left, dx);
 
-  const std::size_t active_size =
-      static_cast<std::size_t>(active[0]) * static_cast<std::size_t>(active[1]) *
-      static_cast<std::size_t>(active[2]);
+  const std::size_t active_size = static_cast<std::size_t>(active[0]) *
+                                  static_cast<std::size_t>(active[1]) *
+                                  static_cast<std::size_t>(active[2]);
   std::vector<Real> per_cell(active_size, static_cast<Real>(0));
 
   const GridMCTracerBucket *b = find_bucket(g);
@@ -312,15 +312,15 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
 #endif
 }
 
-int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g,
-                                      [[maybe_unused]] int disk_grid_id,
+int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]] int disk_grid_id,
                                       [[maybe_unused]] std::int64_t group_id_i64,
                                       [[maybe_unused]] const char *procfilename,
                                       [[maybe_unused]] bool read_data) {
 #ifdef USE_HDF4
   return SUCCESS;
 #else
-  if (!is_active() || !read_data || g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+  if (!is_active() || !read_data || g == nullptr ||
+      g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
   }
 
@@ -420,11 +420,10 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g,
   int dims[3], start[3], end[3], active[3];
   Coord left[3], dx[3];
   extract_grid_box(g, grank, dims, start, end, active, left, dx);
-  const int approx_lvl =
-      (TopGridDx[0] > Coord(0) && dx[0] > Coord(0) && RefineBy > 1)
-          ? enzo::nint<int>(std::log(static_cast<double>(TopGridDx[0] / dx[0])) /
-                            std::log(static_cast<double>(RefineBy)))
-          : 0;
+  const int approx_lvl = (TopGridDx[0] > Coord(0) && dx[0] > Coord(0) && RefineBy > 1)
+                             ? enzo::nint<int>(std::log(static_cast<double>(TopGridDx[0] / dx[0])) /
+                                               std::log(static_cast<double>(RefineBy)))
+                             : 0;
 
   b.reserve(n_tr, na);
   for (std::size_t i = 0; i < n_tr; ++i) {
@@ -521,15 +520,13 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
           pos_x.push_back(left[0] +
                           (static_cast<Coord>(ci - start[0]) + static_cast<Coord>(0.5)) * dx[0]);
           pos_y.push_back(
-              (grank >= 2)
-                  ? (left[1] +
-                     (static_cast<Coord>(cj - start[1]) + static_cast<Coord>(0.5)) * dx[1])
-                  : Coord(0));
+              (grank >= 2) ? (left[1] +
+                              (static_cast<Coord>(cj - start[1]) + static_cast<Coord>(0.5)) * dx[1])
+                           : Coord(0));
           pos_z.push_back(
-              (grank >= 3)
-                  ? (left[2] +
-                     (static_cast<Coord>(ck - start[2]) + static_cast<Coord>(0.5)) * dx[2])
-                  : Coord(0));
+              (grank >= 3) ? (left[2] +
+                              (static_cast<Coord>(ck - start[2]) + static_cast<Coord>(0.5)) * dx[2])
+                           : Coord(0));
         } else {
           pos_x.push_back(b->pos[0][idx]);
           pos_y.push_back(b->pos[1][idx]);

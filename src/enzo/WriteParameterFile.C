@@ -144,6 +144,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
     enzo::write_param(fptr, "MonteCarloTracerRecordHistory", MCTracerParams.RecordHistory);
     enzo::write_param(fptr, "NumberOfMonteCarloTracerParticleAttributes",
                       MCTracerParams.effective_num_attributes());
+    enzo::write_param(fptr, "MonteCarloTracerParticlesAddToRestart", FALSE);
     enzo::write_param(fptr, "MonteCarloTracerIOFormat", MCTracerParams.IOFormat);
     enzo::write_param(fptr, "NumberOfMonteCarloTracerParticlesPerSupernova",
                       MCTracerParams.TracersPerSupernova);

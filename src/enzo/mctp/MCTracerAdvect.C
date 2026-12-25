@@ -231,12 +231,14 @@ void build_coarse_fine_masks(const MCAdvectGridGeomPOD &gm, const Coord left[3],
   }
 }
 
-void advect_grid_tracers_single_source(
-    const MCAdvectGridGeomPOD &gm, GridMCTracerBucket &b, std::uint64_t seed, int cycle, int level,
-    const Real *h_old_dens, const Real *h_mf0, const Real *h_mf1, const Real *h_mf2,
-    const std::uint8_t *h_cf_mask, [[maybe_unused]] const Real *d_old_dens,
-    [[maybe_unused]] const Real *d_mf0, [[maybe_unused]] const Real *d_mf1,
-    [[maybe_unused]] const Real *d_mf2) {
+void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTracerBucket &b,
+                                       std::uint64_t seed, int cycle, int level,
+                                       const Real *h_old_dens, const Real *h_mf0, const Real *h_mf1,
+                                       const Real *h_mf2, const std::uint8_t *h_cf_mask,
+                                       [[maybe_unused]] const Real *d_old_dens,
+                                       [[maybe_unused]] const Real *d_mf0,
+                                       [[maybe_unused]] const Real *d_mf1,
+                                       [[maybe_unused]] const Real *d_mf2) {
   const std::size_t n = b.size();
   if (n == 0) {
     return;
@@ -283,9 +285,8 @@ void advect_grid_tracers_single_source(
       if ((d_fl[t] & (kMCFlagExchangedThisStep | kMCFlagStagedFromFiner)) != 0u) {
         continue;
       }
-      const MCAdvectJumpResult jr =
-          mctp_advect_cell_jump(gm, d_cells[t], d_uids[t], seed, cycle, level, d_old_dens, d_mf0,
-                                d_mf1, d_mf2, d_cf);
+      const MCAdvectJumpResult jr = mctp_advect_cell_jump(
+          gm, d_cells[t], d_uids[t], seed, cycle, level, d_old_dens, d_mf0, d_mf1, d_mf2, d_cf);
       if (jr.moved != 0u) {
         d_cells[t] = jr.new_cell;
         d_exch[t] += 1;
@@ -318,9 +319,8 @@ void advect_grid_tracers_single_source(
     if ((flgs[t] & (kMCFlagExchangedThisStep | kMCFlagStagedFromFiner)) != 0u) {
       continue;
     }
-    const MCAdvectJumpResult jr =
-        mctp_advect_cell_jump(gm, cells[t], uids[t], seed, cycle, level, h_old_dens, h_mf0, h_mf1,
-                              h_mf2, h_cf_mask);
+    const MCAdvectJumpResult jr = mctp_advect_cell_jump(gm, cells[t], uids[t], seed, cycle, level,
+                                                        h_old_dens, h_mf0, h_mf1, h_mf2, h_cf_mask);
     if (jr.moved != 0u) {
       cells[t] = jr.new_cell;
       exch_cnt[t] += 1;
@@ -343,8 +343,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
   const int max_aabb_lvl = std::min(MAX_DEPTH_OF_HIERARCHY - 1, level + 1);
   aabb.ensure_built(LevelArray, min_aabb_lvl, max_aabb_lvl);
 
-  const bool has_finer =
-      (level + 1 < MAX_DEPTH_OF_HIERARCHY && LevelArray[level + 1] != nullptr);
+  const bool has_finer = (level + 1 < MAX_DEPTH_OF_HIERARCHY && LevelArray[level + 1] != nullptr);
   const std::uint64_t seed64 = static_cast<std::uint64_t>(MCTracerParams.RandomSeed);
   const int num_attrs = store.num_attrs();
 
@@ -455,9 +454,8 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
         g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
         const Real *d_ob_slab = g->GetDeviceOldBaryonSlab();
         if (d_ob_slab != nullptr) {
-          d_old_dens =
-              d_ob_slab + static_cast<std::size_t>(DensNum) *
-                              static_cast<std::size_t>(g->GetOldBaryonFieldStride());
+          d_old_dens = d_ob_slab + static_cast<std::size_t>(DensNum) *
+                                       static_cast<std::size_t>(g->GetOldBaryonFieldStride());
           for (int d = 0; d < gm.rank && d < 3; ++d) {
             d_mf[d] = store.require_grid_mass_flux_on_device(g, d);
           }
@@ -478,10 +476,9 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
         const int c = bucket.cell_idx[idx];
         int ci = 0, cj = 0, ck = 0;
         unpack_ijk(gm, c, ci, cj, ck);
-        const bool in_active =
-            (ci >= gm.start[0] && ci <= gm.end[0]) &&
-            (gm.rank < 2 || (cj >= gm.start[1] && cj <= gm.end[1])) &&
-            (gm.rank < 3 || (ck >= gm.start[2] && ck <= gm.end[2]));
+        const bool in_active = (ci >= gm.start[0] && ci <= gm.end[0]) &&
+                               (gm.rank < 2 || (cj >= gm.start[1] && cj <= gm.end[1])) &&
+                               (gm.rank < 3 || (ck >= gm.start[2] && ck <= gm.end[2]));
         if (in_active) {
           Coord cpos[3];
           cell_center(gm, g_left, g_dx, ci, cj, ck, cpos);
@@ -773,7 +770,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
         }
         grid *cg = parent_level_grids[static_cast<std::size_t>(cg_ord)];
         GridMCTracerBucket *cb = store.find_bucket(cg);
-        if (cb != nullptr && !cb->empty() && !cb->coarse_remaining_mass.empty()) {
+        if (cb != nullptr && !cb->coarse_remaining_mass.empty()) {
           // Map unique coarse cells requested on `cg` to compact group IDs.
           struct CellReqGroup {
             int coarse_cell;
@@ -793,10 +790,10 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
               dm_sum += inflow_req_local[c_end].delta_mass;
               ++c_end;
             }
-            const Real rem_m = (cc >= 0 && static_cast<std::size_t>(cc) <
-                                               cb->coarse_remaining_mass.size())
-                                   ? cb->coarse_remaining_mass[static_cast<std::size_t>(cc)]
-                                   : static_cast<Real>(0);
+            const Real rem_m =
+                (cc >= 0 && static_cast<std::size_t>(cc) < cb->coarse_remaining_mass.size())
+                    ? cb->coarse_remaining_mass[static_cast<std::size_t>(cc)]
+                    : static_cast<Real>(0);
             if (rem_m > static_cast<Real>(0) && dm_sum > static_cast<Real>(0)) {
               CellReqGroup grp{};
               grp.coarse_cell = cc;
@@ -812,7 +809,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
             c_beg = c_end;
           }
 
-          if (!groups.empty()) {
+          if (!groups.empty() && !cb->empty()) {
             std::size_t tidx = 0;
             while (tidx < cb->size()) {
               if (cb->carrier_type[tidx] !=
@@ -827,8 +824,8 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
                 continue;
               }
               const CellReqGroup &grp = groups[it->second];
-              const Real u = mctp_uniform01(seed64, cb->unique_id[tidx], cycle, level,
-                                            kMCStreamCoarseInflow);
+              const Real u =
+                  mctp_uniform01(seed64, cb->unique_id[tidx], cycle, level, kMCStreamCoarseInflow);
               const Real thresh = u * grp.denom;
               if (thresh >= grp.sum_dm) {
                 ++tidx;

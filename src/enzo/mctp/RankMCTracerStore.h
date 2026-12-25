@@ -52,8 +52,8 @@ struct GridMCTracerBucket {
   Real *d_mass_flux[3] = {nullptr, nullptr, nullptr};
   std::size_t flux_slab_bytes = 0;
   int flux_grid_size = 0;
-  bool flux_device_valid = false;
-  bool flux_host_valid = false;
+  bool flux_device_valid[3] = {false, false, false};
+  bool flux_host_valid[3] = {false, false, false};
 
   // Active during recursive EvolveLevel(level + 1) subcycling: tracks remaining coarse cell mass.
   std::vector<Real> coarse_remaining_mass;

@@ -933,8 +933,21 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
          static_cast<std::size_t>(fc_pad[1])) *
             static_cast<std::size_t>(gd.dims[0]) +
         static_cast<std::size_t>(fc_pad[0]);
-    const Real dtdx_f = static_cast<Real>(gd.dt / (gd.a * gd.cell_width[axis]));
-    const Real dmf = sp.flux_coef * dtdx_f * df_all[eq.iD];
+    Real f_scale = Real(0.0);
+    if (f_idx < gd.active[axis]) {
+      Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+      FLOAT sd = FLOAT(0.0);
+      compute_axis_geo_factors(gd, sp, axis, fc_pad[0], fc_pad[1], gl, gr, sd, sr);
+      f_scale = eq.is_mhd ? static_cast<Real>(gl * sd) : (gl * sr);
+    } else {
+      int lc_pad[3] = {fc_pad[0], fc_pad[1], fc_pad[2]};
+      lc_pad[axis] = gd.end[axis];
+      Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+      FLOAT sd = FLOAT(0.0);
+      compute_axis_geo_factors(gd, sp, axis, lc_pad[0], lc_pad[1], gl, gr, sd, sr);
+      f_scale = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
+    }
+    const Real dmf = sp.flux_coef * f_scale * df_all[eq.iD];
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif

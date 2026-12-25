@@ -41,10 +41,11 @@ struct MCAdvectJumpResult {
 // initially in active cell `c`.
 // `cf_face_mask[c]` bit (2*d + side) == 1 marks a coarse-fine face touching level + 1,
 // which is skipped during the coarse-coarse pass and handled during fine subcycles.
-inline MCAdvectJumpResult mctp_advect_cell_jump(
-    const MCAdvectGridGeomPOD &gm, int c, PINT uid, std::uint64_t seed, int cycle, int level,
-    const Real *old_dens, const Real *mf_x, const Real *mf_y, const Real *mf_z,
-    const std::uint8_t *cf_face_mask) noexcept {
+inline MCAdvectJumpResult mctp_advect_cell_jump(const MCAdvectGridGeomPOD &gm, int c, PINT uid,
+                                                std::uint64_t seed, int cycle, int level,
+                                                const Real *old_dens, const Real *mf_x,
+                                                const Real *mf_y, const Real *mf_z,
+                                                const std::uint8_t *cf_face_mask) noexcept {
   MCAdvectJumpResult out{c, 0u};
   if (c < 0 || c >= gm.total_size || old_dens == nullptr) {
     return out;

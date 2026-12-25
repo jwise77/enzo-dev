@@ -361,11 +361,11 @@ void GridMCTracerBucket::release_flux_slabs() noexcept {
       enzo::device_pool::free_device_slab(d_mass_flux[d], flux_slab_bytes);
       d_mass_flux[d] = nullptr;
     }
+    flux_device_valid[d] = false;
+    flux_host_valid[d] = false;
   }
   flux_slab_bytes = 0;
   flux_grid_size = 0;
-  flux_device_valid = false;
-  flux_host_valid = false;
 }
 
 RankMCTracerStore &RankMCTracerStore::instance() noexcept {
@@ -525,11 +525,11 @@ Real *RankMCTracerStore::prepare_grid_mass_flux_host(grid *g, int dir, bool zero
   }
   if (zero_init) {
     enzo::device_pool::zero_host_slab_numa(b.h_mass_flux[dir], static_cast<std::size_t>(gsz));
-  } else if (!b.flux_host_valid && b.flux_device_valid && b.d_mass_flux[dir] != nullptr) {
+  } else if (!b.flux_host_valid[dir] && b.flux_device_valid[dir] && b.d_mass_flux[dir] != nullptr) {
     enzo::device_pool::memcpy_d2h(b.h_mass_flux[dir], b.d_mass_flux[dir], b.flux_slab_bytes);
   }
-  b.flux_host_valid = true;
-  b.flux_device_valid = false;
+  b.flux_host_valid[dir] = true;
+  b.flux_device_valid[dir] = false;
   return b.h_mass_flux[dir];
 }
 
@@ -558,12 +558,12 @@ Real *RankMCTracerStore::prepare_grid_mass_flux_device(grid *g, int dir, bool ze
   }
   if (zero_init && b.d_mass_flux[dir] != nullptr) {
     enzo::device_pool::zero_device_slab(b.d_mass_flux[dir], need_bytes);
-  } else if (!zero_init && !b.flux_device_valid && b.flux_host_valid &&
+  } else if (!zero_init && !b.flux_device_valid[dir] && b.flux_host_valid[dir] &&
              b.h_mass_flux[dir] != nullptr && b.d_mass_flux[dir] != nullptr) {
     enzo::device_pool::memcpy_h2d(b.d_mass_flux[dir], b.h_mass_flux[dir], b.flux_slab_bytes);
   }
-  b.flux_device_valid = true;
-  b.flux_host_valid = false;
+  b.flux_device_valid[dir] = true;
+  b.flux_host_valid[dir] = false;
   return b.d_mass_flux[dir];
 }
 
@@ -575,10 +575,10 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_host(grid *g, int dir) 
   if (b == nullptr || b->flux_grid_size <= 0) {
     return nullptr;
   }
-  if (b->flux_host_valid && b->h_mass_flux[dir] != nullptr) {
+  if (b->flux_host_valid[dir] && b->h_mass_flux[dir] != nullptr) {
     return b->h_mass_flux[dir];
   }
-  if (b->flux_device_valid && b->d_mass_flux[dir] != nullptr) {
+  if (b->flux_device_valid[dir] && b->d_mass_flux[dir] != nullptr) {
     if (b->h_mass_flux[dir] == nullptr) {
       b->h_mass_flux[dir] =
           static_cast<Real *>(enzo::device_pool::alloc_host_slab(b->flux_slab_bytes));
@@ -586,9 +586,7 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_host(grid *g, int dir) 
     enzo::device_pool::memcpy_d2h(b->h_mass_flux[dir], b->d_mass_flux[dir],
                                   static_cast<std::size_t>(b->flux_grid_size) * sizeof(Real),
                                   /*level=*/0, enzo::target::FieldGroupIndex::kFluxes);
-    if (dir == rank_ndim_ - 1) {
-      b->flux_host_valid = true;
-    }
+    b->flux_host_valid[dir] = true;
     return b->h_mass_flux[dir];
   }
   return b->h_mass_flux[dir];
@@ -605,10 +603,10 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_device(grid *g, int dir
   if (b == nullptr || b->flux_grid_size <= 0) {
     return nullptr;
   }
-  if (b->flux_device_valid && b->d_mass_flux[dir] != nullptr) {
+  if (b->flux_device_valid[dir] && b->d_mass_flux[dir] != nullptr) {
     return b->d_mass_flux[dir];
   }
-  if (b->flux_host_valid && b->h_mass_flux[dir] != nullptr) {
+  if (b->flux_host_valid[dir] && b->h_mass_flux[dir] != nullptr) {
     if (b->d_mass_flux[dir] == nullptr) {
       b->d_mass_flux[dir] =
           static_cast<Real *>(enzo::device_pool::alloc_device_slab(b->flux_slab_bytes));
@@ -616,9 +614,7 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_device(grid *g, int dir
     enzo::device_pool::memcpy_h2d(b->d_mass_flux[dir], b->h_mass_flux[dir],
                                   static_cast<std::size_t>(b->flux_grid_size) * sizeof(Real),
                                   /*level=*/0, enzo::target::FieldGroupIndex::kFluxes);
-    if (dir == rank_ndim_ - 1) {
-      b->flux_device_valid = true;
-    }
+    b->flux_device_valid[dir] = true;
     return b->d_mass_flux[dir];
   }
   return b->d_mass_flux[dir];
@@ -626,15 +622,19 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_device(grid *g, int dir
 
 void RankMCTracerStore::mark_grid_mass_flux_host_dirty(grid *g) noexcept {
   if (GridMCTracerBucket *b = find_bucket(g)) {
-    b->flux_host_valid = true;
-    b->flux_device_valid = false;
+    for (int d = 0; d < 3; ++d) {
+      b->flux_host_valid[d] = (b->h_mass_flux[d] != nullptr);
+      b->flux_device_valid[d] = false;
+    }
   }
 }
 
 void RankMCTracerStore::mark_grid_mass_flux_device_dirty(grid *g) noexcept {
   if (GridMCTracerBucket *b = find_bucket(g)) {
-    b->flux_device_valid = true;
-    b->flux_host_valid = false;
+    for (int d = 0; d < 3; ++d) {
+      b->flux_device_valid[d] = (b->d_mass_flux[d] != nullptr);
+      b->flux_host_valid[d] = false;
+    }
   }
 }
 
@@ -645,6 +645,7 @@ void RankMCTracerStore::release_grid_mass_flux(grid *g) noexcept {
 }
 
 PINT RankMCTracerStore::local_tracer_count() const noexcept {
+  std::lock_guard<std::mutex> lk(buckets_mtx_);
   PINT tot = 0;
   for (const auto &kv : buckets_) {
     tot += static_cast<PINT>(kv.second.size());
@@ -718,8 +719,8 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
   }
   initialize(MetaData.TopGridRank, MCTracerParams.effective_num_attributes());
 
-  const bool mass_mode =
-      (MCTracerParams.TargetPacketMass > static_cast<Real>(0) || MCTracerParams.TargetTotalCount > 0);
+  const bool mass_mode = (MCTracerParams.TargetPacketMass > static_cast<Real>(0) ||
+                          MCTracerParams.TargetTotalCount > 0);
   if (!mass_mode && MCTracerParams.ParticlesPerCell <= 0) {
     return sync_remote_grid_counts(LevelArray, 0);
   }
@@ -886,8 +887,8 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
               tr_mass = static_cast<Real>(packet_mass);
             } else {
               n_create = MCTracerParams.ParticlesPerCell;
-              tr_mass =
-                  static_cast<Real>(cell_mass / static_cast<double>(MCTracerParams.ParticlesPerCell));
+              tr_mass = static_cast<Real>(cell_mass /
+                                          static_cast<double>(MCTracerParams.ParticlesPerCell));
             }
             if (n_create > 0) {
               PendingSeedCell sc{};
@@ -1325,11 +1326,10 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
         if (b->old_level[idx] != static_cast<std::int16_t>(lvl)) {
           b->old_level[idx] = static_cast<std::int16_t>(lvl);
           if (b->carrier_type[idx] == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+            const Coord qpos[3] = {b->pos[0][idx], b->pos[1][idx], b->pos[2][idx]};
             const int cidx = (b->cell_idx[idx] >= 0 && b->cell_idx[idx] < gm.total_size)
                                  ? b->cell_idx[idx]
-                                 : resolve_active_cell_from_pos(gm, b->pos[0][idx] >= Coord(-1e30)
-                                                                        ? &b->pos[0][idx]
-                                                                        : gm.left);
+                                 : resolve_active_cell_from_pos(gm, qpos);
             b->cell_idx[idx] = cidx;
             int fi = 0, fj = 0, fk = 0;
             unpack_linear_cell(gm, cidx, fi, fj, fk);
@@ -1559,8 +1559,8 @@ int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberO
 
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
-        peer_sends, enzo::mpi::Tag::kSendMCTracers, MPI_COMM_WORLD, arrived);
+    enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(peer_sends, enzo::mpi::Tag::kSendMCTracers,
+                                                         MPI_COMM_WORLD, arrived);
   }
 #endif
 
