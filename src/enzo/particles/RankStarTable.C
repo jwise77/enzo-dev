@@ -33,6 +33,7 @@
 #include "Star.h"
 #include "StarTypeDescriptors.h"
 #include "EnzoLevelPipeline.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "phys_constants.h"
@@ -449,10 +450,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
         const int ncand = static_cast<int>(cand_local_idx.size());
         std::vector<int> cand_slots(static_cast<std::size_t>(ncand));
         for (int c = 0; c < ncand; ++c) {
-          cand_slots[static_cast<std::size_t>(c)] = slice_b + cand_local_idx[static_cast<std::size_t>(c)];
+          cand_slots[static_cast<std::size_t>(c)] =
+              slice_b + cand_local_idx[static_cast<std::size_t>(c)];
         }
-        std::vector<RankParticleStore::SpecialStarStatePOD> states(
-            static_cast<std::size_t>(ncand));
+        std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(ncand));
         store.read_special_star_states_batch(cand_slots.data(), ncand, states.data());
         int added = 0;
         for (int c = 0; c < ncand; ++c) {
@@ -832,11 +833,10 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
       }
       rec.grid_id = cg->GetGridID();
       if (rec.type != 0 && rec.type != kDeletedParticleType) {
-        const bool need_sync =
-            (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
-            (cur_lvl_epoch[rec.level] == 0u) ||
-            (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
-            (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+        const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
+                               (cur_lvl_epoch[rec.level] == 0u) ||
+                               (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                               (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
         if (!need_sync) {
           continue;
         }
@@ -861,7 +861,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         if (!st.valid) {
           continue;
         }
-        StarRecordPOD &rec = records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
+        StarRecordPOD &rec =
+            records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
         grid *cg = local_grid(rec.local_grid_idx);
         for (int d = 0; d < 3; ++d) {
           rec.pos[d] = st.pos[d];
@@ -1160,6 +1161,26 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
 #endif
   if (global_any == 0) {
     return SUCCESS;
+  }
+
+  if (enzo::mctp::IsBaryonCycleActive() && LevelArray != nullptr) {
+    std::vector<enzo::mctp::CarrierLifecycleEvent> mctp_events;
+    mctp_events.reserve(local_removals.size());
+    Coord evt_time = Coord(0);
+    for (const StarRemovalAction &act : local_removals) {
+      evt_time = act.death_time;
+      if (act.merged_into_id >= 0 || act.delete_backing_particle) {
+        enzo::mctp::CarrierLifecycleEvent ev{};
+        ev.carrier_type = enzo::mctp::MCTracerCarrierType::kStarParticle;
+        ev.carrier_id = act.id;
+        ev.merged_into_id = act.merged_into_id;
+        ev.force_release_to_gas = (act.merged_into_id < 0 && act.delete_backing_particle);
+        mctp_events.push_back(ev);
+      }
+    }
+    if (enzo::mctp::HandleCarrierRemovalsAndMergers(LevelArray, mctp_events, evt_time) == FAIL) {
+      return FAIL;
+    }
   }
 
   auto &store = RankParticleStore::instance();

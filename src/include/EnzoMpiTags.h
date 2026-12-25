@@ -74,6 +74,8 @@ enum : int {
   kShareMCTracersNbx,
   kMCTracerCoarseInflowReqNbx,
   kMCTracerCoarseInflowRepNbx,
+  kMCTracerSinkCaptureNbx,
+  kMCTracerCarrierMigrateNbx,
   kSendMCTracers,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,

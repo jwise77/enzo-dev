@@ -32,6 +32,7 @@
 #include "StarParticleData.h"
 #include "Star.h"
 #include "CommunicationUtilities.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
@@ -211,6 +212,22 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   }
 #endif
   if (glb_any != 0) {
+    if (enzo::mctp::IsBaryonCycleActive()) {
+      std::vector<enzo::mctp::CarrierLifecycleEvent> mctp_mergers;
+      mctp_mergers.reserve(losers.size());
+      for (const auto &l : losers) {
+        enzo::mctp::CarrierLifecycleEvent ev{};
+        ev.carrier_type = enzo::mctp::MCTracerCarrierType::kStarParticle;
+        ev.carrier_id = l.loser_id;
+        ev.merged_into_id = l.winner_id;
+        ev.force_release_to_gas = false;
+        mctp_mergers.push_back(ev);
+      }
+      if (enzo::mctp::HandleCarrierRemovalsAndMergers(LevelArray, mctp_mergers, TimeNow) == FAIL) {
+        return FAIL;
+      }
+    }
+
     std::int64_t glb_del[3] = {loc_del[0], loc_del[1], loc_del[2]};
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
@@ -282,13 +299,19 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
   if (LoadBalancing == 5) {
-    enzo::lb::RecordSubcycleStarBarrierSec(level,
-                                           std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
+    enzo::lb::RecordSubcycleStarBarrierSec(level, std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
   }
 
   if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
       NextParticleID != prev_next_id) {
     enzo::stars::InvalidateStarCache();
+  }
+
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    const int cyc = LevelCycleCount[std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::FlushPendingLevelStarEvents(LevelArray, level, cyc) == FAIL) {
+      return FAIL;
+    }
   }
 
   /* Refresh kinematics of existing local active stars and enroll any stars born during

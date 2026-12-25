@@ -17,6 +17,7 @@
 #include <cstring>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "ErrorExceptions.h"
@@ -39,6 +40,8 @@
 #include "StarParticleData.h"
 #include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
+#include "mctp/MCTracerBaryonCycle.h"
+#include "mctp/RankMCTracerStore.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/HierarchyAABBIndex.h"
@@ -1417,6 +1420,8 @@ struct SinkClaimWirePOD {
   std::uint8_t skip_under_subgrid_for_accounting;
   std::uint8_t profile;
   std::uint8_t kinematics;
+  std::uint8_t is_active_particle;
+  std::uint8_t pad_u8[3];
 };
 
 struct SinkReplyWirePOD {
@@ -1489,6 +1494,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     wire.skip_under_subgrid_for_accounting = req.skip_under_subgrid_for_accounting ? 1U : 0U;
     wire.profile = static_cast<std::uint8_t>(req.profile);
     wire.kinematics = static_cast<std::uint8_t>(req.kinematics);
+    wire.is_active_particle = req.is_active_particle;
 
     bool hits_local = false;
     remote_ranks.clear();
@@ -1533,6 +1539,9 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 
   std::map<int, std::vector<SinkReplyWirePOD>> peer_replies;
   std::vector<SinkReplyWirePOD> arrived_replies;
+  std::vector<enzo::mctp::DistributedCellSinkEvent> all_mctp_cells;
+  std::vector<enzo::mctp::DistributedCellClaimSlice> all_mctp_slices;
+  const bool track_mctp = enzo::mctp::IsBaryonCycleActive();
 
   if (!all_claims.empty() && max_pop >= 0) {
     int min_c_lvl = MAX_DEPTH_OF_HIERARCHY;
@@ -1591,6 +1600,10 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     const int nwork = static_cast<int>(work_items.size());
     std::vector<std::vector<std::pair<int, SinkReplyWirePOD>>> per_work_replies(
         static_cast<std::size_t>(nwork));
+    std::vector<std::vector<enzo::mctp::DistributedCellSinkEvent>> per_work_mctp_cells(
+        static_cast<std::size_t>(track_mctp ? nwork : 0));
+    std::vector<std::vector<enzo::mctp::DistributedCellClaimSlice>> per_work_mctp_slices(
+        static_cast<std::size_t>(track_mctp ? nwork : 0));
     enzo_omp::ParallelExceptionGuard sink_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (nwork >= 2 && enzo_omp::max_threads() > 1 && \
@@ -1713,6 +1726,20 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 
         Real *const *bf = g->AccessBaryonFieldArray();
         const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
+        std::unordered_set<int> mctp_gas_cells;
+        if (track_mctp) {
+          const auto *mb = enzo::mctp::RankMCTracerStore::instance().find_bucket(g);
+          if (mb != nullptr && !mb->empty()) {
+            const std::size_t mn = mb->size();
+            for (std::size_t ti = 0; ti < mn; ++ti) {
+              if (mb->carrier_type[ti] ==
+                      static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell) &&
+                  mb->cell_idx[ti] >= 0) {
+                mctp_gas_cells.insert(mb->cell_idx[ti]);
+              }
+            }
+          }
+        }
         std::vector<double> cell_req_drho(static_cast<std::size_t>(nclaims), 0.0);
         std::vector<int> active_lc;
         std::vector<double> active_r2;
@@ -1803,6 +1830,15 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
               };
 
               if (overlap_mode == 1) {
+                const bool record_cell_mctp = track_mctp && is_active_cell && !is_under_subgrid &&
+                                              (mctp_gas_cells.find(index) != mctp_gas_cells.end());
+                const Real cell_rho_before = bf[dens_num][index];
+                auto *my_mc_cells =
+                    record_cell_mctp ? &per_work_mctp_cells[static_cast<std::size_t>(wi)] : nullptr;
+                auto *my_mc_slices = record_cell_mctp
+                                         ? &per_work_mctp_slices[static_cast<std::size_t>(wi)]
+                                         : nullptr;
+                const std::size_t mc_begin = record_cell_mctp ? my_mc_slices->size() : 0u;
                 // Sequential ascending-PINT replay (legacy parity mode).
                 for (std::size_t ai = 0; ai < active_lc.size(); ++ai) {
                   const int lc = active_lc[ai];
@@ -1817,6 +1853,17 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                   const double req_drho = compute_claim_req_drho(c, lc, active_r2[ai], rho_old);
                   const bool clamped = (req_drho > avail);
                   const double act_drho = std::max(0.0, std::min(req_drho, avail));
+                  if (record_cell_mctp && act_drho > 0.0) {
+                    enzo::mctp::DistributedCellClaimSlice sl{};
+                    sl.sink_id = c.sink_id;
+                    sl.home_rank = c.home_rank;
+                    sl.is_active_particle = c.is_active_particle;
+                    for (int d = 0; d < 3; ++d) {
+                      sl.sink_pos[d] = c.pos[d];
+                    }
+                    sl.drained_drho = static_cast<Real>(act_drho);
+                    my_mc_slices->push_back(sl);
+                  }
                   const Real rho_new = static_cast<Real>(std::max(
                       static_cast<double>(c.rho_floor), static_cast<double>(rho_old) - act_drho));
                   const double inc = static_cast<double>(rho_new) / static_cast<double>(rho_old);
@@ -1883,6 +1930,16 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                     }
                     rep.cells_modified += 1;
                   }
+                }
+                if (record_cell_mctp && my_mc_slices->size() > mc_begin) {
+                  enzo::mctp::DistributedCellSinkEvent cev{};
+                  cev.grid_ptr = g;
+                  cev.level = w.level;
+                  cev.cell_idx = index;
+                  cev.rho_pre = cell_rho_before;
+                  cev.claim_begin = mc_begin;
+                  cev.claim_end = my_mc_slices->size();
+                  my_mc_cells->push_back(cev);
                 }
                 continue;
               }
@@ -1966,12 +2023,31 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                 }
               }
 
+              const bool record_cell_mctp = track_mctp && is_active_cell && !is_under_subgrid &&
+                                            (mctp_gas_cells.find(index) != mctp_gas_cells.end());
+              auto *my_mc_cells =
+                  record_cell_mctp ? &per_work_mctp_cells[static_cast<std::size_t>(wi)] : nullptr;
+              auto *my_mc_slices =
+                  record_cell_mctp ? &per_work_mctp_slices[static_cast<std::size_t>(wi)] : nullptr;
+              const std::size_t mc_begin = record_cell_mctp ? my_mc_slices->size() : 0u;
+
               for (int lc : active_lc) {
                 const auto &c = all_claims[static_cast<std::size_t>(
                     w.claim_indices[static_cast<std::size_t>(lc)])];
                 auto &rep = local_claim_acc[static_cast<std::size_t>(lc)];
                 const double req_d = cell_req_drho[static_cast<std::size_t>(lc)];
                 const double act_d = w_c * req_d;
+                if (record_cell_mctp && act_d > 0.0) {
+                  enzo::mctp::DistributedCellClaimSlice sl{};
+                  sl.sink_id = c.sink_id;
+                  sl.home_rank = c.home_rank;
+                  sl.is_active_particle = c.is_active_particle;
+                  for (int d = 0; d < 3; ++d) {
+                    sl.sink_pos[d] = c.pos[d];
+                  }
+                  sl.drained_drho = static_cast<Real>(act_d);
+                  my_mc_slices->push_back(sl);
+                }
                 if (clamped || (static_cast<SinkDrainProfile>(c.profile) ==
                                     SinkDrainProfile::kFractionalOfCellMass &&
                                 eff_frac[static_cast<std::size_t>(lc)] >
@@ -1990,6 +2066,16 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                   rep.drained_metal_msun += dm_msun * z_frac;
                   rep.cells_modified += 1;
                 }
+              }
+              if (record_cell_mctp && my_mc_slices->size() > mc_begin) {
+                enzo::mctp::DistributedCellSinkEvent cev{};
+                cev.grid_ptr = g;
+                cev.level = w.level;
+                cev.cell_idx = index;
+                cev.rho_pre = rho_old;
+                cev.claim_begin = mc_begin;
+                cev.claim_end = my_mc_slices->size();
+                my_mc_cells->push_back(cev);
               }
             }
           }
@@ -2016,6 +2102,22 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
           arrived_replies.push_back(pr.second);
         } else {
           peer_replies[pr.first].push_back(pr.second);
+        }
+      }
+    }
+    if (track_mctp) {
+      for (int wi = 0; wi < nwork; ++wi) {
+        const auto &wc = per_work_mctp_cells[static_cast<std::size_t>(wi)];
+        const auto &ws = per_work_mctp_slices[static_cast<std::size_t>(wi)];
+        if (wc.empty()) {
+          continue;
+        }
+        const std::size_t base_off = all_mctp_slices.size();
+        all_mctp_slices.insert(all_mctp_slices.end(), ws.begin(), ws.end());
+        for (enzo::mctp::DistributedCellSinkEvent ev : wc) {
+          ev.claim_begin += base_off;
+          ev.claim_end += base_off;
+          all_mctp_cells.push_back(ev);
         }
       }
     }
@@ -2055,6 +2157,14 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     dst.cells_modified += rep.cells_modified;
     if (rep.any_clamped != 0) {
       dst.any_cell_clamped = true;
+    }
+  }
+
+  if (track_mctp) {
+    const int cyc = LevelCycleCount[std::clamp(call_level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::ExecuteDistributedSinkCaptures(LevelArray, call_level, all_mctp_cells,
+                                                   all_mctp_slices, cyc) == FAIL) {
+      return FAIL;
     }
   }
 
@@ -2135,6 +2245,186 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         peer_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, rank_proxies);
   }
 #endif
+
+  // Capture gas Monte Carlo tracers on active leaf cells drained by kFormation spheres BEFORE
+  // LaunchSourceSubBricks* overwrites f_dens (executed collectively across all MPI ranks).
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    std::vector<enzo::mctp::DistributedCellSinkEvent> form_cells;
+    std::vector<enzo::mctp::DistributedCellClaimSlice> form_slices;
+    std::vector<const SphereSourceProxyPOD *> form_proxies;
+    for (const auto &prx : rank_proxies) {
+      if (static_cast<DistributedSourceMode>(prx.mode) == DistributedSourceMode::kFormation &&
+          prx.source_id >= 0 && prx.radius > static_cast<Real>(0)) {
+        form_proxies.push_back(&prx);
+      }
+    }
+    if (!form_proxies.empty() && max_pop >= 0) {
+      std::sort(form_proxies.begin(), form_proxies.end(),
+                [](const SphereSourceProxyPOD *a, const SphereSourceProxyPOD *b) {
+                  return a->source_id < b->source_id;
+                });
+      std::vector<LevelHierarchyEntry *> under_entries;
+      int f_min = MAX_DEPTH_OF_HIERARCHY;
+      int f_max = -1;
+      for (const auto *prx : form_proxies) {
+        f_min = std::min<int>(f_min, prx->min_level);
+        f_max = std::max<int>(f_max, prx->max_level);
+      }
+      f_min = std::max(0, f_min);
+      f_max = std::min(max_pop, f_max);
+
+      for (int l = f_min; l <= f_max; ++l) {
+        for (LevelHierarchyEntry *lhe = LevelArray[l]; lhe != nullptr;
+             lhe = lhe->NextGridThisLevel) {
+          if (lhe->GridData != nullptr &&
+              lhe->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            const auto *mb = enzo::mctp::RankMCTracerStore::instance().find_bucket(lhe->GridData);
+            if (mb != nullptr && !mb->empty()) {
+              under_entries.push_back(lhe);
+            }
+          }
+        }
+      }
+      ScopedUnderSubgridFields under_guard;
+      under_guard.populate_for_local_grids(under_entries);
+
+      for (int l = f_min; l <= f_max; ++l) {
+        const auto &lvl_leaves = aabb.level_leaves(l);
+        for (std::size_t li = 0; li < lvl_leaves.size(); ++li) {
+          const auto &lf = lvl_leaves[li];
+          grid *g = lf.grid_ptr;
+          if (g == nullptr || lf.owner_proc != MyProcessorNumber) {
+            continue;
+          }
+          const auto *mb = enzo::mctp::RankMCTracerStore::instance().find_bucket(g);
+          if (mb == nullptr || mb->empty()) {
+            continue;
+          }
+          std::vector<const SphereSourceProxyPOD *> hit_prx;
+          for (const auto *prx : form_proxies) {
+            if (l >= prx->min_level && l <= prx->max_level &&
+                prx->radius >= static_cast<Real>(lf.dx[0])) {
+              bool box_ok = true;
+              for (int d = 0; d < ndim; ++d) {
+                int slo = 0, shi = -1;
+                if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d],
+                                            lf.dims[d], prx->pos[d],
+                                            static_cast<Coord>(prx->radius), DomainLeftEdge[d],
+                                            DomainRightEdge[d], dom_w[d], per[d] != 0U, slo, shi)) {
+                  box_ok = false;
+                  break;
+                }
+              }
+              if (box_ok) {
+                hit_prx.push_back(prx);
+              }
+            }
+          }
+          if (hit_prx.empty()) {
+            continue;
+          }
+
+          g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          int dens_num = 0, ge_num = 0, v1 = 0, v2 = 0, v3 = 0, te_num = 0;
+          if (g->IdentifyPhysicalQuantities(dens_num, ge_num, v1, v2, v3, te_num) == FAIL) {
+            return FAIL;
+          }
+          const Real *dens = g->AccessBaryonField(dens_num);
+          const Real *f_under = g->AccessBaryonField(g->ReturnNumberOfBaryonFields());
+          if (dens == nullptr) {
+            continue;
+          }
+
+          std::unordered_set<int> visited_cells;
+          for (std::size_t ti = 0; ti < mb->size(); ++ti) {
+            if (mb->carrier_type[ti] !=
+                static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell)) {
+              continue;
+            }
+            const int cidx = mb->cell_idx[ti];
+            if (cidx < 0 || !visited_cells.insert(cidx).second) {
+              continue;
+            }
+            if (f_under != nullptr && f_under[cidx] != static_cast<Real>(0)) {
+              continue;
+            }
+            const int q = cidx / lf.dims[0];
+            const int ii = cidx - q * lf.dims[0];
+            const int kk = q / lf.dims[1];
+            const int jj = q - kk * lf.dims[1];
+            if (ii < lf.start_index[0] || ii > lf.end_index[0] ||
+                (ndim > 1 && (jj < lf.start_index[1] || jj > lf.end_index[1])) ||
+                (ndim > 2 && (kk < lf.start_index[2] || kk > lf.end_index[2]))) {
+              continue;
+            }
+            const Coord cx =
+                lf.left_edge[0] +
+                (static_cast<Coord>(ii - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
+            const Coord cy = (ndim > 1)
+                                 ? (lf.left_edge[1] + (static_cast<Coord>(jj - lf.start_index[1]) +
+                                                       static_cast<Coord>(0.5)) *
+                                                          lf.dx[1])
+                                 : Coord(0);
+            const Coord cz = (ndim > 2)
+                                 ? (lf.left_edge[2] + (static_cast<Coord>(kk - lf.start_index[2]) +
+                                                       static_cast<Coord>(0.5)) *
+                                                          lf.dx[2])
+                                 : Coord(0);
+
+            const Real rho_init = dens[cidx];
+            if (!(rho_init > static_cast<Real>(0))) {
+              continue;
+            }
+            Real cur_rho = rho_init;
+            const std::size_t sl_beg = form_slices.size();
+            for (const auto *prx : hit_prx) {
+              Coord adx = Coord(0), ady = Coord(0), adz = Coord(0);
+              int sx = 0, sy = 0, sz = 0;
+              dse_signed_min_image(cx, prx->pos[0], dom_w[0], per[0] != 0U, adx, sx);
+              if (ndim > 1) {
+                dse_signed_min_image(cy, prx->pos[1], dom_w[1], per[1] != 0U, ady, sy);
+              }
+              if (ndim > 2) {
+                dse_signed_min_image(cz, prx->pos[2], dom_w[2], per[2] != 0U, adz, sz);
+              }
+              const double r2 = static_cast<double>(adx * adx + ady * ady + adz * adz);
+              if (r2 > static_cast<double>(prx->radius) * static_cast<double>(prx->radius)) {
+                continue;
+              }
+              const Real new_rho = static_cast<Real>(prx->ejecta_density);
+              if (cur_rho > new_rho) {
+                enzo::mctp::DistributedCellClaimSlice sl{};
+                sl.sink_id = prx->source_id;
+                sl.home_rank = prx->home_rank;
+                sl.is_active_particle = (prx->is_active_particle != 0) ? 1u : 0u;
+                for (int d = 0; d < 3; ++d) {
+                  sl.sink_pos[d] = prx->pos[d];
+                }
+                sl.drained_drho = cur_rho - new_rho;
+                form_slices.push_back(sl);
+              }
+              cur_rho = new_rho;
+            }
+            if (form_slices.size() > sl_beg) {
+              enzo::mctp::DistributedCellSinkEvent cev{};
+              cev.grid_ptr = g;
+              cev.level = l;
+              cev.cell_idx = cidx;
+              cev.rho_pre = rho_init;
+              cev.claim_begin = sl_beg;
+              cev.claim_end = form_slices.size();
+              form_cells.push_back(cev);
+            }
+          }
+        }
+      }
+    }
+    const int cyc = LevelCycleCount[std::clamp(call_level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::ExecuteDistributedSinkCaptures(LevelArray, call_level, form_cells, form_slices,
+                                                   cyc) == FAIL) {
+      return FAIL;
+    }
+  }
 
   if (rank_proxies.empty() || max_pop < 0) {
     return SUCCESS;

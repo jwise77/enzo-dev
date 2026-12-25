@@ -105,6 +105,7 @@ struct SphereSinkRequest {
   int max_level = MAX_DEPTH_OF_HIERARCHY - 1;
   bool include_ghost_zones = true;
   bool skip_under_subgrid_for_accounting = true;
+  std::uint8_t is_active_particle = 0u;
   SinkDrainProfile profile = SinkDrainProfile::kFractionalOfCellMass;
   SinkDrainKinematics kinematics = SinkDrainKinematics::kComovingMomentumTransfer;
 };
@@ -177,6 +178,8 @@ struct SphereSourceProxyPOD {
   std::int32_t mode;       // DistributedSourceMode
   std::int32_t min_level;  // applies to levels [min_level, max_level]
   std::int32_t max_level;
+  std::int32_t home_rank;
+  std::int32_t is_active_particle;
 };
 
 struct SourceGridDescriptorPOD {

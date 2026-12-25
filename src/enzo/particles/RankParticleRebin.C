@@ -3819,9 +3819,19 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
   RankParticleRebinAccess::build_locator(store, LevelArray, MetaData, min_level, max_target,
                                          do_morton, state, aux);
   RankParticleRebinAccess::execute_classification(store, state, aux);
-  return RankParticleRebinAccess::commit_classified(
+  const int rc = RankParticleRebinAccess::commit_classified(
       store, LevelArray, state, opts.keep_local_on_static, opts.sync_remote_counts, stats_out,
       opts.hold_deep_transit);
+  if (rc == FAIL) {
+    return FAIL;
+  }
+  if (MCTracerParams.Enabled && !opts.keep_local_on_static && !opts.hold_deep_transit &&
+      !enzo::mctp::RankMCTracerStore::instance().is_in_rebuild_stash()) {
+    if (enzo::mctp::RankMCTracerStore::instance().reconcile_carrier_locations(LevelArray) == FAIL) {
+      return FAIL;
+    }
+  }
+  return rc;
 }
 
 int SyncRemoteGridParticleCounts(LevelHierarchyEntry *LevelArray[], int min_level) {

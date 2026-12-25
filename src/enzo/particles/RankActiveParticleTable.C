@@ -32,6 +32,8 @@
 #include "StarParticleData.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "mctp/MCTracerBaryonCycle.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
@@ -618,7 +620,16 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
   }
 
   ++epoch_;
-  return sync_from_hierarchy(LevelArray, state.min_level);
+  if (sync_from_hierarchy(LevelArray, state.min_level) == FAIL) {
+    return FAIL;
+  }
+  if (MCTracerParams.Enabled && !keep_local_on_static && do_mpi_exchange &&
+      !enzo::mctp::RankMCTracerStore::instance().is_in_rebuild_stash()) {
+    if (enzo::mctp::RankMCTracerStore::instance().reconcile_carrier_locations(LevelArray) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
 }
 
 int RankActiveParticleTable::migrate_load_balanced_slices(
@@ -1042,7 +1053,15 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
   for (int sl = std::max(0, glb_min_touched_lvl); sl <= level; ++sl) {
     SyncRemoteGridParticleCounts(LevelArray, sl);
   }
-  return sync_from_hierarchy(LevelArray, (glb_min_touched_lvl < level) ? -1 : level);
+  if (sync_from_hierarchy(LevelArray, (glb_min_touched_lvl < level) ? -1 : level) == FAIL) {
+    return FAIL;
+  }
+  if (MCTracerParams.Enabled && !enzo::mctp::RankMCTracerStore::instance().is_in_rebuild_stash()) {
+    if (enzo::mctp::RankMCTracerStore::instance().reconcile_carrier_locations(LevelArray) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
 }
 
 int RankActiveParticleTable::apply_removals_collective(
@@ -1057,6 +1076,24 @@ int RankActiveParticleTable::apply_removals_collective(
 #endif
   if (global_any == 0) {
     return SUCCESS;
+  }
+
+  if (enzo::mctp::IsBaryonCycleActive() && LevelArray != nullptr) {
+    std::vector<enzo::mctp::CarrierLifecycleEvent> mctp_events;
+    mctp_events.reserve(local_removals.size());
+    Coord evt_time = Coord(0);
+    for (const ActiveParticleRemovalAction &act : local_removals) {
+      evt_time = act.death_time;
+      enzo::mctp::CarrierLifecycleEvent ev{};
+      ev.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+      ev.carrier_id = act.id;
+      ev.merged_into_id = act.merged_into_id;
+      ev.force_release_to_gas = (act.merged_into_id < 0);
+      mctp_events.push_back(ev);
+    }
+    if (enzo::mctp::HandleCarrierRemovalsAndMergers(LevelArray, mctp_events, evt_time) == FAIL) {
+      return FAIL;
+    }
   }
 
   sync_from_hierarchy(LevelArray, min_level);
@@ -1487,6 +1524,7 @@ int RankActiveParticleTable::run_single_fof_pass(
   std::unordered_set<grid *> touched_grids;
   const FLOAT time_now = LevelArray[level]->GridData->ReturnTime();
   auto &store = RankParticleStore::instance();
+  std::vector<enzo::mctp::CarrierLifecycleEvent> mctp_merge_events;
 
   for (const auto &lo : local_losers) {
     const auto pit = pre_merge_local_losers.find(lo.loser_id);
@@ -1556,6 +1594,22 @@ int RankActiveParticleTable::run_single_fof_pass(
         touched_grids.insert(cg);
         break;
       }
+    }
+    if (enzo::mctp::IsBaryonCycleActive() && logged_deleted_id >= 0 && final_survivor_id >= 0 &&
+        logged_deleted_id != final_survivor_id) {
+      enzo::mctp::CarrierLifecycleEvent mev{};
+      mev.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+      mev.carrier_id = logged_deleted_id;
+      mev.merged_into_id = final_survivor_id;
+      mev.force_release_to_gas = false;
+      mctp_merge_events.push_back(mev);
+    }
+  }
+
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    if (enzo::mctp::HandleCarrierRemovalsAndMergers(LevelArray, mctp_merge_events, time_now) ==
+        FAIL) {
+      return FAIL;
     }
   }
 

@@ -131,6 +131,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
   enzo::write_param(fptr, "MonteCarloTracerParticlesOn", MCTracerParams.Enabled);
   if (MCTracerParams.Enabled) {
+    enzo::write_param(fptr, "MonteCarloTracerStarCoupling", MCTracerParams.StarCoupling);
     enzo::write_param(fptr, "NumberOfMonteCarloTracerParticlesPerCell",
                       MCTracerParams.ParticlesPerCell);
     enzo::write_param(fptr, "MonteCarloTracerTargetMass", MCTracerParams.TargetPacketMass);

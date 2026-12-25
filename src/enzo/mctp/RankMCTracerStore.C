@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -44,9 +45,14 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "ActiveParticle.h"
 #include "mctp/RankMCTracerStore.h"
+#include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/HierarchyAABBIndex.h"
+#include "particles/RankActiveParticleTable.h"
+#include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -233,6 +239,8 @@ void GridMCTracerBucket::reserve(std::size_t cap, int num_attrs) {
     attr[a].reserve(cap);
   }
   exchange_count.reserve(cap);
+  accretion_count.reserve(cap);
+  ejection_count.reserve(cap);
   cell_idx.reserve(cap);
   old_level.reserve(cap);
   carrier_type.reserve(cap);
@@ -253,6 +261,8 @@ void GridMCTracerBucket::clear_tracers() noexcept {
     attr[a].clear();
   }
   exchange_count.clear();
+  accretion_count.clear();
+  ejection_count.clear();
   cell_idx.clear();
   old_level.clear();
   carrier_type.clear();
@@ -274,6 +284,8 @@ void GridMCTracerBucket::append_wire(const MCTracerWirePOD &w, int num_attrs) {
     attr[a].push_back(w.attr[a]);
   }
   exchange_count.push_back(w.exchange_count);
+  accretion_count.push_back(w.accretion_count);
+  ejection_count.push_back(w.ejection_count);
   cell_idx.push_back(w.dst_cell_idx);
   old_level.push_back(w.old_level);
   carrier_type.push_back(w.carrier_type);
@@ -296,6 +308,8 @@ MCTracerWirePOD GridMCTracerBucket::extract_wire(std::size_t idx, int num_attrs)
     w.attr[a] = (idx < attr[a].size()) ? attr[a][idx] : static_cast<Real>(0);
   }
   w.exchange_count = exchange_count[idx];
+  w.accretion_count = (idx < accretion_count.size()) ? accretion_count[idx] : 0;
+  w.ejection_count = (idx < ejection_count.size()) ? ejection_count[idx] : 0;
   w.dst_grid_order_idx = -1;
   w.dst_level = static_cast<std::int32_t>(old_level[idx]);
   w.dst_cell_idx = cell_idx[idx];
@@ -324,6 +338,12 @@ void GridMCTracerBucket::erase_swap(std::size_t idx, int num_attrs) noexcept {
       }
     }
     exchange_count[idx] = exchange_count[last];
+    if (last < accretion_count.size()) {
+      accretion_count[idx] = accretion_count[last];
+    }
+    if (last < ejection_count.size()) {
+      ejection_count[idx] = ejection_count[last];
+    }
     cell_idx[idx] = cell_idx[last];
     old_level[idx] = old_level[last];
     carrier_type[idx] = carrier_type[last];
@@ -345,6 +365,12 @@ void GridMCTracerBucket::erase_swap(std::size_t idx, int num_attrs) noexcept {
     }
   }
   exchange_count.pop_back();
+  if (!accretion_count.empty()) {
+    accretion_count.pop_back();
+  }
+  if (!ejection_count.empty()) {
+    ejection_count.pop_back();
+  }
   cell_idx.pop_back();
   old_level.pop_back();
   carrier_type.pop_back();
@@ -382,10 +408,13 @@ void RankMCTracerStore::clear() noexcept {
     buckets_.clear();
   }
   stashed_for_rebuild_.clear();
+  stashed_carriers_for_rebuild_.clear();
   restart_sources_.clear();
   next_unique_id_ = 1;
   escaped_count_ = 0;
   seeded_or_loaded_ = false;
+  any_carrier_tracers_ever_ = false;
+  in_rebuild_stash_ = false;
 }
 
 void RankMCTracerStore::initialize(int ndim, int num_attrs) noexcept {
@@ -456,6 +485,9 @@ int RankMCTracerStore::finalize_restart_load(LevelHierarchyEntry *LevelArray[],
 #endif
   seeded_or_loaded_ = (glob_loaded != 0);
   ensure_next_id_above_hierarchy(LevelArray);
+  if (reconcile_carrier_locations(LevelArray) == FAIL) {
+    return FAIL;
+  }
   if (sync_remote_grid_counts(LevelArray, 0) == FAIL) {
     return FAIL;
   }
@@ -673,6 +705,583 @@ PINT RankMCTracerStore::global_tracer_count(LevelHierarchyEntry *LevelArray[]) c
   }
 #endif
   return static_cast<PINT>(glob);
+}
+
+void RankMCTracerStore::local_counts_by_carrier(PINT &gas_out, PINT &star_out,
+                                                PINT &ap_out) const noexcept {
+  std::lock_guard<std::mutex> lk(buckets_mtx_);
+  gas_out = 0;
+  star_out = 0;
+  ap_out = 0;
+  for (const auto &kv : buckets_) {
+    const auto &b = kv.second;
+    const std::size_t n = b.size();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto ct = static_cast<MCTracerCarrierType>(b.carrier_type[i]);
+      if (ct == MCTracerCarrierType::kStarParticle) {
+        ++star_out;
+      } else if (ct == MCTracerCarrierType::kActiveParticle) {
+        ++ap_out;
+      } else {
+        ++gas_out;
+      }
+    }
+  }
+}
+
+void RankMCTracerStore::global_counts_by_carrier(LevelHierarchyEntry *LevelArray[], PINT &gas_out,
+                                                 PINT &star_out, PINT &ap_out) const {
+  std::int64_t loc[3] = {0, 0, 0};
+  for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber) {
+        const GridMCTracerBucket *b = find_bucket(g);
+        if (b != nullptr) {
+          const std::size_t n = b->size();
+          for (std::size_t i = 0; i < n; ++i) {
+            const auto ct = static_cast<MCTracerCarrierType>(b->carrier_type[i]);
+            if (ct == MCTracerCarrierType::kStarParticle) {
+              ++loc[1];
+            } else if (ct == MCTracerCarrierType::kActiveParticle) {
+              ++loc[2];
+            } else {
+              ++loc[0];
+            }
+          }
+        }
+      }
+    }
+  }
+  std::int64_t glob[3] = {loc[0], loc[1], loc[2]};
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(loc, glob, 3, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  gas_out = static_cast<PINT>(glob[0]);
+  star_out = static_cast<PINT>(glob[1]);
+  ap_out = static_cast<PINT>(glob[2]);
+}
+
+int RankMCTracerStore::resolve_active_cell_index(grid *g, const Coord pos[3]) const {
+  if (g == nullptr) {
+    return -1;
+  }
+  const GridBoxGeom gm = extract_grid_geom(g);
+  return resolve_active_cell_from_pos(gm, pos);
+}
+
+void RankMCTracerStore::resolve_cell_center(grid *g, int cell_idx, Coord out_pos[3]) const {
+  out_pos[0] = Coord(0);
+  out_pos[1] = Coord(0);
+  out_pos[2] = Coord(0);
+  if (g == nullptr || cell_idx < 0) {
+    return;
+  }
+  const GridBoxGeom gm = extract_grid_geom(g);
+  if (cell_idx >= gm.total_size) {
+    return;
+  }
+  int ci = 0, cj = 0, ck = 0;
+  unpack_linear_cell(gm, cell_idx, ci, cj, ck);
+  cell_center_from_ijk(gm, ci, cj, ck, out_pos);
+}
+
+namespace {
+
+struct CarrierLookupKey {
+  std::uint8_t carrier_type = 0u;
+  PINT carrier_id = -1;
+
+  bool operator==(const CarrierLookupKey &o) const noexcept {
+    return carrier_type == o.carrier_type && carrier_id == o.carrier_id;
+  }
+};
+
+struct CarrierLookupKeyHash {
+  std::size_t operator()(const CarrierLookupKey &k) const noexcept {
+    const std::uint64_t u = static_cast<std::uint64_t>(k.carrier_id);
+    return static_cast<std::size_t>(
+        mctp_mix64(u ^ (static_cast<std::uint64_t>(k.carrier_type) * 0x9e3779b97f4a7c15ULL)));
+  }
+};
+
+struct LocalCarrierLocation {
+  grid *grid_ptr = nullptr;
+  int level = 0;
+  int level_order_idx = 0;
+  Coord pos[3] = {Coord(0), Coord(0), Coord(0)};
+};
+
+struct CarrierQueryWirePOD {
+  PINT carrier_id;
+  std::int32_t carrier_type;
+  std::int32_t pad32;
+};
+
+struct CarrierOwnerReplyPOD {
+  PINT carrier_id;
+  Coord pos[3];
+  std::int32_t carrier_type;
+  std::int32_t owner_rank;
+  std::int32_t dst_level;
+  std::int32_t dst_grid_order_idx;
+};
+
+void populate_local_carrier_directory(
+    LevelHierarchyEntry *LevelArray[], int min_level,
+    const std::unordered_set<CarrierLookupKey, CarrierLookupKeyHash> &wanted,
+    std::unordered_map<CarrierLookupKey, LocalCarrierLocation, CarrierLookupKeyHash> &out_map) {
+  out_map.clear();
+  if (LevelArray == nullptr || wanted.empty()) {
+    return;
+  }
+
+  bool want_any_star = false;
+  bool want_any_ap = false;
+  for (const auto &k : wanted) {
+    if (k.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kStarParticle)) {
+      want_any_star = true;
+    } else if (k.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kActiveParticle)) {
+      want_any_ap = true;
+    }
+  }
+
+  auto &pstore = enzo::particles::RankParticleStore::instance();
+  const bool store_ok = pstore.is_initialized();
+
+  for (int lvl = std::max(0, min_level); lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    int ord = 0;
+    bool ensured_level_host = false;
+    for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr;
+         tmp = tmp->NextGridThisLevel, ++ord) {
+      grid *g = tmp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+
+      if (want_any_ap && g->ReturnNumberOfActiveParticles() > 0) {
+        auto &ap_list = g->ReturnActiveParticles();
+        const int nap = ap_list.size();
+        for (int i = 0; i < nap; ++i) {
+          ActiveParticleType *ap = ap_list[i];
+          if (ap == nullptr) {
+            continue;
+          }
+          const PINT pid = ap->ReturnID();
+          const CarrierLookupKey key{
+              static_cast<std::uint8_t>(MCTracerCarrierType::kActiveParticle), pid};
+          if (pid >= 0 && wanted.find(key) != wanted.end()) {
+            LocalCarrierLocation loc{};
+            loc.grid_ptr = g;
+            loc.level = lvl;
+            loc.level_order_idx = ord;
+            const FLOAT *p = ap->ReturnPosition();
+            for (int d = 0; d < 3; ++d) {
+              loc.pos[d] = p[d];
+            }
+            out_map[key] = loc;
+          }
+        }
+      }
+
+      if (want_any_star && g->ReturnNumberOfParticles() > 0) {
+        const int np = g->ReturnNumberOfParticles();
+        if (store_ok && g->IsStoreBackedParticleSlice()) {
+          const auto hv = pstore.host_view();
+          const int sb = g->GetParticleSliceBegin();
+          if (hv.id != nullptr && hv.type != nullptr && sb >= 0 &&
+              sb + np <= pstore.num_particles()) {
+            for (int i = 0; i < np; ++i) {
+              const int slot = sb + i;
+              if (hv.type[slot] == enzo::particles::kDeletedParticleType) {
+                continue;
+              }
+              const PINT pid = hv.id[slot];
+              const CarrierLookupKey key{
+                  static_cast<std::uint8_t>(MCTracerCarrierType::kStarParticle), pid};
+              if (pid >= 0 && wanted.find(key) != wanted.end()) {
+                if (!ensured_level_host &&
+                    pstore.level_residency(lvl) == enzo::target::Residency::kDeviceValid) {
+                  pstore.require_level_on_host(lvl, enzo::target::AccessMode::kReadOnly);
+                  ensured_level_host = true;
+                }
+                const auto hv_pos = pstore.host_view();
+                LocalCarrierLocation loc{};
+                loc.grid_ptr = g;
+                loc.level = lvl;
+                loc.level_order_idx = ord;
+                for (int d = 0; d < hv_pos.rank_ndim && d < 3; ++d) {
+                  loc.pos[d] = hv_pos.pos[d][slot];
+                }
+                out_map[key] = loc;
+              }
+            }
+          }
+        } else {
+          g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+          const int grank = std::clamp(g->GetGridRank(), 1, 3);
+          for (int i = 0; i < np; ++i) {
+            if (g->GetParticleTypeAt(i) == enzo::particles::kDeletedParticleType) {
+              continue;
+            }
+            const PINT pid = g->GetParticleNumberAt(i);
+            const CarrierLookupKey key{
+                static_cast<std::uint8_t>(MCTracerCarrierType::kStarParticle), pid};
+            if (pid >= 0 && wanted.find(key) != wanted.end()) {
+              LocalCarrierLocation loc{};
+              loc.grid_ptr = g;
+              loc.level = lvl;
+              loc.level_order_idx = ord;
+              for (int d = 0; d < grank; ++d) {
+                loc.pos[d] = g->GetParticlePositionAt(d, i);
+              }
+              out_map[key] = loc;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void RankMCTracerStore::sync_local_carrier_positions(LevelHierarchyEntry *LevelArray[],
+                                                     int min_level) {
+  if (!is_active() || !any_carrier_tracers_ever_ || LevelArray == nullptr) {
+    return;
+  }
+  std::unordered_set<CarrierLookupKey, CarrierLookupKeyHash> wanted;
+  for (int lvl = std::max(0, min_level); lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      const GridMCTracerBucket *b = find_bucket(g);
+      if (b == nullptr || b->empty()) {
+        continue;
+      }
+      const std::size_t n = b->size();
+      for (std::size_t i = 0; i < n; ++i) {
+        if (b->carrier_type[i] != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell) &&
+            b->carrier_id[i] >= 0) {
+          wanted.insert(CarrierLookupKey{b->carrier_type[i], b->carrier_id[i]});
+        }
+      }
+    }
+  }
+  if (wanted.empty()) {
+    return;
+  }
+
+  std::unordered_map<CarrierLookupKey, LocalCarrierLocation, CarrierLookupKeyHash> dir;
+  populate_local_carrier_directory(LevelArray, min_level, wanted, dir);
+  if (dir.empty()) {
+    return;
+  }
+
+  for (int lvl = std::max(0, min_level); lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      GridMCTracerBucket *b = find_bucket(g);
+      if (b == nullptr || b->empty()) {
+        continue;
+      }
+      const std::size_t n = b->size();
+      for (std::size_t i = 0; i < n; ++i) {
+        if (b->carrier_type[i] != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+          auto it = dir.find(CarrierLookupKey{b->carrier_type[i], b->carrier_id[i]});
+          if (it != dir.end()) {
+            for (int d = 0; d < 3; ++d) {
+              b->pos[d][i] = it->second.pos[d];
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+int RankMCTracerStore::reconcile_carrier_locations(LevelHierarchyEntry *LevelArray[]) {
+  if (!is_active() || LevelArray == nullptr) {
+    return SUCCESS;
+  }
+
+  int loc_has = (!stashed_carriers_for_rebuild_.empty() || any_carrier_tracers_ever_) ? 1 : 0;
+  int glb_has = loc_has;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_has, &glb_has, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_has == 0) {
+    return SUCCESS;
+  }
+  any_carrier_tracers_ever_ = true;
+
+  std::vector<MCTracerWirePOD> local_carrier_wires;
+  local_carrier_wires.swap(stashed_carriers_for_rebuild_);
+
+  std::unordered_set<CarrierLookupKey, CarrierLookupKeyHash> wanted;
+  for (const auto &w : local_carrier_wires) {
+    if (w.carrier_id >= 0) {
+      wanted.insert(CarrierLookupKey{w.carrier_type, w.carrier_id});
+    }
+  }
+
+  std::vector<grid *> level_grids[MAX_DEPTH_OF_HIERARCHY];
+  for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      level_grids[lvl].push_back(g);
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      GridMCTracerBucket *b = find_bucket(g);
+      if (b == nullptr || b->empty()) {
+        continue;
+      }
+      std::size_t idx = 0;
+      while (idx < b->size()) {
+        if (b->carrier_type[idx] != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+          MCTracerWirePOD w = b->extract_wire(idx, num_attrs_);
+          if (w.carrier_id >= 0) {
+            wanted.insert(CarrierLookupKey{w.carrier_type, w.carrier_id});
+          }
+          local_carrier_wires.push_back(w);
+          b->erase_swap(idx, num_attrs_);
+        } else {
+          ++idx;
+        }
+      }
+    }
+  }
+
+  std::unordered_map<CarrierLookupKey, LocalCarrierLocation, CarrierLookupKeyHash> local_dir;
+  populate_local_carrier_directory(LevelArray, 0, wanted, local_dir);
+
+  std::vector<MCTracerWirePOD> unmatched;
+  std::unordered_set<CarrierLookupKey, CarrierLookupKeyHash> missing_set;
+  for (MCTracerWirePOD &w : local_carrier_wires) {
+    const CarrierLookupKey key{w.carrier_type, w.carrier_id};
+    auto it = local_dir.find(key);
+    if (it != local_dir.end() && it->second.grid_ptr != nullptr) {
+      for (int d = 0; d < 3; ++d) {
+        w.pos[d] = it->second.pos[d];
+      }
+      w.dst_level = it->second.level;
+      w.old_level = static_cast<std::int16_t>(it->second.level);
+      w.dst_cell_idx = -1;
+      get_or_create_bucket(it->second.grid_ptr).append_wire(w, num_attrs_);
+    } else {
+      unmatched.push_back(w);
+      if (w.carrier_id >= 0) {
+        missing_set.insert(key);
+      }
+    }
+  }
+
+  int loc_nmiss = static_cast<int>(missing_set.size());
+  int glb_nmiss = loc_nmiss;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_nmiss, &glb_nmiss, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+
+  std::unordered_map<CarrierLookupKey, CarrierOwnerReplyPOD, CarrierLookupKeyHash> remote_owners;
+#ifdef USE_MPI
+  if (glb_nmiss > 0 && NumberOfProcessors > 1) {
+    std::vector<CarrierQueryWirePOD> loc_queries;
+    loc_queries.reserve(missing_set.size());
+    for (const auto &k : missing_set) {
+      loc_queries.push_back(
+          CarrierQueryWirePOD{k.carrier_id, static_cast<std::int32_t>(k.carrier_type), 0});
+    }
+    std::vector<int> qcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_nmiss, 1, MPI_INT, qcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> qdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 1; r < NumberOfProcessors; ++r) {
+      qdispls[static_cast<std::size_t>(r)] =
+          qdispls[static_cast<std::size_t>(r - 1)] + qcounts[static_cast<std::size_t>(r - 1)];
+    }
+    std::vector<CarrierQueryWirePOD> all_queries(static_cast<std::size_t>(glb_nmiss));
+    const MPI_Datatype q_dt = enzo::mpi::contiguous_type<CarrierQueryWirePOD>();
+    MPI_Allgatherv(loc_nmiss > 0 ? loc_queries.data() : nullptr, loc_nmiss, q_dt,
+                   all_queries.data(), qcounts.data(), qdispls.data(), q_dt, MPI_COMM_WORLD);
+
+    std::unordered_set<CarrierLookupKey, CarrierLookupKeyHash> all_wanted;
+    all_wanted.reserve(all_queries.size() * 2);
+    for (const auto &q : all_queries) {
+      all_wanted.insert(CarrierLookupKey{static_cast<std::uint8_t>(q.carrier_type), q.carrier_id});
+    }
+
+    std::unordered_map<CarrierLookupKey, LocalCarrierLocation, CarrierLookupKeyHash> my_owned;
+    populate_local_carrier_directory(LevelArray, 0, all_wanted, my_owned);
+
+    std::vector<CarrierOwnerReplyPOD> loc_replies;
+    loc_replies.reserve(my_owned.size());
+    for (const auto &kv : my_owned) {
+      CarrierOwnerReplyPOD rep{};
+      rep.carrier_id = kv.first.carrier_id;
+      for (int d = 0; d < 3; ++d) {
+        rep.pos[d] = kv.second.pos[d];
+      }
+      rep.carrier_type = static_cast<std::int32_t>(kv.first.carrier_type);
+      rep.owner_rank = MyProcessorNumber;
+      rep.dst_level = kv.second.level;
+      rep.dst_grid_order_idx = kv.second.level_order_idx;
+      loc_replies.push_back(rep);
+    }
+
+    const int loc_nrep = static_cast<int>(loc_replies.size());
+    std::vector<int> rcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_nrep, 1, MPI_INT, rcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    int tot_rep = 0;
+    std::vector<int> rdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      rdispls[static_cast<std::size_t>(r)] = tot_rep;
+      tot_rep += rcounts[static_cast<std::size_t>(r)];
+    }
+    if (tot_rep > 0) {
+      std::vector<CarrierOwnerReplyPOD> all_replies(static_cast<std::size_t>(tot_rep));
+      const MPI_Datatype r_dt = enzo::mpi::contiguous_type<CarrierOwnerReplyPOD>();
+      MPI_Allgatherv(loc_nrep > 0 ? loc_replies.data() : nullptr, loc_nrep, r_dt,
+                     all_replies.data(), rcounts.data(), rdispls.data(), r_dt, MPI_COMM_WORLD);
+      for (const auto &rep : all_replies) {
+        remote_owners[CarrierLookupKey{static_cast<std::uint8_t>(rep.carrier_type),
+                                       rep.carrier_id}] = rep;
+      }
+    }
+  }
+#endif
+
+  std::map<int, std::vector<MCTracerWirePOD>> peer_sends;
+  std::vector<MCTracerWirePOD> arrived;
+  std::vector<int> cand_scratch;
+  bool built_aabb = false;
+
+  for (MCTracerWirePOD &w : unmatched) {
+    const CarrierLookupKey key{w.carrier_type, w.carrier_id};
+    auto rit = remote_owners.find(key);
+    if (rit != remote_owners.end()) {
+      for (int d = 0; d < 3; ++d) {
+        w.pos[d] = rit->second.pos[d];
+      }
+      w.dst_level = rit->second.dst_level;
+      w.dst_grid_order_idx = rit->second.dst_grid_order_idx;
+      w.old_level = static_cast<std::int16_t>(rit->second.dst_level);
+      w.dst_cell_idx = -1;
+      if (rit->second.owner_rank == MyProcessorNumber) {
+        arrived.push_back(w);
+      } else {
+        peer_sends[rit->second.owner_rank].push_back(w);
+      }
+      continue;
+    }
+
+    // Safety fallback: carrier exited the domain or was destroyed externally; preserve tracer!
+    bool outside_nonperiodic = false;
+    for (int d = 0; d < rank_ndim_ && d < 3; ++d) {
+      if (!IsDomainPeriodicAxis(d) &&
+          (w.pos[d] < DomainLeftEdge[d] || w.pos[d] >= DomainRightEdge[d])) {
+        outside_nonperiodic = true;
+        break;
+      }
+      if (IsDomainPeriodicAxis(d)) {
+        const Coord dw = DomainRightEdge[d] - DomainLeftEdge[d];
+        if (dw > Coord(0)) {
+          while (w.pos[d] < DomainLeftEdge[d]) {
+            w.pos[d] += dw;
+          }
+          while (w.pos[d] >= DomainRightEdge[d]) {
+            w.pos[d] -= dw;
+          }
+        }
+      } else {
+        w.pos[d] = std::clamp(w.pos[d], DomainLeftEdge[d],
+                              DomainRightEdge[d] - static_cast<Coord>(1.0e-6) *
+                                                       (DomainRightEdge[d] - DomainLeftEdge[d]));
+      }
+    }
+    if (outside_nonperiodic) {
+      add_escaped(1);
+      continue;
+    }
+
+    auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+    if (!built_aabb) {
+      aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+      built_aabb = true;
+    }
+    const int max_lvl = std::max(0, aabb.max_populated_level());
+    int chosen_lvl = -1;
+    int chosen_li = -1;
+    for (int lvl = max_lvl; lvl >= 0; --lvl) {
+      const int li = find_covering_leaf_on_level(aabb, lvl, w.pos, cand_scratch);
+      if (li >= 0) {
+        chosen_lvl = lvl;
+        chosen_li = li;
+        break;
+      }
+    }
+    if (chosen_lvl >= 0 && chosen_li >= 0) {
+      const auto &lf = aabb.level_leaves(chosen_lvl)[static_cast<std::size_t>(chosen_li)];
+      w.carrier_type = static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell);
+      w.carrier_id = -1;
+      w.ejection_count += 1;
+      w.dst_level = chosen_lvl;
+      w.dst_grid_order_idx = lf.level_order_idx;
+      w.old_level = static_cast<std::int16_t>(chosen_lvl);
+      w.dst_cell_idx = -1;
+      if (lf.owner_proc == MyProcessorNumber) {
+        arrived.push_back(w);
+      } else {
+        peer_sends[lf.owner_proc].push_back(w);
+      }
+    } else {
+      add_escaped(1);
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_send = peer_sends.empty() ? 0 : 1;
+    int glb_send = loc_send;
+    MPI_Allreduce(&loc_send, &glb_send, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    if (glb_send != 0) {
+      enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
+          peer_sends, enzo::mpi::Tag::kMCTracerCarrierMigrateNbx, MPI_COMM_WORLD, arrived);
+    }
+  }
+#endif
+
+  for (MCTracerWirePOD &w : arrived) {
+    if (w.dst_level >= 0 && w.dst_level < MAX_DEPTH_OF_HIERARCHY && w.dst_grid_order_idx >= 0 &&
+        w.dst_grid_order_idx < static_cast<int>(level_grids[w.dst_level].size())) {
+      grid *dg = level_grids[w.dst_level][static_cast<std::size_t>(w.dst_grid_order_idx)];
+      if (dg != nullptr && dg->ReturnProcessorNumber() == MyProcessorNumber) {
+        if (w.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+          const GridBoxGeom dgm = extract_grid_geom(dg);
+          w.dst_cell_idx = resolve_active_cell_from_pos(dgm, w.pos);
+          int fi = 0, fj = 0, fk = 0;
+          unpack_linear_cell(dgm, w.dst_cell_idx, fi, fj, fk);
+          cell_center_from_ijk(dgm, fi, fj, fk, w.pos);
+        } else {
+          w.dst_cell_idx = -1;
+        }
+        get_or_create_bucket(dg).append_wire(w, num_attrs_);
+      }
+    }
+  }
+
+  return sync_remote_grid_counts(LevelArray, 0);
 }
 
 int RankMCTracerStore::sync_remote_grid_counts(LevelHierarchyEntry *LevelArray[], int min_level) {
@@ -964,6 +1573,7 @@ void RankMCTracerStore::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray
   if (!is_active()) {
     return;
   }
+  in_rebuild_stash_ = true;
   for (int lvl = std::max(0, collapse_level); lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
     for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
       grid *g = tmp->GridData;
@@ -978,8 +1588,11 @@ void RankMCTracerStore::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray
           stashed_for_rebuild_.reserve(stashed_for_rebuild_.size() + n);
           for (std::size_t idx = 0; idx < n; ++idx) {
             MCTracerWirePOD w = b->extract_wire(idx, num_attrs_);
-            if (w.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell) &&
-                w.old_level <= static_cast<std::int16_t>(lvl) && w.dst_cell_idx >= 0 &&
+            if (w.carrier_type != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+              stashed_carriers_for_rebuild_.push_back(w);
+              continue;
+            }
+            if (w.old_level <= static_cast<std::int16_t>(lvl) && w.dst_cell_idx >= 0 &&
                 w.dst_cell_idx < gm.total_size) {
               int ci = 0, cj = 0, ck = 0;
               unpack_linear_cell(gm, w.dst_cell_idx, ci, cj, ck);
@@ -1050,6 +1663,10 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     const GridBoxGeom pgm = extract_grid_geom(pg);
     std::size_t idx = 0;
     while (idx < pb->size()) {
+      if (pb->carrier_type[idx] != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+        ++idx;
+        continue;
+      }
       Coord qpos[3] = {pb->pos[0][idx], pb->pos[1][idx], pb->pos[2][idx]};
       const bool was_coarse_leaf = (pb->old_level[idx] <= static_cast<std::int16_t>(parent_level));
       if (was_coarse_leaf &&
@@ -1240,6 +1857,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
   if (!is_active()) {
     return SUCCESS;
   }
+  in_rebuild_stash_ = false;
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, std::max(0, base_level), MAX_DEPTH_OF_HIERARCHY - 1);
   const int max_lvl = std::max(base_level, aabb.max_populated_level());
@@ -1342,6 +1960,10 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
         }
       }
     }
+  }
+
+  if (reconcile_carrier_locations(LevelArray) == FAIL) {
+    return FAIL;
   }
 
   return sync_remote_grid_counts(LevelArray, base_level);

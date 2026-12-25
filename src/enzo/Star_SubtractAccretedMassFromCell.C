@@ -32,6 +32,7 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 #include "EnzoEOS.h"
+#include "mctp/MCTracerBaryonCycle.h"
 
 int Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
@@ -184,6 +185,14 @@ int Star::SubtractAccretedMassFromCell(void) {
     CurrentGrid->BaryonField[SNColourNum][index] *= factor;
   if (MBHColourNum >= 0)
     CurrentGrid->BaryonField[MBHColourNum][index] *= factor;
+
+  if (enzo::mctp::IsBaryonCycleActive() && drho > static_cast<Real>(0)) {
+    const int cyc = LevelCycleCount[std::clamp(this->level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    enzo::mctp::CaptureSingleCellTracersImmediate(CurrentGrid, index, static_cast<Real>(OldDensity),
+                                                  drho,
+                                                  enzo::mctp::MCTracerCarrierType::kStarParticle,
+                                                  this->Identifier, this->pos, this->level, cyc);
+  }
 
   return SUCCESS;
 }

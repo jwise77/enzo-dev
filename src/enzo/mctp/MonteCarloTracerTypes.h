@@ -45,6 +45,7 @@ enum MCTracerHistoryAttrIndex : int {
   kMCAttrMaxDensity = 1,
   kMCAttrMaxMach = 2,
   kMCAttrLastMaxTempTime = 3,
+  kMCAttrLastStarTime = 4,
 };
 
 enum MCTracerStreamTag : std::uint32_t {
@@ -54,10 +55,12 @@ enum MCTracerStreamTag : std::uint32_t {
   kMCStreamProlong = 0x0040u,
   kMCStreamBaryonSink = 0x0050u,
   kMCStreamBaryonSource = 0x0060u,
+  kMCStreamBaryonPlace = 0x0070u,
 };
 
 struct MonteCarloTracerParameters {
   int Enabled = FALSE;
+  int StarCoupling = TRUE;
   int ParticlesPerCell = 0;
   Real TargetPacketMass = static_cast<Real>(0);
   PINT TargetTotalCount = 0;
@@ -71,7 +74,7 @@ struct MonteCarloTracerParameters {
   std::int64_t RandomSeed = 13052195LL;
 
   constexpr int history_num_attributes() const noexcept {
-    return (RecordHistory >= 2) ? 4 : ((RecordHistory == 1) ? 2 : 0);
+    return (RecordHistory >= 3) ? 5 : (RecordHistory == 2) ? 4 : (RecordHistory == 1) ? 2 : 0;
   }
 
   constexpr int effective_num_attributes() const noexcept {
@@ -92,6 +95,8 @@ struct MCTracerWirePOD {
   Real mass;
   Real attr[kMaxMCTracerAttrs];
   std::int32_t exchange_count;
+  std::int32_t accretion_count;
+  std::int32_t ejection_count;
   std::int32_t dst_grid_order_idx;
   std::int32_t dst_level;
   std::int32_t dst_cell_idx;
@@ -162,8 +167,8 @@ inline const char *attribute_dataset_name(int attr_idx) noexcept {
       return "MonteCarloTracerMaxMach";
     case kMCAttrLastMaxTempTime:
       return "MonteCarloTracerLastMaxTempTime";
-    case 4:
-      return "MonteCarloTracerAttribute4";
+    case kMCAttrLastStarTime:
+      return "MonteCarloTracerLastStarTime";
     case 5:
       return "MonteCarloTracerAttribute5";
     case 6:

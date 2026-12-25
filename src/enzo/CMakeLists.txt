@@ -249,6 +249,7 @@ if (ENZO_UNITY_BUILD)
         mctp/RankMCTracerStore.C
         mctp/MCTracerAdvect.C
         mctp/MCTracerIO.C
+        mctp/MCTracerBaryonCycle.C
         lb/EnzoTopology.C
         lb/EnzoLoadBalanceConfig.C
         lb/EnzoCostModel.C

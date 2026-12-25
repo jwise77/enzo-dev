@@ -8,6 +8,7 @@
 ************************************************************************/
 
 #include "ActiveParticle_SmartStar.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
 #include "EnzoEOS.h"
@@ -635,6 +636,13 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       enzo::eos::update_mass_and_thermal_at_fixed_B(
           target_rho, vgas[0], vgas[1], vgas[2], bx, by, bz, ge_spec,
           APGrid->BaryonField[TENum][cellindex], ge_ptr, use_dual, is_mhd, is_zeus);
+      if (enzo::mctp::IsBaryonCycleActive() && old_cell_rho > target_rho) {
+        const int cyc = LevelCycleCount[std::clamp(ThisLevel, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+        enzo::mctp::CaptureSingleCellTracersImmediate(
+            APGrid, cellindex, old_cell_rho, old_cell_rho - target_rho,
+            enzo::mctp::MCTracerCarrierType::kActiveParticle, SS->ReturnID(), SS->ReturnPosition(),
+            ThisLevel, cyc);
+      }
     };
 
     if (ParticleDensity <= Real(0.0) || newcelldensity <= Real(0.0)) {
@@ -845,6 +853,8 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           src.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kFormation);
           src.min_level = ThisLevel;
           src.max_level = ThisLevel;
+          src.home_rank = MyProcessorNumber;
+          src.is_active_particle = 1;
           formation_sources.push_back(src);
           cand.resolved = true;
         } else if (hit_stop) {
@@ -1179,6 +1189,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
     req.max_level = ThisLevel;
     req.include_ghost_zones = true;
     req.skip_under_subgrid_for_accounting = false;
+    req.is_active_particle = 1u;
     req.profile = enzo::particles::SinkDrainProfile::kGaussianKernelMass;
     req.kinematics = enzo::particles::SinkDrainKinematics::kComovingMomentumTransfer;
     sink_reqs.push_back(req);
@@ -1304,6 +1315,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   const auto &local_ss = ap_table.entries(SmartStarID);
 
   std::vector<enzo::particles::SphereSourceProxyPOD> fb_sources;
+  std::vector<enzo::mctp::SphereMassReturnEvent> mctp_returns;
   std::vector<enzo::particles::ActiveParticleRemovalAction> removals;
   fb_sources.reserve(local_ss.size());
 
@@ -1345,11 +1357,12 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
     const Real Age = static_cast<Real>(Time - SS->BirthTime);
     const FLOAT *pos = SS->ReturnPosition();
     const Real *vel = SS->ReturnVelocity();
+    const double pre_fb_msun = SS->Mass * MassConversion / SolarMass;
     const FLOAT fb_radius =
         clamp_sphere_to_domain(pos, SS->ComputeFeedbackRadius(Time, dx, LengthUnits, TimeUnits));
 
     auto push_source = [&](enzo::particles::DistributedSourceMode mode, FLOAT rad, double ej_rho,
-                           double ej_u, double ej_metal) {
+                           double ej_u, double ej_metal, bool is_discrete_sn = false) {
       const FLOAT r_clamped = clamp_sphere_to_domain(pos, rad);
       if (!(r_clamped > FLOAT(0.0))) {
         return;
@@ -1370,7 +1383,33 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       src.mode = static_cast<std::int32_t>(mode);
       src.min_level = ThisLevel;
       src.max_level = ThisLevel;
+      src.home_rank = MyProcessorNumber;
+      src.is_active_particle = 1;
       fb_sources.push_back(src);
+
+      if (mode == enzo::particles::DistributedSourceMode::kSupernova &&
+          enzo::mctp::IsBaryonCycleActive()) {
+        const double bub_vol = (4.0 * pi / 3.0) * std::pow(static_cast<double>(r_clamped), 3.0);
+        const double ej_code_mass = ej_rho * bub_vol;
+        const double ej_msun = ej_code_mass * MassUnits / SolarMass;
+        if (ej_msun > 0.0 || (is_discrete_sn && MCTracerParams.TracersPerSupernova > 0)) {
+          enzo::mctp::SphereMassReturnEvent rev{};
+          rev.source_id = SS->ReturnID();
+          rev.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+          for (int d = 0; d < 3; ++d) {
+            rev.pos[d] = pos[d];
+          }
+          rev.deposit_radius = static_cast<Real>(1.2) * static_cast<Real>(r_clamped);
+          rev.pre_mass = pre_fb_msun;
+          rev.ejected_mass = std::min(pre_fb_msun, ej_msun);
+          rev.ejected_code_mass = ej_code_mass;
+          rev.min_level = ThisLevel;
+          rev.max_level = ThisLevel;
+          rev.spawn_supernova_count =
+              is_discrete_sn ? std::max(0, MCTracerParams.TracersPerSupernova) : 0;
+          mctp_returns.push_back(rev);
+        }
+      }
     };
 
     /* 1. Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr) */
@@ -1433,7 +1472,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           const double ej_metal = he_core * SolarMass / EjectaVolume / DensityUnits;
           const double ej_u = sn_energy / (StellarMass * SolarMass) / VelocityUnits / VelocityUnits;
           push_source(enzo::particles::DistributedSourceMode::kSupernova, Radius, ej_rho, ej_u,
-                      ej_metal);
+                      ej_metal, /*is_discrete_sn=*/true);
 
           // True physical deletion preserving exact pre-explosion StellarMass (never * tiny_number).
           enzo::particles::ActiveParticleRemovalAction act{};
@@ -1477,7 +1516,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           const double ej_metal = MetalMass * SolarMass / EjectaVolume / DensityUnits;
           const double ej_u = SNEnergy / (EjectaMass * SolarMass) / VelocityUnits / VelocityUnits;
           push_source(enzo::particles::DistributedSourceMode::kSupernova, Radius, ej_rho, ej_u,
-                      ej_metal);
+                      ej_metal, /*is_discrete_sn=*/true);
         } else {
           SS->ParticleClass = BH;
           SS->StellarAge = SS->RadiationLifetime;
@@ -1671,6 +1710,21 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
                   enzo::subgrid::ScaleMultiSpeciesAtCell(sg->BaryonField, idx, MultiSpecies, sp,
                                                          inc);
                 }
+                if (enzo::mctp::IsBaryonCycleActive() && MassEjected > Real(0)) {
+                  enzo::mctp::LocalExplicitCellSourceEvent jev{};
+                  jev.carrier_id = SS->ReturnID();
+                  jev.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+                  const Real bh_code_mass = static_cast<Real>(SS->ReturnMass()) * cell_vol;
+                  jev.pre_mass = bh_code_mass + MassEjected;
+                  jev.ejected_mass = MassEjected;
+                  jev.target_cells.reserve(static_cast<std::size_t>(n_cell_edge));
+                  for (int je = 0; je < n_cell_edge; ++je) {
+                    jev.target_cells.push_back(jet_edges[je].index);
+                  }
+                  const int cyc =
+                      LevelCycleCount[std::clamp(ThisLevel, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+                  enzo::mctp::ReleaseExplicitCellListTracers(sg, jev, ThisLevel, cyc);
+                }
                 SS->NotEjectedMass = MassKeptInReserve;
                 SS->EjectedMassThreshold = Real(1.0);
               }
@@ -1683,6 +1737,13 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
 
   if (enzo::particles::ExecuteMultiGridSources(LevelArray, ThisLevel, fb_sources) == FAIL) {
     return FAIL;
+  }
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    const int cyc = LevelCycleCount[std::clamp(ThisLevel, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::ReleaseDistributedSphereTracers(LevelArray, ThisLevel, mctp_returns, cyc) ==
+        FAIL) {
+      return FAIL;
+    }
   }
   return ap_table.apply_removals_collective(removals, LevelArray, ThisLevel);
 }

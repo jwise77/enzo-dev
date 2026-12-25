@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleStore.h"
 
@@ -53,6 +54,12 @@ int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   CommunicationUpdateActiveParticleCount(Grids, MetaData, NumberOfGrids,
                                          NumberOfNewActiveParticles);
   enzo::particles::RankActiveParticleTable::instance().sync_from_hierarchy(LevelArray);
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    const int cyc = LevelCycleCount[std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::FlushPendingLevelActiveParticleEvents(LevelArray, level, cyc) == FAIL) {
+      return FAIL;
+    }
+  }
 
   /* Call finalization routines for each active particle type  */
 

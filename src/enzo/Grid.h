@@ -2032,6 +2032,8 @@ iveParticles;
   }
   int GetParticleTypeAt(int i) const noexcept { return ParticleType[i]; }
   PINT GetParticleNumberAt(int i) const noexcept { return ParticleNumber[i]; }
+  Real GetParticleMassAt(int i) const noexcept { return ParticleMass[i]; }
+  Coord GetParticlePositionAt(int dim, int i) const noexcept { return ParticlePosition[dim][i]; }
   Real GetParticleAttributeAt(int a, int i) const noexcept {
     return (a >= 0 && a < NumberOfParticleAttributes && ParticleAttribute[a] != NULL)
                ? ParticleAttribute[a][i]

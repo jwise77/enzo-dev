@@ -42,6 +42,8 @@ struct GridMCTracerBucket {
   std::vector<Real> mass;
   std::vector<Real> attr[kMaxMCTracerAttrs];
   std::vector<std::int32_t> exchange_count;
+  std::vector<std::int32_t> accretion_count;
+  std::vector<std::int32_t> ejection_count;
   std::vector<std::int32_t> cell_idx;
   std::vector<std::int16_t> old_level;
   std::vector<std::uint8_t> carrier_type;
@@ -108,7 +110,19 @@ class RankMCTracerStore {
   // Collective counts and grid metadata sync.
   PINT local_tracer_count() const noexcept;
   PINT global_tracer_count(LevelHierarchyEntry *LevelArray[]) const;
+  void local_counts_by_carrier(PINT &gas_out, PINT &star_out, PINT &ap_out) const noexcept;
+  void global_counts_by_carrier(LevelHierarchyEntry *LevelArray[], PINT &gas_out, PINT &star_out,
+                                PINT &ap_out) const;
   int sync_remote_grid_counts(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+
+  // Carrier co-location tracking and geometry helpers for star / ActiveParticle baryon cycling.
+  void note_carrier_tracers_present() noexcept { any_carrier_tracers_ever_ = true; }
+  bool has_carrier_tracers_ever() const noexcept { return any_carrier_tracers_ever_; }
+  bool is_in_rebuild_stash() const noexcept { return in_rebuild_stash_; }
+  int resolve_active_cell_index(grid *g, const Coord pos[3]) const;
+  void resolve_cell_center(grid *g, int cell_idx, Coord out_pos[3]) const;
+  void sync_local_carrier_positions(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+  int reconcile_carrier_locations(LevelHierarchyEntry *LevelArray[]);
 
   // AMR RebuildHierarchy stash, mass-weighted prolongation, and derefinement flush.
   void stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray[], int collapse_level);
@@ -156,10 +170,13 @@ class RankMCTracerStore {
   PINT next_unique_id_ = 1;
   PINT escaped_count_ = 0;
   bool seeded_or_loaded_ = false;
+  bool any_carrier_tracers_ever_ = false;
+  bool in_rebuild_stash_ = false;
 
   mutable std::mutex buckets_mtx_;
   std::unordered_map<const grid *, GridMCTracerBucket> buckets_;
   std::vector<MCTracerWirePOD> stashed_for_rebuild_;
+  std::vector<MCTracerWirePOD> stashed_carriers_for_rebuild_;
   std::vector<RestartGridSource> restart_sources_;
 };
 

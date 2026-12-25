@@ -1007,6 +1007,7 @@ set(ENZO_CORE_SOURCES
     mctp/RankMCTracerStore.C
     mctp/MCTracerAdvect.C
     mctp/MCTracerIO.C
+    mctp/MCTracerBaryonCycle.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C

@@ -410,6 +410,7 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
     req.max_level = ThisLevel;
     req.include_ghost_zones = true;
     req.skip_under_subgrid_for_accounting = false;
+    req.is_active_particle = 1u;
     req.profile = enzo::particles::SinkDrainProfile::kGaussianKernelVolume;
     req.kinematics = enzo::particles::SinkDrainKinematics::kComovingMomentumTransfer;
     sink_reqs.push_back(req);

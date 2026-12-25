@@ -32,6 +32,7 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "Star.h"
 #include "StarTypeDescriptors.h"
 #include "Hierarchy.h"
@@ -622,6 +623,20 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     const double dm_ej = enzo::min(static_cast<double>(cstar->NotEjectedMass), 0.99 * old_mass);
     cstar->Mass = static_cast<Real>(enzo::max(0.0, old_mass - dm_ej));
     cstar->NotEjectedMass = static_cast<Real>(0.0);
+
+    if (enzo::mctp::IsBaryonCycleActive() && n_cell_edge > 0 && dm_ej > 0.0) {
+      enzo::mctp::LocalExplicitCellSourceEvent jev{};
+      jev.carrier_id = cstar->Identifier;
+      jev.carrier_type = enzo::mctp::MCTracerCarrierType::kStarParticle;
+      jev.pre_mass = static_cast<Real>(old_mass);
+      jev.ejected_mass = static_cast<Real>(dm_ej);
+      jev.target_cells.reserve(static_cast<std::size_t>(n_cell_edge));
+      for (int je = 0; je < n_cell_edge; ++je) {
+        jev.target_cells.push_back(jet_edges[je].index);
+      }
+      const int cyc = LevelCycleCount[std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+      enzo::mctp::ReleaseExplicitCellListTracers(this, jev, level, cyc);
+    }
 
     const Real diag_v3 = (n_cell_edge > 0) ? BaryonField[Vel3Num][jet_edges[n_cell_edge - 1].index]
                                            : static_cast<Real>(0.0);

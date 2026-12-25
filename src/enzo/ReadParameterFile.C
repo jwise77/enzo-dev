@@ -135,6 +135,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "TracerParticleOn", TracerParticleOn);
     ret += enzo::read_param(line, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
     ret += enzo::read_param(line, "MonteCarloTracerParticlesOn", MCTracerParams.Enabled);
+    ret += enzo::read_param(line, "MonteCarloTracerStarCoupling", MCTracerParams.StarCoupling);
     ret += enzo::read_param(line, "NumberOfMonteCarloTracerParticlesPerCell",
                             MCTracerParams.ParticlesPerCell);
     ret += enzo::read_param(line, "MonteCarloTracerTargetMass", MCTracerParams.TargetPacketMass);
@@ -2087,6 +2088,18 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     if (MCTracerParams.IOFormat != 0 && MCTracerParams.IOFormat != 1) {
       ENZO_VFAIL("MonteCarloTracerIOFormat ({}) must be 0 (/Grid) or 1 (/RankMCTracers).\n",
                  MCTracerParams.IOFormat);
+    }
+    if (MCTracerParams.StarCoupling != 0 && MCTracerParams.StarCoupling != 1) {
+      ENZO_VFAIL("MonteCarloTracerStarCoupling ({}) must be 0 or 1.\n",
+                 MCTracerParams.StarCoupling);
+    }
+    if (MCTracerParams.TracersPerSupernova < 0) {
+      ENZO_VFAIL("NumberOfMonteCarloTracerParticlesPerSupernova ({}) must be >= 0.\n",
+                 MCTracerParams.TracersPerSupernova);
+    }
+    if (MCTracerParams.RecordHistory < 0 || MCTracerParams.RecordHistory > 3) {
+      ENZO_VFAIL("MonteCarloTracerRecordHistory ({}) must be in [0, 3].\n",
+                 MCTracerParams.RecordHistory);
     }
     if (MCTracerParams.NumAttributes > enzo::mctp::kMaxMCTracerAttrs) {
       ENZO_VFAIL("NumberOfMonteCarloTracerParticleAttributes ({}) exceeds maximum ({}).\n",

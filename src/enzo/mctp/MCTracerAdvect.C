@@ -905,6 +905,7 @@ int FinalizeLevelMCTracers(LevelHierarchyEntry *LevelArray[], int level) {
   if (store.update_level_thermodynamic_history(LevelArray, level) == FAIL) {
     return FAIL;
   }
+  store.sync_local_carrier_positions(LevelArray, level);
   return store.sync_remote_grid_counts(LevelArray, level);
 }
 

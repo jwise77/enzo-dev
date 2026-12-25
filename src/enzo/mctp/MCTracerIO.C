@@ -246,8 +246,8 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
     return SUCCESS;
   }
 
-  std::vector<PINT> uid(n_tr), gid(n_tr);
-  std::vector<std::int32_t> exch(n_tr);
+  std::vector<PINT> uid(n_tr), gid(n_tr), cid(n_tr);
+  std::vector<std::int32_t> exch(n_tr), accr(n_tr), ejec(n_tr), ctype_i32(n_tr);
   std::vector<Real> tmass(n_tr);
   std::vector<Coord> ctime(n_tr);
   std::vector<Coord> ipos_x(n_tr), ipos_y(n_tr), ipos_z(n_tr);
@@ -257,7 +257,11 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
     const std::size_t idx = order[out_i];
     uid[out_i] = b->unique_id[idx];
     gid[out_i] = b->group_id[idx];
+    cid[out_i] = b->carrier_id[idx];
     exch[out_i] = b->exchange_count[idx];
+    accr[out_i] = (idx < b->accretion_count.size()) ? b->accretion_count[idx] : 0;
+    ejec[out_i] = (idx < b->ejection_count.size()) ? b->ejection_count[idx] : 0;
+    ctype_i32[out_i] = static_cast<std::int32_t>(b->carrier_type[idx]);
     tmass[out_i] = b->mass[idx];
     ctime[out_i] = b->creation_time[idx];
     ipos_x[out_i] = b->initial_pos[0][idx];
@@ -287,6 +291,10 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
   }
 
   write_1d_h5<std::int32_t>(group_id, "MonteCarloTracerExchangeCount", exch.data(), n_tr);
+  write_1d_h5<std::int32_t>(group_id, "MonteCarloTracerAccretionCount", accr.data(), n_tr);
+  write_1d_h5<std::int32_t>(group_id, "MonteCarloTracerEjectionCount", ejec.data(), n_tr);
+  write_1d_h5<std::int32_t>(group_id, "MonteCarloTracerCarrierType", ctype_i32.data(), n_tr);
+  write_1d_h5<PINT>(group_id, "MonteCarloTracerCarrierID", cid.data(), n_tr);
   write_1d_h5<PINT>(group_id, "MonteCarloTracerGroupID", gid.data(), n_tr);
   write_1d_h5<PINT>(group_id, "MonteCarloTracerUniqueID", uid.data(), n_tr);
   write_1d_h5<Real>(group_id, "MonteCarloTracerMass", tmass.data(), n_tr);
@@ -344,6 +352,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     }
     H5E_END_TRY
     if (group_id < 0) {
+      remember_grid_input_source(g, disk_grid_id, procfilename);
       H5Fclose(file_id);
       return SUCCESS;
     }
@@ -387,14 +396,26 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     return SUCCESS;
   }
 
-  std::vector<PINT> uid(n_tr), gid(n_tr);
-  std::vector<std::int32_t> exch(n_tr, 0);
+  std::vector<PINT> uid(n_tr), gid(n_tr), cid(n_tr, -1);
+  std::vector<std::int32_t> exch(n_tr, 0), accr(n_tr, 0), ejec(n_tr, 0), ctype_i32(n_tr, 0);
   std::vector<Real> tmass(n_tr);
   std::vector<Coord> ctime(n_tr);
   std::vector<Coord> ipos_x(n_tr), ipos_y(n_tr), ipos_z(n_tr);
   std::vector<Coord> pos_x(n_tr), pos_y(n_tr), pos_z(n_tr);
 
   read_1d_h5<std::int32_t>(group_id, "MonteCarloTracerExchangeCount", exch.data(), n_tr);
+  if (dataset_exists_quiet(group_id, "MonteCarloTracerAccretionCount")) {
+    read_1d_h5<std::int32_t>(group_id, "MonteCarloTracerAccretionCount", accr.data(), n_tr);
+  }
+  if (dataset_exists_quiet(group_id, "MonteCarloTracerEjectionCount")) {
+    read_1d_h5<std::int32_t>(group_id, "MonteCarloTracerEjectionCount", ejec.data(), n_tr);
+  }
+  if (dataset_exists_quiet(group_id, "MonteCarloTracerCarrierType")) {
+    read_1d_h5<std::int32_t>(group_id, "MonteCarloTracerCarrierType", ctype_i32.data(), n_tr);
+  }
+  if (dataset_exists_quiet(group_id, "MonteCarloTracerCarrierID")) {
+    read_1d_h5<PINT>(group_id, "MonteCarloTracerCarrierID", cid.data(), n_tr);
+  }
   read_1d_h5<PINT>(group_id, "MonteCarloTracerGroupID", gid.data(), n_tr);
   read_1d_h5<PINT>(group_id, "MonteCarloTracerUniqueID", uid.data(), n_tr);
   read_1d_h5<Real>(group_id, "MonteCarloTracerMass", tmass.data(), n_tr);
@@ -430,7 +451,13 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     MCTracerWirePOD w{};
     w.unique_id = uid[i];
     w.group_id = gid[i];
-    w.carrier_id = -1;
+    const auto ct = static_cast<std::uint8_t>(std::clamp(ctype_i32[i], 0, 2));
+    w.carrier_type = ct;
+    w.carrier_id =
+        (ct == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) ? PINT(-1) : cid[i];
+    if (ct != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+      note_carrier_tracers_present();
+    }
     w.pos[0] = pos_x[i];
     w.pos[1] = pos_y[i];
     w.pos[2] = pos_z[i];
@@ -443,16 +470,21 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
       w.attr[a] = attrs[a][i];
     }
     w.exchange_count = exch[i];
-    int ijk[3] = {0, 0, 0};
-    for (int d = 0; d < grank && d < 3; ++d) {
-      int ai = static_cast<int>(std::floor(static_cast<double>((w.pos[d] - left[d]) / dx[d])));
-      ai = std::clamp(ai, 0, std::max(0, active[d] - 1));
-      ijk[d] = start[d] + ai;
+    w.accretion_count = accr[i];
+    w.ejection_count = ejec[i];
+    if (ct == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+      int ijk[3] = {0, 0, 0};
+      for (int d = 0; d < grank && d < 3; ++d) {
+        int ai = static_cast<int>(std::floor(static_cast<double>((w.pos[d] - left[d]) / dx[d])));
+        ai = std::clamp(ai, 0, std::max(0, active[d] - 1));
+        ijk[d] = start[d] + ai;
+      }
+      w.dst_cell_idx = (ijk[2] * dims[1] + ijk[1]) * dims[0] + ijk[0];
+    } else {
+      w.dst_cell_idx = -1;
     }
-    w.dst_cell_idx = (ijk[2] * dims[1] + ijk[1]) * dims[0] + ijk[0];
     w.dst_level = approx_lvl;
     w.old_level = static_cast<std::int16_t>(approx_lvl);
-    w.carrier_type = static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell);
     w.flags = kMCFlagNone;
     b.append_wire(w, na);
   }
@@ -478,8 +510,8 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
   std::vector<std::int64_t> grid_offsets;
   grid_offsets.push_back(0);
 
-  std::vector<PINT> uid, gid;
-  std::vector<std::int32_t> exch;
+  std::vector<PINT> uid, gid, cid;
+  std::vector<std::int32_t> exch, accr, ejec, ctype_i32;
   std::vector<Real> tmass;
   std::vector<Coord> ctime;
   std::vector<Coord> ipos_x, ipos_y, ipos_z;
@@ -505,7 +537,11 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
       for (std::size_t idx = 0; idx < n; ++idx) {
         uid.push_back(b->unique_id[idx]);
         gid.push_back(b->group_id[idx]);
+        cid.push_back(b->carrier_id[idx]);
         exch.push_back(b->exchange_count[idx]);
+        accr.push_back((idx < b->accretion_count.size()) ? b->accretion_count[idx] : 0);
+        ejec.push_back((idx < b->ejection_count.size()) ? b->ejection_count[idx] : 0);
+        ctype_i32.push_back(static_cast<std::int32_t>(b->carrier_type[idx]));
         tmass.push_back(b->mass[idx]);
         ctime.push_back(b->creation_time[idx]);
         ipos_x.push_back(b->initial_pos[0][idx]);
@@ -551,6 +587,10 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
 
   const std::size_t tot = uid.size();
   write_1d_h5<std::int32_t>(grp, "MonteCarloTracerExchangeCount", exch.data(), tot);
+  write_1d_h5<std::int32_t>(grp, "MonteCarloTracerAccretionCount", accr.data(), tot);
+  write_1d_h5<std::int32_t>(grp, "MonteCarloTracerEjectionCount", ejec.data(), tot);
+  write_1d_h5<std::int32_t>(grp, "MonteCarloTracerCarrierType", ctype_i32.data(), tot);
+  write_1d_h5<PINT>(grp, "MonteCarloTracerCarrierID", cid.data(), tot);
   write_1d_h5<PINT>(grp, "MonteCarloTracerGroupID", gid.data(), tot);
   write_1d_h5<PINT>(grp, "MonteCarloTracerUniqueID", uid.data(), tot);
   write_1d_h5<Real>(grp, "MonteCarloTracerMass", tmass.data(), tot);
@@ -635,8 +675,8 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
     read_1d_h5<std::int32_t>(grp, "grid_ids", gids.data(), n_gids);
     read_1d_h5<std::int64_t>(grp, "grid_offsets", goffs.data(), n_offs);
 
-    std::vector<PINT> uid(tot), gid(tot);
-    std::vector<std::int32_t> exch(tot);
+    std::vector<PINT> uid(tot), gid(tot), cid(tot, -1);
+    std::vector<std::int32_t> exch(tot, 0), accr(tot, 0), ejec(tot, 0), ctype_i32(tot, 0);
     std::vector<Real> tmass(tot);
     std::vector<Coord> ctime(tot);
     std::vector<Coord> ipos_x(tot), ipos_y(tot), ipos_z(tot);
@@ -645,6 +685,18 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
 
     if (tot > 0) {
       read_1d_h5<std::int32_t>(grp, "MonteCarloTracerExchangeCount", exch.data(), tot);
+      if (dataset_exists_quiet(grp, "MonteCarloTracerAccretionCount")) {
+        read_1d_h5<std::int32_t>(grp, "MonteCarloTracerAccretionCount", accr.data(), tot);
+      }
+      if (dataset_exists_quiet(grp, "MonteCarloTracerEjectionCount")) {
+        read_1d_h5<std::int32_t>(grp, "MonteCarloTracerEjectionCount", ejec.data(), tot);
+      }
+      if (dataset_exists_quiet(grp, "MonteCarloTracerCarrierType")) {
+        read_1d_h5<std::int32_t>(grp, "MonteCarloTracerCarrierType", ctype_i32.data(), tot);
+      }
+      if (dataset_exists_quiet(grp, "MonteCarloTracerCarrierID")) {
+        read_1d_h5<PINT>(grp, "MonteCarloTracerCarrierID", cid.data(), tot);
+      }
       read_1d_h5<PINT>(grp, "MonteCarloTracerGroupID", gid.data(), tot);
       read_1d_h5<PINT>(grp, "MonteCarloTracerUniqueID", uid.data(), tot);
       read_1d_h5<Real>(grp, "MonteCarloTracerMass", tmass.data(), tot);
@@ -692,7 +744,13 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
         MCTracerWirePOD w{};
         w.unique_id = uid[k];
         w.group_id = gid[k];
-        w.carrier_id = -1;
+        const auto ct = static_cast<std::uint8_t>(std::clamp(ctype_i32[k], 0, 2));
+        w.carrier_type = ct;
+        w.carrier_id =
+            (ct == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) ? PINT(-1) : cid[k];
+        if (ct != static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+          note_carrier_tracers_present();
+        }
         w.pos[0] = pos_x[k];
         w.pos[1] = pos_y[k];
         w.pos[2] = pos_z[k];
@@ -705,16 +763,22 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
           w.attr[a] = attrs[a][k];
         }
         w.exchange_count = exch[k];
-        int ijk[3] = {0, 0, 0};
-        for (int d = 0; d < grank && d < 3; ++d) {
-          int ai = static_cast<int>(std::floor(static_cast<double>((w.pos[d] - left[d]) / dx[d])));
-          ai = std::clamp(ai, 0, std::max(0, active[d] - 1));
-          ijk[d] = start[d] + ai;
+        w.accretion_count = accr[k];
+        w.ejection_count = ejec[k];
+        if (ct == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+          int ijk[3] = {0, 0, 0};
+          for (int d = 0; d < grank && d < 3; ++d) {
+            int ai =
+                static_cast<int>(std::floor(static_cast<double>((w.pos[d] - left[d]) / dx[d])));
+            ai = std::clamp(ai, 0, std::max(0, active[d] - 1));
+            ijk[d] = start[d] + ai;
+          }
+          w.dst_cell_idx = (ijk[2] * dims[1] + ijk[1]) * dims[0] + ijk[0];
+        } else {
+          w.dst_cell_idx = -1;
         }
-        w.dst_cell_idx = (ijk[2] * dims[1] + ijk[1]) * dims[0] + ijk[0];
         w.dst_level = approx_lvl;
         w.old_level = static_cast<std::int16_t>(approx_lvl);
-        w.carrier_type = static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell);
         w.flags = kMCFlagNone;
         b.append_wire(w, na);
       }

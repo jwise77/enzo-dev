@@ -37,6 +37,7 @@
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
 #include "Star.h"
+#include "mctp/MCTracerBaryonCycle.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankStarTable.h"
@@ -398,6 +399,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   // 3. Zero-MPI SphereContained filtering on `level` & `level + 1`, local MBH_JETS supercell
   //    injection, and multi-grid SphereSourceProxyPOD assembly.
   std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
+  std::vector<enzo::mctp::SphereMassReturnEvent> mctp_returns;
   local_proxies.reserve(static_cast<std::size_t>(nloc));
 
   for (int i = 0; i < nloc; ++i) {
@@ -458,6 +460,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         prx.star_type = static_cast<std::int32_t>(st.star.ReturnType());
         prx.min_level = level;
         prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+        prx.home_rank = MyProcessorNumber;
+        prx.is_active_particle = 0;
         if (fb == SUPERNOVA || fb == CONT_SUPERNOVA) {
           prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kSupernova);
         } else if (fb == MBH_THERMAL) {
@@ -470,6 +474,31 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kColorField);
         }
         local_proxies.push_back(prx);
+
+        if ((fb == SUPERNOVA || fb == CONT_SUPERNOVA) && enzo::mctp::IsBaryonCycleActive()) {
+          const double pre_msun = static_cast<double>(st.star.ReturnMass());
+          const double bub_vol = (4.0 * pi / 3.0) * std::pow(static_cast<double>(st.radius), 3.0);
+          const double ej_code_mass = st.ejecta_dens * bub_vol;
+          const double ej_msun = ej_code_mass * static_cast<double>(DensityUnits) *
+                                 std::pow(static_cast<double>(LengthUnits), 3.0) / SolarMass;
+          if (ej_msun > 0.0 || (fb == SUPERNOVA && MCTracerParams.TracersPerSupernova > 0)) {
+            enzo::mctp::SphereMassReturnEvent rev{};
+            rev.source_id = st.star.GetIDValue();
+            rev.carrier_type = enzo::mctp::MCTracerCarrierType::kStarParticle;
+            for (int d = 0; d < 3; ++d) {
+              rev.pos[d] = pos[d];
+            }
+            rev.deposit_radius = static_cast<Real>(1.2) * st.radius;
+            rev.pre_mass = pre_msun;
+            rev.ejected_mass = std::min(pre_msun, ej_msun);
+            rev.ejected_code_mass = ej_code_mass;
+            rev.min_level = level;
+            rev.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+            rev.spawn_supernova_count =
+                (fb == SUPERNOVA) ? std::max(0, MCTracerParams.TracersPerSupernova) : 0;
+            mctp_returns.push_back(rev);
+          }
+        }
 
         if (fb == CONT_SUPERNOVA && st.star.ReturnMass() > static_cast<Real>(0)) {
           const double old_mass = static_cast<double>(st.star.ReturnMass());
@@ -493,6 +522,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   if (enzo::particles::ExecuteMultiGridSources(LevelArray, level, local_proxies) == FAIL) {
     LCAPERF_STOP("StarParticleAddFeedback");
     return FAIL;
+  }
+
+  if (enzo::mctp::IsBaryonCycleActive()) {
+    const int cyc = LevelCycleCount[std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1)];
+    if (enzo::mctp::ReleaseDistributedSphereTracers(LevelArray, level, mctp_returns, cyc) == FAIL) {
+      LCAPERF_STOP("StarParticleAddFeedback");
+      return FAIL;
+    }
   }
 
   LCAPERF_STOP("StarParticleAddFeedback");

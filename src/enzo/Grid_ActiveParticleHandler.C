@@ -33,6 +33,8 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 #include "ActiveParticle.h"
+#include "mctp/MCTracerBaryonCycle.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankParticleStore.h"
 #define H_DEBUG 0
 /* function prototypes */
@@ -160,6 +162,16 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
 
   /******************** FORMATION ********************/
 
+  const bool track_mctp = enzo::mctp::IsBaryonCycleActive();
+  const int old_nap = NumberOfActiveParticles;
+  const int grid_size = this->GetGridSize();
+  Real *mctp_rho_pre = nullptr;
+  if (track_mctp && supplemental_data.DensNum >= 0 && grid_size > 0) {
+    mctp_rho_pre = scratch.alloc<Real>(static_cast<std::size_t>(grid_size));
+    const Real *cur_rho = BaryonField[supplemental_data.DensNum];
+    std::copy(cur_rho, cur_rho + grid_size, mctp_rho_pre);
+  }
+
   NumberOfNewParticles = 0;
   /* Now we iterate */
   for (i = 0; i < EnabledActiveParticlesCount; i++) {
@@ -167,6 +179,52 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
     ActiveParticleTypeToEvaluate->EvaluateFormation(this, supplemental_data);
   }
   NumberOfNewParticles = supplemental_data.NumberOfNewParticles;
+
+  std::vector<enzo::mctp::LocalCellSinkClaim> mctp_captures;
+  if (track_mctp && mctp_rho_pre != nullptr && NumberOfNewParticles > 0) {
+    auto &store = enzo::mctp::RankMCTracerStore::instance();
+    const Real *post_rho = BaryonField[supplemental_data.DensNum];
+    std::unordered_map<int, std::vector<int>> cell_to_ords;
+    for (int ord = 0; ord < NumberOfNewParticles; ++ord) {
+      ActiveParticleType *ap = supplemental_data.NewParticles[ord];
+      if (ap == nullptr || !(ap->ReturnMass() > static_cast<double>(10.0 * tiny_number))) {
+        continue;
+      }
+      const int cidx = store.resolve_active_cell_index(this, ap->ReturnPosition());
+      if (cidx >= 0 && cidx < grid_size) {
+        cell_to_ords[cidx].push_back(ord);
+      }
+    }
+    for (const auto &kv : cell_to_ords) {
+      const int cidx = kv.first;
+      const Real actual_drho = mctp_rho_pre[cidx] - post_rho[cidx];
+      if (!(actual_drho > static_cast<Real>(10.0 * tiny_number))) {
+        continue;
+      }
+      double sum_m = 0.0;
+      for (int ord : kv.second) {
+        sum_m += supplemental_data.NewParticles[ord]->ReturnMass();
+      }
+      if (!(sum_m > 0.0)) {
+        continue;
+      }
+      for (int ord : kv.second) {
+        ActiveParticleType *ap = supplemental_data.NewParticles[ord];
+        enzo::mctp::LocalCellSinkClaim cl{};
+        cl.cell_idx = cidx;
+        cl.rho_pre = mctp_rho_pre[cidx];
+        cl.drained_drho =
+            static_cast<Real>(static_cast<double>(actual_drho) * (ap->ReturnMass() / sum_m));
+        cl.existing_carrier_id = -1;
+        cl.newborn_ordinal = ord;
+        const FLOAT *p = ap->ReturnPosition();
+        for (int d = 0; d < 3; ++d) {
+          cl.carrier_pos[d] = p[d];
+        }
+        mctp_captures.push_back(cl);
+      }
+    }
+  }
 
   /* Now we copy the particles from NewParticles into a statically allocated
    * array */
@@ -179,12 +237,62 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
 
   /******************** FEEDBACK ********************/
 
+  std::vector<double> mctp_ap_pre_mass;
+  if (track_mctp && NumberOfActiveParticles > 0) {
+    mctp_ap_pre_mass.resize(static_cast<std::size_t>(NumberOfActiveParticles), 0.0);
+    for (int n = 0; n < NumberOfActiveParticles; ++n) {
+      if (ActiveParticles[n] != nullptr) {
+        mctp_ap_pre_mass[static_cast<std::size_t>(n)] = ActiveParticles[n]->ReturnMass();
+      }
+    }
+  }
+
   /* Now we iterate */
   if (NumberOfActiveParticles > 0)
     for (i = 0; i < EnabledActiveParticlesCount; i++) {
       ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
       ActiveParticleTypeToEvaluate->EvaluateFeedback(this, supplemental_data);
     }
+
+  std::vector<enzo::mctp::LocalStencilSourceEvent> mctp_releases;
+  if (track_mctp && !mctp_ap_pre_mass.empty()) {
+    const int ncheck =
+        std::min<int>(NumberOfActiveParticles, static_cast<int>(mctp_ap_pre_mass.size()));
+    for (int n = 0; n < ncheck; ++n) {
+      ActiveParticleType *ap = ActiveParticles[n];
+      if (ap == nullptr) {
+        continue;
+      }
+      const double pre_m = mctp_ap_pre_mass[static_cast<std::size_t>(n)];
+      const double post_m = ap->ReturnMass();
+      const double dm = pre_m - post_m;
+      if (!(pre_m > 0.0) || !(dm > static_cast<double>(tiny_number))) {
+        continue;
+      }
+      enzo::mctp::LocalStencilSourceEvent rev{};
+      const PINT cur_id = ap->ReturnID();
+      if (cur_id >= 0 && cur_id != INT_UNDEFINED) {
+        rev.existing_carrier_id = cur_id;
+        rev.newborn_ordinal = -1;
+      } else {
+        rev.existing_carrier_id = -1;
+        rev.newborn_ordinal = n - old_nap;
+      }
+      rev.pre_mass = static_cast<Real>(pre_m);
+      rev.ejected_mass = static_cast<Real>(dm);
+      const FLOAT *p = ap->ReturnPosition();
+      for (int d = 0; d < GridRank && d < 3; ++d) {
+        rev.center_ijk[d] = static_cast<int>((p[d] - CellLeftEdge[d][0]) / CellWidth[d][0]);
+      }
+      rev.dist_rad = std::max(0, StarFeedbackDistRadius);
+      rev.dist_step = std::max(0, StarFeedbackDistCellStep);
+      mctp_releases.push_back(rev);
+    }
+  }
+  if (track_mctp) {
+    enzo::mctp::RecordPendingGridActiveParticleEvents(
+        this, old_nap, NumberOfNewParticles, std::move(mctp_captures), std::move(mctp_releases));
+  }
 
   ActiveParticleType::DestroyData(this, supplemental_data);
 
