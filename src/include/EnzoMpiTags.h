@@ -72,6 +72,10 @@ enum : int {
   kRtOverlayTier2RatesNbx,
   kRtOverlayFinalizeNbx,
   kParentBoundary,
+  kShareMCTracersNbx,
+  kMCTracerCoarseInflowReqNbx,
+  kMCTracerCoarseInflowRepNbx,
+  kSendMCTracers,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

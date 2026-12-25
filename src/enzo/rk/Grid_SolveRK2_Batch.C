@@ -43,6 +43,7 @@
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "SuperNova.h"
+#include "mctp/RankMCTracerStore.h"
 #include "rk/RkKernels.h"
 #include "rk/RkTypes.h"
 
@@ -358,6 +359,17 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.old_baryon_stride = static_cast<std::size_t>(g->GetOldBaryonFieldStride());
     gd.accel_slab = has_acc ? g->GetAccelSlabHost() : nullptr;
     gd.accel_stride = has_acc ? static_cast<std::size_t>(g->GetAccelFieldStride()) : 0;
+  }
+
+  if (enzo::mctp::RankMCTracerStore::instance().is_active()) {
+    const bool zero_mctp = (sp.stage == 0 || sp.fallback != 0);
+    for (int d = 0; d < gd.rank; ++d) {
+      gd.mctp_mass_flux[d] =
+          on_device ? enzo::mctp::RankMCTracerStore::instance().prepare_grid_mass_flux_device(
+                          g, d, zero_mctp)
+                    : enzo::mctp::RankMCTracerStore::instance().prepare_grid_mass_flux_host(
+                          g, d, zero_mctp);
+    }
   }
 
   /* Pack subgrid flux face descriptors (matches Grid_SaveSubgridFluxes.C exactly). */
@@ -683,6 +695,30 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
       dubase[static_cast<std::size_t>(f) * du_stride] -= delta;
     }
   }
+
+  if (gd.mctp_mass_flux[axis] != nullptr) {
+    Real *mf = gd.mctp_mass_flux[axis];
+    const Real fl_d = fbase[static_cast<std::size_t>(eq.iD) * fstride + iflux];
+    const Real df_l = sp.flux_coef * (eq.is_mhd ? static_cast<Real>((geofacl * fl_d) * scale_d)
+                                                : ((geofacl * fl_d) * scale_r));
+    const std::size_t ig_l = (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd.dims[1]) +
+                              static_cast<std::size_t>(j)) *
+                                 static_cast<std::size_t>(gd.dims[0]) +
+                             static_cast<std::size_t>(i);
+    mf[ig_l] += df_l;
+    const int coord_axis = (axis == 0) ? i : ((axis == 1) ? j : k);
+    if (coord_axis == gd.end[axis]) {
+      const Real fr_d = fbase[static_cast<std::size_t>(eq.iD) * fstride + iflux + f_off];
+      const Real df_r = sp.flux_coef * (eq.is_mhd ? static_cast<Real>((geofacr * fr_d) * scale_d)
+                                                  : ((geofacr * fr_d) * scale_r));
+      const std::size_t st_axis = (axis == 0)
+                                      ? std::size_t(1)
+                                      : ((axis == 1) ? static_cast<std::size_t>(gd.dims[0])
+                                                     : static_cast<std::size_t>(gd.dims[0]) *
+                                                           static_cast<std::size_t>(gd.dims[1]));
+      mf[ig_l + st_axis] += df_r;
+    }
+  }
 }
 
 inline void accumulate_subgrid_face_cell(const RkGridDesc &gd, const RkSubgridFaceDesc &sf,
@@ -888,6 +924,38 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
       dubase[static_cast<std::size_t>(f) * du_stride] += sc_r * df_all[f];
     }
   }
+  /* Keep Monte Carlo tracer face mass fluxes consistent with FOFC-corrected density flux. */
+  if (gd.mctp_mass_flux[axis] != nullptr) {
+    int fc_pad[3] = {0, 0, 0};
+    fc_pad[axis] = gd.start[axis] + f_idx;
+    fc_pad[t1_a] = t1;
+    fc_pad[t2_a] = t2;
+    const std::size_t ig_face =
+        (static_cast<std::size_t>(fc_pad[2]) * static_cast<std::size_t>(gd.dims[1]) +
+         static_cast<std::size_t>(fc_pad[1])) *
+            static_cast<std::size_t>(gd.dims[0]) +
+        static_cast<std::size_t>(fc_pad[0]);
+    Real f_scale = Real(0.0);
+    if (f_idx < gd.active[axis]) {
+      Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+      FLOAT sd = FLOAT(0.0);
+      compute_axis_geo_factors(gd, sp, axis, fc_pad[0], fc_pad[1], gl, gr, sd, sr);
+      f_scale = eq.is_mhd ? static_cast<Real>(gl * sd) : (gl * sr);
+    } else {
+      int lc_pad[3] = {fc_pad[0], fc_pad[1], fc_pad[2]};
+      lc_pad[axis] = gd.end[axis];
+      Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+      FLOAT sd = FLOAT(0.0);
+      compute_axis_geo_factors(gd, sp, axis, lc_pad[0], lc_pad[1], gl, gr, sd, sr);
+      f_scale = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
+    }
+    const Real dmf = sp.flux_coef * f_scale * df_all[eq.iD];
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    gd.mctp_mass_flux[axis][ig_face] += dmf;
+  }
+
   /* Keep AMR subgrid flux registers consistent with the FOFC-corrected face flux. */
   if (sp.flux_correction != 0 && axis_subfaces != nullptr && gd.subface_count[axis] > 0) {
     int fc[3] = {0, 0, 0};
@@ -2331,6 +2399,19 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           }
         }
 
+        if (gd.mctp_mass_flux[0] != nullptr) {
+          Real *mf_row = gd.mctp_mass_flux[0] +
+                         (static_cast<std::size_t>(k) * static_cast<std::size_t>(d1) +
+                          static_cast<std::size_t>(j)) *
+                             static_cast<std::size_t>(d0) +
+                         static_cast<std::size_t>(gd.start[0]);
+          const Real *fd_row = flx_a[eq.iD];
+          const Real coef_x = sp.flux_coef * dtdx_r;
+          for (int fi = 0; fi < n_faces; ++fi) {
+            mf_row[fi] += coef_x * fd_row[fi];
+          }
+        }
+
         if (sp.flux_correction && !subfaces[0].empty()) {
 #ifdef _OPENMP
 #pragma omp critical(rk_subface_accum)
@@ -2545,6 +2626,28 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                 } else {
                   for (int ai = 0; ai < act_x; ++ai) {
                     du_dst[ai] -= (fr_arr[ai] - fl_arr[ai]) * dtdx_r;
+                  }
+                }
+              }
+
+              if (gd.mctp_mass_flux[axis] != nullptr) {
+                const int j_du = gd.start[1] + aj_du;
+                const int k_du = gd.start[2] + ak_du;
+                Real *mf_l = gd.mctp_mass_flux[axis] +
+                             (static_cast<std::size_t>(k_du) * static_cast<std::size_t>(d1) +
+                              static_cast<std::size_t>(j_du)) *
+                                 static_cast<std::size_t>(d0) +
+                             static_cast<std::size_t>(gd.start[0]);
+                const Real *fd_l = flx_prev[eq.iD];
+                const Real coef_a = sp.flux_coef * dtdx_r;
+                for (int ai = 0; ai < act_x; ++ai) {
+                  mf_l[ai] += coef_a * fd_l[ai];
+                }
+                if (pos - 1 == s_end) {
+                  Real *mf_r = mf_l + static_cast<std::size_t>(s_dir);
+                  const Real *fd_r = flx_curr[eq.iD];
+                  for (int ai = 0; ai < act_x; ++ai) {
+                    mf_r[ai] += coef_a * fd_r[ai];
                   }
                 }
               }

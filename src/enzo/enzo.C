@@ -63,6 +63,7 @@
 #include "lb/EnzoKalmanWarmStart.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoTopology.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankParticleStore.h"
 #ifdef USE_PYTHON
 int InitializePythonInterface(int argc, char **argv);
@@ -492,6 +493,12 @@ int MAIN_NAME(int argc, char *argv[]) {
     enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
     enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
                                                                                        &MetaData);
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::RankMCTracerStore::instance().finalize_restart_load(LevelArray, MetaData) ==
+          FAIL) {
+        ENZO_FAIL("Error finalizing Monte Carlo tracer particles on restart.\n");
+      }
+    }
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
@@ -685,6 +692,12 @@ int MAIN_NAME(int argc, char *argv[]) {
       enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
       enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
                                                                                          &MetaData);
+      if (MCTracerParams.Enabled) {
+        if (enzo::mctp::RankMCTracerStore::instance().seed_initial_tracers(LevelArray, MetaData) ==
+            FAIL) {
+          ENZO_FAIL("Error seeding initial Monte Carlo tracer particles.\n");
+        }
+      }
     }
 
 #ifdef USE_MPI

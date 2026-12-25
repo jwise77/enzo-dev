@@ -262,6 +262,9 @@ if (ENZO_UNITY_BUILD)
         particles/RankParticleDeviceOps.C
         particles/RankParticleRebin.C
         particles/RankParticleKernels.C
+        mctp/RankMCTracerStore.C
+        mctp/MCTracerAdvect.C
+        mctp/MCTracerIO.C
         lb/EnzoTopology.C
         lb/EnzoLoadBalanceConfig.C
         lb/EnzoCostModel.C

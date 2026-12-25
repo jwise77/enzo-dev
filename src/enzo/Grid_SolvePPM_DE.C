@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "mctp/RankMCTracerStore.h"
 #include "ppm/PpmTypes.h"
 #include "EnzoScratchPool.h"
 
@@ -43,6 +44,14 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+    if (MCTracerParams.Enabled) {
+      for (int d = 0; d < GridRank; ++d) {
+        if (GridEndIndex[d] > GridStartIndex[d]) {
+          enzo::mctp::RankMCTracerStore::instance().prepare_grid_mass_flux_host(
+              this, d, /*zero_init=*/false);
+        }
+      }
+    }
   }
   int nxz, nyz, nzz, ixyz;
   nxz = GridEndIndex[0] - GridStartIndex[0] + 1;

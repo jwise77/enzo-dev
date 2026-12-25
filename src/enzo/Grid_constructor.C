@@ -38,6 +38,7 @@ grid::grid() {
   NumberOfBaryonFields = 0;
   dtFixed = 0.0;
   NumberOfParticles = 0;
+  NumberOfMonteCarloTracers = 0;
   GravitatingMassFieldCellSize = FLOAT_UNDEFINED;
   GravitatingMassFieldParticlesCellSize = FLOAT_UNDEFINED;
   SubgridsAreStatic = FALSE;

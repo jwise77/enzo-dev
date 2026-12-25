@@ -53,6 +53,7 @@ void InvalidateStarCache() noexcept;
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "lb/EnzoCostModel.h"
+#include "mctp/RankMCTracerStore.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoRebuildLoadBalance.h"
 #ifdef TRANSFER
@@ -389,6 +390,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     }
     enzo::particles::RankActiveParticleTable::instance().stash_levels_for_rebuild(LevelArray,
                                                                                   level + 1);
+    if (MCTracerParams.Enabled) {
+      enzo::mctp::RankMCTracerStore::instance().stash_levels_for_rebuild(LevelArray, level + 1);
+    }
     const bool use_lb5_transit_hold =
         (LoadBalancing == 5 && NumberOfProcessors > 1 && EnabledActiveParticlesCount <= 0 &&
          DepositPositionsParticleSmoothRadius <= 0);
@@ -1030,6 +1034,14 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       /* 3h) Clean up the LevelHierarchy entries for the old subgrids.
 	     Also, we can check to see if any old subgrids were missed. */
 
+      if (MCTracerParams.Enabled && LevelArray[i + 1] != NULL) {
+        if (enzo::mctp::RankMCTracerStore::instance().prolong_and_commit_subgrids(
+                LevelArray, MetaData, i) == FAIL) {
+          clear_lb5_pre_rebuild();
+          ENZO_FAIL("Error in RankMCTracerStore::prolong_and_commit_subgrids.\n");
+        }
+      }
+
       while (TempLevelArray[i + 1] != NULL) {
         Temp = TempLevelArray[i + 1]->NextGridThisLevel;
 
@@ -1088,6 +1100,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       clear_lb5_pre_rebuild();
     }
 
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::RankMCTracerStore::instance().flush_stashed_to_leaf_levels(
+              LevelArray, MetaData, level) == FAIL) {
+        ENZO_FAIL("Error in RankMCTracerStore::flush_stashed_to_leaf_levels.\n");
+      }
+    }
+
   }  // end: if (StaticHierarchy == FALSE)
 
   /* --------------------------------------------------------------------- */
@@ -1111,6 +1130,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level, static_opts) ==
           FAIL) {
         ENZO_FAIL("Error in RebinAndMigrateRankParticles (StaticHierarchy).\n");
+      }
+      if (MCTracerParams.Enabled) {
+        if (enzo::mctp::RankMCTracerStore::instance().redistribute_static_hierarchy(
+                LevelArray, MetaData, level) == FAIL) {
+          ENZO_FAIL("Error in RankMCTracerStore::redistribute_static_hierarchy.\n");
+        }
       }
     }
 

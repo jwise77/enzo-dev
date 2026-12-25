@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "mctp/RankMCTracerStore.h"
 #include "euler_sweep.h"
 #include "EnzoDirectionalAxis.h"
 #include "EnzoScratchPool.h"
@@ -351,6 +352,14 @@ int EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], int 
 
   /* Copy updated 2D slice back into 3D baryon fields */
 
+  Real *mctp_mf = nullptr;
+  if (MCTracerParams.Enabled) {
+    enzo::mctp::GridMCTracerBucket *mb = enzo::mctp::RankMCTracerStore::instance().find_bucket(g);
+    if (mb != nullptr) {
+      mctp_mf = mb->h_mass_flux[Axis];
+    }
+  }
+
   for (int c1 = 0; c1 < dim1; ++c1) {
     const int base2 = c1 * dim0;
 
@@ -358,6 +367,9 @@ int EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], int 
       const int index3 = grid_index(c0, c1);
       BaryonField[DensNum][index3] = dslice[base2 + c0];
       BaryonField[TENum][index3] = eslice[base2 + c0];
+      if (mctp_mf != nullptr) {
+        mctp_mf[index3] = df[base2 + c0];
+      }
     }
 
     for (int comp = 0; comp < 3; ++comp) {

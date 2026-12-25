@@ -129,6 +129,27 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   enzo::write_param(fptr, "TracerParticleOn", TracerParticleOn);
   enzo::write_param(fptr, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
+  enzo::write_param(fptr, "MonteCarloTracerParticlesOn", MCTracerParams.Enabled);
+  if (MCTracerParams.Enabled) {
+    enzo::write_param(fptr, "NumberOfMonteCarloTracerParticlesPerCell",
+                      MCTracerParams.ParticlesPerCell);
+    enzo::write_param(fptr, "MonteCarloTracerTargetMass", MCTracerParams.TargetPacketMass);
+    enzo::write_param(fptr, "MonteCarloTracerTargetCount", MCTracerParams.TargetTotalCount);
+    enzo::write_param_array(fptr, "MonteCarloTracerCreationLeftEdge",
+                            MCTracerParams.CreationLeftEdge,
+                            static_cast<std::size_t>(MetaData.TopGridRank));
+    enzo::write_param_array(fptr, "MonteCarloTracerCreationRightEdge",
+                            MCTracerParams.CreationRightEdge,
+                            static_cast<std::size_t>(MetaData.TopGridRank));
+    enzo::write_param(fptr, "MonteCarloTracerRecordHistory", MCTracerParams.RecordHistory);
+    enzo::write_param(fptr, "NumberOfMonteCarloTracerParticleAttributes",
+                      MCTracerParams.effective_num_attributes());
+    enzo::write_param(fptr, "MonteCarloTracerParticlesAddToRestart", FALSE);
+    enzo::write_param(fptr, "MonteCarloTracerIOFormat", MCTracerParams.IOFormat);
+    enzo::write_param(fptr, "NumberOfMonteCarloTracerParticlesPerSupernova",
+                      MCTracerParams.TracersPerSupernova);
+    enzo::write_param(fptr, "MonteCarloTracerRandomSeed", MCTracerParams.RandomSeed);
+  }
 
   enzo::write_param_full(fptr, "TimeLastTracerParticleDump", MetaData.TimeLastTracerParticleDump);
   enzo::write_param_full(fptr, "dtTracerParticleDump", MetaData.dtTracerParticleDump);

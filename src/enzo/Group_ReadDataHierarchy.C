@@ -220,14 +220,15 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
   ReadDataGridCounter++;
 
   if (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL && LoadGridDataAtStart &&
-      !RandomForcing && !ReadParticlesOnly && MetaData.TopGridRank == 3) {
+      !RandomForcing && !MCTracerParams.Enabled && !ReadParticlesOnly &&
+      MetaData.TopGridRank == 3) {
     enzo::io::ValidateRepartitionRootGridsConfig(Grid->GridData);
   }
 
   /* Read grid data for this grid. */
-  const bool defer_root_data =
-      (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL && LoadGridDataAtStart &&
-       !RandomForcing && !ReadParticlesOnly && MetaData.TopGridRank == 3);
+  const bool defer_root_data = (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL &&
+                                LoadGridDataAtStart && !RandomForcing && !MCTracerParams.Enabled &&
+                                !ReadParticlesOnly && MetaData.TopGridRank == 3);
 
   /* We pass in the global here as a parameter to the function */
   if (LoadGridDataAtStart && !defer_root_data) {

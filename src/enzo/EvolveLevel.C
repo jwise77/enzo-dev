@@ -108,6 +108,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "lb/EnzoCostModel.h"
+#include "mctp/RankMCTracerStore.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "EvolveLevelHelpers.h"
 #ifdef TRANSFER
@@ -626,6 +627,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }  // end unified hydro/RK stages
       const double t_lb_hydro_sec = lb_hydro_timer.elapsed();
 
+      if (MCTracerParams.Enabled) {
+        if (enzo::mctp::AdvectLevelMCTracers(LevelArray, MetaData, Exterior, level,
+                                             LevelCycleCount[level]) == FAIL) {
+          ENZO_FAIL("Error in AdvectLevelMCTracers.\n");
+        }
+      }
+
       /* Precompute external radiation rates once on this level before the
          parallel cooling/star-formation loop to avoid concurrent updates to
          global RateData/CoolData tables. */
@@ -1074,6 +1082,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     }
 
     EXTRA_OUTPUT_MACRO(4, "After UFG")
+
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::FinalizeLevelMCTracers(LevelArray, level) == FAIL) {
+        ENZO_FAIL("Error in FinalizeLevelMCTracers.\n");
+      }
+    }
 
     if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE && MHD_ProjectE == TRUE) {
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {

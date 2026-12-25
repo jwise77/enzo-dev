@@ -367,6 +367,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   TracerParticleOn = FALSE;
   TracerParticleOutputVelocity = FALSE;
+  MCTracerParams = enzo::mctp::MonteCarloTracerParameters{};
 
   OutputOnDensity = 0;
   StartDensityOutputs = 999;

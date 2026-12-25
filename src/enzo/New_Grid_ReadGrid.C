@@ -48,6 +48,7 @@
 #include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
 #include "ActiveParticle.h"
+#include "mctp/RankMCTracerStore.h"
 
 void my_exit(int status);
 
@@ -443,6 +444,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   char name[MAX_LINE_LENGTH];
   char unused_string[MAX_LINE_LENGTH];
   char procfilename[MAX_LINE_LENGTH];
+  procfilename[0] = '\0';
 
   int ActiveDim[MAX_DIMENSION];
 
@@ -1174,6 +1176,15 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
 
   }  // end: if (NumberOfActiveParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
+
+  if (MCTracerParams.Enabled && ReadData && !ReadParticlesOnly &&
+      (MyProcessorNumber == ProcessorNumber)) {
+    if (enzo::mctp::RankMCTracerStore::instance().read_grid_hdf5(
+            this, GridID, static_cast<std::int64_t>(group_id), procfilename, ReadData != FALSE) ==
+        FAIL) {
+      ENZO_FAIL("Error reading Monte Carlo tracer particles in grid::Group_ReadGrid.\n");
+    }
+  }
 
   /* Close file. */
 

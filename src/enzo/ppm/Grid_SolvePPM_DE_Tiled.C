@@ -37,6 +37,7 @@
 #include "EnzoGridContext.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "mctp/RankMCTracerStore.h"
 #include "ppm/PpmKernels.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
@@ -1294,6 +1295,22 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
+  /* 8b. Save active-bounding interface density fluxes for Monte Carlo tracers. */
+  if (gd.mctp_mass_flux[dir] != nullptr) {
+    const int t1_ax = (dir == 0) ? 1 : ((dir == 1) ? 2 : 0);
+    const int t2_ax = (dir == 0) ? 2 : ((dir == 1) ? 0 : 1);
+    const bool t1_ok =
+        (t1_ax >= gd.rank) || (t1_coord >= gd.start[t1_ax] && t1_coord <= gd.end[t1_ax]);
+    const bool t2_ok =
+        (t2_ax >= gd.rank) || (t2_coord >= gd.start[t2_ax] && t2_coord <= gd.end[t2_ax]);
+    if (t1_ok && t2_ok) {
+      Real *mf_dst = gd.mctp_mass_flux[dir] + base_cell;
+      for (int i = is; i <= ie + 1; ++i) {
+        mf_dst[static_cast<std::size_t>(i) * stride_dir] = sc.df[i];
+      }
+    }
+  }
+
   /* 9. SubgridFluxes hydro save on host (reusing precomputed hit_sf_idx table) */
   if (n_subfaces > 0 && (n_hit_sf > 0 || hit_sf_overflow)) {
     auto save_hydro_subface = [&](int s, std::size_t foff) {
@@ -1661,6 +1678,17 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
     gd.cell_offset = total_cells;
     gd.total_cells = gcells;
     total_cells += gcells;
+
+    if (MCTracerParams.Enabled) {
+      auto &mctp_store = enzo::mctp::RankMCTracerStore::instance();
+      for (int d = 0; d < gd.rank && d < MAX_DIMENSION; ++d) {
+        if (gd.active[d] > 1) {
+          gd.mctp_mass_flux[d] =
+              use_gpu ? mctp_store.prepare_grid_mass_flux_device(g, d, /*zero_init=*/false)
+                      : mctp_store.prepare_grid_mass_flux_host(g, d, /*zero_init=*/false);
+        }
+      }
+    }
 
     gd.fb.dens = DensNum;
     gd.fb.ge = GENum;
@@ -3429,6 +3457,20 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
           }
           if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
             bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
+          }
+
+          if (gd.mctp_mass_flux[dir] != nullptr) {
+            const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
+            const bool y_ok =
+                (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
+            const bool z_ok =
+                (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
+            if (x_ok && y_ok && z_ok) {
+              gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
+              if (i_s == gd_end(gd, dir)) {
+                gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+              }
+            }
           }
 
           if (d_fused_col_f != nullptr) {

@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "mctp/RankMCTracerStore.h"
 #include "SuperNova.h"
 #include "particles/HierarchyAABBIndex.h"
 #ifdef TRANSFER
@@ -121,6 +122,7 @@ grid::~grid() {
   this->ReleaseFlaggingSlab();
   delete[] MassFlaggingField;
   delete[] ParticleMassFlaggingField;
+  enzo::mctp::RankMCTracerStore::instance().detach_destroyed_grid(this);
 
 #ifdef TRANSFER
   this->DeletePhotonPackages(TRUE);

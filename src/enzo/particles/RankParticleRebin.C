@@ -47,6 +47,7 @@
 #include "TopGridData.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
@@ -412,6 +413,8 @@ inline int classify_single_particle_kernel(
   return static_cast<int>(stayed);
 }
 
+ENZO_END_DECLARE_TARGET
+
 template <typename T>
 void permute_local_channel_device(T *d_tmp, const T *d_src_base, const int *d_perm_dst,
                                   int n_old) noexcept {
@@ -478,8 +481,6 @@ void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real 
     }
   }
 }
-
-ENZO_END_DECLARE_TARGET
 
 // Stable 3-pass 10-bit counting radix sort on 30-bit Morton keys for a single grid's slice.
 // Preserves exact Stage-A arrival order among particles within the same Morton cell.
@@ -3237,7 +3238,13 @@ class RankParticleRebinAccess {
     }
     if (!store.is_initialized()) {
       if (EnabledActiveParticlesCount > 0) {
-        return RankActiveParticleTable::instance().migrate_load_balanced_slices(
+        if (RankActiveParticleTable::instance().migrate_load_balanced_slices(
+                GridHierarchyPointer, NewProcessorNumber, NumberOfGrids) == FAIL) {
+          return FAIL;
+        }
+      }
+      if (MCTracerParams.Enabled) {
+        return enzo::mctp::RankMCTracerStore::instance().migrate_load_balanced_slices(
             GridHierarchyPointer, NewProcessorNumber, NumberOfGrids);
       }
       return SUCCESS;
@@ -3272,6 +3279,12 @@ class RankParticleRebinAccess {
       // while CommunicationMoveGrid handles standalone regular particle slabs.
       if (EnabledActiveParticlesCount > 0) {
         if (RankActiveParticleTable::instance().migrate_load_balanced_slices(
+                GridHierarchyPointer, NewProcessorNumber, NumberOfGrids) == FAIL) {
+          return FAIL;
+        }
+      }
+      if (MCTracerParams.Enabled) {
+        if (enzo::mctp::RankMCTracerStore::instance().migrate_load_balanced_slices(
                 GridHierarchyPointer, NewProcessorNumber, NumberOfGrids) == FAIL) {
           return FAIL;
         }
@@ -3655,6 +3668,12 @@ class RankParticleRebinAccess {
 
     RankActiveParticleTable::instance().migrate_load_balanced_slices(
         GridHierarchyPointer, NewProcessorNumber, NumberOfGrids);
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::RankMCTracerStore::instance().migrate_load_balanced_slices(
+              GridHierarchyPointer, NewProcessorNumber, NumberOfGrids) == FAIL) {
+        return FAIL;
+      }
+    }
 
     if (NumberOfGrids > 0) {
       std::vector<grid *> lb_grids(static_cast<std::size_t>(NumberOfGrids), nullptr);

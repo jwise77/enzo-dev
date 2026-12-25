@@ -51,6 +51,7 @@
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarTable.h"
+#include "mctp/RankMCTracerStore.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -465,6 +466,12 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
     if (enzo::particles::RankParticleStore::instance().write_rank_particles_hdf5(
             static_cast<std::int64_t>(file_id), TempTopGrid) == FAIL) {
       ENZO_FAIL("Error writing /RankParticles in Group_WriteAllData");
+    }
+  }
+  if (MCTracerParams.Enabled && MCTracerParams.IOFormat == 1) {
+    if (enzo::mctp::RankMCTracerStore::instance().write_rank_mctp_hdf5(
+            static_cast<std::int64_t>(file_id), TempTopGrid) == FAIL) {
+      ENZO_FAIL("Error writing /RankMCTracers in Group_WriteAllData");
     }
   }
 

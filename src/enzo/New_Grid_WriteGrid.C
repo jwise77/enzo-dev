@@ -38,6 +38,7 @@
 #include "Grid.h"
 #include "Grid_WriteGridCommon.h"
 #include "ActiveParticle.h"
+#include "mctp/RankMCTracerStore.h"
 
 void my_exit(int status);
 
@@ -829,6 +830,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
 
     h5_status = H5Gclose(ParticleGroupID);
   }  // end: if (NumberOfActiveParticles > 0)
+
+  if (MCTracerParams.Enabled && MCTracerParams.IOFormat == 0) {
+    if (enzo::mctp::RankMCTracerStore::instance().write_grid_hdf5(
+            this, static_cast<std::int64_t>(group_id)) == FAIL) {
+      ENZO_FAIL("Error writing Monte Carlo tracer particles in grid::Group_WriteGrid.\n");
+    }
+  }
 
   /* Close HDF group and file. */
 
