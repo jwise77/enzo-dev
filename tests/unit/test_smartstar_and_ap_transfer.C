@@ -65,6 +65,7 @@
 #include "ParticleAttributeHandler.h"
 #include "Star.h"
 #include "StarTypeDescriptors.h"
+#include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
 #include "communication.h"
 #include "particles/RankParticleRebin.h"
@@ -1074,6 +1075,545 @@ void TestMoveSubgridStarsMultiRank() {
 #endif
 }
 
+void TestSmartStarSNAndMetals() {
+  const double tol = (sizeof(Real) == 4) ? 5.0e-4 : 1.0e-8;
+  const int proc0 = 0;
+  const int proc1 = (NumberOfProcessors > 1) ? 1 : 0;
+  ActiveParticleType_SmartStar id_probe;
+  const int smart_id = id_probe.GetEnabledParticleID();
+
+  const double saved_dens = GlobalDensityUnits;
+  const double saved_len = GlobalLengthUnits;
+  const double saved_time = GlobalTimeUnits;
+  const double saved_mass = GlobalMassUnits;
+  const int saved_ss_fb = SmartStarFeedback;
+  const int saved_max_lvl = MaximumRefinementLevel;
+  const int saved_hydro = HydroMethod;
+  const int saved_dual = DualEnergyFormalism;
+  const Real saved_sn_rad = PopIIISupernovaRadius;
+  const int saved_hyp = PopIIIUseHypernova;
+
+  GlobalDensityUnits = 1.0e-22;
+  GlobalLengthUnits = 1.54283879e20;  // 50 pc => dx = 3.125 pc (> SMS_RESOLUTION = 1 pc)
+  GlobalTimeUnits = 3.15576e13;       // 1 Myr
+  GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+  const double vel_u = GlobalLengthUnits / GlobalTimeUnits;
+  const double mass_u_msun = GlobalMassUnits / enzo::phys::SolarMass;
+  SmartStarFeedback = TRUE;
+  MaximumRefinementLevel = 0;
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = TRUE;
+  PopIIISupernovaRadius = Real(10.0);  // 10 pc => radius = 0.20 (3.2 dx)
+  PopIIIUseHypernova = FALSE;
+  ActiveParticleDensityThreshold = Real(1.0);
+
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+  }
+
+  // Part 1 (C3): Pop III Type II SN SmartStar in outermost boundary cell (x = 0.5*dx)
+  // on a 2-grid periodic dual-metal domain (SNColourNum > Metal2Num).
+  {
+    int dims[3] = {8 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                   16 + 2 * NumberOfGhostZones};
+    FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+
+    grid g0, g1;
+    g0.SetProcessorNumber(proc0);
+    g1.SetProcessorNumber(proc1);
+    g0.SetGridID(201);
+    g1.SetGridID(202);
+    g0.PrepareGrid(3, dims, left0, right0, 0);
+    g1.PrepareGrid(3, dims, left1, right1, 0);
+    g0.SetTime(FLOAT(10.0));
+    g1.SetTime(FLOAT(10.0));
+    g0.SetTimeStep(Real(0.01));
+    g1.SetTimeStep(Real(0.01));
+
+    // Place SNColour at a higher index than Metallicity (SNColourNum > Metal2Num).
+    int ftypes[8] = {Density,   TotalEnergy, InternalEnergy, Velocity1,
+                     Velocity2, Velocity3,   Metallicity,    SNColour};
+    grid *grids[2] = {&g0, &g1};
+    for (grid *gd : grids) {
+      if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+        REQUIRE(gd->AddFields(ftypes, 8) != FAIL);
+        const int sz = gd->GetGridSize();
+        Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+        Real *ge = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+        Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+        Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+        Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+        Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int idx = 0; idx < sz; ++idx) {
+          rho[idx] = Real(0.1);
+          ge[idx] = Real(0.01);
+          te[idx] = Real(0.01);
+          vx[idx] = vy[idx] = vz[idx] = Real(0.0);
+          z2[idx] = Real(0.01) * rho[idx];
+          z3[idx] = Real(0.005) * rho[idx];
+        }
+      }
+    }
+
+    const FLOAT dx = FLOAT(1.0 / 16.0);
+    const double vcell = std::pow(static_cast<double>(dx), 3.0);
+    const double m_star_msun = 25.0;  // Core-collapse Type II SN: MetalMass = 4.41 Msun, E = 1e51
+    if (MyProcessorNumber == proc0) {
+      auto *ss = MakeSampleSmartStar(8101, static_cast<Real>(m_star_msun / (mass_u_msun * vcell)),
+                                     FLOAT(0.0), POPIII, {}, {});
+      ss->RadiationLifetime = 5.0;  // Age = 10 > 5 Myr -> explodes now!
+      FLOAT pos[MAX_DIMENSION] = {FLOAT(0.5) * dx, FLOAT(0.5), FLOAT(0.5)};
+      ss->SetPosition(pos);
+      Real vel[MAX_DIMENSION] = {Real(0), Real(0), Real(0)};
+      ss->SetVelocity(vel);
+      g0.AddActiveParticle(ss);
+      delete ss;
+    }
+    g0.SetNumberOfActiveParticles(1);
+    g1.SetNumberOfActiveParticles(0);
+
+    HierarchyEntry h0{}, h1{};
+    h0.GridData = &g0;
+    h1.GridData = &g1;
+    h0.NextGridThisLevel = &h1;
+    LevelHierarchyEntry le0{}, le1{};
+    le0.GridData = &g0;
+    le0.GridHierarchyEntry = &h0;
+    le0.NextGridThisLevel = &le1;
+    le1.GridData = &g1;
+    le1.GridHierarchyEntry = &h1;
+    LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    larr[0] = &le0;
+
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+
+    auto sum_totals = [&](double &m_msun, double &z2_msun, double &z3_msun, double &eth_erg) {
+      double loc[4] = {0.0, 0.0, 0.0, 0.0};
+      const double e_conv = GlobalMassUnits * vel_u * vel_u;
+      for (grid *gd : grids) {
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int gdims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                              gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                             gd->GetGridEndIndex(2)};
+        const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        const Real *ge = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+        const Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        const Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int k = gs[2]; k <= ge_i[2]; ++k) {
+          for (int j = gs[1]; j <= ge_i[1]; ++j) {
+            for (int i = gs[0]; i <= ge_i[0]; ++i) {
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(gdims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(gdims[1]) * k);
+              loc[0] += static_cast<double>(rho[idx]) * vcell * mass_u_msun;
+              loc[1] += static_cast<double>(z2[idx]) * vcell * mass_u_msun;
+              loc[2] += static_cast<double>(z3[idx]) * vcell * mass_u_msun;
+              loc[3] +=
+                  static_cast<double>(rho[idx]) * static_cast<double>(ge[idx]) * vcell * e_conv;
+            }
+          }
+        }
+      }
+      double glb[4] = {loc[0], loc[1], loc[2], loc[3]};
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(loc, glb, 4, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      m_msun = glb[0];
+      z2_msun = glb[1];
+      z3_msun = glb[2];
+      eth_erg = glb[3];
+    };
+
+    double m0 = 0.0, z2_0 = 0.0, z3_0 = 0.0, e0 = 0.0;
+    sum_totals(m0, z2_0, z3_0, e0);
+
+    REQUIRE(ActiveParticleType_SmartStar::SmartStarParticleFeedback(dx, larr, 0, smart_id) ==
+            SUCCESS);
+
+    double m1 = 0.0, z2_1 = 0.0, z3_1 = 0.0, e1 = 0.0;
+    sum_totals(m1, z2_1, z3_1, e1);
+
+    const double exp_ej_msun = 0.75 * m_star_msun;  // 25% BH remnant, 75% SN ejecta
+    const double exp_z3_msun = 4.41;                // CoreCollapseMetals[1] at 25 Msun
+    const double exp_e_erg = 1.0e51;
+    REQUIRE(std::fabs((m1 - m0) - exp_ej_msun) / exp_ej_msun < tol);
+    REQUIRE(std::fabs(z2_1 - z2_0) / z2_0 < tol);
+    REQUIRE(std::fabs((z3_1 - z3_0) - exp_z3_msun) / exp_z3_msun < tol);
+    REQUIRE(std::fabs((e1 - e0) - exp_e_erg) / exp_e_erg < tol);
+    if (MyProcessorNumber == proc0) {
+      REQUIRE(g0.ReturnActiveParticles().size() == 1);
+      auto *ss_after = static_cast<ActiveParticleType_SmartStar *>(g0.ReturnActiveParticles()[0]);
+      REQUIRE(ss_after->ParticleClass == BH);
+      REQUIRE(std::fabs(static_cast<double>(ss_after->ReturnMass()) * vcell * mass_u_msun -
+                        0.25 * m_star_msun) /
+                  (0.25 * m_star_msun) <
+              tol);
+    }
+
+    // Legacy single-grid grid::ApplySmartStarParticleFeedback Pop III Type II SN routing check.
+    if (MyProcessorNumber == proc0) {
+      grid g_leg;
+      int ldims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                      16 + 2 * NumberOfGhostZones};
+      FLOAT lleft[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT lright[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      g_leg.SetProcessorNumber(proc0);
+      g_leg.SetGridID(203);
+      g_leg.PrepareGrid(3, ldims, lleft, lright, 0);
+      g_leg.SetTime(FLOAT(10.0));
+      g_leg.SetTimeStep(Real(0.01));
+      REQUIRE(g_leg.AddFields(ftypes, 8) != FAIL);
+      const int sz = g_leg.GetGridSize();
+      Real *rho = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(Density));
+      Real *te = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(TotalEnergy));
+      Real *ge = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(InternalEnergy));
+      Real *vx = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(Velocity1));
+      Real *vy = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(Velocity2));
+      Real *vz = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(Velocity3));
+      Real *z2 = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(Metallicity));
+      Real *z3 = g_leg.AccessBaryonField(g_leg.FindBaryonFieldIndex(SNColour));
+      for (int idx = 0; idx < sz; ++idx) {
+        rho[idx] = Real(10.0);
+        ge[idx] = Real(1.0);
+        te[idx] = Real(1.0);
+        vx[idx] = vy[idx] = vz[idx] = Real(0.0);
+        z2[idx] = Real(0.01) * rho[idx];
+        z3[idx] = Real(0.005) * rho[idx];
+      }
+      auto *ss_leg = MakeSampleSmartStar(
+          8102, static_cast<Real>(m_star_msun / (mass_u_msun * vcell)), FLOAT(0.0), POPIII, {}, {});
+      ss_leg->RadiationLifetime = 5.0;
+      FLOAT pos[MAX_DIMENSION] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+      ss_leg->SetPosition(pos);
+      Real vel[MAX_DIMENSION] = {Real(0), Real(0), Real(0)};
+      ss_leg->SetVelocity(vel);
+      ss_leg->AssignCurrentGrid(&g_leg);
+      ActiveParticleType *ap_ptr = ss_leg;
+      double leg_z2_0 = 0.0, leg_z3_0 = 0.0;
+      for (int idx = 0; idx < sz; ++idx) {
+        leg_z2_0 += static_cast<double>(z2[idx]);
+        leg_z3_0 += static_cast<double>(z3[idx]);
+      }
+      REQUIRE(g_leg.ApplySmartStarParticleFeedback(&ap_ptr) == SUCCESS);
+      double leg_z2_1 = 0.0, leg_z3_1 = 0.0;
+      for (int idx = 0; idx < sz; ++idx) {
+        leg_z2_1 += static_cast<double>(z2[idx]);
+        leg_z3_1 += static_cast<double>(z3[idx]);
+      }
+      REQUIRE(ss_leg->ParticleClass == BH);
+      REQUIRE(std::fabs(leg_z2_1 - leg_z2_0) <= 1.0e-12 * leg_z2_0);
+      REQUIRE(leg_z3_1 > leg_z3_0 + 1.0e-4);
+      delete ss_leg;
+    }
+
+    enzo::particles::RankActiveParticleTable::instance().clear();
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  }
+
+  // Part 2 (I1): Low-res RemoveMassFromGridAfterFormation homogenizes all 7 colour channels
+  // without destroying or creating metals on correlated density/metallicity gradients.
+  {
+    GlobalDensityUnits = 1.0e-20;  // ~4500 * rho_code Msun per cell => SMS 10,000 Msun sphere
+    GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+    const double form_mass_u_msun = GlobalMassUnits / enzo::phys::SolarMass;
+
+    int dims[3] = {8 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                   16 + 2 * NumberOfGhostZones};
+    FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+
+    grid g0, g1;
+    g0.SetProcessorNumber(proc0);
+    g1.SetProcessorNumber(proc1);
+    g0.SetGridID(211);
+    g1.SetGridID(212);
+    g0.PrepareGrid(3, dims, left0, right0, 0);
+    g1.PrepareGrid(3, dims, left1, right1, 0);
+    g0.SetTime(FLOAT(1.0));
+    g1.SetTime(FLOAT(1.0));
+    g0.SetTimeStep(Real(0.01));
+    g1.SetTimeStep(Real(0.01));
+
+    int ftypes[8] = {Density,   TotalEnergy, InternalEnergy, Velocity1,
+                     Velocity2, Velocity3,   Metallicity,    SNColour};
+    grid *grids[2] = {&g0, &g1};
+    const FLOAT dx = FLOAT(1.0 / 16.0);
+    const double vcell = std::pow(static_cast<double>(dx), 3.0);
+
+    for (grid *gd : grids) {
+      if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+        REQUIRE(gd->AddFields(ftypes, 8) != FAIL);
+        const int gdims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                              gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+        Real *ge = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+        Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+        Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+        Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+        Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int k = 0; k < gdims[2]; ++k) {
+          const double zc = static_cast<double>(gd->GetGridLeftEdge(2) +
+                                                (static_cast<FLOAT>(k - gs[2]) + FLOAT(0.5)) * dx);
+          for (int j = 0; j < gdims[1]; ++j) {
+            const double yc = static_cast<double>(
+                gd->GetGridLeftEdge(1) + (static_cast<FLOAT>(j - gs[1]) + FLOAT(0.5)) * dx);
+            for (int i = 0; i < gdims[0]; ++i) {
+              const double xc = static_cast<double>(
+                  gd->GetGridLeftEdge(0) + (static_cast<FLOAT>(i - gs[0]) + FLOAT(0.5)) * dx);
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(gdims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(gdims[1]) * k);
+              const double r2 = (xc - 0.46875) * (xc - 0.46875) + (yc - 0.5) * (yc - 0.5) +
+                                (zc - 0.5) * (zc - 0.5);
+              // Strong density + metallicity correlation so <Z>_V != <Z>_M across the seam sphere.
+              const Real d_val = static_cast<Real>(0.2 + 1.5 * std::exp(-r2 / 0.006));
+              rho[idx] = d_val;
+              ge[idx] = Real(1.0e-4);
+              te[idx] = Real(1.0e-4);
+              vx[idx] = vy[idx] = vz[idx] = Real(0.0);
+              z2[idx] = static_cast<Real>(0.005 + 0.04 * std::exp(-r2 / 0.008)) * d_val;
+              z3[idx] = static_cast<Real>(0.002 + 0.03 * std::exp(-r2 / 0.005)) * d_val;
+            }
+          }
+        }
+      }
+    }
+
+    if (MyProcessorNumber == proc0) {
+      auto *ss = MakeSampleSmartStar(8201, Real(0.0), FLOAT_UNDEFINED, SMS, {}, {});
+      FLOAT pos[MAX_DIMENSION] = {FLOAT(0.46875), FLOAT(0.5), FLOAT(0.5)};
+      ss->SetPosition(pos);
+      Real vel[MAX_DIMENSION] = {Real(0), Real(0), Real(0)};
+      ss->SetVelocity(vel);
+      g0.AddActiveParticle(ss);
+      delete ss;
+    }
+    g0.SetNumberOfActiveParticles(1);
+    g1.SetNumberOfActiveParticles(0);
+
+    HierarchyEntry h0{}, h1{};
+    h0.GridData = &g0;
+    h1.GridData = &g1;
+    h0.NextGridThisLevel = &h1;
+    LevelHierarchyEntry le0{}, le1{};
+    le0.GridData = &g0;
+    le0.GridHierarchyEntry = &h0;
+    le0.NextGridThisLevel = &le1;
+    le1.GridData = &g1;
+    le1.GridHierarchyEntry = &h1;
+    LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    larr[0] = &le0;
+
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+
+    auto sum_sphere_and_global = [&](FLOAT rad, double &gm, double &gz2, double &gz3, double &sm,
+                                     double &sz2, double &sz3) {
+      double loc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+      const double r2_lim = static_cast<double>(rad) * static_cast<double>(rad);
+      for (grid *gd : grids) {
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int gdims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                              gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                             gd->GetGridEndIndex(2)};
+        const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        const Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        const Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int k = gs[2]; k <= ge_i[2]; ++k) {
+          const double dz = static_cast<double>(gd->GetGridLeftEdge(2) +
+                                                (static_cast<FLOAT>(k - gs[2]) + FLOAT(0.5)) * dx) -
+                            0.5;
+          for (int j = gs[1]; j <= ge_i[1]; ++j) {
+            const double dy =
+                static_cast<double>(gd->GetGridLeftEdge(1) +
+                                    (static_cast<FLOAT>(j - gs[1]) + FLOAT(0.5)) * dx) -
+                0.5;
+            for (int i = gs[0]; i <= ge_i[0]; ++i) {
+              const double dxi =
+                  static_cast<double>(gd->GetGridLeftEdge(0) +
+                                      (static_cast<FLOAT>(i - gs[0]) + FLOAT(0.5)) * dx) -
+                  0.46875;
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(gdims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(gdims[1]) * k);
+              const double dm = static_cast<double>(rho[idx]) * vcell * form_mass_u_msun;
+              const double dz2 = static_cast<double>(z2[idx]) * vcell * form_mass_u_msun;
+              const double dz3 = static_cast<double>(z3[idx]) * vcell * form_mass_u_msun;
+              loc[0] += dm;
+              loc[1] += dz2;
+              loc[2] += dz3;
+              if (rad > FLOAT(0.0) && (dxi * dxi + dy * dy + dz * dz) < r2_lim) {
+                loc[3] += dm;
+                loc[4] += dz2;
+                loc[5] += dz3;
+              }
+            }
+          }
+        }
+      }
+      double glb[6] = {loc[0], loc[1], loc[2], loc[3], loc[4], loc[5]};
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(loc, glb, 6, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      gm = glb[0];
+      gz2 = glb[1];
+      gz3 = glb[2];
+      sm = glb[3];
+      sz2 = glb[4];
+      sz3 = glb[5];
+    };
+
+    // Snapshot initial fields for sphere-exact pre-drain metal check after we learn InfluenceRadius.
+    std::vector<Real> g0_rho0, g0_z2_0, g0_z3_0, g1_rho0, g1_z2_0, g1_z3_0;
+    if (MyProcessorNumber == proc0) {
+      const int sz = g0.GetGridSize();
+      g0_rho0.assign(g0.AccessBaryonField(g0.FindBaryonFieldIndex(Density)),
+                     g0.AccessBaryonField(g0.FindBaryonFieldIndex(Density)) + sz);
+      g0_z2_0.assign(g0.AccessBaryonField(g0.FindBaryonFieldIndex(Metallicity)),
+                     g0.AccessBaryonField(g0.FindBaryonFieldIndex(Metallicity)) + sz);
+      g0_z3_0.assign(g0.AccessBaryonField(g0.FindBaryonFieldIndex(SNColour)),
+                     g0.AccessBaryonField(g0.FindBaryonFieldIndex(SNColour)) + sz);
+    }
+    if (MyProcessorNumber == proc1) {
+      const int sz = g1.GetGridSize();
+      g1_rho0.assign(g1.AccessBaryonField(g1.FindBaryonFieldIndex(Density)),
+                     g1.AccessBaryonField(g1.FindBaryonFieldIndex(Density)) + sz);
+      g1_z2_0.assign(g1.AccessBaryonField(g1.FindBaryonFieldIndex(Metallicity)),
+                     g1.AccessBaryonField(g1.FindBaryonFieldIndex(Metallicity)) + sz);
+      g1_z3_0.assign(g1.AccessBaryonField(g1.FindBaryonFieldIndex(SNColour)),
+                     g1.AccessBaryonField(g1.FindBaryonFieldIndex(SNColour)) + sz);
+    }
+
+    double gm0 = 0.0, gz2_0 = 0.0, gz3_0 = 0.0, dummy = 0.0;
+    sum_sphere_and_global(FLOAT(0.0), gm0, gz2_0, gz3_0, dummy, dummy, dummy);
+
+    REQUIRE(ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(dx, larr, 0, smart_id) ==
+            SUCCESS);
+
+    double chosen_rad_d = 0.0;
+    double formed_star_msun = 0.0;
+    if (MyProcessorNumber == proc0) {
+      REQUIRE(g0.ReturnActiveParticles().size() == 1);
+      auto *ss_after = static_cast<ActiveParticleType_SmartStar *>(g0.ReturnActiveParticles()[0]);
+      chosen_rad_d = static_cast<double>(ss_after->InfluenceRadius);
+      formed_star_msun = static_cast<double>(ss_after->ReturnMass()) * vcell * form_mass_u_msun;
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Bcast(&chosen_rad_d, 1, MPI_DOUBLE, proc0, MPI_COMM_WORLD);
+      MPI_Bcast(&formed_star_msun, 1, MPI_DOUBLE, proc0, MPI_COMM_WORLD);
+    }
+#endif
+    REQUIRE(chosen_rad_d > 0.0);
+    REQUIRE(std::fabs(formed_star_msun - 10000.0) / 10000.0 < tol);
+
+    double gm1 = 0.0, gz2_1 = 0.0, gz3_1 = 0.0, sm1 = 0.0, sz2_1 = 0.0, sz3_1 = 0.0;
+    sum_sphere_and_global(static_cast<FLOAT>(chosen_rad_d), gm1, gz2_1, gz3_1, sm1, sz2_1, sz3_1);
+
+    // Compute exact pre-drain sphere mass and Z2/Z3 totals from saved snapshots.
+    double loc_pre[3] = {0.0, 0.0, 0.0};
+    const double r2_lim = chosen_rad_d * chosen_rad_d;
+    for (int gi = 0; gi < 2; ++gi) {
+      grid *gd = grids[gi];
+      if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      const auto &r_snap = (gi == 0) ? g0_rho0 : g1_rho0;
+      const auto &z2_snap = (gi == 0) ? g0_z2_0 : g1_z2_0;
+      const auto &z3_snap = (gi == 0) ? g0_z3_0 : g1_z3_0;
+      const int gdims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                            gd->GetGridDimension(2)};
+      const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                         gd->GetGridStartIndex(2)};
+      const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1), gd->GetGridEndIndex(2)};
+      for (int k = gs[2]; k <= ge_i[2]; ++k) {
+        const double dz = static_cast<double>(gd->GetGridLeftEdge(2) +
+                                              (static_cast<FLOAT>(k - gs[2]) + FLOAT(0.5)) * dx) -
+                          0.5;
+        for (int j = gs[1]; j <= ge_i[1]; ++j) {
+          const double dy = static_cast<double>(gd->GetGridLeftEdge(1) +
+                                                (static_cast<FLOAT>(j - gs[1]) + FLOAT(0.5)) * dx) -
+                            0.5;
+          for (int i = gs[0]; i <= ge_i[0]; ++i) {
+            const double dxi =
+                static_cast<double>(gd->GetGridLeftEdge(0) +
+                                    (static_cast<FLOAT>(i - gs[0]) + FLOAT(0.5)) * dx) -
+                0.46875;
+            if ((dxi * dxi + dy * dy + dz * dz) < r2_lim) {
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(gdims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(gdims[1]) * k);
+              loc_pre[0] += static_cast<double>(r_snap[idx]) * vcell * form_mass_u_msun;
+              loc_pre[1] += static_cast<double>(z2_snap[idx]) * vcell * form_mass_u_msun;
+              loc_pre[2] += static_cast<double>(z3_snap[idx]) * vcell * form_mass_u_msun;
+            }
+          }
+        }
+      }
+    }
+    double glb_pre[3] = {loc_pre[0], loc_pre[1], loc_pre[2]};
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(loc_pre, glb_pre, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    const double f_rem = (glb_pre[0] - formed_star_msun) / glb_pre[0];
+    REQUIRE(std::fabs((gm0 - gm1) - formed_star_msun) / formed_star_msun < tol);
+    REQUIRE(std::fabs(sz2_1 - f_rem * glb_pre[1]) / (f_rem * glb_pre[1]) < tol);
+    REQUIRE(std::fabs(sz3_1 - f_rem * glb_pre[2]) / (f_rem * glb_pre[2]) < tol);
+
+    enzo::particles::RankActiveParticleTable::instance().clear();
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  }
+
+  GlobalDensityUnits = saved_dens;
+  GlobalLengthUnits = saved_len;
+  GlobalTimeUnits = saved_time;
+  GlobalMassUnits = saved_mass;
+  SmartStarFeedback = saved_ss_fb;
+  MaximumRefinementLevel = saved_max_lvl;
+  HydroMethod = saved_hydro;
+  DualEnergyFormalism = saved_dual;
+  PopIIISupernovaRadius = saved_sn_rad;
+  PopIIIUseHypernova = saved_hyp;
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1105,6 +1645,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestUnalignedParticleAttributeHandler();
   TestMoveSubgridActiveParticles();
   TestMoveSubgridStarsMultiRank();
+  TestSmartStarSNAndMetals();
 #ifndef ENZO_NO_HDF5
   TestWriteDataCubesMultiRank();
 #endif

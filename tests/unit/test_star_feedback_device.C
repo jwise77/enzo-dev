@@ -509,6 +509,125 @@ int main(int argc, char **argv) {
                        static_cast<std::size_t>(size)) < tol);
       }
     }
+
+    // 3b. Calibrated discrete scale + dual-metal routing (f_sn_colour > f_metal) +
+    // homogenized kFormation colours CPU vs GPU parity.
+    {
+      const int nfields2 = 19;  // adds f_sn_colour = 18 (> f_metal = 15)
+      const std::size_t slab_elems2 = static_cast<std::size_t>(nfields2) * fstride;
+      const std::size_t slab_bytes2 = slab_elems2 * sizeof(enzo::Real);
+      std::vector<enzo::Real> h_cpu(slab_elems2, enzo::Real(0));
+      for (int c = 0; c < size; c++) {
+        const enzo::Real rho = enzo::Real(1.5);
+        const enzo::Real ge = enzo::Real(1.0);
+        h_cpu[0 * fstride + c] = rho;
+        h_cpu[1 * fstride + c] = ge;
+        h_cpu[2 * fstride + c] = ge;
+        for (int s = 9; s <= 14; s++)
+          h_cpu[s * fstride + c] = enzo::Real(0.1) * rho;
+        h_cpu[15 * fstride + c] = enzo::Real(0.01) * rho;   // Metallicity
+        h_cpu[18 * fstride + c] = enzo::Real(0.004) * rho;  // SNColour (> Metallicity index)
+      }
+      std::vector<enzo::Real> h_gpu = h_cpu;
+
+      enzo::star::FeedbackSphereParams sp;
+      sp.mode = enzo::star::SphereFeedbackMode::kSupernova;
+      sp.dim0 = dim;
+      sp.dim1 = dim;
+      sp.dim2 = dim;
+      for (int d = 0; d < 3; d++) {
+        sp.grid_left[d] = enzo::Coord(0.0);
+        sp.dx[d] = dx;
+        sp.gs[d] = gs;
+        sp.domain_width[d] = enzo::Coord(1.0);
+      }
+      sp.star_pos[0] = enzo::Coord(0.5);
+      sp.star_pos[1] = enzo::Coord(0.5);
+      sp.star_pos[2] = enzo::Coord(0.5);
+      sp.radius = enzo::Real(0.15);
+      sp.ejecta_density = 0.4;
+      sp.ejecta_metal_density = 0.08;
+      sp.ejecta_thermal_energy = 5.0;
+      sp.mass_volume_scale = 0.62;
+      sp.energy_volume_scale = 1.05;
+      sp.max_ge = enzo::Real(1.0e5);
+      sp.dual_energy = 1;
+      sp.hydro_method = PPM_DirectEuler;
+      sp.multi_species = 1;
+      sp.metallicity_field = 1;
+      sp.star_type = PopII;  // Must route to f_metal = 15, NOT f_sn_colour = 18!
+      sp.f_dens = 0;
+      sp.f_te = 1;
+      sp.f_ge = 2;
+      sp.f_vx = 3;
+      sp.f_vy = 4;
+      sp.f_vz = 5;
+      sp.f_de = 9;
+      sp.f_hi = 10;
+      sp.f_hii = 11;
+      sp.f_hei = 12;
+      sp.f_heii = 13;
+      sp.f_heiii = 14;
+      sp.f_metal = 15;
+      sp.f_sn_colour = 18;
+      sp.color_fields[0] = 18;
+      sp.color_fields[1] = 15;
+
+      const std::int32_t m_cpu =
+          enzo::star::ApplyFeedbackSphereDevice(h_cpu.data(), fstride, sp, false);
+      std::int32_t m_gpu = m_cpu;
+      if (use_dev) {
+        void *d_sl = enzo::device_pool::alloc_device_slab(slab_bytes2);
+        enzo::device_pool::memcpy_h2d(d_sl, h_gpu.data(), slab_bytes2, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        m_gpu = enzo::star::ApplyFeedbackSphereDevice(static_cast<enzo::Real *>(d_sl), fstride, sp,
+                                                      true);
+        enzo::device_pool::memcpy_d2h(h_gpu.data(), d_sl, slab_bytes2, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        enzo::device_pool::free_device_slab(d_sl, slab_bytes2);
+      } else {
+        h_gpu = h_cpu;
+      }
+      REQUIRE(m_cpu > 0 && m_gpu == m_cpu);
+      const int ic = (gs + N / 2) * dim * dim + (gs + N / 2) * dim + (gs + N / 2);
+      // PopII must increase Metallicity (15) and leave SNColour (18) untouched!
+      REQUIRE(std::fabs(static_cast<double>(h_cpu[15 * fstride + ic] -
+                                            (enzo::Real(0.015) + enzo::Real(0.62 * 0.08)))) < tol);
+      REQUIRE(std::fabs(static_cast<double>(h_cpu[18 * fstride + ic] - enzo::Real(0.006))) < tol);
+      for (int f = 0; f < nfields2; f++) {
+        REQUIRE(rel_l1(h_gpu, h_cpu, static_cast<std::size_t>(f) * fstride,
+                       static_cast<std::size_t>(size)) < tol);
+      }
+
+      // Now test homogenized kFormation colours CPU vs GPU parity:
+      sp.mode = enzo::star::SphereFeedbackMode::kFormation;
+      sp.ejecta_density = 1.2;
+      sp.formation_colour_dens[0] = 0.0036;
+      sp.formation_colour_dens[1] = 0.0120;
+      sp.use_homogenized_formation_metals = 1;
+      const std::int32_t fm_cpu =
+          enzo::star::ApplyFeedbackSphereDevice(h_cpu.data(), fstride, sp, false);
+      std::int32_t fm_gpu = fm_cpu;
+      if (use_dev) {
+        void *d_sl = enzo::device_pool::alloc_device_slab(slab_bytes2);
+        enzo::device_pool::memcpy_h2d(d_sl, h_gpu.data(), slab_bytes2, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        fm_gpu = enzo::star::ApplyFeedbackSphereDevice(static_cast<enzo::Real *>(d_sl), fstride, sp,
+                                                       true);
+        enzo::device_pool::memcpy_d2h(h_gpu.data(), d_sl, slab_bytes2, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        enzo::device_pool::free_device_slab(d_sl, slab_bytes2);
+      } else {
+        h_gpu = h_cpu;
+      }
+      REQUIRE(fm_cpu > 0 && fm_gpu == fm_cpu);
+      REQUIRE(std::fabs(static_cast<double>(h_cpu[18 * fstride + ic] - enzo::Real(0.0036))) < tol);
+      REQUIRE(std::fabs(static_cast<double>(h_cpu[15 * fstride + ic] - enzo::Real(0.0120))) < tol);
+      for (int f = 0; f < nfields2; f++) {
+        REQUIRE(rel_l1(h_gpu, h_cpu, static_cast<std::size_t>(f) * fstride,
+                       static_cast<std::size_t>(size)) < tol);
+      }
+    }
   }
 
   if (run_bench) {

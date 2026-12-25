@@ -196,12 +196,7 @@ ENZO_DSE_FORCEINLINE void dse_scale_multispecies_cell(Real *bslab, std::int64_t 
 }
 
 ENZO_DSE_FORCEINLINE Real dse_spherical_ramp(Real r_over_r0) noexcept {
-  // Exact identity: 0.5 - 0.5 * tanh(x) == 1 / (1 + exp(2 * x)), avoiding non-inlined __nv_tanh
-  // call stack frames on NVPTX while matching IEEE-754 double to ~1 ULP.
-  const double two_x = 20.0 * static_cast<double>(r_over_r0 - Real(1));
-  const double sig =
-      (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + std::exp(two_x))));
-  return static_cast<Real>(enzo::subgrid::kFeedbackSphereRampNorm * sig);
+  return static_cast<Real>(enzo::subgrid::FeedbackSphereRampDouble(static_cast<double>(r_over_r0)));
 }
 
 ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord, Coord dom_w,
@@ -226,7 +221,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
                                                          bool per2) noexcept {
   Real *bslab = gd.baryon_slab;
   const std::int64_t fs = gd.field_stride;
-  if (prx.radius < static_cast<Real>(gd.dx[0])) {
+  if (prx.radius <= static_cast<Real>(0)) {
     return;
   }
 
@@ -252,8 +247,14 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
   const double reach_mult = use_outer_1p2 ? 1.2 : 1.0;
   const double max_r2 = (reach_mult * static_cast<double>(prx.radius)) *
                         (reach_mult * static_cast<double>(prx.radius));
-  if (static_cast<double>(r2_c) > max_r2) {
-    return;
+  if (use_outer_1p2) {
+    if (static_cast<double>(r2_c) > max_r2) {
+      return;
+    }
+  } else {
+    if (static_cast<double>(r2_c) >= max_r2) {
+      return;
+    }
   }
 
   const bool is_mhd = (gd.use_mhd != 0 && gd.f_bx >= 0 && gd.f_by >= 0 && gd.f_bz >= 0);
@@ -264,7 +265,12 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     const bool is_mbh = (mode == DistributedSourceMode::kMbhThermal);
     const Real r1 = static_cast<Real>(std::sqrt(static_cast<double>(r2_c))) / prx.radius;
     const Real ramp = dse_spherical_ramp(r1);
-    const Real factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
+    const double mass_scale = (prx.mass_volume_scale > 0.0)
+                                  ? prx.mass_volume_scale
+                                  : enzo::subgrid::kFeedbackSphereDilution;
+    const double energy_scale = (prx.energy_volume_scale > 0.0)
+                                    ? prx.energy_volume_scale
+                                    : enzo::subgrid::kFeedbackSphereDilution;
 
     const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
     const Real vx = dse_load_field(bslab, fs, gd.f_vx, idx);
@@ -278,23 +284,22 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     const Real old_ge = enzo::eos::extract_internal_energy(te_old, ge_in, old_rho, vx, vy, vz, bx,
                                                            by, bz, use_dual, is_mhd, is_zeus);
 
-    const Real drho = static_cast<Real>(static_cast<double>(factor) * prx.ejecta_density);
+    const Real drho = static_cast<Real>(mass_scale * prx.ejecta_density);
     const Real new_rho = old_rho + drho;
     bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
 
-    double d_rho_eint =
-        is_mbh
-            ? (static_cast<double>(ramp) * static_cast<double>(factor) * prx.ejecta_thermal_energy)
-            : (static_cast<double>(ramp) * static_cast<double>(factor) * prx.ejecta_density *
-               prx.ejecta_thermal_energy);
+    double d_rho_eint = is_mbh
+                            ? (static_cast<double>(ramp) * energy_scale * prx.ejecta_thermal_energy)
+                            : (static_cast<double>(ramp) * energy_scale * prx.ejecta_density *
+                               prx.ejecta_thermal_energy);
     if (is_mbh) {
 #ifdef USE_ONE_OVER_RSQUARED
       const double cw2_4 = 4.0 * static_cast<double>(gd.dx[0]) * static_cast<double>(gd.dx[0]);
       const double r2_d = static_cast<double>(r2_c);
       const double inv_r2_cap =
           (r2_d > 0.0 && cw2_4 > 0.0) ? std::min(1.0 / r2_d, 1.0 / cw2_4) : 0.0;
-      d_rho_eint = static_cast<double>(ramp) * static_cast<double>(factor) *
-                   prx.ejecta_thermal_energy * inv_r2_cap;
+      d_rho_eint =
+          static_cast<double>(ramp) * energy_scale * prx.ejecta_thermal_energy * inv_r2_cap;
 #endif
 #ifdef CONSTANT_SPECIFIC
       d_rho_eint = static_cast<double>(old_rho) * prx.ejecta_thermal_energy;
@@ -314,14 +319,11 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
           bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
     }
 
-    std::int16_t target_metal_f = gd.f_metal;
-    if (target_metal_f > 0 && gd.f_sn_colour > 0 && prx.star_type == PopIII) {
-      target_metal_f = gd.f_sn_colour;
-    }
-    const Real added_metals =
-        (gd.metallicity_field != 0 && target_metal_f >= 0)
-            ? static_cast<Real>(static_cast<double>(factor) * prx.ejecta_metal_density)
-            : static_cast<Real>(0);
+    const std::int16_t target_metal_f = static_cast<std::int16_t>(
+        enzo::subgrid::ResolveStarMetalField(gd.f_metal, gd.f_sn_colour, prx.star_type));
+    const Real added_metals = (gd.metallicity_field != 0 && target_metal_f >= 0)
+                                  ? static_cast<Real>(mass_scale * prx.ejecta_metal_density)
+                                  : static_cast<Real>(0);
     const double increase =
         std::max((static_cast<double>(new_rho) - static_cast<double>(added_metals)) /
                      static_cast<double>(old_rho),
@@ -330,7 +332,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     if (gd.metallicity_field != 0 && target_metal_f >= 0) {
       bslab[static_cast<std::int64_t>(target_metal_f) * fs + idx] += added_metals;
     }
-    if (is_mbh && gd.f_mbh_col > 0) {
+    if (is_mbh && gd.f_mbh_col >= 0 && gd.f_mbh_col != gd.f_dens) {
       bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += drho;
     }
   } else if (mode == DistributedSourceMode::kStroemgren) {
@@ -375,13 +377,38 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
   } else if (mode == DistributedSourceMode::kFormation) {
     const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
     const Real new_rho = static_cast<Real>(prx.ejecta_density);
-    std::int16_t mf = gd.f_metal;
-    if (mf > 0 && gd.f_sn_colour > 0 && (prx.star_type == PopIII || prx.star_type == -PopIII)) {
-      mf = gd.f_sn_colour;
+    Real z_cell = static_cast<Real>(0);
+    if (gd.metallicity_field != 0) {
+      if (prx.use_homogenized_formation_metals != 0) {
+        double z_dens_sum = 0.0;
+        if (gd.color_fields[0] >= 0 && gd.color_fields[0] != gd.f_dens) {
+          z_dens_sum += prx.formation_colour_dens[0];
+        }
+        if (gd.color_fields[1] >= 0 && gd.color_fields[1] != gd.f_dens &&
+            gd.color_fields[1] != gd.color_fields[0]) {
+          z_dens_sum += prx.formation_colour_dens[1];
+        }
+        if (new_rho > static_cast<Real>(0)) {
+          z_cell = static_cast<Real>(z_dens_sum / static_cast<double>(new_rho));
+        }
+      } else if (old_rho > static_cast<Real>(0)) {
+        double z_dens_sum = 0.0;
+        if (gd.f_sn_colour >= 0 && gd.f_sn_colour != gd.f_dens) {
+          z_dens_sum +=
+              static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_sn_colour) * fs + idx]);
+        }
+        if (gd.f_metal >= 0 && gd.f_metal != gd.f_dens && gd.f_metal != gd.f_sn_colour) {
+          z_dens_sum +=
+              static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_metal) * fs + idx]);
+        }
+        z_cell = static_cast<Real>(z_dens_sum / static_cast<double>(old_rho));
+      }
+      if (z_cell < static_cast<Real>(0)) {
+        z_cell = static_cast<Real>(0);
+      } else if (z_cell > static_cast<Real>(1)) {
+        z_cell = static_cast<Real>(1);
+      }
     }
-    const Real z_cell = (gd.metallicity_field != 0 && mf >= 0 && old_rho > static_cast<Real>(0))
-                            ? (bslab[static_cast<std::int64_t>(mf) * fs + idx] / old_rho)
-                            : static_cast<Real>(0);
     const Real fhz = gd.fh * (static_cast<Real>(1) - z_cell);
     const Real fhez = (static_cast<Real>(1) - gd.fh) * (static_cast<Real>(1) - z_cell);
     const Real rho_change = (old_rho > static_cast<Real>(0)) ? (new_rho / old_rho) : Real(0);
@@ -433,10 +460,15 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
 #if defined(__clang__)
 #pragma unroll
 #endif
-    for (int nc = 0; nc < 7; ++nc) {
+    for (int nc = 0; nc < kNumColourChannels; ++nc) {
       const std::int16_t cf = gd.color_fields[nc];
-      if (cf > 0) {
-        bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
+      if (cf >= 0 && cf != gd.f_dens) {
+        if (prx.use_homogenized_formation_metals != 0) {
+          bslab[static_cast<std::int64_t>(cf) * fs + idx] =
+              static_cast<Real>(prx.formation_colour_dens[nc]);
+        } else {
+          bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
+        }
       }
     }
   } else if (mode == DistributedSourceMode::kColorField && gd.f_color_forbid >= 0) {
@@ -462,8 +494,10 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     } else {
       const Real r1 = static_cast<Real>(std::sqrt(static_cast<double>(r2_c))) / prx.radius;
       const Real ramp = dse_spherical_ramp(r1);
-      const Real factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
-      new_ge = old_ge + static_cast<Real>(static_cast<double>(ramp) * static_cast<double>(factor) *
+      const double energy_scale = (prx.energy_volume_scale > 0.0)
+                                      ? prx.energy_volume_scale
+                                      : enzo::subgrid::kFeedbackSphereDilution;
+      new_ge = old_ge + static_cast<Real>(static_cast<double>(ramp) * energy_scale *
                                           prx.ejecta_thermal_energy);
     }
     if (new_ge > gd.max_ge) {
@@ -569,7 +603,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
         mode != DistributedSourceMode::kThermalSpecific) {
       continue;
     }
-    if (prx.radius < static_cast<Real>(gd.dx[0])) {
+    if (prx.radius <= static_cast<Real>(0)) {
       continue;
     }
     Coord adx = static_cast<Coord>(0);
@@ -589,27 +623,33 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
     ++hit_additive;
     const Real r1 = static_cast<Real>(std::sqrt(r2)) / prx.radius;
     const double ramp = static_cast<double>(dse_spherical_ramp(r1));
-    const double factor = enzo::subgrid::kFeedbackSphereDilution;
+    const double mass_scale = (prx.mass_volume_scale > 0.0)
+                                  ? prx.mass_volume_scale
+                                  : enzo::subgrid::kFeedbackSphereDilution;
+    const double energy_scale = (prx.energy_volume_scale > 0.0)
+                                    ? prx.energy_volume_scale
+                                    : enzo::subgrid::kFeedbackSphereDilution;
     const bool is_mbh = (mode == DistributedSourceMode::kMbhThermal);
     const bool is_spec = (mode == DistributedSourceMode::kThermalSpecific);
 
-    const double drho = (is_mbh || is_spec) ? 0.0 : (factor * prx.ejecta_density);
+    const double drho = is_spec ? 0.0 : (mass_scale * prx.ejecta_density);
     sum_drho += drho;
     double d_eint_cur = 0.0;
     if (is_spec) {
       const Real cell_rho_now =
           gd.baryon_slab[static_cast<std::int64_t>(gd.f_dens) * gd.field_stride + idx];
-      d_eint_cur = ramp * factor * static_cast<double>(cell_rho_now) * prx.ejecta_thermal_energy;
+      d_eint_cur =
+          ramp * energy_scale * static_cast<double>(cell_rho_now) * prx.ejecta_thermal_energy;
     } else if (is_mbh) {
-      d_eint_cur = ramp * factor * prx.ejecta_thermal_energy;
+      d_eint_cur = ramp * energy_scale * prx.ejecta_thermal_energy;
     } else {
-      d_eint_cur = ramp * factor * prx.ejecta_density * prx.ejecta_thermal_energy;
+      d_eint_cur = ramp * energy_scale * prx.ejecta_density * prx.ejecta_thermal_energy;
     }
     if (is_mbh) {
 #ifdef USE_ONE_OVER_RSQUARED
       const double cw2_4 = 4.0 * static_cast<double>(gd.dx[0]) * static_cast<double>(gd.dx[0]);
       const double inv_r2_cap = (r2 > 0.0 && cw2_4 > 0.0) ? std::min(1.0 / r2, 1.0 / cw2_4) : 0.0;
-      d_eint_cur = ramp * factor * prx.ejecta_thermal_energy * inv_r2_cap;
+      d_eint_cur = ramp * energy_scale * prx.ejecta_thermal_energy * inv_r2_cap;
 #endif
 #ifdef CONSTANT_SPECIFIC
       const Real cell_rho_now =
@@ -619,14 +659,16 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
     }
     sum_drho_eint += d_eint_cur;
     if (gd.metallicity_field != 0) {
-      const double dm_z = factor * prx.ejecta_metal_density;
-      if (gd.f_metal > 0 && gd.f_sn_colour > 0 && prx.star_type == PopIII) {
+      const double dm_z = mass_scale * prx.ejecta_metal_density;
+      const std::int16_t target_metal_f = static_cast<std::int16_t>(
+          enzo::subgrid::ResolveStarMetalField(gd.f_metal, gd.f_sn_colour, prx.star_type));
+      if (target_metal_f >= 0 && target_metal_f == gd.f_sn_colour) {
         sum_dsn_colour += dm_z;
-      } else if (gd.f_metal >= 0) {
+      } else if (target_metal_f >= 0) {
         sum_dmetal += dm_z;
       }
     }
-    if (is_mbh && gd.f_mbh_col > 0) {
+    if (is_mbh && gd.f_mbh_col >= 0 && gd.f_mbh_col != gd.f_dens) {
       sum_dmbh_col += drho;
     }
   }
@@ -682,7 +724,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
           static_cast<Real>(sum_dsn_colour);
     }
   }
-  if (sum_dmbh_col > 0.0 && gd.f_mbh_col > 0) {
+  if (sum_dmbh_col > 0.0 && gd.f_mbh_col >= 0 && gd.f_mbh_col != gd.f_dens) {
     bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += static_cast<Real>(sum_dmbh_col);
   }
 }
@@ -806,8 +848,11 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   const int dens_num = g->FindBaryonFieldIndex(Density);
   const int vel1_num = g->FindBaryonFieldIndex(Velocity1);
   const int ge_num = g->FindBaryonFieldIndex(InternalEnergy);
-  const int metal_num = g->FindBaryonFieldIndex(Metallicity);
-  const int sncol_num = g->FindBaryonFieldIndex(SNColour);
+  int col_idx[kNumColourChannels] = {-1, -1, -1, -1, -1, -1, -1};
+  if (g->IdentifyColourFields(col_idx[0], col_idx[1], col_idx[2], col_idx[3], col_idx[4],
+                              col_idx[5], col_idx[6]) == FAIL) {
+    ENZO_FAIL("GatherMultiGridRadialShells: Error in IdentifyColourFields.\n");
+  }
   if (dens_num < 0) {
     return;
   }
@@ -815,6 +860,14 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   int grid_size = 1;
   for (int d = 0; d < ndim; ++d) {
     grid_size *= leaf.dims[d];
+  }
+
+  bool all_cols_in_slab = true;
+  for (int c = 0; c < kNumColourChannels; ++c) {
+    if (col_idx[c] >= nbf) {
+      all_cols_in_slab = false;
+      break;
+    }
   }
 
   const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
@@ -825,8 +878,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
        !enzo::target::unified_memory_compiled() && g->GetDeviceState().is_device_valid(kBaryons) &&
        !g->GetDeviceState().is_host_valid(kBaryons) && d_slab != nullptr && stride >= grid_size &&
        g->GetLevel() >= 0 && dens_num < nbf && ge_num < nbf &&
-       (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && (metal_num < 0 || metal_num < nbf) &&
-       (sncol_num < 0 || sncol_num < nbf));
+       (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && all_cols_in_slab);
 
   const Real *f_under = g->AccessBaryonField(nbf);
 
@@ -932,13 +984,15 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   Real vel_u = static_cast<Real>(1.0);
   GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, g->ReturnTime());
 
-  double cell_vol_cgs = 1.0;
+  double cell_vol_code = 1.0;
   for (int d = 0; d < ndim; ++d) {
-    cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(leaf.dx[d]);
+    cell_vol_code *= static_cast<double>(leaf.dx[d]);
   }
   for (int d = ndim; d < 3; ++d) {
-    cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(leaf.dx[0]);
+    cell_vol_code *= static_cast<double>(leaf.dx[0]);
   }
+  const double cell_vol_cgs = cell_vol_code * static_cast<double>(len_u) *
+                              static_cast<double>(len_u) * static_cast<double>(len_u);
   const double mass_conv = cell_vol_cgs * static_cast<double>(dens_u) / enzo::phys::SolarMass;
 
   const Real cold_temp_k = (MultiSpecies > 1) ? static_cast<Real>(1.0e3) : static_cast<Real>(1.0e4);
@@ -946,8 +1000,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   const Real *thresh_field = nullptr;
   const Real *f_dens = nullptr;
   const Real *f_vel[3] = {nullptr, nullptr, nullptr};
-  const Real *f_metal = nullptr;
-  const Real *f_sncol = nullptr;
+  const Real *f_col[kNumColourChannels] = {};
   std::size_t pull_off = 0;
   enzo::ScratchScope temp_scratch;
 
@@ -974,8 +1027,9 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     for (int d = 0; d < ndim && vel1_num >= 0; ++d) {
       f_vel[d] = pull_field(vel1_num + d);
     }
-    f_metal = pull_field(metal_num);
-    f_sncol = pull_field(sncol_num);
+    for (int c = 0; c < kNumColourChannels; ++c) {
+      f_col[c] = pull_field(col_idx[c]);
+    }
   } else {
     g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     if (DualEnergyFormalism != 0 && ge_num >= 0) {
@@ -991,8 +1045,9 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     for (int d = 0; d < ndim && vel1_num >= 0; ++d) {
       f_vel[d] = g->AccessBaryonField(vel1_num + d);
     }
-    f_metal = (metal_num >= 0) ? g->AccessBaryonField(metal_num) : nullptr;
-    f_sncol = (sncol_num >= 0) ? g->AccessBaryonField(sncol_num) : nullptr;
+    for (int c = 0; c < kNumColourChannels; ++c) {
+      f_col[c] = (col_idx[c] >= 0) ? g->AccessBaryonField(col_idx[c]) : nullptr;
+    }
   }
 
   const Coord cw0_sq4 = static_cast<Coord>(4.0) * leaf.dx[0] * leaf.dx[0];
@@ -1076,6 +1131,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
 
           const std::size_t fidx = static_cast<std::size_t>(index) - pull_off;
           const double gmass = static_cast<double>(f_dens[fidx]) * mass_conv;
+          hist.vol_code[b] += cell_vol_code;
           hist.mass_msun[b] += gmass;
           if (thresh_field != nullptr && thresh_field[fidx] < cold_thresh) {
             hist.cold_mass_msun[b] += gmass;
@@ -1085,11 +1141,16 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
               hist.mom_msun_codevel[d][b] += static_cast<double>(f_vel[d][fidx]) * gmass;
             }
           }
-          if (f_metal != nullptr) {
-            hist.metal_z2_msun[b] += static_cast<double>(f_metal[fidx]) * mass_conv;
-          }
-          if (f_sncol != nullptr) {
-            hist.colour_z3_msun[b] += static_cast<double>(f_sncol[fidx]) * mass_conv;
+          for (int c = 0; c < kNumColourChannels; ++c) {
+            if (f_col[c] != nullptr) {
+              const double cm = static_cast<double>(f_col[c][fidx]) * mass_conv;
+              hist.colour_mass_msun[c][b] += cm;
+              if (c == 0) {
+                hist.colour_z3_msun[b] += cm;
+              } else if (c == 1) {
+                hist.metal_z2_msun[b] += cm;
+              }
+            }
           }
           if (do_inv_r2) {
             const double inv_r2 = (dr2 > 0.0) ? std::min(1.0 / dr2, inv_r2_cap) : inv_r2_cap;
@@ -1323,10 +1384,14 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
           RadialShellHistogram &dst = eval_hists[qi];
           const RadialShellHistogram &s = src_h[qi];
           for (int b = 0; b < nb; ++b) {
+            dst.vol_code[b] += s.vol_code[b];
             dst.mass_msun[b] += s.mass_msun[b];
             dst.cold_mass_msun[b] += s.cold_mass_msun[b];
             dst.metal_z2_msun[b] += s.metal_z2_msun[b];
             dst.colour_z3_msun[b] += s.colour_z3_msun[b];
+            for (int c = 0; c < kNumColourChannels; ++c) {
+              dst.colour_mass_msun[c][b] += s.colour_mass_msun[c][b];
+            }
             for (int d = 0; d < ndim; ++d) {
               dst.mom_msun_codevel[d][b] += s.mom_msun_codevel[d][b];
             }
@@ -1380,10 +1445,14 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
     RadialShellHistogram &dst = local_results_out[static_cast<std::size_t>(rep.request_slot)];
     const int nb = std::min<int>(rep.num_bins, kMaxRadialBins);
     for (int b = 0; b < nb; ++b) {
+      dst.vol_code[b] += rep.hist.vol_code[b];
       dst.mass_msun[b] += rep.hist.mass_msun[b];
       dst.cold_mass_msun[b] += rep.hist.cold_mass_msun[b];
       dst.metal_z2_msun[b] += rep.hist.metal_z2_msun[b];
       dst.colour_z3_msun[b] += rep.hist.colour_z3_msun[b];
+      for (int c = 0; c < kNumColourChannels; ++c) {
+        dst.colour_mass_msun[c][b] += rep.hist.colour_mass_msun[c][b];
+      }
       for (int d = 0; d < 3; ++d) {
         dst.mom_msun_codevel[d][b] += rep.hist.mom_msun_codevel[d][b];
       }
@@ -1650,8 +1719,11 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                     gal2) == FAIL) {
           ENZO_FAIL("ExecuteMultiGridSinks: Error in IdentifyColourFields.\n");
         }
-        const int eff_metal_num = std::max(metal_num, sncol_num);
-        const int color_fields[7] = {sncol_num, metal_num, metal_ia, metal_ii, mbh_col, gal1, gal2};
+        const bool has_metal2 = (metal_num >= 0 && metal_num != dens_num);
+        const bool has_sncol = (sncol_num >= 0 && sncol_num != dens_num && sncol_num != metal_num);
+        const bool has_any_metal = (has_metal2 || has_sncol);
+        const int color_fields[kNumColourChannels] = {sncol_num, metal_num, metal_ia, metal_ii,
+                                                      mbh_col,   gal1,      gal2};
 
         const Real box27_vol = static_cast<Real>(27.0) * static_cast<Real>(lf.dx[0]) *
                                static_cast<Real>(lf.dx[0]) * static_cast<Real>(lf.dx[0]);
@@ -1715,6 +1787,16 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 
         Real *const *bf = g->AccessBaryonFieldArray();
         const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
+        auto cell_total_metal_dens = [&](int idx) noexcept -> double {
+          double m_dens = 0.0;
+          if (has_metal2) {
+            m_dens += static_cast<double>(bf[metal_num][idx]);
+          }
+          if (has_sncol) {
+            m_dens += static_cast<double>(bf[sncol_num][idx]);
+          }
+          return m_dens;
+        };
         std::vector<double> cell_req_drho(static_cast<std::size_t>(nclaims), 0.0);
         std::vector<int> active_lc;
         std::vector<double> active_r2;
@@ -1845,8 +1927,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                     if (ndim > 2)
                       vz_new = vz_old / inc_r;
                   }
-                  const Real old_metal =
-                      (eff_metal_num >= 0) ? bf[eff_metal_num][index] : static_cast<Real>(0);
+                  const double old_metal_dens = cell_total_metal_dens(index);
 
                   bf[dens_num][index] = rho_new;
                   bf[vel1_num][index] = vx_new;
@@ -1859,7 +1940,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                                                 by, bz, ge_old, bf[te_num][index],
                                                                 ge_ptr, use_dual, is_mhd, is_zeus);
                   enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
-                  for (int nc = 0; nc < 7; ++nc) {
+                  for (int nc = 0; nc < kNumColourChannels; ++nc) {
                     if (color_fields[nc] >= 0) {
                       bf[color_fields[nc]][index] =
                           static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
@@ -1879,9 +1960,9 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                     rep.drained_mom_msun_codevel[0] += dm_msun * static_cast<double>(vx_old);
                     rep.drained_mom_msun_codevel[1] += dm_msun * static_cast<double>(vy_old);
                     rep.drained_mom_msun_codevel[2] += dm_msun * static_cast<double>(vz_old);
-                    if (eff_metal_num >= 0 && rho_old > static_cast<Real>(0)) {
+                    if (has_any_metal && rho_old > static_cast<Real>(0)) {
                       rep.drained_metal_msun +=
-                          dm_msun * (static_cast<double>(old_metal) / static_cast<double>(rho_old));
+                          dm_msun * (old_metal_dens / static_cast<double>(rho_old));
                     }
                     rep.cells_modified += 1;
                   }
@@ -1931,12 +2012,10 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
               const Real ge_old = enzo::eos::extract_internal_energy(
                   bf[te_num][index], ge_f, rho_old, vx_old, vy_old, vz_old, bx, by, bz, use_dual,
                   is_mhd, is_zeus);
-              const Real old_metal =
-                  (eff_metal_num >= 0) ? bf[eff_metal_num][index] : static_cast<Real>(0);
-              const double z_frac =
-                  (eff_metal_num >= 0 && rho_old > static_cast<Real>(0))
-                      ? (static_cast<double>(old_metal) / static_cast<double>(rho_old))
-                      : 0.0;
+              const double old_metal_dens = cell_total_metal_dens(index);
+              const double z_frac = (has_any_metal && rho_old > static_cast<Real>(0))
+                                        ? (old_metal_dens / static_cast<double>(rho_old))
+                                        : 0.0;
 
               Real vx_new = vx_old;
               Real vy_new = vy_old;
@@ -1961,7 +2040,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                                             bz, ge_old, bf[te_num][index], ge_ptr,
                                                             use_dual, is_mhd, is_zeus);
               enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
-              for (int nc = 0; nc < 7; ++nc) {
+              for (int nc = 0; nc < kNumColourChannels; ++nc) {
                 if (color_fields[nc] >= 0) {
                   bf[color_fields[nc]][index] =
                       static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
@@ -2067,6 +2146,200 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 // Protocol 2 Implementation: ExecuteMultiGridSources
 // =====================================================================
 
+enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
+    LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,
+    int max_level, Real reach_multiplier) {
+  enzo::subgrid::DiscreteSphereVolumeStats stats;
+  if (radius <= static_cast<Real>(0) || reach_multiplier <= static_cast<Real>(0)) {
+    return stats;
+  }
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, std::max(0, min_level), MAX_DEPTH_OF_HIERARCHY - 1);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const int max_pop = aabb.max_populated_level();
+  const int l0 = std::max(0, min_level);
+  const int l1 = std::min(max_pop, max_level);
+  if (l0 > l1) {
+    return stats;
+  }
+  const Real dx_finest = static_cast<Real>(aabb.level_cell_width(l1));
+  if (dx_finest > static_cast<Real>(0) && radius < dx_finest) {
+    return stats;
+  }
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d);
+    }
+  }
+
+  const double r_d = static_cast<double>(radius);
+  const Coord reach = static_cast<Coord>(reach_multiplier) * static_cast<Coord>(radius);
+  const double max_r2 = static_cast<double>(reach) * static_cast<double>(reach);
+
+  struct ChildIdxBox {
+    int lo[3];
+    int hi[3];
+  };
+  std::vector<int> leaves_buf;
+  std::vector<int> child_leaves_buf;
+  std::vector<ChildIdxBox> child_boxes;
+
+  for (int l = l0; l <= l1; ++l) {
+    const auto &lvl_leaves = aabb.level_leaves(l);
+    if (lvl_leaves.empty()) {
+      continue;
+    }
+    aabb.query_overlapping_grids(l, pos, reach, /*include_ghost_reach=*/false, leaves_buf);
+    if (leaves_buf.empty()) {
+      continue;
+    }
+
+    child_leaves_buf.clear();
+    const bool has_children = (l < l1 && aabb.num_grids_on_level(l + 1) > 0);
+    if (has_children) {
+      aabb.query_overlapping_grids(l + 1, pos, reach, /*include_ghost_reach=*/false,
+                                   child_leaves_buf);
+    }
+    const auto &next_leaves = aabb.level_leaves(l + 1);
+
+    for (int li : leaves_buf) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+
+      int ilo[3] = {lf.start_index[0], (ndim > 1) ? lf.start_index[1] : 0,
+                    (ndim > 2) ? lf.start_index[2] : 0};
+      int ihi[3] = {lf.end_index[0], (ndim > 1) ? lf.end_index[1] : 0,
+                    (ndim > 2) ? lf.end_index[2] : 0};
+      bool ok = true;
+      for (int d = 0; d < ndim; ++d) {
+        int span_lo = 0;
+        int span_hi = -1;
+        if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
+                                    pos[d], reach, DomainLeftEdge[d], DomainRightEdge[d], dom_w[d],
+                                    per[d], span_lo, span_hi)) {
+          ok = false;
+          break;
+        }
+        ilo[d] = std::max(lf.start_index[d], span_lo);
+        ihi[d] = std::min(lf.end_index[d], span_hi);
+        if (ilo[d] > ihi[d]) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) {
+        continue;
+      }
+
+      child_boxes.clear();
+      if (has_children && !child_leaves_buf.empty()) {
+        for (int cli : child_leaves_buf) {
+          const auto &clf = next_leaves[static_cast<std::size_t>(cli)];
+          ChildIdxBox cb{};
+          bool covers = true;
+          for (int d = 0; d < 3; ++d) {
+            if (d < ndim) {
+              if (clf.right_edge[d] <= lf.left_edge[d] || clf.left_edge[d] >= lf.right_edge[d]) {
+                covers = false;
+                break;
+              }
+              const int ss =
+                  enzo::nint((clf.left_edge[d] - lf.left_edge[d]) / lf.dx[d]) + lf.start_index[d];
+              const int se = enzo::nint((clf.right_edge[d] - lf.left_edge[d]) / lf.dx[d]) +
+                             lf.start_index[d] - 1;
+              cb.lo[d] = std::max(ss, ilo[d]);
+              cb.hi[d] = std::min(se, ihi[d]);
+              if (cb.lo[d] > cb.hi[d]) {
+                covers = false;
+                break;
+              }
+            } else {
+              cb.lo[d] = 0;
+              cb.hi[d] = 0;
+            }
+          }
+          if (covers) {
+            child_boxes.push_back(cb);
+          }
+        }
+      }
+
+      double vcell = 1.0;
+      for (int d = 0; d < ndim; ++d) {
+        vcell *= static_cast<double>(lf.dx[d]);
+      }
+      for (int d = ndim; d < 3; ++d) {
+        vcell *= static_cast<double>(lf.dx[0]);
+      }
+      const double cw2_4 = 4.0 * static_cast<double>(lf.dx[0]) * static_cast<double>(lf.dx[0]);
+      const double inv_r2_cap = (cw2_4 > 0.0) ? (1.0 / cw2_4) : 0.0;
+
+      for (int k = ilo[2]; k <= ihi[2]; ++k) {
+        Coord adz = static_cast<Coord>(0);
+        if (ndim > 2) {
+          const Coord cz =
+              lf.left_edge[2] +
+              (static_cast<Coord>(k - lf.start_index[2]) + static_cast<Coord>(0.5)) * lf.dx[2];
+          int sz = 0;
+          dse_signed_min_image(cz, pos[2], dom_w[2], per[2], adz, sz);
+        }
+        const double dz2 = static_cast<double>(adz * adz);
+        if (dz2 > max_r2) {
+          continue;
+        }
+        for (int j = ilo[1]; j <= ihi[1]; ++j) {
+          Coord ady = static_cast<Coord>(0);
+          if (ndim > 1) {
+            const Coord cy =
+                lf.left_edge[1] +
+                (static_cast<Coord>(j - lf.start_index[1]) + static_cast<Coord>(0.5)) * lf.dx[1];
+            int sy = 0;
+            dse_signed_min_image(cy, pos[1], dom_w[1], per[1], ady, sy);
+          }
+          const double dyz2 = dz2 + static_cast<double>(ady * ady);
+          if (dyz2 > max_r2) {
+            continue;
+          }
+          for (int i = ilo[0]; i <= ihi[0]; ++i) {
+            bool covered = false;
+            for (const ChildIdxBox &cb : child_boxes) {
+              if (i >= cb.lo[0] && i <= cb.hi[0] && j >= cb.lo[1] && j <= cb.hi[1] &&
+                  k >= cb.lo[2] && k <= cb.hi[2]) {
+                covered = true;
+                break;
+              }
+            }
+            if (covered) {
+              continue;
+            }
+            const Coord cx =
+                lf.left_edge[0] +
+                (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
+            Coord adx = static_cast<Coord>(0);
+            int sx = 0;
+            dse_signed_min_image(cx, pos[0], dom_w[0], per[0], adx, sx);
+            const double r2 = static_cast<double>(adx * adx + ady * ady + adz * adz);
+            if (r2 <= max_r2) {
+              const double ramp = enzo::subgrid::FeedbackSphereRampDouble(std::sqrt(r2) / r_d);
+              const double inv_r2 =
+                  (r2 > 0.0 && cw2_4 > 0.0) ? std::min(1.0 / r2, inv_r2_cap) : inv_r2_cap;
+              stats.leaf_volume_code += vcell;
+              stats.ramp_volume_code += ramp * vcell;
+              stats.ramp_inv_r2_volume_code += ramp * inv_r2 * vcell;
+              ++stats.leaf_cells;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return stats;
+}
+
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
                             int overlap_mode_override) {
@@ -2091,11 +2364,51 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
   std::vector<int> leaves_buf;
   std::vector<int> remote_ranks;
 
-  for (const SphereSourceProxyPOD &src : local_sources) {
-    if (src.radius <= static_cast<Real>(0) || max_pop < src.min_level) {
+  for (const SphereSourceProxyPOD &src_in : local_sources) {
+    if (src_in.radius <= static_cast<Real>(0) || max_pop < src_in.min_level) {
       continue;
     }
+    const int l0 = std::max(0, static_cast<int>(src_in.min_level));
+    const int l1 = std::min(max_pop, static_cast<int>(src_in.max_level));
+    if (l0 > l1) {
+      continue;
+    }
+    const Real dx_finest = static_cast<Real>(aabb.level_cell_width(l1));
+    if (dx_finest > static_cast<Real>(0) && src_in.radius < dx_finest) {
+      continue;
+    }
+    SphereSourceProxyPOD src = src_in;
     const auto mode = static_cast<DistributedSourceMode>(src.mode);
+    if (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal) {
+      if (src.mass_volume_scale <= 0.0 || src.energy_volume_scale <= 0.0) {
+        const auto vstats = ComputeUncoveredSphereVolumeLBVH(
+            LevelArray, src.pos, src.radius, src.min_level, src.max_level, static_cast<Real>(1.2));
+        if (vstats.leaf_cells <= 0 || vstats.leaf_volume_code <= 0.0) {
+          continue;
+        }
+        const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(src.radius), 3.0);
+        if (src.mass_volume_scale <= 0.0) {
+          src.mass_volume_scale = v0_code / vstats.leaf_volume_code;
+        }
+        if (src.energy_volume_scale <= 0.0) {
+#ifdef USE_ONE_OVER_RSQUARED
+          if (mode == DistributedSourceMode::kMbhThermal) {
+            src.energy_volume_scale = (vstats.ramp_inv_r2_volume_code > 0.0)
+                                          ? (v0_code / vstats.ramp_inv_r2_volume_code)
+                                          : 0.0;
+          } else
+#endif
+          {
+            src.energy_volume_scale =
+                (vstats.ramp_volume_code > 0.0) ? (v0_code / vstats.ramp_volume_code) : 0.0;
+          }
+        }
+      }
+    } else if (mode == DistributedSourceMode::kThermalSpecific) {
+      if (src.energy_volume_scale <= 0.0) {
+        src.energy_volume_scale = enzo::subgrid::kFeedbackSphereDilution;
+      }
+    }
     const Coord reach =
         (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
          mode == DistributedSourceMode::kStroemgren ||
@@ -2103,8 +2416,6 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
          mode == DistributedSourceMode::kThermalOverwrite)
             ? (static_cast<Coord>(1.2) * static_cast<Coord>(src.radius))
             : static_cast<Coord>(src.radius);
-    const int l0 = std::max(0, static_cast<int>(src.min_level));
-    const int l1 = std::min(max_pop, static_cast<int>(src.max_level));
     bool hits_local = false;
     remote_ranks.clear();
     for (int l = l0; l <= l1; ++l) {
@@ -2188,9 +2499,6 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       for (int li : leaves_buf) {
         const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
         if (lf.owner_proc != MyProcessorNumber || lf.grid_ptr == nullptr) {
-          continue;
-        }
-        if (prx.radius < static_cast<Real>(lf.dx[0])) {
           continue;
         }
         leaf_to_proxies[li].push_back(static_cast<std::int32_t>(pi));
@@ -2291,7 +2599,8 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
           FAIL) {
         ENZO_FAIL("ExecuteMultiGridSources: Error in IdentifyColourFields.\n");
       }
-      const int base_metal = std::max(metal2_num, sncol_num);
+      const int base_metal =
+          enzo::subgrid::ResolveStarMetalField(metal2_num, sncol_num, NormalStar);
       const int color_forbid = g->FindBaryonFieldIndex(ForbiddenRefinement);
       for (std::int32_t pi : valid_plist) {
         if (static_cast<DistributedSourceMode>(rank_proxies[static_cast<std::size_t>(pi)].mode) ==
@@ -2334,7 +2643,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       gd.is_zeus = enzo::eos::is_zeus_hydro() ? 1 : 0;
       gd.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
       gd.multi_species = MultiSpecies;
-      gd.metallicity_field = (base_metal > 0) ? 1 : 0;
+      gd.metallicity_field = (base_metal >= 0) ? 1 : 0;
 
       gd.f_dens = static_cast<std::int16_t>(dens_num);
       gd.f_te = static_cast<std::int16_t>(te_num);

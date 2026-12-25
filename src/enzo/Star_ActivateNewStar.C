@@ -23,17 +23,22 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "EnzoSubgridKernels.h"
 
 void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
   int StarType;
   if (this->IsUnborn()) {  // unborn
+    const Real snap_tol = enzo::subgrid::kStarMassThresholdSnapTol;
     StarType = enzo::abs(type);
     switch (StarType) {
       case SimpleSource:
         type = StarType;
         break;
       case PopII:
-        if (Mass >= StarClusterMinimumMass) {
+        if (Mass >= StarClusterMinimumMass * (static_cast<Real>(1) - snap_tol)) {
+          if (Mass < StarClusterMinimumMass) {
+            Mass = StarClusterMinimumMass;
+          }
           type = StarType;
           if (StarClusterUnresolvedModel)
             BirthTime = Time - Timestep;
@@ -43,7 +48,10 @@ void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
         }
         break;
       case PopIII:
-        if (Mass >= this->FinalMass) {
+        if (Mass >= this->FinalMass * (static_cast<Real>(1) - snap_tol)) {
+          if (Mass < this->FinalMass) {
+            Mass = this->FinalMass;
+          }
           type = StarType;
           BirthTime = (1 - 1e-6) * Time;
         }

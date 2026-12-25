@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "EnzoSubgridKernels.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
@@ -42,6 +43,9 @@ struct TopGridData;
 namespace enzo::particles {
 
 inline constexpr int kMaxRadialBins = 16;
+ENZO_BEGIN_DECLARE_TARGET
+inline constexpr int kNumColourChannels = enzo::subgrid::kNumColourChannels;
+ENZO_END_DECLARE_TARGET
 
 // =====================================================================
 // Protocol 1A: Batched K-Bin Radial Shell Histogram Gather
@@ -58,10 +62,12 @@ struct RadialShellRequest {
 };
 
 struct RadialShellHistogram {
+  double vol_code[kMaxRadialBins] = {};
   double mass_msun[kMaxRadialBins] = {};
   double cold_mass_msun[kMaxRadialBins] = {};
   double metal_z2_msun[kMaxRadialBins] = {};
   double colour_z3_msun[kMaxRadialBins] = {};
+  double colour_mass_msun[kNumColourChannels][kMaxRadialBins] = {};
   double mom_msun_codevel[3][kMaxRadialBins] = {};
   double inv_r2_sum[kMaxRadialBins] = {};
 };
@@ -168,15 +174,20 @@ enum class DistributedSourceMode : std::int32_t {
 struct SphereSourceProxyPOD {
   Coord pos[3];
   Real vel[3];
+  Real radius;
   double ejecta_density;
   double ejecta_metal_density;
   double ejecta_thermal_energy;
-  Real radius;
+  double mass_volume_scale;    // <= 0 => auto-calibrated V0 / V_leaf across [min_level, max_level]
+  double energy_volume_scale;  // <= 0 => auto-calibrated V0 / V_ramp across [min_level, max_level]
+  double formation_colour_dens[kNumColourChannels];
   PINT source_id;
   std::int32_t star_type;
   std::int32_t mode;       // DistributedSourceMode
   std::int32_t min_level;  // applies to levels [min_level, max_level]
   std::int32_t max_level;
+  std::int32_t use_homogenized_formation_metals;
+  std::int32_t pad32;
 };
 
 struct SourceGridDescriptorPOD {
@@ -237,6 +248,10 @@ struct SourceSubBrickTilePOD {
 };
 
 ENZO_END_DECLARE_TARGET
+
+enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
+    LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,
+    int max_level, Real reach_multiplier = static_cast<Real>(1.2));
 
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
