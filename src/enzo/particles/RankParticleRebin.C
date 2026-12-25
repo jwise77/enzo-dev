@@ -733,29 +733,6 @@ inline constexpr std::size_t align256_offset(std::size_t off) noexcept {
   return (off + 255u) & ~std::size_t(255u);
 }
 
-class ScopedDeviceSlab {
- public:
-  explicit ScopedDeviceSlab(std::size_t bytes) : bytes_(bytes) {
-    if (bytes_ > 0) {
-      ptr_ = enzo::device_pool::alloc_device_slab(bytes_);
-    }
-  }
-  ~ScopedDeviceSlab() {
-    if (ptr_ != nullptr) {
-      enzo::device_pool::free_device_slab(ptr_, bytes_);
-    }
-  }
-  ScopedDeviceSlab(const ScopedDeviceSlab &) = delete;
-  ScopedDeviceSlab &operator=(const ScopedDeviceSlab &) = delete;
-
-  void *raw() const noexcept { return ptr_; }
-  std::uint8_t *bytes_ptr() const noexcept { return static_cast<std::uint8_t *>(ptr_); }
-
- private:
-  void *ptr_ = nullptr;
-  std::size_t bytes_ = 0;
-};
-
 void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, int ng) {
   if (ng <= 0 || grids == nullptr) {
     return;
@@ -1391,7 +1368,8 @@ class RankParticleRebinAccess {
             entry.min_level_loc_idx = anc;
           }
         } else {
-          // Old subgrid from TempLevelArray: find its containing base-level ancestor by center AABB.
+          // Old subgrid from TempLevelArray: find its containing base-level ancestor by center
+          // AABB.
           const GridParticleGeomPOD &og = store.grid_geom_[static_cast<std::size_t>(gidx)];
           Coord mid[3] = {Coord(0), Coord(0), Coord(0)};
           for (int d = 0; d < 3 && d < ndim; ++d) {
@@ -1555,8 +1533,8 @@ class RankParticleRebinAccess {
           align256_offset(out_cur + (state.do_morton_sort ? nsz : 1u) * sizeof(std::uint32_t));
       const std::size_t out_bytes = out_cur;
 
-      ScopedDeviceSlab d_out_slab(out_bytes);
-      auto *d_out_raw = d_out_slab.bytes_ptr();
+      enzo::staging::ScopedDeviceSlab d_out_slab(out_bytes);
+      auto *d_out_raw = d_out_slab.as<std::uint8_t>();
       auto *d_dst = reinterpret_cast<int *>(d_out_raw + off_dst);
       auto *d_mk = reinterpret_cast<std::uint32_t *>(d_out_raw + off_mk);
       Real *d_ms = nullptr;
@@ -1797,8 +1775,8 @@ class RankParticleRebinAccess {
           static_cast<int>(store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)]);
       const int dst_l = state.grids[static_cast<std::size_t>(dl)].level;
       if (max_lvl == min_lvl) {
-        // Initial RebuildHierarchy collapse onto base level: hold deep descendants (pre_l > min_lvl)
-        // on p_old instead of migrating them back to p_coarse.
+        // Initial RebuildHierarchy collapse onto base level: hold deep descendants
+        // (pre_l > min_lvl) on p_old instead of migrating them back to p_coarse.
         return (pre_l > min_lvl && min_lvl < MaximumRefinementLevel);
       }
       // Per-level subgrid commit (min_lvl -> min_lvl + 1): commit particles staying on min_lvl
@@ -2600,8 +2578,8 @@ class RankParticleRebinAccess {
 
           if (g1_bytes + g2_bytes <= kMaxFusedTempBytes) {
             // Single-slab 2-launch fused permutation across ALL channels (cuts 24 ops -> 2)!
-            ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
-            std::uint8_t *base = d_all.bytes_ptr();
+            enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
+            std::uint8_t *base = d_all.as<std::uint8_t>();
             std::size_t off = 0;
             auto *t_px = reinterpret_cast<Coord *>(base + off);
             off += coord_stride;
@@ -2693,8 +2671,8 @@ class RankParticleRebinAccess {
             }
           } else {
             // Two-chunk 4-launch fused permutation (bounds temp VRAM <= 512 MiB on huge L0).
-            ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
-            std::uint8_t *base = d_chunk.bytes_ptr();
+            enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
+            std::uint8_t *base = d_chunk.as<std::uint8_t>();
             {
               std::size_t off = 0;
               auto *t_px = reinterpret_cast<Coord *>(base + off);
@@ -2804,7 +2782,7 @@ class RankParticleRebinAccess {
         {
           const std::size_t max_chan_bytes =
               n_new_sz * std::max({sizeof(Coord), sizeof(Real), sizeof(PINT), sizeof(int)});
-          ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
+          enzo::staging::ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
           void *d_tmp_raw = d_tmp_slab.raw();
 
           auto scatter_and_commit_coord = [&](int dim) {

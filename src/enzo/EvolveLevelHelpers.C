@@ -24,9 +24,8 @@
 void RunEventHooks(const char *, HierarchyEntry *[], TopGridData &) {}
 #endif
 
-void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
-                           fluxes *subgrid_fluxes[], int num_subgrids, int level,
-                           ExternalBoundary *Exterior) {
+void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes *subgrid_fluxes[],
+                           int num_subgrids, int level, ExternalBoundary *Exterior) {
   if (!enzo::hydro::is_active(HydroMethod)) {
     return;
   }

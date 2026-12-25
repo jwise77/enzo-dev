@@ -1182,7 +1182,8 @@ void populate_interp_sub_desc_geometry(const InterpPrepInput &in, InterpSubDesc 
   }
 }
 
-// Builds `InterpSubDesc`, deduplicated `InterpFieldMeta`, and workspace offsets for all `nsub` items.
+// Builds `InterpSubDesc`, deduplicated `InterpFieldMeta`, and workspace offsets for all `nsub`
+// items.
 void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
                                  GpuInterpBatchPlan &plan) {
   plan.reset(nsub);
@@ -2043,6 +2044,7 @@ LocalBatchPrepStatus prepare_local_batch_interp_item(grid *child, grid *parent,
                                                      enzo::amr::BoundaryFieldTarget target,
                                                      int *cached_dens_f, InterpPrepInput &prep,
                                                      int *bad_dim_out = nullptr) {
+  prep = InterpPrepInput{};
   if (child->CommunicationMethodShouldExit(parent)) {
     return LocalBatchPrepStatus::kSkipExit;
   }
@@ -2053,8 +2055,7 @@ LocalBatchPrepStatus prepare_local_batch_interp_item(grid *child, grid *parent,
     return LocalBatchPrepStatus::kFallbackHost;
   }
 
-  int Refinement[MAX_DIMENSION] = {1, 1, 1};
-  parent->ComputeRefinementFactors(child, Refinement);
+  parent->ComputeRefinementFactors(child, prep.Refinement);
 
   int densfield = -1;
   if (!enzo::amr::is_accel_target(target)) {
@@ -2072,41 +2073,38 @@ LocalBatchPrepStatus prepare_local_batch_interp_item(grid *child, grid *parent,
     }
   }
 
-  int TargetFieldTypes[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
-  int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
-  populate_target_fields_and_s2b_flags(child, target, 0, nbf, TargetFieldTypes, SecondOrderBFlag);
+  populate_target_fields_and_s2b_flags(child, target, 0, nbf, prep.FieldTypes,
+                                       prep.SecondOrderBFlag);
 
-  if (!check_subgrid_gpu_eligible(child->GetGridRank(), nbf, target, TargetFieldTypes,
-                                  SecondOrderBFlag)) {
+  if (!check_subgrid_gpu_eligible(child->GetGridRank(), nbf, target, prep.FieldTypes,
+                                  prep.SecondOrderBFlag)) {
     return LocalBatchPrepStatus::kFallbackHost;
   }
 
-  Real coef1 = Real(0.0), coef2 = Real(1.0);
   if (!compute_temporal_interp_coefs(child->ReturnTime(), parent->ReturnTime(),
-                                     parent->ReturnOldTime(), coef1, coef2)) {
+                                     parent->ReturnOldTime(), prep.coef1, prep.coef2)) {
     return LocalBatchPrepStatus::kErrBadTime;
   }
 
-  int Offset[MAX_DIMENSION] = {0, 0, 0};
-  int ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
-  int ParentTempDim[MAX_DIMENSION] = {1, 1, 1};
-  int ParentDim[MAX_DIMENSION] = {1, 1, 1};
-  int ParentTempStartIndex[MAX_DIMENSION] = {0, 0, 0};
-  int ParentTempEndIndex[MAX_DIMENSION] = {0, 0, 0};
   int TempDim[MAX_DIMENSION] = {1, 1, 1};
-  int ParentTempSize = 1, dummy_tsz = 1, WorkSize = 1;
-  if (!compute_parent_temp_geometry(child, parent, Refinement, /*allow_hp_pad2=*/false, Offset,
-                                    ParentStartIndex, ParentTempDim, ParentDim,
-                                    ParentTempStartIndex, ParentTempEndIndex, TempDim,
-                                    ParentTempSize, dummy_tsz, WorkSize, bad_dim_out)) {
+  int dummy_tsz = 1;
+  if (!compute_parent_temp_geometry(child, parent, prep.Refinement, /*allow_hp_pad2=*/false,
+                                    prep.Offset, prep.ParentStartIndex, prep.ParentTempDim,
+                                    prep.ParentDim, prep.ParentTempStartIndex,
+                                    prep.ParentTempEndIndex, TempDim, prep.ParentTempSize,
+                                    dummy_tsz, prep.WorkSize, bad_dim_out)) {
     return LocalBatchPrepStatus::kErrParentTooSmall;
   }
 
-  prep = InterpPrepInput{};
-  populate_interp_prep_input(child, parent, /*direct_recv_buf=*/nullptr, target, ParentStartIndex,
-                             ParentTempStartIndex, ParentTempEndIndex, ParentTempDim, ParentDim,
-                             Refinement, Offset, ParentTempSize, WorkSize, densfield, nbf, coef1,
-                             coef2, TargetFieldTypes, SecondOrderBFlag, prep);
+  prep.child = child;
+  prep.parent = parent;
+  prep.direct_recv_buf = nullptr;
+  prep.target = target;
+  prep.densfield = densfield;
+  prep.nbf = nbf;
+  populate_interp_prep_field_presence(parent, /*direct_recv_buf=*/nullptr, target, nbf,
+                                      child->ReturnTime() == parent->ReturnTime(), prep.has_new,
+                                      prep.has_old);
   return LocalBatchPrepStatus::kReadyGpu;
 }
 
@@ -2371,7 +2369,8 @@ void run_host_temp_prolongation_pipeline(
       }
     }
 
-    /* Step 4: interpolate remaining fields, divide by prolonged density, and scatter ghost zones. */
+    /* Step 4: interpolate remaining fields, divide by prolonged density, and scatter ghost
+     * zones. */
     if (!interp_error) {
       Real *LocalTempField = TemporaryField;
       Real *LocalWork = Work;
@@ -2464,7 +2463,8 @@ void run_host_temp_prolongation_pipeline(
   }
 }
 
-// Prolongs face-centered `MHD_CT` magnetic fields from `parent` onto `child`'s magnetic ghost faces.
+// Prolongs face-centered `MHD_CT` magnetic fields from `parent` onto `child`'s magnetic ghost
+// faces.
 void run_host_mhd_ct_boundary_prolongation(
     grid *child, grid *parent, int ParentDim[MAX_DIMENSION], int ParentStartIndex[MAX_DIMENSION],
     int ParentTempDim[MAX_DIMENSION], int TempDim[MAX_DIMENSION], int Refinement[MAX_DIMENSION],
@@ -2794,7 +2794,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return SUCCESS;
     }
 
-    /* Fallback Path: General host temporary-buffer prolongation + optional MHD_CT face prolongation. */
+    /* Fallback Path: General host temporary-buffer prolongation + optional MHD_CT face
+     * prolongation. */
     require_host_residency_for_parent_interp(this, ParentGrid, direct_recv_buf, accel_mode);
     run_host_temp_prolongation_pipeline(
         this, ParentGrid, direct_recv_buf, target, ParentDim, ParentStartIndex, ParentTempDim,
@@ -2961,7 +2962,8 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
 }
 
 #ifdef USE_MPI
-// Posts non-blocking receives, packs pre-blended outgoing parent slices in parallel, and posts sends.
+// Posts non-blocking receives, packs pre-blended outgoing parent slices in parallel, and posts
+// sends.
 void pack_and_post_remote_parent_slices_mpi(
     BoundaryFieldTarget target, int sbc_max_t,
     std::vector<std::vector<RemoteParentItem>> &send_by_peer,
@@ -3118,7 +3120,8 @@ void pack_and_post_remote_parent_slices_mpi(
 }
 #endif  // USE_MPI
 
-// Runs field-sliced OpenMP shell-only prolongation, boundary dual-energy restore, and RT dirty flags.
+// Runs field-sliced OpenMP shell-only prolongation, boundary dual-energy restore, and RT dirty
+// flags.
 void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &items,
                                         const Real *recv_base, bool is_remote,
                                         BoundaryFieldTarget target, int sbc_max_t) {

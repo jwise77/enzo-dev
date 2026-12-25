@@ -891,7 +891,8 @@ void test_omp_parallel_exception_guard() {
 }
 
 void test_round3_sphere_feedback_and_cfl() {
-  // C-R3-9: Metal dilution factor=1/1.2^3, inc_r >= 0 clamp, kFormation De neutrality, periodic gating.
+  // Metal dilution factor=1/1.2^3, inc_r >= 0 clamp, kFormation De neutrality, and periodic
+  // gating.
   const std::int32_t nx = 8, ny = 8, nz = 8;
   const std::size_t fstride = static_cast<std::size_t>(nx * ny * nz);
   const std::int16_t nfields = 12;
@@ -2433,9 +2434,23 @@ void test_compiler_timer_staging_and_evolve_helpers() {
       enzo::staging::ScopedDeviceSlab dslab(3 * sizeof(Real), /*zero_fill=*/true);
       ENZO_TEST_REQUIRE(!dslab.empty());
       dslab.upload_from(h_in, 3 * sizeof(Real));
+      if (enzo::target::unified_memory_compiled()) {
+        dslab.upload_from(dslab.raw(), 3 * sizeof(Real));
+        dslab.download_to(dslab.raw(), 3 * sizeof(Real));
+      }
       Real slab_out[3] = {};
       dslab.download_to(slab_out, 3 * sizeof(Real));
       ENZO_TEST_NEAR(slab_out[2], Real(7.5), 4);
+    }
+
+    enzo::staging::PersistentDeviceBuffer pbuf;
+    if (enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+      pbuf.upload(h_in, 3 * sizeof(Real));
+      if (enzo::target::unified_memory_compiled()) {
+        pbuf.upload(pbuf.raw(), 3 * sizeof(Real));
+      }
+      ENZO_TEST_REQUIRE(!pbuf.empty());
+      pbuf.release();
     }
 
     std::vector<std::uint8_t> wire;
@@ -2472,6 +2487,150 @@ void test_compiler_timer_staging_and_evolve_helpers() {
     enzo::staging::or_subbox_3d(mask_tight, dims, sidx, adims, mask_pad);
     ENZO_TEST_REQUIRE(mask_pad[(1 * 4 + 1) * 4 + 1] == 1);
     ENZO_TEST_REQUIRE(mask_pad[(2 * 4 + 2) * 4 + 2] == 3);
+
+    // Empty-dimension and null-pointer early-return safety on host and device 3D sub-box helpers.
+    const int zero_dims[3] = {0, 2, 2};
+    enzo::staging::pack_subbox_3d<Real>(nullptr, dims, sidx, adims, tight);
+    enzo::staging::pack_subbox_3d(padded.data(), dims, sidx, zero_dims, tight);
+    enzo::staging::unpack_subbox_3d_bytes<Real>(nullptr, dims, sidx, adims, unpacked.data());
+    enzo::staging::unpack_subbox_3d_bytes(reinterpret_cast<const std::uint8_t *>(tight), dims, sidx,
+                                          zero_dims, unpacked.data());
+    enzo::staging::add_subbox_3d<Real>(nullptr, dims, sidx, adims, unpacked.data());
+    enzo::staging::add_subbox_3d(tight, dims, sidx, zero_dims, unpacked.data());
+    enzo::staging::or_subbox_3d<std::uint8_t>(nullptr, dims, sidx, adims, mask_pad);
+    enzo::staging::or_subbox_3d(mask_tight, dims, sidx, zero_dims, mask_pad);
+
+    // Device 3D sub-box helpers (pack, unpack, add, or) across active mode and CPU fallback mode.
+    const auto saved_dev_mode = enzo::target::device_mode();
+    for (int mode_pass = 0; mode_pass < 2; ++mode_pass) {
+      if (mode_pass == 0) {
+        enzo::target::initialize_device_runtime(MyProcessorNumber);
+      } else {
+        enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+      }
+
+      auto stg_pad_src = enzo::staging::ScopedTypedStage<Real>::upload_from(padded.data(), 64);
+      enzo::staging::ScopedTypedStage<Real> stg_tight(8);
+      enzo::staging::device_pack_subbox_3d<Real>(nullptr, stg_tight.device_ptr(), 4, 4, 1, 1, 1, 2,
+                                                 2, 2);
+      enzo::staging::device_pack_subbox_3d(stg_pad_src.device_ptr(), stg_tight.device_ptr(), 4, 4,
+                                           1, 1, 1, 0, 2, 2);
+      enzo::staging::device_pack_subbox_3d(stg_pad_src.device_ptr(), stg_tight.device_ptr(), 4, 4,
+                                           1, 1, 1, 2, 2, 2);
+      Real dev_tight_out[8] = {};
+      stg_tight.download_to(dev_tight_out, 8);
+      for (int idx = 0; idx < 8; ++idx) {
+        ENZO_TEST_NEAR(dev_tight_out[idx], tight[idx], 4);
+      }
+
+      const std::vector<Real> zero_pad(64, Real(0.0));
+      auto stg_pad_dst = enzo::staging::ScopedTypedStage<Real>::upload_from(zero_pad.data(), 64);
+      enzo::staging::device_unpack_subbox_3d(stg_pad_dst.device_ptr(), stg_tight.device_ptr(), 4, 4,
+                                             1, 1, 1, 2, 2, 2);
+      enzo::staging::device_add_subbox_3d(stg_pad_dst.device_ptr(), stg_tight.device_ptr(), 4, 4, 1,
+                                          1, 1, 2, 2, 2);
+      std::vector<Real> dev_pad_out(64, Real(-1.0));
+      stg_pad_dst.download_to(dev_pad_out.data(), 64);
+      for (int idx = 0; idx < 64; ++idx) {
+        ENZO_TEST_NEAR(dev_pad_out[idx], Real(2.0) * padded[idx], 4);
+      }
+
+      const std::uint8_t init_mask_pad[64] = {};
+      auto stg_mask_pad =
+          enzo::staging::ScopedTypedStage<std::uint8_t>::upload_from(init_mask_pad, 64);
+      const std::uint8_t mask_tight_b[8] = {2, 1, 0, 4, 1, 0, 2, 5};
+      auto stg_mask_a = enzo::staging::ScopedTypedStage<std::uint8_t>::upload_from(mask_tight, 8);
+      auto stg_mask_b = enzo::staging::ScopedTypedStage<std::uint8_t>::upload_from(mask_tight_b, 8);
+      enzo::staging::device_or_subbox_3d(stg_mask_pad.device_ptr(), stg_mask_a.device_ptr(), 4, 4,
+                                         1, 1, 1, 2, 2, 2);
+      enzo::staging::device_or_subbox_3d(stg_mask_pad.device_ptr(), stg_mask_b.device_ptr(), 4, 4,
+                                         1, 1, 1, 2, 2, 2);
+      std::uint8_t dev_mask_out[64] = {};
+      stg_mask_pad.download_to(dev_mask_out, 64);
+      ENZO_TEST_REQUIRE(dev_mask_out[(1 * 4 + 1) * 4 + 1] == (1 | 2));
+      ENZO_TEST_REQUIRE(dev_mask_out[(1 * 4 + 1) * 4 + 2] == (0 | 1));
+      ENZO_TEST_REQUIRE(dev_mask_out[(2 * 4 + 2) * 4 + 2] == (3 | 5));
+      ENZO_TEST_REQUIRE(dev_mask_out[0] == 0);
+    }
+
+    // Verify InterpolateBoundaryFromParentBatch kErrParentTooSmall diagnostic reports actual
+    // non-default ParentStartIndex / ParentTempDim values when GPU batch prep runs.
+    enzo::target::initialize_device_runtime(MyProcessorNumber);
+    if (enzo::target::gpu_active()) {
+      const hydro_method saved_hm = HydroMethod;
+      const interpolation_type saved_im = InterpolationMethod;
+      const int saved_gz = NumberOfGhostZones;
+      const int saved_rb = RefineBy;
+      NumberOfGhostZones = 3;
+      RefineBy = 2;
+      HydroMethod = PPM_DirectEuler;
+      InterpolationMethod = ThirdOrderA;
+
+      grid small_parent, misaligned_child;
+      small_parent.SetProcessorNumber(MyProcessorNumber);
+      misaligned_child.SetProcessorNumber(MyProcessorNumber);
+      int spdims[3] = {4 + 2 * NumberOfGhostZones, 4 + 2 * NumberOfGhostZones,
+                       4 + 2 * NumberOfGhostZones};
+      int mcdims[3] = {4 + 2 * NumberOfGhostZones, 4 + 2 * NumberOfGhostZones,
+                       4 + 2 * NumberOfGhostZones};
+      FLOAT sple[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT spre[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      FLOAT mcle[3] = {FLOAT(0.75), FLOAT(0.25), FLOAT(0.25)};
+      FLOAT mcre[3] = {FLOAT(1.25), FLOAT(0.75), FLOAT(0.75)};
+      small_parent.PrepareGrid(3, spdims, sple, spre, 0);
+      misaligned_child.PrepareGrid(3, mcdims, mcle, mcre, 0);
+      small_parent.SetTime(FLOAT(0.5));
+      misaligned_child.SetTime(FLOAT(0.5));
+      int ftypes[2] = {Density, TotalEnergy};
+      ENZO_TEST_REQUIRE(small_parent.AddFields(ftypes, 2) == SUCCESS);
+      ENZO_TEST_REQUIRE(misaligned_child.AddFields(ftypes, 2) == SUCCESS);
+
+      HierarchyEntry hp{}, hc{};
+      hp.GridData = &small_parent;
+      hc.GridData = &misaligned_child;
+      hc.ParentGrid = &hp;
+      HierarchyEntry *grids[1] = {&hc};
+      int local_idx[1] = {0};
+      bool caught_too_small = false;
+      std::string err_msg;
+      std::FILE *err_tmp = std::tmpfile();
+      int saved_stderr_fd = -1;
+      if (err_tmp != nullptr) {
+        std::fflush(stderr);
+        saved_stderr_fd = ::dup(STDERR_FILENO);
+        if (saved_stderr_fd >= 0) {
+          ::dup2(::fileno(err_tmp), STDERR_FILENO);
+        }
+      }
+      try {
+        grid::InterpolateBoundaryFromParentBatch(grids, local_idx, 1);
+      } catch (const EnzoFatalException &) {
+        caught_too_small = true;
+      }
+      if (err_tmp != nullptr) {
+        std::fflush(stderr);
+        if (saved_stderr_fd >= 0) {
+          ::dup2(saved_stderr_fd, STDERR_FILENO);
+          ::close(saved_stderr_fd);
+        }
+        std::rewind(err_tmp);
+        char buf[256];
+        while (const std::size_t nread = std::fread(buf, 1, sizeof(buf), err_tmp)) {
+          err_msg.append(buf, nread);
+        }
+        std::fclose(err_tmp);
+      }
+      HydroMethod = saved_hm;
+      InterpolationMethod = saved_im;
+      NumberOfGhostZones = saved_gz;
+      RefineBy = saved_rb;
+      ENZO_TEST_REQUIRE(caught_too_small);
+      ENZO_TEST_REQUIRE(err_msg.find("Parent grid not big enough for interpolation!") !=
+                        std::string::npos);
+      ENZO_TEST_REQUIRE(err_msg.find("ParentStartIndex[0] = 0  ParentTempDim = 1") ==
+                        std::string::npos);
+    }
+    enzo::target::set_device_mode(saved_dev_mode);
   }
 
   std::printf("  [PASS] test_compiler_timer_staging_and_evolve_helpers\n");

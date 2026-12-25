@@ -1289,7 +1289,7 @@ void test_rank_active_particle_table_and_smartstar_lifecycle() {
 }
 
 void test_galaxy_accreting_and_radiation_active_particles() {
-  // Exercise C1 regression: build and tear down a subgrid-bearing hierarchy before
+  // Exercise hierarchy pointer reuse: build and tear down a subgrid-bearing hierarchy before
   // building the L0-only test hierarchy, plus exercise ScopedUnderSubgridFields on
   // a hierarchy with an active L1 child subgrid across MPI ranks.
   {

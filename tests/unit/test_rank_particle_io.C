@@ -323,7 +323,7 @@ void test_repartition_root_grids_particles_and_guards() {
     DomainRightBoundaryCondition[d] = periodic;
   }
 
-  // 1. C4 fast-fail checks on MHD-CT, active particles, and ParticleIOFormat = 1:
+  // 1. Fast-fail checks on MHD-CT, active particles, ParticleIOFormat = 1, and CheckpointRestart:
   {
     const hydro_method saved_hm = HydroMethod;
     HydroMethod = MHD_Li;
@@ -367,7 +367,7 @@ void test_repartition_root_grids_particles_and_guards() {
     check(caught_ckpt, "ValidateRepartitionRootGridsConfig fails fast on CheckpointRestart = 1");
   }
 
-  // 2. I1 L0 periodic particle routing conservation + L1 straddling grid particle split:
+  // 2. L0 periodic particle routing conservation + L1 straddling grid particle split:
   char h5_path_buf[256] = {};
   if (MyProcessorNumber == 0) {
     std::snprintf(h5_path_buf, sizeof(h5_path_buf), "/tmp/enzo_repart_root_test_%ld.cpu0000",

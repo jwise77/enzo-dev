@@ -104,8 +104,9 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       (NumberOfParticles == 0 && NumberOfActiveParticles == 0))
     return SUCCESS;
 
-  //  fprintf(stderr, "----DPP: MyPN = %" ISYM", PN = %" ISYM", TGPN = %" ISYM", DIR (R=1,S=2) = %" ISYM", NP = %" ISYM"\n",
-  //    MyProcessorNumber, ProcessorNumber, TargetGrid->ProcessorNumber, CommunicationDirection, NumberOfParticles);
+  // fprintf(stderr, "----DPP: MyPN = %d, PN = %d, TGPN = %d, DIR (R=1,S=2) = %d, NP = %d\n",
+  //         MyProcessorNumber, ProcessorNumber, TargetGrid->ProcessorNumber,
+  //         CommunicationDirection, NumberOfParticles);
 
   /* Declarations. */
 

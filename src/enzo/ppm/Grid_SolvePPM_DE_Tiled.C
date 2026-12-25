@@ -2954,7 +2954,8 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
 }
 
 // GPU Sweep Stage 4: Fused upwind passive-colour reconstruction + flux evaluation (and multi-chunk
-// fallback update when `color_chunk < max_ncolors`). Returns `d_fused_col_f` for single-chunk fusion.
+// fallback update when `color_chunk < max_ncolors`). Returns `d_fused_col_f` for single-chunk
+// fusion.
 const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                                                   PpmGpuDeviceContext &ctx, int step, int dir,
                                                   int prune0, int prune1, bool run_fb_stage) {

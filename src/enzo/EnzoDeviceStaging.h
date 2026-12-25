@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -350,7 +351,9 @@ class ScopedDeviceSlab {
     }
     const std::size_t n = (copy_bytes <= bytes_) ? copy_bytes : bytes_;
     if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_ptr_, h_src, n);
+      if (d_ptr_ != h_src) {
+        std::memmove(d_ptr_, h_src, n);
+      }
     } else {
       enzo::device_pool::memcpy_h2d(d_ptr_, h_src, n, level, group);
     }
@@ -364,7 +367,9 @@ class ScopedDeviceSlab {
     }
     const std::size_t n = (copy_bytes <= bytes_) ? copy_bytes : bytes_;
     if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(h_dst, d_ptr_, n);
+      if (h_dst != d_ptr_) {
+        std::memmove(h_dst, d_ptr_, n);
+      }
     } else {
       enzo::device_pool::memcpy_d2h(h_dst, d_ptr_, n, level, group);
     }
@@ -445,7 +450,9 @@ class PersistentDeviceBuffer {
       return;
     }
     if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(dst, h_src, bytes);
+      if (dst != h_src) {
+        std::memmove(dst, h_src, bytes);
+      }
     } else {
       enzo::device_pool::memcpy_h2d(dst, h_src, bytes, level, group);
     }
@@ -545,9 +552,16 @@ inline void pack_subbox_3d_bytes(const T *padded_src, const int dims[3], const i
                                  const int sub_dims[3], std::uint8_t *tight_dst) noexcept {
   static_assert(std::is_trivially_copyable_v<T>,
                 "pack_subbox_3d_bytes requires trivially copyable T");
+  if (padded_src == nullptr || tight_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      sub_dims == nullptr) {
+    return;
+  }
   const int nx = sub_dims[0];
   const int ny = sub_dims[1];
   const int nz = sub_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
   const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(T);
   std::size_t dst_off = 0;
   for (int k = 0; k < nz; ++k) {
@@ -571,9 +585,16 @@ inline void unpack_subbox_3d_bytes(const std::uint8_t *tight_src, const int dims
                                    T *padded_dst) noexcept {
   static_assert(std::is_trivially_copyable_v<T>,
                 "unpack_subbox_3d_bytes requires trivially copyable T");
+  if (tight_src == nullptr || padded_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      sub_dims == nullptr) {
+    return;
+  }
   const int nx = sub_dims[0];
   const int ny = sub_dims[1];
   const int nz = sub_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
   const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(T);
   std::size_t src_off = 0;
   for (int k = 0; k < nz; ++k) {
@@ -601,9 +622,16 @@ inline void pack_subbox_3d(const T *padded_src, const int dims[3], const int sta
 template <typename T>
 inline void add_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
                           const int sub_dims[3], T *padded_dst) noexcept {
+  if (tight_src == nullptr || padded_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      sub_dims == nullptr) {
+    return;
+  }
   const int nx = sub_dims[0];
   const int ny = sub_dims[1];
   const int nz = sub_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
   std::size_t src_off = 0;
   for (int k = 0; k < nz; ++k) {
     const int gk = start_idx[2] + k;
@@ -630,9 +658,16 @@ inline void add_subbox_3d(const T *tight_src, const int dims[3], const int start
 template <typename T>
 inline void or_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
                          const int sub_dims[3], T *padded_dst) noexcept {
+  if (tight_src == nullptr || padded_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      sub_dims == nullptr) {
+    return;
+  }
   const int nx = sub_dims[0];
   const int ny = sub_dims[1];
   const int nz = sub_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
   std::size_t src_off = 0;
   for (int k = 0; k < nz; ++k) {
     const int gk = start_idx[2] + k;
@@ -653,104 +688,125 @@ inline void or_subbox_3d(const T *tight_src, const int dims[3], const int start_
 }
 
 #if defined(ENZO_OMP_OFFLOAD_TU) || !defined(ENZO_OMP_OFFLOAD)
+namespace detail {
+
+enum class SubboxDeviceOp : int { kUnpack = 0, kPack = 1, kAdd = 2, kOr = 3 };
+
+template <SubboxDeviceOp Op, typename T>
+inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
+                                      [[maybe_unused]] const T *d_padded_ro,
+                                      [[maybe_unused]] T *d_tight_mut,
+                                      [[maybe_unused]] const T *d_tight_ro, int dim0, int dim1,
+                                      int gs0, int gs1, int gs2, int nx, int ny, int nz) {
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dim0 <= 0 || dim1 <= 0) {
+    return;
+  }
+  if constexpr (Op == SubboxDeviceOp::kPack) {
+    if (d_padded_ro == nullptr || d_tight_mut == nullptr) {
+      return;
+    }
+  } else {
+    if (d_padded_mut == nullptr || d_tight_ro == nullptr) {
+      return;
+    }
+  }
+  const std::int64_t nx64 = static_cast<std::int64_t>(nx);
+  const std::int64_t nxy = nx64 * static_cast<std::int64_t>(ny);
+  const std::int64_t nact = nxy * static_cast<std::int64_t>(nz);
+  const std::int64_t d0 = static_cast<std::int64_t>(dim0);
+  const std::int64_t d1 = static_cast<std::int64_t>(dim1);
+  const std::int64_t g0 = static_cast<std::int64_t>(gs0);
+  const std::int64_t g1 = static_cast<std::int64_t>(gs1);
+  const std::int64_t g2 = static_cast<std::int64_t>(gs2);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+    const std::int64_t raw_teams = (nact + 255) / 256;
+    const std::int64_t max_teams = static_cast<std::int64_t>(std::numeric_limits<int>::max());
+    const int n_teams = static_cast<int>((raw_teams < max_teams) ? raw_teams : max_teams);
+    if constexpr (Op == SubboxDeviceOp::kPack) {
+#pragma omp target teams distribute parallel for device(dev) num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_ro, d_tight_mut)
+      for (std::int64_t idx = 0; idx < nact; ++idx) {
+        const std::int64_t k = idx / nxy;
+        const std::int64_t rem = idx - k * nxy;
+        const std::int64_t j = rem / nx64;
+        const std::int64_t i = rem - j * nx64;
+        const std::int64_t pidx = ((g2 + k) * d1 + (g1 + j)) * d0 + (g0 + i);
+        d_tight_mut[idx] = d_padded_ro[pidx];
+      }
+    } else {
+#pragma omp target teams distribute parallel for device(dev) num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_mut, d_tight_ro)
+      for (std::int64_t idx = 0; idx < nact; ++idx) {
+        const std::int64_t k = idx / nxy;
+        const std::int64_t rem = idx - k * nxy;
+        const std::int64_t j = rem / nx64;
+        const std::int64_t i = rem - j * nx64;
+        const std::int64_t pidx = ((g2 + k) * d1 + (g1 + j)) * d0 + (g0 + i);
+        if constexpr (Op == SubboxDeviceOp::kUnpack) {
+          d_padded_mut[pidx] = d_tight_ro[idx];
+        } else if constexpr (Op == SubboxDeviceOp::kAdd) {
+          d_padded_mut[pidx] += d_tight_ro[idx];
+        } else if constexpr (Op == SubboxDeviceOp::kOr) {
+          d_padded_mut[pidx] |= d_tight_ro[idx];
+        }
+      }
+    }
+    return;
+  }
+#endif
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::int64_t idx = 0; idx < nact; ++idx) {
+    const std::int64_t k = idx / nxy;
+    const std::int64_t rem = idx - k * nxy;
+    const std::int64_t j = rem / nx64;
+    const std::int64_t i = rem - j * nx64;
+    const std::int64_t pidx = ((g2 + k) * d1 + (g1 + j)) * d0 + (g0 + i);
+    if constexpr (Op == SubboxDeviceOp::kPack) {
+      d_tight_mut[idx] = d_padded_ro[pidx];
+    } else if constexpr (Op == SubboxDeviceOp::kUnpack) {
+      d_padded_mut[pidx] = d_tight_ro[idx];
+    } else if constexpr (Op == SubboxDeviceOp::kAdd) {
+      d_padded_mut[pidx] += d_tight_ro[idx];
+    } else if constexpr (Op == SubboxDeviceOp::kOr) {
+      d_padded_mut[pidx] |= d_tight_ro[idx];
+    }
+  }
+}
+
+}  // namespace detail
+
 template <typename T>
 inline void device_unpack_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1,
                                     int gs0, int gs1, int gs2, int nx, int ny, int nz) {
-  const int nxy = nx * ny;
-  const int nact = nxy * nz;
-  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
-    return;
-  }
-  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
-    is_device_ptr(d_padded_dst, d_tight_src)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (int idx = 0; idx < nact; ++idx) {
-    const int k = idx / nxy;
-    const int rem = idx - k * nxy;
-    const int j = rem / nx;
-    const int i = rem - j * nx;
-    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
-    d_padded_dst[pidx] = d_tight_src[idx];
-  }
+  detail::dispatch_device_subbox_3d<detail::SubboxDeviceOp::kUnpack, T>(
+      d_padded_dst, nullptr, nullptr, d_tight_src, dim0, dim1, gs0, gs1, gs2, nx, ny, nz);
 }
 
 template <typename T>
 inline void device_pack_subbox_3d(const T *d_padded_src, T *d_tight_dst, int dim0, int dim1,
                                   int gs0, int gs1, int gs2, int nx, int ny, int nz) {
-  const int nxy = nx * ny;
-  const int nact = nxy * nz;
-  if (nact <= 0 || d_padded_src == nullptr || d_tight_dst == nullptr) {
-    return;
-  }
-  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
-    is_device_ptr(d_padded_src, d_tight_dst)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (int idx = 0; idx < nact; ++idx) {
-    const int k = idx / nxy;
-    const int rem = idx - k * nxy;
-    const int j = rem / nx;
-    const int i = rem - j * nx;
-    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
-    d_tight_dst[idx] = d_padded_src[pidx];
-  }
+  detail::dispatch_device_subbox_3d<detail::SubboxDeviceOp::kPack, T>(
+      nullptr, d_padded_src, d_tight_dst, nullptr, dim0, dim1, gs0, gs1, gs2, nx, ny, nz);
 }
 
 template <typename T>
 inline void device_add_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1, int gs0,
                                  int gs1, int gs2, int nx, int ny, int nz) {
-  const int nxy = nx * ny;
-  const int nact = nxy * nz;
-  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
-    return;
-  }
-  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
-    is_device_ptr(d_padded_dst, d_tight_src)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (int idx = 0; idx < nact; ++idx) {
-    const int k = idx / nxy;
-    const int rem = idx - k * nxy;
-    const int j = rem / nx;
-    const int i = rem - j * nx;
-    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
-    d_padded_dst[pidx] += d_tight_src[idx];
-  }
+  detail::dispatch_device_subbox_3d<detail::SubboxDeviceOp::kAdd, T>(
+      d_padded_dst, nullptr, nullptr, d_tight_src, dim0, dim1, gs0, gs1, gs2, nx, ny, nz);
 }
 
 template <typename T>
 inline void device_or_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1, int gs0,
                                 int gs1, int gs2, int nx, int ny, int nz) {
-  const int nxy = nx * ny;
-  const int nact = nxy * nz;
-  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
-    return;
-  }
-  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
-    is_device_ptr(d_padded_dst, d_tight_src)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (int idx = 0; idx < nact; ++idx) {
-    const int k = idx / nxy;
-    const int rem = idx - k * nxy;
-    const int j = rem / nx;
-    const int i = rem - j * nx;
-    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
-    d_padded_dst[pidx] |= d_tight_src[idx];
-  }
+  detail::dispatch_device_subbox_3d<detail::SubboxDeviceOp::kOr, T>(
+      d_padded_dst, nullptr, nullptr, d_tight_src, dim0, dim1, gs0, gs1, gs2, nx, ny, nz);
 }
 #endif  // defined(ENZO_OMP_OFFLOAD_TU) || !defined(ENZO_OMP_OFFLOAD)
 

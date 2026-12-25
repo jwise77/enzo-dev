@@ -40,9 +40,8 @@ inline bool IsRungeKuttaHydro(int method) noexcept {
 
 // Advances a single grid through one flat or Runge-Kutta hydro/MHD stage
 // (including stage-1 non-ideal MHD and viscosity source terms).
-void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
-                           fluxes *subgrid_fluxes[], int num_subgrids, int level,
-                           ExternalBoundary *Exterior);
+void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes *subgrid_fluxes[],
+                           int num_subgrids, int level, ExternalBoundary *Exterior);
 
 // Evicts inactive OldBaryonField / OldAccel device slabs on `target_level` to
 // reclaim GPU VRAM under memory pressure (lossless D2H spillover when
