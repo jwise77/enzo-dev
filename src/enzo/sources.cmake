@@ -1003,6 +1003,7 @@ set(ENZO_CORE_SOURCES
     star/StellarYieldTables.C
     star/IndividualStarMaker.C
     star/IndividualStarFeedback.C
+    star/PopIIINSMPhysics.C
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C

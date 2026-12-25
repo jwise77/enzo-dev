@@ -50,6 +50,10 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
             : LevelArray[level]->GridData->ReturnTime();
     const int orig_type = static_cast<int>(s.ReturnType());
     const Real pre_mass_msun = s.ReturnMass();
+    const Real orig_life = s.ReturnLifetime();
+    const FLOAT orig_bt = s.ReturnBirthTime();
+    const int orig_fb = s.ReturnFeedbackFlag();
+    const std::uint8_t orig_bs = s.GetBinaryStageValue();
     const int death = s.HitEndpoint(TimeNow);
 
     if (death == KILL_STAR) {
@@ -79,8 +83,13 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
       act.delete_backing_particle = true;
       removals.push_back(act);
     } else {
-      // Surviving active star (may have transitioned PopIII -> BlackHole inside HitEndpoint).
-      table.star_to_record(s, i, /*mark_dirty=*/(static_cast<int>(s.ReturnType()) != orig_type));
+      // Surviving active star (may have transitioned PopIII -> BlackHole or advanced binary stage
+      // / NSBinary inside HitEndpoint).
+      const bool dirty = (static_cast<int>(s.ReturnType()) != orig_type) ||
+                         (s.ReturnLifetime() != orig_life) || (s.ReturnBirthTime() != orig_bt) ||
+                         (s.ReturnMass() != pre_mass_msun) || (s.ReturnFeedbackFlag() != orig_fb) ||
+                         (s.GetBinaryStageValue() != orig_bs);
+      table.star_to_record(s, i, /*mark_dirty=*/dirty);
       const std::uint8_t fb_bit = (i < static_cast<int>(local_added_feedback.size()))
                                       ? local_added_feedback[static_cast<std::size_t>(i)]
                                       : 0U;

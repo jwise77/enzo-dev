@@ -754,13 +754,16 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   }
 
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
-  auto is_star_candidate_type = [rad_fb](int pt) noexcept -> bool {
+  const int scan_pop3_init = (ProblemType == 260) ? 1 : 0;
+  auto is_star_candidate_type = [rad_fb, scan_pop3_init](int pt) noexcept -> bool {
     return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
            pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
            pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
            pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
            pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
            pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+           pt == -PARTICLE_TYPE_NEUTRON_STAR_BINARY || pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+           (scan_pop3_init != 0 && pt == PARTICLE_TYPE_SINGLE_STAR) ||
            (rad_fb != 0 && pt == PARTICLE_TYPE_STAR);
   };
 
@@ -816,7 +819,8 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
 
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(),
-      [d_descs, d_flags, rad_fb](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+      [d_descs, d_flags, rad_fb, scan_pop3_init](std::int32_t desc_idx,
+                                                 std::int32_t pidx_i32) noexcept {
         const StarScanGridDesc gd = d_descs[desc_idx];
         const int pidx = static_cast<int>(pidx_i32);
         if (pidx < gd.npart) {
@@ -827,7 +831,9 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
               pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
               pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
               pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-              pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+              pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD || pt == -PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+              pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+              (scan_pop3_init != 0 && pt == PARTICLE_TYPE_SINGLE_STAR) ||
               (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
 #ifdef _OPENMP
 #pragma omp atomic write

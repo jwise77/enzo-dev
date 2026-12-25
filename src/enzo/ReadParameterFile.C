@@ -28,6 +28,7 @@
 #include "EnzoParamIO.h"
 #include "EnzoChemicalRegistry.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -974,6 +975,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MultiMetals", MultiMetals);
     ret += enzo::chem::ReadChemicalRegistryParam(line);
     ret += enzo::star::ReadIndividualStarParam(line);
+    ret += enzo::star::ReadPopIIINSMParam(line);
     ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
     ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
     ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -1918,6 +1920,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
         "CRModel is not supported with HydroMethod == HD_RK (use MHD_RK or PPM_DirectEuler).");
   }
 
+  enzo::star::FinalizePopIIINSMParams();
   enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
   enzo::star::FinalizeIndividualStarParams();
 

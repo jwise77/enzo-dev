@@ -344,6 +344,9 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   int nbins = 0;
   for (int i = 0; i < nstars; ++i) {
     const auto &rec = star_tbl.records()[static_cast<std::size_t>(i)];
+    if (rec.type == NSBinary || rec.type == -NSBinary) {
+      continue;
+    }
     const bool is_indiv = (rec.type == IndividualStar || rec.type == IndividualStarPopIII ||
                            rec.type == -IndividualStar || rec.type == -IndividualStarPopIII);
     if (is_indiv) {

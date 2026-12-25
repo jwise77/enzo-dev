@@ -20,10 +20,12 @@
 #include "ExternalBoundary.h"
 #include "Star.h"
 #include "StarParticleData.h"
+#include "StarTypeDescriptors.h"
 #include "particles/RankStarChemicalTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 #include "star/StellarYieldTables.h"
 
 namespace enzo::star {
@@ -44,6 +46,9 @@ struct RawComponentYields {
   bool is_pisn = false;
   bool is_ccsn = false;
   bool is_snia = false;
+  bool is_nsm = false;
+  double m_remnant_msun = 0.0;
+  PopIIIRemnantKind remnant_kind = PopIIIRemnantKind::kNone;
 };
 
 void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
@@ -119,8 +124,8 @@ void FinalizePrimordialHHePartition(bool follow_yields, RawComponentYields &comp
     comp.m_he_msun = 0.0;
     return;
   }
-  if (comp.is_snia) {
-    // Chandrasekhar CO white dwarf explosion ejects pure metals (0 H, 0 He).
+  if (comp.is_snia || comp.is_nsm) {
+    // Chandrasekhar CO WD and NSM ejecta are pure heavy-element / metal ejecta (0 H, 0 He).
     comp.m_h_msun = 0.0;
     comp.m_he_msun = 0.0;
     return;
@@ -329,18 +334,25 @@ RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
   return out;
 }
 
-RawComponentYields ComputePopIIISNComponent(const Star &star, const IndividualStarParams &params,
+RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass_msun,
+                                            bool is_classic_pop3,
+                                            const IndividualStarParams &params,
                                             const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
   RawComponentYields out{};
   out.elem_msun.fill(0.0);
   out.is_pop3 = true;
 
-  const double mproj = static_cast<double>(star.ReturnBirthMass());
-  const bool is_type2 = (mproj >= static_cast<double>(params.type2_lower_mass) &&
-                         mproj <= static_cast<double>(params.type2_upper_mass));
-  const bool is_pisn = (mproj >= static_cast<double>(params.pisn_lower_mass) &&
-                        mproj <= static_cast<double>(params.pisn_upper_mass));
+  const auto &nsm_p = GlobalPopIIINSMParams();
+  const double mproj = std::max(0.0, active_mass_msun);
+  const bool is_type2 = is_classic_pop3 ? IsTypeIIMass(mproj)
+                                        : (mproj >= static_cast<double>(params.type2_lower_mass) &&
+                                           mproj <= static_cast<double>(params.type2_upper_mass));
+  const bool is_pisn = is_classic_pop3 ? IsPISNMass(mproj)
+                                       : (mproj >= static_cast<double>(params.pisn_lower_mass) &&
+                                          mproj <= static_cast<double>(params.pisn_upper_mass));
   if (!is_type2 && !is_pisn) {
+    out.m_remnant_msun = mproj;
+    out.remnant_kind = (mproj > 0.0) ? PopIIIRemnantKind::kBH : PopIIIRemnantKind::kNone;
     return out;
   }
   out.is_pisn = is_pisn;
@@ -371,44 +383,99 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, const IndividualSt
     }
     if (is_pisn) {
       // Heger & Woosley (2002) PISN tables (140 <= M <= 260 Msun) tabulate only the bare
-      // helium core (M_He ~= (13/24)*(M_ZAMS - 20), H = 0). Because a PISN leaves zero
-      // compact remnant, return the unprocessed primordial H+He outer envelope alongside
-      // the He core so total gas + star mass is strictly conserved.
-      const double m_star = std::max(0.0, static_cast<double>(star.GetMassValue()));
-      if (m_star > out.m_eject_msun) {
-        const double m_env = m_star - out.m_eject_msun;
+      // helium core (M_He ~= (13/24)*(M_ZAMS - 20), H = 0). Cap outer-envelope return to
+      // this component's active ZAMS mass (never star.GetMassValue(), which in a binary
+      // includes the companion or a surviving primary compact remnant!).
+      const double m_cap =
+          star.HasBinaryState() ? mproj : std::max(0.0, static_cast<double>(star.GetMassValue()));
+      if (m_cap > out.m_eject_msun) {
+        const double m_env = m_cap - out.m_eject_msun;
         const double fh_raw = (CoolData.HydrogenFractionByMass > static_cast<Real>(0))
                                   ? static_cast<double>(CoolData.HydrogenFractionByMass)
                                   : 0.76;
         const double fh = std::clamp(fh_raw, 0.0, 1.0);
         out.elem_msun[1] += fh * m_env;
         out.elem_msun[2] += (1.0 - fh) * m_env;
-        out.m_eject_msun = m_star;
+        out.m_eject_msun = m_cap;
+      }
+      out.m_remnant_msun = 0.0;
+      out.remnant_kind = PopIIIRemnantKind::kNone;
+    } else {
+      if (out.m_eject_msun > mproj && out.m_eject_msun > 0.0) {
+        const double scale = mproj / out.m_eject_msun;
+        out.m_eject_msun = mproj;
+        out.m_metal_msun *= scale;
+        for (double &v : out.elem_msun) {
+          v *= scale;
+        }
+      }
+      out.m_remnant_msun = std::max(0.0, mproj - out.m_eject_msun);
+      out.remnant_kind =
+          IsPopIIINSProgenitor(mproj, nsm_p) ? PopIIIRemnantKind::kNS : PopIIIRemnantKind::kBH;
+    }
+
+    if (is_classic_pop3) {
+      double e_analytic = 0.0, m_met_unused = 0.0, m_ej_unused = 0.0, m_rem_unused = 0.0;
+      PopIIIRemnantKind rk_unused = PopIIIRemnantKind::kNone;
+      bool pisn_unused = false;
+      ComputeClassicPopIIISNAnalytic(mproj, PopIIIUseHypernova == TRUE,
+                                     /*subtract_remnant_mass=*/true, e_analytic, m_met_unused,
+                                     m_ej_unused, m_rem_unused, rk_unused, pisn_unused, nsm_p);
+      out.e_total_erg = e_analytic;
+    } else if (is_type2) {
+      out.e_total_erg = static_cast<double>(params.supernova_energy) * 1.0e51;
+    } else {
+      if (params.pop3_pisn_energy < static_cast<Real>(0)) {
+        out.e_total_erg = std::max(0.0, ComputePISNEnergyErgs(mproj));
+      } else {
+        out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
       }
     }
   } else {
-    out.m_eject_msun = is_pisn ? std::max(0.0, static_cast<double>(star.GetMassValue()))
-                               : std::max(0.0, static_cast<double>(StarMassEjectionFraction) *
-                                                   static_cast<double>(star.GetMassValue()));
-    if (is_pisn) {
-      out.m_metal_msun = std::max(0.0, (13.0 / 24.0) * (mproj - 20.0));
-    } else {
-      out.m_metal_msun = static_cast<double>(StarMetalYield) * out.m_eject_msun;
+    bool pisn_flag = false;
+    ComputeClassicPopIIISNAnalytic(mproj, PopIIIUseHypernova == TRUE,
+                                   /*subtract_remnant_mass=*/true, out.e_total_erg,
+                                   out.m_metal_msun, out.m_eject_msun, out.m_remnant_msun,
+                                   out.remnant_kind, pisn_flag, nsm_p);
+    out.is_pisn = pisn_flag;
+    if (!is_classic_pop3) {
+      if (is_type2) {
+        out.e_total_erg = static_cast<double>(params.supernova_energy) * 1.0e51;
+      } else if (params.pop3_pisn_energy >= static_cast<Real>(0)) {
+        out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
+      }
     }
   }
 
-  if (is_type2) {
-    out.e_total_erg = static_cast<double>(params.supernova_energy) * 1.0e51;
-  } else {
-    if (params.pop3_pisn_energy < static_cast<Real>(0)) {
-      const double he_core = (13.0 / 24.0) * (mproj - 20.0);
-      out.e_total_erg = std::max(0.0, 5.0 + 1.304 * (he_core - 64.0)) * 1.0e51;
-    } else {
-      out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
-    }
-  }
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(follow_yields, out);
+  return out;
+}
+
+RawComponentYields ComputeNSMComponent(const Star &star, const PopIIINSMParams &nsm_params,
+                                       const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
+  RawComponentYields out{};
+  out.elem_msun.fill(0.0);
+  out.is_nsm = true;
+  out.is_pop3 = star.IsPopIIIProgenitor();
+
+  const double m_star = std::max(0.0, static_cast<double>(star.GetMassValue()));
+  const double m_ej =
+      std::min(std::max(0.0, static_cast<double>(nsm_params.ejecta_mass_msun)), 0.5 * m_star);
+  out.m_eject_msun = m_ej;
+  out.m_metal_msun = m_ej;
+  out.m_h_msun = 0.0;
+  out.m_he_msun = 0.0;
+  out.e_total_erg = std::max(0.0, static_cast<double>(nsm_params.explosion_energy_erg));
+  out.e_kinetic_natural_erg = out.e_total_erg;
+
+  if (m_ej > 0.0) {
+    for (int z : chem_cfg.atomic_numbers) {
+      if (z >= 38 && z <= enzo::chem::kMaxAtomicNumber) {
+        out.elem_msun[static_cast<std::size_t>(z)] = m_ej * NSMRProcessYieldFraction(z);
+      }
+    }
+  }
   return out;
 }
 
@@ -479,10 +546,16 @@ void AccumulateComponentIntoChannels(const Star &star, const RawComponentYields 
       if (comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 3) {
         channel_yields_msun[ci] += comp.m_metal_msun;
       }
+    } else if (ft == SNColour) {
+      if (!comp.is_nsm && comp.is_pop3 && PopIIISupernovaUseColour != 0) {
+        channel_yields_msun[ci] += comp.m_metal_msun;
+      }
     } else if (ft == MetalRProcessDensity) {
-      if (!comp.is_wind && !comp.is_pop3 && comp.is_ccsn &&
-          mproj >= static_cast<double>(params.rprocess_min_mass) &&
-          mproj <= static_cast<double>(params.rprocess_max_mass)) {
+      if (comp.is_nsm) {
+        channel_yields_msun[ci] += comp.m_metal_msun;
+      } else if (!comp.is_wind && !comp.is_pop3 && comp.is_ccsn &&
+                 mproj >= static_cast<double>(params.rprocess_min_mass) &&
+                 mproj <= static_cast<double>(params.rprocess_max_mass)) {
         channel_yields_msun[ci] += static_cast<double>(params.rprocess_mass);
       }
     }
@@ -502,8 +575,12 @@ std::vector<field_type> BuildIndividualStarYieldChannels() {
     }
   };
 
+  const auto &nsm_p = GlobalPopIIINSMParams();
   push_unique(Metallicity);
-  if (cfg.follow_stellar_yields != 0 || MultiMetals == 2) {
+  if (PopIIISupernovaUseColour != 0) {
+    push_unique(SNColour);
+  }
+  if (cfg.follow_stellar_yields != 0 || MultiMetals == 2 || nsm_p.enabled != 0) {
     for (int z : cfg.atomic_numbers) {
       if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
         push_unique(enzo::chem::primary_element_field(z));
@@ -536,7 +613,7 @@ std::vector<field_type> BuildIndividualStarYieldChannels() {
       }
       push_unique(MetalSNIIDensity);
     }
-    if (cfg.rprocess_model != 0) {
+    if (cfg.rprocess_model != 0 || nsm_p.enabled != 0) {
       push_unique(MetalRProcessDensity);
     }
   }
@@ -555,6 +632,20 @@ Real ComputeIndividualStarFeedbackRadiusCode(Real star_level_dx, Real length_uni
   return std::max(r_code, static_cast<Real>(0.5) * star_level_dx);
 }
 
+Real ComputeMultiElementFeedbackRadiusCode(const Star &star, Real star_level_dx,
+                                           Real length_units) noexcept {
+  const int abs_t = enzo::abs(static_cast<int>(star.GetTypeValue()));
+  const bool use_classic_pop3_radius =
+      (abs_t == PARTICLE_TYPE_SINGLE_STAR) ||
+      (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY && star.GetOriginIndividualStarValue() == 0U);
+  if (use_classic_pop3_radius) {
+    const Real r_pc = static_cast<Real>(static_cast<double>(PopIIISupernovaRadius) * pc_cm /
+                                        static_cast<double>(length_units));
+    return std::max(r_pc, static_cast<Real>(3.5) * star_level_dx);
+  }
+  return ComputeIndividualStarFeedbackRadiusCode(star_level_dx, length_units);
+}
+
 bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real dt_code,
                                               Real star_level_dx,
                                               [[maybe_unused]] Real density_units,
@@ -564,15 +655,19 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
                                               IndividualStarFeedbackEvent &out_event) {
   out_event = IndividualStarFeedbackEvent{};
   const int fb = star.ReturnFeedbackFlag();
-  if (fb < INDIVIDUAL_STAR_STELLAR_WIND || fb > INDIVIDUAL_STAR_POPIIISN) {
+  const int abs_t = enzo::abs(static_cast<int>(star.GetTypeValue()));
+  const bool is_classic_pop3_sn = (fb == SUPERNOVA && abs_t == PARTICLE_TYPE_SINGLE_STAR);
+  if (!IsMultiElementStarFeedbackFlag(fb) && !is_classic_pop3_sn) {
     return false;
   }
 
   const auto &params = GlobalIndividualStarParams();
   const auto &chem_cfg = enzo::chem::GlobalConfig();
 
-  if (EnsureIndividualStarTablesInitialized(false) == FAIL) {
-    ENZO_FAIL("EvaluateAndAdvanceIndividualStarFeedback: failed to initialize star tables.");
+  if (star.IsIndividualStarFamily()) {
+    if (EnsureIndividualStarTablesInitialized(false) == FAIL) {
+      ENZO_FAIL("EvaluateAndAdvanceIndividualStarFeedback: failed to initialize star tables.");
+    }
   }
   if (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2) {
     if (StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
@@ -581,7 +676,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     }
   }
 
-  out_event.radius_code = ComputeIndividualStarFeedbackRadiusCode(star_level_dx, length_units);
+  out_event.radius_code = ComputeMultiElementFeedbackRadiusCode(star, star_level_dx, length_units);
   out_event.channel_yields_msun.assign(yield_channels.size(), 0.0);
 
   double cur_mass = std::max(0.0, static_cast<double>(star.ReturnMass()));
@@ -635,8 +730,19 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     out_event.completed_sn = true;
     out_event.zero_remnant_mass = true;
     any_sn = true;
-  } else if (fb == INDIVIDUAL_STAR_POPIIISN) {
-    const RawComponentYields p3 = ComputePopIIISNComponent(star, params, chem_cfg);
+  } else if (fb == INDIVIDUAL_STAR_POPIIISN || is_classic_pop3_sn) {
+    const auto bstage = static_cast<PopIIIBinaryStage>(star.GetBinaryStageValue());
+    double active_mass = is_classic_pop3_sn ? static_cast<double>(star.GetMassValue())
+                                            : static_cast<double>(star.ReturnBirthMass());
+    if (bstage == PopIIIBinaryStage::kSecondaryAlive &&
+        star.GetSecondaryBirthMassValue() > static_cast<Real>(0)) {
+      active_mass = static_cast<double>(star.GetSecondaryBirthMassValue());
+    } else if (bstage == PopIIIBinaryStage::kBothAlive &&
+               star.GetBirthMassValue() > static_cast<Real>(0)) {
+      active_mass = static_cast<double>(star.GetBirthMassValue());
+    }
+    const RawComponentYields p3 =
+        ComputePopIIISNComponent(star, active_mass, is_classic_pop3_sn, params, chem_cfg);
     out_event.ejecta_mass_msun += p3.m_eject_msun;
     out_event.sn_mass_msun += p3.m_eject_msun;
     out_event.total_energy_erg += p3.e_total_erg;
@@ -646,17 +752,48 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     e_kin_natural_sum += p3.e_kinetic_natural_erg;
     AccumulateComponentIntoChannels(star, p3, params, chem_cfg, yield_channels,
                                     out_event.channel_yields_msun);
-    cur_mass = p3.is_pisn ? 0.0 : std::max(0.0, cur_mass - p3.m_eject_msun);
+    // Always subtract only this component's ejecta mass so a surviving companion or
+    // primary BH mass is never wiped when a binary component undergoes PISN!
+    cur_mass = std::max(0.0, cur_mass - p3.m_eject_msun);
+    if (bstage == PopIIIBinaryStage::kBothAlive) {
+      star.SetRemnantMass1(static_cast<Real>(p3.m_remnant_msun));
+      star.SetPrimaryRemnantKind(static_cast<std::uint8_t>(p3.remnant_kind));
+    } else if (bstage == PopIIIBinaryStage::kSecondaryAlive) {
+      star.SetRemnantMass2(static_cast<Real>(p3.m_remnant_msun));
+      star.SetSecondaryRemnantKind(static_cast<std::uint8_t>(p3.remnant_kind));
+    }
     out_event.completed_sn = true;
-    out_event.zero_remnant_mass = p3.is_pisn;
+    out_event.zero_remnant_mass =
+        (!star.HasBinaryState() && p3.is_pisn) ||
+        (bstage == PopIIIBinaryStage::kSecondaryAlive && p3.is_pisn &&
+         star.GetPrimaryRemnantKindValue() == static_cast<std::uint8_t>(PopIIIRemnantKind::kNone));
+    any_sn = true;
+  } else if (fb == INDIVIDUAL_STAR_NSM) {
+    const RawComponentYields nsm = ComputeNSMComponent(star, GlobalPopIIINSMParams(), chem_cfg);
+    out_event.ejecta_mass_msun += nsm.m_eject_msun;
+    out_event.sn_mass_msun += nsm.m_eject_msun;
+    out_event.total_energy_erg += nsm.e_total_erg;
+    out_event.ejecta_metal_msun += nsm.m_metal_msun;
+    out_event.ejecta_h_msun += nsm.m_h_msun;
+    out_event.ejecta_he_msun += nsm.m_he_msun;
+    e_kin_natural_sum += nsm.e_kinetic_natural_erg;
+    AccumulateComponentIntoChannels(star, nsm, params, chem_cfg, yield_channels,
+                                    out_event.channel_yields_msun);
+    cur_mass = std::max(0.0, cur_mass - nsm.m_eject_msun);
+    out_event.completed_sn = true;
+    out_event.zero_remnant_mass = false;
     any_sn = true;
   }
 
-  // Feedback kinematics split (0 = pure thermal + star-frame momentum [default],
-  // 1 = resolution-adaptive Simpson et al. 2015 blast momentum / kinetic winds,
-  // 2 = fixed user kinetic fraction).
+  // Feedback kinematics split: classic PopIII and classic-origin NSBinary use pure thermal
+  // injection (kinetic_fraction = 0); IndividualStar* and individual-origin NSBinary apply
+  // IndividualStarFeedbackMode (0=thermal+star-frame, 1=Simpson+15, 2=fixed kinetic fraction).
+  const bool force_classic_thermal =
+      is_classic_pop3_sn ||
+      (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY && star.GetOriginIndividualStarValue() == 0U);
   const auto kin_mode = static_cast<IndividualStarFeedbackKinematics>(params.feedback_mode);
-  if (out_event.ejecta_mass_msun > 0.0 && out_event.total_energy_erg > 0.0) {
+  if (!force_classic_thermal && out_event.ejecta_mass_msun > 0.0 &&
+      out_event.total_energy_erg > 0.0) {
     if (kin_mode == IndividualStarFeedbackKinematics::kFixedKineticFraction) {
       out_event.kinetic_fraction =
           std::clamp(static_cast<double>(params.feedback_kinetic_fraction), 0.0, 1.0);
@@ -684,7 +821,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     star.AddSNMassEjected(static_cast<Real>(out_event.sn_mass_msun));
   }
   if (out_event.completed_sn) {
-    star.SetFeedbackFlag(INDIVIDUAL_STAR_SN_COMPLETE);
+    star.SetFeedbackFlag(is_classic_pop3_sn ? DEATH : INDIVIDUAL_STAR_SN_COMPLETE);
   }
 
   CheckIndividualStarMassEjectionValidity(star);
@@ -714,16 +851,31 @@ void CheckIndividualStarMassEjectionValidity(const Star &star) {
   double expected_wind = 0.0;
   double expected_sn = 0.0;
   if (star.IsPopIIIProgenitor()) {
-    const bool is_t2 = (mproj >= static_cast<double>(params.type2_lower_mass) &&
-                        mproj <= static_cast<double>(params.type2_upper_mass));
-    const bool is_pi = (mproj >= static_cast<double>(params.pisn_lower_mass) &&
-                        mproj <= static_cast<double>(params.pisn_upper_mass));
-    if (is_pi) {
-      expected_sn = std::max(mproj, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj,
-                                                                  0.0, -1, agb_thr, true));
-    } else if (is_t2) {
-      expected_sn =
-          yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, -1, agb_thr, true);
+    auto expected_pop3_comp_sn = [&](double mc) -> double {
+      const bool is_t2 = (mc >= static_cast<double>(params.type2_lower_mass) &&
+                          mc <= static_cast<double>(params.type2_upper_mass)) ||
+                         IsTypeIIMass(mc);
+      const bool is_pi = (mc >= static_cast<double>(params.pisn_lower_mass) &&
+                          mc <= static_cast<double>(params.pisn_upper_mass)) ||
+                         IsPISNMass(mc);
+      if (is_pi) {
+        return std::max(mc, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mc, 0.0, -1,
+                                                          agb_thr, true));
+      }
+      if (is_t2) {
+        return std::min(mc, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mc, 0.0, -1,
+                                                          agb_thr, true));
+      }
+      return 0.0;
+    };
+    expected_sn = expected_pop3_comp_sn(mproj);
+    if (star.GetSecondaryBirthMassValue() > static_cast<Real>(0)) {
+      expected_sn += expected_pop3_comp_sn(static_cast<double>(star.GetSecondaryBirthMassValue()));
+    }
+    const auto bstage = static_cast<PopIIIBinaryStage>(star.GetBinaryStageValue());
+    if (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY || bstage == PopIIIBinaryStage::kNSBinary ||
+        bstage == PopIIIBinaryStage::kMergedOrDead) {
+      expected_sn += std::max(0.0, static_cast<double>(GlobalPopIIINSMParams().ejecta_mass_msun));
     }
   } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
     expected_wind = yields.interpolate_yield_msun(YieldTableKind::kStellarWindOrAGB, mproj, z_star,

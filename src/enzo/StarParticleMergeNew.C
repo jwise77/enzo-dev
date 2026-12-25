@@ -36,8 +36,10 @@
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleRebin.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
+#include "star/PopIIINSMPhysics.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -66,7 +68,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   {
     std::vector<enzo::particles::MergeCandidatePOD> cands;
     for (const auto &r : table.records()) {
-      if (r.type >= 0 || enzo::star::IsIndividualStarFamilyType(r.type)) {
+      if (r.type >= 0 || enzo::star::IsIndividualStarFamilyType(r.type) ||
+          enzo::abs(r.type) == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
         continue;
       }
       const Real dx =
@@ -300,6 +303,51 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
           rec.dirty_to_particle = 1U;
         }
       }
+      table.mirror_dirty_to_particle_store();
+      any_modified = true;
+    }
+  }
+
+  // 3b. Stateless Pop III binary companion assignment for unborn classic -PopIII stars
+  //     (works for both PopIIIInitialMassFunction == TRUE and FALSE; idempotent across restarts).
+  const auto &nsm_params = enzo::star::GlobalPopIIINSMParams();
+  if (nsm_params.enabled != 0) {
+    auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+    const double min_comp = std::max(0.1, static_cast<double>(PopIIILowerMassCutoff));
+    bool any_binary_assigned = false;
+    const int nloc = table.num_local_stars();
+    for (int idx = 0; idx < nloc; ++idx) {
+      const auto &r = table.records()[static_cast<std::size_t>(idx)];
+      if (r.type != -PopIII || r.feedback_flag != NO_FEEDBACK) {
+        continue;
+      }
+      if (r.indiv_sidecar_idx >= 0 || chem_tbl.find_header(r.id) != nullptr) {
+        continue;
+      }
+      const double m1 = static_cast<double>(
+          (r.final_mass_msun > static_cast<Real>(0)) ? r.final_mass_msun : PopIIIStarMass);
+      double m2 = 0.0;
+      if (!enzo::star::DrawPopIIIBinaryCompanion(r.id, static_cast<std::int64_t>(r.grid_id),
+                                                 static_cast<std::int64_t>(LevelCycleCount[0]), m1,
+                                                 min_comp, nsm_params, m2)) {
+        continue;
+      }
+      Star s;
+      table.record_to_star(idx, s);
+      s.AssignFinalMass(static_cast<Real>(m1 + m2));
+      s.SetBirthMass(static_cast<Real>(m1));
+      s.SetSecondaryBirthMass(static_cast<Real>(m2));
+      s.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive));
+      s.SetPrimaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNone));
+      s.SetSecondaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNone));
+      s.SetOriginIndividualStar(0U);
+      s.SetPopIIIFlag(1U);
+      s.SetLifetime(static_cast<Real>(enzo::star::ComputePopIIILifetimeSeconds(m1) /
+                                      static_cast<double>(TimeUnits)));
+      table.star_to_record(s, idx, /*mark_dirty=*/true);
+      any_binary_assigned = true;
+    }
+    if (any_binary_assigned) {
       table.mirror_dirty_to_particle_store();
       any_modified = true;
     }

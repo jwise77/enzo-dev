@@ -149,19 +149,32 @@ inline constexpr bool IsIndividualStarFamilyType(int particle_type) noexcept {
          abs_t <= PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
 }
 
+inline constexpr bool IsMultiElementStarFeedbackFlag(int fb) noexcept {
+  return (fb >= INDIVIDUAL_STAR_STELLAR_WIND && fb <= INDIVIDUAL_STAR_POPIIISN) ||
+         fb == INDIVIDUAL_STAR_NSM;
+}
+
 /* True if a positive-type particle in RankParticleStore requires an active StarRecordPOD
    on checkpoint restart at simulation time `now`.
-   - Active main-sequence / AGB IndividualStar (12) and IndividualStarPopIII (15) always stay
-     in RankStarTable until they demote to Remnant (14) or WD (13) (or truly delete on PISN).
+   - Active main-sequence / AGB IndividualStar (12), IndividualStarPopIII (15), and
+     NSBinary (17) always stay in RankStarTable until they demote (or truly delete on PISN).
+   - Classic PopIII (5) binaries in an active binary stage (kBothAlive / kSecondaryAlive) also
+     stay active even if now > birth_time + attr_lifetime (e.g., equal-mass or coarse-step
+     checkpoint immediately after primary explosion).
    - IndividualStarWD (13) stays in RankStarTable ONLY when destined to explode as SNIa
      (now <= birth_time + attr_lifetime or snia_destined_wd == true); the ~95.7% non-SNIa WDs,
      dead remnants (14), and unresolved low-mass stars (16) remain strictly passive! */
 inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now, Coord birth_time,
                                                    Real attr_lifetime, bool rad_feedback_enabled,
                                                    bool use_magnetic_sn_feedback,
-                                                   bool snia_destined_wd = false) noexcept {
+                                                   bool snia_destined_wd = false,
+                                                   bool active_pop3_binary = false) noexcept {
   if (particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
-      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
+      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+      particle_type == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
+    return true;
+  }
+  if (particle_type == PARTICLE_TYPE_SINGLE_STAR && active_pop3_binary) {
     return true;
   }
   if (particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
@@ -187,10 +200,12 @@ inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now,
 
 /* True if a particle in RankParticleStore should be enrolled into RankStarTable during
    mid-run new-star discovery (unborn negative-type candidates, active IndividualStar /
-   IndividualStarPopIII, MBH, or active radiative NormalStar within its 12 * t_dyn horizon). */
+   IndividualStarPopIII / NSBinary, pre-placed classic PopIII binary, MBH, or active
+   radiative NormalStar within its 12 * t_dyn horizon). */
 inline constexpr bool IsRuntimeNewStarCandidate(int particle_type, Coord now, Coord birth_time,
                                                 Real attr_lifetime, bool rad_feedback_enabled,
-                                                bool use_magnetic_sn_feedback) noexcept {
+                                                bool use_magnetic_sn_feedback,
+                                                bool active_pop3_binary = false) noexcept {
   if (particle_type == -PARTICLE_TYPE_SINGLE_STAR || particle_type == -PARTICLE_TYPE_BLACK_HOLE ||
       particle_type == -PARTICLE_TYPE_CLUSTER || particle_type == -PARTICLE_TYPE_COLOR_STAR ||
       particle_type == -PARTICLE_TYPE_SIMPLE_SOURCE || particle_type == -PARTICLE_TYPE_MBH ||
@@ -198,7 +213,10 @@ inline constexpr bool IsRuntimeNewStarCandidate(int particle_type, Coord now, Co
       particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
       particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
       particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
+      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+      particle_type == -PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+      particle_type == PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+      (particle_type == PARTICLE_TYPE_SINGLE_STAR && active_pop3_binary)) {
     return true;
   }
   if (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR) {

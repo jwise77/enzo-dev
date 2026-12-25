@@ -94,16 +94,7 @@ struct ChemicalRegistryConfig {
     return n;
   }
 
-  bool has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept {
-    if (multi_metals_flag == 2) {
-      return true;
-    }
-    if (!atomic_numbers.empty() && (follow_stellar_yields != 0 || multi_metals_flag >= 2)) {
-      return true;
-    }
-    return (track_agb_metal_density != 0) || (pop3_formation != 0 && follow_stellar_yields != 0) ||
-           (track_wind_density != 0) || (track_sn_metal_density != 0) || (rprocess_model != 0);
-  }
+  bool has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept;
 };
 
 // Global singleton configuration (reset in SetDefaultGlobalValues).

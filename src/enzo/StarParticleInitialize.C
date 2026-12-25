@@ -26,6 +26,7 @@
 #include "particles/RankStarTable.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 #include "star/StellarYieldTables.h"
 
 int StarParticlePopIII_IMFInitialize(void);
@@ -64,6 +65,11 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
       if (enzo::star::StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
         ENZO_FAIL("Error loading IndividualStarYields.h5.");
       }
+    }
+  } else if (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
+             enzo::chem::GlobalConfig().follow_stellar_yields != 0 && MultiMetals == 2) {
+    if (enzo::star::StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
+      ENZO_FAIL("Error loading IndividualStarYields.h5.");
     }
   }
 

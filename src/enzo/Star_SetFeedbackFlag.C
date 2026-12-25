@@ -29,6 +29,25 @@
 #include "phys_constants.h"
 #include "StarTypeDescriptors.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
+
+namespace {
+
+double ActivePopIIIProgenitorMass(const Star &s, bool is_individual) noexcept {
+  const auto bstage = static_cast<enzo::star::PopIIIBinaryStage>(s.GetBinaryStageValue());
+  if (bstage == enzo::star::PopIIIBinaryStage::kSecondaryAlive &&
+      s.GetSecondaryBirthMassValue() > static_cast<Real>(0)) {
+    return static_cast<double>(s.GetSecondaryBirthMassValue());
+  }
+  if (bstage == enzo::star::PopIIIBinaryStage::kBothAlive &&
+      s.GetBirthMassValue() > static_cast<Real>(0)) {
+    return static_cast<double>(s.GetBirthMassValue());
+  }
+  return is_individual ? static_cast<double>(s.GetBirthMassValue())
+                       : static_cast<double>(s.GetMassValue());
+}
+
+}  // namespace
 
 void Star::SetFeedbackFlag(int flag) {
   this->FeedbackFlag = flag;
@@ -93,7 +112,7 @@ int Star::SetFeedbackFlag(FLOAT Time) {
         break;
       }
       const auto &params = enzo::star::GlobalIndividualStarParams();
-      const double mproj = static_cast<double>(this->BirthMass);
+      const double mproj = ActivePopIIIProgenitorMass(*this, /*is_individual=*/true);
       const bool explodes = (mproj >= static_cast<double>(params.type2_lower_mass) &&
                              mproj <= static_cast<double>(params.type2_upper_mass)) ||
                             (mproj >= static_cast<double>(params.pisn_lower_mass) &&
@@ -101,6 +120,19 @@ int Star::SetFeedbackFlag(FLOAT Time) {
       if (explodes &&
           Time > static_cast<FLOAT>(this->BirthTime) + static_cast<FLOAT>(this->LifeTime)) {
         this->FeedbackFlag = INDIVIDUAL_STAR_POPIIISN;
+      }
+      break;
+    }
+
+    case NSBinary: {
+      if (this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
+        break;
+      }
+      this->FeedbackFlag = NO_FEEDBACK;
+      if (this->type > 0 && (STARFEED_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(POP3_STAR)) &&
+          this->Mass > static_cast<Real>(0) &&
+          Time > static_cast<FLOAT>(this->BirthTime) + static_cast<FLOAT>(this->LifeTime)) {
+        this->FeedbackFlag = INDIVIDUAL_STAR_NSM;
       }
       break;
     }
@@ -124,14 +156,19 @@ int Star::SetFeedbackFlag(FLOAT Time) {
       break;
 
     case PopIII:
+      if (this->FeedbackFlag == DEATH || this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
+        break;
+      }
       if (this->type < 0)  // birth
         this->FeedbackFlag = FORMATION;
-      else if (Time > this->BirthTime + this->LifeTime)  // endpoint
-        if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE))
+      else if (Time > this->BirthTime + this->LifeTime) {  // endpoint
+        const double mproj = ActivePopIIIProgenitorMass(*this, /*is_individual=*/false);
+        const bool can_fb = (!this->HasBinaryState() || STARFEED_METHOD(POP3_STAR));
+        if (can_fb && enzo::star::WillPopIIIExplode(mproj, PopIIISupernovaExplosions == TRUE))
           this->FeedbackFlag = SUPERNOVA;
         else
           this->FeedbackFlag = NO_FEEDBACK;  // BH formation
-      else                                   // main sequence
+      } else                                 // main sequence
         this->FeedbackFlag = NO_FEEDBACK;
       break;
 

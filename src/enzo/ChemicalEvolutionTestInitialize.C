@@ -50,12 +50,11 @@
 #include "particles/RankStarChemicalTable.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 #include "star/StellarYieldTables.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
-extern "C" void FORTRAN_NAME(pop3_properties)(Real *mass, Real *luminosity, Real *lifetime);
 
 namespace {
 
@@ -63,6 +62,7 @@ struct ChemicalEvolutionStarSpec {
   FLOAT pos[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
   Real vel_kms[3] = {Real(0.0), Real(0.0), Real(0.0)};
   Real mass_msun = Real(25.0);
+  Real secondary_mass_msun = Real(0.0);
   Real metallicity = Real(0.002);
   int particle_type = PARTICLE_TYPE_INDIVIDUAL_STAR;
   Real lifetime_myr = Real(-1.0);
@@ -97,6 +97,7 @@ struct ChemicalEvolutionTestConfig {
   FLOAT star_pos[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
   Real star_vel_kms[3] = {Real(0.0), Real(0.0), Real(0.0)};
   Real star_mass_msun = Real(25.0);
+  Real star_secondary_mass_msun = Real(0.0);
   Real star_metallicity = Real(0.002);
   int star_type = PARTICLE_TYPE_INDIVIDUAL_STAR;
   Real star_lifetime_myr = Real(-1.0);
@@ -184,14 +185,12 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
     const double r200_code = r200_cgs / static_cast<double>(len_u);
     const double rs_code = (conc > 0.0) ? (r200_code / conc) : r200_code;
 
-    const double g_code =
-        static_cast<double>(GravConst) * static_cast<double>(time_u) *
-        static_cast<double>(time_u) * static_cast<double>(dens_u);
+    const double g_code = static_cast<double>(GravConst) * static_cast<double>(time_u) *
+                          static_cast<double>(time_u) * static_cast<double>(dens_u);
     const double mp_code = static_cast<double>(mh) / mass_u;
-    const double kb_code =
-        static_cast<double>(kboltz) /
-        (mass_u * static_cast<double>(vel_u) * static_cast<double>(vel_u)) *
-        static_cast<double>(temp_u);
+    const double kb_code = static_cast<double>(kboltz) /
+                           (mass_u * static_cast<double>(vel_u) * static_cast<double>(vel_u)) *
+                           static_cast<double>(temp_u);
     const double rho_s_code = rho_s_cgs / static_cast<double>(dens_u);
     const double c_phi = (4.0 * static_cast<double>(pi) * g_code * rho_s_code * rs_code * rs_code) *
                          (0.6 * mp_code / (kb_code * static_cast<double>(gas_temp_code)));
@@ -211,13 +210,14 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
         for (int i = 0; i < dims[0]; ++i, ++idx) {
           const double xc =
               static_cast<double>(g->GetCellLeftEdge(0, i) + FLOAT(0.5) * g->GetCellWidth(0, i));
-          const double r =
-              std::max(dx_min, std::sqrt((xc - cx) * (xc - cx) + (yc - cy) * (yc - cy) +
-                                         (zc - cz) * (zc - cz)));
+          const double r = std::max(
+              dx_min,
+              std::sqrt((xc - cx) * (xc - cx) + (yc - cy) * (yc - cy) + (zc - cz) * (zc - cz)));
           if (r < static_cast<double>(cfg.gas_radius_code) && rs_code > 0.0) {
             const double x = r / rs_code;
-            const Real rho_cell = static_cast<Real>(
-                static_cast<double>(gas_dens_code) * std::exp(-c_phi * (1.0 - std::log(1.0 + x) / x)));
+            const Real rho_cell =
+                static_cast<Real>(static_cast<double>(gas_dens_code) *
+                                  std::exp(-c_phi * (1.0 - std::log(1.0 + x) / x)));
             enzo::init::WriteCellHydroMHDState(*g, hf, idx, rho_cell, e_core, Real(0.0), Real(0.0),
                                                Real(0.0));
           } else {
@@ -431,27 +431,28 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       const PINT pid = static_cast<PINT>(si);
       const int abs_pt = enzo::abs(sp.particle_type);
 
-      const Real pmass = static_cast<Real>(
-          (static_cast<double>(sp.mass_msun) * static_cast<double>(SolarMass)) /
-          (mass_u * cell_vol));
+      const bool is_pop3_binary =
+          (sp.secondary_mass_msun > Real(0.0)) &&
+          (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || abs_pt == PARTICLE_TYPE_SINGLE_STAR);
+      const double total_mass_msun =
+          static_cast<double>(sp.mass_msun) +
+          (is_pop3_binary ? static_cast<double>(sp.secondary_mass_msun) : 0.0);
+      const Real pmass = static_cast<Real>((total_mass_msun * static_cast<double>(SolarMass)) /
+                                           (mass_u * cell_vol));
 
       Real life_code = Real(0.0);
       if (sp.lifetime_myr > Real(0.0)) {
-        life_code =
-            static_cast<Real>(static_cast<double>(sp.lifetime_myr) * static_cast<double>(Myr_s) /
-                              static_cast<double>(time_u));
+        life_code = static_cast<Real>(static_cast<double>(sp.lifetime_myr) *
+                                      static_cast<double>(Myr_s) / static_cast<double>(time_u));
       } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR) {
         const auto pt_info = enzo::star::ParsecZamsTable::instance().interpolate(
             static_cast<double>(sp.mass_msun), static_cast<double>(sp.metallicity), true);
         life_code = static_cast<Real>(pt_info.lifetime_s / static_cast<double>(time_u));
-      } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
-        Real m_tmp = sp.mass_msun;
-        Real lum_tmp = Real(0.0);
-        Real life_yr = Real(0.0);
-        FORTRAN_NAME(pop3_properties)(&m_tmp, &lum_tmp, &life_yr);
-        life_code =
-            static_cast<Real>(static_cast<double>(life_yr) * static_cast<double>(yr_s) /
-                              static_cast<double>(time_u));
+      } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+                 abs_pt == PARTICLE_TYPE_SINGLE_STAR) {
+        life_code = static_cast<Real>(
+            enzo::star::ComputePopIIILifetimeSeconds(static_cast<double>(sp.mass_msun)) /
+            static_cast<double>(time_u));
       }
 
       const Real vel_code[3] = {
@@ -466,61 +467,65 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       g->SetParticleAt(pi, pmass, pid, abs_pt, sp.pos, vel_code, attr,
                        std::min(4, NumberOfParticleAttributes));
 
-      if (ntags > 0 && f_dens >= 0) {
-        const int ip =
-            std::clamp(static_cast<int>((sp.pos[0] - x0) / dx), 0, std::max(0, dims[0] - 1));
-        const int jp =
-            std::clamp(static_cast<int>((sp.pos[1] - y0) / dx), 0, std::max(0, dims[1] - 1));
-        const int kp =
-            std::clamp(static_cast<int>((sp.pos[2] - z0) / dx), 0, std::max(0, dims[2] - 1));
-        const int cell = ip + (jp + kp * dims[1]) * dims[0];
-        const Real rho_cell = enzo::max(g->AccessBaryonField(f_dens)[cell], tiny_number);
+      if ((ntags > 0 && f_dens >= 0) || is_pop3_binary ||
+          abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
+        std::vector<Real> fracs;
+        if (ntags > 0 && f_dens >= 0) {
+          const int ip =
+              std::clamp(static_cast<int>((sp.pos[0] - x0) / dx), 0, std::max(0, dims[0] - 1));
+          const int jp =
+              std::clamp(static_cast<int>((sp.pos[1] - y0) / dx), 0, std::max(0, dims[1] - 1));
+          const int kp =
+              std::clamp(static_cast<int>((sp.pos[2] - z0) / dx), 0, std::max(0, dims[2] - 1));
+          const int cell = ip + (jp + kp * dims[1]) * dims[0];
+          const Real rho_cell = enzo::max(g->AccessBaryonField(f_dens)[cell], tiny_number);
 
-        std::vector<Real> fracs(static_cast<std::size_t>(ntags), tiny_number);
-        for (int t = 0; t < ntags; ++t) {
-          const field_type ft = tag_fields[static_cast<std::size_t>(t)];
-          int z_elem = 0;
-          bool is_pop3_set = false;
-          if (DecodeElementFieldType(ft, z_elem, is_pop3_set)) {
-            if (is_pop3_set) {
-              const int f2 = FindFieldSlotOnGrid(*g, ft);
-              fracs[static_cast<std::size_t>(t)] =
-                  (f2 >= 0) ? (g->AccessBaryonField(f2)[cell] / rho_cell) : tiny_number;
-            } else if (z_elem == 1) {
-              if (MultiSpecies > 0 && HINum >= 0 && HIINum >= 0) {
-                Real h_tot =
-                    g->AccessBaryonField(HINum)[cell] + g->AccessBaryonField(HIINum)[cell];
-                if (MultiSpecies > 1 && HMNum >= 0 && H2INum >= 0 && H2IINum >= 0) {
-                  h_tot += g->AccessBaryonField(HMNum)[cell] +
-                           g->AccessBaryonField(H2INum)[cell] +
-                           g->AccessBaryonField(H2IINum)[cell];
+          fracs.assign(static_cast<std::size_t>(ntags), tiny_number);
+          for (int t = 0; t < ntags; ++t) {
+            const field_type ft = tag_fields[static_cast<std::size_t>(t)];
+            int z_elem = 0;
+            bool is_pop3_set = false;
+            if (DecodeElementFieldType(ft, z_elem, is_pop3_set)) {
+              if (is_pop3_set) {
+                const int f2 = FindFieldSlotOnGrid(*g, ft);
+                fracs[static_cast<std::size_t>(t)] =
+                    (f2 >= 0) ? (g->AccessBaryonField(f2)[cell] / rho_cell) : tiny_number;
+              } else if (z_elem == 1) {
+                if (MultiSpecies > 0 && HINum >= 0 && HIINum >= 0) {
+                  Real h_tot =
+                      g->AccessBaryonField(HINum)[cell] + g->AccessBaryonField(HIINum)[cell];
+                  if (MultiSpecies > 1 && HMNum >= 0 && H2INum >= 0 && H2IINum >= 0) {
+                    h_tot += g->AccessBaryonField(HMNum)[cell] +
+                             g->AccessBaryonField(H2INum)[cell] +
+                             g->AccessBaryonField(H2IINum)[cell];
+                  }
+                  fracs[static_cast<std::size_t>(t)] = h_tot / rho_cell;
+                } else {
+                  fracs[static_cast<std::size_t>(t)] = cfg.h_fraction;
                 }
-                fracs[static_cast<std::size_t>(t)] = h_tot / rho_cell;
+              } else if (z_elem == 2) {
+                if (MultiSpecies > 0 && HeINum >= 0 && HeIINum >= 0 && HeIIINum >= 0) {
+                  const Real he_tot = g->AccessBaryonField(HeINum)[cell] +
+                                      g->AccessBaryonField(HeIINum)[cell] +
+                                      g->AccessBaryonField(HeIIINum)[cell];
+                  fracs[static_cast<std::size_t>(t)] = he_tot / rho_cell;
+                } else {
+                  fracs[static_cast<std::size_t>(t)] = Real(1.0) - cfg.h_fraction;
+                }
+              } else if (cfg.scaled_solar_abundances != 0) {
+                fracs[static_cast<std::size_t>(t)] =
+                    static_cast<Real>(enzo::chem::ScaledSolarMassFraction(
+                        static_cast<double>(sp.metallicity), z_elem, solar_table));
               } else {
-                fracs[static_cast<std::size_t>(t)] = cfg.h_fraction;
+                const int fe = FindFieldSlotOnGrid(*g, ft);
+                fracs[static_cast<std::size_t>(t)] =
+                    (fe >= 0) ? (g->AccessBaryonField(fe)[cell] / rho_cell) : tiny_number;
               }
-            } else if (z_elem == 2) {
-              if (MultiSpecies > 0 && HeINum >= 0 && HeIINum >= 0 && HeIIINum >= 0) {
-                const Real he_tot = g->AccessBaryonField(HeINum)[cell] +
-                                    g->AccessBaryonField(HeIINum)[cell] +
-                                    g->AccessBaryonField(HeIIINum)[cell];
-                fracs[static_cast<std::size_t>(t)] = he_tot / rho_cell;
-              } else {
-                fracs[static_cast<std::size_t>(t)] = Real(1.0) - cfg.h_fraction;
-              }
-            } else if (cfg.scaled_solar_abundances != 0) {
-              fracs[static_cast<std::size_t>(t)] = static_cast<Real>(
-                  enzo::chem::ScaledSolarMassFraction(static_cast<double>(sp.metallicity), z_elem,
-                                                      solar_table));
             } else {
-              const int fe = FindFieldSlotOnGrid(*g, ft);
+              const int fc = FindFieldSlotOnGrid(*g, ft);
               fracs[static_cast<std::size_t>(t)] =
-                  (fe >= 0) ? (g->AccessBaryonField(fe)[cell] / rho_cell) : tiny_number;
+                  (fc >= 0) ? (g->AccessBaryonField(fc)[cell] / rho_cell) : tiny_number;
             }
-          } else {
-            const int fc = FindFieldSlotOnGrid(*g, ft);
-            fracs[static_cast<std::size_t>(t)] =
-                (fc >= 0) ? (g->AccessBaryonField(fc)[cell] / rho_cell) : tiny_number;
           }
         }
 
@@ -531,8 +536,21 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
         hdr.metallicity = sp.metallicity;
         hdr.particle_type = static_cast<std::int32_t>(abs_pt);
         hdr.snia_channel = -1;
-        hdr.pop3_flag = (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) ? 1U : 0U;
-        chem_tbl.upsert_entry(hdr, fracs.data(), ntags);
+        hdr.pop3_flag =
+            (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+             abs_pt == PARTICLE_TYPE_SINGLE_STAR || abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY)
+                ? 1U
+                : 0U;
+        if (is_pop3_binary) {
+          hdr.secondary_birth_mass_msun = sp.secondary_mass_msun;
+          hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive);
+          hdr.origin_individual_star = (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) ? 1U : 0U;
+        } else if (abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
+          hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kNSBinary);
+          hdr.origin_individual_star = STARFEED_METHOD(INDIVIDUAL_STAR) ? 1U : 0U;
+        }
+        chem_tbl.upsert_entry(hdr, fracs.empty() ? nullptr : fracs.data(),
+                              static_cast<int>(fracs.size()));
       }
     }
   }
@@ -576,15 +594,16 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     ret += enzo::read_param(line, "ChemicalEvolutionTestHMFraction", cfg.hm_fraction);
     ret += enzo::read_param(line, "ChemicalEvolutionTestH2IFraction", cfg.h2i_fraction);
     ret += enzo::read_param(line, "ChemicalEvolutionTestH2IIFraction", cfg.h2ii_fraction);
-    ret += enzo::read_param(line, "ChemicalEvolutionTestDeuteriumToHydrogenRatio",
-                            cfg.d_to_h_ratio);
+    ret +=
+        enzo::read_param(line, "ChemicalEvolutionTestDeuteriumToHydrogenRatio", cfg.d_to_h_ratio);
     ret += enzo::read_param(line, "ChemicalEvolutionTestScaledSolarAbundances",
                             cfg.scaled_solar_abundances);
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarPosition", cfg.star_pos, 3);
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarVelocity", cfg.star_vel_kms, 3);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarMass", cfg.star_mass_msun);
-    ret +=
-        enzo::read_param(line, "ChemicalEvolutionTestStarMetallicity", cfg.star_metallicity);
+    ret += enzo::read_param(line, "ChemicalEvolutionTestStarSecondaryMass",
+                            cfg.star_secondary_mass_msun);
+    ret += enzo::read_param(line, "ChemicalEvolutionTestStarMetallicity", cfg.star_metallicity);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarType", cfg.star_type);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarLifetime", cfg.star_lifetime_myr);
     if (enzo::read_param(line, "ChemicalEvolutionTestStarFile", star_file_buf)) {
@@ -600,8 +619,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     if (ret == 0 && std::strstr(line, "=") != nullptr &&
         std::strstr(line, "ChemicalEvolutionTest") != nullptr && line[0] != '#') {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr,
-                    "ChemicalEvolutionTest warning: unrecognized parameter line: {}", line);
+        enzo::print(stderr, "ChemicalEvolutionTest warning: unrecognized parameter line: {}", line);
       }
     }
   }
@@ -675,7 +693,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
       ENZO_FAIL("ChemicalEvolutionTest: Failed to load OSTAR2002 radiation tables.\n");
     }
   }
-  if (MultiMetals == 2) {
+  if (MultiMetals == 2 && enzo::chem::GlobalConfig().follow_stellar_yields != 0) {
     if (enzo::star::StellarYieldTableSet::instance().ensure_loaded(
             indiv_params.stellar_yields_filename, indiv_params.table_directory) == FAIL) {
       ENZO_FAIL("ChemicalEvolutionTest: Failed to load IndividualStarYields.h5.\n");
@@ -690,6 +708,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
       sp.vel_kms[d] = cfg.star_vel_kms[d];
     }
     sp.mass_msun = cfg.star_mass_msun;
+    sp.secondary_mass_msun = cfg.star_secondary_mass_msun;
     sp.metallicity = cfg.star_metallicity;
     sp.particle_type = cfg.star_type;
     sp.lifetime_myr = cfg.star_lifetime_myr;
@@ -709,10 +728,10 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
           }
           double px = 0.5, py = 0.5, pz = 0.5;
           double vx = 0.0, vy = 0.0, vz = 0.0;
-          double mm = 25.0, zz = 0.002, lt = -1.0;
+          double mm = 25.0, zz = 0.002, lt = -1.0, m2 = 0.0;
           int pt = PARTICLE_TYPE_INDIVIDUAL_STAR;
-          const int nread = std::sscanf(line, "%lf %lf %lf %lf %lf %lf %lf %lf %d %lf", &px, &py,
-                                        &pz, &vx, &vy, &vz, &mm, &zz, &pt, &lt);
+          const int nread = std::sscanf(line, "%lf %lf %lf %lf %lf %lf %lf %lf %d %lf %lf", &px,
+                                        &py, &pz, &vx, &vy, &vz, &mm, &zz, &pt, &lt, &m2);
           if (nread >= 9) {
             ChemicalEvolutionStarSpec &sp = stars[static_cast<std::size_t>(idx)];
             sp.pos[0] = static_cast<FLOAT>(px);
@@ -722,6 +741,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
             sp.vel_kms[1] = static_cast<Real>(vy);
             sp.vel_kms[2] = static_cast<Real>(vz);
             sp.mass_msun = static_cast<Real>(mm);
+            sp.secondary_mass_msun = (nread >= 11) ? static_cast<Real>(m2) : Real(0.0);
             sp.metallicity = static_cast<Real>(zz);
             sp.particle_type = pt;
             sp.lifetime_myr = (nread >= 10) ? static_cast<Real>(lt) : Real(-1.0);
@@ -738,9 +758,8 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     if (NumberOfProcessors > 1) {
       MPI_Bcast(&read_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
       if (read_ok) {
-        MPI_Bcast(stars.data(),
-                  static_cast<int>(stars.size() * sizeof(ChemicalEvolutionStarSpec)), MPI_BYTE,
-                  ROOT_PROCESSOR, MPI_COMM_WORLD);
+        MPI_Bcast(stars.data(), static_cast<int>(stars.size() * sizeof(ChemicalEvolutionStarSpec)),
+                  MPI_BYTE, ROOT_PROCESSOR, MPI_COMM_WORLD);
       }
     }
 #endif
@@ -824,6 +843,8 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     enzo::write_param_array(Outfptr, "ChemicalEvolutionTestStarPosition", cfg.star_pos, 3);
     enzo::write_param_array(Outfptr, "ChemicalEvolutionTestStarVelocity", cfg.star_vel_kms, 3);
     enzo::write_param(Outfptr, "ChemicalEvolutionTestStarMass", cfg.star_mass_msun);
+    enzo::write_param(Outfptr, "ChemicalEvolutionTestStarSecondaryMass",
+                      cfg.star_secondary_mass_msun);
     enzo::write_param(Outfptr, "ChemicalEvolutionTestStarMetallicity", cfg.star_metallicity);
     enzo::write_param(Outfptr, "ChemicalEvolutionTestStarType", cfg.star_type);
     enzo::write_param(Outfptr, "ChemicalEvolutionTestStarLifetime", cfg.star_lifetime_myr);

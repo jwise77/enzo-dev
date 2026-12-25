@@ -47,6 +47,7 @@
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 
 void my_exit(int status);
 double ReturnWallTime(void);
@@ -74,7 +75,9 @@ void DepositIndividualStarMustRefineFlagging(LevelHierarchyEntry *LevelArray[], 
     return;
   }
   // Collective gate: globally identical parameter check across all MPI ranks.
-  if (!(STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR))) {
+  const bool nsm_enabled = (enzo::star::GlobalPopIIINSMParams().enabled != 0);
+  if (!(STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR) ||
+        (nsm_enabled && STARFEED_METHOD(POP3_STAR)))) {
     return;
   }
 
@@ -123,22 +126,33 @@ void DepositIndividualStarMustRefineFlagging(LevelHierarchyEntry *LevelArray[], 
 
   for (int i = 0; i < static_cast<int>(recs.size()); ++i) {
     const auto &r = recs[static_cast<std::size_t>(i)];
-    if (!enzo::star::IsIndividualStarFamilyType(r.type)) {
+    const int abs_t = enzo::abs(r.type);
+    const auto *sc = table.indiv_sidecar_for_record(i);
+    const bool is_nsb = (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
+    const bool is_pop3_binary =
+        nsm_enabled && (abs_t == PARTICLE_TYPE_SINGLE_STAR) && (sc != nullptr) &&
+        (sc->binary_stage != 0U || sc->secondary_birth_mass_msun > static_cast<Real>(0));
+    if (!enzo::star::IsIndividualStarFamilyType(r.type) && !is_nsb && !is_pop3_binary) {
       continue;
     }
-    const auto *sc = table.indiv_sidecar_for_record(i);
-    const double mproj = (sc != nullptr && sc->birth_mass_msun > static_cast<Real>(0))
-                             ? static_cast<double>(sc->birth_mass_msun)
-                             : static_cast<double>(r.mass_msun);
-    const int abs_t = enzo::abs(r.type);
+    double mproj = (sc != nullptr && sc->birth_mass_msun > static_cast<Real>(0))
+                       ? static_cast<double>(sc->birth_mass_msun)
+                       : static_cast<double>(r.mass_msun);
+    if (sc != nullptr &&
+        sc->binary_stage ==
+            static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kSecondaryAlive) &&
+        sc->secondary_birth_mass_msun > static_cast<Real>(0)) {
+      mproj = static_cast<double>(sc->secondary_birth_mass_msun);
+    }
 
     bool need_refine = false;
-    if (r.feedback_flag >= INDIVIDUAL_STAR_STELLAR_WIND &&
-        r.feedback_flag <= INDIVIDUAL_STAR_POPIIISN) {
+    if (enzo::star::IsMultiElementStarFeedbackFlag(r.feedback_flag) ||
+        (is_pop3_binary && r.feedback_flag == SUPERNOVA)) {
       need_refine = true;
     }
     if (!need_refine && params.refine_for_radiation != 0 &&
-        (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR || abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) &&
+        (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR || abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+         is_pop3_binary) &&
         mproj >= static_cast<double>(params.radiation_min_mass) &&
         time_now <= r.birth_time + static_cast<Coord>(r.lifetime)) {
       need_refine = true;
@@ -154,8 +168,12 @@ void DepositIndividualStarMustRefineFlagging(LevelHierarchyEntry *LevelArray[], 
                     mproj <= static_cast<double>(params.type2_upper_mass)) ||
                    (mproj >= static_cast<double>(params.pisn_lower_mass) &&
                     mproj <= static_cast<double>(params.pisn_upper_mass)));
+      } else if (is_pop3_binary) {
+        will_sn = enzo::star::WillPopIIIExplode(mproj, PopIIISupernovaExplosions == TRUE);
       } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD && sc != nullptr &&
                  sc->snia_channel >= 0) {
+        will_sn = true;
+      } else if (is_nsb) {
         will_sn = true;
       }
       if (will_sn) {

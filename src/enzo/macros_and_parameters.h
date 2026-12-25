@@ -294,7 +294,7 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 
 /* Particle types (note: gas is a conceptual type) */
 
-#define NUM_PARTICLE_TYPES 17
+#define NUM_PARTICLE_TYPES 18
 
 #define PARTICLE_TYPE_RESET -1
 #define PARTICLE_TYPE_GAS 0
@@ -314,6 +314,7 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT 14
 #define PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII 15
 #define PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED 16
+#define PARTICLE_TYPE_NEUTRON_STAR_BINARY 17
 
 #define CHILDRENPERPARENT 12
 
@@ -369,6 +370,7 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define INDIVIDUAL_STAR_WIND_AND_SN 16
 #define INDIVIDUAL_STAR_POPIIISN 17
 #define INDIVIDUAL_STAR_SN_COMPLETE 18
+#define INDIVIDUAL_STAR_NSM 19
 
 /* Sink particle accretion modes */
 

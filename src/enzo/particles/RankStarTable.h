@@ -123,6 +123,9 @@ struct IndividualStarSidecarPOD {
   Real birth_mass_msun = static_cast<Real>(0);
   Real wind_mass_ejected_msun = static_cast<Real>(0);
   Real sn_mass_ejected_msun = static_cast<Real>(0);
+  Real secondary_birth_mass_msun = static_cast<Real>(0);
+  Real remnant_mass1_msun = static_cast<Real>(0);
+  Real remnant_mass2_msun = static_cast<Real>(0);
   double teff_k = 0.0;
   double radius_cm = 0.0;
   double surface_gravity_cgs = 0.0;
@@ -131,6 +134,10 @@ struct IndividualStarSidecarPOD {
   std::int8_t snia_channel = -1;
   std::uint8_t pop3_flag = 0;
   std::uint8_t properties_valid = 0;
+  std::uint8_t binary_stage = 0;            // enzo::star::PopIIIBinaryStage
+  std::uint8_t primary_remnant_kind = 0;    // enzo::star::PopIIIRemnantKind
+  std::uint8_t secondary_remnant_kind = 0;  // enzo::star::PopIIIRemnantKind
+  std::uint8_t origin_individual_star = 0;  // 1 if IndividualStarPopIII, 0 if classic PopIII
   std::uint8_t pad = 0;
 };
 

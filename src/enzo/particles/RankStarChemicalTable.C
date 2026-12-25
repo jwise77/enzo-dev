@@ -32,6 +32,7 @@
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/RankParticleStore.h"
+#include "star/PopIIINSMPhysics.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -139,7 +140,7 @@ std::vector<field_type> BuildCanonicalSchemaFields(const enzo::chem::ChemicalReg
     }
     push_unique(MetalSNIIDensity);
   }
-  if (cfg.rprocess_model != 0) {
+  if (cfg.rprocess_model != 0 || enzo::star::GlobalPopIIINSMParams().enabled != 0) {
     push_unique(MetalRProcessDensity);
   }
   return fields;
@@ -328,6 +329,16 @@ bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT as
   return true;
 }
 
+bool RankStarChemicalTable::has_active_binary_stage(PINT id) const noexcept {
+  const StarChemicalEntryHeaderPOD *h = find_header(id);
+  if (h == nullptr) {
+    return false;
+  }
+  const auto stage = static_cast<enzo::star::PopIIIBinaryStage>(h->binary_stage);
+  return stage == enzo::star::PopIIIBinaryStage::kBothAlive ||
+         stage == enzo::star::PopIIIBinaryStage::kSecondaryAlive;
+}
+
 void RankStarChemicalTable::update_lifecycle_state(PINT id, std::int32_t new_particle_type,
                                                    std::int8_t snia_channel,
                                                    std::uint8_t pop3_flag) noexcept {
@@ -338,6 +349,56 @@ void RankStarChemicalTable::update_lifecycle_state(PINT id, std::int32_t new_par
     h.snia_channel = snia_channel;
     h.pop3_flag = pop3_flag;
   }
+}
+
+void RankStarChemicalTable::update_binary_state(
+    PINT id, std::int32_t new_particle_type, Real birth_mass_msun, Coord birth_time,
+    Real metallicity, std::uint8_t binary_stage, Real secondary_birth_mass_msun,
+    Real remnant_mass1_msun, Real remnant_mass2_msun, std::uint8_t primary_remnant_kind,
+    std::uint8_t secondary_remnant_kind, std::uint8_t origin_individual_star,
+    std::uint8_t pop3_flag) {
+  if (id < 0 || id == INT_UNDEFINED) {
+    return;
+  }
+  const int s = find_slot(id);
+  if (s >= 0 && s < static_cast<int>(headers_.size())) {
+    StarChemicalEntryHeaderPOD &h = headers_[static_cast<std::size_t>(s)];
+    h.particle_type = new_particle_type;
+    if (birth_mass_msun > static_cast<Real>(0)) {
+      h.birth_mass_msun = birth_mass_msun;
+    }
+    h.binary_stage = binary_stage;
+    h.secondary_birth_mass_msun = secondary_birth_mass_msun;
+    h.remnant_mass1_msun = remnant_mass1_msun;
+    h.remnant_mass2_msun = remnant_mass2_msun;
+    h.primary_remnant_kind = primary_remnant_kind;
+    h.secondary_remnant_kind = secondary_remnant_kind;
+    h.origin_individual_star = origin_individual_star;
+    if (pop3_flag != 0U) {
+      h.pop3_flag = pop3_flag;
+    }
+    return;
+  }
+  if (binary_stage == 0U && !(secondary_birth_mass_msun > static_cast<Real>(0)) &&
+      enzo::abs(new_particle_type) != PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
+    return;
+  }
+  StarChemicalEntryHeaderPOD hdr{};
+  hdr.id = id;
+  hdr.birth_time = birth_time;
+  hdr.birth_mass_msun = birth_mass_msun;
+  hdr.metallicity = metallicity;
+  hdr.particle_type = new_particle_type;
+  hdr.snia_channel = -1;
+  hdr.pop3_flag = pop3_flag;
+  hdr.binary_stage = binary_stage;
+  hdr.secondary_birth_mass_msun = secondary_birth_mass_msun;
+  hdr.remnant_mass1_msun = remnant_mass1_msun;
+  hdr.remnant_mass2_msun = remnant_mass2_msun;
+  hdr.primary_remnant_kind = primary_remnant_kind;
+  hdr.secondary_remnant_kind = secondary_remnant_kind;
+  hdr.origin_individual_star = origin_individual_star;
+  upsert_entry(hdr, nullptr, 0);
 }
 
 void RankStarChemicalTable::retire_to_deleted_ledger(PINT id, Coord death_time) {
@@ -377,10 +438,13 @@ void RankStarChemicalTable::retire_to_deleted_ledger(PINT id, Coord death_time) 
 void RankStarChemicalTable::migrate_with_particles(
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
     [[maybe_unused]] bool do_mpi_exchange) {
-  // Zero-cost gate when individual stars are disabled and no chemical tags exist.
-  const bool indiv_enabled =
-      (STARMAKE_METHOD(INDIVIDUAL_STAR) != 0) || (STARFEED_METHOD(INDIVIDUAL_STAR) != 0);
-  if (!indiv_enabled && headers_.empty()) {
+  // Globally symmetric gate across all MPI ranks so collective MPI_Allreduce below never
+  // deadlocks when one rank owns 0 chemical/binary entries and another rank owns >= 1.
+  const bool chem_active = (STARMAKE_METHOD(INDIVIDUAL_STAR) != 0) ||
+                           (STARFEED_METHOD(INDIVIDUAL_STAR) != 0) ||
+                           (enzo::star::GlobalPopIIINSMParams().enabled != 0) ||
+                           enzo::chem::GlobalConfig().has_any_baryon_chemical_fields(MultiMetals);
+  if (!chem_active) {
     return;
   }
 
@@ -653,19 +717,28 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
       std::vector<PINT> col_id(n);
       std::vector<std::int32_t> col_type(n);
       std::vector<Real> col_bmass(n), col_met(n);
+      std::vector<Real> col_m2(n), col_rem1(n), col_rem2(n);
       std::vector<Coord> col_btime(n), col_dtime(n);
       std::vector<std::int8_t> col_snia(n);
       std::vector<std::uint8_t> col_pop3(n);
+      std::vector<std::uint8_t> col_bstage(n), col_rk1(n), col_rk2(n), col_orig(n);
       for (std::size_t i = 0; i < n; ++i) {
         const auto &h = hdrs[order[i]];
         col_id[i] = h.id;
         col_type[i] = h.particle_type;
         col_bmass[i] = h.birth_mass_msun;
         col_met[i] = h.metallicity;
+        col_m2[i] = h.secondary_birth_mass_msun;
+        col_rem1[i] = h.remnant_mass1_msun;
+        col_rem2[i] = h.remnant_mass2_msun;
         col_btime[i] = h.birth_time;
         col_dtime[i] = h.death_time;
         col_snia[i] = h.snia_channel;
         col_pop3[i] = h.pop3_flag;
+        col_bstage[i] = h.binary_stage;
+        col_rk1[i] = h.primary_remnant_kind;
+        col_rk2[i] = h.secondary_remnant_kind;
+        col_orig[i] = h.origin_individual_star;
       }
 
       if (Write1dDataset(grp_id, "particle_index", enzo::hdf5_file_type<PINT>(),
@@ -681,7 +754,21 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
           Write1dDataset(grp_id, "snia_channel", H5T_STD_I8LE, H5T_NATIVE_INT8, hn,
                          col_snia.data()) == FAIL ||
           Write1dDataset(grp_id, "pop3_flag", H5T_STD_U8LE, H5T_NATIVE_UINT8, hn,
-                         col_pop3.data()) == FAIL) {
+                         col_pop3.data()) == FAIL ||
+          Write1dDataset(grp_id, "secondary_birth_mass_msun", enzo::hdf5_file_type<Real>(),
+                         enzo::hdf5_mem_type<Real>(), hn, col_m2.data()) == FAIL ||
+          Write1dDataset(grp_id, "remnant_mass1_msun", enzo::hdf5_file_type<Real>(),
+                         enzo::hdf5_mem_type<Real>(), hn, col_rem1.data()) == FAIL ||
+          Write1dDataset(grp_id, "remnant_mass2_msun", enzo::hdf5_file_type<Real>(),
+                         enzo::hdf5_mem_type<Real>(), hn, col_rem2.data()) == FAIL ||
+          Write1dDataset(grp_id, "binary_stage", H5T_STD_U8LE, H5T_NATIVE_UINT8, hn,
+                         col_bstage.data()) == FAIL ||
+          Write1dDataset(grp_id, "primary_remnant_kind", H5T_STD_U8LE, H5T_NATIVE_UINT8, hn,
+                         col_rk1.data()) == FAIL ||
+          Write1dDataset(grp_id, "secondary_remnant_kind", H5T_STD_U8LE, H5T_NATIVE_UINT8, hn,
+                         col_rk2.data()) == FAIL ||
+          Write1dDataset(grp_id, "origin_individual_star", H5T_STD_U8LE, H5T_NATIVE_UINT8, hn,
+                         col_orig.data()) == FAIL) {
         return false;
       }
       if (include_death_time &&
@@ -820,6 +907,29 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
             root_ok = 0;
           } else {
             total_n = static_cast<int>(n);
+            std::vector<Real> col_m2, col_rem1, col_rem2;
+            std::vector<std::uint8_t> col_bstage, col_rk1, col_rk2, col_orig;
+            const bool has_m2 = Read1dDataset(fid, "secondary_birth_mass_msun",
+                                              enzo::hdf5_mem_type<Real>(), col_m2) &&
+                                col_m2.size() == n;
+            const bool has_rem1 =
+                Read1dDataset(fid, "remnant_mass1_msun", enzo::hdf5_mem_type<Real>(), col_rem1) &&
+                col_rem1.size() == n;
+            const bool has_rem2 =
+                Read1dDataset(fid, "remnant_mass2_msun", enzo::hdf5_mem_type<Real>(), col_rem2) &&
+                col_rem2.size() == n;
+            const bool has_bstage =
+                Read1dDataset(fid, "binary_stage", H5T_NATIVE_UINT8, col_bstage) &&
+                col_bstage.size() == n;
+            const bool has_rk1 =
+                Read1dDataset(fid, "primary_remnant_kind", H5T_NATIVE_UINT8, col_rk1) &&
+                col_rk1.size() == n;
+            const bool has_rk2 =
+                Read1dDataset(fid, "secondary_remnant_kind", H5T_NATIVE_UINT8, col_rk2) &&
+                col_rk2.size() == n;
+            const bool has_orig =
+                Read1dDataset(fid, "origin_individual_star", H5T_NATIVE_UINT8, col_orig) &&
+                col_orig.size() == n;
             all_hdrs.resize(n);
             for (std::size_t i = 0; i < n; ++i) {
               StarChemicalEntryHeaderPOD h{};
@@ -830,6 +940,27 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
               h.metallicity = col_met[i];
               h.snia_channel = col_snia[i];
               h.pop3_flag = col_pop3[i];
+              if (has_m2) {
+                h.secondary_birth_mass_msun = col_m2[i];
+              }
+              if (has_rem1) {
+                h.remnant_mass1_msun = col_rem1[i];
+              }
+              if (has_rem2) {
+                h.remnant_mass2_msun = col_rem2[i];
+              }
+              if (has_bstage) {
+                h.binary_stage = col_bstage[i];
+              }
+              if (has_rk1) {
+                h.primary_remnant_kind = col_rk1[i];
+              }
+              if (has_rk2) {
+                h.secondary_remnant_kind = col_rk2[i];
+              }
+              if (has_orig) {
+                h.origin_individual_star = col_orig[i];
+              }
               all_hdrs[i] = h;
             }
             if (nt > 0 && n > 0) {

@@ -32,15 +32,138 @@
 #include "StarTypeDescriptors.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
 Real CalculateRotationalPhotonRates(Real Mass, Real age, int species);
 Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species);
 
+namespace {
+
+// Evaluates a single IndividualStarPopIII component into canonical unpacked 8-bin arrays
+// ([0]=HI, [1]=HeI, [2]=HeII, [3]=LW, [4]=IR, [7]=FUV) without nbins==2 LW slot packing.
+void EvalIndividualPopIIIComponentUnpacked(double mass_msun, double comp_life_s,
+                                           const enzo::star::IndividualStarParams &indiv_params,
+                                           bool rt_raytraced_h2, int &nbins_unpacked, Real e_out[8],
+                                           double q_out[8]) {
+  for (int b = 0; b < 8; ++b) {
+    e_out[b] = Real(0.0);
+    q_out[b] = 0.0;
+  }
+  const double safe_life_s = std::max(comp_life_s, 1.0);
+  const bool want_ot =
+      (indiv_params.fuv_heating != 0 || indiv_params.lw_radiation != 0 ||
+       indiv_params.ir_radiation != 0 || rt_raytraced_h2 || !indiv_params.rt_optically_thin_fuv ||
+       !indiv_params.rt_optically_thin_ir) &&
+      (mass_msun >= static_cast<double>(indiv_params.ot_radiation_mass));
+  if (indiv_params.pop3_radiation_model == 1) {
+    const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(mass_msun, safe_life_s);
+    nbins_unpacked = want_ot ? 8 : 3;
+    e_out[0] = static_cast<Real>(hw.e_hi_ev);
+    e_out[1] = static_cast<Real>(hw.e_hei_ev);
+    e_out[2] = static_cast<Real>(hw.e_heii_ev);
+    q_out[0] = hw.q_hi_photons_s;
+    q_out[1] =
+        (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? hw.q_hei_photons_s : 0.0;
+    q_out[2] =
+        (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? hw.q_heii_photons_s : 0.0;
+    if (want_ot) {
+      e_out[3] = static_cast<Real>(LW_photon_energy_eV);
+      e_out[4] = static_cast<Real>(IR_photon_energy_eV);
+      e_out[7] = static_cast<Real>(FUV_photon_energy_eV);
+      if (indiv_params.lw_radiation != 0 || rt_raytraced_h2) {
+        q_out[3] = hw.q_lw_photons_s;
+      }
+      if (indiv_params.ir_radiation != 0 || !indiv_params.rt_optically_thin_ir) {
+        q_out[4] = hw.q_ir_photons_s;
+      }
+      if (indiv_params.fuv_heating != 0) {
+        q_out[7] = hw.q_fuv_photons_s;
+      }
+    }
+  } else {
+    nbins_unpacked = (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? 3 : 1;
+    if (rt_raytraced_h2) {
+      nbins_unpacked++;
+    }
+    e_out[0] = Real(28.0);
+    e_out[1] = Real(30.0);
+    e_out[2] = Real(58.0);
+    e_out[3] = static_cast<Real>(LW_photon_energy_eV);
+    const Real clamped_m = enzo::max(enzo::min(static_cast<Real>(mass_msun), Real(500)), Real(5));
+    const Real xm = log10(clamped_m);
+    enzo::star::ComputePopIIISchaererRates(clamped_m, xm, xm * xm, q_out);
+    if (indiv_params.fuv_heating != 0 &&
+        mass_msun >= static_cast<double>(indiv_params.ot_radiation_mass)) {
+      const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(mass_msun, safe_life_s);
+      nbins_unpacked = 8;
+      if (!(PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly)) {
+        q_out[1] = 0.0;
+        q_out[2] = 0.0;
+      }
+      e_out[7] = static_cast<Real>(FUV_photon_energy_eV);
+      q_out[7] = hw.q_fuv_photons_s;
+    }
+  }
+}
+
+// Evaluates a single classic PopIII component into canonical unpacked 4-bin arrays.
+void EvalClassicPopIIIComponentUnpacked(double mass_msun, double comp_life_s, double age_s,
+                                        Real e_out[4], double q_out[4]) {
+  e_out[0] = Real(28.0);
+  e_out[1] = Real(30.0);
+  e_out[2] = Real(58.0);
+  e_out[3] = Real(12.8);
+  for (int b = 0; b < 4; ++b) {
+    q_out[b] = 0.0;
+  }
+  const double clamped_m =
+      static_cast<double>(enzo::max(enzo::min(static_cast<Real>(mass_msun), Real(500)), Real(5)));
+  const Real xm = log10(static_cast<Real>(clamped_m));
+  const Real xm2 = xm * xm;
+  const double age_frac = (comp_life_s > 0.0) ? (age_s / comp_life_s) : 0.0;
+
+  if (PopIIIRotating == 0) {
+    enzo::star::ComputePopIIISchaererRates(clamped_m, xm, xm2, q_out);
+  } else if (PopIIIRotating == 1 || PopIIIRotating == 2) {
+    if (clamped_m > 5.0 && clamped_m < 9.0) {
+      enzo::star::ComputePopIIISchaererRates(clamped_m, xm, xm2, q_out);
+    } else if (clamped_m >= 9.0 && clamped_m <= 120.0) {
+      const Real eval_age = (age_frac <= 0.8) ? static_cast<Real>(age_frac) : Real(0.8);
+      if (PopIIIRotating == 1) {
+        q_out[0] = pow(10.0, CalculateRotationalPhotonRates(clamped_m, eval_age, 0));
+        q_out[1] = pow(10.0, CalculateRotationalPhotonRates(clamped_m, eval_age, 1));
+        q_out[2] = pow(10.0, CalculateRotationalPhotonRates(clamped_m, eval_age, 2));
+      } else {
+        q_out[0] = pow(10.0, CalculateNonRotationalPhotonRates(clamped_m, eval_age, 0));
+        q_out[1] = pow(10.0, CalculateNonRotationalPhotonRates(clamped_m, eval_age, 1));
+        q_out[2] = pow(10.0, CalculateNonRotationalPhotonRates(clamped_m, eval_age, 2));
+      }
+      q_out[3] = pow(10.0, 44.03 + 4.59 * xm - 0.77 * xm2);
+    }
+  }
+}
+
+void CombineUnpackedRates(const Real e1[], const double q1[], const Real e2[], const double q2[],
+                          int nslots, Real e_out[], double q_out[]) {
+  for (int b = 0; b < nslots; ++b) {
+    const double q_sum = q1[b] + q2[b];
+    q_out[b] = q_sum;
+    if (q_sum > 0.0) {
+      e_out[b] = static_cast<Real>(
+          (q1[b] * static_cast<double>(e1[b]) + q2[b] * static_cast<double>(e2[b])) / q_sum);
+    } else {
+      e_out[b] = (e1[b] > Real(0.0)) ? e1[b] : e2[b];
+    }
+  }
+}
+
+}  // namespace
+
 int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]) {
   int i;
-  double _mass, _age;
-  Real x, x2, EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
+  double _mass;
+  Real EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
   Real EnergyFractionHeI, EnergyFractionHeII;
 #ifdef TRANSFER
   double L_UV, cgs_convert;
@@ -62,11 +185,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
     _mass = this->Mass;
   }
 
-  _age = (this->LifeTime > Real(0.0)) ? (this->ReturnAge() / this->LifeTime) : 0.0;
-
-  x = log10(enzo::max((Real)(_mass), Real(1.0e-10)));
-  x2 = x * x;
-
+  const auto bstage = static_cast<enzo::star::PopIIIBinaryStage>(this->BinaryStage);
   const auto &indiv_params = enzo::star::GlobalIndividualStarParams();
 #ifdef TRANSFER
   const bool rt_raytraced_h2 = !RadiativeTransferOpticallyThinH2;
@@ -75,79 +194,54 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
 #endif
 
   switch (abs_type) {
-      /* Individual Pop III star: Schaerer (2002) or Heger & Woosley (2010) */
+      /* Individual Pop III star (single or binary): Schaerer (2002) or Heger & Woosley (2010) */
 
     case IndividualStarPopIII: {
-      const bool want_ot =
-          (indiv_params.fuv_heating != 0 || indiv_params.lw_radiation != 0 ||
-           indiv_params.ir_radiation != 0 || rt_raytraced_h2 ||
-           !indiv_params.rt_optically_thin_fuv || !indiv_params.rt_optically_thin_ir) &&
-          (_mass >= static_cast<double>(indiv_params.ot_radiation_mass));
-      if (indiv_params.pop3_radiation_model == 1) {
-        const double life_s =
-            std::max(static_cast<double>(this->LifeTime) * static_cast<double>(TimeUnits), 1.0);
-        const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(_mass, life_s);
-        nbins = want_ot ? 8 : 3;
-        E[0] = static_cast<Real>(hw.e_hi_ev);
-        E[1] = static_cast<Real>(hw.e_hei_ev);
-        E[2] = static_cast<Real>(hw.e_heii_ev);
-        Q[0] = hw.q_hi_photons_s;
-        Q[1] =
-            (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? hw.q_hei_photons_s : 0.0;
-        Q[2] =
-            (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? hw.q_heii_photons_s : 0.0;
-        if (want_ot) {
-          for (int b = 4; b < 8; ++b) {
-            E[b] = Real(0.0);
-            Q[b] = 0.0;
-          }
-          E[3] = static_cast<Real>(LW_photon_energy_eV);
-          E[4] = static_cast<Real>(IR_photon_energy_eV);
-          E[7] = static_cast<Real>(FUV_photon_energy_eV);
-          if (indiv_params.lw_radiation != 0 || rt_raytraced_h2) {
-            Q[3] = hw.q_lw_photons_s;
-          }
-          if (indiv_params.ir_radiation != 0 || !indiv_params.rt_optically_thin_ir) {
-            Q[4] = hw.q_ir_photons_s;
-          }
-          if (indiv_params.fuv_heating != 0) {
-            Q[7] = hw.q_fuv_photons_s;
-          }
-        }
+      if (bstage == enzo::star::PopIIIBinaryStage::kNSBinary ||
+          bstage == enzo::star::PopIIIBinaryStage::kMergedOrDead) {
+        nbins = 0;
+        break;
+      }
+      Real e_tot[8] = {};
+      double q_tot[8] = {};
+      int nbins_tot = 0;
+      const double cur_life_s =
+          static_cast<double>(this->LifeTime) * static_cast<double>(TimeUnits);
+
+      if (bstage == enzo::star::PopIIIBinaryStage::kBothAlive &&
+          this->SecondaryBirthMass > Real(0.0)) {
+        Real e1[8] = {}, e2[8] = {};
+        double q1[8] = {}, q2[8] = {};
+        int n1 = 0, n2 = 0;
+        const double m1 =
+            (this->BirthMass > Real(0.0)) ? static_cast<double>(this->BirthMass) : _mass;
+        const double m2 = static_cast<double>(this->SecondaryBirthMass);
+        const double life2_s = enzo::star::ComputePopIIILifetimeSeconds(m2);
+        EvalIndividualPopIIIComponentUnpacked(m1, cur_life_s, indiv_params, rt_raytraced_h2, n1, e1,
+                                              q1);
+        EvalIndividualPopIIIComponentUnpacked(m2, life2_s, indiv_params, rt_raytraced_h2, n2, e2,
+                                              q2);
+        nbins_tot = std::max(n1, n2);
+        CombineUnpackedRates(e1, q1, e2, q2, 8, e_tot, q_tot);
+      } else if (bstage == enzo::star::PopIIIBinaryStage::kSecondaryAlive &&
+                 this->SecondaryBirthMass > Real(0.0)) {
+        EvalIndividualPopIIIComponentUnpacked(static_cast<double>(this->SecondaryBirthMass),
+                                              cur_life_s, indiv_params, rt_raytraced_h2, nbins_tot,
+                                              e_tot, q_tot);
       } else {
-        nbins = (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? 3 : 1;
-#ifdef TRANSFER
-        if (!RadiativeTransferOpticallyThinH2)
-          nbins++;
-#endif
-        E[0] = 28.0;
-        E[1] = 30.0;
-        E[2] = 58.0;
-        E[3] = static_cast<Real>(LW_photon_energy_eV);
-        const Real clamped_m = enzo::max(enzo::min(static_cast<Real>(_mass), Real(500)), Real(5));
-        const Real xm = log10(clamped_m);
-        enzo::star::ComputePopIIISchaererRates(clamped_m, xm, xm * xm, Q);
-        if (nbins == 2) {
-          E[1] = E[3];
-          Q[1] = Q[3];
-        }
-        if (indiv_params.fuv_heating != 0 &&
-            _mass >= static_cast<double>(indiv_params.ot_radiation_mass)) {
-          const double life_s =
-              std::max(static_cast<double>(this->LifeTime) * static_cast<double>(TimeUnits), 1.0);
-          const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(_mass, life_s);
-          for (int b = 4; b < 8; ++b) {
-            E[b] = Real(0.0);
-            Q[b] = 0.0;
-          }
-          nbins = 8;
-          if (!(PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly)) {
-            Q[1] = 0.0;
-            Q[2] = 0.0;
-          }
-          E[7] = static_cast<Real>(FUV_photon_energy_eV);
-          Q[7] = hw.q_fuv_photons_s;
-        }
+        EvalIndividualPopIIIComponentUnpacked(_mass, cur_life_s, indiv_params, rt_raytraced_h2,
+                                              nbins_tot, e_tot, q_tot);
+      }
+
+      nbins = nbins_tot;
+      const int write_n = (nbins > 4) ? 8 : 4;
+      for (int b = 0; b < write_n; ++b) {
+        E[b] = e_tot[b];
+        Q[b] = q_tot[b];
+      }
+      if (indiv_params.pop3_radiation_model == 0 && nbins == 2) {
+        E[1] = E[3];
+        Q[1] = Q[3];
       }
       break;
     }
@@ -208,57 +302,51 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
     case IndividualStarWD:
     case IndividualStarRemnant:
     case IndividualStarUnresolved:
+    case NSBinary:
       nbins = 0;
       break;
 
-      /* Luminosities from Schaerer (2002) */
+      /* Luminosities from Schaerer (2002) (single or binary classic Pop III) */
 
-    case PopIII:
+    case PopIII: {
+      if (bstage == enzo::star::PopIIIBinaryStage::kNSBinary ||
+          bstage == enzo::star::PopIIIBinaryStage::kMergedOrDead) {
+        nbins = 0;
+        break;
+      }
       nbins = (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? 3 : 1;
 #ifdef TRANSFER
       if (!RadiativeTransferOpticallyThinH2)
         nbins++;
 #endif
-      E[0] = 28.0;
-      E[1] = 30.0;
-      E[2] = 58.0;
-      E[3] = 12.8;
-      _mass = enzo::max(enzo::min((Real)(_mass), 500), 5);
+      const double age_s = static_cast<double>(this->ReturnAge()) * static_cast<double>(TimeUnits);
+      const double cur_life_s =
+          static_cast<double>(this->LifeTime) * static_cast<double>(TimeUnits);
+      Real e_tot[4] = {};
+      double q_tot[4] = {};
 
-      if (PopIIIRotating == 0) {
-        enzo::star::ComputePopIIISchaererRates(_mass, x, x2, Q);
+      if (bstage == enzo::star::PopIIIBinaryStage::kBothAlive &&
+          this->SecondaryBirthMass > Real(0.0)) {
+        Real e1[4] = {}, e2[4] = {};
+        double q1[4] = {}, q2[4] = {};
+        const double m1 =
+            (this->BirthMass > Real(0.0)) ? static_cast<double>(this->BirthMass) : _mass;
+        const double m2 = static_cast<double>(this->SecondaryBirthMass);
+        const double life2_s = enzo::star::ComputePopIIILifetimeSeconds(m2);
+        EvalClassicPopIIIComponentUnpacked(m1, cur_life_s, age_s, e1, q1);
+        EvalClassicPopIIIComponentUnpacked(m2, life2_s, age_s, e2, q2);
+        CombineUnpackedRates(e1, q1, e2, q2, 4, e_tot, q_tot);
+      } else if (bstage == enzo::star::PopIIIBinaryStage::kSecondaryAlive &&
+                 this->SecondaryBirthMass > Real(0.0)) {
+        EvalClassicPopIIIComponentUnpacked(static_cast<double>(this->SecondaryBirthMass),
+                                           cur_life_s, age_s, e_tot, q_tot);
+      } else {
+        EvalClassicPopIIIComponentUnpacked(_mass, cur_life_s, age_s, e_tot, q_tot);
       }
 
-      else if (PopIIIRotating == 1 || PopIIIRotating == 2) {
-        if (_mass > 5 && _mass < 9) {
-          enzo::star::ComputePopIIISchaererRates(_mass, x, x2, Q);
-        } else if (_mass >= 9 && _mass <= 120) {
-          if (PopIIIRotating == 1) {
-            if (_age <= 0.8) {
-              Q[0] = pow(10.0, CalculateRotationalPhotonRates(_mass, _age, 0));
-              Q[1] = pow(10.0, CalculateRotationalPhotonRates(_mass, _age, 1));
-              Q[2] = pow(10.0, CalculateRotationalPhotonRates(_mass, _age, 2));
-            } else {
-              Q[0] = pow(10.0, CalculateRotationalPhotonRates(_mass, 0.8, 0));
-              Q[1] = pow(10.0, CalculateRotationalPhotonRates(_mass, 0.8, 1));
-              Q[2] = pow(10.0, CalculateRotationalPhotonRates(_mass, 0.8, 2));
-            }
-          } else if (PopIIIRotating == 2) {
-            if (_age <= 0.8) {
-              Q[0] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, _age, 0));
-              Q[1] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, _age, 1));
-              Q[2] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, _age, 2));
-            } else {
-              Q[0] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, 0.8, 0));
-              Q[1] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, 0.8, 1));
-              Q[2] = pow(10.0, CalculateNonRotationalPhotonRates(_mass, 0.8, 2));
-            }
-          }
-          Q[3] = pow(10.0, 44.03 + 4.59 * x - 0.77 * x2);
-        }
-      } else {
-        for (i = 0; i < 4; i++)
-          Q[i] = 0.0;
+      for (i = 0; i < 4; ++i) {
+        E[i] = e_tot[i];
+        Q[i] = q_tot[i];
       }
       if (nbins == 2) {
         // Helium ionization off and !RadiativeTransferOpticallyThinH2: pack LW into slot 1
@@ -267,6 +355,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
         Q[1] = Q[3];
       }
       break;
+    }
 
       /* Average energy from Schaerer (2003) */
 
