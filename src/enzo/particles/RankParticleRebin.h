@@ -136,6 +136,10 @@ struct SubgridClassifyState {
   std::vector<Real> mass_scale;
   std::vector<std::uint8_t> stayed_in_grid;
   int stayed_cnt_precomputed = -1;
+  void *d_dst_owned = nullptr;
+  std::size_t d_dst_bytes = 0;
+  void *d_morton_owned = nullptr;
+  std::size_t d_morton_bytes = 0;
   void *d_mass_scale_owned = nullptr;
   std::size_t d_mass_scale_bytes = 0;
 
