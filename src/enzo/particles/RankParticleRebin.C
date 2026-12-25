@@ -209,14 +209,14 @@ struct DeviceLocatorHeaderPOD {
   int do_morton_sort;
 };
 
-inline int classify_single_particle_kernel(
+inline int classify_single_particle_scalar(
     int s, int suffix_begin, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *grids,
     const LocatorChildBoxPOD *child_boxes, const int *child_bin_offsets,
     const int *child_bin_indices, const OldGridMapPOD *old_map, const int *l0_starts,
     const int *l0_grid_map, const int *chain_offsets, const int *chain_grids,
     const Real *level_mass_table, Coord *px, Coord *py, Coord *pz, const int *old_gidx_arr,
-    const std::int8_t *old_lvl_arr, int *out_dst_loc, std::uint32_t *out_morton,
-    Real *out_mass_scale, std::uint8_t *out_stayed) noexcept {
+    const std::int8_t *old_lvl_arr, int &dst_loc_out, Real &mscale_out,
+    std::uint32_t *morton_scalar_out) noexcept {
   const int p = suffix_begin + s;
   const int ndim = hdr.ndim;
 
@@ -404,10 +404,7 @@ inline int classify_single_particle_kernel(
     eff_pos = pos;
   }
 
-  out_dst_loc[s] = dst_loc;
-  if (out_stayed != nullptr) {
-    out_stayed[s] = stayed;
-  }
+  dst_loc_out = dst_loc;
 
   const int new_lvl = (dst_loc >= 0 && dst_loc < hdr.num_grids) ? grids[dst_loc].level : old_lvl;
   Real mscale = Real(1.0);
@@ -415,12 +412,36 @@ inline int classify_single_particle_kernel(
       new_lvl < MAX_DEPTH_OF_HIERARCHY) {
     mscale = level_mass_table[old_lvl * MAX_DEPTH_OF_HIERARCHY + new_lvl];
   }
-  out_mass_scale[s] = mscale;
+  mscale_out = mscale;
 
-  if (hdr.do_morton_sort != 0 && out_morton != nullptr && dst_loc >= 0 && dst_loc < hdr.num_grids) {
-    out_morton[s] = compute_grid_morton30(eff_pos, grids[dst_loc], ndim);
+  if (hdr.do_morton_sort != 0 && morton_scalar_out != nullptr && dst_loc >= 0 &&
+      dst_loc < hdr.num_grids) {
+    *morton_scalar_out = compute_grid_morton30(eff_pos, grids[dst_loc], ndim);
   }
   return static_cast<int>(stayed);
+}
+
+inline int classify_single_particle_kernel(
+    int s, int suffix_begin, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *grids,
+    const LocatorChildBoxPOD *child_boxes, const int *child_bin_offsets,
+    const int *child_bin_indices, const OldGridMapPOD *old_map, const int *l0_starts,
+    const int *l0_grid_map, const int *chain_offsets, const int *chain_grids,
+    const Real *level_mass_table, Coord *px, Coord *py, Coord *pz, const int *old_gidx_arr,
+    const std::int8_t *old_lvl_arr, int *out_dst_loc, std::uint32_t *out_morton,
+    Real *out_mass_scale, std::uint8_t *out_stayed) noexcept {
+  int dl = -1;
+  Real ms = Real(1.0);
+  std::uint32_t *mk_ptr = (out_morton != nullptr) ? (out_morton + s) : nullptr;
+  const int st = classify_single_particle_scalar(
+      s, suffix_begin, hdr, grids, child_boxes, child_bin_offsets, child_bin_indices, old_map,
+      l0_starts, l0_grid_map, chain_offsets, chain_grids, level_mass_table, px, py, pz,
+      old_gidx_arr, old_lvl_arr, dl, ms, mk_ptr);
+  out_dst_loc[s] = dl;
+  out_mass_scale[s] = ms;
+  if (out_stayed != nullptr) {
+    out_stayed[s] = static_cast<std::uint8_t>(st);
+  }
+  return st;
 }
 
 template <typename T>
@@ -491,17 +512,31 @@ void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real 
 }
 
 inline constexpr int kInlineNonDmCap = 256;
+inline constexpr int kSmallSortMaxParticles = 16384;
+inline constexpr int kMinTotalBigSortWarps = 2048;
 
 struct NonDmSlotPOD {
+  Coord pos[3];
+  Real vel[3];
+  PINT id;
   int dst;
   int type;
-  PINT id;
 };
 
 struct MedSortGridDescPOD {
   int gbeg;
   int gcnt;
   int pair_off;
+};
+
+struct BigSortGridDescPOD {
+  int gbeg;
+  int gcnt;
+  int pair_off;
+  int warp_beg;
+  int warp_cnt;
+  int chunk_m;
+  int max_shift;
 };
 
 #if defined(__NVPTX__)
@@ -621,7 +656,8 @@ inline int lookup_grid_offset_bin(const int *d_ro, int ng_suf, int dst) noexcept
   return lo;
 }
 
-inline void record_non_dm_particle_device(int dst, int tp, PINT id, int *d_non_dm_cnt,
+inline void record_non_dm_particle_device(int dst, int tp, PINT id, Coord px, Coord py, Coord pz,
+                                          Real vx, Real vy, Real vz, int *d_non_dm_cnt,
                                           NonDmSlotPOD *d_non_dm_inline) noexcept {
   if (tp == PARTICLE_TYPE_DARK_MATTER) {
     return;
@@ -632,7 +668,17 @@ inline void record_non_dm_particle_device(int dst, int tp, PINT id, int *d_non_d
 #endif
   slot_out = (*d_non_dm_cnt)++;
   if (slot_out < kInlineNonDmCap) {
-    d_non_dm_inline[slot_out] = NonDmSlotPOD{dst, tp, id};
+    NonDmSlotPOD e{};
+    e.pos[0] = px;
+    e.pos[1] = py;
+    e.pos[2] = pz;
+    e.vel[0] = vx;
+    e.vel[1] = vy;
+    e.vel[2] = vz;
+    e.id = id;
+    e.dst = dst;
+    e.type = tp;
+    d_non_dm_inline[slot_out] = e;
   }
 }
 
@@ -728,6 +774,13 @@ inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen,
     const int beg_w = w * clen;
     const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
     int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
+    for (int g = lane; g < G; g += 32) {
+      row_hist[g] = 0;
+    }
+    if (check_remote != 0 && lane == 0) {
+      d_brem[w] = 0;
+    }
+    gpu_warp_sync();
     int rem_acc = 0;
     for (int base = beg_w; base < end_w; base += 32) {
       const int s = base + lane;
@@ -771,6 +824,12 @@ inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen,
     const int beg_w = w * clen;
     const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
     int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
+    for (int g = 0; g < G; ++g) {
+      row_hist[g] = 0;
+    }
+    if (check_remote != 0) {
+      d_brem[w] = 0;
+    }
     int rem_acc = 0;
     for (int s = beg_w; s < end_w; ++s) {
       const int dl = d_dst[s];
@@ -785,6 +844,38 @@ inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen,
     if (check_remote != 0 && rem_acc > 0) {
       d_brem[w] = rem_acc;
     }
+  }
+#endif
+}
+
+inline void rebin_col_scan_team_body(int tid, int G, int beff, int *d_bhist,
+                                     int *d_gcnts) noexcept {
+#if defined(__NVPTX__)
+  for (int dl = tid; dl < G; dl += 256) {
+    int run = 0;
+    for (int b = 0; b < beff; ++b) {
+      const std::size_t idx =
+          static_cast<std::size_t>(b) * static_cast<std::size_t>(G) + static_cast<std::size_t>(dl);
+      const int c = d_bhist[idx];
+      d_bhist[idx] = run;
+      run += c;
+    }
+    d_gcnts[dl] = run;
+  }
+#else
+  if (tid != 0) {
+    return;
+  }
+  for (int dl = 0; dl < G; ++dl) {
+    int run = 0;
+    for (int b = 0; b < beff; ++b) {
+      const std::size_t idx =
+          static_cast<std::size_t>(b) * static_cast<std::size_t>(G) + static_cast<std::size_t>(dl);
+      const int c = d_bhist[idx];
+      d_bhist[idx] = run;
+      run += c;
+    }
+    d_gcnts[dl] = run;
   }
 #endif
 }
@@ -993,21 +1084,153 @@ inline void med_radix_sort_team_body(int blk, int tid, int num_med, int *s_hist,
 #endif
 }
 
-inline void big_radix_hist_team_body(int blk, int tid, int m_eff, int chunk_m, int gcnt, int sh32,
-                                     int *s_hist, const std::uint64_t *p_src,
-                                     int *d_rhist) noexcept {
+inline void inplace_collapse_warp_team_body(
+    int blk, int tid, int n_cls_blocks, int n_suf, int sb, int prefix_grids, int min_level_val,
+    int num_base_grids, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *d_grids,
+    const LocatorChildBoxPOD *d_cb, const int *d_cbo, const int *d_cbi, const OldGridMapPOD *d_old,
+    const int *d_l0s, const int *d_l0m, const int *d_co, const int *d_cg, const Real *d_mt,
+    Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_mass, int *d_og, std::int8_t *d_ol, int *d_sgc,
+    int do_dev_stayed, int stayed_off_dev) noexcept {
+#if defined(__NVPTX__)
+  const int lane = tid & 31;
+  const int warp_glob = blk * 8 + (tid >> 5);
+  const int num_warps = n_cls_blocks * 8;
+  int stayed_acc = 0;
+  for (int wtile = warp_glob; wtile * 32 < n_suf; wtile += num_warps) {
+    const int s = wtile * 32 + lane;
+    int st = 0;
+    int dl_match = -1 - lane;
+    if (s < n_suf) {
+      int dl = -1;
+      Real mscale = Real(1);
+      st = classify_single_particle_scalar(s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s,
+                                           d_l0m, d_co, d_cg, d_mt, d_px, d_py, d_pz, d_og, d_ol,
+                                           dl, mscale, nullptr);
+      const int p = sb + s;
+      d_mass[p] *= mscale;
+      if (dl >= 0 && dl < num_base_grids) {
+        d_og[p] = prefix_grids + dl;
+        d_ol[p] = static_cast<std::int8_t>(min_level_val);
+        dl_match = dl;
+      }
+    }
+    const unsigned int peers = gpu_warp_match_any_i32(dl_match);
+    if (dl_match >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      d_sgc[dl_match] += __builtin_popcount(peers);
+    }
+    if (do_dev_stayed != 0) {
+      const unsigned int smask = gpu_warp_ballot_nz(st);
+      if (lane == 0 && smask != 0u) {
+        stayed_acc += __builtin_popcount(smask);
+      }
+    }
+  }
+  if (do_dev_stayed != 0 && lane == 0 && stayed_acc > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_sgc[stayed_off_dev + (warp_glob & (kStayedStripes - 1))] += stayed_acc;
+  }
+#else
+  if (tid != 0) {
+    return;
+  }
+  const int beg = static_cast<int>((static_cast<std::int64_t>(n_suf) * blk) / n_cls_blocks);
+  const int end = static_cast<int>((static_cast<std::int64_t>(n_suf) * (blk + 1)) / n_cls_blocks);
+  int stayed_acc = 0;
+  for (int s = beg; s < end; ++s) {
+    int dl = -1;
+    Real mscale = Real(1);
+    stayed_acc += classify_single_particle_scalar(
+        s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg, d_mt, d_px, d_py,
+        d_pz, d_og, d_ol, dl, mscale, nullptr);
+    const int p = sb + s;
+    d_mass[p] *= mscale;
+    if (dl >= 0 && dl < num_base_grids) {
+      d_og[p] = prefix_grids + dl;
+      d_ol[p] = static_cast<std::int8_t>(min_level_val);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      d_sgc[dl] += 1;
+    }
+  }
+  if (do_dev_stayed != 0 && stayed_acc > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_sgc[stayed_off_dev + (blk & (kStayedStripes - 1))] += stayed_acc;
+  }
+#endif
+}
+
+inline void big_batched_pack_team_body(int blk, int tid, int total_warps,
+                                       const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+                                       const int *d_stage_a, const std::uint32_t *d_umk,
+                                       std::uint64_t *d_pa) noexcept {
+#if defined(__NVPTX__)
+  const int w = blk * 8 + (tid >> 5);
+  const int lane = tid & 31;
+  if (w < total_warps) {
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    std::uint64_t *const pa = d_pa + static_cast<std::size_t>(bd.pair_off);
+    for (int i = beg_m + lane; i < end_m; i += 32) {
+      const int item = d_stage_a[bd.gbeg + i];
+      const std::uint32_t k = d_umk[item];
+      pa[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
+    }
+  }
+#else
+  if (tid != 0) {
+    return;
+  }
+  for (int lw = 0; lw < 8; ++lw) {
+    const int w = blk * 8 + lw;
+    if (w >= total_warps) {
+      continue;
+    }
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    std::uint64_t *const pa = d_pa + static_cast<std::size_t>(bd.pair_off);
+    for (int i = beg_m; i < end_m; ++i) {
+      const int item = d_stage_a[bd.gbeg + i];
+      const std::uint32_t k = d_umk[item];
+      pa[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
+    }
+  }
+#endif
+}
+
+inline void big_batched_hist_team_body(int blk, int tid, int total_warps, int sh32, int *s_hist,
+                                       const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+                                       const std::uint64_t *p_src_all, int *d_rhist) noexcept {
+  const int shift = sh32 - 32;
 #if defined(__NVPTX__)
   const int lw = tid >> 5;
   const int lane = tid & 31;
-  const int m = blk * 2 + lw;
-  if (m < m_eff) {
+  const int w = blk * 2 + lw;
+  if (w < total_warps) {
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    if (shift > bd.max_shift) {
+      return;
+    }
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
     int *const my_hist = s_hist + lw * 1024;
     for (int b = lane; b < 1024; b += 32) {
       my_hist[b] = 0;
     }
     gpu_warp_sync();
-    const int beg_m = m * chunk_m;
-    const int end_m = ((beg_m + chunk_m) < gcnt) ? (beg_m + chunk_m) : gcnt;
     for (int base = beg_m; base < end_m; base += 32) {
       const int i = base + lane;
       const int bkt = (i < end_m) ? static_cast<int>((p_src[i] >> sh32) & 0x3FFu) : (-1 - lane);
@@ -1017,48 +1240,65 @@ inline void big_radix_hist_team_body(int blk, int tid, int m_eff, int chunk_m, i
       }
       gpu_warp_sync();
     }
+    int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
     for (int b = lane; b < 1024; b += 32) {
-      d_rhist[m * 1024 + b] = my_hist[b];
+      row_hist[b] = my_hist[b];
     }
   }
 #else
   if (tid != 0) {
     return;
   }
+  s_hist[0] = 0;
   for (int lw = 0; lw < 2; ++lw) {
-    const int m = blk * 2 + lw;
-    if (m >= m_eff) {
+    const int w = blk * 2 + lw;
+    if (w >= total_warps) {
       continue;
     }
-    int *const row = d_rhist + m * 1024;
-    s_hist[0] = 0;
-    for (int b = 0; b < 1024; ++b) {
-      row[b] = 0;
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    if (shift > bd.max_shift) {
+      continue;
     }
-    const int beg_m = m * chunk_m;
-    const int end_m = ((beg_m + chunk_m) < gcnt) ? (beg_m + chunk_m) : gcnt;
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
+    int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
+    for (int b = 0; b < 1024; ++b) {
+      row_hist[b] = 0;
+    }
     for (int i = beg_m; i < end_m; ++i) {
-      ++row[static_cast<int>((p_src[i] >> sh32) & 0x3FFu)];
+      ++row_hist[static_cast<int>((p_src[i] >> sh32) & 0x3FFu)];
     }
   }
 #endif
 }
 
-inline void big_radix_scatter_team_body(int blk, int tid, int m_eff, int chunk_m, int gcnt,
-                                        int sh32, int *s_hist, const std::uint64_t *p_src,
-                                        std::uint64_t *p_dst, const int *d_rhist) noexcept {
+inline void big_batched_scatter_team_body(int blk, int tid, int total_warps, int sh32, int *s_hist,
+                                          const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+                                          const std::uint64_t *p_src_all, std::uint64_t *p_dst_all,
+                                          const int *d_rhist) noexcept {
+  const int shift = sh32 - 32;
 #if defined(__NVPTX__)
   const int lw = tid >> 5;
   const int lane = tid & 31;
-  const int m = blk * 2 + lw;
-  if (m < m_eff) {
+  const int w = blk * 2 + lw;
+  if (w < total_warps) {
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    if (shift > bd.max_shift) {
+      return;
+    }
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
+    std::uint64_t *const p_dst = p_dst_all + static_cast<std::size_t>(bd.pair_off);
     int *const my_hist = s_hist + lw * 1024;
+    const int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
     for (int b = lane; b < 1024; b += 32) {
-      my_hist[b] = d_rhist[m * 1024 + b];
+      my_hist[b] = row_hist[b];
     }
     gpu_warp_sync();
-    const int beg_m = m * chunk_m;
-    const int end_m = ((beg_m + chunk_m) < gcnt) ? (beg_m + chunk_m) : gcnt;
     for (int base = beg_m; base < end_m; base += 32) {
       const int i = base + lane;
       std::uint64_t kv = 0u;
@@ -1087,19 +1327,68 @@ inline void big_radix_scatter_team_body(int blk, int tid, int m_eff, int chunk_m
     return;
   }
   for (int lw = 0; lw < 2; ++lw) {
-    const int m = blk * 2 + lw;
-    if (m >= m_eff) {
+    const int w = blk * 2 + lw;
+    if (w >= total_warps) {
       continue;
     }
-    int *const my_hist = s_hist + lw * 1024;
-    for (int b = 0; b < 1024; ++b) {
-      my_hist[b] = d_rhist[m * 1024 + b];
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    if (shift > bd.max_shift) {
+      continue;
     }
-    const int beg_m = m * chunk_m;
-    const int end_m = ((beg_m + chunk_m) < gcnt) ? (beg_m + chunk_m) : gcnt;
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
+    std::uint64_t *const p_dst = p_dst_all + static_cast<std::size_t>(bd.pair_off);
+    int *const my_hist = s_hist + lw * 1024;
+    const int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
+    for (int b = 0; b < 1024; ++b) {
+      my_hist[b] = row_hist[b];
+    }
     for (int i = beg_m; i < end_m; ++i) {
       const std::uint64_t kv = p_src[i];
       p_dst[my_hist[static_cast<int>((kv >> sh32) & 0x3FFu)]++] = kv;
+    }
+  }
+#endif
+}
+
+inline void big_batched_unpack_team_body(int blk, int tid, int total_warps,
+                                         const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+                                         const std::uint64_t *d_pa_all,
+                                         const std::uint64_t *d_pb_all,
+                                         int *d_stage_a) noexcept {
+#if defined(__NVPTX__)
+  const int w = blk * 8 + (tid >> 5);
+  const int lane = tid & 31;
+  if (w < total_warps) {
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_fin =
+        ((bd.max_shift == 10) ? d_pa_all : d_pb_all) + static_cast<std::size_t>(bd.pair_off);
+    for (int i = beg_m + lane; i < end_m; i += 32) {
+      d_stage_a[bd.gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
+    }
+  }
+#else
+  if (tid != 0) {
+    return;
+  }
+  for (int lw = 0; lw < 8; ++lw) {
+    const int w = blk * 8 + lw;
+    if (w >= total_warps) {
+      continue;
+    }
+    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
+    const int lw_g = w - bd.warp_beg;
+    const int beg_m = lw_g * bd.chunk_m;
+    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
+    const std::uint64_t *const p_fin =
+        ((bd.max_shift == 10) ? d_pa_all : d_pb_all) + static_cast<std::size_t>(bd.pair_off);
+    for (int i = beg_m; i < end_m; ++i) {
+      d_stage_a[bd.gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
     }
   }
 #endif
@@ -1570,17 +1859,9 @@ class RankParticleRebinAccess {
         }
       }
     }
+    // require_on_device already uploads d_local_grid_idx_ and d_level_ for every level that
+    // transitioned from kHostValid -> kDeviceValid.
     store.require_on_device(min_level, enzo::target::AccessMode::kReadWrite);
-    // Ensure d_local_grid_idx_ and d_level_ are synchronized when any level was host-only.
-    if (any_host_only) {
-      const int sb = store.level_offsets_[min_level];
-      const std::size_t nsz = static_cast<std::size_t>(n_suf);
-      const auto grp = enzo::target::FieldGroupIndex::kParticles;
-      enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
-                                    nsz * sizeof(int), min_level, grp);
-      enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
-                                    nsz * sizeof(std::int8_t), min_level, grp);
-    }
     return true;
   }
 
@@ -1605,8 +1886,17 @@ class RankParticleRebinAccess {
       state.level_grid_begin[l] = 0;
     }
 
+    std::size_t est_grids = 64;
+    for (int l = min_level; l <= max_target_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *le = LevelArray[l]; le != nullptr; le = le->NextGridThisLevel) {
+        ++est_grids;
+      }
+    }
+    state.grids.reserve(est_grids);
+    state.grid_ptrs.reserve(est_grids);
+    state.grid_entries.reserve(est_grids);
     std::unordered_map<const grid *, int> ptr_to_loc;
-    ptr_to_loc.reserve(256);
+    ptr_to_loc.reserve(est_grids * 2u);
 
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       state.level_grid_begin[l] = static_cast<int>(state.grids.size());
@@ -1675,6 +1965,8 @@ class RankParticleRebinAccess {
             : 0;
 
     // Build CSR integer parent-cell child AABB lists matching ZeroSolutionUnderSubgrid.
+    std::vector<int> counts;
+    std::vector<int> cursor;
     for (int l = min_level; l < max_target_level; ++l) {
       const int pbeg = state.level_grid_begin[l];
       const int pend = state.level_grid_begin[l + 1];
@@ -1734,7 +2026,7 @@ class RankParticleRebinAccess {
           if (nb > 1) {
             par.child_bin_off = static_cast<int>(aux.child_bin_offsets.size());
             const int base_idx = static_cast<int>(aux.child_bin_indices.size());
-            std::vector<int> counts(static_cast<std::size_t>(nb), 0);
+            counts.assign(static_cast<std::size_t>(nb), 0);
             for (int bi = par.child_end - 1; bi >= par.child_begin; --bi) {
               const LocatorChildBoxPOD &cb = state.child_boxes[static_cast<std::size_t>(bi)];
               int blo[3] = {0, 0, 0};
@@ -1758,7 +2050,7 @@ class RankParticleRebinAccess {
               }
             }
             aux.child_bin_offsets.resize(static_cast<std::size_t>(par.child_bin_off + nb + 1));
-            std::vector<int> cursor(static_cast<std::size_t>(nb));
+            cursor.resize(static_cast<std::size_t>(nb));
             int run = base_idx;
             for (int b = 0; b < nb; ++b) {
               aux.child_bin_offsets[static_cast<std::size_t>(par.child_bin_off + b)] = run;
@@ -2061,6 +2353,8 @@ class RankParticleRebinAccess {
     const int n_suf = state.suffix_count;
     const int sb = state.suffix_begin;
     state.release_device_mass_scale();
+    state.did_inplace_collapse = false;
+    state.inplace_base_grid_counts.clear();
     state.stayed_cnt_precomputed = -1;
     state.subgrid_local_particle_counts.assign(static_cast<std::size_t>(state.num_subgrids), 0);
     state.subgrid_local_cic_particle_counts.assign(static_cast<std::size_t>(state.num_subgrids), 0);
@@ -2111,11 +2405,16 @@ class RankParticleRebinAccess {
       const std::size_t n_cb = std::max<std::size_t>(1, state.child_boxes.size());
       const std::size_t mass_tbl_elems =
           static_cast<std::size_t>(MAX_DEPTH_OF_HIERARCHY) * MAX_DEPTH_OF_HIERARCHY;
+      const bool do_inplace_collapse =
+          (keep_all_on_device && state.defer_channel_permute && !state.do_morton_sort &&
+           state.max_level == state.min_level && NumberOfProcessors == 1);
+      const int num_base_grids = static_cast<int>(state.grids.size());
       const int do_dev_sg_tally = (keep_all_on_device && state.num_subgrids > 0) ? 1 : 0;
       const int do_dev_stayed = (need_stayed_count || !keep_all_on_device) ? 1 : 0;
+      const int tally_grid_slots =
+          do_inplace_collapse ? num_base_grids : (do_dev_sg_tally != 0 ? state.num_subgrids : 0);
       const std::size_t sg_cnt_elems = static_cast<std::size_t>(
-          std::max(1, (do_dev_sg_tally != 0 ? state.num_subgrids : 0) +
-                          (do_dev_stayed != 0 ? kStayedStripes : 0)));
+          std::max(1, tally_grid_slots + (do_dev_stayed != 0 ? kStayedStripes : 0)));
 
       std::size_t cur_off = 0;
       const std::size_t off_hdr = cur_off;
@@ -2220,7 +2519,10 @@ class RankParticleRebinAccess {
       auto *d_out_raw = d_out_slab.bytes_ptr();
       int *d_dst = nullptr;
       std::uint32_t *d_mk = nullptr;
-      if (keep_all_on_device) {
+      Real *d_ms = nullptr;
+      if (do_inplace_collapse) {
+        state.did_inplace_collapse = true;
+      } else if (keep_all_on_device) {
         state.d_dst_bytes = nsz * sizeof(int);
         state.d_dst_owned = enzo::device_pool::alloc_device_slab(state.d_dst_bytes);
         d_dst = static_cast<int *>(state.d_dst_owned);
@@ -2233,53 +2535,79 @@ class RankParticleRebinAccess {
         d_dst = reinterpret_cast<int *>(d_out_raw + off_dst);
         d_mk = reinterpret_cast<std::uint32_t *>(d_out_raw + off_mk);
       }
-      Real *d_ms = nullptr;
-      if (keep_ms_on_device) {
-        state.d_mass_scale_bytes = nsz * sizeof(Real);
-        state.d_mass_scale_owned = enzo::device_pool::alloc_device_slab(state.d_mass_scale_bytes);
-        d_ms = static_cast<Real *>(state.d_mass_scale_owned);
-      } else {
-        d_ms = reinterpret_cast<Real *>(d_out_raw + off_ms);
+      if (!do_inplace_collapse) {
+        if (keep_ms_on_device) {
+          state.d_mass_scale_bytes = nsz * sizeof(Real);
+          state.d_mass_scale_owned =
+              enzo::device_pool::alloc_device_slab(state.d_mass_scale_bytes);
+          d_ms = static_cast<Real *>(state.d_mass_scale_owned);
+        } else {
+          d_ms = reinterpret_cast<Real *>(d_out_raw + off_ms);
+        }
       }
 
       Coord *d_px = store.d_pos_[0];
       Coord *d_py = store.d_pos_[1];
       Coord *d_pz = store.d_pos_[2];
-      const int *d_og = store.d_local_grid_idx_;
-      const std::int8_t *d_ol = store.d_level_;
+      Real *d_mass = store.d_mass_;
+      int *d_og_mut = store.d_local_grid_idx_;
+      std::int8_t *d_ol_mut = store.d_level_;
+      const int *d_og = d_og_mut;
+      const std::int8_t *d_ol = d_ol_mut;
       const int sg_beg_dev =
           (state.num_subgrids > 0) ? state.level_grid_begin[state.min_level + 1] : 0;
       const int sg_end_dev = sg_beg_dev + state.num_subgrids;
-      const int stayed_off_dev = (do_dev_sg_tally != 0) ? state.num_subgrids : 0;
+      const int stayed_off_dev = tally_grid_slots;
       const int n_cls_blocks = std::clamp((n_suf + 255) / 256, 1, 1024);
       const int dev = enzo::target::target_device();
 
+      if (do_inplace_collapse) {
+        const int pref_g = store.level_first_grid_[state.min_level];
+        const int min_l = state.min_level;
+#pragma omp target teams distribute num_teams(n_cls_blocks) thread_limit(256) device(dev)        \
+    is_device_ptr(d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg, d_mt,     \
+                      d_px, d_py, d_pz, d_mass, d_og_mut, d_ol_mut, d_sgc)                       \
+    firstprivate(n_cls_blocks, n_suf, sb, pref_g, min_l, num_base_grids, do_dev_stayed,          \
+                     stayed_off_dev)
+        for (int blk = 0; blk < n_cls_blocks; ++blk) {
+#pragma omp parallel num_threads(256)
+          {
+            inplace_collapse_warp_team_body(blk, omp_get_thread_num(), n_cls_blocks, n_suf, sb,
+                                            pref_g, min_l, num_base_grids, *d_hdr, d_grids, d_cb,
+                                            d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg, d_mt,
+                                            d_px, d_py, d_pz, d_mass, d_og_mut, d_ol_mut, d_sgc,
+                                            do_dev_stayed, stayed_off_dev);
+          }
+        }
+      } else {
 #pragma omp target teams distribute num_teams(n_cls_blocks) thread_limit(256) device(dev)     \
     is_device_ptr(d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg, d_mt,  \
                       d_px, d_py, d_pz, d_og, d_ol, d_dst, d_mk, d_ms, d_sgc)                 \
     firstprivate(n_cls_blocks, n_suf, sb, do_dev_sg_tally, do_dev_stayed, sg_beg_dev,         \
                      sg_end_dev, stayed_off_dev)
-      for (int blk = 0; blk < n_cls_blocks; ++blk) {
+        for (int blk = 0; blk < n_cls_blocks; ++blk) {
 #pragma omp parallel num_threads(256)
-        {
-          classify_warp_team_body(blk, omp_get_thread_num(), n_cls_blocks, n_suf, sb, *d_hdr,
-                                  d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg,
-                                  d_mt, d_px, d_py, d_pz, d_og, d_ol, d_dst, d_mk, d_ms, d_sgc,
-                                  do_dev_sg_tally, do_dev_stayed, sg_beg_dev, sg_end_dev,
-                                  stayed_off_dev);
+          {
+            classify_warp_team_body(blk, omp_get_thread_num(), n_cls_blocks, n_suf, sb, *d_hdr,
+                                    d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg,
+                                    d_mt, d_px, d_py, d_pz, d_og, d_ol, d_dst, d_mk, d_ms, d_sgc,
+                                    do_dev_sg_tally, do_dev_stayed, sg_beg_dev, sg_end_dev,
+                                    stayed_off_dev);
+          }
         }
       }
 
       if (keep_all_on_device) {
         const std::size_t dl_elems = static_cast<std::size_t>(
-            (do_dev_sg_tally != 0 ? state.num_subgrids : 0) +
-            (do_dev_stayed != 0 ? kStayedStripes : 0));
+            tally_grid_slots + (do_dev_stayed != 0 ? kStayedStripes : 0));
         if (dl_elems > 0) {
           const std::size_t dl_bytes = dl_elems * sizeof(int);
           stage_in.download_slice(off_sgc, dl_bytes, state.min_level,
                                   enzo::target::FieldGroupIndex::kCount);
           const auto *h_sgc = reinterpret_cast<const int *>(h_in + off_sgc);
-          if (do_dev_sg_tally != 0) {
+          if (do_inplace_collapse && num_base_grids > 0) {
+            state.inplace_base_grid_counts.assign(h_sgc, h_sgc + num_base_grids);
+          } else if (do_dev_sg_tally != 0) {
             std::memcpy(state.subgrid_local_particle_counts.data(), h_sgc,
                         static_cast<std::size_t>(state.num_subgrids) * sizeof(int));
           }
@@ -2535,9 +2863,12 @@ class RankParticleRebinAccess {
       return (dst_l > min_lvl && pre_l > dst_l && dst_l < MaximumRefinementLevel);
     };
 
+    const bool use_gpu_inplace_collapse =
+        (state.ran_on_device && !enzo::target::unified_memory_compiled() &&
+         state.did_inplace_collapse && !have_pre_lvl && NumberOfProcessors == 1);
     const bool use_gpu_index_pipeline =
         (state.ran_on_device && !enzo::target::unified_memory_compiled() &&
-         state.d_dst_owned != nullptr && !have_pre_lvl);
+         (state.d_dst_owned != nullptr || use_gpu_inplace_collapse) && !have_pre_lvl);
 
     int stayed_cnt = (state.stayed_cnt_precomputed >= 0) ? state.stayed_cnt_precomputed : 0;
     const bool need_sum_stayed = (state.stayed_cnt_precomputed < 0);
@@ -2555,9 +2886,14 @@ class RankParticleRebinAccess {
     int gpu_chunk_len = 32;
     int gpu_b_eff = 1;
 
+    bool gpu_synced_host_special_kinematics = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (use_gpu_index_pipeline) {
-      if (n_old > 0 && num_loc_grids_table > 0) {
+      if (use_gpu_inplace_collapse) {
+        if (static_cast<int>(state.inplace_base_grid_counts.size()) == num_loc_grids_table) {
+          loc_grid_counts = state.inplace_base_grid_counts;
+        }
+      } else if (n_old > 0 && num_loc_grids_table > 0) {
         const int G = num_loc_grids_table;
         const int check_remote = (!keep_local_on_static && NumberOfProcessors > 1) ? 1 : 0;
         if (G == 1 && check_remote == 0) {
@@ -2567,10 +2903,11 @@ class RankParticleRebinAccess {
           gpu_chunk_len = n_old;
           gpu_b_eff = 1;
         } else {
-          const int max_warps = std::clamp(
+          const int max_warps_cap = std::clamp(
               static_cast<int>((4ull * 1024ull * 1024ull) /
                                (static_cast<std::size_t>(G) * sizeof(int))),
               16, 512);
+          const int max_warps = std::clamp((n_old + 255) / 256, 1, max_warps_cap);
           gpu_chunk_len = std::max(32, (((n_old + max_warps - 1) / max_warps) + 31) & ~31);
           gpu_b_eff = (n_old + gpu_chunk_len - 1) / gpu_chunk_len;
 
@@ -2585,7 +2922,6 @@ class RankParticleRebinAccess {
               static_cast<std::size_t>(gpu_b_eff) * static_cast<std::size_t>(G) * sizeof(int);
           gpu_bhist_slab.emplace(bhist_bytes);
           int *d_bhist = reinterpret_cast<int *>(gpu_bhist_slab->raw());
-          enzo::device_pool::zero_device_slab(d_bhist, bhist_bytes);
 
           gpu_hpack.emplace();
           auto &hpack = *gpu_hpack;
@@ -2610,30 +2946,46 @@ class RankParticleRebinAccess {
           const int n_in = n_old;
           const int dev = enzo::target::target_device();
 
+          if (n_hist_blocks == 1) {
+#pragma omp target teams distribute num_teams(1) thread_limit(256) device(dev) \
+    is_device_ptr(d_dst, d_gprocs, d_bhist, d_brem, d_gcnts)                   \
+    firstprivate(beff, n_in, clen, G, check_remote, my_proc)
+            for (int blk = 0; blk < 1; ++blk) {
+#pragma omp parallel num_threads(256)
+              {
+                const int tid = omp_get_thread_num();
+                rebin_hist_team_body(blk, tid, beff, n_in, clen, G, check_remote, my_proc, d_dst,
+                                     d_gprocs, d_bhist, d_brem);
+#pragma omp barrier
+                rebin_col_scan_team_body(tid, G, beff, d_bhist, d_gcnts);
+              }
+            }
+          } else {
 #pragma omp target teams distribute num_teams(n_hist_blocks) thread_limit(256) device(dev) \
     is_device_ptr(d_dst, d_gprocs, d_bhist, d_brem)                                        \
     firstprivate(n_hist_blocks, beff, n_in, clen, G, check_remote, my_proc)
-          for (int blk = 0; blk < n_hist_blocks; ++blk) {
+            for (int blk = 0; blk < n_hist_blocks; ++blk) {
 #pragma omp parallel num_threads(256)
-            {
-              rebin_hist_team_body(blk, omp_get_thread_num(), beff, n_in, clen, G, check_remote,
-                                   my_proc, d_dst, d_gprocs, d_bhist, d_brem);
+              {
+                rebin_hist_team_body(blk, omp_get_thread_num(), beff, n_in, clen, G, check_remote,
+                                     my_proc, d_dst, d_gprocs, d_bhist, d_brem);
+              }
             }
-          }
 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_bhist, d_gcnts) firstprivate(G, beff)
-          for (int dl = 0; dl < G; ++dl) {
-            int run = 0;
-            for (int b = 0; b < beff; ++b) {
-              const std::size_t idx =
-                  static_cast<std::size_t>(b) * static_cast<std::size_t>(G) +
-                  static_cast<std::size_t>(dl);
-              const int c = d_bhist[idx];
-              d_bhist[idx] = run;
-              run += c;
+            for (int dl = 0; dl < G; ++dl) {
+              int run = 0;
+              for (int b = 0; b < beff; ++b) {
+                const std::size_t idx =
+                    static_cast<std::size_t>(b) * static_cast<std::size_t>(G) +
+                    static_cast<std::size_t>(dl);
+                const int c = d_bhist[idx];
+                d_bhist[idx] = run;
+                run += c;
+              }
+              d_gcnts[dl] = run;
             }
-            d_gcnts[dl] = run;
           }
 
           hpack.download_into(s_gcnts, loc_grid_counts.data(), static_cast<std::size_t>(G), min_lvl,
@@ -3056,9 +3408,11 @@ class RankParticleRebinAccess {
     std::vector<int> loc_to_new_store_grid(static_cast<std::size_t>(num_loc_grids_table), -1);
     std::vector<grid *> suffix_grids;
     std::vector<GridParticleGeomPOD> suffix_geom;
+    std::vector<int> suffix_max_adim;
     std::vector<int> suffix_offsets;
     suffix_grids.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table)));
     suffix_geom.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table)));
+    suffix_max_adim.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table)));
     suffix_offsets.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table) + 1));
     suffix_offsets.push_back(sb);
 
@@ -3152,6 +3506,11 @@ class RankParticleRebinAccess {
             }
           }
           suffix_geom.push_back(geom);
+          int max_ad = 1;
+          for (int d = 0; d < 3 && d < ndim; ++d) {
+            max_ad = std::max(max_ad, lg.active_dims[d]);
+          }
+          suffix_max_adim.push_back(max_ad);
 
           particle_cursor += cnt;
           suffix_offsets.push_back(particle_cursor);
@@ -3188,7 +3547,13 @@ class RankParticleRebinAccess {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (use_gpu_index_pipeline) {
       const int dev = enzo::target::target_device();
-      if (n_new_suffix > 0 && suffix_store_grids > 0) {
+      if (use_gpu_inplace_collapse) {
+        // Zero-permute virtual collapse: d_pos, d_mass, d_local_grid_idx, d_level, and
+        // loc_grid_counts were already updated in-place during execute_classification!
+        gpu_bhist_slab.reset();
+        gpu_hpack.reset();
+        state.release_device_mass_scale();
+      } else if (n_new_suffix > 0 && suffix_store_grids > 0) {
         const bool is_identity_single_grid =
             (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
              NumberOfProcessors == 1 && !state.do_morton_sort);
@@ -3257,22 +3622,63 @@ class RankParticleRebinAccess {
           }
 
           std::vector<MedSortGridDescPOD> med_grids;
-          std::vector<std::pair<int, int>> big_grids;
+          std::vector<BigSortGridDescPOD> big_grids;
+          std::vector<int> h_big_warp_grid;
           int total_med_pairs = 0;
-          int max_big_gcnt = 0;
+          int total_big_pairs = 0;
+          int total_big_warps = 0;
+          int global_max_big_shift = 0;
           if (state.do_morton_sort && (state.d_morton_owned != nullptr || n_recv > 0)) {
+            struct RawBigEntry {
+              int gbeg;
+              int gcnt;
+              int max_shift;
+            };
+            std::vector<RawBigEntry> raw_big;
             for (int rg = 0; rg < suffix_store_grids; ++rg) {
               const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
               const int gcnt = suffix_offsets[static_cast<std::size_t>(rg + 1)] -
                                suffix_offsets[static_cast<std::size_t>(rg)];
-              if (gcnt >= 65536) {
-                big_grids.emplace_back(gbeg, gcnt);
-                if (gcnt > max_big_gcnt) {
-                  max_big_gcnt = gcnt;
-                }
+              if (gcnt >= kSmallSortMaxParticles) {
+                const int mad = suffix_max_adim[static_cast<std::size_t>(rg)];
+                const int msh = (mad <= 8) ? 0 : ((mad <= 64) ? 10 : 20);
+                raw_big.push_back(RawBigEntry{gbeg, gcnt, msh});
+                total_big_pairs += gcnt;
+                global_max_big_shift = std::max(global_max_big_shift, msh);
               } else if (gcnt >= kMortonSortMinGridParticles) {
                 med_grids.push_back(MedSortGridDescPOD{gbeg, gcnt, total_med_pairs});
                 total_med_pairs += gcnt;
+              }
+            }
+            if (!raw_big.empty()) {
+              const int n_big = static_cast<int>(raw_big.size());
+              big_grids.reserve(static_cast<std::size_t>(n_big));
+              const int max_big_warps = std::max(kMinTotalBigSortWarps, n_big * 4);
+              const int extra_budget = std::max(0, max_big_warps - n_big * 2);
+              int pair_cur = 0;
+              for (int bi = 0; bi < n_big; ++bi) {
+                const int gbeg = raw_big[static_cast<std::size_t>(bi)].gbeg;
+                const int gcnt = raw_big[static_cast<std::size_t>(bi)].gcnt;
+                const int msh = raw_big[static_cast<std::size_t>(bi)].max_shift;
+                int w_allow = std::clamp((gcnt + 2047) / 2048, 2, 256);
+                if ((total_big_warps + w_allow + 2 * (n_big - 1 - bi)) > max_big_warps) {
+                  const int prop =
+                      2 + static_cast<int>((static_cast<std::int64_t>(gcnt) * extra_budget) /
+                                           std::max<std::int64_t>(1, total_big_pairs));
+                  const int max_rem =
+                      std::max(2, max_big_warps - total_big_warps - 2 * (n_big - 1 - bi));
+                  w_allow = std::clamp(prop, 2, std::min(256, max_rem));
+                }
+                const int chunk_m =
+                    std::max(32, (((gcnt + w_allow - 1) / w_allow) + 31) & ~31);
+                const int w_cnt = (gcnt + chunk_m - 1) / chunk_m;
+                big_grids.push_back(BigSortGridDescPOD{gbeg, gcnt, pair_cur, total_big_warps,
+                                                       w_cnt, chunk_m, msh});
+                for (int w = 0; w < w_cnt; ++w) {
+                  h_big_warp_grid.push_back(bi);
+                }
+                pair_cur += gcnt;
+                total_big_warps += w_cnt;
               }
             }
           }
@@ -3287,7 +3693,7 @@ class RankParticleRebinAccess {
           }
           h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
 
-          // Pack Stage-A offsets, Stage-B medium-grid descriptors, grid offset/level tables,
+          // Pack Stage-A offsets, Stage-B small/big descriptors, grid offset/level tables,
           // and non-DM inline output counter into ONE single staging upload!
           std::size_t ccur = 0;
           const std::size_t off_ndm_cnt = ccur;
@@ -3303,6 +3709,14 @@ class RankParticleRebinAccess {
           const std::size_t off_med = ccur;
           if (!med_grids.empty()) {
             ccur = align256_offset(ccur + med_grids.size() * sizeof(MedSortGridDescPOD));
+          }
+          const std::size_t off_big = ccur;
+          if (!big_grids.empty()) {
+            ccur = align256_offset(ccur + big_grids.size() * sizeof(BigSortGridDescPOD));
+          }
+          const std::size_t off_bwg = ccur;
+          if (!h_big_warp_grid.empty()) {
+            ccur = align256_offset(ccur + h_big_warp_grid.size() * sizeof(int));
           }
           const std::size_t off_ro = ccur;
           ccur = align256_offset(ccur + h_rel_offs.size() * sizeof(int));
@@ -3321,10 +3735,16 @@ class RankParticleRebinAccess {
             std::memcpy(hc + off_med, med_grids.data(),
                         med_grids.size() * sizeof(MedSortGridDescPOD));
           }
+          if (!big_grids.empty()) {
+            std::memcpy(hc + off_big, big_grids.data(),
+                        big_grids.size() * sizeof(BigSortGridDescPOD));
+          }
+          if (!h_big_warp_grid.empty()) {
+            std::memcpy(hc + off_bwg, h_big_warp_grid.data(),
+                        h_big_warp_grid.size() * sizeof(int));
+          }
           std::memcpy(hc + off_ro, h_rel_offs.data(), h_rel_offs.size() * sizeof(int));
           std::memcpy(hc + off_gl, h_grid_lvls.data(), h_grid_lvls.size() * sizeof(std::int8_t));
-          // Note: bytes [off_ndm_inl, off_dlbase) are device-written only; upload whole compact
-          // pack (a few KiB) in 1 single H2D call!
           cstage.upload(cstage_bytes, min_lvl, enzo::target::FieldGroupIndex::kCount);
 
           auto *dc_mut = static_cast<std::uint8_t *>(cstage.device());
@@ -3334,6 +3754,9 @@ class RankParticleRebinAccess {
           const int *d_dlbase = reinterpret_cast<const int *>(dc + off_dlbase);
           const MedSortGridDescPOD *d_md =
               reinterpret_cast<const MedSortGridDescPOD *>(dc + off_med);
+          const BigSortGridDescPOD *d_bd =
+              reinterpret_cast<const BigSortGridDescPOD *>(dc + off_big);
+          const int *d_bwg = reinterpret_cast<const int *>(dc + off_bwg);
           const int *d_ro = reinterpret_cast<const int *>(dc + off_ro);
           const std::int8_t *d_gl = reinterpret_cast<const std::int8_t *>(dc + off_gl);
 
@@ -3475,72 +3898,65 @@ class RankParticleRebinAccess {
               }
             }
 
-            // 2) Multi-warp GPU 10-bit stable radix sort for large (>= 65536) grids.
-            if (!big_grids.empty()) {
-              constexpr int kBigSortMaxWarps = 512;
-              ScopedDeviceSlab big_pairs_slab(static_cast<std::size_t>(max_big_gcnt) * 2u *
+            // 2) Batched multi-warp GPU 10-bit stable radix sort across all (>= 4096) grids!
+            if (!big_grids.empty() && total_big_warps > 0 && total_big_pairs > 0) {
+              const int num_big = static_cast<int>(big_grids.size());
+              const int n_bw_pack_blocks = (total_big_warps + 7) / 8;
+              const int n_bw_shared_blocks = (total_big_warps + 1) / 2;
+              ScopedDeviceSlab big_pairs_slab(static_cast<std::size_t>(total_big_pairs) * 2u *
                                               sizeof(std::uint64_t));
-              ScopedDeviceSlab rad_hist_slab(static_cast<std::size_t>(kBigSortMaxWarps) * 1024u *
+              ScopedDeviceSlab rad_hist_slab(static_cast<std::size_t>(total_big_warps) * 1024u *
                                              sizeof(int));
               auto *d_pa = static_cast<std::uint64_t *>(big_pairs_slab.raw());
-              auto *d_pb = d_pa + static_cast<std::size_t>(max_big_gcnt);
+              auto *d_pb = d_pa + static_cast<std::size_t>(total_big_pairs);
               auto *d_rhist = static_cast<int *>(rad_hist_slab.raw());
 
-              for (const auto &bg : big_grids) {
-                const int gbeg = bg.first;
-                const int gcnt = bg.second;
-                std::uint32_t or_diff = 0u;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    reduction(| : or_diff) is_device_ptr(d_stage_a, d_umk, d_pa) firstprivate(gbeg, gcnt)
-                for (int i = 0; i < gcnt; ++i) {
-                  const std::uint32_t first_k = d_umk[d_stage_a[gbeg]];
-                  const int item = d_stage_a[gbeg + i];
-                  const std::uint32_t k = d_umk[item];
-                  or_diff |= (k ^ first_k);
-                  d_pa[i] =
-                      (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
-                }
-                if (or_diff == 0u) {
-                  continue;
-                }
-
-                const int chunk_m = std::max(
-                    256, (((gcnt + kBigSortMaxWarps - 1) / kBigSortMaxWarps) + 31) & ~31);
-                const int m_eff = (gcnt + chunk_m - 1) / chunk_m;
-                const int n_big_blocks = (m_eff + 1) / 2;
-                std::uint64_t *p_src = d_pa;
-                std::uint64_t *p_dst = d_pb;
-
-                for (int shift = 0; shift < 30; shift += 10) {
-                  if (((or_diff >> shift) & 0x3FFu) == 0u) {
-                    continue;
-                  }
-                  const int sh32 = 32 + shift;
-
-#pragma omp target teams distribute num_teams(n_big_blocks) thread_limit(64) device(dev) \
-    is_device_ptr(p_src, d_rhist) firstprivate(n_big_blocks, m_eff, chunk_m, gcnt, sh32)
-                  for (int blk = 0; blk < n_big_blocks; ++blk) {
-                    int s_hist[2 * 1024];
-#pragma omp parallel num_threads(64)
-                    {
-                      big_radix_hist_team_body(blk, omp_get_thread_num(), m_eff, chunk_m, gcnt,
-                                               sh32, s_hist, p_src, d_rhist);
-                    }
-                  }
-
-#pragma omp target teams distribute num_teams(1) thread_limit(256) device(dev) \
-    is_device_ptr(d_rhist) firstprivate(m_eff)
-                  for (int one = 0; one < 1; ++one) {
-                    int s_bkt_tot[1024];
-                    int s_warp_sum[32];
+#pragma omp target teams distribute num_teams(n_bw_pack_blocks) thread_limit(256) device(dev) \
+    is_device_ptr(d_bd, d_bwg, d_stage_a, d_umk, d_pa)                                        \
+    firstprivate(n_bw_pack_blocks, total_big_warps)
+              for (int blk = 0; blk < n_bw_pack_blocks; ++blk) {
 #pragma omp parallel num_threads(256)
-                    {
+                {
+                  big_batched_pack_team_body(blk, omp_get_thread_num(), total_big_warps, d_bd,
+                                             d_bwg, d_stage_a, d_umk, d_pa);
+                }
+              }
+
+              std::uint64_t *p_src = d_pa;
+              std::uint64_t *p_dst = d_pb;
+              for (int shift = 0; shift <= global_max_big_shift; shift += 10) {
+                const int sh32 = 32 + shift;
+
+#pragma omp target teams distribute num_teams(n_bw_shared_blocks) thread_limit(64) device(dev) \
+    is_device_ptr(d_bd, d_bwg, p_src, d_rhist)                                                 \
+    firstprivate(n_bw_shared_blocks, total_big_warps, sh32)
+                for (int blk = 0; blk < n_bw_shared_blocks; ++blk) {
+                  int s_hist[2 * 1024];
+#pragma omp parallel num_threads(64)
+                  {
+                    big_batched_hist_team_body(blk, omp_get_thread_num(), total_big_warps, sh32,
+                                               s_hist, d_bd, d_bwg, p_src, d_rhist);
+                  }
+                }
+
+#pragma omp target teams distribute num_teams(num_big) thread_limit(256) device(dev) \
+    is_device_ptr(d_bd, d_rhist) firstprivate(num_big, shift)
+                for (int bi = 0; bi < num_big; ++bi) {
+                  int s_bkt_tot[1024];
+                  int s_warp_sum[32];
+                  const BigSortGridDescPOD bd = d_bd[bi];
+                  int *const g_hist =
+                      d_rhist + static_cast<std::size_t>(bd.warp_beg) * 1024u;
+                  const int w_cnt = (shift <= bd.max_shift) ? bd.warp_cnt : 0;
+#pragma omp parallel num_threads(256)
+                  {
+                    if (w_cnt > 0) {
                       const int tid = omp_get_thread_num();
                       for (int b = tid; b < 1024; b += 256) {
                         int run = 0;
-                        for (int m = 0; m < m_eff; ++m) {
-                          const int c = d_rhist[m * 1024 + b];
-                          d_rhist[m * 1024 + b] = run;
+                        for (int m = 0; m < w_cnt; ++m) {
+                          const int c = g_hist[m * 1024 + b];
+                          g_hist[m * 1024 + b] = run;
                           run += c;
                         }
                         s_bkt_tot[b] = run;
@@ -3549,30 +3965,36 @@ class RankParticleRebinAccess {
                       radix10_exclusive_scan_shared(tid, s_bkt_tot, s_warp_sum);
                       for (int b = tid; b < 1024; b += 256) {
                         const int gbase = s_bkt_tot[b];
-                        for (int m = 0; m < m_eff; ++m) {
-                          d_rhist[m * 1024 + b] += gbase;
+                        for (int m = 0; m < w_cnt; ++m) {
+                          g_hist[m * 1024 + b] += gbase;
                         }
                       }
                     }
                   }
-
-#pragma omp target teams distribute num_teams(n_big_blocks) thread_limit(64) device(dev) \
-    is_device_ptr(p_src, p_dst, d_rhist) firstprivate(n_big_blocks, m_eff, chunk_m, gcnt, sh32)
-                  for (int blk = 0; blk < n_big_blocks; ++blk) {
-                    int s_hist[2 * 1024];
-#pragma omp parallel num_threads(64)
-                    {
-                      big_radix_scatter_team_body(blk, omp_get_thread_num(), m_eff, chunk_m, gcnt,
-                                                  sh32, s_hist, p_src, p_dst, d_rhist);
-                    }
-                  }
-                  std::swap(p_src, p_dst);
                 }
 
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(p_src, d_stage_a) firstprivate(gbeg, gcnt)
-                for (int i = 0; i < gcnt; ++i) {
-                  d_stage_a[gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_src[i]));
+#pragma omp target teams distribute num_teams(n_bw_shared_blocks) thread_limit(64) device(dev) \
+    is_device_ptr(d_bd, d_bwg, p_src, p_dst, d_rhist)                                          \
+    firstprivate(n_bw_shared_blocks, total_big_warps, sh32)
+                for (int blk = 0; blk < n_bw_shared_blocks; ++blk) {
+                  int s_hist[2 * 1024];
+#pragma omp parallel num_threads(64)
+                  {
+                    big_batched_scatter_team_body(blk, omp_get_thread_num(), total_big_warps, sh32,
+                                                  s_hist, d_bd, d_bwg, p_src, p_dst, d_rhist);
+                  }
+                }
+                std::swap(p_src, p_dst);
+              }
+
+#pragma omp target teams distribute num_teams(n_bw_pack_blocks) thread_limit(256) device(dev) \
+    is_device_ptr(d_bd, d_bwg, d_pa, d_pb, d_stage_a)                                         \
+    firstprivate(n_bw_pack_blocks, total_big_warps)
+              for (int blk = 0; blk < n_bw_pack_blocks; ++blk) {
+#pragma omp parallel num_threads(256)
+                {
+                  big_batched_unpack_team_body(blk, omp_get_thread_num(), total_big_warps, d_bd,
+                                               d_bwg, d_pa, d_pb, d_stage_a);
                 }
               }
             }
@@ -3602,7 +4024,7 @@ class RankParticleRebinAccess {
           int *d_lg_dst = store.d_local_grid_idx_ + sb;
           std::int8_t *d_lv_dst = store.d_level_ + sb;
 
-          constexpr std::size_t kMaxFusedTempBytes = 640ull * 1024ull * 1024ull;
+          constexpr std::size_t kMaxFusedTempBytes = 1152ull * 1024ull * 1024ull;
           const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
           const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
           const std::size_t pint_stride = align256_offset(n_new_sz * sizeof(PINT));
@@ -3655,15 +4077,35 @@ class RankParticleRebinAccess {
               const int item = d_stage_a[dst];
               PINT id_v = 0;
               int tp_v = PARTICLE_TYPE_DARK_MATTER;
+              Coord px_v = Coord(0);
+              Coord py_v = Coord(0);
+              Coord pz_v = Coord(0);
+              Real vx_v = Real(0);
+              Real vy_v = Real(0);
+              Real vz_v = Real(0);
               if (item < n_old_in) {
-                t_px[dst] = d_px[item];
-                if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[item];
-                if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[item];
+                px_v = d_px[item];
+                t_px[dst] = px_v;
+                if (ndim > 1 && d_py != nullptr) {
+                  py_v = d_py[item];
+                  t_py[dst] = py_v;
+                }
+                if (ndim > 2 && d_pz != nullptr) {
+                  pz_v = d_pz[item];
+                  t_pz[dst] = pz_v;
+                }
                 id_v = d_id[item];
                 t_id[dst] = id_v;
-                t_vx[dst] = d_vx[item];
-                if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[item];
-                if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[item];
+                vx_v = d_vx[item];
+                t_vx[dst] = vx_v;
+                if (ndim > 1 && d_vy != nullptr) {
+                  vy_v = d_vy[item];
+                  t_vy[dst] = vy_v;
+                }
+                if (ndim > 2 && d_vz != nullptr) {
+                  vz_v = d_vz[item];
+                  t_vz[dst] = vz_v;
+                }
                 t_m[dst] = d_m[item] * d_ms[item];
                 tp_v = d_tp[item];
                 t_tp[dst] = tp_v;
@@ -3673,14 +4115,28 @@ class RankParticleRebinAccess {
                 if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[item];
               } else {
                 const ParticleWirePOD &w = d_rw[item - n_old_in];
-                t_px[dst] = w.pos[0];
-                if (ndim > 1 && t_py != nullptr) t_py[dst] = w.pos[1];
-                if (ndim > 2 && t_pz != nullptr) t_pz[dst] = w.pos[2];
+                px_v = w.pos[0];
+                t_px[dst] = px_v;
+                if (ndim > 1 && t_py != nullptr) {
+                  py_v = w.pos[1];
+                  t_py[dst] = py_v;
+                }
+                if (ndim > 2 && t_pz != nullptr) {
+                  pz_v = w.pos[2];
+                  t_pz[dst] = pz_v;
+                }
                 id_v = w.id;
                 t_id[dst] = id_v;
-                t_vx[dst] = w.vel[0];
-                if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
-                if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                vx_v = w.vel[0];
+                t_vx[dst] = vx_v;
+                if (ndim > 1 && t_vy != nullptr) {
+                  vy_v = w.vel[1];
+                  t_vy[dst] = vy_v;
+                }
+                if (ndim > 2 && t_vz != nullptr) {
+                  vz_v = w.vel[2];
+                  t_vz[dst] = vz_v;
+                }
                 t_m[dst] = w.mass;
                 tp_v = w.type;
                 t_tp[dst] = tp_v;
@@ -3689,7 +4145,8 @@ class RankParticleRebinAccess {
                 if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
                 if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
               }
-              record_non_dm_particle_device(dst, tp_v, id_v, d_ndm_cnt, d_ndm_inl);
+              record_non_dm_particle_device(dst, tp_v, id_v, px_v, py_v, pz_v, vx_v, vy_v, vz_v,
+                                            d_ndm_cnt, d_ndm_inl);
             }
 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
@@ -3775,16 +4232,26 @@ class RankParticleRebinAccess {
                 }
 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                \
-    is_device_ptr(d_stage_a, d_ms, d_rw, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, \
-                      d_a3, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, d_ndm_cnt,   \
-                      d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
+    is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, \
+                      d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2,  \
+                      t_a3, d_ndm_cnt, d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
                 for (int dst = 0; dst < n_new_in; ++dst) {
                   const int item = d_stage_a[dst];
                   int tp_v = PARTICLE_TYPE_DARK_MATTER;
+                  Real vx_v = Real(0);
+                  Real vy_v = Real(0);
+                  Real vz_v = Real(0);
                   if (item < n_old_in) {
-                    t_vx[dst] = d_vx[item];
-                    if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[item];
-                    if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[item];
+                    vx_v = d_vx[item];
+                    t_vx[dst] = vx_v;
+                    if (ndim > 1 && d_vy != nullptr) {
+                      vy_v = d_vy[item];
+                      t_vy[dst] = vy_v;
+                    }
+                    if (ndim > 2 && d_vz != nullptr) {
+                      vz_v = d_vz[item];
+                      t_vz[dst] = vz_v;
+                    }
                     t_m[dst] = d_m[item] * d_ms[item];
                     tp_v = d_tp[item];
                     t_tp[dst] = tp_v;
@@ -3794,9 +4261,16 @@ class RankParticleRebinAccess {
                     if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[item];
                   } else {
                     const ParticleWirePOD &w = d_rw[item - n_old_in];
-                    t_vx[dst] = w.vel[0];
-                    if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
-                    if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                    vx_v = w.vel[0];
+                    t_vx[dst] = vx_v;
+                    if (ndim > 1 && t_vy != nullptr) {
+                      vy_v = w.vel[1];
+                      t_vy[dst] = vy_v;
+                    }
+                    if (ndim > 2 && t_vz != nullptr) {
+                      vz_v = w.vel[2];
+                      t_vz[dst] = vz_v;
+                    }
                     t_m[dst] = w.mass;
                     tp_v = w.type;
                     t_tp[dst] = tp_v;
@@ -3805,7 +4279,13 @@ class RankParticleRebinAccess {
                     if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
                     if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
                   }
-                  record_non_dm_particle_device(dst, tp_v, d_id[dst], d_ndm_cnt, d_ndm_inl);
+                  if (tp_v != PARTICLE_TYPE_DARK_MATTER) {
+                    record_non_dm_particle_device(
+                        dst, tp_v, d_id[dst], d_px[dst],
+                        (ndim > 1 && d_py != nullptr) ? d_py[dst] : Coord(0),
+                        (ndim > 2 && d_pz != nullptr) ? d_pz[dst] : Coord(0), vx_v, vy_v, vz_v,
+                        d_ndm_cnt, d_ndm_inl);
+                  }
                 }
 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -3831,8 +4311,12 @@ class RankParticleRebinAccess {
           }
           state.release_device_mass_scale();
 
-          // Fill h_local_grid_idx_ and h_level_ contiguously on host while GPU finishes copyback!
+          // Fill h_local_grid_idx_, h_level_, AND default h_type_ = PARTICLE_TYPE_DARK_MATTER
+          // on host IN PARALLEL WITH GPU EXECUTION before the download_slice synchronization!
           {
+            int *h_lg = store.h_local_grid_idx_ + sb;
+            std::int8_t *h_lv = store.h_level_ + sb;
+            int *h_tp_pre = store.h_type_ + sb;
 #ifdef _OPENMP
             const int fill_nt = enzo_omp::max_threads();
 #endif
@@ -3844,14 +4328,13 @@ class RankParticleRebinAccess {
               }
               const int sg_val = prefix_grids + rg;
               const std::int8_t gl_val = h_grid_lvls[static_cast<std::size_t>(rg)];
-              int *h_lg = store.h_local_grid_idx_ + sb;
-              std::int8_t *h_lv = store.h_level_ + sb;
 #ifdef _OPENMP
 #pragma omp parallel for if (fill_nt > 1) schedule(static)
 #endif
               for (int dst = gbeg; dst < gend; ++dst) {
                 h_lg[dst] = sg_val;
                 h_lv[dst] = gl_val;
+                h_tp_pre[dst] = PARTICLE_TYPE_DARK_MATTER;
               }
             }
 #ifdef _OPENMP
@@ -3866,27 +4349,19 @@ class RankParticleRebinAccess {
               }
               const int sg_val = prefix_grids + rg;
               const std::int8_t gl_val = h_grid_lvls[static_cast<std::size_t>(rg)];
-              int *h_lg = store.h_local_grid_idx_ + sb;
-              std::int8_t *h_lv = store.h_level_ + sb;
               std::fill(h_lg + gbeg, h_lg + gend, sg_val);
               std::memset(h_lv + gbeg, static_cast<unsigned char>(gl_val),
                           static_cast<std::size_t>(gend - gbeg));
+              std::fill(h_tp_pre + gbeg, h_tp_pre + gend, PARTICLE_TYPE_DARK_MATTER);
             }
           }
 
-          // Sync compact non-DM host metadata (1 single ~4 KiB D2H copy!) + special_id_to_slot_.
+          // Sync compact non-DM host metadata + kinematics (1 single ~14 KiB D2H copy!).
           cstage.download_slice(0, ndm_dl_bytes, min_lvl, enzo::target::FieldGroupIndex::kCount);
           const int non_dm_cnt = *reinterpret_cast<const int *>(hc + off_ndm_cnt);
           if (non_dm_cnt <= kInlineNonDmCap) {
             int *h_tp = store.h_type_ + sb;
             PINT *h_id = store.h_id_ + sb;
-#ifdef _OPENMP
-            const int tp_nt = enzo_omp::max_threads();
-#pragma omp parallel for if (n_new_suffix >= 32768 && tp_nt > 1) schedule(static)
-#endif
-            for (int dst = 0; dst < n_new_suffix; ++dst) {
-              h_tp[dst] = PARTICLE_TYPE_DARK_MATTER;
-            }
             const NonDmSlotPOD *inl_ptr =
                 reinterpret_cast<const NonDmSlotPOD *>(hc + off_ndm_inl);
             {
@@ -3912,12 +4387,17 @@ class RankParticleRebinAccess {
                 const NonDmSlotPOD &e = inl_ptr[c];
                 h_tp[e.dst] = e.type;
                 h_id[e.dst] = e.id;
+                for (int d = 0; d < ndim && d < 3; ++d) {
+                  store.h_pos_[d][sb + e.dst] = e.pos[d];
+                  store.h_vel_[d][sb + e.dst] = e.vel[d];
+                }
                 if (e.id >= 0 && e.id != INT_UNDEFINED &&
                     is_special_indexed_particle_type(e.type)) {
                   store.special_id_to_slot_.upsert(e.id, sb + e.dst);
                 }
               }
             }
+            gpu_synced_host_special_kinematics = true;
           } else {
             const auto grp = enzo::target::FieldGroupIndex::kParticles;
             enzo::device_pool::memcpy_d2h(store.h_id_ + sb, store.d_id_ + sb,
@@ -4947,10 +5427,13 @@ class RankParticleRebinAccess {
       }
     }
 
-    RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl, outgoing_special_to_proc,
-                                                     did_particle_nbx);
-    RankActiveParticleTable::instance().rebin_and_migrate(
-        LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
+    if (!use_gpu_inplace_collapse) {
+      RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
+                                                       outgoing_special_to_proc, did_particle_nbx,
+                                                       gpu_synced_host_special_kinematics);
+      RankActiveParticleTable::instance().rebin_and_migrate(
+          LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
+    }
 
     if (!keep_local_on_static && sync_remote_counts && num_loc_grids_table > 0) {
       sync_remote_grid_counts_impl(state.grid_ptrs.data(), nullptr, num_loc_grids_table);
@@ -5497,6 +5980,7 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
   }
 
   SubgridClassifyState state;
+  state.defer_channel_permute = opts.defer_channel_permute;
   HostLocatorAux aux;
   RankParticleRebinAccess::build_locator(store, LevelArray, MetaData, min_level, max_target,
                                          do_morton, state, aux);

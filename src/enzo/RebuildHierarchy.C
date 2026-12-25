@@ -407,6 +407,18 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     }
     TempLevelArray[level] = LevelArray[level];
 
+    bool has_method8_flagging = false;
+    for (int m = 0; m < MAX_FLAGGING_METHODS; m++) {
+      if (CellFlaggingMethod[m] == 8) {
+        has_method8_flagging = true;
+        break;
+      }
+    }
+    const bool deferred_top_permute =
+        (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+         NumberOfProcessors == 1 && !use_lb5_transit_hold && EnabledActiveParticlesCount == 0 &&
+         !has_method8_flagging);
+
     tt0 = ReturnWallTime();
     {
       enzo_omp::ScopedProfile prof_rh_rebin(enzo_omp::PROF_RH_COLLECT, level);
@@ -415,6 +427,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       top_rebin_opts.keep_local_on_static = (level <= MaximumStaticSubgridLevel);
       top_rebin_opts.hold_deep_transit = use_lb5_transit_hold;
       top_rebin_opts.sync_remote_counts = false;
+      top_rebin_opts.defer_channel_permute = deferred_top_permute;
+      top_rebin_opts.force_morton_sort = 0;
       if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level,
                                                         top_rebin_opts) == FAIL) {
         clear_lb5_pre_rebuild();
@@ -625,7 +639,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
              before LoadBalancing so particles jump directly to final post-LB
              subgrid owners in Phase B with zero double-hops. */
 
-      const bool need_subgrid_rebin = (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel);
+      const bool need_subgrid_rebin =
+          (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel ||
+           (deferred_top_permute && i == level));
       const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
       enzo::particles::SubgridClassifyState subgrid_classify_state;
       if (need_subgrid_rebin) {
