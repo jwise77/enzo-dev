@@ -31,15 +31,9 @@
 #include "ImplicitProblemABC.h"
 #endif
 #include "CosmologyParameters.h"
+#include "DumpPathHelpers.h"
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
-
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-                       TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                       ImplicitProblemABC *ImplicitSolver,
-#endif
-                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
@@ -60,26 +54,15 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
   LevelHierarchyEntry *Temp;
   HierarchyEntry **Grids;
 
-  /* Determine the parameter name prefix */
+  /* Determine the parameter name prefix and output number */
 
-  char *cptr;
-  int DumpNumber;
+  int DumpNumber = 0;
   char DumpName[MAX_LINE_LENGTH];
-  char NumberString[MAX_LINE_LENGTH];
-  if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    enzo::copy_str(DumpName, MetaData.DataDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RestartDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
-  } else
+  const char *DumpDir = NULL;
+  if (!enzo::io::ParseExistingDumpParameterPath(ParameterFile, MetaData, DumpName, DumpNumber,
+                                                DumpDir)) {
     ENZO_FAIL("Cannot determine output type.");
-
-  /* Extract output number */
-
-  strncpy(NumberString, ParameterFile + 2, 4);
-  NumberString[4] = '\0';
-  DumpNumber = atoi(NumberString);
+  }
 
   enzo::append_str(MetaData.GlobalDir, MAX_LINE_LENGTH, "/GravPotential");
 
@@ -135,12 +118,11 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
   if (OutputDM == TRUE)
     OutputSmoothedDarkMatter = -2;
 
-  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior
+  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior,
 #ifdef TRANSFER
-                     ,
-                     ImplicitSolver
+                     ImplicitSolver,
 #endif
-  );
+                     -1, FALSE, DumpDir);
 
   return SUCCESS;
 }

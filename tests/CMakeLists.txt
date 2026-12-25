@@ -71,6 +71,9 @@ enzo_add_unit_test(test_table_bcast_and_param_roundtrip
 enzo_add_unit_test(test_problem_init_helpers
     unit/test_problem_init_helpers.C
 )
+add_executable(test_time_dump_paths unit/test_time_dump_paths.C)
+target_link_libraries(test_time_dump_paths PRIVATE enzo_lib)
+add_test(NAME test_time_dump_paths COMMAND test_time_dump_paths)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set(_mpi_extra_flags "")
     execute_process(
@@ -459,6 +462,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_distributed_sphere_engine PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_distributed_source_let PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_topology_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_time_dump_paths PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

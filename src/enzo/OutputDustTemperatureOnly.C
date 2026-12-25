@@ -29,13 +29,7 @@
 #include "ImplicitProblemABC.h"
 #endif
 #include "CosmologyParameters.h"
-
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-                       TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                       ImplicitProblemABC *ImplicitSolver,
-#endif
-                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
+#include "DumpPathHelpers.h"
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 #ifdef TRANSFER
@@ -64,26 +58,15 @@ int OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print("Metal cooling is OFF.  Dust temperatures may be inaccurate.\n");
 
-  /* Determine the parameter name prefix */
+  /* Determine the parameter name prefix and output number */
 
-  char *cptr;
-  int DumpNumber;
+  int DumpNumber = 0;
   char DumpName[MAX_LINE_LENGTH];
-  char NumberString[MAX_LINE_LENGTH];
-  if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    enzo::copy_str(DumpName, MetaData.DataDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RestartDumpName);
-  } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
-  } else
+  const char *DumpDir = NULL;
+  if (!enzo::io::ParseExistingDumpParameterPath(ParameterFile, MetaData, DumpName, DumpNumber,
+                                                DumpDir)) {
     ENZO_FAIL("Cannot determine output type.");
-
-  /* Extract output number */
-
-  strncpy(NumberString, ParameterFile + 2, 4);
-  NumberString[4] = '\0';
-  DumpNumber = atoi(NumberString);
+  }
 
   /* If we're not using parallel root grid I/O and we're parallel, we
      need to rebuild the hierarchy with the multiple root grids. */
@@ -109,12 +92,11 @@ int OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
   // parameter, and only compute the cooling time.
   OutputDustTemperature = -1;
 
-  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior
+  Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior,
 #ifdef TRANSFER
-                     ,
-                     ImplicitSolver
+                     ImplicitSolver,
 #endif
-  );
+                     -1, FALSE, DumpDir);
 
   return SUCCESS;
 }

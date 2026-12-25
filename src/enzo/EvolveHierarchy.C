@@ -75,19 +75,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                 ,
                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]);
 
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                 ImplicitProblemABC *ImplicitSolver,
-#endif
-                 FLOAT WriteTime = -1);
-
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-                       TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                       ImplicitProblemABC *ImplicitSolver,
-#endif
-                       FLOAT WriteTime = -1, int RestartDump = FALSE);
+#include "DumpPathHelpers.h"
 
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
@@ -763,13 +751,19 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
   if ((MetaData.dtDataDump != 0.0 || MetaData.CycleSkipDataDump != 0) && !MetaData.WroteData) {
     enzo_omp::ScopedProfile prof_io(enzo_omp::PROF_IO_DUMP, 0);
-    //#ifdef USE_HDF5_GROUPS
-    if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber, &TopGrid, MetaData,
-                           Exterior,
+    const bool use_time_dump = (MetaData.dtDataDump > 0.0) && (MetaData.CycleSkipDataDump <= 0 ||
+                                                               MetaData.Time >= MetaData.StopTime);
+    char *final_name =
+        use_time_dump ? enzo::io::EffectiveTimeDumpName(MetaData) : MetaData.DataDumpName;
+    const char *final_dir =
+        use_time_dump ? enzo::io::EffectiveTimeDumpDir(MetaData) : MetaData.DataDumpDir;
+    const int final_num =
+        use_time_dump ? enzo::io::CurrentTimeDumpNumber(MetaData) : MetaData.DataDumpNumber;
+    if (Group_WriteAllData(final_name, final_num, &TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
                            ImplicitSolver,
 #endif
-                           -666) == FAIL)
+                           -666, FALSE, final_dir) == FAIL)
       ENZO_FAIL("Error in Group_WriteAllData.");
   }
   // #else

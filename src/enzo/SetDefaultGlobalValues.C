@@ -106,6 +106,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.DataDumpNumber = 0;
   MetaData.DataDumpName = DefaultDataName;
   MetaData.DataDumpDir = DefaultDataDir;
+  MetaData.TimeDumpNumber = 0;
+  MetaData.TimeDumpName = NULL;
+  MetaData.TimeDumpDir = NULL;
   MetaData.HistoryDumpNumber = 0;
   MetaData.HistoryDumpName = DefaultHistoryName;
   MetaData.HistoryDumpDir = DefaultHistoryDir;

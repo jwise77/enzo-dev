@@ -184,6 +184,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "RestartDumpNumber", MetaData.RestartDumpNumber);
     ret += enzo::read_param(line, "DataDumpNumber", MetaData.DataDumpNumber);
+    ret += enzo::read_param(line, "TimeDumpNumber", MetaData.TimeDumpNumber);
     ret += enzo::read_param(line, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
     ret += enzo::read_param(line, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
@@ -191,6 +192,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MetaData.RestartDumpName = dummy;
     if (enzo::read_param_str(line, "DataDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpName = dummy;
+    if (enzo::read_param_str(line, "TimeDumpName", dummy, MAX_LINE_LENGTH) == 1)
+      MetaData.TimeDumpName = dummy;
     if (enzo::read_param_str(line, "HistoryDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.HistoryDumpName = dummy;
     if (enzo::read_param_str(line, "TracerParticleDumpName", dummy, MAX_LINE_LENGTH) == 1)
@@ -202,6 +205,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MetaData.RestartDumpDir = dummy;
     if (enzo::read_param_str(line, "DataDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpDir = dummy;
+    if (enzo::read_param_str(line, "TimeDumpDir", dummy, MAX_LINE_LENGTH) == 1)
+      MetaData.TimeDumpDir = dummy;
     if (enzo::read_param_str(line, "HistoryDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.HistoryDumpDir = dummy;
     if (enzo::read_param_str(line, "TracerParticleDumpDir", dummy, MAX_LINE_LENGTH) == 1)

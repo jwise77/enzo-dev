@@ -36,25 +36,7 @@
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
-
-/* function prototypes */
-//#ifdef USE_HDF5_GROUPS
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-                       TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                       ImplicitProblemABC *ImplicitSolver,
-#endif
-                       FLOAT WriteTime = -1, int RestartDump = FALSE);
-//#else
-/* 
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
-		 TopGridData &MetaData, ExternalBoundary *Exterior,
-#ifdef TRANSFER
-	         ImplicitProblemABC *ImplicitSolver,
-#endif
-		 FLOAT WriteTime = -1);
-*/
-//#endif
+#include "DumpPathHelpers.h"
 
 double ReturnWallTime(void);
 void my_exit(int status);
@@ -153,13 +135,14 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.CPUTime = 0.0;
     MetaData.TimeLastDataDump += MetaData.dtDataDump;
 
-    //#ifdef USE_HDF5_GROUPS
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
+    char *time_dump_name = enzo::io::EffectiveTimeDumpName(MetaData);
+    const char *time_dump_dir = enzo::io::EffectiveTimeDumpDir(MetaData);
+    const int time_dump_num = enzo::io::NextTimeDumpNumber(MetaData);
+    Group_WriteAllData(time_dump_name, time_dump_num, TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
-                       ,
-                       ImplicitSolver
+                       ImplicitSolver,
 #endif
-    );
+                       -1, FALSE, time_dump_dir);
     // #else
     //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
     // 		        TopGrid, MetaData, Exterior
