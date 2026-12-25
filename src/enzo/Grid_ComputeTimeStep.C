@@ -4,7 +4,7 @@
 /
 /  written by: Greg Bryan
 /  date:       November, 1994
-/  modified1: 2010 Tom Abel, added MHD part 
+/  modified1: 2010 Tom Abel, added MHD part
 /
 /  PURPOSE:
 /
@@ -169,6 +169,30 @@ inline Real eval_accel_cfl_half_dt(const Real *ax_base, std::size_t stride, std:
   }
   return Real(0.5) * dta;
 }
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+struct CflGridDesc {
+  const Real *baryon_slab;
+  const Real *accel_slab;
+  std::size_t field_stride;
+  std::size_t accel_stride;
+  Real dx, dy, dz;
+  int dims0, dims1;
+  int s0, s1, s2;
+  int nx, ny, nz;
+  int act_s0, act_e0;
+  int act_s1, act_e1;
+  int act_s2, act_e2;
+  int total_cells;
+  int rank;
+  int has_baryon;
+  int has_accel;
+
+  constexpr bool in_active(int i, int j, int k) const noexcept {
+    return i >= act_s0 && i <= act_e0 && j >= act_s1 && j <= act_e1 && k >= act_s2 && k <= act_e2;
+  }
+};
+#endif
 
 inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell, int d0, int d1,
                                 int i, int j, int k, int e0, int e1, int e2, FLOAT dx, FLOAT dy,
@@ -512,28 +536,16 @@ Real grid::ComputeTimeStep() {
       const Real dx0 = static_cast<Real>(CellWidth[0][0]);
       const Real dx1 = (GridRank > 1) ? static_cast<Real>(CellWidth[1][0]) : Real(1.0);
       const Real dx2 = (GridRank > 2) ? static_cast<Real>(CellWidth[2][0]) : Real(1.0);
-      const bool has_a1 = (GridRank > 1 && AccelerationField[1] != NULL);
-      const bool has_a2 = (GridRank > 2 && AccelerationField[2] != NULL);
+      const int a1_idx = (GridRank > 1 && AccelerationField[1] != NULL) ? 1 : -1;
+      const int a2_idx = (GridRank > 2 && AccelerationField[2] != NULL) ? 2 : -1;
+      const int rank = GridRank;
       if (d_acc != nullptr && astride > 0) {
         dtAcceleration =
-            enzo::exec::parallel_reduce_min<Real>(size, huge_v, pol, [=](int idx) -> Real {
-              Real dta = enzo::sqrt(dx0 / (enzo::abs(d_acc[idx]) + tiny_v));
-              if (has_a1) {
-                const Real dty = enzo::sqrt(
-                    dx1 / (enzo::abs(d_acc[static_cast<std::size_t>(astride) + idx]) + tiny_v));
-                if (dty < dta)
-                  dta = dty;
-              }
-              if (has_a2) {
-                const Real dtz = enzo::sqrt(
-                    dx2 / (enzo::abs(d_acc[static_cast<std::size_t>(2) * astride + idx]) + tiny_v));
-                if (dtz < dta)
-                  dta = dtz;
-              }
-              return dta;
+            enzo::exec::parallel_reduce_min<Real>(size, huge_v, pol, [=](int idx) noexcept -> Real {
+              return eval_accel_cfl_half_dt(d_acc, static_cast<std::size_t>(astride),
+                                            static_cast<std::size_t>(idx), rank, dx0, dx1, dx2, 0,
+                                            a1_idx, a2_idx, tiny_v);
             });
-        if (dtAcceleration < huge_v)
-          dtAcceleration *= Real(0.5);
       }
     }
 
@@ -546,6 +558,50 @@ Real grid::ComputeTimeStep() {
     dt = enzo::min(dt, dtExpansion);
     dt = enzo::min(dt, dtGasDrag);
 #ifdef TRANSFER
+    if (RadiationPressure && RadiativeTransfer && NumberOfBaryonFields > 0) {
+      int rp0 = -1, rp1 = -1, rp2 = -1;
+      if (this->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
+        ENZO_FAIL("ComputeTimeStep: Error in IdentifyRadiationPressureFields.\n");
+      }
+      if (rp0 >= 0) {
+        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *d_bslab = this->GetDeviceBaryonSlab();
+        const int fstride = this->GetBaryonFieldStride();
+        const int d0 = GridDimension[0];
+        const int d1 = (GridRank > 1) ? GridDimension[1] : 1;
+        const int as0 = GridStartIndex[0];
+        const int ae0 = GridEndIndex[0];
+        const int as1 = (GridRank > 1) ? GridStartIndex[1] : 0;
+        const int ae1 = (GridRank > 1) ? GridEndIndex[1] : 0;
+        const int as2 = (GridRank > 2) ? GridStartIndex[2] : 0;
+        const int ae2 = (GridRank > 2) ? GridEndIndex[2] : 0;
+        const int anx = ae0 - as0 + 1;
+        const int any = ae1 - as1 + 1;
+        const int anz = ae2 - as2 + 1;
+        const int aplane = anx * any;
+        const int atotal = aplane * anz;
+        const Real dx0 = static_cast<Real>(CellWidth[0][0]);
+        const Real dx1 = (GridRank > 1) ? static_cast<Real>(CellWidth[1][0]) : Real(1.0);
+        const Real dx2 = (GridRank > 2) ? static_cast<Real>(CellWidth[2][0]) : Real(1.0);
+        const int rank = GridRank;
+        if (d_bslab != nullptr && fstride > 0 && atotal > 0) {
+          const Real dtRadPressure = enzo::exec::parallel_reduce_min<Real>(
+              atotal, huge_v, pol, [=](int idx) noexcept -> Real {
+                const int kk = idx / aplane;
+                const int rem = idx - kk * aplane;
+                const int jj = rem / anx;
+                const int ii = rem - jj * anx;
+                const std::size_t cell =
+                    (static_cast<std::size_t>(as2 + kk) * d1 + static_cast<std::size_t>(as1 + jj)) *
+                        d0 +
+                    static_cast<std::size_t>(as0 + ii);
+                return eval_accel_cfl_half_dt(d_bslab, static_cast<std::size_t>(fstride), cell,
+                                              rank, dx0, dx1, dx2, rp0, rp1, rp2, tiny_v);
+              });
+          dt = enzo::min(dt, dtRadPressure);
+        }
+      }
+    }
     if (TimestepSafetyVelocity > 0) {
       const Real dtSafetyVelocity = static_cast<Real>(a * CellWidth[0][0]) /
                                     (TimestepSafetyVelocity * Real(1e5) / units.VelocityUnits);
@@ -1081,21 +1137,6 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   bool ran_direct_gpu_cfl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && ideal_hydro_fast) {
-    struct CflGridDesc {
-      const Real *baryon_slab;
-      const Real *accel_slab;
-      std::size_t field_stride;
-      std::size_t accel_stride;
-      Real dx, dy, dz;
-      int dims0, dims1;
-      int s0, s1, s2;
-      int nx, ny, nz;
-      int total_cells;
-      int rank;
-      int has_baryon;
-      int has_accel;
-    };
-
     const int ref_nbf = first_local->NumberOfBaryonFields;
     int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1;
     int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1, CRNum = -1;
@@ -1136,12 +1177,18 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
           break;
         }
         const int r = gd->GridRank;
-        const int s0 = full_grid ? 0 : gd->GridStartIndex[0];
-        const int e0 = full_grid ? (gd->GridDimension[0] - 1) : gd->GridEndIndex[0];
-        const int s1 = (r > 1) ? (full_grid ? 0 : gd->GridStartIndex[1]) : 0;
-        const int e1 = (r > 1) ? (full_grid ? (gd->GridDimension[1] - 1) : gd->GridEndIndex[1]) : 0;
-        const int s2 = (r > 2) ? (full_grid ? 0 : gd->GridStartIndex[2]) : 0;
-        const int e2 = (r > 2) ? (full_grid ? (gd->GridDimension[2] - 1) : gd->GridEndIndex[2]) : 0;
+        const int act_s0 = gd->GridStartIndex[0];
+        const int act_e0 = gd->GridEndIndex[0];
+        const int act_s1 = (r > 1) ? gd->GridStartIndex[1] : 0;
+        const int act_e1 = (r > 1) ? gd->GridEndIndex[1] : 0;
+        const int act_s2 = (r > 2) ? gd->GridStartIndex[2] : 0;
+        const int act_e2 = (r > 2) ? gd->GridEndIndex[2] : 0;
+        const int s0 = full_grid ? 0 : act_s0;
+        const int e0 = full_grid ? (gd->GridDimension[0] - 1) : act_e0;
+        const int s1 = (r > 1) ? (full_grid ? 0 : act_s1) : 0;
+        const int e1 = (r > 1) ? (full_grid ? (gd->GridDimension[1] - 1) : act_e1) : 0;
+        const int s2 = (r > 2) ? (full_grid ? 0 : act_s2) : 0;
+        const int e2 = (r > 2) ? (full_grid ? (gd->GridDimension[2] - 1) : act_e2) : 0;
         const int nx = e0 - s0 + 1;
         const int ny = e1 - s1 + 1;
         const int nz = e2 - s2 + 1;
@@ -1173,6 +1220,12 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         d.nx = nx;
         d.ny = ny;
         d.nz = nz;
+        d.act_s0 = act_s0;
+        d.act_e0 = act_e0;
+        d.act_s1 = act_s1;
+        d.act_e1 = act_e1;
+        d.act_s2 = act_s2;
+        d.act_e2 = act_e2;
         d.total_cells = ntot;
         d.rank = r;
         d.has_baryon = (has_bar && d.baryon_slab != nullptr && d.field_stride > 0) ? 1 : 0;
@@ -1229,7 +1282,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                   if (dta_half < local_dt)
                     local_dt = dta_half;
                 }
-                if (check_rpres && gd.has_baryon && !full_grid) {
+                if (check_rpres && gd.has_baryon &&
+                    gd.in_active(gd.s0 + li, gd.s1 + lj, gd.s2 + lk)) {
                   const Real dtr_half =
                       eval_accel_cfl_half_dt(gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx,
                                              gd.dy, gd.dz, rp0, rp1, rp2, tiny_v);
@@ -1337,54 +1391,22 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
               if (dtc < local_dt)
                 local_dt = dtc;
             }
+            const Real dx_r = static_cast<Real>(dx);
+            const Real dy_r = static_cast<Real>(dy);
+            const Real dz_r = static_cast<Real>(dz);
             if (check_accel && pd.accel_slab != nullptr && pd.accel_stride > 0) {
-              Real dta =
-                  enzo::sqrt(static_cast<Real>(dx) / (enzo::abs(pd.accel_slab[cell]) + tiny_v));
-              if (pd.rank > 1) {
-                const Real dty = enzo::sqrt(
-                    static_cast<Real>(dy) /
-                    (enzo::abs(pd.accel_slab[static_cast<std::size_t>(pd.accel_stride) + cell]) +
-                     tiny_v));
-                if (dty < dta)
-                  dta = dty;
-              }
-              if (pd.rank > 2) {
-                const Real dtz = enzo::sqrt(
-                    static_cast<Real>(dz) /
-                    (enzo::abs(
-                         pd.accel_slab[static_cast<std::size_t>(2) * pd.accel_stride + cell]) +
-                     tiny_v));
-                if (dtz < dta)
-                  dta = dtz;
-              }
-              const Real dta_half = Real(0.5) * dta;
+              const Real dta_half =
+                  eval_accel_cfl_half_dt(pd.accel_slab, static_cast<std::size_t>(pd.accel_stride),
+                                         cell, pd.rank, dx_r, dy_r, dz_r, 0, 1, 2, tiny_v);
               if (dta_half < local_dt)
                 local_dt = dta_half;
             }
             if (check_rpres && pd.num_fields > 0 && pd.baryon_slab != nullptr &&
                 pd.field_stride > 0 && i >= pd.start[0] && i <= pd.end[0] && j >= pd.start[1] &&
                 j <= pd.end[1] && k >= pd.start[2] && k <= pd.end[2]) {
-              const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
-              Real dtr = enzo::sqrt(
-                  static_cast<Real>(dx) /
-                  (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) + tiny_v));
-              if (pd.rank > 1 && rp1 >= 0) {
-                const Real dty = enzo::sqrt(
-                    static_cast<Real>(dy) /
-                    (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
-                     tiny_v));
-                if (dty < dtr)
-                  dtr = dty;
-              }
-              if (pd.rank > 2 && rp2 >= 0) {
-                const Real dtz = enzo::sqrt(
-                    static_cast<Real>(dz) /
-                    (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp2) * fs + cell]) +
-                     tiny_v));
-                if (dtz < dtr)
-                  dtr = dtz;
-              }
-              const Real dtr_half = Real(0.5) * dtr;
+              const Real dtr_half =
+                  eval_accel_cfl_half_dt(pd.baryon_slab, static_cast<std::size_t>(pd.field_stride),
+                                         cell, pd.rank, dx_r, dy_r, dz_r, rp0, rp1, rp2, tiny_v);
               if (dtr_half < local_dt)
                 local_dt = dtr_half;
             }

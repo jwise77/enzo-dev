@@ -349,6 +349,41 @@ inline void store_riemann_ws(Real *ws, std::size_t total_cells, std::size_t idx,
   ws[kWsColWr * total_cells + idx] = r.col_wr;
 }
 
+struct PpmColourWaveCfl {
+  Real w_arg;
+  bool use_cs;
+};
+
+inline Real ppm_colour_sound_speed(Real p, Real d, const PpmSweepParams &sp) noexcept {
+  return (sp.pressure_free == 1) ? sp.tiny_val : enzo::sqrt(sp.gamma * p / d);
+}
+
+inline PpmColourWaveCfl ppm_colour_wave_cfl_with_cs(bool is_left, Real u, Real cs, Real dt,
+                                                    Real dx2i) noexcept {
+  const bool use_cs = is_left ? (u <= Real(0.0)) : (u >= Real(0.0));
+  if (use_cs) {
+    const Real dt_wave = is_left ? (dt * (u + cs)) : (-dt * (u - cs));
+    return PpmColourWaveCfl{enzo::max(Real(0.0), dt_wave) * dx2i, true};
+  }
+  return PpmColourWaveCfl{dt * u * dx2i, false};
+}
+
+inline PpmColourWaveCfl ppm_colour_wave_cfl_cell(bool is_left, Real u, const Real *bslab,
+                                                 std::size_t fstride, int dens_f,
+                                                 const Real *pres_g, std::size_t cell, Real dt,
+                                                 Real dx2i, const PpmSweepParams &sp) noexcept {
+  const bool use_cs = is_left ? (u <= Real(0.0)) : (u >= Real(0.0));
+  if (!use_cs) {
+    return PpmColourWaveCfl{dt * u * dx2i, false};
+  }
+  const Real cs =
+      (sp.pressure_free == 1)
+          ? sp.tiny_val
+          : ppm_colour_sound_speed(pres_g[cell], load_field_safe(bslab, fstride, dens_f, cell), sp);
+  const Real dt_wave = is_left ? (dt * (u + cs)) : (-dt * (u - cs));
+  return PpmColourWaveCfl{enzo::max(Real(0.0), dt_wave) * dx2i, true};
+}
+
 struct PpmSubBox {
   int lo[3];
   int sz[3];
@@ -1093,21 +1128,16 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
 #pragma omp simd
 #endif
       for (int i = is - 1; i <= ie + 1; ++i) {
-        cs_a[i] = enzo::sqrt(sp.gamma * p_a[i] / d_a[i]);
+        cs_a[i] = ppm_colour_sound_speed(p_a[i], d_a[i], sp);
       }
     }
 #ifdef _OPENMP
 #pragma omp simd
 #endif
     for (int i = is; i <= ie + 1; ++i) {
-      const Real cs_m = cs_a[i - 1];
-      const Real cs_p = cs_a[i];
-      cfl_l_a[i] = (u_a[i - 1] <= Real(0.0))
-                       ? (enzo::max(Real(0.0), sp.dt * (u_a[i - 1] + cs_m)) * dx2i_a[i - 1])
-                       : (sp.dt * u_a[i - 1] * dx2i_a[i - 1]);
-      cfl_r_a[i] = (u_a[i] >= Real(0.0))
-                       ? (enzo::max(Real(0.0), -sp.dt * (u_a[i] - cs_p)) * dx2i_a[i])
-                       : (sp.dt * u_a[i] * dx2i_a[i]);
+      cfl_l_a[i] =
+          ppm_colour_wave_cfl_with_cs(true, u_a[i - 1], cs_a[i - 1], sp.dt, dx2i_a[i - 1]).w_arg;
+      cfl_r_a[i] = ppm_colour_wave_cfl_with_cs(false, u_a[i], cs_a[i], sp.dt, dx2i_a[i]).w_arg;
     }
   }
   const Real *__restrict__ u_c_a = sc.u;
@@ -1124,7 +1154,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   for (int c = 0; c < gd.ncolors; ++c) {
     const int cf = colnum_all[gd.color_offset + c];
     Real *c_ptr = bslab + static_cast<std::size_t>(cf) * fstride + base_cell;
-    const Real *__restrict__ col_in = nullptr;
+    const Real *col_in = nullptr;
     if (stride_dir == 1) {
       col_in = c_ptr;
     } else {
@@ -1155,7 +1185,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       colf_c[i] = col_wl_c[i] * colls_v + col_wr_c[i] * colrs_v;
     }
     if (stride_dir == 1) {
-      Real *__restrict__ c_dst = c_ptr;
+      Real *c_dst = c_ptr;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
@@ -2729,12 +2759,11 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
             (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
       }
       if (run_fb_stage) {
+        meta_pack.zero_in(sl_fb);
+        meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
         enzo::batch::for_each_tile_offsets_batch<128>(
             tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
             [=](std::int32_t g, std::int32_t elem) noexcept {
-              if (g == 0 && elem == 0) {
-                d_fb_flag_base[0] = 0;
-              }
               const PpmGridDesc &gd = d_descs[g];
               const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
               int ix, iy, iz;
@@ -2835,28 +2864,15 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
                     const std::size_t q_idx = need_l ? (idx - s_dir) : idx;
                     const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
                     const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
-                    const bool use_cs = need_l ? (u_q <= Real(0.0)) : (u_q >= Real(0.0));
-                    Real w_arg;
-                    if (use_cs) {
-                      Real cs_q;
-                      if (bsp.pressure_free == 1) {
-                        cs_q = bsp.tiny_val;
-                      } else {
-                        const Real d_q =
-                            load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, q_cell);
-                        cs_q = enzo::sqrt(bsp.gamma * pres_g[q_cell] / d_q);
-                      }
-                      const Real wave = need_l ? (u_q + cs_q) : -(u_q - cs_q);
-                      w_arg = enzo::max(Real(0.0), gd.dt * wave) * dx2i;
-                    } else {
-                      w_arg = gd.dt * u_q * dx2i;
-                    }
+                    const PpmColourWaveCfl wc =
+                        ppm_colour_wave_cfl_cell(need_l, u_q, gd.baryon_slab, gd.baryon_stride,
+                                                 gd.fb.dens, pres_g, q_cell, gd.dt, dx2i, bsp);
                     const Real col_s = d_ws[(need_l ? kWsColSl : kWsColSr) * total_cells + idx];
                     const Real col_w = need_l ? col_wl : col_wr;
                     Real b_q = Real(0.0);
                     Real b_l = Real(0.0);
                     Real b_r = Real(0.0);
-                    ppm_upwind_char_weights(need_l, use_cs, w_arg, col_s, b_q, b_l, b_r);
+                    ppm_upwind_char_weights(need_l, wc.use_cs, wc.w_arg, col_s, b_q, b_l, b_r);
                     const Real fv_q =
                         (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + q_idx] : Real(0.0);
                     const std::size_t qm2 = q_cell - 2 * s_dir;
@@ -2882,32 +2898,16 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
                       const std::size_t idx_m1 = idx - s_dir;
                       const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
                       const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
-                      Real wl_arg;
-                      if (u_m <= Real(0.0)) {
-                        const Real cs_m =
-                            (bsp.pressure_free == 1)
-                                ? bsp.tiny_val
-                                : enzo::sqrt(bsp.gamma * pres_g[cm1] /
-                                             load_field_safe(gd.baryon_slab, gd.baryon_stride,
-                                                             gd.fb.dens, cm1));
-                        wl_arg = enzo::max(Real(0.0), gd.dt * (u_m + cs_m)) * dx2i;
-                      } else {
-                        wl_arg = gd.dt * u_m * dx2i;
-                      }
+                      const PpmColourWaveCfl wcl =
+                          ppm_colour_wave_cfl_cell(true, u_m, gd.baryon_slab, gd.baryon_stride,
+                                                   gd.fb.dens, pres_g, cm1, gd.dt, dx2i, bsp);
+                      const Real wl_arg = wcl.w_arg;
                       const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
-                      const bool right_pos = (u_p >= Real(0.0));
-                      Real wr_arg;
-                      if (right_pos) {
-                        const Real cs_p =
-                            (bsp.pressure_free == 1)
-                                ? bsp.tiny_val
-                                : enzo::sqrt(bsp.gamma * pres_g[cell] /
-                                             load_field_safe(gd.baryon_slab, gd.baryon_stride,
-                                                             gd.fb.dens, cell));
-                        wr_arg = enzo::max(Real(0.0), -gd.dt * (u_p - cs_p)) * dx2i;
-                      } else {
-                        wr_arg = gd.dt * u_p * dx2i;
-                      }
+                      const PpmColourWaveCfl wcr =
+                          ppm_colour_wave_cfl_cell(false, u_p, gd.baryon_slab, gd.baryon_stride,
+                                                   gd.fb.dens, pres_g, cell, gd.dt, dx2i, bsp);
+                      const bool right_pos = wcr.use_cs;
+                      const Real wr_arg = wcr.w_arg;
                       const Real col_sl = d_ws[kWsColSl * total_cells + idx];
                       const Real col_sr = d_ws[kWsColSr * total_cells + idx];
                       const Real fv_m = (bsp.ppm_flattening != 0)
@@ -3003,19 +3003,10 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
             if (need_l) {
               const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
               const Real dx2i_m = kHalf / (is_unif ? dx_s[0] : dx_s[i_s - 1]);
-              if (u_m <= Real(0.0)) {
-                Real cs_m;
-                if (bsp.pressure_free == 1) {
-                  cs_m = bsp.tiny_val;
-                } else {
-                  const Real d_m =
-                      load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cm1);
-                  cs_m = enzo::sqrt(bsp.gamma * pres_g[cm1] / d_m);
-                }
-                wl_arg = enzo::max(Real(0.0), gd.dt * (u_m + cs_m)) * dx2i_m;
-              } else {
-                wl_arg = gd.dt * u_m * dx2i_m;
-              }
+              const PpmColourWaveCfl wcl =
+                  ppm_colour_wave_cfl_cell(true, u_m, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                           pres_g, cm1, gd.dt, dx2i_m, bsp);
+              wl_arg = wcl.w_arg;
               col_sl = d_ws[kWsColSl * total_cells + idx];
               fv_m = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
               if (!is_unif) {
@@ -3038,20 +3029,11 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
             if (need_r) {
               const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
               const Real dx2i_p = kHalf / (is_unif ? dx_s[0] : dx_s[i_s]);
-              right_pos = (u_p >= Real(0.0));
-              if (right_pos) {
-                Real cs_p;
-                if (bsp.pressure_free == 1) {
-                  cs_p = bsp.tiny_val;
-                } else {
-                  const Real d_p =
-                      load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cell);
-                  cs_p = enzo::sqrt(bsp.gamma * pres_g[cell] / d_p);
-                }
-                wr_arg = enzo::max(Real(0.0), -gd.dt * (u_p - cs_p)) * dx2i_p;
-              } else {
-                wr_arg = gd.dt * u_p * dx2i_p;
-              }
+              const PpmColourWaveCfl wcr =
+                  ppm_colour_wave_cfl_cell(false, u_p, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                           pres_g, cell, gd.dt, dx2i_p, bsp);
+              right_pos = wcr.use_cs;
+              wr_arg = wcr.w_arg;
               col_sr = d_ws[kWsColSr * total_cells + idx];
               fv_p = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
               if (!is_unif) {

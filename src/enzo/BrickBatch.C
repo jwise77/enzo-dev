@@ -340,21 +340,37 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
   int dim_box[3] = {1, 1, 1};
   int src_dims[3] = {1, 1, 1};
   int dst_dims[3] = {1, 1, 1};
+  int dst_lo[3] = {0, 0, 0};
+  int dst_hi[3] = {0, 0, 0};
+  int src_in_dst_lo[3] = {0, 0, 0};
+  int src_in_dst_hi[3] = {0, 0, 0};
 
   for (int dim = 0; dim < rank; ++dim) {
     dst_dims[dim] = dst->GetGridDimension(dim);
     src_dims[dim] = src->GetGridDimension(dim);
     if (dst_dims[dim] > 1) {
-      const FLOAT left = enzo::max(grid_left[dim], src->GetGridLeftEdge(dim));
-      const FLOAT right = enzo::min(grid_right[dim], src->GetGridRightEdge(dim));
       const FLOAT dx = dst->GetCellWidth(dim, 0);
-      const int s0 = lo_idx[dim] + enzo::nint((left - grid_left[dim]) / dx);
-      const int e0 = lo_idx[dim] + enzo::nint((right - grid_left[dim]) / dx) - 1;
-      if (e0 - s0 < 0) {
-        return false;
-      }
-      start[dim] = s0;
-      dim_box[dim] = e0 - s0 + 1;
+      dst_lo[dim] = lo_idx[dim];
+      dst_hi[dim] = hi_idx[dim];
+      src_in_dst_lo[dim] =
+          lo_idx[dim] + enzo::nint((src->GetGridLeftEdge(dim) - grid_left[dim]) / dx);
+      src_in_dst_hi[dim] =
+          lo_idx[dim] + enzo::nint((src->GetGridRightEdge(dim) - grid_left[dim]) / dx) - 1;
+    }
+  }
+
+  int ov_lo[3] = {0, 0, 0};
+  int ov_hi[3] = {0, 0, 0};
+  if (!enzo::geo::intersect_boxes_3d(dst_lo, dst_hi, src_in_dst_lo, src_in_dst_hi, ov_lo, ov_hi)) {
+    return false;
+  }
+
+  for (int dim = 0; dim < rank; ++dim) {
+    if (dst_dims[dim] > 1) {
+      const FLOAT dx = dst->GetCellWidth(dim, 0);
+      const FLOAT left = enzo::max(grid_left[dim], src->GetGridLeftEdge(dim));
+      start[dim] = ov_lo[dim];
+      dim_box[dim] = ov_hi[dim] - ov_lo[dim] + 1;
       start_other[dim] = enzo::nint((left - src->GetCellLeftEdge(dim, 0)) / dx);
     }
   }
@@ -761,26 +777,18 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 
   const int nranks = std::max(1, NumberOfProcessors);
   // Fast single-rank GPU path: skip std::unordered_set hashing (50K+ insertions/call)
-  // and MPI staging, ensure each local grid on device once, and discover sibling overlap
-  // blocks in parallel across OpenMP threads.
+  // and MPI staging, snapshot RT dirty flags before the parallel region, discover sibling
+  // overlap blocks in parallel into reentrant local storage, and request kReadWrite only on
+  // modified destination grids while pure-source sibling grids request kReadOnly.
   if (nranks == 1 && on_dev) {
-    const int ngrids = EndGrid - StartGrid;
-    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-      grid *g = Grids[g1]->GridData;
-      if (accel_mode && g->GetAccelerationFieldHost(0) == NULL) {
-        g->AllocateAccelSlab(g->GetGridSize(), true);
-      }
-      g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
-    }
-
+    const int ngrids = std::max(0, EndGrid - StartGrid);
     const int nthr = (ngrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;
-    static std::vector<std::vector<HaloCopyBlock>> thr_blocks;
-    if (static_cast<int>(thr_blocks.size()) < nthr) {
-      thr_blocks.resize(static_cast<std::size_t>(nthr));
-    }
-    for (int t = 0; t < nthr; ++t) {
-      thr_blocks[static_cast<std::size_t>(t)].clear();
-    }
+    std::vector<std::vector<PendingLocal>> thr_pending(static_cast<std::size_t>(nthr));
+    std::vector<std::uint8_t> dst_has_write(static_cast<std::size_t>(ngrids), 0);
+#ifdef TRANSFER
+    std::vector<std::uint8_t> dst_mark_rt(static_cast<std::size_t>(ngrids), 0);
+    std::vector<std::uint8_t> dst_mark_kdiss(static_cast<std::size_t>(ngrids), 0);
+#endif
 
 #ifdef _OPENMP
 #pragma omp parallel for if (nthr > 1) schedule(dynamic, 16) num_threads(nthr)
@@ -791,35 +799,26 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 #else
       const int tid = 0;
 #endif
-      auto &out_vec = thr_blocks[static_cast<std::size_t>(tid)];
+      auto &out_vec = thr_pending[static_cast<std::size_t>(tid)];
+      const std::size_t didx = static_cast<std::size_t>(g1 - StartGrid);
       grid *dst = Grids[g1]->GridData;
-      Real *dst_slab = get_slab(dst);
-      if (dst_slab == nullptr) {
-        continue;
-      }
-      const int dst_stride = get_stride(dst);
       const int nsib = SiblingList[g1].NumberOfSiblings;
+      bool wrote_any = false;
 #ifdef TRANSFER
       bool mark_rt = false;
       bool mark_kdiss = false;
 #endif
       for (int g2 = 0; g2 < nsib; ++g2) {
         grid *src = SiblingList[g1].GridList[g2];
-        Real *src_slab = get_slab(src);
-        if (src_slab == nullptr) {
-          continue;
-        }
-        const int src_stride = get_stride(src);
         enumerate_periodic_overlaps(dst, src, MetaData->LeftFaceBoundaryCondition,
                                     MetaData->RightFaceBoundaryCondition, target,
                                     [&](HaloCopyBlock &blk) {
-                                      blk.src_slab = src_slab;
-                                      blk.dst_slab = dst_slab;
-                                      blk.src_stride = src_stride;
-                                      blk.dst_stride = dst_stride;
-                                      out_vec.push_back(blk);
+                                      out_vec.push_back({dst, src, blk});
+                                      wrote_any = true;
 #ifdef TRANSFER
                                       if (!accel_mode) {
+                                        // All Mark*Dirty() mutations are deferred until after this
+                                        // parallel region, so reading src flags here is race-free.
                                         if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
                                           mark_rt = true;
                                         }
@@ -830,24 +829,57 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 #endif
                                     });
       }
+      if (wrote_any) {
+        dst_has_write[didx] = 1;
+      }
 #ifdef TRANSFER
       if (mark_rt) {
-        dst->MarkRTFieldsDirty();
+        dst_mark_rt[didx] = 1;
       }
       if (mark_kdiss) {
-        dst->MarkKdissH2IDirty();
+        dst_mark_kdiss[didx] = 1;
       }
 #endif
     }
 
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      const std::size_t didx = static_cast<std::size_t>(g1 - StartGrid);
+      grid *dst = Grids[g1]->GridData;
+#ifdef TRANSFER
+      if (dst_mark_rt[didx] != 0) {
+        dst->MarkRTFieldsDirty();
+      }
+      if (dst_mark_kdiss[didx] != 0) {
+        dst->MarkKdissH2IDirty();
+      }
+#endif
+      if (dst_has_write[didx] != 0) {
+        if (accel_mode && dst->GetAccelerationFieldHost(0) == NULL) {
+          dst->AllocateAccelSlab(dst->GetGridSize(), true);
+        }
+        dst->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
+      }
+    }
+
     std::size_t tot_blk = 0;
     for (int t = 0; t < nthr; ++t) {
-      tot_blk += thr_blocks[static_cast<std::size_t>(t)].size();
+      tot_blk += thr_pending[static_cast<std::size_t>(t)].size();
     }
     st->local_blocks.reserve(tot_blk);
     for (int t = 0; t < nthr; ++t) {
-      const auto &tb = thr_blocks[static_cast<std::size_t>(t)];
-      st->local_blocks.insert(st->local_blocks.end(), tb.begin(), tb.end());
+      for (auto &pl : thr_pending[static_cast<std::size_t>(t)]) {
+        if (get_slab(pl.src) == nullptr ||
+            !pl.src->GetDeviceState().is_device_valid(st->xfer_grp)) {
+          pl.src->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
+        }
+        pl.blk.src_slab = get_slab(pl.src);
+        pl.blk.dst_slab = get_slab(pl.dst);
+        pl.blk.src_stride = get_stride(pl.src);
+        pl.blk.dst_stride = get_stride(pl.dst);
+        if (pl.blk.src_slab != nullptr && pl.blk.dst_slab != nullptr) {
+          st->local_blocks.push_back(pl.blk);
+        }
+      }
     }
     if (!st->local_blocks.empty()) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)

@@ -27,7 +27,6 @@
 #include <math.h>
 #include <assert.h>
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <string>
@@ -141,7 +140,7 @@ bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noex
 
 // Strict-aliasing-safe, alignment-safe bit-exact all-zero scan (handles FP32 Real
 // buffers whose byte offset or length is only 4-byte aligned).
-[[maybe_unused]] bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
+bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
   const auto *raw = static_cast<const std::uint8_t *>(buf);
   const std::size_t n_u64 = nbytes / sizeof(std::uint64_t);
   std::uint64_t word = 0;
@@ -159,9 +158,8 @@ bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noex
   return true;
 }
 
-[[maybe_unused]] bool try_query_contiguous_dset(hid_t group_id, const char *dset_name,
-                                                hid_t mem_type, std::size_t expected_bytes,
-                                                std::uint64_t &offset_out) noexcept {
+bool try_query_contiguous_dset(hid_t group_id, const char *dset_name, hid_t mem_type,
+                               std::size_t expected_bytes, std::uint64_t &offset_out) noexcept {
   const hid_t dset_id = H5Dopen(group_id, dset_name);
   if (dset_id < 0) {
     return false;
@@ -293,8 +291,7 @@ int FlushDeferredGroupReads() {
         }
         if (buffer_all_zero_bytes(t_buf.data(), r.active_bytes)) {
           if (r.zero_mask_ptr != nullptr && r.field < 64) {
-            std::atomic_ref<std::uint64_t>(*r.zero_mask_ptr)
-                .fetch_or(std::uint64_t(1) << r.field, std::memory_order_relaxed);
+            __atomic_fetch_or(r.zero_mask_ptr, std::uint64_t(1) << r.field, __ATOMIC_RELAXED);
           }
           continue;
         }
@@ -567,8 +564,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
 
     /* Read in the number of active particles from the next line.  If fscanf returns 1, we have a dataset
-       from after the active particles were added and thus we have a couple of extra lines of text that 
-       need to be read (but which are not currently used).  If fscanf does not return 1 this particular line 
+       from after the active particles were added and thus we have a couple of extra lines of text that
+       need to be read (but which are not currently used).  If fscanf does not return 1 this particular line
        doesn't have any active particle information in it, and thus we have to manually set NumberOfActiveParticles
        to zero. */
     if (enzo::fscan_param_line(fptr, "NumberOfActiveParticles", NumberOfActiveParticles) == 1) {

@@ -89,11 +89,11 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion) {
     Real kx, ky, kz, ksqr, value;
     for (k = 0; k < GreensRegion->RegionDim[2]; k++) {
       kk = k + GreensRegion->StartIndex[2];
-      kk = (kk > DomainDim[2] / 2 + 1) ? kk - DomainDim[2] : kk;
+      kk = (kk > DomainDim[2] / 2) ? kk - DomainDim[2] : kk;
       kz = kk * twopi / DomainSize[2];
       for (j = 0; j < GreensRegion->RegionDim[1]; j++) {
         jj = j + GreensRegion->StartIndex[1];
-        jj = (jj > DomainDim[1] / 2 + 1) ? jj - DomainDim[1] : jj;
+        jj = (jj > DomainDim[1] / 2) ? jj - DomainDim[1] : jj;
         ky = jj * twopi / DomainSize[1];
         for (i = 0; i < GreensRegion->RegionDim[0]; i++, n++) {
           ii = i + GreensRegion->StartIndex[0] / 2;

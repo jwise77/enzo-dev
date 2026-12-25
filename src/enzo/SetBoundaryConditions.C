@@ -8,9 +8,9 @@
 /  date:       February, 2008
 /
 /  PURPOSE:
-/======================================================================= 
+/=======================================================================
 /  This routine sets all the boundary conditions for Grids by either
-/   interpolating from their parents or copying from sibling grids. 
+/   interpolating from their parents or copying from sibling grids.
 /
 /   This is part of a collection of routines called by EvolveLevel.
 /   These have been optimized for enhanced message passing
@@ -97,136 +97,136 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
       LCAPERF_START("SetBC_Parent");
 
       const bool used_coalesced_parent_host =
-          (level > 0) && enzo::amr::ExchangeAndInterpolateParentBoundariesHost(
-                             Grids, NumberOfGrids, level, target);
+          (level > 0) && enzo::amr::ExchangeAndInterpolateParentBoundariesHost(Grids, NumberOfGrids,
+                                                                               level, target);
 
       if (!used_coalesced_parent_host) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         CommunicationReceiveIndex = 0;
 
-      if (level == 0) {
-        if (!accel_mode && Exterior != nullptr) {
-          bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
-                                    ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
+        if (level == 0) {
+          if (!accel_mode && Exterior != nullptr) {
+            bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
+                                      ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
 #ifdef OOC_BOUNDARY
-          safe_parallel_ext = false;
+            safe_parallel_ext = false;
 #endif
-          if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
-            enzo_omp::ParallelExceptionGuard exc_guard;
+            if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
+              enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
 #endif
-            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-              exc_guard.run([&]() -> int {
-                return Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
-              });
+              for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+                exc_guard.run([&]() -> int {
+                  return Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+                });
+              }
+              if (exc_guard.check_or_rethrow() == FAIL) {
+                return FAIL;
+              }
+            } else {
+              for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+                CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+                Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+              }
             }
-            if (exc_guard.check_or_rethrow() == FAIL) {
-              return FAIL;
-            }
-          } else {
-            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          }
+        } else if (NumberOfProcessors > 1) {
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+            const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (child_proc == MyProcessorNumber && parent_proc != MyProcessorNumber) {
               CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-              Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+              Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                  Grids[grid1]->ParentGrid->GridData, target);
             }
           }
         }
-      } else if (NumberOfProcessors > 1) {
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
-          const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
-          if (child_proc == MyProcessorNumber && parent_proc != MyProcessorNumber) {
-            CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
-                Grids[grid1]->ParentGrid->GridData, target);
-          }
-        }
-      }
 
-      /* -------------- SECOND PASS ----------------- */
-      /* Now we generate all the sends, and do all the computation
+        /* -------------- SECOND PASS ----------------- */
+        /* Now we generate all the sends, and do all the computation
          for grids which are on the same processor as well. */
 
-      CommunicationDirection = COMMUNICATION_SEND;
-      if (level > 0) {
-        std::vector<int> local_parent_grids;
-        local_parent_grids.reserve(NumberOfGrids);
-        double tot_w = 0.0;
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
-          const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
-          if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
-            local_parent_grids.push_back(grid1);
-            tot_w += static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
-          } else if (child_proc == MyProcessorNumber || parent_proc == MyProcessorNumber) {
-            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
-                Grids[grid1]->ParentGrid->GridData, target);
-          }
-        }
-        const int nlocal = static_cast<int>(local_parent_grids.size());
-        if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-          if (nlocal > 0) {
-            if (grid::InterpolateBoundaryFromParentBatch(Grids, local_parent_grids.data(), nlocal,
-                                                         target) == FAIL) {
-              ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch.");
+        CommunicationDirection = COMMUNICATION_SEND;
+        if (level > 0) {
+          std::vector<int> local_parent_grids;
+          local_parent_grids.reserve(NumberOfGrids);
+          double tot_w = 0.0;
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+            const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
+              local_parent_grids.push_back(grid1);
+              tot_w += static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
+            } else if (child_proc == MyProcessorNumber || parent_proc == MyProcessorNumber) {
+              Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                  Grids[grid1]->ParentGrid->GridData, target);
             }
           }
-        } else {
-          if (nlocal > 1) {
-            std::sort(local_parent_grids.begin(), local_parent_grids.end(), [&](int a, int b) {
-              return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
-            });
-          }
-          const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
-          std::vector<int> heavy_sbc;
-          std::vector<int> light_sbc;
-          heavy_sbc.reserve(nlocal);
-          light_sbc.reserve(nlocal);
-          const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_w * 0.45) : 1.0e30;
-          for (int idx = 0; idx < nlocal; idx++) {
-            const int g1 = local_parent_grids[idx];
-            const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-            if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
-              heavy_sbc.push_back(g1);
-            } else {
-              light_sbc.push_back(g1);
+          const int nlocal = static_cast<int>(local_parent_grids.size());
+          if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+            if (nlocal > 0) {
+              if (grid::InterpolateBoundaryFromParentBatch(Grids, local_parent_grids.data(), nlocal,
+                                                           target) == FAIL) {
+                ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch.");
+              }
             }
-          }
-          if (!heavy_sbc.empty()) {
-            enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
-            for (int g1 : heavy_sbc)
+          } else {
+            if (nlocal > 1) {
+              std::sort(local_parent_grids.begin(), local_parent_grids.end(), [&](int a, int b) {
+                return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
+              });
+            }
+            const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
+            std::vector<int> heavy_sbc;
+            std::vector<int> light_sbc;
+            heavy_sbc.reserve(nlocal);
+            light_sbc.reserve(nlocal);
+            const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_w * 0.45) : 1.0e30;
+            for (int idx = 0; idx < nlocal; idx++) {
+              const int g1 = local_parent_grids[idx];
+              const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+              if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
+                heavy_sbc.push_back(g1);
+              } else {
+                light_sbc.push_back(g1);
+              }
+            }
+            if (!heavy_sbc.empty()) {
+              enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
+              for (int g1 : heavy_sbc)
+                Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                                   target);
+            }
+            const int nlight_sbc = static_cast<int>(light_sbc.size());
+            if (nlight_sbc == 1) {
+              enzo_omp::ScopedNestedGuard single_sbc_guard(1, sbc_max_t);
+              const int g1 = light_sbc[0];
               Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
                                                                  target);
-          }
-          const int nlight_sbc = static_cast<int>(light_sbc.size());
-          if (nlight_sbc == 1) {
-            enzo_omp::ScopedNestedGuard single_sbc_guard(1, sbc_max_t);
-            const int g1 = light_sbc[0];
-            Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
-                                                               target);
-          } else if (nlight_sbc > 1) {
-            const int sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
-            enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
-            enzo_omp::ParallelExceptionGuard exc_guard;
+            } else if (nlight_sbc > 1) {
+              const int sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
+              enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
+              enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
 #endif
-            for (int idx = 0; idx < nlight_sbc; idx++) {
-              const int g1 = light_sbc[idx];
-              exc_guard.run([&]() -> int {
-                return Grids[g1]->GridData->InterpolateBoundaryFromParent(
-                    Grids[g1]->ParentGrid->GridData, target);
-              });
-            }
-            if (exc_guard.check_or_rethrow() == FAIL) {
-              return FAIL;
+              for (int idx = 0; idx < nlight_sbc; idx++) {
+                const int g1 = light_sbc[idx];
+                exc_guard.run([&]() -> int {
+                  return Grids[g1]->GridData->InterpolateBoundaryFromParent(
+                      Grids[g1]->ParentGrid->GridData, target);
+                });
+              }
+              if (exc_guard.check_or_rethrow() == FAIL) {
+                return FAIL;
+              }
             }
           }
         }
-      }
 
-      /* -------------- THIRD PASS ----------------- */
-      /* In this final step, we get the messages as they come in and
+        /* -------------- THIRD PASS ----------------- */
+        /* In this final step, we get the messages as they come in and
          then match them to the methods which generate the receive
          handle. */
 

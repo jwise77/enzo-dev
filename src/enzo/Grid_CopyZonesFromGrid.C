@@ -223,9 +223,9 @@ struct CopyZoneBoxDesc {
 
 }  // namespace
 
-int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs, int local_count,
-                                                [[maybe_unused]] const LocalCopyPair *remote_pairs,
-                                                [[maybe_unused]] int remote_count) {
+int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local_count,
+                                     [[maybe_unused]] const LocalCopyPair *remote_pairs,
+                                     [[maybe_unused]] int remote_count) {
 #ifdef USE_MPI
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
@@ -234,6 +234,10 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
       return false;
     }
     FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
+    int dst_lo[3] = {0, 0, 0};
+    int dst_hi[3] = {0, 0, 0};
+    int src_in_dst_lo[3] = {0, 0, 0};
+    int src_in_dst_hi[3] = {0, 0, 0};
     for (int dim = 0; dim < dst->GridRank; ++dim) {
       GridLeft[dim] = dst->CellLeftEdge[dim][0];
       GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
@@ -241,6 +245,18 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
       if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
         return false;
       }
+      if (dst->GridDimension[dim] > 1) {
+        const FLOAT dx = dst->CellWidth[dim][0];
+        dst_hi[dim] = dst->GridDimension[dim] - 1;
+        src_in_dst_lo[dim] = enzo::nint((src->GridLeftEdge[dim] - GridLeft[dim]) / dx);
+        src_in_dst_hi[dim] = enzo::nint((src->GridRightEdge[dim] - GridLeft[dim]) / dx) - 1;
+      }
+    }
+    int ov_lo[3] = {0, 0, 0};
+    int ov_hi[3] = {0, 0, 0};
+    if (!enzo::geo::intersect_boxes_3d(dst_lo, dst_hi, src_in_dst_lo, src_in_dst_hi, ov_lo,
+                                       ov_hi)) {
+      return false;
     }
     for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
       Start[dim] = 0;
@@ -250,13 +266,8 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     for (int dim = 0; dim < dst->GridRank; ++dim) {
       if (dst->GridDimension[dim] > 1) {
         const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
-        const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
-        Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
-        const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
-        if (End - Start[dim] < 0) {
-          return false;
-        }
-        Dim[dim] = End - Start[dim] + 1;
+        Start[dim] = ov_lo[dim];
+        Dim[dim] = ov_hi[dim] - ov_lo[dim] + 1;
         StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
       }
     }
@@ -631,6 +642,12 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
   }
 
 #ifdef USE_MPI
+  if (remote_count <= 0 || remote_pairs == NULL || NumberOfProcessors <= 1) {
+    if (local_count > 0 && local_pairs != NULL) {
+      return CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
+    }
+    return SUCCESS;
+  }
 
   std::map<int, std::vector<RawXrankCopy>> send_by_peer;
   std::map<int, std::vector<RawXrankCopy>> recv_by_peer;
@@ -1093,7 +1110,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
     if (GridDimension[dim] > 1) {
       //printf("Dim %" ISYM "", dim);
       /* Compute left and right positions in problem space.
-	 note: include buffer zones of this grid but not the other grid. */
+   note: include buffer zones of this grid but not the other grid. */
 
       Left[dim] = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
       Right[dim] = enzo::min(GridRight[dim], OtherGrid->GridRightEdge[dim]);

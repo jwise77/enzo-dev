@@ -11,7 +11,7 @@
 /  PURPOSE:
 /    This is the global data, which should be held to a minimum.  Any changes
 /    in this file require changes in: WriteGlobalData,
-/    ReadGlobalData and InitializeNew.  
+/    ReadGlobalData and InitializeNew.
 /    This file is dual-purposed:
 /        1) read with    DEFINE_STORAGE defined for the (single) definition
 /        2) read without DEFINE_STORAGE defined for external linkage
@@ -49,7 +49,7 @@ EXTERN int LoadBalancingMinLevel;
 EXTERN int LoadBalancingMaxLevel;
 EXTERN int HybridParallelRootGridSplit;
 
-/* FileDirectedOutput checks for file existence: 
+/* FileDirectedOutput checks for file existence:
    stopNow (writes, stops),   outputNow, subgridcycleCount */
 EXTERN int FileDirectedOutput;
 
@@ -84,20 +84,20 @@ EXTERN int debug2;
 EXTERN int extract;
 
 /* Problem: 00 = None                    01 = ShockTube
-            02 = WavePool                03 = ShockPool  
-	    04 = Double-Mach reflection  05 = ShockInABox
-	    06 = Implosion               07 = SedovBlast
-	    08 = KelvinHelmholtz instability
-	    20 = 1D Zeldovich Pancake    21 = 1D pressureless collapse
-	    22 = Adiabatic expansion     23 = TestGravity
+            02 = WavePool                03 = ShockPool
+      04 = Double-Mach reflection  05 = ShockInABox
+      06 = Implosion               07 = SedovBlast
+      08 = KelvinHelmholtz instability
+      20 = 1D Zeldovich Pancake    21 = 1D pressureless collapse
+      22 = Adiabatic expansion     23 = TestGravity
             24 = Spherical infall        25 = TestGravitySphere
-	    26 = GravityEquilibriumTest  27 = CollapseTest
-	    28 = TestGravityMotion
-	    30 = Cosmology simulation
-	    50 = ThermalInstability simulation
-	    51 = ThermalPancake test
-	    60 = TurbulenceSimulation
-	                                                                  */
+      26 = GravityEquilibriumTest  27 = CollapseTest
+      28 = TestGravityMotion
+      30 = Cosmology simulation
+      50 = ThermalInstability simulation
+      51 = ThermalPancake test
+      60 = TurbulenceSimulation
+                                                                    */
 EXTERN int CheckpointRestart;
 EXTERN int WriteGhostZones;
 EXTERN int ReadGhostZones;
@@ -151,17 +151,17 @@ EXTERN int FastSiblingLocatorEntireDomain;
 
 /* Cell Flagging method:  0 = None
                           1 = FlagCellsToBeRefinedBySlope
-			  2 = FlagCellsToBeRefinedByMass (baryon only)
-			  3 = FlagCellsToBeRefinedByShocks
-			  4 = FlagCellsToBeRefinedByMass (particles only)
-	     (disabled)	  5 = FlagCellsToBeRefinedByOverdensity (baryon only)
-			  6 = FlagCellsToBeRefinedByJeansLength
+        2 = FlagCellsToBeRefinedByMass (baryon only)
+        3 = FlagCellsToBeRefinedByShocks
+        4 = FlagCellsToBeRefinedByMass (particles only)
+       (disabled)   5 = FlagCellsToBeRefinedByOverdensity (baryon only)
+        6 = FlagCellsToBeRefinedByJeansLength
                           7 = FlagCellsToBeRefinedByCoolingTime
                           8 = FlagCellsToBeRefinedByMustRefineParticles
                           9 = FlagCellsToBeRefinedByShear
-			 11 = FlagCellsToBeRefinedByResistiveLength
+       11 = FlagCellsToBeRefinedByResistiveLength
                          12 = FlagCellsToBeRefinedByMustRefineRegion
-			 13 = FlagCellsToBeRefinedByMetallicity
+       13 = FlagCellsToBeRefinedByMetallicity
        15 = FlagCellsToBeRefinedBySecondDerivative
  */
 
@@ -222,6 +222,10 @@ EXTERN Real MinimumEfficiency;
 
 EXTERN int SubgridSizeAutoAdjust;
 EXTERN int OptimalSubgridsPerProcessor;
+EXTERN int OptimalStaticSubgridsPerProcessor;
+EXTERN int SubgridSizeAutoAdjustMinCells;
+EXTERN int SubgridSizeAutoAdjustMaxCells;
+EXTERN int SubgridSizeAutoAdjustCoresPerUnit;
 
 /* Restart-time Level-0 grid repartitioning via HDF5 hyperslab reads. */
 EXTERN int RepartitionRootGridsOnRestart;
@@ -361,7 +365,7 @@ EXTERN int ComputePotential;
 EXTERN int WritePotential;
 
 /* Parameter to control how particles in a subgrid are deposited in
-   the target grid.  Options are: 
+   the target grid.  Options are:
      CIC_DEPOSIT - cloud in cell using cloud size equal to target grid size
      CIC_DEPOSIT_SMALL - CIC using cloud size equal to source grid size
      NGP_DEPOSIT - nearest grid point */
@@ -489,8 +493,8 @@ EXTERN Real CosmologySimulationUniformCR;  // FIXME
 
 /* Shock Finding Method
  * 0: Off - default
- * 1: temperature unsplit 
- * 2: temperature split 
+ * 1: temperature unsplit
+ * 2: temperature split
  * 3: velocity unsplit
  * 4: velocity split
  */
@@ -499,9 +503,9 @@ EXTERN Real ShockTemperatureFloor;
 EXTERN int StorePreShockFields;
 EXTERN int FindShocksOnlyOnOutput;
 
-/* Type of radiation field. 
+/* Type of radiation field.
    0 - none,                    1 - Haardt & Madau alpha=-1.5
-   2 - H&M alpha = -1.8       
+   2 - H&M alpha = -1.8
    10 - homogenous internal radiation field (a la Renyue's work) */
 
 EXTERN int RadiationFieldType;
@@ -655,7 +659,7 @@ EXTERN int SlopeFlaggingFields[MAX_FLAGGING_METHODS];
 /* For CellFlaggingMethod = 2,
    The minimum refined mass for the ByMass refining scheme
    (Usually, user sets OverDensity and code sets MinimumMass but this can be
-    overridden by directely setting MinimumMass). 
+    overridden by directely setting MinimumMass).
    The LevelExponent is used to change the minimum mass with level,
    the formula is MinimumMassForRefinement*pow(RefineBy, level*LevelExponent)*/
 
@@ -686,7 +690,7 @@ EXTERN Real JeansRefinementColdTemperature;
 EXTERN int MustRefineParticlesRefineToLevel;
 
 /* For CellFlaggingMethod = 8,
-   The physical length (in pc) to which the must refine particles apply 
+   The physical length (in pc) to which the must refine particles apply
    The above parameter will be automatically adjusted to match this length */
 
 EXTERN int MustRefineParticlesRefineToLevelAutoAdjust;
@@ -703,35 +707,35 @@ EXTERN FLOAT MustRefineParticlesLeftEdge[MAX_DIMENSION];
 EXTERN FLOAT MustRefineParticlesRightEdge[MAX_DIMENSION];
 
 /* For CellFlaggingMethod = 8,
-   binary switch that allows must refine particles to be created by the 
+   binary switch that allows must refine particles to be created by the
    routines MustRefineParticlesFlagFromList or MustRefineParticlesFlagInRegion*/
 EXTERN int MustRefineParticlesCreateParticles;
 
-/* For CellFlaggingMethod = 9,   
-   The minimum shear (roughly, dv accross two zones) required for 
+/* For CellFlaggingMethod = 9,
+   The minimum shear (roughly, dv accross two zones) required for
    refinement.    */
 
 EXTERN Real MinimumShearForRefinement;
 
-/* For CellFlaggingMethod = 9,   
+/* For CellFlaggingMethod = 9,
    Whether to use the old method for calculating shear refinement.    */
 
 EXTERN int OldShearMethod;
 
 /* For CellFlaggingMethod = 11,
-   The number of cells by which the Resistive length abs(B)/abs(curl(B)) 
+   The number of cells by which the Resistive length abs(B)/abs(curl(B))
    should be resolved. */
 
 EXTERN Real RefineByResistiveLengthSafetyFactor;
 
-/* For CellFlaggingMethod = 14,   
+/* For CellFlaggingMethod = 14,
    Minimum mach number required for refinement.    */
 
 EXTERN Real ShockwaveRefinementMinMach;
 EXTERN Real ShockwaveRefinementMinVelocity;
 EXTERN int ShockwaveRefinementMaxLevel;
 
-/* For CellFlaggingMethod = 15,   
+/* For CellFlaggingMethod = 15,
    Minimum second derivative required for refinement.    */
 EXTERN Real MinimumSecondDerivativeForRefinement[MAX_FLAGGING_METHODS];
 EXTERN int SecondDerivativeFlaggingFields[MAX_FLAGGING_METHODS];
@@ -1042,7 +1046,7 @@ EXTERN int RadiativeTransferFLD;
 /* Implicit problem decision flag (only 0 through 3 work for now)
       0 => do not use any implicit solver
       1 => use the gFLDProblem module for single-group coupled FLD
-      2 => use the FSProb module for free-streaming FLD radiation 
+      2 => use the FSProb module for free-streaming FLD radiation
       3 => use the gFLDSplit module for single-group split FLD
       4 => use the MFProb, multi-frequency fully implicit module
       5 => use the MFSplit, multi-frequency split implicit module
@@ -1213,8 +1217,8 @@ EXTERN int TimingCycleSkip;  // Frequency of timing data dumps.
 /* For the galaxy simulation boundary method */
 EXTERN int GalaxySimulationRPSWind;
 /* GalaxySimulationRPSWind
- *   0 - OFF 
- *   1 - Simple Shock w/ angle and delay 
+ *   0 - OFF
+ *   1 - Simple Shock w/ angle and delay
  *   2 - Lookup table of density and velocity
  */
 EXTERN Real GalaxySimulationRPSWindShockSpeed;

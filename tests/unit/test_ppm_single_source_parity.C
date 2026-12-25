@@ -620,6 +620,213 @@ void test_case6_steady_state_residency() {
   }
 }
 
+double max_rel_diff_full_slab(grid *a, grid *b, int nfields) {
+  a->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  b->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  const Real *sa = a->GetBaryonSlabHost();
+  const Real *sb = b->GetBaryonSlabHost();
+  const int stra = a->GetBaryonFieldStride();
+  const int strb = b->GetBaryonFieldStride();
+  const int d0 = a->GetGridDimension(0);
+  const int d1 = a->GetGridDimension(1);
+  const int d2 = a->GetGridDimension(2);
+  const std::size_t ntot =
+      static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1) * static_cast<std::size_t>(d2);
+  double max_rel = 0.0;
+  for (int f = 0; f < nfields; ++f) {
+    double fmax = 1.0e-12;
+    for (std::size_t idx = 0; idx < ntot; ++idx) {
+      fmax = std::max(fmax,
+                      std::fabs(static_cast<double>(sa[static_cast<std::size_t>(f) * stra + idx])));
+    }
+    for (std::size_t idx = 0; idx < ntot; ++idx) {
+      const double va = static_cast<double>(sa[static_cast<std::size_t>(f) * stra + idx]);
+      const double vb = static_cast<double>(sb[static_cast<std::size_t>(f) * strb + idx]);
+      REQUIRE(std::isfinite(va) && std::isfinite(vb));
+      const double denom = std::max(std::max(std::fabs(va), std::fabs(vb)), 1.0e-2 * fmax);
+      max_rel = std::max(max_rel, std::fabs(va - vb) / denom);
+    }
+  }
+  return max_rel;
+}
+
+void refresh_periodic_self_ghosts(grid *g) {
+  for (int kz = -1; kz <= 1; ++kz) {
+    for (int jy = -1; jy <= 1; ++jy) {
+      for (int ix = -1; ix <= 1; ++ix) {
+        if (ix == 0 && jy == 0 && kz == 0) {
+          continue;
+        }
+        FLOAT offset[MAX_DIMENSION] = {static_cast<FLOAT>(ix), static_cast<FLOAT>(jy),
+                                       static_cast<FLOAT>(kz)};
+        REQUIRE(g->CopyZonesFromGrid(g, offset) == SUCCESS);
+      }
+    }
+  }
+}
+
+void test_case7_amr_parent_subgrid_boundary_parity() {
+  MultiSpecies = 1;
+  DualEnergyFormalism = 1;
+  ConservativeReconstruction = 0;
+  RiemannSolver = TwoShock;
+  RiemannSolverFallback = 1;
+  SelfGravity = 0;
+  RefineBy = 2;
+  enzo::ppm::SetForceLegacyFortranPPM(false);
+
+  struct AmrPair {
+    TestGridData parent;
+    TestGridData child;
+  };
+
+  auto build_amr_pair = [&]() -> AmrPair {
+    AmrPair ap;
+    ap.parent = build_sod_grid(16, 16, 16, true, false, /*sedov_mode=*/true, 3, 1, 0);
+
+    ap.child.g = std::make_unique<grid>();
+    FLOAT cleft[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    FLOAT cright[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+    int cdims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                    16 + 2 * NumberOfGhostZones};
+    ap.child.g->PrepareGrid(3, cdims, cleft, cright, 0);
+    ap.child.g->SetProcessorNumber(MyProcessorNumber);
+    ap.child.g->SetTime(FLOAT(0.1));
+    ap.child.g->SetTimeStep(Real(2.0e-4));
+    ap.child.g->SetHydroParameters(Real(0.5), 3, 1, 0);
+
+    int ftypes[12] = {Density,    TotalEnergy, InternalEnergy,  Velocity1,
+                      Velocity2,  Velocity3,   ElectronDensity, HIDensity,
+                      HIIDensity, HeIDensity,  HeIIDensity,     HeIIIDensity};
+    REQUIRE(ap.child.g->AddFields(ftypes, 12) == SUCCESS);
+    ap.child.nfields = 12;
+    const int cd0 = ap.child.g->GetGridDimension(0);
+    const int cd1 = ap.child.g->GetGridDimension(1);
+    const int cd2 = ap.child.g->GetGridDimension(2);
+    ap.child.size = cd0 * cd1 * cd2;
+    Real *cslab = ap.child.g->GetBaryonSlabHost();
+    const int cstride = ap.child.g->GetBaryonFieldStride();
+    for (int k = 0; k < cd2; ++k) {
+      for (int j = 0; j < cd1; ++j) {
+        for (int i = 0; i < cd0; ++i) {
+          const std::size_t idx =
+              (static_cast<std::size_t>(k) * cd1 + static_cast<std::size_t>(j)) * cd0 + i;
+          const double x = 0.25 + 0.5 * (static_cast<double>(i) - NumberOfGhostZones + 0.5) / 16.0;
+          const double y = 0.25 + 0.5 * (static_cast<double>(j) - NumberOfGhostZones + 0.5) / 16.0;
+          const double z = 0.25 + 0.5 * (static_cast<double>(k) - NumberOfGhostZones + 0.5) / 16.0;
+          const double r2 = (x - 0.5) * (x - 0.5) + (y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5);
+          const Real rho = Real(1.0);
+          const Real pres = (r2 < 0.04) ? Real(80.0) : Real(1.0e-4);
+          const Real vx = static_cast<Real>(0.1 * (x - 0.5));
+          const Real vy = static_cast<Real>(0.1 * (y - 0.5));
+          const Real vz = static_cast<Real>(0.1 * (z - 0.5));
+          const Real ge = pres / ((Gamma - Real(1.0)) * rho);
+          const Real te = ge + Real(0.5) * (vx * vx + vy * vy + vz * vz);
+          cslab[0 * cstride + idx] = rho;
+          cslab[1 * cstride + idx] = te;
+          cslab[2 * cstride + idx] = ge;
+          cslab[3 * cstride + idx] = vx;
+          cslab[4 * cstride + idx] = vy;
+          cslab[5 * cstride + idx] = vz;
+          cslab[6 * cstride + idx] = Real(0.05) * rho;
+          cslab[7 * cstride + idx] = Real(0.70) * rho;
+          cslab[8 * cstride + idx] = Real(0.06) * rho;
+          cslab[9 * cstride + idx] = Real(0.22) * rho;
+          cslab[10 * cstride + idx] = Real(0.015) * rho;
+          cslab[11 * cstride + idx] = Real(0.005) * rho;
+        }
+      }
+    }
+    ap.child.g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+    return ap;
+  };
+
+  auto make_box_flux = [](std::int64_t lo, std::int64_t hi) -> fluxes * {
+    fluxes *sf = new fluxes;
+    InitializeFluxes(sf);
+    for (int d = 0; d < 3; ++d) {
+      for (int j = 0; j < 3; ++j) {
+        sf->LeftFluxStartGlobalIndex[d][j] = lo;
+        sf->LeftFluxEndGlobalIndex[d][j] = hi;
+        sf->RightFluxStartGlobalIndex[d][j] = lo;
+        sf->RightFluxEndGlobalIndex[d][j] = hi;
+      }
+      sf->LeftFluxEndGlobalIndex[d][d] = lo;
+      sf->RightFluxStartGlobalIndex[d][d] = hi;
+    }
+    return sf;
+  };
+
+  auto run_two_amr_steps = [&](AmrPair &ap, enzo::target::DeviceMode mode) {
+    const auto prev_mode = enzo::target::device_mode();
+    enzo::target::set_device_mode(mode);
+
+    const Real dt_steps[2] = {Real(4.0e-4), Real(2.0e-4)};
+    FLOAT t_cur = FLOAT(0.1);
+    for (int step = 0; step < 2; ++step) {
+      const Real dt_p = dt_steps[step];
+      const Real dt_c = Real(0.5) * dt_p;
+      fluxes *p_sub_sf = make_box_flux(4, 11);
+      fluxes *p_list[1] = {p_sub_sf};
+
+      ap.parent.g->SetTime(t_cur);
+      ap.parent.g->SetTimeStep(dt_p);
+      ap.parent.g->CopyBaryonFieldToOldBaryonField();
+      REQUIRE(ap.parent.g->SolveHydroEquations(step, 1, p_list, 0) == SUCCESS);
+      ap.parent.g->SetTime(t_cur + static_cast<FLOAT>(dt_p));
+      refresh_periodic_self_ghosts(ap.parent.g.get());
+
+      ap.child.g->ClearBoundaryFluxes();
+      for (int sub = 0; sub < 2; ++sub) {
+        const FLOAT t_sub = t_cur + static_cast<FLOAT>(sub) * static_cast<FLOAT>(dt_c);
+        ap.child.g->SetTime(t_sub);
+        ap.child.g->SetTimeStep(dt_c);
+        REQUIRE(ap.child.g->InterpolateBoundaryFromParent(ap.parent.g.get()) == SUCCESS);
+        fluxes *c_self_sf = make_box_flux(8, 23);
+        fluxes *c_list[1] = {c_self_sf};
+        REQUIRE(ap.child.g->SolveHydroEquations(2 * step + sub, 1, c_list, 1) == SUCCESS);
+        REQUIRE(ap.child.g->AddToBoundaryFluxes(c_self_sf) == SUCCESS);
+        ap.child.g->SetTime(t_sub + static_cast<FLOAT>(dt_c));
+        DeleteFluxes(c_self_sf);
+        delete c_self_sf;
+      }
+      REQUIRE(ap.child.g->InterpolateBoundaryFromParent(ap.parent.g.get()) == SUCCESS);
+
+      fluxes rf;
+      InitializeFluxes(&rf);
+      REQUIRE(ap.child.g->GetProjectedBoundaryFluxes(ap.parent.g.get(), rf) == SUCCESS);
+      REQUIRE(ap.parent.g->CorrectForRefinedFluxes(p_sub_sf, &rf, nullptr, FALSE, nullptr) ==
+              SUCCESS);
+      REQUIRE(ap.child.g->ProjectSolutionToParentGrid(*ap.parent.g) == SUCCESS);
+      refresh_periodic_self_ghosts(ap.parent.g.get());
+
+      DeleteFluxes(&rf);
+      DeleteFluxes(p_sub_sf);
+      delete p_sub_sf;
+      t_cur += static_cast<FLOAT>(dt_p);
+    }
+
+    enzo::target::set_device_mode(prev_mode);
+  };
+
+  const auto active_mode = enzo::target::device_mode();
+  AmrPair ap_cpu = build_amr_pair();
+  AmrPair ap_act = build_amr_pair();
+  run_two_amr_steps(ap_cpu, enzo::target::DeviceMode::kCpu);
+  run_two_amr_steps(ap_act, active_mode);
+
+  const double parent_err =
+      max_rel_diff_active(ap_cpu.parent.g.get(), ap_act.parent.g.get(), ap_cpu.parent.nfields);
+  const double child_full_err =
+      max_rel_diff_full_slab(ap_cpu.child.g.get(), ap_act.child.g.get(), ap_cpu.child.nfields);
+  std::printf(
+      "[CASE 7] 2-step AMR parent+subgrid sweep/fallback/boundary parity: parent_err=%.3e "
+      "child_full_err=%.3e\n",
+      parent_err, child_full_err);
+  REQUIRE(parent_err < ppm_rel_tol() * 5.0);
+  REQUIRE(child_full_err < ppm_rel_tol() * 5.0);
+}
+
 void run_benchmark() {
   MultiSpecies = 1;
   DualEnergyFormalism = 1;
@@ -749,6 +956,7 @@ int main(int argc, char *argv[]) {
     test_case4_gravity_and_comoving();
     test_case5_amr_subgrid_fluxes_zero_pcie();
     test_case6_steady_state_residency();
+    test_case7_amr_parent_subgrid_boundary_parity();
     std::printf("PASS: test_ppm_single_source_parity (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

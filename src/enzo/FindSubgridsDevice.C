@@ -455,7 +455,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   enzo::staging::StagingPack scratch_pack;
-  const auto s_raw = scratch_pack.reserve_bytes(std::max<std::size_t>(total_raw_bytes, 16));
+  const std::size_t raw_cap_bytes =
+      std::max<std::size_t>(std::max<std::size_t>(total_raw_bytes, total_act_bytes), 16);
+  const auto s_raw = scratch_pack.reserve_bytes(raw_cap_bytes);
   const auto s_act = scratch_pack.reserve_bytes(std::max<std::size_t>(total_act_bytes, 16));
   scratch_pack.allocate();
 
@@ -727,20 +729,17 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       const std::size_t *d_so = cpack.device_ptr(s_so);
       const std::size_t *d_do = cpack.device_ptr(s_do);
 
-      const bool reuse_raw = (total_raw_bytes >= flagged_mask_bytes);
-      std::uint8_t *d_compact = reuse_raw
-                                    ? d_raw
-                                    : static_cast<std::uint8_t *>(
-                                          enzo::device_pool::alloc_device_slab(flagged_mask_bytes));
+      /* Compact only flagged grids on GPU directly into dead d_raw scratch, then 1 D2H. */
+      if (raw_cap_bytes < total_act_bytes || total_act_bytes < flagged_mask_bytes) {
+        ENZO_VFAIL("FindSubgridsDevice: invalid mask scratch invariant (raw={} act={} flag={}).\n",
+                   raw_cap_bytes, total_act_bytes, flagged_mask_bytes);
+      }
       enzo::batch::for_each_segmented(d_do, n_fl, flagged_mask_bytes,
                                       [=](std::size_t k, std::size_t local_i) noexcept {
-                                        d_compact[d_do[k] + local_i] = d_act[d_so[k] + local_i];
+                                        d_raw[d_do[k] + local_i] = d_act[d_so[k] + local_i];
                                       });
-      enzo::device_pool::memcpy_d2h(h_masks.data(), d_compact, flagged_mask_bytes, 0,
+      enzo::device_pool::memcpy_d2h(h_masks.data(), d_raw, flagged_mask_bytes, 0,
                                     enzo::target::FieldGroupIndex::kFlagging);
-      if (!reuse_raw) {
-        enzo::device_pool::free_device_slab(d_compact, flagged_mask_bytes);
-      }
     }
   }
 

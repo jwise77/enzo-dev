@@ -114,8 +114,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
                                    int nattr, const Coord *d_px, const Coord *d_py,
                                    const Coord *d_pz, const Real *d_vx, const Real *d_vy,
                                    const Real *d_vz, const Real *d_mass, const Real *d_a0,
-                                   const Real *d_a1, const Real *d_a2,
-                                   SpecialStarStatePOD *h_out) {
+                                   const Real *d_a1, const Real *d_a2, SpecialStarStatePOD *h_out) {
   if (h_slots == nullptr || h_out == nullptr || num_slots <= 0) {
     return;
   }
@@ -125,8 +124,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     const auto grp = enzo::target::FieldGroupIndex::kParticles;
     const std::size_t idx_bytes = static_cast<std::size_t>(num_slots) * sizeof(int);
     const std::size_t idx_aligned = (idx_bytes + 63u) & ~static_cast<std::size_t>(63u);
-    const std::size_t out_bytes =
-        static_cast<std::size_t>(num_slots) * sizeof(SpecialStarStatePOD);
+    const std::size_t out_bytes = static_cast<std::size_t>(num_slots) * sizeof(SpecialStarStatePOD);
     enzo::device_pool::ScopedStagingBuffer stg(idx_aligned + out_bytes);
     auto *h_s = reinterpret_cast<int *>(stg.host());
     auto *d_s = reinterpret_cast<int *>(stg.device());

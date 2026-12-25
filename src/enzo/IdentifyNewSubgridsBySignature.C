@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 #include <array>
 #include <vector>
 #include "ErrorExceptions.h"
@@ -132,10 +133,12 @@ int identify_subgrids_serial(std::vector<ProtoSubgrid *> &SubgridList, int &Numb
 
 int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
                                    int &NumberOfSubgrids) {
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(BITWISE_IDENTICALITY)
   // When splitting a single large root/coarse grid outside an OpenMP parallel region
   // (e.g. L0 256^3 -> 4,673 subgrids), do a fast BFS split to generate >= 32 independent
-  // ProtoSubgrid seeds, then partition all subtrees concurrently across OpenMP threads.
+  // ProtoSubgrid seeds, partition all subtrees concurrently across OpenMP threads, and
+  // stable-sort lexicographically by StartIndex (EndIndex tie-breaker) so subgrid ordering
+  // is deterministic and independent of OMP_NUM_THREADS.
   const int max_t = enzo_omp::max_threads();
   if (NumberOfSubgrids == 1 && !SubgridList.empty() && SubgridList[0] != nullptr && max_t > 1 &&
       !omp_in_parallel()) {
@@ -143,6 +146,17 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
     const std::int64_t vol = static_cast<std::int64_t>(gd[0]) * static_cast<std::int64_t>(gd[1]) *
                              static_cast<std::int64_t>(gd[2]);
     if (vol >= 262144) {
+      const int rank = SubgridList[0]->ReturnGridRank();
+      FLOAT root_left[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+      FLOAT inv_cw[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+      for (int d = 0; d < rank; ++d) {
+        root_left[d] = SubgridList[0]->ReturnGridLeftEdge()[d];
+        const FLOAT span = SubgridList[0]->ReturnGridRightEdge()[d] - root_left[d];
+        if (gd[d] > 0 && span > FLOAT(0)) {
+          inv_cw[d] = static_cast<FLOAT>(gd[d]) / span;
+        }
+      }
+
       std::vector<std::array<int, 2>> zero_sig_ends;
       zero_sig_ends.reserve(64);
 
@@ -199,6 +213,38 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         for (ProtoSubgrid *ps : par_out[static_cast<std::size_t>(wi)]) {
           SubgridList.push_back(ps);
         }
+      }
+      if (SubgridList.size() > 1) {
+        std::stable_sort(
+            SubgridList.begin(), SubgridList.end(), [&](ProtoSubgrid *a, ProtoSubgrid *b) {
+              for (int d = 0; d < rank; ++d) {
+                if (inv_cw[d] > FLOAT(0)) {
+                  const int sa =
+                      enzo::nint((a->ReturnGridLeftEdge()[d] - root_left[d]) * inv_cw[d]);
+                  const int sb =
+                      enzo::nint((b->ReturnGridLeftEdge()[d] - root_left[d]) * inv_cw[d]);
+                  if (sa != sb) {
+                    return sa < sb;
+                  }
+                } else if (a->ReturnGridLeftEdge()[d] != b->ReturnGridLeftEdge()[d]) {
+                  return a->ReturnGridLeftEdge()[d] < b->ReturnGridLeftEdge()[d];
+                }
+              }
+              for (int d = 0; d < rank; ++d) {
+                if (inv_cw[d] > FLOAT(0)) {
+                  const int ea =
+                      enzo::nint((a->ReturnGridRightEdge()[d] - root_left[d]) * inv_cw[d]) - 1;
+                  const int eb =
+                      enzo::nint((b->ReturnGridRightEdge()[d] - root_left[d]) * inv_cw[d]) - 1;
+                  if (ea != eb) {
+                    return ea < eb;
+                  }
+                } else if (a->ReturnGridRightEdge()[d] != b->ReturnGridRightEdge()[d]) {
+                  return a->ReturnGridRightEdge()[d] < b->ReturnGridRightEdge()[d];
+                }
+              }
+              return false;
+            });
       }
       NumberOfSubgrids = static_cast<int>(SubgridList.size());
       return SUCCESS;

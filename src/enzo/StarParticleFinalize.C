@@ -282,8 +282,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
   if (LoadBalancing == 5) {
-    enzo::lb::RecordSubcycleStarBarrierSec(level,
-                                           std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
+    enzo::lb::RecordSubcycleStarBarrierSec(level, std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
   }
 
   if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||

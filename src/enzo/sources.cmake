@@ -206,6 +206,7 @@ set(ENZO_CORE_SOURCES
     FindCube.C
     FindField.C
     FindSubgrids.C
+    FindSubgridsDevice.C
     flow.C
     flux_hll.F
     flux_twoshock.F
@@ -425,7 +426,6 @@ set(ENZO_CORE_SOURCES
     Grid_CopyOverlappingMassField.C
     Grid_CopyParentToGravitatingFieldBoundary.C
     Grid_CopyPotentialField.C
-    PotentialFieldExchangeDevice.C
     Grid_CopyPotentialToBaryonField.C
     Grid_CopyZonesFromGridCountOnly.C
     Grid_CopyZonesFromGrid.C
@@ -446,7 +446,6 @@ set(ENZO_CORE_SOURCES
     Grid_DeleteFlaggingField.C
     Grid_DeleteObsoleteFields.C
     Grid_DepositBaryons.C
-    PrepareDensityFieldDevice.C
     Grid_DepositMustRefineParticles.C
     Grid_DepositParticlePositions.C
     Grid_DepositParticlePositionsLocal.C
@@ -475,7 +474,6 @@ set(ENZO_CORE_SOURCES
     Grid_FlagCellsToBeRefinedByJeansLength.C
     Grid_FlagCellsToBeRefinedByTotalJeansLength.C
     Grid_FlagCellsToBeRefinedByMass.C
-    FindSubgridsDevice.C
     Grid_FlagCellsToBeRefinedByMetallicity.C
     Grid_FlagCellsToBeRefinedByMetalMass.C
     Grid_FlagCellsToBeRefinedByMustRefineRegion.C
@@ -752,6 +750,7 @@ set(ENZO_CORE_SOURCES
     pop3_color_maker.F
     pop3_maker.F
     pop3_properties.F
+    PotentialFieldExchangeDevice.C
     power_of_2.F
     prefort2.F
     PrepareDensityField.C
@@ -1147,7 +1146,9 @@ set(ENZO_TRANSFER_SOURCES
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
 set(ENZO_OMP_OFFLOAD_SOURCES
     BrickBatch.C
+    ComputePotentialFieldLevelZeroDevice.C
     EnzoDevicePool.C
+    FindSubgridsDevice.C
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
     Grid_CheckForExternalReflections.C
@@ -1157,19 +1158,15 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_ComputeAccelerations.C
     Grid_ComputeTimeStep.C
     Grid_CopyBaryonFieldToOldBaryonField.C
-    ComputePotentialFieldLevelZeroDevice.C
     Grid_CopyOverlappingMassField.C
     Grid_CopyParentToGravitatingFieldBoundary.C
     Grid_CopyPotentialField.C
-    PotentialFieldExchangeDevice.C
     Grid_CopyPotentialToBaryonField.C
     Grid_CopyZonesFromGrid.C
     Grid_CorrectForRefinedFluxes.C
     Grid_DepositBaryons.C
-    PrepareDensityFieldDevice.C
     Grid_DepositParticlePositions.C
     Grid_FlagCellsToBeRefinedByMass.C
-    FindSubgridsDevice.C
     Grid_FlagCellsToBeRefinedBySlope.C
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
@@ -1184,6 +1181,8 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_UpdateParticleVelocity.C
     Grid_ZeroSolutionUnderSubgrid.C
     MultigridSolver.C
+    PotentialFieldExchangeDevice.C
+    PrepareDensityFieldDevice.C
     ppm/Grid_SolvePPM_DE_Tiled.C
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C

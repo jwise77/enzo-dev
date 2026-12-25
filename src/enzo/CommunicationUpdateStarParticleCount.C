@@ -10,10 +10,10 @@
 /  modified2:  Ji-hoon Kim
 /  date:       November, 2009
 /
-/              Now this new routines can correctly assigns indices to new 
-/              particles (whether they are star or DM) and keep track 
+/              Now this new routines can correctly assigns indices to new
+/              particles (whether they are star or DM) and keep track
 /              of NumberOfStarParticles and NumberOfOtherParticles.
-/              This function has to have the arguments 
+/              This function has to have the arguments
 /              Total(Star)ParticleCountPrevious, which can be achieved
 /              by RecordTotalParticleCount. (check StarParticleInitialize)
 /
@@ -195,9 +195,8 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   if (enzo::lb5diag::enabled()) {
     const double dt = ReturnWallTime() - diag_t2;
     const int lv = enzo::lb5diag::current_level();
-    enzo::lb5diag::add_comm_stat(
-        enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
-        static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
+                                 static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
     enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
   }
 
@@ -251,7 +250,7 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   return SUCCESS;
 }
 
-/* Old version: not only it doesn't work when the new particles are not stars, 
+/* Old version: not only it doesn't work when the new particles are not stars,
    but it has assigned indices incorrectly */
 
 #ifdef UNUSED
@@ -310,16 +309,16 @@ int CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[], TopGridData
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
 
       /* If this grid is on this processor, then call routine to set the
-	 particle index numbers.  This also updates NumberOfStarParticles. */
+   particle index numbers.  This also updates NumberOfStarParticles. */
 
       Grids[grid]->GridData->SetNewParticleIndexOld(NumberOfStarParticles,
                                                     MetaData->NumberOfParticles);
 
     else {
       /* If not on this processor, then keep track of the number of new
-	 star particles (which is the difference between the number 
-	 got from the communication and what is currently stored).
-	 Finally, correct the number of particles in our record. */
+   star particles (which is the difference between the number
+   got from the communication and what is currently stored).
+   Finally, correct the number of particles in our record. */
 
       NumberOfStarParticles +=
           TotalParticleCount[grid] - Grids[grid]->GridData->ReturnNumberOfParticles();

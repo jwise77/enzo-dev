@@ -6,6 +6,7 @@
 
 #include "mpi/EnzoMpi.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -54,6 +55,146 @@ void free_registered_types() noexcept {
     }
   }
   type_registry().clear();
+}
+
+namespace {
+
+struct NbxCommPair {
+  MPI_Comm parent = MPI_COMM_NULL;
+  MPI_Comm dups[2] = {MPI_COMM_NULL, MPI_COMM_NULL};
+  int parity = 0;
+};
+
+int g_nbx_comm_keyval = MPI_KEYVAL_INVALID;
+int g_nbx_self_keyval = MPI_KEYVAL_INVALID;
+bool g_nbx_self_registered = false;
+
+std::vector<NbxCommPair *> &nbx_pair_registry() {
+  static std::vector<NbxCommPair *> reg;
+  return reg;
+}
+
+void release_nbx_pair_comms(NbxCommPair *pair) noexcept {
+  if (pair == nullptr) {
+    return;
+  }
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (!finalized) {
+    for (int i = 0; i < 2; ++i) {
+      if (pair->dups[i] != MPI_COMM_NULL) {
+        MPI_Comm_free(&pair->dups[i]);
+        pair->dups[i] = MPI_COMM_NULL;
+      }
+    }
+  } else {
+    pair->dups[0] = MPI_COMM_NULL;
+    pair->dups[1] = MPI_COMM_NULL;
+  }
+}
+
+int nbx_comm_attr_delete_fn(MPI_Comm /*comm*/, int /*keyval*/, void *attr_val,
+                            void * /*extra_state*/) {
+  auto *pair = static_cast<NbxCommPair *>(attr_val);
+  if (pair != nullptr) {
+    release_nbx_pair_comms(pair);
+    auto &reg = nbx_pair_registry();
+    reg.erase(std::remove(reg.begin(), reg.end(), pair), reg.end());
+    delete pair;
+  }
+  return MPI_SUCCESS;
+}
+
+int nbx_self_finalize_delete_fn(MPI_Comm /*comm*/, int /*keyval*/, void * /*attr_val*/,
+                                void * /*extra_state*/) {
+  g_nbx_self_registered = false;
+  free_registered_nbx_comms();
+  if (g_nbx_comm_keyval != MPI_KEYVAL_INVALID) {
+    MPI_Comm_free_keyval(&g_nbx_comm_keyval);
+    g_nbx_comm_keyval = MPI_KEYVAL_INVALID;
+  }
+  if (g_nbx_self_keyval != MPI_KEYVAL_INVALID) {
+    MPI_Comm_free_keyval(&g_nbx_self_keyval);
+    g_nbx_self_keyval = MPI_KEYVAL_INVALID;
+  }
+  return MPI_SUCCESS;
+}
+
+}  // namespace
+
+void free_registered_nbx_comms() noexcept {
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (finalized) {
+    nbx_pair_registry().clear();
+    return;
+  }
+  if (g_nbx_comm_keyval != MPI_KEYVAL_INVALID) {
+    while (!nbx_pair_registry().empty()) {
+      NbxCommPair *pair = nbx_pair_registry().back();
+      const MPI_Comm parent = (pair != nullptr) ? pair->parent : MPI_COMM_NULL;
+      if (parent != MPI_COMM_NULL &&
+          MPI_Comm_delete_attr(parent, g_nbx_comm_keyval) == MPI_SUCCESS) {
+        continue;
+      }
+      nbx_pair_registry().pop_back();
+      release_nbx_pair_comms(pair);
+      delete pair;
+    }
+  }
+}
+
+MPI_Comm next_nbx_epoch_comm(MPI_Comm parent_comm) {
+  if (parent_comm == MPI_COMM_NULL) {
+    return MPI_COMM_NULL;
+  }
+  if (g_nbx_comm_keyval == MPI_KEYVAL_INVALID) {
+    if (MPI_Comm_create_keyval(MPI_COMM_NULL_COPY_FN, &nbx_comm_attr_delete_fn, &g_nbx_comm_keyval,
+                               nullptr) != MPI_SUCCESS) {
+      ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_create_keyval failed.\n");
+    }
+  }
+  if (!g_nbx_self_registered) {
+    if (g_nbx_self_keyval == MPI_KEYVAL_INVALID) {
+      if (MPI_Comm_create_keyval(MPI_COMM_NULL_COPY_FN, &nbx_self_finalize_delete_fn,
+                                 &g_nbx_self_keyval, nullptr) != MPI_SUCCESS) {
+        ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_create_keyval (self) failed.\n");
+      }
+    }
+    if (MPI_Comm_set_attr(MPI_COMM_SELF, g_nbx_self_keyval, reinterpret_cast<void *>(1)) !=
+        MPI_SUCCESS) {
+      ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_set_attr (self) failed.\n");
+    }
+    g_nbx_self_registered = true;
+    register_finalize_callback(&free_registered_nbx_comms);
+  }
+
+  void *attr_ptr = nullptr;
+  int flag = 0;
+  if (MPI_Comm_get_attr(parent_comm, g_nbx_comm_keyval, &attr_ptr, &flag) != MPI_SUCCESS) {
+    ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_get_attr failed.\n");
+  }
+  auto *pair = flag ? static_cast<NbxCommPair *>(attr_ptr) : nullptr;
+  if (pair == nullptr) {
+    pair = new NbxCommPair();
+    pair->parent = parent_comm;
+    if (MPI_Comm_dup(parent_comm, &pair->dups[0]) != MPI_SUCCESS ||
+        MPI_Comm_dup(parent_comm, &pair->dups[1]) != MPI_SUCCESS) {
+      release_nbx_pair_comms(pair);
+      delete pair;
+      ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_dup failed.\n");
+    }
+    if (MPI_Comm_set_attr(parent_comm, g_nbx_comm_keyval, pair) != MPI_SUCCESS) {
+      release_nbx_pair_comms(pair);
+      delete pair;
+      ENZO_FAIL("enzo::mpi::next_nbx_epoch_comm: MPI_Comm_set_attr failed.\n");
+    }
+    nbx_pair_registry().push_back(pair);
+  }
+
+  const MPI_Comm active = pair->dups[pair->parity & 1];
+  pair->parity ^= 1;
+  return active;
 }
 
 std::size_t type_extent_bytes(MPI_Datatype type) {

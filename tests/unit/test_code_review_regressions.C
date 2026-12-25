@@ -76,6 +76,7 @@
 #include "RadiationSource.h"
 #include "Star.h"
 #include "cooling/RateCoolKernels.h"
+#include "CloudyInterpTestRef.h"
 #include "rk/RkKernels.h"
 #include "ppm/PpmKernels.h"
 #include "star/StarFeedbackKernels.h"
@@ -2049,6 +2050,106 @@ void test_rt_hm_h2ii_field_gating() {
   std::printf("  [PASS] test_rt_hm_h2ii_field_gating\n");
 }
 
+void test_hd_rk_radiation_pressure_cfl_batched() {
+#ifdef TRANSFER
+  const int saved_hydro = HydroMethod;
+  const int saved_de = DualEnergyFormalism;
+  const int saved_rt = RadiativeTransfer;
+  const int saved_rp = RadiationPressure;
+  const int saved_ms = MultiSpecies;
+  const int saved_sg = SelfGravity;
+  const int saved_cc = ComovingCoordinates;
+  const int saved_eos_type = EOSType;
+  const int saved_cr = CRModel;
+  const int saved_pf = PressureFree;
+  const int saved_gz = NumberOfGhostZones;
+  const FLOAT saved_dle[3] = {DomainLeftEdge[0], DomainLeftEdge[1], DomainLeftEdge[2]};
+  const FLOAT saved_dre[3] = {DomainRightEdge[0], DomainRightEdge[1], DomainRightEdge[2]};
+  const auto saved_mode = enzo::target::device_mode();
+
+  HydroMethod = HD_RK;
+  DualEnergyFormalism = 1;
+  RadiativeTransfer = TRUE;
+  RadiationPressure = TRUE;
+  MultiSpecies = 0;
+  SelfGravity = 0;
+  ComovingCoordinates = 0;
+  EOSType = 0;
+  CRModel = 0;
+  PressureFree = 0;
+  NumberOfGhostZones = 3;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+  }
+
+  grid g;
+  g.SetProcessorNumber(MyProcessorNumber);
+  int dims[3] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                 8 + 2 * NumberOfGhostZones};
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetTime(FLOAT(0.0));
+  g.SetHydroParameters(Real(0.4), 0, 0, 0);
+
+  int ftypes[9] = {Density,   TotalEnergy,  InternalEnergy, Velocity1,   Velocity2,
+                   Velocity3, RadPressure0, RadPressure1,   RadPressure2};
+  ENZO_TEST_REQUIRE(g.AddFields(ftypes, 9) == SUCCESS);
+
+  const int gsize = dims[0] * dims[1] * dims[2];
+  std::fill_n(g.AccessBaryonField(0), gsize, Real(1.0));
+  std::fill_n(g.AccessBaryonField(1), gsize, Real(1.0));
+  std::fill_n(g.AccessBaryonField(2), gsize, Real(1.0));
+  for (int f = 3; f < 9; ++f) {
+    std::fill_n(g.AccessBaryonField(f), gsize, Real(0.0));
+  }
+
+  // Active cell radiation-pressure acceleration (dominates hydro CFL dt ~ 0.038).
+  const Real a_rad_active = Real(400.0);
+  const int act_idx = (4 * dims[1] + 5) * dims[0] + 6;
+  g.AccessBaryonField(7)[act_idx] = a_rad_active;
+  // Huge ghost-zone value must be ignored even though HD_RK sweeps full_grid for hydro CFL.
+  g.AccessBaryonField(6)[0] = Real(1.0e8);
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+
+  const Real dx = Real(1.0 / 8.0);
+  const Real expected_rpres_dt = Real(0.5) * enzo::sqrt(dx / (a_rad_active + tiny_number));
+  const Real dt_single = g.ComputeTimeStep();
+  ENZO_TEST_NEAR(dt_single, expected_rpres_dt, Real(32.0));
+
+  HierarchyEntry he{};
+  he.GridData = &g;
+  HierarchyEntry *grids[1] = {&he};
+
+  enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+  const Real dt_batch_cpu = grid::ComputeTimeStepBatched(grids, 1, 0);
+  ENZO_TEST_NEAR(dt_batch_cpu, expected_rpres_dt, Real(32.0));
+
+  enzo::target::initialize_device_runtime(MyProcessorNumber);
+  const Real dt_batch_auto = grid::ComputeTimeStepBatched(grids, 1, 0);
+  ENZO_TEST_NEAR(dt_batch_auto, expected_rpres_dt, Real(32.0));
+
+  enzo::target::set_device_mode(saved_mode);
+  HydroMethod = saved_hydro;
+  DualEnergyFormalism = saved_de;
+  RadiativeTransfer = saved_rt;
+  RadiationPressure = saved_rp;
+  MultiSpecies = saved_ms;
+  SelfGravity = saved_sg;
+  ComovingCoordinates = saved_cc;
+  EOSType = saved_eos_type;
+  CRModel = saved_cr;
+  PressureFree = saved_pf;
+  NumberOfGhostZones = saved_gz;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = saved_dle[d];
+    DomainRightEdge[d] = saved_dre[d];
+  }
+#endif
+  std::printf("  [PASS] test_hd_rk_radiation_pressure_cfl_batched\n");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -2080,6 +2181,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_round5_regressions();
   test_round6_regressions();
   test_rt_hm_h2ii_field_gating();
+  test_hd_rk_radiation_pressure_cfl_batched();
   std::printf("ALL test_code_review_regressions PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

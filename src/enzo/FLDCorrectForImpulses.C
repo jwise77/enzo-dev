@@ -41,6 +41,7 @@
 #include "ImplicitProblemABC.h"
 #include "mpi/EnzoMpi.h"
 #include "particles/RankStarTable.h"
+#include "phys_constants.h"
 
 namespace {
 
@@ -58,7 +59,7 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
   double sigma = 0.0;
   switch (field) {
     case kdissH2I:
-      sigma = 3.71e-18;
+      sigma = sigmaH2I_LW;
       break;
     default:
       if (debug) {

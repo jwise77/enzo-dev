@@ -227,8 +227,8 @@ class PhotonAsyncSession {
           send_buf.assign(vec.begin() + static_cast<std::ptrdiff_t>(off),
                           vec.begin() + static_cast<std::ptrdiff_t>(off + chunk));
           MPI_Request req = MPI_REQUEST_NULL;
-          const int rc =
-              MPI_Issend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
+          const int rc = MPI_Issend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_,
+                                    comm_, &req);
           if (rc != MPI_SUCCESS) {
             ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Issend failed.\n");
           }

@@ -400,6 +400,38 @@ void test_sparse_nbx() {
       },
       /*chunk_limit=*/19, /*force_mode=*/0);
   check(got_nbx == got_a2a, "SparseExchangeNBX matches alltoall fallback identically");
+
+  // Back-to-back NBX epochs reusing the identical tag under asymmetric 1-way
+  // traffic (exercises epoch-alternating duplicate communicators so early
+  // Ibarrier finishers cannot have epoch e+1 Issends matched in epoch e).
+  MPI_Comm sub_comm = MPI_COMM_NULL;
+  MPI_Comm_dup(MPI_COMM_WORLD, &sub_comm);
+  bool epochs_ok = true;
+  for (int ep = 0; ep < 32; ++ep) {
+    std::map<int, std::vector<std::int64_t>> ep_sends;
+    if (g_rank == g_size - 1) {
+      ep_sends[0].push_back(static_cast<std::int64_t>(1000 + ep));
+    }
+    std::vector<std::int64_t> ep_recvd;
+    enzo::mpi::SparseExchangeNBX<std::int64_t>(
+        ep_sends, 22500, sub_comm,
+        [&](int src, const std::int64_t *d, std::size_t n) {
+          if (src != g_size - 1) {
+            epochs_ok = false;
+          }
+          ep_recvd.insert(ep_recvd.end(), d, d + n);
+        },
+        /*chunk_limit=*/19, /*force_mode=*/1);
+    if (g_rank == 0) {
+      if (ep_recvd.size() != 1 || ep_recvd[0] != static_cast<std::int64_t>(1000 + ep)) {
+        epochs_ok = false;
+      }
+    } else if (!ep_recvd.empty()) {
+      epochs_ok = false;
+    }
+  }
+  MPI_Comm_free(&sub_comm);
+  check(epochs_ok, "SparseExchangeNBX back-to-back same-tag epochs stay strictly isolated");
 #endif
 }
 

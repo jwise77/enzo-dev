@@ -60,6 +60,12 @@ std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_ou
   int cnt = 0;
   int rank_found = 0;
   for (LevelHierarchyEntry *cur = head; cur != nullptr; cur = cur->NextGridThisLevel) {
+    h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur));
+    h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur->GridHierarchyEntry));
+    h = fnv1a_mix_u64(
+        h, reinterpret_cast<std::uintptr_t>((cur->GridHierarchyEntry != nullptr)
+                                                ? cur->GridHierarchyEntry->NextGridNextLevel
+                                                : nullptr));
     grid *g = cur->GridData;
     if (g == nullptr) {
       continue;

@@ -40,9 +40,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
 
   LCAPERF_START("StarParticleInitialize");
 
-  if (MetaData->FirstTimestepAfterRestart || ThisLevel == 0) {
-    MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
-  }
+  MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
 
   if (PopIIIInitialMassFunction) {

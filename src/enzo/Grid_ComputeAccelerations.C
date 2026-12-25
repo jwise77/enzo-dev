@@ -277,7 +277,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   bool have_exp = false;
   FLOAT exp_time = FLOAT(0.0);
   Real exp_dt = Real(0.0);
-  FLOAT a_full = 1.0, a_half = 1.0;
+  FLOAT a_full = 1.0;
 
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
@@ -316,13 +316,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     if (!have_exp || gtime != exp_time || gdt != exp_dt) {
       FLOAT dadt = 0.0;
       a_full = 1.0;
-      a_half = 1.0;
       if (ComovingCoordinates) {
         if (CosmologyComputeExpansionFactor(gtime + 0.5 * gdt, &a_full, &dadt) == FAIL) {
-          ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: CosmologyComputeExpansionFactor failed.");
-        }
-        if (CosmologyComputeExpansionFactor(gtime + 0.5 * fabs(0.5 * gdt), &a_half, &dadt) ==
-            FAIL) {
           ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: CosmologyComputeExpansionFactor failed.");
         }
       }

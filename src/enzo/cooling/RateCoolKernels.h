@@ -302,41 +302,6 @@ inline Real rc_cloudy_eval_ranked(const RateCoolTableView &tv, const Real *data,
   return rc_cloudy_eval_axis<kRank, 0>(tv, data, base, idx, w);
 }
 
-/* Unified 1D..5D multilinear Cloudy table interpolator (thin wrapper over ranked evaluator). */
-template <int kRank>
-inline Real rc_cloudy_interp_ranked(const RateCoolTableView &tv, const Real *data,
-                                    const Real (&xs)[5]) noexcept {
-  int idx[kRank]{};
-  Real w[kRank]{};
-  for (int d = 0; d < kRank; ++d) {
-    if constexpr (kRank >= 5) {
-      if (d == 3) {
-        rc_cloudy_axis_bisect(xs[d], tv.cl_par[d], tv.cl_dim[d], idx[d], w[d]);
-        continue;
-      }
-    }
-    rc_cloudy_axis(xs[d], tv.cl_par[d], tv.cl_dim[d], tv.cl_dpar[d], idx[d], w[d]);
-  }
-  return rc_cloudy_eval_ranked<kRank>(tv, data, idx, w);
-}
-
-inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, Real x0, Real x1,
-                                Real x2, Real x3, Real x4) noexcept {
-  const Real xs[5] = {x0, x1, x2, x3, x4};
-  switch (tv.cl_rank) {
-    case 1:
-      return rc_cloudy_interp_ranked<1>(tv, data, xs);
-    case 2:
-      return rc_cloudy_interp_ranked<2>(tv, data, xs);
-    case 3:
-      return rc_cloudy_interp_ranked<3>(tv, data, xs);
-    case 4:
-      return rc_cloudy_interp_ranked<4>(tv, data, xs);
-    default:
-      return rc_cloudy_interp_ranked<5>(tv, data, xs);
-  }
-}
-
 struct CloudyCellCache {
   Real log10_tCMB = Real(0.0);
   Real met_safe = Real(0.0);

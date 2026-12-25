@@ -221,6 +221,10 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   SubgridSizeAutoAdjust = TRUE;      // true for adjusting maxsize and minedge
   OptimalSubgridsPerProcessor = 16;  // Subgrids per processor
+  OptimalStaticSubgridsPerProcessor = 4;
+  SubgridSizeAutoAdjustMinCells = 1024;
+  SubgridSizeAutoAdjustMaxCells = 16384;
+  SubgridSizeAutoAdjustCoresPerUnit = 4;
   RepartitionRootGridsOnRestart = FALSE;
   OptimalRootGridsPerComputeUnit = 0;  // 0 = auto (4/GPU rank, 2/CPU workgroup)
   NumberOfBufferZones = 1;
@@ -532,11 +536,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   CoolData.DeuteriumToHydrogenRatio = 2.0 * 3.4e-5;  // Burles & Tytler 1998
 
   /*
-     Previously, the solar metal mass fraction was 0.02041.  
-     This is close to 0.0194 of Anders & Grevesse (1989), but significantly 
+     Previously, the solar metal mass fraction was 0.02041.
+     This is close to 0.0194 of Anders & Grevesse (1989), but significantly
      higher than the more recent value of 0.0122 from Asplund et al. (2005).
-     Now, the solar metal mass fraction has been set to 0.01295, 
-     which is consistent with the abundances used in Cloudy when generating the 
+     Now, the solar metal mass fraction has been set to 0.01295,
+     which is consistent with the abundances used in Cloudy when generating the
      Grackle cooling tables.
   */
   CoolData.SolarMetalFractionByMass = enzo::phys::Zsun_Cloudy;  // Cloudy v13 abundances

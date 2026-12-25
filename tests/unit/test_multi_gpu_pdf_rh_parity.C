@@ -17,7 +17,7 @@
 /         PrepareGMF2bLevelDevice, and CopyOverlappingMassFieldLevelDevice.
 /      4. Multi-rank DistributeSubgridParticlesLocalDevice (all-local + mixed
 /         local/remote-proxy child staying kHostValid with exact particles)
-/         and CopyZonesFromOldGridsXrankBatchDevice.
+/         and CopyZonesFromOldGridsBatch.
 /      5. Nested LevelFluxArena isolation and pool reuse across levels.
 /      6. (#ifdef TRANSFER) DevicePhotonQueue::download_to_host compact pack
 /         (count=16 < capacity=1024, slot parity + compact d2h_bytes) and
@@ -662,7 +662,7 @@ void TestMultiRankPDFStages() {
 
 // =========================================================================
 // Test Group 4: Multi-rank DistributeSubgridParticlesLocalDevice &
-//               CopyZonesFromOldGridsXrankBatchDevice
+//               CopyZonesFromOldGridsBatch
 // =========================================================================
 void TestSubgridParticlesAndCopyZonesXrank() {
   const int ngh = NumberOfGhostZones;
@@ -766,7 +766,7 @@ void TestSubgridParticlesAndCopyZonesXrank() {
   }
   store.shutdown();
 
-  // Test CopyZonesFromOldGridsXrankBatchDevice with overlapping rank-0 / rank-1 grids.
+  // Test CopyZonesFromOldGridsBatch with overlapping rank-0 / rank-1 grids.
   grid old_g, new_g;
   old_g.SetProcessorNumber(0);
   new_g.SetProcessorNumber(p_remote);
@@ -786,7 +786,7 @@ void TestSubgridParticlesAndCopyZonesXrank() {
   if (NumberOfProcessors == 1) {
     loc_pair = {&old_g, &new_g};
     if (enzo::target::gpu_active()) {
-      REQUIRE(grid::CopyZonesFromOldGridsXrankBatchDevice(&loc_pair, 1, nullptr, 0) != FAIL);
+      REQUIRE(grid::CopyZonesFromOldGridsBatch(&loc_pair, 1, nullptr, 0) != FAIL);
       new_g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const Real *rho = new_g.AccessDensity();
       REQUIRE(rho != nullptr);
@@ -794,7 +794,7 @@ void TestSubgridParticlesAndCopyZonesXrank() {
       REQUIRE(std::fabs(static_cast<double>(rho[idx] - Real(3.25))) < 1e-6);
     }
   } else if (enzo::target::gpu_active()) {
-    REQUIRE(grid::CopyZonesFromOldGridsXrankBatchDevice(nullptr, 0, &rem_pair, 1) != FAIL);
+    REQUIRE(grid::CopyZonesFromOldGridsBatch(nullptr, 0, &rem_pair, 1) != FAIL);
     if (MyProcessorNumber == p_remote) {
       new_g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const Real *rho = new_g.AccessDensity();

@@ -491,6 +491,26 @@ have a look at :ref:`controlling_data_output` for more information.
     for runs involving > 64 cpus! Default: 0 (FALSE). 
     See ``ParallelParticleIO`` in :ref:`particle_parameters`.    
     See also ``Unigrid`` in :ref:`initialization_parameters`.
+``RepartitionRootGridsOnRestart`` (external)
+    When set to ``1`` (``TRUE``) on a 3D checkpoint restart without
+    ``RandomForcing`` or ``ReadParticlesOnly``, Enzo re-factors the Level-0
+    root-grid decomposition into an isotropic ``(nx, ny, nz)`` tile layout
+    matched to the active CPU OpenMP+MPI or GPU offload target, reads baryon
+    fields directly via HDF5 hyperslabs from the on-disk Level-0 files, routes
+    and verifies conservation of Level-0 normal particles, and splits any
+    Level-1 grids (including normal particles) that straddle newly introduced
+    Level-0 cut planes (falling back globally to the on-disk layout if any
+    Level-1 grid cannot be split along cell edges). Not supported with
+    face-centered MHD-CT (``HydroMethod = 6``), active particles
+    (``EnabledActiveParticlesCount > 0``), or ``ParticleIOFormat = 1``
+    (Enzo aborts immediately on startup if combined with these options).
+    Default: 0 (FALSE)
+``OptimalRootGridsPerComputeUnit`` (external)
+    Target number of Level-0 root grids per compute unit when
+    ``RepartitionRootGridsOnRestart = 1``. Setting ``0`` selects the automatic
+    target (``4`` root grids per GPU MPI rank when ``gpu_active``, or ``8``
+    root grids per CPU workgroup ``max(NumberOfProcessors, NumberOfCores / 8)``).
+    Default: 0 (auto)
 ``OutputTemperature`` (external)
     Set to 1 if you want to output a temperature field in the datasets.
     Always 1 for cosmology simulations. Default: 0.
@@ -1124,9 +1144,36 @@ Hierarchy Control Parameters
     long axis prior to being split by the second derivative of their 
     signature.  Default: 3.0
 ``SubgridSizeAutoAdjust`` (external)
-    See :ref:`running_large_simulations`.  Default: 1 (TRUE)
+    Automatically adjusts ``MaximumSubgridSize`` and ``MinimumSubgridEdge`` on
+    each AMR level separately for GPU offload (``8192`` to ``131072`` active
+    cells, ``6`` to ``8`` min edge, ``OptimalStaticSubgridsPerProcessor`` or
+    ``8`` grids per GPU rank) versus CPU OpenMP+MPI
+    (``SubgridSizeAutoAdjustMinCells`` to ``SubgridSizeAutoAdjustMaxCells``
+    active cells across ``max(NumberOfProcessors, NumberOfCores /
+    SubgridSizeAutoAdjustCoresPerUnit)`` compute units). See
+    :ref:`running_large_simulations`. Default: 1 (TRUE)
 ``OptimalSubgridsPerProcessor`` (external)
-    See :ref:`running_large_simulations`.  Default: 16
+    Target number of subgrids per processor (with ``max(2,
+    OptimalSubgridsPerProcessor / 2)`` per CPU OpenMP+MPI compute unit on
+    dynamic levels ``level > MaximumStaticSubgridLevel``) when
+    ``SubgridSizeAutoAdjust = 1``. See :ref:`running_large_simulations`.
+    Default: 16
+``OptimalStaticSubgridsPerProcessor`` (external)
+    Target number of subgrids per compute unit on static refinement levels
+    (``level <= MaximumStaticSubgridLevel``) when ``SubgridSizeAutoAdjust = 1``.
+    Default: 4
+``SubgridSizeAutoAdjustMinCells`` (external)
+    Minimum auto-adjusted ``MaximumSubgridSize`` floor (in active cells) on CPU
+    when ``SubgridSizeAutoAdjust = 1``. Default: 1024
+``SubgridSizeAutoAdjustMaxCells`` (external)
+    Maximum auto-adjusted ``MaximumSubgridSize`` ceiling (in active cells) on
+    CPU when ``SubgridSizeAutoAdjust = 1`` (set to ``0`` to disable the upper
+    cap). Default: 16384
+``SubgridSizeAutoAdjustCoresPerUnit`` (external)
+    Number of CPU cores/OpenMP threads grouped into one target subgrid unit
+    (``max(NumberOfProcessors, max(1, NumberOfCores /
+    SubgridSizeAutoAdjustCoresPerUnit))``) when ``SubgridSizeAutoAdjust = 1``
+    (set to ``1`` for one unit per core). Default: 4
 ``LoadBalancing`` (external)
     Set to 0 to keep child grids on the same processor as their
     parents. Set to 1 to balance the work on one level over all

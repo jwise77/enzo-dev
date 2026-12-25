@@ -93,6 +93,10 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
   }
 
   // Hoefler-Siebert-Lumsdaine NBX: Issend + Improbe/Mrecv + Ibarrier.
+  // Alternate between two dedicated duplicate communicators per `comm` so an
+  // early finisher entering epoch (e + 1) cannot have its Issends stolen by a
+  // peer still polling Improbe while waiting for epoch e's Ibarrier.
+  const MPI_Comm nbx_comm = next_nbx_epoch_comm(comm);
   std::vector<MPI_Request> send_reqs;
   for (const auto &kv : peer_send_buffers) {
     const int dst = kv.first;
@@ -105,7 +109,7 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
       const std::size_t chunk = (vec.size() - off > eff_limit) ? eff_limit : (vec.size() - off);
       MPI_Request req = MPI_REQUEST_NULL;
       const int rc =
-          MPI_Issend(vec.data() + off, enzo::mpi_count(chunk), dtype, dst, tag, comm, &req);
+          MPI_Issend(vec.data() + off, enzo::mpi_count(chunk), dtype, dst, tag, nbx_comm, &req);
       if (rc != MPI_SUCCESS) {
         ENZO_FAIL("SparseExchangeNBX: MPI_Issend failed.\n");
       }
@@ -116,7 +120,7 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
 
   std::vector<T> recv_tmp;
   auto poll_incoming = [&]() {
-    poll_improbe_mrecv<T>(MPI_ANY_SOURCE, tag, comm, dtype, recv_tmp, on_receive_chunk);
+    poll_improbe_mrecv<T>(MPI_ANY_SOURCE, tag, nbx_comm, dtype, recv_tmp, on_receive_chunk);
   };
 
   std::size_t active_sends = send_reqs.size();
@@ -135,7 +139,7 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
   }
 
   MPI_Request barrier_req = MPI_REQUEST_NULL;
-  if (MPI_Ibarrier(comm, &barrier_req) != MPI_SUCCESS) {
+  if (MPI_Ibarrier(nbx_comm, &barrier_req) != MPI_SUCCESS) {
     ENZO_FAIL("SparseExchangeNBX: MPI_Ibarrier failed.\n");
   }
   int done = 0;

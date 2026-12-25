@@ -358,9 +358,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       enzo::io::BeginGroupReadH5Cache();
       BeginDeferredGroupReads();
     }
-    ~ScopedH5CacheGuard() noexcept {
-      enzo::io::EndGroupReadH5Cache();
-    }
+    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
   } h5_cache_guard;
 #endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
@@ -473,8 +471,8 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
 
   /* If there was trouble reading the boundary file attempt to sanely set them now. */
-  /* We do this after all the grids have been read in case the number of baryon fields 
-     etc. was modified in that stage. 
+  /* We do this after all the grids have been read in case the number of baryon fields
+     etc. was modified in that stage.
      This allows you to add extra fields etc. and then restart. Proceed with caution.
 
      Note by BWO, April 2019: This code is NEVER USED based on the usage of BRerr above

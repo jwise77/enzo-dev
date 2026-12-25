@@ -8,7 +8,7 @@
 /
 /  PURPOSE:
 /
-/  NOTE: 
+/  NOTE:
 /
 ************************************************************************/
 
@@ -392,13 +392,13 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   FLOAT last_dadt = FLOAT(0.0);
   int max_rank = 1;
 
-  bool have_cached_fields = false;
-  int cached_nbf = -1;
-  int cached_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  int c_DensNum = -1, c_GENum = -1, c_Vel1Num = -1, c_Vel2Num = -1, c_Vel3Num = -1, c_TENum = -1;
-  int c_B1Num = -1, c_B2Num = -1, c_B3Num = -1, c_PhiNum = -1, c_CRNum = -1;
-  int c_DeNum = -1, c_HINum = -1, c_HIINum = -1, c_HeINum = -1, c_HeIINum = -1, c_HeIIINum = -1;
-  int c_HMNum = -1, c_H2INum = -1, c_H2IINum = -1, c_DINum = -1, c_DIINum = -1, c_HDINum = -1;
+  struct ComovingFieldMeta {
+    int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1;
+    int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1, CRNum = -1;
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+  };
+  enzo::ctx::FieldLayoutMemo<ComovingFieldMeta, MAX_NUMBER_OF_BARYON_FIELDS> field_memo;
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL) {
@@ -436,34 +436,29 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       max_rank = g->GridRank;
     }
 
-    const bool fields_match =
-        have_cached_fields && g->NumberOfBaryonFields == cached_nbf &&
-        std::memcmp(g->FieldType, cached_ft,
-                    static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
-    if (!fields_match) {
-      if (g->IdentifyPhysicalQuantities(c_DensNum, c_GENum, c_Vel1Num, c_Vel2Num, c_Vel3Num,
-                                        c_TENum, c_B1Num, c_B2Num, c_B3Num, c_PhiNum,
-                                        c_CRNum) == FAIL) {
+    if (!field_memo.matches(g->NumberOfBaryonFields, g->FieldType)) {
+      ComovingFieldMeta fm{};
+      if (g->IdentifyPhysicalQuantities(fm.DensNum, fm.GENum, fm.Vel1Num, fm.Vel2Num, fm.Vel3Num,
+                                        fm.TENum, fm.B1Num, fm.B2Num, fm.B3Num, fm.PhiNum,
+                                        fm.CRNum) == FAIL) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
       }
-      c_DeNum = c_HINum = c_HIINum = c_HeINum = c_HeIINum = c_HeIIINum = -1;
-      c_HMNum = c_H2INum = c_H2IINum = c_DINum = c_DIINum = c_HDINum = -1;
       if (MultiSpecies > 1) {
-        if (g->IdentifySpeciesFields(c_DeNum, c_HINum, c_HIINum, c_HeINum, c_HeIINum, c_HeIIINum,
-                                     c_HMNum, c_H2INum, c_H2IINum, c_DINum, c_DIINum,
-                                     c_HDINum) == FAIL) {
+        if (g->IdentifySpeciesFields(fm.DeNum, fm.HINum, fm.HIINum, fm.HeINum, fm.HeIINum,
+                                     fm.HeIIINum, fm.HMNum, fm.H2INum, fm.H2IINum, fm.DINum,
+                                     fm.DIINum, fm.HDINum) == FAIL) {
           ENZO_FAIL("Error in IdentifySpeciesFields.");
         }
       }
-      cached_nbf = g->NumberOfBaryonFields;
-      std::memcpy(cached_ft, g->FieldType, static_cast<std::size_t>(cached_nbf) * sizeof(int));
-      have_cached_fields = true;
+      field_memo.store(g->NumberOfBaryonFields, g->FieldType, fm);
     }
-    const int DensNum = c_DensNum, GENum = c_GENum, Vel1Num = c_Vel1Num, Vel2Num = c_Vel2Num,
-              Vel3Num = c_Vel3Num, TENum = c_TENum, B1Num = c_B1Num, B2Num = c_B2Num,
-              B3Num = c_B3Num, CRNum = c_CRNum;
-    const int DeNum = c_DeNum, HINum = c_HINum, HIINum = c_HIINum, HeINum = c_HeINum,
-              HeIINum = c_HeIINum, HeIIINum = c_HeIIINum, H2INum = c_H2INum, H2IINum = c_H2IINum;
+    const ComovingFieldMeta &fm = field_memo.meta;
+    const int DensNum = fm.DensNum, GENum = fm.GENum, Vel1Num = fm.Vel1Num, Vel2Num = fm.Vel2Num,
+              Vel3Num = fm.Vel3Num, TENum = fm.TENum, B1Num = fm.B1Num, B2Num = fm.B2Num,
+              B3Num = fm.B3Num, CRNum = fm.CRNum;
+    const int DeNum = fm.DeNum, HINum = fm.HINum, HIINum = fm.HIINum, HeINum = fm.HeINum,
+              HeIINum = fm.HeIINum, HeIIINum = fm.HeIIINum, H2INum = fm.H2INum,
+              H2IINum = fm.H2IINum;
 
     const bool has_old = (g->OldBaryonField[0] != NULL && g->OldBaryonSlab_ != NULL);
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

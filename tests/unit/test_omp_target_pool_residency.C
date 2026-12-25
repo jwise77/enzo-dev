@@ -1126,6 +1126,139 @@ void TestPoolHysteresisAndConcurrentShards() {
   std::printf("[PASS] Pool hysteresis, prefetch safety, and concurrent sharded alloc/free\n");
 }
 
+void TestDeferredRtZeroingAndCompaction() {
+  const auto saved_mode = enzo::target::device_mode();
+  std::vector<enzo::target::DeviceMode> modes = {enzo::target::DeviceMode::kCpu};
+  if (enzo::target::offload_compiled()) {
+    modes.push_back((enzo::target::num_devices() > 0) ? enzo::target::DeviceMode::kGpu
+                                                      : enzo::target::DeviceMode::kHostTargetTest);
+  }
+
+  int dims[3] = {10, 8, 8};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  const int ncells = dims[0] * dims[1] * dims[2];
+  const int stride = grid::ComputePaddedFieldStride(ncells);
+
+  auto poison_host_pool_for_fields = [&](int nfields) {
+    const std::size_t elems = static_cast<std::size_t>(nfields) * static_cast<std::size_t>(stride);
+    const std::size_t bytes = elems * sizeof(Real);
+    Real *p = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+    REQUIRE(p != nullptr);
+    for (std::size_t i = 0; i < elems; ++i) {
+      p[i] = Real(777.0);
+    }
+    enzo::device_pool::free_host_slab(p, bytes);
+  };
+
+  for (auto mode : modes) {
+    enzo::target::set_device_mode(mode, 0);
+
+    // 1. AddFields deferred RT zeroing -> RepackBaryonSlab & EnsureBaryonSlabCapacity growth.
+    poison_host_pool_for_fields(4);
+    poison_host_pool_for_fields(6);
+    {
+      grid g;
+      g.PrepareGrid(3, dims, left, right, 0);
+      g.SetProcessorNumber(0);
+      int base_types[2] = {Density, TotalEnergy};
+      REQUIRE(g.AddFields(base_types, 2) == SUCCESS);
+      for (int i = 0; i < ncells; ++i) {
+        g.AccessDensity()[i] = Real(3.25);
+        g.AccessTotalEnergy()[i] = Real(9.5);
+      }
+
+      int rt_types[2] = {kphHI, kdissH2I};
+      REQUIRE(g.AddFields(rt_types, 2) == SUCCESS);
+      REQUIRE(g.ReturnNumberOfBaryonFields() == 4);
+
+      // In-place RepackBaryonSlab must materialize deferred zero RT fields on host.
+      g.RepackBaryonSlab(4, ncells);
+      const Real *slab4 = g.GetBaryonSlabHost();
+      for (int i = 0; i < ncells; ++i) {
+        REQUIRE(slab4[i] == Real(3.25));
+        REQUIRE(slab4[stride + i] == Real(9.5));
+        REQUIRE(slab4[2 * stride + i] == Real(0.0));
+        REQUIRE(slab4[3 * stride + i] == Real(0.0));
+      }
+
+      // Append another deferred RT field, then grow via EnsureBaryonSlabCapacity.
+      poison_host_pool_for_fields(5);
+      poison_host_pool_for_fields(7);
+      int rt_more[1] = {PhotoGamma};
+      REQUIRE(g.AddFields(rt_more, 1) == SUCCESS);
+      g.EnsureBaryonSlabCapacity(7, ncells, 5);
+      const Real *slab7 = g.GetBaryonSlabHost();
+      for (int i = 0; i < ncells; ++i) {
+        REQUIRE(slab7[i] == Real(3.25));
+        REQUIRE(slab7[stride + i] == Real(9.5));
+        REQUIRE(slab7[2 * stride + i] == Real(0.0));
+        REQUIRE(slab7[3 * stride + i] == Real(0.0));
+        REQUIRE(slab7[4 * stride + i] == Real(0.0));
+      }
+
+      if (enzo::target::gpu_active()) {
+        g.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *after = g.GetBaryonSlabHost();
+        for (int i = 0; i < ncells; ++i) {
+          REQUIRE(after[i] == Real(3.25));
+          REQUIRE(after[2 * stride + i] == Real(0.0));
+          REQUIRE(after[4 * stride + i] == Real(0.0));
+        }
+      }
+      g.DeleteAllFields();
+    }
+
+    // 2. AddFields deferred RT zeroing -> DeleteObsoleteFields compaction (monotone & repacked).
+    poison_host_pool_for_fields(5);
+    {
+      grid g;
+      g.PrepareGrid(3, dims, left, right, 0);
+      g.SetProcessorNumber(0);
+      int init_types[3] = {Density, Metallicity, TotalEnergy};
+      REQUIRE(g.AddFields(init_types, 3) == SUCCESS);
+      for (int i = 0; i < ncells; ++i) {
+        g.AccessDensity()[i] = Real(1.75);
+        g.AccessMetallicity()[i] = Real(0.5);
+        g.AccessTotalEnergy()[i] = Real(4.25);
+      }
+      int rt_types[2] = {kphHI, PhotoGamma};
+      REQUIRE(g.AddFields(rt_types, 2) == SUCCESS);
+
+      int obs[1] = {Metallicity};
+      REQUIRE(g.DeleteObsoleteFields(obs, 1) == SUCCESS);
+      REQUIRE(g.ReturnNumberOfBaryonFields() == 4);
+
+      const Real *h_slab = g.GetBaryonSlabHost();
+      for (int i = 0; i < ncells; ++i) {
+        REQUIRE(h_slab[0 * stride + i] == Real(1.75));
+        REQUIRE(h_slab[1 * stride + i] == Real(4.25));
+        REQUIRE(h_slab[2 * stride + i] == Real(0.0));
+        REQUIRE(h_slab[3 * stride + i] == Real(0.0));
+      }
+
+      if (enzo::target::gpu_active()) {
+        g.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *d_slab = g.GetDeviceBaryonSlab();
+        REQUIRE(d_slab != nullptr);
+        const double rt_abs_sum = enzo::exec::parallel_reduce_sum(
+            ncells, 0.0, enzo::exec::ExecPolicy{true, 64, 0},
+            [d_slab, stride](int i) noexcept -> double {
+              return static_cast<double>(enzo::abs(d_slab[2 * stride + i]) +
+                                         enzo::abs(d_slab[3 * stride + i]));
+            });
+        REQUIRE(rt_abs_sum == 0.0);
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+      g.DeleteAllFields();
+    }
+  }
+
+  enzo::target::set_device_mode(saved_mode, 0);
+  std::printf("[PASS] Deferred RT field zeroing across slab growth/repack & compaction (I10)\n");
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -1153,6 +1286,7 @@ int main(int argc, char *argv[]) {
     TestClampedD2HAndConcurrentReadOnly();
     TestSlabCapacityGrowthTailResidency();
     TestPoolHysteresisAndConcurrentShards();
+    TestDeferredRtZeroingAndCompaction();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

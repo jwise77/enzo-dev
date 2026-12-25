@@ -88,9 +88,6 @@ class KalmanWarmStartDatabase {
   // Returns number of external entries loaded (0 on missing/empty file; never fatal).
   int LoadExternalCsvOnRootAndBroadcast(const char *csv_path, bool append = true);
 
-  // Direct local CSV loader (primarily for unit tests).
-  int LoadFromCsvFile(const char *csv_path, bool append = true);
-
   // Restores the database strictly to the compiled-in baseline table.
   void ResetToBuiltin() noexcept;
 

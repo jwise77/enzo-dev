@@ -44,6 +44,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
+#include "FastSiblingLocator.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
@@ -62,6 +63,10 @@
 #include "particles/RankParticleStore.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
+int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                   HierarchyEntry *Grids[], int NumberOfGrids);
+bool EnzoComputePotentialLevelZeroGpuFFT(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                         int NumberOfGrids, Real coef);
 int MultigridSolver(Real *RHS, Real *Solution, int Rank, int TopDims[], Real &norm, Real &mean,
                     int start_depth, Real tolerance, int max_iter);
 int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
@@ -563,6 +568,175 @@ void test_gravity_cic_kdk_compaction() {
       static_cast<int>(nmoved), static_cast<int>(g0->ReturnNumberOfParticles()), total_mass);
 }
 
+void test_level_zero_periodic_greens_parity() {
+  if (NumberOfProcessors != 1) {
+    return;
+  }
+  std::printf("[Test 6] L0 periodic Green's function & root-grid potential CPU/GPU parity...\n");
+  constexpr int kN = 16;
+  TopGridData md{};
+  SetDefaultGlobalValues(md);
+  md.TopGridRank = 3;
+  md.TopGridDims[0] = md.TopGridDims[1] = md.TopGridDims[2] = kN;
+  md.GravityBoundary = TopGridPeriodic;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    md.LeftFaceBoundaryCondition[d] = periodic;
+    md.RightFaceBoundaryCondition[d] = periodic;
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+  }
+  RefineBy = 2;
+  NumberOfGhostZones = 3;
+  SelfGravity = TRUE;
+  GravitationalConstant = Real(4.0 * kPi);
+  ComovingCoordinates = FALSE;
+  CopyGravPotential = FALSE;
+
+  const int m_near = kN / 2 - 1;  // Mode 7 -> DFT conjugate lives at N - 7 = N/2 + 1 = 9
+  const int m_nyq = kN / 2;       // Nyquist mode 8
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+
+  auto make_l0_periodic_grid = [&]() {
+    auto g = make_hydro_grid(kN, kN, kN, left, right);
+    g->SetGravityParameters(TopGridPeriodic);
+    g->InitializeGravitatingMassField(RefineBy);
+    g->ClearGravitatingMassField();
+    g->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
+    const int gd0 = g->ReturnGravitatingMassFieldDimension(0);
+    const int gd1 = g->ReturnGravitatingMassFieldDimension(1);
+    const int gd2 = g->ReturnGravitatingMassFieldDimension(2);
+    const FLOAT cs = g->ReturnGravitatingMassFieldCellSize();
+    Real *gmf = g->GetGravitatingMassFieldHost();
+    REQUIRE(gmf != nullptr && gd0 >= kN && gd1 >= kN && gd2 >= kN);
+    for (int k = 0; k < gd2; ++k) {
+      const double z = static_cast<double>(g->ReturnGravitatingMassFieldLeftEdge(2)) +
+                       (static_cast<double>(k) + 0.5) * static_cast<double>(cs);
+      for (int j = 0; j < gd1; ++j) {
+        const double y = static_cast<double>(g->ReturnGravitatingMassFieldLeftEdge(1)) +
+                         (static_cast<double>(j) + 0.5) * static_cast<double>(cs);
+        for (int i = 0; i < gd0; ++i) {
+          const double x = static_cast<double>(g->ReturnGravitatingMassFieldLeftEdge(0)) +
+                           (static_cast<double>(i) + 0.5) * static_cast<double>(cs);
+          const double rho = std::cos(2.0 * kPi * m_near * y) +
+                             0.7 * std::sin(2.0 * kPi * m_near * z) +
+                             0.4 * std::cos(2.0 * kPi * m_nyq * y) + 0.5 * std::cos(2.0 * kPi * x);
+          gmf[(static_cast<std::size_t>(k) * gd1 + static_cast<std::size_t>(j)) * gd0 + i] =
+              static_cast<Real>(rho);
+        }
+      }
+    }
+    g->AllocatePotentialSlab(gd0 * gd1 * gd2, true);
+    return g;
+  };
+
+  auto g_cpu = make_l0_periodic_grid();
+
+  // 1) Direct Green's-function conjugate symmetry check at mode N/2 + 1 in Y and Z.
+  region greens_reg{};
+  REQUIRE(g_cpu->PreparePeriodicGreensFunction(&greens_reg) == SUCCESS);
+  REQUIRE(greens_reg.Data != nullptr);
+  REQUIRE(greens_reg.RegionDim[0] == kN / 2 + 1);
+  REQUIRE(greens_reg.RegionDim[1] == kN);
+  REQUIRE(greens_reg.RegionDim[2] == kN);
+  const int r0 = greens_reg.RegionDim[0];
+  const int r1 = greens_reg.RegionDim[1];
+  const double expected_g_near = -1.0 / ((2.0 * kPi * m_near) * (2.0 * kPi * m_near));
+  const Real g_y_pos = greens_reg.Data[(0 * r1 + m_near) * r0 + 0];
+  const Real g_y_conj = greens_reg.Data[(0 * r1 + (kN / 2 + 1)) * r0 + 0];
+  const Real g_z_pos = greens_reg.Data[(m_near * r1 + 0) * r0 + 0];
+  const Real g_z_conj = greens_reg.Data[((kN / 2 + 1) * r1 + 0) * r0 + 0];
+  REQUIRE(std::abs(static_cast<double>(g_y_pos) - expected_g_near) / std::abs(expected_g_near) <
+          fp_tol());
+  REQUIRE(std::abs(static_cast<double>(g_y_conj) - static_cast<double>(g_y_pos)) <=
+          fp_tol() * std::abs(expected_g_near));
+  REQUIRE(std::abs(static_cast<double>(g_z_conj) - static_cast<double>(g_z_pos)) <=
+          fp_tol() * std::abs(expected_g_near));
+  delete[] greens_reg.Data;
+
+  // 2) Full CPU L0 periodic FFT solve against exact analytical potential (with N/2 + 1 power).
+  HierarchyEntry he_cpu{};
+  he_cpu.GridData = g_cpu.get();
+  HierarchyEntry *cpu_entries[1] = {&he_cpu};
+  grid *sib_grid_arr[1] = {g_cpu.get()};
+  SiblingGridList sib_list[1];
+  sib_list[0].NumberOfSiblings = 1;
+  sib_list[0].GridList = sib_grid_arr;
+
+  const auto saved_mode = enzo::target::device_mode();
+  enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu, MyProcessorNumber);
+  REQUIRE(ComputePotentialFieldLevelZero(&md, sib_list, cpu_entries, 1) == SUCCESS);
+  enzo::target::set_device_mode(saved_mode, MyProcessorNumber);
+
+  const int gd0 = g_cpu->ReturnGravitatingMassFieldDimension(0);
+  const int gd1 = g_cpu->ReturnGravitatingMassFieldDimension(1);
+  const int gd2 = g_cpu->ReturnGravitatingMassFieldDimension(2);
+  const FLOAT cs = g_cpu->ReturnGravitatingMassFieldCellSize();
+  const Real *pot_cpu = g_cpu->GetPotentialFieldHost();
+  REQUIRE(pot_cpu != nullptr);
+
+  double err2_analytic = 0.0, ref2_analytic = 0.0;
+  for (int k = 0; k < gd2; ++k) {
+    const double z = static_cast<double>(g_cpu->ReturnGravitatingMassFieldLeftEdge(2)) +
+                     (static_cast<double>(k) + 0.5) * static_cast<double>(cs);
+    for (int j = 0; j < gd1; ++j) {
+      const double y = static_cast<double>(g_cpu->ReturnGravitatingMassFieldLeftEdge(1)) +
+                       (static_cast<double>(j) + 0.5) * static_cast<double>(cs);
+      for (int i = 0; i < gd0; ++i) {
+        const double x = static_cast<double>(g_cpu->ReturnGravitatingMassFieldLeftEdge(0)) +
+                         (static_cast<double>(i) + 0.5) * static_cast<double>(cs);
+        const double k_near = 2.0 * kPi * m_near;
+        const double k_nyq = 2.0 * kPi * m_nyq;
+        const double k_one = 2.0 * kPi;
+        const double phi_ex = -static_cast<double>(GravitationalConstant) *
+                              (std::cos(k_near * y) / (k_near * k_near) +
+                               0.7 * std::sin(k_near * z) / (k_near * k_near) +
+                               0.4 * std::cos(k_nyq * y) / (k_nyq * k_nyq) +
+                               0.5 * std::cos(k_one * x) / (k_one * k_one));
+        const std::size_t idx =
+            (static_cast<std::size_t>(k) * gd1 + static_cast<std::size_t>(j)) * gd0 + i;
+        const double diff = static_cast<double>(pot_cpu[idx]) - phi_ex;
+        err2_analytic += diff * diff;
+        ref2_analytic += phi_ex * phi_ex;
+      }
+    }
+  }
+  const double rel_analytic = std::sqrt(err2_analytic / ref2_analytic);
+  REQUIRE(rel_analytic < fp_tol());
+
+  // 3) CPU-vs-GPU L0 periodic potential parity across active + periodic ghost zones.
+  double rel_cpu_gpu = 0.0;
+  if (enzo::target::offload_compiled() && !enzo::target::unified_memory_compiled()) {
+    const auto gpu_test_mode =
+        enzo::target::gpu_active() ? saved_mode : enzo::target::DeviceMode::kHostTargetTest;
+    enzo::target::set_device_mode(gpu_test_mode, MyProcessorNumber);
+    auto g_gpu = make_l0_periodic_grid();
+    HierarchyEntry he_gpu{};
+    he_gpu.GridData = g_gpu.get();
+    HierarchyEntry *gpu_entries[1] = {&he_gpu};
+    REQUIRE(EnzoComputePotentialLevelZeroGpuFFT(&md, gpu_entries, 1, GravitationalConstant));
+    g_gpu->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+    const Real *pot_gpu = g_gpu->GetPotentialFieldHost();
+    REQUIRE(pot_gpu != nullptr);
+
+    double err2_cg = 0.0, ref2_cg = 0.0;
+    const std::size_t ntot = static_cast<std::size_t>(gd0) * static_cast<std::size_t>(gd1) *
+                             static_cast<std::size_t>(gd2);
+    for (std::size_t idx = 0; idx < ntot; ++idx) {
+      const double dc = static_cast<double>(pot_cpu[idx]);
+      const double dg = static_cast<double>(pot_gpu[idx]);
+      err2_cg += (dc - dg) * (dc - dg);
+      ref2_cg += dc * dc;
+    }
+    rel_cpu_gpu = std::sqrt(err2_cg / ref2_cg);
+    enzo::target::set_device_mode(saved_mode, MyProcessorNumber);
+    REQUIRE(rel_cpu_gpu < fp_tol());
+  }
+  std::printf("  PASS (analytic_rel_L2=%.3e, cpu_vs_gpu_rel_L2=%.3e)\n", rel_analytic, rel_cpu_gpu);
+}
+
 void run_benchmark() {
   std::printf("=== Phase 1 Benchmark (Real=%zuB, gpu_active=%d, omp_threads=%d) ===\n",
               sizeof(Real), enzo::target::gpu_active() ? 1 : 0, enzo_omp::max_threads());
@@ -739,6 +913,7 @@ int main(int argc, char **argv) {
     test_batched_cfl();
     test_multigrid_single_and_20patch();
     test_gravity_cic_kdk_compaction();
+    test_level_zero_periodic_greens_parity();
     std::printf("ALL PHASE 1 TESTS PASSED (gpu_active=%d, sizeof(Real)=%zu)\n",
                 enzo::target::gpu_active() ? 1 : 0, sizeof(Real));
   }

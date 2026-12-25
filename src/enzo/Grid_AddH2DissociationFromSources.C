@@ -27,6 +27,7 @@
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "rt/EnzoLWPhysics.h"
 #include "typedefs.h"
@@ -116,7 +117,7 @@ int grid::AddH2DissociationFromSources(void) {
   int ActiveDims[MAX_DIMENSION];
 
   double l_char = 0.0, N_H2 = 0.0;
-  double H2ISigma = enzo::rt::kH2ILWCrossSectionCgs;
+  double H2ISigma = sigmaH2I_LW;
 
   if (MyProcessorNumber != ProcessorNumber || GridRank != 3)
     return SUCCESS;
@@ -172,10 +173,11 @@ int grid::AddH2DissociationFromSources(void) {
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     ddr2[dim] = NULL;
   }
+  enzo::ScratchScope scratch;
   auto ensure_ddr2 = [&]() {
     if (ddr2[0] == NULL) {
       for (int d = 0; d < GridRank; ++d) {
-        ddr2[d] = new FLOAT[ActiveDims[d]];
+        ddr2[d] = scratch.alloc<FLOAT>(static_cast<std::size_t>(ActiveDims[d]));
       }
     }
   };
@@ -588,9 +590,6 @@ int grid::AddH2DissociationFromSources(void) {
     }
   }
 
-  for (dim = 0; dim < GridRank; dim++)
-    delete[] ddr2[dim];
-
   return SUCCESS;
 }
 
@@ -609,7 +608,7 @@ static double CalculateIRCrossSection(Real Energy) {
 }
 
 /*
- * Calculate the Jeans Length of a gas cell and return in cgs 
+ * Calculate the Jeans Length of a gas cell and return in cgs
 */
 
 static double JeansLength(Real T, Real dens, Real density_units) {
@@ -760,7 +759,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
-  const double H2ISigma = enzo::rt::kH2ILWCrossSectionCgs * static_cast<double>(TimeUnits) /
+  const double H2ISigma = sigmaH2I_LW * static_cast<double>(TimeUnits) /
                           (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
   const Real dilutionRadius = enzo::rt::lw_dilution_radius_code(static_cast<double>(LengthUnits));
   const double dil_r2_d = static_cast<double>(dilutionRadius * dilutionRadius);

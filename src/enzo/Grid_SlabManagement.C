@@ -453,7 +453,9 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
 
   const int preserve =
       (active_fields_to_preserve >= 0) ? active_fields_to_preserve : NumberOfBaryonFields;
+  const int copy_count = (preserve < required_fields) ? preserve : required_fields;
   const int stride = ComputePaddedFieldStride(grid_size);
+  const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
 
   if (BaryonSlab_ != NULL && BaryonFieldStride_ == stride &&
       BaryonSlabCapacityFields_ >= required_fields) {
@@ -466,6 +468,19 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
       }
     }
     if (layout_matches) {
+      if (ZeroBaryonFieldHostPendingMask_ != 0 &&
+          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        const int pend_lim = (copy_count < 64) ? copy_count : 64;
+        for (int f = 0; f < pend_lim; ++f) {
+          const std::uint64_t bit = std::uint64_t(1) << f;
+          if ((ZeroBaryonFieldHostPendingMask_ & bit) != 0) {
+            if (BaryonField[f] != NULL) {
+              std::memset(BaryonField[f], 0, copy_bytes);
+            }
+            ZeroBaryonFieldHostPendingMask_ &= ~bit;
+          }
+        }
+      }
       bool any_new = false;
       for (int f = 0; f < required_fields; ++f) {
         if (BaryonField[f] == NULL) {
@@ -521,14 +536,14 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
   }
 
   const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
-  const int copy_count = (preserve < required_fields) ? preserve : required_fields;
   const std::size_t total_elems =
       static_cast<std::size_t>(required_fields) * static_cast<std::size_t>(stride);
   const std::size_t new_bytes = total_elems * sizeof(Real);
 
   // Fast path: if the old slab is contiguous and currently valid on device, grow directly
   // on the GPU via D2D copy instead of pulling all fields D2H and later re-uploading H2D.
-  bool old_contiguous_on_slab = (BaryonSlab_ != NULL && BaryonFieldStride_ == stride);
+  bool old_contiguous_on_slab =
+      (BaryonSlab_ != NULL && BaryonFieldStride_ == stride && ZeroBaryonFieldHostPendingMask_ == 0);
   if (old_contiguous_on_slab) {
     for (int f = 0; f < copy_count; ++f) {
       Real *expected = BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
@@ -582,17 +597,25 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
   }
 
   // Bring device data back to host before repacking if active fields live on device.
-  if (BaryonSlab_ != NULL) {
+  if (BaryonSlab_ != NULL && DeviceState_.is_device_valid(kBaryons)) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
 
   Real *new_slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(new_bytes));
   enzo::device_pool::zero_host_slab_numa(new_slab, total_elems);
 
-  const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
   for (int f = 0; f < copy_count; ++f) {
     Real *dst = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
-    if (BaryonField[f] != NULL) {
+    const std::uint64_t bit = (f < 64) ? (std::uint64_t(1) << f) : std::uint64_t(0);
+    const bool is_pending = (bit != 0) && ((ZeroBaryonFieldHostPendingMask_ & bit) != 0);
+    if (is_pending) {
+      std::memset(dst, 0, copy_bytes);
+      ZeroBaryonFieldHostPendingMask_ &= ~bit;
+      if (BaryonField[f] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[f]) &&
+          !IsRandomForcingAlias(BaryonField[f])) {
+        delete[] BaryonField[f];
+      }
+    } else if (BaryonField[f] != NULL) {
       std::memcpy(dst, BaryonField[f], copy_bytes);
       if (!IsSlabOwnedBaryonPtr(BaryonField[f]) && !IsRandomForcingAlias(BaryonField[f])) {
         delete[] BaryonField[f];
@@ -601,11 +624,17 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
     BaryonField[f] = dst;
   }
   for (int f = copy_count; f < required_fields; ++f) {
+    if (f < 64) {
+      ZeroBaryonFieldHostPendingMask_ &= ~(std::uint64_t(1) << f);
+    }
     if (BaryonField[f] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[f]) &&
         !IsRandomForcingAlias(BaryonField[f])) {
       delete[] BaryonField[f];
     }
     BaryonField[f] = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+  }
+  if (required_fields < 64) {
+    ZeroBaryonFieldHostPendingMask_ &= ((std::uint64_t(1) << required_fields) - std::uint64_t(1));
   }
   for (int f = required_fields; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
     if (BaryonField[f] != NULL && IsSlabOwnedBaryonPtr(BaryonField[f])) {
@@ -630,6 +659,20 @@ void grid::RepackBaryonSlab(int active_fields, int grid_size) {
   if (active_fields <= 0 || grid_size <= 0) {
     this->ReleaseBaryonSlab();
     return;
+  }
+  if (ZeroBaryonFieldHostPendingMask_ != 0 &&
+      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+    const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
+    const int lim = (active_fields < 64) ? active_fields : 64;
+    for (int f = 0; f < lim; ++f) {
+      const std::uint64_t bit = std::uint64_t(1) << f;
+      if ((ZeroBaryonFieldHostPendingMask_ & bit) != 0) {
+        if (BaryonField[f] != NULL) {
+          std::memset(BaryonField[f], 0, copy_bytes);
+        }
+        ZeroBaryonFieldHostPendingMask_ &= ~bit;
+      }
+    }
   }
   this->EnsureBaryonSlabCapacity(active_fields, grid_size, active_fields);
 }
@@ -924,7 +967,7 @@ void grid::MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept
     return;
   }
   const std::size_t fbytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
-  const int nf = (NumberOfBaryonFields < 64) ? NumberOfBaryonFields : 64;
+  const int nf = (MAX_NUMBER_OF_BARYON_FIELDS < 64) ? MAX_NUMBER_OF_BARYON_FIELDS : 64;
   for (int f = 0; f < nf; ++f) {
     const std::uint64_t bit = std::uint64_t(1) << f;
     if ((pending & bit) != 0 && BaryonField[f] != NULL) {

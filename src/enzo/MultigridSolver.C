@@ -93,8 +93,7 @@ struct MGWorkTile {
 };
 
 struct MGPersistentCtrl {
-  int bar_cnt = 0;
-  int bar_epoch = 0;
+  enzo::device::CooperativeBarrierState barrier{};
   int any_active = 1;
   int unconverged = 0;
   int num_patches = 0;
@@ -925,6 +924,10 @@ ENZO_MG_ALWAYS_INLINE void mg_team_reduce_sq_mn(Real *t_sq, Real *t_mn, Real loc
   enzo::device::team_reduce_pair_sum(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, out_sq, out_mn);
 }
 
+// Multigrid convergence guard across CPU, batched, and GPU solvers: uses relative
+// residual `p_norm <= pd.tol * p_mean` when `p_mean > enzo::real_epsilon` (~1.19e-7 in
+// FP32, ~2.22e-16 in FP64), and falls back to absolute tolerance `p_norm <= pd.tol` on
+// near-zero / weak-field patches to prevent catastrophic relative-ratio amplification.
 ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real s_sq,
                                               Real s_mn) noexcept {
   const Real inv_sz = pd.inv_size0;
@@ -940,7 +943,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real 
 // barrier must be read/written with CoherentL2=true (ld.cg / st.wt).
 ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams, int tid,
                                            int &epoch) noexcept {
-  enzo::device::grid_barrier(&d_ctrl->bar_cnt, &d_ctrl->bar_epoch, n_teams, tid, epoch);
+  enzo::device::grid_barrier(d_ctrl->barrier, n_teams, tid, epoch);
 }
 
 ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
@@ -1439,10 +1442,14 @@ int QueryPersistentMultigridTeams() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && defined(__unix__) && \
     !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (!enzo::target::gpu_active() ||
-      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest ||
+      enzo::target::num_devices() <= 0) {
     return 0;
   }
   const int dev = enzo::target::target_device();
+  if (dev < 0 || dev == enzo::target::host_device()) {
+    return 0;
+  }
   static std::mutex probe_mtx;
   static int cached_dev = -999;
   static int cached_nt = 0;
@@ -1452,13 +1459,14 @@ int QueryPersistentMultigridTeams() noexcept {
   }
   cached_dev = dev;
 
-  /* Verify the active device image actually compiled a hardware intra-team barrier
-     (__NVPTX__ or __AMDGCN__) before enabling persistent team-sync multigrid. */
+  /* Explicitly gate persistent cross-team cooperative launches to NVPTX or AMDGCN GPU
+     offload backends executing on a non-host device (never host fallback or unknown
+     target backends where cross-team wave-0 forward progress is unguaranteed). */
   int hw_sync = 0;
 #pragma omp target device(dev) map(from : hw_sync)
   {
 #if defined(__NVPTX__) || defined(__AMDGCN__)
-    hw_sync = 1;
+    hw_sync = omp_is_initial_device() ? 0 : 1;
 #else
     hw_sync = 0;
 #endif
@@ -1504,8 +1512,7 @@ int MultigridSolverPersistentDevice(
   thread_local std::vector<MGDevicePatchDesc> h_descs;
   h_descs.assign(static_cast<std::size_t>(num_patches), MGDevicePatchDesc{});
   MGPersistentCtrl h_ctrl{};
-  h_ctrl.bar_cnt = 0;
-  h_ctrl.bar_epoch = 0;
+  h_ctrl.barrier = enzo::device::CooperativeBarrierState{};
   h_ctrl.any_active = 1;
   h_ctrl.unconverged = 0;
   h_ctrl.num_patches = static_cast<int>(num_patches);
@@ -2775,6 +2782,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
         out_norms[p] = p_norm;
       if (out_means != nullptr)
         out_means[p] = p_mean;
+      // Weak-field fallback: use absolute residual when p_mean <= real_epsilon (FP32/FP64).
       const Real ratio = (p_mean > enzo::real_epsilon) ? (p_norm / p_mean) : p_norm;
       if (ratio <= tol_in[p]) {
         pd.active = 0;
@@ -2852,7 +2860,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
             Real(1.0) / static_cast<Real>(h_descs[static_cast<std::size_t>(p)].size[0]);
         first_norm = enzo::sqrt(h_nm[2 * p]) * inv_sz;
         first_mean = h_nm[2 * p + 1] * inv_sz;
-        first_ratio = (first_mean > Real(0.0)) ? (first_norm / first_mean) : first_norm;
+        first_ratio = (first_mean > enzo::real_epsilon) ? (first_norm / first_mean) : first_norm;
         first_tol = tol_in[p];
         break;
       }
@@ -2927,7 +2935,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
     for (MinDim = Dims[0][depth], dim = 0; dim < Rank; dim++) {
       Dims[dim][depth + 1] = (Dims[dim][depth] + 1) / 2;
       /*      if (Dims[dim][depth+1]*2-1 != Dims[dim][depth]+1) {
-	ENZO_VFAIL("Dims[%" ISYM"]=%" ISYM" not of form 2^j+1\n", dim, Dims[dim][0])
+  ENZO_VFAIL("Dims[%" ISYM"]=%" ISYM" not of form 2^j+1\n", dim, Dims[dim][0])
       }
 */
       MinDim = enzo::min(Dims[dim][depth + 1], MinDim);
@@ -3405,7 +3413,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
     tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
 
     //  printf("%" ISYM" (%" ISYM" %" ISYM" %" ISYM") %" GSYM" %" GSYM" %" GSYM"\n", iter, Dims[0][0], Dims[1][0],
-    //	 Dims[2][0], norm, mean, tol_check);
+    //   Dims[2][0], norm, mean, tol_check);
 
   }  // end: iteration loop
 
@@ -3421,7 +3429,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
     mean = lmean;
     tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
     //    printf("%" ISYM" (%" ISYM" %" ISYM" %" ISYM") %" GSYM" %" GSYM" %" GSYM"\n", repeat, Dims[0][0], Dims[1][0],
-    //	   Dims[2][0], norm, mean, tol_check);
+    //     Dims[2][0], norm, mean, tol_check);
     repeat++;
   }
 

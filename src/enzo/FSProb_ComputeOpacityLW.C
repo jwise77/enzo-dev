@@ -13,9 +13,9 @@
 /
 /  written by: John Wise
 /  date:       September, 2009
-/  modified:   
+/  modified:
 /
-/  PURPOSE: If desired (kappa_h2on == 1), calculate the opacity to 
+/  PURPOSE: If desired (kappa_h2on == 1), calculate the opacity to
 /           Lyman-Werner radiation due to self-shielding.
 /
 ************************************************************************/
@@ -24,8 +24,7 @@
 #include "phys_constants.h"
 
 int FSProb::ComputeOpacityLW(Real *H2Density) {
-  const Real H2ISigma = 3.71e-18;  // cm^-2
-  double factor = H2ISigma * (DenUnits / mh);
+  const double factor = sigmaH2I_LW * (static_cast<double>(DenUnits) / mh);
 
   int i, dim, size;
 

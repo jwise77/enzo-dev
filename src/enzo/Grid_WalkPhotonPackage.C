@@ -368,7 +368,7 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
         sigma[i] = FindCrossSection(i, ray.Energy) * LengthUnits;
     }
   } else if (ray.Type == LW) {
-    sigma[LW] = enzo_rt::kSigmaLW_cm2 * LengthUnits;
+    sigma[LW] = static_cast<Real>(sigmaH2I_LW) * LengthUnits;
     sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
   } else if (ray.Type == XRAYS) {
     for (int i = 0; i < 3; i++)

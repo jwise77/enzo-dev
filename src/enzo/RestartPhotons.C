@@ -28,6 +28,7 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 #include "rt/DistributedSourceLET.h"
+#include "rt/EnzoLWPhysics.h"
 
 #define CONVERGE 0.001
 
@@ -83,16 +84,15 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
   int PhotonCount = 0;
   int LastPhotonCount = 0;
-  bool evolve_photons_ran = false;
   RadiativeTransferCoupledRateSolver = FALSE;
   RadiativeTransferAdaptiveTimestep = FALSE;
+  enzo::rt::reset_evolve_photons_lw_step_state();
 
   while ((dtPhoton > 0.0) && RadiativeTransfer && (MetaData->Time >= PhotonTime)) {
     if (debug) {
       enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     }
     EvolvePhotons(MetaData, LevelArray, MetaData->Time, 0, FALSE);
-    evolve_photons_ran = true;
 
     PhotonCount = 0;
     for (int _level = 0; _level < MAX_DEPTH_OF_HIERARCHY; ++_level) {
@@ -138,10 +138,8 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
      kdissH2I was already populated in parallel on every grid (and returned from any Tier-1
      RTLoadBalanceOverlay primaries on teardown), so skip the redundant second full-hierarchy
      evaluation. Otherwise run the fallback pass in parallel across all local grids. */
-  const bool lw_already_computed =
-      (evolve_photons_ran && ProblemType != 50 && LevelArray[MAX_DEPTH_OF_HIERARCHY - 1] == NULL &&
-       enzo::abs(PhotonTime - SavedPhotonTime) <= static_cast<FLOAT>(4.0) * enzo::coord_epsilon);
-  if (RadiativeTransferOpticallyThinH2 && !lw_already_computed) {
+  if (enzo::rt::should_run_restart_optically_thin_lw_fallback(RadiativeTransferOpticallyThinH2,
+                                                              PhotonTime, SavedPhotonTime)) {
     std::vector<grid *> lw_grids;
     for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;

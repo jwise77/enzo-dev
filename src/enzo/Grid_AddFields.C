@@ -66,8 +66,7 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   const bool defer_host_zero =
       (ProcessorNumber == MyProcessorNumber) && enzo::target::gpu_active() &&
       !enzo::target::unified_memory_compiled() &&
-      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-      BaryonSlab_ != NULL;
+      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) && BaryonSlab_ != NULL;
 
   for (i = 0; i < NumberOfFields; i++) {
     n = old_num_fields + i;

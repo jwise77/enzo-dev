@@ -200,8 +200,7 @@ class RTLoadBalanceOverlay {
                                          double t_transport_sec, double t_coupled_sec,
                                          enzo::Coord grid_time, int loop_time,
                                          std::vector<CoalescedEmitter> &io_local_emitters,
-                                         bool &out_retiered,
-                                         double t_transport_compute_sec = -1.0,
+                                         bool &out_retiered, double t_transport_compute_sec = -1.0,
                                          bool allow_retier = true);
 
   // Tears down the Tier-1 / Tier-2 overlay once at `EvolvePhotons` exit, scattering mutated

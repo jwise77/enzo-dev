@@ -445,6 +445,7 @@ struct FourRootHierarchy {
   }
 
   ~FourRootHierarchy() {
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       LevelHierarchyEntry *cur = levels[l];
       while (cur != nullptr) {
@@ -1288,6 +1289,51 @@ void test_rank_active_particle_table_and_smartstar_lifecycle() {
 }
 
 void test_galaxy_accreting_and_radiation_active_particles() {
+  // Exercise C1 regression: build and tear down a subgrid-bearing hierarchy before
+  // building the L0-only test hierarchy, plus exercise ScopedUnderSubgridFields on
+  // a hierarchy with an active L1 child subgrid across MPI ranks.
+  {
+    FourRootHierarchy h_sub;
+    h_sub.build(/*with_subgrid=*/true, /*with_rt_fields=*/false);
+    auto &reg_sub = test_ap_registry();
+    reg_sub.ensure_enabled();
+    auto &store_sub = enzo::particles::RankParticleStore::instance();
+    auto &ap_sub = enzo::particles::RankActiveParticleTable::instance();
+    store_sub.shutdown();
+    ap_sub.clear();
+    store_sub.initialize(3, 3);
+    store_sub.ingest_hierarchy(h_sub.levels, 0);
+    grid *g0_sub = h_sub.root_entries[0]->GridData;
+    if (g0_sub->ReturnProcessorNumber() == MyProcessorNumber) {
+      const FLOAT p_sub[3] = {FLOAT(0.30), FLOAT(0.30), FLOAT(0.30)};
+      const Real v_sub[3] = {Real(0), Real(0), Real(0)};
+      auto *ap0 = AccretingParticleTestAccess::Create(PINT(8199), reg_sub.accreting_id, 0, 0,
+                                                      1.0e-3, Real(0.1), p_sub, v_sub);
+      g0_sub->AddActiveParticle(ap0);
+      delete ap0;
+    }
+    NumberOfActiveParticles = 1;
+    enzo::particles::SyncRemoteGridParticleCounts(h_sub.levels, 0);
+    HierarchyEntry *sub_lvl0[4] = {h_sub.root_entries[0], h_sub.root_entries[1],
+                                   h_sub.root_entries[2], h_sub.root_entries[3]};
+    int prev_sub[1] = {0};
+    check(ActiveParticleType_AccretingParticle::AfterEvolveLevel<
+              ActiveParticleType_AccretingParticle>(sub_lvl0, &h_sub.meta, 4, h_sub.levels, 0,
+                                                    prev_sub, reg_sub.accreting_id) == SUCCESS,
+          "C1: AccretingParticle::AfterEvolveLevel with L1 subgrid under-subgrid mask succeeded");
+    for (int gi = 0; gi < 4; ++gi) {
+      if (h_sub.root_entries[gi]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        h_sub.root_entries[gi]->GridData->DeleteActiveParticles();
+      }
+    }
+    if (h_sub.sub_entry->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      h_sub.sub_entry->GridData->DeleteActiveParticles();
+    }
+    NumberOfActiveParticles = 0;
+    ap_sub.clear();
+    store_sub.shutdown();
+  }
+
   FourRootHierarchy h;
   h.build(/*with_subgrid=*/false, /*with_rt_fields=*/true);
 

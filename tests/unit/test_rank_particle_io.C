@@ -56,6 +56,7 @@
 #undef EXTERN
 
 #include "EnzoDevicePool.h"
+#include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
@@ -307,21 +308,275 @@ void test_rank_particles_m_to_n_roundtrip() {
   }
 }
 
+void test_repartition_root_grids_particles_and_guards() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(0.25);
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = Coord(0.0);
+    DomainRightEdge[d] = Coord(1.0);
+    meta.TopGridDims[d] = 32;
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+  }
+
+  // 1. C4 fast-fail checks on MHD-CT, active particles, and ParticleIOFormat = 1:
+  {
+    const hydro_method saved_hm = HydroMethod;
+    HydroMethod = MHD_Li;
+    bool caught_mhdct = false;
+    try {
+      enzo::io::ValidateRepartitionRootGridsConfig();
+    } catch (const EnzoFatalException &) {
+      caught_mhdct = true;
+    }
+    HydroMethod = saved_hm;
+    check(caught_mhdct, "C4: ValidateRepartitionRootGridsConfig fails fast on MHD_Li");
+
+    EnabledActiveParticlesCount = 1;
+    bool caught_ap = false;
+    try {
+      enzo::io::ValidateRepartitionRootGridsConfig();
+    } catch (const EnzoFatalException &) {
+      caught_ap = true;
+    }
+    EnabledActiveParticlesCount = 0;
+    check(caught_ap, "C4: ValidateRepartitionRootGridsConfig fails fast on active particles");
+
+    ParticleIOFormat = 1;
+    bool caught_pio = false;
+    try {
+      enzo::io::ValidateRepartitionRootGridsConfig();
+    } catch (const EnzoFatalException &) {
+      caught_pio = true;
+    }
+    ParticleIOFormat = 0;
+    check(caught_pio, "C4: ValidateRepartitionRootGridsConfig fails fast on ParticleIOFormat = 1");
+  }
+
+  // 2. I1 L0 periodic particle routing conservation + L1 straddling grid particle split:
+  char h5_path_buf[256] = {};
+  if (MyProcessorNumber == 0) {
+    std::snprintf(h5_path_buf, sizeof(h5_path_buf), "/tmp/enzo_repart_root_test_%ld.cpu0000",
+                  static_cast<long>(getpid()));
+  }
+#ifdef USE_MPI
+  MPI_Bcast(h5_path_buf, static_cast<int>(sizeof(h5_path_buf)), MPI_CHAR, 0, MPI_COMM_WORLD);
+#endif
+  const std::string h5_path(h5_path_buf);
+
+  NumberOfGhostZones = 3;
+  NumberOfParticleAttributes = 2;
+  ParticleTypeInFile = TRUE;
+  ParticleIOFormat = 0;
+  HydroMethod = PPM_DirectEuler;
+  SelfGravity = FALSE;
+  char dens_label[] = "Density";
+  DataLabel[0] = dens_label;
+
+  // Write a 32^3 active on-disk L0 grid [0, 1]^3 with 4 L0 particles (including two
+  // slightly outside [0, 1) across periodic x-boundaries: x = -0.01 and x = 1.005).
+  if (MyProcessorNumber == 0) {
+    const hid_t fid = H5Fcreate(h5_path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    check(fid >= 0, "Created synthetic L0 HDF5 file for RepartitionRootGrids test");
+    const hid_t gid = H5Gcreate(fid, "/Grid00000001", 0);
+    const hsize_t d3[3] = {32, 32, 32};
+    const hid_t sp3 = H5Screate_simple(3, d3, nullptr);
+    std::vector<Real> dens(32 * 32 * 32, Real(2.5));
+    const hid_t ds_d = H5Dcreate(gid, "Density", enzo::hdf5_file_type<Real>(), sp3, H5P_DEFAULT);
+    H5Dwrite(ds_d, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, dens.data());
+    H5Dclose(ds_d);
+    H5Sclose(sp3);
+
+    const hsize_t np_h5 = 4;
+    const hid_t sp1 = H5Screate_simple(1, &np_h5, nullptr);
+    const FLOAT px[4] = {FLOAT(-0.01), FLOAT(0.20), FLOAT(0.75), FLOAT(1.005)};
+    const FLOAT py[4] = {FLOAT(0.20), FLOAT(0.30), FLOAT(0.70), FLOAT(0.80)};
+    const FLOAT pz[4] = {FLOAT(0.20), FLOAT(0.40), FLOAT(0.60), FLOAT(0.85)};
+    const Real vx[4] = {Real(1), Real(2), Real(3), Real(4)};
+    const Real vy[4] = {Real(0), Real(0), Real(0), Real(0)};
+    const Real vz[4] = {Real(0), Real(0), Real(0), Real(0)};
+    const Real pm[4] = {Real(10), Real(20), Real(30), Real(40)};
+    const PINT pid[4] = {PINT(101), PINT(102), PINT(103), PINT(104)};
+    const int pt[4] = {PARTICLE_TYPE_DARK_MATTER, PARTICLE_TYPE_DARK_MATTER, PARTICLE_TYPE_STAR,
+                       PARTICLE_TYPE_DARK_MATTER};
+    const Real a0[4] = {Real(0), Real(0), Real(0.1), Real(0)};
+    const Real a1[4] = {Real(0), Real(0), Real(1.0), Real(0)};
+
+    auto write_1d = [&](const char *name, hid_t ftype, hid_t mtype, const void *buf) {
+      const hid_t d = H5Dcreate(gid, name, ftype, sp1, H5P_DEFAULT);
+      H5Dwrite(d, mtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, buf);
+      H5Dclose(d);
+    };
+    write_1d("particle_position_x", enzo::hdf5_file_type<FLOAT>(), enzo::hdf5_mem_type<FLOAT>(),
+             px);
+    write_1d("particle_position_y", enzo::hdf5_file_type<FLOAT>(), enzo::hdf5_mem_type<FLOAT>(),
+             py);
+    write_1d("particle_position_z", enzo::hdf5_file_type<FLOAT>(), enzo::hdf5_mem_type<FLOAT>(),
+             pz);
+    write_1d("particle_velocity_x", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), vx);
+    write_1d("particle_velocity_y", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), vy);
+    write_1d("particle_velocity_z", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), vz);
+    write_1d("particle_mass", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), pm);
+    write_1d("particle_index", enzo::hdf5_file_type<PINT>(), enzo::hdf5_mem_type<PINT>(), pid);
+    write_1d("particle_type", enzo::hdf5_file_type<int>(), enzo::hdf5_mem_type<int>(), pt);
+    write_1d("creation_time", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), a0);
+    write_1d("dynamical_time", enzo::hdf5_file_type<Real>(), enzo::hdf5_mem_type<Real>(), a1);
+
+    H5Sclose(sp1);
+    H5Gclose(gid);
+    H5Fclose(fid);
+  }
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+
+  // Build deferred L0 TopGrid [0, 1]^3 + an L1 child [0.25, 0.75] x [0.125, 0.375]^2
+  // owned by rank (NumberOfProcessors - 1) straddling the x = 0.5 cut plane with 6 particles.
+  HierarchyEntry *top = new HierarchyEntry();
+  top->ParentGrid = nullptr;
+  top->NextGridThisLevel = nullptr;
+  top->NextGridNextLevel = nullptr;
+  top->GridData = new grid();
+  int l0_dims[3] = {32 + 2 * NumberOfGhostZones, 32 + 2 * NumberOfGhostZones,
+                    32 + 2 * NumberOfGhostZones};
+  FLOAT l0_le[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+  FLOAT l0_re[3] = {FLOAT(1), FLOAT(1), FLOAT(1)};
+  top->GridData->PrepareGrid(3, l0_dims, l0_le, l0_re, 0);
+  top->GridData->SetProcessorNumber(0);
+  int ft0[1] = {Density};
+  top->GridData->SetFieldTypes(1, ft0);
+  top->GridData->SetNumberOfParticles(4);
+
+  enzo::io::ClearDiskRootGridMetadata();
+  enzo::io::RecordDiskRootGridMetadata(1, 0, top->GridData, h5_path.c_str());
+
+  HierarchyEntry *l1 = new HierarchyEntry();
+  l1->ParentGrid = top;
+  l1->NextGridThisLevel = nullptr;
+  l1->NextGridNextLevel = nullptr;
+  l1->GridData = new grid();
+  top->NextGridNextLevel = l1;
+  const int l1_owner = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+  int l1_dims[3] = {32 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                    16 + 2 * NumberOfGhostZones};
+  FLOAT l1_le[3] = {FLOAT(0.25), FLOAT(0.125), FLOAT(0.125)};
+  FLOAT l1_re[3] = {FLOAT(0.75), FLOAT(0.375), FLOAT(0.375)};
+  l1->GridData->PrepareGrid(3, l1_dims, l1_le, l1_re, 0);
+  l1->GridData->SetProcessorNumber(l1_owner);
+  l1->GridData->SetTime(meta.Time);
+  l1->GridData->SetTimeStep(Real(1.0e-3));
+  l1->GridData->SetFieldTypes(1, ft0);
+  l1->GridData->SetNumberOfParticles(6);
+  if (MyProcessorNumber == l1_owner) {
+    l1->GridData->AllocateGrids();
+    for (int c = 0; c < l1->GridData->GetGridSize(); ++c) {
+      l1->GridData->AccessBaryonField(0)[c] = Real(5.0);
+    }
+    l1->GridData->AllocateNewParticles(6);
+    for (int p = 0; p < 6; ++p) {
+      const FLOAT x = (p < 3) ? FLOAT(0.30 + 0.05 * p) : FLOAT(0.55 + 0.05 * (p - 3));
+      const FLOAT pos[3] = {x, FLOAT(0.25), FLOAT(0.25)};
+      const Real vel[3] = {Real(p), Real(0), Real(0)};
+      const Real attr[2] = {Real(0.5), Real(1.5)};
+      l1->GridData->SetParticleAt(p, Real(1.0 + p), PINT(500 + p), PARTICLE_TYPE_DARK_MATTER, pos,
+                                  vel, attr, 2);
+    }
+  }
+
+  // Force 2x2x2 = 8 L0 root grids regardless of rank/core count!
+  NumberOfCores = NumberOfProcessors;
+  OptimalRootGridsPerComputeUnit = (8 + NumberOfProcessors - 1) / enzo::max(1, NumberOfProcessors);
+  if (NumberOfProcessors == 4) {
+    OptimalRootGridsPerComputeUnit = 2;
+  } else if (NumberOfProcessors == 2) {
+    OptimalRootGridsPerComputeUnit = 4;
+  } else {
+    OptimalRootGridsPerComputeUnit = 8;
+  }
+
+  check(enzo::io::RepartitionRootGridsFromDiskMetadata(top, meta, nullptr) == SUCCESS,
+        "I1: RepartitionRootGridsFromDiskMetadata 1 -> 8 L0 + L1 particle split succeeded");
+
+  int n_l0 = 0;
+  int sum_l0_meta_np = 0;
+  int n_l1 = 0;
+  int sum_l1_meta_np = 0;
+  int local_l1_left_np = 0;
+  int local_l1_right_np = 0;
+  for (HierarchyEntry *r = top; r != nullptr; r = r->NextGridThisLevel) {
+    ++n_l0;
+    sum_l0_meta_np += r->GridData->ReturnNumberOfParticles();
+    for (HierarchyEntry *c = r->NextGridNextLevel; c != nullptr; c = c->NextGridThisLevel) {
+      ++n_l1;
+      sum_l1_meta_np += c->GridData->ReturnNumberOfParticles();
+      // Every split L1 child must fit strictly within its new L0 parent box!
+      for (int d = 0; d < 3; ++d) {
+        check(
+            c->GridData->GetGridLeftEdge(d) >= r->GridData->GetGridLeftEdge(d) - FLOAT(1e-6) &&
+                c->GridData->GetGridRightEdge(d) <= r->GridData->GetGridRightEdge(d) + FLOAT(1e-6),
+            "I1: Split L1 child contained inside its new L0 parent");
+      }
+      if (c->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        if (c->GridData->GetGridRightEdge(0) <= FLOAT(0.5001)) {
+          local_l1_left_np += c->GridData->ReturnNumberOfParticles();
+        } else {
+          local_l1_right_np += c->GridData->ReturnNumberOfParticles();
+        }
+      }
+    }
+  }
+#ifdef USE_MPI
+  MPI_Allreduce(MPI_IN_PLACE, &local_l1_left_np, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &local_l1_right_np, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+#endif
+  check(n_l0 == 8, "I1: Repartitioned L0 hierarchy has 8 root grids");
+  check(sum_l0_meta_np == 4,
+        "I1: All 4 L0 particles (including periodic out-of-span particles) conserved & synced");
+  check(n_l1 == 2, "I1: Straddling L1 grid with particles split into 2 L1 halves");
+  check(sum_l1_meta_np == 6 && local_l1_left_np == 3 && local_l1_right_np == 3,
+        "I1: L1 particles partitioned 3/3 across x=0.5 cut plane and synced across all ranks");
+
+  for (HierarchyEntry *r = top; r != nullptr;) {
+    HierarchyEntry *nr = r->NextGridThisLevel;
+    for (HierarchyEntry *c = r->NextGridNextLevel; c != nullptr;) {
+      HierarchyEntry *nc = c->NextGridThisLevel;
+      delete c->GridData;
+      delete c;
+      c = nc;
+    }
+    delete r->GridData;
+    delete r;
+    r = nr;
+  }
+  OptimalRootGridsPerComputeUnit = 0;
+  DataLabel[0] = nullptr;
+
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+  if (MyProcessorNumber == 0) {
+    std::remove(h5_path.c_str());
+  }
+}
+
 }  // namespace
 
-int main(int argc, char *argv[]) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &MyProcessorNumber);
   MPI_Comm_size(MPI_COMM_WORLD, &NumberOfProcessors);
 #else
-  (void)argc;
-  (void)argv;
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
 #endif
 
   test_rank_particles_m_to_n_roundtrip();
+  test_repartition_root_grids_particles_and_guards();
 
   int global_fail = g_failures;
 #ifdef USE_MPI

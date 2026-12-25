@@ -181,6 +181,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
     const int j_raw = static_cast<int>(rem / static_cast<std::size_t>(n0));
     const int i_raw =
         static_cast<int>(rem - static_cast<std::size_t>(j_raw) * static_cast<std::size_t>(n0));
+    // Periodic DFT wavenumber wrapping (modes > N/2 map to negative frequencies -(N - m),
+    // matching grid::PreparePeriodicGreensFunction).
     const int ii = (i_raw > n0 / 2) ? (i_raw - n0) : i_raw;
     const int jj = (j_raw > n1 / 2) ? (j_raw - n1) : j_raw;
     const int kk = (k_raw > n2 / 2) ? (k_raw - n2) : k_raw;

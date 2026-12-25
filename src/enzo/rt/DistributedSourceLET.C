@@ -308,7 +308,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
 
   const double unit_sigma_scale =
       static_cast<double>(time_u) / (static_cast<double>(len_u) * static_cast<double>(len_u));
-  const double h2i_sigma = 3.71e-18 * unit_sigma_scale;
+  const double h2i_sigma = sigmaH2I_LW * unit_sigma_scale;
   const double inv_4pi = 1.0 / (4.0 * pi);
   const double lconv =
       static_cast<double>(time_u) /

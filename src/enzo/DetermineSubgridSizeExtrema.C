@@ -35,10 +35,10 @@
 
 namespace {
 // Active-cell subgrid floors/ceilings tuned separately for CPU (L2/L3 cache +
-// OpenMP/MPI balance + tight AMR fill on deep subcycled levels) vs GPU offload
-// (SM occupancy, ghost-cell VRAM, fewer launches).
-inline constexpr std::int64_t kCpuMinSubgridSize = 1024;   // ~10^3 (tight deep AMR)
-inline constexpr std::int64_t kCpuMaxSubgridSize = 16384;  // ~25^3 (L2-friendly, fewer grids)
+// OpenMP/MPI balance + tight AMR fill on deep subcycled levels, exposed via
+// SubgridSizeAutoAdjust{MinCells,MaxCells,CoresPerUnit} and
+// OptimalStaticSubgridsPerProcessor) vs GPU offload (SM occupancy, ghost-cell
+// VRAM, fewer launches).
 inline constexpr int kCpuMinSubgridEdge = 4;
 
 inline constexpr std::int64_t kGpuMinSubgridSize = 8192;    // 20^3 (tight deep AMR, batched GPU)
@@ -56,22 +56,32 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
   const bool gpu_mode = enzo::target::gpu_active();
   const bool is_dynamic = (level > MaximumStaticSubgridLevel);
 
+  const int static_grids = enzo::max(1, OptimalStaticSubgridsPerProcessor);
+  const int cores_per_unit = enzo::max(1, SubgridSizeAutoAdjustCoresPerUnit);
   const int grids_per_rank =
-      gpu_mode ? (is_dynamic ? 8 : 4)
-               : (is_dynamic ? enzo::max(2, OptimalSubgridsPerProcessor / 2) : 4);
+      gpu_mode ? (is_dynamic ? 8 : static_grids)
+               : (is_dynamic ? enzo::max(2, OptimalSubgridsPerProcessor / 2) : static_grids);
   const std::int64_t target_units =
       gpu_mode ? static_cast<std::int64_t>(enzo::max(1, NumberOfProcessors))
                : static_cast<std::int64_t>(
-                     enzo::max(NumberOfProcessors, enzo::max(1, NumberOfCores / 4)));
+                     enzo::max(NumberOfProcessors, enzo::max(1, NumberOfCores / cores_per_unit)));
   const std::int64_t target_grids =
       enzo::max<std::int64_t>(1, target_units * static_cast<std::int64_t>(grids_per_rank));
 
-  const std::int64_t min_size = gpu_mode ? kGpuMinSubgridSize : kCpuMinSubgridSize;
-  const std::int64_t max_size = gpu_mode ? kGpuMaxSubgridSize : kCpuMaxSubgridSize;
-  const int min_edge = gpu_mode ? kGpuMinSubgridEdge : kCpuMinSubgridEdge;
-
+  const std::int64_t cpu_min_size =
+      static_cast<std::int64_t>(enzo::max(64, SubgridSizeAutoAdjustMinCells));
+  const std::int64_t min_size = gpu_mode ? kGpuMinSubgridSize : cpu_min_size;
   std::int64_t max_sg = NumberOfCells / target_grids;
-  max_sg = enzo::max(min_size, enzo::min(max_size, max_sg));
+  if (gpu_mode) {
+    max_sg = enzo::max(min_size, enzo::min(kGpuMaxSubgridSize, max_sg));
+  } else if (SubgridSizeAutoAdjustMaxCells > 0) {
+    const std::int64_t cpu_max_size =
+        enzo::max(min_size, static_cast<std::int64_t>(SubgridSizeAutoAdjustMaxCells));
+    max_sg = enzo::max(min_size, enzo::min(cpu_max_size, max_sg));
+  } else {
+    max_sg = enzo::max(min_size, max_sg);
+  }
+  const int min_edge = gpu_mode ? kGpuMinSubgridEdge : kCpuMinSubgridEdge;
   MaximumSubgridSize = static_cast<int>(max_sg);
 
   const double edge_scale = is_dynamic ? 0.25 : 0.1;
@@ -84,10 +94,11 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
   }
 
   if (debug)
-    enzo::print("DetermineSGSize({}): MaxSubgridSize = {}, MinSubgridEdge = {}, ncells = {}, "
-                "target_grids = {}\n",
-                gpu_mode ? "gpu" : "cpu", MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells,
-                target_grids);
+    enzo::print(
+        "DetermineSGSize({}): MaxSubgridSize = {}, MinSubgridEdge = {}, ncells = {}, "
+        "target_grids = {}\n",
+        gpu_mode ? "gpu" : "cpu", MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells,
+        target_grids);
 
   return SUCCESS;
 }

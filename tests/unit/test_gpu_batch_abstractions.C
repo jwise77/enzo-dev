@@ -58,6 +58,7 @@
 
 #include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceFFT.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -559,6 +560,197 @@ int test_phase1_shell_intrinsics_and_tiled_launch() {
   return 0;
 }
 
+int test_thread_capped_fft_512() {
+  // Exercise the axis_n = 512 single-launch team-shared FFT path under strict thread caps
+  // (`max_team_threads = 7` and `16`, both << `half_n = 256`) as well as full `256`,
+  // verifying both forward DFT mode accuracy (including near-Nyquist 255/257 & Nyquist 256)
+  // and forward+inverse roundtrip reconstruction.
+  constexpr int n0 = 512;
+  constexpr int n1 = 2;
+  constexpr int n2 = 2;
+  constexpr std::size_t n_tot = static_cast<std::size_t>(n0) * n1 * n2;
+  constexpr double kTwoPi = 6.28318530717958647692;
+  const Real tol = (sizeof(Real) == 4) ? Real(2.0e-4) : Real(1.0e-10);
+
+  std::vector<Real> h_init(2u * n_tot, Real(0.0));
+  for (int k = 0; k < n2; ++k) {
+    for (int j = 0; j < n1; ++j) {
+      const double phase_shift = 0.25 * static_cast<double>(2 * k + j);
+      for (int i = 0; i < n0; ++i) {
+        const double th = kTwoPi * static_cast<double>(i) / static_cast<double>(n0);
+        // Real signal with modes m=3, m=37, m=255 (aliases to 255 & 257=N/2+1), and Nyquist m=256.
+        const double re = 1.25 * std::cos(3.0 * th + phase_shift) - 0.6 * std::sin(37.0 * th) +
+                          0.85 * std::cos(255.0 * th) + 0.35 * std::cos(256.0 * th);
+        const double im = 0.4 * std::sin(11.0 * th - phase_shift);
+        const std::size_t idx =
+            (static_cast<std::size_t>(k) * n1 + static_cast<std::size_t>(j)) * n0 +
+            static_cast<std::size_t>(i);
+        h_init[2u * idx] = static_cast<Real>(re);
+        h_init[2u * idx + 1u] = static_cast<Real>(im);
+      }
+    }
+  }
+
+  std::vector<Real> h_ref_fwd;
+  const int dev = enzo::target::target_device();
+  for (int cap_threads : {256, 16, 7}) {
+    enzo::staging::StagingPack pack;
+    const auto s_a = pack.reserve<Real>(2u * n_tot);
+    const auto s_b = pack.reserve<Real>(2u * n_tot);
+    pack.allocate();
+    pack.copy_in(s_a, h_init);
+    pack.zero_in(s_b);
+    pack.upload();
+
+    Real *d_cur = pack.device_ptr(s_a);
+    Real *d_tmp = pack.device_ptr(s_b);
+
+    // Forward 1D FFT along axis 0 (length 512) with capped team thread count.
+    enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 0, Real(-1.0), dev, cap_threads);
+    REQUIRE(d_cur == pack.device_ptr(s_a));
+
+    std::vector<Real> h_fwd(2u * n_tot, Real(0.0));
+    pack.download_into(s_a, h_fwd.data(), 2u * n_tot);
+
+    // Spot-check line (j=0, k=0) exact DFT bins for Nyquist (256) and N/2+1 (257).
+    // For 0.85*cos(2*pi*255*i/512), bins 255 and 257 each have Re = 0.5 * 0.85 * 512 = 217.6.
+    // For 0.35*cos(pi*i), bin 256 has Re = 0.35 * 512 = 179.2, Im = 0.
+    REQUIRE(std::fabs(h_fwd[2u * 255] - Real(0.5 * 0.85 * n0)) < Real(n0) * tol);
+    REQUIRE(std::fabs(h_fwd[2u * 257] - Real(0.5 * 0.85 * n0)) < Real(n0) * tol);
+    REQUIRE(std::fabs(h_fwd[2u * 256] - Real(0.35 * n0)) < Real(n0) * tol);
+    REQUIRE(std::fabs(h_fwd[2u * 256 + 1u]) < Real(n0) * tol);
+
+    if (h_ref_fwd.empty()) {
+      h_ref_fwd = h_fwd;
+    } else {
+      for (std::size_t idx = 0; idx < 2u * n_tot; ++idx) {
+        REQUIRE(std::fabs(h_fwd[idx] - h_ref_fwd[idx]) <= Real(n0) * tol);
+      }
+    }
+
+    // Inverse 1D FFT along axis 0 with capped team thread count -> exact N * input.
+    enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 0, Real(1.0), dev, cap_threads);
+    std::vector<Real> h_inv(2u * n_tot, Real(0.0));
+    pack.download_into(s_a, h_inv.data(), 2u * n_tot);
+    const Real inv_n = Real(1.0) / static_cast<Real>(n0);
+    for (std::size_t idx = 0; idx < 2u * n_tot; ++idx) {
+      REQUIRE(std::fabs(h_inv[idx] * inv_n - h_init[idx]) < tol);
+    }
+  }
+  return 0;
+}
+
+int test_cooperative_barrier_state() {
+  // 1. Exercise host `#else` __atomic sense-reversing barrier branch + CooperativeBarrierState
+  // overload across multiple simulated 1-thread teams (`tid = 0`, `n_teams = actual_nt`).
+  enzo::device::CooperativeBarrierState host_bar{};
+  int host_bad = 0;
+  int host_final_epoch = 0;
+  std::vector<int> ring_vals(8, -1);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(4) reduction(+ : host_bad)
+#endif
+  {
+#ifdef _OPENMP
+    const int team_id = omp_get_thread_num();
+    const int n_teams = omp_get_num_threads();
+#else
+    const int team_id = 0;
+    const int n_teams = 1;
+#endif
+    int epoch = 0;
+    for (int round = 0; round < 4; ++round) {
+      ring_vals[static_cast<std::size_t>(team_id)] = (round + 1) * 100 + team_id;
+      enzo::device::grid_barrier(host_bar, n_teams, /*tid=*/0, epoch);
+      const int nbr = (team_id + 1) % n_teams;
+      if (ring_vals[static_cast<std::size_t>(nbr)] != (round + 1) * 100 + nbr) {
+        ++host_bad;
+      }
+      enzo::device::grid_barrier(host_bar, n_teams, /*tid=*/0, epoch);
+    }
+    if (team_id == 0) {
+      host_final_epoch = epoch;
+    }
+  }
+  REQUIRE(host_bad == 0);
+  REQUIRE(host_final_epoch == 8);
+  REQUIRE(host_bar.bar_epoch == ((host_bar.bar_cnt > 0) ? 8 : 0));
+
+  // 2. Exercise target-device CooperativeBarrierState + grid_barrier overload.
+  enzo::staging::StagingPack pack;
+  const auto s_bar = pack.reserve<enzo::device::CooperativeBarrierState>(1);
+  const auto s_slot = pack.reserve<int>(4);
+  const auto s_ok = pack.reserve<int>(1);
+  pack.allocate();
+  pack.copy_in_scalar(s_bar, enzo::device::CooperativeBarrierState{});
+  pack.zero_in(s_slot);
+  pack.copy_in_scalar(s_ok, 1);
+  pack.upload();
+
+  auto *d_bar = pack.device_ptr(s_bar);
+  int *d_slot = pack.device_ptr(s_slot);
+  int *d_ok = pack.device_ptr(s_ok);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  const int sm_cnt =
+      enzo::target::gpu_active() ? enzo::device_pool::query_device_multiprocessor_count() : 0;
+  if (enzo::target::gpu_active() && enzo::target::num_devices() > 0 && sm_cnt >= 2) {
+    const int dev = enzo::target::target_device();
+    constexpr int kLaunchTeams = 2;
+    constexpr int kTPB = 32;
+    constexpr int kTotalThreads = kLaunchTeams * kTPB;
+#pragma omp target teams distribute parallel for num_teams(kLaunchTeams) num_threads(kTPB) \
+    thread_limit(kTPB) dist_schedule(static, kTPB) schedule(static, 1) device(dev)         \
+    is_device_ptr(d_bar, d_slot, d_ok)
+    for (int raw_id = 0; raw_id < kTotalThreads; ++raw_id) {
+      const int team = omp_get_team_num();
+      const int tid = omp_get_thread_num();
+      const int n_teams = omp_get_num_teams();
+      if (raw_id != team * kTPB + tid || team >= kLaunchTeams) {
+        continue;
+      }
+      int epoch = 0;
+      for (int r = 0; r < 16; ++r) {
+        if (tid == 0) {
+          enzo::device::store_coherent(&d_slot[team], (r + 1) * 1000 + team);
+        }
+        enzo::device::grid_barrier(d_bar[0], n_teams, tid, epoch);
+        if (n_teams == kLaunchTeams) {
+          const int other = 1 - team;
+          if (enzo::device::load_coherent(&d_slot[other]) != (r + 1) * 1000 + other) {
+#pragma omp atomic write
+            *d_ok = 0;
+          }
+        }
+        enzo::device::grid_barrier(d_bar[0], n_teams, tid, epoch);
+      }
+      if (tid == 0 && team == 0 && epoch != 32) {
+#pragma omp atomic write
+        *d_ok = 0;
+      }
+    }
+  } else
+#endif
+  {
+    enzo::exec::parallel_for_1d(1, enzo::exec::ExecPolicy{true, 1, 0},
+                                [d_bar, d_slot, d_ok](int) noexcept {
+                                  int epoch = 0;
+                                  d_slot[0] = 77;
+                                  enzo::device::grid_barrier(d_bar[0], 1, 0, epoch);
+                                  enzo::device::grid_barrier(d_bar[0], 1, 0, epoch);
+                                  if (epoch != 2 || d_slot[0] != 77) {
+                                    *d_ok = 0;
+                                  }
+                                });
+  }
+
+  const int h_ok = pack.download_scalar(s_ok);
+  const auto h_bar_after = pack.download_scalar(s_bar);
+  REQUIRE(h_ok == 1);
+  REQUIRE(h_bar_after.bar_cnt == 2 * h_bar_after.bar_epoch);
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -586,6 +778,12 @@ int main() {
     return rc;
   }
   if ((rc = test_phase1_shell_intrinsics_and_tiled_launch()) != 0) {
+    return rc;
+  }
+  if ((rc = test_thread_capped_fft_512()) != 0) {
+    return rc;
+  }
+  if ((rc = test_cooperative_barrier_state()) != 0) {
     return rc;
   }
 

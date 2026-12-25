@@ -80,20 +80,20 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
     /*
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
       if (MinimumMassForRefinement[i] != FLOAT_UNDEFINED) {
-	enzo::print("i = {}, MinMass = {:g}, massu = {:g}\n",i,MinimumMassForRefinement[i],massu);
-	MinimumMassForRefinement[i] *= massu;
-	enzo::print("i = {}, MinMass = {:g}\n",i,MinimumMassForRefinement[i]);
+  enzo::print("i = {}, MinMass = {:g}, massu = {:g}\n",i,MinimumMassForRefinement[i],massu);
+  MinimumMassForRefinement[i] *= massu;
+  enzo::print("i = {}, MinMass = {:g}\n",i,MinimumMassForRefinement[i]);
       }
     }
     */
 
-    /* Check ReadParameterFile for the reason why this is commented out. 
+    /* Check ReadParameterFile for the reason why this is commented out.
        - Ji-hoon Kim in Apr.2010 */
     /*
     if (!ComovingCoordinates && UsePhysicalUnit) {
       for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
-	if (MinimumOverDensityForRefinement[i] != FLOAT_UNDEFINED) 
-	  MinimumOverDensityForRefinement[i] *= rhou;
+  if (MinimumOverDensityForRefinement[i] != FLOAT_UNDEFINED)
+    MinimumOverDensityForRefinement[i] *= rhou;
       }
     }
     */
@@ -339,6 +339,10 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "MinimumEfficiency", MinimumEfficiency);
   enzo::write_param(fptr, "SubgridSizeAutoAdjust", SubgridSizeAutoAdjust);
   enzo::write_param(fptr, "OptimalSubgridsPerProcessor", OptimalSubgridsPerProcessor);
+  enzo::write_param(fptr, "OptimalStaticSubgridsPerProcessor", OptimalStaticSubgridsPerProcessor);
+  enzo::write_param(fptr, "SubgridSizeAutoAdjustMinCells", SubgridSizeAutoAdjustMinCells);
+  enzo::write_param(fptr, "SubgridSizeAutoAdjustMaxCells", SubgridSizeAutoAdjustMaxCells);
+  enzo::write_param(fptr, "SubgridSizeAutoAdjustCoresPerUnit", SubgridSizeAutoAdjustCoresPerUnit);
   enzo::write_param(fptr, "RepartitionRootGridsOnRestart", RepartitionRootGridsOnRestart);
   enzo::write_param(fptr, "OptimalRootGridsPerComputeUnit", OptimalRootGridsPerComputeUnit);
   enzo::write_param(fptr, "MinimumSubgridEdge", MinimumSubgridEdge);
@@ -1090,7 +1094,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
     /*
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
       if (MinimumMassForRefinement[i] != FLOAT_UNDEFINED) {
-	MinimumMassForRefinement[i] /= massu;
+  MinimumMassForRefinement[i] /= massu;
       }
     }
     */
@@ -1098,8 +1102,8 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
     /*
     if (!ComovingCoordinates && UsePhysicalUnit) {
       for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
-	if (MinimumOverDensityForRefinement[i] != FLOAT_UNDEFINED) 
-	  MinimumOverDensityForRefinement[i] /= rhou;
+  if (MinimumOverDensityForRefinement[i] != FLOAT_UNDEFINED)
+    MinimumOverDensityForRefinement[i] /= rhou;
       }
     }
     */

@@ -41,6 +41,10 @@ struct DiskRootGridMeta {
   std::string data_filename;
 };
 
+// Fail fast via ENZO_VFAIL if RepartitionRootGridsOnRestart is enabled alongside
+// unsupported MHD-CT face fields, active particles, or ParticleIOFormat != 0.
+void ValidateRepartitionRootGridsConfig(grid *g = nullptr);
+
 // Clear cached on-disk Level-0 metadata before starting a hierarchy read.
 void ClearDiskRootGridMetadata() noexcept;
 
@@ -59,7 +63,7 @@ void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int npro
 // Level-0 files, route particles, and split any Level-1 grids straddling new
 // Level-0 cut planes. Returns SUCCESS or FAIL.
 int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &MetaData,
-                                          ExternalBoundary *Exterior);
+                                         ExternalBoundary *Exterior);
 
 }  // namespace enzo::io
 

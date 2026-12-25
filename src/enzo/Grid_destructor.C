@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "SuperNova.h"
+#include "particles/HierarchyAABBIndex.h"
 #ifdef TRANSFER
 #include "PhotonPackage.h"
 #endif
@@ -35,6 +36,8 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
 grid::~grid() {
   int i, j;
+
+  enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
 
   /* Error check. */
 
@@ -124,7 +127,7 @@ grid::~grid() {
   delete[] SubgridMarker;
 #endif
 
-  /* 
+  /*
   if (debug && GridRank > 0) {
     printf("grid->destructor: deleting grid with dims = ");
     WriteListOfInts(stdout, GridRank, GridDimension);

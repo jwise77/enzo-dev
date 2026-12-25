@@ -138,7 +138,14 @@ class grid {
   std::size_t BaryonSlabBytes_;
   int BaryonFieldStride_;
   int BaryonSlabCapacityFields_;
+  // Bitmask of slab-owned BaryonField slots [0..63] known to be identically zero so
+  // discrete-GPU RequireOnDevice can zero them on device instead of uploading host bytes.
   std::uint64_t ZeroBaryonFieldMask_;
+  // Subset of ZeroBaryonFieldMask_ whose host-slab memset was deferred (e.g., appended RT
+  // fields in Grid::AddFields while gpu_active() && !is_device_valid()). Must be materialized
+  // on host (memset to 0 and bit cleared) before any host read/write, slab growth or repack
+  // (EnsureBaryonSlabCapacity / RepackBaryonSlab), field compaction (DeleteObsoleteFields),
+  // or RequireOnHost transition, or cleared once RequireOnDevice zeroes the device slab.
   std::uint64_t ZeroBaryonFieldHostPendingMask_;
   Real *OldBaryonSlab_;
   Real *OldBaryonSlabEnd_;
@@ -386,7 +393,7 @@ class grid {
                      int ReadEverything = FALSE);
 #endif
 
-  /* Get field or particle data based on name or integer 
+  /* Get field or particle data based on name or integer
    defined in typedefs.h. Details are in Grid_CreateFieldArray.C. */
 
   EnzoArrayBool *CreateFieldArrayBool(field_type field);
@@ -611,8 +618,8 @@ class grid {
   void PrepareBoundaryFluxes();
   void ClearBoundaryFluxes();
 
-  /* Baryons: projected solution in current grid to the grid in the 
-           argument which must have a lower resolution (i.e. downsample 
+  /* Baryons: projected solution in current grid to the grid in the
+           argument which must have a lower resolution (i.e. downsample
            the current grid to the appropriate level).
     (for step #18) */
 
@@ -622,7 +629,7 @@ class grid {
 
   /* Baryons: return boundary fluxes from this grid.  Downsample them to
            the refinement factors specified in the argument.
-	   Returns FAIL or SUCCESS.
+     Returns FAIL or SUCCESS.
     (for step #19) */
 
   int GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes);
@@ -652,14 +659,14 @@ class grid {
 
   /* Baryons: Search for redundant overlap between two sets of fluxes (other
             and refined).  If found, set the refined fluxes equal to the
-	    initial fluxes so there will be no double corrections.(step #19) */
+      initial fluxes so there will be no double corrections.(step #19) */
 
   void CorrectRedundantFluxes(fluxes *OtherFluxes, fluxes *InitialFluxes, fluxes *RefinedFluxes);
 
   /* Baryons: correct for better flux estimates produced by subgrids
-           (i.e given the initial flux estimates and the subgrid flux 
-	   estimates, correct the grid to account for the subgrid 
-	   flux estimates).  Returns SUCCESS or FAIL.
+           (i.e given the initial flux estimates and the subgrid flux
+     estimates, correct the grid to account for the subgrid
+     flux estimates).  Returns SUCCESS or FAIL.
     (for step #19) */
 
   int CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
@@ -668,7 +675,7 @@ class grid {
 
   /* Baryons: add the fluxes pointed to by the argument to the boundary fluxes
             of this grid (sort of for step #16).  Note that the two fluxes
-	    must have the same size. */
+      must have the same size. */
 
   int AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded);
 
@@ -705,7 +712,7 @@ class grid {
   int ComputeHPSmoothnessAndOrder();
   Real ComputeHPGridWorkFactor() const noexcept;
 
-  /* Problem-type-specific: compute approximate ratio of pressure 
+  /* Problem-type-specific: compute approximate ratio of pressure
 gradient force to gravitational force for one-zone collapse test. */
 
   int ComputeOneZoneCollapseFactor(Real *force_factor);
@@ -914,7 +921,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   Real Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess);
 
-  /* calculates cooling rates (not cooling time) using Gadget equilibrium cooling 
+  /* calculates cooling rates (not cooling time) using Gadget equilibrium cooling
    and gas temperature */
 
   Real GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift);
@@ -924,7 +931,7 @@ gradient force to gravitational force for one-zone collapse test. */
   Real Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, Real *ne_guess, Real *utem,
                                  Real *uxyz, Real *uaye, Real *urho, Real *utim, Real redshift);
 
-  /* calculates cooling rate (not cooling time) using energy instead of temperature 
+  /* calculates cooling rate (not cooling time) using energy instead of temperature
    for Gadget equil. cooling */
 
   Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
@@ -1003,7 +1010,7 @@ gradient force to gravitational force for one-zone collapse test. */
   int DepositRefinementZone(int level, FLOAT *ParticlePosition, FLOAT RefinementRadius);
 
   /* baryons: add baryon density to mass flaggin field (so the mass flagging
-            field contains the mass in the cell (not the density) 
+            field contains the mass in the cell (not the density)
             (gg #3) */
 
   int AddFieldMassToMassFlaggingField();
@@ -1052,7 +1059,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int FlagCellsToBeRefinedByTotalJeansLength();
 
-  /* Flag all points that require refining by the Resistive Scale length criterion. 
+  /* Flag all points that require refining by the Resistive Scale length criterion.
    abs(B)/abs(curl(B)) should be larger than cell size*/
 
   int FlagCellsToBeRefinedByResistiveLength();
@@ -1179,10 +1186,8 @@ gradient force to gravitational force for one-zone collapse test. */
     grid *dst;
   };
   static int CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count);
-  static int CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs,
-                                                   int local_count,
-                                                   const LocalCopyPair *remote_pairs,
-                                                   int remote_count);
+  static int CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local_count,
+                                        const LocalCopyPair *remote_pairs, int remote_count);
 
   int CopyActiveZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                               int SendField);
@@ -1278,7 +1283,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int ComputeAccelerations(int level);
 
-  /* Particles: add overlapping ParticleMassField to Target's 
+  /* Particles: add overlapping ParticleMassField to Target's
    GravitatingMassField. */
 
   int CopyOverlappingMassField(grid *TargetGrid, FLOAT EdgeOffset[MAX_DIMENSION]);
@@ -1492,7 +1497,7 @@ gradient force to gravitational force for one-zone collapse test. */
   // (note: information only available/valid for this level)
   //
 
-  /* Processor layout: get and set the number of procs in each 
+  /* Processor layout: get and set the number of procs in each
    dim within the cartesian processor grid
    (1-based, i.e. {1 1 1} defines a single-processor layout) */
   int GetProcessorLayout(int Dimension) { return ProcLayout[Dimension]; }
@@ -1519,7 +1524,7 @@ gradient force to gravitational force for one-zone collapse test. */
   }
 
   /* Processor neighbors: get and set the grid IDs (not MPI process IDs) of this
-   grid's neighbors within the cartesian processor grid defined in ProcLayout. 
+   grid's neighbors within the cartesian processor grid defined in ProcLayout.
      Get... returns the {left=0,right=1} neighbor grid ID in a given dim
      Set... provides access to set neighbor information into the grid */
   int GetProcessorNeighbors(int Dimension, int LR) { return ProcNeighbors[Dimension][LR]; }
@@ -1545,12 +1550,12 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, bool BothFlags);
 
-  /* Particles: add overlapping ParticleMassField to Target's 
+  /* Particles: add overlapping ParticleMassField to Target's
    GravitatingMassField. */
 
   int AddOverlappingParticleMassField(grid *TargetGrid, FLOAT EdgeOffset[MAX_DIMENSION]);
 
-  /* Particles: Apply particle acceleration to velocity for particles in this 
+  /* Particles: Apply particle acceleration to velocity for particles in this
               grid
     (for step #9) */
 
@@ -1880,7 +1885,7 @@ iveParticles;
         MyProcessorNumber != OtherGrid->ProcessorNumber)
       return SUCCESS;
 
-    /* If in either receive phase then exit if receive grid is not on this 
+    /* If in either receive phase then exit if receive grid is not on this
        processor. */
 
     if ((CommunicationDirection == COMMUNICATION_RECEIVE ||

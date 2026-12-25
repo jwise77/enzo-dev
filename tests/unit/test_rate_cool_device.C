@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -57,10 +58,12 @@
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
 #include "cooling/RateCoolKernels.h"
+#include "CloudyInterpTestRef.h"
 #include "phys_constants.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 int InitializeRateData(FLOAT Time);
+int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
@@ -673,14 +676,22 @@ void verify_cloudy_rank_parity() {
   rc_init_cloudy_cell_cache(tv, p, st_gen.d, st_gen.metal, cache_gen);
   rc_init_cloudy_cell_cache(tv, p, st_spec.d, st_spec.metal, cache_spec);
   const Real rhoH = st_gen.HI + st_gen.HII + st_gen.H2I + st_gen.H2II;
-  const Real logtem = std::log(Real(200.0));
-  const Real ed_gen =
-      rc_cloudy_edot(tv, p, st_gen.d, st_gen.de, rhoH, cache_gen.metallicity, logtem, &cache_gen);
-  const Real ed_spec = rc_cloudy_edot_ranked<kRank>(tv, p, st_spec.d, st_spec.de, rhoH,
-                                                    cache_spec.metallicity, logtem, &cache_spec);
-  const double rel_ed = std::fabs(static_cast<double>(ed_gen - ed_spec)) /
-                        std::max(1.0e-30, std::fabs(static_cast<double>(ed_gen)));
-  REQUIRE(rel_ed < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12));
+  const double ed_tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+  for (Real t_eval : {Real(200.0), Real(1.5e4)}) {
+    const Real logtem = std::log(t_eval);
+    const Real ed_spec_cached = rc_cloudy_edot_ranked<kRank>(
+        tv, p, st_spec.d, st_spec.de, rhoH, cache_spec.metallicity, logtem, &cache_spec);
+    const Real ed_spec_uncached = rc_cloudy_edot_ranked<kRank>(
+        tv, p, st_spec.d, st_spec.de, rhoH, cache_spec.metallicity, logtem, nullptr);
+    const Real ed_gen_uncached =
+        rc_cloudy_edot(tv, p, st_gen.d, st_gen.de, rhoH, cache_gen.metallicity, logtem, nullptr);
+    const Real ed_ref_nd =
+        rc_cloudy_edot_ref_nd(tv, p, st_spec.d, st_spec.de, rhoH, cache_spec.metallicity, logtem);
+    const double denom = std::max(1.0e-30, std::fabs(static_cast<double>(ed_ref_nd)));
+    REQUIRE(std::fabs(static_cast<double>(ed_spec_cached - ed_spec_uncached)) / denom < ed_tol);
+    REQUIRE(std::fabs(static_cast<double>(ed_spec_cached - ed_gen_uncached)) / denom < ed_tol);
+    REQUIRE(std::fabs(static_cast<double>(ed_spec_cached - ed_ref_nd)) / denom < ed_tol);
+  }
 
   const CoolStepOut cs_gen = rc_eval_cool_multi_cell<0>(
       tv, p, st_gen.d, st_gen.e, st_gen.ge, Real(0.0), st_gen.de, st_gen.HI, st_gen.HII, st_gen.HeI,
@@ -692,8 +703,9 @@ void verify_cloudy_rank_parity() {
       st_spec.metal, Real(0.0), 0.0, Real(0.0), 1, &cache_spec);
   const double rel_cool =
       std::fabs(cs_gen.edot - cs_spec.edot) / std::max(1.0e-30, std::fabs(cs_gen.edot));
-  REQUIRE(rel_cool < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12));
+  REQUIRE(rel_cool < ed_tol);
 
+  const StiffCellWorkItem st_init = st_gen;
   const bool c_gen =
       rc_advance_rate_cool_cell<0>(tv, p, st_gen, Real(0.0), Real(0.0), Real(0.0), Real(0.0),
                                    Real(0.0), Real(0.0), 0.0, Real(1.0e-4), 1, 64);
@@ -708,6 +720,59 @@ void verify_cloudy_rank_parity() {
   REQUIRE(std::fabs(static_cast<double>(st_gen.H2I - st_spec.H2I)) /
               std::max(1.0e-30, std::fabs(static_cast<double>(st_gen.H2I))) <
           tol);
+
+  /* Photoheating (ipiht = 1) + nonzero UV/RT photo-rates (k24..k31, piHI..piHeII, Moray RT) */
+  RateCoolParams p_photo = p;
+  p_photo.ipiht = 1;
+  p_photo.k24 = Real(2.0e-5);
+  p_photo.k25 = Real(4.0e-6);
+  p_photo.k26 = Real(8.0e-6);
+  p_photo.k27 = Real(1.5e-5);
+  p_photo.k28 = Real(1.2e-5);
+  p_photo.k29 = Real(9.0e-6);
+  p_photo.k30 = Real(6.0e-6);
+  p_photo.k31 = Real(5.0e-4);
+  p_photo.piHI = Real(4.0e-2);
+  p_photo.piHeI = Real(2.5e-2);
+  p_photo.piHeII = Real(1.5e-2);
+  StiffCellWorkItem st_p_gen = st_init;
+  StiffCellWorkItem st_p_spec = st_init;
+  CloudyCellCache pcache_gen{}, pcache_spec{};
+  rc_init_cloudy_cell_cache(tv, p_photo, st_p_gen.d, st_p_gen.metal, pcache_gen);
+  rc_init_cloudy_cell_cache(tv, p_photo, st_p_spec.d, st_p_spec.metal, pcache_spec);
+  const CoolStepOut csp_gen = rc_eval_cool_multi_cell<0>(
+      tv, p_photo, st_p_gen.d, st_p_gen.e, st_p_gen.ge, Real(0.0), st_p_gen.de, st_p_gen.HI,
+      st_p_gen.HII, st_p_gen.HeI, st_p_gen.HeII, st_p_gen.HeIII, st_p_gen.HM, st_p_gen.H2I,
+      st_p_gen.H2II, st_p_gen.HDI, st_p_gen.metal, Real(3.0e-2), 1.2e-2, Real(0.0), 1, &pcache_gen);
+  const CoolStepOut csp_spec = rc_eval_cool_multi_cell<kRank>(
+      tv, p_photo, st_p_spec.d, st_p_spec.e, st_p_spec.ge, Real(0.0), st_p_spec.de, st_p_spec.HI,
+      st_p_spec.HII, st_p_spec.HeI, st_p_spec.HeII, st_p_spec.HeIII, st_p_spec.HM, st_p_spec.H2I,
+      st_p_spec.H2II, st_p_spec.HDI, st_p_spec.metal, Real(3.0e-2), 1.2e-2, Real(0.0), 1,
+      &pcache_spec);
+  REQUIRE(std::fabs(csp_gen.edot - csp_spec.edot) / std::max(1.0e-30, std::fabs(csp_gen.edot)) <
+          ed_tol);
+
+  const bool cp_gen = rc_advance_rate_cool_cell<0>(tv, p_photo, st_p_gen, Real(0.0), Real(3.0e-5),
+                                                   Real(1.0e-5), Real(5.0e-6), Real(2.0e-4),
+                                                   Real(3.0e-2), 1.2e-2, Real(1.0e-4), 1, 64);
+  const bool cp_spec = rc_advance_rate_cool_cell<kRank>(
+      tv, p_photo, st_p_spec, Real(0.0), Real(3.0e-5), Real(1.0e-5), Real(5.0e-6), Real(2.0e-4),
+      Real(3.0e-2), 1.2e-2, Real(1.0e-4), 1, 64);
+  REQUIRE(cp_gen == cp_spec);
+  for (const auto &[a, b] : {std::pair<Real, Real>{st_p_gen.ge, st_p_spec.ge},
+                             {st_p_gen.HI, st_p_spec.HI},
+                             {st_p_gen.HII, st_p_spec.HII},
+                             {st_p_gen.HeI, st_p_spec.HeI},
+                             {st_p_gen.HeII, st_p_spec.HeII},
+                             {st_p_gen.HeIII, st_p_spec.HeIII},
+                             {st_p_gen.HM, st_p_spec.HM},
+                             {st_p_gen.H2I, st_p_spec.H2I},
+                             {st_p_gen.H2II, st_p_spec.H2II},
+                             {st_p_gen.de, st_p_spec.de}}) {
+    const double rel = std::fabs(static_cast<double>(a - b)) /
+                       std::max(1.0e-30, std::fabs(static_cast<double>(a)));
+    REQUIRE(rel < tol);
+  }
 }
 
 void test_case7_cloudy_3d_4d_5d_parity() {
@@ -715,6 +780,126 @@ void test_case7_cloudy_3d_4d_5d_parity() {
   verify_cloudy_rank_parity<3>();
   verify_cloudy_rank_parity<4>();
   verify_cloudy_rank_parity<5>();
+}
+
+void test_case8_freeze_rate_data() {
+  setup_units_and_rates(2);
+  const int nbins = CoolData.NumberOfTemperatureBins;
+  REQUIRE(nbins >= 8);
+  std::fill_n(CoolData.HDcool, 5 * nbins, Real(0.0));
+
+  /* Snapshot synthetic strictly distinct values so 0-based vs 1-based indexing is unmistakable. */
+  std::vector<Real> orig_ceHI(nbins), orig_brem(nbins), orig_k1(nbins), orig_k13dd(7 * nbins);
+  for (int i = 0; i < nbins; ++i) {
+    orig_ceHI[i] = Real(100.0) + Real(2.0) * static_cast<Real>(i);
+    orig_brem[i] = Real(500.0) + Real(3.0) * static_cast<Real>(i);
+    orig_k1[i] = Real(1000.0) + Real(5.0) * static_cast<Real>(i);
+    for (int c = 0; c < 7; ++c) {
+      orig_k13dd[c * nbins + i] = Real(10.0 * (c + 1)) + Real(0.5 * (c + 1)) * static_cast<Real>(i);
+    }
+  }
+
+  auto load_synthetic = [&]() {
+    std::memcpy(CoolData.ceHI, orig_ceHI.data(), static_cast<std::size_t>(nbins) * sizeof(Real));
+    std::memcpy(CoolData.brem, orig_brem.data(), static_cast<std::size_t>(nbins) * sizeof(Real));
+    std::memcpy(RateData.k1, orig_k1.data(), static_cast<std::size_t>(nbins) * sizeof(Real));
+    std::memcpy(RateData.k13dd, orig_k13dd.data(),
+                static_cast<std::size_t>(7 * nbins) * sizeof(Real));
+  };
+
+  auto gb = build_cool_grid(4, 4, 4, 1, Real(1.0e-3), false);
+  Real DU = 1, LU = 1, TU = 1, TimeU = 1, VU = 1;
+  REQUIRE(GetUnits(&DU, &LU, &TU, &TimeU, &VU, FLOAT(0.0)) == SUCCESS);
+
+  const int d0 = gb.g->GetGridDimension(0);
+  const int d1 = gb.g->GetGridDimension(1);
+  const int act_idx = (NumberOfGhostZones * d1 + NumberOfGhostZones) * d0 + NumberOfGhostZones;
+
+  /* Set pure neutral H + He gas at first active cell so mu = rho / num_density is exact. */
+  const Real rho = Real(1.0);
+  const Real hi = rho * CoolData.HydrogenFractionByMass;
+  const Real hei = rho * (Real(1.0) - CoolData.HydrogenFractionByMass);
+  const Real num_density = Real(0.25) * hei + hi;
+  const Real mu = rho / num_density;
+  gb.g->AccessDensity()[act_idx] = rho;
+  gb.g->AccessHIDensity()[act_idx] = hi;
+  gb.g->AccessHeIDensity()[act_idx] = hei;
+  gb.g->AccessHeIIDensity()[act_idx] = Real(0.0);
+
+  auto set_cell_temp = [&](Real target_T) {
+    const double eint_cgs = static_cast<double>(target_T) * kboltz /
+                            (static_cast<double>(Gamma - Real(1.0)) * static_cast<double>(mu) * mh);
+    const Real ge_code = static_cast<Real>(eint_cgs / (static_cast<double>(VU) * VU));
+    gb.g->AccessGasEnergy()[act_idx] = ge_code;
+    gb.g->AccessTotalEnergy()[act_idx] = ge_code;
+    gb.g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+  };
+
+  HierarchyEntry top_he{};
+  top_he.GridData = gb.g.get();
+
+  /* 8a: Mid-bin interpolation at bin 250 + 0.35 * dlTemp */
+  const int target_bin = 250;
+  const Real tfac_expected = Real(0.35);
+  const Real lTempS = enzo::log(CoolData.TemperatureStart);
+  const Real lTempE = enzo::log(CoolData.TemperatureEnd);
+  const Real dlTemp = (lTempE - lTempS) / static_cast<Real>(nbins - 1);
+  const Real mid_T = enzo::exp(lTempS + (static_cast<Real>(target_bin) + tfac_expected) * dlTemp);
+
+  load_synthetic();
+  set_cell_temp(mid_T);
+  REQUIRE(FreezeRateData(FLOAT(0.0), top_he) == SUCCESS);
+
+  const double tol = (sizeof(Real) == 4) ? 1.0e-4 : 1.0e-11;
+  const Real exp_ceHI =
+      orig_ceHI[target_bin] + tfac_expected * (orig_ceHI[target_bin + 1] - orig_ceHI[target_bin]);
+  const Real exp_brem =
+      orig_brem[target_bin] + tfac_expected * (orig_brem[target_bin + 1] - orig_brem[target_bin]);
+  const Real exp_k1 =
+      orig_k1[target_bin] + tfac_expected * (orig_k1[target_bin + 1] - orig_k1[target_bin]);
+  REQUIRE(std::fabs(static_cast<double>(CoolData.ceHI[0] - exp_ceHI)) / exp_ceHI < tol);
+  REQUIRE(std::fabs(static_cast<double>(CoolData.ceHI[nbins - 1] - exp_ceHI)) / exp_ceHI < tol);
+  REQUIRE(std::fabs(static_cast<double>(CoolData.brem[0] - exp_brem)) / exp_brem < tol);
+  REQUIRE(std::fabs(static_cast<double>(RateData.k1[0] - exp_k1)) / exp_k1 < tol);
+  for (int c = 0; c < 7; ++c) {
+    const Real v0 = orig_k13dd[c * nbins + target_bin];
+    const Real v1 = orig_k13dd[c * nbins + target_bin + 1];
+    const Real exp_kc = v0 + tfac_expected * (v1 - v0);
+    REQUIRE(std::fabs(static_cast<double>(RateData.k13dd[c * nbins] - exp_kc)) / exp_kc < tol);
+    REQUIRE(std::fabs(static_cast<double>(RateData.k13dd[c * nbins + nbins - 1] - exp_kc)) /
+                exp_kc <
+            tol);
+  }
+
+  /* 8b: Top-bin Temp >= TemperatureEnd clamping with poisoned [nbins] OOB sentinel */
+  std::vector<Real> guarded_ceHI(nbins + 1), guarded_k1(nbins + 1);
+  std::copy(orig_ceHI.begin(), orig_ceHI.end(), guarded_ceHI.begin());
+  std::copy(orig_k1.begin(), orig_k1.end(), guarded_k1.begin());
+  guarded_ceHI[nbins] = std::numeric_limits<Real>::quiet_NaN();
+  guarded_k1[nbins] = std::numeric_limits<Real>::quiet_NaN();
+
+  Real *saved_ceHI_ptr = CoolData.ceHI;
+  Real *saved_k1_ptr = RateData.k1;
+  CoolData.ceHI = guarded_ceHI.data();
+  RateData.k1 = guarded_k1.data();
+
+  set_cell_temp(CoolData.TemperatureEnd * Real(10.0));
+  REQUIRE(FreezeRateData(FLOAT(0.0), top_he) == SUCCESS);
+
+  for (int i = 0; i < nbins; ++i) {
+    REQUIRE(std::isfinite(static_cast<double>(guarded_ceHI[i])));
+    REQUIRE(std::isfinite(static_cast<double>(guarded_k1[i])));
+  }
+  REQUIRE(std::fabs(static_cast<double>(guarded_ceHI[0] - orig_ceHI[nbins - 1])) /
+              orig_ceHI[nbins - 1] <
+          tol);
+  REQUIRE(std::fabs(static_cast<double>(guarded_k1[nbins - 1] - orig_k1[nbins - 1])) /
+              orig_k1[nbins - 1] <
+          tol);
+
+  CoolData.ceHI = saved_ceHI_ptr;
+  RateData.k1 = saved_k1_ptr;
+  setup_units_and_rates(2);
 }
 
 }  // namespace
@@ -760,6 +945,7 @@ int main(int argc, char *argv[]) {
     test_case5_dirty_subset_staging();
     test_case6_compute_cooling_time();
     test_case7_cloudy_3d_4d_5d_parity();
+    test_case8_freeze_rate_data();
     std::printf("PASS: test_rate_cool_device (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

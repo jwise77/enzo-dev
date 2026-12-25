@@ -456,6 +456,19 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
 
     constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    requests.reserve(plan.recv_spans.size() + plan.send_spans.size());
+
+    // 1) Pre-post all non-blocking MPI_Irecv before host packing so incoming rendezvous matches.
+    if (has_recvs) {
+      for (const PotPeerSpan &rs : plan.recv_spans) {
+        if (rs.count > 0) {
+          enzo::mpi::irecv_large(h_recv.data() + rs.offset, rs.count, mpi_real, rs.peer,
+                                 kPotFaceTag, MPI_COMM_WORLD, requests);
+        }
+      }
+    }
+
+    // 2) Pack outbound face sub-boxes in parallel across OpenMP threads, then post MPI_Isend.
     if (has_sends) {
       const int nfaces = static_cast<int>(plan.send_faces.size());
 #ifdef _OPENMP
@@ -481,11 +494,13 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
           }
         }
       }
+      for (const PotPeerSpan &ss : plan.send_spans) {
+        if (ss.count > 0) {
+          enzo::mpi::isend_large(h_send.data() + ss.offset, ss.count, mpi_real, ss.peer,
+                                 kPotFaceTag, MPI_COMM_WORLD, requests);
+        }
+      }
     }
-    // Single chunked (> INT_MAX safe) P2P post helper matching GPU path.
-    enzo::mpi::post_peer_spans_p2p_async(has_sends ? h_send.data() : nullptr, plan.send_spans,
-                                         has_recvs ? h_recv.data() : nullptr, plan.recv_spans,
-                                         mpi_real, kPotFaceTag, MPI_COMM_WORLD, requests);
   }
 
   // Overlap rank-local potential shell copies while P2P MPI transfers are in flight.

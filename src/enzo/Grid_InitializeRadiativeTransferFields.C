@@ -233,9 +233,9 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
   /* Always zero host buffer immediately so direct AccessBaryonField() callers observe zeros,
      while tagging slab-owned RT fields in ZeroBaryonFieldMask_ so discrete-GPU RequireOnDevice
      still skips PCIe H2D of zero fields and zeroes them via cuMemsetD8Async. */
-  const bool tag_dev_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-                            !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-                            BaryonSlab_ != NULL;
+  const bool tag_dev_zero =
+      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) && BaryonSlab_ != NULL;
   auto zero_rt_field = [&](int fidx) noexcept {
     if (fidx < 0 || BaryonField[fidx] == NULL) {
       return;

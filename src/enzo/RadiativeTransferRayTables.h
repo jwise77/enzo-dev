@@ -48,7 +48,6 @@ inline constexpr std::size_t kCachedHealpixEntries = 65532;  // sum_{l=0}^6 12*4
 inline constexpr enzo::Real kMinTauIfront = enzo::Real(0.1);
 inline constexpr enzo::Real kTauDeletePhoton = enzo::Real(10.0);
 inline constexpr enzo::Real kTauThickLimit = enzo::Real(20.0);
-inline constexpr enzo::Real kSigmaLW_cm2 = enzo::Real(3.71e-18);
 // Indexed by Moray photon type: {iHI, iHeI, iHeII, LW, IR, XRAYS} [eV]
 inline constexpr enzo::Real kEnergyThresholds[6] = {enzo::Real(13.6),  enzo::Real(24.6),
                                                     enzo::Real(54.4),  enzo::Real(11.2),
@@ -118,7 +117,7 @@ ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) n
       P = R(2.963);
       break;
     case 3:  // Lyman-Werner
-      sigma0 = R(3.71);
+      sigma0 = R(sigmaH2I_LW * 1.0e18);
       break;
     default:
       return static_cast<enzo::Coord>(R(1.0e-20));

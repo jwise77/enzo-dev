@@ -20,6 +20,10 @@
 #include <cmath>
 #include <cstddef>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
 #include "phys_constants.h"
@@ -38,13 +42,14 @@ constexpr int log2_pow2(int v) noexcept {
   return s;
 }
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 // Runs a 1D complex-to-complex FFT of sign `sign_val` (-1 forward, +1 inverse)
 // along `axis in {0, 1, 2}` of complex buffer `d_in` (interleaved re/im).
 // On exit `d_in` points to the transformed buffer (swapped with `d_out` on
-// odd-stage multi-pass ping-pong paths).
+// odd-stage multi-pass ping-pong paths). `max_team_threads` optionally caps the
+// team thread count in the `axis_n <= 512` single-pass kernel (default 256).
 inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2, int axis,
-                                     Real sign_val, int dev) {
+                                     Real sign_val, [[maybe_unused]] int dev,
+                                     int max_team_threads = 256) {
   const int axis_n = (axis == 0) ? n0 : ((axis == 1) ? n1 : n2);
   const std::size_t n_tot =
       static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1) * static_cast<std::size_t>(n2);
@@ -69,22 +74,103 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
   // axes <= 512: executes all log2(axis_n) butterfly stages inside team-private
   // shared memory (512 * 2 * sizeof(Real): 4 KiB in FP32, 8 KiB in FP64),
   // requiring 1 global-memory pass instead of log2(N) ping-pong passes.
+  // Uses strided `bb` loops across `[0, half_n)` so any runtime OpenMP thread
+  // cap (`nth < half_n`) still computes all `half_n` butterflies accurately.
   if (axis_n >= 2 && axis_n <= 512 && (axis_n & (axis_n - 1)) == 0) {
     const int log2_n = log2_pow2(axis_n);
     const std::size_t n_lines = n_tot / static_cast<std::size_t>(axis_n);
+#ifdef _OPENMP
+    const int req_nth =
+        (max_team_threads > 0 && max_team_threads < half_n) ? max_team_threads : half_n;
+#endif
     Real *data = d_in;
-#pragma omp target teams distribute num_teams(n_lines) thread_limit(half_n) device(dev)            \
-    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, log2_n, sh_o0, mask_o0, stride_axis, \
-                                         stride_o0, stride_o1, sign_val, pi_val)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (enzo::target::gpu_active()) {
+#pragma omp target teams distribute num_teams(n_lines) thread_limit(req_nth) device(dev)       \
+    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, req_nth, log2_n, sh_o0, mask_o0, \
+                                         stride_axis, stride_o0, stride_o1, sign_val, pi_val)
+      for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
+        Real s_re[512];
+        Real s_im[512];
+        const std::size_t o1 = line_id >> sh_o0;
+        const std::size_t o0 = line_id & mask_o0;
+        const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+#pragma omp parallel num_threads(req_nth)
+        {
+          const int tid = omp_get_thread_num();
+          const int nth = omp_get_num_threads();
+          auto bit_rev = [log2_n](int x) noexcept -> int {
+            int r = 0;
+            for (int k = 0; k < log2_n; ++k) {
+              r = (r << 1) | ((x >> k) & 1);
+            }
+            return r;
+          };
+          for (int bb = tid; bb < half_n; bb += nth) {
+            const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
+            const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
+            const int r0 = bit_rev(bb);
+            const int r1 = bit_rev(bb + half_n);
+            s_re[r0] = data[2u * in0];
+            s_im[r0] = data[2u * in0 + 1u];
+            s_re[r1] = data[2u * in1];
+            s_im[r1] = data[2u * in1 + 1u];
+          }
+#pragma omp barrier
+
+          for (int m = 1; m < axis_n; m <<= 1) {
+            const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
+            for (int bb = tid; bb < half_n; bb += nth) {
+              const int q = bb & (m - 1);
+              const int i0 = ((bb - q) << 1) + q;
+              const int i1 = i0 + m;
+              const Real theta = static_cast<Real>(q) * ang_step;
+              const Real wr = std::cos(theta);
+              const Real wi = std::sin(theta);
+              const Real ur = s_re[i0];
+              const Real ui = s_im[i0];
+              const Real vr = s_re[i1];
+              const Real vi = s_im[i1];
+              const Real tr = wr * vr - wi * vi;
+              const Real ti = wr * vi + wi * vr;
+              s_re[i0] = ur + tr;
+              s_im[i0] = ui + ti;
+              s_re[i1] = ur - tr;
+              s_im[i1] = ui - ti;
+            }
+#pragma omp barrier
+          }
+
+          for (int bb = tid; bb < half_n; bb += nth) {
+            const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
+            const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
+            data[2u * in0] = s_re[bb];
+            data[2u * in0 + 1u] = s_im[bb];
+            data[2u * in1] = s_re[bb + half_n];
+            data[2u * in1 + 1u] = s_im[bb + half_n];
+          }
+        }
+      }
+      return;
+    }
+#endif
     for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
       Real s_re[512];
       Real s_im[512];
       const std::size_t o1 = line_id >> sh_o0;
       const std::size_t o0 = line_id & mask_o0;
       const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
-#pragma omp parallel num_threads(half_n)
+#ifdef _OPENMP
+#pragma omp parallel num_threads(req_nth)
+#endif
       {
-        const int b = omp_get_thread_num();
+#ifdef _OPENMP
+        const int tid = omp_get_thread_num();
+        const int nth = omp_get_num_threads();
+#else
+        const int tid = 0;
+        const int nth = 1;
+#endif
         auto bit_rev = [log2_n](int x) noexcept -> int {
           int r = 0;
           for (int k = 0; k < log2_n; ++k) {
@@ -92,40 +178,53 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
           }
           return r;
         };
-        const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
-        const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
-        const int r0 = bit_rev(b);
-        const int r1 = bit_rev(b + half_n);
-        s_re[r0] = data[2u * in0];
-        s_im[r0] = data[2u * in0 + 1u];
-        s_re[r1] = data[2u * in1];
-        s_im[r1] = data[2u * in1 + 1u];
+        for (int bb = tid; bb < half_n; bb += nth) {
+          const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
+          const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
+          const int r0 = bit_rev(bb);
+          const int r1 = bit_rev(bb + half_n);
+          s_re[r0] = data[2u * in0];
+          s_im[r0] = data[2u * in0 + 1u];
+          s_re[r1] = data[2u * in1];
+          s_im[r1] = data[2u * in1 + 1u];
+        }
+#ifdef _OPENMP
 #pragma omp barrier
+#endif
 
         for (int m = 1; m < axis_n; m <<= 1) {
-          const int q = b & (m - 1);
-          const int i0 = ((b - q) << 1) + q;
-          const int i1 = i0 + m;
-          const Real theta = static_cast<Real>(q) * (sign_val * pi_val / static_cast<Real>(m));
-          const Real wr = std::cos(theta);
-          const Real wi = std::sin(theta);
-          const Real ur = s_re[i0];
-          const Real ui = s_im[i0];
-          const Real vr = s_re[i1];
-          const Real vi = s_im[i1];
-          const Real tr = wr * vr - wi * vi;
-          const Real ti = wr * vi + wi * vr;
-          s_re[i0] = ur + tr;
-          s_im[i0] = ui + ti;
-          s_re[i1] = ur - tr;
-          s_im[i1] = ui - ti;
+          const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
+          for (int bb = tid; bb < half_n; bb += nth) {
+            const int q = bb & (m - 1);
+            const int i0 = ((bb - q) << 1) + q;
+            const int i1 = i0 + m;
+            const Real theta = static_cast<Real>(q) * ang_step;
+            const Real wr = std::cos(theta);
+            const Real wi = std::sin(theta);
+            const Real ur = s_re[i0];
+            const Real ui = s_im[i0];
+            const Real vr = s_re[i1];
+            const Real vi = s_im[i1];
+            const Real tr = wr * vr - wi * vi;
+            const Real ti = wr * vi + wi * vr;
+            s_re[i0] = ur + tr;
+            s_im[i0] = ui + ti;
+            s_re[i1] = ur - tr;
+            s_im[i1] = ui - ti;
+          }
+#ifdef _OPENMP
 #pragma omp barrier
+#endif
         }
 
-        data[2u * in0] = s_re[b];
-        data[2u * in0 + 1u] = s_im[b];
-        data[2u * in1] = s_re[b + half_n];
-        data[2u * in1 + 1u] = s_im[b + half_n];
+        for (int bb = tid; bb < half_n; bb += nth) {
+          const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
+          const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
+          data[2u * in0] = s_re[bb];
+          data[2u * in0 + 1u] = s_im[bb];
+          data[2u * in1] = s_re[bb + half_n];
+          data[2u * in1 + 1u] = s_im[bb + half_n];
+        }
       }
     }
     return;
@@ -138,46 +237,85 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
     const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
     const Real *src = d_in;
     Real *dst = d_out;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (enzo::target::gpu_active()) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
     is_device_ptr(src, dst) firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, \
                                              ang_step, stride_axis, stride_o0, stride_o1)
-    for (std::size_t idx = 0; idx < n_bf; ++idx) {
-      const std::size_t line_id = idx >> sh_bf;
-      const int b = static_cast<int>(idx & mask_bf);
-      const std::size_t o1 = line_id >> sh_o0;
-      const std::size_t o0 = line_id & mask_o0;
-      const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+      for (std::size_t idx = 0; idx < n_bf; ++idx) {
+        const std::size_t line_id = idx >> sh_bf;
+        const int b = static_cast<int>(idx & mask_bf);
+        const std::size_t o1 = line_id >> sh_o0;
+        const std::size_t o0 = line_id & mask_o0;
+        const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
 
-      const int q = b & (m - 1);
-      const int k = b - q;
-      const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
-      const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
-      const std::size_t out0 = base + static_cast<std::size_t>(2 * k + q) * stride_axis;
-      const std::size_t out1 = base + static_cast<std::size_t>(2 * k + q + m) * stride_axis;
+        const int q = b & (m - 1);
+        const int k = b - q;
+        const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
+        const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
+        const std::size_t out0 = base + static_cast<std::size_t>(2 * k + q) * stride_axis;
+        const std::size_t out1 = base + static_cast<std::size_t>(2 * k + q + m) * stride_axis;
 
-      const Real theta = static_cast<Real>(q) * ang_step;
-      const Real wr = std::cos(theta);
-      const Real wi = std::sin(theta);
+        const Real theta = static_cast<Real>(q) * ang_step;
+        const Real wr = std::cos(theta);
+        const Real wi = std::sin(theta);
 
-      const Real ur = src[2u * in0];
-      const Real ui = src[2u * in0 + 1u];
-      const Real vr = src[2u * in1];
-      const Real vi = src[2u * in1 + 1u];
+        const Real ur = src[2u * in0];
+        const Real ui = src[2u * in0 + 1u];
+        const Real vr = src[2u * in1];
+        const Real vi = src[2u * in1 + 1u];
 
-      const Real tr = vr * wr - vi * wi;
-      const Real ti = vr * wi + vi * wr;
+        const Real tr = vr * wr - vi * wi;
+        const Real ti = vr * wi + vi * wr;
 
-      dst[2u * out0] = ur + tr;
-      dst[2u * out0 + 1u] = ui + ti;
-      dst[2u * out1] = ur - tr;
-      dst[2u * out1 + 1u] = ui - ti;
+        dst[2u * out0] = ur + tr;
+        dst[2u * out0 + 1u] = ui + ti;
+        dst[2u * out1] = ur - tr;
+        dst[2u * out1 + 1u] = ui - ti;
+      }
+    } else
+#endif
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+      for (std::size_t idx = 0; idx < n_bf; ++idx) {
+        const std::size_t line_id = idx >> sh_bf;
+        const int b = static_cast<int>(idx & mask_bf);
+        const std::size_t o1 = line_id >> sh_o0;
+        const std::size_t o0 = line_id & mask_o0;
+        const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+
+        const int q = b & (m - 1);
+        const int k = b - q;
+        const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
+        const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
+        const std::size_t out0 = base + static_cast<std::size_t>(2 * k + q) * stride_axis;
+        const std::size_t out1 = base + static_cast<std::size_t>(2 * k + q + m) * stride_axis;
+
+        const Real theta = static_cast<Real>(q) * ang_step;
+        const Real wr = std::cos(theta);
+        const Real wi = std::sin(theta);
+
+        const Real ur = src[2u * in0];
+        const Real ui = src[2u * in0 + 1u];
+        const Real vr = src[2u * in1];
+        const Real vi = src[2u * in1 + 1u];
+
+        const Real tr = vr * wr - vi * wi;
+        const Real ti = vr * wi + vi * wr;
+
+        dst[2u * out0] = ur + tr;
+        dst[2u * out0 + 1u] = ui + ti;
+        dst[2u * out1] = ur - tr;
+        dst[2u * out1 + 1u] = ui - ti;
+      }
     }
     Real *tmp = d_in;
     d_in = d_out;
     d_out = tmp;
   }
 }
-#endif
 
 }  // namespace enzo::fft
 

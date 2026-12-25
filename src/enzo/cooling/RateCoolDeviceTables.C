@@ -816,6 +816,65 @@ struct TwoRegimeDeviceBuffers {
   }
 };
 
+inline bool is_spec9_cloudy_eligible_params(const RateCoolParams &cp) noexcept {
+  const bool rt_ok = (cp.iradtrans == 0) || (cp.iradtrans == 1 && cp.irt_honly == 0);
+  return (cp.ispecies == 2 && cp.imcool == 3 && cp.imetal == 1 && cp.idust == 0 && cp.idual == 1 &&
+          cp.imethod != static_cast<int>(Zeus_Hydro) && cp.use_mhd == 0 && cp.iradtype != 8 &&
+          cp.iradshield == 2 && rt_ok && cp.ithreebody == 0);
+}
+
+inline int select_spec9_cloudy_rank(const RateCoolTableView &tv,
+                                    const RateCoolParams &cp) noexcept {
+  if (tv.cl_cooling == nullptr || tv.cl_rank < 3 || tv.cl_rank > 5) {
+    return 0;
+  }
+  return is_spec9_cloudy_eligible_params(cp) ? tv.cl_rank : 0;
+}
+
+inline int select_spec9_cloudy_rank_batch(const RateCoolTableView &tv,
+                                          const RateCoolBatchItem *items,
+                                          std::size_t n_items) noexcept {
+  if (tv.cl_cooling == nullptr || tv.cl_rank < 3 || tv.cl_rank > 5 || n_items == 0) {
+    return 0;
+  }
+  for (std::size_t li = 0; li < n_items; ++li) {
+    if (!is_spec9_cloudy_eligible_params(items[li].params)) {
+      return 0;
+    }
+  }
+  return tv.cl_rank;
+}
+
+template <int kSpecCloudyRank>
+int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std::size_t fstride,
+                                   const RateCoolFieldIdx &fidx, const RateCoolParams &params,
+                                   std::size_t n_active, int ax, int ay) {
+#ifdef _OPENMP
+  const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::inner_threads();
+#endif
+  constexpr std::size_t kSeg = 64;
+  const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
+  int stiff_total = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
+    reduction(+ : stiff_total)
+#endif
+  for (std::size_t seg = 0; seg < nsegs; ++seg) {
+    const std::size_t lo = seg * kSeg;
+    const std::size_t hi = enzo::min(lo + kSeg, n_active);
+    for (std::size_t aidx = lo; aidx < hi; ++aidx) {
+      StiffCellWorkItem st{};
+      st.cell = rc_active_cell_coords(aidx, params, ax, ay, st.ix, st.iy, st.iz);
+      rc_run_rate_cool_cell<kSpecCloudyRank>(tv, params, fidx, bslab, fstride, st, true, 1,
+                                             kMaxSubcycleIters);
+      if (st.iter > kFastMaxIters) {
+        stiff_total += 1;
+      }
+    }
+  }
+  return stiff_total;
+}
+
 }  // namespace
 
 int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
@@ -836,27 +895,25 @@ int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
   const RateCoolTableView tv = get_table_view(on_device);
 
   if (!on_device) {
-#ifdef _OPENMP
-    const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::inner_threads();
-#endif
-    constexpr std::size_t kSeg = 64;
-    const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
+    const int spec9_cloudy_rank = select_spec9_cloudy_rank(tv, params);
     int stiff_total = 0;
-#ifdef _OPENMP
-#pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
-    reduction(+ : stiff_total)
-#endif
-    for (std::size_t seg = 0; seg < nsegs; ++seg) {
-      const std::size_t lo = seg * kSeg;
-      const std::size_t hi = enzo::min(lo + kSeg, n_active);
-      for (std::size_t aidx = lo; aidx < hi; ++aidx) {
-        StiffCellWorkItem st{};
-        st.cell = rc_active_cell_coords(aidx, params, ax, ay, st.ix, st.iy, st.iz);
-        rc_run_rate_cool_cell(tv, params, fidx, bslab, fstride, st, true, 1, kMaxSubcycleIters);
-        if (st.iter > kFastMaxIters) {
-          stiff_total += 1;
-        }
-      }
+    switch (spec9_cloudy_rank) {
+      case 3:
+        stiff_total =
+            run_solve_rate_cool_cpu_ranked<3>(tv, bslab, fstride, fidx, params, n_active, ax, ay);
+        break;
+      case 4:
+        stiff_total =
+            run_solve_rate_cool_cpu_ranked<4>(tv, bslab, fstride, fidx, params, n_active, ax, ay);
+        break;
+      case 5:
+        stiff_total =
+            run_solve_rate_cool_cpu_ranked<5>(tv, bslab, fstride, fidx, params, n_active, ax, ay);
+        break;
+      default:
+        stiff_total =
+            run_solve_rate_cool_cpu_ranked<0>(tv, bslab, fstride, fidx, params, n_active, ax, ay);
+        break;
     }
     if (stiff_count_out != nullptr)
       *stiff_count_out = stiff_total;
@@ -1549,11 +1606,21 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
 
   const RateCoolTableView tv = get_table_view(true);
 
-  /* Process in chunks capped at kMaxChunkActive active cells so the pooled
-     stiff-cell queue stays bounded (kMaxChunkActive * sizeof(StiffBatchWorkItem),
-     ~480 MB FP32 / ~800 MB FP64 max) while batching hundreds of AMR grids into
-     a single Regime-1 + Regime-2 GPU launch pair. */
-  constexpr std::size_t kMaxChunkActive = 4194304;
+  /* Process in chunks dynamically bounded by active VRAM (at most 1/8 of free
+     VRAM, or 1/10 of total VRAM when free_bytes == 0, clamped to [65536, 4194304]
+     active cells) so the pooled stiff-cell queue stays safe on small-VRAM GPUs
+     while still batching hundreds of AMR grids per launch pair. */
+  constexpr std::size_t kMinChunkActive = 65536;
+  constexpr std::size_t kMaxChunkActiveCap = 4194304;
+  std::size_t max_chunk_active = kMaxChunkActiveCap;
+  std::size_t free_vram = 0;
+  std::size_t total_vram = 0;
+  if (enzo::device_pool::query_vram_info(&free_vram, &total_vram) &&
+      (free_vram > 0 || total_vram > 0)) {
+    const std::size_t budget_bytes = (free_vram > 0) ? (free_vram / 8u) : (total_vram / 10u);
+    const std::size_t by_vram = budget_bytes / sizeof(StiffBatchWorkItem);
+    max_chunk_active = enzo::min(kMaxChunkActiveCap, enzo::max(kMinChunkActive, by_vram));
+  }
   constexpr std::int32_t kTile = 128;
 
   std::size_t start_item = 0;
@@ -1569,7 +1636,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
                                  ? (static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) *
                                     static_cast<std::size_t>(az))
                                  : 0;
-      if (end_item > start_item && chunk_active + na > kMaxChunkActive)
+      if (end_item > start_item && chunk_active + na > max_chunk_active)
         break;
       chunk_active += na;
       end_item++;
@@ -1626,20 +1693,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
-    int spec9_cloudy_rank =
-        (tv.cl_cooling != nullptr && tv.cl_rank >= 3 && tv.cl_rank <= 5) ? tv.cl_rank : 0;
-    if (spec9_cloudy_rank != 0) {
-      for (std::size_t li = 0; li < chunk_n; ++li) {
-        const RateCoolParams &cp = items[start_item + li].params;
-        const bool rt_ok = (cp.iradtrans == 0) || (cp.iradtrans == 1 && cp.irt_honly == 0);
-        if (!(cp.ispecies == 2 && cp.imcool == 3 && cp.imetal == 1 && cp.idust == 0 &&
-              cp.idual == 1 && cp.imethod != static_cast<int>(Zeus_Hydro) && cp.use_mhd == 0 &&
-              cp.iradtype != 8 && cp.iradshield == 2 && rt_ok && cp.ithreebody == 0)) {
-          spec9_cloudy_rank = 0;
-          break;
-        }
-      }
-    }
+    const int spec9_cloudy_rank = select_spec9_cloudy_rank_batch(tv, items + start_item, chunk_n);
 
     switch (spec9_cloudy_rank) {
       case 3:

@@ -34,7 +34,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG);
 int grid::AddH2DissociationFromTree(void) {
   int i, j, k, index;
   FLOAT pos[MAX_DIMENSION];
-  double H2Luminosity, H2ISigma = 3.71e-18;
+  double H2Luminosity, H2ISigma = sigmaH2I_LW;
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -95,8 +95,8 @@ int grid::AddH2DissociationFromTree(void) {
         pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
         /* Find the leaves that have an opening angle smaller than
-	   the specified minimum and only include those in the
-	   calculation */
+     the specified minimum and only include those in the
+     calculation */
 
         H2Luminosity = CalculateLWFromTree(pos, angle, Leaf, dilRadius2, 0);
         BaryonField[kdissH2INum][index] = H2Luminosity * factor;

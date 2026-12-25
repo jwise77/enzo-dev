@@ -4,7 +4,7 @@
 /
 /  written by: John Wise
 /  date:       August, 2009
-/  modified1:  
+/  modified1:
 /
 /  PURPOSE:
 /
@@ -17,8 +17,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#include <algorithm>
-#include <unordered_map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -69,7 +67,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
   const bool fast_copy_path =
       (ShearingBoundaryDirection == -1 && !enzo::hydro::is_mhd_ct(HydroMethod));
   const bool use_gpu = enzo::target::gpu_active();
-  bool used_gpu_xrank_copy = false;
+  bool used_batch_xrank_copy = false;
 
   if (fast_copy_path) {
     std::vector<grid *> old_grids(NumberOfGrids);
@@ -90,7 +88,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
     if (use_gpu || NumberOfProcessors > 1) {
       std::vector<grid::LocalCopyPair> local_pairs;
       std::vector<grid::LocalCopyPair> remote_pairs;
-      bool all_gpu_xrank_ok = true;
+      bool all_batch_xrank_ok = true;
       for (int og = 0; og < NumberOfGrids; og++) {
         const int src_proc = old_grids[og]->ReturnProcessorNumber();
         for (i = 0; i < sib_lists[og].NumberOfSiblings; i++) {
@@ -98,7 +96,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
           const int dst_proc = dst->ReturnProcessorNumber();
           if (dst->GetGridRank() != 3 || old_grids[og]->GetGridRank() != 3 ||
               dst->ReturnNumberOfBaryonFields() != old_grids[og]->ReturnNumberOfBaryonFields()) {
-            all_gpu_xrank_ok = false;
+            all_batch_xrank_ok = false;
           }
           if (src_proc == dst_proc) {
             if (src_proc == MyProcessorNumber) {
@@ -111,17 +109,19 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
 #ifdef USE_MPI
       if (use_gpu && NumberOfProcessors > 1) {
-        int loc_ok = all_gpu_xrank_ok ? 1 : 0;
+        int loc_ok = all_batch_xrank_ok ? 1 : 0;
         int glob_ok = loc_ok;
         MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-        all_gpu_xrank_ok = (glob_ok != 0);
+        all_batch_xrank_ok = (glob_ok != 0);
       }
 #endif
-      if (all_gpu_xrank_ok) {
-        used_gpu_xrank_copy = true;
-        grid::CopyZonesFromOldGridsXrankBatchDevice(
-            local_pairs.data(), static_cast<int>(local_pairs.size()), remote_pairs.data(),
-            static_cast<int>(remote_pairs.size()));
+      if (all_batch_xrank_ok) {
+        used_batch_xrank_copy = true;
+        if (grid::CopyZonesFromOldGridsBatch(
+                local_pairs.data(), static_cast<int>(local_pairs.size()), remote_pairs.data(),
+                static_cast<int>(remote_pairs.size())) == FAIL) {
+          ENZO_FAIL("Error in grid::CopyZonesFromOldGridsBatch.\n");
+        }
         for (int og = 0; og < NumberOfGrids; og++) {
           delete[] sib_lists[og].GridList;
         }
@@ -140,7 +140,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
     }
 
-    if (!used_gpu_xrank_copy) {
+    if (!used_batch_xrank_copy) {
       if (NumberOfProcessors > 1) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         for (int og = 0; og < NumberOfGrids; og++) {
@@ -157,20 +157,15 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
 
       CommunicationDirection = COMMUNICATION_SEND;
-      std::unordered_map<grid *, std::vector<grid *>> local_by_dest;
-      local_by_dest.reserve(NumberOfGrids * 2);
-      std::vector<grid *> dest_list;
-      dest_list.reserve(NumberOfGrids * 2);
+      std::vector<grid::LocalCopyPair> local_pairs;
+      local_pairs.reserve(static_cast<std::size_t>(NumberOfGrids) * 2);
       for (int og = 0; og < NumberOfGrids; og++) {
         const int src_proc = old_grids[og]->ReturnProcessorNumber();
         for (i = 0; i < sib_lists[og].NumberOfSiblings; i++) {
           grid *dst = sib_lists[og].GridList[i];
           const int dst_proc = dst->ReturnProcessorNumber();
           if (src_proc == MyProcessorNumber && dst_proc == MyProcessorNumber) {
-            auto &srcs = local_by_dest[dst];
-            if (srcs.empty())
-              dest_list.push_back(dst);
-            srcs.push_back(old_grids[og]);
+            local_pairs.push_back({old_grids[og], dst});
           } else if (src_proc == MyProcessorNumber || dst_proc == MyProcessorNumber) {
             dst->CopyZonesFromGrid(old_grids[og], ZeroVector);
           }
@@ -178,77 +173,10 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         delete[] sib_lists[og].GridList;
       }
 
-      struct CopyTask {
-        grid *dst;
-        const std::vector<grid *> *srcs;
-        int f_start;
-        int f_end;
-        std::int64_t work;
-      };
-      if (use_gpu) {
-        std::vector<grid::LocalCopyPair> gpu_pairs;
-        gpu_pairs.reserve(dest_list.size() * 2);
-        for (grid *dst : dest_list) {
-          const auto &srcs = local_by_dest[dst];
-          for (grid *src : srcs) {
-            gpu_pairs.push_back({src, dst});
-          }
-        }
-        if (!gpu_pairs.empty()) {
-          grid::CopyZonesFromOldGridsBatchDevice(gpu_pairs.data(),
-                                                 static_cast<int>(gpu_pairs.size()));
-        }
-      } else {
-        const int copy_max_t = enzo_omp::max_threads();
-        const bool allow_field_split =
-            (copy_max_t > 1 && static_cast<int>(dest_list.size()) < 2 * copy_max_t);
-        std::vector<CopyTask> tasks;
-        tasks.reserve(dest_list.size() * (allow_field_split ? 4 : 1));
-        for (grid *dst : dest_list) {
-          const auto &srcs = local_by_dest[dst];
-          const int nbf = dst->ReturnNumberOfBaryonFields();
-          const int gsz = dst->GetGridSize();
-          if (nbf <= 0)
-            continue;
-          if (allow_field_split && gsz >= 16384 && nbf > 2) {
-            const int chunk = (gsz >= 65536) ? 2 : 5;
-            for (int fs = 0; fs < nbf; fs += chunk) {
-              const int fe = enzo::min(fs + chunk, nbf);
-              tasks.push_back(
-                  {dst, &srcs, fs, fe,
-                   static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
-            }
-          } else {
-            tasks.push_back({dst, &srcs, 0, nbf,
-                             static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
-          }
-        }
-        const int ntasks = static_cast<int>(tasks.size());
-        if (ntasks > 1) {
-          std::sort(tasks.begin(), tasks.end(),
-                    [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
-        }
-        enzo_omp::ParallelExceptionGuard copy_exc;
-#ifdef _OPENMP
-#pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
-#endif
-        for (int ti = 0; ti < ntasks; ti++) {
-          copy_exc.run([&]() -> int {
-            grid *dst = tasks[ti].dst;
-            const auto &srcs = *(tasks[ti].srcs);
-            const int fs = tasks[ti].f_start;
-            const int fe = tasks[ti].f_end;
-            FLOAT LocalZero[] = {0, 0, 0};
-            for (grid *src : srcs) {
-              if (dst->CopyZonesFromGridFields(src, LocalZero, fs, fe) == FAIL) {
-                return FAIL;
-              }
-            }
-            return SUCCESS;
-          });
-        }
-        if (copy_exc.check_or_rethrow() == FAIL) {
-          ENZO_FAIL("Error in CopyZonesFromGridFields.\n");
+      if (!local_pairs.empty()) {
+        if (grid::CopyZonesFromOldGridsBatch(
+                local_pairs.data(), static_cast<int>(local_pairs.size()), nullptr, 0) == FAIL) {
+          ENZO_FAIL("Error in grid::CopyZonesFromOldGridsBatch.\n");
         }
       }
 
@@ -299,7 +227,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 
   /* Receive data */
 
-  if (NumberOfProcessors > 1 && !used_gpu_xrank_copy) {
+  if (NumberOfProcessors > 1 && !used_batch_xrank_copy) {
     if (CommunicationReceiveHandler() == FAIL)
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
   }

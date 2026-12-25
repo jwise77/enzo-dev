@@ -87,11 +87,11 @@ ENZO_DEV_ALWAYS_INLINE T load_coherent(const T *p) noexcept {
                 "load_coherent expects a 4- or 8-byte scalar type");
   if constexpr (sizeof(T) == 4) {
     std::uint32_t v = 0;
-    asm volatile("ld.cg.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
+    asm volatile("ld.volatile.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
     return __builtin_bit_cast(T, v);
   } else {
     std::uint64_t v = 0;
-    asm volatile("ld.cg.u64 %0, [%1];" : "=l"(v) : "l"(p) : "memory");
+    asm volatile("ld.volatile.u64 %0, [%1];" : "=l"(v) : "l"(p) : "memory");
     return __builtin_bit_cast(T, v);
   }
 #elif defined(__AMDGCN__)
@@ -108,10 +108,10 @@ ENZO_DEV_ALWAYS_INLINE void store_coherent(T *p, T val) noexcept {
                 "store_coherent expects a 4- or 8-byte scalar type");
   if constexpr (sizeof(T) == 4) {
     const std::uint32_t v = __builtin_bit_cast(std::uint32_t, val);
-    asm volatile("st.wt.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
+    asm volatile("st.volatile.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
   } else {
     const std::uint64_t v = __builtin_bit_cast(std::uint64_t, val);
-    asm volatile("st.wt.u64 [%0], %1;" : : "l"(p), "l"(v) : "memory");
+    asm volatile("st.volatile.u64 [%0], %1;" : : "l"(p), "l"(v) : "memory");
   }
 #elif defined(__AMDGCN__)
   __atomic_store_n(p, val, __ATOMIC_RELAXED);
@@ -154,7 +154,7 @@ ENZO_DEV_ALWAYS_INLINE void unflatten_3d_fast(int flat, int d1, int plane, const
 // ---------------------------------------------------------------------------
 ENZO_DEV_ALWAYS_INLINE void team_barrier() noexcept {
 #if defined(__NVPTX__)
-  __syncthreads();
+  asm volatile("bar.sync 0;" : : : "memory");
 #elif defined(__AMDGCN__)
   __builtin_amdgcn_s_barrier();
 #elif defined(_OPENMP)
@@ -176,36 +176,42 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(int *bar_cnt, int *bar_epoch, int n_tea
   }
 #if defined(__NVPTX__)
   if (tid == 0) {
-    __nvvm_membar_gl();
-    int arrived = 0;
-    asm volatile("atom.add.s32 %0, [%1], 1;" : "=r"(arrived) : "l"(bar_cnt) : "memory");
-    const int target = epoch + 1;
-    if (arrived == n_teams - 1) {
-      store_coherent(bar_cnt, 0);
-      __nvvm_membar_gl();
-      store_coherent(bar_epoch, target);
+    asm volatile("membar.gl;" : : : "memory");
+    const int cur_ep = load_coherent(bar_epoch);
+    std::uint32_t arrived = 0u;
+    asm volatile("atom.add.u32 %0, [%1], 1;" : "=r"(arrived) : "l"(bar_cnt) : "memory");
+    if (((arrived + 1u) % static_cast<std::uint32_t>(n_teams)) == 0u) {
+      asm volatile("membar.gl;" : : : "memory");
+      int prev_ep = 0;
+      asm volatile("atom.add.s32 %0, [%1], 1;" : "=r"(prev_ep) : "l"(bar_epoch) : "memory");
     } else {
-      while (load_coherent(bar_epoch) != target) {
+      while (load_coherent(bar_epoch) == cur_ep) {
       }
     }
-    __nvvm_membar_gl();
+    asm volatile("membar.gl;" : : : "memory");
   }
-#elif defined(__AMDGCN__)
+#else
   if (tid == 0) {
     __atomic_thread_fence(__ATOMIC_RELEASE);
-    const int arrived = __atomic_fetch_add(bar_cnt, 1, __ATOMIC_ACQ_REL);
-    const int target = epoch + 1;
-    if (arrived == n_teams - 1) {
-      __atomic_store_n(bar_cnt, 0, __ATOMIC_RELAXED);
-      __atomic_store_n(bar_epoch, target, __ATOMIC_RELEASE);
+    const int cur_ep = __atomic_load_n(bar_epoch, __ATOMIC_ACQUIRE);
+    const std::uint32_t arrived =
+        __atomic_fetch_add(reinterpret_cast<std::uint32_t *>(bar_cnt), 1u, __ATOMIC_ACQ_REL);
+    if (((arrived + 1u) % static_cast<std::uint32_t>(n_teams)) == 0u) {
+      __atomic_fetch_add(bar_epoch, 1, __ATOMIC_RELEASE);
     } else {
-      while (__atomic_load_n(bar_epoch, __ATOMIC_ACQUIRE) != target) {
+      while (__atomic_load_n(bar_epoch, __ATOMIC_ACQUIRE) == cur_ep) {
       }
     }
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
   }
 #endif
   ++epoch;
   team_barrier();
+}
+
+ENZO_DEV_ALWAYS_INLINE void grid_barrier(CooperativeBarrierState &st, int n_teams, int tid,
+                                         int &epoch) noexcept {
+  grid_barrier(&st.bar_cnt, &st.bar_epoch, n_teams, tid, epoch);
 }
 
 // ---------------------------------------------------------------------------

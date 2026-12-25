@@ -6,14 +6,14 @@
 /  date:       October, 2009
 /  modified1:
 /
-/  PURPOSE: Contains routines to split particles.  Ideal for setting up 
+/  PURPOSE: Contains routines to split particles.  Ideal for setting up
 /           an initial condition with a relatively low computational cost,
-/           and then restarting for an extremely high-resolution 
+/           and then restarting for an extremely high-resolution
 /           re-simulation. See Grid_ParticleSplitter.C for details.
 /
-/           Currently it implicitly assumes that only DM and conventional 
-/           star particles get split.  Other particles - which usually 
-/           become Star class particles - seem to have no reason to be 
+/           Currently it implicitly assumes that only DM and conventional
+/           star particles get split.  Other particles - which usually
+/           become Star class particles - seem to have no reason to be
 /           split.  (as of Oct.2009)
 /
 ************************************************************************/
@@ -73,7 +73,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
     ParticleSplitterIterations = MAX_SPLIT_ITERATIONS;
   }
 
-  /* Find total NumberOfParticles in all grids; this is needed in 
+  /* Find total NumberOfParticles in all grids; this is needed in
      CommunicationUpdateStarParticleCount below */
 
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
@@ -134,12 +134,12 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
       int *TotalStarParticleCountPrevious = new int[NumberOfGrids];
 
       /* Record the star particle number on each grid,
-	 will be used in CommunicationUpdateStarParticleCount */
+   will be used in CommunicationUpdateStarParticleCount */
 
       RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
       //      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      //	fprintf(stdout, "TotalStarParticleCountPrevious[grid=%" ISYM "] = %" ISYM "\n", grid1,
-      //		TotalStarParticleCountPrevious[grid1]);
+      //  fprintf(stdout, "TotalStarParticleCountPrevious[grid=%" ISYM "] = %" ISYM "\n", grid1,
+      //    TotalStarParticleCountPrevious[grid1]);
 
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
 #ifdef DEBUG_PS
@@ -154,8 +154,8 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
 
       }  // loop for grid1
 
-      /* Assign indices for star particles and update the star particle counters 
-	 using the same routine in StarParticleFinalize */
+      /* Assign indices for star particles and update the star particle counters
+   using the same routine in StarParticleFinalize */
 
       if (CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                                TotalStarParticleCountPrevious) == FAIL) {
@@ -169,7 +169,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
 
     }  // loop for level
 
-    /* Redistribute the particles as the newly created particles 
+    /* Redistribute the particles as the newly created particles
        might have crossed the grid boundaries */
 
     RebuildHierarchy(MetaData, LevelArray, 0);
@@ -198,18 +198,26 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
    to update MetaData->NumberOfParticles */
 
 PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
-  int level;
   PINT TotalNumberOfParticles = 0;
-  LevelHierarchyEntry *Temp;
-
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      TotalNumberOfParticles += Temp->GridData->ReturnNumberOfParticles();
-
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    for (LevelHierarchyEntry *Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+      if (Temp->GridData != NULL &&
+          (NumberOfProcessors <= 1 ||
+           Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)) {
+        TotalNumberOfParticles += Temp->GridData->ReturnNumberOfParticles();
+      }
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, &TotalNumberOfParticles, 1, enzo::mpi_type<PINT>(), MPI_SUM,
+                  MPI_COMM_WORLD);
+  }
+#endif
   return TotalNumberOfParticles;
 }
 
-/* Record the star particle number on each grid; 
+/* Record the star particle number on each grid;
    mostly used in CommunicationUpdateStarParticleCount */
 
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,

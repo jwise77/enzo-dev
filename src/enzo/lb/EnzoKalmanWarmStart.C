@@ -205,19 +205,6 @@ void KalmanWarmStartDatabase::ResetToBuiltin() noexcept {
   external_path_.clear();
 }
 
-int KalmanWarmStartDatabase::LoadFromCsvFile(const char *csv_path, bool append) {
-  std::vector<KalmanWarmStartEntry> loaded;
-  if (!read_csv_entries_local(csv_path, loaded)) {
-    return 0;
-  }
-  if (!append) {
-    entries_.clear();
-  }
-  entries_.insert(entries_.end(), loaded.begin(), loaded.end());
-  external_path_ = (csv_path != nullptr) ? csv_path : "";
-  return static_cast<int>(loaded.size());
-}
-
 int KalmanWarmStartDatabase::LoadExternalCsvOnRootAndBroadcast(const char *csv_path, bool append) {
   std::vector<KalmanWarmStartEntry> loaded;
   int count = 0;
@@ -413,13 +400,38 @@ KalmanWarmStartQuery BuildWarmStartQueryFromGlobals(int num_ranks, int threads_p
 
 int WarmStartAllLevelCostModelsFromHierarchy(LevelHierarchyEntry *LevelArray[], int max_level,
                                              int num_ranks, int threads_per_rank, bool gpu_active) {
-  if (!KalmanWarmStartEnabled() || LevelArray == nullptr) {
+  if (LevelArray == nullptr) {
     return 0;
   }
   auto &db = KalmanWarmStartDatabase::instance();
-  const char *ext_path = std::getenv("ENZO_LB5_WARMSTART_DB");
-  if (ext_path != nullptr && ext_path[0] != '\0' && db.loaded_external_path() != ext_path) {
-    db.LoadExternalCsvOnRootAndBroadcast(ext_path, /*append=*/true);
+  int hdr[2] = {0, 0};  // [0] = warm-start enabled on root, [1] = root external CSV path length
+  std::string root_ext_path;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    hdr[0] = KalmanWarmStartEnabled() ? 1 : 0;
+    if (hdr[0] != 0) {
+      const char *ext_path = std::getenv("ENZO_LB5_WARMSTART_DB");
+      if (ext_path != nullptr && ext_path[0] != '\0' && db.loaded_external_path() != ext_path) {
+        root_ext_path = ext_path;
+        hdr[1] = static_cast<int>(root_ext_path.size());
+      }
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(hdr, 2, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (hdr[1] > 0) {
+      if (MyProcessorNumber != ROOT_PROCESSOR) {
+        root_ext_path.resize(static_cast<std::size_t>(hdr[1]));
+      }
+      MPI_Bcast(root_ext_path.data(), hdr[1], MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    }
+  }
+#endif
+  if (hdr[0] == 0) {
+    return 0;
+  }
+  if (hdr[1] > 0) {
+    db.LoadExternalCsvOnRootAndBroadcast(root_ext_path.c_str(), /*append=*/true);
   }
 
   const int lim = std::min(std::max(0, max_level), MAX_DEPTH_OF_HIERARCHY - 1);

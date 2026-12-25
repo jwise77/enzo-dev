@@ -31,6 +31,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "fortran.def"
 #include "EnzoScratchPool.h"
 #include "EnzoHydroStageCommon.h"
@@ -98,7 +99,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
       }
 
       /* Generate an array of field numbers corresponding to the colour fields
-	 (here assumed to start with ElectronDensity and continue in order). */
+   (here assumed to start with ElectronDensity and continue in order). */
 
       for (i = 0; i < NumberOfColours; i++)
         colnum[i] = ColourNum + i;
@@ -304,7 +305,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
     enzo::hydro::AllocateAndZeroSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridRank,
                                               NumberOfBaryonFields, use_gpu_ppm);
 
-    /* compute global start index for left edge of entire grid 
+    /* compute global start index for left edge of entire grid
        (including boundary zones) */
 
     for (dim = 0; dim < GridRank; dim++)
@@ -540,10 +541,7 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
   int dim, i, j;
   FLOAT a = 1, dadt;
 
-  struct PpmColorCache {
-    bool valid = false;
-    int nbf = -1;
-    int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  struct PpmColorMeta {
     int ms = 0;
     int rt_fld = 0;
     int imp_prob = 0;
@@ -555,17 +553,16 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
     int ncols = 0;
     int colnum[MAX_COLOR] = {};
   };
-  thread_local PpmColorCache col_cache;
-  if (col_cache.valid && col_cache.nbf == NumberOfBaryonFields && col_cache.ms == MultiSpecies &&
-      col_cache.rt_fld == RadiativeTransferFLD && col_cache.imp_prob == ImplicitProblem &&
-      col_cache.multi_metals == MultiMetals &&
-      col_cache.test_multi_metals == TestProblemData.MultiMetals && col_cache.cr_model == CRModel &&
-      col_cache.shock_method == ShockMethod && col_cache.store_preshock == StorePreShockFields &&
-      std::memcmp(col_cache.ft, FieldType,
-                  static_cast<std::size_t>(NumberOfBaryonFields) * sizeof(int)) == 0) {
-    NumberOfColours = col_cache.ncols;
+  thread_local enzo::ctx::FieldLayoutMemo<PpmColorMeta, MAX_NUMBER_OF_BARYON_FIELDS> col_cache;
+  if (col_cache.matches(NumberOfBaryonFields, FieldType) && col_cache.meta.ms == MultiSpecies &&
+      col_cache.meta.rt_fld == RadiativeTransferFLD && col_cache.meta.imp_prob == ImplicitProblem &&
+      col_cache.meta.multi_metals == MultiMetals &&
+      col_cache.meta.test_multi_metals == TestProblemData.MultiMetals &&
+      col_cache.meta.cr_model == CRModel && col_cache.meta.shock_method == ShockMethod &&
+      col_cache.meta.store_preshock == StorePreShockFields) {
+    NumberOfColours = col_cache.meta.ncols;
     if (NumberOfColours > 0) {
-      std::memcpy(colnum, col_cache.colnum,
+      std::memcpy(colnum, col_cache.meta.colnum,
                   static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
   } else {
@@ -637,23 +634,20 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
       }
     }
 
-    col_cache.valid = true;
-    col_cache.nbf = NumberOfBaryonFields;
-    std::memcpy(col_cache.ft, FieldType,
-                static_cast<std::size_t>(NumberOfBaryonFields) * sizeof(int));
-    col_cache.ms = MultiSpecies;
-    col_cache.rt_fld = RadiativeTransferFLD;
-    col_cache.imp_prob = ImplicitProblem;
-    col_cache.multi_metals = MultiMetals;
-    col_cache.test_multi_metals = TestProblemData.MultiMetals;
-    col_cache.cr_model = CRModel;
-    col_cache.shock_method = ShockMethod;
-    col_cache.store_preshock = StorePreShockFields;
-    col_cache.ncols = NumberOfColours;
+    PpmColorMeta cm{};
+    cm.ms = MultiSpecies;
+    cm.rt_fld = RadiativeTransferFLD;
+    cm.imp_prob = ImplicitProblem;
+    cm.multi_metals = MultiMetals;
+    cm.test_multi_metals = TestProblemData.MultiMetals;
+    cm.cr_model = CRModel;
+    cm.shock_method = ShockMethod;
+    cm.store_preshock = StorePreShockFields;
+    cm.ncols = NumberOfColours;
     if (NumberOfColours > 0) {
-      std::memcpy(col_cache.colnum, colnum,
-                  static_cast<std::size_t>(NumberOfColours) * sizeof(int));
+      std::memcpy(cm.colnum, colnum, static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
+    col_cache.store(NumberOfBaryonFields, FieldType, cm);
   }
 
   MinimumSupportEnergyCoefficient = 0;

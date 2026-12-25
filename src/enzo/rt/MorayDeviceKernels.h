@@ -122,6 +122,21 @@ inline constexpr std::int32_t kPhotonIR = 4;
 inline constexpr std::int32_t kPhotonXRay = 5;
 inline constexpr std::int32_t kPhotonH2II = 6;
 
+// Shared encoding for both LevelCache::cached_state and RTDeviceGridCtx::all_self_marker
+// so host cache states and device context flags can never invert HasSlab vs UnknownLazy.
+enum class SubgridMarkerState : std::uint8_t {
+  HasSlab = 0,
+  AllSelf = 1,
+  UnknownLazy = 2,
+};
+
+inline constexpr std::uint8_t kSubgridMarkerHasSlab =
+    static_cast<std::uint8_t>(SubgridMarkerState::HasSlab);
+inline constexpr std::uint8_t kSubgridMarkerAllSelf =
+    static_cast<std::uint8_t>(SubgridMarkerState::AllSelf);
+inline constexpr std::uint8_t kSubgridMarkerUnknownLazy =
+    static_cast<std::uint8_t>(SubgridMarkerState::UnknownLazy);
+
 // Compact per-global-grid POD descriptor (1 device baryon base pointer + int16 field indices).
 struct RTDeviceGridCtx {
   std::int32_t level = 0;
@@ -149,7 +164,7 @@ struct RTDeviceGridCtx {
 
   std::int64_t field_stride = 0;
   enzo::Real *d_baryon_slab = nullptr;
-  const std::int32_t *d_subgrid_marker = nullptr;  // nullptr if all_self_marker == 1
+  const std::int32_t *d_subgrid_marker = nullptr;  // nullptr if kSubgridMarkerAllSelf
   std::uint8_t *d_ifront_mask = nullptr;
   const enzo::Real *d_temp_h2_shield = nullptr;
   const enzo::Real *d_temp_compton = nullptr;
@@ -179,7 +194,7 @@ struct RTDeviceGridCtx {
   std::uint8_t is_secondary_replica = 0;
   std::uint8_t valid = 0;
   std::uint8_t periodic_allowed = 0;
-  std::uint8_t all_self_marker = 0;
+  std::uint8_t all_self_marker = kSubgridMarkerHasSlab;
 };
 
 // Step-invariant transport parameters (uploaded to device and passed via is_device_ptr).
@@ -236,21 +251,6 @@ inline constexpr int kCntPaused = 3;
 inline constexpr int kCntErr = 4;
 inline constexpr int kCntNeedGrid = 5;
 inline constexpr int kNumCounters = 6;
-
-// Shared encoding for both LevelCache::cached_state and RTDeviceGridCtx::all_self_marker
-// so host cache states and device context flags can never invert HasSlab vs UnknownLazy.
-enum class SubgridMarkerState : std::uint8_t {
-  HasSlab = 0,
-  AllSelf = 1,
-  UnknownLazy = 2,
-};
-
-inline constexpr std::uint8_t kSubgridMarkerHasSlab =
-    static_cast<std::uint8_t>(SubgridMarkerState::HasSlab);
-inline constexpr std::uint8_t kSubgridMarkerAllSelf =
-    static_cast<std::uint8_t>(SubgridMarkerState::AllSelf);
-inline constexpr std::uint8_t kSubgridMarkerUnknownLazy =
-    static_cast<std::uint8_t>(SubgridMarkerState::UnknownLazy);
 
 ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
                                                      std::int32_t cur_fid,
@@ -1604,7 +1604,7 @@ inline void RunMorayWavefrontGeneralDevice(
       sig2 = static_cast<enzo::Coord>(r_xsec) * prm.LengthUnits;
       tau_del = static_cast<enzo::Real>(kTauDeletePhoton / r_xsec);
     } else if (type == kPhotonLW) {
-      sig_lw = static_cast<enzo::Coord>(kSigmaLW_cm2 * prm.LengthUnits);
+      sig_lw = static_cast<enzo::Coord>(static_cast<enzo::Real>(sigmaH2I_LW) * prm.LengthUnits);
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
     } else if (type == kPhotonIR) {
       const enzo::Real X1 = r_energy / enzo::Real(0.74);

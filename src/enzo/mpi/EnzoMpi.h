@@ -27,10 +27,17 @@
 
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
+#include "EnzoMpiTags.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 
 namespace enzo::mpi {
+
+namespace Tag {
+// Dedicated P2P tag for coalesced parent-boundary slice exchange (kept above the
+// multi-field kSendPartFieldBase + field range in EnzoMpiTags.h and well below MPI_TAG_UB).
+inline constexpr int kParentBoundary = kSendPartFieldBase + 256;
+}  // namespace Tag
 
 inline bool env_flag_enabled(const char *name, bool default_val = true) noexcept {
   const char *env = std::getenv(name);
@@ -112,6 +119,12 @@ void register_finalize_callback(void (*fn)() noexcept);
 void register_committed_type(MPI_Datatype dt);
 void free_registered_types() noexcept;
 
+// Returns an epoch-alternating duplicate communicator attached to `parent_comm`
+// so back-to-back Hoefler-Siebert-Lumsdaine NBX exchanges on the same
+// communicator and tag cannot cross-match across an MPI_Ibarrier boundary.
+MPI_Comm next_nbx_epoch_comm(MPI_Comm parent_comm);
+void free_registered_nbx_comms() noexcept;
+
 template <typename T>
 inline MPI_Datatype contiguous_type() {
   static MPI_Datatype dtype = []() {
@@ -176,8 +189,9 @@ inline std::size_t poll_improbe_mrecv(int source, int tag, MPI_Comm comm, MPI_Da
       int count = 0;
       const int grc = MPI_Get_count(&status, dtype, &count);
       if (grc != MPI_SUCCESS || count == MPI_UNDEFINED || count < 0) {
-        ENZO_FAIL("enzo::mpi::poll_improbe_mrecv: invalid/mismatched MPI_Get_count (possible tag "
-                  "collision).\n");
+        ENZO_FAIL(
+            "enzo::mpi::poll_improbe_mrecv: invalid/mismatched MPI_Get_count (possible tag "
+            "collision).\n");
       }
       if (count > 0) {
         scratch.resize(static_cast<std::size_t>(count));

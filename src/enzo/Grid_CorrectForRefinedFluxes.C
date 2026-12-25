@@ -6,10 +6,10 @@
 /  date:       November, 1994
 /  modified1:  Robert Harkness
 /  date:       January, 2003
-/	       Include extra fields beyond Metallicity!
+/        Include extra fields beyond Metallicity!
 /  modified2:  David Collins & Rick Wagner
 /  date:       May, 2005
-/	       Include flux correction for outside grids.
+/        Include flux correction for outside grids.
 /              Re-instated CorrectBoundaryFlux code.
 /  modified2: David Collins, 2005
 /              Updated algebra so Cosmological Expansion is also
@@ -18,7 +18,7 @@
 /
 /  PURPOSE:    Ensures conservation of stuff.
 /
-/  RETURNS: SUCCESS or FAIL 
+/  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
 
@@ -255,12 +255,12 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                  RefinedFluxes->LeftFluxStartGlobalIndex[dim][j]) ||
                 (InitialFluxes->LeftFluxEndGlobalIndex[dim][j] !=
                  RefinedFluxes->LeftFluxEndGlobalIndex[dim][j])) {
-              //	      printf("dim=%" ISYM " / j=%" ISYM " //// %" ISYM " == %" ISYM " :: %" ISYM " == %" ISYM "\n",
-              //		     dim, j,
-              //		     InitialFluxes->LeftFluxStartGlobalIndex[dim][j],
-              //		     RefinedFluxes->LeftFluxStartGlobalIndex[dim][j],
-              //		     InitialFluxes->LeftFluxEndGlobalIndex[dim][j],
-              //		     RefinedFluxes->LeftFluxEndGlobalIndex[dim][j]);
+              //        printf("dim=%" ISYM " / j=%" ISYM " //// %" ISYM " == %" ISYM " :: %" ISYM " == %" ISYM "\n",
+              //         dim, j,
+              //         InitialFluxes->LeftFluxStartGlobalIndex[dim][j],
+              //         RefinedFluxes->LeftFluxStartGlobalIndex[dim][j],
+              //         InitialFluxes->LeftFluxEndGlobalIndex[dim][j],
+              //         RefinedFluxes->LeftFluxEndGlobalIndex[dim][j]);
               ENZO_FAIL("InitialFluxes & RefinedFluxes are different.\n");
             }
           /* Error check Fluxes to make sure they all exist.
@@ -295,7 +295,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                                                CellWidth[dim][0]);
 
           /* get the dims of the refined fluxes to calculate
-	     array indices */
+       array indices */
 
           for (i = 0; i < MAX_DIMENSION; i++) {
             RefinedDim[i] = RefinedFluxes->LeftFluxEndGlobalIndex[dim][i] -
@@ -303,9 +303,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* check if SUBling left or right edge lies on
-	     Domain boundary, and if so, modulo the indices,
-	     otherwise, bump the indices to match the initial flux's.
-	  */
+       Domain boundary, and if so, modulo the indices,
+       otherwise, bump the indices to match the initial flux's.
+    */
 
           if (RefinedFluxes->LeftFluxStartGlobalIndex[dim][dim] == 0 &&
               MetaData->LeftFaceBoundaryCondition[dim] == periodic) {
@@ -326,10 +326,10 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* check to see if we're doing this dimension at all.
-	     only the dimension of contact needs to be checked,
-	     since SUBling grids can only have contact along a
-	     single axis. any corrections to this statement
-	     earns a beer */
+       only the dimension of contact needs to be checked,
+       since SUBling grids can only have contact along a
+       single axis. any corrections to this statement
+       earns a beer */
 
           //note these are integers, so comparing them directly is ok.
           //Also note that here we don't do the complete check for SUBling-ness.
@@ -353,7 +353,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
           for (i = 0; i < MAX_DIMENSION; i++) {
             /* calculate the offset, so the index of the refined fluxes can
-	       be determined from the grid's index */
+         be determined from the grid's index */
             RefinedOffset[i] = enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i] -
                                              RefinedFluxes->LeftFluxStartGlobalIndex[dim][i],
                                          0);
@@ -366,7 +366,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
         if (CorrectLeftBaryonField || CorrectRightBaryonField) {
           /* Compute Start and end indicies of flux region (with respect to
-	     the current grid's flux region). */
+       the current grid's flux region). */
 
           for (i = 0; i < MAX_DIMENSION; i++) {
             Start[i] = 0;
@@ -374,12 +374,12 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* start index = subgrid flux left edge global index -
-	     grid far left edge global index
-	     end index = subgrid flux right edge -
-	     grid far left edge global index. */
+       grid far left edge global index
+       end index = subgrid flux right edge -
+       grid far left edge global index. */
 
           /* modified to account for different dimensions to the
-	     initial and refined fluxes */
+       initial and refined fluxes */
 
           for (i = 0; i < GridRank; i++) {
             Start[i] = enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i],
@@ -401,8 +401,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* Correct vector to point at cells just outside the left face.
-	     Start[dim] and End[dim] should be the same because the
-	     layer to be corrected is but one cell thick. */
+       Start[dim] and End[dim] should be the same because the
+       layer to be corrected is but one cell thick. */
 
           Start[dim] = enzo::max(Start[dim] - 1, 0);
           End[dim] = Start[dim];
@@ -413,8 +413,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             Dim[i] = End[i] - Start[i] + 1;
 
           /* Compute Offset (in baryon field) for right side of face.
-	     The +2 is there because we want to correct the cells just the
-	     right face.*/
+       The +2 is there because we want to correct the cells just the
+       right face.*/
 
           Offset = InitialFluxes->RightFluxStartGlobalIndex[dim][dim] -
                    InitialFluxes->LeftFluxStartGlobalIndex[dim][dim] + 2;
@@ -444,7 +444,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* Check to see if we should correct BoundaryFluxesThisTimeStep
-	     instead of the fields themselves. */
+       instead of the fields themselves. */
 
           CorrectLeftBoundaryFlux = FALSE;
           CorrectRightBoundaryFlux = FALSE;
@@ -459,8 +459,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           }
 
           /* Set GridFluxStartIndex to the starting position of the flux
-	     plane (i.e. exclude grid boundary zones), except for the direction
-	     of the flux is set such that GridStartIndex[dim] - Start[dim] = 0 */
+       plane (i.e. exclude grid boundary zones), except for the direction
+       of the flux is set such that GridStartIndex[dim] - Start[dim] = 0 */
 
           for (i = 0; i < MAX_DIMENSION; i++) {
             GridFluxStartIndex[i] = GridStartIndex[i];
@@ -883,11 +883,11 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             }
 
             /* Correct face for difference between refined and initial fluxes.
-	     (Don't do this for energy if radiative cooling is on because it's
-	     no longer conserved.  Similarly, don't do it for the species
-	     because they are not individually conserved either -- in fact,
-	     this could be done for the conserved quantities like charge,
-	     total number density summed over ionization, etc.) */
+       (Don't do this for energy if radiative cooling is on because it's
+       no longer conserved.  Similarly, don't do it for the species
+       because they are not individually conserved either -- in fact,
+       this could be done for the conserved quantities like charge,
+       total number density summed over ionization, etc.) */
 
             if (Coordinate == Cartesian) {
               for (size_t index = 0; index < fieldNumberList.size(); ++index) {
@@ -979,8 +979,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       }  // if(CorrectRightBaryonField)
 
                       /* A colour left non-positive by its correction is floored on
-		       its own. Undoing every field of the cell instead would also drop its gas, 
-			   metal and momentum corrections. */
+           its own. Undoing every field of the cell instead would also drop its gas,
+         metal and momentum corrections. */
 
                       if (FieldTypeIsDensity(FieldType[field]) == TRUE &&
                           FieldType[field] != Density) {
@@ -993,7 +993,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       else if (FieldType[field] == Density || FieldType[field] == TotalEnergy ||
                                FieldType[field] == InternalEnergy) {
                         /* If new density & energy is < 0 then undo the
-			 flux correction. */
+       flux correction. */
 
                         if (CorrectLeftBaryonField && BaryonField[field][FieldIndex] <= 0) {
                           if (SUBlingGrid == FALSE) {
@@ -1163,12 +1163,12 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                             FieldType[field] <= ExtraType1)) &&
                           BaryonField[field][FieldIndex] <= 0) {
                         /*if (debug) {
-		    printf("CFRFl warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " [%" ISYM "]\n",
-			   BaryonField[field][FieldIndex],
-			   InitialFluxes->LeftFluxes[field][dim][FluxIndex],
-			   RefinedFluxes->LeftFluxes[field][dim][FluxIndex],
-			   i, j, k, dim, field);
-			   }*/
+        printf("CFRFl warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " [%" ISYM "]\n",
+         BaryonField[field][FieldIndex],
+         InitialFluxes->LeftFluxes[field][dim][FluxIndex],
+         RefinedFluxes->LeftFluxes[field][dim][FluxIndex],
+         i, j, k, dim, field);
+         }*/
                         /* If new density & energy is < 0 then undo the flux correction. */
                         for (size_t undoIndex = 0; undoIndex < fieldNumberList.size();
                              ++undoIndex) {
@@ -1188,12 +1188,12 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                             FieldType[field] <= ExtraType1)) &&
                           BaryonField[field][FieldIndex + Offset] <= 0.0) {
                         /*if (debug) {
-		    printf("CFRFr warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " (%" ISYM ") [%" ISYM "]\n",
-			   BaryonField[field][FieldIndex + Offset],
-			   InitialFluxes->RightFluxes[field][dim][FluxIndex],
-			   RefinedFluxes->RightFluxes[field][dim][FluxIndex],
-			   i, j, k, dim, Offset, field);
-			   }*/
+        printf("CFRFr warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " (%" ISYM ") [%" ISYM "]\n",
+         BaryonField[field][FieldIndex + Offset],
+         InitialFluxes->RightFluxes[field][dim][FluxIndex],
+         RefinedFluxes->RightFluxes[field][dim][FluxIndex],
+         i, j, k, dim, Offset, field);
+         }*/
                         /* If new density & energy is < 0 then undo the flux correction. */
                         for (size_t undoIndex = 0; undoIndex < fieldNumberList.size();
                              ++undoIndex) {
@@ -1236,7 +1236,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             }
 
             /* If appropriate, restore consistency between total and internal
-	     energy in corrected faces. */
+       energy in corrected faces. */
 
             if (DualEnergyFormalism == TRUE) {
               Real B2 = 0.0;
@@ -1281,7 +1281,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             }  // end: if (DualEnergyFormalism)
 
             /* Multiply species by density to return from fractional to real
-	       density. (see comments above regarding species). */
+         density. (see comments above regarding species). */
 
             if (FluxCorrection == 1) {
               for (field = 0; field < NumberOfBaryonFields; field++)
@@ -1973,115 +1973,116 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
     enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
         d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
-      const UfgCellTask &t = d_ct_b[ti];
-      const int nplane = t.nx * t.ny;
-      if (fpos >= nplane * t.nz) {
-        return;
-      }
-      const int kk = fpos / nplane;
-      const int rem = fpos - kk * nplane;
-      const int jj = rem / t.nx;
-      const int ii = rem - jj * t.nx;
-
-      const std::size_t idx_l =
-          (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
-           static_cast<std::size_t>(t.s1 + jj)) *
-              static_cast<std::size_t>(t.gd0) +
-          static_cast<std::size_t>(t.s0 + ii);
-      const std::size_t cidx =
-          (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
-
-      const std::size_t fidx = static_cast<std::size_t>(
-          ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
-      const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
-      const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
-      const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
-      const int init_side = t.side;
-      const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
-      const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
-
-      Real *d_slab = t.d_slab;
-      const std::size_t fstride = t.fstride;
-      const int nf_tot = d_meta->nfields;
-      const int nlist = d_meta->nlist;
-      const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-
-      for (int f = 0; f < nf_tot; ++f) {
-        Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
-        if (d_meta->is_cons_scale[f]) {
-          fp[cidx] *= rho0;
-        }
-        if (d_meta->is_species_scale[f]) {
-          fp[cidx] /= rho0;
-        }
-      }
-
-      bool undo = false;
-      for (int fi = 0; fi < nlist; ++fi) {
-        if (undo) {
-          break;
-        }
-        const int fld = d_meta->list[fi];
-        Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
-        const Real init_v =
-            t.d_init[t.init_dim_off +
-                     static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face + fidx];
-        const Real ref_v =
-            ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld, pi,
-                             pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-        fp[cidx] += sgn * (init_v - ref_v);
-        if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
-          fp[cidx] = min_col;
-        } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
-          for (int u = 0; u <= fi; ++u) {
-            const int ufld = d_meta->list[u];
-            const Real u_init =
-                t.d_init[t.init_dim_off +
-                         static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
-                         fidx];
-            const Real u_ref =
-                ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
-                                 ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-            d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -= sgn * (u_init - u_ref);
+          const UfgCellTask &t = d_ct_b[ti];
+          const int nplane = t.nx * t.ny;
+          if (fpos >= nplane * t.nz) {
+            return;
           }
-          undo = true;
-        }
-      }
+          const int kk = fpos / nplane;
+          const int rem = fpos - kk * nplane;
+          const int jj = rem / t.nx;
+          const int ii = rem - jj * t.nx;
 
-      const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-      for (int f = 0; f < nf_tot; ++f) {
-        if (d_meta->is_cons_scale[f]) {
-          d_slab[static_cast<std::size_t>(f) * fstride + cidx] /= rho1;
-        }
-      }
+          const std::size_t idx_l =
+              (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
+               static_cast<std::size_t>(t.s1 + jj)) *
+                  static_cast<std::size_t>(t.gd0) +
+              static_cast<std::size_t>(t.s0 + ii);
+          const std::size_t cidx =
+              (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
 
-      if (dual_e) {
-        Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
-        if (ge < tiny_v) {
-          ge = tiny_v;
-          d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
-        }
-        const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
-        const Real vy =
-            (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
-        const Real vz =
-            (rank > 2) ? d_slab[static_cast<std::size_t>(v3_f) * fstride + cidx] : Real(0.0);
-        const Real bx =
-            use_mhd ? d_slab[static_cast<std::size_t>(b1_f) * fstride + cidx] : Real(0.0);
-        const Real by =
-            use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
-        const Real bz =
-            use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
-        d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
-            enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
-      }
+          const std::size_t fidx = static_cast<std::size_t>(
+              ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
+          const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
+          const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
+          const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
+          const int init_side = t.side;
+          const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
+          const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
 
-      for (int f = 0; f < nf_tot; ++f) {
-        if (d_meta->is_species_scale[f]) {
-          d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
-        }
-      }
-    });
+          Real *d_slab = t.d_slab;
+          const std::size_t fstride = t.fstride;
+          const int nf_tot = d_meta->nfields;
+          const int nlist = d_meta->nlist;
+          const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
+
+          for (int f = 0; f < nf_tot; ++f) {
+            Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
+            if (d_meta->is_cons_scale[f]) {
+              fp[cidx] *= rho0;
+            }
+            if (d_meta->is_species_scale[f]) {
+              fp[cidx] /= rho0;
+            }
+          }
+
+          bool undo = false;
+          for (int fi = 0; fi < nlist; ++fi) {
+            if (undo) {
+              break;
+            }
+            const int fld = d_meta->list[fi];
+            Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
+            const Real init_v =
+                t.d_init[t.init_dim_off +
+                         static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face +
+                         fidx];
+            const Real ref_v =
+                ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld,
+                                 pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
+            fp[cidx] += sgn * (init_v - ref_v);
+            if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
+              fp[cidx] = min_col;
+            } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
+              for (int u = 0; u <= fi; ++u) {
+                const int ufld = d_meta->list[u];
+                const Real u_init =
+                    t.d_init[t.init_dim_off +
+                             static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
+                             fidx];
+                const Real u_ref =
+                    ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
+                                     ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
+                d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -= sgn * (u_init - u_ref);
+              }
+              undo = true;
+            }
+          }
+
+          const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
+          for (int f = 0; f < nf_tot; ++f) {
+            if (d_meta->is_cons_scale[f]) {
+              d_slab[static_cast<std::size_t>(f) * fstride + cidx] /= rho1;
+            }
+          }
+
+          if (dual_e) {
+            Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
+            if (ge < tiny_v) {
+              ge = tiny_v;
+              d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
+            }
+            const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
+            const Real vy =
+                (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
+            const Real vz =
+                (rank > 2) ? d_slab[static_cast<std::size_t>(v3_f) * fstride + cidx] : Real(0.0);
+            const Real bx =
+                use_mhd ? d_slab[static_cast<std::size_t>(b1_f) * fstride + cidx] : Real(0.0);
+            const Real by =
+                use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
+            const Real bz =
+                use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
+            d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
+                enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
+          }
+
+          for (int f = 0; f < nf_tot; ++f) {
+            if (d_meta->is_species_scale[f]) {
+              d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
+            }
+          }
+        });
   }
 
 #ifdef TRANSFER

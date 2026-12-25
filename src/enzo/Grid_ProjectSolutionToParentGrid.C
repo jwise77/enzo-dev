@@ -191,12 +191,11 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       continue;
     }
 
-    const bool meta_match =
-        have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
-        Refinement[0] == cached_ref[0] && Refinement[1] == cached_ref[1] &&
-        Refinement[2] == cached_ref[2] &&
-        std::memcmp(sub->FieldType, cached_ft,
-                    static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+    const bool meta_match = have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
+                            Refinement[0] == cached_ref[0] && Refinement[1] == cached_ref[1] &&
+                            Refinement[2] == cached_ref[2] &&
+                            std::memcmp(sub->FieldType, cached_ft,
+                                        static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
     if (!meta_match) {
       c_DensNum = c_GENum = c_Vel1Num = c_Vel2Num = c_Vel3Num = c_TENum = 0;
       c_B1Num = c_B2Num = c_B3Num = 0;

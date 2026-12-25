@@ -48,6 +48,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "communication.h"
+#include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
@@ -214,7 +215,357 @@ struct InterpField3DLoader {
                 static_cast<std::size_t>(x)];
   }
 };
+
+struct ProlongCoarseShellGeom {
+  int gd0, gd1, gd2;
+  int gs0, gs1, gs2;
+  int ge0, ge1, ge2;
+  int ps0, ps1, ps2;
+  int psc0, psc1, psc2;
+  int pts_i0, pts_i1, pts_i2;
+  int r0, r1, r2;
+  int off0, off1, off2;
+  Real inv_r0, inv_r1, inv_r2;
+};
+
+// Writes SecondOrderA linear prolongation values into ghost cells of `[ci_lo..ci_lo+r0-1] x
+// [cj_lo..cj_lo+r1-1] x [ck_lo..ck_lo+r2-1]` (skipping interior active cells).
+inline void write_soa_fine_ghost_block_3d(Real *dst_f, const ProlongCoarseShellGeom &g, int ci_lo,
+                                          int cj_lo, int ck_lo, Real fbar, Real fx, Real fy,
+                                          Real fz) noexcept {
+  const std::size_t gd0_s = static_cast<std::size_t>(g.gd0);
+  const std::size_t gplane = gd0_s * static_cast<std::size_t>(g.gd1);
+  for (int k1 = 0; k1 < g.r2; ++k1) {
+    const int ck = ck_lo + k1;
+    if (ck < 0 || ck >= g.gd2) {
+      continue;
+    }
+    const bool k_in = (ck >= g.gs2 && ck <= g.ge2);
+    const Real wz =
+        (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(g.r2)) * g.inv_r2 * fz;
+    for (int j1 = 0; j1 < g.r1; ++j1) {
+      const int cj = cj_lo + j1;
+      if (cj < 0 || cj >= g.gd1) {
+        continue;
+      }
+      const bool kj_in = k_in && (cj >= g.gs1 && cj <= g.ge1);
+      const Real wy =
+          (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(g.r1)) * g.inv_r1 * fy;
+      const std::size_t row =
+          static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+      for (int i1 = 0; i1 < g.r0; ++i1) {
+        const int ci = ci_lo + i1;
+        if (ci < 0 || ci >= g.gd0) {
+          continue;
+        }
+        if (kj_in && ci >= g.gs0 && ci <= g.ge0) {
+          continue;
+        }
+        const Real wx = (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(g.r0)) *
+                        g.inv_r0 * fx;
+        dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+      }
+    }
+  }
+}
+
+// Single-source coarse-cell-to-ghost-shell prolongation kernel shared across
+// host shell prolongation (`prolong_shell_field_host_3d`) and device prolongation.
+template <typename LoaderT>
+inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *dst_f,
+                                                  std::uint8_t method, std::uint8_t posflag,
+                                                  bool valid_ptr, const ProlongCoarseShellGeom &g,
+                                                  int i, int j, int k, int ci_lo, int cj_lo,
+                                                  int ck_lo, Real tiny_val, Real eps_denom,
+                                                  std::int32_t *err_ptr) noexcept {
+  const std::size_t gd0_s = static_cast<std::size_t>(g.gd0);
+  const std::size_t gplane = gd0_s * static_cast<std::size_t>(g.gd1);
+
+  if (method == kMethodDebugZero || !valid_ptr) {
+    for (int k1 = 0; k1 < g.r2; ++k1) {
+      const int ck = ck_lo + k1;
+      if (ck < 0 || ck >= g.gd2) {
+        continue;
+      }
+      const bool k_in = (ck >= g.gs2 && ck <= g.ge2);
+      for (int j1 = 0; j1 < g.r1; ++j1) {
+        const int cj = cj_lo + j1;
+        if (cj < 0 || cj >= g.gd1) {
+          continue;
+        }
+        const bool kj_in = k_in && (cj >= g.gs1 && cj <= g.ge1);
+        const std::size_t row =
+            static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+        for (int i1 = 0; i1 < g.r0; ++i1) {
+          const int ci = ci_lo + i1;
+          if (ci < 0 || ci >= g.gd0) {
+            continue;
+          }
+          if (kj_in && ci >= g.gs0 && ci <= g.ge0) {
+            continue;
+          }
+          dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
+        }
+      }
+    }
+    return;
+  }
+
+  if (method == kMethodSecondOrderA) {
+    Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+    enzo::prolong::compute_second_order_a_slopes_3d(load_p, g.ps0 + g.psc0 + i, g.ps1 + g.psc1 + j,
+                                                    g.ps2 + g.psc2 + k, tiny_val, eps_denom,
+                                                    err_ptr, fbar, fx, fy, fz);
+    write_soa_fine_ghost_block_3d(dst_f, g, ci_lo, cj_lo, ck_lo, fbar, fx, fy, fz);
+    return;
+  }
+
+  if (method == kMethodCIC) {
+    const Real xshift = (posflag == 1) ? Real(1.0) : Real(0.5);
+    const Real yshift = (posflag == 2) ? Real(1.0) : Real(0.5);
+    const Real zshift = (posflag == 3) ? Real(1.0) : Real(0.5);
+    for (int k1 = 0; k1 < g.r2; ++k1) {
+      const int ck = ck_lo + k1;
+      if (ck < 0 || ck >= g.gd2) {
+        continue;
+      }
+      const bool k_in = (ck >= g.gs2 && ck <= g.ge2);
+      const int kf = k * g.r2 + k1;
+      const Real zpos = (static_cast<Real>(g.pts_i2 + 1 + kf) - zshift) * g.inv_r2 + Real(1.0);
+      const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
+      const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
+      const int kp = g.ps2 + kp1 - 1;
+      for (int j1 = 0; j1 < g.r1; ++j1) {
+        const int cj = cj_lo + j1;
+        if (cj < 0 || cj >= g.gd1) {
+          continue;
+        }
+        const bool kj_in = k_in && (cj >= g.gs1 && cj <= g.ge1);
+        const int jf = j * g.r1 + j1;
+        const Real ypos = (static_cast<Real>(g.pts_i1 + 1 + jf) - yshift) * g.inv_r1 + Real(1.0);
+        const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
+        const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
+        const int jp = g.ps1 + jp1 - 1;
+        const std::size_t row =
+            static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+        for (int i1 = 0; i1 < g.r0; ++i1) {
+          const int ci = ci_lo + i1;
+          if (ci < 0 || ci >= g.gd0) {
+            continue;
+          }
+          if (kj_in && ci >= g.gs0 && ci <= g.ge0) {
+            continue;
+          }
+          const int if_ = i * g.r0 + i1;
+          const Real xpos = (static_cast<Real>(g.pts_i0 + 1 + if_) - xshift) * g.inv_r0 + Real(1.0);
+          const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
+          const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
+          const int ip = g.ps0 + ip1 - 1;
+          dst_f[row + static_cast<std::size_t>(ci)] =
+              enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
+        }
+      }
+    }
+    return;
+  }
+
+  for (int k1 = 0; k1 < g.r2; ++k1) {
+    const int ck = ck_lo + k1;
+    if (ck < 0 || ck >= g.gd2) {
+      continue;
+    }
+    const bool k_in = (ck >= g.gs2 && ck <= g.ge2);
+    const int kp = g.ps2 + (g.pts_i2 + k * g.r2 + k1) / g.r2;
+    for (int j1 = 0; j1 < g.r1; ++j1) {
+      const int cj = cj_lo + j1;
+      if (cj < 0 || cj >= g.gd1) {
+        continue;
+      }
+      const bool kj_in = k_in && (cj >= g.gs1 && cj <= g.ge1);
+      const int jp = g.ps1 + (g.pts_i1 + j * g.r1 + j1) / g.r1;
+      const std::size_t row =
+          static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+      for (int i1 = 0; i1 < g.r0; ++i1) {
+        const int ci = ci_lo + i1;
+        if (ci < 0 || ci >= g.gd0) {
+          continue;
+        }
+        if (kj_in && ci >= g.gs0 && ci <= g.ge0) {
+          continue;
+        }
+        const int ip = g.ps0 + (g.pts_i0 + i * g.r0 + i1) / g.r0;
+        dst_f[row + static_cast<std::size_t>(ci)] = load_p(ip, jp, kp);
+      }
+    }
+  }
+}
+
+// Fast r=2 SecondOrderA 2x2x2 ghost-block writer and single-source (field, shell) kernel
+// parameterized on `OnlyNew` so pure-new and temporal-blend launches stay register-lean.
+inline void write_r2_soa_ghost_2x2x2(Real *dst_f, std::size_t gd0_s, std::size_t gplane, int gd0,
+                                     int gd1, int gd2, int gs0, int gs1, int gs2, int ge0, int ge1,
+                                     int ge2, int ci_lo, int cj_lo, int ck_lo, Real fbar, Real fx,
+                                     Real fy, Real fz) noexcept {
+  const Real qx = Real(0.25) * fx;
+  const Real qy = Real(0.25) * fy;
+  const Real qz = Real(0.25) * fz;
+  for (int k1 = 0; k1 < 2; ++k1) {
+    const int ck = ck_lo + k1;
+    if (ck < 0 || ck >= gd2)
+      continue;
+    const bool k_in = (ck >= gs2 && ck <= ge2);
+    const Real wz = (k1 == 0) ? -qz : qz;
+    const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+    for (int j1 = 0; j1 < 2; ++j1) {
+      const int cj = cj_lo + j1;
+      if (cj < 0 || cj >= gd1)
+        continue;
+      const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
+      const Real wy = (j1 == 0) ? -qy : qy;
+      const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+      for (int i1 = 0; i1 < 2; ++i1) {
+        const int ci = ci_lo + i1;
+        if (ci < 0 || ci >= gd0)
+          continue;
+        if (kj_in && ci >= gs0 && ci <= ge0)
+          continue;
+        const Real wx = (i1 == 0) ? -qx : qx;
+        dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+      }
+    }
+  }
+}
+
+template <bool OnlyNew>
+inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
+                                            const InterpFieldMeta *d_metas, std::int32_t *d_err,
+                                            Real tiny_val, Real eps_denom, std::int32_t sub_idx,
+                                            std::int32_t lin) noexcept {
+  const InterpSubDesc sd = d_subs[sub_idx];
+  const int nsh = sd.n_coarse_shell;
+  if (lin >= sd.nbf * nsh) {
+    return;
+  }
+  const int f = lin / nsh;
+  if (d_metas[sd.meta_off + f].method == kMethodSkip) {
+    return;
+  }
+  const int sh = lin - f * nsh;
+  int i = 0, j = 0, k = 0;
+  decode_coarse_shell_3d(sd, sh, i, j, k);
+  const int ci_lo = (i << 1) - sd.off0;
+  const int cj_lo = (j << 1) - sd.off1;
+  const int ck_lo = (k << 1) - sd.off2;
+  if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 || ck_lo + 1 < 0 ||
+      ck_lo >= sd.gd2) {
+    return;
+  }
+
+  const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
+  const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
+  const Real *pnew_f =
+      sd.d_pnew + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pnew_stride);
+  Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+  if constexpr (OnlyNew) {
+    const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
+    enzo::prolong::compute_second_order_a_slopes_3d(single_p, sd.ps0 + sd.psc0 + i,
+                                                    sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                                                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+  } else {
+    const Real *pold_f =
+        sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
+    const InterpTemporalParentLoader load_p{pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
+    enzo::prolong::compute_second_order_a_slopes_3d(load_p, sd.ps0 + sd.psc0 + i,
+                                                    sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                                                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+  }
+
+  Real *dst_f =
+      sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
+  write_r2_soa_ghost_2x2x2(dst_f, static_cast<std::size_t>(sd.gd0),
+                           static_cast<std::size_t>(sd.gplane), sd.gd0, sd.gd1, sd.gd2, sd.gs0,
+                           sd.gs1, sd.gs2, sd.ge0, sd.ge1, sd.ge2, ci_lo, cj_lo, ck_lo, fbar, fx,
+                           fy, fz);
+}
 ENZO_END_DECLARE_TARGET
+
+inline void populate_target_fields_and_s2b_flags(const grid *child,
+                                                 enzo::amr::BoundaryFieldTarget target, int f_begin,
+                                                 int f_end, int field_types[],
+                                                 int s2b_flags[]) noexcept {
+  const int f0 = std::max(0, f_begin);
+  const int f1 = std::min(f_end, MAX_NUMBER_OF_BARYON_FIELDS);
+  for (int f = f0; f < f1; ++f) {
+    const int ft = child->GetBoundaryTargetFieldType(target, f);
+    field_types[f] = ft;
+    if (InterpolationMethod == SecondOrderB) {
+      s2b_flags[f] = 2;
+    } else if (HydroMethod == Zeus_Hydro) {
+      s2b_flags[f] = enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(ft));
+    } else {
+      s2b_flags[f] = 0;
+    }
+  }
+}
+
+inline bool compute_parent_temp_geometry(
+    grid *child, grid *parent, const int Refinement[MAX_DIMENSION], bool allow_hp_pad2,
+    int Offset[MAX_DIMENSION], int ParentStartIndex[MAX_DIMENSION],
+    int ParentTempDim[MAX_DIMENSION], int ParentDim[MAX_DIMENSION],
+    int ParentTempStartIndex[MAX_DIMENSION], int ParentTempEndIndex[MAX_DIMENSION],
+    int TempDim[MAX_DIMENSION], int &ParentTempSize, int &TempSize, int &WorkSize,
+    int *bad_dim_out = nullptr) noexcept {
+  const int rank = std::clamp(child->GetGridRank(), 0, MAX_DIMENSION);
+  ParentTempSize = 1;
+  TempSize = 1;
+  WorkSize = 1;
+  for (int dim = 0; dim < rank; ++dim) {
+    const int c_last = child->GetGridDimension(dim) - 1;
+    const FLOAT cw = child->GetCellWidth(dim, 0);
+    int sidx = enzo::nint((child->GetCellLeftEdge(dim, 0) - parent->GetCellLeftEdge(dim, 0)) / cw);
+    int eidx = enzo::nint((child->GetCellLeftEdge(dim, c_last) + child->GetCellWidth(dim, c_last) -
+                           parent->GetCellLeftEdge(dim, 0)) /
+                          cw) -
+               1;
+    const int rf = Refinement[dim];
+    Offset[dim] = sidx - (sidx / rf) * rf;
+    sidx = (sidx / rf) * rf;
+    eidx = (eidx / rf + 1) * rf - 1;
+
+    const int n_coarse = (eidx - sidx + 1) / rf;
+    const int p_start = sidx / rf;
+    const int p_gdim = parent->GetGridDimension(dim);
+    const int want_pad = allow_hp_pad2 ? 2 : 1;
+    const int pad_d =
+        (p_start >= want_pad && p_start + n_coarse + want_pad <= p_gdim) ? want_pad : 1;
+
+    ParentStartIndex[dim] = p_start - pad_d;
+    ParentTempDim[dim] = n_coarse + 2 * pad_d;
+    ParentDim[dim] = p_gdim;
+    ParentTempStartIndex[dim] = pad_d * rf;
+    ParentTempEndIndex[dim] = rf * (n_coarse + pad_d) - 1;
+    if (ParentStartIndex[dim] < 0 || ParentStartIndex[dim] + ParentTempDim[dim] > p_gdim) {
+      if (bad_dim_out != nullptr) {
+        *bad_dim_out = dim;
+      }
+      return false;
+    }
+    TempDim[dim] = eidx - sidx + 1;
+    ParentTempSize *= ParentTempDim[dim];
+    TempSize *= TempDim[dim];
+    WorkSize *= (TempDim[dim] / rf + 1);
+  }
+  for (int dim = rank; dim < MAX_DIMENSION; ++dim) {
+    Offset[dim] = 0;
+    ParentStartIndex[dim] = 0;
+    ParentTempDim[dim] = 1;
+    ParentDim[dim] = 1;
+    ParentTempStartIndex[dim] = 0;
+    ParentTempEndIndex[dim] = 0;
+    TempDim[dim] = 1;
+  }
+  return true;
+}
 
 struct InterpPrepInput {
   grid *child = nullptr;
@@ -287,11 +638,35 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, Real *__restrict_
                                         int cdim1, int cdim2, int r0, int r1, int r2, int off0,
                                         int off1, int off2, Real tiny_val, Real eps_denom,
                                         std::int32_t &err_out) noexcept {
-  const std::size_t gd0_s = static_cast<std::size_t>(gd0);
-  const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
-  const Real inv_r0 = Real(1.0) / static_cast<Real>(r0);
-  const Real inv_r1 = Real(1.0) / static_cast<Real>(r1);
-  const Real inv_r2 = Real(1.0) / static_cast<Real>(r2);
+  const ProlongCoarseShellGeom geom{
+      gd0,
+      gd1,
+      gd2,
+      gs0,
+      gs1,
+      gs2,
+      ge0,
+      ge1,
+      ge2,
+      ps0,
+      ps1,
+      ps2,
+      psc0,
+      psc1,
+      psc2,
+      pts_i0,
+      pts_i1,
+      pts_i2,
+      r0,
+      r1,
+      r2,
+      off0,
+      off1,
+      off2,
+      Real(1.0) / static_cast<Real>(r0),
+      Real(1.0) / static_cast<Real>(r1),
+      Real(1.0) / static_cast<Real>(r2),
+  };
   const int right_skip_i = (ge0 + 1 + off0) / r0;
 
   for (int k = 0; k < cdim2; ++k) {
@@ -301,7 +676,6 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, Real *__restrict_
       continue;
     }
     const bool k_all_in = (ck_lo >= gs2 && ck_hi <= ge2);
-    const int pk_c = ps2 + psc2 + k;
     for (int j = 0; j < cdim1; ++j) {
       const int cj_lo = j * r1 - off1;
       const int cj_hi = cj_lo + r1 - 1;
@@ -309,7 +683,6 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, Real *__restrict_
         continue;
       }
       const bool kj_all_in = k_all_in && (cj_lo >= gs1 && cj_hi <= ge1);
-      const int pj_c = ps1 + psc1 + j;
       for (int i = 0; i < cdim0; ++i) {
         const int ci_lo = i * r0 - off0;
         const int ci_hi = ci_lo + r0 - 1;
@@ -322,125 +695,9 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, Real *__restrict_
           }
           continue;
         }
-        const int pi_c = ps0 + psc0 + i;
-
-        if (method == kMethodSecondOrderA) {
-          Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
-          enzo::prolong::compute_second_order_a_slopes_3d(load_p, pi_c, pj_c, pk_c, tiny_val,
-                                                          eps_denom, &err_out, fbar, fx, fy, fz);
-          for (int k1 = 0; k1 < r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= gd2) {
-              continue;
-            }
-            const bool k_in = (ck >= gs2 && ck <= ge2);
-            const Real wz =
-                (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(r2)) * inv_r2 *
-                fz;
-            for (int j1 = 0; j1 < r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= gd1) {
-                continue;
-              }
-              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
-              const Real wy =
-                  (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(r1)) * inv_r1 *
-                  fy;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= gd0) {
-                  continue;
-                }
-                if (kj_in && ci >= gs0 && ci <= ge0) {
-                  continue;
-                }
-                const Real wx =
-                    (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(r0)) *
-                    inv_r0 * fx;
-                dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-              }
-            }
-          }
-        } else if (method == kMethodCIC) {
-          const Real xshift = (posflag == 1) ? Real(1.0) : Real(0.5);
-          const Real yshift = (posflag == 2) ? Real(1.0) : Real(0.5);
-          const Real zshift = (posflag == 3) ? Real(1.0) : Real(0.5);
-          for (int k1 = 0; k1 < r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= gd2) {
-              continue;
-            }
-            const bool k_in = (ck >= gs2 && ck <= ge2);
-            const int kf = k * r2 + k1;
-            const Real zpos = (static_cast<Real>(pts_i2 + 1 + kf) - zshift) * inv_r2 + Real(1.0);
-            const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
-            const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
-            const int kp = ps2 + kp1 - 1;
-            for (int j1 = 0; j1 < r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= gd1) {
-                continue;
-              }
-              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
-              const int jf = j * r1 + j1;
-              const Real ypos = (static_cast<Real>(pts_i1 + 1 + jf) - yshift) * inv_r1 + Real(1.0);
-              const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
-              const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
-              const int jp = ps1 + jp1 - 1;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= gd0) {
-                  continue;
-                }
-                if (kj_in && ci >= gs0 && ci <= ge0) {
-                  continue;
-                }
-                const int if_ = i * r0 + i1;
-                const Real xpos =
-                    (static_cast<Real>(pts_i0 + 1 + if_) - xshift) * inv_r0 + Real(1.0);
-                const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
-                const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
-                const int ip = ps0 + ip1 - 1;
-                dst_f[row + static_cast<std::size_t>(ci)] =
-                    enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
-              }
-            }
-          }
-        } else {
-          for (int k1 = 0; k1 < r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= gd2) {
-              continue;
-            }
-            const bool k_in = (ck >= gs2 && ck <= ge2);
-            const int kp = ps2 + (pts_i2 + k * r2 + k1) / r2;
-            for (int j1 = 0; j1 < r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= gd1) {
-                continue;
-              }
-              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
-              const int jp = ps1 + (pts_i1 + j * r1 + j1) / r1;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= gd0) {
-                  continue;
-                }
-                if (kj_in && ci >= gs0 && ci <= ge0) {
-                  continue;
-                }
-                const int ip = ps0 + (pts_i0 + i * r0 + i1) / r0;
-                dst_f[row + static_cast<std::size_t>(ci)] = load_p(ip, jp, kp);
-              }
-            }
-          }
-        }
+        prolong_coarse_cell_to_ghost_shell_3d(load_p, dst_f, method, posflag, /*valid_ptr=*/true,
+                                              geom, i, j, k, ci_lo, cj_lo, ck_lo, tiny_val,
+                                              eps_denom, &err_out);
       }
     }
   }
@@ -996,138 +1253,15 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
           enzo::batch::for_each_tile_offsets_batch<128>(
               d_toffs_f, static_cast<std::size_t>(nb), h_toffs_f.back(),
               [=](std::int32_t sub_idx, std::int32_t lin) {
-                const InterpSubDesc sd = d_subs[sub_idx];
-                const int nsh = sd.n_coarse_shell;
-                if (lin >= sd.nbf * nsh) {
-                  return;
-                }
-                const int f = lin / nsh;
-                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
-                  return;
-                }
-                const int sh = lin - f * nsh;
-                int i = 0, j = 0, k = 0;
-                decode_coarse_shell_3d(sd, sh, i, j, k);
-                const int ci_lo = (i << 1) - sd.off0;
-                const int cj_lo = (j << 1) - sd.off1;
-                const int ck_lo = (k << 1) - sd.off2;
-                if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
-                    ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
-                  return;
-                }
-
-                const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
-                const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
-                const Real *pnew_f = sd.d_pnew + static_cast<std::size_t>(f) *
-                                                     static_cast<std::size_t>(sd.pnew_stride);
-                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
-                const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
-                enzo::prolong::compute_second_order_a_slopes_3d(
-                    single_p, sd.ps0 + sd.psc0 + i, sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
-                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
-
-                const Real qx = Real(0.25) * fx;
-                const Real qy = Real(0.25) * fy;
-                const Real qz = Real(0.25) * fz;
-                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-                Real *dst_f = sd.d_child + static_cast<std::size_t>(f) *
-                                               static_cast<std::size_t>(sd.child_stride);
-                for (int k1 = 0; k1 < 2; ++k1) {
-                  const int ck = ck_lo + k1;
-                  if (ck < 0 || ck >= sd.gd2)
-                    continue;
-                  const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                  const Real wz = (k1 == 0) ? -qz : qz;
-                  const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
-                  for (int j1 = 0; j1 < 2; ++j1) {
-                    const int cj = cj_lo + j1;
-                    if (cj < 0 || cj >= sd.gd1)
-                      continue;
-                    const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                    const Real wy = (j1 == 0) ? -qy : qy;
-                    const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
-                    for (int i1 = 0; i1 < 2; ++i1) {
-                      const int ci = ci_lo + i1;
-                      if (ci < 0 || ci >= sd.gd0)
-                        continue;
-                      if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                        continue;
-                      const Real wx = (i1 == 0) ? -qx : qx;
-                      dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-                    }
-                  }
-                }
+                prolong_r2_soa_field_shell_item<true>(d_subs, d_metas, d_err, tiny_val, eps_denom,
+                                                      sub_idx, lin);
               });
         } else {
           enzo::batch::for_each_tile_offsets_batch<128>(
               d_toffs_f, static_cast<std::size_t>(nb), h_toffs_f.back(),
               [=](std::int32_t sub_idx, std::int32_t lin) {
-                const InterpSubDesc sd = d_subs[sub_idx];
-                const int nsh = sd.n_coarse_shell;
-                if (lin >= sd.nbf * nsh) {
-                  return;
-                }
-                const int f = lin / nsh;
-                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
-                  return;
-                }
-                const int sh = lin - f * nsh;
-                int i = 0, j = 0, k = 0;
-                decode_coarse_shell_3d(sd, sh, i, j, k);
-                const int ci_lo = (i << 1) - sd.off0;
-                const int cj_lo = (j << 1) - sd.off1;
-                const int ck_lo = (k << 1) - sd.off2;
-                if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
-                    ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
-                  return;
-                }
-
-                const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
-                const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
-                const Real *pold_f = sd.d_pold + static_cast<std::size_t>(f) *
-                                                     static_cast<std::size_t>(sd.pold_stride);
-                const Real *pnew_f = sd.d_pnew + static_cast<std::size_t>(f) *
-                                                     static_cast<std::size_t>(sd.pnew_stride);
-                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
-                const InterpTemporalParentLoader load_p{pold_f,   pnew_f, sd.coef1,
-                                                        sd.coef2, pd0_s,  pplane_s};
-                enzo::prolong::compute_second_order_a_slopes_3d(
-                    load_p, sd.ps0 + sd.psc0 + i, sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
-                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
-
-                const Real qx = Real(0.25) * fx;
-                const Real qy = Real(0.25) * fy;
-                const Real qz = Real(0.25) * fz;
-                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-                Real *dst_f = sd.d_child + static_cast<std::size_t>(f) *
-                                               static_cast<std::size_t>(sd.child_stride);
-                for (int k1 = 0; k1 < 2; ++k1) {
-                  const int ck = ck_lo + k1;
-                  if (ck < 0 || ck >= sd.gd2)
-                    continue;
-                  const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                  const Real wz = (k1 == 0) ? -qz : qz;
-                  const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
-                  for (int j1 = 0; j1 < 2; ++j1) {
-                    const int cj = cj_lo + j1;
-                    if (cj < 0 || cj >= sd.gd1)
-                      continue;
-                    const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                    const Real wy = (j1 == 0) ? -qy : qy;
-                    const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
-                    for (int i1 = 0; i1 < 2; ++i1) {
-                      const int ci = ci_lo + i1;
-                      if (ci < 0 || ci >= sd.gd0)
-                        continue;
-                      if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                        continue;
-                      const Real wx = (i1 == 0) ? -qx : qx;
-                      dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-                    }
-                  }
-                }
+                prolong_r2_soa_field_shell_item<false>(d_subs, d_metas, d_err, tiny_val, eps_denom,
+                                                       sub_idx, lin);
               });
         }
         if (any_de) {
@@ -1356,12 +1490,35 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
               const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
               const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
               const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
-              const int pi_c = sd.ps0 + sd.psc0 + i;
-              const int pj_c = sd.ps1 + sd.psc1 + j;
-              const int pk_c = sd.ps2 + sd.psc2 + k;
-              const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
-              const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
-              const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
+              const ProlongCoarseShellGeom geom{
+                  sd.gd0,
+                  sd.gd1,
+                  sd.gd2,
+                  sd.gs0,
+                  sd.gs1,
+                  sd.gs2,
+                  sd.ge0,
+                  sd.ge1,
+                  sd.ge2,
+                  sd.ps0,
+                  sd.ps1,
+                  sd.ps2,
+                  sd.psc0,
+                  sd.psc1,
+                  sd.psc2,
+                  sd.pts_i0,
+                  sd.pts_i1,
+                  sd.pts_i2,
+                  sd.r0,
+                  sd.r1,
+                  sd.r2,
+                  sd.off0,
+                  sd.off1,
+                  sd.off2,
+                  Real(1.0) / static_cast<Real>(sd.r0),
+                  Real(1.0) / static_cast<Real>(sd.r1),
+                  Real(1.0) / static_cast<Real>(sd.r2),
+              };
 
               for (int f = 0; f < sd.nbf; ++f) {
                 const InterpFieldMeta fm = d_metas[sd.meta_off + f];
@@ -1369,33 +1526,6 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                   continue;
                 }
                 Real *dst_f = sd.d_child + static_cast<std::size_t>(f) * cstr;
-
-                if (fm.method == kMethodDebugZero || fm.valid_ptr == 0) {
-                  for (int k1 = 0; k1 < sd.r2; ++k1) {
-                    const int ck = ck_lo + k1;
-                    if (ck < 0 || ck >= sd.gd2)
-                      continue;
-                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                    for (int j1 = 0; j1 < sd.r1; ++j1) {
-                      const int cj = cj_lo + j1;
-                      if (cj < 0 || cj >= sd.gd1)
-                        continue;
-                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                      const std::size_t row = static_cast<std::size_t>(ck) * gplane +
-                                              static_cast<std::size_t>(cj) * gd0_s;
-                      for (int i1 = 0; i1 < sd.r0; ++i1) {
-                        const int ci = ci_lo + i1;
-                        if (ci < 0 || ci >= sd.gd0)
-                          continue;
-                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                          continue;
-                        dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
-                      }
-                    }
-                  }
-                  continue;
-                }
-
                 const InterpTemporalParentLoader load_p{
                     sd.d_pold + static_cast<std::size_t>(f) * pold_s,
                     sd.d_pnew + static_cast<std::size_t>(f) * pnew_s,
@@ -1403,116 +1533,9 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                     sd.coef2,
                     pd0_s,
                     pplane_s};
-
-                if (fm.method == kMethodSecondOrderA) {
-                  Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
-                  enzo::prolong::compute_second_order_a_slopes_3d(
-                      load_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
-
-                  for (int k1 = 0; k1 < sd.r2; ++k1) {
-                    const int ck = ck_lo + k1;
-                    if (ck < 0 || ck >= sd.gd2)
-                      continue;
-                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                    const Real wz =
-                        (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r2)) *
-                        inv_r2 * fz;
-                    for (int j1 = 0; j1 < sd.r1; ++j1) {
-                      const int cj = cj_lo + j1;
-                      if (cj < 0 || cj >= sd.gd1)
-                        continue;
-                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                      const Real wy = (static_cast<Real>(j1) + Real(0.5) -
-                                       Real(0.5) * static_cast<Real>(sd.r1)) *
-                                      inv_r1 * fy;
-                      const std::size_t row = static_cast<std::size_t>(ck) * gplane +
-                                              static_cast<std::size_t>(cj) * gd0_s;
-                      for (int i1 = 0; i1 < sd.r0; ++i1) {
-                        const int ci = ci_lo + i1;
-                        if (ci < 0 || ci >= sd.gd0)
-                          continue;
-                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                          continue;
-                        const Real wx = (static_cast<Real>(i1) + Real(0.5) -
-                                         Real(0.5) * static_cast<Real>(sd.r0)) *
-                                        inv_r0 * fx;
-                        dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-                      }
-                    }
-                  }
-                } else if (fm.method == kMethodCIC) {
-                  const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
-                  const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
-                  const Real zshift = (fm.posflag == 3) ? Real(1.0) : Real(0.5);
-                  for (int k1 = 0; k1 < sd.r2; ++k1) {
-                    const int ck = ck_lo + k1;
-                    if (ck < 0 || ck >= sd.gd2)
-                      continue;
-                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                    const int kf = k * sd.r2 + k1;
-                    const Real zpos =
-                        (static_cast<Real>(sd.pts_i2 + 1 + kf) - zshift) * inv_r2 + Real(1.0);
-                    const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
-                    const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
-                    const int kp = sd.ps2 + kp1 - 1;
-                    for (int j1 = 0; j1 < sd.r1; ++j1) {
-                      const int cj = cj_lo + j1;
-                      if (cj < 0 || cj >= sd.gd1)
-                        continue;
-                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                      const int jf = j * sd.r1 + j1;
-                      const Real ypos =
-                          (static_cast<Real>(sd.pts_i1 + 1 + jf) - yshift) * inv_r1 + Real(1.0);
-                      const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
-                      const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
-                      const int jp = sd.ps1 + jp1 - 1;
-                      const std::size_t row = static_cast<std::size_t>(ck) * gplane +
-                                              static_cast<std::size_t>(cj) * gd0_s;
-                      for (int i1 = 0; i1 < sd.r0; ++i1) {
-                        const int ci = ci_lo + i1;
-                        if (ci < 0 || ci >= sd.gd0)
-                          continue;
-                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                          continue;
-                        const int if_ = i * sd.r0 + i1;
-                        const Real xpos =
-                            (static_cast<Real>(sd.pts_i0 + 1 + if_) - xshift) * inv_r0 + Real(1.0);
-                        const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
-                        const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
-                        const int ip = sd.ps0 + ip1 - 1;
-                        dst_f[row + static_cast<std::size_t>(ci)] =
-                            enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
-                      }
-                    }
-                  }
-                } else {
-                  /* kMethodNGP (FirstOrderA) */
-                  for (int k1 = 0; k1 < sd.r2; ++k1) {
-                    const int ck = ck_lo + k1;
-                    if (ck < 0 || ck >= sd.gd2)
-                      continue;
-                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-                    const int kp = sd.ps2 + (sd.pts_i2 + k * sd.r2 + k1) / sd.r2;
-                    for (int j1 = 0; j1 < sd.r1; ++j1) {
-                      const int cj = cj_lo + j1;
-                      if (cj < 0 || cj >= sd.gd1)
-                        continue;
-                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-                      const int jp = sd.ps1 + (sd.pts_i1 + j * sd.r1 + j1) / sd.r1;
-                      const std::size_t row = static_cast<std::size_t>(ck) * gplane +
-                                              static_cast<std::size_t>(cj) * gd0_s;
-                      for (int i1 = 0; i1 < sd.r0; ++i1) {
-                        const int ci = ci_lo + i1;
-                        if (ci < 0 || ci >= sd.gd0)
-                          continue;
-                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                          continue;
-                        const int ip = sd.ps0 + (sd.pts_i0 + i * sd.r0 + i1) / sd.r0;
-                        dst_f[row + static_cast<std::size_t>(ci)] = load_p(ip, jp, kp);
-                      }
-                    }
-                  }
-                }
+                prolong_coarse_cell_to_ghost_shell_3d(load_p, dst_f, fm.method, fm.posflag,
+                                                      fm.valid_ptr != 0, geom, i, j, k, ci_lo,
+                                                      cj_lo, ck_lo, tiny_val, eps_denom, d_err);
               }
 
               if (sd.dual_energy) {
@@ -1731,39 +1754,39 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 
         Real *dst_f =
             sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
-        const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-        const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-
-        if (fm.method == kMethodDebugZero) {
-          for (int k1 = 0; k1 < sd.r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= sd.gd2)
-              continue;
-            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-            for (int j1 = 0; j1 < sd.r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= sd.gd1)
-                continue;
-              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < sd.r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= sd.gd0)
-                  continue;
-                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                  continue;
-                dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
-              }
-            }
-          }
-          continue;
-        }
-
+        const ProlongCoarseShellGeom geom{
+            sd.gd0,
+            sd.gd1,
+            sd.gd2,
+            sd.gs0,
+            sd.gs1,
+            sd.gs2,
+            sd.ge0,
+            sd.ge1,
+            sd.ge2,
+            0,
+            0,
+            0,
+            sd.psc0,
+            sd.psc1,
+            sd.psc2,
+            sd.pts_i0,
+            sd.pts_i1,
+            sd.pts_i2,
+            sd.r0,
+            sd.r1,
+            sd.r2,
+            sd.off0,
+            sd.off1,
+            sd.off2,
+            Real(1.0) / static_cast<Real>(sd.r0),
+            Real(1.0) / static_cast<Real>(sd.r1),
+            Real(1.0) / static_cast<Real>(sd.r2),
+        };
         const Real *parent =
             sd.d_ptemp + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ptsz);
-        const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
-        const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
+        const InterpField3DLoader at_p{parent, static_cast<std::size_t>(sd.ptd0),
+                                       static_cast<std::size_t>(sd.ptplane)};
 
         if (fm.method == kMethodSecondOrderA) {
           const Real fbar = parent[enzo::geo::grid_offset_3d(sd.psc0 + i, sd.psc1 + j, sd.psc2 + k,
@@ -1776,119 +1799,11 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
               fbar, at_w(i, j, k), at_w(i + 1, j, k), at_w(i, j + 1, k), at_w(i + 1, j + 1, k),
               at_w(i, j, k + 1), at_w(i + 1, j, k + 1), at_w(i, j + 1, k + 1),
               at_w(i + 1, j + 1, k + 1), tiny_val, eps_denom, d_err, fx, fy, fz);
-          const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
-          const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
-          const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
-
-          for (int k1 = 0; k1 < sd.r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= sd.gd2)
-              continue;
-            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-            const Real wz =
-                (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r2)) *
-                inv_r2 * fz;
-            for (int j1 = 0; j1 < sd.r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= sd.gd1)
-                continue;
-              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-              const Real wy =
-                  (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r1)) *
-                  inv_r1 * fy;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < sd.r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= sd.gd0)
-                  continue;
-                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                  continue;
-                const Real wx =
-                    (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r0)) *
-                    inv_r0 * fx;
-                dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-              }
-            }
-          }
-        } else if (fm.method == kMethodCIC) {
-          const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
-          const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
-          const Real zshift = (fm.posflag == 3) ? Real(1.0) : Real(0.5);
-          const InterpField3DLoader at_p{parent, p0, pplane};
-          for (int k1 = 0; k1 < sd.r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= sd.gd2)
-              continue;
-            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-            const int kf = k * sd.r2 + k1;
-            const Real zpos =
-                (static_cast<Real>(sd.pts_i2 + 1 + kf) - zshift) / static_cast<Real>(sd.r2) +
-                Real(1.0);
-            const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
-            const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
-            const int kp = kp1 - 1;
-            for (int j1 = 0; j1 < sd.r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= sd.gd1)
-                continue;
-              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-              const int jf = j * sd.r1 + j1;
-              const Real ypos =
-                  (static_cast<Real>(sd.pts_i1 + 1 + jf) - yshift) / static_cast<Real>(sd.r1) +
-                  Real(1.0);
-              const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
-              const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
-              const int jp = jp1 - 1;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < sd.r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= sd.gd0)
-                  continue;
-                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                  continue;
-                const int if_ = i * sd.r0 + i1;
-                const Real xpos =
-                    (static_cast<Real>(sd.pts_i0 + 1 + if_) - xshift) / static_cast<Real>(sd.r0) +
-                    Real(1.0);
-                const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
-                const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
-                const int ip = ip1 - 1;
-                dst_f[row + static_cast<std::size_t>(ci)] =
-                    enzo::prolong::eval_trilinear_3d(at_p, ip, jp, kp, dx, dy, dz);
-              }
-            }
-          }
+          write_soa_fine_ghost_block_3d(dst_f, geom, ci_lo, cj_lo, ck_lo, fbar, fx, fy, fz);
         } else {
-          /* kMethodNGP (FirstOrderA) */
-          for (int k1 = 0; k1 < sd.r2; ++k1) {
-            const int ck = ck_lo + k1;
-            if (ck < 0 || ck >= sd.gd2)
-              continue;
-            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-            const int kp = (sd.pts_i2 + k * sd.r2 + k1) / sd.r2;
-            for (int j1 = 0; j1 < sd.r1; ++j1) {
-              const int cj = cj_lo + j1;
-              if (cj < 0 || cj >= sd.gd1)
-                continue;
-              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-              const int jp = (sd.pts_i1 + j * sd.r1 + j1) / sd.r1;
-              const std::size_t row =
-                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-              for (int i1 = 0; i1 < sd.r0; ++i1) {
-                const int ci = ci_lo + i1;
-                if (ci < 0 || ci >= sd.gd0)
-                  continue;
-                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                  continue;
-                const int ip = (sd.pts_i0 + i * sd.r0 + i1) / sd.r0;
-                dst_f[row + static_cast<std::size_t>(ci)] =
-                    parent[static_cast<std::size_t>(kp) * pplane +
-                           static_cast<std::size_t>(jp) * p0 + static_cast<std::size_t>(ip)];
-              }
-            }
-          }
+          prolong_coarse_cell_to_ghost_shell_3d(at_p, dst_f, fm.method, fm.posflag,
+                                                /*valid_ptr=*/true, geom, i, j, k, ci_lo, cj_lo,
+                                                ck_lo, tiny_val, eps_denom, d_err);
         }
       }
     }
@@ -2076,20 +1991,8 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         prep.densfield = df;
       }
 
-      for (int f = 0; f < nbf; ++f) {
-        prep.FieldTypes[f] = child->GetBoundaryTargetFieldType(target, f);
-      }
-      if (InterpolationMethod == SecondOrderB) {
-        for (int f = 0; f < nbf; ++f) {
-          prep.SecondOrderBFlag[f] = 2;
-        }
-      }
-      if (HydroMethod == Zeus_Hydro) {
-        for (int f = 0; f < nbf; ++f) {
-          prep.SecondOrderBFlag[f] =
-              enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(prep.FieldTypes[f]));
-        }
-      }
+      populate_target_fields_and_s2b_flags(child, target, 0, nbf, prep.FieldTypes,
+                                           prep.SecondOrderBFlag);
 
       if (!check_subgrid_gpu_eligible(child->GridRank, nbf, target, prep.FieldTypes,
                                       prep.SecondOrderBFlag)) {
@@ -2127,50 +2030,23 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         prep.coef2 = (Real(1.0) - prep.coef1);
       }
 
-      int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-      prep.ParentTempSize = 1;
-      prep.WorkSize = 1;
-      bool geom_ok = true;
-      for (int dim = 0; dim < child->GridRank; ++dim) {
-        StartIndex[dim] = enzo::nint((child->CellLeftEdge[dim][0] - parent->CellLeftEdge[dim][0]) /
-                                     child->CellWidth[dim][0]);
-        EndIndex[dim] = enzo::nint((child->CellLeftEdge[dim][child->GridDimension[dim] - 1] +
-                                    child->CellWidth[dim][child->GridDimension[dim] - 1] -
-                                    parent->CellLeftEdge[dim][0]) /
-                                   child->CellWidth[dim][0]) -
-                        1;
-        prep.Offset[dim] =
-            StartIndex[dim] - int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
-        StartIndex[dim] = int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
-        EndIndex[dim] = (int(EndIndex[dim] / prep.Refinement[dim]) + 1) * prep.Refinement[dim] - 1;
-        prep.ParentStartIndex[dim] = StartIndex[dim] / prep.Refinement[dim];
-        prep.ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / prep.Refinement[dim];
-        prep.ParentDim[dim] = parent->GridDimension[dim];
-        prep.ParentTempStartIndex[dim] = prep.Refinement[dim];
-        prep.ParentTempEndIndex[dim] = prep.Refinement[dim] * (prep.ParentTempDim[dim] + 1) - 1;
-        prep.ParentStartIndex[dim] -= 1;
-        prep.ParentTempDim[dim] += 2;
-        if (prep.ParentStartIndex[dim] < 0 ||
-            prep.ParentStartIndex[dim] + prep.ParentTempDim[dim] > parent->GridDimension[dim]) {
+      int TempDim[MAX_DIMENSION], dummy_tsz = 1;
+      if (!compute_parent_temp_geometry(
+              child, parent, prep.Refinement, /*allow_hp_pad2=*/false, prep.Offset,
+              prep.ParentStartIndex, prep.ParentTempDim, prep.ParentDim, prep.ParentTempStartIndex,
+              prep.ParentTempEndIndex, TempDim, prep.ParentTempSize, dummy_tsz, prep.WorkSize)) {
 #ifdef _OPENMP
 #pragma omp critical(sbc_parent_prep_err)
 #endif
-          {
-            if (par_err_code == 0) {
-              par_err_code = 3;
-              par_err_idx = idx;
-            }
+        {
+          if (par_err_code == 0) {
+            par_err_code = 3;
+            par_err_idx = idx;
           }
-          geom_ok = false;
-          break;
         }
-        TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
-        prep.ParentTempSize *= prep.ParentTempDim[dim];
-        prep.WorkSize *= (TempDim[dim] / prep.Refinement[dim] + 1);
+        continue;
       }
-      if (geom_ok) {
-        status_ptr[idx] = 1U;
-      }
+      status_ptr[idx] = 1U;
     }
 
     if (par_err_code == 1) {
@@ -2241,21 +2117,8 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       }
     }
 
-    for (int f = 0; f < nbf; ++f) {
-      prep.FieldTypes[f] = child->GetBoundaryTargetFieldType(target, f);
-    }
-
-    if (InterpolationMethod == SecondOrderB) {
-      for (int f = 0; f < nbf; ++f) {
-        prep.SecondOrderBFlag[f] = 2;
-      }
-    }
-    if (HydroMethod == Zeus_Hydro) {
-      for (int f = 0; f < nbf; ++f) {
-        prep.SecondOrderBFlag[f] =
-            enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(prep.FieldTypes[f]));
-      }
-    }
+    populate_target_fields_and_s2b_flags(child, target, 0, nbf, prep.FieldTypes,
+                                         prep.SecondOrderBFlag);
 
     if (!check_subgrid_gpu_eligible(child->GridRank, nbf, target, prep.FieldTypes,
                                     prep.SecondOrderBFlag)) {
@@ -2285,38 +2148,17 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       prep.coef2 = (Real(1.0) - prep.coef1);
     }
 
-    int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-    prep.ParentTempSize = 1;
-    prep.WorkSize = 1;
-    for (int dim = 0; dim < child->GridRank; ++dim) {
-      StartIndex[dim] = enzo::nint((child->CellLeftEdge[dim][0] - parent->CellLeftEdge[dim][0]) /
-                                   child->CellWidth[dim][0]);
-      EndIndex[dim] = enzo::nint((child->CellLeftEdge[dim][child->GridDimension[dim] - 1] +
-                                  child->CellWidth[dim][child->GridDimension[dim] - 1] -
-                                  parent->CellLeftEdge[dim][0]) /
-                                 child->CellWidth[dim][0]) -
-                      1;
-      prep.Offset[dim] =
-          StartIndex[dim] - int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
-      StartIndex[dim] = int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
-      EndIndex[dim] = (int(EndIndex[dim] / prep.Refinement[dim]) + 1) * prep.Refinement[dim] - 1;
-      prep.ParentStartIndex[dim] = StartIndex[dim] / prep.Refinement[dim];
-      prep.ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / prep.Refinement[dim];
-      prep.ParentDim[dim] = parent->GridDimension[dim];
-      prep.ParentTempStartIndex[dim] = prep.Refinement[dim];
-      prep.ParentTempEndIndex[dim] = prep.Refinement[dim] * (prep.ParentTempDim[dim] + 1) - 1;
-      prep.ParentStartIndex[dim] -= 1;
-      prep.ParentTempDim[dim] += 2;
-      if (prep.ParentStartIndex[dim] < 0 ||
-          prep.ParentStartIndex[dim] + prep.ParentTempDim[dim] > parent->GridDimension[dim]) {
-        ENZO_VFAIL(
-            "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
-            "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
-            dim, prep.ParentStartIndex[dim], prep.ParentTempDim[dim], parent->GridDimension[dim])
-      }
-      TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
-      prep.ParentTempSize *= prep.ParentTempDim[dim];
-      prep.WorkSize *= (TempDim[dim] / prep.Refinement[dim] + 1);
+    int TempDim[MAX_DIMENSION], dummy_tsz = 1, bad_dim = 0;
+    if (!compute_parent_temp_geometry(child, parent, prep.Refinement, /*allow_hp_pad2=*/false,
+                                      prep.Offset, prep.ParentStartIndex, prep.ParentTempDim,
+                                      prep.ParentDim, prep.ParentTempStartIndex,
+                                      prep.ParentTempEndIndex, TempDim, prep.ParentTempSize,
+                                      dummy_tsz, prep.WorkSize, &bad_dim)) {
+      ENZO_VFAIL(
+          "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
+          "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
+          bad_dim, prep.ParentStartIndex[bad_dim], prep.ParentTempDim[bad_dim],
+          parent->GridDimension[bad_dim])
     }
     batch_inputs.push_back(prep);
   }
@@ -2335,7 +2177,6 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
 
   /* declarations */
 
-  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
   int ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
   int Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
   int ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
@@ -2357,9 +2198,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
     }
 
     int TargetFieldTypes[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
-    for (field = 0; field < nbf; field++) {
-      TargetFieldTypes[field] = this->GetBoundaryTargetFieldType(target, field);
-    }
+    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+    populate_target_fields_and_s2b_flags(this, target, 0, nbf, TargetFieldTypes, SecondOrderBFlag);
 
     /* Compute refinement factors and set zero. */
 
@@ -2377,27 +2217,6 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       }
     }
 
-    /* Set up array of flags if we are using SecondOrderB interpolation
-       method.  These flags indicate if the quantity must always by > 0.
-       For Zeus interpolation, they are overloaded as cell vs. face flags. */
-
-    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
-
-    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-      SecondOrderBFlag[i] = 0;
-    }
-
-    if (InterpolationMethod == SecondOrderB)
-      for (field = 0; field < nbf; field++) {
-        SecondOrderBFlag[field] = 2;
-      }
-    if (HydroMethod == Zeus_Hydro) {
-      for (field = 0; field < nbf; field++) {
-        SecondOrderBFlag[field] =
-            enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(TargetFieldTypes[field]));
-      }
-    }
-
     /* Compute coefficient factors for linear interpolation in time.
        Note: interp = coef1*Old + coef2*New. */
 
@@ -2410,95 +2229,18 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       coef2 = (1.0 - coef1);
     }
 
-    /* Compute the start and end indicies (in this grid units) of this grid
-       within it's parent */
-    /* StartIndex = cells from left edge of parent active region
-	                      to left edge of grid total region
-		  + boundary cells of parent grid (current grid units). */
-    /*   EndIndex = cells from left  edge of parent active region
-	                      to right edge of grid total region
-		  + boundary cells of parent grid (current grid units). */
-    /* Ee adjust StartIndex and EndIndex to start and end at a parental
-       cell edge - this means interpolating a larger region than is
-       necessary. */
-
-    ParentTempSize = 1;
-    TempSize = 1;
-    WorkSize = 1;
-    for (dim = 0; dim < GridRank; dim++) {
-      StartIndex[dim] =
-          enzo::nint((CellLeftEdge[dim][0] - ParentGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
-      EndIndex[dim] =
-          enzo::nint((CellLeftEdge[dim][GridDimension[dim] - 1] +
-                      CellWidth[dim][GridDimension[dim] - 1] - ParentGrid->CellLeftEdge[dim][0]) /
-                     CellWidth[dim][0]) -
-          1;
-
-      /* Record the offset between the real StartIndex and the one adjusted
-	 to conform with the parent. */
-
-      Offset[dim] = StartIndex[dim] - int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-
-      /* Adjust Start/end index to conform with parental cell edges. */
-
-      StartIndex[dim] = int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-      EndIndex[dim] = (int(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
-
-      /* Compute values for the ParentTemp fields. */
-
-      ParentStartIndex[dim] = StartIndex[dim] / Refinement[dim];
-      ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / Refinement[dim];
-      ParentDim[dim] = ParentGrid->GridDimension[dim];
-
-      /* Set the start and and end indicies to pass to interpolate. */
-
-      ParentTempStartIndex[dim] = Refinement[dim];
-      ParentTempEndIndex[dim] = Refinement[dim] * (ParentTempDim[dim] + 1) - 1;
-
-      /* Add padding cells to each side of ParentTemp (2 for 5-point HP prolongation when
-         in bounds, else 1 with safe clamping inside prolong_field_hp). */
-
-      const bool use_hp_prolong =
-          (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
-      const int n_coarse_dim = ParentTempDim[dim];
-      const int want_pad = use_hp_prolong ? 2 : 1;
-      const int pad_d =
-          (ParentStartIndex[dim] >= want_pad &&
-           ParentStartIndex[dim] + n_coarse_dim + want_pad <= ParentGrid->GridDimension[dim])
-              ? want_pad
-              : 1;
-      ParentTempStartIndex[dim] = pad_d * Refinement[dim];
-      ParentTempEndIndex[dim] = Refinement[dim] * (n_coarse_dim + pad_d) - 1;
-      ParentStartIndex[dim] -= pad_d;
-      ParentTempDim[dim] += 2 * pad_d;
-      if (ParentStartIndex[dim] < 0 ||
-          ParentStartIndex[dim] + ParentTempDim[dim] > ParentGrid->GridDimension[dim]) {
-        ENZO_VFAIL(
-            "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
-            "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
-            dim, ParentStartIndex[dim], ParentTempDim[dim], ParentGrid->GridDimension[dim])
-      }
-
-      /* Compute the dimensions of the current grid temporary field. */
-
-      TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
-
-      /* Compute size of current grid (in floats) for the temp fields. */
-
-      ParentTempSize *= ParentTempDim[dim];
-      TempSize *= TempDim[dim];
-      WorkSize *= (TempDim[dim] / Refinement[dim] + 1);
-    }
-
-    /* Fill out the rest if dim < MAX_DIMENSION. */
-
-    for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
-      ParentTempDim[dim] = 1;
-      ParentStartIndex[dim] = 0;
-      ParentTempEndIndex[dim] = 0;
-      ParentDim[dim] = 1;
-      TempDim[dim] = 1;
-      Offset[dim] = 0;
+    const bool use_hp_prolong =
+        (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
+    int bad_dim = 0;
+    if (!compute_parent_temp_geometry(this, ParentGrid, Refinement, use_hp_prolong, Offset,
+                                      ParentStartIndex, ParentTempDim, ParentDim,
+                                      ParentTempStartIndex, ParentTempEndIndex, TempDim,
+                                      ParentTempSize, TempSize, WorkSize, &bad_dim)) {
+      ENZO_VFAIL(
+          "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
+          "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
+          bad_dim, ParentStartIndex[bad_dim], ParentTempDim[bad_dim],
+          ParentGrid->GridDimension[bad_dim])
     }
 
     /* If posting a receive, then record details of call. */
@@ -3051,8 +2793,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
 
               //      if(  MHDChildTemp[field][tempindex] !=  MHDChildTemp[field][tempindex] ){
               //
-              //	fprintf(stderr,"Error: Bad Child Temp. %" ISYM" (%" ISYM",%" ISYM",%" ISYM")\n",
-              //		field,i,j,k);
+              //  fprintf(stderr,"Error: Bad Child Temp. %" ISYM" (%" ISYM",%" ISYM",%" ISYM")\n",
+              //    field,i,j,k);
               //      }
 
             }  //i,j,k
@@ -3226,14 +2968,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   }
   int probe_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   int probe_s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  for (int f = 0; f < probe_nbf; ++f) {
-    probe_ft[f] = probe_g->GetBoundaryTargetFieldType(target, f);
-    if (InterpolationMethod == SecondOrderB) {
-      probe_s2b[f] = 2;
-    } else if (HydroMethod == Zeus_Hydro) {
-      probe_s2b[f] = zeus_stagger_shift_flag(static_cast<field_type>(probe_ft[f]));
-    }
-  }
+  populate_target_fields_and_s2b_flags(probe_g, target, 0, probe_nbf, probe_ft, probe_s2b);
   if (!check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b)) {
     return false;
   }
@@ -3283,37 +3018,21 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       item.coef2 = Real(1.0);
     }
 
-    int ptsz = 1;
-    for (int dim = 0; dim < 3; ++dim) {
-      int sidx = enzo::nint((child->GetCellLeftEdge(dim, 0) - parent->GetCellLeftEdge(dim, 0)) /
-                            child->GetCellWidth(dim, 0));
-      int eidx = enzo::nint((child->GetCellLeftEdge(dim, child->GetGridDimension(dim) - 1) +
-                             child->GetCellWidth(dim, child->GetGridDimension(dim) - 1) -
-                             parent->GetCellLeftEdge(dim, 0)) /
-                            child->GetCellWidth(dim, 0)) -
-                 1;
-      const int rf = item.Refinement[dim];
-      item.Offset[dim] = sidx - (sidx / rf) * rf;
-      sidx = (sidx / rf) * rf;
-      eidx = (eidx / rf + 1) * rf - 1;
-      const int n_coarse = (eidx - sidx + 1) / rf;
-      item.ParentStartIndex[dim] = sidx / rf - 1;
-      item.ParentTempDim[dim] = n_coarse + 2;
-      item.ParentDim[dim] = parent->GetGridDimension(dim);
-      item.ParentTempStartIndex[dim] = rf;
-      item.ParentTempEndIndex[dim] = rf * (n_coarse + 1) - 1;
-      if (item.ParentStartIndex[dim] < 0 ||
-          item.ParentStartIndex[dim] + item.ParentTempDim[dim] > parent->GetGridDimension(dim)) {
-        ENZO_VFAIL(
-            "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
-            "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
-            dim, item.ParentStartIndex[dim], item.ParentTempDim[dim],
-            parent->GetGridDimension(dim));
-      }
-      ptsz *= item.ParentTempDim[dim];
+    int TempDim[MAX_DIMENSION] = {1, 1, 1};
+    int dummy_tsz = 1, dummy_wsz = 1, bad_dim = 0;
+    if (!compute_parent_temp_geometry(child, parent, item.Refinement, /*allow_hp_pad2=*/false,
+                                      item.Offset, item.ParentStartIndex, item.ParentTempDim,
+                                      item.ParentDim, item.ParentTempStartIndex,
+                                      item.ParentTempEndIndex, TempDim, item.ParentTempSize,
+                                      dummy_tsz, dummy_wsz, &bad_dim)) {
+      ENZO_VFAIL(
+          "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
+          "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
+          bad_dim, item.ParentStartIndex[bad_dim], item.ParentTempDim[bad_dim],
+          parent->GetGridDimension(bad_dim));
     }
-    item.ParentTempSize = ptsz;
-    item.total_elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ptsz);
+    item.total_elems =
+        static_cast<std::size_t>(nbf) * static_cast<std::size_t>(item.ParentTempSize);
     return item.total_elems > 0;
   };
 
@@ -3408,7 +3127,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   std::vector<MPI_Request> reqs;
   reqs.reserve(send_spans.size() + recv_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  constexpr int kTag = MPI_SENDREGION_TAG;
+  constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
 
   // 1) Post all MPI_Irecv BEFORE packing sends so incoming rendezvous matches immediately.
   for (const PeerSpan &rs : recv_spans) {
@@ -3576,14 +3295,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       exc_guard.run([&]() -> int {
         int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
         int s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-        for (int f = pt.f0; f < pt.f1; ++f) {
-          ft[f] = it.child->GetBoundaryTargetFieldType(target, f);
-          if (InterpolationMethod == SecondOrderB) {
-            s2b[f] = 2;
-          } else if (HydroMethod == Zeus_Hydro) {
-            s2b[f] = zeus_stagger_shift_flag(static_cast<field_type>(ft[f]));
-          }
-        }
+        populate_target_fields_and_s2b_flags(it.child, target, pt.f0, pt.f1, ft, s2b);
         const int ret = run_interp_boundary_host_shell_only(
             it.child, it.parent, is_remote ? (recv_base + it.buf_offset) : nullptr,
             /*recv_is_preblended=*/is_remote, target, is_remote ? zero_ps : it.ParentStartIndex,

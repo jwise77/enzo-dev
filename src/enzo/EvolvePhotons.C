@@ -5,16 +5,16 @@
 /  written by: Tom Abel
 /  date:       May 2004
 /  modified1:  November 2005 by John Wise (parallelized it)
-/                
+/
 /
 /  PURPOSE:
-/    This routine is the main photon evolution function. 
+/    This routine is the main photon evolution function.
 /    From here we call first the routines that control the emission:
 /    grid::Shine
 /  while (stil_photons_to_update)
 /    transport all photon packages local to a grid
-/    communicate all surviving photon packages to their new parent grids. 
-/  endwhile  
+/    communicate all surviving photon packages to their new parent grids.
+/  endwhile
 /
 ************************************************************************/
 
@@ -50,6 +50,7 @@
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "rt/DistributedSourceLET.h"
+#include "rt/EnzoLWPhysics.h"
 #include "rt/EnzoRTCostModel.h"
 #include "rt/RTLoadBalanceOverlay.h"
 #include "lb/EnzoLB5Diag.h"
@@ -105,11 +106,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   bool FirstTime = true;
   bool lw_retained_this_call = false;
+  bool lw_populated_this_call = false;
   int prev_lw_num_sources = -1;
-  const bool can_retain_lw =
-      (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
-       EnabledActiveParticlesCount == 0 && !enzo::rt::NeedsH2IIRadiationField() &&
-       !enzo::rt::NeedsHMRadiationField());
+  const bool can_retain_lw = enzo::rt::can_retain_optically_thin_lw(
+      RadiativeTransferOpticallyThinH2, ProblemType, EnabledActiveParticlesCount,
+      enzo::rt::NeedsH2IIRadiationField(), enzo::rt::NeedsHMRadiationField());
+  enzo::rt::reset_evolve_photons_lw_step_state();
 
 #ifdef REPORT_PERF
   double ep0, tt0, tt1, PerfCounter[14];
@@ -316,13 +318,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       const char *cause =
           (dtPhoton != dtPhoton)
               ? "NaN dtPhoton (check grid cell dt, units, or HII/tau timestep kernel)"
-              : (dtPhoton < 0.0)
-                    ? "negative dtPhoton (check HydroTime < PhotonTime or negative grid dt)"
-                    : (RadiativeTransferAdaptiveTimestep == FALSE)
-                          ? "dtPhoton is 0 with RadiativeTransferAdaptiveTimestep=0 (restart "
-                            "parameter dtPhoton may be 0 or ComputePhotonTimestep returned 0)"
-                          : "dtPhoton is 0 from adaptive RT timestep kernel (check HII/tau "
-                            "timescale, empty radiation grid, or HydroTime == PhotonTime)";
+          : (dtPhoton < 0.0)
+              ? "negative dtPhoton (check HydroTime < PhotonTime or negative grid dt)"
+          : (RadiativeTransferAdaptiveTimestep == FALSE)
+              ? "dtPhoton is 0 with RadiativeTransferAdaptiveTimestep=0 (restart "
+                "parameter dtPhoton may be 0 or ComputePhotonTimestep returned 0)"
+              : "dtPhoton is 0 from adaptive RT timestep kernel (check HII/tau "
+                "timescale, empty radiation grid, or HydroTime == PhotonTime)";
       ENZO_VFAIL(
           "EvolvePhotons[{}]: non-positive RT timestep dtPhoton={:g} at PhotonTime={} "
           "(GridTime={}, dtLevelAbove={:g}, AdaptiveTimestep={}, HIIRestricted={}, "
@@ -461,7 +463,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
           grid *g = Grids[lvl][i]->GridData;
           if (g->ReturnProcessorNumber() == MyProcessorNumber) {
             AllLocalGrids.push_back(g);
-            if (lvl < MAX_DEPTH_OF_HIERARCHY - 1)
+            if (enzo::rt::is_evolve_photons_lw_level(lvl))
               AllLocalGridsNotTop.push_back(g);
           }
         }
@@ -670,9 +672,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     //  if (RadiativeTransferInterpolateField)
     //    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
     //      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-    //	if (Temp->GridData->AllocateInterpolatedRadiation() == FAIL) {
-    //	  ENZO_FAIL("Error in grid->AllocateInterpolatedRadiation.\n");
-    //	}
+    //  if (Temp->GridData->AllocateInterpolatedRadiation() == FAIL) {
+    //    ENZO_FAIL("Error in grid->AllocateInterpolatedRadiation.\n");
+    //  }
 
     /* Evolve all photons via unified SoA + Amanatides-Woo 3D DDA engine. */
 
@@ -793,7 +795,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     /* Set the optically-thin H2 dissociation rates */
 
     START_PERF();
-    if (RadiativeTransferOpticallyThinH2 && !retain_lw_step) {
+    if (enzo::rt::should_eval_optically_thin_lw_substep(RadiativeTransferOpticallyThinH2,
+                                                        retain_lw_step)) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
       const bool use_cluster_tree = (RadiativeTransferOpticallyThinSourceClustering == TRUE &&
                                      NumberOfSources >= 10 && SourceClusteringTree != NULL);
@@ -817,9 +820,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
           ENZO_FAIL("Error in AddH2Dissociation.\n");
         }
       }
+      lw_populated_this_call = true;
       if (can_retain_lw) {
         lw_retained_this_call = true;
       }
+    } else if (retain_lw_step) {
+      lw_populated_this_call = true;
     }
     END_PERF(10);
 
@@ -1094,6 +1100,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
     if (nGrids[lvl] > 0)
       delete[] Grids[lvl];
+
+  enzo::rt::notify_evolve_photons_lw_completed(lw_populated_this_call, ProblemType,
+                                               LevelArray[MAX_DEPTH_OF_HIERARCHY - 1] != NULL);
 
   LCAPERF_STOP("EvolvePhotons");
   TIMER_STOP("EvolvePhotons");

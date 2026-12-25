@@ -1546,19 +1546,24 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
             }
           },
           /*commute=*/1, &op_count_min);
-      // Free the cached MPI_Op cleanly during MPI_Finalize().
+      // Free both the cached MPI_Op and the communicator keyval during MPI_Finalize().
       if (op_keyval == MPI_KEYVAL_INVALID) {
         MPI_Comm_create_keyval(
             MPI_COMM_NULL_COPY_FN,
-            [](MPI_Comm, int, void *attr_val, void *) -> int {
+            [](MPI_Comm, int keyval, void *attr_val, void *extra_state) -> int {
               auto *op = static_cast<MPI_Op *>(attr_val);
               if (op != nullptr && *op != MPI_OP_NULL) {
                 MPI_Op_free(op);
                 *op = MPI_OP_NULL;
               }
+              int kv = keyval;
+              MPI_Comm_free_keyval(&kv);
+              if (extra_state != nullptr) {
+                *static_cast<int *>(extra_state) = MPI_KEYVAL_INVALID;
+              }
               return MPI_SUCCESS;
             },
-            &op_keyval, nullptr);
+            &op_keyval, &op_keyval);
       }
       MPI_Comm_set_attr(MPI_COMM_SELF, op_keyval, &op_count_min);
     }

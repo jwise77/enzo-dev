@@ -327,6 +327,12 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MinimumEfficiency", MinimumEfficiency);
     ret += enzo::read_param(line, "SubgridSizeAutoAdjust", SubgridSizeAutoAdjust);
     ret += enzo::read_param(line, "OptimalSubgridsPerProcessor", OptimalSubgridsPerProcessor);
+    ret += enzo::read_param(line, "OptimalStaticSubgridsPerProcessor",
+                            OptimalStaticSubgridsPerProcessor);
+    ret += enzo::read_param(line, "SubgridSizeAutoAdjustMinCells", SubgridSizeAutoAdjustMinCells);
+    ret += enzo::read_param(line, "SubgridSizeAutoAdjustMaxCells", SubgridSizeAutoAdjustMaxCells);
+    ret += enzo::read_param(line, "SubgridSizeAutoAdjustCoresPerUnit",
+                            SubgridSizeAutoAdjustCoresPerUnit);
     ret += enzo::read_param(line, "RepartitionRootGridsOnRestart", RepartitionRootGridsOnRestart);
     ret += enzo::read_param(line, "OptimalRootGridsPerComputeUnit", OptimalRootGridsPerComputeUnit);
     ret += enzo::read_param(line, "MinimumSubgridEdge", MinimumSubgridEdge);
@@ -1595,6 +1601,33 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (StarOverlapMode != 0 && StarOverlapMode != 1) {
     ENZO_VFAIL("StarOverlapMode ({}) must be 0 or 1.\n", StarOverlapMode);
   }
+  if (OptimalStaticSubgridsPerProcessor <= 0) {
+    ENZO_VFAIL("OptimalStaticSubgridsPerProcessor ({}) must be >= 1.\n",
+               OptimalStaticSubgridsPerProcessor);
+  }
+  if (SubgridSizeAutoAdjustMinCells <= 0) {
+    ENZO_VFAIL("SubgridSizeAutoAdjustMinCells ({}) must be >= 1.\n", SubgridSizeAutoAdjustMinCells);
+  }
+  if (SubgridSizeAutoAdjustMaxCells < 0 ||
+      (SubgridSizeAutoAdjustMaxCells > 0 &&
+       SubgridSizeAutoAdjustMaxCells < SubgridSizeAutoAdjustMinCells)) {
+    ENZO_VFAIL(
+        "SubgridSizeAutoAdjustMaxCells ({}) must be 0 (uncapped) or >= "
+        "SubgridSizeAutoAdjustMinCells ({}).\n",
+        SubgridSizeAutoAdjustMaxCells, SubgridSizeAutoAdjustMinCells);
+  }
+  if (SubgridSizeAutoAdjustCoresPerUnit <= 0) {
+    ENZO_VFAIL("SubgridSizeAutoAdjustCoresPerUnit ({}) must be >= 1.\n",
+               SubgridSizeAutoAdjustCoresPerUnit);
+  }
+  if (RepartitionRootGridsOnRestart == TRUE &&
+      (enzo::hydro::is_mhd_ct(HydroMethod) || EnabledActiveParticlesCount > 0 ||
+       ParticleIOFormat != 0)) {
+    ENZO_VFAIL(
+        "RepartitionRootGridsOnRestart = 1 is not supported with MHD-CT (HydroMethod = {}), "
+        "active particles (EnabledActiveParticlesCount = {}), or ParticleIOFormat = {}.\n",
+        HydroMethod, EnabledActiveParticlesCount, ParticleIOFormat);
+  }
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     if (!DensityFloorExplicit) {
       DensityFloor = Real(1.0e-6);
@@ -1774,7 +1807,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (!ComovingCoordinates && UsePhysicalUnit)
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++)
       if (MinimumOverDensityForRefinement[i] != FLOAT_UNDEFINED) {
-	MinimumOverDensityForRefinement[i] /= DensityUnits;
+  MinimumOverDensityForRefinement[i] /= DensityUnits;
       }
   */
 
@@ -2103,8 +2136,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   //  for (int i=0; i<MetaData.TopGridRank; i++)
   //      enzo::print(stderr, "read  {}  {} \n",
-  // 	      MetaData.LeftFaceBoundaryCondition[i],
-  // 	      MetaData.RightFaceBoundaryCondition[i]);
+  //        MetaData.LeftFaceBoundaryCondition[i],
+  //        MetaData.RightFaceBoundaryCondition[i]);
 
   /* Cosmic ray diffusion should be off if Cosmic rays are off */
   if (CRDiffusion > 0 && CRModel == 0) {

@@ -107,11 +107,49 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
     if (s.AccreteAngularMomentum() == FAIL) {
       ENZO_FAIL("Error in star::AccreteAngularMomentum.\n");
     }
-    const bool changed = (s.GetMassValue() != prev.mass_msun) ||
-                         (s.GetDeltaMassValue() != prev.delta_mass_msun) ||
-                         (s.GetNumAccretions() != prev.naccretions) ||
-                         (s.GetLastAccretionRateValue() != prev.last_accretion_rate) ||
-                         (s.GetMetallicityValue() != prev.metallicity);
+    std::vector<enzo::particles::StarAccretionSamplePOD> next_ov;
+    const auto next = table.make_record_from_star(s, prev.local_grid_idx, &next_ov);
+    bool changed =
+        (next.birth_time != prev.birth_time) ||
+        (next.last_accretion_rate != prev.last_accretion_rate) ||
+        (next.mass_msun != prev.mass_msun) || (next.final_mass_msun != prev.final_mass_msun) ||
+        (next.delta_mass_msun != prev.delta_mass_msun) ||
+        (next.not_ejected_mass_msun != prev.not_ejected_mass_msun) ||
+        (next.lifetime != prev.lifetime) || (next.metallicity != prev.metallicity) ||
+        (next.delta_z != prev.delta_z) || (next.type != prev.type) ||
+        (next.feedback_flag != prev.feedback_flag) ||
+        (next.added_emissivity != prev.added_emissivity) || (next.naccretions != prev.naccretions);
+    for (int d = 0; !changed && d < 3; ++d) {
+      changed = (next.pos[d] != prev.pos[d]) || (next.vel[d] != prev.vel[d]) ||
+                (next.delta_vel[d] != prev.delta_vel[d]) ||
+                (next.accreted_angmom[d] != prev.accreted_angmom[d]);
+    }
+    if (!changed) {
+      if (next.naccretions <= 2) {
+        for (int k = 0; k < next.naccretions; ++k) {
+          if (next.accr_time_inline[k] != prev.accr_time_inline[k] ||
+              next.accr_rate_inline[k] != prev.accr_rate_inline[k]) {
+            changed = true;
+            break;
+          }
+        }
+      } else {
+        const auto *ov_base = table.overflow_samples_data();
+        if (ov_base == nullptr || prev.accr_overflow_offset < 0 ||
+            static_cast<int>(next_ov.size()) != next.naccretions) {
+          changed = true;
+        } else {
+          for (int k = 0; k < next.naccretions; ++k) {
+            const auto &ps = ov_base[prev.accr_overflow_offset + k];
+            const auto &ns = next_ov[static_cast<std::size_t>(k)];
+            if (ns.time != ps.time || ns.rate != ps.rate) {
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
+    }
     if (changed) {
       table.star_to_record(s, i, /*mark_dirty=*/true);
     }

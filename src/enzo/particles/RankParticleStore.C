@@ -3024,8 +3024,7 @@ void RankParticleStore::read_special_star_states_batch(const int *slots, int cou
     return;
   }
   const int n_attr_read = (num_attrs_ < 3) ? num_attrs_ : 3;
-  const bool discrete_gpu =
-      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+  const bool discrete_gpu = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
 
   std::vector<int> dev_idx;
   std::vector<int> dev_slots;

@@ -10,7 +10,7 @@
 /              This is necessary only for ultra-large grids on
 /              node memory challenged systems
 /  modified3:  Robert Harkness, Jan 2007
-/              For in-core driver 
+/              For in-core driver
 /  modified4:  Michael Kuhlen, October 2010, HDF5 hierarchy
 /
 /  PURPOSE:
@@ -219,10 +219,15 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
 
   ReadDataGridCounter++;
 
+  if (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL && LoadGridDataAtStart &&
+      !RandomForcing && !ReadParticlesOnly && MetaData.TopGridRank == 3) {
+    enzo::io::ValidateRepartitionRootGridsConfig(Grid->GridData);
+  }
+
   /* Read grid data for this grid. */
-  const bool defer_root_data = (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL &&
-                                LoadGridDataAtStart && !RandomForcing && !ReadParticlesOnly &&
-                                MetaData.TopGridRank == 3);
+  const bool defer_root_data =
+      (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL && LoadGridDataAtStart &&
+       !RandomForcing && !ReadParticlesOnly && MetaData.TopGridRank == 3);
 
   /* We pass in the global here as a parameter to the function */
   if (LoadGridDataAtStart && !defer_root_data) {

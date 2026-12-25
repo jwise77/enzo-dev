@@ -25,6 +25,8 @@
 #include <mpi.h>
 #endif
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -43,6 +45,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "units.h"
@@ -80,6 +83,8 @@
 #include "particles/RankParticleStore.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
+int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
+                                int MaximumStaticSubgridLevel);
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
@@ -1223,8 +1228,20 @@ void test_kalman_warmstart_database() {
   const auto pred_gpu_miss = db.Interpolate(q_gpu);
   CHECK(!pred_gpu_miss.matched);
 
-  // 5. External CSV ingestion + MPI_Bcast across ranks (adds a synthetic GPU entry).
-  const std::string tmp_csv = "/tmp/enzo_test_warmstart_db.csv";
+  // 5. External CSV ingestion + MPI_Bcast across ranks (adds a synthetic GPU entry),
+  //    plus asymmetric rank-0-only ENZO_LB5_WARMSTART_DB collective safety (I11).
+  char tmp_csv_buf[128] = {};
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    std::snprintf(tmp_csv_buf, sizeof(tmp_csv_buf), "/tmp/enzo_test_warmstart_db_%ld.csv",
+                  static_cast<long>(getpid()));
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(tmp_csv_buf, static_cast<int>(sizeof(tmp_csv_buf)), MPI_CHAR, ROOT_PROCESSOR,
+              MPI_COMM_WORLD);
+  }
+#endif
+  const std::string tmp_csv(tmp_csv_buf);
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *fp = std::fopen(tmp_csv.c_str(), "w");
     CHECK(fp != nullptr);
@@ -1253,6 +1270,21 @@ void test_kalman_warmstart_database() {
   CHECK(pred_gpu_hit.matched);
   CHECK(pred_gpu_hit.theta_cell_sec > 5.0e-9 && pred_gpu_hit.theta_cell_sec < 3.0e-8);
   CHECK(std::abs(pred_gpu_hit.f_cool - 0.45) < 0.05);
+  db.ResetToBuiltin();
+
+  // Verify rank-asymmetric ENZO_LB5_WARMSTART_DB (set ONLY on rank 0, unset on other ranks)
+  // broadcasts symmetrically without deadlocking MPI_Bcast.
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    setenv("ENZO_LB5_WARMSTART_DB", tmp_csv.c_str(), 1);
+  } else {
+    unsetenv("ENZO_LB5_WARMSTART_DB");
+  }
+  LevelHierarchyEntry *empty_levels[MAX_DEPTH_OF_HIERARCHY] = {};
+  CHECK(enzo::lb::WarmStartAllLevelCostModelsFromHierarchy(empty_levels, 0, NumberOfProcessors, 2,
+                                                           /*gpu_active=*/true) == 0);
+  CHECK(db.size() == db.builtin_size() + 1u);
+  CHECK(db.loaded_external_path() == tmp_csv);
+  unsetenv("ENZO_LB5_WARMSTART_DB");
   db.ResetToBuiltin();
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::remove(tmp_csv.c_str());
@@ -1345,6 +1377,70 @@ void test_asymmetric_sibling_edges_symmetrization() {
   }
 }
 
+void test_auto_subgrid_extrema_params_and_roundtrip() {
+  TopGridData md{};
+  SetDefaultGlobalValues(md);
+  CHECK(OptimalStaticSubgridsPerProcessor == 4);
+  CHECK(SubgridSizeAutoAdjustMinCells == 1024);
+  CHECK(SubgridSizeAutoAdjustMaxCells == 16384);
+  CHECK(SubgridSizeAutoAdjustCoresPerUnit == 4);
+
+  // Verify EnzoParamIO round-trip of the new SubgridSizeAutoAdjust & RepartitionRootGrids keys.
+  std::FILE *fp = std::tmpfile();
+  CHECK(fp != nullptr);
+  enzo::write_param(fp, "OptimalStaticSubgridsPerProcessor", 8);
+  enzo::write_param(fp, "SubgridSizeAutoAdjustMinCells", 2048);
+  enzo::write_param(fp, "SubgridSizeAutoAdjustMaxCells", 65536);
+  enzo::write_param(fp, "SubgridSizeAutoAdjustCoresPerUnit", 2);
+  enzo::write_param(fp, "RepartitionRootGridsOnRestart", 1);
+  enzo::write_param(fp, "OptimalRootGridsPerComputeUnit", 6);
+  CHECK(std::fseek(fp, 0, SEEK_SET) == 0);
+
+  int opt_static = 0, min_cells = 0, max_cells = -1, cores_unit = 0, repart = 0, opt_root = 0;
+  char line[256] = {};
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    enzo::read_param(line, "OptimalStaticSubgridsPerProcessor", opt_static);
+    enzo::read_param(line, "SubgridSizeAutoAdjustMinCells", min_cells);
+    enzo::read_param(line, "SubgridSizeAutoAdjustMaxCells", max_cells);
+    enzo::read_param(line, "SubgridSizeAutoAdjustCoresPerUnit", cores_unit);
+    enzo::read_param(line, "RepartitionRootGridsOnRestart", repart);
+    enzo::read_param(line, "OptimalRootGridsPerComputeUnit", opt_root);
+  }
+  std::fclose(fp);
+  CHECK(opt_static == 8 && min_cells == 2048 && max_cells == 65536 && cores_unit == 2 &&
+        repart == 1 && opt_root == 6);
+
+  if (!enzo::target::gpu_active()) {
+    const int saved_auto = SubgridSizeAutoAdjust;
+    const int saved_cores = NumberOfCores;
+    SubgridSizeAutoAdjust = TRUE;
+    NumberOfCores = std::max(1, NumberOfProcessors) * 8;
+    OptimalStaticSubgridsPerProcessor = 4;
+    SubgridSizeAutoAdjustCoresPerUnit = 4;
+    SubgridSizeAutoAdjustMinCells = 2048;
+    SubgridSizeAutoAdjustMaxCells = 16384;
+
+    DetermineSubgridSizeExtrema(10000000, /*level=*/0, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize == 16384);
+
+    // Uncapped (SubgridSizeAutoAdjustMaxCells = 0) allows > 16384:
+    SubgridSizeAutoAdjustMaxCells = 0;
+    DetermineSubgridSizeExtrema(10000000, /*level=*/0, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize > 16384);
+
+    // Small cell count clamps at SubgridSizeAutoAdjustMinCells (2048):
+    DetermineSubgridSizeExtrema(512, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize == 2048);
+
+    SubgridSizeAutoAdjust = saved_auto;
+    NumberOfCores = saved_cores;
+    OptimalStaticSubgridsPerProcessor = 4;
+    SubgridSizeAutoAdjustMinCells = 1024;
+    SubgridSizeAutoAdjustMaxCells = 16384;
+    SubgridSizeAutoAdjustCoresPerUnit = 4;
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1374,6 +1470,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_kalman_cpu_robustness();
   test_kalman_warmstart_database();
   test_asymmetric_sibling_edges_symmetrization();
+  test_auto_subgrid_extrema_params_and_roundtrip();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

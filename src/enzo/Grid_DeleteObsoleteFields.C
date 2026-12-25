@@ -70,10 +70,10 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
             BaryonField[j] = BaryonField[j + 1];
           BaryonField[MAX_NUMBER_OF_BARYON_FIELDS - 1] = NULL;
           if (i < 64) {
-            const std::uint64_t low_mask = (i == 0) ? std::uint64_t(0)
-                                                    : ((std::uint64_t(1) << i) - std::uint64_t(1));
-            ZeroBaryonFieldMask_ = (ZeroBaryonFieldMask_ & low_mask) |
-                                   ((ZeroBaryonFieldMask_ >> 1) & ~low_mask);
+            const std::uint64_t low_mask =
+                (i == 0) ? std::uint64_t(0) : ((std::uint64_t(1) << i) - std::uint64_t(1));
+            ZeroBaryonFieldMask_ =
+                (ZeroBaryonFieldMask_ & low_mask) | ((ZeroBaryonFieldMask_ >> 1) & ~low_mask);
             ZeroBaryonFieldHostPendingMask_ = (ZeroBaryonFieldHostPendingMask_ & low_mask) |
                                               ((ZeroBaryonFieldHostPendingMask_ >> 1) & ~low_mask);
           }
@@ -95,22 +95,33 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
 
   NumberOfBaryonFields -= NumberOfDeletions;
   if (MyProcessorNumber == ProcessorNumber && NumberOfDeletions > 0 && BaryonSlab_ != NULL) {
-    bool all_on_slab = (BaryonFieldStride_ > 0);
-    for (i = 0; i < NumberOfBaryonFields && all_on_slab; ++i) {
-      if (BaryonField[i] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[i])) {
-        all_on_slab = false;
+    bool monotone_on_slab = (BaryonFieldStride_ > 0);
+    const Real *prev_ptr = NULL;
+    for (i = 0; i < NumberOfBaryonFields && monotone_on_slab; ++i) {
+      if (BaryonField[i] != NULL) {
+        Real *expected = BaryonSlab_ +
+                         static_cast<std::size_t>(i) * static_cast<std::size_t>(BaryonFieldStride_);
+        if (!IsSlabOwnedBaryonPtr(BaryonField[i]) || BaryonField[i] < expected ||
+            (prev_ptr != NULL && BaryonField[i] <= prev_ptr)) {
+          monotone_on_slab = false;
+        }
+        prev_ptr = BaryonField[i];
       }
     }
-    if (all_on_slab && !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+    if (monotone_on_slab &&
+        !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
       const int gsize = this->GetGridSize();
       const std::size_t copy_bytes = static_cast<std::size_t>(gsize) * sizeof(Real);
       for (i = 0; i < NumberOfBaryonFields; ++i) {
-        Real *expected = BaryonSlab_ + static_cast<std::size_t>(i) *
-                                           static_cast<std::size_t>(BaryonFieldStride_);
-        if (BaryonField[i] != NULL && BaryonField[i] != expected) {
+        Real *expected = BaryonSlab_ +
+                         static_cast<std::size_t>(i) * static_cast<std::size_t>(BaryonFieldStride_);
+        if (BaryonField[i] != NULL) {
           const bool is_pending =
               (i < 64) && (((ZeroBaryonFieldHostPendingMask_ >> i) & std::uint64_t(1)) != 0);
-          if (!is_pending) {
+          if (is_pending) {
+            std::memset(expected, 0, copy_bytes);
+            ZeroBaryonFieldHostPendingMask_ &= ~(std::uint64_t(1) << i);
+          } else if (BaryonField[i] != expected) {
             std::memmove(expected, BaryonField[i], copy_bytes);
           }
           BaryonField[i] = expected;

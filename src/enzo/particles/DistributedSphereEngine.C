@@ -83,19 +83,22 @@ class ScopedUnderSubgridFields {
       if (lhe == nullptr || lhe->GridData == nullptr) {
         continue;
       }
+      grid *g = lhe->GridData;
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
       // Skip leaf grids with zero children: f_under == nullptr already means no cell is
       // covered by a subgrid, avoiding allocating and scanning an all-zero mask field.
       if (lhe->GridHierarchyEntry == nullptr ||
           lhe->GridHierarchyEntry->NextGridNextLevel == nullptr) {
         continue;
       }
-      grid *g = lhe->GridData;
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
-      }
       if (populated_set_.find(g) != populated_set_.end()) {
         continue;
       }
+      // Serialize slot allocation and slab residency transitions on the host thread,
+      // recording ownership only after ZeroSolutionUnderSubgrid allocates the slot.
+      g->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
       populated_set_[g] = 1;
       populated_grids_.push_back(g);
       to_populate.push_back(lhe);
@@ -113,7 +116,6 @@ class ScopedUnderSubgridFields {
       exc_guard.run([&]() -> int {
         LevelHierarchyEntry *lhe = to_populate[static_cast<std::size_t>(i)];
         grid *g = lhe->GridData;
-        g->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
         for (HierarchyEntry *sg = lhe->GridHierarchyEntry->NextGridNextLevel; sg != nullptr;
              sg = sg->NextGridThisLevel) {
           g->ZeroSolutionUnderSubgrid(sg->GridData, ZERO_UNDER_SUBGRID_FIELD);
