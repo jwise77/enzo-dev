@@ -3375,6 +3375,9 @@ iveParticles;
   int OldStarFeedback();
   int AddStellarWind();
   int SetNumberOfColours(void);
+  int CollectAdvectedColourFields(int colnum[], int max_col, int &num_colours_out) const;
+  int CollectRKPassiveScalarFields(int &nspecies_out, int &ncolor_out, int *bf_slots_out,
+                                   int max_slots) const;
   void ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids);
   int RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);

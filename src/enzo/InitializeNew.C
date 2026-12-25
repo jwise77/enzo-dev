@@ -30,6 +30,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
+#include "EnzoChemicalRegistry.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -717,8 +718,13 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   int nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
   if (nFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_VFAIL("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields,
-               MAX_NUMBER_OF_BARYON_FIELDS)
+    int ft_tmp[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    const int n_copy =
+        (nFields <= MAX_NUMBER_OF_BARYON_FIELDS) ? nFields : MAX_NUMBER_OF_BARYON_FIELDS;
+    if (nFields <= MAX_NUMBER_OF_BARYON_FIELDS) {
+      TopGrid.GridData->ReturnFieldType(ft_tmp);
+    }
+    enzo::chem::ValidateBaryonFieldCapacity(nFields, ft_tmp, n_copy, "InitializeNew");
   }
 
   PrintMemoryUsage("1st Initialization done");

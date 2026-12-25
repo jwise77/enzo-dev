@@ -23,6 +23,7 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 #include "phys_constants.h"
+#include "EnzoChemicalRegistry.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
@@ -631,6 +632,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   StarFeedbackDistTotalCells = 1;
   StarMakerUseJeansMass = TRUE;
   MultiMetals = FALSE;
+  enzo::chem::ResetGlobalConfigDefaults();
   NumberOfParticleAttributes = INT_UNDEFINED;
   ParticleTypeInFile = TRUE;
   ReadGhostZones = FALSE;

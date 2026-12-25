@@ -428,10 +428,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
       bslab[static_cast<std::int64_t>(gd.f_dii) * fs + idx] = new_rho * gd.fh * gd.d_to_h * ion_f;
       bslab[static_cast<std::int64_t>(gd.f_hdi) * fs + idx] = gd.tiny_val * new_rho;
     }
-#if defined(__clang__)
-#pragma unroll
-#endif
-    for (int nc = 0; nc < 7; ++nc) {
+    for (int nc = 0; nc < gd.num_color_fields; ++nc) {
       const std::int16_t cf = gd.color_fields[nc];
       if (cf > 0) {
         bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
@@ -1649,7 +1646,18 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
           ENZO_FAIL("ExecuteMultiGridSinks: Error in IdentifyColourFields.\n");
         }
         const int eff_metal_num = std::max(metal_num, sncol_num);
-        const int color_fields[7] = {sncol_num, metal_num, metal_ia, metal_ii, mbh_col, gal1, gal2};
+        int g_ftypes[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        const int g_nbf = g->ReturnNumberOfBaryonFields();
+        g->ReturnFieldType(g_ftypes);
+        int color_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        int num_color_fields = 0;
+        for (int f = 0; f < g_nbf; ++f) {
+          const field_type ft = g_ftypes[f];
+          if (enzo::chem::is_passive_mass_scalar(ft) &&
+              !enzo::chem::is_primordial_species_density(ft)) {
+            color_fields[num_color_fields++] = f;
+          }
+        }
 
         const Real box27_vol = static_cast<Real>(27.0) * static_cast<Real>(lf.dx[0]) *
                                static_cast<Real>(lf.dx[0]) * static_cast<Real>(lf.dx[0]);
@@ -1857,7 +1865,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                                                 by, bz, ge_old, bf[te_num][index],
                                                                 ge_ptr, use_dual, is_mhd, is_zeus);
                   enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
-                  for (int nc = 0; nc < 7; ++nc) {
+                  for (int nc = 0; nc < num_color_fields; ++nc) {
                     if (color_fields[nc] >= 0) {
                       bf[color_fields[nc]][index] =
                           static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
@@ -1959,7 +1967,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                                             bz, ge_old, bf[te_num][index], ge_ptr,
                                                             use_dual, is_mhd, is_zeus);
               enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
-              for (int nc = 0; nc < 7; ++nc) {
+              for (int nc = 0; nc < num_color_fields; ++nc) {
                 if (color_fields[nc] >= 0) {
                   bf[color_fields[nc]][index] =
                       static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
@@ -2358,10 +2366,18 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       gd.f_sn_colour = static_cast<std::int16_t>(sncol_num);
       gd.f_mbh_col = static_cast<std::int16_t>(mbh_col);
       gd.f_color_forbid = static_cast<std::int16_t>(color_forbid);
-      const int c_arr[7] = {sncol_num, metal2_num, metal_ia, metal_ii, mbh_col, gal1, gal2};
-      for (int nc = 0; nc < 7; ++nc) {
-        gd.color_fields[nc] = static_cast<std::int16_t>(c_arr[nc]);
+      int g_ftypes[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+      const int g_nbf = g->ReturnNumberOfBaryonFields();
+      g->ReturnFieldType(g_ftypes);
+      int num_cf = 0;
+      for (int f = 0; f < g_nbf; ++f) {
+        const field_type ft = g_ftypes[f];
+        if (enzo::chem::is_passive_mass_scalar(ft) &&
+            !enzo::chem::is_primordial_species_density(ft)) {
+          gd.color_fields[num_cf++] = static_cast<std::int16_t>(f);
+        }
       }
+      gd.num_color_fields = num_cf;
 
       const int gd_idx = static_cast<int>(grid_descs.size());
       grid_descs.push_back(gd);

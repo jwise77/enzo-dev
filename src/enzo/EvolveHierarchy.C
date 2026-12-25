@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "EnzoTiming.h"
+#include "EnzoChemicalRegistry.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -283,6 +284,10 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
   if (MetaData.FirstTimestepAfterRestart == TRUE && ResetMagneticField == TRUE)
     MagneticFieldResetter(LevelArray, 0, &MetaData);
+
+  if (MetaData.FirstTimestepAfterRestart == TRUE &&
+      enzo::chem::GlobalConfig().reset_abundances != 0)
+    enzo::chem::ResetAbundancesOnHierarchy(LevelArray);
 
   if (enzo::lb5diag::enabled()) {
     const auto &topo = enzo::topo::DiscoverHardwareTopology(0, 0, 0, false);

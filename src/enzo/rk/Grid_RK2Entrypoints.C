@@ -63,40 +63,14 @@ int ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim, bool Re
     }
   }
 
-  if (MultiSpecies) {
-    Prim[nfield++] = Fields[ctx.species.HI];
-    Prim[nfield++] = Fields[ctx.species.HII];
-    Prim[nfield++] = Fields[ctx.species.HeI];
-    Prim[nfield++] = Fields[ctx.species.HeII];
-    Prim[nfield++] = Fields[ctx.species.HeIII];
-    if (MultiSpecies > 1) {
-      Prim[nfield++] = Fields[ctx.species.HM];
-      Prim[nfield++] = Fields[ctx.species.H2I];
-      Prim[nfield++] = Fields[ctx.species.H2II];
-    }
-    if (MultiSpecies > 2) {
-      Prim[nfield++] = Fields[ctx.species.DI];
-      Prim[nfield++] = Fields[ctx.species.DII];
-      Prim[nfield++] = Fields[ctx.species.HDI];
-    }
+  int slots[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int nsp = 0;
+  int ncol = 0;
+  if (g.CollectRKPassiveScalarFields(nsp, ncol, slots, MAX_NUMBER_OF_BARYON_FIELDS) == FAIL) {
+    ENZO_FAIL("ReturnHydroRKPointersImpl: Error in CollectRKPassiveScalarFields.\n");
   }
-
-  if (ctx.colours.Metal != -1) {
-    Prim[nfield++] = Fields[ctx.colours.Metal];
-    if (StarMakerTypeIaSNe) {
-      Prim[nfield++] = Fields[ctx.colours.MetalIa];
-    }
-    if (StarMakerTypeIISNeMetalField) {
-      Prim[nfield++] = Fields[ctx.colours.MetalII];
-    }
-    if (MultiMetals || TestProblemData.MultiMetals) {
-      Prim[nfield++] = Fields[ctx.colours.Metal + 1];
-      Prim[nfield++] = Fields[ctx.colours.Metal + 2];
-    }
-  }
-
-  if (ctx.colours.SNColour != -1) {
-    Prim[nfield++] = Fields[ctx.colours.SNColour];
+  for (int idx = 0; idx < nsp + ncol; ++idx) {
+    Prim[nfield++] = Fields[slots[idx]];
   }
 
   if (ReturnMassFractions) {

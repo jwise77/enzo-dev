@@ -224,8 +224,8 @@ struct SourceGridDescriptorPOD {
   std::int16_t f_sn_colour;
   std::int16_t f_mbh_col;
   std::int16_t f_color_forbid;
-  std::int16_t color_fields[7];
-  std::int16_t pad16;
+  std::int32_t num_color_fields;
+  std::int16_t color_fields[MAX_NUMBER_OF_BARYON_FIELDS];
 };
 
 struct SourceSubBrickTilePOD {

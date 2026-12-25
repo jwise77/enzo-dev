@@ -14,7 +14,6 @@
 /
 ************************************************************************/
 
-#include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,78 +31,27 @@ int grid::PrepareBoundaryMassFluxFieldNumbers() {
     return SUCCESS;
 
   if (BoundaryMassFluxFieldNumbers[0] >= 0)
-    return SUCCESS;  // we've already initialized
+    return SUCCESS;
 
-  /* obtain baryon field indexes */
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  this->DebugCheck("StarParticleHandler");
+  this->DebugCheck("PrepareBoundaryMassFluxFieldNumbers");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
-  /* identify species fields if they exist */
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  if (MultiSpecies) {
-    IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                          DINum, DIINum, HDINum);
-  }
-
-  /* identify colour fields if they exist */
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
-      MetalIINum;
-
-  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
-    ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
-
-  /* pre-compute field numbers so we only need to do this once */
   int count = 0;
   BoundaryMassFluxFieldNumbers[count++] = DensNum;
 
-  /* H, He and ionization states */
-  if (MultiSpecies > 0) {
-    BoundaryMassFluxFieldNumbers[count++] = HINum;
-    BoundaryMassFluxFieldNumbers[count++] = HIINum;
-    BoundaryMassFluxFieldNumbers[count++] = HeINum;
-    BoundaryMassFluxFieldNumbers[count++] = HeIINum;
-    BoundaryMassFluxFieldNumbers[count++] = HeIIINum;
-  }
-
-  /* H-, H2, H2- */
-  if (MultiSpecies > 1) {
-    BoundaryMassFluxFieldNumbers[count++] = HMNum;
-    BoundaryMassFluxFieldNumbers[count++] = H2INum;
-    BoundaryMassFluxFieldNumbers[count++] = H2IINum;
-  }
-
-  if (MultiSpecies > 2) {
-    BoundaryMassFluxFieldNumbers[count++] = DINum;
-    BoundaryMassFluxFieldNumbers[count++] = DIINum;
-    BoundaryMassFluxFieldNumbers[count++] = HDINum;
-  }
-
-  if (MetalNum != -1) {
-    BoundaryMassFluxFieldNumbers[count++] = MetalNum;  // metallicity
-    if (MultiMetals || TestProblemData.MultiMetals) {
-      BoundaryMassFluxFieldNumbers[count++] = MetalNum + 1;  // ExtraType0
-      BoundaryMassFluxFieldNumbers[count++] = MetalNum + 2;  // ExtraType1
+  for (int f = 0; f < NumberOfBaryonFields; ++f) {
+    const field_type ft = FieldType[f];
+    if (ft == ElectronDensity) {
+      continue;
+    }
+    if (enzo::chem::is_passive_mass_scalar(ft) && count < MAX_NUMBER_OF_BARYON_FIELDS) {
+      BoundaryMassFluxFieldNumbers[count++] = f;
     }
   }
-
-  if (MetalIaNum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = MetalIaNum;
-  if (MetalIINum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = MetalIINum;
-  if (SNColourNum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = SNColourNum;
-  if (MBHColourNum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = MBHColourNum;
-  if (Galaxy1ColourNum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = Galaxy1ColourNum;
-  if (Galaxy2ColourNum != -1)
-    BoundaryMassFluxFieldNumbers[count++] = Galaxy2ColourNum;
 
   return SUCCESS;
 }

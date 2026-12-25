@@ -411,6 +411,10 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_chemical_registry unit/test_chemical_registry.C)
+target_link_libraries(test_chemical_registry PRIVATE enzo_lib)
+add_test(NAME test_chemical_registry COMMAND test_chemical_registry)
+
 enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
 enzo_add_unit_test(test_hp_reconstruction unit/test_hp_reconstruction.C)
 enzo_add_unit_test(test_hp_transverse_and_ssprk3 unit/test_hp_transverse_and_ssprk3.C)
@@ -459,6 +463,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_distributed_sphere_engine PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_distributed_source_let PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_topology_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_chemical_registry PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

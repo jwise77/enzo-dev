@@ -747,7 +747,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
           new_rho * prm.fh * prm.d_to_h * ion_frac;
       bslab[static_cast<std::int64_t>(prm.f_hdi) * fs + idx] = enzo::Real(1.0e-20) * new_rho;
     }
-    for (std::int32_t nc = 0; nc < 7; nc++) {
+    for (std::int32_t nc = 0; nc < prm.n_color_fields; nc++) {
       const std::int16_t cf = cfields[nc];
       if (cf > 0) {
         bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
@@ -1011,13 +1011,16 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   const enzo::Real stroem_coef = max_vel / enzo::Real(0.8 * 0.8 + 2.0 * 0.8);
   const std::int32_t dim01 = prm.dim0 * prm.dim1;
 
-  // Upload 7-entry color_fields list when on device (zero dynamically-indexed local array!)
+  // Upload color_fields list when on device (zero dynamically-indexed local array!)
   std::int16_t *d_cfields = nullptr;
-  const std::size_t cf_bytes = 7 * sizeof(std::int16_t);
+  const std::int32_t ncf = prm.n_color_fields;
+  const std::size_t cf_bytes = static_cast<std::size_t>((ncf > 0) ? ncf : 1) * sizeof(std::int16_t);
   if (on_device) {
     d_cfields = static_cast<std::int16_t *>(enzo::device_pool::alloc_device_slab(cf_bytes));
-    enzo::device_pool::memcpy_h2d(d_cfields, prm.color_fields, cf_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
+    if (ncf > 0) {
+      enzo::device_pool::memcpy_h2d(d_cfields, prm.color_fields, cf_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
   }
 
   std::int32_t cells_modified = 0;

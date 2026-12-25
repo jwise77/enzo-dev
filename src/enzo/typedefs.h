@@ -91,7 +91,80 @@ inline constexpr field_type
     /* Real and Imag of Wave Function */
     RePsi = 101, ImPsi = 102, FDMDensity = 103,
 
-    FieldUndefined = 104;
+    /* Far-UV flux density and photoelectric volumetric heating rate */
+    FUVRate = 104, PeHeatingRate = 105,
+
+    /* Contiguous periodic-table elemental mass density fields (Z = 1..92, H through U):
+       - Primary yields: ElementDensityBase + (Z - 1) -> "<Sym>_Density"
+       - Pop III separate yields: PopIIIElementDensityBase + (Z - 1) -> "<Sym>_Density_2" */
+    ElementDensityBase = 110, ElementDensityMax = 201, PopIIIElementDensityBase = 202,
+    PopIIIElementDensityMax = 293,
+
+    /* Extensible nucleosynthetic source-channel metal mass density tracers */
+    ChemicalTracerBase = 294, MetalAGBDensity = 294, MetalPopIIIDensity = 295,
+    MetalPISNeDensity = 296, MetalWindIntermediateDensity = 297, MetalWindMassiveDensity = 298,
+    MetalSNIaSChDensity = 299, MetalSNIaSDSDensity = 300, MetalSNIaHeRSDensity = 301,
+    MetalRProcessDensity = 302, ChemicalTracerMax = 309,
+
+    FieldUndefined = 310;
+
+namespace enzo {
+namespace chem {
+
+inline constexpr int kMaxAtomicNumber = 92;
+
+inline constexpr field_type primary_element_field(int atomic_number) noexcept {
+  return (atomic_number >= 1 && atomic_number <= kMaxAtomicNumber)
+             ? static_cast<field_type>(ElementDensityBase + (atomic_number - 1))
+             : FieldUndefined;
+}
+
+inline constexpr field_type pop3_element_field(int atomic_number) noexcept {
+  return (atomic_number >= 1 && atomic_number <= kMaxAtomicNumber)
+             ? static_cast<field_type>(PopIIIElementDensityBase + (atomic_number - 1))
+             : FieldUndefined;
+}
+
+inline constexpr bool is_primary_element_density(field_type ft) noexcept {
+  return ft >= ElementDensityBase && ft <= ElementDensityMax;
+}
+
+inline constexpr bool is_pop3_element_density(field_type ft) noexcept {
+  return ft >= PopIIIElementDensityBase && ft <= PopIIIElementDensityMax;
+}
+
+inline constexpr bool is_element_density(field_type ft) noexcept {
+  return is_primary_element_density(ft) || is_pop3_element_density(ft);
+}
+
+inline constexpr int element_atomic_number(field_type ft) noexcept {
+  return is_primary_element_density(ft)
+             ? static_cast<int>(ft - ElementDensityBase + 1)
+             : (is_pop3_element_density(ft) ? static_cast<int>(ft - PopIIIElementDensityBase + 1)
+                                            : 0);
+}
+
+inline constexpr bool is_channel_tracer_density(field_type ft) noexcept {
+  return (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) || ft == Metallicity ||
+         ft == SNColour || ft == MetalSNIaDensity || ft == MetalSNIIDensity || ft == ExtraType0 ||
+         ft == ExtraType1 || ft == MBHColour || ft == Galaxy1Colour || ft == Galaxy2Colour;
+}
+
+inline constexpr bool is_primordial_species_density(field_type ft) noexcept {
+  return ft >= ElectronDensity && ft <= HDIDensity;
+}
+
+inline constexpr bool is_glover_species_density(field_type ft) noexcept {
+  return ft >= CIDensity && ft <= O2IDensity;
+}
+
+inline constexpr bool is_passive_mass_scalar(field_type ft) noexcept {
+  return is_primordial_species_density(ft) || is_glover_species_density(ft) ||
+         is_element_density(ft) || is_channel_tracer_density(ft);
+}
+
+}  // namespace chem
+}  // namespace enzo
 ENZO_END_DECLARE_TARGET
 
 /*
@@ -105,15 +178,16 @@ enum field_type {Density, TotalEnergy, InternalEnergy, Pressure,
                  FieldUndefined};
 */
 
-#define FieldTypeIsDensity(A)                                                                \
-  ((((A) >= TotalEnergy && (A) <= Velocity3) || ((A) >= kphHI && (A) <= kdissH2I) ||         \
-    ((A) >= GravPotential && (A) <= RadPressure2) || ((A) == kdissH2II) || ((A) == kphHM) || \
-    ((A) >= RadiationFreq0 && (A) <= RaySegments) ||                                         \
-    ((A) >= Bfield1 && (A) <= AccelerationField3))                                           \
-       ? FALSE                                                                               \
+#define FieldTypeIsDensity(A)                                                                      \
+  ((((A) >= TotalEnergy && (A) <= Velocity3) || ((A) >= kphHI && (A) <= kdissH2I) ||               \
+    ((A) >= GravPotential && (A) <= RadPressure2) || ((A) == kdissH2II) || ((A) == kphHM) ||       \
+    ((A) == FUVRate) || ((A) == PeHeatingRate) || ((A) >= RadiationFreq0 && (A) <= RaySegments) || \
+    ((A) >= Bfield1 && (A) <= AccelerationField3))                                                 \
+       ? FALSE                                                                                     \
        : TRUE)
 #define FieldTypeIsRadiation(A)                                                  \
   ((((A) >= kphHI && (A) <= kdissH2I) || ((A) == kdissH2II) || ((A) == kphHM) || \
+    ((A) == FUVRate) || ((A) == PeHeatingRate) ||                                \
     ((A) >= RadiationFreq0 && (A) <= RadiationFreq9))                            \
        ? TRUE                                                                    \
        : FALSE)

@@ -26,6 +26,7 @@
 #include <vector>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "EnzoChemicalRegistry.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -970,6 +971,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MovieTimestepCounter", MetaData.MovieTimestepCounter);
 
     ret += enzo::read_param(line, "MultiMetals", MultiMetals);
+    ret += enzo::chem::ReadChemicalRegistryParam(line);
     ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
     ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
     ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -1913,6 +1915,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ENZO_FAIL(
         "CRModel is not supported with HydroMethod == HD_RK (use MHD_RK or PPM_DirectEuler).");
   }
+
+  enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
 
   // Determine color fields (NColor) later inside a grid object.
   // Don't include free electron field

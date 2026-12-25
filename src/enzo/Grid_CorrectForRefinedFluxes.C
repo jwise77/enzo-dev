@@ -503,7 +503,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           // like density, total energy, and internal energy
           if (FluxCorrection == 2) {
             for (field = 0; field < NumberOfBaryonFields; field++) {
-              if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) {
+              if (enzo::chem::is_passive_mass_scalar(FieldType[field])) {
                 fieldNumberList.push_back(field);
               }
             }
@@ -513,10 +513,11 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             for (field = 0; field < NumberOfBaryonFields; field++) {
               if (FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                   FieldType[field] != Density && FieldType[field] != TotalEnergy &&
-                  FieldType[field] != InternalEnergy && FieldType[field] < ElectronDensity &&
-                  FieldType[field] != DrivingField1 && FieldType[field] != DrivingField2 &&
-                  FieldType[field] != DrivingField3 && FieldType[field] != GravPotential &&
-                  FieldType[field] != DebugField) {
+                  FieldType[field] != InternalEnergy &&
+                  !enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
+                  FieldType[field] < ElectronDensity && FieldType[field] != DrivingField1 &&
+                  FieldType[field] != DrivingField2 && FieldType[field] != DrivingField3 &&
+                  FieldType[field] != GravPotential && FieldType[field] != DebugField) {
                 fieldNumberList.push_back(field);
               }
             }
@@ -544,9 +545,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       ? 1
                       : 0;
               h_meta.is_species_scale[f] =
-                  (FluxCorrection == 1 &&
-                   ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-                    FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) &&
+                  (FluxCorrection == 1 && enzo::chem::is_passive_mass_scalar(FieldType[f]) &&
                    FieldTypeNoInterpolate(FieldType[f]) == FALSE &&
                    FieldTypeIsRadiation(FieldType[f]) == FALSE)
                       ? 1
@@ -853,9 +852,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               // see the next comment).  This ensures that the species are changed
               // to keep the same fractional density.
               if (FluxCorrection == 1) {  // Skip this routine when FluxCorrection = 2
-                if (((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-                     FieldType[field] == MetalSNIaDensity ||
-                     FieldType[field] == MetalSNIIDensity) &&
+                if (enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
                     FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                     FieldTypeIsRadiation(FieldType[field]) == FALSE) {
                   for (k = Start[2]; k <= End[2]; k++) {
@@ -1285,9 +1282,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
             if (FluxCorrection == 1) {
               for (field = 0; field < NumberOfBaryonFields; field++)
-                if (((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-                     FieldType[field] == MetalSNIaDensity ||
-                     FieldType[field] == MetalSNIIDensity) &&
+                if (enzo::chem::is_passive_mass_scalar(FieldType[field]) &&
                     FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
                     FieldTypeIsRadiation(FieldType[field]) == FALSE)
                   for (k = Start[2]; k <= End[2]; k++)
@@ -1491,7 +1486,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   }
   if (FluxCorrection == 2) {
     for (int f = 0; f < ref_nbf; ++f) {
-      if (ref_ft[f] >= ElectronDensity && ref_ft[f] <= ExtraType1) {
+      if (enzo::chem::is_passive_mass_scalar(ref_ft[f])) {
         fieldNumberList.push_back(f);
       }
     }
@@ -1522,9 +1517,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
             ? 1
             : 0;
     h_meta.is_species_scale[f] =
-        (FluxCorrection == 1 &&
-         ((ref_ft[f] >= ElectronDensity && ref_ft[f] <= ExtraType1) ||
-          ref_ft[f] == MetalSNIaDensity || ref_ft[f] == MetalSNIIDensity) &&
+        (FluxCorrection == 1 && enzo::chem::is_passive_mass_scalar(ref_ft[f]) &&
          FieldTypeNoInterpolate(ref_ft[f]) == FALSE && FieldTypeIsRadiation(ref_ft[f]) == FALSE)
             ? 1
             : 0;
@@ -1973,115 +1966,116 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
     enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
         d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
-      const UfgCellTask &t = d_ct_b[ti];
-      const int nplane = t.nx * t.ny;
-      if (fpos >= nplane * t.nz) {
-        return;
-      }
-      const int kk = fpos / nplane;
-      const int rem = fpos - kk * nplane;
-      const int jj = rem / t.nx;
-      const int ii = rem - jj * t.nx;
-
-      const std::size_t idx_l =
-          (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
-           static_cast<std::size_t>(t.s1 + jj)) *
-              static_cast<std::size_t>(t.gd0) +
-          static_cast<std::size_t>(t.s0 + ii);
-      const std::size_t cidx =
-          (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
-
-      const std::size_t fidx = static_cast<std::size_t>(
-          ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
-      const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
-      const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
-      const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
-      const int init_side = t.side;
-      const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
-      const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
-
-      Real *d_slab = t.d_slab;
-      const std::size_t fstride = t.fstride;
-      const int nf_tot = d_meta->nfields;
-      const int nlist = d_meta->nlist;
-      const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-
-      for (int f = 0; f < nf_tot; ++f) {
-        Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
-        if (d_meta->is_cons_scale[f]) {
-          fp[cidx] *= rho0;
-        }
-        if (d_meta->is_species_scale[f]) {
-          fp[cidx] /= rho0;
-        }
-      }
-
-      bool undo = false;
-      for (int fi = 0; fi < nlist; ++fi) {
-        if (undo) {
-          break;
-        }
-        const int fld = d_meta->list[fi];
-        Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
-        const Real init_v =
-            t.d_init[t.init_dim_off +
-                     static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face + fidx];
-        const Real ref_v =
-            ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld, pi,
-                             pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-        fp[cidx] += sgn * (init_v - ref_v);
-        if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
-          fp[cidx] = min_col;
-        } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
-          for (int u = 0; u <= fi; ++u) {
-            const int ufld = d_meta->list[u];
-            const Real u_init =
-                t.d_init[t.init_dim_off +
-                         static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
-                         fidx];
-            const Real u_ref =
-                ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
-                                 ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-            d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -= sgn * (u_init - u_ref);
+          const UfgCellTask &t = d_ct_b[ti];
+          const int nplane = t.nx * t.ny;
+          if (fpos >= nplane * t.nz) {
+            return;
           }
-          undo = true;
-        }
-      }
+          const int kk = fpos / nplane;
+          const int rem = fpos - kk * nplane;
+          const int jj = rem / t.nx;
+          const int ii = rem - jj * t.nx;
 
-      const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-      for (int f = 0; f < nf_tot; ++f) {
-        if (d_meta->is_cons_scale[f]) {
-          d_slab[static_cast<std::size_t>(f) * fstride + cidx] /= rho1;
-        }
-      }
+          const std::size_t idx_l =
+              (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
+               static_cast<std::size_t>(t.s1 + jj)) *
+                  static_cast<std::size_t>(t.gd0) +
+              static_cast<std::size_t>(t.s0 + ii);
+          const std::size_t cidx =
+              (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
 
-      if (dual_e) {
-        Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
-        if (ge < tiny_v) {
-          ge = tiny_v;
-          d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
-        }
-        const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
-        const Real vy =
-            (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
-        const Real vz =
-            (rank > 2) ? d_slab[static_cast<std::size_t>(v3_f) * fstride + cidx] : Real(0.0);
-        const Real bx =
-            use_mhd ? d_slab[static_cast<std::size_t>(b1_f) * fstride + cidx] : Real(0.0);
-        const Real by =
-            use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
-        const Real bz =
-            use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
-        d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
-            enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
-      }
+          const std::size_t fidx = static_cast<std::size_t>(
+              ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
+          const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
+          const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
+          const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
+          const int init_side = t.side;
+          const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
+          const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
 
-      for (int f = 0; f < nf_tot; ++f) {
-        if (d_meta->is_species_scale[f]) {
-          d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
-        }
-      }
-    });
+          Real *d_slab = t.d_slab;
+          const std::size_t fstride = t.fstride;
+          const int nf_tot = d_meta->nfields;
+          const int nlist = d_meta->nlist;
+          const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
+
+          for (int f = 0; f < nf_tot; ++f) {
+            Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
+            if (d_meta->is_cons_scale[f]) {
+              fp[cidx] *= rho0;
+            }
+            if (d_meta->is_species_scale[f]) {
+              fp[cidx] /= rho0;
+            }
+          }
+
+          bool undo = false;
+          for (int fi = 0; fi < nlist; ++fi) {
+            if (undo) {
+              break;
+            }
+            const int fld = d_meta->list[fi];
+            Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
+            const Real init_v =
+                t.d_init[t.init_dim_off +
+                         static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face +
+                         fidx];
+            const Real ref_v =
+                ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld,
+                                 pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
+            fp[cidx] += sgn * (init_v - ref_v);
+            if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
+              fp[cidx] = min_col;
+            } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
+              for (int u = 0; u <= fi; ++u) {
+                const int ufld = d_meta->list[u];
+                const Real u_init =
+                    t.d_init[t.init_dim_off +
+                             static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
+                             fidx];
+                const Real u_ref =
+                    ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
+                                     ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
+                d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -= sgn * (u_init - u_ref);
+              }
+              undo = true;
+            }
+          }
+
+          const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
+          for (int f = 0; f < nf_tot; ++f) {
+            if (d_meta->is_cons_scale[f]) {
+              d_slab[static_cast<std::size_t>(f) * fstride + cidx] /= rho1;
+            }
+          }
+
+          if (dual_e) {
+            Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
+            if (ge < tiny_v) {
+              ge = tiny_v;
+              d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
+            }
+            const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
+            const Real vy =
+                (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
+            const Real vz =
+                (rank > 2) ? d_slab[static_cast<std::size_t>(v3_f) * fstride + cidx] : Real(0.0);
+            const Real bx =
+                use_mhd ? d_slab[static_cast<std::size_t>(b1_f) * fstride + cidx] : Real(0.0);
+            const Real by =
+                use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
+            const Real bz =
+                use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
+            d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
+                enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
+          }
+
+          for (int f = 0; f < nf_tot; ++f) {
+            if (d_meta->is_species_scale[f]) {
+              d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
+            }
+          }
+        });
   }
 
 #ifdef TRANSFER

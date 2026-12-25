@@ -163,9 +163,14 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   if (MetalNum > 0 && SNColourNum > 0 && cstar->type == PopIII)
     MetalNum = SNColourNum;
 
-  const int ncolor = 7;
-  int MetalNumArray[ncolor] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
-                               MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+  int ncolor = 0;
+  int MetalNumArray[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  for (int f = 0; f < NumberOfBaryonFields; ++f) {
+    const field_type ft = FieldType[f];
+    if (enzo::chem::is_passive_mass_scalar(ft) && !enzo::chem::is_primordial_species_density(ft)) {
+      MetalNumArray[ncolor++] = f;
+    }
+  }
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
@@ -259,8 +264,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.f_hdi = static_cast<std::int16_t>(HDINum);
     sprm.f_metal = static_cast<std::int16_t>(MetalNum);
     sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
-    for (int nc = 0; nc < 7; nc++)
+    for (int nc = 0; nc < ncolor; nc++)
       sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
+    sprm.n_color_fields = static_cast<std::int32_t>(ncolor);
 
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const std::int32_t mod_cnt = enzo::star::ApplyFeedbackSphereDevice(

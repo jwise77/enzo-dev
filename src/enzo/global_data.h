@@ -984,7 +984,7 @@ struct LibytAllocatedBuffer {
   void (*deleter)(void *);
 };
 EXTERN std::vector<LibytAllocatedBuffer> libyt_generated_data;
-EXTERN int libyt_field_lookup[FieldUndefined];
+EXTERN int libyt_field_lookup[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN int NumberOfLibytCalls;
 EXTERN int NumberOfLibytTopGridCalls;
 EXTERN int NumberOfLibytSubcycleCalls;

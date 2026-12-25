@@ -24,6 +24,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "EnzoChemicalRegistry.h"
 
 int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   if (MyProcessorNumber == ProcessorNumber &&
@@ -37,6 +38,18 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
     size *= GridDimension[dim];
 
   const int old_num_fields = NumberOfBaryonFields;
+  if (old_num_fields + NumberOfFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
+    int ft_combined[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int stored = 0;
+    for (i = 0; i < old_num_fields && stored < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+      ft_combined[stored++] = FieldType[i];
+    }
+    for (i = 0; i < NumberOfFields && stored < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+      ft_combined[stored++] = TypesToAdd[i];
+    }
+    enzo::chem::ValidateBaryonFieldCapacity(old_num_fields + NumberOfFields, ft_combined, stored,
+                                            "grid::AddFields");
+  }
 #ifdef TRANSFER
   bool had_any_ray_rt_field = false;
   for (i = 0; i < old_num_fields; ++i) {
@@ -66,8 +79,7 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   const bool defer_host_zero =
       (ProcessorNumber == MyProcessorNumber) && enzo::target::gpu_active() &&
       !enzo::target::unified_memory_compiled() &&
-      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-      BaryonSlab_ != NULL;
+      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) && BaryonSlab_ != NULL;
 
   for (i = 0; i < NumberOfFields; i++) {
     n = old_num_fields + i;
@@ -81,8 +93,8 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
 #endif
 
     if (ProcessorNumber == MyProcessorNumber) {
-      value = (TypesToAdd[i] == SNColour || TypesToAdd[i] == Metallicity ||
-               TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i] == MetalSNIIDensity)
+      value = (enzo::chem::is_element_density(TypesToAdd[i]) ||
+               enzo::chem::is_channel_tracer_density(TypesToAdd[i]))
                   ? tiny_number
                   : 0.0;
       if (value == Real(0.0)) {

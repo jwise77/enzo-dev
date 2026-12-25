@@ -27,6 +27,7 @@ inline constexpr double sigma_thompson = 6.65e-25;    // Thomson cross section [
 inline constexpr double sigma_sb = 5.670373e-5;       // Stefan-Boltzmann [erg cm^-2 s^-1 K^-4]
 inline constexpr double clight = 2.99792458e10;       // Speed of light [cm s^-1]
 inline constexpr double avogadro = 6.02214179e23;     // Avogadro's number [mol^-1]
+inline constexpr double amu_cgs = 1.0 / avogadro;     // Atomic mass unit [g]
 inline constexpr double rad_const = 4.0 * sigma_sb / clight;  // Radiation constant [erg cm^-3 K^-4]
 inline constexpr double gas_const = avogadro * kboltz;  // Molar gas constant [erg mol^-1 K^-1]
 inline constexpr double e_charge = 4.80320427e-10;      // Elementary charge [statC / esu]

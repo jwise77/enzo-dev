@@ -2,7 +2,7 @@
 # Configurable options for Enzo build system
 
 # Parameters
-set(ENZO_MAX_BARYONS "30" CACHE STRING "Maximum number of baryon fields")
+set(ENZO_MAX_BARYONS "40" CACHE STRING "Maximum number of baryon fields")
 set(ENZO_MAX_TASKS_PER_NODE "8" CACHE STRING "Maximum tasks per node")
 set(ENZO_MEMORY_POOL_SIZE "100000" CACHE STRING "Memory pool size")
 

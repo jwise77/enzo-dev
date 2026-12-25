@@ -40,6 +40,7 @@ class FieldSchema {
   FieldSchema() = default;
 
   FieldSchema &add(field_type type, const char *label, const char *units = NULL) {
+    ++requested_count_;
     if (count_ < MAX_NUMBER_OF_BARYON_FIELDS) {
       entries_[count_].type = type;
       entries_[count_].label = label;
@@ -299,6 +300,8 @@ class FieldSchema {
   }
 
   int count() const { return count_; }
+  int total_requested() const { return requested_count_; }
+  bool exceeds_active_capacity() const { return requested_count_ >= MAX_NUMBER_OF_BARYON_FIELDS; }
 
   const FieldEntry &entry(int idx) const { return entries_[idx]; }
 
@@ -357,6 +360,7 @@ class FieldSchema {
 
   FieldEntry entries_[MAX_NUMBER_OF_BARYON_FIELDS];
   int count_ = 0;
+  int requested_count_ = 0;
 };
 
 inline Real ComputeDefaultMinMassForRefinement(Real overdensity, int rank, const FLOAT left_edge[],

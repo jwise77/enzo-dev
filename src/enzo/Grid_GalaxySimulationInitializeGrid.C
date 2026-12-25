@@ -28,6 +28,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoChemicalRegistry.h"
 #include "EnzoPhysConstants.h"
 #include "CosmologyParameters.h"
 
@@ -296,10 +297,12 @@ int grid::GalaxySimulationInitializeGrid(
   double temperature, disk_temp, init_temp, initial_metallicity = 0.0;
   FLOAT r_sph, x, y = 0, z = 0;
   int n = 0;
+  std::vector<std::uint8_t> disk_mask(static_cast<std::size_t>(this->GetGridSize()), 0);
 
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
       for (i = 0; i < GridDimension[0]; i++, n++) {
+        std::uint8_t is_disk_cell = 0;
         if (UseMetallicityField) {
           /* Set a background metallicity value that will scale with density.
 	     If the cell is in the disk, this wifll be increased by a factor
@@ -503,6 +506,7 @@ int grid::GalaxySimulationInitializeGrid(
           if (disk_dens > density && fabs(rcyl * LengthUnits / Mpc_cm) <= TruncRadius) {
             density = disk_dens;
             temperature = disk_temp;
+            is_disk_cell = 1;
 
             /* Here we're setting the disk to be X times more enriched -- DWS */
             if (UseMetallicityField)
@@ -576,7 +580,11 @@ int grid::GalaxySimulationInitializeGrid(
         if (CRModel)
           BaryonField[CRNum][n] = BaryonField[DensNum][n] * GalaxySimulationCR;
 
+        disk_mask[static_cast<std::size_t>(n)] = is_disk_cell;
+
       }  // end loop over grids
+
+  enzo::chem::InitializeGalaxyGridChemicalTracerFields(*this, disk_mask);
 
   return SUCCESS;
 

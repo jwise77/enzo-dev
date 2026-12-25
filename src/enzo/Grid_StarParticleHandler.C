@@ -488,16 +488,15 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
 
     int n_color_fields = 0;
     for (int f = 0; f < NumberOfBaryonFields; ++f) {
-      if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-          FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+      if (enzo::chem::is_passive_mass_scalar(FieldType[f])) {
         ++n_color_fields;
       }
     }
     const bool dual_metal = (MetalNum != -1 && SNColourNum != -1);
     const bool can_create_on_gpu =
         this->IsStoreBackedParticleSlice() && NumberOfParticleAttributes >= 3 &&
-        n_color_fields <= 24 && !dual_metal && EOSType == 0 && !GadgetEquilibriumCooling &&
-        ProblemType != 60 && ProblemType != 61 &&
+        n_color_fields <= MAX_NUMBER_OF_BARYON_FIELDS && !dual_metal && EOSType == 0 &&
+        !GadgetEquilibriumCooling && ProblemType != 60 && ProblemType != 61 &&
         !(ProblemType == 31 && this->_GalaxySimulationInitialization == 1) && MultiSpecies <= 1 &&
         StarMakerH2Crit == 0 && StarMakerThermalCrit == 0;
 
@@ -586,9 +585,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         // ConvertColorFieldsFromFractions(), which scales every species/color/metal density
         // proportionally by rho_new / rho_old = (1 - starfraction) to preserve mass fractions.
         std::int32_t ndr = 0;
-        for (int f = 0; f < NumberOfBaryonFields && ndr < 24; ++f) {
-          if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-              FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+        for (int f = 0; f < NumberOfBaryonFields && ndr < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+          if (enzo::chem::is_passive_mass_scalar(FieldType[f])) {
             sf_prm.drain_fields[ndr++] = static_cast<std::int16_t>(f);
           }
         }
@@ -707,11 +705,10 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         fb_prm.f_cr = static_cast<std::int16_t>(crn);
       }
       std::int32_t nsc = 0;
-      for (int f = 0; f < NumberOfBaryonFields && nsc < 20; f++) {
+      for (int f = 0; f < NumberOfBaryonFields && nsc < MAX_NUMBER_OF_BARYON_FIELDS; f++) {
         if (f == active_metal)
           continue;
-        if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-            FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+        if (enzo::chem::is_passive_mass_scalar(FieldType[f])) {
           fb_prm.scale_fields[nsc++] = static_cast<std::int16_t>(f);
         }
       }
