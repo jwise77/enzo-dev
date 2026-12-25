@@ -50,6 +50,9 @@
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
 void my_exit(int status);
+#ifdef TRANSFER
+int RadiativeTransferReadParameters(FILE *fptr);
+#endif
 
 // HDF5 function prototypes
 
@@ -137,6 +140,13 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
     ENZO_FAIL("Error in ReadParameterFile.");
   }
+#ifdef TRANSFER
+  rewind(fptr);
+  if (RadiativeTransferReadParameters(fptr) == FAIL) {
+    fclose(fptr);
+    ENZO_FAIL("Error in RadiativeTransferReadParameters.");
+  }
+#endif
 
   /* Close main file. */
 

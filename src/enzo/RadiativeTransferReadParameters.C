@@ -38,7 +38,9 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiationPressureScale = 1.0;
   PhotonTime = 0;
   dtPhoton = FLOAT_UNDEFINED;
-  GlobalRadiationSources = new RadiationSourceEntry;
+  if (GlobalRadiationSources == NULL) {
+    GlobalRadiationSources = new RadiationSourceEntry;
+  }
   GlobalRadiationSources->NextSource = NULL;
   GlobalRadiationSources->PreviousSource = NULL;
   SourceClusteringTree = NULL;

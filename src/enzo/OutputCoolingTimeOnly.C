@@ -32,9 +32,6 @@
 #include "DumpPathHelpers.h"
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
-#ifdef TRANSFER
-int RadiativeTransferReadParameters(FILE *fptr);
-#endif
 
 int OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                           HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior
@@ -68,20 +65,6 @@ int OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[]
 
   if (!ParallelRootGridIO && NumberOfProcessors > 1)
     RebuildHierarchy(&MetaData, LevelArray, 0);
-
-  /* Initialize radiative transfer parameters, if needed */
-
-#ifdef TRANSFER
-  FILE *fptr;
-
-  if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL("Error opening ParameterFile {}\n", ParameterFile)
-  }
-
-  RadiativeTransferReadParameters(fptr);
-
-  fclose(fptr);
-#endif /* TRANSFER */
 
   // Negative number to indicate that this won't propagate to the
   // parameter, and only compute the cooling time.

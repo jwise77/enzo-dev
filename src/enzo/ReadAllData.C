@@ -48,6 +48,9 @@ int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, int G
                       HierarchyEntry *ParentGrid, FILE *log_fptr, int InitialLBNumGrids = 0,
                       const int *InitialLBProcessors = NULL);
 int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+#ifdef TRANSFER
+int RadiativeTransferReadParameters(FILE *fptr);
+#endif
 int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 int ReadRadiationData(FILE *fptr);
 int AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, int Ngrids);
@@ -118,6 +121,13 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
     ENZO_VFAIL("ParticleIOFormat = {} requires packed HDF5 group I/O (Group_ReadAllData).\n",
                ParticleIOFormat);
   }
+#ifdef TRANSFER
+  rewind(fptr);
+  if (RadiativeTransferReadParameters(fptr) == FAIL) {
+    fclose(fptr);
+    ENZO_FAIL("Error in RadiativeTransferReadParameters.");
+  }
+#endif
 
   /* Close main file. */
   enzo::print(stderr, "fclose: opening boundary condition file: {}\n",
