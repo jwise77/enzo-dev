@@ -556,17 +556,17 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
     int colnum[MAX_COLOR] = {};
   };
   thread_local PpmColorCache col_cache;
-  if (col_cache.valid && col_cache.nbf == NumberOfBaryonFields &&
-      col_cache.ms == MultiSpecies && col_cache.rt_fld == RadiativeTransferFLD &&
-      col_cache.imp_prob == ImplicitProblem && col_cache.multi_metals == MultiMetals &&
-      col_cache.test_multi_metals == TestProblemData.MultiMetals &&
-      col_cache.cr_model == CRModel && col_cache.shock_method == ShockMethod &&
-      col_cache.store_preshock == StorePreShockFields &&
+  if (col_cache.valid && col_cache.nbf == NumberOfBaryonFields && col_cache.ms == MultiSpecies &&
+      col_cache.rt_fld == RadiativeTransferFLD && col_cache.imp_prob == ImplicitProblem &&
+      col_cache.multi_metals == MultiMetals &&
+      col_cache.test_multi_metals == TestProblemData.MultiMetals && col_cache.cr_model == CRModel &&
+      col_cache.shock_method == ShockMethod && col_cache.store_preshock == StorePreShockFields &&
       std::memcmp(col_cache.ft, FieldType,
                   static_cast<std::size_t>(NumberOfBaryonFields) * sizeof(int)) == 0) {
     NumberOfColours = col_cache.ncols;
     if (NumberOfColours > 0) {
-      std::memcpy(colnum, col_cache.colnum, static_cast<std::size_t>(NumberOfColours) * sizeof(int));
+      std::memcpy(colnum, col_cache.colnum,
+                  static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
   } else {
     NumberOfColours = 0;
@@ -695,18 +695,8 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
 
   if (ComovingCoordinates) {
     const FLOAT t_half = Time + 0.5 * dtFixed;
-    thread_local bool a_cache_valid = false;
-    thread_local FLOAT a_cache_t = FLOAT(0.0);
-    thread_local FLOAT a_cache_val = FLOAT(1.0);
-    if (a_cache_valid && t_half == a_cache_t) {
-      a = a_cache_val;
-    } else {
-      if (CosmologyComputeExpansionFactor(t_half, &a, &dadt) == FAIL)
-        return FAIL;
-      a_cache_valid = true;
-      a_cache_t = t_half;
-      a_cache_val = a;
-    }
+    if (CosmologyComputeExpansionFactor(t_half, &a, &dadt) == FAIL)
+      return FAIL;
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {

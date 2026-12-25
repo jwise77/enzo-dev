@@ -569,6 +569,40 @@ inline Real ppm_char_avg_right_pos(Real q_cell, Real ql, Real qr, Real char2) no
   return ql + char2 * (dq + (Real(1.0) - kFt * char2) * q6);
 }
 
+// Linearizes `ppm_char_avg_{left,right_pos,right}(c, ql, qr, w) * col_s` into
+// `(b_q, b_l, b_r)` so the colour loop evaluates `b_q*c + b_l*ql + b_r*qr`
+// with loop-invariant weights hoisted outside the per-colour loop.
+// Algebra: q6 = 6*c - 3*(ql + qr), so
+//   left:      qr - w*(qr - ql - (1 - 4/3*w)*q6) = 6*c6*c + (w - 3*c6)*ql + (1 - w - 3*c6)*qr
+//   right_pos: ql + w*(qr - ql + (1 - 4/3*w)*q6) = 6*c6*c + (1 - w - 3*c6)*ql + (w - 3*c6)*qr
+//   right:     ql - w*(qr - ql + (1 + 4/3*w)*q6) = 6*c6*c + (1 + w - 3*c6)*ql + (-w - 3*c6)*qr
+inline void ppm_upwind_char_weights(bool need_l, bool use_cs, Real w_arg, Real col_s, Real &b_q,
+                                    Real &b_l, Real &b_r) noexcept {
+  constexpr Real kFt = Real(4.0) / Real(3.0);
+  Real a_q = Real(0.0);
+  Real a_l = Real(0.0);
+  Real a_r = Real(0.0);
+  if (need_l) {
+    const Real c6 = w_arg * (Real(1.0) - kFt * w_arg);
+    a_q = Real(6.0) * c6;
+    a_l = w_arg - Real(3.0) * c6;
+    a_r = Real(1.0) - w_arg - Real(3.0) * c6;
+  } else if (use_cs) {
+    const Real c6 = w_arg * (Real(1.0) - kFt * w_arg);
+    a_q = Real(6.0) * c6;
+    a_l = Real(1.0) - w_arg - Real(3.0) * c6;
+    a_r = w_arg - Real(3.0) * c6;
+  } else {
+    const Real c6 = -w_arg * (Real(1.0) + kFt * w_arg);
+    a_q = Real(6.0) * c6;
+    a_l = Real(1.0) + w_arg - Real(3.0) * c6;
+    a_r = -w_arg - Real(3.0) * c6;
+  }
+  b_q = a_q * col_s;
+  b_l = a_l * col_s;
+  b_r = a_r * col_s;
+}
+
 inline PpmInterfaceHydro ppm_compute_interface_states(
     /* Cell i-1 */
     Real d_m, Real p_m, Real u_m, Real v_m, Real w_m, Real ge_m, Real gr_m, Real dx2i_m,
