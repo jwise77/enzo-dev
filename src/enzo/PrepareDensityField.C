@@ -1523,7 +1523,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
               return FAIL;
             }
             if (CopyGravPotential) {
-              return Grids[grid1]->GridData->CopyPotentialToBaryonField();
+              if (Grids[grid1]->GridData->CopyPotentialToBaryonField() == FAIL) {
+                return FAIL;
+              }
             }
             return Grids[grid1]->GridData->ComputeAccelerationField(
                 (HydroMethod == Zeus_Hydro) ? DIFFERENCE_TYPE_STAGGERED : DIFFERENCE_TYPE_NORMAL,
@@ -1536,9 +1538,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       }
     }
 
-    /* Interpolate potential for reallevel grids from coarser grids. */
+    /* Interpolate accelerations for reallevel grids from coarser grids. */
 
-    if (!CopyGravPotential) {
+    {
       int Dummy;
       LevelHierarchyEntry *Temp;
       HierarchyEntry *Temp3;
@@ -1566,8 +1568,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       }
 
       CommunicationReceiveHandler();
-
-    }  // end:  if (!CopyGravPotential)
+    }
 
   }  // end: if (reallevel > MaximumGravityRefinementLevel)
 
