@@ -20,6 +20,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "GrackleSupport.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -225,6 +226,8 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
   if (initialize_chemistry_data(&grackle_units) == FAIL) {
     ENZO_FAIL("Error in Grackle initialize_chemistry_data.\n");
   }
+
+  enzo::grackle::VerifyPrecisionConsistency(&grackle_units, MyProcessorNumber == ROOT_PROCESSOR);
 
   /*
     Return this value to Enzo's storage as Grackle will change this value during
