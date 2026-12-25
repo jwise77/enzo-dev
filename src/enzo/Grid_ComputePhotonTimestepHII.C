@@ -33,6 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "rt/PhotonTimestepKernels.h"
 #include "EnzoGridContext.h"
 #include "CosmologyParameters.h"
 #include "RadiativeTransferParameters.h"
@@ -168,7 +169,6 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     const Real *const d_k2 = tv.k2;
     const Real a3inv_d =
         Real(1.0) / (static_cast<Real>(a) * static_cast<Real>(a) * static_cast<Real>(a));
-    const Real a6inv_d = a3inv_d * a3inv_d;
     const Real dxinv_d = Real(1.0) / static_cast<Real>(CellWidth[0][0]);
     const Real dyinv_d = Real(1.0) / static_cast<Real>(CellWidth[1][0]);
     const Real dzinv_d = Real(1.0) / static_cast<Real>(CellWidth[2][0]);
@@ -193,7 +193,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         static_cast<int>(sz_i32), kPolicy,
         [d_alldt, d_temp, d_kph, d_hi, d_hii, d_de, d_vx, d_vy, d_vz, d_k1, d_k2, d01, dim0, gs0,
          gs1, gs2, ge0, ge1, ge2, huge_d, Ifront_kph, logtem0_d, logtem9_d, dlogtem_d, nbins_d,
-         a3inv_d, a6inv_d, cs_factor_d, gamma_d, csn_d, aye, dxinv_d, dyinv_d,
+         a3inv_d, cs_factor_d, gamma_d, csn_d, aye, dxinv_d, dyinv_d,
          dzinv_d](int idx_in) noexcept {
           const std::int32_t idx = static_cast<std::int32_t>(idx_in);
           std::int32_t ii, jj, kk;
@@ -214,7 +214,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
             const Real hii_v = d_hii[idx];
             const Real de_v = d_de[idx];
             const Real hiidot =
-                a6inv_d * (kr1 * hi_v * de_v - kr2 * hii_v * de_v) + a3inv_d * hi_v * kv;
+                enzo::rt::ComputeComovingHIIdot(a3inv_d, kr1, kr2, hi_v, hii_v, de_v, kv);
             d_alldt[idx] = Real(MAX_CHANGE) * hii_v / hiidot;
           } else {
             const Real cs = cs_factor_d * std::sqrt(gamma_d * tv_c);
@@ -306,14 +306,13 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
   int nbins;
   Real dxinv, dyinv, dzinv;
-  Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
+  Real HIIdot, a3inv, kr1, kr2, cs;
   Real logtem0, logtem9, dlogtem, cs_factor;
   Real *alldt = scratch.alloc<Real>(static_cast<std::size_t>(size));
   for (i = 0; i < size; i++)
     alldt[i] = -huge_number;
 
   a3inv = 1.0 / (a * a * a);
-  a6inv = a3inv * a3inv;
   dxinv = 1.0 / CellWidth[0][0];
   dyinv = 1.0 / CellWidth[1][0];
   dzinv = 1.0 / CellWidth[2][0];
@@ -372,9 +371,9 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
                                                       dlogtem, nbins);
           }
 
-          HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
-                            kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +
-                   a3inv * BaryonField[HINum][index] * BaryonField[kphHINum][index];
+          HIIdot = enzo::rt::ComputeComovingHIIdot(
+              a3inv, kr1, kr2, BaryonField[HINum][index], BaryonField[HIINum][index],
+              BaryonField[DeNum][index], BaryonField[kphHINum][index]);
 
           alldt[index] = MAX_CHANGE * BaryonField[HIINum][index] / HIIdot;
 
