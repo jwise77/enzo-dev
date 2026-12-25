@@ -1005,13 +1005,18 @@ int grid::WriteGrid(FILE *fptr, char *base_name, int grid_id) {
 
       TempIntArray[0] = NumberOfParticles;
 
+      enzo::ScratchScope part_pos_scratch;
       for (dim = 0; dim < GridRank; dim++) {
+        const bool wrap_dim = (CheckpointRestart == FALSE) && IsDomainPeriodicAxis(dim);
+        const Coord *pos_out = enzo::io::PreparePeriodicParticlePositionsForOutput(
+            ParticlePosition[dim], NumberOfParticles, wrap_dim, DomainLeftEdge[dim],
+            DomainRightEdge[dim], part_pos_scratch);
         /* Convert to 64 if 128, either just write out. */
 
         if (sizeof(FLOAT) == 16) {
-          long_temp_pointer = (long double *)ParticlePosition[dim];
+          long_temp_pointer = (long double *)pos_out;
         } else {
-          temp_pointer = (io_type *)ParticlePosition[dim];
+          temp_pointer = (io_type *)pos_out;
         }
 
         file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);

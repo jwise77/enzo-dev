@@ -14,6 +14,7 @@
 #ifndef ENZO_GRID_WRITE_GRID_COMMON_H_
 #define ENZO_GRID_WRITE_GRID_COMMON_H_
 
+#include <cmath>
 #include <cstring>
 
 #include "EnzoScratchPool.h"
@@ -110,6 +111,61 @@ inline void CopyGravMassParticlesSubbox(const Real *gmf_particles, const int gmf
       }
     }
   }
+}
+
+// Wraps a single particle coordinate `pos` into [left, right) on periodic axes,
+// clamping upper floating-point boundary round-off strictly below `right`.
+inline Coord WrapPeriodicParticleCoord(Coord pos, Coord left, Coord right) noexcept {
+  const Coord width = right - left;
+  if (!(width > Coord(0.0))) {
+    return pos;
+  }
+  if (pos >= left && pos < right) {
+    return pos;
+  }
+  Coord wrapped = pos;
+  if (wrapped >= right) {
+    wrapped -= width;
+  } else if (wrapped < left) {
+    wrapped += width;
+  }
+  if (wrapped < left || wrapped >= right) {
+    const Coord periods = std::floor((pos - left) / width);
+    wrapped = pos - periods * width;
+  }
+  if (wrapped < left) {
+    wrapped = left;
+  } else if (wrapped >= right) {
+    wrapped = std::nextafter(right, left);
+  }
+  return wrapped;
+}
+
+// Returns a pointer to `n` particle coordinates for HDF5 output. When `wrap_periodic`
+// is true and any coordinate lies outside [left, right), allocates a temporary wrapped
+// buffer from `scratch` without mutating the live `src` array in memory.
+inline const Coord *PreparePeriodicParticlePositionsForOutput(const Coord *src, int n,
+                                                              bool wrap_periodic, Coord left,
+                                                              Coord right,
+                                                              enzo::ScratchScope &scratch) {
+  if (src == nullptr || n <= 0 || !wrap_periodic || !(right > left)) {
+    return src;
+  }
+  bool needs_wrap = false;
+  for (int i = 0; i < n; ++i) {
+    if (src[i] < left || src[i] >= right) {
+      needs_wrap = true;
+      break;
+    }
+  }
+  if (!needs_wrap) {
+    return src;
+  }
+  Coord *dst = scratch.alloc<Coord>(static_cast<std::size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    dst[i] = WrapPeriodicParticleCoord(src[i], left, right);
+  }
+  return dst;
 }
 
 }  // namespace enzo::io
