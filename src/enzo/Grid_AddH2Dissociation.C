@@ -20,8 +20,10 @@
 #include "CosmologyParameters.h"
 
 int grid::AddH2Dissociation(int NumberOfSources) {
+  const bool need_multiband_let = enzo::rt::IsOpticallyThinFUVActive() ||
+                                  (enzo::rt::IsOpticallyThinIRActive() && MultiSpecies > 1);
   if (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10 &&
-      SourceClusteringTree != NULL) {
+      SourceClusteringTree != NULL && !need_multiband_let) {
     this->AddH2DissociationFromTree();
   } else {
     this->AddH2DissociationFromSources();

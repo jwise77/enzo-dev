@@ -140,15 +140,12 @@ int grid::AddH2DissociationFromSources(void) {
   const auto ctx = this->BuildPhysicsContext(opts);
 
   auto &let = enzo::rt::DistributedSourceLET::instance();
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_fuv =
-      (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
-  const bool want_ot_ir =
-      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
-  const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
-                          (!RadiativeTransfer && indiv_p.lw_radiation != 0 && MultiSpecies > 1);
+  const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
+  const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive();
+  const bool want_ot_lw = enzo::rt::IsOpticallyThinLWActive() && (MultiSpecies > 1);
   if (ProblemType != 50 &&
-      (want_ot_fuv || let.has_fuv() || (!RadiativeTransfer && (want_ot_lw || want_ot_ir)))) {
+      (want_ot_fuv || let.has_fuv() ||
+       (!RadiativeTransfer && (want_ot_lw || (want_ot_ir && MultiSpecies > 1))))) {
     grid *self_ptr = this;
     const FLOAT eval_t = RadiativeTransfer ? PhotonTime : (Time + Real(0.5) * dtFixed);
     return grid::EvaluateOpticallyThinRadiationBatch(&self_ptr, 1, eval_t, 0);
@@ -331,7 +328,7 @@ int grid::AddH2DissociationFromSources(void) {
     add_global_radiation_sources();
   } else {
     const bool has_multi_band_or_shield =
-        let.has_ir_or_h2ii() ||
+        (want_ot_ir && MultiSpecies > 1) || let.has_ir_or_h2ii() ||
         (EnabledActiveParticlesCount > 0 && RadiativeTransferH2ShieldType > 0);
 
     if (has_multi_band_or_shield) {
@@ -934,12 +931,9 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   }
 
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_fuv =
-      (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
-  const bool want_ot_ir =
-      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
-  const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
-                          (!RadiativeTransfer && indiv_p.lw_radiation != 0 && MultiSpecies > 1);
+  const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
+  const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive();
+  const bool want_ot_lw = enzo::rt::IsOpticallyThinLWActive() && (MultiSpecies > 1);
 
   const double len_u = static_cast<double>(LengthUnits);
   const double dil_r_lw = AU_cm / len_u;
@@ -1275,12 +1269,11 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     return SUCCESS;
 
   auto &let = enzo::rt::DistributedSourceLET::instance();
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_fuv =
-      (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
+  const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive() && (MultiSpecies > 1);
   const bool use_gpu_tree_csr =
       (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10 &&
-       SourceClusteringTree != NULL && !want_ot_fuv);
+       SourceClusteringTree != NULL && !want_ot_fuv && !want_ot_ir);
   if (ProblemType != 50 && !use_gpu_tree_csr && let.generation() == 0) {
     if (NumberOfProcessors > 1) {
       ENZO_FAIL(
@@ -1292,7 +1285,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
 
   if (ProblemType != 50 && !use_gpu_tree_csr &&
       (want_ot_fuv || let.has_fuv() ||
-       (let.has_ir_or_h2ii() && EnabledActiveParticlesCount == 0))) {
+       ((want_ot_ir || let.has_ir_or_h2ii()) && EnabledActiveParticlesCount == 0))) {
     return grid::EvaluateOpticallyThinRadiationBatch(Grids, NumberOfGrids, PhotonTime,
                                                      NumberOfSources);
   }

@@ -1340,6 +1340,69 @@ void TestOpticallyThinIRNonAccumulationAndFieldRetention() {
           "Zero-source EvolvePhotons zeroes stale optically-thin kphHM and kdissH2II (C1/I2)");
   }
 
+  // Verify RadiativeTransferOpticallyThinSourceClustering == TRUE with NumberOfSources >= 10 and
+  // a non-null SourceClusteringTree still routes through DistributedSourceLET (rather than the
+  // LW-only SourceClusteringTree shortcut) whenever optically-thin IR is active and FUV is off,
+  // across both AddH2DissociationBatch and per-grid AddH2Dissociation.
+  RadiativeTransfer = 1;
+  RadiativeTransferOpticallyThinH2 = 1;
+  RadiativeTransferOpticallyThinSourceClustering = TRUE;
+  ip.fuv_heating = 0;
+  ip.ir_radiation = 1;
+  ip.rt_optically_thin_ir = 1;
+  SuperSourceEntry dummy_tree{};
+  dummy_tree.ParentSource = nullptr;
+  dummy_tree.ChildSource[0] = nullptr;
+  dummy_tree.ChildSource[1] = nullptr;
+  dummy_tree.Position[0] = spos[0];
+  dummy_tree.Position[1] = spos[1];
+  dummy_tree.Position[2] = spos[2];
+  dummy_tree.LeafID = 0;
+  dummy_tree.ClusteringRadius = Real(0.0);
+  dummy_tree.LWLuminosity = Real(1.0e48);
+  SourceClusteringTree = &dummy_tree;
+
+  if (host_g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    Star s30_cl;
+    s30_cl.LoadFromPODFields(host_g0, PINT(9101), IndividualStar, NO_FEEDBACK, 1, 0, spos, v0, v0,
+                             v0, Real(30.0), Real(30.0), Real(0), Real(0), Real(0.0), Real(5.0),
+                             Real(0.014), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    s30_cl.SetBirthMass(Real(30.0));
+    star_table.upsert_from_star(s30_cl);
+  }
+  star_table.rebuild_csr_partition(h.levels);
+  let.invalidate();
+  let.ensure_built(all_grids, 4, PhotonTime, Real(0.0), /*collective_exchange=*/true);
+
+  check(grid::AddH2DissociationBatch(all_grids, 4, /*NumberOfSources=*/12) == SUCCESS,
+        "AddH2DissociationBatch succeeds with OpticallyThinSourceClustering=1 and OT IR active");
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                            g->GetGridDimension(0) +
+                        NumberOfGhostZones;
+    const int f_hm = g->FindBaryonFieldIndex(kphHM);
+    const int f_h2ii = g->FindBaryonFieldIndex(kdissH2II);
+    check(g->AccessBaryonField(f_hm)[act_idx] > Real(0.0) &&
+              g->AccessBaryonField(f_h2ii)[act_idx] > Real(0.0),
+          "AddH2DissociationBatch bypasses LW-only SourceClusteringTree when OT IR is active");
+    std::fill_n(g->AccessBaryonField(f_hm), g->GetGridSize(), Real(0.0));
+    std::fill_n(g->AccessBaryonField(f_h2ii), g->GetGridSize(), Real(0.0));
+    g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+    check(g->AddH2Dissociation(/*NumberOfSources=*/12) == SUCCESS,
+          "AddH2Dissociation succeeds with OpticallyThinSourceClustering=1 and OT IR active");
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    check(g->AccessBaryonField(f_hm)[act_idx] > Real(0.0) &&
+              g->AccessBaryonField(f_h2ii)[act_idx] > Real(0.0),
+          "AddH2Dissociation bypasses LW-only SourceClusteringTree when OT IR is active");
+  }
+
+  SourceClusteringTree = nullptr;
+  RadiativeTransferOpticallyThinSourceClustering = FALSE;
   GlobalRadiationSources = nullptr;
   star_table.clear();
   let.invalidate();

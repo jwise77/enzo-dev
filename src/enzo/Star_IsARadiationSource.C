@@ -40,7 +40,14 @@ bool Star::IsARadiationSource(FLOAT Time) {
   if (type == IndividualStar || type == IndividualStarPopIII) {
     const auto &p = enzo::star::GlobalIndividualStarParams();
     Real min_m = p.radiation_min_mass;
-    if (p.fuv_heating != 0 || p.lw_radiation != 0 || p.ir_radiation != 0) {
+#ifdef TRANSFER
+    const bool rt_sub_ionizing =
+        (RadiativeTransfer != FALSE) &&
+        (RadiativeTransferOpticallyThinH2 == FALSE || p.rt_optically_thin_ir == 0);
+#else
+    const bool rt_sub_ionizing = false;
+#endif
+    if (p.fuv_heating != 0 || p.lw_radiation != 0 || p.ir_radiation != 0 || rt_sub_ionizing) {
       min_m = std::min(min_m, p.ot_radiation_mass);
     }
     const Real m_eff = (BirthMass > Real(0.0)) ? BirthMass : Mass;

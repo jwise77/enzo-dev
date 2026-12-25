@@ -276,6 +276,62 @@ void test_tables_and_physics_models() {
   }
   check(exploded_cnt > 40 && exploded_cnt < 220, "Ruiter Hubble-time SNIa fraction ~ 4.3%");
   check(ch_seen[0] > 0 && ch_seen[1] > 0, "Multiple Ruiter SNIa channels sampled");
+
+  // Verify Star::IsARadiationSource lowers min_m to ot_radiation_mass consistently for both
+  // optically-thin and ray-traced sub-ionizing (LW/IR) radiation configurations.
+  {
+    const auto saved_p = params;
+    const int saved_rt = RadiativeTransfer;
+#ifdef TRANSFER
+    const int saved_ot_h2 = RadiativeTransferOpticallyThinH2;
+#endif
+    params.radiation_min_mass = Real(8.0);
+    params.ot_radiation_mass = Real(5.0);
+    params.fuv_heating = 0;
+    params.lw_radiation = 0;
+    params.ir_radiation = 0;
+    params.rt_optically_thin_ir = 1;
+
+    const Coord p0[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+    const Real v0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Star s6;
+    s6.LoadFromPODFields(nullptr, PINT(4242), IndividualStar, NO_FEEDBACK, 0, 0, p0, v0, v0, v0,
+                         Real(6.0), Real(6.0), Real(0.0), Real(0.0), Real(0.0), Real(10.0),
+                         Real(0.014), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    s6.SetBirthMass(Real(6.0));
+
+    RadiativeTransfer = FALSE;
+    params.rt_optically_thin_ir = 0;
+    check(!s6.IsARadiationSource(Coord(1.0)),
+          "6 Msun star is not a radiation source when RadiativeTransfer=0 and OT flags are off");
+
+    params.rt_optically_thin_ir = 1;
+    params.fuv_heating = 1;
+    check(s6.IsARadiationSource(Coord(1.0)),
+          "6 Msun star is a radiation source when fuv_heating=1 lowers min_m to ot_radiation_mass");
+    params.fuv_heating = 0;
+
+#ifdef TRANSFER
+    RadiativeTransfer = TRUE;
+    RadiativeTransferOpticallyThinH2 = TRUE;
+    params.rt_optically_thin_ir = 1;
+    check(!s6.IsARadiationSource(Coord(1.0)),
+          "6 Msun star is inactive under RT when LW & IR are OT and sub-ionizing flags are off");
+
+    RadiativeTransferOpticallyThinH2 = FALSE;
+    check(s6.IsARadiationSource(Coord(1.0)),
+          "6 Msun star is a radiation source when ray-traced LW (OpticallyThinH2=0) is active");
+
+    RadiativeTransferOpticallyThinH2 = TRUE;
+    params.rt_optically_thin_ir = 0;
+    check(
+        s6.IsARadiationSource(Coord(1.0)),
+        "6 Msun star is a radiation source when ray-traced IR (rt_optically_thin_ir=0) is active");
+    RadiativeTransferOpticallyThinH2 = saved_ot_h2;
+#endif
+    RadiativeTransfer = saved_rt;
+    params = saved_p;
+  }
 }
 
 void test_sidecars_hdf5_io_and_lifecycle() {
