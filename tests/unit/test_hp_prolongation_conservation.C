@@ -161,6 +161,74 @@ void Test3DConservationAndPositivity() {
   }
   CheckNear(sum / 4.0, q0, 1.0e-14, "Positivity-clamped mean exact");
   CheckNear(min_c, floor_v, 1.0e-14, "Positivity-clamped min hits floor");
+
+  /* Steep 3D diagonal halo-edge gradient regression test with DensityFloor=1e-30:
+     summing three monotone 1D deltas must NOT plunge to vacuum/0.0 when every
+     parent cell in the 3x3x3 neighborhood is strictly >= 0.70. */
+  const int hdim[3] = {7, 7, 7};
+  const int hstart[3] = {2, 2, 2};
+  const int href[3] = {2, 2, 2};
+  const int hcdim[3] = {6, 6, 6};
+  std::vector<double> halo_p(static_cast<std::size_t>(7 * 7 * 7), 1.0);
+  for (int k = 0; k < 7; ++k) {
+    for (int j = 0; j < 7; ++j) {
+      for (int i = 0; i < 7; ++i) {
+        /* Exponential 3D diagonal ramp mimicking a collapsing halo edge (rho in [0.7, ~60]). */
+        const double val = 0.7 + 0.08 * std::exp(0.95 * (i + j + k - 6.0));
+        halo_p[static_cast<std::size_t>((k * 7 + j) * 7 + i)] = val;
+      }
+    }
+  }
+  for (int method : {FourthOrderPPM5, FifthOrderWENOZ}) {
+    std::vector<double> halo_c(static_cast<std::size_t>(6 * 6 * 6), 0.0);
+    prolong_field_hp(3, halo_p.data(), hdim, hstart, href, halo_c.data(), hcdim, method, true,
+                     1.0e-30);
+    double h_min = 1.0e30;
+    double h_max_cons_err = 0.0;
+    for (int ck = 0; ck < 3; ++ck) {
+      for (int cj = 0; cj < 3; ++cj) {
+        for (int ci = 0; ci < 3; ++ci) {
+          const int pi = hstart[0] + ci;
+          const int pj = hstart[1] + cj;
+          const int pk = hstart[2] + ck;
+          double p_nb_min = 1.0e30;
+          for (int dk = -1; dk <= 1; ++dk) {
+            for (int dj = -1; dj <= 1; ++dj) {
+              for (int di = -1; di <= 1; ++di) {
+                const double nb =
+                    halo_p[static_cast<std::size_t>(((pk + dk) * 7 + (pj + dj)) * 7 + (pi + di))];
+                if (nb < p_nb_min) {
+                  p_nb_min = nb;
+                }
+              }
+            }
+          }
+          double csum = 0.0;
+          for (int mz = 0; mz < 2; ++mz) {
+            for (int my = 0; my < 2; ++my) {
+              for (int mx = 0; mx < 2; ++mx) {
+                const double cv = halo_c[static_cast<std::size_t>(
+                    ((ck * 2 + mz) * 6 + (cj * 2 + my)) * 6 + (ci * 2 + mx))];
+                csum += cv;
+                if (cv < h_min) {
+                  h_min = cv;
+                }
+                CheckTrue(cv >= p_nb_min - 1.0e-12,
+                          "3D steep halo prolongation stays >= local 3x3x3 parent minimum");
+              }
+            }
+          }
+          const double pval = halo_p[static_cast<std::size_t>((pk * 7 + pj) * 7 + pi)];
+          const double cerr = std::fabs(csum / 8.0 - pval);
+          if (cerr > h_max_cons_err) {
+            h_max_cons_err = cerr;
+          }
+        }
+      }
+    }
+    CheckTrue(h_min >= 0.7 - 1.0e-12, "3D steep halo prolongation never creates vacuum/zero cells");
+    CheckNear(h_max_cons_err, 0.0, 1.0e-13, "3D steep halo prolongation conserves parent mean");
+  }
 }
 
 void TestGhostLemmaAndOrderMap() {

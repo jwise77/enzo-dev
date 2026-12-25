@@ -229,8 +229,30 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
               }
             }
           }
+          T lo_bound = floor_val;
+          if (apply_floor) {
+            T q_min_loc = q0;
+            const int dkr = (rank >= 3) ? 1 : 0;
+            const int djr = (rank >= 2) ? 1 : 0;
+            for (int dk = -dkr; dk <= dkr; ++dk) {
+              for (int dj = -djr; dj <= djr; ++dj) {
+                for (int di = -1; di <= 1; ++di) {
+                  const T nb = pat(pi + di, pj + dj, pk + dk);
+                  if (nb < q_min_loc) {
+                    q_min_loc = nb;
+                  }
+                }
+              }
+            }
+            /* Conservative Barth-Jespersen / Zhang-Shu lower bound:
+               prevent 3D sum of 1D slopes from plunging below the local 3^d
+               parent minimum on steep diagonal gradients (or below 0.5*q0 at
+               isolated local minima) while preserving exact subcell mean. */
+            const T local_lo = (q_min_loc < q0) ? q_min_loc : (T(0.5) * q0);
+            lo_bound = enzo::max(floor_val, local_lo);
+          }
           const T alpha =
-              apply_floor ? prolong_positivity_alpha(q0, sub_d, sub_count, floor_val) : T(1.0);
+              apply_floor ? prolong_positivity_alpha(q0, sub_d, sub_count, lo_bound) : T(1.0);
           for (int mz = 0; mz < rz; ++mz) {
             const int fk = ck * rz + mz;
             for (int my = 0; my < ry; ++my) {
@@ -241,8 +263,11 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
                   static_cast<std::size_t>(cd0);
               for (int mx = 0; mx < rx; ++mx) {
                 const int fi = ci * rx + mx;
-                child[row + static_cast<std::size_t>(fi)] =
-                    q0 + alpha * sub_d[(mz * ry + my) * rx + mx];
+                T val = q0 + alpha * sub_d[(mz * ry + my) * rx + mx];
+                if (apply_floor && val < floor_val) {
+                  val = floor_val;
+                }
+                child[row + static_cast<std::size_t>(fi)] = val;
               }
             }
           }

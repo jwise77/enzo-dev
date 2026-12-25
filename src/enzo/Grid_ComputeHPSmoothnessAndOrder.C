@@ -50,18 +50,6 @@ extern "C" {
 
 namespace {
 
-inline Real lohner_indicator(Real qm1, Real q0, Real qp1, Real q_floor) noexcept {
-  const Real num = enzo::abs(qp1 - Real(2.0) * q0 + qm1);
-  const Real den =
-      enzo::abs(qp1 - q0) + enzo::abs(q0 - qm1) +
-      Real(0.01) * (enzo::abs(qp1) + Real(2.0) * enzo::abs(q0) + enzo::abs(qm1) + q_floor);
-  if (!(den > Real(0.0))) {
-    return Real(0.0);
-  }
-  const Real val = num / den;
-  return (val > Real(1.0)) ? Real(1.0) : val;
-}
-
 inline Real plm_left_vanleer(Real qm1, Real q0, Real qp1) noexcept {
   const Real dl = q0 - qm1;
   const Real dr = qp1 - q0;
@@ -248,18 +236,19 @@ int grid::ComputeHPSmoothnessAndOrder() {
           const std::size_t cp1 = idx_off(1);
           const std::size_t cp2 = idx_off(2);
 
-          const Real l_rho = lohner_indicator(rho_arr[cm1], rho_arr[c], rho_arr[cp1], rho_floor);
+          const Real l_rho = enzo::hp::lohner_indicator_5pt(rho_arr[cm2], rho_arr[cm1], rho_arr[c],
+                                                            rho_arr[cp1], rho_arr[cp2], rho_floor);
           const Real pm2 = peff_at(cm2);
           const Real pm1 = peff_at(cm1);
           const Real p0 = peff_at(c);
           const Real pp1 = peff_at(cp1);
           const Real pp2 = peff_at(cp2);
-          const Real l_p = lohner_indicator(pm1, p0, pp1, p_floor);
+          const Real l_p = enzo::hp::lohner_indicator_5pt(pm2, pm1, p0, pp1, pp2, p_floor);
 
           const Real *va = (v_idx[axis] >= 0) ? BaryonField[v_idx[axis]] : nullptr;
           Real cw_shock = Real(0.0);
           if (va != nullptr) {
-            cw_shock = enzo::rk::hp::cw84_flattening_factor(pm2, pm1, pp1, pp2, va[cm1], va[cp1]);
+            cw_shock = enzo::hp::patch_shock_indicator(pm2, pm1, pp1, pp2, va[cm1], va[cp1]);
           }
           Real ion_jump = Real(0.0);
           if (hii_arr != nullptr) {
