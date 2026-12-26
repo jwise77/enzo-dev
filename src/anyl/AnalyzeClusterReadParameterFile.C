@@ -173,7 +173,8 @@ int AnalyzeClusterReadParameterFile(char *filename, int &NumberOfCenters, FLOAT 
     NumberOfCenters = 0;
     while (enzo::fscan_values(fptr, float_dummy) == 1) {
       NumberOfCenters++;
-      fgets(char_dummy, MAX_LINE_LENGTH, fptr);
+      if (fgets(char_dummy, MAX_LINE_LENGTH, fptr) == NULL)
+        break;
     }
     if (debug)
       enzo::print("NumberOfCenters = {}\n", NumberOfCenters);
@@ -185,8 +186,9 @@ int AnalyzeClusterReadParameterFile(char *filename, int &NumberOfCenters, FLOAT 
 
     j = 0;
     while (enzo::fscan_values(fptr, CenterList[0][j], CenterList[1][j], CenterList[2][j]) == 3) {
-      fgets(char_dummy, MAX_LINE_LENGTH, fptr);  // get rid of rest of line
       j++;
+      if (fgets(char_dummy, MAX_LINE_LENGTH, fptr) == NULL)  // get rid of rest of line
+        break;
     }
     if (j != NumberOfCenters) {
       enzo::print(stderr, "Counting error ({}/{}) in {}\n", j, NumberOfCenters, CenterListName);

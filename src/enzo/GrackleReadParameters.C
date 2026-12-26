@@ -157,7 +157,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
 
     enzo::read_param(line, "dust_chemistry", grackle_data->dust_chemistry);
     [&](auto *gd) {
-      if constexpr (requires { gd->max_iterations; }) {
+      if constexpr (enzo::grackle::has_max_iterations_v<std::remove_pointer_t<decltype(gd)>>) {
         enzo::read_param(line, "grackle_max_iterations", gd->max_iterations);
       }
     }(grackle_data);

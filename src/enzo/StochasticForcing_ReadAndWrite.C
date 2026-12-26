@@ -34,7 +34,10 @@ int StochasticForcing::ReadSpectrum(char *fname) {
 
     for (int dim = 0; dim < SpectralRank; dim++)
       for (int m = 0; m < NumNonZeroModes; m++) {
-        fgets(line, MAX_LINE_LENGTH, fptr);
+        if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+          fclose(fptr);
+          ENZO_VFAIL("ReadSpectrum: unexpected EOF in {}\n", fname);
+        }
         enzo::scan_values(line, SpectrumEven[dim][m], SpectrumOdd[dim][m]);
       }
 

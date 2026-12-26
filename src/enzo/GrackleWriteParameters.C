@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "GrackleSupport.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -53,7 +54,7 @@ int GrackleWriteParameters(FILE *fptr) {
   sec.write("use_isrf_field", grackle_data->use_isrf_field);
   sec.write("use_dust_density_field", grackle_data->use_dust_density_field);
   [&](auto *gd) {
-    if constexpr (requires { gd->max_iterations; }) {
+    if constexpr (enzo::grackle::has_max_iterations_v<std::remove_pointer_t<decltype(gd)> >) {
       sec.write("grackle_max_iterations", gd->max_iterations);
     }
   }(grackle_data);

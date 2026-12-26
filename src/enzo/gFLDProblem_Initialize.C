@@ -111,7 +111,9 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 #ifndef MPI_INT
   // in case MPI is not included
   int MPI_PROC_NULL = -3;
+#ifdef USE_HYPRE
   int MPI_COMM_WORLD = 0;
+#endif
 #endif
 
   // set rank of self-gravity problem to 3

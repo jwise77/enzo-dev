@@ -63,11 +63,17 @@ int mt_read(char *fname) {
 
   char line[MAX_LINE_LENGTH];
 
-  fgets(line, MAX_LINE_LENGTH, fptr);
+  if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+    fclose(fptr);
+    ENZO_VFAIL("mt_read: unexpected EOF in {}\n", fname);
+  }
   enzo::scan_values(line, mt_index);
 
   for (int i = 0; i < MT_LEN; i++) {
-    fgets(line, MAX_LINE_LENGTH, fptr);
+    if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+      fclose(fptr);
+      ENZO_VFAIL("mt_read: unexpected EOF in {}\n", fname);
+    }
     enzo::scan_values(line, mt_buffer[i]);
   }
 

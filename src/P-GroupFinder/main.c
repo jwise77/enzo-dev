@@ -1363,18 +1363,18 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *catal
     in = fopen(fofprop_fname, "r");
     assert(in != NULL);
 
-    fread(&Ngroups, sizeof(int), 1, in);
+    fof_read_exact(&Ngroups, sizeof(int), 1, in);
     CM = static_cast<float *>(malloc(sizeof(float) * 3 * Ngroups));
     Mass = static_cast<float *>(malloc(sizeof(float) * Ngroups));
-    fread(CM, sizeof(float), 3 * Ngroups, in);
-    fread(Mass, sizeof(float), Ngroups, in);
+    fof_read_exact(CM, sizeof(float), 3 * Ngroups, in);
+    fof_read_exact(Mass, sizeof(float), Ngroups, in);
     fclose(in);
 
     in = fopen(catalogue_fname, "r");
     assert(in != NULL);
-    fread(&Ngroups, sizeof(int), 1, in);
+    fof_read_exact(&Ngroups, sizeof(int), 1, in);
     Npart_g = static_cast<int *>(malloc(sizeof(int) * Ngroups));
-    fread(Npart_g, sizeof(int), Ngroups, in);
+    fof_read_exact(Npart_g, sizeof(int), Ngroups, in);
     fclose(in);
 
     out = fopen(cataloguetxt, "w");

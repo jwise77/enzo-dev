@@ -11,12 +11,23 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "EnzoFormat.h"
 #include "EnzoTypes.h"
 #include "ErrorExceptions.h"
 
 namespace enzo::grackle {
+
+template <typename T, typename = void>
+struct has_max_iterations : std::false_type {};
+
+template <typename T>
+struct has_max_iterations<T, std::void_t<decltype(std::declval<T &>().max_iterations)>>
+    : std::true_type {};
+
+template <typename T>
+inline constexpr bool has_max_iterations_v = has_max_iterations<T>::value;
 
 // Terminates execution on a Grackle header/library ABI mismatch, calling std::abort()
 // when CONFIG_THROW_ABORT is defined or throwing EnzoFatalException with file, line, and msg.

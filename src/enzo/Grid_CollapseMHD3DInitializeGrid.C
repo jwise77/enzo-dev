@@ -209,15 +209,22 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     }
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
-    fgets(line, MAX_LINE_LENGTH, fptr);
+    if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+      fclose(fptr);
+      ENZO_VFAIL("Grid_CollapseMHD3DInitializeGrid: unexpected EOF in {}\n", filename);
+    }
     for (int i = 0; i < kSitBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+        fclose(fptr);
         enzo::print("SIT data not enough\n");
         return FAIL;
       }
       enzo::scan_values(line, theta_sit[i], R_sit[i], phi_sit[i], dphi_sit[i]);
     }
-    fgets(line, MAX_LINE_LENGTH, fptr);
+    if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+      fclose(fptr);
+      ENZO_VFAIL("Grid_CollapseMHD3DInitializeGrid: unexpected EOF in {}\n", filename);
+    }
     enzo::scan_values(line, v_sit);
     fclose(fptr);
   }

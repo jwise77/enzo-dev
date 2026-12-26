@@ -246,7 +246,9 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   //   for non-periodic domain, unset neighbor info.
 #ifndef MPI_INT
   int MPI_PROC_NULL = -3;
+#ifdef USE_HYPRE
   int MPI_COMM_WORLD = 0;
+#endif
 #endif
   for (dim = 0; dim < rank; dim++) {
     if ((OnBdry[dim][0]) && (BdryType[dim][0] != 0))
