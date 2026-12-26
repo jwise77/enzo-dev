@@ -33,6 +33,12 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Initializes smoothly ramped 2D Kelvin-Helmholtz initial conditions (Robertson et al.
+// 2010) in code units across y = 0.25 and y = 0.75 with Gaussian transition width
+// KHRampWidth and sinusoidal v_y = KHPerturbationAmplitude * sin(4*pi*x). Recomputes
+// specific internal energy from KHInnerPressure / KHOuterPressure via P / ((Gamma-1)*rho)
+// (ignoring KH*InternalEnergy). Runs on the owning MPI rank (host CPU) on pre-allocated
+// fields.
 int grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity, Real KHInnerInternalEnergy,
                                Real KHOuterInternalEnergy, Real KHPerturbationAmplitude,
                                Real KHInnerVx, Real KHOuterVx, Real KHInnerPressure,

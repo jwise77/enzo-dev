@@ -1,6 +1,10 @@
 #include "error.def"
 #include "fortran.def"
 
+! Purpose: Stride-1, cache-friendly 2D in-place complex FFT wrapper called
+! by select_fft. Validates rank == 2 and n3 == 1, then transforms
+! `x(n1, n2)` via two OpenMP-parallelized 1D FFT passes separated by
+! `rotate2d` transposes using scratch array `y(n2, n1)`.
       subroutine wrapper2d(x, rank, n1, n2, n3, dir, method)
 
         use, intrinsic :: iso_fortran_env, only: error_unit
@@ -29,6 +33,7 @@
         n(2) = 1
         n(3) = 1
 
+! Pass 1: transform contiguous axis-1 pencils in parallel.
 !$omp parallel do &
 !$omp   private(j) &
 !$omp   shared(n2, x, n, dir) &
@@ -40,6 +45,7 @@
 
         allocate (y(n2, n1))
 
+! Transpose (n1,n2) -> (n2,n1) so axis-2 pencils are stride-1.
         call rotate2d(x, n1, n2, y)
 
         n(1) = n2
@@ -59,6 +65,7 @@
 
       end subroutine wrapper2d
 
+! Thin assumed-size adapter invoking 1D FFT callback `method(a, n(1), dir)`.
       subroutine fftwrap2d(a, n, dir, method)
 
         implicit none

@@ -31,6 +31,10 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initialize a 1D pressureless planar collapse test on the root grid.
+// Reads PressurelessCollapse* parameters from fptr (code units), populates the
+// slab density profile via TopGrid.GridData->PressurelessCollapseInitializeGrid,
+// registers hydro field labels, and writes parameters to Outfptr on rank 0.
 int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
   /* declarations */

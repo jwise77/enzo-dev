@@ -26,6 +26,10 @@
 int InitializeCosmologyTable();
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
+// Initialize cosmology defaults, parse Cosmology* parameters from fptr, build the a(t) lookup
+// table covering [InitialRedshift, FinalRedshift], and convert initial, stop, output, and
+// time-action redshifts into Enzo code-unit times (setting *InitTime if zero). Executed on all
+// MPI ranks; unrecognized-line warnings and missing-OmegaDM errors are gated on ROOT_PROCESSOR.
 int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
   int i, OutputNumber;
   FLOAT CurrentRedshift, logaInitial, logaFinal;

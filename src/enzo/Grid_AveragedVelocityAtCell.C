@@ -21,6 +21,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
+// Compute the density-weighted mean gas velocity (code velocity units) over a 7-cell
+// axial cross stencil around flat cell `index` to suppress runaway star particle kicks.
+// Centers staggered Zeus_Hydro face velocities and enforces host read-only residency
+// via RequireOnHost when GPU target offload is active.
 std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(int index, int DensNum, int Vel1Num) {
   if (enzo::target::gpu_active() && MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -41,6 +45,7 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(int index, int Dens
       (GridRank > 2) ? BaryonField[Vel1Num + 2] : nullptr,
   };
 
+  // Gather valid center and +/-1 axial neighbor indices within the allocated grid array.
   auto push_idx = [&](int idx) {
     if (idx >= 0 && idx < gsize) {
       indices[n_indices++] = idx;
@@ -52,6 +57,7 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(int index, int Dens
     push_idx(index + offset[dim]);
   }
 
+  // Accumulate mass-weighted velocity, centering staggered Zeus face velocities.
   if (HydroMethod == Zeus_Hydro) {
     for (dim = 0; dim < GridRank; dim++) {
       weight = 0;
@@ -82,6 +88,10 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(int index, int Dens
   return vel;
 }
 
+// Compute the density-weighted mean gas velocity (code velocity units) over a 5x5x5
+// cube (125 cells, offsets [-2, +2]^3) centered on flat 3D cell `index`, clamping
+// out-of-bounds indices and centering staggered Zeus_Hydro face velocities. Enforces
+// host read-only baryon residency via RequireOnHost when GPU offload is active.
 std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell3D(int index, int DensNum,
                                                                int Vel1Num) {
   if (enzo::target::gpu_active() && MyProcessorNumber == ProcessorNumber) {
@@ -98,6 +108,7 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell3D(int index, int De
   Real *rho = BaryonField[DensNum];
   Real *allv[] = {BaryonField[Vel1Num], BaryonField[Vel1Num + 1], BaryonField[Vel1Num + 2]};
 
+  // Collect flat indices of all valid cells in the 5x5x5 neighborhood around index.
   int count = 0;
   for (int x = kLeft; x <= kRight; x++) {
     for (int y = kLeft; y <= kRight; y++) {
@@ -110,6 +121,7 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell3D(int index, int De
     }
   }
 
+  // Compute density-weighted mean velocity, averaging staggered faces for Zeus_Hydro.
   for (int dim = 0; dim < GridRank; dim++) {
     Real weight = 0;
     Real accum = 0;

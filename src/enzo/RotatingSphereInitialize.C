@@ -31,6 +31,23 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the 3D rotating gas sphere in an NFW dark-matter potential (Meece 2014,
+// ApJ) across the root grid and optional initial AMR hierarchy.
+//
+// Configures a broken power-law core/envelope density profile (CoreRadius, CentralDensity,
+// CoreDensityExponent, OuterDensityExponent), NFW halo (NFWMass, NFWConcentration at
+// Redshift), angular momentum (SpinParameter, AngularMomentumExponent), optional
+// turbulence (UseTurbulence, TurbulenceRMS), and chemistry via TestProblemData.MultiSpecies,
+// then runs RefineHierarchyAtStart and registers uniform hydro field labels.
+//
+// Algorithm:
+//   Step 1: Verify 3D rank and set default sphere, NFW halo, and turbulence parameters.
+//   Step 2: Parse RotatingSphere* and TestProblem* chemistry parameters from fptr.
+//   Step 3: Initialize TopGrid to a uniform background and apply RotatingSphereInitializeGrid.
+//   Step 4: Optionally build initial AMR subgrids via RefineHierarchyAtStart.
+//   Step 5: Register uniform hydro field labels.
+//
+// Collective across all MPI ranks; unrecognized parameter warnings print on ROOT_PROCESSOR.
 int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData) {
   if (debug) {
@@ -38,7 +55,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     fflush(stdout);
   }
 
-  // Make sure that we are working in 3D
+  // Step 1: Verify 3D rank and set default sphere, NFW halo, and turbulence parameters.
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("Cannot do RotatingSphere in {} dimension(s)\n", MetaData.TopGridRank)
   }
@@ -85,7 +102,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   RotatingSphereSubgridRight[0] = RotatingSphereSubgridRight[1] = RotatingSphereSubgridRight[2] =
       0.0;  // end of subgrid(s)
 
-  // Read problem specific parameters.
+  // Step 2: Parse RotatingSphere* and TestProblem* chemistry parameters from fptr.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
 
@@ -118,7 +135,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   TestProblemData.MultiSpecies =
       MultiSpecies;  // set this from global data (kind of a hack, but necessary)
 
-  // Initialize a uniform grid
+  // Step 3: Initialize TopGrid to a uniform background and apply RotatingSphereInitializeGrid.
   Real uniform_velocity[3] = {0.0, 0.0, 0.0};
   Real uniform_density = 1.0;
   Real uniform_total_energy = 1.0;
@@ -248,7 +265,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ENZO_FAIL("Error in RotatingSphereInitializeGrid.");
   }
 
-  // If desired, refine the grid during initialization
+  // Step 4: Optionally build initial AMR subgrids via RefineHierarchyAtStart.
   int RotatingSphereRefineAtStart = 1;
 
   if (RotatingSphereRefineAtStart) {
@@ -266,7 +283,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }  // end: if (RotatingSphereRefineAtStart)
 
-  /* set up field names and units */
+  // Step 5: Register uniform hydro field labels.
 
   enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 

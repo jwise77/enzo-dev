@@ -23,8 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-/* function prototypes */
-
+// Resolves standard hydro baryon-slot indices (Density, TotalEnergy, InternalEnergy
+// when DualEnergyFormalism is active, and Velocity1..3 up to MaxVelocityIndex) in
+// FieldType, failing via ENZO_FAIL if a required field is absent (TotalEnergy is
+// optional when HydroMethod == MHD_Li and EOSType == 3).
 int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
                                      int &Vel3Num, int &TENum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -72,6 +74,8 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int
   return SUCCESS;
 }
 
+// Resolves magnetic field baryon-slot indices (Bfield1..3) into B1Num..B3Num
+// when HydroMethod is an MHD solver (0 otherwise), failing on missing fields.
 int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num) {
   B1Num = B2Num = B3Num = 0;
 
@@ -96,6 +100,8 @@ int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num) {
   return SUCCESS;
 }
 
+// Resolves Bfield1..3 and, for HydroMethod == MHD_RK, the divergence-cleaning
+// scalar potential PhiField into PhiNum (0 otherwise).
 int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num, int &PhiNum) {
   PhiNum = 0;
   this->IdentifyMHDQuantities(B1Num, B2Num, B3Num);
@@ -113,6 +119,8 @@ int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num, int &PhiNum)
   return SUCCESS;
 }
 
+// Resolves core hydro field indices plus CRDensity into CRNum when CRModel
+// is enabled (0 otherwise), failing if CRDensity is missing.
 int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
                                      int &Vel3Num, int &TENum, int &CRNum) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
@@ -141,6 +149,8 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int
   return this->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum);
 }
 
+// Resolves hydro, MHD (B1..B3, Phi), and cosmic-ray (CRDensity when CRModel
+// is active) field indices from FieldType.
 int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
                                      int &Vel3Num, int &TENum, int &B1Num, int &B2Num, int &B3Num,
                                      int &PhiNum, int &CRNum) {
@@ -155,6 +165,8 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int
   return SUCCESS;
 }
 
+// Resolves turbulence driving acceleration field indices (DrivingField1..3)
+// in FieldType into Drive1Num..Drive3Num, failing via ENZO_FAIL if missing.
 int grid::IdentifyDrivingFields(int &Drive1Num, int &Drive2Num, int &Drive3Num) {
   Drive1Num = Drive2Num = Drive3Num = 0;
 
@@ -173,6 +185,10 @@ int grid::IdentifyDrivingFields(int &Drive1Num, int &Drive2Num, int &Drive3Num) 
   return SUCCESS;
 }
 
+// Resolves baryon-slot indices for GravPotential (PotenNum) and
+// AccelerationField1..3 (Acce1Num..Acce3Num) in FieldType, failing if missing.
+// Ensures host residency (RequireOnHost kPotential | kAccel, kReadOnly) on the
+// owning MPI rank before callers index PotentialField or AccelerationField.
 int grid::IdentifyPotentialField(int &PotenNum, int &Acce1Num, int &Acce2Num, int &Acce3Num) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kPotential | enzo::target::kAccel,
@@ -199,6 +215,8 @@ int grid::IdentifyPotentialField(int &PotenNum, int &Acce1Num, int &Acce2Num, in
   return SUCCESS;
 }
 
+// Resolves GravPotential index into PotenNum and ensures host residency of
+// kPotential (kReadOnly) on the owning MPI rank.
 int grid::IdentifyPotentialField(int &PotenNum) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);

@@ -41,6 +41,7 @@ int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, int &Gri
 void ExposeGridHierarchy(int NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 
+// Map Enzo/HDF5 in-memory `hid_t` primitive type IDs to libyt `yt_dtype` enums.
 static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
   if (hdf5type == enzo::hdf5_mem_type<int>()) {
     return enzo::libyt_type<int>();
@@ -59,6 +60,25 @@ static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
 
 #endif
 
+// Purpose: Expose Enzo's current AMR hierarchy, simulation metadata, baryon
+// fields, and DarkMatter/active-particle arrays to the `libyt` in-situ Python
+// analysis library at fixed timesteps (`USE_LIBYT`).
+//
+// Schema & Units: Exports domain bounds (`Coord`), code-to-CGS conversions
+// (`length_unit`, `mass_unit`, `time_unit`, `velocity_unit`, `magnetic_unit`),
+// cosmological parameters, baryon field metadata (`DataLabel` plus derived
+// `Temperature` and `Cooling_Time`), and 1-indexed grid hierarchy entries.
+//
+// Steps:
+//   1. Count global/local grids and fetch current time, timestep, and CGS units.
+//   2. Populate `yt_param_yt` metadata, cosmology, units, and particle schemas.
+//   3. Register DarkMatter and active-particle attribute descriptors.
+//   4. Register baryon fields, derived fields, and code-specific parameters.
+//   5. Expose AMR grid hierarchy (`ExposeHierarchyToLibyt`) and `yt_commit()`.
+//   6. Run optional interactive/Jupyter modes, free libyt buffers, and barrier.
+//
+// MPI & Lifetime Invariants: Collective across all MPI ranks (`CommunicationBarrier`
+// at exit); attribute name strings must remain alive until `yt_free()`.
 int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                     int from_topgrid) {
 #ifndef USE_LIBYT
@@ -89,10 +109,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
   num_grids = num_local_grids = 0;
   start_index = 1;
 
+  // Step 1: Count global and local grids across all levels and query time/CGS units.
   LevelHierarchyEntry *Temp2 = LevelArray[0];
-  /* Count the grids */
-  /* I think there is a better idiom for this somewhere
-       but I couldn't find it, and I think this works     */
   for (int lc = 0; LevelArray[lc] != NULL; lc++) {
     Temp2 = LevelArray[lc];
     while (Temp2 != NULL) {
@@ -121,7 +139,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, CurrentTime);
 
-  /* ExportParameterFile(MetaData, CurrentTime, OldTime, dtFixed); */
+  // Step 2: Populate `yt_param_yt` domain, cosmology, CGS units, and particle schemas.
   params->frontend = "enzo";
   params->fig_basename = libyt_fig_basename;
   params->domain_left_edge[0] = (double)DomainLeftEdge[0];
@@ -224,6 +242,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
 
   delete[] par_type_list;
 
+  // Step 3: Register DarkMatter particle attributes (`particle_list[0]`) and
+  // map active-particle HDF5 attribute types to libyt types.
   yt_particle *particle_list;
   yt_get_ParticlesPtr(&particle_list);
 
@@ -245,6 +265,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
                              "typeia_fraction"
 #endif
   };
+  // Units follow libyt conventions; positions use `Coord`, velocities/mass use `Real`.
   const char *attr_unit[] = {
       "code_length",
       "code_length",
@@ -270,6 +291,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
       ""
 #endif
   };
+  // Synthesize generic names if `NumberOfParticleAttributes` exceeds `known_attr_count`.
   const int known_attr_count = static_cast<int>(sizeof(attr_name) / sizeof(attr_name[0]));
   std::vector<std::string> extra_attr_names;
   if (particle_list[0].num_attr > known_attr_count) {
@@ -312,15 +334,10 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
     particle_list[1 + i].coor_z = "particle_position_z";
   }
 
-  /* Set code-specific parameter */
+  // Step 4: Bind code-specific parameters and register `DataLabel` baryon
+  // fields plus derived `Temperature` and `Cooling_Time` fields for libyt.
   char tempname[256];
 #include "InitializeLibytInterface_finderfunctions.inc"
-
-  /* Here, we have a delicate operation to conduct.  We are setting up the fields
-     * supplied to libyt.  The issue we need to be wary of is that we are setting them
-     * up in the order they are in DataLabel, which *may* not be the same as in
-     * the grids.  (We can't know for sure!)
-     * */
 
   yt_field *field_list;
   yt_get_FieldsPtr(&field_list);
@@ -404,20 +421,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
      *
      * */
 
-  /* As I'm writing this in 2023, I cannot recall specifically why we need to
-     * find the last entry in the linked list.  But, it shows up a number of
-     * places, including in CallPython.C and OutputFromEvolveLevel.C.  I
-     * suspect it's because the grids are added in the reverse order to the
-     * LevelArray.
-     *
-     * I have left the original 'ugh:' so that it can be found by anyone
-     * grepping for that.  I don't actually feel 'ugh' about it.  In fact,
-     * in revisiting Enzo, I have found a number of places where in yt we
-     * took 'the easy way' and the Enzo way is so much more elegant, even if
-     * the impedance mismatch means I have to jump through a few more hoops.
-     *
-     * */
-
+  // Step 5: Expose the AMR grid hierarchy starting from the tail of level 0
+  // (1-indexed global/local grid IDs) and commit metadata to libyt.
   yt_grid *GridInfoArray;
   yt_get_GridsPtr(&GridInfoArray);
 
@@ -433,7 +438,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, in
     return FAIL;
   }
 
-  /* Commit all settings to libyt. */
+  // Step 6: Commit hierarchy/fields to libyt, run optional interactive/Jupyter
+  // hooks, release `libyt_generated_data`, and synchronize MPI ranks.
   if (yt_commit() != YT_SUCCESS) {
     enzo::print(stderr, "Error in libyt API yt_commit\n");
     return FAIL;

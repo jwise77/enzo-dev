@@ -38,6 +38,25 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Purpose: Initialize the uniform-density radiation-hydrodynamics HII-region
+//   ionization test problem when TRANSFER is enabled.
+//
+// Physics & Discretization: Reads ambient gas density (g/cm^3), velocity
+//   (cm/s), temperature (K) or specific internal energy (erg/g), radiation
+//   energy density (erg/cm^3), and H/He ionization fractions from
+//   RadHydroParameterFname. When IEnergy is unspecified (-1), derives mu from
+//   the {0, 1, 3}-species mixture with T >= MIN_TEMP and computes CGS specific
+//   internal energy via kboltz * T / (mu * mh * (Gamma - 1)).
+//
+// Algorithm:
+//   Step 1: Broadcast and parse RadHydroParameterFname across all MPI ranks.
+//   Step 2: Check Mu consistency, initialize CoolData, and convert T to
+//           specific internal energy when RadHydroIEnergy == -1.0.
+//   Step 3: Initialize baryon/radiation fields on level-0 grids and register
+//           the global FLD field schema.
+//
+// Residency & Invariants: Collective across MPI ranks via rank-0 text
+//   broadcast; grid setup respects ParallelRootGridIO locality via local.
 int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData, int local) {
 #ifdef TRANSFER
@@ -71,7 +90,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   Real RadHydroInitialFractionHeIII = 0.0;
   int RadHydroChemistry = 1;
 
-  // overwrite input from RadHydroParamFile file, if it exists
+  // Step 1: Parse RadHydroParameterFname on rank 0 and broadcast to all ranks.
   if (MetaData.RadHydroParameterFname != NULL) {
     std::string param_text;
     if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
@@ -97,7 +116,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     }
   }
 
-  /* error checking */
+  // Step 2: Validate Mu, initialize CoolData, and convert T to CGS internal energy.
   if (Mu != Real(DEFAULT_MU)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
@@ -151,7 +170,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     }
   }
 
-  // set up the grid(s) on this level
+  // Step 3: Populate level-0 grid fields and register the global FLD schema.
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->RHIonizationTestInitializeGrid(

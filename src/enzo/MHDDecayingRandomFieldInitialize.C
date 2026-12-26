@@ -33,6 +33,29 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose:
+ *   Initializes a decaying random magnetic field spectrum (MHDDecayingRandomField) across
+ *   level-0 grids and optional startup AMR levels prior to time evolution.
+ *
+ * Physics & Units:
+ *   Reads medium density, sound speed cs (overridden by IsothermalSoundSpeed when
+ *   EOSType == 3), target RMS Alfven speed (converted to Alfvenic Mach number v_A,rms / cs),
+ *   mean field Bnaught, and spectral parameters (Skmin, Skmax, Sindex). When
+ *   UsePhysicalUnit is set, converts CGS inputs to code units using Gaussian B-field
+ *   scaling bfieldu = sqrt(4*pi * presu), then globally normalizes B fluctuations from
+ *   the volume-weighted RMS Alfven velocity.
+ *
+ * Algorithm Steps:
+ *   Step 1: Parse parameters from fptr, enforce isothermal cs, and convert to code units.
+ *   Step 2: Populate level-0 grids with the unnormalized random magnetic field spectrum.
+ *   Step 3: Reduce volume-weighted Alfven variance over MPI and rescale level-0 B fields.
+ *   Step 4: Set refinement mass threshold, refine at start if requested, register schema.
+ *
+ * MPI & Invariants:
+ *   Collective across all MPI ranks. Sums v_rms and Volume via CommunicationAllReduceValues
+ *   with MPI_SUM for rank-consistent normalization; skips field setup if !SetBaryonFields.
+ */
 int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                      TopGridData &MetaData, int SetBaryonFields) {
   char line[MAX_LINE_LENGTH];
@@ -44,7 +67,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &
   Real rho_medium = 1.0, cs = 1.0, mach = 1.0, Bnaught = 0.0;
   Real Skmin = 1.0, Skmax = 4., Sindex = 11. / 3.;  // Spectrum defaults
 
-  /* read input from file */
+  // Step 1: Parse spectrum/medium parameters from fptr and convert to code units.
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     /* read parameters */
@@ -92,6 +115,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("rho_medium={:g}, cs={:g}, Bnaught={:g}\n", rho_medium, cs, Bnaught);
 
+  // Step 2: Populate level-0 grids with the unnormalized random magnetic field spectrum.
   HierarchyEntry *CurrentGrid;
 
   CurrentGrid = &TopGrid;
@@ -107,7 +131,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &
   }
 
   if (SetBaryonFields) {
-    // Compute Normalization
+    // Step 3: Reduce volume-weighted Alfven variance across MPI and rescale level-0 B.
     double v_rms = 0;
     double Volume = 0;
     Real fac = 1;
@@ -143,8 +167,8 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &
       CurrentGrid = CurrentGrid->NextGridThisLevel;
     }
 
-    /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set). */
+    // Step 4: Set refinement mass threshold, optionally refine at start, and register schema.
+    // Converts minimum initial overdensity to mass unless MinimumMass was explicitly set.
 
     enzo::init::SetDefaultMinMassForRefinement(MetaData);
 

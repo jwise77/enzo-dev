@@ -30,6 +30,18 @@
 #include "EnzoTableBroadcast.h"
 #include "SedovBlastGlobalData.h"
 
+/*
+ * Initializes the 3D Sedov-Taylor blast wave grid from a precomputed 1D
+ * spherical analytical profile file (SedovBlastFileName).
+ *
+ * Rank 0 reads the radial profile table and broadcasts it to all MPI ranks
+ * before checking grid ownership; tabulated pressure and velocity are scaled
+ * (2.0259759e-16 and 1.4233680e-8) to simulation code units, converted to
+ * specific internal energy via Gamma - 1, and projected radially around the
+ * origin (or active grid center if SedovBlastFullBox is set).
+ * Residency: Collective MPI_Bcast requires all ranks to enter; host-only
+ * field assignment after ownership check; requires GridRank == 3.
+ */
 int grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
   if (GridRank != 3)
     ENZO_FAIL("GridRank != 3!\n");

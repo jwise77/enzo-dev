@@ -19,6 +19,13 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Initializes an idealized AGN accretion-disk test problem on TopGrid
+ * and optional AMR subgrids, optionally converting physical density (g/cm^3) and
+ * temperature (K) inputs to code units via GetUnits() at reference time t = 1.
+ * Sets up Hydro-RK + MHD + species + RT + gravitational-potential field schema.
+ * Residency: CPU-only initialization executed across all MPI ranks.
+ */
 int AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 

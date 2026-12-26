@@ -29,6 +29,41 @@
 
 namespace enzo {
 
+/*
+ * ReadInitsHdf5Field
+ *
+ * Purpose:
+ *   Read a 1D, 2D, or 3D HDF5 field component (`Part` of `Npart`) generated
+ *   by `inits` or cosmology IC tools into a ghost-padded destination buffer,
+ *   or return the raw packed active slab when `buffer == NULL`.
+ *
+ * HDF5 Layout & Axis Ordering:
+ *   Datasets carry `Component_Rank`, `Component_Size`, `Rank`, and
+ *   `Dimensions` attributes. The on-disk dataspace has rank `Rank + 1` with
+ *   component index on axis 0 and spatial extents reversed relative to C
+ *   column order: `Slab_Dims[1..Rank] = field_dims_attr[Rank - 1 .. 0]`.
+ *   Parallel sub-region reads reverse `BufferOffset` and active counts via
+ *   `Rank - dim` to match `Slab_Dims`, while the serial branch reads the
+ *   full dataset with unreversed `TempIntArray[dim - 1]` counts. Active
+ *   values are scattered as `OutT` into `buffer` indexed with `Dim[0]`
+ *   fastest (`k * Dim[0] * Dim[1] + j * Dim[0] + i`).
+ *
+ * Algorithm Steps:
+ *   Step 1: Open per-rank diagnostic log (`RHlog.<pid>`) when `IO_LOG` is on.
+ *   Step 2: Open the HDF5 file read-only and open the dataset of the same name.
+ *   Step 3: Read dataset attributes and build the extended `(Rank + 1)` shape.
+ *   Step 4: Validate rank (1-3), `Component_Rank`, and serial dimensions.
+ *   Step 5: Allocate the contiguous packed read buffer `*tempbuffer`.
+ *   Step 6: Select dataspaces and read the component slab (parallel or serial).
+ *   Step 7: Close HDF5 dataset/file handles; return `*tempbuffer` if `buffer == NULL`.
+ *   Step 8: Zero `buffer`, scatter and cast the active slab, free `*tempbuffer`.
+ *
+ * Residency, Ownership & Errors:
+ *   Host-only cold startup I/O; each rank opens the file independently.
+ *   When `buffer == NULL`, ownership of `new FileBufT[size]` in `*tempbuffer`
+ *   transfers to the caller. Otherwise `*tempbuffer` is deleted and set to
+ *   `NULL`. HDF5 or metadata errors abort via `ENZO_FAIL` / `ENZO_VFAIL`.
+ */
 template <typename OutT, typename FileBufT>
 int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int Dim[],
                        int StartIndex[], int EndIndex[], int BufferOffset[], OutT *buffer,
@@ -69,7 +104,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
   int io_log = 0;
 #endif
 
-  /* If requested, open IO log for each processor. */
+  /* Step 1: Open per-rank IO log (RHlog.<pid>) when IO_LOG is enabled. */
 
   if (io_log) {
     char pid[MAX_TASK_TAG_SIZE];
@@ -96,7 +131,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
     ENZO_FAIL("Undefined Name!\n");
   }
 
-  /* Open the HDF5 file and dataset with the same name. */
+  /* Step 2: Open the HDF5 file read-only and dataset with the same name. */
 
   if (io_log)
     enzo::print(log_fptr, "H5Fopen with Name = {}\n", name);
@@ -118,7 +153,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
     ENZO_FAIL("IO Problem");
   }
 
-  /* Read required dataset attributes. */
+  /* Step 3: Read required attributes and build extended (Rank + 1) shape. */
 
   ReadAttribute(dset_id, &component_rank_attr, "Component_Rank", log_fptr, io_log);
   if (io_log)
@@ -160,7 +195,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       enzo::print(log_fptr, "    {}:  {}\n", dim, (int)Slab_Dims[dim]);
   }
 
-  /* Error checks. */
+  /* Step 4: Validate rank, Component_Rank, and serial dataset dimensions. */
 
   if (Rank < 1 || Rank > 3) {
     ENZO_VFAIL("Rank {} not supported.\n", Rank)
@@ -186,7 +221,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
     }
   }
 
-  /* Compute active transfer size and allocate temporary read buffer. */
+  /* Step 5: Compute active transfer size and allocate packed *tempbuffer. */
 
   int size = 1;
   for (dim = 0; dim < Rank; dim++)
@@ -197,6 +232,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
 
   (*tempbuffer) = new FileBufT[size];
 
+  /* Step 6: Read component slab via parallel sub-box or full serial I/O. */
   if (ParallelRootGridIO == TRUE) {
     if (io_log)
       enzo::print(log_fptr, "{} ParallelRootGridIO\n", log_prefix);
@@ -225,6 +261,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       enzo::print(log_fptr, "Xfer_size {}\n", (int)xfer_size);
     }
 
+    // Build a 1D memory dataspace and matching reversed-axis file hyperslab.
     mem_stride = 1;
     mem_count = xfer_size;
     mem_offset = 0;
@@ -260,6 +297,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       ENZO_FAIL("IO Problem");
     }
 
+    // Read the sub-box into *tempbuffer, close dataspaces, record slab dims.
     h5_status =
         H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)(*tempbuffer));
     if (io_log)
@@ -286,7 +324,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       TempIntArray[dim] = EndIndex[dim] - StartIndex[dim] + 1;
 
   } else {
-    /* Serial input: read the entire component slab. */
+    // Serial input reads the full component slab starting at spatial offset 0.
     if (io_log)
       enzo::print(log_fptr, "{} Serial I/O\n", log_prefix);
 
@@ -309,6 +347,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       ENZO_FAIL("IO Problem");
     }
 
+    // File hyperslab uses Part on axis 0 and unreversed TempIntArray[dim - 1].
     file_stride[0] = 1;
     file_count[0] = 1;
     file_offset[0] = Part;
@@ -334,6 +373,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
       ENZO_FAIL("IO Problem");
     }
 
+    // Read the full component slab and release memory and file dataspaces.
     h5_status =
         H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)(*tempbuffer));
     if (io_log)
@@ -357,6 +397,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
     }
   }
 
+  /* Step 7: Close HDF5 dataset and file handles. */
   h5_status = H5Dclose(dset_id);
   if (io_log)
     enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
@@ -374,7 +415,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
   if (io_log)
     enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (int)xfer_size);
 
-  /* If buffer is NULL, return packed active data in *tempbuffer for the caller to free. */
+  /* Return packed active data in *tempbuffer for caller cleanup if buffer is NULL. */
 
   if (buffer == NULL) {
     if (io_log) {
@@ -384,7 +425,7 @@ int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int D
     return SUCCESS;
   }
 
-  /* Clear buffer (including ghost zones) and scatter active region. */
+  /* Step 8: Zero buffer (including ghosts), scatter active slab, free scratch. */
 
   if (io_log)
     enzo::print(log_fptr, "Non-NULL buffer, copy *tempbuffer to buffer\n");
@@ -447,6 +488,15 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[], int EndInd
                                               BufferOffset, buffer, tempbuffer, Part, Npart);
 }
 
+/*
+ * ReadAttribute
+ *
+ * Read an integer scalar or fixed-length integer array attribute (`AttributeName`)
+ * from open HDF5 dataset `dset_id` into caller-allocated `Attribute` (sized to
+ * match the attribute on disk). Logs HDF5 handle status to `log_fptr` when
+ * `io_log` is nonzero and aborts via `ENZO_FAIL` on any open/read/close error.
+ * Host-only cold startup I/O.
+ */
 void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr,
                    int io_log) {
   hid_t attr_id;

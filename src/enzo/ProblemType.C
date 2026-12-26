@@ -61,6 +61,8 @@ EnzoProblemType::EnzoProblemType() {
   this->DataLabelCount = 0;
 }
 
+// Copies FieldName into a heap-allocated C string stored at
+// DataLabel[DataLabelCount] and returns its assigned field index.
 int EnzoProblemType::AddDataLabel(const char *FieldName) {
   /* We allocate a new copy of FieldName */
   /* Include NUL-terminator */
@@ -73,6 +75,9 @@ int EnzoProblemType::AddDataLabel(const char *FieldName) {
   return DataLabelCount++;
 }
 
+// Allocates and initializes a uniform grid inheriting properties from
+// ParentGrid with the given geometry, particle count, and hydro/MHD state.
+// Caller owns the returned grid pointer.
 grid *EnzoProblemType::CreateNewUniformGrid(grid *ParentGrid, int Rank, int Dimensions[],
                                             FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
                                             Real UniformDensity, Real UniformTotalEnergy,
@@ -93,6 +98,8 @@ int EnzoProblemType::InitializeUniformGrid(grid *tg, Real UniformDensity, Real U
                                    UniformVelocity, UniformBField);
 }
 
+// Projects initialized subgrid solutions upward from MaximumRefinementLevel - 1
+// to TopGrid, or initializes TopGrid directly when MaximumRefinementLevel == 0.
 void EnzoProblemType::FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &TopGrid,
                                     TopGridData &MetaData) {
   /* set up subgrids from level 1 to max refinement level -1 */

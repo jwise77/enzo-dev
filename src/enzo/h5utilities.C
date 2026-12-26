@@ -31,6 +31,8 @@
 
 #include "h5utilities.h"
 
+// Inspect HDF5 return status arg (< 0 indicates error). Prints an error naming
+// name to stderr, asserts !callAssert, and returns 1 on failure or 0 on success.
 int checkErr(int arg, const char *name, const bool callAssert) {
   if (arg < 0) {
     enzo::print(stderr, "Error accessing {}. \n", name);
@@ -40,6 +42,9 @@ int checkErr(int arg, const char *name, const bool callAssert) {
   return 0;
 }
 
+// Open HDF5 file at filename in read-only mode (H5F_ACC_RDONLY) using standard
+// H5Fopen (legacy Amira hx5set_driver path is disabled via DOIT). Returns file
+// handle hid_t (>= 0) on success or negative on failure.
 hid_t openH5File(const char *filename) {
   hid_t fileId = -1;
 
@@ -84,6 +89,8 @@ hid_t openH5File(const char *filename) {
   return fileId;
 }
 
+// Open, read into result using HDF5 memory type type_id, and close attribute
+// attrName on loc_id. Returns bitwise OR of checkErr failure flags.
 int readAttribute(const hid_t loc_id, const hid_t type_id, const char *attrName, void *result,
                   const bool callAssert) {
   hid_t attr;
@@ -98,6 +105,8 @@ int readAttribute(const hid_t loc_id, const hid_t type_id, const char *attrName,
   return err;
 }
 
+// Create scalar dataspace and write scalar attribute attrName of type type_id
+// from buffer onto loc_id. Returns bitwise OR of checkErr failure flags.
 int writeScalarAttribute(hid_t loc_id, hid_t type_id, const char *attrName, const void *buffer) {
   hid_t attrs, attr;
 
@@ -112,6 +121,8 @@ int writeScalarAttribute(hid_t loc_id, hid_t type_id, const char *attrName, cons
   return (err);
 }
 
+// Create 1D dataspace of extent dims and write array attribute attrName of
+// type type_id from buffer onto loc_id. Returns bitwise OR of checkErr flags.
 int writeArrayAttribute(hid_t loc_id, hid_t type_id, const hsize_t dims, const char *attrName,
                         const void *buffer) {
   hid_t dataspace_id, attribute_id;
@@ -127,6 +138,8 @@ int writeArrayAttribute(hid_t loc_id, hid_t type_id, const hsize_t dims, const c
   return err;
 }
 
+// Create ndims-dimensional dataset attrName with extents dims on loc_id, write
+// buffer of type type_id, and close handles. Returns bitwise OR of checkErr flags.
 int writeArrayDataset(hid_t loc_id, hid_t type_id, int ndims, hsize_t *dims, const char *attrName,
                       const void *buffer) {
   hid_t dataspace_id, dataset_id;
@@ -142,6 +155,8 @@ int writeArrayDataset(hid_t loc_id, hid_t type_id, int ndims, hsize_t *dims, con
   return err;
 }
 
+// Write fixed-length C-string attribute name onto loc_id using a scalar
+// dataspace and H5T_C_S1 datatype (clamping empty string size to 1 for HDF5).
 int writeStringAttribute(hid_t loc_id, const char *name, const char *data) {
   int err = 0;
 
@@ -164,6 +179,8 @@ int writeStringAttribute(hid_t loc_id, const char *name, const char *data) {
 }
 
 #if 1
+// Map an open HDF5 datatype h5type (class, bit width, signedness) to the
+// corresponding nativeTypeId enum value; asserts on unsupported HDF5 types.
 nativeTypeId h5Type2NativeType(const hid_t h5type) {
   assert(h5type > 0);
 
@@ -180,6 +197,8 @@ nativeTypeId h5Type2NativeType(const hid_t h5type) {
       assert(0);
     }
 
+    // Map signed 16/32-bit and unsigned 8/16-bit integer HDF5 types (preserving
+    // the legacy NDTI_uint8 enumerator spelling).
   } else if (h5class == H5T_INTEGER) {
     if (h5sign == H5T_SGN_2) {
       if (h5prec == 16) {

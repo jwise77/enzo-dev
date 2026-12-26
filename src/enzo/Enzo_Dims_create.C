@@ -11,6 +11,10 @@
 extern "C" std::int32_t XXMPI_Dims_create(std::int32_t nnodes, std::int32_t ndims,
                                           std::int32_t dims[]);
 
+// Partitions nnodes MPI ranks into an ndims-dimensional Cartesian processor
+// grid dims[0..ndims-1]. Uses an exact cubic factorization (nn^3 == nnodes)
+// when ndims == 3, otherwise delegates to XXMPI_Dims_create; returns SUCCESS
+// or FAIL on MPI layout error.
 int Enzo_Dims_create(int nnodes, int ndims, int *dims) {
   int nn, mm, i;
   double xn, yn, eps, one_third;

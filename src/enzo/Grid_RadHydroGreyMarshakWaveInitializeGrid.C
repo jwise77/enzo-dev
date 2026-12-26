@@ -27,15 +27,29 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-// function prototypes
-
+// Initializes the grey radiative-transfer Marshak wave test with static gas
+// and an incident radiation energy boundary condition along GreyMarshDir.
+//
+// Physics & Units: Converts uniform CGS gas density, specific internal energy,
+// and background radiation energy density into code units via GetUnits, then
+// sets left-edge ghost cells along GreyMarshDir to EgConstant / EUnits when
+// the grid abuts DomainLeftEdge[GreyMarshDir].
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
+//   Step 3: Initialize uniform static fluid and radiation background fields.
+//   Step 4: Set incident radiation energy in left-domain boundary ghost cells.
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IEConstant,
                                                 Real EgConstant, int GreyMarshDir, int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroGreyMarshakWaveInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -63,7 +77,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECon
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -87,8 +101,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECon
   if (NewData == TRUE) {
     this->AllocateGrids();
 
-    // set fluid density, total energy, [internal energy,] velocities,
-    // radiation energy, electron density, chemical species
+    // Step 3: Initialize uniform static fluid and radiation background fields.
 
     int i, j, k;
 
@@ -112,6 +125,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECon
       for (i = 0; i < size; i++)
         BaryonField[IENum][i] = IEConstant / eUnits;
 
+    // Log CGS and code-scaled initial fluid and radiation states.
     if (debug) {
       enzo::print("RadHydroStreamTestInitializeGrid:\n");
       enzo::print("       GreyMarshDir = {}\n", GreyMarshDir);
@@ -131,6 +145,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECon
       enzo::print("         Eg = {:g}\n", EgConstant / EUnits);
     }
 
+    // Step 4: Set incident radiation energy in left-edge ghost cells along GreyMarshDir.
     if (GreyMarshDir == 0) {
       if (GridLeftEdge[0] == DomainLeftEdge[0])
         for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)

@@ -2,6 +2,58 @@
 c=======================================================================
 c/////////////////////////  SUBROUTINE INTRMP  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  COMPUTES INTERFACE FLUXES IN SWEEP-DIRECTION FOR REMAP
+c
+c  written by: Jim Stone (January, 1991)
+c  modified1:  Greg Bryan (November, 1994); switched to slicewise
+c
+c  PURPOSE:
+c    Interpolates fundamental hydrodynamic variables on the Lagrangian
+c    mesh along the sweep direction and integrates the reconstructed
+c    parabolae across each face displacement to produce effective
+c    conserved remap fluxes for the PPM Lagrangian-remap hydro sweep.
+c
+c  GOVERNING EQUATIONS & REFERENCE:
+c    Colella & Woodward (1984), JCP 54, 174 (PPM): linear slopes (eq.
+c    1.7), slope monotonicity (eq. 1.8), quartic interface states (eq.
+c    1.6), contact-discontinuity steepening (eqs. 1.14-1.17, 3.2),
+c    parabolic monotonicity limiting (eq. 1.10), and effective remap
+c    flux integration (eq. 1.12). First advects volume displacement
+c    yy = dxlslice - dt*vgx to form mass flux df, then advects specific
+c    total energy, optional dual internal energy, and momenta using df.
+c
+c  INPUTS:
+c    dslice, pslice, eslice, geslice - 2D density, pressure, total and
+c      dual-energy specific internal energy slices (code units)
+c    uslice, vslice, wslice - 2D sweep-aligned 1-, 2-, 3-velocity slices
+c    dxi - Lagrangian zone widths along sweep direction
+c    dxlslice - Lagrangian face displacements over dt; vgx = grid speed
+c    idim, jdim - declared 2D slice dimensions; i1..i2, j1..j2 = bounds
+c    k, idir - slice index along dim 3 and sweep axis (1=x, 2=y, 3=z)
+c    isteep - contact steepener flag (0=off); idual - dual-energy flag
+c    dt, gamma - timestep (code time) and ideal-gas adiabatic index
+c    ibvdim1, ibvdim2 - retained legacy boundary-array dimension args
+c      (niib, noib, eiib, eoib are commented out in the signature)
+c
+c  OUTPUTS:
+c    df - effective density remap flux (density * swept displacement)
+c    ef, gef - total and dual-energy fluxes (specific energy * df)
+c    uf, vf, wf - 1-, 2-, 3-direction momentum fluxes (velocity * df)
+c
+c  ALGORITHM STEPS:
+c    Step 1: Compute non-uniform grid weights c1..c6 along row j.
+c    Step 2: Compute average linear slopes (eq. 1.7) and limit (eq. 1.8).
+c    Step 3: Build interface states (eq. 1.6) and cell left/right edges.
+c    Step 4: Steepen density edges at contacts if isteep /= 0.
+c    Step 5: Re-monotonize parabolic profiles per cell (eq. 1.10).
+c    Step 6: Evaluate curvatures d6..ge6 and integrate fluxes (eq. 1.12).
+c
+c  THREADING & CONSERVATION INVARIANTS:
+c    Pure slicewise kernel over j1..j2 with local 1D work arrays sized
+c    to ijkn = MAX_ANY_SINGLE_DIRECTION. Performs no MPI/OpenMP calls;
+c    face fluxes are single-valued for conservative remap updates.
+c-----------------------------------------------------------------------
+c
       subroutine intrmp(
      &          dslice, eslice, pslice, uslice, vslice, wslice,
      &          dxi, dxlslice, geslice,
@@ -11,48 +63,6 @@ c
 c niib, noib, eiib, eoib,
      &          df, ef, uf, vf, wf, gef
      &                 )
-c
-c  COMPUTES INTERFACE FLUXES IN SWEEP-DIRECTION FOR REMAP
-c
-c  written by: Jim Stone
-c  date:       January, 1991
-c  modified1:  November, 1994 by Greg Bryan; switched to slicewise
-c  modified2:
-c
-c  PURPOSE:  Interpolates the fundamental variables on the Lagrangean
-c    mesh for remap.  The interpolated parabolae are then integrated
-c    to compute the "effective flux" for the remap at each interface.
-c
-c  INPUTS:
-c    dslice - extracted 2d slice of the density, d
-c    dt     - timestep in problem time
-c    dxi    - distance between Lagrangean zone edges in sweep direction
-c    eiib,eoib - inner and outer energy boundary values (dim 1 faces)
-c    gamma  - ideal gas law constant
-c    i1,i2  - starting and ending addresses for dimension 1
-c    ibvdim1,2 - dimension of niib, noib, eiib, eoib
-c    idim   - declared leading dimension of slices
-c    idir   - direction of sweep w.r.t. 3d arrays (1=x, 2=y, 3=z)
-c    isteep - integer(kind=4) flag for steepener (eq. 1.14,1.17,3.2) (0 = off)
-c    j1,j2  - starting and ending addresses for dimension 2
-c    jdim   - declared second dimension of slices
-c    k      - index in dimension 3
-c    niib,noib - inner and outer boundary types along dimension 1 faces
-c    pslice - extracted 2d slice of the pressure, p
-c    uslice - extracted 2d slice of the 1-velocity, u
-c    vslice - extracted 2d slice of the 2-velocity, v
-c    vgx    - grid velocity
-c    wslice - extracted 2d slice of the 3-velocity, w
-c
-c  OUTPUTS:
-c    df     - density flux
-c    ef     - total specific energy flux (e*dx*d)
-c    uf     - 1-direction momentum flux (u*dx*d)
-c    vf     - 2-direction momentum flux (u*dx*d)
-c    wf     - 3-direction momentum flux (u*dx*d)
-c
-c  LOCALS:
-c-----------------------------------------------------------------------
 c
         implicit NONE
 #include "fortran_types.def"
@@ -99,7 +109,7 @@ c=======================================================================
 c
         do 100 j=j1, j2
 c
-c  Compute coefficients used in interpolation formulae
+c     Step 1: Compute non-uniform mesh interpolation weights c1..c6.
 c
           do i=i1-2, i2+2
             qa    = dxi(i,j)/(dxi(i-1,j) + dxi(i,j) + dxi(i+1,j))
@@ -119,7 +129,7 @@ c
             c6(i) = -dxi(i-1,j)/qa*qc
           enddo
 c
-c  Compute average linear slopes (eqn 1.7)
+c     Step 2: Compute average linear slopes (eq. 1.7) and monotonize (eq. 1.8).
 c
           do i=i1-2, i2+2
             dplus = dslice(i+1,j)-dslice(i  ,j)
@@ -178,7 +188,7 @@ c
             endif
           enddo
 c
-c  construct interface values (eqn 1.6)
+c     Step 3: Construct interface states (eq. 1.6) for primitives, E, and optional ge.
 c
           do i=i1-1, i2+2
             dph(i) = c3(i)*dslice(i-1,j) + c4(i)*dslice(i,j) +
@@ -270,7 +280,7 @@ c
             enddo
           endif
 c
-c  Steepen if necessary (eqns 1.14-1.17, plus 3.2)
+c     Step 4: Steepen density edges at contact discontinuities (eqs. 1.14-1.17, 3.2).
 c
           if (isteep .ne. 0) then
             do i=i1-2, i2+2
@@ -301,7 +311,7 @@ c
             enddo
           endif
 c
-c  Monotonize again (eqn 1.10)
+c     Step 5: Monotonize parabolic profiles (eq. 1.10) against local extrema.
 c
           do i=i1-1, i2+1
             qa = (dr(i)-dslice(i,j))*(dslice(i,j)-dl(i))
@@ -328,6 +338,7 @@ c
             if (qd**2+qd*qe .lt. 0._RKIND)
      &          er(i) = 3._RKIND*eslice(i,j)-2._RKIND*el(i)
 c
+c           Apply the same parabola monotonicity constraint to velocity components.
             qa = (ur(i)-uslice(i,j))*(uslice(i,j)-ul(i))
             qd = ur(i)-ul(i)
             qe = 6._RKIND*(uslice(i,j)-0.5_RKIND*(ur(i)+ul(i)))
@@ -365,6 +376,7 @@ c
      &          wr(i) = 3._RKIND*wslice(i,j)-2._RKIND*wl(i)
           enddo
 c
+c           Apply monotonicity constraint to dual-energy specific internal energy.
           if (idual .eq. 1) then
             do i=i1-1, i2+1
               qa = (ger(i)-geslice(i,j))*(geslice(i,j)-gel(i))
@@ -381,7 +393,7 @@ c
             enddo
           endif
 c
-c  Now construct interface fluxes (eqn 1.12)
+c     Step 6: Evaluate curvatures d6..ge6 and integrate remap fluxes (eq. 1.12).
 c
           do i=i1-1,i2+1
             d6(i) = 6._RKIND*(dslice(i,j)-0.5_RKIND*(dl(i)+dr(i)))
@@ -410,6 +422,7 @@ c
               df(i,j) = yy*qb
             endif
 c
+c           Switch from volume displacement to mass flux df for conserved energy advection.
             yy = df(i,j)
             udtim1 = abs(yy/(2._RKIND*dxi(i-1,j)*dslice(i-1,j)))
             udti   = abs(yy/(2._RKIND*dxi(i  ,j)*dslice(i  ,j)))
@@ -434,6 +447,7 @@ c
               endif
             endif
 c
+c           Advect 1-, 2-, and 3-direction momentum using mass flux yy = df(i,j).
             qc=ur(i-1)-udtim1*(ur(i-1)-ul(i-1)-(1._RKIND-ft*udtim1)*u6(i-1))
             qd=ul(i  )+udti  *(ur(i  )-ul(i  )+(1._RKIND-ft*udti  )*u6(i  ))
             if (yy .ge. 0._RKIND) then

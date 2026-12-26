@@ -29,15 +29,30 @@
 
 #define DEFAULT_MU 0.6  // mean molecular mass for temperature field
 
-// function prototypes
-
+// Initializes the 1D radiation free-streaming test along axis RadStreamDim
+// (0=x, 1=y, or 2=z) and direction RadStreamDir (0=positive, 1=negative).
+//
+// Physics & Units: Converts uniform CGS density and radiation energy to code
+// units via GetUnits, initializes gas internal energy from radiative
+// equilibrium (T_r = (0.25 * c * E_g / sigma_SB)^(1/4)), and sets incoming
+// ghost zones on the streaming domain boundary to Eg = 1.0 in code units.
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
+//   Step 3: Initialize uniform static fluid and radiation background fields.
+//   Step 4: Set unit radiation energy in inflow boundary ghost zones along
+//           (RadStreamDim, RadStreamDir).
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant, int RadStreamDim,
                                            int RadStreamDir, int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroStreamTestInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -65,7 +80,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
   double MassUnits = 1;
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -93,8 +108,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
 
     this->AllocateGrids();
 
-    // set fluid density, total energy, [internal energy,] velocities,
-    // radiation energy, electron density, chemical species
+    // Step 3: Initialize uniform static fluid and radiation background fields.
     int i, j, k;
     Real StBz = 5.6704e-5;
     Real IEConstant =
@@ -114,6 +128,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
       for (i = 0; i < size; i++)
         BaryonField[IENum][i] = IEConstant / eUnits;
 
+    // Log CGS and code-scaled streaming background values.
     if (debug) {
       enzo::print("RadHydroStreamTestInitializeGrid:\n");
       enzo::print("       RadStreamDim = {}\n", RadStreamDim);
@@ -134,7 +149,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
       enzo::print("         Eg = {:g}\n", EgConstant / EUnits);
     }
 
-    // adjust Radiation Energy Density BC at streaming input edge
+    // Step 4: Set unit radiation energy in inflow boundary ghost zones along RadStreamDim.
     int idx;
     if (RadStreamDim == 0) {
       if (RadStreamDir == 0) {
@@ -159,6 +174,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
         enzo::print(stderr, "RHStreamTest Error: illegal direction = {}\n", RadStreamDir);
         return FAIL;
       }
+      // Handle y-axis streaming inflow on left (dir=0) or right (dir=1) domain boundary.
     } else if (RadStreamDim == 1) {
       if (RadStreamDir == 0) {
         if (GridLeftEdge[1] == DomainLeftEdge[1]) {
@@ -182,6 +198,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant
         enzo::print(stderr, "RHStreamTest Error: illegal direction = {}\n", RadStreamDir);
         return FAIL;
       }
+      // Handle z-axis streaming inflow on left (dir=0) or right (dir=1) domain boundary.
     } else if (RadStreamDim == 2) {
       if (RadStreamDir == 0) {
         if (GridLeftEdge[2] == DomainLeftEdge[2]) {

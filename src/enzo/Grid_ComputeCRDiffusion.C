@@ -29,6 +29,11 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
+// Evolves the cosmic-ray energy density field (CR) over dtFixed via explicit
+// subcycled isotropic diffusion dE_CR/dt = div(kappa * grad E_CR) in code units,
+// converting CGS CRkappa to code units (0 when CRDiffusion <= 0) and limiting subcycles
+// by CRCourantSafetyNumber * dt_diff from ComputeCRDiffusionTimeStep. Requires host
+// kBaryons RW residency and one ghost layer; allocates workspace via ScratchScope.
 int grid::ComputeCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

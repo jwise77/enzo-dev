@@ -4,53 +4,33 @@
 c=======================================================================
 c///////////////////////////  SUBROUTINE REMAP  \\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  PURPOSE:
+c     Remaps conserved density, total specific energy, momenta, and
+c     optional dual-energy internal energy (idual = 1) from the deformed
+c     Lagrangian mesh `dxnslice` back onto the Eulerian mesh `dx` along
+c     a 1D PPM sweep using interface fluxes computed by `intrmp`.
+c
+c  INPUTS / OUTPUTS (code units, 2D slice dimensions idim x jdim):
+c     dslice, eslice, geslice  - density, total & dual internal energy
+c     uslice, vslice, wslice   - sweep-aligned 1-, 2-, 3-velocities
+c     dxnslice, dx             - Lagrangian and Eulerian zone widths
+c     i1..i2, j1..j2           - active 1-based slice index bounds
+c     idual                    - dual-energy formalism flag (1 = active)
+c     df, ef, uf, vf, wf, gef  - conserved remap fluxes from `intrmp`
+c
+c  RESIDENCY & INVARIANTS:
+c     Pure slicewise Fortran kernel with no MPI or OpenMP calls. Uses
+c     local 1D scratch arrays sized to MAX_ANY_SINGLE_DIRECTION, aborts
+c     via ERROR_MESSAGE if updated mass `dmnu <= 0`, and floors
+c     `geslice` at 0.5 * geslice when `idual = 1`.
+c-----------------------------------------------------------------------
+c
       subroutine remap(
      &          dslice, eslice, uslice, vslice, wslice,
      &          geslice, dxnslice, dx,
      &          idim, jdim, i1, i2, j1, j2, idual,
      &          df, ef, uf, vf, wf, gef
      &                )
-c
-c  PERFORMS REMAP IN SWEEP-DIRECTION
-c
-c  written by: Jim Stone
-c  date:       January, 1991
-c  modified1:  November, 1994 by Greg Bryan; switched to slicewise
-c  modified2:
-c
-c  PURPOSE:  Remaps the fundamental variables d,e,u,v,w back to the
-c    Eulerian mesh after Lagrangean update.  Fluxes for each variable
-c    computed in INTRMP are used.
-c
-c  INPUTS:
-c    dslice - extracted 2d slice of the density, d
-c    dxnslice - distance between Lagrangean zone edges in sweep direction
-c    dx     - distance between Eulerian zone edges in sweep direction
-c    i1,i2  - starting and ending addresses for dimension 1
-c    idim   - declared leading dimension of slices
-c    j1,j2  - starting and ending addresses for dimension 2
-c    jdim   - declared second dimension of slices
-c    uslice - extracted 2d slice of the 1-velocity, u
-c    vslice - extracted 2d slice of the 2-velocity, v
-c    wslice - extracted 2d slice of the 3-velocity, w
-c    df     - density flux
-c    ef     - total specific energy flux (e*dx*d)
-c    uf     - 1-direction momentum flux (u*dx*d)
-c    vf     - 2-direction momentum flux (u*dx*d)
-c    wf     - 3-direction momentum flux (u*dx*d)
-c
-c  OUTPUTS:
-c    dslice - updated density slice
-c    eslice - updated total specific energy slice
-c    uslice - updated velocity-1 slice
-c    vslice - updated velocity-2 slice
-c    wslice - updated velocity-3 slice
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
 c
         implicit NONE
 #include "fortran_types.def"

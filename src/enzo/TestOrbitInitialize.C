@@ -35,6 +35,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Problem initializer for the two-body/N-body Keplerian orbit gravity test (TestOrbit).
+// Places a central mass TestOrbitCentralMass and TestOrbitNumberOfParticles orbiting bodies
+// of mass TestOrbitTestMass at TestOrbitRadius (code units) on TopGrid; when
+// TestOrbitUseBaryons is enabled for potential output, forces HydroMethod = NoHydro and a
+// tiny_number uniform gas floor. Executed redundantly on all MPI ranks; CPU-only setup.
 int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 

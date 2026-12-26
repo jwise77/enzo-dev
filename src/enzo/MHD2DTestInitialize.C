@@ -32,6 +32,12 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Initialize a 2D MHD test problem (shock tubes, colliding flows, instabilities).
+ * Reads Lower/Upper states, RampWidth, and problem type from fptr, initializes all
+ * level-0 grids in code units (via GetUnits at MetaData.Time), optionally refines
+ * at startup, and registers the HydroRK MHD field schema. Collective across MPI ranks.
+ */
 int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                         int SetBaryonFields) {
   /* declarations */

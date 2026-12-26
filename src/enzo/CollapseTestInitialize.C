@@ -46,6 +46,30 @@ static Real CollapseTestInitialFractionHM = 2.0e-9;
 static Real CollapseTestInitialFractionH2I = 2.0e-20;
 static Real CollapseTestInitialFractionH2II = 3.0e-14;
 
+// Purpose & pipeline role:
+//   Initialize a multi-sphere (or disk/stellar-wind) collapse simulation by reading
+//   CollapseTest* parameters, populating the top grid and optional starting AMR subgrids,
+//   configuring optional x-face inflow wind boundaries, registering the baryon field schema,
+//   and echoing active parameters to Outfptr on ROOT_PROCESSOR.
+//
+// Units & key conventions:
+//   Sphere radii, core radii, and positions are in code length units; densities are in code
+//   density units; temperatures are in K; CollapseTestWindVelocity is read in cm/s and
+//   converted with VelocityUnits; FracKeplerianRot is dimensionless.
+//
+// Algorithm steps:
+//   Step 1: Set default parameters and parse CollapseTest* entries from fptr.
+//   Step 2: Populate the top grid and convert unset overdensity thresholds to cell masses.
+//   Step 3: Build initial AMR subgrids manually around spheres (MaxInitialLevel > 0) or via
+//     RefineHierarchyAtStart, then project manual hierarchies back to parents.
+//   Step 4: Configure optional x-face inflow wind boundaries (periodic on transverse faces).
+//   Step 5: Register the sphere-collapse baryon field schema.
+//   Step 6: Write active configuration parameters to Outfptr on ROOT_PROCESSOR.
+//
+// MPI / ownership invariants:
+//   All ranks read fptr and construct identical hierarchy metadata; cell allocation inside
+//   CollapseTestInitializeGrid runs only on each grid's owning rank. Only ROOT_PROCESSOR
+//   writes Outfptr. Manual Subgrid arrays allocated in Step 3 transfer ownership to TopGrid.
 int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData, ExternalBoundary &Exterior) {
   /* declarations */
@@ -53,7 +77,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int dim, ret, sphere;
 
-  /* set default parameters */
+  // Step 1: Set default parameters and parse CollapseTest* entries from fptr.
 
   int CollapseTestNumberOfSpheres = 1;
   int CollapseTestRefineAtStart = TRUE;
@@ -80,6 +104,8 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   FLOAT CollapseTestSphereRadius[MAX_SPHERES], CollapseTestSphereCoreRadius[MAX_SPHERES],
       CollapseTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
+  // Default per-sphere geometry (domain-centered, FLOAT code lengths), zero bulk/wind
+  // velocities, tiny_number metallicity floor, and primordial baseline species fractions.
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
     CollapseTestSphereRadius[sphere] = 1.0;
     CollapseTestSphereCoreRadius[sphere] = 0.1;
@@ -153,6 +179,9 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ret += enzo::read_param_indexed(line, "CollapseTestSphereDispersion",
                                     CollapseTestSphereDispersion);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereCutOff", CollapseTestSphereCutOff);
+    // Orientation angles tilt the rotation axis across NumShells; InitialLevel selects
+    // manual nested subgrids; ConstantPressure/SmoothSurface control ambient matching,
+    // followed by per-sphere and background initial chemical fractions and wind velocity.
     ret += enzo::read_param_indexed(line, "CollapseTestSphereAng1", CollapseTestSphereAng1);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereAng2", CollapseTestSphereAng2);
     ret +=
@@ -193,7 +222,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
-  /* set up grid */
+  // Step 2: Populate the top grid and convert unset overdensity thresholds to cell masses.
 
   if (TopGrid.GridData->CollapseTestInitializeGrid(
           CollapseTestNumberOfSpheres, CollapseTestSphereRadius, CollapseTestSphereCoreRadius,
@@ -223,8 +252,8 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
             (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
     }
 
-  /* If requested and there are no manual settings of the refinement
-     of spheres, refine the grid to the desired level. */
+  // Step 3: Build initial AMR hierarchy (manual nested subgrids when any sphere sets
+  // CollapseTestSphereInitialLevel > 0; otherwise automatic RefineHierarchyAtStart).
 
   int MaxInitialLevel = 0;
   for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++)
@@ -357,7 +386,9 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end: if (CollapseTestRefineAtStart)
 
-  /* If there is wind, initialize the exterior */
+  // Step 4: Configure optional x-face inflow/outflow wind (periodic on transverse faces).
+  // Converts K to code specific energy using ionized primordial Mu = 0.6; HydroMethod != 2
+  // (non-Zeus) adds kinetic energy to form TotalEnergy.
 
   if (CollapseTestWind) {
     Exterior.Prepare(TopGrid.GridData);
@@ -403,14 +434,14 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       Exterior.InitializeExternalBoundaryFace(2, periodic, periodic, Dummy, Dummy);
   }
 
-  /* set up field names and units */
+  // Step 5: Register the global sphere-collapse baryon field schema.
 
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildSphereCollapseFieldSchema(MetaData.TopGridRank, CollapseTestUseMetals != 0,
                                                  CollapseTestUseColour != 0, "SN_Colour"),
       false);
 
-  /* Write parameters to parameter output file */
+  // Step 6: Write active parameters to Outfptr on ROOT_PROCESSOR (full_prec for coords).
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "CollapseTestNumberOfSpheres    = {}\n", CollapseTestNumberOfSpheres);
@@ -428,6 +459,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "CollapseTestWindVelocity    = {:f} {:f} {:f}\n",
                 CollapseTestWindVelocity[0], CollapseTestWindVelocity[1],
                 CollapseTestWindVelocity[2]);
+    // Per-sphere geometry, thermodynamics, metallicity, position, and velocity.
     for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
       enzo::print(Outfptr, "CollapseTestSphereType[{}] = {}\n", sphere,
                   CollapseTestSphereType[sphere]);
@@ -445,6 +477,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       WriteListOfFloats(Outfptr, MetaData.TopGridRank, CollapseTestSpherePosition[sphere]);
       enzo::print(Outfptr, "CollapseTestSphereVelocity[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank, CollapseTestSphereVelocity[sphere]);
+      // Rotation, turbulence, axis orientation, surface smoothing, and species fractions.
       enzo::print(Outfptr, "CollapseTestFracKeplerianRot[{}] = {}\n", sphere,
                   enzo::full_prec(CollapseTestFracKeplerianRot[sphere]));
       enzo::print(Outfptr, "CollapseTestSphereTurbulence[{}] = {}\n", sphere,

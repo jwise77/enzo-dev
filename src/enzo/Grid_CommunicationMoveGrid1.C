@@ -32,6 +32,11 @@
 #include "communication.h"
 #include "mpi/EnzoMpiExchange.h"
 
+// First stage of grid migration across MPI ranks: transfers baryon fields from
+// ProcessorNumber to destination rank ToProcessor while leaving particles to
+// CommunicationMoveGrid2. Honors CommunicationDirection (stages receive buffers on
+// ToProcessor during COMMUNICATION_POST_RECEIVE and frees source baryons after send);
+// no-op when ProcessorNumber == ToProcessor or on uninvolved ranks.
 int grid::CommunicationMoveGrid1(int ToProcessor) {
   int Zero[] = {0, 0, 0};
 

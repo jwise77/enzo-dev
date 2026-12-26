@@ -21,12 +21,25 @@
 #include "typedefs.h"
 #include "global_data.h"
 
+// Purpose: Interpolate zero-metallicity Population III main-sequence lifetime
+// from tabulated stellar evolution models for a star of mass `Mass` [Msun].
+//
+// Physics & Data: Uses pre-tabulated Pop III lifetimes [years] on a uniform
+// 1 Msun grid spanning 5 to 1000 Msun (`nentries = 996`), clamped at both ends
+// and indexed via nearest integer `enzo::nint(Mass - min_mass)`.
+//
+// Steps:
+//   1. Store static zero-metallicity lifetime lookup table (`lifetimes[]`).
+//   2. Clamp `Mass` to `[5, 1000]` Msun and return the nearest-bin lifetime.
+//
+// Residency & Invariants: Pure, thread-safe read-only lookup (`static` array
+// initialized once); input `Mass` is in solar masses and return is in years.
 Real CalculatePopIIILifetime(Real Mass) {
   const Real min_mass = 5.0;
   const Real max_mass = 1000.0;
   const int nentries = 996;
 
-  // Table for stellar lifetimes.  Mass = 5->1000 Msun.  dM = 1 Msun
+  // Step 1: Tabulated Pop III stellar lifetimes [yr], Mass = 5..1000 Msun (dM = 1 Msun).
   static Real lifetimes[] = {
       6.190E+07, 4.536E+07, 3.366E+07, 2.560E+07, 2.022E+07, 1.673E+07, 1.443E+07, 1.288E+07,
       1.181E+07, 1.102E+07, 1.040E+07, 9.853E+06, 9.357E+06, 8.907E+06, 8.494E+06, 8.114E+06,
@@ -53,6 +66,7 @@ Real CalculatePopIIILifetime(Real Mass) {
       2.256E+06, 2.253E+06, 2.250E+06, 2.247E+06, 2.244E+06, 2.242E+06, 2.239E+06, 2.236E+06,
       2.233E+06, 2.230E+06, 2.228E+06, 2.225E+06, 2.222E+06, 2.219E+06, 2.217E+06, 2.214E+06,
       2.212E+06, 2.209E+06, 2.207E+06, 2.204E+06, 2.202E+06, 2.199E+06, 2.197E+06, 2.194E+06,
+      // Pop III lifetime table continuation (1 Msun increments, ~200..400 Msun).
       2.192E+06, 2.189E+06, 2.187E+06, 2.185E+06, 2.182E+06, 2.180E+06, 2.178E+06, 2.176E+06,
       2.174E+06, 2.171E+06, 2.169E+06, 2.167E+06, 2.165E+06, 2.163E+06, 2.161E+06, 2.159E+06,
       2.157E+06, 2.155E+06, 2.153E+06, 2.151E+06, 2.149E+06, 2.147E+06, 2.145E+06, 2.143E+06,
@@ -72,6 +86,7 @@ Real CalculatePopIIILifetime(Real Mass) {
       2.019E+06, 2.018E+06, 2.018E+06, 2.017E+06, 2.016E+06, 2.015E+06, 2.015E+06, 2.014E+06,
       2.013E+06, 2.013E+06, 2.012E+06, 2.011E+06, 2.011E+06, 2.010E+06, 2.009E+06, 2.009E+06,
       2.008E+06, 2.007E+06, 2.006E+06, 2.006E+06, 2.005E+06, 2.004E+06, 2.004E+06, 2.003E+06,
+      // Pop III lifetime table continuation (1 Msun increments, ~400..600 Msun).
       2.002E+06, 2.002E+06, 2.001E+06, 2.001E+06, 2.000E+06, 1.999E+06, 1.999E+06, 1.998E+06,
       1.997E+06, 1.997E+06, 1.996E+06, 1.995E+06, 1.995E+06, 1.994E+06, 1.993E+06, 1.993E+06,
       1.992E+06, 1.991E+06, 1.991E+06, 1.990E+06, 1.989E+06, 1.989E+06, 1.988E+06, 1.987E+06,
@@ -90,6 +105,7 @@ Real CalculatePopIIILifetime(Real Mass) {
       1.916E+06, 1.915E+06, 1.914E+06, 1.913E+06, 1.913E+06, 1.912E+06, 1.911E+06, 1.910E+06,
       1.910E+06, 1.909E+06, 1.908E+06, 1.908E+06, 1.907E+06, 1.906E+06, 1.905E+06, 1.905E+06,
       1.904E+06, 1.903E+06, 1.903E+06, 1.902E+06, 1.901E+06, 1.900E+06, 1.900E+06, 1.899E+06,
+      // Pop III lifetime table continuation (1 Msun increments, ~600..800 Msun).
       1.898E+06, 1.898E+06, 1.897E+06, 1.896E+06, 1.896E+06, 1.895E+06, 1.894E+06, 1.894E+06,
       1.893E+06, 1.892E+06, 1.892E+06, 1.891E+06, 1.890E+06, 1.890E+06, 1.889E+06, 1.888E+06,
       1.888E+06, 1.887E+06, 1.886E+06, 1.886E+06, 1.885E+06, 1.884E+06, 1.884E+06, 1.883E+06,
@@ -118,6 +134,7 @@ Real CalculatePopIIILifetime(Real Mass) {
       1.813E+06, 1.813E+06, 1.813E+06, 1.812E+06, 1.812E+06, 1.812E+06, 1.812E+06, 1.812E+06,
       1.811E+06, 1.811E+06, 1.811E+06, 1.811E+06, 1.811E+06, 1.810E+06, 1.810E+06, 1.810E+06,
       1.810E+06, 1.810E+06, 1.810E+06, 1.809E+06, 1.809E+06, 1.809E+06, 1.809E+06, 1.809E+06,
+      // Pop III lifetime table continuation (1 Msun increments, ~800..1000 Msun).
       1.808E+06, 1.808E+06, 1.808E+06, 1.808E+06, 1.808E+06, 1.808E+06, 1.807E+06, 1.807E+06,
       1.807E+06, 1.807E+06, 1.807E+06, 1.807E+06, 1.807E+06, 1.806E+06, 1.806E+06, 1.806E+06,
       1.806E+06, 1.806E+06, 1.806E+06, 1.805E+06, 1.805E+06, 1.805E+06, 1.805E+06, 1.805E+06,
@@ -154,6 +171,7 @@ Real CalculatePopIIILifetime(Real Mass) {
       1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06,
       1.800E+06, 1.800E+06, 1.800E+06, 1.800E+06};
 
+  // Step 2: Clamp `Mass` [Msun] to table bounds and select nearest-integer bin.
   Real result;
 
   if (Mass < min_mass)

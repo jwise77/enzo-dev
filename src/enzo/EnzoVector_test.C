@@ -31,10 +31,33 @@
 
 #include "EnzoVector.h"
 
+// Purpose:
+//   Diagnostic self-test driver for EnzoVector verifying global reductions,
+//   pointwise linear-algebra and arithmetic kernels, parallel HDF5/binary I/O,
+//   and ghost-cell exchange across MPI ranks.
+//
+// Algorithm & Verification Checks:
+//   Exercises vector norms against analytical expectations for constant-valued
+//   vectors of total active size Nglobal, then checks algebraic identities via
+//   infnorm() residuals separated by MPI_Barrier synchronization.
+//
+//   Step 1: Print per-rank active dimensions, ghost widths, species count, and
+//           6-neighbor rank topology.
+//   Step 2: Clone workspace vectors x, y, z, fill constants, and write x.
+//   Step 3: Verify dot, rmsnorm, wrmsnorm, wl2norm, l1norm, infnorm, and minval
+//           against exact values.
+//   Step 4: Test copy, axpy, abs, scale, linearsum, and addconst operations.
+//   Step 5: Test element-wise product, quotient, minquotient, and inverse.
+//   Step 6: Populate a deterministic (k, j, i) ramp and test exchange() via
+//           pre/post writeall snapshots.
+//
+// Residency & MPI Notes:
+//   Collective over MPI_COMM_WORLD; operates on host CPU memory only and writes
+//   diagnostic files test1_vec, test2_vec, x_init, and x_comm to disk.
 int EnzoVector::test() {
   enzo::print(stdout, "p{}: Entering EnzoVector::test routine\n", MyProcessorNumber);
 
-  // output vector size diagnostics
+  // Step 1: Print per-rank active dimensions, ghost widths, and neighbor topology.
   enzo::print(stdout, "  p{}: active dims = ({},{},{})\n", MyProcessorNumber, Nx0, Nx1, Nx2);
   enzo::print(stdout, "  p{}: ghosts = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, Ng0l, Ng0r, Ng1l,
               Ng1r, Ng2l, Ng2r);
@@ -42,7 +65,7 @@ int EnzoVector::test() {
   enzo::print(stdout, "  p{}: neighbors = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, Nbors[0][0],
               Nbors[0][1], Nbors[1][0], Nbors[1][1], Nbors[2][0], Nbors[2][1]);
 
-  // make a few copies for testing
+  // Step 2: Clone workspace vectors x, y, z, fill constants, and write x.
   EnzoVector *x = this->clone();
   EnzoVector *y = this->clone();
   EnzoVector *z = this->clone();
@@ -56,7 +79,7 @@ int EnzoVector::test() {
   enzo::print(stdout, "  p{}: writing out the constant 3.0 to test1_vec\n", MyProcessorNumber);
   x->write("test1_vec", 0);
 
-  // test the norms
+  // Step 3: Verify reductions against exact analytical values.
   enzo::print(stdout, "  p{}: x->dot(y) = {:f} ({:f})\n", MyProcessorNumber, x->dot(y),
               6.0 * Nglobal);
   fflush(NULL);
@@ -76,7 +99,7 @@ int EnzoVector::test() {
   enzo::print(stdout, "  p{}: x->minval() = {:f} ({:f})\n", MyProcessorNumber, x->minval(), 3.0);
   fflush(NULL);
 
-  // test the vector copy
+  // Step 4: Test copy, axpy, abs, scale, linearsum, and addconst kernels.
   z->copy(x);
   enzo::print(stdout, "  p{}: z->copy(x), printing to test2_vec\n", MyProcessorNumber);
   fflush(NULL);
@@ -133,7 +156,7 @@ int EnzoVector::test() {
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
-  // test the product operation
+  // Step 5: Test element-wise product, quotient, minquotient, and inverse.
   x->constant(3.0);
   y->constant(2.0);
   z->product(x, y);
@@ -176,7 +199,7 @@ int EnzoVector::test() {
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
-  // test the communication routine
+  // Step 6: Populate deterministic (k, j, i) ramp and test ghost exchange.
   Real *xdata = x->GetData(0);
   int i, j, k, idx;
   for (k = 0; k < Nx2 + Ng2l + Ng2r; k++)

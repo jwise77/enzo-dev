@@ -39,6 +39,22 @@
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Problem initializer for the cosmological Bertschinger (1985, ApJ 296, 375) self-similar
+// spherical infall test (SphericalInfall.h).
+//
+// Physics & discretization: Places a central overdensity perturbation at
+// SphericalInfallCenter (defaulting to cell center (N/2 + 0.5)/N in box units) with
+// OmegaBaryonNow and OmegaCDMNow. When a refined subgrid is created, the top-grid
+// perturbation scales by RefineBy^(-TopGridRank) to preserve total perturbation mass;
+// FixedAcceleration mode sets SphericalInfallFixedMass and zeroes the density perturbation.
+//
+// Algorithm steps:
+//   Step 1: Verify self-gravity, set defaults, and parse SphericalInfall* parameters.
+//   Step 2: Resolve center/fixed-mass modes and initialize TopGrid plus optional subgrid.
+//   Step 3: Set cosmological minimum refinement mass, field schema, and root parameter echo.
+//
+// MPI / OpenMP / GPU: Executed redundantly on all MPI ranks so SphericalInfall globals,
+// static refinement regions, and schemas match rank-wide; only ROOT_PROCESSOR logs output.
 int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData) {
   /* declarations */
@@ -48,7 +64,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   int NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
-  /* Error check. */
+  // Step 1: Verify self-gravity is active, set defaults, and parse parameter inputs.
 
   if (!SelfGravity)
     enzo::print(stderr, "SphericalInfall: gravity is off!?!");
@@ -94,7 +110,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
   }  // end input from parameter file
 
-  /* Set SphericalInfallCenter if left unset. */
+  // Step 2: Resolve center/fixed-mass modes and initialize TopGrid plus optional subgrid.
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     if (SphericalInfallCenter[dim] == FLOAT_UNDEFINED)
@@ -177,11 +193,9 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     }
   }
 
-  /* -------------------------------------------------------------------- */
-  /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set).
-     Note: multiply MinimumMassForRefinement by the OmegaBaryonNow since the
-     routine that uses this parameter only counts baryonic mass. */
+  // Step 3: Set cosmological minimum refinement mass, field schema, and root parameter echo.
+  // Scales MinimumMassForRefinement by OmegaBaryonNow because the refinement check counts
+  // baryonic mass only (unless MinimumMass was explicitly provided).
 
   enzo::init::SetDefaultCosmoMinMassForRefinement(MetaData, SphericalInfallOmegaBaryonNow,
                                                   SphericalInfallOmegaCDMNow, OmegaMatterNow);

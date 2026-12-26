@@ -15,8 +15,28 @@
 
 double Gaussian(double cs);
 
+/*
+ * Purpose: Initializes 3D MHD/Poisson divergence-cleaning and benchmark test problems selected by
+ *   TestType (monopole, sphere, Gaussian, constant divB, constant B, Green's function, sawtooth,
+ *   and 2D magnetic rotor).
+ *
+ * Physics & Discretization: Sets analytic magnetic-field distributions centered on the domain
+ *   for divergence-cleaning tests (TestType 0..6, scaled by GeometryControl) and the Balsara &
+ *   Spicer (1999) magnetic rotor (TestType 7: dense rotating core r < 0.1, linear taper ring
+ *   0.1 <= r < 0.115, ambient medium rho = 1, uniform Bx0 = 1.41047, code units) via EOS().
+ *
+ * Algorithm Steps:
+ *   Step 1: Register Poisson/MHD test fields on the grid schema and cache field indices.
+ *   Step 2: Skip non-owning MPI ranks, query unit conversions, and allocate baryon arrays.
+ *   Step 3: Sweep grid cells to evaluate TestType 0..6 divergence-cleaning profiles.
+ *   Step 4: Evaluate the TestType 7 magnetic rotor profile across core, taper, and ambient zones.
+ *
+ * Residency & Invariants: Field schema registration runs on all MPI ranks; unit lookup and
+ *   field initialization execute only where ProcessorNumber == MyProcessorNumber. All field
+ *   quantities are in dimensionless code units.
+ */
 int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
-  /* declarations */
+  // Step 1: Register Poisson/MHD test fields on the grid schema and cache field indices.
 
   int i, j, k, B1, B2, B3, phip_num = 0;
 
@@ -39,7 +59,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
   B3 = schema.find_or_zero(Bfield3);
   phip_num = schema.find_or_zero(Phi_pField);
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Skip non-owning MPI ranks, query unit conversions, and allocate baryon arrays.
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -58,6 +78,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
                    (Real)(DomainRightEdge[1] - DomainLeftEdge[1]),
                    (Real)(DomainRightEdge[2] - DomainLeftEdge[2])};
 
+  // Step 3: Sweep grid cells to evaluate TestType 0..6 divergence-cleaning profiles.
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -150,6 +171,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
 
           //---------------------------------------------------
 
+          // Step 4: Evaluate the TestType 7 magnetic rotor profile across core, taper, and ambient.
           else if (TestType == 7) {  // Magnetic Rotor
 
             FLOAT r;
@@ -184,6 +206,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
               BaryonField[iBz][igrid] = 0.0;
               BaryonField[iPhi][igrid] = 0.0;
             } else if (r < r1) {
+              // Linear density and velocity taper across the transition ring [r0, r1).
               FLOAT f = (r1 - r) / (r1 - r0);
               BaryonField[iden][igrid] = 1.0 + 9 * f;
               BaryonField[ivx][igrid] = -f * v0 * (y - 0.5) / r0;
@@ -202,6 +225,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
               BaryonField[iBz][igrid] = 0.0;
               BaryonField[iPhi][igrid] = 0.0;
             } else {
+              // Uniform stationary ambient medium outside r >= r1.
               BaryonField[iden][igrid] = rho1;
               BaryonField[ivx][igrid] = 0.0;
               BaryonField[ivy][igrid] = 0.0;

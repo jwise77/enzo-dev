@@ -16,6 +16,9 @@
 #include "global_data.h"
 #include "EnzoParamIO.h"
 
+// Read SpectralRank x NumNonZeroModes cosine and sine forcing coefficients
+// (SpectrumEven, SpectrumOdd) from ASCII file fname on ROOT_PROCESSOR only.
+// Caller must broadcast via CommunicationBroadcastSpectrum() for other ranks.
 int StochasticForcing::ReadSpectrum(char *fname) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *fptr;
@@ -41,6 +44,8 @@ int StochasticForcing::ReadSpectrum(char *fname) {
   return SUCCESS;
 }
 
+// Write active cosine and sine forcing mode coefficients (SpectrumEven,
+// SpectrumOdd) in 16-digit ASCII format to file fname on ROOT_PROCESSOR.
 int StochasticForcing::WriteSpectrum(char *fname) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *fptr;
@@ -62,6 +67,8 @@ int StochasticForcing::WriteSpectrum(char *fname) {
   return SUCCESS;
 }
 
+// Serialize stochastic forcing configuration parameters (weight, alpha, seed,
+// bandwidth, integral velocity, dimensionless autocorrelation) to sec.
 void StochasticForcing::WriteParameters(enzo::ParamSection &sec) {
   sec.write("DrivenFlowWeight", SolenoidalWeight);
   sec.write_multi("DrivenFlowAlpha", alpha[0], alpha[1], alpha[2]);

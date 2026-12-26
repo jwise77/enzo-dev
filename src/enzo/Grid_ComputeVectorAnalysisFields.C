@@ -29,6 +29,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Compute second-order central finite-difference divergence (div) and curl (curl_x, curl_y,
+// curl_z) of vector baryon field (fx, fy, fz) over active cells in code units ([field]/length).
+// Allocates div and curl_z (plus curl_x and curl_y for GridRank == 3) via new Real[size]; caller
+// owns and must delete[] them, and ghost zones / 1D grids remain uninitialized. Calls
+// RequireOnHost(kBaryons, kReadWrite) on owning rank; requires >= 1 ghost zone for stencils.
 int grid::ComputeVectorAnalysisFields(field_type fx, field_type fy, field_type fz, Real *&curl_x,
                                       Real *&curl_y, Real *&curl_z, Real *&div) {
   if (MyProcessorNumber == ProcessorNumber) {

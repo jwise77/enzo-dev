@@ -26,6 +26,12 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
+// Constructs the real-space isolated gravitational Green's function on a
+// doubled periodic FFT domain (2 * TopGridDims, padded +2 along x for R2C
+// transforms) for MPI slab proc. Populates GreensFunction->StartIndex, RegionDim,
+// Processor, and DomainDim on all ranks; only proc == MyProcessorNumber
+// allocates and fills GreensFunction->Data (softened at r >= 0.38 * dx in code
+// gravitational units, caller owns delete[]).
 int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, int DomainDim[],
                                   TopGridData *MetaData) {
   /* Declarations. */

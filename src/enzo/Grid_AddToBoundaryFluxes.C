@@ -107,6 +107,10 @@ int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   return SUCCESS;
 }
 
+// Batch-accumulate subgrid boundary flux estimates into owning grids' BoundaryFluxes
+// device slabs via a single tile-offset kernel launch (code flux units). Requires
+// active hydro, GPU offload (_OPENMP && ENZO_OMP_OFFLOAD), and valid flux device slabs;
+// falls back per-grid to grid::AddToBoundaryFluxes when device slabs are unavailable.
 bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
     [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[]) {
@@ -122,6 +126,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     int nelems;
   };
 
+  // Thread-local descriptor and tile-offset vectors avoid per-level heap reallocations.
   thread_local std::vector<FluxAddDesc> h_descs;
   thread_local std::vector<std::int32_t> h_toffs;
   h_descs.clear();
@@ -130,6 +135,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
   h_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1u);
   h_toffs.push_back(0);
 
+  // Collect device-resident flux slab pairs, falling back per-grid if unallocated on GPU.
   for (int grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
     grid *g = Grids[grid1]->GridData;
     if (g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields <= 0) {
@@ -168,6 +174,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return true;
   }
 
+  // Stage descriptors and prefix tile offsets once, then add all flux slabs in one kernel.
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<FluxAddDesc>(h_descs);
   const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);

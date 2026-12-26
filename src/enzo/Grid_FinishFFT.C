@@ -24,6 +24,11 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
                                      int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
                                      int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
+// Copies solved gravitational potential data (when Field == POTENTIAL_FIELD)
+// from a distributed FFT region (InitialRegion->Data, code potential units)
+// into this grid's PotentialField on host, then deallocates InitialRegion->Data.
+// DomainDim is unused; executes only on MyProcessorNumber == InitialRegion->Processor
+// after EnsurePotentialSlab and RequireOnHost(kPotential, kWriteOverwrite).
 int grid::FinishFFT(region *InitialRegion, int Field, int DomainDim[]) {
   int dim, size;
   Real DomainCellSize[MAX_DIMENSION];

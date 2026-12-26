@@ -4,6 +4,10 @@
 template <typename T>
 class EnzoArray {
  public:
+  // Construct a grid/particle array descriptor of dimensionality rank with dimensions dims,
+  // active bounds [start, end], and optional code-unit cell widths cell_size (zeros if NULL).
+  // Pointers Array and Vector[] start NULL; derived=TRUE transfers delete[] ownership to
+  // ~EnzoArray(), whereas derived=FALSE (default) acts as a non-owning host view.
   EnzoArray(int rank, int *dims, int *start, int *end, FLOAT *cell_size = NULL,
             int derived = FALSE) {
     this->DerivedType = derived;

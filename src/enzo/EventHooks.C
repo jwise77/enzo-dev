@@ -31,6 +31,9 @@
 #include "ProblemType.h"
 #include "EventHooks.h"
 
+// Invokes every plugin callback registered for event_name in the global
+// event_hooks multimap, forwarding Grids and MetaData. Compiled only when
+// NEW_PROBLEM_TYPES is enabled.
 void RunEventHooks(std::string event_name, HierarchyEntry *Grids[], TopGridData &MetaData) {
   if (event_hooks.empty()) {
     return;
@@ -59,6 +62,8 @@ void RunEventHooks(std::string event_name, HierarchyEntry *Grids[], TopGridData 
   }
 }
 
+// Associates plugin_name with event_name in the global event_hooks multimap
+// for dispatch by RunEventHooks. Compiled only when NEW_PROBLEM_TYPES is set.
 void RegisterEventHook(std::string event_name, std::string plugin_name) {
   std::cout << "Registering " << plugin_name << " for " << event_name << std::endl;
 

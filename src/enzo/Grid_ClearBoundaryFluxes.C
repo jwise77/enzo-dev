@@ -26,6 +26,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Lazily create BoundaryFluxes via PrepareBoundaryFluxes() (assuming equal left and right
+// face sizes) and allocate/zero-initialize the host or device flux slab for
+// NumberOfBaryonFields > 0 when owned by MyProcessorNumber.
 void grid::ClearBoundaryFluxes() {
   /* Return if this doesn't concern us. */
 

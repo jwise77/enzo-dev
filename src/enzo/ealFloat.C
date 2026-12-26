@@ -13,6 +13,8 @@
 
 void my_exit(int exit_status);
 
+// Construct a Real array of length size initialized to zero ("none"), uniform
+// linear spacing ("linear"), or log10 spacing ("log") over [start, end].
 ealFloat::ealFloat(int size, Real start, Real end, const char *axis_type) {
   Size = size;
   Array = new Real[size];
@@ -39,6 +41,7 @@ ealFloat::~ealFloat() {
   delete[] Array;
 }
 
+// Print all Size elements to stream (stdout if NULL) using fmt or {:6.3f}.
 void ealFloat::Print(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
@@ -50,6 +53,7 @@ void ealFloat::Print(const char *fmt, FILE *stream) {
   }
 }
 
+// Print (index, value) pairs to stream (stdout if NULL) using fmt or default.
 void ealFloat::PrintWithIndex(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
@@ -66,6 +70,7 @@ void ealFloat::Zero() {
     Array[i] = 0.0;
 }
 
+// Fill Array with Size logarithmically spaced samples in [start, end] (Size >= 2).
 void ealFloat::Log(Real start, Real end) {
   int i;
   Real step = 1. / ((Real)(Size - 1)) * log10(end / start);
@@ -77,6 +82,7 @@ void ealFloat::Log(Real start, Real end) {
     Array[i] = Array[i - 1] * enzo::pow(10., step);
 }
 
+// Fill Array with Size linearly spaced samples in [start, end] (Size >= 2).
 void ealFloat::Linear(Real start, Real end) {
   int i;
   Real step = (end - start) / ((Real)(Size - 1));
@@ -115,6 +121,7 @@ Real ealFloat::Max() {
   return max_element;
 }
 
+// Element-wise MPI_Allreduce sum over MPI_COMM_WORLD into Array in-place.
 void ealFloat::ReduceSum() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
@@ -134,6 +141,7 @@ void ealFloat::ReduceSum() {
 #endif
 }
 
+// Element-wise MPI_Allreduce minimum over MPI_COMM_WORLD into Array in-place.
 void ealFloat::ReduceMin() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
@@ -153,6 +161,7 @@ void ealFloat::ReduceMin() {
 #endif
 }
 
+// Element-wise MPI_Allreduce maximum over MPI_COMM_WORLD into Array in-place.
 void ealFloat::ReduceMax() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
@@ -172,6 +181,7 @@ void ealFloat::ReduceMax() {
 #endif
 }
 
+// Return global sum across all elements and MPI ranks without modifying *this.
 Real ealFloat::GlobalSum() {
 #ifdef USE_MPI
   ealFloat temp(*this);
@@ -182,6 +192,7 @@ Real ealFloat::GlobalSum() {
 #endif
 }
 
+// Return global minimum across all elements and MPI ranks without modifying *this.
 Real ealFloat::GlobalMin() {
 #ifdef USE_MPI
   ealFloat temp(*this);
@@ -192,6 +203,7 @@ Real ealFloat::GlobalMin() {
 #endif
 }
 
+// Return global maximum across all elements and MPI ranks without modifying *this.
 Real ealFloat::GlobalMax() {
 #ifdef USE_MPI
   ealFloat temp(*this);
@@ -202,6 +214,7 @@ Real ealFloat::GlobalMax() {
 #endif
 }
 
+// Broadcast all Size Real elements from rank FromProcessor over MPI_COMM_WORLD.
 void ealFloat::Bcast(int FromProcessor) {
 #ifdef USE_MPI
   std::int32_t array_size = (std::int32_t)Size;
@@ -232,6 +245,7 @@ Real ealFloat::operator[](int subscript) const {
   return Array[subscript];
 }
 
+// Assign from matching-size ealFloat or broadcast scalar ealFloat (Size == 1).
 const ealFloat &ealFloat::operator=(const ealFloat &right) {
   if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::assignment Size {} != right.Size {}.\n", Size, right.Size);

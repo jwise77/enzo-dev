@@ -39,6 +39,17 @@ Real gas_velocity(FLOAT r, FLOAT cdensity, FLOAT totaldmmass, FLOAT rs, FLOAT hs
 Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, FLOAT xpos,
                      FLOAT ypos, FLOAT zpos);
 
+/*
+ * Initializes an exponential-sech^2 isothermal gas disk embedded in an NFW
+ * dark-matter halo (PointSourceGravity = 2 centered on the domain midpoint).
+ *
+ * Inputs: RDScaleRadius, RDScaleHeight, and RDOuterRadius in code length;
+ * RDTemperature in K; dimensionless RDDMConcentration; RDTotalDMMass in solar
+ * masses; RDCentralDensity in code density. Sets GravitationalConstant in code
+ * units and staggers velocities onto cell faces when HydroMethod == Zeus_Hydro.
+ * Residency: Registers baryon fields on all ranks via ApplyFieldSchema, then
+ * exits early if MyProcessorNumber != ProcessorNumber before grid allocation.
+ */
 int grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Real RDTemperature,
                                      Real RDDMConcentration, Real RDTotalDMMass,
                                      Real RDCentralDensity, Real RDOuterRadius) {
@@ -171,12 +182,13 @@ int grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Rea
   return SUCCESS;
 }
 
+/*
+ * Sub-samples the midplane exponential-sech^2 density profile at 100 random
+ * (nx, ny) offsets within a cell of width cellwidth (all inputs/outputs in
+ * code units) and returns the cell-averaged gas density.
+ */
 Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, FLOAT xpos,
                      FLOAT ypos, FLOAT zpos) {
-  // routine to return the average gas density in a grid cell
-  // Routine samples density in r plane of grid and averages
-  // Assumes all input units are code.
-
   int i, points;
   double den, r1, nx, ny;
 
@@ -195,10 +207,15 @@ Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, 
   return av_den;  //code units
 }
 
+/*
+ * Computes the circular orbital velocity (code velocity units) at cylindrical
+ * radius (code length) from an NFW dark-matter halo (fixed z = 1, Omega_m = 0.3,
+ * Omega_L = 0.7, h = 0.73) plus enclosed exponential gas disk mass when
+ * SelfGravity == 1. Side effect: sets global PointSourceGravityConstant and
+ * PointSourceGravityCoreRadius in CGS units; fails if GetUnits fails.
+ */
 Real gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale, FLOAT hscale,
                   FLOAT DMC, FLOAT router) {
-  /* calculates the circular velocity from mass of gas and dark matter */
-
   // cosmology values for dark matter halo
   double Redshift = 1.0;
   double ExpansionFactor = 1.0 / (1.0 + Redshift);

@@ -16,6 +16,11 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Problem initializer for the magnetized current-loop advection test.
+// Reads optional MHDLoop* overrides (code units; default B0=1e-3, R0=0.3,
+// CurrentAxis=2, Center at domain midpoint), registers MHD loop field labels,
+// and delegates grid setup to MHDLoopInitGrid on host. Returns SUCCESS or
+// aborts via ENZO_FAIL if grid initialization fails.
 int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                 ExternalBoundary &Exterior) {
   Real Density = 25.0 / (36 * pi);

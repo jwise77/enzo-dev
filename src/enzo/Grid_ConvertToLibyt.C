@@ -41,7 +41,9 @@ void DeleteLibytCharArray(void *p) {
 }  // namespace
 #endif
 
-/* Note that previously we allowed WriteTime to be supplied and we do not now */
+// Populate libyt yt_grid descriptor GridInfo (active dimensions, edges, field pointers,
+// derived Temperature in K and proper CGS |t_cool| in s, particles, and active particles) for
+// this grid. Callers guard rank ownership externally; WriteTime is no longer accepted.
 void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int level,
                           yt_grid &GridInfo) {
   this->DebugCheck("Converting to libyt arrays");
@@ -95,6 +97,7 @@ void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int l
     if (libyt_field == -1)
       continue;  // TODO: will this ever be -1?
     GridInfo.field_data[libyt_field].data_ptr = BaryonField[field];
+    /* Zeus velocities are face-centered with +1 cell along their staggered axis. */
     if (HydroMethod == Zeus_Hydro) {
       if (strcmp(DataLabel[field], "x-velocity") == 0) {
         GridInfo.field_data[libyt_field].data_dimensions[0] =
@@ -121,6 +124,8 @@ void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int l
     }
   }
 
+  /* Compute derived Temperature (K) and proper CGS |t_cool| (s) fields;
+     libyt_generated_data assumes ownership on success. */
   long grid_size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real *temp_field = new Real[grid_size];
   Real *cooling_time_field = new Real[grid_size];

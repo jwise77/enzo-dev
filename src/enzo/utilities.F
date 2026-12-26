@@ -2,33 +2,14 @@
 c=======================================================================
 c/////////////////////////  SUBROUTINE COPY3D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Copies the overlapping 3D sub-box of R_PREC `source(sdim1..3)` into
+c  `dest(ddim1..3)` using global integer grid-index origins `sstart1..3`
+c  and `dstart1..3`. Serial CPU host Fortran kernel (Greg Bryan, 1995).
+c=======================================================================
       subroutine copy3d(source, dest, sdim1, sdim2, sdim3,
      &                  ddim1, ddim2, ddim3,
      &                  sstart1, sstart2, sstart3,
      &                  dstart1, dstart2, dstart3)
-c
-c  COPIES PART OF FIELD FROM TO FIELD TO
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE
@@ -287,33 +268,14 @@ c
 c=======================================================================
 c/////////////////////////  SUBROUTINE MULT3D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Multiplies R_PREC `dest(ddim1..3)` in place by `source(sdim1..3)`
+c  over their global index-space overlap defined by origins
+c  `sstart1..3` and `dstart1..3`. Serial CPU host kernel.
+c=======================================================================
       subroutine mult3d(source, dest, sdim1, sdim2, sdim3,
      &                  ddim1, ddim2, ddim3,
      &                  sstart1, sstart2, sstart3,
      &                  dstart1, dstart2, dstart3)
-c
-c  PERFORMS THE FIELDS OPERATION: DEST = DEST * SOURCE
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE
@@ -361,37 +323,16 @@ c
 c=======================================================================
 c/////////////////////////  SUBROUTINE DIV3D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Divides R_PREC `dest(ddim1..3)` in place by `source(sdim1..3)` over
+c  the intersection of their global index extents (`sstart1..3`,
+c  `dstart1..3`) and inclusive bounds `[rstart1..3, rend1..3]`.
+c=======================================================================
       subroutine div3d(source, dest, sdim1, sdim2, sdim3,
      &                  ddim1, ddim2, ddim3,
      &                  sstart1, sstart2, sstart3,
      &                  dstart1, dstart2, dstart3,
      &                  rstart1, rstart2, rstart3,
      &                  rend1, rend2, rend3)
-c
-c  PERFORMS THE FIELDS OPERATION: DEST = DEST / SOURCE
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c     rstart1-3    - start of region to operate on
-c     rend1-3      - end (inclusive) of region to operate on
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE
@@ -439,37 +380,19 @@ c
 
 
 c=======================================================================
-c///////////////////////  SUBROUTINE COMBINDE3D  \\\\\\\\\\\\\\\\\\\\\\\
+c///////////////////////  SUBROUTINE COMBINE3D  \\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Blends two co-located R_PREC 3D arrays (`weight1*source1 +
+c  weight2*source2`) into `dest` over their global index overlap.
+c  When `ivel_shift` is 1, 2, or 3, applies an `irefine`-weighted
+c  two-point stencil along +i, +j, or +(i,k) respectively.
+c=======================================================================
       subroutine combine3d(source1, weight1, source2, weight2,
      &                     dest, sdim1, sdim2, sdim3,
      &                     ddim1, ddim2, ddim3,
      &                     sstart1, sstart2, sstart3,
      &                     dstart1, dstart2, dstart3,
      &                     ivel_shift, irefine)
-c
-c  COPIES PART OF FIELD FROM TO FIELD TO
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE
@@ -502,6 +425,7 @@ c
         end2 = min(sstart2+sdim2, dstart2+ddim2) - 1
         end3 = min(sstart3+sdim3, dstart3+ddim3) - 1
 c
+c     Direct co-located linear combination (no staggered shift).
         if (ivel_shift .eq. 0) then
           do k = start3, end3
             do j = start2, end2
@@ -514,6 +438,7 @@ c
           enddo
         endif
 c
+c     Shift/interpolate along +i with weights (irefine +/- 1)/(2*irefine).
         if (ivel_shift .eq. 1) then
           do k = start3, end3
             do j = start2, end2
@@ -531,6 +456,7 @@ c
           enddo
         endif
 c
+c     Shift/interpolate along +j with weights (irefine +/- 1)/(2*irefine).
         if (ivel_shift .eq. 2) then
           do k = start3, end3
             do j = start2, end2
@@ -548,6 +474,7 @@ c
           enddo
         endif
 c
+c     Shift/interpolate along +(i,k) with weights (irefine +/- 1)/(2*irefine).
         if (ivel_shift .eq. 3) then
           do k = start3, end3
             do j = start2, end2
@@ -572,30 +499,10 @@ c
 c=======================================================================
 c/////////////////////////  SUBROUTINE COPY1D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Copies the overlapping 1D sub-interval of R_PREC `source(sdim1)` into
+c  `dest(ddim1)` using global integer origins `sstart1` and `dstart1`.
+c=======================================================================
       subroutine copy1d(source, dest, sdim1, ddim1, sstart1, dstart1)
-c
-c  COPIES PART OF FIELD FROM TO FIELD TO
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1      - source dimension
-c     ddim1      - destination dimension
-c     sstart1    - start of source field in global coordinates
-c     dstart1    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     dest       - destination field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE
@@ -632,27 +539,9 @@ c
 c=======================================================================
 c/////////////////////////  SUBROUTINE SET1D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Fills 1D R_PREC array `dest(1:ddim1)` with integer scalar `value`.
+c=======================================================================
       subroutine set1d(dest, ddim1, value)
-c
-c  SETS A FIELD TO A CONSTANT VALUE
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     ddim1      - destination dimension
-c     value      - constant
-c
-c  OUTPUT ARGUMENTS:
-c     dest       - destination field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
 c
         implicit NONE

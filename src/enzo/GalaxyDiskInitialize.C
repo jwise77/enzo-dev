@@ -30,9 +30,29 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Initializes one or more isolated disk galaxies embedded in dark-matter/gas halos
+// (up to MAX_SPHERES halos, controlled by NumberOfHalos).
+//
+// Governing Physics & Units:
+//   Obtains CGS-to-code units via GetUnits (Time = 1), computing MagneticUnits =
+//   sqrt(4 * pi * DensityUnits) * VelocityUnits and PressureUnits = DensityUnits *
+//   VelocityUnits^2. When UsePhysicalUnit is enabled, converts densities, HaloAngVel, and
+//   HaloMagneticField to code units. Populates global HaloVirialRadius, HaloConcentration,
+//   and HaloCentralDensity from halo 0, and derives IsothermalSoundSpeed from
+//   DiskTemperature[0] (using effective gamma = 1 for EOSType == 3) if unset.
+//
+// Algorithm Steps:
+//   Step 1: Initialize halo/disk defaults and parse GalaxyDisk parameters from fptr.
+//   Step 2: Scale physical units, set global halo state, and derive IsothermalSoundSpeed.
+//   Step 3: Initialize TopGrid and refine AMR hierarchy at start when RefineAtStart is set.
+//   Step 4: Register HydroRK baryon, MHD, species, and RT global field schema.
+//
+// Residency & Invariants:
+//   Runs across all MPI ranks; RefineHierarchyAtStart populates newly created child grids
+//   per level via GalaxyDiskInitializeGrid.
 int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
-  /* declarations */
+  // Step 1: Initialize halo/disk defaults and parse GalaxyDisk parameters from fptr.
 
   char line[MAX_LINE_LENGTH];
   int dim, ret, sphere;
@@ -109,6 +129,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
+  // Step 2: Scale physical units, set global halo state, and derive IsothermalSoundSpeed.
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, 1);
   Real MagneticUnits = sqrt(DensityUnits * 4.0 * M_PI) * VelocityUnits;
@@ -151,7 +172,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     IsothermalSoundSpeed = c_s;
   }
 
-  /* set up grid */
+  // Step 3: Initialize TopGrid and refine AMR hierarchy at start when RefineAtStart is set.
 
   if (TopGrid.GridData->GalaxyDiskInitializeGrid(
           NumberOfHalos, HaloRadius, HaloCoreRadius, HaloDensity, HaloTemperature, HaloPosition,
@@ -186,7 +207,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }  // end: if (RefineAtStart)
 
-  /* set up field names and units */
+  // Step 4: Register HydroRK baryon, MHD, species, and RT global field schema.
 
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.use_gas = (UseGas != 0);

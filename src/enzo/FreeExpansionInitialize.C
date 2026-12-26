@@ -37,6 +37,25 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Initializes the Sedov / Truelove-McKee free-expansion blast-wave test problem
+// (Draine & Woods 1991, ApJ; Truelove & McKee 1999, ApJS, 120, 299).
+//
+// Governing Physics & Units:
+//   Sets MetaData.Time = 0 and computes ambient internal energy from
+//   FreeExpansionTemperature / TemperatureUnits / ((Gamma - 1) * Mu), kinetic energy
+//   0.5 * V^2, and optional MHD_RK magnetic energy 0.5 * B^2 / rho in code units.
+//   Input FreeExpansionBField [Gauss] is scaled by sqrt(4 * pi * PressureUnits).
+//
+// Algorithm Steps:
+//   Step 1: Parse FreeExpansion* ambient, explosion, and subgrid parameters from fptr.
+//   Step 2: Compute code units, convert B-field, and set ambient gas/total energy.
+//   Step 3: Set boundary conditions and initialize uniform ambient state on TopGrid.
+//   Step 4: Build nested static subgrids (levels 1..MaximumRefinementLevel) and stamp blast.
+//   Step 5: Project finest-grid solution up the hierarchy, register labels, log Outfptr.
+//
+// Residency & Invariants:
+//   Runs identically on all MPI ranks (warnings and Outfptr output gated on root).
+//   Subgrids are created only when MaximumRefinementLevel > 0 and NumberOfSubgridZones > 0.
 int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData) {
   /* parameter declarations */
@@ -60,14 +79,10 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   double FreeExpansionEnergy = 1e51;    // ergs
   Real FreeExpansionTemperature = 100;  // K
 
-  /* Use 3.5 zones on the finest level to resolve the initial explosion at t=0. */
-
-  /* set no subgrids by default. */
-
-  FreeExpansionSubgridLeft = 0.0;   // start of subgrid(s)
-  FreeExpansionSubgridRight = 0.0;  // end of subgrid(s)
-
-  /* read input from file */
+  // Step 1: Parse FreeExpansion* ambient, explosion, and subgrid parameters from fptr.
+  // Use 3.5 zones on the finest level to resolve the initial explosion at t=0.
+  FreeExpansionSubgridLeft = 0.0;
+  FreeExpansionSubgridRight = 0.0;
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
@@ -94,7 +109,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
-  /* get units */
+  // Step 2: Compute code units, convert B-field, and set ambient gas/total energy.
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, PressureUnits,
       MagneticUnits;
@@ -126,8 +141,8 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     FreeExpansionTotalEnergy += 0.5 * B2 / FreeExpansionDensity;
   }
 
-  /* set periodic boundaries (if FullBox=1),
-     otherwise keep reflecting (the default) */
+  // Step 3: Set boundary conditions and initialize uniform ambient state on TopGrid.
+  // Periodic boundaries apply when FullBox=1; otherwise keep reflecting defaults.
 
   if (FreeExpansionFullBox)
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
@@ -141,8 +156,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                           FreeExpansionGasEnergy, FreeExpansionVelocity,
                                           FreeExpansionBField);
 
-  /* Create as many subgrids as there are refinement levels 
-     needed to resolve the initial explosion region upon the start-up. */
+  // Step 4: Build nested static subgrids (levels 1..MaximumRefinementLevel) and stamp blast.
 
   HierarchyEntry **Subgrid;
   if (MaximumRefinementLevel > 0)
@@ -211,7 +225,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       enzo::print("FreeExpansion: single grid start-up.\n");
   }  // ENDFOR levels
 
-  /* set up subgrids from level 1 to max refinement level -1 */
+  // Step 5: Project finest-grid solution up the hierarchy, register labels, log Outfptr.
 
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
 

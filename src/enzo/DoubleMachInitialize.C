@@ -34,6 +34,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the Woodward & Colella (1984) Mach 10 double-Mach reflection shock test.
+// Reads optional DoubleMachSubgridLeft/Right bounds from fptr, initializes TopGrid and an
+// optional static RefineBy subgrid with post-shock conditions (d0=8.0, e0=291.25,
+// u0=8.25*sqrt(3)/2, v0=-4.125 in code units), configures Exterior inflow/outflow/
+// reflecting faces, registers the basic hydro field schema, and logs bounds to Outfptr.
 int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                          ExternalBoundary &Exterior) {
   /* local declarations */

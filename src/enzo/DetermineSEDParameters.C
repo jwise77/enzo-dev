@@ -126,7 +126,45 @@ double BHArray[100][6] = {
 static int CalculateArrayIndex(Real Mass, Real AccRate);
 extern "C" void FORTRAN_NAME(stellar)(Real *smdot, Real *dt_enzo, Real *slum, Real *rad);
 
+/*
+ * ActiveParticleType_SmartStar::DetermineSEDParameters
+ *
+ * Purpose & pipeline role:
+ *   Computes the 5-bin radiation energy boundaries (`RadiationEnergyBins` in
+ *   eV), normalized SED bin fractions (`RadiationSED`), and specific photon
+ *   luminosity (`LuminosityPerSolarMass` in photons s^-1 Msun^-1) for a
+ *   SmartStar active particle at simulation `Time` and cell width `dx` (code
+ *   units).
+ *
+ * Physical models & references:
+ *   - `STELLAR` build mode: evaluates protostellar luminosity via Fortran
+ *     `stellar` using physical accretion rate and timestep.
+ *   - `POPIII`: interpolates Schaerer (2002) Table 4 ionizing (`HI`, `HeI`,
+ *     `HeII`) and Lyman-Werner (`LW`) photon rates via
+ *     `ComputePopIIISchaererRatesForMass`.
+ *   - `POPII`: scales `StarClusterIonizingLuminosity` with fixed `LW`/`HeI`/
+ *     `HeII` energy ratios.
+ *   - `SMS`: assigns a 6000 K blackbody SED (`SMSEnergyBins`/`SMSSEDFracBins`)
+ *     at `1.4e51 / 500` photons s^-1 Msun^-1.
+ *   - `BH`: indexes a 10x10 multi-color disk + power-law corona table
+ *     (`BHArray`) over `[1, 1e9] Msun` and `[1e-6, 1e3] Msun/yr`, applying
+ *     optional super-Eddington Madau (1988) clamping (`MadauFit`) and linear /
+ *     inverse-square temporal ramping (`RAMPAGE = 1e5` yr).
+ *
+ * Algorithm steps:
+ *   Step 1: Zero SED outputs if radiative feedback is disabled; otherwise convert
+ *           particle mass to `Msun` at `Time`.
+ *   Step 2: Populate SED bins and `LuminosityPerSolarMass` for `POPIII`, `POPII`,
+ *           or `SMS`.
+ *   Step 3: For `BH`, look up `BHArray`, apply optional super-Eddington and
+ *           startup/low-accretion ramping, and assign `BHEnergyBins`.
+ *
+ * Unit invariants:
+ *   `ReturnMass()` and `CurrentAccretionRate()` are converted from code units
+ *   using `DensityUnits * LengthUnits^3` (`dx^3` mass factor) and `TimeUnits`.
+ */
 int ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
+  // Step 1: Zero outputs if radiative feedback is off; compute CGS/Msun units.
   if ((SmartStarBHRadiativeFeedback == FALSE) && (SmartStarStellarRadiativeFeedback == FALSE)) {
     for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = 0.0;
@@ -163,12 +201,9 @@ int ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
   return SUCCESS;
 #endif
 
-  /*
-   * Pop III photon rates from Schaerer (2002) Table 4 for 5 < M <= 500 Msun,
-   * extended above 500 Msun at constant specific ionizing + LW luminosity
-   * Q_b(M) = Q_b(500 Msun) * (M / 500 Msun).
-   * Luminosity is in photons/s/Msun.
-   */
+  // Step 2: Populate 5-bin energy edges, normalized SED weights, and specific
+  // photon luminosity (photons/s/Msun) for POPIII (Schaerer 2002 Table 4,
+  // extended above 500 Msun at constant specific Q), POPII, or 6000 K SMS.
   if (this->ParticleClass == POPIII) {
     const Real E[NUMRADIATIONBINS] = {2.0, 12.8, 28.0, 30.0, 58.0};
     double Q[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
@@ -202,6 +237,7 @@ int ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
       this->RadiationEnergyBins[bin] = E[bin];
     }
 
+    // Scale Pop II cluster ionizing + LW photon rates (split HeI/HeII if on).
     const double Qbase = StarClusterIonizingLuminosity * mass_msun;
     Q[0] = 0.0;                       // IR
     Q[1] = EnergyFractionLW * Qbase;  // LW
@@ -234,11 +270,9 @@ int ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
       this->RadiationSED[bin] = SMSSEDFracBins[bin];
     }
   }
-  /*
-   * The BH luminosity depends on the Black Hole mass and the accretion rate.
-   * The values are calculated assuming a multi-colour disc and a power-law corona,
-   * valid for black hole masses from 1e0 to 1e9 Msun and accretion rates from 1e-6 to 1e3 Msun/yr.
-   */
+  // Step 3: For BH particles, look up the 10x10 disk + corona SED table
+  // ([1, 1e9] Msun, [1e-6, 1e3] Msun/yr), apply optional super-Eddington
+  // Madau scaling and temporal ramping, and populate BHEnergyBins.
   else if (this->ParticleClass == BH && SmartStarBHRadiativeFeedback == TRUE) {
     double accrate =
         (this->CurrentAccretionRate() * (MassUnits / SolarMass) / TimeUnits) * yr_s;  // Msolar/yr
@@ -331,6 +365,9 @@ static int CalculateArrayIndex(Real Mass, Real AccRate) {
   return index;
 }
 
+// Evaluates the Madau (1988) slim-disk super-Eddington luminosity ratio L/L_Edd
+// for BH spin parameter a and CGS accretion rate mdot normalized to
+// medddot = 16 * L_Edd / c^2.
 Real MadauFit(Real a, Real mdot, Real medddot) {
   Real A = 0.0, B = 0.0, C = 0.0;
 

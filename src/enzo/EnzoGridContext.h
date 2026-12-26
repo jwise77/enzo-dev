@@ -20,6 +20,8 @@
 namespace enzo {
 namespace ctx {
 
+// Resolves the evaluation epoch (AtGridTime, AtHalfStep = grid_time + 0.5*dt, or
+// AtCustomTime) in code time units.
 inline constexpr enzo::Coord compute_eval_time(TimeEvalPolicy policy, enzo::Coord grid_time,
                                                enzo::Real dt,
                                                enzo::Coord custom_time = enzo::Coord(0)) noexcept {
@@ -137,6 +139,8 @@ struct PhysicsContextOptions {
   enzo::Real dt_override = enzo::Real(-1);
   enzo::Coord custom_time = enzo::Coord(0);
 
+  // Preset for cooling/chemistry loops: units at AtGridTime, expansion at AtHalfStep,
+  // enabling hydro, MHD, primordial species, metal colours, and RT rate fields.
   static constexpr PhysicsContextOptions Cooling(enzo::Real dt_override_val = enzo::Real(-1)) {
     PhysicsContextOptions opts;
     opts.include_hydro = true;
@@ -151,6 +155,7 @@ struct PhysicsContextOptions {
     return opts;
   }
 
+  // Preset for hydro/MHD step setup at AtGridTime with optional MHD, CR, and units.
   static constexpr PhysicsContextOptions Hydro(bool with_mhd = false, bool with_cr = false,
                                                bool with_units = true) {
     PhysicsContextOptions opts;
@@ -161,6 +166,7 @@ struct PhysicsContextOptions {
     return opts;
   }
 
+  // Preset evaluating both unit factors and cosmological expansion at code time t.
   static constexpr PhysicsContextOptions AtTime(enzo::Coord t, bool with_mhd = true,
                                                 bool with_cr = false) {
     PhysicsContextOptions opts;

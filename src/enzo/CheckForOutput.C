@@ -43,6 +43,26 @@
 double ReturnWallTime(void);
 void my_exit(int status);
 
+// Purpose: Evaluate restart, CPU wall-clock, simulation-time, cycle, and
+//   cosmological-redshift output triggers and write snapshots via
+//   Group_WriteAllData, setting MetaData.WroteData when an output occurs.
+//
+// Units & Cadence: MetaData.Time, dtDataDump, and CosmologyOutputRedshiftTime
+//   use code time units; MetaData.CPUTime, LastCycleCPUTime, and StopCPUTime
+//   are measured in wall-clock seconds.
+//
+// Algorithm Steps:
+//   Step 1: Force a restart dump if Restart == TRUE and write RestartParamFile
+//           on ROOT_PROCESSOR, then return immediately.
+//   Step 2: Write a safety dump if the next cycle could exceed StopCPUTime.
+//   Step 3: Write a time-cadence dump when MetaData.Time reaches the interval.
+//   Step 4: Write a cycle-cadence dump when CycleNumber reaches the interval.
+//   Step 5: Write redshift dumps for reached CosmologyOutputRedshiftTime entries.
+//
+// MPI & State Invariants: Group_WriteAllData is collective across all MPI
+//   ranks; only ROOT_PROCESSOR writes RestartParamFile. Non-restart dumps
+//   temporarily zero MetaData.CPUTime so output I/O is excluded from serialized
+//   CPUTime, then restore SavedCPUTime.
 int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
                    ImplicitProblemABC *ImplicitSolver,
@@ -56,7 +76,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
   MetaData.WroteData = FALSE;
   double SavedCPUTime;
 
-  /* Check for output: restart-based. */
+  // Step 1: Write a forced restart dump and record RestartParamFile on root.
 
   char *param;
   FILE *pfptr;
@@ -100,11 +120,8 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     return SUCCESS;
   }
 
-  /* Check for output: CPU time-based.  
-
-     If there is less time until (StopCPUTime - LastCycleCPUTime) than
-     the last cycle's CPU time, output the data to ensure we get the
-     last data dump for restarting! */
+  // Step 2: Check CPU time limit; dump early if less than LastCycleCPUTime
+  // remains before StopCPUTime so a valid restart snapshot is preserved.
 
   Real FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
 
@@ -129,7 +146,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.WroteData = TRUE;
   }  // ENDIF
 
-  /* Check for output: time-based. */
+  // Step 3: Write a snapshot when simulation code time reaches the next interval.
 
   if (MetaData.Time >= MetaData.TimeLastDataDump + MetaData.dtDataDump &&
       MetaData.dtDataDump > 0.0) {
@@ -150,7 +167,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.WroteData = TRUE;
   }
 
-  /* Check for output: cycle-based. */
+  // Step 4: Write a snapshot when CycleNumber reaches the cycle-skip interval.
 
   if (MetaData.CycleNumber >= MetaData.CycleLastDataDump + MetaData.CycleSkipDataDump &&
       MetaData.CycleSkipDataDump > 0) {
@@ -169,7 +186,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.WroteData = TRUE;
   }
 
-  /* Check for output: redshift-based. */
+  // Step 5: Write snapshots for any reached cosmological output redshifts.
 
   if (ComovingCoordinates)
     for (i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
@@ -200,6 +217,10 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
   return SUCCESS;
 }
 
+// Check for a user-created "stopNext" sentinel file after a non-restart
+// top-grid output (when MetaData.WroteData and FileDirectedOutput are TRUE).
+// ROOT_PROCESSOR tests and unlinks "stopNext" and broadcasts detection and
+// unlink-error flags to all MPI ranks so all ranks fail or set Stop collectively.
 int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext) {
   StoppedByStopNext = FALSE;
   if (Restart == TRUE || MetaData.WroteData == FALSE || FileDirectedOutput != TRUE) {

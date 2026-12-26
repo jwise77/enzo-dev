@@ -43,9 +43,6 @@
 /
 ************************************************************************/
 
-// This routine intializes a new simulation based on the parameter file.
-//
-
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -65,6 +62,10 @@
 #include "ImplosionGlobalData.h"
 #undef DEFINE_STORAGE
 
+/* Initialize the 2D converging-shock implosion test in code units: parse
+   Implosion* parameters, set reflecting boundary conditions, initialize TopGrid and
+   per-level nested start-up subgrids (spanning [ImplosionSubgridLeft, Right]),
+   register uniform field labels, and write active parameters on ROOT_PROCESSOR. */
 int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* parameter declarations */
 

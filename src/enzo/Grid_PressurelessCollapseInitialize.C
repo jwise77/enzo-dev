@@ -23,6 +23,12 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes a 1D pressureless planar collapse test in code units along
+// PressurelessCollapseDirection with uniform slab density
+// PressurelessCollapseInitialDensity across interior zones and tiny_number
+// elsewhere, setting zero velocities and negligible total energy. Allocates
+// baryon fields across all ranks, then initializes data only on the owning
+// MPI rank (ProcessorNumber == MyProcessorNumber) on CPU.
 int grid::PressurelessCollapseInitializeGrid(int PressurelessCollapseDirection,
                                              Real PressurelessCollapseInitialDensity,
                                              int PressurelessCollapseNumberOfCells) {

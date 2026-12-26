@@ -54,6 +54,10 @@ int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
 namespace {
 
+// Gate predicate for the GPU single-grid and batched level CFL fast paths.
+// Returns false when ProblemType 63 (one-zone free-fall), cooling, conduction,
+// CR diffusion/streaming, FDM quantum pressure, minimum pressure support, or
+// an unsupported HydroMethod requires host per-grid ComputeTimeStep.
 bool can_use_fast_cfl_path() noexcept {
   if (ProblemType == 63 || UseCoolingTimestep == TRUE || IsotropicConduction ||
       AnisotropicConduction || (CRModel && (CRDiffusion || CRStreaming)) || QuantumPressure ||
@@ -72,10 +76,14 @@ enzo::eos::EOSParams make_cfl_eos_params(int rank, Real TempUnits, Real VelUnits
                                                     static_cast<double>(VelUnits), TempUnits);
 }
 
+// Device-callable cell CFL kernels shared by direct GPU and BrickBatch paths.
 ENZO_BEGIN_DECLARE_TARGET
 
-// Shared ideal-hydro (PPM_DE / Zeus / HD_RK) cell CFL timestep helper reused
-// by both the direct GPU level-CFL path and the BrickBatch CFL fallback.
+// Computes the hydrodynamic CFL timestep (code time) for one cell in
+// PPM_DirectEuler, Zeus_Hydro, or HD_RK with no MHD, CR, or non-ideal EOS.
+// Inputs: read-only SoA baryon slab bslab strided by fs, cell index,
+// proper-scaling factor afloat, cell widths dx/dy/dz, grid velocity vg*,
+// and precomputed EOS scalars. Device-callable, noexcept, scalar-only math.
 inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::size_t cell, int rank,
                                       Real dx, Real dy, Real dz, int dens_f, int ge_f, int v1_f,
                                       int v2_f, int v3_f, int te_f, int de_f, int hi_f, int hii_f,
@@ -103,6 +111,8 @@ inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::si
       v2 += vz * vz;
     eint = te - Real(0.5) * v2;
   }
+  // HD_RK uses gm1_rk floor, proper spacings (dx*afloat), max-axis rate, and
+  // no grid-velocity shift or minimum pressure support.
   if (is_hd_rk) {
     const Real pres = gm1_rk * rho * eint;
     const Real cs = enzo::sqrt(gamma_v * enzo::max(pres / rho, tiny_v));
@@ -111,6 +121,7 @@ inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::si
     const Real rz = (rank > 2) ? (cs + enzo::abs(vz)) / (dz * afloat) : Real(0.0);
     return cfl / enzo::max(enzo::max(rx, ry), enzo::max(rz, tiny_v));
   }
+  // Ideal-gas pressure with NaN-safe tiny_v floor and optional Jeans support.
   Real pres = gm1_v * rho * eint;
   if (!(pres >= tiny_v))
     pres = tiny_v;
@@ -119,6 +130,7 @@ inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::si
     if (pres < min_p)
       pres = min_p;
   }
+  // H2 rovibrational effective gamma1 (number-density weights: He 0.25, H2 0.5).
   if (use_h2_gamma) {
     Real num_dens = Real(0.0);
     Real n_h2 = Real(0.0);
@@ -137,6 +149,7 @@ inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::si
     const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
     pres *= (gamma1 - Real(1.0)) / gm1_v;
   }
+  // Godunov directional-sum CFL in the frame moving at grid velocity vg*.
   const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
   Real dt_bar = huge_v;
   if (rank == 1) {
@@ -150,6 +163,9 @@ inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::si
   return dt_bar * cfl;
 }
 
+// Returns the acceleration-limited timestep 0.5 * min_d sqrt(dx_d / (|a_d| + tiny_v))
+// in code time for one cell of an SoA vector slab (stride elements per component).
+// Shared by self-gravity and radiation-pressure acceleration caps on GPU and host.
 inline Real eval_accel_cfl_half_dt(const Real *ax_base, std::size_t stride, std::size_t cell,
                                    int rank, Real dx, Real dy, Real dz, int f0, int f1, int f2,
                                    Real tiny_v) noexcept {
@@ -194,11 +210,41 @@ struct CflGridDesc {
 };
 #endif
 
+/*
+ * compute_cell_cfl_dt
+ *
+ * General device-callable per-cell CFL timestep kernel (code time) reused by
+ * the single-grid GPU fast path and the BrickBatch fallback across
+ * PPM_DirectEuler, Zeus_Hydro, MHD_Li, HD_RK, and MHD_RK.
+ *
+ * Governing equations:
+ *   - HD_RK / MHD_RK: dt = cfl_safety / max_d((c_wave,d + |v_d|) / (dx_d * a)),
+ *     with gas pressure/sound speed from compute_rk_eos_mode2, optional CR
+ *     term CRgamma * P_cr / rho, and fast magnetosonic speed for MHD_RK.
+ *   - MHD_Li: matches legacy mhd_dt.F (Rank_Hack = 3, dy/dz = 1 when inactive,
+ *     Godunov inverse sum 1 / (dtx + dty + dtz)) scaled by cfl_safety * a.
+ *   - PPM_DirectEuler / Zeus_Hydro: directional sum (PPM) or axis minimum
+ *     (Zeus) in the GridVelocity frame; Zeus adds quadratic viscosity limit
+ *     dx_d * a / (4 * zeus_c2 * max(v_d - v_{d+1}, tiny_v)).
+ *
+ * Algorithm steps:
+ *   Step 1: Gather primitive/conserved cell state from SoA slab bslab.
+ *   Step 2: Handle HD_RK / MHD_RK max-axis characteristic wave rate.
+ *   Step 3: Compute H2 species densities and pressure via compute_cell_pressure.
+ *   Step 4: Evaluate MHD_Li legacy Godunov rate or PPM/Zeus directional CFL
+ *           plus Zeus forward-difference artificial viscosity.
+ *
+ * Residency & invariants:
+ *   - Declared inside ENZO_BEGIN_DECLARE_TARGET, noexcept, zero allocations.
+ *   - Expects read-only SoA bslab with fstride elements per field; forward
+ *     Zeus neighbor reads clamp at patch upper indices e0..e2.
+ */
 inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell, int d0, int d1,
                                 int i, int j, int k, int e0, int e1, int e2, FLOAT dx, FLOAT dy,
                                 FLOAT dz, Real afloat, Real vgx, Real vgy, Real vgz,
                                 Real cfl_safety, Real zeus_c2, Real huge_v,
                                 enzo::eos::FieldIndexBundle fb, enzo::eos::EOSParams ep) noexcept {
+  // Step 1: Load cell state from SoA bslab (inactive fields default to 0).
   const Real tiny_v = ep.tiny_val;
   const Real rho = bslab[static_cast<std::size_t>(fb.dens) * fstride + cell];
   const Real vx = bslab[static_cast<std::size_t>(fb.vel1) * fstride + cell];
@@ -226,6 +272,7 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
                       ? bslab[static_cast<std::size_t>(fb.cr) * fstride + cell]
                       : Real(0.0);
 
+  // Step 2: HD_RK / MHD_RK max-axis rate using proper spacing (no vg* shift).
   if (ep.hydro_method == HD_RK || ep.hydro_method == MHD_RK) {
     const Real eint = enzo::eos::extract_gas_energy(te, ge, rho, vx, vy, vz, bx, by, bz, ep);
     const Real cs = enzo::eos::compute_rk_eos_mode2(rho, eint, ep).cs;
@@ -243,6 +290,7 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
       if (ep.rank > 2)
         rate_z = (cs + enzo::abs(vz)) * dzinv;
     } else {
+      // MHD_RK adds cosmic-ray pressure stiffness into the fast-mode speed.
       Real cs2 = cs * cs;
       if (ep.cr_model != 0) {
         const Real pcr = (ep.cr_gamma - Real(1.0)) * cr;
@@ -264,7 +312,7 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
     return cfl_safety / max_rate;
   }
 
-  /* PPM_DirectEuler, Zeus_Hydro, or MHD_Li */
+  // Step 3: PPM_DirectEuler, Zeus_Hydro, or MHD_Li pressure (H2 weights: He 0.25, H2 0.5).
   Real num_dens = Real(0.0);
   Real n_h2 = Real(0.0);
   if (ep.multi_species > 1 && fb.de >= 0 && fb.hi >= 0 && fb.hii >= 0 && fb.hei >= 0 &&
@@ -281,9 +329,9 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
   const Real pres =
       enzo::eos::compute_cell_pressure(rho, te, ge, vx, vy, vz, bx, by, bz, cr, num_dens, n_h2, ep);
 
+  // Step 4: MHD_Li matches legacy mhd_dt.F bit-for-bit (Rank_Hack = 3, dy/dz
+  // default to 1.0, dinv = 1/sqrt(rho), va^2 = (B*dinv)^2, Godunov sum).
   if (ep.hydro_method == MHD_Li) {
-    /* Match legacy mhd_dt.F bit-for-bit (Rank_Hack = 3, dy/dz default to 1.0,
-       dinv = 1/sqrt(rho), va^2 = (B*dinv)^2, Godunov 1/(dtx+dty+dtz)). */
     const Real dinv = Real(1.0) / enzo::sqrt(rho);
     const Real bxa = (bx * dinv) * (bx * dinv);
     const Real bya = (by * dinv) * (by * dinv);
@@ -300,6 +348,8 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
     const Real dtz = (cfz + enzo::abs(vz)) / dz_eff;
     return (Real(1.0) / (dtx + dty + dtz)) * cfl_safety * afloat;
   }
+  // Pressure-free mode collapses sound speed to tiny_v; PPM sums directional
+  // rates whereas Zeus takes the minimum axis crossing time in the vg* frame.
   Real cs = enzo::max(enzo::sqrt(ep.gamma * pres / rho), tiny_v);
   if (ep.pressure_free == 1) {
     cs = tiny_v;
@@ -329,6 +379,8 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
   }
   Real dt_cell = dt_bar * cfl_safety;
 
+  // Zeus quadratic artificial viscosity limit using forward face-adjacent
+  // velocity differences (clamped to self velocity past active end e0..e2).
   if (ep.hydro_method == Zeus_Hydro) {
     const Real vxp = (i <= e0) ? bslab[static_cast<std::size_t>(fb.vel1) * fstride + cell + 1] : vx;
     Real dt_visc =
@@ -362,6 +414,51 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
+/*
+ * grid::ComputeTimeStep
+ *
+ * Computes the minimum stable timestep (code time) across all active physics
+ * constraints on this grid, returning huge_number on non-owning MPI ranks.
+ *
+ * Governing equations:
+ *   - Hydro/MHD CFL: PPM_DirectEuler, Zeus_Hydro, MHD_Li (legacy mhd_dt.F
+ *     Godunov sum), HD_RK, and MHD_RK (including CR sound speed contribution);
+ *     ProblemType 63 returns OneZoneFreefallTimestepFraction times the
+ *     free-fall time sqrt(3*pi / (32 * G * rho * (1 - force_factor))).
+ *   - Particles: ParticleCourantSafetyNumber * min_d (dx_d * a / max(|v_d|, tiny)).
+ *   - Acceleration: 0.5 * min_d sqrt(dx_d / |a_d|) for self-gravity and
+ *     radiative-transfer radiation pressure (note host self-gravity adds
+ *     tiny_number outside the fraction, whereas device adds it in denominator).
+ *   - Additional host constraints: comoving expansion, thermal conduction,
+ *     CR diffusion/streaming (conduction and CR diffusion scaled by
+ *     NumberOfGhostZones for subcycling), gas drag 0.5 / GasDragCoefficient,
+ *     cooling time, FDM quantum pressure (hbar/m = 5.9157166856e27 cm^2/s for
+ *     m = 1e-22 eV), safety velocity (km/s -> code), and FLD MaxRadiationDt.
+ *
+ * Algorithm steps:
+ *   Step 1: Fast GPU device CFL path (when gpu_active() and
+ *           can_use_fast_cfl_path()), otherwise sync required slabs to host.
+ *   Step 2: Host baryon CFL for PPM/Zeus/MHD_Li (plus ProblemType 63
+ *           free-fall shortcut and MHD_Li loop), or HD_RK/MHD_RK full-grid CFL.
+ *   Step 3: Regular and active-particle Courant limits.
+ *   Step 4: Comoving expansion timestep limit.
+ *   Step 5: Self-gravity acceleration limit.
+ *   Step 6: Thermal conduction subcycling limit.
+ *   Step 7: Cosmic-ray diffusion and streaming limits.
+ *   Step 8: Gas drag limit.
+ *   Step 9: Cooling timestep limit.
+ *   Step 10: Fuzzy dark matter (FDM) quantum-pressure kinetic/potential limits.
+ *   Step 11: Reduce all scalar timestep constraints.
+ *   Step 12: Radiation-pressure acceleration limit (TRANSFER builds).
+ *   Step 13: Safety velocity limit (TRANSFER builds).
+ *   Step 14: FLD radiation timestep cap (TRANSFER builds).
+ *
+ * Residency & invariants:
+ *   - Read-only local grid query (no MPI collectives). The GPU fast path
+ *     transfers zero bulk bytes D2H and reduces only scalar minima.
+ *   - Temporary host buffers use RAII ScratchScope; OpenMP inner-thread loops
+ *     are guarded against nested parallel regions.
+ */
 Real grid::ComputeTimeStep() {
   /* Return if this doesn't concern us. */
 
@@ -397,7 +494,7 @@ Real grid::ComputeTimeStep() {
   const int size = this->GetGridSize();
   enzo::ScratchScope scratch;
 
-  /* Fast single-source device CFL path (0 B bulk D2H, scalar min reduction only). */
+  // Step 1: Fast device CFL path (0 B bulk D2H, scalar min reduction only).
   if (enzo::target::gpu_active() && can_use_fast_cfl_path()) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
@@ -422,6 +519,8 @@ Real grid::ComputeTimeStep() {
       fb.b1 = b1_num;
       fb.b2 = b2_num;
       fb.b3 = b3_num;
+      // Populate optional CR and H2 species slots; second call fetches CRNum
+      // without overwriting B-field indices already stored in fb.
       if (CRModel) {
         int cr_num = 0;
         this->IdentifyPhysicalQuantities(d_num, ge_num, v1_num, v2_num, v3_num, te_num, cr_num);
@@ -440,6 +539,8 @@ Real grid::ComputeTimeStep() {
         fb.h2i = h2i;
         fb.h2ii = h2ii;
       }
+      // HD_RK/MHD_RK sweep ghost cells to match host RK CFL; PPM/Zeus/MHD_Li
+      // restrict to active cells GridStartIndex..GridEndIndex.
       const enzo::eos::EOSParams ep = make_cfl_eos_params(GridRank, units.TemperatureUnits,
                                                           units.VelocityUnits, units.DensityUnits);
       const int d0 = GridDimension[0];
@@ -465,6 +566,7 @@ Real grid::ComputeTimeStep() {
       const Real vgz = (GridRank > 2) ? GridVelocity[2] : Real(0.0);
       const Real cfl = CourantSafetyNumber;
       const Real zc2 = ZEUSQuadraticArtificialViscosity;
+      // Flatten 1D reduction index to (i_, j_, k_) directly on device slab.
       if (d_bslab != nullptr && total > 0) {
         dtBaryons = enzo::exec::parallel_reduce_min<Real>(total, huge_v, pol, [=](int idx) -> Real {
           const int kk = idx / plane;
@@ -484,6 +586,8 @@ Real grid::ComputeTimeStep() {
       }
     }
 
+    // Device particle Courant limit (proper spacing dx*a); ActiveParticles
+    // remain on host and share ParticleCourantSafetyNumber below.
     if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
       if (NumberOfParticles > 0) {
         this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
@@ -512,6 +616,7 @@ Real grid::ComputeTimeStep() {
               });
         }
       }
+      // Host ActiveParticles velocity check before safety-factor scaling.
       for (dim = 0; dim < GridRank; dim++) {
         Real dCell = static_cast<Real>(CellWidth[dim][0] * a);
         for (i = 0; i < NumberOfActiveParticles; i++) {
@@ -523,6 +628,7 @@ Real grid::ComputeTimeStep() {
         dtParticles *= ParticleCourantSafetyNumber;
     }
 
+    // Expansion, device self-gravity acceleration, and gas-drag constraints.
     if (ComovingCoordinates) {
       if (CosmologyComputeExpansionTimestep(Time, &dtExpansion) == FAIL) {
         ENZO_FAIL("nudt: Error in ComputeExpansionTimestep.\n");
@@ -558,6 +664,7 @@ Real grid::ComputeTimeStep() {
     dt = enzo::min(dt, dtExpansion);
     dt = enzo::min(dt, dtGasDrag);
 #ifdef TRANSFER
+    // Radiation-pressure acceleration limit on active cells (TRANSFER builds).
     if (RadiationPressure && RadiativeTransfer && NumberOfBaryonFields > 0) {
       int rp0 = -1, rp1 = -1, rp2 = -1;
       if (this->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
@@ -584,6 +691,8 @@ Real grid::ComputeTimeStep() {
         const Real dx1 = (GridRank > 1) ? static_cast<Real>(CellWidth[1][0]) : Real(1.0);
         const Real dx2 = (GridRank > 2) ? static_cast<Real>(CellWidth[2][0]) : Real(1.0);
         const int rank = GridRank;
+        // Launch active-cell reduction, then apply safety velocity (km/s -> code)
+        // and FLD MaxRadiationDt cap.
         if (d_bslab != nullptr && fstride > 0 && atotal > 0) {
           const Real dtRadPressure = enzo::exec::parallel_reduce_min<Real>(
               atotal, huge_v, pol, [=](int idx) noexcept -> Real {
@@ -613,6 +722,7 @@ Real grid::ComputeTimeStep() {
     return dt;
   }
 
+  // Fast path ineligible: pull only active read-only slabs back to host.
   if (enzo::target::gpu_active()) {
     std::uint32_t hmask = enzo::target::kNone;
     if (NumberOfBaryonFields > 0)
@@ -628,7 +738,7 @@ Real grid::ComputeTimeStep() {
     }
   }
 
-  /* 1) Compute Courant condition for baryons. */
+  // Step 2: Host baryon CFL for PPM_DirectEuler, Zeus_Hydro, and MHD_Li.
 
   if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK)) {
     /* Find fields: density, total energy, velocity1-3. */
@@ -682,9 +792,9 @@ Real grid::ComputeTimeStep() {
           BaryonField[Vel2Num], BaryonField[Vel3Num], dtBaryons, dtViscous);
     }
 
+    // Step 2b: MHD_Li fast magnetosonic CFL matching legacy mhd_dt.F
+    // (Rank_Hack = 3, dy/dz default to 1.0, Godunov inverse sum).
     if (HydroMethod == MHD_Li) {
-      /* 1.5) Calculate minimum dt due to MHD: Maximum Fast MagnetoSonic Shock Speed.
-         Matches legacy mhd_dt.F (Rank_Hack = 3, dy/dz default to 1.0, Godunov sum). */
       const Real dy_eff = (CellWidth[1] != NULL) ? static_cast<Real>(CellWidth[1][0]) : Real(1.0);
       const Real dz_eff = (CellWidth[2] != NULL) ? static_cast<Real>(CellWidth[2][0]) : Real(1.0);
       const Real dx_eff = static_cast<Real>(CellWidth[0][0]);
@@ -728,6 +838,8 @@ Real grid::ComputeTimeStep() {
     dtBaryons *= CourantSafetyNumber;
   }
 
+  // Step 2c: Host HD_RK / MHD_RK CFL sweeps all cells including ghosts and
+  // divides CourantSafetyNumber by the maximum wave rate (no vg* shift).
   if (NumberOfBaryonFields > 0 && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
     int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
     int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1, CRNum = -1;
@@ -752,6 +864,7 @@ Real grid::ComputeTimeStep() {
                                                         units.VelocityUnits, units.DensityUnits);
     const bool use_dual = (DualEnergyFormalism != 0);
     const bool is_mhd_rk = (HydroMethod == MHD_RK);
+    // Proper inverse spacings (1 / dx / a); dt_temp accumulates max rate (1/t).
     const FLOAT dx = CellWidth[0][0];
     const FLOAT dy = (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0);
     const FLOAT dz = (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0);
@@ -762,6 +875,7 @@ Real grid::ComputeTimeStep() {
     const int n_all = GridDimension[0] * GridDimension[1] * GridDimension[2];
     const bool has_vy = (MaxVelocityIndex > 1 && Vel2Num > 0);
     const bool has_vz = (MaxVelocityIndex > 2 && Vel3Num > 0);
+    // Avoid nested OpenMP and skip thread launch overhead below 8192 cells.
 #ifdef _OPENMP
     const int cfl_inner_nt = enzo_omp::inner_threads();
 #pragma omp parallel for if (!omp_in_parallel() && cfl_inner_nt > 1 && n_all >= 8192) \
@@ -780,6 +894,7 @@ Real grid::ComputeTimeStep() {
           enzo::eos::extract_gas_energy(BaryonField[TENum][n], ge, rho, vx, vy, vz, bx, by, bz, ep);
       const Real cs = enzo::eos::compute_rk_eos_mode2(rho, eint, ep).cs;
       Real rate_x = Real(0.0), rate_y = Real(0.0), rate_z = Real(0.0);
+      // MHD_RK includes CR pressure stiffness in the fast magnetosonic speed.
       if (is_mhd_rk) {
         Real cs2 = cs * cs;
         if (CRModel) {
@@ -817,7 +932,7 @@ Real grid::ComputeTimeStep() {
     }
   }
 
-  /* 2) Calculate dt from particles. */
+  // Step 3: Particle Courant limit (regular and active particles).
 
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
     /* Compute dt constraint from particle velocities. */
@@ -851,7 +966,7 @@ Real grid::ComputeTimeStep() {
     dtParticles *= ParticleCourantSafetyNumber;
   }
 
-  /* 3) Find dt from expansion. */
+  // Step 4: Comoving expansion timestep limit.
 
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionTimestep(Time, &dtExpansion) == FAIL) {
@@ -859,7 +974,8 @@ Real grid::ComputeTimeStep() {
       exit(FAIL);
     }
 
-  /* 4) Calculate minimum dt due to acceleration field (if present). */
+  // Step 5: Self-gravity acceleration limit (0.5 * sqrt(dx / |a| + tiny_number);
+  // note tiny_number sits outside the ratio here, unlike eval_accel_cfl_half_dt).
 
   if (SelfGravity) {
     for (dim = 0; dim < GridRank; dim++)
@@ -872,7 +988,7 @@ Real grid::ComputeTimeStep() {
       dtAcceleration *= 0.5;
   }
 
-  /* 5) Calculate minimum dt due to thermal conduction. */
+  // Step 6: Thermal conduction limit (scaled by NumberOfGhostZones for subcycling).
 
   if (IsotropicConduction || AnisotropicConduction) {
     if (this->ComputeConductionTimeStep(dtConduction) == FAIL)
@@ -881,7 +997,7 @@ Real grid::ComputeTimeStep() {
     dtConduction *= Real(NumberOfGhostZones);  // for subcycling
   }
 
-  /* 6) Calculate minimum dt due to CR diffusion */
+  // Step 7: Cosmic-ray diffusion (ghost-zone subcycling) and streaming limits.
 
   if (CRModel) {
     if (CRDiffusion) {
@@ -901,12 +1017,12 @@ Real grid::ComputeTimeStep() {
       dtCR *= Real(NumberOfGhostZones);  // for subcycling
   }
 
-  /* 7) GasDrag time step */
+  // Step 8: Gas drag limit (0.5 / GasDragCoefficient).
   if (UseGasDrag && GasDragCoefficient != 0.) {
     dtGasDrag = 0.5 / GasDragCoefficient;
   }
 
-  /* Cooling time */
+  // Step 9: Cooling timestep limit (uses strict < GridEndIndex and NOGHOST indexing).
 
   if (UseCoolingTimestep == TRUE) {
     Real *cooling_time = scratch.alloc<Real>(static_cast<std::size_t>(size));
@@ -925,7 +1041,8 @@ Real grid::ComputeTimeStep() {
     dtCooling *= CoolingTimestepSafetyFactor;
   }
 
-  /* FDM: Calculate minimum dt due to quantum pressure. */
+  // Step 10: FDM quantum-pressure kinetic (dx^2 / (2*hmcoef)) and potential limits.
+  // 5.9157166856e27 cm^2/s is hbar/m for m = 1e-22 eV; FDMMass is in 1e-22 eV.
 
   if (QuantumPressure) {
     double hmcoef = 5.9157166856e27 * TimeUnits / enzo::pow(LengthUnits / afloat, 2) /
@@ -953,7 +1070,7 @@ Real grid::ComputeTimeStep() {
     }
   }
 
-  /* 8) calculate minimum timestep */
+  // Step 11: Combine scalar timestep constraints from Steps 2 through 10.
 
   dt = enzo::min(dtBaryons, dtParticles);
   dt = enzo::min(dt, dtMHD);
@@ -968,7 +1085,7 @@ Real grid::ComputeTimeStep() {
 
 #ifdef TRANSFER
 
-  /* 8) If using radiation pressure, calculate minimum dt */
+  // Step 12: Radiation-pressure acceleration limit across active cells.
 
   Real dtRadPressure = huge_number;
 
@@ -996,7 +1113,7 @@ Real grid::ComputeTimeStep() {
 
   } /* ENDIF RadiationPressure */
 
-  /* 9) Safety Velocity to limit timesteps */
+  // Step 13: Safety velocity cap (TimestepSafetyVelocity converted from km/s).
 
   Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
@@ -1005,7 +1122,7 @@ Real grid::ComputeTimeStep() {
 
   dt = enzo::min(dt, dtSafetyVelocity);
 
-  /* 10) FLD Radiative Transfer timestep limitation */
+  // Step 14: FLD radiative transfer timestep cap.
   if (RadiativeTransferFLD)
     dt = enzo::min(dt, MaxRadiationDt);
 
@@ -1047,6 +1164,41 @@ Real grid::ComputeTimeStep() {
   return dt;
 }
 
+/*
+ * grid::ComputeTimeStepBatched
+ *
+ * Computes the level-wide minimum stable timestep (code time) across all
+ * local grids in Grids[0..NumberOfGrids-1] owned by MyProcessorNumber.
+ *
+ * Governing equations:
+ *   Matches ComputeTimeStep for the fast-path physics set: ideal/non-ideal
+ *   hydro and MHD CFL (PPM_DirectEuler, Zeus_Hydro, MHD_Li, HD_RK, MHD_RK),
+ *   self-gravity and active-cell radiation-pressure acceleration limits,
+ *   particle Courant, comoving expansion, gas drag, safety velocity, and FLD
+ *   MaxRadiationDt.
+ *
+ * Algorithm steps:
+ *   Step 1: Fall back to per-grid ComputeTimeStep when can_use_fast_cfl_path()
+ *           is false (OpenMP across grids only when GPU offload is inactive).
+ *   Step 2: Locate first_local grid, compute units/expansion/EOS params, and
+ *           determine whether ideal_hydro_fast applies.
+ *   Step 3: On GPU with uniform FieldType across all local grids, launch
+ *           direct tiled reduction reduce_min_tiled_items<256> over CflGridDesc
+ *           with zero BrickBatch staging.
+ *   Step 4: Otherwise build a {32, 4, 4} BrickBatch and reduce cells via
+ *           eval_ideal_hydro_cfl_cell or general compute_cell_cfl_dt.
+ *   Step 5: Reduce particle Courant (preferring rank-aggregated kernel, else
+ *           staged GPU PartCflSlot reduction or host loop), ActiveParticles,
+ *           safety velocity, and FLD caps.
+ *   Step 6: Apply comoving expansion and gas-drag scalar level limits.
+ *
+ * Residency & invariants:
+ *   - Read-only local reduction (no MPI collectives). Reuses thread_local
+ *     h_descs across calls to avoid per-step descriptor allocation.
+ *   - Units, ref_time, and CourantSafetyNumber come from first_local while
+ *     GridVelocity is read from the receiver object; FieldType uniformity is
+ *     verified by memcmp before entering Step 3.
+ */
 Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                   [[maybe_unused]] int level) {
   Real dtMin = static_cast<Real>(huge_number);
@@ -1054,6 +1206,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     return dtMin;
   }
 
+  // Step 1: Unsupported physics fall back to per-grid ComputeTimeStep; keep
+  // host OpenMP disabled when GPU offload is active to avoid contention.
   if (!can_use_fast_cfl_path()) {
     [[maybe_unused]] const bool use_gpu = enzo::target::gpu_active();
 #ifdef _OPENMP
@@ -1070,6 +1224,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     return dtMin;
   }
 
+  // Step 2: Select first local grid for ref_time, units, and expansion factor.
   grid *first_local = NULL;
   for (int g = 0; g < NumberOfGrids; ++g) {
     if (Grids[g] != NULL && Grids[g]->GridData != NULL &&
@@ -1100,6 +1255,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   const std::uint32_t read_mask =
       enzo::target::kBaryons | (SelfGravity ? enzo::target::kAccel : enzo::target::kNone);
 
+  // Build shared EOS/CFL scalars; GridVelocity comes from receiver while
+  // CourantSafetyNumber comes from first_local. ideal_hydro_fast excludes
+  // non-ideal eos_type, MHD, MHD-CT, CR, pressure-free, and Zeus_Hydro.
   const enzo::eos::EOSParams ep = make_cfl_eos_params(first_local->GetGridRank(), TemperatureUnits,
                                                       VelocityUnits, DensityUnits);
   const Real huge_v = static_cast<Real>(huge_number);
@@ -1128,6 +1286,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                  ep.use_mhd_ct == 0 && ep.cr_model == 0 && ep.pressure_free == 0 &&
                                  (ep.hydro_method == PPM_DirectEuler || ep.hydro_method == HD_RK));
 
+  // Step 3: Direct GPU tiled CFL reduction when all local grids share FieldType.
   bool ran_direct_gpu_cfl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && ideal_hydro_fast) {
@@ -1151,6 +1310,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       }
     }
 
+    // Reuse thread_local descriptor buffer across steps to avoid heap churn.
     if (uniform_fields) {
       thread_local std::vector<CflGridDesc> h_descs;
       h_descs.clear();
@@ -1177,6 +1337,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         const int act_e1 = (r > 1) ? gd->GridEndIndex[1] : 0;
         const int act_s2 = (r > 2) ? gd->GridStartIndex[2] : 0;
         const int act_e2 = (r > 2) ? gd->GridEndIndex[2] : 0;
+        // HD_RK sweeps ghosts too; PPM_DirectEuler restricts to active cells.
         const int s0 = full_grid ? 0 : act_s0;
         const int e0 = full_grid ? (gd->GridDimension[0] - 1) : act_e0;
         const int s1 = (r > 1) ? (full_grid ? 0 : act_s1) : 0;
@@ -1198,6 +1359,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
           gd->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
         }
 
+        // Record device slab pointers and strides with explicit presence flags.
         CflGridDesc d{};
         d.baryon_slab = has_bar ? gd->GetDeviceBaryonSlab() : nullptr;
         d.accel_slab = has_acc ? gd->GetDeviceAccelSlab() : nullptr;
@@ -1227,6 +1389,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         h_descs.push_back(d);
       }
 
+      // Launch 256-item tiled reduction across local CflGridDesc entries.
       if (fields_ok) {
         ran_direct_gpu_cfl = true;
         if (!h_descs.empty()) {
@@ -1258,6 +1421,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                      static_cast<std::size_t>(gd.s1 + lj)) *
                         static_cast<std::size_t>(gd.dims0) +
                     static_cast<std::size_t>(gd.s0 + li);
+                // Combine ideal-hydro CFL, gravity accel, and active-cell rad pressure.
                 Real local_dt = huge_v;
                 if (gd.has_baryon && DensNum >= 0) {
                   const Real dtc = eval_ideal_hydro_cfl_cell(
@@ -1296,6 +1460,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   }
 #endif
 
+  // Step 4: BrickBatch fallback ({32, 4, 4} read-only tiles) for CPU runs,
+  // non-uniform FieldType grids, or MHD / CR / Zeus / non-ideal EOS solvers.
   enzo::amr::BrickBatch batch;
   if (!ran_direct_gpu_cfl) {
     batch.build_from_hierarchy(Grids, NumberOfGrids, read_mask, enzo::target::kNone,
@@ -1304,6 +1470,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
   if (!ran_direct_gpu_cfl && batch.num_bricks() > 0) {
     Real dt_mesh = huge_v;
+    // Ideal-hydro BrickBatch path avoids general EOS/MHD/Zeus branches.
     if (ideal_hydro_fast) {
       const bool is_hd_rk = (ep.hydro_method == HD_RK);
       const bool use_de = (ep.dual_energy != 0);
@@ -1315,6 +1482,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       const Real gamma_v = ep.gamma;
       const Real gm1_v = gamma_v - Real(1.0);
       const Real gm1_rk = enzo::max(gm1_v, tiny_v);
+      // Execute per-cell reduction across staged patch descriptors.
       dt_mesh = batch.reduce_cells_min<Real>(
           huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, int i, int j, int k) -> Real {
             Real local_dt = huge_v;
@@ -1343,6 +1511,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
               if (dtc < local_dt)
                 local_dt = dtc;
             }
+            // Gravity accel covers patch cells; rad pressure checks active core only.
             if (check_accel && pd.accel_slab != nullptr && pd.accel_stride > 0) {
               const Real dta_half =
                   eval_accel_cfl_half_dt(pd.accel_slab, static_cast<std::size_t>(pd.accel_stride),
@@ -1362,6 +1531,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
             return local_dt;
           });
     } else {
+      // General BrickBatch path for MHD_RK, MHD_Li, Zeus_Hydro, CR, and non-ideal EOS.
       dt_mesh = batch.reduce_cells_min<Real>(
           huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, int i, int j, int k) -> Real {
             Real local_dt = huge_v;
@@ -1385,6 +1555,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
               if (dtc < local_dt)
                 local_dt = dtc;
             }
+            // Gravity accel covers patch cells; rad pressure checks active core only.
             const Real dx_r = static_cast<Real>(dx);
             const Real dy_r = static_cast<Real>(dy);
             const Real dz_r = static_cast<Real>(dz);
@@ -1412,7 +1583,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
-  /* Particles & scalar level constraints across local grids. */
+  // Step 5: Particle Courant limits; try rank-aggregated kernel first, else
+  // batch GPU particle slots or reduce per grid on host.
   Real rank_dtp = huge_v;
   const bool rank_cfl_done = enzo::particles::ComputeRankParticleCflTimestepLevel(
       Grids, NumberOfGrids, level, a, rank_dtp);
@@ -1442,6 +1614,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     grid *gd = Grids[g]->GridData;
     if (gd->ReturnProcessorNumber() != MyProcessorNumber)
       continue;
+    // On GPU, defer regular particles into gpu_part_slots for one staged launch.
     if ((!rank_cfl_done && gd->NumberOfParticles > 0) || gd->NumberOfActiveParticles > 0) {
       Real dtp = huge_v;
       const int rank = gd->GridRank;
@@ -1464,6 +1637,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
             gpu_part_slots.push_back(s);
           }
         } else {
+          // Host particle velocity Courant reduction (proper cell width dx*a).
           const Real *pv0 = gd->ParticleVelocity[0];
           const Real *pv1 = (rank > 1) ? gd->ParticleVelocity[1] : nullptr;
           const Real *pv2 = (rank > 2) ? gd->ParticleVelocity[2] : nullptr;
@@ -1486,6 +1660,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
           }
         }
       }
+      // Host ActiveParticles velocity check, safety velocity, and FLD caps.
       for (int dim = 0; dim < rank; ++dim) {
         const Real dCell = static_cast<Real>(gd->CellWidth[dim][0] * a);
         for (int i = 0; i < gd->NumberOfActiveParticles; ++i) {
@@ -1514,6 +1689,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 #endif
   }
 
+  // Upload deferred PartCflSlot descriptors once via StagingPack.
   if (!gpu_part_slots.empty()) {
     const int nslots_i = static_cast<int>(gpu_part_slots.size());
     int max_np = 0;
@@ -1528,6 +1704,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       slot_pack.copy_in(s_slots, gpu_part_slots);
       slot_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       const PartCflSlot *d_slots = slot_pack.device_ptr(s_slots);
+      // Rectangular launch over nslots_i * max_np; padded lanes return huge_v.
       Real dtp_gpu = enzo::exec::parallel_reduce_min<Real>(
           nslots_i * max_np, huge_v, pol, [=](int idx) -> Real {
             const int s = idx / max_np;
@@ -1556,6 +1733,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
+  // Step 6: Comoving expansion and gas-drag scalar level limits.
   if (ComovingCoordinates) {
     Real dtExpansion = huge_v;
     if (CosmologyComputeExpansionTimestep(ref_time, &dtExpansion) == FAIL) {

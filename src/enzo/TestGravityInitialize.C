@@ -34,6 +34,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Problem initializer for the point-mass gravity solver test (TestGravity). Places a
+// central mass (TestGravityDensity in code units, or TestGravityNumberOfParticles particles)
+// on TopGrid and an optional static level-1 subgrid [TestGravitySubgridLeft,
+// TestGravitySubgridRight]^rank with density scaled by RefineBy^TopGridRank, then registers
+// basic hydro labels. Executed redundantly on all MPI ranks (root-only Outfptr); CPU-only.
 int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData) {
   /* declarations */

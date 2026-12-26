@@ -115,6 +115,10 @@ int FindFieldSlotOnGrid(grid &g, field_type target) noexcept {
   return FindField(target, ft, nbf);
 }
 
+/*
+ * Maps chemical tracer field_type enum values to 1-based atomic number out_z
+ * (Z = 1..92) and flags Pop III stellar yield fields (out_pop3_set = true).
+ */
 bool DecodeElementFieldType(field_type ft, int &out_z, bool &out_pop3_set) noexcept {
   const int iv = static_cast<int>(ft);
   const int b1 = static_cast<int>(ElementDensityBase);
@@ -134,6 +138,10 @@ bool DecodeElementFieldType(field_type ft, int &out_z, bool &out_pop3_set) noexc
   return false;
 }
 
+/*
+ * Computes NFW virial radius out_r200_cgs (cm) and characteristic scale density
+ * out_rho_s_cgs (g/cm^3) from halo_mass_msun (M_sun) and concentration at h = 0.70.
+ */
 void ComputeNFWHaloScaleCgs(Real halo_mass_msun, Real concentration, double &out_r200_cgs,
                             double &out_rho_s_cgs) noexcept {
   // Reference critical density rho_crit = 3 * H0^2 / (8 * pi * G) at h = 0.70.
@@ -147,11 +155,31 @@ void ComputeNFWHaloScaleCgs(Real halo_mass_msun, Real concentration, double &out
       (f_nfw > 0.0) ? ((200.0 / 3.0) * rho_crit_cgs * conc * conc * conc / f_nfw) : rho_crit_cgs;
 }
 
+/*
+ * Purpose: Populates baryon fields (hydro/MHD, primordial species, metallicity,
+ * individual element tracers, and radiative-transfer rates) on a single grid g.
+ *
+ * Physics & Equations: Supports uniform gas (gas_distribution == 0) or a spherical
+ * isothermal gas profile in hydrostatic equilibrium within an NFW halo potential
+ * (gas_distribution == 1): rho(r) = rho_core * exp(-c_phi * (1 - ln(1 + x) / x)),
+ * where x = r / r_s and c_phi = 4*pi*G*rho_s*r_s^2 * (0.6*m_H / (k_B*T)). Specific
+ * internal energy uses mean molecular weight mu = 0.6 in code units.
+ *
+ * Algorithm Steps:
+ *   Step 1: Apply field schema, allocate baryon arrays on owning rank, and resolve indices.
+ *   Step 2: Initialize hydro state for uniform or NFW-confined isothermal sphere profile.
+ *   Step 3: Zero MHD B/Phi fields and initialize MultiSpecies primordial chemistry.
+ *   Step 4: Set Metallicity, chemical element tracers, and zero RT rate fields.
+ *
+ * Residency & Invariants: Executes only on the MPI rank owning g (returns SUCCESS
+ * immediately on remote ranks). Enforces tiny_number * rho species positivity floors.
+ */
 int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &schema,
                                      const ChemicalEvolutionTestConfig &cfg, Real gas_dens_code,
                                      Real gas_temp_code, Real bg_dens_code, Real bg_temp_code,
                                      Real dens_u, Real len_u, Real temp_u, Real time_u, Real vel_u,
                                      double mass_u, bool allocate_fields) {
+  // Step 1: Apply field schema and allocate baryon storage on the owning MPI rank.
   if (g == nullptr) {
     return FAIL;
   }
@@ -177,6 +205,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
   g->ReturnGridInfo(&rank, dims, gle, gre);
   const int size = dims[0] * dims[1] * dims[2];
 
+  // Step 2: Populate hydro density and internal energy for the chosen gas profile.
   const Real gm1_mu = enzo::max((Gamma - Real(1.0)) * Real(0.6), Real(1.0e-6));
   const Real e_core = gas_temp_code / gm1_mu;
   const Real e_bg = bg_temp_code / gm1_mu;
@@ -187,6 +216,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
                                          Real(0.0));
     }
   } else if (cfg.gas_distribution == 1) {
+    // Convert NFW halo scale radius and potential depth c_phi into code units.
     const double conc = static_cast<double>(cfg.concentration);
     double r200_cgs = 0.0;
     double rho_s_cgs = 0.0;
@@ -204,6 +234,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
     const double c_phi = (4.0 * static_cast<double>(pi) * g_code * rho_s_code * rs_code * rs_code) *
                          (0.6 * mp_code / (kb_code * static_cast<double>(gas_temp_code)));
 
+    // Clamp minimum radius to 0.1 * dx to avoid the r = 0 NFW potential singularity.
     const double cx = 0.5 * static_cast<double>(DomainLeftEdge[0] + DomainRightEdge[0]);
     const double cy = 0.5 * static_cast<double>(DomainLeftEdge[1] + DomainRightEdge[1]);
     const double cz = 0.5 * static_cast<double>(DomainLeftEdge[2] + DomainRightEdge[2]);
@@ -240,6 +271,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
     ENZO_VFAIL("ChemicalEvolutionTest: unsupported GasDistribution = {}\n", cfg.gas_distribution)
   }
 
+  // Step 3: Zero MHD magnetic/divergence-cleaning fields and populate chemistry.
   if (hf.has_mhd) {
     if (hf.B1Num >= 0) {
       std::fill_n(g->AccessBaryonField(hf.B1Num), size, Real(0.0));
@@ -257,6 +289,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
 
   const Real *dens = g->AccessBaryonField(hf.DensNum);
 
+  // Initialize MultiSpecies H/He ionization fractions with tiny_number * rho floors.
   if (MultiSpecies > 0) {
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
     int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
@@ -286,6 +319,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
       heiii_p[idx] = enzo::max(rho_he * cfg.heiii_fraction, tiny_number * rho);
       hei_p[idx] = enzo::max(rho_he - heii_p[idx] - heiii_p[idx], tiny_number * rho);
 
+      // Account for H2/H- depletion, electron charge neutrality, and D/H ratios.
       Real h_rem = rho_h - hii_p[idx];
       if (MultiSpecies > 1 && hm_p != nullptr && h2i_p != nullptr && h2ii_p != nullptr) {
         hm_p[idx] = enzo::max(cfg.hm_fraction * hii_p[idx], tiny_number * rho);
@@ -310,6 +344,7 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
     }
   }
 
+  // Step 4: Set Metallicity, element tracers, and zero radiative-transfer rate fields.
   const int f_metal = FindFieldSlotOnGrid(*g, Metallicity);
   if (f_metal >= 0) {
     Real *met_p = g->AccessBaryonField(f_metal);
@@ -335,6 +370,10 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
   return SUCCESS;
 }
 
+/*
+ * Recursively searches the AMR hierarchy rooted at entry for the finest grid
+ * whose half-open bounding box [gle, gre) contains pos (code coordinates).
+ */
 grid *FindFinestContainingGrid(HierarchyEntry *entry, const FLOAT pos[3]) {
   for (HierarchyEntry *cur = entry; cur != nullptr; cur = cur->NextGridThisLevel) {
     grid *g = cur->GridData;
@@ -360,6 +399,9 @@ grid *FindFinestContainingGrid(HierarchyEntry *entry, const FLOAT pos[3]) {
   return nullptr;
 }
 
+/*
+ * Pre-order hierarchy traversal collecting all non-null grid* pointers into out.
+ */
 void CollectAllHierarchyGrids(HierarchyEntry *entry, std::vector<grid *> &out) {
   for (HierarchyEntry *cur = entry; cur != nullptr; cur = cur->NextGridThisLevel) {
     if (cur->GridData != nullptr) {
@@ -371,9 +413,28 @@ void CollectAllHierarchyGrids(HierarchyEntry *entry, std::vector<grid *> &out) {
   }
 }
 
+/*
+ * Purpose: Assigns initial star particles to their finest enclosing AMR grids and
+ * registers birth chemical abundance tags in RankStarChemicalTable.
+ *
+ * Physics & Units: Converts total star mass (M_sun, swapping Pop III binaries so
+ * primary >= secondary) to Enzo mass density M / (mass_u * dx^3), converts km/s
+ * velocities and Myr lifetimes to code units, and evaluates PARSEC ZAMS, Pop III,
+ * or NSM delay-time lifetimes when no explicit lifetime is specified.
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize RankStarChemicalTable schema and map each star to its finest grid.
+ *   Step 2: Allocate per-grid particle storage and resolve cell volume and species slots.
+ *   Step 3: Convert masses, lifetimes, and velocities to code units and call SetParticleAt.
+ *   Step 4: Sample cell/solar chemical fractions and upsert RankStarChemicalTable entries.
+ *
+ * Residency & Invariants: Only ranks owning a star's finest host grid allocate and
+ * write particle data and local RankStarChemicalTable rows; sets NumberOfStarParticles.
+ */
 int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvolutionTestConfig &cfg,
                                   const std::vector<ChemicalEvolutionStarSpec> &stars,
                                   FLOAT sim_time, Real time_u, Real vel_u, double mass_u) {
+  // Step 1: Ensure chemical tag schema and map stars to finest enclosing grids.
   if (stars.empty()) {
     NumberOfStarParticles = 0;
     return SUCCESS;
@@ -385,6 +446,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
   const auto &tag_fields = chem_tbl.schema_fields();
   const int solar_table = enzo::chem::GlobalConfig().solar_table;
 
+  // Assign each star index to the flat grid list slot of its finest host grid.
   std::vector<grid *> all_grids;
   CollectAllHierarchyGrids(&TopGrid, all_grids);
   std::vector<std::vector<std::size_t>> stars_per_grid(all_grids.size());
@@ -395,6 +457,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       ENZO_VFAIL("ChemicalEvolutionTest: star {} at ({:g}, {:g}, {:g}) lies outside domain.\n", si,
                  stars[si].pos[0], stars[si].pos[1], stars[si].pos[2])
     }
+    // Step 2: Allocate particle buffers on ranks owning non-empty host grids.
     for (std::size_t gi = 0; gi < all_grids.size(); ++gi) {
       if (all_grids[gi] == owner) {
         stars_per_grid[gi].push_back(si);
@@ -403,6 +466,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
     }
   }
 
+  // Step 2: Allocate particle buffers on ranks owning non-empty host grids.
   for (std::size_t gi = 0; gi < all_grids.size(); ++gi) {
     grid *g = all_grids[gi];
     const auto &assigned = stars_per_grid[gi];
@@ -429,11 +493,13 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
     const int f_dens = FindFieldSlotOnGrid(*g, Density);
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
     int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    // Initialize MultiSpecies H/He ionization fractions with tiny_number * rho floors.
     if (MultiSpecies > 0) {
       g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                H2IINum, DINum, DIINum, HDINum);
     }
 
+    // Step 3: Convert star masses, lifetimes, and velocities into host-grid units.
     for (int pi = 0; pi < n_loc; ++pi) {
       const std::size_t si = assigned[static_cast<std::size_t>(pi)];
       const ChemicalEvolutionStarSpec &sp = stars[si];
@@ -453,6 +519,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       const Real pmass = static_cast<Real>((total_mass_msun * static_cast<double>(SolarMass)) /
                                            (mass_u * cell_vol));
 
+      // Compute stellar lifetime in code units from explicit input, PARSEC, Pop III, or NSM.
       Real life_code = Real(0.0);
       if (sp.lifetime_myr > Real(0.0)) {
         life_code = static_cast<Real>(static_cast<double>(sp.lifetime_myr) *
@@ -486,6 +553,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       g->SetParticleAt(pi, pmass, pid, abs_pt, sp.pos, vel_code, attr,
                        std::min(4, NumberOfParticleAttributes));
 
+      // Step 4: Sample host-cell chemical fractions and register RankStarChemicalTable row.
       if ((ntags > 0 && f_dens >= 0) || is_pop3_binary ||
           abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
         std::vector<Real> fracs;
@@ -500,6 +568,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
           const Real rho_cell = enzo::max(g->AccessBaryonField(f_dens)[cell], tiny_number);
 
           fracs.assign(static_cast<std::size_t>(ntags), tiny_number);
+          // Evaluate H, He, and metal mass fractions from cell fields or scaled solar tables.
           for (int t = 0; t < ntags; ++t) {
             const field_type ft = tag_fields[static_cast<std::size_t>(t)];
             int z_elem = 0;
@@ -523,6 +592,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
                   fracs[static_cast<std::size_t>(t)] = cfg.h_fraction;
                 }
               } else if (z_elem == 2) {
+                // Evaluate He and Z > 2 metal fractions from cell fields or solar scaling.
                 if (MultiSpecies > 0 && HeINum >= 0 && HeIINum >= 0 && HeIIINum >= 0) {
                   const Real he_tot = g->AccessBaryonField(HeINum)[cell] +
                                       g->AccessBaryonField(HeIINum)[cell] +
@@ -548,6 +618,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
           }
         }
 
+        // Populate chemical entry header with Pop III/NS binary metadata and upsert.
         enzo::particles::StarChemicalEntryHeaderPOD hdr{};
         hdr.id = pid;
         hdr.birth_time = sim_time;
@@ -580,8 +651,32 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
 
 }  // namespace
 
+/*
+ * Purpose: ProblemType = 260 (`ChemicalEvolutionTest`) driver that parses runtime
+ * parameters, loads stellar/radiation/yield tables, initializes TopGrid and
+ * refined AMR subgrids, deposits star particles with birth chemical tags, and
+ * registers the global baryon field schema.
+ *
+ * Physics & Units: Accepts gas density (g/cm^3), temperature (K), NFW halo mass
+ * (M_sun), star masses (M_sun), velocities (km/s), and lifetimes (Myr); configures
+ * NFW ExternalGravity == 1 globals (HaloCentralDensity, HaloVirialRadius in CGS).
+ *
+ * Algorithm Steps:
+ *   Step 1: Validate TopGridRank == 3 and parse ChemicalEvolutionTest* parameters.
+ *   Step 2: Validate physical positivity and propagate defaults to TestProblemData.
+ *   Step 3: Compute CGS-to-code units and configure NFW ExternalGravity parameters.
+ *   Step 4: Load PARSEC ZAMS, OSTAR2002 radiation, and stellar yield HDF5 tables.
+ *   Step 5: Build single-star spec or read and MPI_Bcast multi-star catalog.
+ *   Step 6: Populate TopGrid, deposit stars, refine AMR hierarchy, and re-deposit.
+ *   Step 7: Register global field schema and write runtime parameters on root rank.
+ *
+ * Residency & Invariants: Only ROOT_PROCESSOR reads ChemicalEvolutionTest.inits
+ * and writes Outfptr; stars are broadcast via MPI_Bcast and re-deposited after AMR
+ * refinement so ParticleMass = M / (mass_u * dx^3) matches finest-level cell widths.
+ */
 int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                     TopGridData &MetaData) {
+  // Step 1: Validate 3D rank and parse gas, halo, and chemistry test parameters.
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("ChemicalEvolutionTest requires TopGridRank == 3 (got {}).\n", MetaData.TopGridRank)
   }
@@ -617,6 +712,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
         enzo::read_param(line, "ChemicalEvolutionTestDeuteriumToHydrogenRatio", cfg.d_to_h_ratio);
     ret += enzo::read_param(line, "ChemicalEvolutionTestScaledSolarAbundances",
                             cfg.scaled_solar_abundances);
+    // Parse star particle coordinates, mass, metallicity, type, and species fractions.
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarPosition", cfg.star_pos, 3);
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarVelocity", cfg.star_vel_kms, 3);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarMass", cfg.star_mass_msun);
@@ -643,6 +739,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     }
   }
 
+  // Step 2: Validate strictly positive gas/star inputs and populate TestProblemData.
   if (cfg.bg_gas_density_cgs <= Real(0.0)) {
     cfg.bg_gas_density_cgs = cfg.gas_density_cgs;
   }
@@ -670,6 +767,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   TestProblemData.H2II_Fraction = cfg.h2ii_fraction;
   TestProblemData.DeuteriumToHydrogenRatio = cfg.d_to_h_ratio;
 
+  // Step 3: Compute code units via GetUnits and configure NFW ExternalGravity globals.
   Real DensityUnits = Real(1.0), LengthUnits = Real(1.0), TemperatureUnits = Real(1.0),
        TimeUnits = Real(1.0), VelocityUnits = Real(1.0);
   double MassUnits = 1.0;
@@ -695,6 +793,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     HaloVirialRadius = static_cast<Real>(r200_cgs);
   }
 
+  // Step 4: Load PARSEC ZAMS, OSTAR2002 radiation, and stellar yield tables.
   const auto &indiv_params = enzo::star::GlobalIndividualStarParams();
   if (enzo::star::ParsecZamsTable::instance().ensure_loaded(indiv_params.table_directory) == FAIL) {
     ENZO_FAIL("ChemicalEvolutionTest: Failed to load PARSEC ZAMS table.\n");
@@ -713,6 +812,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     }
   }
 
+  // Step 5: Construct single-star specification or parse multi-star catalog on root.
   std::vector<ChemicalEvolutionStarSpec> stars;
   if (cfg.num_stars == 1) {
     ChemicalEvolutionStarSpec sp{};
@@ -735,6 +835,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
         read_ok = 0;
       } else {
         int idx = 0;
+        // Read ASCII star rows: x y z vx vy vz M_msun Z particle_type [life_Myr M2_msun].
         while (idx < cfg.num_stars && std::fgets(line, MAX_LINE_LENGTH, sf) != nullptr) {
           if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') {
             continue;
@@ -767,6 +868,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
         }
       }
     }
+// Broadcast parsed star catalog so every rank sees identical star specifications.
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
       MPI_Bcast(&read_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -782,6 +884,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     }
   }
 
+  // Step 6: Build baryon field schema, initialize TopGrid, and refine AMR hierarchy.
   enzo::init::FieldSchema schema;
   const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   schema.add_hydro(MetaData.TopGridRank, mhd, DualEnergyFormalism != 0);
@@ -838,6 +941,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     }
   }
 
+  // Step 7: Register global field schema and write runtime test parameters on root rank.
   enzo::init::RegisterGlobalFieldSchema(schema);
 
   if (MyProcessorNumber == ROOT_PROCESSOR && Outfptr != nullptr) {

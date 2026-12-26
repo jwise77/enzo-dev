@@ -39,6 +39,10 @@ int FastFourierTransformIBMMATH(Real *buffer, int Rank, int DimensionReal[], int
 int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
                                        int direction, int type);
 
+/* Computes an in-place forward (direction=+1) or inverse (direction=-1) FFT of Rank in [1,3]
+   over buffer with declared stride dimensions DimensionReal[] and active size Dimension[]
+   (type: REAL_TO_COMPLEX or COMPLEX_TO_COMPLEX); dispatches to vendor math libraries if enabled
+   or FastFourierTransformPrepareComplex otherwise. Host CPU only; calls ENZO_FAIL on error. */
 int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
                          int direction, int type) {
 #if defined(IRIS4) && defined(SGI_MATH)

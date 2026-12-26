@@ -19,6 +19,12 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Initialize the MHD divergence-cleaning Poisson solver test in code units.
+ * Verifies an MHD HydroMethod is active, reads test geometry and refinement flags from
+ * fptr, populates TopGrid (and startup subgrids with project_to_parent = false if enabled),
+ * and registers the Poisson solver test field schema. Collective across all MPI ranks.
+ */
 int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {
   if (!enzo::hydro::is_mhd(HydroMethod))

@@ -73,9 +73,30 @@ static int TurbulenceSimulationNumberOfInitialGrids = 1;
 
 #define MAX_INITIAL_GRIDS 10
 
+// Initializes a forced or decaying turbulence simulation on the host CPU from
+// parameter-file defaults and optional external HDF5 initial-condition datasets.
+//
+// Governing Physics & Driving:
+//   Supports hydro and MHD turbulence with optional solenoidal/general random
+//   forcing. When RandomForcing is enabled and RandomForcingEdot < 0, sets the
+//   energy injection rate using the Mac Low (1999, ApJ 524, 169) scaling
+//   0.8 * (0.81 / BoxSize) * BoxMass * Vrms^3 with unit isothermal sound speed,
+//   applying the empirical 0.8 factor calibrated for PPM solenoidal driving.
+//
+// Algorithm Steps:
+//   Step 1: Initialize root-grid geometry defaults and emit startup config checks.
+//   Step 2: Parse HDF5 field filenames and scalar/indexed parameters from fptr.
+//   Step 3: Apply defaults, seed weak MHD field if unset, and set RandomForcingEdot.
+//   Step 4: Initialize the root grid via TurbulenceSimulationInitializeGrid.
+//   Step 5: Register the TurbulenceSimulation field schema globally.
+//   Step 6: Write active parameters and dataset names to Outfptr and free scratch.
+//
+// Residency & MPI Invariants:
+//   Host CPU only. All MPI ranks read fptr and configure the root grid; diagnostic
+//   warnings and Outfptr parameter output execute only on ROOT_PROCESSOR.
 int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
-  /* declarations */
+  // Step 1: Initialize local pointers, root-grid geometry defaults, and config checks.
 
   char line[MAX_LINE_LENGTH];
   int i, dim, gridnum = 0, ret;
@@ -122,14 +143,14 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     }
   }
 
-  /* Read input from file. */
+  // Step 2: Parse HDF5 field dataset names and turbulence parameters from fptr.
 
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
 
-    /* Read parameters */
+    // Read HDF5 initial-condition dataset names for hydro, forcing, and MHD fields.
 
     if (enzo::read_param_str(line, "TurbulenceSimulationDensityName", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationDensityName = dummy;
@@ -169,6 +190,8 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     if (enzo::read_param_str(line, "TurbulenceSimulationMagnetic3Name", dummy, MAX_LINE_LENGTH) ==
         1)
       TurbulenceSimulationMagneticNames[2] = dummy;
+
+    // Read thermodynamic defaults, multi-grid geometry overrides, and initial B-field.
 
     ret += enzo::read_param(line, "TurbulenceSimulationInitialTemperature",
                             TurbulenceSimulationInitialTemperature);
@@ -221,7 +244,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   if (CellFlaggingMethod[0] != 3)
     enzo::print(stderr, "TurbulenceSimulation: check CellFlaggingMethod.\n");
 
-  /* If density(temperature, actually, c^2) is left unset, set it = 1. */
+  // Step 3: Apply thermodynamic defaults, weak MHD seed field, and RandomForcingEdot.
 
   if (TurbulenceSimulationInitialDensity == FLOAT_UNDEFINED)
     TurbulenceSimulationInitialDensity = 1.0;
@@ -272,8 +295,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print("RandomForcingEdot: {}\n", enzo::full_prec(RandomForcingEdot));
 
-  /* -------------------------------------------------------------------- */
-  /* Generate the root grid and set-up the hierarchy. */
+  // Step 4: Bind field dataset names and initialize the root grid structure.
 
   HierarchyEntry *GridsList;
   GridsList = &TopGrid;
@@ -308,13 +330,13 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
 
   // this will be done in EvolveHierarchy()
 
-  /* set up field names and units */
+  // Step 5: Register TurbulenceSimulation field names and unit metadata.
 
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildTurbulenceSimulationFieldSchema(MetaData.TopGridRank));
 
-  /* Write parameters to parameter output file.
-     ATTENTION: printf %s on sun fails if passed a NULL pointer. */
+  // Step 6: Write active parameters to Outfptr on ROOT_PROCESSOR and free scratch.
+  // ATTENTION: printf %s on Sun fails if passed a NULL pointer.
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "TurbulenceSimulationInitialDensity   = {:f}\n\n",
@@ -326,6 +348,8 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
                 TurbulenceSimulationInitialTemperature);
     enzo::print(Outfptr, "TurbulenceSimulationInitialPressure   = {:f}\n\n",
                 TurbulenceSimulationInitialPressure);
+
+    // Emit non-null HDF5 dataset names so NULL pointers are never formatted.
 
     if (TurbulenceSimulationDensityName)
       enzo::print(Outfptr, "TurbulenceSimulationDensityName          = {}\n",
@@ -363,10 +387,11 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   return SUCCESS;
 }
 
-/* --------------------------------------------------------------------
-   Re-call the initializer on level zero grids.  Used in case of
-   ParallelRootGridIO. */
-
+// Re-initializes level-0 grids on the host CPU after domain decomposition when
+// ParallelRootGridIO is active. Reads HDF5 datasets into each local HierarchyEntry
+// (passing TotalRefinement = -1 to trigger real disk I/O), appending ".<gridnum>"
+// when TurbulenceSimulationNumberOfInitialGrids > 1. All MPI ranks run on their
+// local TopGrid list; status messages print on ROOT_PROCESSOR.
 int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   /* Declarations. */
 
@@ -407,6 +432,8 @@ int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaD
       enzo::format_to_buf(GasEnergyName, MAX_LINE_LENGTH, "{}.{}",
                           TurbulenceSimulationGasEnergyName, gridnum);
     }
+    // Format per-grid suffixed filenames for 3D velocity and random-forcing components.
+
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       if (TurbulenceSimulationVelocityNames[dim]) {
         VelocityNames[dim] = new char[MAX_LINE_LENGTH];

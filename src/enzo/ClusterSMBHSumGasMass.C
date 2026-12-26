@@ -37,6 +37,11 @@
 
 Real ClusterSMBHColdGasMass;
 
+// Aggregate cold gas mass across all MaximumRefinementLevel grids for Cluster
+// SMBH feedback (ProblemType == 108, ClusterSMBHCalculateGasMass > 0). Sums
+// ClusterSMBHColdGasMass globally via MPI, converts to Msun, updates jet
+// switch, single-jet Mdot (Msun/yr or Msun/s in mode 4), Edot (10^44 erg/s),
+// and precession/axis state, and appends diagnostics to MT.out on root.
 int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level) {
   /* Return if not running Cluster SMBH feedback */
   if (ProblemType != 108)

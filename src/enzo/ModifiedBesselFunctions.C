@@ -26,18 +26,11 @@ double BESSI0(double X);
 
 double BESSI1(double X);
 
-// ---------------------------------------------------------------------
+// Calculates the modified Bessel function of the first kind I_N(X) of integer
+// order N >= 0 for real X. Uses BESSI0/BESSI1 for N <= 1 and downward Miller
+// recurrence (Clenshaw, Mathematical Tables Vol. 5, 1962) with rescaling to
+// prevent overflow for higher orders.
 double BESSI(int N, double X) {
-  /*
-!     This subroutine calculates the first kind modified Bessel function
-!     of integer order N, for any REAL X. We use here the classical
-!     recursion formula, when X > N. For X < N, the Miller's algorithm
-!     is used to avoid overflows. 
-!     REFERENCE:
-!     C.W.CLENSHAW, CHEBYSHEV SERIES FOR MATHEMATICAL FUNCTIONS,
-!     MATHEMATICAL TABLES, VOL.5, 1962.
-*/
-
   int IACC = 40;
   double BIGNO = 1e10, BIGNI = 1e-10;
   double TOX, BIM, BI, BIP, BSI;
@@ -102,7 +95,8 @@ double BESSI0(double X) {
   }
 }
 
-// ---------------------------------------------------------------------
+// Evaluates the modified Bessel function of the first kind of order 1, I_1(X),
+// for real X using polynomial approximations split at |X| = 3.75.
 double BESSI1(double X) {
   double Y, P1, P2, P3, P4, P5, P6, P7, Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8, Q9, AX, BX;
   P1 = 0.5;
@@ -152,16 +146,10 @@ double BESSK1(double X);
 double BESSI0(double X);
 double BESSI1(double X);
 
+// Calculates the modified Bessel function of the third kind K_N(X) of integer
+// order N >= 0 for X > 0 via upward recurrence from K_0 and K_1 (Clenshaw 1962).
+// Returns BIG (1e30) when X == 0.0.
 double BESSK(int N, double X) {
-  /* -----------------------------------------------------------------------
-!     THIS ROUTINE CALCULATES THE MODIFIED BESSEL FUNCTION OF THE THIRD
-!     KIND OF INTEGER ORDER, N FOR ANY POSITIVE REAL ARGUMENT, X. THE
-!     CLASSICAL RECURSION FORMULA IS USED, STARTING FROM BESSK0 AND BESSK1.
-! ------------------------------------------------------------------------ 
-!     REFERENCE:
-!     C.W.CLENSHAW, CHEBYSHEV SERIES FOR MATHEMATICAL FUNCTIONS,
-!     MATHEMATICAL TABLES, VOL.5, 1962.
-! ----------------------------------------------------------------------*/
   double TOX, BK, BKM, BKP;
   int J;
   if (N == 0)
@@ -181,11 +169,9 @@ double BESSK(int N, double X) {
   return BK;
 }
 
+// Evaluates the modified Bessel function of the third kind of order 0, K_0(X),
+// for X > 0 using polynomial fits split at X = 2.0 (returns BIG = 1e30 at 0).
 double BESSK0(double X) {
-  /* ---------------------------------------------------------------------
-!     CALCULATES THE THE MODIFIED BESSEL FUNCTION OF THE THIRD KIND OF 
-!     ORDER ZERO FOR ANY POSITIVE REAL ARGUMENT, X.
-! --------------------------------------------------------------------*/
   double Y, AX, P1, P2, P3, P4, P5, P6, P7, Q1, Q2, Q3, Q4, Q5, Q6, Q7, tmp;
   P1 = -0.57721566;
   P2 = 0.42278420;
@@ -216,11 +202,9 @@ double BESSK0(double X) {
   }
 }
 
+// Evaluates the modified Bessel function of the third kind of order 1, K_1(X),
+// for X > 0 using polynomial fits split at X = 2.0 (returns BIG = 1e30 at 0).
 double BESSK1(double X) {
-  /* ------------------------------------------------------------------------
-!     CALCULATES THE THE MODIFIED BESSEL FUNCTION OF THE THIRD KIND OF 
-!     ORDER ONE FOR ANY POSITIVE REAL ARGUMENT, X.
-! -----------------------------------------------------------------------*/
   double Y, AX, P1, P2, P3, P4, P5, P6, P7, Q1, Q2, Q3, Q4, Q5, Q6, Q7;
   P1 = 1.0;
   P2 = 0.15443144;

@@ -10,6 +10,11 @@
 
 #define MAX_TOKEN 512
 
+// Recursively create missing directory components of directory below startDir
+// with mode 0755 (subject to process umask). Both paths must be '/'-delimited
+// strings shorter than MAX_TOKEN (512 bytes) with directory prefixed by
+// startDir. Returns 0 on success, 1 if an existing entry is not a directory,
+// or -1 on mkdir failure.
 int SysMkdir(const char *startDir, const char *directory) {
   int status;
   int startLen;

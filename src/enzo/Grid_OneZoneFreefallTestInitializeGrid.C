@@ -25,6 +25,27 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Purpose: Initializes a 1D/2D parameter-sweep grid of uniform-density gas zones spanning a
+ *   log-spaced range of internal energies (x) and metallicities (y) for one-zone freefall tests.
+ *
+ * Physics & Discretization: Sets uniform initial density and zero velocity, log-interpolates
+ *   specific energy between [MinimumEnergy, MaximumEnergy] along i and metallicity (scaled by
+ *   CoolData.SolarMetalFractionByMass) between [MinimumMetallicity, MaximumMetallicity] along j.
+ *   Enforces H, He, and scaled electron mass-density conservation across MultiSpecies fields.
+ *
+ * Algorithm Steps:
+ *   Step 1: Allocate freefall density/pressure history pointer arrays on all ranks.
+ *   Step 2: Register cooling-test field schema and cache species/metal field indices.
+ *   Step 3: Verify rank ownership and GridRank <= 2, query units, and allocate grids.
+ *   Step 4: Populate active zones with density, log-spaced energy, and log-spaced metallicity.
+ *   Step 5: Zero velocities across all cells.
+ *   Step 6: Initialize MultiSpecies, electron, and deuterium mass densities with conservation.
+ *
+ * Residency & Invariants: History pointer arrays and field schema metadata are initialized on
+ *   all MPI ranks; unit queries and field population run only on the owning rank. Inputs are in
+ *   code units except dimensionless species/solar-metallicity fractions.
+ */
 int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEnergy,
                                             Real MaximumEnergy, Real MinimumMetallicity,
                                             Real MaximumMetallicity) {
@@ -35,7 +56,7 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEne
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
-  /* initialize density and pressure history storage */
+  // Step 1: Allocate freefall density/pressure history pointer arrays on all ranks.
   freefall_density = new Real *[3];
   freefall_pressure = new Real *[3];
 
@@ -44,7 +65,7 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEne
     freefall_pressure[i] = NULL;
   }
 
-  /* create fields */
+  // Step 2: Register cooling-test field schema and cache species/metal field indices.
 
   const enzo::init::FieldSchema schema = enzo::init::BuildCoolingTestFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
@@ -63,7 +84,7 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEne
   HDINum = schema.find_or_zero(HDIDensity);
   MetalNum = schema.find_or_zero(Metallicity);
 
-  /* Return if this doesn't concern us. */
+  // Step 3: Verify rank ownership and GridRank <= 2, query units, and allocate grids.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -90,8 +111,7 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEne
 
   this->AllocateGrids();
 
-  /* Set up a 1d grid that varies in energy or a 2d grid that also varies in 
-     metallicity. */
+  // Step 4: Populate active zones with density, log-spaced energy, and log-spaced metallicity.
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity
@@ -124,15 +144,13 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEne
     }
   }
 
-  /* set velocities */
+  // Step 5: Zero velocities across all cells.
 
   for (dim = 0; dim < GridRank; dim++)
     for (i = 0; i < size; i++)
       BaryonField[vel + dim][i] = 0.0;
 
-  /* set density of color fields to user-specified values (if user doesn't specify, 
-     the defaults are set in SetDefaultGlobalValues.  Do some minimal amount of error
-     checking to try to ensure charge conservation when appropriate */
+  // Step 6: Initialize MultiSpecies, electron, and deuterium mass densities with conservation.
   for (i = 0; i < size; i++) {
     // Set multispecies fields!
     // this attempts to set them such that species conservation is maintained,

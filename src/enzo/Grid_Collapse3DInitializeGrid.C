@@ -22,6 +22,31 @@ Real InitialFractionHII = 0.0;
 Real InitialFractionHeII = 0.0;
 Real InitialFractionHeIII = 0.0;
 
+/*
+ * Purpose:
+ *   Initializes a 3D collapsing cloud embedded in a uniform ambient medium,
+ *   with optional MultiSpecies chemistry, radiative transfer fields, and a
+ *   central must-refine particle.
+ *
+ * Physics & Discretization:
+ *   Evaluates cell-centered radius r from sphere_position[sphere] (floored at
+ *   0.1 * CellWidth[0][0]) in code units. Inside r_sphere, sphere_type selects:
+ *     (1) uniform sphere via EOS,
+ *     (2) uniform rotating sphere with isothermal internal energy cs_sphere^2/(Gamma-1),
+ *     (3) Bonnor-Ebert sphere interpolated from be.dat (ksi_e = 6.451), or
+ *     (4) flattened 1/r^2 profile rho_sphere / (1 + (3*r/r_sphere)^2).
+ *   When MultiSpecies > 0, sets charge-conserving H/He/H2/D species fractions
+ *   from InitialFraction* globals and CoolData.DeuteriumToHydrogenRatio.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register schema, resolve units, allocate grids, and load be.dat.
+ *   Step 2: Populate hydro and MultiSpecies fields across all grid cells.
+ *   Step 3: Optionally create a central must-refine particle at level == 0.
+ *
+ * Residency & Invariants:
+ *   Non-owning MPI ranks return after field schema registration. Requires
+ *   MultiSpecies >= 1 when RadiativeTransfer is enabled.
+ */
 int grid::Collapse3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
                                    FLOAT rc_sphere[MAX_SPHERES], Real rho_sphere[MAX_SPHERES],
                                    Real p_sphere[MAX_SPHERES], Real cs_sphere[MAX_SPHERES],
@@ -41,6 +66,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
   }
 #endif
 
+  // Step 1: Register HydroRK/species/RT schema, allocate grids, and load be.dat.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_species = true;
   schema_opts.include_rt = true;
@@ -115,6 +141,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     fclose(fptr);
   }
 
+  // Step 2: Evaluate sphere profiles per cell and populate hydro/species fields.
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   FLOAT sinphi, cosphi;
   int n = 0;
@@ -311,6 +338,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     } 
 
   } */
+  // Step 3: Optionally place a central must-refine particle on root level.
   int SetStarParticle = 0;
 
   if (SetStarParticle && level == 0) {

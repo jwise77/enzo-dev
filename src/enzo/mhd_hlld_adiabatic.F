@@ -1,17 +1,18 @@
-!***********************************************************************
-!
-!  FORTRAN!!
-!
-!  written by: David Collins
-!  date:       2007?
-!  modified1:  Boyan Hristov 2015 Nov
-!		Added colour fields
-!
-!  PURPOSE:   HLLD riemann solver.
-!
-!
-!***********************************************************************/
-c top
+c***********************************************************************
+c     HLLD adiabatic MHD Riemann solver (Miyoshi & Kusano 2005, JCP 208,
+c     315) with passive color-field advection.
+c
+c     written by: David Collins (2007)
+c     modified1:  Boyan Hristov (2015 Nov) - Added colour fields
+c
+c     Inputs:  pl(8), pr(8) - left/right primitive states
+c                             (rho, vx, vy, vz, Bx, By, Bz, p) in code units
+c              gamma        - adiabatic index
+c              cn           - number of passive color fields
+c              cl(cn),cr(cn)- left/right color densities
+c     Outputs: f(8)         - conserved 1D interface flux
+c              cf(cn)       - upwinded passive color fluxes
+c***********************************************************************
       subroutine hllds(pl,pr,f,gamma, cn, cl, cr, cf) ![BH]
 
         IMPLICIT NONE
@@ -28,6 +29,8 @@ c top
         integer(kind=4) m
         R_PREC f0 ![BH]
 
+c     Step 1: Convert primitive inputs to conserved states, compute total
+c     pressures and fast magnetosonic speeds, and bound outer wave speeds.
         call cons1(pl,ql,gamma) !dcc
         call cons1(pr,qr,gamma) !dcc
 
@@ -56,6 +59,7 @@ c top
 
         endif
 
+c     Step 2: Solve for contact speed sm and constant star total pressure ptz.
         slu = sl - ul
         sru = sr - ur
         smu = sru*qr(1)-slu*ql(1)
@@ -65,6 +69,8 @@ c top
      1  *(ur - ul))/smu
 
 
+c     Step 3: Check left and right outer-star sectors bounded by Alfven
+c     rotational wave speeds slz and srz.
         rlz = ql(1)*slu/(sl - sm)
         slz = sm - abs(ql(5))/sqrt(rlz)
 
@@ -100,6 +106,8 @@ c top
 
         endif
 
+c     Step 4: Evaluate both outer-star states (qlz, qrz) and resolve the
+c     inner double-star sector across contact discontinuity sm.
         call quz(sm,sl,cfl,ptz,ql,qlz,gamma)
         call quz(sm,sr,cfr,ptz,qr,qrz,gamma)
 
@@ -137,6 +145,9 @@ c top
         return
       end
 
+c     Compute 1D ideal adiabatic MHD conserved flux vector f(8) from
+c     conserved state q(8) = (rho, rho*ux, rho*uy, rho*uz, Bx, By, Bz, E)
+c     with adiabatic index gamma. Normal B flux f(5) is zero in 1D.
       subroutine flux(q,f, gamma)
 
         IMPLICIT NONE
@@ -165,6 +176,8 @@ c top
         return
       end
 
+c     Advect cn passive color densities cq(cn) into interface fluxes cf(cn)
+c     using the mass-flux velocity f(1)/q(1) from the upwind state q(8).
       subroutine colorflux(q,f,cq,cf,cn) ![BH]
         IMPLICIT NONE ![BH]
 #include "fortran_types.def"
@@ -183,6 +196,10 @@ c top
         return ![BH]
       end ![BH]
 
+c     Compute outer HLLD star conserved state qz(8) adjacent to fast wave
+c     speed sa (sl or sr) given contact speed sm, fast speed cfa, star
+c     total pressure ptz, and outer conserved state qa(8). Handles the
+c     degenerate limit where psb = rho*(sa-ua)*(sa-sm) - Bx^2 -> 0.
       subroutine quz(sm,sa,cfa,ptz,qa,qz,gamma)
         IMPLICIT NONE
 #include "fortran_types.def"
@@ -217,8 +234,8 @@ c top
         slm = sa - sm
         psb = qb(1)*slu*slm - qb(5)**2
 
-        !if(abs(psb).le.1.e-6) then
-
+c     Degenerate parallel-shock limit (sm ~ ua, sa ~ ua +/- cfa,
+c     Bx^2 >= gamma*pg, By ~ Bz ~ 0): clamp transverse field to zero.
         if(abs(sm -ua) .le. eps .and.
      +       (abs(sa-sam) .le. eps .or. abs(sa-sap) .le. eps)
      +  .and. qb(5)**2 .ge .gamma*pg.and.
@@ -266,6 +283,10 @@ c top
         return
       end
 
+c     Compute inner HLLD double-star conserved state q(8) across contact
+c     speed sm from outer star states ql(8) and qr(8). Selects left side
+c     (nt=1, slz <= 0 < sm) or right side (nt=2, sm <= 0 <= srz) and
+c     enforces Rankine-Hugoniot jumps across the rotational Alfven waves.
       subroutine quzz(nt,sm,ql,qr,q, gamma)
         IMPLICIT NONE
 #include "fortran_types.def"
@@ -285,6 +306,7 @@ c top
         xs = sl+sr
         xt = sqrt(qlm(1)*qrm(1))
 
+c     Select left (nt=1) or right (nt=2) outer-star side and wave sign.
         if(nt.eq.1)then
 
           r1 = qlm(1)
@@ -307,6 +329,7 @@ c top
 
         endif
 
+c     Form inner double-star transverse velocities, fields, and total energy.
         q(1) = r1
         q(2) = sm
         q(3) = (sl*qlm(3) + sr*qrm(3) + (qr(6) - ql(6))*sn)/xs
@@ -326,6 +349,8 @@ c top
         return
       end
 
+c     Extract normal velocity ul, total pressure ptl = pg + B^2/2, and
+c     fast magnetosonic speed cfl from conserved MHD state ql(8) and gamma.
       subroutine press(ql,ul,ptl,cfl,gamma)
 
         IMPLICIT NONE
@@ -352,6 +377,8 @@ c	ds = cb*cb - 4._RKIND*ck*ql(5)**2
 
         return
       end
+c     Convert conserved 8-component MHD state Qu(8) to primitive state
+c     Qp(8) = (rho, vx, vy, vz, Bx, By, Bz, p) using ideal-gas gamma.
       SUBROUTINE prim1(Qu,Qp,gamma)
 
         IMPLICIT NONE
@@ -377,6 +404,8 @@ c	ds = cb*cb - 4._RKIND*ck*ql(5)**2
         RETURN
       END
 
+c     Convert primitive 8-component MHD state Qp(8) to conserved state
+c     Qu(8) = (rho, rho*vx, rho*vy, rho*vz, Bx, By, Bz, E) using gamma.
       SUBROUTINE cons1(Qp,Qu,gamma) !dcc
         IMPLICIT NONE
 #include "fortran_types.def"

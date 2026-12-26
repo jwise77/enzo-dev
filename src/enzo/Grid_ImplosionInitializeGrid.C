@@ -24,6 +24,10 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Overwrites the lower-left triangular/diamond region (x + y < 0.1517) with quiescent
+// (v = 0) gas at ImplosionDiamondDensity and specific internal energy
+// ImplosionDiamondTotalEnergy in code units for the 2D Liska & Wendroff (2003)
+// implosion test. Runs on the owning MPI rank (host CPU) on pre-allocated fields.
 int grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionDiamondTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

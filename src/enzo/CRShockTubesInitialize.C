@@ -18,14 +18,30 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Entry-point initializer for 1D/3D cosmic-ray shock-tube tests
+ * (Left/Center/Right Riemann states separated by InitialDiscontinuity and
+ * SecondDiscontinuity), populating TopGrid and optional AMR subgrids.
+ *
+ * Physics & Units: Configures piecewise-constant hydro/MHD + CR energy states
+ * (velocity, thermal pressure, density, CR energy density, and B-field) after
+ * evaluating code units at MetaData.Time via GetUnits().
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize default Riemann-state parameters and parse fptr inputs.
+ *   Step 2: Resolve code units and initialize TopGrid via CRShockTubesInitializeGrid.
+ *   Step 3: Apply minimum refinement mass defaults and refine hierarchy if requested.
+ *   Step 4: Register global CR-test field schema and echo parameters to Outfptr.
+ *
+ * Residency & Invariants: CPU-only initialization executed identically on all
+ * MPI ranks; Outfptr parameter dump is restricted to ROOT_PROCESSOR.
+ */
 int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData) {
-  /* declarations */
-
   char line[MAX_LINE_LENGTH];
   int ret;
 
-  /* set default parameters */
+  // Step 1: Initialize default Left/Center/Right Riemann-state parameters.
 
   int RefineAtStart = FALSE;
   Real InitialDiscontinuity = 0.5, SecondDiscontinuity = 0.5, LeftDensity = 1.0, RightDensity = 1.0,
@@ -36,12 +52,9 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
        LeftBx = 0.0, RightBx = 0.0, CenterBx = 0.0, LeftBy = 0.0, RightBy = 0.0, CenterBy = 0.0,
        LeftBz = 0.0, RightBz = 0.0, CenterBz = 0.0;
 
-  /* read input from file */
-
+  // Read shock-tube parameters from input deck.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-
-    /* read parameters */
     ret += enzo::read_param(line, "HydroShockTubesRefineAtStart", RefineAtStart);
     ret += enzo::read_param(line, "HydroShockTubesInitialDiscontinuity", InitialDiscontinuity);
     ret += enzo::read_param(line, "HydroShockTubesSecondDiscontinuity", SecondDiscontinuity);
@@ -80,14 +93,13 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
+  // Step 2: Evaluate code units at MetaData.Time and populate TopGrid states.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                MetaData.Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-
-  /* set up grid */
 
   TopGrid.GridData->CRShockTubesInitializeGrid(
       InitialDiscontinuity, SecondDiscontinuity, LeftDensity, RightDensity, CenterDensity,
@@ -96,12 +108,8 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       CenterPressure, LeftCRDensity, RightCRDensity, CenterCRDensity, LeftBx, RightBx, CenterBx,
       LeftBy, RightBy, CenterBy, LeftBz, RightBz, CenterBz);
 
-  /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set). */
-
+  // Step 3: Set default minimum refinement mass and refine AMR subgrids if requested.
   enzo::init::SetDefaultMinMassForRefinement(MetaData);
-
-  /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(
@@ -119,11 +127,8 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }  // end: if (RefineAtStart)
 
-  /* set up field names and units */
-
+  // Step 4: Register global CR-test field schema and write parameters on root rank.
   enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildCRTestFieldSchema(), false);
-
-  /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "HydroShockTubesRefineAtStart        = {}\n", RefineAtStart);

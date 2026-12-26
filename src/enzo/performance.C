@@ -31,9 +31,10 @@
 
 #ifdef USE_LCAPERF
 
+// Register global LcaPerf instrumentation attributes ("timestep", "level"),
+// global/PAPI/HDF5 counters, and per-level local counters for AMR levels
+// 0..max_level on the global lcaperf instance.
 void lcaperfInitialize(int max_level) {
-  // Initialize lcaperf
-
   // Define lcaperf attributes
 
   lcaperf.new_attribute("timestep", LCAPERF_INT);

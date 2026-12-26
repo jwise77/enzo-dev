@@ -42,6 +42,12 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initializes the uniform cosmological HII-region FLD ionization test (requires TRANSFER).
+// Broadcasts optional RadHydroParameterFname parameters from rank 0, enforces Mu = 0.6,
+// initializes CoolData rate tables if unset, computes gas internal energy [code units]
+// from RadHydroTemperature (>= 1 K) and composition mu, populates all grids on TopGrid's
+// level via CosmoIonizationInitializeGrid (local selects rank-local grids), and registers
+// the FLD radiation-hydrodynamics field schema. Returns FAIL when TRANSFER is disabled.
 int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData, int local) {
 #ifdef TRANSFER

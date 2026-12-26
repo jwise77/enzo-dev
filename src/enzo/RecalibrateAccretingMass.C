@@ -26,6 +26,11 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
+// Batch-calibrates Bondi accretion rates for rank-local MBH particles when
+// MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL using a single collective
+// GatherMultiGridRadialShells pass across levels 0..max_populated_level. Inputs pos_xyz,
+// bondi_radii [code length], and densities [code density] yield shifted bondi_radii (+2*dx)
+// and ratios_out = shell_avg_density / densities[i] (1.0 if skipped); collective on MPI ranks.
 int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
                                   const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz,
                                   std::vector<Real> &bondi_radii,
@@ -34,6 +39,7 @@ int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
   const std::size_t n = ids.size();
   ratios_out.assign(n, static_cast<Real>(1.0));
 
+  // Ensure the hierarchy AABB index is built and fetch CGS mass units at current Time.
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
   const Real dx = static_cast<Real>(aabb.level_cell_width(level));
@@ -45,6 +51,7 @@ int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
            Time);
 
+  // Queue 2-bin radial shell requests [0, r_B) and [r_B, r_B+dx) for resolved MBHs (r_B > dx).
   std::vector<enzo::particles::RadialShellRequest> reqs;
   std::vector<std::size_t> req_owner;
   for (std::size_t i = 0; i < n; ++i) {
@@ -71,6 +78,7 @@ int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
     req_owner.push_back(i);
   }
 
+  // Execute collective NBX radial-shell gather, then evaluate shell-averaged density ratios.
   std::vector<enzo::particles::RadialShellHistogram> hists;
   if (enzo::particles::GatherMultiGridRadialShells(LevelArray, 0, reqs, hists) == FAIL) {
     return FAIL;

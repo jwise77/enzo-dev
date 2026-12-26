@@ -19,6 +19,15 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Initializes a 1D spherical gravitational-collapse problem on TopGrid
+ * and optional AMR subgrids, registering the Hydro-RK baryon field schema.
+ * Physics & Units: When UsePhysicalUnit is active, converts CGS density, pressure,
+ * sound speed, and angular velocity via GetUnits(); for Bonnor-Ebert spheres
+ * (SphereType == 3), computes critical central density rhoc (xi_e = 6.451, f = 1.3)
+ * and ambient density/pressure from SphereRadius and SphereSoundVelocity.
+ * Residency: CPU-only initialization executed across all MPI ranks.
+ */
 int Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
   /* declarations */

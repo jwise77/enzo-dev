@@ -29,7 +29,25 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-// Problem Initializer
+/*
+ * Purpose: Initializes a thermal-conduction cloud test problem (`ConductionCloud`)
+ * consisting of a uniform magnetized medium perturbed by a parameterized pulse
+ * (ConductionCloudPulseHeight, ConductionCloudPulseWidth, ConductionCloudPulseType)
+ * and MultiSpecies/metallicity fractions.
+ *
+ * Physics & Units: When ConductionCloudTemperature > 1 K, computes specific
+ * internal energy from k_B * T / ((Gamma - 1) * mu * m_H) with mu = 0.6 and normalizes
+ * by VelocityUnits^2 from GetUnits().
+ *
+ * Algorithm Steps:
+ *   Step 1: Parse ConductionCloud* and TestProblem* chemistry parameters from fptr.
+ *   Step 2: Resolve code units and convert temperature to specific energy if > 1 K.
+ *   Step 3: Initialize uniform background grid and apply conduction pulse perturbation.
+ *   Step 4: Register uniform-grid data labels and write parameters on ROOT_PROCESSOR.
+ *
+ * Residency & Invariants: CPU-only initialization across all MPI ranks; Outfptr
+ * parameter dump executes on ROOT_PROCESSOR only.
+ */
 int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData) {
   if (debug) {
@@ -57,7 +75,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   TestProblemData.MultiSpecies =
       MultiSpecies;  // set this from global data (kind of a hack, but necessary)
 
-  // Read parameters
+  // Step 1: Parse conduction-pulse and MultiSpecies test-problem parameters.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
     ret += enzo::read_param(line, "ConductionCloudPulseHeight", ConductionCloudPulseHeight);
@@ -75,6 +93,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     }
   }
 
+  // Step 2: Resolve code units and convert temperature (K) to specific energy if > 1 K.
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
   double MassUnits = 1.0;
@@ -95,7 +114,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     fflush(stdout);
   }
 
-  // Create a uniform grid
+  // Step 3: Populate uniform background grid and superpose conduction pulse perturbation.
   if (TopGrid.GridData->InitializeUniformGrid(ConductionCloudDensity, ConductionCloudTotalEnergy,
                                               ConductionCloudTotalEnergy, ConductionCloudVelocity,
                                               ConductionCloudInitialUniformBField) == FAIL) {
@@ -109,10 +128,8 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     ENZO_FAIL("Error in ConductionCloudInitialize.");
   }
 
-  // set up field names and units
+  // Step 4: Register uniform-grid field labels and write parameters on ROOT_PROCESSOR.
   enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
-
-  /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "ConductionCloudPulseHeight = {:f}\n", ConductionCloudPulseHeight);
@@ -129,6 +146,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     enzo::print(Outfptr, "TestProblemDeuteriumToHydrogenRatio = {:f}\n",
                 TestProblemData.DeuteriumToHydrogenRatio);
 
+    // Write inner cloud-core MultiSpecies mass fractions.
     enzo::print(Outfptr, "TestProblemInitialHIFractionInner  = {:f}\n",
                 TestProblemData.HI_Fraction_Inner);
     enzo::print(Outfptr, "TestProblemInitialHIIFractionInner  = {:f}\n",
@@ -153,6 +171,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     enzo::print(Outfptr, "TestProblemInitialHDIFractionInner  = {:f}\n",
                 TestProblemData.HDI_Fraction_Inner);
 
+    // Write ambient outer-medium MultiSpecies and metal field fractions.
     enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
     enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
     enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);

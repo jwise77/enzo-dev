@@ -5,6 +5,11 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     Perform an in-place 1D single-precision complex FFT via IBM ESSL
+c     scft. Negates idir for ESSL sign convention (jdir = -idir) and
+c     normalizes inverse transforms (jdir /= 1) by 1/n1. Requires SP2
+c     and sufficient heap for ESSL aux1/aux2 scratch arrays; rank, n2,
+c     and n3 are unused interface placeholders.
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -33,8 +38,8 @@
         i0 = 0
         i1 = 1
 
-! SCFT
-
+c     Size ESSL scft workspace arrays (minimum 20000 words, plus
+c     1.14*n1 above n1 = 8192) and allocate double-precision buffers.
         if( n1 <= 8192 ) then
           naux1 = 20000
         else
@@ -50,6 +55,8 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Normalize inverse transforms by 1/n1, then run ESSL two-stage
+c     init (i1=1) and execute (i0=0) scft calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -57,9 +64,6 @@
         else
           scale = factor
         end if
-
-!     call scft(1,x,1,0,x,1,0,n1,1,jdir,scale,aux1,naux1,aux2,naux2)
-!     call scft(0,x,1,0,x,1,0,n1,1,jdir,scale,aux1,naux1,aux2,naux2)
 
         call scft(i1,x,i1,i0,x,i1,i0,m1,i1,jdir,scale,
      &            aux1,naux1,aux2,naux2)
@@ -75,6 +79,10 @@
 
 
 
+c     Perform an in-place 2D single-precision complex FFT via IBM ESSL
+c     scft2 on x(n1,n2). Negates idir (jdir = -idir) and normalizes
+c     inverse transforms (jdir /= 1) by 1/(n1*n2). Requires SP2; rank
+c     and n3 are unused interface placeholders.
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -102,8 +110,8 @@
         i0 = 0
         i1 = 1
 
-! SCFT2
-
+c     Size ESSL scft2 aux1/aux2 workspaces per IBM ESSL bounds for
+c     dimension thresholds 8192 and 252.
         if( max(n1,n2) <= 8192 ) then
           naux1 = 40000
         else
@@ -116,6 +124,8 @@
           naux2 = 20000+(max(n1,n2)+256)*(min(64,n1,n2)+1.14_RKIND)
         end if
 
+c     Set inverse normalization 1/(n1*n2), allocate ESSL buffers,
+c     and invoke scft2 plan (i1=1) followed by transform (i0=0).
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND))
 
         if( jdir == 1 ) then
@@ -141,6 +151,10 @@
 
 
 
+c     Perform an in-place 3D single-precision complex FFT via IBM ESSL
+c     scft3 on x(n1,n2,n3). Negates idir (jdir = -idir) and normalizes
+c     inverse transforms (jdir /= 1) by 1/(n1*n2*n3). Requires SP2;
+c     rank is an unused interface placeholder.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none
@@ -165,8 +179,8 @@
         i0 = 0
         i1 = 1
 
-! SCFT3
-
+c     Compute ESSL scft3 single-workspace size naux across the
+c     n1 <= 8192 and n2/n3 < 252 regimes.
         if( max(n2,n3) < 252 ) then
           if( n1 <= 8192 ) then
             naux = 60000
@@ -201,6 +215,8 @@
 
         write(*,*) naux
 
+c     Set inverse normalization 1/(n1*n2*n3), allocate aux, and run
+c     single-call ESSL scft3 transform.
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND)*REAL(n3,RKIND))
 
         if( jdir == 1 ) then
@@ -224,6 +240,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     Perform an in-place 1D double-precision complex FFT via IBM ESSL
+c     dcft. Negates idir for ESSL sign convention (jdir = -idir) and
+c     normalizes inverse transforms (jdir /= 1) by 1/n1. Requires SP2
+c     and sufficient heap for aux1/aux2; rank, n2, n3 are unused.
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -252,8 +272,8 @@
         i0 = 0
         i1 = 1
 
-! DCFT
-
+c     Size ESSL dcft workspace arrays (minimum 20000 words, plus
+c     2.28*n1 above n1 = 2048) and allocate double-precision buffers.
         if( n1 <= 2048 ) then
           naux1 = 20000
         else
@@ -269,6 +289,8 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Normalize inverse transforms by 1/n1, then run ESSL two-stage
+c     init (i1=1) and execute (i0=0) dcft calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -291,6 +313,10 @@
 
 
 
+c     Perform an in-place 2D double-precision complex FFT via IBM ESSL
+c     dcft2 on x(n1,n2). Negates idir (jdir = -idir) and normalizes
+c     inverse transforms (jdir /= 1) by 1/(n1*n2). Requires SP2; rank
+c     and n3 are unused interface placeholders.
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -318,8 +344,8 @@
         i0 = 0
         i1 = 1
 
-! DCFT2
-
+c     Size ESSL dcft2 aux1/aux2 workspaces per IBM ESSL bounds for
+c     dimension thresholds 2048 and 252.
         if( max(n1,n2) <= 2048 ) then
           naux1 = 40000
         else
@@ -332,6 +358,8 @@
           naux2 = 20000+(2*max(n1,n2)+256)*(min(64,n1,n2)+2.28_RKIND)
         end if
 
+c     Set inverse normalization 1/(n1*n2), allocate ESSL buffers,
+c     and invoke dcft2 plan (i1=1) followed by transform (i0=0).
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND))
 
         if( jdir == 1 ) then
@@ -357,6 +385,10 @@
 
 
 
+c     Perform an in-place 3D double-precision complex FFT via IBM ESSL
+c     dcft3 on x(n1,n2,n3). Negates idir (jdir = -idir) and normalizes
+c     inverse transforms (jdir /= 1) by 1/(n1*n2*n3). Requires SP2;
+c     rank is an unused interface placeholder.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none
@@ -381,8 +413,8 @@
         i0 = 0
         i1 = 1
 
-! DCFT3
-
+c     Compute ESSL dcft3 single-workspace size naux across the
+c     n1 <= 2048 and n2/n3 < 252 regimes.
         if( max(n2,n3) < 252 ) then
           if( n1 <= 2048 ) then
             naux = 60000
@@ -420,6 +452,8 @@
 
         write(*,*) naux
 
+c     Set inverse normalization 1/(n1*n2*n3), allocate aux, and run
+c     single-call ESSL dcft3 transform.
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND)*REAL(n3,RKIND))
 
         if( jdir == 1 ) then
@@ -440,6 +474,8 @@
 
 #else
 
+c     Fallback stub for 1D IBM ESSL FFT when SP2 is not defined;
+c     aborts via ERROR_MESSAGE.
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -454,6 +490,8 @@
         return
       end
 
+c     Fallback stub for 2D IBM ESSL FFT when SP2 is not defined;
+c     aborts via ERROR_MESSAGE.
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -468,6 +506,8 @@
         return
       end
 
+c     Fallback stub for 3D IBM ESSL FFT when SP2 is not defined;
+c     aborts via ERROR_MESSAGE.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none

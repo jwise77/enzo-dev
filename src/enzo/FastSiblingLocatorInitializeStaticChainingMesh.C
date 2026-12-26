@@ -29,6 +29,9 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
+// Initializes a static 16^Rank periodic ChainingMeshStructure (Mesh) spanning the full
+// simulation domain (DomainLeftEdge..DomainRightEdge) for root-grid sibling searches.
+// Allocates and null-initializes HeadOfChain of length MeshSize while clearing CSR fields.
 int FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, int Rank,
                                                    int TopGridDims[]) {
   /* Fill out structure. */

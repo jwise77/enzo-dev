@@ -65,6 +65,20 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
     return SUCCESS;
   }
 
+  // Purpose: Initializes the 3D rotating cylinder collapse problem, setting up the uniform
+  // ambient root grid and optional nested static subgrids around the cylinder.
+  //
+  // Physics & Units: Cylinder radius, spin parameter (RotatingCylinderLambda), overdensity,
+  // ambient density, and total energy are specified in code units; requires TopGridRank == 3.
+  //
+  // Algorithm Steps:
+  //   Step 1: Verify 3D domain, set defaults, and parse RotatingCylinder* / TestProblem* inputs.
+  //   Step 2: Initialize the uniform ambient root grid.
+  //   Step 3: Construct nested subgrids up to MaximumRefinementLevel and seed the finest grid.
+  //   Step 4: Register field labels and echo parameters to Outfptr on ROOT_PROCESSOR.
+  //
+  // Residency & Invariants: Collective hierarchy setup across MPI ranks; Outfptr output runs
+  // on ROOT_PROCESSOR only.
   virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
     if (debug) {
@@ -102,8 +116,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
     RotatingCylinderSubgridLeft = 0.0;   // start of subgrid(s)
     RotatingCylinderSubgridRight = 0.0;  // end of subgrid(s)
 
-    /* read input from file */
-
+    // Step 1: Read RotatingCylinder* and TestProblem* parameters from fptr.
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret = 0;
 
@@ -135,13 +148,12 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
 
     }  // end input from parameter file
 
+    // Step 2: Populate the ambient top grid with background density, energy, and zero velocity.
     this->InitializeUniformGrid(TopGrid.GridData, RotatingCylinderDensity,
                                 RotatingCylinderTotalEnergy, RotatingCylinderTotalEnergy,
                                 RotatingCylinderVelocity, RotatingCylinderBField);
 
-    /* Create as many subgrids as there are refinement levels
-         needed to resolve the initial explosion region upon the start-up. */
-
+    // Step 3: Allocate nested static subgrids to resolve the rotating cylinder at start-up.
     HierarchyEntry **Subgrid;
     if (MaximumRefinementLevel > 0)
       Subgrid = new HierarchyEntry *[MaximumRefinementLevel];
@@ -208,11 +220,8 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
-    /* set up field names and units */
-
+    // Step 4: Register field labels and echo active parameters to Outfptr on rank 0.
     enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
-
-    /* Write parameters to parameter output file */
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(Outfptr, "RotatingCylinderOverdensity         = {:f}\n",

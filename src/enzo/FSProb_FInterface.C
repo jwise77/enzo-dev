@@ -89,7 +89,9 @@ int FSProb::SetupSystem(double *mat, double *rhs, Real *rhsnorm, Real *E, Real *
   return (ier);
 }
 
-/********/
+/* Evaluates the midpoint free-streaming emissivity source Efsrc (code energy rate scaled by
+   EUnits) on the local subdomain including ghost zones via Fortran kernel fsprob_radiationsource;
+   runs on host CPU only. */
 int FSProb::RadiationSource(Real *Efsrc) {
   int ier;
   Real time = (told + tnew) / 2.0;
@@ -105,7 +107,8 @@ int FSProb::RadiationSource(Real *Efsrc) {
   return (ier);
 }
 
-/********/
+/* Computes an initial guess Ef (code radiation energy density) for the implicit solve over dt
+   from previous state Ef0, emissivity Efsrc, and opacity kappa/kappa0 on host CPU. */
 int FSProb::InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc) {
   int ier;
   Real *Efptr = Ef->GetData(0);

@@ -12,6 +12,9 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
+// Computes 3D cubic-spline SPH density A.Density[1..NumInGroup] in FOF code units
+// (10^10 Msun / kpc^3 comoving) using the DesDensityNgb-th nearest neighbor radius
+// returned by ngb_treefind; assumes the neighbor tree is already built on A.P.
 void density(FOFData &A) {
   Real *r2list;
   int *ngblist;
@@ -66,6 +69,8 @@ void density(FOFData &A) {
   //    printf("\ndone.\n");
 }
 
+// Tabulates the normalized 3D cubic-spline SPH kernel and radial derivative over
+// u = r / h in [0, 1] at KERNEL_TABLE + 1 nodes in A.KernelRad/Kernel/KernelDer.
 void set_sph_kernel(FOFData &A) {
   int i;
 

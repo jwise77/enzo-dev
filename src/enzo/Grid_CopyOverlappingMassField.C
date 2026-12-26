@@ -44,8 +44,22 @@ void stage_copy_overlapping_mass_receive(grid *self, grid *other_grid,
 }  // namespace
 #endif /* USE_MPI */
 
+// Copy the overlapping region of OtherGrid's GravitatingMassField into this grid's
+// GravitatingMassField, accounting for periodic shifts via EdgeOffset (code length units).
+//
+// Role: Exchanges gravitating mass density (code mass/volume) across sibling or shifted
+// periodic subgrids when assembling the potential source field on an AMR level.
+//
+// Steps:
+//   1. Return early if non-local and intersect this grid's shifted mass box with OtherGrid.
+//   2. Convert the physical overlap into GravitatingMassField cell index ranges.
+//   3. Stage MPI receive metadata and call CommunicationSendRegion for off-rank OtherGrid.
+//   4. Copy the 3D overlap slice on GPU or CPU and release temporary remote OtherGrid fields.
+//
+// Preconditions: On GPU runs, this grid's kGravMass is staged kReadWrite on device; same-rank
+// OtherGrid is staged kReadOnly on device, while cross-rank data arrives on host and is freed.
 int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
-  //  return SUCCESS;
+  // Step 1: Check rank involvement, verify OtherGrid, and test physical overlap.
   if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != OtherGrid->ProcessorNumber)
     return SUCCESS;
 
@@ -74,7 +88,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
       return SUCCESS;
   }
 
-  /* There is some overlap, so copy overlapping region */
+  // Step 2: Convert physical overlap bounds into cell index ranges on both grids.
 
   int Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
   int ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
@@ -115,7 +129,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Dim[dim] = End[dim] - Start[dim] + 1;
 
-  /* If posting a receive, then record details of call. */
+  // Step 3: Stage MPI receive callback and transfer remote GravitatingMassField slice.
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
@@ -145,7 +159,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Copy zones */
+  // Step 4: Copy overlapping GravitatingMassField slice via GPU kernel or CPU loop.
 
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
@@ -153,6 +167,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
     const Real *d_src = nullptr;
     Real *d_tmp_other = nullptr;
     std::size_t tmp_bytes = 0;
+    // Resolve device source pointer: direct on-rank slab, unified pointer, or H2D staging.
     if (ProcessorNumber == OtherGrid->ProcessorNumber) {
       OtherGrid->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       d_src = OtherGrid->GetDeviceGravitatingMassField();
@@ -167,6 +182,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
         d_src = d_tmp_other;
       }
     }
+    // Launch flattened 1D-index kernel across the 3D Dim overlap slice.
     const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
     const int s0 = Start[0], s1 = Start[1], s2 = Start[2];
     const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
@@ -193,6 +209,7 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
       enzo::device_pool::free_device_slab(d_tmp_other, tmp_bytes);
     }
   } else {
+    // CPU fallback: copy contiguous x-pencils across the 3D overlap box.
     for (k = 0; k < Dim[2]; k++)
       for (j = 0; j < Dim[1]; j++) {
         thisindex = ((k + Start[2]) * ThisDim[1] + (j + Start[1])) * ThisDim[0] + (0 + Start[0]);

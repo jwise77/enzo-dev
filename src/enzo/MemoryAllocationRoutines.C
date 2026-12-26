@@ -85,6 +85,8 @@ void *operator new(size_t NumberOfBytes) {
   return (void *)(((Real *)pointer) + 1);
 }
 
+// Frees a block allocated by the custom operator new above, stepping back one
+// Real header element to update CurrentMemoryUsage and release the raw pointer.
 void operator delete(void *pointer) {
   if (pointer == NULL) {
     return;
@@ -131,6 +133,7 @@ void *operator new[](size_t NumberOfBytes) throw(std::bad_alloc) {
   //return (void*) (((float*) pointer) + 1);
 }
 
+// Releases a scalar allocation back to jemalloc; no-op for null pointers.
 void operator delete(void *pointer) throw() {
   if (pointer == NULL)
     return;

@@ -27,6 +27,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Allocate the grid's 128-byte-aligned contiguous baryon slab (and the staggered
+// face-centered MHD CT magnetic slab when UseMHDCT is active), zero-initialized,
+// after GridRank, GridDimension, and NumberOfBaryonFields have been configured.
 void grid::AllocateGrids() {
   /* Compute grid size. */
 

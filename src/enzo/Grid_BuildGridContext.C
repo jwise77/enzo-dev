@@ -31,6 +31,9 @@ int grid::GetGridSize() const {
   return size;
 }
 
+// Evaluate unit and expansion epochs from policy (using dt_override if >= 0, else
+// dtFixed), populate CGS unit conversions via GetUnits, and compute cosmological a,
+// da/dt, and aUnits when ComovingCoordinates is active. Host-only metadata helper.
 enzo::ctx::CosmoUnitContext grid::BuildUnitContext(enzo::ctx::TimeEvalPolicy unit_policy,
                                                    enzo::ctx::TimeEvalPolicy expansion_policy,
                                                    Real dt_override, FLOAT custom_time) const {
@@ -54,6 +57,10 @@ enzo::ctx::CosmoUnitContext grid::BuildUnitContext(enzo::ctx::TimeEvalPolicy uni
   return ctx;
 }
 
+// Assemble a pre-loop GridPhysicsContext POD bundle containing total cell count,
+// resolved BaryonField indices (hydro/CR, MHD/Phi, MultiSpecies, colours, RT rates),
+// and optional CosmoUnitContext per opts. Host-only setup helper; fails via ENZO_FAIL
+// if any requested field or unit lookup fails.
 enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
     const enzo::ctx::PhysicsContextOptions &opts) {
   enzo::ctx::GridPhysicsContext ctx;
@@ -72,6 +79,7 @@ enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
     }
   }
 
+  // Resolve magnetic field and optional Dedner divergence-cleaning Phi indices.
   if (opts.include_mhd) {
     if (opts.require_phi_for_mhd_rk) {
       if (this->IdentifyMHDQuantities(ctx.mhd.B1, ctx.mhd.B2, ctx.mhd.B3, ctx.mhd.Phi) == FAIL) {
@@ -94,6 +102,7 @@ enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
     }
   }
 
+  // Resolve colour/metal fields, radiative transfer rate fields, and CGS/cosmo units.
   if (opts.include_colours) {
     if (this->IdentifyColourFields(ctx.colours.SNColour, ctx.colours.Metal, ctx.colours.MetalIa,
                                    ctx.colours.MetalII, ctx.colours.MBHColour,
@@ -117,6 +126,9 @@ enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
   return ctx;
 }
 
+// Return the combined metal density field (code mass/volume) and set MetalFieldPresent
+// (TRUE/FALSE). Sums Metal and SNColour into a ScratchScope buffer if both exist;
+// otherwise aliases the active field directly or returns NULL. Host-only helper.
 Real *grid::ResolveTotalMetalField(int size, const enzo::ctx::ColourFieldIndices &colours,
                                    enzo::ScratchScope &scratch, int &MetalFieldPresent) const {
   MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
@@ -139,6 +151,9 @@ Real *grid::ResolveTotalMetalField(int size, const enzo::ctx::ColourFieldIndices
   return NULL;
 }
 
+// Strip magnetic specific energy B^2/(2*rho) from TotalEnergy into a ScratchScope
+// buffer (code specific energy) before calling non-MHD cooling solvers. Returns
+// BaryonField[h.TE] unchanged when MHD is inactive or HydroMethod is Zeus_Hydro.
 Real *grid::PrepareMHDStrippedTotalEnergy(int size, const enzo::ctx::HydroFieldIndices &h,
                                           const enzo::ctx::MHDFieldIndices &m,
                                           enzo::ScratchScope &scratch) const {
@@ -157,6 +172,10 @@ Real *grid::PrepareMHDStrippedTotalEnergy(int size, const enzo::ctx::HydroFieldI
   return stripped_te;
 }
 
+// Restore post-cooling BaryonField[h.TE] (code specific energy) with unchanged
+// magnetic energy for active non-Zeus MHD, recomputing from GasEnergy under
+// DualEnergyFormalism or adding B^2/(2*rho) to stripped_te. Enforces host read-only
+// residency check via RequireOnHost on the owning rank.
 void grid::RestoreMHDTotalEnergyAfterCooling(int size, const enzo::ctx::HydroFieldIndices &h,
                                              const enzo::ctx::MHDFieldIndices &m,
                                              const Real *stripped_te) {

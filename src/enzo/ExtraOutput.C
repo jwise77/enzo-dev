@@ -52,6 +52,10 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 #endif
                        FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 int *output_number = NULL;
+// Triggers an unscheduled diagnostic dump (ED<flag>_<seq>/Extra<flag>_<seq>)
+// whenever output_flag appears in global ExtraOutputs[]. Lazily allocates
+// per-flag sequence counters (output_number[0..99]), updates MetaData dump
+// prefixes, and invokes Group_WriteAllData collectively across MPI ranks.
 int ExtraOutput(int output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                 int level, ExternalBoundary *Exterior
 #ifdef TRANSFER

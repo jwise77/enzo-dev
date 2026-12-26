@@ -31,6 +31,11 @@
 #include "Grid.h"
 #include "communication.h"
 
+// Second stage of grid migration across MPI ranks: transfers standalone particles
+// (when MoveParticles == TRUE and !IsStoreBackedParticleSlice()) and radiative-transfer
+// photon packages from ProcessorNumber to ToProcessor, frees source storage after send,
+// and updates ProcessorNumber = ToProcessor during COMMUNICATION_SEND_RECEIVE. Store-backed
+// particle slices and ActiveParticles migrate separately via batch/NBX collectives.
 int grid::CommunicationMoveGrid2(int ToProcessor, int MoveParticles) {
   if ((MyProcessorNumber == ProcessorNumber || MyProcessorNumber == ToProcessor) &&
       ProcessorNumber != ToProcessor) {

@@ -58,6 +58,8 @@ struct HollowShell3D {
 
   constexpr bool has_hole() const noexcept { return (hx0 <= hx1) && (hy0 <= hy1) && (hz0 <= hz1); }
 
+  // Returns total number of cells in the outer box minus the inclusive interior hole
+  // (0 if any outer dimension is non-positive).
   constexpr std::int32_t count() const noexcept {
     if (dim0 <= 0 || dim1 <= 0 || dim2 <= 0) {
       return 0;
@@ -73,6 +75,9 @@ struct HollowShell3D {
     return static_cast<std::int32_t>(total - hole);
   }
 
+  // Bijectively decodes compact linear index idx in [0, count()) into 3D coordinates
+  // (i, j, k) across Z slabs, Y slabs, and X pillars of the hollow shell (or full
+  // row-major unflatten when has_hole() is false). Target-offloadable.
   inline void decode(std::int32_t idx, int &i, int &j, int &k) const noexcept {
     const int plane = dim0 * dim1;
     if (!has_hole()) {
@@ -92,10 +97,12 @@ struct HollowShell3D {
     const int s = static_cast<int>(idx);
 
     if (s < n_z) {
+      // 1. Z slabs: full (x, y) planes outside k in [hz0, hz1].
       int kz = 0;
       enzo::geo::unflatten_3d_plane(s, dim0, plane, i, j, kz);
       k = (kz < nz_lo) ? kz : (hz1 + 1 + (kz - nz_lo));
     } else if (s < n_z + n_y) {
+      // 2. Y slabs: full x rows outside j in [hy0, hy1] within interior k in [hz0, hz1].
       const int r = s - n_z;
       const int slab_y = dim0 * nz_mid;
       int jy = 0;
@@ -104,6 +111,7 @@ struct HollowShell3D {
       k = hz0 + kk;
       j = (jy < ny_lo) ? jy : (hy1 + 1 + (jy - ny_lo));
     } else {
+      // 3. X pillars: remaining x strips outside i in [hx0, hx1] in interior (y, z).
       const int r = s - n_z - n_y;
       const int slab_x = ny_mid * nz_mid;
       int ix = 0;

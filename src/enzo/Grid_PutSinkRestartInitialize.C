@@ -23,6 +23,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "phys_constants.h"
+// Re-initializes a restarted simulation by placing a 4x4x4 lattice of 64
+// PARTICLE_TYPE_MUST_REFINE sink/star seed particles (3.415 SolarMass each) on
+// level 0, converting mass and dynamical time from CGS to code units via
+// GetUnits when UsePhysicalUnit is set. Executes on CPU on the owning MPI
+// rank (MyProcessorNumber == ProcessorNumber); NumberOfCellsSet is unused.
 int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

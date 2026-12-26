@@ -31,6 +31,21 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Problem initializer for the planar 1D Rankine-Hugoniot shock tube / nearly stationary
+// shock-in-a-box test (ShockInABox).
+//
+// Physics & discretization: Initializes an ideal-gas discontinuity (adiabatic index Gamma,
+// default Mach number m = 2) with pre-shock state 0 (d1, p1, v1) and post-shock state 1
+// (d2, p2, v2) satisfying the Rankine-Hugoniot jump relations, shifted by
+// shockspeed = 0.9 * c1 * m into a slowly drifting frame in dimensionless code units.
+//
+// Algorithm steps:
+//   Step 1: Compute default Rankine-Hugoniot states and parse ShockInABox* parameters.
+//   Step 2: Validate axis 0 and initialize TopGrid plus an optional level-1 static subgrid.
+//   Step 3: Register field schema, set inflow/outflow/reflecting BCs, and log on root.
+//
+// MPI / OpenMP / GPU: Executed redundantly on all MPI ranks for identical grids, subgrid,
+// field schema, and Exterior BCs; only ROOT_PROCESSOR writes to Outfptr. CPU-only setup.
 int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                           ExternalBoundary &Exterior) {
   /* declarations */
@@ -41,7 +56,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   Real ShockInABoxDensity[2], ShockInABoxPressure[2], ShockInABoxVelocity[2];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
-  /* set default parameters */
+  // Step 1: Compute default Rankine-Hugoniot states (code units) and parse parameters.
 
   FLOAT ShockInABoxBoundary = 0.5;  //
 
@@ -94,7 +109,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
                   line);
   }
 
-  /* set up grid */
+  // Step 2: Populate TopGrid and optional level-1 static subgrid along axis 0.
 
   if (ShockInABoxDirection != 0)
     ENZO_FAIL("Only ShockInABoxDirection=0 supported at the moment!");
@@ -144,7 +159,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     }
   }
 
-  /* set up field names and units */
+  // Step 3: Register field schema, configure Exterior boundaries, and echo parameters.
   const enzo::init::FieldSchema schema =
       enzo::init::BuildHydroShockTubesFieldSchema(TopGrid.GridData->GetGridRank());
   enzo::init::RegisterGlobalFieldSchema(schema, false);
@@ -164,6 +179,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   }
   InflowValue[DensNum] = ShockInABoxDensity[0];
   InflowValue[Vel1Num] = ShockInABoxVelocity[0];
+  // Zeus_Hydro (HydroMethod == 2) stores specific internal energy only in TotalEnergy.
   if (HydroMethod == 2)
     InflowValue[TENum] = ShockInABoxPressure[0] / (Gamma - 1.0) / ShockInABoxDensity[0];
   else

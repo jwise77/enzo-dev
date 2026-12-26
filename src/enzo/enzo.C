@@ -203,18 +203,55 @@ void lcaperfInitialize(int max_level);
 void my_exit(int status);
 void PrintMemoryUsage(const char *str);
 
-//  ENZO Main Program
-
 #ifdef SHARED_LIBRARY
 #define MAIN_NAME enzo_main
 #else
 #define MAIN_NAME main
 #endif
 
+/***********************************************************************
+/
+/  PURPOSE:
+/    Top-level Enzo entry point (main, or enzo_main under SHARED_LIBRARY).
+/    Coordinates runtime initialization, CLI dispatch, restart or fresh
+/    problem setup, optional one-shot analysis/export modes, radiative
+/    transfer, topology-aware load-balancing calibration, EvolveHierarchy,
+/    and instrumentation teardown.
+/
+/  RUNTIME & MEMORY INVARIANTS:
+/    Disables dynamic OpenMP team resizing (omp_set_dynamic(0)) and tunes
+/    glibc mallopt (M_MMAP_THRESHOLD = 64 MiB, M_TRIM_THRESHOLD = -1) so
+/    temporary AMR allocations stay in user-space arenas rather than
+/    triggering mmap/munmap page faults and cross-core TLB shootdowns.
+/    Syncs domain boundary conditions and populates RankParticleStore
+/    before any analysis, tracer, or evolution step runs.
+/
+/  ALGORITHM STEPS:
+/    Step 1: Initialize MPI/communications, OpenMP/mallopt settings, default
+/            timers, task-memory tracking, and build metadata file.
+/    Step 2: Parse CLI arguments; load restart/analysis hierarchies via
+/            Group_ReadAllData (partitioning a single unsplit top grid on
+/            restart) and handle one-shot diagnostic/export flags.
+/    Step 3: For fresh runs, call InitializeNew, ingest particles/tracers/
+/            star-chemical tables, initialize radiative transfer, attach
+/            Python/libyt hooks, and toggle MHD-CT energy mode.
+/    Step 4: Discover hardware topology, reset/warm-start level cost
+/            models, and calibrate multi-tier MPI latencies when
+/            LoadBalancing == 5 and CostModel == 1.
+/    Step 5: Advance the hierarchy via EvolveHierarchy inside the
+/            EnzoFatalException guard, closing movie files on failure.
+/    Step 6: Flush optional MPI/memory/flow trace logs and call my_exit.
+/
+/  MPI / OPENMP / GPU & EXIT INVARIANTS:
+/    Executes collectively across all ranks; ROOT_PROCESSOR writes build
+/    info and status banners. Escaping EnzoFatalException triggers
+/    CommunicationAbort across all ranks; normal completion calls my_exit.
+/
+************************************************************************/
 int MAIN_NAME(int argc, char *argv[]) {
   int i;
 
-  // Initialize Communications
+  // Step 1: Initialize communications, OpenMP/mallopt state, timers, and task map.
 
   CommunicationInitialize(&argc, &argv);
 
@@ -342,6 +379,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   ImplicitProblemABC *ImplicitSolver = NULL;
 #endif
 
+  // Reset per-rank MPI instrumentation counters and build rank-tagged perf/trace filenames.
 #ifdef MPI_INSTRUMENTATION
   char perfname[MAX_NAME_LENGTH];
 
@@ -390,7 +428,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     LevelArray[level] = NULL;
   }
 
-  // Interpret command-line arguments
+  // Step 2: Parse CLI arguments, load restart/analysis data, and dispatch one-shot modes.
 
   if (InterpretCommandLine(int_argc, argv, myname, restart, debug, InformationOutput,
                            OutputAsParticleDataFlag, project, ProjectionDimension, ProjectionSmooth,
@@ -533,6 +571,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     my_exit(EXIT_SUCCESS);
   }
 
+  // Single-shot derived-field outputs; each writes its product and exits without evolving.
   if (WritePotentialOnly) {
     OutputPotentialFieldOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
@@ -632,7 +671,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     //     my_exit(EXIT_SUCCESS);
   }
 
-  // Normal start: Open and read parameter file
+  // Step 3: Initialize a fresh run, radiative transfer, script hooks, and MHD-CT energy mode.
 
   PrintMemoryUsage("Call initialize");
   double omp_prof_init_t0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
@@ -702,8 +741,9 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
 
-  // Initialize hardware topology, clean cold-start Kalman/straggler state, and run the gated
-  // < 5 ms concurrent multi-tier communication calibration when LoadBalancing == 5 & CostModel == 1.
+  // Step 4: Initialize hardware topology, clean cold-start Kalman/straggler state, and run the
+  // gated < 5 ms concurrent multi-tier communication calibration when LoadBalancing == 5 and
+  // CostModel == 1.
   {
     const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
     const auto &hw_topo = enzo::topo::DiscoverHardwareTopology(
@@ -735,7 +775,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     }
   }
 
-  // Call the main evolution routine
+  // Step 5: Advance the hierarchy in EvolveHierarchy under the fatal-exception abort guard.
   if (enzo_omp::profile_enabled()) {
     enzo_omp::profile_add(enzo_omp::PROF_INIT_TOTAL, 0,
                           enzo_omp::profile_wtime() - omp_prof_init_t0);
@@ -771,7 +811,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   if (flow_trace_on)
     flow_trace2("ENZO");
 
-  // Terminate
+  // Step 6: Flush optional MPI/memory/flow instrumentation logs and exit cleanly.
 
 #ifdef MPI_INSTRUMENTATION
 
@@ -803,6 +843,7 @@ int MAIN_NAME(int argc, char *argv[]) {
               timer[11]);
 
   enzo::print(filePtr, "\n\n");
+  // Rebuild/LB stats: timer[3]=LB ratio, timer[6,8,10]=transfer sizes, timer[5,7,9]=durations.
   enzo::print(filePtr, "RebuildHierarchy          ({:8d} times) {:12.6e}\n", counter[1], timer[1]);
   enzo::print(filePtr, "RebuildHierarchy interval ({:8d} times) {:12.6e}\n", counter[0], timer[0]);
   enzo::print(filePtr, "Load balancing            ({:8d} times) {:12.6e}\n", counter[2], timer[2]);
@@ -848,8 +889,11 @@ int MAIN_NAME(int argc, char *argv[]) {
   my_exit(EXIT_SUCCESS);
 }
 
+// Finalize optional Python/libyt hooks and terminate with status. On EXIT_SUCCESS,
+// rank 0 logs exit, shuts down RankParticleStore, calls CommunicationFinalize(),
+// and exits cleanly; EXIT_FAILURE or unknown status logs to stderr, raises
+// ENZO_FAIL, and aborts all MPI ranks via CommunicationAbort(status).
 void my_exit(int status) {
-  // Exit gracefully if successful; abort on error
 #ifdef USE_PYTHON
   FinalizePythonInterface();
 #endif

@@ -33,6 +33,44 @@ double BESSK1(double X);
 
 static int CollapseTestParticleCount = 0;
 
+// Purpose:
+//   Initializes an isolated disk galaxy embedded in a dark-matter halo (uniform, r^-2, or NFW)
+//   with optional gas chemistry, uniform MHD field, dark-matter particles, and an optional
+//   central black-hole particle (currently disabled via UseBH = 0). Supports GalaxyType 1-5,
+//   including flared isothermal exponential disks inside a static NFW potential.
+//
+// Physics, Units, & Discretization:
+//   Positions, radii, scale heights, and cell widths use code length units; densities,
+//   velocities, and HaloMagneticField use code units; temperatures are in K; HaloSpin,
+//   DiskMassFraction, and DiskFlaringParameter are dimensionless. GetUnits() converts profiles
+//   to CGS for hydrostatic integration and diagnostic output. For NFW halos (NFW_POINTS = 500
+//   logarithmically spaced radii from HaloRadius[0] down 3 decades), HaloCoreRadius is the
+//   scale ("knee") radius and HaloDensity sets the density at that radius; pressure is
+//   integrated inward by trapezoidal rule, angular-momentum factor f_s follows Springel &
+//   White (1999), and NFWSigma is virially renormalized by vfac. GalaxyType 3 sets gas
+//   temperature to T_vir (interpolating NFWSigma and NFWVelc). GalaxyType 5 computes a
+//   sech^2 vertical isothermal disk with Bessel-function
+//   self-gravity rotation speed (BESSI0/1, BESSK0/1) in DiskProfile.out; the pressure-gradient
+//   term vpress is written to DiskProfile.out but omitted from the 3D cell vphi assignment.
+//   Multi-species chemistry uses hardcoded primordial fractions, and MHD_RK sets B = (0, 0,
+//   HaloMagneticField), Phi = 0, and adds 0.5*B^2/rho to total energy.
+//
+// Algorithm Steps:
+//   Step 1: Register HydroRK/MHD/multi-species/RT baryon field schema and bind slot indices.
+//   Step 2: Early return on non-owning MPI ranks after estimating expected particle count.
+//   Step 3: Compute CGS units, tabulate the NFW hydrostatic profile, renormalize velocity
+//           dispersion via the virial relation, and write NFWProfile.out.
+//   Step 4: Run two-pass initialization (pass 0 allocates/sets gas fields, writes optional
+//           DiskProfile.out, and counts particles; pass 1 allocates and populates particles).
+//   Step 5: Optionally append a central 10^8 Msun black-hole particle at (0.5, 0.5, 0.5) when
+//           level == 0 and UseBH is enabled.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Host-only routine (no OpenMP regions or GPU offloads). Field and particle setup run only
+//   on the owning rank (ProcessorNumber == MyProcessorNumber). Note that NFWProfile.out and
+//   DiskProfile.out are opened without rank suffixes, and CollapseTestParticleCount is a
+//   file-local static counter not synchronized across MPI ranks. Outer NFW bin must satisfy
+//   mean_overdensity > 199 (i_vir == 0) or the routine returns FAIL.
 int grid::GalaxyDiskInitializeGrid(
     int NumberOfHalos, FLOAT HaloRadius[MAX_SPHERES], FLOAT HaloCoreRadius[MAX_SPHERES],
     Real HaloDensity[MAX_SPHERES], Real HaloTemperature[MAX_SPHERES],
@@ -49,7 +87,7 @@ int grid::GalaxyDiskInitializeGrid(
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
-  /* create fields */
+  // Step 1: Register HydroRK/MHD/multi-species/RT baryon field schema and bind slot indices.
 
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.use_gas = (UseGas != 0);
@@ -80,7 +118,7 @@ int grid::GalaxyDiskInitializeGrid(
   DIINum = schema.find_or_zero(DIIDensity);
   HDINum = schema.find_or_zero(HDIDensity);
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Early return on non-owning MPI ranks after estimating expected particle count.
 
   if (ProcessorNumber != MyProcessorNumber) {
     NumberOfParticles = (UseParticles > 0) ? 1 : 0;
@@ -97,11 +135,9 @@ int grid::GalaxyDiskInitializeGrid(
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   MassUnits = DensityUnits * pow(LengthUnits, 3);
 
-  /* Compute NFW profile-info. The parameters are HaloCoreRadius (which is
-     the "knee radius") and HaloDensity (the overdensity ar the knee
-     radius).  The pressure is computed by integrated the hydro-static
-     equation and from this comes the temperature and the dm velocity
-     dispersion. */
+  // Step 3: Tabulate the NFW profile using HaloCoreRadius (knee radius) and HaloDensity
+  // (density at the knee radius); integrate hydrostatic pressure inward for temperature and
+  // DM velocity dispersion, then write NFWProfile.out.
 
 #define NFW_POINTS 500
   double NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
@@ -203,8 +239,8 @@ int grid::GalaxyDiskInitializeGrid(
   Real CosmologySimulationInitialFractionH2I = 2.0e-20;
   Real CosmologySimulationInitialFractionH2II = 3.0e-14;
 
-  /* Loop over the set-up twice, once to count the particles, the second
-     time to initialize them. */
+  // Step 4: Two-pass initialization (pass 0 sets gas fields and counts particles; pass 1
+  // allocates and populates particles).
 
   int SetupLoopCount, npart = 0;
   int UseBH = 0;  //= (level == 0) ? 1 : 0;
@@ -627,6 +663,7 @@ int grid::GalaxyDiskInitializeGrid(
     enzo::print("GalaxyDiskInitialize: NumberOfParticles = {}\n", NumberOfParticles);
   }
 
+  // Step 5: Optionally append a central 10^8 Msun dark-matter BH particle at (0.5, 0.5, 0.5).
   if (level == 0 && UseBH) {
     double m = 1e8;
     m *= enzo::phys::SolarMass;

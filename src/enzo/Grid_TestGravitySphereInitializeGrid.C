@@ -26,6 +26,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+/* Initialize the spherical gravity test grid with log-uniformly spaced dark-matter
+   particles and optional uniform/power-law baryon density (SphereType 0, -2, -2.25)
+   centered at SphereCenter in code units. Registers hydro schema on all ranks and
+   populates particle/field arrays only on the owning MPI rank. */
 int grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity, Real SphereExteriorDensity,
                                           Real SphereRadius, int SphereType, int UseBaryons,
                                           FLOAT SphereCenter[]) {

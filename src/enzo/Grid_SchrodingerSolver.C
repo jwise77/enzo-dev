@@ -6,42 +6,7 @@
 /  date:       May, 2017
 /  modified1:
 /
-/  PURPOSE:
-/
-/  RETURNS:
-/    SUCCESS or FAIL
-c
-c  INPUTS:
-c     d       - density field (includes boundary zones)
-c     dx,y,z  - zone width arrays for each dimension
-c     e       - total specific energy field
-c     end     - array (of dimension 3) specifying the end of the active
-c               region for reach dimension (zero based)
-c     eta1    - (dual) selection parameter for gas energy (typically ~0.1)
-c     eta2    - (dual) selection parameter for total energy (typically ~0.001)
-c     ge      - gas energy (used when idual = 1)
-c     gr_x,y,zacc - gravitational acceleration fields
-c     gravity - flag indicating whether or not to use gravity field (1 = yes)
-c     gridvel - bulk grid velocity (vector of length 3)
-c     i,j,kn  - dimensions of field arrays
-c     idiff   - diffusion flag (0 = off)
-c     idual   - dual energy formalism flag (0 = off)
-c     ipresfree - pressure free flag (0 = off, 1 = on, i.e. p=0)
-c     nhy     - cycle number (for better operator splitting)
-c     rank    - dimension of problem (not currently used)
-c     start   - array (of dimension 3) specifying the start of the active
-c               region fo reach dimension (zero based)
-c     tmp     - temporary work space (30 * largest_slice)
-c     u       - x-velocity field
-c     v       - y-velocity field
-c     w       - z-velocity field
-c     bottom  - true (1) if this is the lowest level
-c     minsupecoef - coefficient for minimum pressure support (0 - not used)
-/
 ************************************************************************/
-
-// Solve the hydro equations with the solver, saving the subgrid fluxes
-//
 
 #include <stdio.h>
 #include <math.h>
@@ -68,6 +33,31 @@ int SchrodingerAddPotential(Real *repsi, Real *impsi, int in, int jn, int kn, in
                             int gjn, int gkn, Real dt, double hmcoef, Real *p, int start1,
                             int start2, int start3);
 
+// Purpose: Advances the Fuzzy Dark Matter (FDM) wavefunction (RePsi,
+// ImPsi) over one timestep dtFixed and updates FDMDensity = |psi|^2.
+//
+// Governing Equations & Units:
+//   Solves i hbar d(psi)/dt = [-(hbar^2 / (2 m a^2)) grad^2 + V] psi in
+//   code units using hmcoef = (hbar / m) * TimeUnits / (LengthUnits / a)^2
+//   with FDMMass in units of 1e-22 eV and a = a(Time + 0.5 * dtFixed).
+//   Cell widths are scaled by a into CellWidthTemp. Operator splitting
+//   applies SchrodingerAddPotential (dt/2 on nhy == 0, dt thereafter), an
+//   optional rotating tidal point-source potential phase kick, a 4th-order
+//   Runge-Kutta kinetic step (rk4), and optional absorbing-layer damping
+//   when FDMCollapseAbsorbingBoundary is enabled. (The trailing half-kick
+//   and Stormer-Verlet sv2 path remain commented out in this routine.)
+//
+// Algorithm Steps:
+//   Step 1: Pad inactive dimensions, evaluate a(t + 0.5*dtFixed), scale
+//           CellWidthTemp, fetch units, compute potential Offset and hmcoef.
+//   Step 2: Apply gravitational potential phase kick (dt/2 if nhy == 0,
+//           else dt) and optional rotating tidal point-source phase kick.
+//   Step 3: Advance kinetic operator with rk4, apply optional absorbing
+//           damping proportional to Density, and recompute FDMDensity.
+//
+// Residency & Invariants: Host-only (RequireOnHost kBaryons | kPotential
+// read-write on the owning rank; no-op elsewhere). CellWidthTemp uses
+// enzo::ScratchScope.
 int grid::SchrodingerSolver(int nhy) {
   /*  Locals */
   if (ProcessorNumber != MyProcessorNumber)
@@ -78,8 +68,7 @@ int grid::SchrodingerSolver(int nhy) {
   int i, j, k;
   int dim;
 
-  /* fix grid quantities so they are defined to at least 3 dims */
-
+  // Step 1: Pad inactive dimensions and evaluate midpoint scale factor.
   for (i = GridRank; i < 3; i++) {
     GridDimension[i] = 1;
     GridStartIndex[i] = 0;
@@ -173,8 +162,7 @@ int grid::SchrodingerSolver(int nhy) {
   impsi = BaryonField[ImPsiNum];
   d = BaryonField[FDMDensNum];
 
-  // Add half gravity before the TVD-RK
-
+  // Step 2: Apply gravitational potential phase kick before RK4.
   if (GravityOn && (PotentialField != NULL)) {
     if (nhy == 0) {  // Add half step of potential at the beginning
       if (SchrodingerAddPotential(repsi, impsi, GridDimension[0], GridDimension[1],
@@ -262,8 +250,7 @@ int grid::SchrodingerSolver(int nhy) {
     }  // end: loop over k
   }  // end: if point source
 
-  // Runge-Kutta 4th order
-
+  // Step 3: Advance kinetic term with 4th-order Runge-Kutta (rk4).
   if (rk4(repsi, impsi, GridDimension[0], GridDimension[1], GridDimension[2], GridRank, dtFixed,
           CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2], hmcoef) == FAIL) {
     enzo::print(stderr, "P({}): Error in rk4 on step {} (dt={:g})\n", MyProcessorNumber, nhy,

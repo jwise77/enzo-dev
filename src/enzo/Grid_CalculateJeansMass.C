@@ -22,6 +22,9 @@
 #include "phys_constants.h"
 
 #define TAKEAVERAGE 1
+// Compute the grid-averaged Jeans mass in solar masses (M_sun) across active cells
+// from gas temperature T (K), BaryonField[DensNum] (code units), and DensityUnits
+// (g cm^-3). Calls RequireOnHost(kBaryons, kReadOnly) on the owning rank.
 Real grid::CalculateJeansMass(int DensNum, Real *T, Real DensityUnits) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);

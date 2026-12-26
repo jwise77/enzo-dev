@@ -33,6 +33,12 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initialize the 3D radiation-hydrodynamics streaming pulse test (TRANSFER
+// required). Validates 3D rank, broadcasts CGS density (g/cm^3), radiation
+// energy (erg/cm^3), and propagation axis RadPulseDim {0,1,2} from
+// RadHydroParameterFname across MPI ranks, enforces Mu = 0.6, initializes
+// CoolData, populates owned level-0 grids (gated by local), and registers
+// the global FLD field schema.
 int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local) {
 #ifdef TRANSFER

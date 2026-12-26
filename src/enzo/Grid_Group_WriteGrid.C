@@ -50,6 +50,29 @@ void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
+// Write grid hierarchy metadata, baryon fields, derived diagnostics, MHD-CT staggered
+// arrays, particles, active particles, and optional checkpoint state to HDF5 and ASCII.
+//
+// Format & Conventions:
+//   HDF5 array extents are reversed (Fortran order) relative to Enzo's C-order axes.
+//   Fields are written in code units except Cooling_Time (converted to positive seconds
+//   via TimeUnits). Active-only outputs strip ghost zones unless WriteEverything or
+//   WriteGhostZones is TRUE.
+//
+// Algorithm Steps:
+//   Step 1: Build .cpuXXXX file paths and emit rank-0 ASCII hierarchy records.
+//   Step 2: Synchronize fields to host, create grid group, optionally update shock fields,
+//           and write baryon fields, restart extras, derived diagnostics, and MHD-CT
+//           magnetic/electric arrays plus Dark_Matter_Density.
+//   Step 3: Write smoothed dark-matter fields when OutputSmoothedDarkMatter > 0.
+//   Step 4: Sort and write standard particle arrays when ParticleIOFormat == 0.
+//   Step 5: Write enabled active particle types via per-type helper callbacks.
+//   Step 6: Write Monte Carlo tracer state when MCTracerParams.IOFormat == 0.
+//   Step 7: Write subgrid/boundary fluxes on WriteEverything and close the HDF5 group.
+//
+// Residency & MPI:
+//   Only ROOT_PROCESSOR writes ASCII hierarchy entries; only the owning rank creates
+//   the HDF5 group and calls RequireOnHost() before reading baryon/particle/GMFP data.
 int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_id,
                           int WriteEverything) {
   int i, j, dim, field, size, ActiveDim[MAX_DIMENSION];
@@ -127,7 +150,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
     ActiveDim[dim] = WriteEndIndex[dim] - WriteStartIndex[dim] + 1;
 
   /* ------------------------------------------------------------------- */
-  /* 1) Save general grid class data */
+  /* Step 1: Build .cpuXXXX file paths and emit rank-0 ASCII hierarchy metadata. */
 
   char pid[MAX_TASK_TAG_SIZE];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
@@ -149,6 +172,8 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   enzo::copy_str(name, MAX_LINE_LENGTH, "/Grid");
   enzo::append_str(name, MAX_LINE_LENGTH, id);
 
+  // Emit full-precision hierarchy records only from rank 0; procfilename names the rank
+  // owning this grid's HDF5 .cpuXXXX file.
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0) {
     enzo::print(fptr, "Task              = {}\n", ProcessorNumber);
 
@@ -261,7 +286,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   }
 
   /* ------------------------------------------------------------------- */
-  /* 2) save baryon field quantities (including fields). */
+  /* Step 2: Save baryon fields, restart extras, derived diagnostics, and MHD-CT arrays. */
 
   if (NumberOfBaryonFields > 0) {
     /* 2a) Set HDF file dimensions (use FORTRAN ordering). */
@@ -342,6 +367,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
                           this->ObservedCost);
     }
 
+    // Output derived velocity divergence and vorticity (z-only in 2D, all 3 axes in 3D).
     if (VelAnyl == 1) {
       Real *curl_x, *curl_y, *curl_z, *div;
 
@@ -368,6 +394,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
       }
     }
 
+    // Output magnetic divergence/vorticity for Dedner MHD_RK or face-difference DivB for CT.
     if (BAnyl == 1) {
       if (HydroMethod == MHD_RK) {
         Real *curl_x, *curl_y, *curl_z, *div;
@@ -392,6 +419,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
           delete[] curl_x;
           delete[] curl_y;
         }
+        // Compute CT DivB diagnostic, print grid peak, and write active or full extents.
       } else if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         enzo::print(stdout, "Outputting DivB\n");
         Real *DivB = NULL;
@@ -473,6 +501,8 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
 
     }  // end: if (OutputTemperature)
 
+    // Write staggered face-centered MHD-CT MagneticField components (+1 along normal axis)
+    // using a scratch buffer sized for the largest staggered array.
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       hsize_t MHDOutDims[3];
       int MHDActive[3];
@@ -501,6 +531,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
                             (void *)MagneticField[field], TRUE, MHDtmp, MHDWriteStartIndex,
                             MHDWriteEndIndex, MHDActive, MagneticDims[field]);
       }
+      // Optionally write edge-centered ElectricField and time-averaged AvgElectricField.
       if (MHD_WriteElectric && ElectricField[0] != NULL) {
         for (field = 0; field < nBfields; field++) {
           if (WriteBoundary == TRUE) {
@@ -676,7 +707,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   }  // end: if (NumberOfBaryonFields > 0)
 
   /* ------------------------------------------------------------------- */
-  /* 2b) Save particle quantities smoothed to the grid. */
+  /* Step 3: Save smoothed dark-matter grid fields when OutputSmoothedDarkMatter > 0. */
 
   if (OutputSmoothedDarkMatter > 0) {
     for (dim = 0; dim < GridRank; dim++) {
@@ -711,7 +742,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   }  // ENDIF OutputSmoothedDarkMatter
 
   /* ------------------------------------------------------------------- */
-  /* 3) Save particle quantities. */
+  /* Step 4: Sort and write standard particle arrays (ParticleIOFormat == 0). */
 
   hid_t ParticleGroupID = h5_error;
 
@@ -818,7 +849,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   }  // end: if (NumberOfParticles > 0)
 
   /* ------------------------------------------------------------------- */
-  /* 4) Save active particle quantities. */
+  /* Step 5: Write enabled active particle types via per-type helper callbacks. */
 
   if (NumberOfActiveParticles > 0) {
     /* Iterate over the enabled active particle types */
@@ -840,6 +871,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
     h5_status = H5Gclose(ParticleGroupID);
   }  // end: if (NumberOfActiveParticles > 0)
 
+  // Step 6: Write Monte Carlo tracer particles when IOFormat == 0.
   if (MCTracerParams.Enabled && MCTracerParams.IOFormat == 0) {
     if (enzo::mctp::RankMCTracerStore::instance().write_grid_hdf5(
             this, static_cast<std::int64_t>(group_id)) == FAIL) {
@@ -847,7 +879,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
     }
   }
 
-  /* Close HDF group and file. */
+  /* Step 7: Write fluxes on full checkpoints and close the HDF5 grid group. */
 
   if (WriteEverything == TRUE)
     this->WriteAllFluxes(group_id);
@@ -863,6 +895,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   return SUCCESS;
 }
 
+// Create and write HDF5 dataset `name` with extents `dims` (length `ndims`) in `group`.
+// When `active_only == TRUE`, packs the sub-volume `[grid_start_index, grid_end_index]`
+// from `data` (native Real, strides `data_dims`) into caller-supplied `temp` of extent
+// `grid_active_dim` before writing; otherwise writes `data` directly (host-only).
 int grid::write_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
                         void *data, int active_only, Real *temp, int *grid_start_index,
                         int *grid_end_index, int *grid_active_dim, int *data_dims) {
@@ -927,6 +963,9 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
   return SUCCESS;
 }
 
+// Create HDF5 group "Fluxes" under `grid_node`, record attribute NumberOfSubgrids, and
+// serialize all SubgridFluxStorage[] entries plus optional BoundaryFluxes via
+// WriteFluxGroup(). Precondition: owning rank with host-accessible flux arrays.
 int grid::WriteAllFluxes(hid_t grid_node) {
   /* We have to set up the group pointer here */
 
@@ -971,6 +1010,9 @@ int grid::WriteAllFluxes(hid_t grid_node) {
   return SUCCESS;
 }
 
+// Serialize `fluxgroup` into HDF5 group `top_group` across all `GridRank` axes, writing
+// Left/Right baryon flux datasets and 3-element int64 StartIndex/EndIndex attributes.
+// Ensures flux arrays are host-resident via RequireFluxesOnHost(kReadOnly).
 int grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup) {
   RequireFluxesOnHost(fluxgroup, enzo::target::AccessMode::kReadOnly);
   hid_t h5_error = -1;

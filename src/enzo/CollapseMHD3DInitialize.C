@@ -34,14 +34,34 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Initializes a 3D magnetized turbulent collapsing cloud simulation across
+ * all level-0 grids, normalizes global turbulent velocity fluctuations to target
+ * Mach number, optionally refines at startup, and registers the MHD field schema.
+ *
+ * Physics & Units: Converts CGS density, pressure, sound speed, angular velocity,
+ * and magnetic field (bfieldu = sqrt(4*pi*presu)) via GetUnits(). For Bonnor-Ebert
+ * cores (SphereType[0] == 3, xi_e = 6.451, f = 1.5), scales MediumDensity relative
+ * to rhoc / 14 and computes MediumPressure from Gamma (or MediumTemperature via Mu).
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize default cloud/MHD parameters and parse fptr inputs.
+ *   Step 2: Resolve CGS-to-code units and Bonnor-Ebert / ambient medium properties.
+ *   Step 3: Initialize all local level-0 grids via CollapseMHD3DInitializeGrid.
+ *   Step 4: Globally MPI-reduce v_rms and rescale turbulent velocities when SetBaryonFields.
+ *   Step 5: Set minimum refinement mass and refine AMR hierarchy if RefineAtStart.
+ *   Step 6: Register Hydro-RK + MHD + Phi_p + species + potential field schema.
+ *
+ * Residency & Invariants: CPU-only initialization across all MPI ranks; uses
+ * CommunicationAllReduceValues(..., MPI_SUM) so all ranks apply identical velocity
+ * scaling fac and update SphereTurbulence[0].
+ */
 int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData, int SetBaryonFields) {
-  /* declarations */
-
   char line[MAX_LINE_LENGTH];
   int dim, sphere;
 
-  /* set default parameters */
+  // Step 1: Initialize default cloud/MHD parameters and parse input file.
 
   int n_sphere = 1;
   int RefineAtStart = TRUE;
@@ -81,11 +101,8 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     UniformVelocity[dim] = 0;
 
-  /* read input from file */
-
+  // Read magnetized collapse and sphere parameters from input deck.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    /* read parameters */
-
     enzo::read_param(line, "NumberOfSpheres", n_sphere);
     enzo::read_param(line, "RefineAtStart", RefineAtStart);
     enzo::read_param(line, "UseParticles", UseParticles);
@@ -114,6 +131,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
+  // Step 2: Compute code unit factors and Bonnor-Ebert / medium thermodynamic state.
   Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0, bfieldu = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, MetaData.Time);
@@ -173,6 +191,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   enzo::print("rhoc={:g}, rhom={:g}, pm={:g}\n", SphereDensity[0], MediumDensity, MediumPressure);
 
+  // Step 3: Initialize all level-0 grids owned by this MPI rank.
   HierarchyEntry *CurrentGrid;  // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
   int count = 0;
@@ -189,7 +208,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   if (SetBaryonFields) {
-    // Compute Velocity Normalization
+    // Step 4: Globally reduce v_rms and rescale turbulent velocities to target Mach number.
     double v_rms = 0;
     double Volume = 0;
     Real fac = 1;
@@ -226,12 +245,8 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         SphereTurbulence[0] = fac;
     }
 
-    /* Convert minimum initial overdensity for refinement to mass
-       (unless MinimumMass itself was actually set). */
-
+    // Step 5: Apply minimum refinement mass defaults and refine hierarchy if requested.
     enzo::init::SetDefaultMinMassForRefinement(MetaData);
-
-    /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
       if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
@@ -251,7 +266,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end if  SetBaryonField
 
-  /* set up field names and units */
+  // Step 6: Register Hydro-RK + MHD + Phi_p + species + potential field schema.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.mhd_when_use_mhd = true;

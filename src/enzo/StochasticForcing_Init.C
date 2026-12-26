@@ -48,6 +48,27 @@
 
 void mt_init(unsigned int seed);
 
+// Initialize the StochasticForcing spectral domain, mode amplitudes, and initial
+// Ornstein-Uhlenbeck forcing realization. Defined as a method rather than a
+// constructor because Enzo reads runtime parameters after object instantiation.
+//
+// Builds a conjugate-symmetry-reduced Fourier mode table over dimensionless
+// wavenumbers normalized by integral scales L_d = domain_length[d] / alpha[d],
+// assigns Peak, Parabolic ((a - a1)^2 (a2 - a)^2), or Band amplitudes, scales
+// them to characteristic driving acceleration 3 V^2 / (L sqrt(1 - 2*zeta +
+// 3*zeta^2)) with Helmholtz solenoidal weight zeta = SolenoidalWeight (Schmidt
+// et al. 2009, A&A 494, 127), and projects initial Gaussian deviates.
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Set physical scales, clamp SolenoidalWeight, and print config.
+//   Step 2: Compute wavenumber bounds (i1..i2, j1..j2, k1..k2) and mode mask.
+//   Step 3: Evaluate unnormalized mode amplitudes on ROOT_PROCESSOR.
+//   Step 4: Normalize amplitudes, build active mask, seed PRNG, and Inject().
+//   Step 5: Broadcast mode mask and initial spectrum across MPI_COMM_WORLD.
+//
+// Preconditions: Collective across all MPI ranks; only ROOT_PROCESSOR evaluates
+// the PRNG and full-mode Injection buffers so all ranks share one realization.
+// Host-memory only. Returns SUCCESS, or FAIL if NumNonZeroModes == 0.
 int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile, int *my_alpha,
                             Real *domain_length, Real *my_band_width, Real *my_intgr_vel,
                             Real *my_auto_corrl, Real my_soln_weight, int my_seed) {
@@ -62,7 +83,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
   SpectralRank = my_spectral_rank;
   SpectProfile = my_spect_profile;
 
-  /* set physical parameters */
+  // Step 1: Set physical integral scales (length, turnover, autocorrelation times).
 
   for (int dim = 0; dim < SpectralRank; dim++) {
     alpha[dim] = my_alpha[dim];
@@ -80,7 +101,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
     SpectrumOdd[dim] = NULL;
   }
 
-  /* determine boundary indices of the spectral domain */
+  // Clamp solenoidal projection weight to [0, 1] (purely dilatational in 1D).
 
   if (my_soln_weight >= 1.0)
     SolenoidalWeight = 1.0;
@@ -102,7 +123,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
         IntgrLength[1], IntgrLength[2], IntgrTime[0], IntgrTime[1], IntgrTime[2], AutoCorrlTime[0],
         AutoCorrlTime[1], AutoCorrlTime[2]);
   }
-  /* determine boundary indices of spectral domain */
+  // Step 2: Determine wavenumber bounds across conjugate-reduced half-spaces.
 
   if (SpectralRank > 0) {
     i1 = -2 * alpha[0] + 1;
@@ -129,7 +150,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
       k2 = 0;
   }
 
-  /* determine number of linearly independent modes */
+  // Count linearly independent modes and allocate active-mode mask.
 
   NumModes = i2 + j2 * (i2 - i1 + 1) + k2 * (j2 - j1 + 1) * (i2 - i1 + 1);
 
@@ -139,7 +160,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
     if (debug)
       enzo::print("Total number of stochastic forcing modes = {}\n", NumModes);
 
-    /* determine forcing field amplitudes */
+    // Step 3: Allocate and evaluate unnormalized mode amplitudes on root rank.
 
     for (int dim = 0; dim < SpectralRank; dim++) {
       Amplitude[dim] = new Real[NumModes];
@@ -193,6 +214,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
         }
       }
 
+      // Derive 2D elliptical shell aspect ratios (g1, g2) from BandWidth[1].
       if (SpectralRank > 1) {
         Real b, b1 = 1.0, b2 = 1.0;
         Real f1 = 0.0, f2 = 0.0;
@@ -232,6 +254,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
             if (alpha[0] > 0.0)
               a = Real(i) / Real(alpha[0]);
             a *= a;
+            // Evaluate normalized elliptical shell distances (x1, x2) in xy-plane.
             x1 = sqrt(a + g1 * b) - f1;
             x2 = f2 - sqrt(a + g2 * b);
             if (SpectProfile == Parabolic) {
@@ -257,6 +280,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
           }
         }
 
+        // Derive 3D ellipsoidal shell aspect ratios (h1, h2) from BandWidth[2].
         if (SpectralRank > 2) {
           Real c, c1 = 1.0, c2 = 1.0;
           Real h1 = 1.0, h2 = 1.0;
@@ -294,6 +318,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
                 if (alpha[0] > 0.0)
                   a = Real(i) / Real(alpha[0]);
                 a *= a;
+                // Evaluate ellipsoidal shell distances (x1, x2) and assign weight.
                 x1 = sqrt(a + g1 * b + h1 * c) - f1;
                 x2 = f2 - sqrt(a + g2 * b + h2 * c);
                 if (SpectProfile == Parabolic) {
@@ -323,8 +348,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
       }
     }
 
-    /* normalise amplitude factors and 
-           set flags for modes with amplitude larger than the threshold */
+    // Step 4: Normalize mode amplitudes, build active mask, and seed initial deviates.
 
     Real norm = 0.0;
     for (int n = 0; n < NumModes; n++)
@@ -376,7 +400,7 @@ int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile,
     Inject();
   }
 
-  /* communicate mask among processors */
+  // Step 5: Broadcast active-mode mask and compact spectrum to all MPI ranks.
 
   CommunicationBroadcastFlags();
 

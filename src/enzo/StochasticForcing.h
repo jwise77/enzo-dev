@@ -159,6 +159,8 @@ inline void StochasticForcing::set_decay(void) {
   decay = 1;
 }
 
+// Clamps the Helmholtz decomposition weight SolenoidalWeight into [0.0, 1.0]
+// (0 = purely dilatational forcing, 1 = purely solenoidal forcing).
 inline void StochasticForcing::set_SolenoidalWeight(int my_soln_weight) {
   if (my_soln_weight >= 1.0)
     SolenoidalWeight = 1.0;
@@ -168,6 +170,8 @@ inline void StochasticForcing::set_SolenoidalWeight(int my_soln_weight) {
     SolenoidalWeight = 0.0;
 }
 
+// Maps 1-based spatial axis dim (1..3 -> x..z) to the inclusive lower spectral
+// wavenumber index bound (i1, j1, or k1) in Fourier space; returns 0 otherwise.
 inline int StochasticForcing::get_LeftBoundary(int dim) {
   switch (dim) {
     case 1:
@@ -181,6 +185,8 @@ inline int StochasticForcing::get_LeftBoundary(int dim) {
   }
 }
 
+// Maps 1-based spatial axis dim (1..3 -> x..z) to the inclusive upper spectral
+// wavenumber index bound (i2, j2, or k2) in Fourier space; returns 0 otherwise.
 inline int StochasticForcing::get_RightBoundary(int dim) {
   switch (dim) {
     case 1:

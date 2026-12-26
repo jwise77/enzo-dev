@@ -28,6 +28,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Problem initializer for the Orszag-Tang MHD vortex benchmark (Ryu et al. 1998
+// adiabatic defaults, or Mignone 2007 isothermal state when MHD_Li && EOSType==3).
+// Sets code-unit Density, Pressure, V0, and B0, registers field labels, and
+// calls MHDOrszagTangInitGrid on host. Fails if DualEnergyFormalism is enabled.
 int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                       ExternalBoundary &Exterior) {
   Real Density = 25.0 / (36 * pi);

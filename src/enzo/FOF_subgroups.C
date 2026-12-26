@@ -16,7 +16,17 @@
 #include "FOF_forcetree.h"
 #include "FOF_proto.h"
 
-/************************************************************************/
+/*
+ * Constructs the SUBFIND saddle-point subgroup hierarchy and merger tree (`D.GroupTree`)
+ * by walking particles in descending order of local SPH density (`D.Density[1..NumInGroup]`).
+ *
+ * For each particle, inspects its `D.DesLinkNgb` nearest neighbors sorted by squared
+ * distance (`r2list`): if no neighbor is denser, the particle seeds a new local peak;
+ * if denser neighbors belong to one group, it attaches to that group; if denser neighbors
+ * span two or more groups, the groups merge at the saddle point and any pair with both
+ * branches >= `D.DesLinkNgb` is recorded as a merger node in `D.GroupTree[1..AnzNodes]`.
+ * Rank-local serial CPU routine using 1-based `D` arrays and prebuilt neighbor tree.
+ */
 
 void find_subgroups(FOFData &D) {
   Real *r2list;
@@ -110,9 +120,9 @@ void find_subgroups(FOFData &D) {
           D.GroupTree[D.AnzNodes].righthead = D.Head[head_p];
 
           /* note: the usages of the Nodes to construct the break-up
-	     tree is actually ambiguous in cases where there is more
-	     than one subgroup at the end... this can actually
-	     happen! */
+             tree is actually ambiguous in cases where there is more
+             than one subgroup at the end... this can actually
+             happen! */
 
           D.GroupTree[D.AnzNodes].left = D.Node[head_s];
           D.GroupTree[D.AnzNodes].right = D.Node[head_p];

@@ -33,6 +33,10 @@ void my_exit(int status);
 
 extern "C" std::int64_t FreeRealMem(char *name);
 
+// Gather free physical memory per node across MPI_COMM_WORLD for TASKMAP load
+// balancing, populating global NodeMap[] (parsed node IDs) and NodeMem[]
+// (free memory in GiB, converted from FreeRealMem's MiB output). Must be
+// called collectively by all ranks in MPI_COMM_WORLD.
 int GetNodeFreeMemory(void) {
   int i;
   std::int64_t free = 0;
@@ -62,6 +66,7 @@ int GetNodeFreeMemory(void) {
 
   MPI_Barrier(MPI_COMM_WORLD);
 
+  // Gather distinct physical nodes across MPI_COMM_WORLD and store NodeMem in GiB.
   std::vector<int> actual_node(MAX_NUMBER_OF_NODES, 0);
   std::vector<std::int64_t> actual_free(MAX_NUMBER_OF_NODES, 0);
   for (i = 0; i < MAX_NUMBER_OF_NODES; i++) {

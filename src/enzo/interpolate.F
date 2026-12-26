@@ -1,46 +1,36 @@
 #include "error.def"
 c=======================================================================
-c//////////////////////  SUBROUTINE INTERPOLATE  \\\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE INTERPOLATE (written by Greg Bryan, November 1994)
 c
+c  Purpose: Dispatch driver for 1D/2D/3D AMR prolongation from coarse
+c    field `parent` onto fine `grid` subgrid block `[pstart, pend]`.
+c
+c  Schemes (imethod):
+c    0 (ThirdOrderA):  Triangular-shaped-cloud (`tscint1d/2d/3d`)
+c    1 (SecondOrderA): Second-order linear/quadratic (`interp1d/2d/3d`)
+c    2 (SecondOrderB): Conservative positive linear (`int_lin3d` in 3D,
+c                      or `interp*d` fallback when `iposflag == 2`)
+c    3 (SecondOrderC): Cloud-in-cell interpolation (`cicinterp`)
+c    4 (FirstOrderA):  Nearest-grid-point (`ngpinterp`)
+c
+c  Algorithm Steps:
+c    Step 1: Validate dimensionality (1..3), scheme imethod (0..4),
+c            1-cell parent halo bounds, and refine-aligned pstart.
+c    Step 2: Dispatch to the selected 1D/2D/3D prolongation kernel,
+c            adding +1 to convert 0-based C++ indices to 1-based Fortran.
+c
+c  Inputs/Preconditions:
+c    pdims(ndim), gdims(ndim)     - parent and fine grid dimensions
+c    pstart, pend, gstart(ndim)   - 0-based offsets in fine-grid units
+c    refine(ndim)                 - integer refinement factors
+c    work                         - scratch of size prod(gdims/refine+1)
+c    iposflag                     - 0=none, 1=positivity, 2=monotonicity
+c    ierror                       - error output from interp3d
+c    Serial grid-local CPU routine; assumes block-aligned parent span.
+c=======================================================================
       subroutine interpolate(ndim, parent, pdims, pstart, pend, refine,
      &                       grid, gdims, gstart, work, imethod,
      &                       iposflag, ierror)
-c
-c  PERFORMS A TSC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       November, 1994
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a varient of the third-order triangular-shaped-cloud interpolation
-c     scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in by
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     gdims(3)  - declared dimension of grid
-c     gstart(3) - starting offset of refined region in grid
-c     imethod   - interpolation method (0 = ThirdOrderA, 1 = SecondOrderA,
-c                                       2 = SecondOrderB)
-c     iposflag  - flag indicating what kind of positivity/monotonicty is
-c                 required (only used if imethod = 2)
-c                 (0 - none, 1 - positivity, 2 - monotonicity)
-c     ndim      - rank of fields
-c     parent    - parent field
-c     pdims(3)  - declared dimension of parent
-c     pend(3)   - ending dimension in parent in index units of grid
-c     pstart(3) - starting dimension in parent in index units of grid
-c     refine(3) - integer(kind=4) refinement factors
-c     work      - array of size Multiply[i=1,ndim][(gdims(i)/refine(i) + 1)]
-c
-c  OUTPUTS:
-c     grid      - grid with refined region
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c
@@ -58,8 +48,8 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
 c
-c  Error check for number of dimensions
-c
+c     Step 1: Validate dimensionality, scheme index, 1-cell parent halo
+c     bounds, and refine-aligned pstart offsets.
         if (ndim .lt. 1 .or. ndim .gt. 3) then
           write (6,*) "INTERPOLATE: ERROR ndim =", ndim
           ERROR_MESSAGE
@@ -94,9 +84,9 @@ c
           endif
         enddo
 c
-c  A) ThirdOrderA
-c    Do the appropriate interpolation (add one to convert to fortran 1 based)
-c
+c     Step 2: Dispatch to the chosen prolongation scheme, adding +1 to
+c     convert 0-based C++ indices to 1-based Fortran.
+c     Scheme A (imethod=0): ThirdOrderA TSC interpolation.
         if (imethod .eq. 0) then
 c
           if (ndim .eq. 1) call tscint1d(parent, pdims(1),

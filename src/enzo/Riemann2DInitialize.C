@@ -31,6 +31,11 @@
 #include "EnzoProblemInitHelpers.h"
 #include "Riemann2DParameters.h"
 
+// Initializes the 2D four-quadrant Riemann problem (ProblemType = 15) on a 2D or 3D
+// domain. Parses Riemann2D* parameters (Riemann2DCenter in code length units; 4-element
+// density, pressure, and velocity arrays in code units), validates rank/Gamma/bounds,
+// populates TopGrid and optional AMR subgrids, registers the shock-tube field schema, and
+// echoes parameters to Outfptr on ROOT_PROCESSOR. Collective across all MPI ranks.
 int Riemann2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   enzo::init::Riemann2DParameters params;
   char line[MAX_LINE_LENGTH];
@@ -51,6 +56,7 @@ int Riemann2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     }
   }
 
+  // Validate rank, adiabatic Gamma, interior center, and positive quadrant states.
   const char *err = nullptr;
   if (!params.validate(MetaData.TopGridRank, Gamma, DomainLeftEdge, DomainRightEdge, err)) {
     ENZO_VFAIL("Riemann2DInitialize: {}\n", err);
@@ -71,6 +77,7 @@ int Riemann2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     }
   }
 
+  // Register shock-tube field labels and write configured parameters on rank 0.
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildHydroShockTubesFieldSchema(MetaData.TopGridRank), false);
 

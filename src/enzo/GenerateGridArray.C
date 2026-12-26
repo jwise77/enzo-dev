@@ -23,6 +23,9 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
+// Convert the LevelArray[level] linked list into a newly allocated array of
+// HierarchyEntry pointers stored in *Grids (caller owns and must delete[]),
+// returning the grid count on that AMR level.
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]) {
   /* Count the number of grids on this level. */
 

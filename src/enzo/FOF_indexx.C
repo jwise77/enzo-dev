@@ -14,6 +14,9 @@
 #define M 7
 #define NSTACK 50
 
+// Numerical Recipes quicksort index builder for 1-based Real array arr[1..n].
+// Populates indx[1..n] so arr[indx[j]] is ascending without modifying arr; uses an
+// insertion-sort cutoff of M=7 and an explicit subarray stack of size NSTACK.
 void indexx(int n, Real arr[], int indx[]) {
   int i, indxt, ir = n, itemp, j, k, l = 1;
   int jstack = 0, *istack;
@@ -23,6 +26,7 @@ void indexx(int n, Real arr[], int indx[]) {
   for (j = 1; j <= n; j++)
     indx[j] = j;
   for (;;) {
+    // Use insertion sort once the active partition shrinks below cutoff M.
     if (ir - l < M) {
       for (j = l + 1; j <= ir; j++) {
         indxt = indx[j];
@@ -39,6 +43,7 @@ void indexx(int n, Real arr[], int indx[]) {
       ir = istack[jstack--];
       l = istack[jstack--];
     } else {
+      // Median-of-three pivot selection followed by Hoare partitioning on indx.
       k = (l + ir) >> 1;
       SWAP(indx[k], indx[l + 1]);
       if (arr[indx[l]] > arr[indx[ir]]) {
@@ -67,6 +72,7 @@ void indexx(int n, Real arr[], int indx[]) {
       }
       indx[l + 1] = indx[j];
       indx[j] = indxt;
+      // Push larger partition onto stack and iterate immediately on the smaller one.
       jstack += 2;
       if (jstack > NSTACK)
         nrerror("NSTACK too small in indexx.");

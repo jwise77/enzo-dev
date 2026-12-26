@@ -46,8 +46,10 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
                     bool SmoothData);
 void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                   int FOFOnly);
-/************************************************************************/
-
+// Inline Friends-of-Friends (and optional Subfind) halo finder driver.
+// Checks run cadence and even-rank MPI preconditions, converts Enzo particles to
+// FOF units (comoving kpc, 10^10 Msun, km/s), links local and cross-slab halos,
+// writes catalogues, and copies group tags back via FOF_Finalize().
 int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int WroteData, int FOFOnly) {
   if (!InlineHaloFinder)
     return SUCCESS;
@@ -176,8 +178,20 @@ void set_units(FOFData &AllVars) {
   AllVars.H0 = HUBBLE * AllVars.UnitTime_in_s;
 }
 
-/************************************************************************/
-
+// Exports the global FOF halo catalogue and optional per-halo particle archive.
+//
+// Writes ASCII halo summaries to FOF/groups_NNNNN.dat (Partiview-compatible header,
+// box-normalized centers of mass, masses in Msun, virial radii in kpc, velocities
+// in km/s, angular momenta in Mpc * km/s) and, when HaloFinderOutputParticleList is
+// enabled without Subfind, writes normalized positions (Pos / BoxSize) and PINT IDs
+// to FOF/particles_NNNNN.h5 in descending particle-count order.
+//
+// Step 1: Open output files on ROOT_PROCESSOR, write global headers, and bcast status.
+// Step 2: Gather each halo's particles collectively onto root and compute properties.
+// Step 3: Write the ASCII summary row and optional HDF5 particle datasets on root.
+//
+// MPI invariant: Every rank must enter MPI_Bcast(&open_ok) and every get_particles()
+// gather; all file creation and writes execute exclusively on ROOT_PROCESSOR.
 void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
   FILE *fd = NULL;
   hid_t file_id = -1, dset_id, dspace_id, group_id;
@@ -199,6 +213,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
   enzo::format_to_buf(catalogue_fname, "{}/groups_{:05d}.dat", FOF_dirname, CycleNumber);
   enzo::format_to_buf(particle_fname, "{}/particles_{:05d}.h5", FOF_dirname, CycleNumber);
 
+  // Step 1: Open catalogue files on root and write ASCII column headers.
   int open_ok = 1;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (debug)
@@ -207,8 +222,6 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
     if ((fd = fopen(catalogue_fname, "w")) == NULL) {
       open_ok = 0;
     } else {
-      // Write header
-
       redshift = 1.0 / AllVars.Time - 1.0;
       enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
       enzo::print(fd, "# Redshift = {:f}\n", redshift);
@@ -234,6 +247,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
       enzo::print(fd, "#\n");
       enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
       enzo::print(fd, "#\n");
+      // Emit Partiview datavar column declarations for interactive visualization.
       enzo::print(fd, "datavar 0 halo_number\n");
       enzo::print(fd, "datavar 1 number_of_particles\n");
       enzo::print(fd, "datavar 2 halo_mass\n");
@@ -250,6 +264,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
       enzo::print(fd, "datavar 13 spin\n");
       enzo::print(fd, "\n");
 
+      // Create optional HDF5 particle archive and record global snapshot metadata.
       if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
         if (debug)
           enzo::print(stdout, "FOF: Saving halo particle list to {}\n", particle_fname);
@@ -287,6 +302,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
     ENZO_FAIL("Unable to open FOF output file(s).");
   }
 
+  // Step 2: Gather each halo's particles onto root and compute halo properties.
   for (gr = AllVars.NgroupsAll - 1; gr >= 0; gr--) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       head = AllVars.GroupDatAll[gr].Tag;
@@ -303,6 +319,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
       if (debug && gr == AllVars.NgroupsAll - 1)
         enzo::print(stdout, "FOF: Largest group has {} particles ({:g} M_sun)\n", len, mtot);
 
+      // Step 3: Write halo summary row and optional HDF5 particle datasets on root.
       enzo::print(fd,
                   "{:12} {:12} {:12} {:12d} {:12d} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} "
                   "{:12} {:12} {:12} {:12}\n",
@@ -314,6 +331,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
                   enzo::full_prec(spin));
 
       if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
+        // Pack box-normalized positions [0, 1) and 64-bit particle IDs for HDF5 output.
         temp = new double[3 * len];
         TempPINT = new PINT[len];
         index = 0;
@@ -376,8 +394,9 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
   return;
 }
 
-/************************************************************************/
-
+// Collectively gathers all len particles belonging to group minid onto MPI rank
+// dest into preallocated buf[0..len-1]. Each rank scans either its local Head list
+// (if minid falls in its slab) or bisects ContribID/ContribHead before NBX gather.
 int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData &AllVars) {
   int i, imin, imax, pp, nlocal;
   FOF_particle_data *localbuf;
@@ -459,8 +478,9 @@ int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData 
   return len;
 }
 
-/************************************************************************/
-
+// Exchanges slab-boundary particles within SearchRadius of the x-domain faces
+// with periodic left/right neighbor ranks, links shadow particles sharing identical
+// MinID via linkit(), and returns the global MPI_SUM count of new cross-slab links.
 int link_across(FOFData &AllVars) {
   FOF_particle_data *buftoleft, *buftoright, *buffer;
   int i, j, slab, nl, nr, nbuf;
@@ -537,6 +557,9 @@ int link_across(FOFData &AllVars) {
   return nlinktot;
 }
 
+// Compiles local FOF groups meeting GroupMinLen into owned GroupDat entries (when
+// MinID lies in this rank's slab) and sorted remote ContribID/ContribHead tables,
+// gathers the global catalogue onto ROOT_PROCESSOR, sorts by size, and broadcasts.
 void compile_group_catalogue(FOFData &AllVars) {
   int n;
   int nbound, Nbound = 0;
@@ -617,8 +640,9 @@ void compile_group_catalogue(FOFData &AllVars) {
 #endif
 }
 
-/************************************************************************/
-
+// Walks each local group's linked list (Head[n] == n) to count slab-owned members
+// (GrLen, excluding shadow copies) and propagate the minimum global particle ID
+// (MinID) to every member on this rank.
 void find_minids(FOFData &AllVars) {
   int n, pp, len;
 
@@ -649,6 +673,9 @@ void find_minids(FOFData &AllVars) {
     }  // ENDIF
 }
 
+// Exchanges updated MinID and local GrLen values across periodic x-slab shadows,
+// merges global MinID and summed particle counts across split groups, and updates
+// all local linked-list members. Collective across MPI_COMM_WORLD.
 void stitch_together(FOFData &AllVars) {
   FOF_particle_data *buftoleft, *buftoright, *buffer;
   int i, slab, nl, nr, nbuf, len;
@@ -689,6 +716,7 @@ void stitch_together(FOFData &AllVars) {
       static_cast<std::size_t>(AllVars.NtoRight[leftTask]), leftTask, rightTask,
       NumberOfProcessors));
 
+  // Sort received shadow records by minID so duplicate shadow links collapse together.
   iddat = new idmin_data[nbuf];
 
   for (i = 0; i < nbuf; i++) {
@@ -699,6 +727,7 @@ void stitch_together(FOFData &AllVars) {
 
   qsort(iddat, nbuf, sizeof(idmin_data), comp_func2);
 
+  // Merge minimum global MinID and combined GrLen across every matching local list.
   for (i = 0; i < nbuf; i++)
     if (iddat[i].minID != AllVars.P[iddat[i].index].MinID || iddat[i].len > 0) {
       newid = AllVars.P[iddat[i].index].MinID;
@@ -726,8 +755,10 @@ void stitch_together(FOFData &AllVars) {
   delete[] buftoleft;
 }
 
-/************************************************************************/
-
+// Packs local slab particles within SearchRadius (or static-refinement cell width
+// when SmoothData is true) of the x-slab boundaries, validates counts against
+// NtoLeft/NtoRight, exchanges periodic shadow halos into P[1+Nlocal..], and updates
+// Nlocal. Collective across MPI_COMM_WORLD.
 void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData) {
   FOF_particle_data *buftoleft, *buftoright;
   int i, slab, nl, nr, region, dim;
@@ -824,8 +855,8 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData) {
   delete[] buftoleft;
 }
 
-/************************************************************************/
-
+// Slides the overlapping Grid^3 coarse chaining mesh across Nx * Ny * Nz shifted
+// tiles covering BoxSize and links local plus shadow particles in each active tile.
 void link_local_slab(FOFData &AllVars) {
   int nx, ny, nz;
   int count;
@@ -851,8 +882,9 @@ void link_local_slab(FOFData &AllVars) {
   //    printf("main linking done.\n");
 }
 
-/************************************************************************/
-
+// Sizes the Grid^3 coarse chaining mesh with a 1-cell overlap margin per shift
+// (capped at MaxPlacement tiles per axis), allocates GridFirst/Last/Flag and
+// linked-list group arrays, and initializes all Nlocal particles as singletons.
 void init_coarse_grid(FOFData &AllVars) {
   int i;
 
@@ -961,8 +993,9 @@ double FOF_periodic_wrap(double x, double boxsize) {
   return x;
 }
 
-/************************************************************************/
-
+// Clears the Grid^3 chaining-mesh headers, periodically wraps particles into the
+// active [GridCorner, GridCorner + GridExtension) tile, and appends them to cell
+// linked lists. Returns the number of particles binned into the current tile.
 int coarse_binning(FOFData &AllVars) {
   int i, j, k, n, count;
   double fac;
@@ -971,6 +1004,7 @@ int coarse_binning(FOFData &AllVars) {
   //  if (debug)
   //    fprintf(stdout, "coarse binning...");
 
+  // Reset chaining-mesh cell heads, homogeneous-cell flags, and particle next links.
   for (i = 0; i < AllVars.Grid; i++)
     for (j = 0; j < AllVars.Grid; j++)
       for (k = 0; k < AllVars.Grid; k++) {
@@ -983,6 +1017,7 @@ int coarse_binning(FOFData &AllVars) {
 
   fac = AllVars.Grid / AllVars.GridExtension;
 
+  // Periodically wrap particle coordinates into the active tile and bin into cells.
   for (n = 1, count = 0; n <= AllVars.Nlocal; n++) {
     for (k = 0; k < 3; k++) {
       pos[k] = AllVars.P[n].Pos[k];
@@ -1024,8 +1059,9 @@ int coarse_binning(FOFData &AllVars) {
   return count;
 }
 
-/************************************************************************/
-
+// Sweeps interior cells [1..Grid-2]^3 across two passes covering a 14-cell
+// half-shell stencil via check_cell() so every 27-neighbor cell pair within
+// SearchRadius is tested once without redundant checks.
 void find_groups(FOFData &AllVars) {
   int i, j, k;
   int p;
@@ -1066,8 +1102,9 @@ void find_groups(FOFData &AllVars) {
       }  // ENDFOR k
 }
 
-/************************************************************************/
-
+// Links particle p against particles s in cell (i, j, k) within periodic
+// SearchRadius using union-by-size linked-list merging, short-circuiting via
+// GridFlag when all particles in (i, j, k) already belong to p's group.
 void check_cell(FOFData &AllVars, int p, int i, int j, int k) {
   double r2, s2, dx, dy, dz;
   int pp, ss;
@@ -1138,8 +1175,9 @@ void check_cell(FOFData &AllVars, int p, int i, int j, int k) {
     AllVars.GridFlag[i][j][k] = 1;
 }
 
-/************************************************************************/
-
+// Merges the FOF groups containing p and s if distinct by splicing the shorter
+// linked list onto the longer group's tail, updating Head pointers, and
+// incrementing AllVars.NLinkAcross.
 void linkit(int p, int s, FOFData &AllVars) {
   int ss, pp;
 
@@ -1172,8 +1210,8 @@ void linkit(int p, int s, FOFData &AllVars) {
   }  // ENDIF not linked
 }
 
-/************************************************************************/
-
+// Checked malloc wrapper that aborts via ENZO_VFAIL with rank and byte-count
+// diagnostics on allocation failure.
 void *mymalloc(size_t size) {
   void *p;
 

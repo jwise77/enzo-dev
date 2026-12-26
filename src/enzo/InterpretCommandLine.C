@@ -26,6 +26,25 @@ void WriteConfigure(FILE *fp);
 
 int hide_isdigit(int c);
 
+// Purpose: Parse command-line flags and the positional parameter file name at startup in
+//   enzo.C, selecting run modes (restart -r, info -i, projections -p/-P/-m, particle dump -o,
+//   subregion bounds -s/-e/-b/-f/-l, and single-quantity post-processing -C/-D/-F/-g/-M/-v)
+//   and global debug output (-d).
+//
+// Inputs/outputs: argc/argv and myname (program name) on input; populates mode flags,
+//   RegionStart/RegionEnd (cell indices, default INT_UNDEFINED), RegionStartCoordinate/
+//   RegionEndCoordinate (code length units, default FLOAT_UNDEFINED), RegionLevel,
+//   ProjectionDimension, and *ParameterFile. Exits immediately on -h, -V, or bad argc.
+//
+// Algorithm steps:
+//   Step 1: Initialize subregion index/coordinate bounds and level to sentinel values.
+//   Step 2: Scan '-' option flags, consuming multi-argument region bounds and mode toggles.
+//   Step 3: Verify one positional parameter-file argument remains and bind *ParameterFile.
+//
+// MPI/residency invariants: Executed identically across all MPI ranks on the host. Option -d
+//   enables debug across all ranks via enzo::set_debug_all_ranks(true), while setting the
+//   local debug flag and emitting usage/error messages (PrintUsage, WriteConfigure,
+//   ENZO_VFAIL) only on MyProcessorNumber == ROOT_PROCESSOR.
 int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
                          int &InformationOutput, int &OutputAsParticleData, int &project,
                          int &ProjectionDimension, int &ProjectionSmooth, int &velanyl,
@@ -36,7 +55,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
                          int &WriteDustTemperatureOnly, int MyProcessorNumber) {
   int dim;
 
-  /* Initialize Region start/end. */
+  // Step 1: Initialize subregion index/coordinate bounds and level to sentinel values.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     RegionStart[dim] = INT_UNDEFINED;
@@ -46,7 +65,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
   }
   RegionLevel = INT_UNDEFINED;
 
-  /* Interpret command-line arguments */
+  // Step 2: Scan '-' option flags, consuming multi-argument region bounds and mode toggles.
 
   char c;
 
@@ -139,7 +158,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
           my_exit(EXIT_SUCCESS);
           break;
 
-          /* */
+          /* Show compiler build configuration and exit. */
 
         case 'V':
           if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -254,7 +273,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
 
       }  // end of switch(c)
 
-  /* Error check for number of parameters, and set parameter file. */
+  // Step 3: Verify one positional parameter-file argument remains and bind *ParameterFile.
 
   if (argc != 1) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -267,8 +286,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
   return SUCCESS;
 }
 
-/* Explain how to run the program. */
-
+// Print CLI option synopsis and positional parameter-file usage to stderr.
 void PrintUsage(char *myname) {
   enzo::print(
       stderr,

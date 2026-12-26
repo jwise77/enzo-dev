@@ -30,6 +30,11 @@
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 
+// Scan star particles on the owning grid and append active magnetic supernova
+// events (where Time lies in (sn_birthtime, sn_birthtime + sn_duration)) to
+// MagneticSupernovaList. Converts user duration (yr), radius (pc), and energy
+// (erg) to internal code units via GetUnits (or derives duration/radius from
+// 5*dtFixed and 1.5*CellWidth when UseMagneticSupernovaFeedback > 1).
 int grid::AddMagneticSupernovaeToList() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

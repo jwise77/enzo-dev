@@ -38,6 +38,9 @@ struct RTZeroFieldJob {
   std::int32_t size = 0;
 };
 
+// Launches a single batched device kernel across all dirty RT field slots queued in
+// jobs, using 256-element tile offsets staged via StagingPack to zero each field
+// slice in GPU memory without per-field kernel launch overhead.
 void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (jobs.empty())
     return;
@@ -70,11 +73,37 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
 
 }  // namespace
 
+// Purpose:
+//   Clears radiative-transfer (RT) photoionization, photoheating, radiation-pressure,
+//   ray-segment, FUV/photoelectric heating, and Lyman-Werner H2I dissociation fields
+//   across a batch of grids prior to each radiative-transfer step.
+//
+// Physics & Field Coupling:
+//   Resets ray-traced rate fields whenever HasRadiation or RTFieldsDirty is set, and
+//   resets kdissH2I unless skip_kdiss_h2i is true or a fused optically-thin AllStars
+//   pass already caches clean kdissH2I state. Clears HasRadiation, MaximumkphIfront,
+//   and IndexOfMaximumkph on every owned grid.
+//
+// Algorithm Steps:
+//   Step 1: On CPU-only runs, dispatch per-grid InitializeRadiativeTransferFields via
+//           OpenMP dynamic scheduling and aggregate failures atomically.
+//   Step 2: On GPU-active runs, filter owned grids, evaluate ray/LW zeroing predicates,
+//           reset RT tracking metadata, and defer grids without valid device baryon
+//           slabs to host_grids.
+//   Step 3: Acquire read-write device access to baryon slabs on GPU-valid grids and
+//           enqueue dirty RT field slot pointers and cell counts into jobs.
+//   Step 4: Execute ZeroRTFieldJobsDevice once for all device slots, then zero any
+//           remaining host_grids in parallel via OpenMP.
+//
+// Residency & Invariants:
+//   Processes only grids owned by MyProcessorNumber. Maintains host/device coherence
+//   via RequireOnDevice(kBaryons, kReadWrite) before dispatching device zeroing.
 int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
                                                  bool skip_kdiss_h2i) {
   if (ngrids <= 0)
     return SUCCESS;
 
+  // Step 1: Dispatch CPU-only batches directly to per-grid initialization via OpenMP.
   if (!enzo::target::gpu_active()) {
     int status = SUCCESS;
 #ifdef _OPENMP
@@ -91,6 +120,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     return status;
   }
 
+  // Step 2: Classify owned grids into device-resident jobs vs. host fallbacks.
   std::vector<RTZeroFieldJob> jobs;
   std::vector<grid *> host_grids;
   jobs.reserve(static_cast<std::size_t>(ngrids) * 8);
@@ -120,6 +150,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       continue;
     }
 
+    // Step 3: Stage read-write device slab access and enqueue dirty RT field slices.
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *const d_slab = g->GetDeviceBaryonSlab();
     const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
@@ -139,6 +170,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       }
     };
 
+    // Enqueue photoionization, heating, radiation pressure, ray, and FUV/PE slots.
     if (need_ray_zero) {
       add_slot(kphHINum);
       add_slot(gammaNum);
@@ -169,6 +201,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       g->RTFieldsDirty = FALSE;
     }
 
+    // Enqueue H2I Lyman-Werner slot and clear fused AllStars cache state when dirty.
     if (need_lw_zero) {
       add_slot(kdissH2INum);
       if (fused_lw_allstars) {
@@ -183,6 +216,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     g->IndexOfMaximumkph = INT_UNDEFINED;
   }
 
+  // Step 4: Launch one batched device zeroing kernel, then zero host-only grids.
   ZeroRTFieldJobsDevice(jobs);
 
   const int n_host = static_cast<int>(host_grids.size());
@@ -204,6 +238,11 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
   return SUCCESS;
 }
 
+// Resets radiative-transfer photoionization, photoheating, radiation-pressure, FUV,
+// and optionally Lyman-Werner H2I dissociation fields (unless skip_kdiss_h2i is true)
+// before each RT step on the owning MPI rank. Delegates device-resident grids to
+// InitializeRadiativeTransferFieldsBatch; on host grids zeroes BaryonField arrays
+// immediately while setting ZeroBaryonFieldMask_ bits for lazy discrete-GPU zeroing.
 int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -254,6 +293,7 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
     }
   };
 
+  // Zero ray-traced ionization, heating, radiation-pressure, ray-segment, and FUV fields.
   if (need_ray_zero) {
     zero_rt_field(kphHINum);
     zero_rt_field(gammaNum);
@@ -293,6 +333,7 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
     RTFieldsDirty = FALSE;
   }
 
+  // Zero H2I Lyman-Werner rate and clear fused AllStars cache state when dirty.
   if (need_lw_zero) {
     zero_rt_field(kdissH2INum);
     if (fused_lw_allstars) {

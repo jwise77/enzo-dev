@@ -25,6 +25,11 @@
 #include "StochasticForcing.h"
 #include "phys_constants.h"
 
+// Precomputes initial trigonometric phase factors (`PhaseFctInitEven`, `PhaseFctInitOdd`)
+// at cell index (0, 0, 0) and per-cell phase shift multipliers (`PhaseFctMultEven`,
+// `PhaseFctMultOdd`) along each active axis for the inverse FT of `Forcing` modes onto
+// this grid. Allocates phase arrays once per grid (no-op if already initialized) using
+// periodic domain wavenumbers k_d = 2*pi / L_d.
 void grid::Phases() {
   int dim, i, j, k, m, n;
   int i1 = Forcing.get_LeftBoundary(1), i2 = Forcing.get_RightBoundary(1);
@@ -83,6 +88,7 @@ void grid::Phases() {
       ++m;
     }
 
+  // 2D modes: accumulate cross-axis cos/sin angle-addition factors in (x, y).
   if (GridRank > 1) {
     n = i2;
     for (j = 1; j <= j2; j++)
@@ -102,6 +108,7 @@ void grid::Phases() {
           ++m;
         }
 
+    // 3D modes: extend (x, y) phase origin by z angle-addition terms for active masks.
     if (GridRank > 2) {
       for (k = 1; k <= k2; k++)
         for (j = j1; j <= j2; j++)
@@ -121,6 +128,7 @@ void grid::Phases() {
                                     sin(i * phase_start[0]) * cos(j * phase_start[1])) *
                                        cos(k * phase_start[2]);
 
+              // Store per-cell phase shift multipliers along (x, y, z) for this 3D mode.
               PhaseFctMultEven[0][m] = cos(i * incr[0]);
               PhaseFctMultOdd[0][m] = sin(i * incr[0]);
 

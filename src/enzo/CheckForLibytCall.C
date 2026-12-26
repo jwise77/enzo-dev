@@ -29,6 +29,9 @@
 int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                     int from_topgrid);
 
+// Trigger libyt in-situ analysis from the top-grid loop when cycle-skip or
+// code-time cadence thresholds are met. CycleLastLibytCall and
+// TimeLastLibytCall advance independently in cycles and code time units.
 int CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Check for libyt call: cycle-based. */
   if (MetaData.CycleNumber >= CycleLastLibytCall + CycleSkipLibytCall && CycleSkipLibytCall > 0) {

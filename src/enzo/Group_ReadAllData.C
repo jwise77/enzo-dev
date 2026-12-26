@@ -96,6 +96,29 @@ extern char CPUSuffix[];
 int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
 
+// Purpose: Read a simulation data dump or checkpoint restart, populating the
+//   parameter metadata, external boundaries, grid hierarchy, field/particle
+//   datasets, optional rank-local stores, star data, and radiation tables.
+//
+// Inputs/outputs:
+//   name              - parameter-file path prefix (without .hierarchy/.cpu*).
+//   TopGrid           - root HierarchyEntry populated with reconstructed grids.
+//   MetaData          - TopGridData populated in code/simulation units.
+//   Exterior          - ExternalBoundary populated from saved boundary file.
+//   Initialdt         - optional output initial timestep (code time units).
+//   ReadParticlesOnly - when true, skips loading baryon field arrays.
+//   Returns SUCCESS or FAIL (calls my_exit on fatal boundary/HDF5 open errors).
+//
+// Algorithm steps:
+//   Step 1: Parse parameter/RT files and optional driven-flow forcing/RNG state.
+//   Step 2: Build .cpuXXXX path, read external boundaries, load optional TASKMAP.
+//   Step 3: Open HDF5/ASCII hierarchy, read LevelLookupTable, load balance ranks.
+//   Step 4: Read hierarchy with H5 cache/deferred reads; load rank stores & repartition.
+//   Step 5: Restore checkpoint Metadata, close files, read star/radiation tables.
+//
+// Residency/MPI: Collective across MPI_COMM_WORLD with CommunicationBarrier
+//   sync points; host-only I/O. One-shot restart flags (AddParticleAttributes,
+//   ResetLoadBalancing) are cleared to FALSE after loading.
 int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly)
 
@@ -132,7 +155,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 
   CommunicationBarrier();
 
-  /* Read TopGrid data. */
+  // Step 1: Parse TopGrid/RT parameters and optional forcing spectrum/RNG state.
 
   if ((fptr = fopen(name, "r")) == NULL) {
     ENZO_VFAIL("Error opening input file {}.\n", name)
@@ -195,7 +218,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   enzo::append_str(groupfilename, CPUSuffix);
   enzo::append_str(groupfilename, pid);
 
-  /* Read Boundary condition info. */
+  // Step 2: Build per-rank .cpuXXXX path and read external boundary conditions.
   if (!enzo::io::HasSavedDatasetBoundaryFile(MetaData)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Error reading dataset '{}': {}\n", name,
@@ -262,7 +285,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   fclose(mptr);
 #endif
 
-  /* Create hierarchy name and grid base name. */
+  // Step 3: Build hierarchy path, read LevelLookupTable, and load balance ranks.
 
   enzo::copy_str(hierarchyname, name);
   enzo::append_str(hierarchyname, HierarchySuffix);
@@ -308,7 +331,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     InitialLoadBalanceRootGrids(fptr, Hfile_id, NumberOfRootGrids, RootGridProcessors);
   }
 
-  /* Read Data Hierarchy. */
+  // Step 4: Open optional single group file and read the data hierarchy.
 
   if (LoadGridDataAtStart) {
     // open of HDF5 file here with incore properties
@@ -368,6 +391,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     }
     ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
   } h5_cache_guard;
+  // Keep HDF5 handles cached and batch deferred reads until FlushDeferredGroupReads.
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
@@ -386,6 +410,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     return FAIL;
   }
   enzo::io::EndGroupReadH5Cache();
+  // Optionally redistribute 3D root grids using disk metadata collected above.
   if (RepartitionRootGridsOnRestart == TRUE && LoadGridDataAtStart && !RandomForcing &&
       !MCTracerParams.Enabled && !ReadParticlesOnly && MetaData.TopGridRank == 3) {
     if (enzo::io::RepartitionRootGridsFromDiskMetadata(TopGrid, MetaData, Exterior) == FAIL) {
@@ -394,6 +419,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       ENZO_FAIL("Error in RepartitionRootGridsFromDiskMetadata.\n");
     }
   }
+  // Load optional rank-local particle and Monte Carlo tracer HDF5 stores.
   if (LoadGridDataAtStart) {
     if (enzo::particles::RankParticleStore::instance().read_rank_particles_hdf5_if_present(
             TopGrid, MetaData, name) == FAIL) {
@@ -414,9 +440,8 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   //   printf("P%" ISYM ": out of Group_RDH\n", MyProcessorNumber);
   //   CommunicationBarrier();
 
+  // Step 5: Restore checkpoint Metadata attributes and close group HDF5 handles.
   if (LoadGridDataAtStart) {
-    // can close HDF5 file here
-
     if (CheckpointRestart == TRUE) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
 

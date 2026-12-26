@@ -22,6 +22,10 @@
 #include "GridList.h"
 #include "Grid.h"
 
+// Remove Emissivity0 from FieldType and BaryonField, compacting remaining field slots
+// and repacking BaryonSlab_ when slab-owned. No-op unless both RadiativeTransfer and
+// RadiativeTransferFLD are enabled. Updates FieldType/NumberOfBaryonFields on all ranks;
+// host-stages kBaryons kReadWrite on the owning rank before freeing the slot.
 int grid::DeleteEmissivity(void) {
   int field, FieldNum, FirstField, LastField;
 

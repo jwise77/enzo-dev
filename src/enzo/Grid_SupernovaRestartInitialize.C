@@ -24,6 +24,16 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Re-initializes a spherical supernova ejecta region on an existing grid at
+ * restart, setting density to EjectaDensity, zeroing velocities, and tapering
+ * EjectaThermalEnergy over 0.8-1.2 * EjectaRadius (all in code units).
+ *
+ * Uses periodic minimum-image distances per axis via IsDomainPeriodicAxis and
+ * increments *NumberOfCellsSet for every modified cell inside 1.2 * R.
+ * Residency: Host-only; exits early if MyProcessorNumber != ProcessorNumber,
+ * calls RequireOnHost(kBaryons, kReadWrite), and fails if ColourField is set.
+ */
 int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
                                      Real EjectaThermalEnergy, FLOAT EjectaCenter[3],
                                      int ColourField, int *NumberOfCellsSet) {

@@ -36,6 +36,11 @@ void mt_init(unsigned int seed);
 
 std::uint64_t mt_random();
 
+// Initializes a sharp-interface 2D Kelvin-Helmholtz instability with inner slab
+// (0.25 <= j < 0.75 * Ny) at KHInnerDensity, KHInnerInternalEnergy, and KHInnerVx,
+// and outer slab at existing density, KHOuterInternalEnergy, and KHOuterVx in code
+// units, perturbed by random [-0.5, 0.5] * KHPerturbationAmplitude velocities seeded
+// by KHRandomSeed (KHInnerPressure/KHOuterPressure are unused). Owning MPI rank, host CPU.
 int grid::KHInitializeGrid(Real KHInnerDensity, Real KHInnerInternalEnergy,
                            Real KHOuterInternalEnergy, Real KHPerturbationAmplitude, Real KHInnerVx,
                            Real KHOuterVx, Real KHInnerPressure, Real KHOuterPressure,

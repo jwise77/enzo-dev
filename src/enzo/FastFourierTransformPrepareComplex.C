@@ -32,6 +32,10 @@ extern "C" void FORTRAN_NAME(prefort)(Real *data, Real *work, int *dim1, int *di
 extern "C" void FORTRAN_NAME(fortfft)(void *data, int *ndim, int *dim1, int *dim2, int *dim3,
                                       int *isign);
 
+/* Host-CPU C++ wrapper for Fortran Singleton complex FFTs (prefort for REAL_TO_COMPLEX, fortfft
+   for COMPLEX_TO_COMPLEX) of Rank in [1,3]. Pads trailing Dim/DimReal entries to 1, negates
+   direction to match the Fortran sign convention, and reuses a thread-local scratch buffer of
+   2*prod(Dimension) Reals for real-to-complex transforms. Returns SUCCESS or FAIL. */
 int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
                                        int direction, int type) {
   int dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];

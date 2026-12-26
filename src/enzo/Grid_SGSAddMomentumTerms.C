@@ -502,6 +502,8 @@ int grid::SGS_AddMomentumTerms(Real **dU) {
   int igrid, ip1, im1, jp1, jm1, kp1, km1;
   Real MomxIncr, MomyIncr, MomzIncr, EtotIncr;
 
+  // Accumulate second-order central-difference stress divergence (-dt * div(Tau)) into momentum
+  // and consistent kinetic work (v * dMom + 0.5 * dMom^2 / rho) into total energy in dU.
   Real facX = 1. / (2. * CellWidth[0][0]);
   Real facY = 1. / (2. * CellWidth[1][0]);
   Real facZ = 1. / (2. * CellWidth[2][0]);

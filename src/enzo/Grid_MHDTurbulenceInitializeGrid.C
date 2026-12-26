@@ -27,8 +27,30 @@
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
                           Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
+/*
+ * Purpose: Initializes a 3D magnetized turbulent cloud/ambient box with an initial turbulent
+ *   velocity spectrum and optional continuous solenoidal/compressive driving acceleration.
+ *
+ * Physics & Discretization: Sets an isothermal spherical cloud (r < rs = 1.0 around box center)
+ *   in pressure equilibrium with an ambient medium 10x lower in density, threaded by a uniform
+ *   guide field Bz = Bnaught. Synthesizes power-law velocity (k = 1..5, slope 4.0) and optional
+ *   zero-mean driving (k = 3..4, slope 4.0) fields in code units via Turbulence_Generator.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register hydro/MHD and driving fields on the grid schema and cache indices.
+ *   Step 2: Check rank ownership, SetBaryonFields, units, grid allocation, and forcing arrays.
+ *   Step 3: Synthesize and normalize the initial 3D turbulent velocity spectrum.
+ *   Step 4: Initialize radial cloud/ambient hydro state, guide field Bz, and driving buffers.
+ *   Step 5: Superimpose turbulent velocities inside r < rs and add kinetic energy to TotalEnergy.
+ *   Step 6: If UseDrivingField is enabled, generate zero-mean driving acceleration fields.
+ *
+ * Residency & Invariants: Schema registration occurs on all MPI ranks; grid allocation and field
+ *   population run only where ProcessorNumber == MyProcessorNumber and SetBaryonFields != 0.
+ *   On level > 0 grids, `mach` acts as the velocity normalization factor.
+ */
 int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, Real Bnaught,
                                       int seed, int level, int SetBaryonFields) {
+  // Step 1: Register hydro/MHD and driving fields on the grid schema and cache indices.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.include_driving = true;
@@ -49,6 +71,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
   const int idrivey = schema.find_or_zero(DrivingField2);
   const int idrivez = schema.find_or_zero(DrivingField3);
 
+  // Step 2: Check rank ownership, SetBaryonFields, units, grid allocation, and forcing arrays.
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -70,6 +93,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
       //      RandomForcingField[dim] = new float[size];
     }
 
+  // Step 3: Synthesize and normalize the initial 3D turbulent velocity spectrum.
   int activesize = 1, n = 0;
   for (int dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
@@ -110,11 +134,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
     }
   }
 
-  // assume isothermal initially
-
-  // For coding efficiency, we set the radius, density contrast of the
-  // initial cloud by hand below. Should be changed in the future
-  // Initialize field without turbulent velocity field
+  // Step 4: Initialize radial cloud/ambient hydro state, guide field Bz, and driving buffers.
   Real eint;
   eint = cs_medium * cs_medium / (Gamma - 1.0);
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, x, y, z, r;
@@ -151,6 +171,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
           }
         }
 
+        // Populate uniform Bz guide field and zero driving/forcing buffers.
         if (HydroMethod == MHD_RK) {
           BaryonField[iBx][n] = 0.0;
           BaryonField[iBy][n] = 0.0;
@@ -172,7 +193,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
     }
   }
 
-  // Set the turbulent velocity field
+  // Step 5: Superimpose turbulent velocities inside r < rs and add kinetic energy to TotalEnergy.
 
   int igrid;
   n = 0;
@@ -202,7 +223,7 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
     delete[] TurbulenceVelocity[i];
   }
 
-  /* Initialize driving force field = efficiency * density * velocity / t_ff*/
+  // Step 6: If UseDrivingField is enabled, generate zero-mean driving acceleration fields.
   enzo::print("UseDrivingField ={}\n", UseDrivingField);
   if (UseDrivingField) {
     Real k1, k2, dk;

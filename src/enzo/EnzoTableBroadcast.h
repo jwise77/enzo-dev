@@ -34,6 +34,8 @@
 
 namespace enzo {
 
+// Returns true if USE_MPI is enabled and MPI_COMM_WORLD is initialized and
+// not yet finalized; safe to call before MPI_Init or after MPI_Finalize.
 inline bool mpi_active() noexcept {
 #ifdef USE_MPI
   int initialized = 0;
@@ -46,6 +48,8 @@ inline bool mpi_active() noexcept {
 #endif
 }
 
+// Returns the caller's rank in MPI_COMM_WORLD, or 0 when MPI is inactive or
+// disabled.
 inline int mpi_rank() noexcept {
 #ifdef USE_MPI
   if (mpi_active()) {
@@ -57,6 +61,8 @@ inline int mpi_rank() noexcept {
   return 0;
 }
 
+// Returns the communicator size of MPI_COMM_WORLD, or 1 when MPI is inactive
+// or disabled.
 inline int mpi_size() noexcept {
 #ifdef USE_MPI
   if (mpi_active()) {
@@ -73,6 +79,9 @@ inline bool is_mpi_root(int root = 0) noexcept {
 }
 
 #ifdef USE_MPI
+// Collective broadcast of count elements of T from root over MPI_COMM_WORLD.
+// Chunks transfers at INT_MAX / 2 elements to avoid 32-bit MPI_Bcast count
+// overflow; no-op when mpi_size() <= 1.
 template <typename T>
 inline void bcast_array(T *ptr, std::size_t count, int root = 0) {
   if (count == 0 || mpi_size() <= 1) {
@@ -94,6 +103,9 @@ template <typename T>
 inline void bcast_array(T *, std::size_t, int = 0) noexcept {}
 #endif
 
+// Collective broadcast of a scalar T from root over MPI_COMM_WORLD. Marshals
+// bool through a 1-byte unsigned char because MPI_CXX_BOOL is not guaranteed
+// portable across enzo::mpi_type<T>().
 template <typename T>
 inline void bcast_value(T &val, int root = 0) {
   if constexpr (std::is_same_v<std::remove_cv_t<T>, bool>) {
@@ -105,6 +117,9 @@ inline void bcast_value(T &val, int root = 0) {
   }
 }
 
+// Collective broadcast of a heap-allocated T[count] buffer from root. Non-root
+// ranks allocate new T[count] (or nullptr when count == 0); callers own ptr
+// and must free with delete[].
 template <typename T>
 inline void bcast_alloc_array(T *&ptr, std::size_t count, int root = 0) {
   if (!is_mpi_root(root)) {
@@ -115,6 +130,8 @@ inline void bcast_alloc_array(T *&ptr, std::size_t count, int root = 0) {
   }
 }
 
+// Collective broadcast of std::vector<T> from root; transfers the 64-bit
+// element count first, resizes non-root vectors, and broadcasts contiguous data.
 template <typename T>
 inline void bcast_vector(std::vector<T> &vec, int root = 0) {
   std::uint64_t sz = static_cast<std::uint64_t>(vec.size());
@@ -127,6 +144,8 @@ inline void bcast_vector(std::vector<T> &vec, int root = 0) {
   }
 }
 
+// Collective broadcast of std::string from root; transfers the 64-bit byte
+// count first, resizes non-root strings, and broadcasts character storage.
 inline void bcast_string(std::string &str, int root = 0) {
   std::uint64_t sz = static_cast<std::uint64_t>(str.size());
   bcast_value(sz, root);
@@ -138,6 +157,8 @@ inline void bcast_string(std::string &str, int root = 0) {
   }
 }
 
+// Checks whether path is readable on root only and broadcasts the boolean
+// result to all MPI_COMM_WORLD ranks so non-root ranks avoid stat/open calls.
 inline bool file_exists_rank0_bcast(const char *path, int root = 0) {
   bool exists = false;
   if (is_mpi_root(root) && path != nullptr) {
@@ -151,6 +172,9 @@ inline bool file_exists_rank0_bcast(const char *path, int root = 0) {
   return exists;
 }
 
+// Reads an entire local text file at path into contents in 64 KiB chunks
+// without MPI communication. Clears contents and returns false on null path,
+// open failure, or stream read error.
 inline bool read_text_file_local(const char *path, std::string &contents) {
   contents.clear();
   if (path == nullptr) {
@@ -179,6 +203,9 @@ inline bool read_text_file_local(const char *path, std::string &contents) {
   return true;
 }
 
+// Collective text-file loader: reads path on root via read_text_file_local,
+// broadcasts the success flag, and broadcasts contents to all MPI_COMM_WORLD
+// ranks (clearing contents on all ranks if root fails to read).
 inline bool read_text_file_rank0_bcast(const char *path, std::string &contents, int root = 0) {
   contents.clear();
   std::int32_t ok = 0;
@@ -204,6 +231,9 @@ class MemoryLineReader {
   void rewind() noexcept { pos_ = 0; }
   bool eof() const noexcept { return pos_ >= text_.size(); }
 
+  // Copies the next line (up to buf_size - 1 chars, retaining any trailing
+  // '\n') from text_ into NUL-terminated buf and advances pos_. Returns false
+  // when buf is null/empty or the cursor is already at EOF.
   bool getline(char *buf, std::size_t buf_size) noexcept {
     if (buf == nullptr || buf_size == 0) {
       return false;
@@ -225,6 +255,8 @@ class MemoryLineReader {
     return true;
   }
 
+  // Advances pos_ past consecutive lines whose first character matches
+  // comment_char (default '#').
   void skip_comment_lines(char comment_char = '#') noexcept {
     while (pos_ < text_.size() && text_[pos_] == comment_char) {
       const std::size_t nl = text_.find('\n', pos_);
@@ -236,6 +268,9 @@ class MemoryLineReader {
     }
   }
 
+  // Parses whitespace-delimited tokens sequentially into args... via
+  // enzo::detail::parse_one_arg, mirroring fscanf. Returns the count of parsed
+  // fields and stops at the first malformed or missing token.
   template <typename... Args>
   int scan_tokens(Args &...args) {
     int parsed = 0;
@@ -252,6 +287,9 @@ class MemoryLineReader {
     return parsed;
   }
 
+  // Scans non-blank lines from pos_ for "<name> = <args...>" via
+  // enzo::read_param_multi. Advances pos_ past the matched line on success, or
+  // rewinds pos_ to its entry position if the parameter is not found.
   template <typename... Args>
   int scan_param_line(std::string_view name, Args &...args) {
     const std::size_t saved_pos = pos_;
@@ -272,6 +310,8 @@ class MemoryLineReader {
   }
 
  private:
+  // Extracts the next whitespace-delimited token from text_ into tok and
+  // advances pos_; returns false if only trailing whitespace remains before EOF.
   bool read_token(std::string &tok) {
     tok.clear();
     while (pos_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[pos_])) != 0) {

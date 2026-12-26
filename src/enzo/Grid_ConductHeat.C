@@ -30,6 +30,23 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
+// Sub-cycled explicit thermal conduction driver that advances gas specific internal energy e
+// across the level timestep dtFixed (code units) and updates BaryonField[TENum] and GENum.
+//
+// Physics and discretization: integrates de/dt = -(1/rho) div(F_cond) (from ComputeHeat(dedt))
+// via explicit forward-Euler substeps dtSubcycle <= dtFixed - dtSoFar limited by
+// ComputeConductionTimeStep. Supports Zeus_Hydro (TENum stores internal energy), PPM_DirectEuler
+// (with or without DualEnergyFormalism), and MHD solvers (subtracting/restoring specific
+// magnetic energy 0.5 * B^2 / rho alongside kinetic energy); aborts on unsupported methods.
+//
+// Algorithm:
+//   Step 1: Skip remote/empty grids, bind physics context, and select/allocate internal energy.
+//   Step 2: Sub-cycle over dtFixed: recover e, get dtSubcycle, and evaluate dedt via ComputeHeat.
+//   Step 3: Apply e += dedt * dtSubcycle over all GridDimension cells and sync TENum/GENum.
+//
+// Residency and invariants: executes serially on the owning MPI rank after
+// RequireOnHost(kBaryons, kReadWrite), using EnzoScratchPool for dedt and temporary e. Leaves
+// velocities and magnetic fields unchanged and aborts via ENZO_VFAIL if e becomes negative.
 int grid::ConductHeat() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -40,7 +57,7 @@ int grid::ConductHeat() {
 
   this->DebugCheck("ConductHeat");
 
-  // Some locals
+  // Step 1: Build physics context and bind or scratch-allocate internal energy e.
   int idx, i, j, k, Nsub = 0;
   Real *e, eold;
   Real dtSubcycle, dtSoFar;
@@ -81,11 +98,7 @@ int grid::ConductHeat() {
     ENZO_FAIL("Error in Grid::ConductHeat - your Hydro/MHD method is not supported!\n");
   }
 
-  // Sub-cycle, computing and applying heat
-
-  // dtSubcycle = timestep of this subcycle
-  // dtSoFar = overall timestep taken in heat equation
-  // dtFixed = fixed timestep for the entire level.
+  // Step 2: Sub-cycle explicit conduction over dtFixed (dtSoFar tracks elapsed code time).
 
   dtSoFar = 0.0;
 
@@ -134,8 +147,7 @@ int grid::ConductHeat() {
       ENZO_FAIL("Error in ComputeHeat.");
     }
 
-    /* We loop over the whole grid, except for the first and last 
-       cell in any given 1-D sweep.*/
+    // Step 3: Apply e += dedt * dtSubcycle over all GridDimension cells and sync TENum/GENum.
     int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
     for (int dim = 0; dim < GridRank; dim++) {

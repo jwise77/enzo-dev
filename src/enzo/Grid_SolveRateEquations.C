@@ -49,6 +49,28 @@ extern "C" void FORTRAN_NAME(solve_rate)(
     Real *avgsigh, Real *avgsighe, Real *avgsighe2, int *iradfield, Real *piHI, Real *piHeI,
     int *iradtrans, int *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII, Real *kdissH2I);
 
+// Purpose: Advances only the non-equilibrium multi-species chemical rate
+// equations (when radiative cooling is disabled or handled separately by
+// CLOUDY_METAL_COOLING), dispatching either the single-source C++/GPU
+// solver (run_solve_rate) or legacy Fortran solve_rate.
+//
+// Units & Epochs: Evaluates GetUnits at grid Time, and evaluates expansion
+// factor a and RadiationFieldCalculateRates at Time + 0.5 * dtFixed.
+// ToCGS = DensityUnits * a^3 / mh converts code number densities to CGS
+// (the a^3 cancels 1/a^3 inside multi_cool.src) for the photoionization
+// self-shielding column factors sigma * LengthUnits * dx * ToCGS.
+//
+// Algorithm Steps:
+//   Step 1: Build species/RT/unit context, refresh radiation rates at
+//           Time + 0.5 * dtFixed, and compute CGS self-shielding factors.
+//   Step 2: Run single-source C++/GPU solver when enabled and slab-backed
+//           (device-pool d_tgas on GPU, ScratchScope temperature on host).
+//   Step 3: Otherwise fall back to host Fortran solve_rate with pooled
+//           temperature workspace.
+//
+// Residency & Invariants: Single-source path requests kBaryons read-write
+// on device when gpu_active() (else host). Device temperature slab d_tgas
+// is allocated and freed via enzo::device_pool within this call.
 int grid::SolveRateEquations() {
   /* Return if this doesn't concern us. */
   /* We should be calling SolveRateAndCoolingEquations if both are true */
@@ -64,6 +86,7 @@ int grid::SolveRateEquations() {
 
   this->DebugCheck("SolveRateEquations");
 
+  // Step 1: Build species/RT/unit context and refresh radiation rates.
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = false;
   opts.require_species = true;
@@ -101,7 +124,7 @@ int grid::SolveRateEquations() {
   Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoionizationCrossSection *
                           double(ctx.units.LengthUnits) * CellWidth[0][0] * ToCGS;
 
-  /* Call the single-source C++ / Two-Regime GPU solver when enabled. */
+  // Step 2: Single-source C++/GPU rate solver when enabled and slab-backed.
   int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
   const bool want_ss_rate = !enzo::cooling::ForceLegacyFortranCooling();
   const bool on_dev = enzo::target::gpu_active();
@@ -130,6 +153,7 @@ int grid::SolveRateEquations() {
     fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? B1Num : -1;
     fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? B2Num : -1;
     fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? B3Num : -1;
+    // Map species, metal, and RT photoionization/dissociation field slots.
     fidx.de = ctx.species.De;
     fidx.hi = ctx.species.HI;
     fidx.hii = ctx.species.HII;
@@ -148,6 +172,7 @@ int grid::SolveRateEquations() {
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeII : -1;
     fidx.kdissH2I = (addRT && MultiSpecies > 1) ? ctx.rt.kdissH2I : -1;
 
+    // Build scalar rate-solver parameters matching the Fortran interface.
     const int imetal_flag = (ctx.colours.Metal != -1) ? 1 : 0;
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
@@ -157,6 +182,7 @@ int grid::SolveRateEquations() {
         enzo::hydro::is_mhd(HydroMethod), addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
         HeIIShieldFactor, RadiativeCoolingModel);
 
+    // GPU path allocates transient d_tgas from device_pool and frees it.
     if (on_dev) {
       const std::size_t tbytes = static_cast<std::size_t>(GridDimension[0]) *
                                  static_cast<std::size_t>(GridDimension[1]) *
@@ -180,6 +206,7 @@ int grid::SolveRateEquations() {
                                          temperature, fidx, rcp, false);
   }
 
+  // Step 3: Legacy host Fortran fallback using pooled temperature array.
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   /* Allocate space for the temperature and compute it. */

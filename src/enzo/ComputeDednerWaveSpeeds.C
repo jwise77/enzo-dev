@@ -28,6 +28,11 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
+// Compute Dedner GLM-MHD hyperbolic cleaning speed C_h and parabolic damping
+// rate C_p (Matsumoto 2007, PASJ 59, 905) in code velocity units for
+// HydroMethod == MHD_RK. Uses finest cell width h_min at
+// MaximumRefinementLevel and top-grid timestep dt0 (code units), or
+// IsothermalSoundSpeed for isothermal EOSType 3/4/5, writing globals C_h, C_p.
 int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                             FLOAT dt0) {
   /* Count the number of grids on this level. */

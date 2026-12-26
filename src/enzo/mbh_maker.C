@@ -60,6 +60,11 @@ std::string g_mbh_cached_filename;
 bool g_mbh_table_loaded = false;
 std::vector<MBHInsertRow> g_mbh_rows;
 
+// Parse an in-memory MBH insertion table into rows_out, skipping '#' comment
+// lines. Each data line must hold five fields: mass (M_sun), code-unit
+// position (x, y, z), and creation time offset dt_create (code time units)
+// relative to current simulation time. Returns FAIL on malformed rows (logged
+// on ROOT_PROCESSOR).
 int ParseMBHInsertTable(std::string_view text, const char *filename,
                         std::vector<MBHInsertRow> &rows_out) {
   rows_out.clear();
@@ -82,6 +87,9 @@ int ParseMBHInsertTable(std::string_view text, const char *filename,
 }
 }  // namespace
 
+// Collectively preload and cache the MBH insertion table named by
+// MBHInsertLocationFilename across all MPI ranks via rank-0 read and broadcast.
+// No-op returning SUCCESS if MBHInsertLocationFilename is NULL or already cached.
 int InitializeMBHInsertLocationTable() {
   if (MBHInsertLocationFilename == NULL) {
     return SUCCESS;
@@ -104,6 +112,12 @@ int InitializeMBHInsertLocationTable() {
   return SUCCESS;
 }
 
+// Insert massive black hole (MBH) particles at predetermined code-unit
+// positions from the cached MBHInsertLocationFilename table. Converts table
+// masses (M_sun) to code mass via d1 * (x1 * dx)^3, sets tcp = t + dt_create,
+// copies local gas velocity, assigns MBHMinDynamicalTime, and (under
+// SUBTRACT_MASS) deducts particle mass from the host cell. Expects collective
+// preload via InitializeMBHInsertLocationTable(); falls back to local read.
 int mbh_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
               Real *r, Real *dx, FLOAT *t, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
               FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *level, int *np,

@@ -32,6 +32,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the single-grid radiative cooling test without hydrodynamics.
+// Reads CoolingTest* and TestProblem* parameters from fptr, enforces Mu = 0.6 and
+// TestProblemData.UseMetallicityField = 1, sets periodic boundaries on MetaData,
+// populates TopGrid via CoolingTestInitializeGrid(), registers the cooling-test
+// field schema, and writes initialized parameters to Outfptr on ROOT_PROCESSOR.
 int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData) {
   enzo::print(stderr, "Initializing cooling test.\n");
@@ -43,7 +48,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   MaximumRefinementLevel = 0;
 
-  //   /* set no subgrids by default. */
+  // Disable AMR refinement for this single-grid cooling test.
 
   TestProblemData.MultiSpecies =
       MultiSpecies;  // set this from global data (kind of a hack, but necessary)
@@ -55,9 +60,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL) && (comment_count < 2)) {
     ret = 0;
 
-    /* read parameters specifically for constant density problem */
-
-    /* read in more general test parameters to set species, turn on color fields, etc. */
+    // Read cooling-test bounds and general chemistry/species test parameters.
     ret += enzo::read_param(line, "CoolingTestMinimumHNumberDensity",
                             TestProblemData.MinimumHNumberDensity);
     ret += enzo::read_param(line, "CoolingTestMaximumHNumberDensity",
@@ -114,7 +117,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     MetaData.RightFaceBoundaryCondition[dim] = periodic;
   }
 
-  //  /* set up grid */
+  // Populate the root grid with density, temperature, metallicity, and species.
 
   if (TopGrid.GridData->CoolingTestInitializeGrid() == FAIL) {
     enzo::print(stderr, "Error in InitializeCoolingTestGrid.\n");

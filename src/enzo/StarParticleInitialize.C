@@ -37,6 +37,24 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]);
 
+// Level-step entry point invoked before hydro/star evolution on ThisLevel to synchronize
+// star-particle tables, run global pre-step merges, and refresh stellar feedback flags.
+//
+// Architecture & invariants: Ensures Pop III IMF, individual-star evolutionary/radiation
+// tables, stellar yield HDF5 tables, and RankStarChemicalTable schemas are loaded, then
+// rebuilds (on restart) or discovers/syncs RankStarTable StarRecordPOD entries and refreshes
+// G_TotalNumberOfStars and global minimum stellar lifetime. Pre-step StarParticleMergeNew
+// collectives are skipped with zero MPI traffic when rank-symmetric NextParticleID is
+// unchanged, followed by StarParticleMergeMBH when > 1 MBH exists.
+//
+// Algorithm steps:
+//   Step 1: Refresh global particle counts and initialize star, yield, and chemistry tables.
+//   Step 2: Rebuild or sync RankStarTable and refresh global star count and min lifetime.
+//   Step 3: Run collective pre-step star and MBH merges when needed.
+//   Step 4: Snapshot pre-hydro particle counts and mirror dirty feedback flags locally.
+//
+// MPI / OpenMP / GPU: Collective across all MPI ranks; RankStarTable feedback updates are
+// purely local and mirrored in O(1) before invalidating the star cache. CPU-only driver.
 int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                            LevelHierarchyEntry *LevelArray[], int ThisLevel,
                            int TotalStarParticleCountPrevious[]) {
@@ -46,6 +64,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
 
   LCAPERF_START("StarParticleInitialize");
 
+  // Step 1: Refresh global particle counts and initialize star/yield/chemistry tables.
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
 
@@ -76,6 +95,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     enzo::particles::RankStarChemicalTable::instance().ensure_schema(enzo::chem::GlobalConfig());
   }
 
+  // Step 2: Sync RankStarTable and refresh global star count and minimum lifetime.
   auto &table = enzo::particles::RankStarTable::instance();
   const FLOAT TimeNow = LevelArray[ThisLevel]->GridData->ReturnTime();
 
@@ -98,6 +118,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);
   }
 
+  // Step 3: Run rank-collective pre-step star and MBH merges when needed.
   bool ran_prestep_merges = false;
   if (MetaData->FirstTimestepAfterRestart == FALSE && G_TotalNumberOfStars > 0) {
     // NextParticleID is updated only at rank-symmetric points and is identical on all MPI ranks:
@@ -129,8 +150,9 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     }
   }
 
-  /* Record pre-hydro particle/star counts on ThisLevel AFTER pre-step merges/deletions so
-     CommunicationUpdateStarParticleCount in StarParticleFinalize tracks mid-step births cleanly. */
+  // Step 4: Record pre-hydro particle/star counts on ThisLevel AFTER pre-step
+  // merges/deletions so CommunicationUpdateStarParticleCount in StarParticleFinalize tracks
+  // mid-step births cleanly.
   RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
   /* Update feedback flags locally on RankStarTable and mirror any changed state in O(1). */

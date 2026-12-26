@@ -34,6 +34,11 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Initializes the 3D stratified shearing-box simulation entry point. Parses
+// ThermalMagneticRatio (plasma beta), FluctuationAmplitudeFraction,
+// ShearingGeometry (code length), InitialMagneticFieldConfiguration, and
+// ShearingBoxRefineAtStart from fptr, invokes ShearingBoxInitializeGrid on TopGrid and
+// optional AMR subgrids without parent projection, and registers the 3D shearing-box schema.
 int ShearingBoxStratifiedInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                     TopGridData &MetaData)
 

@@ -3,50 +3,26 @@
 #include "error.def"
 
 #ifdef CEN_METALS
-C     NAME MTLCLHT
+C     Calculate the 2D metal cooling and heating lookup table (C to Ni,
+C     excluding H and He) on a log(T)-log(n_e) grid for a given ionizing
+C     spectrum. Assumes (1) n_e is dominated by H and He (valid near or
+C     below solar metallicity) and (2) metals are in ionization
+C     equilibrium. Original implementation by R. Cen (11/20/96), calling
+C     atomic routines from J. C. Raymond (1988) and R. Benjamin.
+C
+C     Inputs:
+C       DEN(NID)   Electron number density grid (cm^-3), stored in AN.
+C       RADT(NIB)  Ionizing spectrum intensity bins (10^-21 erg/cm^2/s)
+C                  copied to ABIN when IPHOTT > 0.
+C       IPHOTT     0 to disable photoionization; > 0 to enable it.
+C       /ATM/      Grid bounds (NIT, TEMMIN, DELT; NID, DENMIN, DELD;
+C                  NIB, FREQMIN, FREQDEL) from MTLPARAM.h.
+C     Outputs:
+C       CBOVCOOL(NIT,NID)  Metal cooling table; Z_rel*CBOVCOOL*n_H is
+C                          in 10^-23 erg cm^-3 s^-1.
+C       CBOVHEAT(NIT,NID)  Metal photoheating table; Z_rel*CBOVHEAT*n_H
+C                          is in 10^-23 erg cm^-3 s^-1.
       SUBROUTINE MTLCLHT(DEN,RADT,IPHOTT,CBOVCOOL,CBOVHEAT)
-C
-C     THIS PROGRAM CALCULATES A COOLING/HEATING TABLE FOR METALS FROM
-C     C TO NI EXCLUDING H AND HE, GIVEN AN IONIZING RADIATION FIELD
-C     THE ASSUMPTIONS ARE: 1) ELECTRON NUMBER DENSITY IS DOMINATED BY
-C                             THOSE FROM H AND HE, I.E., ELECTRON
-C                             NUMBER DENSITY FROM METALS CAN BE IGNORED.
-C                             THIS ASSUMPTION IS LIKELY TO BE VALID FOR
-C                             COSMOLOGICAL SIMULATIONS WHERE METALLICITY
-C                             IS NOT LARGE COMPARED TO THE SOLAR ONE.
-C
-C                          2) METALS ARE IN IONIZATION EQUILIBRIUM.
-C
-C
-C     *******************************************************************
-C     11/20/96, R. Cen
-C
-C
-C     INPUT:
-C     NID    : NUMBER OF ENTRIES IN THE ELECTRON NUMBER DENSITY DIMENSION
-C     DENMIN : MINIMUM DENSITY
-C     DELD   : DENSITY INCREMENT IN LOG SCALE
-C     NIT    : NUMBER OF ENTRIES IN THE TEMPERATURE DIMENSION
-C     TEMMIN : MINIMUM TEMPERATURE
-C     DELT   : TEMPERATURE INCREMENT IN LOG SCALE
-C
-C     NFREQ  : NUMBER OF ENTRIES IN THE SPECTRUM
-C     FREQDEL: FREQUENCY INCREMENT IN LOG SCALE, MINIMUM=1eV
-C     JNU    : THE INTENSITY OF THE SPECTRUM
-C     IPHOT  : = 0 TO IGNORE  PHOTOIONIZATION
-C              > 0 TO INCLUDE PHOTOIONIZATION
-C     NOTE THAT IPHOT HAS TO BE SET BEFORE CALLING MTLCLHT
-C
-C
-C
-C     OUTPUT:
-C     MTLCL  : COOLING RATE DUE TO METALS EXCLUDING H AND HE
-C              KI* CBOVCOOL * N_H       IN 10^{-23} ERG/CM^3/S
-C     MTLHT  : HEATING RATE DUE TO METALS EXCLUDING H AND HE
-C              KI* CBOVHEAT * N_H       IN 10^{-23} ERG/CM^3/S
-C
-C     *******************************************************************
-C
         IMPLICIT NONE
 #include "fortran_types.def"
         INCLUDE "MTLPARAM.h"
@@ -86,38 +62,12 @@ C
       END
 C
 C
-C     NAME = MTLINIT
+C     Initialize solar abundances (Cloudy, 7/28/94; log(n/n_H)+12) for
+C     12 elements (He, C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, Ni) in /ATM/
+C     and invoke ATREAD once to load ATOMIC.DAT (NJ, EJ, EAJ, S2J-S5J,
+C     LLJ, WJ, E3J, FJ). Call once at startup before METAL.
+C     Atomic routines courtesy of J. C. Raymond (1988) and R. Benjamin.
       SUBROUTINE MTLINIT
-C
-C     THIS ROUTINE CALCULATES THE PHOTOIONIZATION CROSS SECTION AND HEATING
-C     TERMS THAT ARE INDEPENDENT OF TEMPERATURE AND IONIZATION FRACTION.
-C     IT ALSO CALCULATES THE EMISSION SPECTRUM OF H AND HE
-C     THIS SHOULD BE CALLED ONLY ONCE IN THE BEGINNING OF THE CALCULATION.
-C
-C     13 ELEMENTS.  H AND HE ARE ALWAYS CALCULATED SEPARATELY;
-C     THE REMAINING ELEMENTS ARE: C,N,O,NE,MG,SI,S,AR,CA,FE,NI.
-C     ALL SUBROUTINES OTHER THAN THE MAIN ROUTINE AND ROUTINES IN ISODEN.F
-C     CAME COURTESY OF JOHN C. RAYMOND IN 1988.
-C     SEVERAL MODIFICATIONS TO THEM HAVE BEEN MADE BY BOB BENJAMIN.
-C
-C
-C     SOME USEFUL IDENTIFICATIONS FOR FIGURING OUT THE PROGRAM:
-C     RHY      : H+/H0
-C     CNC(I,J) : CONCENTRATION OF ION J OF ELEMENT I
-C     NJ(I)    : ATOMIC NUMBER OF ELEMENT I
-C     C1J(I,J) : IONIZATION COEFFICIENT
-C     C2J(I,J) : RECOMBINATION COEFFICIENT
-C     CAJ(I,J) : AUGER IONIZATION COEFFICIENT
-C
-C     WJ(I,J)  : WAVE(I,J) : WAVELENGTH OF ATOMIC TRANSITION
-C     E3J(I,J) : LINE EXCITATION ENERGY
-C     FJ(I,J)  : F-VALUES, OSCILLATOR STRENGTH
-C
-C     E(I)     : IONIZATION POTENTIAL
-C     EA(I)    : IONIZATION POTENTIAL FOR INNERSHELL IONIZATION
-C     S2J(),S3J(),S4J(),S5J() : COEFFICIENTS FOR PHOTOIONIZ. CROSS SECTION
-C
-C
         IMPLICIT NONE
 #include "fortran_types.def"
         INCLUDE "MTLPARAM.h"
@@ -152,7 +102,16 @@ C
 C
 C
 C
-C     NAME METAL
+C     Generate the NIT x NID metal cooling (CBOVCOOL) and photoheating
+C     (CBOVHEAT) tables across elements NO = 2..NUME (C through Ni; He
+C     at NO = 1 is omitted from sums). When IPHOT > 0, precomputes
+C     density-independent photoionization rates (PHOTR, AP1, AP2) and
+C     photoheating (HEATR) via PHTR/APHTR, then loops over log-spaced
+C     temperatures to call FELINE and add free-free bremsstrahlung
+C     (BREM*BRMZ, in 10^-23 erg cm^3 s^-1 units).
+C     Inputs: /ATM/ common block (NJ, ABUNJ, AN, ABIN, IPHOT, TEMMIN,
+C             DELT). Outputs: CBOVCOOL(NIT,NID), CBOVHEAT(NIT,NID).
+C     Legacy SGI C$DOACROSS comments mark element- and T-disjoint loops.
       SUBROUTINE METAL(CBOVCOOL,CBOVHEAT)
 C
 C
@@ -275,7 +234,14 @@ C
       END
 C
 C
-C     NAME=APHTR
+C     Compute Auger inner-shell photoionization rates (AP1 for L-shell
+C     n=2, AP2 for K-shell n=1) and accumulate photoheating (HEATR,
+C     in 10^-23 erg s^-1 per ion) over radiation bins ABIN(1:NIB) for
+C     element NO with atomic number N > 2. Uses Cox & Daltabuit and
+C     Reilman & Manson cross-section fits (A2P, B2P) below the K-edge
+C     EKS and a power law above EKS. Called by METAL when IPHOT > 0.
+C     Inputs: NO, N, /ATM/ (ABIN, EAJ, freqmin, freqdel).
+C     Outputs: AP1(12,30), AP2(12,30) (s^-1 * n_e units); HEATR updated.
       SUBROUTINE APHTR(NO,N,AP1,AP2,HEATR)
 C
         IMPLICIT NONE
@@ -284,8 +250,7 @@ C
 C
         R_PREC AP1(12,30),AP2(12,30),HEATR(12,30)
 C
-C     AUGER PHOTOIONIZATION : N=1 AND N=2 SHELLS
-C     USES COX & DALTABUIT AND REILMAN & MANSON CROSS SECTIONS
+C     A2P, B2P: L-shell (n=2) Auger cross-section fit coefficients.
         DIMENSION A2P(20,20),B2P(20,20)
         DATA A2P/20*0._RKIND,12.60_RKIND,20.58_RKIND, 38*0._RKIND,
      .       4.520_RKIND,3.945_RKIND,5.546_RKIND,7.213_RKIND, 36*0._RKIND,
@@ -337,9 +302,7 @@ C
 C
 C
 C
-C     FACT = 1.6E-12*1.E23
-C     FIRST FACTOR: CONVERTING BACK ERG to eV
-C     SECOND FACTOR: THE UNITS OF THE PHOTOHEATING IS OUTPUTED IN 1.E-23 ERG/SEC
+C     FACT = 1.6E-12 * 1.E23 converts eV s^-1 to 10^-23 erg s^-1.
         FACT = 1.6e11_RKIND
 C
 C
@@ -400,7 +363,29 @@ C
 C
 C
 C
-C     NAME=PHTR
+C     Purpose:
+C       Compute valence- and inner-subshell photoionization rates
+C       (PHOTR) and photoheating rates (HEATR) for element NO (atomic
+C       number N) by integrating over radiation bins ABIN(1:NIB).
+C       Called by METAL when IPHOT > 0, before APHTR adds Auger terms.
+C
+C     Physics & Equations:
+C       For photon energy hnu = freqmin * 10^(freqdel*(i-0.5)) (eV) and
+C       X = E_th / hnu, valence cross sections use the polynomial fit
+C       sigma = (S2*X^2 + S3*X^3 + S4*X^4 + S5*X^5) * 10^-18 cm^2 up to
+C       the inner-subshell edge EINNER (or Auger edge EAJ). Inner
+C       subshells mapped by INNER(ISO) use AINNER*X^2 + BINNER*X^3.
+C       FACT1 = 1e-21 / 1.6e-12 * 1e-18 scales ABIN to s^-1; FACT =
+C       1.6e-12 * 1e23 converts eV s^-1 to 10^-23 erg s^-1.
+C
+C     Algorithm Steps:
+C       Step 1: Set unit conversion factors and initialize tables.
+C       Step 2: Loop over ions J = 1..N and integrate valence shell.
+C       Step 3: Integrate inner subshell when INNER(ISO) > 0.
+C
+C     Conventions & Preconditions:
+C       Reads /ATM/ (ABIN, EJ, EAJ, S2J-S5J, freqmin, freqdel). Writes
+C       only row NO of PHOTR and HEATR (disjoint across NO in METAL).
       SUBROUTINE PHTR(NO,N,PHOTR,HEATR)
 C
         IMPLICIT NONE
@@ -425,6 +410,8 @@ C
      .       9*0._RKIND,28._RKIND,213._RKIND,296._RKIND, 9*0._RKIND,
      .       38._RKIND,190._RKIND,271._RKIND, 10*0._RKIND,169._RKIND,
      .       246._RKIND/
+C     EINNER: inner-subshell threshold energies (eV); AINNER/BINNER:
+C     quadratic and cubic X = E_in/hnu cross-section coefficients.
         DATA AINNER/0._RKIND,2.357_RKIND,2.745_RKIND,1.443_RKIND,
      .       .6024_RKIND,.3391_RKIND,.2058_RKIND,.1385_RKIND,.09804_RKIND,
      .       .0764_RKIND,.04443_RKIND,.0376_RKIND, 0._RKIND,18.26_RKIND,
@@ -458,26 +445,14 @@ C
 C
 C
 C
-C     INITIALIZE PHOTOIONIZATION RATE AND HEATING TO ZERO
-C     FIRST PART, DETERMINE THE PHOTOIONIZATION RATES
-C
-C     FACT1= 1.E-21/1.6E-12*1.E-18
-C     FIRST FACTOR: 1.E-21 DUE TO THE ADOPTED UNITS OF THE PHOTOIONIZATION
-C                   FIELD: 1.E-21 ERG/CM^2/SEC
-C     SECOND FACTOR: CONVERTING eV to ERG
-C     THIRD FACTOR: UNITS OF THE PHOTOIONIZATION CROSS SECTION
-C
+C     Step 1: Unit conversion factors (ABIN in 10^-21 erg cm^-2 s^-1,
+C     eV->erg, cross sections in 10^-18 cm^2; FACT: eV->10^-23 erg).
         FACT1= 1.e-9_RKIND/1.6_RKIND*1.e-18_RKIND
-C
-C
-C
-C     FACT = 1.6E-12*1.E23
-C     FIRST FACTOR: CONVERTING BACK ERG to eV
-C     SECOND FACTOR: THE UNITS OF THE PHOTOHEATING IS OUTPUTED IN 1.E-23 ERG/SEC
         FACT = 1.6e11_RKIND
 C
 C
 C
+C     Step 2: Per-ion valence-shell photoionization and heating.
         DO J=1,N
 C        S2,S3,S4,S5: COEFFICIENTS FOR PHOTOIONZATION CROSS SECTION
           SS2 = S2J(NO,J)
@@ -522,7 +497,7 @@ C           IF(X.GT.1.0) GOTO 20
    20       CONTINUE
           ENDDO
 C
-C        INNER SUBSHELL
+C     Step 3: Inner-subshell photoionization up to Auger edge IA.
           IF(IISO .EQ. 0) GOTO 980
           IF(IIN .GT. nib) GOTO 980
           IMAX = MIN(IA,nib)
@@ -551,11 +526,35 @@ C
 C
 C
 C
-C     NAME=FELINE
+C     Purpose:
+C       Evaluate equilibrium ion fractions CNC(NO,1:N+1,1:NID) and net
+C       collisional-line plus two-photon minus recombination cooling
+C       PCOOL(1:NID) across elements NO = 2..NUME at temperature T (K).
+C       Called once per temperature bin by METAL.
+C
+C     Physics & Equations:
+C       For each element (N > 2), NQUIL fills CNC, C2J, REDUC, PM, and
+C       seeds PCOOL with free-bound continuum cooling. FELINE adds
+C       permitted-line emission using GAUNT collision-strength factors
+C       and ALPHADI dielectronic satellites (12398/(WAVE*E3) converts
+C       Angstrom/eV to photon energy ratio), plus direct-excitation
+C       two-photon cascade emission (TU, factor 1.2) for H-like (IL=N)
+C       and He-like (IL=N-1; Pradhan / Baluja-Callaway-Henry) ions.
+C       Radiative recombination kinetic loss RECENER is subtracted per
+C       element and clamped at zero.
+C
+C     Algorithm Steps:
+C       Step 1: Zero element cooling buffer and cache atomic tables.
+C       Step 2: Solve ionization equilibrium via NQUIL.
+C       Step 3: Accumulate permitted-line and two-photon emission.
+C       Step 4: Subtract recombination energy loss and sum elements.
+C
+C     Units & Preconditions:
+C       T in K; reads /ATM/ (AN in cm^-3, ABUNJ, WJ in Angstrom, E3J
+C       and EJ in eV, FJ, LLJ). Evaluates density-dependent rates at
+C       reference index DENO = AN(NID2). Output PCOOL is scaled by
+C       10^23 * (n_elem/n_H) per n_e per n_H.
       SUBROUTINE FELINE(T,PHOTR,AP1,AP2,CNC,PCOOL)
-C
-C     T  : TEMPERATURE
-C
         IMPLICIT NONE
 #include "fortran_types.def"
         INCLUDE "MTLPARAM.h"
@@ -574,6 +573,7 @@ C
 C
 C
 C
+C     Step 1: Zero per-element cooling accumulator and set sqrt(T).
         DO NO=1,NUME
           DO ID=1,NID
             PCL(NO,ID)= 0._RKIND
@@ -618,12 +618,10 @@ C
           E(N+1) = 0._RKIND
           LLL(N+1) = 0._RKIND
 C
-C        CALCULATE THE IONIZATION FRACTION.
-C        NO: RANK [1...12]
-C        N:  ATOMIC NUMBER (e.g., HE:2, C:6, etc)
+C     Step 2: Ionization equilibrium for element NO (atomic number N).
           CALL NQUIL(T,NO,N,PHOTR,AP1,AP2,CNC,PCOOL,C2J,REDUC,PM)
 C
-C        CALCULATE THE PERMITTED LINE SPECTRUM AND COOLING
+C     Step 3: Permitted-line and two-photon cascade cooling (N > 2).
           IF(N.EQ.2) GOTO 140
           DENO = AN(NID2)
           IX=0
@@ -709,6 +707,8 @@ C
         ENDDO
 C
 C
+C     Step 4: Subtract recombination energy loss (per element >= 0) and
+C     sum element contributions into PCOOL(1:NID).
         DO ID = 1, NID
           PCOOL(ID) = 0._RKIND
           DO NO=2,NUME
@@ -734,18 +734,40 @@ C
       END
 C
 C
-C     NAME NQUIL
+C     Purpose:
+C       Solve steady-state ionization equilibrium CNC(NO,1:N+1,1:NID)
+C       and compute radiative-recombination coefficients C2J(NO,1:N+1)
+C       and free-bound cooling PCOOL(1:NID) for element NO (atomic
+C       number N) at temperature T (K) across electron densities AN().
+C       Called by FELINE once per element and temperature bin.
+C
+C     Physics & Equations:
+C       Ionization C1 combines direct collisional ionization (CION),
+C       metastable ionization (POPMET), inner-shell ionization, and
+C       excitation-autoionization (AUTOIN). Recombination C2 uses the
+C       Cox & Tucker (ApJ 157:1159) hydrogenic rate adjusted for
+C       ground/valence shells via SEATON, GREC, EFFNEW, EFFN, and P,
+C       plus Burgess/Jacobs dielectronic recombination (ALPHADI, DIMET,
+C       collisional suppression CD1/CD2, secondary autoionization SEC)
+C       and Nussbaumer-Storey low-T DR (ALFLO). Charge transfer (CTHI,
+C       CTHEI, CTHR, CTHER) and photoionization/Auger cascades (PHOTR,
+C       AP1, AP2, fluorescence yield FLUOR = 0.5*(N/26)^4) complete
+C       the density-dependent rate matrix C1D(J,ID).
+C
+C     Algorithm Steps:
+C       Step 1: Tabulate ionization, recombination, and free-bound
+C               cooling coefficients for ions J = 1..N.
+C       Step 2: Add Butler charge-transfer rates into C1, C2, and C1D.
+C       Step 3: Add photoionization and Auger cascade terms (IPHOT > 0).
+C       Step 4: Solve equilibrium ratios RAT = C2/C1D via downward
+C               product chain anchored at pivot JMAX.
+C       Step 5: Store CNC, PCOOL, and C2J outputs.
+C
+C     Units & Preconditions:
+C       T in K; reads /ATM/ (AN in cm^-3, ABUNJ, EJ, EAJ, E3J, LLJ,
+C       IPHOT). Metastable and DR density suppression use reference
+C       DENO = AN(NID2). Output PCOOL is scaled by 10^23 per n_e n_H.
       SUBROUTINE NQUIL(T,NO,N,PHOTR,AP1,AP2,CNC,PCOOL,C2J,REDUC,PM)
-C     THIS ROUTINE COMPUTES THE CONCENTRATIONS OF ELEMENTS AT ALL LEVELS,
-C     CNC(), AND PERMITTED LINE COOLING (PCOOL)
-C
-C     T:  TEMPERATURE
-C     NO: RANK OF THE METAL ([1...12])
-C     N:  ATOMIC NUMBER OF THE METAL
-C
-C     AS INPUT THIS ROUTINE TAKES THE ELECTRON NUMBER DENSITY IN THE FORM
-C     AN(), IN UNITS OF THE HYDROGEN ATOM NUMBER DENSITY
-C
         IMPLICIT NONE
 #include "fortran_types.def"
         INCLUDE "MTLPARAM.h"
@@ -760,6 +782,9 @@ C
         R_PREc PLUM
 C
 C
+C     EMETJ: metastable level energies (eV); IMETA: POPMET sequence
+C     index (1=Be, 2=B, 3=C, 4=Mg); CD1/CD2: DR collisional damping
+C     coefficients; SEC: secondary autoionization suppression factors.
         DIMENSION EMETJ(30,4),CD1(28),CD2(28)
         DIMENSION RAT(30),PROD(30),C5(30),C6(30),OVER(30),IMETA(30)
         DIMENSION SEC(30),C0(30)
@@ -792,6 +817,9 @@ C
 C
 C
 C
+C     Cache reference electron density DENO = AN(NID2), element and He
+C     abundances relative to H, temperature T6 (10^6 K), and initial
+C     pivot bounds [JLOW, JMAX] before sweeping ion stages.
         DENO  = AN(NID2)
         IX    = 0
         ABHE  = 10._RKIND**(ABUNJ(1) - 12._RKIND)
@@ -810,7 +838,7 @@ C
         T6      = T*1.e-6_RKIND
         ST      = SQRT(T)
 C
-C     LOOP THROUGH ALL THE IONS
+C     Step 1: Ionization and recombination rates across ions J = 1..N.
         DO J=1,N
 C        COLLISIONAL IONIZATION RATE FROM YOUNGER, CALCULATED IN CION
 C        E(J): IONIZATION POTENTIAL
@@ -948,7 +976,7 @@ C
         C2(1)  = 0._RKIND
         NN     = N + 1
 C
-C     CHARGE TRANSFER CONTRIBUTION
+C     Step 2: Charge-transfer rates (S. Butler) with H and He.
         FPLUS  = 1._RKIND
         HENEUT = CNC(1,1,NID2)
         HEPLUS = CNC(1,2,NID2)
@@ -972,7 +1000,7 @@ C        ADDED 11/21/96, R.CEN
 C
 C
 C
-C     PHOTOIONIZATION
+C     Step 3: Photoionization and Auger-cascade terms into C1D(J,ID).
         IF(IPHOT.GT.0) THEN
           DO J=1,N
 C          DENSITY DEPENDENCE
@@ -1028,6 +1056,8 @@ C
 C
 C
 C
+C     Step 4: Compute adjacent-stage ratios RAT = C2/C1D and locate
+C     populated window [JLOW, JMAX] (RAT in [1e-5, 1e5]).
         DO ID=1,NID
           DO J=1,N
             C2(J+1)=ABS(C2(J+1))
@@ -1071,6 +1101,8 @@ C
             C5(J) = 0._RKIND
           ENDDO
 C
+C     Step 5: Normalize downward product chain anchored at JMAX (PROD
+C     capped at 1e30 to prevent overflow) and accumulate CNC, PCOOL.
           CONCE(JMAX) = 1._RKIND/SUM
           KMAX=JMAX-JLOW
           IF(KMAX .EQ. 0)  GOTO 725
@@ -1098,7 +1130,9 @@ C
       END
 C
 C
-C     NAME=P
+C     Dimensionless free-bound cooling kernel P(Y,Q) = A*(1 - E_1-term)/Q
+C     with A = Y/Q^2, using EXINT1(A,3) = A*exp(A)*E_1(A) for A <= 75
+C     and asymptotic limit 1/Q for A > 75. Used by NQUIL.
       FUNCTION P(Y,Q)
         A = Y/(Q*Q)
         IF(A .LE. 75) GO TO 20
@@ -1111,11 +1145,11 @@ C     NAME=P
 C
 C
 C
-C     NAME=ALFLO
+C     Low-temperature dielectronic recombination coefficient (cm^3 s^-1)
+C     from Nussbaumer & Storey for C through Si (N <= 14, J = 2..8)
+C     over 1000 <= T <= 60,000 K (T4 = T/10^4 K), enforcing per-ion
+C     lower-T4 validity cutoffs. Called by NQUIL.
       FUNCTION ALFLO(N,J,T)
-C  LOW TEMPERATURE DIELECTRONIC RECOMBINATION FROM NUSSBAUMER AND
-C  STOREY: C - SI FOR 1000 - 60,000 K
-C
         DIMENSION IION(8,16),A(25),B(25),C(25),D(25),F(25)
 C
         DATA IION/40*0, 0,1,2,3,0,0,0,0,  0,4,5,6,7,0,0,0,
@@ -1159,6 +1193,8 @@ C
      .       1.6260_RKIND,.2276_RKIND,.4194_RKIND,.1342_RKIND,.5613_RKIND,
      .       .1118_RKIND/
 C
+C     Evaluate fit within T4 in [0.1, 6.0] and per-ion lower bounds
+C     where the A/T4 + B + C*T4 + D*T4^2 polynomial remains valid.
         ALFLO = 0._RKIND
         IF(J .EQ. 1 .OR. J .GT. 8) RETURN
         IF(N .GT. 14) RETURN
@@ -1184,15 +1220,12 @@ C
       END
 C
 C
-C     NAME=ALPHADI
+C     High-temperature dielectronic recombination rate (cm^3 s^-1)
+C     from Burgess (ApJ 141:1590) with Burgess-Tworkowski scaling for
+C     H-like ions and Younger (JQSRT 29:67) adjustment for He-like ions
+C     (N-J == 1). Inputs: element slot NO, atomic number N, ion stage
+C     J (1..N), line index L, packed line index LN, temperature T (K).
       FUNCTION ALPHADI(NO,N,J,L,LN,T)
-C     DIELECTRONIC RECOMBINATION : BURGESS AND TWORKOWSKI FOR H-LIKE
-C     N: ATOMIC NUMBER OF THE METAL
-C     J: [1...N]
-C     L: [1...3*LLJ(NO,J)]
-C     LN: IX+IL (IL=[1...L]), (IX=0, IX=IX+3*LLJ(NO,J))
-C     T: TEMPERATURE
-C
         INCLUDE "MTLPARAM.h"
 C
 C     BURGESS AND TWORKOWSKI
@@ -1226,7 +1259,10 @@ C
 C
 C
 C
-C     NAME=ATREAD
+C     One-time loader (guarded by SAVEd flag INPUT_DONE) reading atomic
+C     data for NUME = 12 elements from formatted file ATOMIC.DAT (unit
+C     18) into /ATM/ (NJ, EJ, EAJ, S2J-S5J, LLJ, WJ, E3J, FJ). Aborts
+C     via ERROR_MESSAGE if opening ATOMIC.DAT fails. Not thread-safe.
       SUBROUTINE ATREAD
 C
         IMPLICIT NONE
@@ -1310,12 +1346,11 @@ C
       END
 C
 C
-C     NAME=AUTOIN
+C     Inner-shell excitation followed by autoionization (cm^3 s^-1) for
+C     Na, Mg, Al, and Si isoelectronic sequences (11 <= N-J+1 <= 14,
+C     N > 10), using Crandall et al. (PRA 25:143) and Cowan/Mann fits
+C     (excitation energy ET in eV, collision strength OM, T in K).
       FUNCTION AUTOIN(N,J,T)
-C     INNERSHELL EXCITATION FOLLOWED BY AUTOIONIZATION FOR NA,MG,AL,SI
-C     SEQUENCES. CRANDALL ET AL PRA 25,143 FOR MG,SI.  MANN FOR FE* .75.
-C     COMPROMISE BETWEEN COWAN AND MANN AND DOUBLE THAT.
-C     USE 2S AT 2P ENERGY, ETC FOR B,C,... SEQUENCES
         DIMENSION ET(20),OM(20)
         DATA ET/0._RKIND,55._RKIND,0._RKIND,115._RKIND,0._RKIND,
      .       190._RKIND,0._RKIND,280._RKIND,0._RKIND,375._RKIND,
@@ -1334,15 +1369,12 @@ C     ASSUMES THAT NUMBER OF 32,3P ELECTRONS DOES NOT MATTER
       END
 C
 C
-C     NAME=CION
+C     Electron-impact collisional ionization rate (cm^3 s^-1) using
+C     Younger (JQSRT 26:329; 27:541; 29:61) fits in CHIR = kT/E (E in
+C     eV, T in K, 11590 K/eV) with B-like A0 following Summers et al.
+C     Applies the 1.59 graph correction for ISO = 4..10 and Montague /
+C     Neufeld experimental parameters for Fe II (N = 26, J = 2).
       FUNCTION CION(N,J,E,T)
-C
-C     CALCULATES THE COLLISIONAL IONIZATION SOMETHING OR ANOTHER
-C     SOME OF THE FORMULAE HERE ARE STRAIGHT OUT OF YOUNGER
-C     SM YOUNGER JQSRT 26, 329; 27, 541; 29, 61   WITH MOORES FOR UNDONE
-C     A0 FOR B-LIKE ION HAS TWICE 2S PLUS ONE 2P  AS IN SUMMERS ET AL
-C     CHI = KT / I
-C
         DIMENSION A0(30),A1(30),A2(30),A3(30),B0(30),B1(30),B2(30),
      .    B3(30),C0(30),C1(30),C2(30),C3(30),D0(30),D1(30),D2(30),D3(30)
 C
@@ -1368,6 +1400,7 @@ C
         DATA B2/-28.3_RKIND,-82.5_RKIND,-3.59_RKIND, 27*0._RKIND/
         DATA B3/11.4_RKIND,54.6_RKIND,3.34_RKIND, 27*0._RKIND/
 C
+C     C0-D3: Younger log/integral fit coefficients indexed by ISO.
         DATA C0/1.85_RKIND,3.69_RKIND,1.34_RKIND,1.64_RKIND,2.31_RKIND,
      .       2.984_RKIND,3.656_RKIND,4.328_RKIND,5.00_RKIND,5.672_RKIND,
      .       .1.061_RKIND,1.87_RKIND,3.26_RKIND,5.07_RKIND,6.67_RKIND,
@@ -1391,6 +1424,8 @@ C
         DATA D2/-35.7_RKIND,-131._RKIND,-8.09_RKIND, 27*0._RKIND/
         DATA D3/16.5_RKIND,87.4_RKIND,1.23_RKIND, 27*0._RKIND/
 C
+C     Evaluate rational fits ALPHA, BETA to exponential-integral terms
+C     in CHI = max(kT/E, 0.1), returning zero below CHIR = 0.0115.
         CION = 0._RKIND
         CHIR = T / (11590._RKIND * E)
         IF( CHIR .LE. .0115_RKIND) RETURN
@@ -1429,9 +1464,11 @@ C     CORRECT YOUNGER JQSRT 27, 541 FROM TABLE TO GRAPHS
         RETURN
       END
 
+C     Charge-transfer ionization rate (cm^3 s^-1) for He+ + X^{J-1} ->
+C     He0 + X^J from Scott (elements up to Ar, plus Fe J=3; 0.1 < T4 <
+C     10, T4 = T/10^4 K) with Albert's density-dependent 1D metastable
+C     correction for N+ (N = 7, J = 2; DENO in cm^-3).
       FUNCTION CTHEI(N,J,T,DENO)
-C  SCOTTS RATES FOR HE+  + J  TO HE0  + J+1
-C  THROUGH ARGON  0.1 < T4 < 10.
         CTHEI = 0._RKIND
         T4 = 0.0001_RKIND * T
         IF(J .EQ. 1 .OR. J .GE. 4) RETURN
@@ -1464,10 +1501,10 @@ C  ALBERTS RATES FOR N+ FROM 1D LEVEL
       END
 C
 C
-C     NAME CTHER
+C     Charge-transfer recombination rate (cm^3 s^-1) for He I + X^{J-1}
+C     -> He II + X^{J-2} using Scott fits (1000..100,000 K clamped to
+C     0.1 <= T4 <= 10, N <= 18) and Albert's N+ 1D rate (N = 7).
       FUNCTION CTHER(N,J,T)
-C     FITS TO SCOTTS RATES FOR  HE I + J   TO   HE II + J-1
-C     1000  TO 100,000 K THROUGH ARGON
         DIMENSION A(2,9)
         DATA A/4*0._RKIND,.059_RKIND,.00001_RKIND,1.1_RKIND,0.7_RKIND,
      .       .00001_RKIND,1.7_RKIND,.075_RKIND,2.2_RKIND,.096_RKIND,
@@ -1506,9 +1543,10 @@ C     INCLUDE ALBERTS RATE TO 1D OF N+
       END
 C
 C
-C     NAME=CTHI
+C     Charge-transfer ionization rate (cm^3 s^-1) for H II + X^{J-1} ->
+C     H I + X^J using Scott fits (N <= 18, T4 clamped to [0.1, 10]) and
+C     Neufeld's Fe II -> Fe III rate (N = 26, J = 2).
       FUNCTION CTHI(N,J,T)
-C     SCOTTS RATES FOR H II + J TO HI + J+1 THROUGH ARGON
         T4 = MAX(.0001_RKIND * T,0.1_RKIND)
         T4 = MIN(T4,10._RKIND)
         CTHI = 0._RKIND
@@ -1532,10 +1570,11 @@ C     NEUFELDS FE II - FE III RATES
 C
 C
 C
-C     NAME=CTHR
+C     Charge-transfer recombination rate (cm^3 s^-1) for H I + X^{J-1}
+C     -> H II + X^{J-2} using Scott fits (N <= 18, T4 in [0.1, 10]),
+C     Neufeld's Fe II/III and Ni II/III rates, and Albert's C III (3P,
+C     weighted by metastable fraction PM), N VI, and O VII rates.
       FUNCTION CTHR(N,J,T,PM)
-C     SCOTTS RATES FOR H I + J TO H II + (J-1)
-C     THROUGH ARGON : NEUFELTS FE II - FE III
 C
         INCLUDE "MTLPARAM.h"
 C
@@ -1609,14 +1648,12 @@ C     ALBERTS O VII : NEED O VI
       END
 C
 C
-C     NAME=DELTT
+C     Empirical branching/correction factor DELTT multiplying high-T DR
+C     in ALPHADI for atomic number N, ion stage J, and transition L.
+C     Modifies Jacobs et al. prescriptions (Delta n != 0 weight 0.5,
+C     3d N/O/F interpolated between C and Ne sequences, Younger He-like
+C     resonance value 1.0). Density dependence is applied externally.
       FUNCTION DELTT(N,J,L)
-C     OUR VERY OWN MODIFICATIONS TO JACOBS
-C     DENSITY DEPENDENCE EXTERNAL
-C     TAKE 0.5 FOR MERTS ET AL   DELTTA N .NE. 0 EXCEPT S
-C     ASSUME 3D OF N,O,F INTERP BETWEEN C AND NE ISOSEQUENCES
-C     THIS USES YOUNGERS CLAIM THAT DELTT=1 FOR HE-LIKE RESONANCE LINE;
-C     TRY BELY-DUBAU??????
         DELTT = 0.
         IF(J .EQ. 1) RETURN
         I = N-J+1
@@ -1639,6 +1676,7 @@ C     BURGESS & TWORKOWSKI ARE IN ALPHADI
     2   IF (L .EQ. 4 .OR. L .EQ. 5) DELTT = 0.1_RKIND
         IF (L .EQ. 9) DELTT = 1.0_RKIND
         GOTO 200
+C     Li- through N-like sequences (I = 3..7): scale with N/(N+11).
     3   IF (L .GE. 2 .AND. L .LE. 4)
      .       DELTT = .5_RKIND * (-.35_RKIND+1.26_RKIND*N/(N+11._RKIND))
         GOTO 200
@@ -1661,6 +1699,7 @@ C     BURGESS & TWORKOWSKI ARE IN ALPHADI
      .       0.25_RKIND*(-1.44_RKIND+3.4_RKIND*N/(N+11._RKIND)),
      .       0.025_RKIND)
         GOTO 200
+C     O-, F-, and Ne-like sequences (I = 8..10): 3d/transition weights.
     8   IF (L .LE. 3)
      .       DELTT = 0.5_RKIND*(-1.60_RKIND + 3.6_RKIND*N/(N+11._RKIND))
         IF (L .EQ. 4 .OR. L .EQ. 5) DELTT = 1._RKIND
@@ -1681,6 +1720,7 @@ C     BURGESS & TWORKOWSKI ARE IN ALPHADI
      .       DELTT = .25_RKIND*(-1.9_RKIND+4._RKIND*N/(N+11._RKIND))
         IF (L .EQ. 14) DELTT = 1._RKIND
         GOTO 200
+C     Na- through Si-like (I = 11..14), Ar/Ca (I = 18), and I >= 19.
    11   CONTINUE
         IF (L .EQ. 2 .OR. L .EQ. 3 .OR. L .EQ. 6) DELTT = .25_RKIND
         GOTO 200
@@ -1705,7 +1745,11 @@ C     BURGESS & TWORKOWSKI ARE IN ALPHADI
       END
 C
 C
-C     NAME=DIMET
+C     Burgess-form dielectronic recombination rate (cm^3 s^-1) from
+C     metastable levels of Be-, B-, C-, and Mg-like ions (IJ = N-J-2,
+C     with Mg-like mapped to slot 3). Inputs: atomic number N, ion
+C     stage J, temperature T (K), precomputed B factor, and density-
+C     suppression multiplier DD from NQUIL.
       FUNCTION DIMET(N,J,T,B,DD)
         DIMENSION NOJ(30),E(12,3),F(12,3)
         DATA NOJ/0,1,3*0,2,3,4,0,5,0,6,0,7,0,8,0,9,0,10,5*0,11,0,12,2*0/
@@ -1736,7 +1780,11 @@ C
       END
 C
 C
-C     NAME=EFFN
+C     Effective shell-vacancy / statistical multiplicity entering the
+C     free-bound cooling term CHI in NQUIL for isoelectronic electron
+C     count I = N-J, effective charge ZEFF = J, and temperature T (K).
+C     Parameterizes K/L/M-shell occupancies via T3 = T/(1000*ZEFF^2)
+C     and XX = 0.4342*ln(T3) (~log10 T3) with piecewise fits F1-F3.
       FUNCTION EFFN(I,ZEFF,T)
         T3 = T/(ZEFF*ZEFF*1000._RKIND)
         XX = 0.4342_RKIND * LOG(T3)
@@ -1755,6 +1803,7 @@ C     NAME=EFFN
         F2 = 0.71_RKIND
         F3 = 0.07_RKIND
   105   CONTINUE
+C     Dispatch on electron count I: K-shell (0-1) and L-shell (2-9).
         IF(I .EQ. 0) GOTO 1
         IF(I-18) 110,110,18
   110   GOTO (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18),I
@@ -1777,6 +1826,7 @@ C     NAME=EFFN
         GOTO 1000
     9   EFFN =  1.33333_RKIND*(1._RKIND-F1)
         GOTO 1000
+C     M-shell (I = 10..17) and heavier sequences (I >= 18, clamped >0).
    10   EFFN = 18._RKIND
         GOTO 1000
    11   EFFN =  18._RKIND-(9._RKIND*F2)
@@ -1806,7 +1856,10 @@ C     PROBABLY UNNECESSARY
       END
 C
 C
-C     NAME=EFFNEW
+C     Effective valence-shell recombination multiplicity weighting
+C     SEATON(BE, STARN) for excited states within the same shell in
+C     NQUIL. Inputs: electron count I = N-J, temperature T (K), ion
+C     charge Z = J, atomic number N. Uses the same F1-F3 fits as EFFN.
       FUNCTION EFFNEW(I,T,Z,N)
 C
         T3 = .001_RKIND * T / Z**2
@@ -1873,13 +1926,30 @@ C     JUMP=3    EXINT1=X*EXP(X)*E1(X)
 C
 C
 C
-C     NAME=GAUNT
+C     Purpose:
+C       Compute the effective collision-strength Gaunt factor for
+C       electron-impact excitation of transition L in ion stage J of
+C       element N (excitation energy E33 eV, temperature T K, electron
+C       density DENO cm^-3). Called by FELINE for permitted lines.
+C
+C     Physics & Fits:
+C       Relies on Mann & Robb, Bhatia & Mason (Delta n = 0, 1), Mewe,
+C       Pradhan, Smith et al., and Blaha fits (with Dec 1991 update to
+C       Li-like L = 1), evaluated via Y = 11590*E33/T and CC = exp(Y)*
+C       E_1(Y) from EXINT1(Y,2). Shared 4-term fits call GNCRCH;
+C       intercombination lines consume POPMET reduction factors REDUC
+C       and Be-like metastable fraction PM.
+C
+C     Algorithm Steps:
+C       Step 1: Define per-sequence Gaunt-factor fit tables.
+C       Step 2: Scale temperature argument Y and dispatch on II=N-J+1.
+C       Step 3: Evaluate H- through Cl-like sequences (II = 1..17).
+C       Step 4: Handle heavier sequences (II >= 18) and neutrals (J=1).
+C
+C     Notes:
+C       Includes MTLPARAM.h only for declarations (stateless in /ATM/).
       FUNCTION GAUNT(T,E33,N,J,L,DENO,REDUC,PM)
         INCLUDE "MTLPARAM.h"
-C
-C     MAY 82 VERSION RELYING HEAVILY ON MANN AND ROBB CALCULATIONS,
-C     BHATIA FOR DELTA N = 0 AND BHATIA AND MASON DELTA N = 1
-C     DEC 17, 1991 : MODIFY TO IMPROVE TRANS 1 OF LI-LIKE IONS
 C
         DIMENSION AH(5),BH(5),GHE(24),GBE(8,5)
         DIMENSION GBE1(4),GBE2(4),GBE3(11),GBE4(11),GBE5(11),BESPEC(4,3)
@@ -1892,6 +1962,7 @@ C
         R_PREC REDUC(4)
 C
 C
+C     Step 1: Fit tables by isoelectronic sequence (H, He, Be-like).
         DATA AH/0._RKIND,.08_RKIND,.08_RKIND,.08_RKIND,0._RKIND/
         DATA BH/.22_RKIND,.16_RKIND,.19_RKIND,.20_RKIND,0._RKIND/
         DATA GHE/.03785_RKIND,.0002038_RKIND,.04214_RKIND,-.001901_RKIND,
@@ -1920,6 +1991,7 @@ C
         DATA BESPEC/.00069_RKIND,.122_RKIND,.0059_RKIND,.0063_RKIND,
      .     .0016_RKIND,.13_RKIND,.0073_RKIND,.0058_RKIND,.0017_RKIND,
      .     .127_RKIND,.0087_RKIND,.0040_RKIND/
+C     B-, C-, and N-like sequence coefficients (8 terms/transition).
         DATA GB/.2392_RKIND,.00543_RKIND,.3723_RKIND,.0335_RKIND,
      .         .0321_RKIND,-.0253_RKIND,.4591_RKIND,-.00232_RKIND,
      .         .2317_RKIND,.00654_RKIND,-.1479_RKIND,.03186_RKIND,
@@ -1952,6 +2024,7 @@ C
      .       -.07504_RKIND,.0042_RKIND,.033_RKIND,.00726_RKIND,.054_RKIND,
      .       -.0033_RKIND,.159_RKIND,.0015_RKIND/
 C
+C     O-, F-, and Ne-like (Smith et al. Fe XVII) coefficients.
         DATA GOX/.69_RKIND,0.0_RKIND,4*0.0_RKIND,.46_RKIND,0.0_RKIND,
      .       -.112_RKIND,.0063_RKIND,.050_RKIND,.011_RKIND,.0808_RKIND,
      .       -.005_RKIND,.2391_RKIND,.0023_RKIND,-.112_RKIND,.0063_RKIND,
@@ -1988,6 +2061,7 @@ C
      .     .36471_RKIND,.14784_RKIND,-.14293_RKIND,.093106_RKIND,
      .     -.001108_RKIND,-.067652_RKIND,-.021663_RKIND,.021657_RKIND/
 C
+C     Na-, Mg-, Al-, M-shell (Si-Cl), K-, and Ca-like fit arrays.
         DATA GNA/.1586_RKIND,.007375_RKIND,.1866_RKIND,.04156_RKIND,
      .         .02403_RKIND,-.02416_RKIND,.3100_RKIND,-.00098_RKIND,
      .         -.3245_RKIND,0.0_RKIND,.5548_RKIND,0.0_RKIND,-.1562_RKIND,
@@ -2023,6 +2097,7 @@ C
         DATA GCA/.35_RKIND,.21_RKIND,43._RKIND,.14_RKIND,.12_RKIND,
      .       .43_RKIND,37._RKIND,.20_RKIND,.11_RKIND,4._RKIND/
 C
+C     Updated Dec 1991 Li-like L = 1 resonance-line coefficients.
         DATA A1/0._RKIND,.4508_RKIND,.3957_RKIND,.5584_RKIND,.5055_RKIND,
      .       .5055_RKIND,.5537_RKIND,.5537_RKIND,.5108_RKIND,.5108_RKIND,
      .       1.235_RKIND,1.235_RKIND/
@@ -2033,8 +2108,9 @@ C
      .       -.01872_RKIND,-.01872_RKIND,.00516_RKIND,.00516_RKIND,
      .       .1007_RKIND,.1007_RKIND,.8310_RKIND,.8310_RKIND/
 C
-C     SHOULD PUT IN SENSIBLE 'F'S FOR POTASSIUM ISOSEQUENCE
-C
+C     Step 2: Scale Y = E33/(kT) and CC = exp(Y)*E_1(Y); dispatch on
+C     neutral atoms (J = 1, N > 2) or isoelectronic index II = N-J+1.
+C     Note: K-like sequences use placeholder fits GK/GCA.
         T4    = T / 10000._RKIND
         ST    = SQRT(T)
         GAUNT = 0.2_RKIND
@@ -2046,6 +2122,7 @@ C
         IF(II .GE. 18) GOTO 50
         GOTO (1,2,3,4,5,6,7,8,9,10,11,12,13,14,14,14,14) , II
 C
+C     Step 3: H-like through Cl-like sequence fits (II = 1..17).
     1   CONTINUE
 C     HYDROGENIC IONS: MEWE; HAYES AND SEATON: 3S,3D FROM THOMAS; OTHERS MEWE
         GAUNT = AH(L) + BH(L)*Y*CC + .276_RKIND*CC
@@ -2262,6 +2339,7 @@ C     SILICON THROUGH CHLORINE SEQUENCES
         IF(L .EQ. 3 .AND. II .NE. 17)  GAUNT = GMSHELL(L,II-13)
      .       - 0.114_RKIND/(1._RKIND+.138_RKIND/Y)
         RETURN
+C     Step 4: Heavy sequences (II >= 18) and neutral-atom fallback.
    50   CONTINUE
         IF(II .GT. 18) GOTO 19
         RETURN
@@ -2281,7 +2359,9 @@ C     SILICON THROUGH CHLORINE SEQUENCES
       END
 C
 C
-C     NAME=GNCRCH
+C     Evaluate the 4-term linear-in-N Gaunt-factor fit A + B*Y*CC +
+C     C*(Y - Y^2*CC) + D*CC for transition L from an 8-element slice of
+C     array R, where Y = 11590*E33/T and CC = exp(Y)*E_1(Y).
       FUNCTION GNCRCH(R,L,Y,CC,N)
         DIMENSION R(1)
         IL = 8 * (L-1)
@@ -2304,7 +2384,11 @@ C     NAME=GND
       END
 C
 C
-C     NAME=GREC
+C     Milne-relation radiative recombination rate (cm^3 s^-1) directly
+C     into the ground state of ion stage J of element NO (atomic number
+C     N, threshold EE eV, temperature T K). Integrates the S2J-S5J
+C     cross-section polynomial via EXINT1(X1,2) with X1 = 11590*EE/T,
+C     switching to the asymptotic limit for X1 >= 300.
       FUNCTION GREC(NO,N,J,EE,T)
 C
         INCLUDE "MTLPARAM.h"
@@ -2331,18 +2415,12 @@ C
 C
 C
 C
-C     NAME=NOSON
+C     In-place Gauss-Jordan matrix inversion (Rudolf Loeser, 1965;
+C     Hildebrand 1956, p. 434) of column-major matrix A of order L and
+C     leading dimension LMAX, using X(L) for row-scale factors. Replaces
+C     A with A^-1 and returns 1 on success, or 0 on a zero pivot/scale
+C     (leaving A overwritten).
       FUNCTION NOSON (A,X,L,LMAX)
-C     RUDOLF LOESER, 28 JULY 1965
-C     NOSON IS A MATRIX INVERSION ROUTINE, USING THE METHOD OUTLINED ON
-C     P 434 OF HILDEBRAND, INTRODUCTION TO NUMERICAL ANALYSIS,
-C     (NEW YORK,1956).
-C     A IS A MATRIX OF ORDER L, WITH COLUMN DIMENSION LMAX, ITS ELEMENTS
-C     ARE ASSUMED TO BE STORED COLUMNWISE, IN THE USUAL FORTRAN MANNER,
-C     X IS WORKING STORAGE OF LENGTH L.
-C     THE INVERSE OF A WILL REPLACE A.
-C     UPON RETURN, NOSON=1 IF INVERSION WENT OK, =0 IF A DIVISOR IS
-C     ZERO (IN WHICH CASE A MAY CONTAIN GARBAGE UPON RETURN).
         DIMENSION A(1),X(1)
         N = L - 1
         MAX = N * LMAX + L
@@ -2350,6 +2428,7 @@ C     ZERO (IN WHICH CASE A MAY CONTAIN GARBAGE UPON RETURN).
           X(I) = 1._RKIND
         ENDDO
         K1 = -LMAX
+C     Column-by-column Gauss-Jordan pivoting; X(I) tracks row scales.
         DO K=1,L
           K1 = K1 + LMAX
           K2 = K1 + K
@@ -2367,6 +2446,7 @@ C     ZERO (IN WHICH CASE A MAY CONTAIN GARBAGE UPON RETURN).
           ENDDO
           A(K2) = X(K)
           X(K) = 1._RKIND
+C     Eliminate off-diagonal entries in column K using row K.
           DO I=1,L
             KI = K-I
             IF( KI )105,108,105
@@ -2382,6 +2462,7 @@ C     ZERO (IN WHICH CASE A MAY CONTAIN GARBAGE UPON RETURN).
   108       CONTINUE
           ENDDO
         ENDDO
+C     Apply inverse accumulated row scales to finalize A^-1.
         DO I = 1,N
           IF ( X(I) )111,115,111
   111     CONTINUE
@@ -2398,11 +2479,31 @@ C     ZERO (IN WHICH CASE A MAY CONTAIN GARBAGE UPON RETURN).
 C
 C
 C
-C     NAME=POPMET
+C     Purpose:
+C       Compute the fractional metastable-level population POPMET and
+C       intercombination-line reduction factor REDUC(IJ) (for GAUNT)
+C       for Be-, B-, C-, or Mg-like ions (IJ = 1..4) at atomic number
+C       N, metastable energy EMET (eV), electron density DENO (cm^-3),
+C       and temperature T (K). Called by NQUIL.
+C
+C     Physics & Equations:
+C       Assembles the 3x3 statistical-equilibrium matrix R relative to
+C       the ground state (radiative decays A21/B21/C21/MG21, electron
+C       and proton collisional mixing RMM/BMM/CMM/MGMM, and loss terms
+C       RM1/BM1/CM1/MGM1 plus high-lying resonance losses) and source
+C       vector C, solves R*CPR = C in place via NOSON, and normalizes
+C       POPS = [1, CPR] / (1 + sum(CPR)). For C-like ions, POPMET is
+C       the upper level POPS(4); otherwise POPS(2)+POPS(3)+POPS(4).
+C
+C     Algorithm Steps:
+C       Step 1: Define radiative decay, mixing, and resonance tables.
+C       Step 2: Assemble R and C for sequence IJ (1=Be, 2=B, 3=C, 4=Mg).
+C       Step 3: Invert R via NOSON, normalize POPS, and set REDUC(IJ).
+C
+C     Preconditions & Safety:
+C       Includes MTLPARAM.h only for declarations. Returns 0 when
+C       EMET*11590/T >= 25 to avoid underflow/overflow at low T.
       FUNCTION POPMET(N,IJ,EMET,DENO,T,REDUC)
-C     RETURNS POPULATION OF METASTABLE LEVEL OF BE,B,C, OR MG-LIKE ION;
-C     CARBON-NICKEL RESONANCE CONTRIBUTIONS CALC FOR HIGH Z WITH
-C     SMITH ET AL METHOD PASSES REDUC BACK TO GAUNT FOR INTERCOMBINATION LINES
         INCLUDE "MTLPARAM.h"
 C
         R_PREC MGMM,MGM1,MGM5,MG21,MG5,MG1
@@ -2415,6 +2516,7 @@ C
         DIMENSION RBE(10),BEE(10)
         R_PREC REDUC(4)
 C
+C     Step 1: Atomic rate tables (Be/Mg/B/C decays and mixing rates).
         DATA RM5/0._RKIND,18.6_RKIND,11.7_RKIND,6.09_RKIND,2.79_RKIND,
      .       1.54_RKIND,.93_RKIND,.61_RKIND,.41_RKIND,.31_RKIND,.13_RKIND,
      .       .10_RKIND/
@@ -2486,6 +2588,7 @@ C
      .       13.9_RKIND,38._RKIND, 1.68_RKIND,.57_RKIND,1.9_RKIND,
      .       1.34_RKIND,.43_RKIND,1.45_RKIND,.69_RKIND,.18_RKIND,
      .       .69_RKIND,.55_RKIND,.14_RKIND,.54_RKIND/
+C     C-like reduced mixing/excitation rates (CM1, CMM) and energies.
         DATA CM1/3*0._RKIND,12.1_RKIND,12.9_RKIND,10._RKIND,51._RKIND,
      .       29.5_RKIND,23._RKIND,12.0_RKIND,8.6_RKIND,4.18_RKIND,
      .       9.1_RKIND,6.4_RKIND,2.92_RKIND,6.75_RKIND,4.72_RKIND,
@@ -2503,6 +2606,7 @@ C
      .       10.6_RKIND,6.58_RKIND,13.4_RKIND,8.34_RKIND,16.5_RKIND,
      .       10.6_RKIND,20.1_RKIND,13.5_RKIND,24.5_RKIND,30.1_RKIND,
      .       45._RKIND,51._RKIND,62._RKIND/
+C     Resonance-excitation rates and energies (Smith et al. high-Z).
         DATA RB5/0._RKIND,25._RKIND,21.6_RKIND,16.9_RKIND,8.80_RKIND,
      .       5.23_RKIND,3.64_RKIND,15.5_RKIND,2*0._RKIND/
         DATA RC5/10*0._RKIND/
@@ -2537,6 +2641,7 @@ C     AVOID OVERFLOW FOR LOW T
         ST = SQRT(T)
         NO = NK(N)
         V  = MAX(DENO * 1.E-7_RKIND / ST, 1.E-7_RKIND/ST)
+C     Step 2: Assemble 3x3 rate matrix R and source vector C (IJ=1: Be).
         GOTO (1,2,3,4) , IJ
     1   CONTINUE
         R(1,1) = -(RM1(NO)+RMM(1,NO)*3._RKIND+RMM(2,NO)*5._RKIND) * V
@@ -2596,6 +2701,7 @@ C     C-LIKE IONS
         C(2) = -CM1(2,NO) * V * E2 / 9._RKIND
         C(3) = -CM1(3,NO) * V * E3R * 5._RKIND / 9._RKIND
         GOTO 10
+C     Mg-like ions (Giles/Mendoza/Baluja; Si III collisional damping).
     4   CONTINUE
         V = 8.63E-6_RKIND * DENO / ST
         NP = NO - 5
@@ -2616,6 +2722,7 @@ C     C-LIKE IONS
         C(1) = -MG1 * EXP(-MIN(50._RKIND,11590._RKIND*EMET/T))
         C(2) = C(1) * 3._RKIND
         C(3) = C(1) * 5._RKIND
+C     Step 3: Invert R via NOSON, solve R*CPR = C, and normalize POPS.
    10   CONTINUE
         NN = NOSON(R,X,3,3)
         IF(NN .EQ. 0) PRINT 99
@@ -2654,9 +2761,12 @@ C     ERGS * 10-23 / S / ATOM
       END
 C
 C
-C     NAME=SEATON
+C     Double-precision evaluation of Seaton's free-bound/Gaunt integral
+C     correction X*exp(X)*E_1(X) + XS1/X3 + XS2/X3^2, where X3 =
+C     X^(1/3)*Q^(2/3), using piecewise polynomials across X <= 0.02,
+C     (0.02, 0.2], (0.2, 2], (2, 20], and asymptotic expansion for
+C     X >= 20. Original implementation by R. Moore (October 1976).
       FUNCTION SEATON(X,Q)
-C     R. MOORE OCTOBER 1976
 #include "fortran_types.def"
         IMPLICIT NONE
         REAL*8 XD, XS1, XS2, X3, A10, A11, A12, A13, A14, A15,
@@ -2682,6 +2792,7 @@ C     R. MOORE OCTOBER 1976
         DATA A34/1.5264422582645D-5/    ,B34/8.4274360230135D-7/
         DATA A35/-2.2708774951499D-7/
 C
+C     Select piecewise polynomial or asymptotic expansion in X.
         IF(X.GE.20.d0)  GOTO 40
         IF(X.GT.2.d0)   GOTO 30
         IF(X.GT.0.2d0)  GOTO 20

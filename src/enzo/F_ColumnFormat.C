@@ -3,6 +3,8 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
+/* Prints n single-precision elements of x to log_fptr in rows of m columns using {:12.4g}
+   formatting (caller-supplied units); executes on host CPU. */
 void fpcol(float *x, int n, int m, FILE *log_fptr) {
   int nrow, mrow;
   int i, j;
@@ -26,6 +28,8 @@ void fpcol(float *x, int n, int m, FILE *log_fptr) {
   }
 }
 
+/* Prints n double-precision elements of x to log_fptr in rows of m columns using {:12.4g}
+   formatting (caller-supplied units); executes on host CPU. */
 void fpcol(double *x, int n, int m, FILE *log_fptr) {
   int nrow, mrow;
   int i, j;

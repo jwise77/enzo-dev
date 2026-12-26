@@ -26,15 +26,28 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-// function prototypes
-
+// Initializes a uniform inflow state for the radiative shock test along
+// ShockDir (0=x, 1=y, or 2=z).
+//
+// Physics & Units: Converts CGS mass density, total specific energy, radiation
+// energy density, and inflow velocity into code units via GetUnits, deriving
+// internal energy as IEConstant = TEConstant - 0.5 * VelocityConstant^2.
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
+//   Step 3: Populate uniform density, energy, radiation, and ShockDir-aligned velocity.
+//   Step 4: Optionally log initial CGS and code-scaled shock parameters.
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, Real REConstant,
                                          Real VelocityConstant, int ShockDir, int local) {
 #ifdef TRANSFER
   //   if (MyProcessorNumber == ROOT_PROCESSOR)
   //     fprintf(stdout,"Entering grid::RadHydroRadShockInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -62,7 +75,7 @@ int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -86,8 +99,7 @@ int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, 
   if (NewData == TRUE) {
     this->AllocateGrids();
 
-    // set fluid density, total energy, [internal energy,] velocities,
-    // radiation energy
+    // Step 3: Populate uniform density, total energy, and radiation energy fields.
     int i;
     Real IEConstant = TEConstant - 0.5 * VelocityConstant * VelocityConstant;
     Real eUnits = VelocityUnits * VelocityUnits;
@@ -98,6 +110,7 @@ int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, 
       BaryonField[EgNum][i] = REConstant / EUnits;
     }
 
+    // Align uniform inflow velocity with ShockDir and zero transverse components.
     if (ShockDir == 0)
       for (i = 0; i < size; i++) {
         BaryonField[V0Num][i] = VelocityConstant / VelocityUnits;
@@ -123,6 +136,7 @@ int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, 
       for (i = 0; i < size; i++)
         BaryonField[IENum][i] = IEConstant / eUnits;
 
+    // Step 4: Log initial CGS and code-scaled shock state parameters.
     if (debug) {
       enzo::print(stdout, "RadHydroRadShockInitializeGrid:\n");
       enzo::print("           ShockDir = {}\n", ShockDir);

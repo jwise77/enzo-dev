@@ -14,9 +14,6 @@
 /
 ************************************************************************/
 
-// This routine intializes a new simulation based on the parameter file.
-//
-
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -35,6 +32,10 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes a fuzzy dark matter (FDM) collapse simulation from the parameter
+// stream fptr: parses CollapseTestUseParticles and
+// CollapseTestParticleMeanDensity, populates TopGrid via
+// FDMCollapseInitializeGrid, and registers the FDM field schema.
 int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData) {
   int CollapseTestUseParticles = FALSE;

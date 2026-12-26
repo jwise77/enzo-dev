@@ -38,6 +38,21 @@
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Problem initializer for the spherical mass distribution gravity test (TestGravitySphere).
+//
+// Physics & discretization: Sets up a sphere of radius TestGravitySphereRadius centered at
+// TestGravitySphereCenter (default domain midpoint) with interior density
+// TestGravitySphereInteriorDensity, exterior density TestGravitySphereExteriorDensity, and
+// radial profile selector TestGravitySphereType in dimensionless code units; sets default
+// refinement mass thresholds via SetDefaultMinMassForRefinement.
+//
+// Algorithm steps:
+//   Step 1: Verify self-gravity, set defaults, and parse TestGravitySphere* parameters.
+//   Step 2: Populate TopGrid, compute refinement mass, and build AMR or level-1 subgrid.
+//   Step 3: Register hydro/potential field schema and echo parameters on root.
+//
+// MPI / OpenMP / GPU: Executed redundantly on all MPI ranks so TestGravitySphereGlobalData,
+// initial AMR grids, and field schemas stay rank-consistent; only ROOT_PROCESSOR logs output.
 int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {
   /* declarations */
@@ -47,7 +62,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   int NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
-  /* Error check. */
+  // Step 1: Verify self-gravity is active, set defaults, and parse sphere parameters.
 
   if (!SelfGravity)
     enzo::print(stderr, "TestGravitySphere: gravity is off!?!");
@@ -92,7 +107,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   }  // end input from parameter file
 
-  /* set up grid */
+  // Step 2: Populate TopGrid, compute refinement mass, and build optional AMR/subgrid.
 
   if (TopGrid.GridData->TestGravitySphereInitializeGrid(
           TestGravitySphereInteriorDensity, TestGravitySphereExteriorDensity,
@@ -168,7 +183,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     }
   }
 
-  /* set up field names and units */
+  // Step 3: Register hydro/potential field schema and echo parameters on root.
 
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, DualEnergyFormalism != 0,

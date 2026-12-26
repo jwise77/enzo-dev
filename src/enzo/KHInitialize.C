@@ -37,6 +37,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+/* Parse Kelvin-Helmholtz instability parameters from fptr, set periodic
+   boundaries along TopGridRank axes, and initialize either a discontinuous
+   interface with seeded random velocity perturbations (KHRamp == 0) or a
+   convergent smoothed ramp with optional RefineAtStart AMR refinement; writes
+   summary parameters to Outfptr on ROOT_PROCESSOR (code units). */
 int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* parameter declarations */
 

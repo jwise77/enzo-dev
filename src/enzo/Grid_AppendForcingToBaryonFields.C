@@ -23,6 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Allocate RandomForcingField[0..GridRank-1] (zero-initialized, code velocity units) on
+// the owning rank if absent and append them to BaryonField as Velocity1..Velocity3
+// entries, incrementing NumberOfBaryonFields. Calls RequireOnHost(kBaryons, kReadWrite);
+// caller must detach the appended pointers before grid cleanup or normal baryon loops.
 int grid::AppendForcingToBaryonFields() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

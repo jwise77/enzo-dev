@@ -24,6 +24,10 @@ void my_exit(int exit_status);
 
 void FlagLevel(HierarchyEntry *Grid, HierarchyEntry ***GridArray, int *dx, Real cell_width);
 
+// Construct an analysis driver over `topgrid` up to `level` (or
+// `MaximumRefinementLevel` if `level < 0`) within code-coordinate bounds
+// `[Left, Right]` (defaulting to the full domain), computing `CurrentRedshift`
+// when `ComovingCoordinates` is enabled.
 AnalysisBaseClass::AnalysisBaseClass(TopGridData *metadata, HierarchyEntry *topgrid, int level,
                                      FLOAT *Left, FLOAT *Right)
 
@@ -98,6 +102,8 @@ void AnalysisBaseClass::PrintParameters() {
   enzo::print("CurrentRedshift                      = {:f}\n", CurrentRedshift);
 }
 
+// Print rank, cell dimensions, and `LeftEdge`/`RightEdge` (code units) for
+// `Grid` to stdout for diagnostics.
 void AnalysisBaseClass::PrintGridInfo(grid *Grid) {
   int i;
   int grid_rank;
@@ -133,6 +139,8 @@ void AnalysisBaseClass::PrintTrueFalse(FILE *buffer, bool testvalue, const char 
   }
 }
 
+// Recursively count grids under `Grid` overlapping the analysis region up to
+// `MaximumAnalysisLevel`, accumulating into `NumberOfGrids`.
 void AnalysisBaseClass::LoopNumberOfGrids(HierarchyEntry *Grid, int current_level) {
   while (Grid) {
     if (Grid->GridData->IsInVolume(AnalysisRegionLeftEdge, AnalysisRegionRightEdge)) {
@@ -152,6 +160,8 @@ int AnalysisBaseClass::NumberOfGridsInVolume() {
   return NumberOfGrids;
 }
 
+// Recursively count grids overlapping the analysis region up to
+// `MaximumAnalysisLevel`, incrementing `GridsPerProcessor` by owning MPI rank.
 void AnalysisBaseClass::LoopCountGridsPerProcessor(HierarchyEntry *Grid, int current_level) {
   int proc_index;
 
@@ -178,6 +188,8 @@ void AnalysisBaseClass::CountGridsPerProcessor() {
   LoopCountGridsPerProcessor(TopGrid, 0);
 }
 
+// Recursively collect `HierarchyEntry *` pointers owned by `MyProcessorNumber`
+// within the analysis volume into `MyGridArray`, advancing `*current_index`.
 void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid, int current_level,
                                              int *current_index) {
   while (Grid) {
@@ -193,6 +205,8 @@ void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid, int current_l
   }
 }
 
+// Allocate and populate `MyGridArray` with all local-rank grids inside the
+// analysis volume, computing `GridsPerProcessor` first if needed.
 void AnalysisBaseClass::BuildMyGridArray() {
   int index = 0;
 
@@ -205,6 +219,8 @@ void AnalysisBaseClass::BuildMyGridArray() {
   LoopBuildMyGridArray(TopGrid, 0, &index);
 }
 
+// Clear `Grid`'s flagging field and mark cells covered by child subgrids on
+// `Grid->NextGridNextLevel`, exiting on failure.
 void AnalysisBaseClass::FlagGridCells(HierarchyEntry *Grid) {
   Grid->GridData->ClearFlaggingField();
 
@@ -224,6 +240,9 @@ void AnalysisBaseClass::SetAnalysisRegion(FLOAT Left[MAX_DIMENSION], FLOAT Right
   }
 }
 
+// Build the uniform lookup grid `FastFindGridArray` over `TopGridDims` (or
+// 16^3 when `MaximumAnalysisLevel == 0`) covering levels 0 and 1 to
+// accelerate `FastFindGrid` spatial point queries.
 void AnalysisBaseClass::InitializeFastFind() {
   // If we're re-initializing, clean up previous
   if (FastFindGridArray) {
@@ -277,6 +296,8 @@ void AnalysisBaseClass::InitializeFastFind() {
   return;
 }
 
+// Walk siblings along `NextGridThisLevel` from `Grid` and return the first
+// `HierarchyEntry` containing `point` (code units), or `NULL` if none match.
 HierarchyEntry *AnalysisBaseClass::ContainingGrid(HierarchyEntry *Grid, Real *point) {
   while (Grid != NULL) {
     if (Grid->GridData->PointInGrid(point))
@@ -287,6 +308,8 @@ HierarchyEntry *AnalysisBaseClass::ContainingGrid(HierarchyEntry *Grid, Real *po
   return Grid;
 }
 
+// Descend the AMR hierarchy starting at `TopGrid` to return the finest
+// `HierarchyEntry` containing `point` (code units); exits if outside domain.
 HierarchyEntry *AnalysisBaseClass::FindGrid(Real *point) {
   HierarchyEntry *NextGrid;
   // Find level 0 parent or exit
@@ -306,6 +329,9 @@ HierarchyEntry *AnalysisBaseClass::FindGrid(Real *point) {
   return ParentGrid;
 }
 
+// Locate the finest `HierarchyEntry` containing `point` (code units) by
+// indexing `FastFindGridArray` (levels 0-1) and descending child levels.
+// Initializes `FastFindGridArray` lazily on first call; exits if `point` misses.
 HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point) {
   int i, i_l[MAX_DIMENSION];
   HierarchyEntry *NextGrid;

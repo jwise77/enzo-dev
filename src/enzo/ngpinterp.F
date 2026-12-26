@@ -1,44 +1,33 @@
 #include "fortran.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE NGPINTERP  \\\\\\\\\\\\\\\\\\\\\\\\\
+c     SUBROUTINE NGPINTERP
 c
+c     written by: Greg Bryan (May, 1995)
+c
+c     PURPOSE: Prolongate parent field onto refined grid in 1D/2D/3D using
+c     piecewise-constant nearest-grid-point (NGP) sampling:
+c       grid(i - start + gstart) = parent((i - 1) / refine + 1)
+c     NOTE: Interpolation must be done in blocks aligned with the parent
+c     grid (1-based subgrid index ranges start1..end1).
+c
+c     INPUTS:
+c       ndim        - spatial rank (1, 2, or 3)
+c       parent      - coarse parent field (dim1, dim2, dim3)
+c       dim1,2,3    - declared dimensions of parent
+c       start1,2,3  - starting indices in refined coordinates (1-based)
+c       end1,2,3    - ending indices in refined coordinates (1-based)
+c       refine1,2,3 - integer(kind=4) refinement factors
+c       gdim1,2,3   - declared dimensions of output grid
+c       gstart1,2,3 - starting offsets of refined region in grid (1-based)
+c     OUTPUTS:
+c       grid        - prolonged refined field (gdim1, gdim2, gdim3)
+c=======================================================================
       subroutine ngpinterp(parent, dim1, dim2, dim3, ndim,
      &                    start1, start2, start3,
      &                    end1, end2, end3,
      &                    refine1, refine2, refine3, grid,
      &                    gdim1, gdim2, gdim3,
      &                    gstart1, gstart2, gstart3)
-c
-c  PERFORMS A 3D NGP-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       May, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a second order accurate scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     ndim        - rank of fields
-c     parent      - parent field
-c     dim1,2,3    - declared dimension of parent
-c     start1,2,3  - starting index in parent in units of grid (one based)
-c     end1,2,3    - ending index in parent in units of grid (one based)
-c     refine1,2,3 - integer(kind=4) refinement factors
-c     gdim1,2,3   - declared dimension of grid
-c     gstart1,2,3 - starting offset of refined region in grid (one based)
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c

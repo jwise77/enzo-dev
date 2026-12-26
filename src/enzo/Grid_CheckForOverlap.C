@@ -29,6 +29,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Invoke CopyFunction between this grid and OtherGrid for direct overlap and all valid
+// periodic or shearing-box image offsets EdgeOffset (code length). Self-overlap is run
+// only for AddOverlappingParticleMassField (or SetSubgridMarkerFromSibling under TRANSFER);
+// FullPeriod checks all 3^GridRank - 1 neighbor images using BoundaryCheck flags and wraps
+// ShearingOffset = AngularVelocity * VelocityGradient * Time * Lx mod Ly along
+// ShearingVelocityDirection. Exits early when CommunicationMethodShouldExit(OtherGrid).
 int grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
                           boundary_type RightFaceBoundaryCondition[],
                           int (grid::*CopyFunction)(grid *OtherGrid, FLOAT EdgeOffset[])) {

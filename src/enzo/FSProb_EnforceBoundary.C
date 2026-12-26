@@ -13,26 +13,35 @@
 /
 /  written by: Daniel Reynolds
 /  date:       December 2009
-/  modified1:  
-/
-/  PURPOSE: Enforces boundary conditions on a FSProb vector.  
-/
-/           Note: Neumann values are enforced on the first layer of 
-/                 ghost zones using a first-order central difference 
-/                 approximation to the outward-normal derivative.
-/           Note: Since the internal radiation variables are comoving 
-/                 and normalized, we renormalize the boundary conditions 
-/                 as they are enforced to match the internal units.
+/  modified1:
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/*
+ * Enforces external domain Dirichlet and Neumann boundary conditions on an `EnzoVector`
+ * `u` across locally owned boundary faces (`OnBdry[dim][face]`).
+ *
+ * Physics & unit normalization:
+ *   `BdryVals` stores physical CGS boundary values (or outward-normal derivatives),
+ *   while `u` stores comoving normalized radiation energy density `E_comoving / EUnits`.
+ *   Dirichlet boundaries (`BdryType == 1`) fill all ghost zones on the face with
+ *   `BdryVals / EUnits`. Neumann boundaries (`BdryType == 2`) populate the first ghost
+ *   layer adjacent to the active domain via a first-order one-sided difference using
+ *   comoving cell width `dx[dim] * LenUnits / a` (`LenUnits` converts code length to
+ *   proper cm, so dividing by scale factor `a` yields comoving cm).
+ *
+ * Algorithm steps:
+ *   Step 1: Validate `u` active dimensions (`LocDims`) and species count (must be 1).
+ *   Step 2: Apply Dirichlet or Neumann conditions on x0 faces (`rank >= 1`).
+ *   Step 3: Apply x1 (`rank > 1`) and x2 (`rank > 2`) face boundary conditions.
+ *
+ * Residency: Rank-local CPU routine on subdomain ghost buffers; periodic faces
+ * (`BdryType == 0`) are left to inter-rank ghost exchanges.
+ */
 int FSProb::EnforceBoundary(EnzoVector *u) {
-  //   if (debug)
-  //     printf("Entering FSProb::EnforceBoundary routine\n");
-
-  // get information about the vector u, and check against BC dims
+  // Step 1: Validate vector active dimensions and species count against LocDims.
   int i, i2, j, j2, k, k2, idx, idx2, idxbc;
   int udims[4], ugh[3][2];
   u->size(&udims[0], &udims[1], &udims[2], &udims[3], &ugh[0][0], &ugh[0][1], &ugh[1][0],
@@ -62,6 +71,7 @@ int FSProb::EnforceBoundary(EnzoVector *u) {
   int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
   Real *udata = u->GetData(0);
+  // Step 2: Enforce x0 boundary faces (dxa converts code dx to comoving cm).
   Real dxa = dx[0] * LenUnits / a;
   // x0 left boundary
   //   Dirichlet
@@ -109,6 +119,7 @@ int FSProb::EnforceBoundary(EnzoVector *u) {
       }
   }
 
+  // Step 3: Enforce x1 and x2 boundary faces for 2D/3D domains.
   if (rank > 1) {
     Real dya = dx[1] * LenUnits / a;
     // x1 left boundary
@@ -207,10 +218,6 @@ int FSProb::EnforceBoundary(EnzoVector *u) {
     }
   }  // end if rank > 2
 
-  //   if (debug)
-  //     printf("Exiting FSProb::EnforceBoundary routine\n");
-
-  // return success
   return SUCCESS;
 }
 #endif

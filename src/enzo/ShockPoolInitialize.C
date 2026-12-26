@@ -56,6 +56,20 @@
 #include "ShockPoolGlobalData.h"
 #undef DEFINE_STORAGE
 
+// Problem initializer for the planar or oblique ShockPool test (ShockPoolGlobalData.h).
+//
+// Physics & discretization: Initializes a uniform pre-shock domain and computes post-shock
+// Rankine-Hugoniot jump states (Mihalas & Mihalas, Foundations of Radiation Hydrodynamics,
+// eq. 56-40) for ShockPoolMachNumber and Gamma, rotated by ShockPoolAngle (degrees from x)
+// in code units. Under Zeus_Hydro, TotalEnergy fields store specific internal energy only.
+//
+// Algorithm steps:
+//   Step 1: Set pre-shock defaults and parse ShockPool* parameters from fptr.
+//   Step 2: Compute post-shock Rankine-Hugoniot states, energies, and inflow BCs.
+//   Step 3: Populate TopGrid, optional level-1 subgrid, uniform field schema, and root log.
+//
+// MPI / OpenMP / GPU: Executed redundantly on all MPI ranks so ShockPoolGlobalData,
+// boundary conditions, and grids stay rank-consistent; only ROOT_PROCESSOR logs output.
 int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* parameter declarations */
 
@@ -72,7 +86,7 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   const Real TwoPi = 6.283185;
   Real ZeroBField[3] = {0.0, 0.0, 0.0};
 
-  /* set default parameters */
+  // Step 1: Set pre-shock defaults (code units) and parse ShockPool* parameters.
 
   ShockPoolAngle = 0.0;       // x direction
   ShockPoolMachNumber = 2.0;  // Velocity1 / SoundSpeed1
@@ -114,7 +128,7 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
 
   }  // end input from parameter file
 
-  /* Compute the physical variables in the postshock region */
+  // Step 2: Compute Rankine-Hugoniot post-shock state, energies, and inflow BCs.
 
   MachSquared = ShockPoolMachNumber * ShockPoolMachNumber;
   ShockPoolShockDensity =
@@ -149,7 +163,7 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     MetaData.LeftFaceBoundaryCondition[dim] = inflow;
 
-  /* set up grid */
+  // Step 3: Populate TopGrid, optional level-1 subgrid, field schema, and parameter log.
 
   if (TopGrid.GridData->InitializeUniformGrid(ShockPoolDensity, ShockPoolTotalEnergy,
                                               ShockPoolInternalEnergy, ShockPoolVelocity,

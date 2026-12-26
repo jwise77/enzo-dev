@@ -1,8 +1,5 @@
-/* 
- * MakeFieldConservative
- *
- * Returns True if field should be multiplied by Density for various operations
- * that typically expect conservative fields.  This includes interpolation and flux correction.
+/*
+ * MakeFieldConservative.C - Query whether a baryon field requires density weighting.
  *
  * David Collins. 2011-05-25
  */
@@ -16,6 +13,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Return TRUE if field is a primitive/specific quantity (velocities, species fractions, or
+// specific energy) that must be multiplied by gas Density before conservative AMR
+// interpolation, projection, or flux correction. Excludes already-conserved densities,
+// radiation, non-interpolated/MHD/potential/acceleration fields, Zeus velocities, and
+// TotalEnergy when HydroMethod == MHD_Li && MHDCTUseSpecificEnergy == FALSE. Host-only query.
 int MakeFieldConservative(field_type field) {
   int MultiplyField = TRUE, counter = 0;
   //types_to_skip lists types not to be multiplied.

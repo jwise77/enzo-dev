@@ -23,6 +23,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Allocates `CellLeftEdge` and `CellWidth` along each active axis (including ghost zones)
+// in code coordinates, assuming uniform spacing derived from `GridLeftEdge`,
+// `GridRightEdge`, and the active index span.
 void grid::PrepareGridDerivedQuantities() {
   /*  Baryons only: set up field quantities and allocate fields
       (we assume here the grid is uniform in each dimension) */

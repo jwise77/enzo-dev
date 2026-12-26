@@ -62,8 +62,11 @@ struct ComovingGridDesc {
   int de, hi, hii, hei, heii, heiii, h2i, h2ii;
 };
 
+// OpenMP target-offloadable host/device kernels for per-cell comoving expansion updates.
 ENZO_BEGIN_DECLARE_TARGET
 
+// Evaluates time-centered SoA field c_new * q(t^{n+1}) + c_old * q(t^n) in code units
+// at cell idx across field strides fs/ofs; returns c_new * v_new when d_ob is null.
 inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
                                     std::size_t ofs, std::size_t idx, int field, Real c_new,
                                     Real c_old) noexcept {
@@ -73,6 +76,10 @@ inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size
                               : Real(0.0));
 }
 
+// Applies semi-implicit comoving Hubble expansion updates (matching expand_terms METHOD3) to
+// cell idx in code units using coef = dt * adot / a and Pade factors efac, vfac, crfac.
+// Adds non-adiabatic (gamma != 5/3) or Zeus_Hydro pressure work when need_p is true and
+// floors updated total energy at 0.5 * e_cur. Pure scalar kernel (maxLOCAL = 0 friendly).
 inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr, Real *u_arr,
                                             Real *v_arr, Real *w_arr, std::size_t idx, Real d_now,
                                             Real d_old, Real p_mid, Real coef, Real efac, Real vfac,
@@ -107,9 +114,13 @@ inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_
   }
 }
 
+// Evaluates midpoint EOS pressure p_mid (when need_p holds) from current and old SoA baryon
+// slabs in ComovingGridDesc gd and applies the comoving expansion update to cell idx.
+// Mutates d_b in place in code units and reads d_ob read-only; safe for GPU offload.
 inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
                                           const enzo::eos::EOSParams &ep, Real gterm, bool need_p,
                                           int idual_l, int imethod_l, int icr_l) noexcept {
+  // Resolve SoA field base pointers for density, energies, velocities, and optional GE/CR.
   Real *d_b = gd.d_b;
   const Real *d_ob = gd.d_ob;
   const std::size_t fs = gd.fs;
@@ -128,6 +139,7 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
       (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : d_now;
   Real p_mid = Real(0.0);
   if (need_p) {
+    // Form time-centered primitives (0.5/0.5 weights if old slab exists, else 1.0/0.0).
     const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
     const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
     const Real rho_m = c_new * d_now + c_old * d_old;
@@ -149,6 +161,7 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
     Real nh2 = Real(0.0);
     if (ep.multi_species > 1 && gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 &&
         gd.heii >= 0 && gd.heiii >= 0 && gd.h2i >= 0 && gd.h2ii >= 0) {
+      // Accumulate baryon-plus-electron (0.25 He) and H2 (0.5) densities for variable gamma.
       const Real hei = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hei, c_new, c_old);
       const Real heii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heii, c_new, c_old);
       const Real heiii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heiii, c_new, c_old);
@@ -160,6 +173,7 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
       nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
       nh2 = Real(0.5) * (h2i + h2ii);
     }
+    // Gather midpoint B-field components and compute EOS pressure in code units.
     const bool use_mhd_e =
         (ep.use_mhd != 0 || ep.hydro_method == static_cast<int>(MHD_RK) || ep.use_mhd_ct != 0);
     const Real bx_m = (use_mhd_e && gd.b1 >= 0)
@@ -186,13 +200,29 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
                                   idual_l, imethod_l, icr_l);
 }
 
+// End OpenMP target-offloadable comoving expansion kernels.
 ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
+// Advances baryon fields on this grid for cosmological Hubble expansion during EvolveLevel.
+//
+// Evaluates coef = dtFixed * (adot / a) at the midpoint 0.5 * (Time + OldTime) and applies
+// semi-implicit METHOD3 Pade scaling in code units: (1 - 0.5*coef)/(1 + 0.5*coef) for
+// velocities, (1 - coef)/(1 + coef) for specific internal/total energy (plus pressure work
+// -coef * (3 - 2/(gamma - 1)) * p_mid / d_now when gamma != 5/3, or -coef * 6 * p_mid /
+// (d_now + d_old) for Zeus_Hydro without CR), and (2 - coef)/(2 + coef) for CR energy.
+//
+// Algorithm Steps:
+//   Step 1: Build midpoint PhysicsContext at 0.5 * (Time + OldTime) for adot/a and indices.
+//   Step 2: On active GPU targets with EOSType == 0, stage SoA slabs on device and dispatch
+//           apply_comoving_expansion_cell via parallel_for_1d.
+//   Step 3: Otherwise stage slabs on host, compute midpoint pressure via ComputePressure,
+//           and run Fortran expand_terms (USE_FORTRAN) or C++ apply_comoving_expansion_update.
+//
+// Residency & Invariants: Mutates BaryonField (kBaryons) in place on device or host with
+// OldBaryonField read-only (staged RW on host fallback); floors total energy at 0.5 * e_cur.
 int grid::ComovingExpansionTerms() {
-  /* Return if this doesn't concern us. */
-
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -200,8 +230,7 @@ int grid::ComovingExpansionTerms() {
   this->DebugCheck("ComovingExpansionTerms");
 
   if (NumberOfBaryonFields > 0) {
-    /* Compute adot/a at time = t-1/2dt (time-centered). */
-
+    // Step 1: Build midpoint physics context at 0.5 * (Time + OldTime) for adot/a.
     enzo::ctx::PhysicsContextOptions opts;
     opts.include_hydro = true;
     opts.include_mhd = true;
@@ -223,6 +252,7 @@ int grid::ComovingExpansionTerms() {
     const int TENum = ctx.hydro.TE;
     const int CRNum = ctx.hydro.CR;
 
+    // Step 2: GPU offload path (EOSType == 0): stage SoA slabs and launch 1D device kernel.
     if (enzo::target::gpu_active() && EOSType == 0) {
       const bool has_old = (OldBaryonField[0] != NULL && OldBaryonSlab_ != NULL);
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -230,6 +260,7 @@ int grid::ComovingExpansionTerms() {
         this->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
       }
 
+      // Resolve MultiSpecies > 1 field indices and TempUnits for variable-gamma H2 EOS.
       int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
       int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
       Real TempUnits = 1;
@@ -249,6 +280,7 @@ int grid::ComovingExpansionTerms() {
           enzo::eos::make_cell_eos_params(GridRank, TempUnits, Real(0.0), -1, Time);
       const bool use_mhd_cells = enzo::eos::is_mhd_active();
 
+      // Populate device SoA slab descriptor and precomputed METHOD3 Pade expansion factors.
       ComovingGridDesc gd{};
       gd.d_b = this->GetDeviceBaryonSlab();
       gd.d_ob = has_old ? this->GetDeviceOldBaryonSlab() : nullptr;
@@ -278,6 +310,7 @@ int grid::ComovingExpansionTerms() {
       gd.h2i = H2INum;
       gd.h2ii = H2IINum;
 
+      // Compute non-5/3 gamma pressure-work prefactor gterm and dispatch 1D GPU kernel.
       const Real gm1 = Gamma - Real(1.0);
       const bool gamma_gt_one = enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon;
       const Real gterm =
@@ -300,13 +333,12 @@ int grid::ComovingExpansionTerms() {
       return SUCCESS;
     }
 
+    // Step 3: Host fallback: stage baryons on host and compute midpoint pressure.
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
                         enzo::target::AccessMode::kReadWrite);
 
     enzo::ScratchScope scratch;
     Real *Pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
-
-    /* If we can, compute the pressure at the mid-point. */
 
     FLOAT PressureTime = Time;
     if (OldBaryonField[0] != NULL)
@@ -314,11 +346,9 @@ int grid::ComovingExpansionTerms() {
 
 #ifdef USE_FORTRAN
 
-    /* Compute the time-centered pressure for this grid. */
-
+    // Compute time-centered pressure and apply Fortran expand_terms METHOD3 update.
     this->ComputePressure(PressureTime, Pressure);
 
-    /* Call fortran routine to do the real work. */
     FORTRAN_NAME(expand_terms)(
         &GridRank, &size, &DualEnergyFormalism, &Coefficient, (int *)&HydroMethod, &Gamma, Pressure,
         BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num],
@@ -328,8 +358,7 @@ int grid::ComovingExpansionTerms() {
 
 #else /* USE_FORTRAN */
 
-    /* Compute the time-centered pressure for this grid. */
-
+    // Compute time-centered pressure and apply C++ comoving update in ScratchScope.
     this->ComputePressure(PressureTime, Pressure);
 
     const Real coef = Coefficient;
@@ -370,9 +399,27 @@ int grid::ComovingExpansionTerms() {
   return SUCCESS;
 }
 
+// Level-wide batched GPU driver for comoving expansion terms called from EnzoLevelPipeline.
+//
+// Evaluates per-grid midpoint coef = dtFixed * (dadt / a) at 0.5 * (Time + OldTime) and
+// applies the same semi-implicit METHOD3 Pade scaling and gamma != 5/3 / Zeus_Hydro
+// pressure work as grid::ComovingExpansionTerms across all local grids in one GPU launch.
+//
+// Algorithm Steps:
+//   Step 1: Verify GPU offload eligibility (ComovingCoordinates, gpu_active, EOSType == 0)
+//           and reset thread-local descriptor and 256-cell tile-offset buffers.
+//   Step 2: Memoize field layouts via FieldLayoutMemo, cache (a, dadt) per midpoint time,
+//           stage device slabs, and build ComovingGridDesc descriptors plus tile offsets.
+//   Step 3: Upload descriptors and tile offsets in a single StagingPack and run the batched
+//           256-cell kernel for_each_tile_offsets_batch<256>.
+//
+// Residency & Invariants: Returns false when OpenMP GPU offload is unavailable or
+// EOSType != 0 so caller falls back to per-grid ComovingExpansionTerms; requires device
+// kBaryons RW and kOldBaryons RO for all participating local grids.
 bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] int NumberOfGrids) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // Step 1: Guard comoving GPU batch eligibility and reset thread-local descriptor vectors.
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
     return false;
   }
@@ -392,6 +439,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   FLOAT last_dadt = FLOAT(0.0);
   int max_rank = 1;
 
+  // Cache per-field-layout indices across grids to avoid repeated FindField lookups.
   struct ComovingFieldMeta {
     int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1;
     int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1, CRNum = -1;
@@ -400,6 +448,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   };
   enzo::ctx::FieldLayoutMemo<ComovingFieldMeta, MAX_NUMBER_OF_BARYON_FIELDS> field_memo;
 
+  // Step 2: Gather local grid descriptors, cache (a, dadt), and append 256-cell tiles.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL) {
       continue;
@@ -436,6 +485,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       max_rank = g->GridRank;
     }
 
+    // Refresh memoized hydro, MHD, CR, and MultiSpecies field indices if layout changed.
     if (!field_memo.matches(g->NumberOfBaryonFields, g->FieldType)) {
       ComovingFieldMeta fm{};
       if (g->IdentifyPhysicalQuantities(fm.DensNum, fm.GENum, fm.Vel1Num, fm.Vel2Num, fm.Vel3Num,
@@ -460,6 +510,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
               HeIINum = fm.HeIINum, HeIIINum = fm.HeIIINum, H2INum = fm.H2INum,
               H2IINum = fm.H2IINum;
 
+    // Ensure device SoA slab residency and populate ComovingGridDesc Pade factors.
     const bool has_old = (g->OldBaryonField[0] != NULL && g->OldBaryonSlab_ != NULL);
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     if (has_old) {
@@ -477,6 +528,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     gd.efac = (Real(1.0) - coef) / (Real(1.0) + coef);
     gd.vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
     gd.crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
+    // Bind active hydro, CR, optional MHD, and MultiSpecies field indices into descriptor.
     gd.rank = g->GridRank;
     gd.dens = DensNum;
     gd.te = TENum;
@@ -500,6 +552,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(sz), 256);
   }
 
+  // Step 3: Upload StagingPack descriptors/tile offsets and execute batched GPU kernel.
   const std::size_t ng = h_descs.size();
   const std::int32_t total_tiles = h_toffs.back();
   if (ng == 0 || total_tiles <= 0) {
@@ -519,6 +572,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   const int imethod_l = static_cast<int>(HydroMethod);
   const int icr_l = CRModel;
 
+  // Stage host descriptors and 256-cell tile offsets onto device for batched dispatch.
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<ComovingGridDesc>(h_descs);
   const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);

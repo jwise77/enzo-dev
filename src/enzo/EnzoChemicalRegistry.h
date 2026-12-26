@@ -65,6 +65,7 @@ struct ChemicalRegistryConfig {
   std::vector<double> galaxy_disk_fractions;
   std::vector<double> galaxy_halo_fractions;
 
+  // Resets all tracked element/fraction lists and nucleosynthesis flags to startup defaults.
   void clear() {
     atomic_numbers.clear();
     reset_atomic_numbers.clear();
@@ -123,6 +124,7 @@ inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int mu
     fn(ft);
   };
 
+  // Emit primary element fields (Z>=3 on grids, Z>=1 on stars) plus Pop III H/C/Fe/yields.
   const bool nsm_on = IsPopIIINSMRegistryActive();
   const bool elements_active =
       for_particles || (cfg.follow_stellar_yields != 0) || (multi_metals_flag >= 2) || nsm_on;
@@ -147,6 +149,7 @@ inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int mu
     }
   }
 
+  // Emit nucleosynthetic source-channel metal density tracers enabled by configuration.
   if (cfg.track_agb_metal_density != 0) {
     emit_unique(MetalAGBDensity);
   }

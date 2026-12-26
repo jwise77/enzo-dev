@@ -24,6 +24,12 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Initializes the 2D or 3D Noh implosion test with uniform density d0, pressure p0, and radial
+ * velocity u0 (code units) directed relative to the grid origin or box center (when
+ * NohProblemFullBox == 1). Registers field schema on all ranks and allocates/fills grid arrays
+ * (adding 0.5 * u0^2 to total energy for non-Zeus solvers) only on the owning MPI rank.
+ */
 int grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
   /* declarations */
 

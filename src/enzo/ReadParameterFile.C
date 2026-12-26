@@ -118,6 +118,8 @@ struct ParamParseCtx {
   std::int64_t legacy_discard_i64 = 0;
   char legacy_discard_str[MAX_LINE_LENGTH] = {};
 
+  // Allocate the active line-value scratch buffer and fixed-capacity type-name table;
+  // caller retains ownership of in_fptr, in_meta, and in_dt.
   ParamParseCtx(FILE *in_fptr, TopGridData &in_meta, Real *in_dt)
       : fptr(in_fptr),
         MetaData(in_meta),
@@ -127,6 +129,8 @@ struct ParamParseCtx {
     dummy[0] = 0;
   }
 
+  // Free only the current unrotated dummy buffer (rotated slots belong to globals)
+  // and the first active_particles pending type-name entries before the array itself.
   ~ParamParseCtx() {
     delete[] dummy;
     if (active_particle_types != nullptr) {
@@ -292,6 +296,7 @@ int ParseMetaDataAndOutputLine(const char *line, ParamParseCtx &ctx) {
   if (enzo::read_param_str(line, "RedshiftDumpName", dummy, MAX_LINE_LENGTH) == 1)
     MetaData.RedshiftDumpName = dummy;
 
+  // Dump output directories (legacy history/tracer dirs recorded as deprecated) and cube dumps.
   if (enzo::read_param_str(line, "RestartDumpDir", dummy, MAX_LINE_LENGTH) == 1)
     MetaData.RestartDumpDir = dummy;
   if (enzo::read_param_str(line, "DataDumpDir", dummy, MAX_LINE_LENGTH) == 1)
@@ -580,6 +585,7 @@ int ParseAMRAndBoundaryLine(const char *line, ParamParseCtx &ctx) {
                           MetallicityRefinementMinMetallicity);
   ret += enzo::read_param(line, "MetallicityRefinementMinDensity", MetallicityRefinementMinDensity);
 
+  // Domain bounds, comoving/frame velocity, and static/must-refine box extents.
   ret += enzo::read_param_array(line, "DomainLeftEdge", DomainLeftEdge, 3);
   ret += enzo::read_param_array(line, "DomainRightEdge", DomainRightEdge, 3);
   ret += enzo::read_param_array(line, "GridVelocity", GridVelocity, 3);
@@ -874,6 +880,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
 
+  // Cosmic-ray transport/feedback (two-fluid model) and shock-finding switches.
   ret += enzo::read_param(line, "CRModel", CRModel);
   ret += enzo::read_param(line, "CRDiffusion", CRDiffusion);
   ret += enzo::read_param(line, "CRHeating", CRHeating);
@@ -929,6 +936,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "PhotoelectricHeating", PhotoelectricHeating);
   ret += enzo::read_param(line, "PhotoelectricHeatingRate", PhotoelectricHeatingRate);
 
+  // Metal/chemistry registry extensions, Spitzer thermal conduction, and c-limit timestep.
   ret += enzo::read_param(line, "MultiMetals", MultiMetals);
   ret += enzo::chem::ReadChemicalRegistryParam(line);
   ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
@@ -1044,6 +1052,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
 
+  // EOS configuration, legacy constant-acceleration deprecation, mean molecular weight, div-B.
   ret += enzo::read_param(line, "EOSType", EOSType);
   if (enzo::read_param(line, "EOSSoundSpeed", legacy_eos_cs) == 1) {
     ctx.legacy_eos_cs_seen = true;
@@ -1087,6 +1096,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kEquationOfState);
     ret++;
   }
+  // MHD field/EMF labels (rejecting retired cell-centered MHDcLabel), B reset, and gas drag.
   if (enzo::read_param_indexed_str(line, "MHDLabel", dim, dummy, MAX_LINE_LENGTH) == 1 &&
       dim >= 0 && dim < 3)
     MHDLabel[dim] = dummy;
@@ -1176,6 +1186,7 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "StarParticleTrueDeletion", StarParticleTrueDeletion);
   ret += enzo::read_param(line, "StarOverlapMode", StarOverlapMode);
 
+  // Scheduled TimeAction triggers, radiation-hydrodynamics/FLD file, and emissivity flags.
   if (enzo::read_param_indexed_scalar(line, "TimeActionType", dim, int_dummy) == 1) {
     if (dim < 0 || dim >= MAX_TIME_ACTIONS) {
       ENZO_VFAIL("Time action {} > maximum allowed.\n", dim)
@@ -1234,6 +1245,7 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     }
   }
 
+  // Point-source and analytic disk/bulge/halo (NFW or B95) external gravity potentials.
   ret += enzo::read_param(line, "PointSourceGravity", PointSourceGravity);
   ret += enzo::read_param_array(line, "PointSourceGravityPosition", PointSourceGravityPosition, 3);
   ret += enzo::read_param(line, "PointSourceGravityConstant", PointSourceGravityConstant);
@@ -1349,6 +1361,7 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param_array(line, "StarClusterRegionLeftEdge", StarClusterRegionLeftEdge, 3);
   ret += enzo::read_param_array(line, "StarClusterRegionRightEdge", StarClusterRegionRightEdge, 3);
 
+  // Pop III IMF, remnant black hole, formation thresholds, and SN/hypernova feedback flags.
   ret += enzo::read_param(line, "PopIIIStarMass", PopIIIStarMass);
   ret += enzo::read_param(line, "PopIIIInitialMassFunction", PopIIIInitialMassFunction);
   ret += enzo::read_param(line, "PopIIIInitialMassFunctionSeed", PopIIIInitialMassFunctionSeed);
@@ -1515,6 +1528,7 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "ClusterSMBHDiskRadius", ClusterSMBHDiskRadius);
   ret += enzo::read_param(line, "ClusterSMBHBCG", ClusterSMBHBCG);
   ret += enzo::read_param(line, "ClusterSMBHMass", ClusterSMBHMass);
+  // Elliptical galaxy old-star/SN Ia heating and spherical stellar-wind boundary parameters.
   ret += enzo::read_param(line, "EllipticalGalaxyRe", EllipticalGalaxyRe);
   ret += enzo::read_param(line, "OldStarFeedbackAlpha", OldStarFeedbackAlpha);
   ret += enzo::read_param(line, "SNIaFeedbackEnergy", SNIaFeedbackEnergy);
@@ -2328,7 +2342,7 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
     MetaData.dtRestartDump = FLOAT_UNDEFINED;
   }
 
-  /* If refining by must-refine particles, particle mass refinement must be on. */
+  /* Reject removed CellFlaggingMethod 5 (baryon overdensity; use method 2). */
   int method;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
     if (CellFlaggingMethod[method] == 5) {
@@ -2337,6 +2351,7 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
           "use CellFlaggingMethod = 2.");
     }
   }
+  /* Require method 8 when must-refine particles are active, and auto-enable method 4. */
   bool has_mrp_flagging = false;
   bool TurnOnParticleMassRefinement = false;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
@@ -2400,6 +2415,7 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
       ENZO_VFAIL("NumberOfMonteCarloTracerParticleAttributes ({}) exceeds maximum ({}).\n",
                  MCTracerParams.NumAttributes, enzo::mctp::kMaxMCTracerAttrs);
     }
+    // Default undefined MCTP creation bounds to the full domain and check ordering.
     for (int dim = 0; dim < MetaData.TopGridRank; ++dim) {
       if (MCTracerParams.CreationLeftEdge[dim] == FLOAT_UNDEFINED) {
         MCTracerParams.CreationLeftEdge[dim] = DomainLeftEdge[dim];

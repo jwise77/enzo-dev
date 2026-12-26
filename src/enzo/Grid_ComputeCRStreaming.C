@@ -29,6 +29,11 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
+// Evolves the cosmic-ray energy density field (CR) over dtFixed via explicit cosmic-ray
+// streaming along magnetic field lines at the Alfven speed v_A = B / sqrt(rho) using
+// tanh-regularized face fluxes F_c = CRgamma * E_CR * |v_A| * tanh(stab * grad E_CR / E_CR)
+// scaled by CRStreamVelocityFactor, flooring negative/NaN cells to CRdensFloor. Requires
+// host kBaryons RW residency, MHD fields B1..B3, and one ghost layer via ScratchScope.
 int grid::ComputeCRStreaming() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

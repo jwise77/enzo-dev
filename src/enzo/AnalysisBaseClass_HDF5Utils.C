@@ -18,6 +18,8 @@
 
 void my_exit(int exit_status);
 
+// Create a new HDF5 file `name` (truncating only if absent; skips existing files)
+// and close it immediately, exiting via `my_exit` on HDF5 error.
 void AnalysisBaseClass::HDF5CreateFile(char *name) {
   hid_t file_id;
   herr_t h5_status;
@@ -45,6 +47,7 @@ void AnalysisBaseClass::HDF5CreateFile(char *name) {
   }
 }
 
+// Open an existing HDF5 file `name` in read-write mode, exiting on failure.
 hid_t AnalysisBaseClass::HDF5OpenFile(char *name) {
   hid_t file_id;
   herr_t h5_error = -1;
@@ -59,6 +62,7 @@ hid_t AnalysisBaseClass::HDF5OpenFile(char *name) {
   return file_id;
 }
 
+// Close an open HDF5 file handle `file_id`, exiting on failure.
 void AnalysisBaseClass::HDF5CloseFile(hid_t file_id) {
   herr_t h5_status;
   herr_t h5_error = -1;
@@ -71,6 +75,7 @@ void AnalysisBaseClass::HDF5CloseFile(hid_t file_id) {
   }
 }
 
+// Create a named HDF5 group `name` under parent `loc_id`, exiting on failure.
 hid_t AnalysisBaseClass::HDF5CreateGroup(hid_t loc_id, char *name) {
   hid_t group_id;
   herr_t h5_error = -1;
@@ -86,6 +91,7 @@ hid_t AnalysisBaseClass::HDF5CreateGroup(hid_t loc_id, char *name) {
   return group_id;
 }
 
+// Open an existing HDF5 group `name` under parent `loc_id`, exiting on failure.
 hid_t AnalysisBaseClass::HDF5OpenGroup(hid_t loc_id, char *name) {
   hid_t group_id;
   herr_t h5_error = -1;
@@ -99,6 +105,7 @@ hid_t AnalysisBaseClass::HDF5OpenGroup(hid_t loc_id, char *name) {
   return group_id;
 }
 
+// Close an open HDF5 group handle `group_id`, exiting on failure.
 void AnalysisBaseClass::HDF5CloseGroup(hid_t group_id) {
   herr_t h5_status;
   herr_t h5_error = -1;
@@ -111,6 +118,8 @@ void AnalysisBaseClass::HDF5CloseGroup(hid_t group_id) {
   }
 }
 
+// Read a `Real` dataset `dset_name` from `group_id` into caller-allocated `data`,
+// exiting on any HDF5 open, read, or close failure.
 void AnalysisBaseClass::HDF5ReadDataset(hid_t group_id, char *dset_name, Real *data) {
   herr_t h5_status;
   herr_t h5_error = -1;
@@ -139,6 +148,9 @@ void AnalysisBaseClass::HDF5ReadDataset(hid_t group_id, char *dset_name, Real *d
   }
 }
 
+// Create and write a `Real` dataset `dset_name` of shape `dims[0..rank-1]`
+// under `group_id`, downcasting to 32-bit `float` for compact analysis output
+// and attaching an optional `"Units"` attribute when `units != NULL`.
 void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int rank, hsize_t dims[],
                                         Real *data, char *units) {
   herr_t h5_status;
@@ -201,6 +213,9 @@ void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int ran
   delete[] buffer;
 }
 
+// Create and write an `int` dataset `dset_name` of shape `dims[0..rank-1]`
+// under `group_id`, storing fixed 32-bit `std::int32_t` values and attaching
+// an optional `"Units"` string attribute when `units != NULL`.
 void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int rank, hsize_t dims[],
                                         int *data, char *units) {
   herr_t h5_status;
@@ -263,6 +278,8 @@ void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int ran
   delete[] buffer;
 }
 
+// Write a fixed-width (80-byte) C-string scalar attribute `Alabel` onto HDF5
+// object `dset_id`, substituting `"none"` when `String` is empty.
 void AnalysisBaseClass::HDF5WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String) {
   hid_t attr_id;
   hid_t attr_dsp_id;
@@ -272,6 +289,7 @@ void AnalysisBaseClass::HDF5WriteStringAttr(hid_t dset_id, const char *Alabel, c
 
   const char *NoString = "none";
 
+  // Allocate scalar dataspace and fixed 80-char C-string HDF5 type for attribute.
   attr_dsp_id = H5Screate(H5S_SCALAR);
 
   if (attr_dsp_id == h5_error) {
@@ -290,6 +308,7 @@ void AnalysisBaseClass::HDF5WriteStringAttr(hid_t dset_id, const char *Alabel, c
     my_exit(EXIT_FAILURE);
   }
 
+  // Write non-empty string or fallback `"none"` placeholder, then close handles.
   if (strlen(String) > 0) {
     h5_status = H5Awrite(attr_id, attr_type_id, (void *)String);
     if (h5_status == h5_error) {

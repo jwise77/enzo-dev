@@ -31,6 +31,24 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the 3D rotating cylinder test problem across the root grid and optional
+// static nested subgrids.
+//
+// Reads geometry, dimensionless spin (RotatingCylinderLambda), density contrast
+// (RotatingCylinderOverdensity), radius/center (code length units), background
+// density/energy (code units), and metallicity options; fills the root grid and static
+// subgrids [RotatingCylinderSubgridLeft, RotatingCylinderSubgridRight] with uniform gas;
+// initializes the rotating cylinder on the finest level and projects coarsening upward via
+// ProjectSolutionToParentGrid; and registers uniform hydro field labels.
+//
+// Algorithm:
+//   Step 1: Verify 3D rank and parse RotatingCylinder* / TestProblem* parameters.
+//   Step 2: Initialize the root grid to uniform ambient density and total energy.
+//   Step 3: Construct nested static subgrids and populate the rotating cylinder on finest.
+//   Step 4: Project the solution upward through all refinement levels to TopGrid.
+//   Step 5: Register uniform hydro field labels and write parameters on ROOT_PROCESSOR.
+//
+// Collective across all MPI ranks; parameter warnings and Outfptr output occur on rank 0.
 int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData) {
   if (debug) {
@@ -49,7 +67,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   char line[MAX_LINE_LENGTH];
   int i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  /* make sure it is 3D */
+  // Step 1: Verify 3D rank and set default center, ambient state, and subgrid bounds.
 
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("Cannot do RotatingCylinder in {} dimension(s)\n", MetaData.TopGridRank)
@@ -74,12 +92,10 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   RotatingCylinderSubgridRight[0] = RotatingCylinderSubgridRight[1] =
       RotatingCylinderSubgridRight[2] = 0.0;  // end of subgrid(s)
 
-  /* read input from file */
+  // Parse RotatingCylinder* and TestProblem* metallicity parameters from fptr.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-
-    /* read parameters specifically for radiating shock problem*/
 
     ret += enzo::read_param(line, "RotatingCylinderOverdensity", RotatingCylinderOverdensity);
     ret +=
@@ -109,14 +125,14 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   }  // end input from parameter file
 
+  // Step 2: Initialize TopGrid to uniform background gas before subgrid refinement.
   if (TopGrid.GridData->InitializeUniformGrid(RotatingCylinderDensity, RotatingCylinderTotalEnergy,
                                               RotatingCylinderTotalEnergy, RotatingCylinderVelocity,
                                               RotatingCylinderBField) == FAIL) {
     ENZO_FAIL("Error in InitializeUniformGrid.");
   }
 
-  /* Create as many subgrids as there are refinement levels
-     needed to resolve the initial explosion region upon the start-up. */
+  // Step 3: Allocate nested static subgrids and initialize cylinder on the finest level.
 
   HierarchyEntry **Subgrid;
   if (MaximumRefinementLevel > 0)
@@ -175,7 +191,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
         ENZO_FAIL("Error in InitializeUniformGrid (subgrid).");
       }
 
-      /* set up the initial explosion area on the finest resolution subgrid */
+      // Initialize the rotating cylinder profile on the finest static subgrid.
 
       if (lev == MaximumRefinementLevel - 1)
         if (Subgrid[lev]->GridData->RotatingCylinderInitializeGrid(
@@ -189,7 +205,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     }
   }
 
-  /* set up subgrids from level 1 to max refinement level -1 */
+  // Step 4: Project the initialized solution upward from finest subgrid to TopGrid.
 
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
     if (Subgrid[lev]->GridData->ProjectSolutionToParentGrid(*(Subgrid[lev - 1]->GridData)) ==
@@ -209,7 +225,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     ENZO_FAIL("Error in RotatingCylinderInitializeGrid.");
   }
 
-  /* set up field names and units */
+  // Step 5: Register uniform hydro field labels and write parameters on ROOT_PROCESSOR.
 
   enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 

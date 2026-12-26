@@ -58,6 +58,39 @@ static Real CosmologySimulationOmegaBaryonNow = 0.0463;
 static Real CollapseTestInitialMetallicity = 1e-6;
 static Real SphereColour = 1e-6;
 
+// Purpose & pipeline role:
+//   Initialize baryon fields and optional dark-matter particles on one grid for the
+//   multi-sphere CollapseTest problem. Applies the sphere-collapse field schema, computes
+//   cosmological or physical units, integrates sphere 0's NFW hydrostatic profile to
+//   NFWProfile.out, runs a 1-pass (hydro) or 2-pass (particle count then init) setup loop,
+//   optionally generates a shared turbulent velocity field, and fills all grid cells
+//   (including ghosts) plus active-zone dark-matter particles.
+//
+// Physics, sphere types & units:
+//   In comoving mode CriticalDensity = 2.78e11 * h^2 Msun/Mpc^3 and BoxLength is scaled by
+//   ExpansionFactor/h in Mpc; otherwise h = 0.74 sets CriticalDensity while forcing
+//   HubbleConstantNow = OmegaMatterNow = 1. SphereType branches: 1 uniform, 2 r^-2, 3 NFW
+//   (table lookup for T and sigma), 4 Gaussian (ERF mass), 5 cored r^-2, 6 Bonnor-Ebert
+//   polynomial BE(r), 7 Keplerian disk, 8 collapsing top-hat with Bertschinger (1985)
+//   infall from ComputeRadialVelocity, 9 circumbinary BH disk (Lippai et al. 2008),
+//   10 van der Kruit & Searle (1982) exp(-r/R) sech^2(z/H) disk, 11 r^-2 stellar wind, and
+//   12 Burkert-Bodenheimer (1993) m=2 perturbed uniform sphere. For types 7 and 9,
+//   PointSourceGravityConstant is converted in place to code units (G M / (L V^2)).
+//
+// Algorithm steps:
+//   Step 1: Apply the sphere-collapse field schema and exit early on non-owning MPI ranks.
+//   Step 2: Resolve physical/cosmological units and write sphere 0's NFW profile table.
+//   Step 3: Execute 1-pass or 2-pass setup, allocating grids on pass 0 and precomputing
+//     sphere masses, rotation periods, and sound speeds.
+//   Step 4: Optionally generate a power-spectrum turbulent velocity field in ScratchScope.
+//   Step 5: Evaluate sphere profiles, smooth-surface tapering, MultiSpecies/metals/colour,
+//     velocities, energies, and optional density-proportional dark-matter particles.
+//
+// MPI / OpenMP / memory invariants:
+//   Non-owning ranks return after setting a placeholder NumberOfParticles without
+//   allocating BaryonField or opening NFWProfile.out. Every owning rank writes
+//   NFWProfile.out. TurbulenceVelocity is backed by enzo::ScratchScope and freed on return.
+//   Uses rand() and file-scope CollapseTestParticleCount, so execution is serial only.
 int grid::CollapseTestInitializeGrid(
     int NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
@@ -91,7 +124,7 @@ int grid::CollapseTestInitializeGrid(
     ActiveDim[dim] = this->GetActiveDimension(dim);
   }
 
-  /* create fields */
+  // Step 1: Apply the sphere-collapse field schema and exit early on non-owning ranks.
 
   const enzo::init::FieldSchema schema = enzo::init::BuildSphereCollapseFieldSchema(
       GridRank, SphereUseMetals != 0, SphereUseColour != 0, "SN_Colour");
@@ -121,7 +154,7 @@ int grid::CollapseTestInitializeGrid(
     return SUCCESS;
   }
 
-  /* Set various units. */
+  // Step 2: Resolve physical/comoving units and tabulate sphere 0's NFW profile.
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
       CriticalDensity = 1, BoxLength = 1, mu = Mu;
@@ -183,8 +216,7 @@ int grid::CollapseTestInitializeGrid(
   enzo::print(fptr, "#m200 = {:g}\n", m200);
   fclose(fptr);
 
-  /* Loop over the set-up twice, once to count the particles, the second
-     time to initialize them. */
+  // Step 3: Run 1-pass (hydro) or 2-pass (count then allocate/fill DM particles) setup.
 
   int SetupLoopCount, npart = 0;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
@@ -414,7 +446,7 @@ int grid::CollapseTestInitializeGrid(
 
     }  // ENDFOR sphere
 
-    /* Initialize power-spectrum turbulent velocity field once if requested */
+    // Step 4: Generate optional power-spectrum turbulence once in ScratchScope.
     bool SphereTurbulenceExists = false;
     for (sphere = 0; sphere < NumberOfSpheres; sphere++)
       SphereTurbulenceExists |= (SphereTurbulence[sphere] > Real(0.0));
@@ -432,6 +464,7 @@ int grid::CollapseTestInitializeGrid(
                            k2, dk, CellLeftEdge, CellWidth, kTurbulenceSeed, true);
     }
 
+    // Step 5: Evaluate sphere profiles, chemistry, energetics, and optional DM particles.
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)
         for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -1001,12 +1034,12 @@ int grid::CollapseTestInitializeGrid(
   return SUCCESS;
 }
 
-/* Routine to return a Gaussian random deviate with zero mean and unite
-   variance (adapted from Numerical Recipes). */
-
+// Cached second deviate for Box-Muller pairing (serial; not thread-safe).
 static int gasdev_iset = 0;
 static Real gasdev_gset;
 
+// Return a Gaussian random deviate with zero mean and unit variance using the polar
+// Box-Muller method (adapted from Numerical Recipes). Reads rand() and static cache state.
 Real gasdev() {
   Real v1 = 0.0, v2 = 0.0, r = 0, fac, gasdev_ret;
   if (gasdev_iset == 0) {
@@ -1053,6 +1086,9 @@ double Ang(double a1, double a2, double R, double r) {
 
 /************************************************************************/
 
+// Draw one 1D velocity component (code units) from a thermal Maxwellian with sound speed
+// c_tilda (code units), velocity scale vel_unit (cm/s), mean molecular weight mu, and
+// adiabatic index gamma, using rand() and Box-Muller transform.
 double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma) {
   // Set constants
 
@@ -1076,6 +1112,12 @@ double ERF(double x) {
                              enzo::pow(x, 7) / 42.0 + enzo::pow(x, 9) / 216.0);
 }
 
+// Compute Bertschinger (1985) self-similar radial infall velocity and exterior overdensity
+// profiles over development angle Theta in [0.5*pi, 1.9*pi]. Inputs: density (sphere mean
+// overdensity), mass (g), r_init (code length), VelocityUnits (cm/s), LengthUnits (cm).
+// Outputs: radius_vr[0..Npts-1] (code length in [0, 1)), Vr[0..Npts-1] (peculiar velocity
+// in code units, Hubble flow removed), exterior_rho[0..Npts-1] (dimensionless overdensity).
+// Note: dm_rotvel_corr is passed by value, so its update is not returned to the caller.
 int ComputeRadialVelocity(Real density, double mass, Real r_init, double VelocityUnits,
                           double LengthUnits, Real dm_rotvel_corr, double radius_vr[], double Vr[],
                           double exterior_rho[], int Npts) {

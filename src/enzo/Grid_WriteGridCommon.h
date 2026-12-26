@@ -24,6 +24,9 @@
 
 namespace enzo::io {
 
+// Computes linear time-interpolation weights coef1 (for OldTime) and coef2 = 1 - coef1 (for
+// Time) at target output epoch WriteTime, clamping coef1 >= 0 and failing via ENZO_FAIL if
+// Time <= OldTime when Time != WriteTime. All times are in code units.
 inline void ComputeTimeInterpolationCoeffs(FLOAT Time, FLOAT OldTime, FLOAT WriteTime, Real &coef1,
                                            Real &coef2) {
   coef1 = Real(0.0);
@@ -45,6 +48,9 @@ class ScopedTimeInterpolatedFields {
   ScopedTimeInterpolatedFields(const ScopedTimeInterpolatedFields &) = delete;
   ScopedTimeInterpolatedFields &operator=(const ScopedTimeInterpolatedFields &) = delete;
 
+  // Saves baryon_fields[0..nfields-1] (each of length size) into ScratchScope storage and
+  // overwrites them in place with coef1 * old_baryon_fields + coef2 * baryon_fields without
+  // swapping BaryonField[] pointers (preserving slab ownership). No-op when coef2 == 1.0.
   void apply(Real *const *baryon_fields, Real *const *old_baryon_fields, int nfields, int size,
              Real coef1, Real coef2) {
     if (coef2 == Real(1.0) || nfields <= 0 || size <= 0) {
@@ -70,6 +76,7 @@ class ScopedTimeInterpolatedFields {
     active_ = true;
   }
 
+  // Restores original baryon_fields contents from ScratchScope backup (idempotent via active_).
   void restore() noexcept {
     if (!active_) {
       return;

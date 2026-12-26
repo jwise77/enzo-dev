@@ -23,6 +23,11 @@
 #include "Grid.h"
 #include "TopGridData.h"
 
+// Validate shearing-box boundary conditions on MetaData and configure the
+// global axis indices ShearingBoundaryDirection, ShearingVelocityDirection,
+// and ShearingOtherDirection. Enforces at most one shearing face per side and
+// at least one doubly periodic axis; with two periodic axes, validates or
+// defaults ShearingVelocityDirection and assigns the remaining orthogonal axis.
 int CheckShearingBoundaryConsistency(TopGridData &MetaData) {
   //Check only one direction has a shearing boundary condition and both faces shearing
   int numberOfShearingBoundariesL = 0, numberOfShearingBoundariesR = 0;

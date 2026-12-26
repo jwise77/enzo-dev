@@ -42,6 +42,28 @@ void my_exit(int status);
 int ReadListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 int ReadListOfInts(FILE *fptr, int N, int nums[]);
 
+/* Purpose: Read the initial (cycle 0000) velocity fields from the first output
+ * HDF5 grid file into RandomForcingField[0..GridRank-1] at simulation restart
+ * without modifying current BaryonField arrays or grid geometry.
+ *
+ * Layout & Units: Velocity datasets identified by DataLabel[Vel1Num + dim] are
+ * read in code velocity units using reversed HDF5 active dimensions (OutDims)
+ * and copied into ghost-padded RandomForcingField buffers with ghost zones
+ * zeroed.
+ *
+ * Steps:
+ *   Step 1: Verify baryon field count and derive the 0000.grid* path from
+ *           BaryonFileName (or DataFilename).
+ *   Step 2: Open the HDF5 file on ProcessorNumber and resolve velocity indices
+ *           and active dimensions.
+ *   Step 3: Advance past pre-velocity datasets and load each velocity field into
+ *           RandomForcingField[dim].
+ *   Step 4: Close HDF5 handles and restore fptr position for ASCII hierarchy
+ *           format.
+ *
+ * Residency & Invariants: Host-only serial HDF5 I/O executed exclusively on
+ * MyProcessorNumber == ProcessorNumber; assumes DataLabel order matches the
+ * 0000 output and restart cycle number <= 9999. */
 int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
   int i, j, k, dim, size, active_size;
   char name[MAX_LINE_LENGTH];
@@ -66,6 +88,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
   int io_log = 0;
 #endif
 
+  // Select HDF5 in-memory buffer precision matching float temp[] and sanity-check FLOAT width.
   int ii = sizeof(float);
 
   switch (ii) {
@@ -97,9 +120,8 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
       enzo::print("INCORRECT FLOAT DEFINITION\n");
   }
 
-  /* Assume general grid class data are known and
-     read velocity fields only (as RandomForcingFields).
-     Do not modify the existing current BaryonFields and grid class data. */
+  /* Step 1: Validate baryon field count and construct the 0000.grid* initial
+     filename without modifying current BaryonField or grid metadata. */
 
   int MinNumberOfFields = GridRank + 1;
   if (!(HydroMethod == MHD_Li && EOSType == 3))
@@ -150,7 +172,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
   if (strstr(name, "0000.grid") == NULL)
     ERROR_MESSAGE;
 
-  /* read fields */
+  /* Step 2: Open the 0000 HDF5 file on the owning rank. */
 
   if (MyProcessorNumber == ProcessorNumber) {
     char *logname = new char[MAX_NAME_LENGTH];
@@ -208,8 +230,8 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
 
     float *temp = new float[active_size];
 
-    /* skip fields written before the first velocity field;
-       dirty trick, sorry; this is done only once at a restart. */
+    /* Step 3: Skip leading datasets before Vel1Num, then read velocity fields.
+       Dirty trick; executed only once at restart. */
 
     for (i = 0; i < vel; i++) {
       file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
@@ -318,7 +340,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
 
   }  // end: if (MyProcessorNumber == ProcessorNumber)
 
-  /* Close file. */
+  /* Step 4: Close HDF5 file handles and restore ASCII hierarchy cursor. */
 
   if ((MyProcessorNumber == ProcessorNumber) && (NumberOfBaryonFields > 0)) {
     h5_status = H5Fclose(file_id);

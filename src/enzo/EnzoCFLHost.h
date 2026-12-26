@@ -22,17 +22,43 @@
 
 namespace enzo::hydro {
 
+// Purpose:
+//   Compute the maximum hydro CFL timestep dt and ZEUS artificial-viscosity timestep
+//   dtviscous over a single 1D/2D/3D grid patch in code time units, matching calc_dt.F
+//   in native Coord/Real precision without Fortran-to-C pointer or precision shims.
+//
+// Governing Physics & Discretization:
+//   Local sound speed is cs = max(sqrt(gamma * p / d), tiny_number), clamped to
+//   tiny_number for pressure-free runs (ipfree == 1). Cell spacings dx, dy, dz (code
+//   length) are scaled by cosmological expansion factor aye to match gas-minus-grid
+//   velocities (u - vgx, v - vgy, w - vgz). Unsplit hydro (ihydro == 0) sums directional
+//   wave-crossing rates harmonically; split/RK/ZEUS hydro takes the axiswise minimum.
+//   ZEUS (ihydro == 2) adds a forward-difference viscous compression limit scaled by
+//   4 * c2 (Stone & Norman 1992).
+//
+// Algorithm Steps:
+//   Step 1: Initialize dt, dtviscous, scale factor aye_c, and ZEUS viscosity factor.
+//   Step 2: Sweep 1D active range [i1..i2] for CFL and optional ZEUS viscous limit.
+//   Step 3: Sweep 2D active box [i1..i2, j1..j2] for unsplit/split CFL and ZEUS terms.
+//   Step 4: Sweep 3D active volume [i1..i2, j1..j2, k1..k2] with NaN check and ZEUS.
+//
+// Residency & Invariants:
+//   Pure host CPU read-only reduction over grid-local arrays (d, p, u, v, w) and 1D
+//   coordinate spacings (dx, dy, dz) with +1 forward-neighbor access when ihydro == 2;
+//   thread-safe, no MPI/OpenMP side effects, and invariant across 32/64/128-bit Coord.
 inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2, int j1, int j2,
                          int k1, int k2, int ihydro, Real c2, const Coord *dx, const Coord *dy,
                          const Coord *dz, Real vgx, Real vgy, Real vgz, Real gamma, int ipfree,
                          Real aye, const Real *d, const Real *p, const Real *u, const Real *v,
                          const Real *w, Real &dt, Real &dtviscous) noexcept {
+  // Step 1: Initialize timestep bounds and cosmological/viscosity scale factors.
   const Real tiny_v = static_cast<Real>(tiny_number);
   const Coord aye_c = static_cast<Coord>(aye);
   const Real visc_coef = static_cast<Real>(4.0) * c2;
   dt = static_cast<Real>(huge_number);
   dtviscous = static_cast<Real>(huge_number);
 
+  // Step 2: 1D CFL wave-crossing sweep and optional ZEUS viscous compression limit.
   if (rank == 1) {
     for (int i = i1; i <= i2; ++i) {
       Real cs = enzo::max(enzo::sqrt(gamma * p[i] / d[i]), tiny_v);
@@ -53,6 +79,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
     return;
   }
 
+  // Step 3: 2D CFL sweep (harmonic rate for ihydro == 0, axiswise min otherwise).
   if (rank == 2) {
     if (v == nullptr || dy == nullptr)
       return;
@@ -77,6 +104,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
           dt = enzo::min(dt, enzo::min(dt_x, dt_y));
         }
       }
+      // ZEUS 2D forward-difference velocity compression viscous timestep (4 * c2 * dv).
       if (ihydro == 2) {
         for (int i = i1; i <= i2; ++i) {
           const std::size_t idx = row + static_cast<std::size_t>(i);
@@ -91,6 +119,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
     return;
   }
 
+  // Step 4: 3D CFL sweep with NaN diagnostics and optional ZEUS viscous limit.
   if (rank == 3) {
     if (v == nullptr || w == nullptr || dy == nullptr || dz == nullptr)
       return;
@@ -109,6 +138,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
           if (ipfree == 1) {
             cs = tiny_v;
           }
+          // Unsplit hydro (ihydro == 0) combines all three crossing rates; others take min.
           Real dt1;
           if (ihydro == 0) {
             const Coord rate = static_cast<Coord>(cs + enzo::abs(u[idx] - vgx)) / dx[i] +
@@ -126,6 +156,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
           }
           dt = enzo::min(dt, dt1);
         }
+        // ZEUS 3D forward-difference velocity compression viscous timestep (4 * c2 * dv).
         if (ihydro == 2) {
           for (int i = i1; i <= i2; ++i) {
             const std::size_t idx = row + static_cast<std::size_t>(i);

@@ -28,10 +28,27 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Purpose: Enforce reflecting external boundary conditions on a single grid for either baryon
+// or gravitational acceleration fields (selected by target) during SetBoundaryConditions.
+//
+// Discretization: For each active axis dim < GridRank whose domain edge lies within
+// NumberOfGhostZones cells of the grid face, mirrors interior zones across the active face
+// (GridStartIndex[dim] on the left, GridEndIndex[dim] on the right) while negating the
+// normal vector component (Velocity1+dim for baryons, Acceleration0+dim for acceleration)
+// and leaving RaySegments fields unmodified.
+//
+// Algorithm steps:
+//   Step 1: Verify grid ownership, target field count, and per-axis domain-face offsets.
+//   Step 2: Select contiguous device/host boundary slab (nbf <= 128) or legacy host fallback.
+//   Step 3: Launch parallel_for_1d reflection kernels on left and right boundary slabs.
+//   Step 4: Fall back to per-field host loops when no contiguous target slab is used.
+//
+// Residency & invariants: Executes locally on MyProcessorNumber == ProcessorNumber with no
+// MPI communication; ensures kBaryons or kAccel residency on device or host as needed.
 int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
                                       boundary_type RightFaceBoundaryCondition[],
                                       enzo::amr::BoundaryFieldTarget target) {
-  /* Return if this doesn't involve us. */
+  // Step 1: Exit early if not owned locally, target has no fields, or no reflecting edge.
 
   const bool accel_mode = enzo::amr::is_accel_target(target);
   const int nbf = this->GetBoundaryTargetNumFields(target);
@@ -54,6 +71,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
   if (!any_reflect)
     return SUCCESS;
 
+  // Step 2: Acquire contiguous device/host slab for nbf <= 128, or ensure host residency.
   const bool use_gpu = enzo::target::gpu_active() && (nbf <= 128);
   const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
   Real *slab = nullptr;
@@ -81,11 +99,13 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
   const int e1 = GridEndIndex[1];
   const int e2 = GridEndIndex[2];
 
+  // Step 3: Execute parallel_for_1d reflection sweeps over contiguous target slabs.
   if (slab != nullptr && field_stride > 0) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = use_gpu;
 
     for (int dim = 0; dim < GridRank; dim++) {
+      // Encode RaySegments fields in a 128-bit mask and identify the normal-component index.
       int vel_idx = -1;
       std::uint64_t ray_mask0 = 0;
       std::uint64_t ray_mask1 = 0;
@@ -103,6 +123,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
         }
       }
 
+      // Left face: mirror interior cells outward across s0/s1/s2 (ng ghost layers).
       if (LeftFaceBoundaryCondition[dim] == reflecting && GridLeftOffset[dim] < GhostZones) {
         const int ng = GridStartIndex[dim] - GridLeftOffset[dim];
         if (ng > 0) {
@@ -119,6 +140,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
             const int rem = idx - f * nface;
             const std::size_t fbase =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(field_stride);
+            // Reflect across axis start index: src_idx = 2*s_dim - 1 - dst_idx.
             if (dim == 0) {
               const int k = rem / (ng * d1);
               const int rem2 = rem - k * ng * d1;
@@ -140,6 +162,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
               const std::size_t src = dst + static_cast<std::size_t>(2 * s1 - 1 - 2 * j) * d0;
               slab[dst] = sgn * slab[src];
             } else {
+              // Apply plane stride d0*d1 along the z-axis for left-face mirror indexing.
               const int k = rem / (d0 * d1);
               const int rem2 = rem - k * d0 * d1;
               const int j = rem2 / d0;
@@ -154,6 +177,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
         }
       }
 
+      // Right face: mirror interior cells outward across e0/e1/e2 (ng ghost layers).
       if (RightFaceBoundaryCondition[dim] == reflecting && GridRightOffset[dim] < GhostZones) {
         const int ng = GridDimension[dim] - GridEndIndex[dim] - 1 - GridRightOffset[dim];
         if (ng > 0) {
@@ -170,6 +194,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
             const int rem = idx - f * nface;
             const std::size_t fbase =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(field_stride);
+            // Reflect across axis end index using mirrored distance from GridDimension[dim] - 1.
             if (dim == 0) {
               const int k = rem / (ng * d1);
               const int rem2 = rem - k * ng * d1;
@@ -192,6 +217,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
                   dst - static_cast<std::size_t>(2 * (d1 - 1 - e1 - j) - 1) * d0;
               slab[dst] = sgn * slab[src];
             } else {
+              // Apply plane stride d0*d1 along the z-axis for right-face mirror indexing.
               const int k = rem / (d0 * d1);
               const int rem2 = rem - k * d0 * d1;
               const int j = rem2 / d0;
@@ -210,9 +236,10 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
     return SUCCESS;
   }
 
-  /* Fallback for non-slab legacy host grids */
+  // Step 4: Fallback per-field host loops when nbf > 128 or no contiguous slab exists.
   for (int dim = 0; dim < GridRank; dim++) {
     const field_type normal_ft = enzo::amr::reflecting_normal_field_type(target, dim);
+    // Host fallback for left-face reflection across each non-ray target field.
     if (LeftFaceBoundaryCondition[dim] == reflecting && GridLeftOffset[dim] < GhostZones) {
       for (int field = 0; field < nbf; field++) {
         const field_type ft = this->GetBoundaryTargetFieldType(target, field);
@@ -246,6 +273,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
         }
       }
     }
+    // Host fallback for right-face reflection across each non-ray target field.
     if (RightFaceBoundaryCondition[dim] == reflecting && GridRightOffset[dim] < GhostZones) {
       for (int field = 0; field < nbf; field++) {
         const field_type ft = this->GetBoundaryTargetFieldType(target, field);
@@ -255,6 +283,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
         if (f_ptr == NULL)
           continue;
         const Real Sign = (ft == normal_ft) ? Real(-1.0) : Real(1.0);
+        // Mirror right-face ghost cells across e0/e1/e2 along the active axis.
         if (dim == 0) {
           for (int i = 0; i < d0 - e0 - 1 - GridRightOffset[0]; i++)
             for (int j = 0; j < d1; j++)

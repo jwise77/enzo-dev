@@ -18,6 +18,13 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Initializes a cosmic-ray transport test problem (CRTransportTestType)
+ * with uniform gas density, pressure, velocity, magnetic field, and a test-specific
+ * CR energy profile centered at CRTransportTestCenter (code length units).
+ * Outputs & Residency: Populates TopGrid and optional AMR subgrids, registers the
+ * CR-test field schema, and writes parameters to Outfptr on ROOT_PROCESSOR (CPU).
+ */
 int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData) {
   /* declarations */

@@ -10,7 +10,32 @@
 #include "FOF_allvars.h"
 #include "FOF_proto.h"
 
-/************************************************************************/
+/*
+ * Computes structural, kinematic, and virial properties for an FOF halo or
+ * SUBFIND subgroup from its particle list.
+ *
+ * Governing physics & units:
+ *   Inputs `p[0..len-1]` use FOF internal units: comoving positions in kpc on
+ *   [0, D.BoxSize), velocities in km/s, masses in 1e10 Msun, and scale factor
+ *   `D.Time` = a. For parent groups (`subgroup == false`), the virial radius
+ *   and mass are defined by the spherical overdensity threshold 178 * rho_crit(a).
+ *   Angular momentum per unit mass is converted from comoving kpc * km/s to
+ *   proper Mpc * km/s, and the Peebles-style spin parameter is evaluated via
+ *   lambda = (J/M) * v_rms / (G * M_vir) using CGS conversion `SpinUnits`.
+ *
+ * Algorithm steps:
+ *   Step 1: Compute periodic mass-weighted center of mass, bulk velocity, total
+ *           mass, and stellar mass.
+ *   Step 2: Refine the periodic center of mass via iterative 5% shrinking spheres.
+ *   Step 3: Sort radially and walk outside-in to find the 178*rho_crit virial
+ *           sphere (parent halos) or retain all particles (subgroups).
+ *   Step 4: Accumulate v_rms and specific angular momentum inside `irvir`, convert
+ *           outputs to physical units (`Msun`, proper kpc, normalized [0, 1) COM),
+ *           and compute the spin parameter.
+ *
+ * Residency: Serial CPU routine operating on caller-supplied particle buffer;
+ * allocates temporary `pindex` and `radius` buffers and frees them before return.
+ */
 
 void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Real *pcm, Real *pcmv,
                     Real *pmtot, Real *pmstars, Real *pmvir, Real *prvir, Real *pL, Real *pvrms,
@@ -31,6 +56,7 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Rea
   mtot = 0;
   mstars = 0;
 
+  // Step 1: Accumulate periodic center-of-mass offsets, bulk velocity, and stellar mass.
   for (i = 0; i < len; i++) {
     for (k = 0; k < 3; k++) {
       s[k] += p[i].Mass * FOF_periodic(p[i].Pos[k] - p[0].Pos[k], D.BoxSize);
@@ -62,9 +88,7 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Rea
   pindex = new int[len];
   radius = new Real[len];
 
-  /* Search for iterative center of mass, decreasing sphere radius by
-     5% in each step */
-
+  // Step 2: Refine center of mass via iterative spheres shrinking by 5% per pass.
   int ninside = len;
   Real rmax;
   bool first = true;
@@ -113,11 +137,8 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Rea
     first = false;
   }  // ENDWHILE (ninside > 2)
 
-  /* For groups, find the virial radius (r200) and calculate virial mass */
-
-  // Sort by radius and search for an enclosed density of 18*pi^2 times
-  // the critical density.  Search outside-in.
-
+  // Step 3: For parent halos, sort radially and walk outside-in to locate the
+  // 178 * rho_crit(a) virial sphere; subgroups retain all particles.
   if (!subgroup) {
     for (i = 0; i < len; i++) {
       radius[i] = 0;
@@ -168,9 +189,7 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Rea
 
   }  // ENDELSE !subgroup
 
-  /* Calculate other quantities :: RMS velocity, angular momentum (Mpc * km/s),
-     spin parameter */
-
+  // Step 4: Accumulate RMS velocity and angular momentum within `irvir`.
   for (i = 0; i <= irvir; i++) {
     k = pindex[i];
     for (dim = 0; dim < 3; dim++) {

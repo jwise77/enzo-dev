@@ -39,8 +39,35 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+/*
+ * DetermineParallelism
+ *
+ * Purpose & pipeline role:
+ *   Inspects the top-grid sibling list (`TopGrid`) to compute and store this
+ *   MPI rank's 3D Cartesian processor grid topology (`ProcessorLayout`), its
+ *   coordinates (`ProcessorLocation`), and its 6 face-neighbor ranks
+ *   (`ProcessorNeighbors`) on its local `grid` object.
+ *
+ * Geometry & periodic wrapping:
+ *   Compares grid bounding boxes `[LeftEdge, RightEdge]` in code length units
+ *   (tolerance `1e-12`) against `DomainLeftEdge`/`DomainRightEdge` to wrap
+ *   periodic neighbor faces across domain boundaries, and collects unique left
+ *   edges along each axis to determine processor counts per dimension.
+ *
+ * Algorithm steps:
+ *   Step 1: Locate the top-level grid owned by `MyProcessorNumber`.
+ *   Step 2: Set trivial `1x1x1` layout and self-neighbors in non-MPI builds.
+ *   Step 3: Compute periodic-wrapped neighbor face targets and scan all `NProcs`
+ *           top-level grids to identify face neighbors and unique axis splits.
+ *   Step 4: Store `ProcessorLayout`, compute 3D `ProcessorLocation` by counting
+ *           smaller `LeftEdge` splits per axis, and free temporary buffers.
+ *
+ * MPI preconditions:
+ *   Assumes a 1-to-1 Cartesian decomposition of `TopGrid` siblings matching
+ *   `MPI_Comm_size(MPI_COMM_WORLD)` (`<= MAX_NUMBER_OF_TASKS`).
+ */
 int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
-  /* Determine grid corresponding to this process from the Hierarchy */
+  // Step 1: Locate the top-level grid owned by MyProcessorNumber.
   HierarchyEntry *ThisGrid = TopGrid;
   int foundgrid = 0;
   for (; ThisGrid != NULL; ThisGrid = ThisGrid->NextGridThisLevel) {
@@ -54,7 +81,7 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
     return FAIL;
   }
 
-  /* If MPI not used, just set single-processor information and return */
+  // Step 2: Set 1x1x1 processor layout and self-neighbors when MPI is off.
 #ifndef USE_MPI
   ThisGrid->GridData->SetProcessorLayout(0, 1);
   ThisGrid->GridData->SetProcessorLayout(1, 1);
@@ -92,7 +119,8 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   X2ProcMesh[0] = MyLeftEdge[2];
   int i, j, x0procs = 1, x1procs = 1, x2procs = 1;
 
-  /* Set periodicity-related faces */
+  // Step 3: Compute periodic-wrapped neighbor faces and scan all top-level grids
+  // to populate 6-face neighbor ranks and unique LeftEdge splits per axis.
   FLOAT MyNeighborFace[3][2];
   if (fabs(MyLeftEdge[0] - DomainLeftEdge[0]) < tol)
     MyNeighborFace[0][0] = DomainRightEdge[0];
@@ -119,7 +147,7 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   else
     MyNeighborFace[2][1] = MyRightEdge[2];
 
-  /* Iterate over grids, storing information and finding neighbors */
+  /* Scan all NProcs top-level grids to match neighbors and axis splits. */
   int NProcs;
   MPI_Comm_size(MPI_COMM_WORLD, &NProcs);
   FLOAT x0Left, x0Right, x1Left, x1Right, x2Left, x2Right;
@@ -215,7 +243,8 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
     ThatGrid = ThatGrid->NextGridThisLevel;
   }
 
-  /* Store the resulting processor layout */
+  // Step 4: Store 3D processor layout, compute this rank's grid coordinates
+  // from unique LeftEdge splits, and free temporary arrays.
   ThisGrid->GridData->SetProcessorLayout(0, x0procs);
   ThisGrid->GridData->SetProcessorLayout(1, x1procs);
   ThisGrid->GridData->SetProcessorLayout(2, x2procs);

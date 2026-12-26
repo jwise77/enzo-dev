@@ -1,11 +1,12 @@
 #include "error.def"
 #include "fortran.def"
 
+! Purpose: All stride-1, cache-friendly permuted 3D in-place complex FFT
+! wrapper called by select_fft (Robert Harkness, Nov 2003). Validates
+! rank == 3 and transforms `x(n1, n2, n3)` via three OpenMP
+! `collapse(2)` 1D FFT passes separated by cyclic `rotate3d` axis
+! permutations through scratch buffers `y(n2, n3, n1)` and `z(n3, n1, n2)`.
       subroutine wrapper3d(x, rank, n1, n2, n3, dir, method)
-
-!     All stride-1, cache-friendly permuted wrapper
-!     Written by: Robert Harkness
-!     Date:       November, 2003
 
         use, intrinsic :: iso_fortran_env, only: error_unit
         implicit none
@@ -32,6 +33,7 @@
         n(2) = 1
         n(3) = 1
 
+! Pass 1: transform contiguous axis-1 pencils across (j, k).
 !$omp parallel do &
 !$omp   collapse(2) &
 !$omp   private(j, k) &
@@ -46,6 +48,7 @@
 
         allocate (y(n2, n3, n1))
 
+! Pass 2: permute (n1,n2,n3) -> (n2,n3,n1) for stride-1 axis-2 FFTs.
         call rotate3d(x, n1, n2, n3, y)
 
         n(1) = n2
@@ -64,6 +67,7 @@
 
         allocate (z(n3, n1, n2))
 
+! Pass 3: permute -> (n3,n1,n2) for axis-3 FFTs, then restore layout.
         call rotate3d(y, n2, n3, n1, z)
 
         deallocate (y)
@@ -88,6 +92,7 @@
 
       end subroutine wrapper3d
 
+! Thin assumed-size adapter invoking 1D FFT callback `method(a, n(1), dir)`.
       subroutine fftwrap3d(a, n, dir, method)
 
         implicit none

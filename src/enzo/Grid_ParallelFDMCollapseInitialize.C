@@ -47,11 +47,31 @@ void my_exit(int status);
 
 #define READFILE ReadFile
 
+/*
+ * Purpose: Initializes a Fuzzy Dark Matter (FDM) halo collapse grid from HDF5 density and
+ *   complex wavefunction (RePsi, ImPsi) files, with optional dark matter tracer particles.
+ *
+ * Physics & Discretization: Loads FDM density and real/imaginary wavefunction slabs into
+ *   BaryonField (code units) using parallel root-grid slab offsets when ParallelRootGridIO is
+ *   active. When FDMUseParticles > 0, samples 1000 dark matter particles uniformly in volume
+ *   inside a 200 pc sphere (cluster_radius = 200 * 3e18 / LengthUnits) centered at (0.5, 0.5, 0.5).
+ *
+ * Algorithm Steps:
+ *   Step 1: Open optional per-rank TSlog diagnostics and determine ReadData and HDF5 offsets.
+ *   Step 2: Register FDM collapse baryon/wavefunction fields and set SubgridsAreStatic.
+ *   Step 3: On the owning rank, allocate grids and read FDM density, RePsi, and ImPsi files.
+ *   Step 4: Sync OldTime, query code-to-CGS units, and compute cosmological expansion factor.
+ *   Step 5: If FDMUseParticles > 0, populate 1000 dark matter particles within cluster_radius.
+ *
+ * Residency & Invariants: Field schema and unit/cosmology setup run on all MPI ranks; HDF5 slab
+ *   reads and particle allocation execute only where ProcessorNumber == MyProcessorNumber
+ *   (non-owning ranks only set an active-cell particle count estimate when FDMUseParticles > 0).
+ */
 int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FDMCollapseImPsiName,
                                             char *FDMCollapseAbsBdName, int FDMUseParticles,
                                             Real FDMParticleMeanDensity,
                                             int FDMCollapseSubgridsAreStatic, int TotalRefinement) {
-  /* declarations */
+  // Step 1: Open optional per-rank TSlog diagnostics and determine ReadData and HDF5 offsets.
   int dim;
 
   Real *tempbuffer = NULL;
@@ -98,16 +118,14 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FD
     for (dim = 0; dim < GridRank; dim++)
       Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
 
-  /* create fields */
+  // Step 2: Register FDM collapse baryon/wavefunction fields and set SubgridsAreStatic.
 
   this->ApplyFieldSchema(enzo::init::BuildFDMCollapseFieldSchema(GridRank));
-
-  /* Set the subgrid static flag. */
 
   SubgridsAreStatic = FDMCollapseSubgridsAreStatic;
 
   if (ProcessorNumber == MyProcessorNumber) {
-    /* Skip following if NumberOfBaryonFields == 0. */
+    // Step 3: On the owning rank, allocate grids and read FDM density, RePsi, and ImPsi files.
 
     if (NumberOfBaryonFields > 0) {
       int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
@@ -158,7 +176,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FD
   if (io_log)
     fclose(log_fptr);
 
-  /* Set various units. */
+  // Step 4: Sync OldTime, query code-to-CGS units, and compute cosmological expansion factor.
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
   FLOAT a, dadt;
@@ -171,7 +189,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FD
     a = 1.0;
   }
 
-  // If use particle, initial particles according to the FDM values and turn off QuantumPressure
+  // Step 5: If FDMUseParticles > 0, populate 1000 dark matter particles within cluster_radius.
   int CollapseTestParticleCount = 0;
   int SetupLoopCount, npart = 0;
   int ParticleCount = 0;

@@ -26,6 +26,30 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EnzoChemicalRegistry.h"
 
+// Purpose:
+//   Initializes a uniform-state grid for hydro, MHD, cosmic-ray, primordial
+//   multispecies, metallicity, and Glover chemical network test problems in code units.
+//
+// Physics & Chemical Setup:
+//   Populates uniform density, total/internal energy, velocity, optional cosmic-ray
+//   energy, cell-centered and staggered CT magnetic fields (Bfield1-3, PhiField,
+//   MagneticField), and chemical mass-fraction densities from TestProblemData. Sets
+//   neutral HI and HeI by subtracting ionized/molecular species to conserve total
+//   hydrogen and helium mass, and computes scaled electron density m_p*n_e using 0.25
+//   and 0.5 mass-to-charge weights for HeII and HeIII.
+//
+// Algorithm Steps:
+//   Step 1: Register the uniform-grid field schema on all ranks and resolve all field
+//           indices (returning early if this grid is owned by another MPI rank).
+//   Step 2: Allocate baryon/CT arrays on the owning rank and fill bulk hydro,
+//           cosmic-ray, dual-energy, and cell-centered MHD fields.
+//   Step 3: Populate MultiSpecies, metallicity, and Glover chemical network fields in
+//           each cell, preserving species mass and charge balance.
+//   Step 4: Initialize chemical tracer fields and staggered MHD-CT face magnetic fields.
+//
+// Residency & Invariants:
+//   Schema registration executes on all MPI ranks; grid allocation and field writes
+//   execute only on ProcessorNumber == MyProcessorNumber in host CPU memory.
 int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
                                 Real UniformInternalEnergy, Real UniformVelocity[],
                                 Real UniformBField[], Real UniformCR) {
@@ -43,7 +67,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   int ExtraField[2] = {0, 0};
 
-  /* create fields */
+  // Step 1: Register uniform-grid field schema and resolve hydro, MHD, CR, and species slots.
 
   const enzo::init::FieldSchema schema = enzo::init::BuildUniformGridFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
@@ -64,6 +88,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
   DINum = schema.find_or_zero(DIDensity);
   DIINum = schema.find_or_zero(DIIDensity);
   HDINum = schema.find_or_zero(HDIDensity);
+  // Resolve metallicity, SNIa/SNII/Extra metal tracers, and Glover network field slots.
   MetalNum = schema.find_or_zero(Metallicity);
   MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
   MetalIINum = schema.find_or_zero(MetalSNIIDensity);
@@ -91,13 +116,11 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* compute size of fields */
+  // Step 2: Allocate grids on owning rank and set bulk hydro, CR, and cell-centered MHD.
 
   size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-
-  /* allocate fields */
 
   this->AllocateGrids();
 
@@ -132,9 +155,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
     }
   }
 
-  /* set density of color fields to user-specified values (if user doesn't specify, 
-     the defaults are set in SetDefaultGlobalValues.  Do some minimal amount of error
-     checking to try to ensure charge conservation when appropriate */
+  // Step 3: Populate MultiSpecies, metallicity, and Glover chemistry fields per cell.
   for (i = 0; i < size; i++) {
     // Set multispecies fields!
     // this attempts to set them such that species conservation is maintained,
@@ -237,6 +258,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
                                  BaryonField[HeIINum][i] - BaryonField[HeIIINum][i];
       }
 
+      // Populate heavy-element and molecular Glover tracers (CO, C, O, Si, CHx, OH, H2O, O2).
       if ((GCM == 3) || (GCM == 5) || (GCM == 7))
         BaryonField[COINum][i] = TestProblemData.COI_Fraction * UniformDensity;
 
@@ -268,6 +290,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   }  // for (i = 0; i < size; i++)
 
+  // Step 4: Initialize chemical tracer fields and staggered CT face magnetic fields.
   enzo::chem::InitializeGridChemicalTracerFields(*this);
 
   if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {

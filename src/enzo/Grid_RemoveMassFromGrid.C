@@ -34,6 +34,40 @@
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
+// Purpose: Removes gas mass from active cells inside AccretionRadius of a
+// SmartStar ActiveParticleType using a normalized Gaussian weight, updates
+// hydro/species/colour fields at fixed B, and computes the particle's
+// momentum-conserving velocity kick DeltaV.
+//
+// Governing Equations & Units:
+//   Inputs AccretionRadius, KernelRadius, and KernelNormalization use code
+//   length/normalization units; AccretionRate and MaxAccretionRate are in
+//   code mass / code time. Output *AccretedMass is accumulated in code
+//   density units (maccreted / CellVolume) to match Enzo particle mass
+//   storage; DeltaV[0..2] uses code velocity units.
+//   Weight W = m_cell * exp(-r^2 / KernelRadius^2) * KernelNormalization.
+//   Cell removal dm = dtFixed * AccretionRate * W is capped at
+//   ACCRETION_LIMIT * m_cell (0.5) and floored so remaining density stays
+//   >= DensityFloorFac * DensityFloor (1e-10 * DensityFloor). Specific
+//   internal energy (eintnew / mnew) and species/colour mass fractions are
+//   preserved while TotalEnergy (and GasEnergy under DualEnergyFormalism)
+//   are reconstructed at fixed B. SmEint is currently zero, so apply_floor
+//   only guards non-positive values; RK Hydro/MHD fail with ENZO_FAIL.
+//
+// Algorithm Steps:
+//   Step 1: Fetch units, species/colour/hydro field indices, and particle
+//           state; zero DeltaV and return early if KernelRadius <= 0.
+//   Step 2: Scan active cells inside AccretionRadius, evaluate Gaussian
+//           weights, and extract pre-accretion specific internal energy.
+//   Step 3: Cap/floor maccreted, scale density, species, and colour fields
+//           by mnew / mcell, reconstruct energy at fixed B, accumulate
+//           mass-weighted velocity, and stop if MaxAccretionRate is hit.
+//   Step 4: Compute mass-weighted gas velocity and momentum-conserving
+//           DeltaV (plus optional DEBUG_AP conservation diagnostics).
+//
+// Residency & Invariants: Host-only (RequireOnHost kBaryons read-write).
+// No MPI collectives; caller aggregates *AccretedMass and DeltaV across
+// grids and ranks.
 int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                              Real AccretionRate, Real *AccretedMass, Real *DeltaV,
                              FLOAT KernelRadius, FLOAT KernelNormalization, Real MaxAccretionRate) {
@@ -47,8 +81,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
   Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
   double totalmass_before = 0.0;
   int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
-  /* Set the units. */
-
+  // Step 1: Load units, species/colour/hydro indices, and particle state.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1, CellVolume = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
@@ -84,6 +117,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
                        ThisParticle->ReturnVelocity()[2]};
   double mparticle = ThisParticle->ReturnMass() * CellVolume;
 
+  // Convert particle density-unit mass into code mass and identify EOS flags.
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
@@ -111,6 +145,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
   if (KernelRadius <= 0.0) {
     return SUCCESS;
   }
+  // Step 2: Sweep active cells and apply the Gaussian accretion kernel.
   bool reached_max_accretion = false;
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2] && !reached_max_accretion; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1] && !reached_max_accretion; j++) {
@@ -170,7 +205,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
           Real reduceaccby = (Real)numpoints / (Real)(N * N * N);
 #endif
 
-          // Calculate mass we need to subtract from this cell
+          // Step 3: Compute capped/floored mass removal for this cell.
           maccreted = this->dtFixed * AccretionRate * Weight;
 #if ANGULAR_MOMENTUM_ACCRETION
           if (reduceaccby != 1.0) {
@@ -298,7 +333,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
     *AccretedMass = 0.0;
     return SUCCESS;
   }
-  /* Calculate mass weighted average velocity inside accretion sphere. */
+  // Step 4: Compute mass-weighted average gas velocity inside the sphere.
   for (int i = 0; i < 3; i++)
     AveragedVelocity[i] /= totalmass_before;
 
@@ -332,6 +367,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
                                       fabs(GasLinearMomentumAfter[2] - GasLinearMomentumBefore[2])};
 #endif
 
+  // Update particle velocity kick by linear momentum conservation.
   Real NewVelocity[3] = {0.0, 0.0, 0.0};
 
   NewVelocity[0] = (mparticle * vparticle[0] + cumulative_accreted_mass * AveragedVelocity[0]) /
@@ -354,6 +390,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
   enzo::print("{}: New Vel = {:e} {:e} {:e}\n", __FUNCTION__, NewVelocity[0], NewVelocity[1],
               NewVelocity[2]);
 
+  // Record post-accretion particle angular and linear momentum (DEBUG_AP).
   SSAngularMomentumAfter[0] = (mparticle + cumulative_accreted_mass) *
                               (xparticle[1] * NewVelocity[2] - xparticle[2] * NewVelocity[1]);
   SSAngularMomentumAfter[1] = (mparticle + cumulative_accreted_mass) *
@@ -371,6 +408,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
     TotalAngularMomentumBefore[i] = SSAngularMomentumBefore[i] + GasAngularMomentumBefore[i];
     TotalAngularMomentumAfter[i] = SSAngularMomentumAfter[i] + GasAngularMomentumAfter[i];
   }
+  // Compare combined gas + particle momentum deltas and relative errors.
   double DeltaTotalAngularMomentum[3] = {
       fabs(TotalAngularMomentumAfter[0] - TotalAngularMomentumBefore[0]),
       fabs(TotalAngularMomentumAfter[1] - TotalAngularMomentumBefore[1]),
@@ -379,6 +417,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
       fabs(TotalLinearMomentumAfter[0] - TotalLinearMomentumBefore[0]),
       fabs(TotalLinearMomentumAfter[1] - TotalLinearMomentumBefore[1]),
       fabs(TotalLinearMomentumAfter[2] - TotalLinearMomentumBefore[2])};
+  // Report non-zero linear/angular momentum residuals and relative errors.
   if (DeltaTotalLinearMomentum[0] > 0.0 || DeltaTotalLinearMomentum[1] > 0.0 ||
       DeltaTotalLinearMomentum[2] > 0.0) {
     enzo::print("{}: Delta Total Linear Momentum = {:e} {:e} {:e}, mag = {:e}\n", __FUNCTION__,

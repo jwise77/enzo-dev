@@ -25,6 +25,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Rescales active-cell velocity components by dimensionless factor `fac` on the owning
+// MPI rank and updates specific total energy (`TENum`) to preserve thermal energy.
+// No-ops when `fac == 0` and requires host read-write access to `BaryonField`.
 int grid::NormalizeVelocities(Real fac) {
   /* Return if this doesn't concern us. */
 

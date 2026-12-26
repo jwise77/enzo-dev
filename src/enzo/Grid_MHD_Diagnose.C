@@ -23,7 +23,26 @@
 #include "Grid.h"
 #include "EnzoOpenMP.h"
 
+// Compute and diagnose discrete magnetic-field divergence div(B) on active grid cells,
+// writing results into DivB (allocating and zeroing it when passed as NULL) and printing
+// summary norms when max(|div(B)|) > 1e-8 under debug && debug1 && debug2.
+//
+// Discretization:
+//   MHD-CT uses forward face differences (B_d(i+1) - B_d(i)) / dx_d over GridRank axes.
+//   Dedner MHD_RK uses second-order central differences (B_d(i+1) - B_d(i-1)) / (2*dx_d)
+//   and tracks max(|Phi|) when the divergence-cleaning scalar Phi is present.
+//
+// Algorithm Steps:
+//   Step 1: Guard owning rank and MHD solver, ensure host residency, and allocate DivB.
+//   Step 2: Validate staggered CT face pointers or resolve cell-centered B/Phi indices.
+//   Step 3: Precompute spacing factors and evaluate div(B) plus reductions in parallel.
+//   Step 4: Report NaN occurrences and high-verbosity L1/L0/Max (and Max|Phi|) norms.
+//
+// Residency & OpenMP:
+//   Owning rank only; calls RequireOnHost(..., kReadOnly). The OpenMP loop activates only
+//   when inner_nt > 1, size >= 4096, and n_k > 1, reducing AbsDivB/TotalDivB/MaxDivB/MaxPhi.
 int grid::MHD_Diagnose(const char *label, Real *&DivB) {
+  // Step 1: Restrict to owning rank, verify MHD solver, sync to host, and allocate DivB.
   if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
   }
@@ -52,6 +71,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
     }
   }
 
+  // Step 2: Validate CT face pointers or look up cell-centered B and Dedner Phi indices.
   int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
   if (is_ct) {
     for (int i = 0; i < 3; ++i) {
@@ -73,6 +93,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
     }
   }
 
+  // Step 3: Precompute cell-width reciprocals and initialize divergence reduction scalars.
   const Real dx = CellWidth[0][0];
   const Real dy = (GridRank > 1) ? CellWidth[1][0] : Real(1.0);
   const Real dz = (GridRank > 2) ? CellWidth[2][0] : Real(1.0);
@@ -94,6 +115,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
   const int plane = d0 * d1;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
+  // Parallel active-zone stencil: forward face diff (CT) vs. central diff (Dedner RK).
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 4096 && n_k > 1) num_threads(inner_nt) \
     schedule(static) reduction(+ : AbsDivB, TotalDivB) reduction(max : MaxDivB, MaxPhi, nan_found)
@@ -132,6 +154,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
           }
         }
 
+        // Update NaN flag and L1/L0/Max divergence accumulators for this cell.
         if (std::isnan(divergence)) {
           nan_found = 1;
         }
@@ -146,6 +169,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
     }
   }
 
+  // Step 4: Emit NaN alert and optional L1/L0/Max diagnostic summary above tolerance.
   if (nan_found != 0) {
     enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
   }

@@ -15,14 +15,17 @@
 /  date:       September, 2009
 /  modified:
 /
-/  PURPOSE: If desired (kappa_h2on == 1), calculate the opacity to
-/           Lyman-Werner radiation due to self-shielding.
-/
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 #include "phys_constants.h"
 
+/*
+ * Computes the spatially dependent Lyman-Werner (11.2-13.6 eV) H2 self-shielding
+ * absorption coefficient `kappa = H2Density * (DenUnits / mh) * sigmaH2I_LW` [cm^-1]
+ * across the local subdomain (`ArrDims`), returning immediately if `kappa_h2on == 0`.
+ * Input `H2Density` is in code mass density units; rank-local CPU routine.
+ */
 int FSProb::ComputeOpacityLW(Real *H2Density) {
   const double factor = sigmaH2I_LW * (static_cast<double>(DenUnits) / mh);
 

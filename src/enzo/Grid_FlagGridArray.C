@@ -12,6 +12,9 @@
 #include "CosmologyParameters.h"
 #include "Hierarchy.h"
 
+// Maps this grid's bounding box [GridLeftEdge, GridRightEdge] onto a uniform
+// lookup grid GridArray of dimensions dx and cell widths cell_width (code length
+// units relative to DomainLeftEdge), recording my_HE in each covered cell.
 void grid::FlagGridArray(HierarchyEntry ***GridArray, int *dx, Real *cell_width,
                          HierarchyEntry *my_HE) {
   int index_start[MAX_DIMENSION];

@@ -40,6 +40,37 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
+// Purpose: Advance the fuzzy dark matter (FDM) source step on a single grid by
+//   evaluating the quantum pressure potential from log(rho) and accelerating the
+//   staggered velocity components over timestep `dt`.
+//
+// Physics & discretization: Evaluates the Madelung quantum pressure contribution
+//   Q = lapcoef * (0.5 * laplacian(ln d) + 0.25 * |grad(ln d)|^2) in code units
+//   using 4th-order central finite differences (with 1st/2nd-order `#ifdef` options)
+//   clamped at domain array bounds, where `lapcoef = 0.5 * (hbar / m)^2` in code
+//   units. Staggered face velocities (`u`, `v`, `w`) are updated via backward pressure
+//   differences and optional gravitational acceleration, while `e` is set to a
+//   constant placeholder (`1e3`).
+//
+// Inputs/outputs:
+//   d, e                 - density and placeholder specific energy (code units).
+//   u, v, w              - staggered face-centered velocity fields (code units).
+//   p                    - scratch output buffer receiving quantum pressure (code units).
+//   in, jn, kn, rank     - padded grid dimensions and dimensionality (1..3).
+//   is..ke               - active zone index bounds (0-based).
+//   dt, dx, dy, dz       - hydro timestep and zone widths (code units).
+//   gravity, gr_*acc     - gravity toggle (1 = active) and acceleration fields.
+//   lapcoef              - quantum pressure prefactor 0.5*(hbar/m)^2 (code units).
+//   C1, C2, gamma, minsupecoef - unused; retained for ZeusSource call compatibility.
+//   Returns SUCCESS (aborts via ENZO_FAIL if any density is negative).
+//
+// Algorithm steps:
+//   Step 1: Validate positivity of `d` and precompute `logd = ln(d)` in scratch.
+//   Step 2: Compute 4th-order quantum pressure potential `p` across all zones.
+//   Step 3: Advance staggered velocities with quantum pressure gradients and gravity.
+//
+// Residency/MPI: Rank-local serial execution on host memory; allocates temporary
+//   `logd` inside `enzo::ScratchScope`.
 int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn, int kn, int rank,
             int is, int ie, int js, int je, int ks, int ke, Real C1, Real C2, Real *gamma, Real dt,
             Real dx[], Real dy[], Real dz[], int gravity, Real *gr_xacc, Real *gr_yacc,
@@ -61,7 +92,7 @@ int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn
   ksm1 = enzo::max(ks - 1, 0);
   kep2 = enzo::min(ke + 2, kn - 1);
 
-  /* compute log of density */
+  // Step 1: Validate density positivity and precompute log(d) across all zones.
 
   for (i = 0; i < size; i++) {
     if (d[i] < 0) {
@@ -73,7 +104,7 @@ int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn
     }
   }
 
-  /* Compute the quantum pressure (this could be optimized) */
+  // Step 2: Evaluate Madelung quantum pressure potential `p` from `logd`.
 
 #define QP_4TH_ORDER
 
@@ -220,8 +251,7 @@ int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn
     }  // end loop over j
   }  // end loop over k
 
-  /* 1) Substep 1 -- pressure and gravity terms */
-  /* Update velocities */
+  // Step 3: Advance staggered velocities with quantum pressure gradients and gravity.
 
   for (k = ksm1; k <= kep2; k++) {
     for (j = jsm1; j <= jep2; j++) {

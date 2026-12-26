@@ -49,6 +49,32 @@ int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEnt
 
 EXTERN int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 
+// Purpose & Pipeline Role:
+//   Evaluates runtime, density, subcycle, and file-directed output or exit
+//   criteria from EvolveLevel and writes AMR hierarchy dumps when triggered.
+//
+// Inputs, Outputs, & Triggers:
+//   LevelArray[] holds the AMR hierarchy; MetaData stores output intervals,
+//   counters, and stop thresholds; level is the current AMR level (0 = root);
+//   Exterior and ImplicitSolver (when TRANSFER is enabled) are passed to
+//   Group_WriteAllData; OutputNow forces an immediate dump.
+//
+// Algorithm Steps:
+//   Step 1: When at the finest populated level (LevelArray[level + 1] == NULL),
+//     check tracer dumps, OutputFirstTimeAtLevel, and global MPI-reduced peak
+//     CGS gas/metal-enriched densities against output and exit thresholds.
+//   Step 2: Poll file-directed triggers (outputNow, subcycleCount, stopNow,
+//     checkpointDump) on root and broadcast flags, then check interpolated
+//     time dumps, subcycle skip intervals, and StopFirstTimeAtLevel.
+//   Step 3: Write a full hierarchy snapshot via Group_WriteAllData if
+//     WriteOutput == TRUE and decrement OutputsLeftBeforeExit when active.
+//   Step 4: If ExitEnzo == TRUE, close movie handles, write RunFinished on
+//     ROOT_PROCESSOR, and terminate cleanly via my_exit(EXIT_SUCCESS).
+//
+// MPI Residency & State Invariants:
+//   Collective across all MPI ranks (MPI_MAX reductions, root-to-all flag
+//   broadcasts, Group_WriteAllData, and my_exit). Filesystem polling and
+//   unlinking execute on ROOT_PROCESSOR only before broadcasting state.
 int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                           ExternalBoundary *Exterior, int OutputNow
 #ifdef TRANSFER
@@ -61,7 +87,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
   int CheckpointDump = FALSE;
   WriteOutput = OutputNow;
 
-  //Do all "bottom of hierarchy" checks
+  // Step 1: Evaluate finest-level output, tracer, and density-stop triggers.
   if (LevelArray[level + 1] == NULL) {
     /* Check for tracer particle output */
 
@@ -117,6 +143,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
         }
       }
 
+      // Trigger logarithmic CGS density-interval output when peak density advances.
       if (OutputOnDensity == 1 && IncrementDensityOutput > 0.0) {
         if (log10(CurrentMaximumDensity * DensityUnits) > CurrentDensityOutput) {
           while (log10(CurrentMaximumDensity * DensityUnits) > CurrentDensityOutput) {
@@ -128,6 +155,8 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
         }
       }
 
+      // Trigger final dump and exit once peak CGS gas or metal-enriched density
+      // reaches the configured stopping threshold.
       if (StopFirstTimeAtDensity > 0. &&
           CurrentMaximumDensity * DensityUnits >= StopFirstTimeAtDensity) {
         if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -151,13 +180,9 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
 
     }  // end: if (OutputOnDensity == 1 || ...
 
-    // File directed output:
-    // Existence of the file outputNow will cause enzo to output the next time the bottom
-    //    of the hierarchy is reached.
-    // a file subcycleCount will change the number of subcycle skip output
-    // a file stopNow will output and then exit enzo.
-    // (a file stopNext stops after the next synchronized top-grid output in CheckForStopNext.)
-
+    // Step 2: Poll file-directed triggers (outputNow, subcycleCount, stopNow,
+    // checkpointDump; stopNext is handled in CheckForStopNext) and check
+    // interpolated, subcycle, and finest-level exit criteria.
     int outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
     if (FileDirectedOutput == TRUE) {
       int OutputFlagArray[5] = {-1, -1, -1, -1, -1};
@@ -285,6 +310,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
 
   FILE *Exit_fptr;
 
+  // Step 3: Write full hierarchy snapshot and update remaining output count.
   if (WriteOutput == TRUE) {
     LevelHierarchyEntry *Temp2 = LevelArray[0];
     while (Temp2->NextGridThisLevel != NULL)
@@ -311,6 +337,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
 
   }  //WriteOutput == TRUE
 
+  // Step 4: Finalize movie handles, write RunFinished on root, and exit.
   if (ExitEnzo == TRUE) {
     if (MovieSkipTimestep != INT_UNDEFINED) {
       enzo::print(stderr, "Closing movie file.\n");

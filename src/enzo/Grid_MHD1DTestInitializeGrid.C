@@ -24,10 +24,29 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Purpose: Initializes a 1D MHD Riemann shock-tube test grid by partitioning the domain at
+ *   its midpoint into uniform left and right primitive states.
+ *
+ * Physics & Discretization: Converts left/right thermal pressures to specific total energy
+ *   e_tot = p / ((Gamma - 1) * rho) + 0.5 * v^2 + 0.5 * B^2 / rho (ideal-gas EOS, code units).
+ *   Supports Hydro_RK, MHD_RK (Dedner PhiField = 0), and constrained-transport (CT) MHD
+ *   face-centered MagneticField arrays.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register 1D hydro/MHD baryon and CT magnetic fields on the grid schema.
+ *   Step 2: Return early on non-owning MPI ranks and allocate grid arrays on the owner.
+ *   Step 3: Convert left and right primitive states into specific total energies.
+ *   Step 4: Assign left/right states across x relative to the domain midpoint, including CT faces.
+ *
+ * Residency & Invariants: Field schema registration runs on all MPI ranks; grid allocation and
+ *   cell/face initialization execute only where ProcessorNumber == MyProcessorNumber. All input
+ *   and field quantities are in dimensionless code units.
+ */
 int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real vyl, Real vyr,
                                   Real vzl, Real vzr, Real pl, Real pr, Real Bxl, Real Bxr,
                                   Real Byl, Real Byr, Real Bzl, Real Bzr) {
-  /* create fields */
+  // Step 1: Register 1D hydro/MHD baryon and CT magnetic fields on the grid schema.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.mhd_when_use_mhd = true;
@@ -44,7 +63,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
   [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
   [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Return early on non-owning MPI ranks and allocate grid arrays on the owner.
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -52,7 +71,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
 
   this->AllocateGrids();
 
-  /* transform pressure to total energy */
+  // Step 3: Convert left and right primitive states into specific total energies.
   Real etotl, etotr, v2, B2 = 0;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
   if (enzo::hydro::is_mhd(HydroMethod))
@@ -110,9 +129,8 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
   }
 #endif
 
+  // Step 4: Assign left/right states across x relative to the domain midpoint, including CT faces.
   for (i = 0; i < GridDimension[0]; i++) {
-    /* Compute position */
-
     x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];  // put inerface in the middle of the Domain
     if (x <= DomainLeftEdge[0] + 0.5 * (DomainRightEdge[0] - DomainLeftEdge[0])) {
       BaryonField[iden][i] = rhol;

@@ -22,29 +22,20 @@
 
 void RecursivelySetParticleCount(HierarchyEntry *GridPoint, PINT *Count);
 
+// Adds an evenly spaced Cartesian lattice of tracer particles to top-level grids
+// on restart when TracerParticlesAddToRestart is enabled. Parses spacing and
+// bounding-box edges (code length units) from parameter file `filename`, creates
+// particles on each TopGrid sibling, and all-reduces per-grid counts across MPI
+// ranks to update MetaData->NumberOfParticles.
 int TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
                                      TopGridData *MetaData) {
   if (TracerParticlesAddToRestart == FALSE)
     return SUCCESS;
 
-  //Adds evenly spaced tracer particles to an existing run (most likely
-  //to a restart from a previous enzo version or otherwise generated dataset.)
-  //Requires the following flags to be set:
-  //TracerParticlesAddToRestart = 1 (this is not written out, only a trigger)
-  //TracerParticleOn = 1
-  //TracerParticleCreationSpacing = 0.125 (or whatever)
-  //TracerParticleCreationLeftEdge = 0 0 0
-  //TracerParticleCreationRightEdge= 1 1 1
-
   char line[MAX_LINE_LENGTH];
   int dim;
 
-  // Set default values for parameters
-
-  //  Declared in global_data.h (RH)
-  //  FLOAT TracerParticleCreationLeftEdge[MAX_DIMENSION];
-  //  FLOAT TracerParticleCreationRightEdge[MAX_DIMENSION];
-  //  FLOAT TracerParticleCreationSpacing = FLOAT_UNDEFINED;
+  // Reset tracer creation globals declared in global_data.h before parsing.
 
   TracerParticleCreationSpacing = FLOAT_UNDEFINED;
 

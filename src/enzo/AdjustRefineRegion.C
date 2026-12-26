@@ -32,6 +32,27 @@
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
 
+// Purpose: Dynamically shrink the zoom-in refine region bounding box
+// (`RefineRegionLeftEdge`, `RefineRegionRightEdge`) on level
+// `RefineRegionAutoAdjust - 1` so it encloses only the highest-resolution
+// (minimum-mass) dark-matter particles.
+//
+// Algorithm & Discretization: Operates in integer cell coordinates on the
+// finest static-refine grid spacing `dx` (code length). Faces are traversed in
+// randomized order to avoid directional x-face bias, stripping outer slabs
+// containing massive particles and falling back to full-face inward contraction
+// when interior massive particles remain after a zero-removal pass.
+//
+// Steps:
+//   1. Find global minimum dark-matter particle mass across all levels/ranks.
+//   2. Compute finest static-region `dx` and gather local massive particles.
+//   3. Quantize particle and refine-region coordinates into cell indices.
+//   4. Iteratively shrink randomized faces and synchronize counts/bounds via
+//      concurrent non-blocking MPI reductions until zero massive particles remain.
+//   5. Convert adjusted cell bounds back to code units and free scratch buffers.
+//
+// MPI & Conservation Invariants: All ranks participate in collective reductions;
+// aborts with `ENZO_FAIL` if the refine region collapses to zero volume.
 int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int EL_level) {
   //if (!(RefineRegionAutoAdjust && EL_level == 0))
   if (!(RefineRegionAutoAdjust >= 1 && EL_level == RefineRegionAutoAdjust - 1))
@@ -46,11 +67,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
   Real MinParticleMass, dx;
   int MaximumStaticRegionLevel = 0;
 
-  /* First find the highest resolution particle in the whole
-     simulation.  We could be clever by only looking in the finest
-     levels, but there might be some false collapses caused by a
-     massive particle entering the refine region.  */
-
+  // Step 1: Find the highest-resolution (minimum) particle mass across the
+  // entire hierarchy to identify contaminating massive particles.
   MinParticleMass = huge_number;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
@@ -59,29 +77,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
       }
   MinParticleMass = CommunicationMinValue(MinParticleMass);
 
-  /* 
-     Now we look for the bounding box that contains ONLY these high
-     resolution particles.  To do this in a few passes through the
-     data, it is more tricky than it seems at first glance.  It's not
-     a simple min/max of the particle positions.  
-
-     First we search for massive particles in the outer slab of cells
-     on each face.  If there are any particles there, we adjust the
-     region by one cell width in that dimension.
-
-     It gets tricky when there are massive particles left that aren't in
-     the outer slab but exist a few cell widths inside the region.
-     This shouldn't happen often, but we have to account for it.  We
-     look for this when no particles were removed in the last pass
-     over all faces, but there are massive particles leftover.  In
-     this case, we decrease the region width by one cell width until
-     we've removed all of them.  
-
-     To avoid favoring reducing the width on the first faces
-     (x-dimension, in particular), I've randomized how the faces are
-     looped.
-  */
-
+  // Step 2: Compute finest static-region cell width `dx` (code length) and
+  // gather local massive particles inside the refine region (count, then fill).
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
   }
 
@@ -89,8 +86,6 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     MaximumStaticRegionLevel = enzo::max(MaximumStaticRegionLevel, StaticRefineRegionLevel[i] + 1);
   dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
        (MetaData->TopGridDims[0] * pow(RefineBy, MaximumStaticRegionLevel));
-
-  /* Make a local list of massive particles inside the refine region. */
 
   int face, side, dim1, dim2, NumberOfParticles = 0;
   PINT TotalNumberOfParticles, ParticlesLeft;
@@ -115,10 +110,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
         ENZO_FAIL("Error in grid::FindMassiveParticles.\n");
       }
 
-  // Define some convenient variables, such as (1) a flagging field
-  // that indicates which particles have been removed, and (2) an
-  // array with particle positions in units of cell widths.
-
+  // Step 3: Quantize particle positions and refine-region edges into integer
+  // cell indices (`dx` units) and initialize removal flags.
   bool inside;
   bool *RemoveFlag = new bool[NumberOfParticles];
   int *CellPosition[MAX_DIMENSION];
@@ -139,10 +132,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     RefineRegionRightEdgeCell[dim] = (int)(RefineRegionRightEdge[dim] / dx);
   }
 
-  // Refine boundaries until no massive particles are included inside.
-  // Do this in units of cell widths since it's easier (and faster) to
-  // deal with integers.
-
+  // Step 4: Iteratively contract randomized faces in cell units until all
+  // massive particles are excluded, synchronizing across MPI ranks.
   TotalNumberOfParticles = NumberOfParticles;
 #ifdef USE_MPI
   CommunicationAllReduceValues(&TotalNumberOfParticles, 1, MPI_SUM);
@@ -323,7 +314,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 
   }  // ENDWHILE particles left
 
-  // Adjust the RefineRegion with the new cell-based region
+  // Step 5: Convert shrunk cell bounds back to domain code coordinates and
+  // free temporary particle buffers.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     RefineRegionLeftEdge[dim] = RefineRegionLeftEdgeCell[dim] * dx;
     RefineRegionRightEdge[dim] = RefineRegionRightEdgeCell[dim] * dx;
@@ -335,8 +327,6 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     enzo::print("AdjustRefineRegion: Changed RefineRegionRightEdge to [{:f} {:f} {:f}]\n",
                 RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
   }
-
-  /* Clean up */
 
   delete[] RemoveFlag;
   for (dim = 0; dim < MAX_DIMENSION; dim++)

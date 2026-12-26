@@ -24,6 +24,12 @@
 #include "InexactNewton.h"
 #include "global_data.h"
 
+// Perform a 1D backtracking line search along the Newton correction x - LSsize * s
+// starting at LSsize = 1.0 and halving LSsize while LSsize > LSmin until the global
+// RMS residual norm satisfies fnorm < fnorm0.
+// Inputs/outputs: prob (supplies nlresid), x (current iterate, unmodified), s (Newton step
+// dx, unmodified); updates LSsize and fnorm using tmp1 and fvec. Returns SUCCESS or FAIL.
+// Host-orchestrated; fvec->rmsnorm() performs the underlying MPI global norm reduction.
 int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, EnzoVector *x,
                                             EnzoVector *s) {
   //   if (debug)
@@ -80,8 +86,7 @@ int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, EnzoVecto
     }
   }
 
-  // if we've made it to this point, then LSsize < LSmin,
-  // so set LSsize = LSmin and return with error
+  // Backtracking exhausted: step size fell to or below LSmin without reducing fnorm.
   if (debug)
     enzo::print("   line search failure: returning with minimum search length\n");
   return FAIL;

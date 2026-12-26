@@ -1,48 +1,25 @@
 c=======================================================================
-c//////////////////////////////////////\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  Routine: SNII_feedback
 c
+c  Purpose:
+c    Fitting formula for Type II supernova energy and mass feedback from
+c    a star particle of initial mass mtot and age (Shikui Tang, 2009).
+c
+c  Equations:
+c    A(t) = (t/3.16e6 yr) * exp(1 - t/3.16e6 yr)  for 0 < t < 3.16e6 yr
+c         = (t/3.16e6 yr)^(-1.1)                  for 3.16e6 <= t < 3.16e7
+c         = 0                                     for t >= 3.16e7 yr
+c    Edot = 1.d41 * mtot * A(t)  [ergs/yr]
+c    Mdot = 1.71e-8 * mtot * A(t) [Msun/yr] (15% mass return by 3.16e7 yr;
+c         2.851e-8 would give 25% return). Metals are not handled here.
+c
+c  Inputs / Outputs:
+c    mtot - total initial stellar mass [Msun]
+c    age  - star particle age [yr]
+c    Edot - energy injection rate [ergs/yr]
+c    Mdot - mass return rate [Msun/yr]
+c=======================================================================
       subroutine SNII_feedback(mtot, age, Edot, Mdot)
-c
-c  Fitting formula of Type II SNe feedback
-c
-c  written by: Shikui Tang
-c  date:  Febuary 9 2009
-c
-c  dE/dt = 1.e52 * (Tot_mass / 1.e11 Msun) * A(t),
-c   where A(t) equals:
-c     (age[i]/3.16e6 yr) * exp(1-age[i]/3.16e6 yr) , for 0 < t < 3.16e6 yr
-c     pow(age[i]/3.16e6 yr, -1.1) , for 3.16e6 yr <= t < 3.16e7 yr
-c     0 , for t >= 3.16e7 yr. The integration of A(t/3.16e6) is
-c  \intA(x) = e*(1-exp(-x)*(x+1)) (x=t/3.16E6<=1)
-c           = e*(1-2/e) + 10(1-x^(-0.1)) (x>1)
-c
-c  dM/dt = B * dE/dt ,
-c  where B is chosen such that 25% of the original star particle mass
-c  gets ejected after 3.16e7 yr. Revised it according to A(t):
-c  dM/dt = B' * Tot_mass * A(x) = B' * A(t/3.16E6)
-c  Given \intA(x<=10)=2.775, B' = 2.85095E-8 /yr/Msun
-c         ??? seems 15% is more reasonable, which gives B'=1.71E-8
-c
-c  Thus dE/dt = 1D41/B' * dM/dt = 3.5075E48 * dM/dt  (25% ejected at x=10)
-c                               = 5.8458E48 * dM/dt  (15% ejected at x=10)
-c  dM_ZII/dt = YII * dM/dt ,
-c  where YII is the metal yield for SN II.
-c  But metal is not handled in this subroutine.
-c
-c  INPUTS:
-c
-c    mtot  - total mass of the star particle, in the unit of solar mass
-c          - Should it be the initial mass of the gas particle ???
-c    age   - the age of the star particle, in the unit of year
-c
-c  OUTPUTS:
-c
-c    Edot - energy input rate of the star particle, ergs/yr
-c    Mdot - mass input rate of the star particle, Msun/yr
-c
-c  REMARKS:
-c    We may use the integral form to make result independant on time step
-c-----------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------
@@ -136,29 +113,18 @@ c
 c
 c
 c=======================================================================
-c//////////////////////////////////////\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  Routine: PN_feedback
 c
+c  Purpose:
+c    Planetary nebula mass-loss fitting formula (Shikui Tang, 2009):
+c    Edot = 0, and Mdot = (mtot / 1e11 Msun) * P(t) [Msun/yr], where
+c    P(t) = 10^(-0.9*(x-9)+0.6) for 7.5 < x <= 9.2 and 10^(-1.4*(x-9)+0.7)
+c    for x > 9.2 with x = log10(age [yr]). Metal yield is neglected.
+c
+c  Inputs / Outputs:
+c    mtot [Msun], age [yr] -> Edot [ergs/yr] (always 0), Mdot [Msun/yr]
+c=======================================================================
       subroutine PN_feedback(mtot, age, Edot, Mdot)
-c
-c  Fitting formula of PN  feedback
-c
-c  written by: Shikui Tang
-c  date:  Febuary 7 2009
-c  dE/dt = 0
-c  dM/dt = (Tot_mass / 1.e11 Msun) * P(t), where P(t) is given by:
-c    pow(10, -0.9 * (x-9) + 0.6) , for 7.5 < x < 9.2
-c    pow(10, -1.4 * (x-9) + 0.7) , for x > 9.2
-c  where x=log(t [yr]), and t=0 is the formation time of a given star
-c  particle in our simulations.
-c
-c  dM_Z/dt = 0 (metal output negligible)
-c
-c  The Arguments have the same meaning as those in SNII_feedback
-c
-c  REMARKS:
-c    We may use the integral form to make result independant on time step
-c
-c-----------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------

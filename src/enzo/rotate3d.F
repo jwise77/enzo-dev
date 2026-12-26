@@ -1,4 +1,11 @@
 #include "fortran.def"
+c=======================================================================
+c  PURPOSE: Out-of-place cache-blocked 3D cyclic transpose
+c           y(j,k,i)=x(i,j,k) so wrapper3d FFT passes run stride-1.
+c  INPUTS:  x(n1,n2,n3) complex input; n1, n2, n3 (integer*4) extents.
+c  OUTPUTS: y(n2,n3,n1) permuted complex array.
+c  THREADING: OpenMP collapse(2) static tile loop (bs=64); no MPI.
+c-----------------------------------------------------------------------
       subroutine rotate3d(x,n1,n2,n3,y)
 
         implicit none

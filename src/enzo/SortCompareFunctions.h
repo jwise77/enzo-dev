@@ -22,6 +22,7 @@ struct cmp_proc {
 };
 
 struct cmp_hkey {
+  // Strict weak ordering on hilbert_data by (hkey_u64, hkey, grid_num) for std::sort.
   bool operator()(hilbert_data const &a, hilbert_data const &b) const {
     if (a.hkey_u64 != b.hkey_u64) {
       return a.hkey_u64 < b.hkey_u64;

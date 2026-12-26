@@ -54,12 +54,11 @@
 
 int dbg = FALSE;
 
+// Stopgap startup helper for legacy MHDCTUseSpecificEnergy == FALSE runs: walks every
+// level in LevelArray and multiplies TotalEnergy by density in place to convert from
+// specific energy (used by initialization/IO) to conserved energy density. Host-only.
 int MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
                        LevelHierarchyEntry *LevelArray[]) {
-  //Converts the TotalEnergy field from specific to conserved.
-  //This is a stopgap to ensure the code can be used while dcollins tracks down a problem
-  //in a solver.
-
   if (MHDCTUseSpecificEnergy)
     return SUCCESS;
   LevelHierarchyEntry *Temp;
@@ -75,6 +74,9 @@ int MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalB
   return SUCCESS;
 }
 
+// Convert BaryonField[TENum] in place from specific total energy to conserved energy
+// density (multiplying by density) for non-isothermal MHD_Li when
+// MHDCTUseSpecificEnergy is TRUE. Owning rank only; syncs kBaryons to host first.
 int grid::MHDCT_ConvertEnergyToConservedS() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -99,6 +101,9 @@ int grid::MHDCT_ConvertEnergyToConservedS() {
   return SUCCESS;
 }
 
+// Restore conserved TotalEnergy density from MHDCT_temp_conserved_energy in place (so
+// BaryonField[TENum] remains slab-owned) and release the backup buffer for
+// non-isothermal MHD_Li when MHDCTUseSpecificEnergy is FALSE. Host-only, owning rank.
 int grid::MHDCT_ConvertEnergyToConservedC() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -128,12 +133,13 @@ int grid::MHDCT_ConvertEnergyToConservedC() {
   return SUCCESS;
 }
 
+// Save conserved TotalEnergy density into MHDCT_temp_conserved_energy and overwrite
+// BaryonField[TENum] with specific total energy (E/rho) for pressure/IO in legacy
+// non-isothermal MHD_Li runs (MHDCTUseSpecificEnergy == FALSE). Host-only, owning rank.
 int grid::MHDCT_ConvertEnergyToSpecificC() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
-  //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
   const bool iso = (EOSType == 3);
   if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||
@@ -160,12 +166,13 @@ int grid::MHDCT_ConvertEnergyToSpecificC() {
   return SUCCESS;
 }
 
+// Convert BaryonField[TENum] in place from conserved energy density to specific total
+// energy (dividing by density) for non-isothermal MHD_Li when MHDCTUseSpecificEnergy
+// is TRUE (no backup copy is created). Host-only, owning rank.
 int grid::MHDCT_ConvertEnergyToSpecificS() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
-  //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
   const bool iso = (EOSType == 3);
   if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||

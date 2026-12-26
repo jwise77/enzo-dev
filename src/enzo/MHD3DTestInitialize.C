@@ -29,6 +29,12 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Initialize a 3D MHD test problem from left/right state parameters.
+ * Parses Left/Right density, velocity, pressure, B-field, and MHD3DProblemType from fptr,
+ * resolves code units at MetaData.Time via GetUnits, initializes TopGrid (and optional
+ * startup AMR levels), and registers the HydroRK MHD/CR/species schema. Collective over MPI.
+ */
 int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 

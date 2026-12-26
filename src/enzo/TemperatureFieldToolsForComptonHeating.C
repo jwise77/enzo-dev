@@ -25,6 +25,11 @@
 #include "GridList.h"
 #include "Grid.h"
 
+// Allocate (if needed) and populate temporary BaryonField[slot] with gas
+// temperature in Kelvin for Compton heating during photon transport on the
+// owning MPI rank. Validates slot bounds, ensures host baryon residency
+// (ReadWrite), expands baryon slab capacity if needed, and invokes
+// ComputeTemperatureField(). No-op on non-owning ranks; host-memory only.
 int grid::InitializeTemporaryTemperatureField(int slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -58,6 +63,8 @@ int grid::InitializeTemporaryTemperatureField(int slot) {
   return SUCCESS;
 }
 
+// Release temporary Compton-heating temperature field BaryonField[slot] on the
+// owning MPI rank (no-op on other ranks, invalid slots, or null pointers).
 int grid::FinalizeTemporaryTemperatureField(int slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

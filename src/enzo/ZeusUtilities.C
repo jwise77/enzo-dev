@@ -13,6 +13,11 @@
 
 namespace {
 
+// Compute 2nd-order Van Leer monotonic MUSCL reconstruction of zone-centered scalar
+// `q` onto cell interfaces `qstar` along a 1D pencil (`base`, `stride`, `line_len`)
+// over active bounds `[s_start, s_end]`. Uses harmonic-mean slope limiting (`dq2`)
+// and upwind biasing by face velocity `vel` with cell widths `ds` and timestep `dt`
+// (code units); allocates slope scratch inside `enzo::ScratchScope`.
 inline int VanLeerZoneCentered(const Real *q, int base, int stride, int line_len, int s_start,
                                int s_end, const Real ds[], Real dt, const Real vel[],
                                Real qstar[]) {
@@ -47,6 +52,11 @@ inline int VanLeerZoneCentered(const Real *q, int base, int stride, int line_len
   return SUCCESS;
 }
 
+// Compute 2nd-order Van Leer monotonic MUSCL reconstruction of staggered face-centered
+// velocity `q` onto shifted momentum faces `qstar` along a 1D pencil (`base`, `stride`,
+// `line_len`) over active bounds `[s_start, s_end]`. Uses harmonic-mean slope limiting
+// (`dq2`) and upwind biasing by zone-averaged velocity `vel` with cell widths `ds` and
+// timestep `dt` (code units); allocates slope scratch inside `enzo::ScratchScope`.
 inline int VanLeerFaceCentered(const Real *q, int base, int stride, int line_len, int s_start,
                                int s_end, const Real ds[], Real dt, const Real vel[],
                                Real qstar[]) {

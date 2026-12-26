@@ -70,6 +70,9 @@ inline constexpr Real effective_hydro_cost_fraction(const HPRefinementParams &p,
              : ((multi_species > 0 || use_grackle > 0) ? Real(0.35) : Real(1.0));
 }
 
+// Resolve HPCharacteristicProjection (-1 auto, 0 primitive, 1 5/7-wave characteristic).
+// Forces primitive reconstruction for piecewise-constant ZERO, non-ideal EOS, or MHD in auto
+// mode; returns 0 or 1. Host/device constexpr helper.
 inline constexpr int effective_char_projection(const HPRefinementParams &p, bool is_mhd,
                                                int eos_type, Real gamma, int eff_recon) noexcept {
   if (eff_recon == ZERO || eos_type != 0 || !(gamma > Real(1.0))) {
@@ -84,6 +87,9 @@ inline constexpr int effective_char_projection(const HPRefinementParams &p, bool
              : 0;
 }
 
+// Return the minimum ghost-zone depth required for reconstruction method recon (1=ZERO,
+// 2=PLM, 3=PPM/WENO3/1D WENO5/PPM5), plus 1 extra layer when FOFC, 4th-order transverse
+// Laplacians, or CW84 neighbor-max shock flattening (for WENO5/PPM5) are active.
 inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, int use_fofc,
                                                int use_ppm5_flat) noexcept {
   const int fofc_pad = (use_fofc != 0) ? 1 : 0;
@@ -105,6 +111,9 @@ inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, in
   return 3 + extra;
 }
 
+// Return the active ghost-zone depth required by a patch at polynomial order p_order.
+// Enforces at least 2 ghost layers at kOrderPC when hp-refinement is enabled so the 5-point
+// Lohner discontinuity sensor (i +- 2) has valid neighbors.
 inline constexpr int required_active_ghosts(int p_order, const HPRefinementParams &hp) noexcept {
   if (p_order <= kOrderPC) {
     /* Sensor reads i +- 2 when adaptive hp-refinement is enabled. */
@@ -121,6 +130,8 @@ inline constexpr int required_active_ghosts(int p_order, const HPRefinementParam
                                    hp.use_ppm_flattening);
 }
 
+// Map an hp polynomial order level (kOrderPC..kOrderHigh) to the corresponding Enzo
+// reconstruction enum (ZERO, PLM, hp.mid_scheme, hp.high_scheme), or global_recon if < 0.
 inline constexpr int recon_method_for_order(int p_order, int global_recon,
                                             const HPRefinementParams &hp) noexcept {
   if (p_order < 0) {
@@ -138,6 +149,8 @@ inline constexpr int recon_method_for_order(int p_order, int global_recon,
   return hp.high_scheme;
 }
 
+// Inverse mapping from an Enzo reconstruction enum (ZERO, PLM, PPM/WENO3, WENO5/PPM5) to
+// its hp order level (kOrderPC..kOrderHigh); defaults unrecognized values to kOrderPLM.
 inline constexpr int order_for_recon_method(int recon) noexcept {
   if (recon == ZERO) {
     return kOrderPC;

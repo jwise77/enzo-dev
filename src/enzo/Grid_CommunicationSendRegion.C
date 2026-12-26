@@ -42,6 +42,40 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
+/*
+ * grid::CommunicationSendRegion
+ *
+ * Packs a rectangular subregion of baryon, face-centered MHD-CT, gravity,
+ * potential, or acceleration fields from this grid into a contiguous buffer
+ * and delivers it to a possibly remote replica grid ToGrid on ToProcessor.
+ *
+ * Protocol & layout:
+ *   - Uses Enzo's non-blocking two-phase MPI exchange (POST_RECEIVE -> SEND ->
+ *     RECEIVE). Cross-rank blocking COMMUNICATION_SEND_RECEIVE is retired and
+ *     fails with ENZO_VFAIL.
+ *   - Subregion extraction uses Fortran copy3d in a shared index frame:
+ *     sstart = (0, 0, 0) and dstart = RegionStart copies
+ *     source[RegionStart : RegionStart + RegionDim] into dest[0 : RegionDim].
+ *   - All field values are transferred verbatim in code units without rescaling.
+ *
+ * Algorithm steps:
+ *   Step 1: Validate protocol mode, exit uninvolved ranks, and size buffer
+ *           (including load-balancing timers and MHD-CT face-centered slots).
+ *   Step 2: Obtain staged receive buffer from ExchangeContext or allocate a
+ *           temporary send/local buffer.
+ *   Step 3: Sync requested source slabs to host (kReadOnly) and pack via copy3d.
+ *   Step 4: For cross-rank transfers, initiate buffered MPI send on source or
+ *           post MPI_Irecv and transfer buffer ownership to ExchangeContext.
+ *   Step 5: On destination unpack, replace ToGrid field slots, copy out of
+ *           buffer, restore timers, and free temporary non-staged buffers.
+ *
+ * Residency & ownership invariants:
+ *   - Source slabs are pulled host-coherent via RequireOnHost before packing.
+ *   - In COMMUNICATION_SEND, CommunicationBufferedSend(..., BUFFER_IN_PLACE)
+ *     takes ownership of buffer; in COMMUNICATION_POST_RECEIVE, ExchangeContext
+ *     owns buffer until COMMUNICATION_RECEIVE completes, so RECEIVE never
+ *     deletes buffer here.
+ */
 int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, int NewOrOld,
                                   int RegionStart[], int RegionDim[]) {
 #ifdef USE_MPI
@@ -67,7 +101,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
   int i, index, field, dim, Zero[] = {0, 0, 0};
 
-  // Compute size of region to transfer
+  // Step 1: Compute transfer element count (field count * RegionSize).
 
   int NumberOfFields =
       ((SendField == ALL_FIELDS) ? NumberOfBaryonFields : 1) * ((NewOrOld == NEW_AND_OLD) ? 2 : 1);
@@ -78,11 +112,13 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
   int RegionSize = RegionDim[0] * RegionDim[1] * RegionDim[2];
   int TransferSize = RegionSize * NumberOfFields;
 
-  // add for the observed performance cost
+  // Reserve ObservedCost/EstimatedCost pairs appended after NEW_ONLY ALL_FIELDS.
   if (SendField == ALL_FIELDS && NewOrOld == NEW_ONLY)
     TransferSize += 2 * MAX_COMPUTE_TIMERS;
 
-  /* MHD Dimension stuff */
+  // Account for staggered MHD-CT face-centered arrays (MHDAdd[f][d] = delta_fd).
+  // Retains a historical 3*RegionSize reservation even though OldCenteredField
+  // is not packed; MHDeRegionDim/Size are computed but unused here.
 
   int MHDRegionDim[3][3], MHDRegionSize[3] = {1, 1, 1};
   int MHDeRegionDim[3][3], MHDeRegionSize[3] = {1, 1, 1};
@@ -107,7 +143,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
   }  //if(UseMHDCT)
 
-  // Allocate buffer
+  // Step 2: Reuse staged ExchangeContext buffer on RECEIVE; otherwise allocate.
 
   Real *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
@@ -115,7 +151,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
   else
     buffer = new Real[TransferSize];
 
-  // If this is the from processor, pack fields
+  // Step 3: On source rank, sync requested slabs to host and pack via copy3d.
 
   if (MyProcessorNumber == ProcessorNumber) {
     // Ensure requested source slabs are coherent on host before MPI packing.
@@ -202,6 +238,9 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       }  //new and old or old only
     }  // if(UseMHDCT && SendField == ALL_FIELDS)
 
+    // Gravity and potential slabs: GravitatingMassFieldParticles uses its own
+    // dimension triple, whereas GravitatingMassField and PotentialField share
+    // GravitatingMassFieldDimension.
     if (SendField == GRAVITATING_MASS_FIELD_PARTICLES)
       FORTRAN_NAME(copy3d)(
           GravitatingMassFieldParticles, buffer, GravitatingMassFieldParticlesDimension,
@@ -221,6 +260,8 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
                            RegionDim, RegionDim + 1, RegionDim + 2, Zero, Zero + 1, Zero + 2,
                            RegionStart, RegionStart + 1, RegionStart + 2);
 
+    // Acceleration pack: OldAccelerationField falls back to AccelerationField
+    // when NULL (failing only if both are NULL for an active axis).
     if (SendField == ACCELERATION_FIELDS) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
         for (dim = 0; dim < GridRank; dim++) {
@@ -250,9 +291,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     }
   }
 
-  /* Send buffer */
-
-  /* Only send if processor numbers are not identical */
+  // Step 4: Cross-rank transfer via MPI_SENDREGION_TAG (no-op on same rank).
 
   if (ProcessorNumber != ToProcessor) {
 #ifdef MPI_INSTRUMENTATION
@@ -305,8 +344,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
   }  // ENDIF different processors
 
-  /* If this is the to processor, and we're either in send-receive mode
-     or receive mode, then unpack the data. */
+  // Step 5: Unpack into ToGrid on destination (SEND_RECEIVE, RECEIVE, or local SEND).
 
   if (MyProcessorNumber == ToProcessor &&
       (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
@@ -337,6 +375,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       }
     }
 
+    // Old-time baryon unpack mirrors the slot-replacement path without timers.
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
@@ -349,7 +388,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
         }
 
     if (enzo::hydro::is_mhd_ct(HydroMethod) && SendField == ALL_FIELDS) {
-      /* send Bf */
+      // Face-centered MHD-CT unpack uses staggered MHDRegionSize[field] buffers.
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
         for (field = 0; field < 3; field++) {
           ToGrid->FreeMagneticFieldSlot(field);
@@ -365,6 +404,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
         for (field = 0; field < 3; field++) {
+          // Legacy quirk: checks source OldMagneticField rather than ToGrid's.
           if (OldMagneticField[field] != NULL)
             enzo::print(stderr, "Warning: CommSendRegion: OldMagneticField != NULL");
           ToGrid->FreeOldMagneticFieldSlot(field);
@@ -378,6 +418,9 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
         }
     }  // if( UseMHDCT && SendField == ALL_FIELDS )
 
+    // Gravity and potential slabs: GravitatingMassFieldParticles uses its own
+    // dimension triple, whereas GravitatingMassField and PotentialField share
+    // GravitatingMassFieldDimension.
     if (SendField == GRAVITATING_MASS_FIELD_PARTICLES) {
       ToGrid->ReleaseGravMassParticlesSlab();
       ToGrid->GravitatingMassFieldParticles = new Real[RegionSize];
@@ -402,6 +445,8 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
                            Zero + 1, Zero + 2);
     }
 
+    // Acceleration unpack releases ToGrid's device-tracked accel slabs once
+    // per time level before allocating GridRank arrays of length RegionSize.
     if (SendField == ACCELERATION_FIELDS) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
         ToGrid->ReleaseAccelSlab();

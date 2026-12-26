@@ -291,10 +291,48 @@ c...  added the eight wave system
         return
       end
 
+c=======================================================================
+c     Routine: calc_eigvN_mhd
+c
+c     Purpose:
+c       Compute the 8-wave ideal MHD eigensystem in modified-entropy
+c       formulation for calc_fluxAIN_mhd in Enzo's dual-energy MHD
+c       solver (pde1dsolver_mhd.F).
+c
+c     Governing Equations & Formulation:
+c       Uses the face-aligned primitive/entropy state
+c         (rho, u_n, u_t1, u_t2, B_n, B_t1, B_t2, S),
+c       with modified entropy S = p / rho^(gamma - 1) and Heaviside-
+c       Lorentz magnetic units (no 4*pi factor; p_mag = 0.5*B^2).
+c       Parameter choice selects the output subset:
+c         choice = 1 : fast magnetosonic speeds v_eig(5), v_eig(7) only
+c         choice = 2 : all eigenvalues, non-fast left eigenvectors, and
+c                      non-fast entries of r_eigv(8, :) for HLLEM
+c         choice = 0 : full 8-wave left eigenvectors and r_eigv(8, :)
+c       Note: l_eigv(wave, comp) stores row-major left eigenvectors
+c       (transposed relative to calc_eigv_mhd). Only row 8 of r_eigv
+c       (the entropy component) is populated because calc_fluxAIN_mhd
+c       reconstructs only the scalar entropy flux. csmin is accepted
+c       for interface parity with calc_eigv_mhd but is unused here.
+c
+c     Algorithm:
+c       Step 1: Compute fast, Alfven, and slow wave speeds (with
+c               velocity-proportional sound-speed floor wpar = 1e-4).
+c       Step 2: Evaluate Brio-Wu normalization weights (alpha_f/s,
+c               beta_y/z) with sqhalf degeneracy fallbacks.
+c       Step 3: Populate acoustic, Alfven, and entropy left
+c               eigenvectors in l_eigv(1:7, :).
+c       Step 4: Add the 8th Powell divergence wave (B_n) and populate
+c               the entropy row r_eigv(8, 1:8) of the right matrix.
+c
+c     Units, Residency, & Invariants:
+c       All quantities are in code units. rhoag = rho_a^gamma and
+c       rhoagm1 = rho_a^(gamma - 1). Thread-safe aside from the legacy
+c       threadprivate /printff/ common block.
+c=======================================================================
       subroutine calc_eigvN_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &     wa_bt1, wa_bt2,pre_a,rhoag,gamma,v_eig,l_eigv,r_eigv,
      $     v_c_af, csmin, choice)
-c...................................................................
         implicit none
 #include "fortran_types.def"
         integer(kind=4) choice
@@ -328,8 +366,7 @@ c...................................................................
         v_c_af  = max(v_c_af,max(abs(wa_un),abs(wa_ut1),
      $       abs(wa_ut2))*wpar)
         v_cf_af = max(v_cf_af, v_c_af)
-c
-c...  engienvalue
+c     Step 1: Fast magnetosonic eigenvalues (early return for choice=1).
         v_eig(5) = wa_un + v_cf_af
         v_eig(7) = wa_un - v_cf_af
 
@@ -348,10 +385,7 @@ c...  engienvalue
         v_eig(6) = wa_un - v_cs_af
 
         vv_a = wa_un*wa_un + wa_ut1*wa_ut1 + wa_ut2*wa_ut2
-c
-c...  Non-dimensional scaling factors
-c
-
+c     Step 2: Brio-Wu scaling weights (alpha_f/s, beta_y/z).
         v_tmp1 = sqrt(wa_bt1*wa_bt1+wa_bt2*wa_bt2)
         if (v_tmp1.gt.0._RKIND) then
           v_betay = wa_bt1/v_tmp1
@@ -373,9 +407,7 @@ c
         v_alphas = sqrt(v_alphas)
 
         v_sqrt_rho_af = sqrt(rho_a)
-c
-c...  Eigenvectors
-c
+c     Step 3: Left eigenvectors in entropy-variable layout l_eigv(i, j).
         rc2 = 1_RKIND/(v_c_af*v_c_af)
         tmp1 = 1._RKIND/(2._RKIND*rho_a*v_c_af*v_c_af)
         tmp2 = 1._RKIND/(sqrt(2._RKIND)*rho_a)
@@ -454,8 +486,7 @@ c
           l_eigv(7,7) = l_eigv(5,7)
           l_eigv(7,8) = l_eigv(5,8)
         end if
-c
-c...  added the eight wave system
+c     Step 4: Add divergence wave (B_n) and entropy row r_eigv(8, 1:8).
         do i = 1, 7
           l_eigv(i,5) = 0._RKIND
         end do
@@ -501,6 +532,45 @@ c...  added the eight wave system
         return
       end
 
+c=======================================================================
+c     Routine: calc_fluxAI_mhd
+c
+c     Purpose:
+c       Compute the 8-component ideal MHD numerical interface flux and
+c       maximum wave speed cmax for one 1D sweep direction (index =
+c       1, 2, or 3 for x, y, or z) in pde1dsolver_mhd.F.
+c
+c     Governing Equations & Flux Selectors:
+c       Solves the 8-wave ideal MHD Riemann problem in Heaviside-Lorentz
+c       magnetic units (p_mag = 0.5*B^2, no 4*pi factor) from lab-order
+c       primitive states wl/wr = (rho, u_x, u_y, u_z, B_x, B_y, B_z, p).
+c       Selector imeth chooses the approximate Riemann solver:
+c         imeth < 2 : two-wave HLLE flux
+c         imeth = 2 : Batten three-state MHD HLLC flux (contact wave am
+c                     and HLL-averaged star B field with delB term)
+c         imeth = 3 : HLLEM (HLLE plus anti-diffusion on non-fast waves)
+c         imeth = 4 : 8-wave Roe flux with Harten-Hyman entropy fix
+c         imeth > 4 : Roe flux with HLLE positivity fallback (ihll = 1)
+c       Isothermal calls (|gamma - 1| <= 1e-12) omit p/(gamma - 1) from
+c       total energy. cmax uses the mean-state speed |wa_un| + v_cf_af.
+c
+c     Algorithm:
+c       Step 1: Cyclically permute L/R velocities and magnetic fields
+c               into face-aligned (n, t1, t2) order.
+c       Step 2: Compute L/R magnetosonic speeds (floored by csmin),
+c               total energies, rotated fluxes, and jump vector del_u.
+c       Step 3: Form arithmetic-mean state and call calc_eigv_mhd.
+c       Step 4: Evaluate HLL/HLLC flux (imeth < 4) and optional HLLEM
+c               anti-diffusion (imeth = 3); jump to Step 6.
+c       Step 5: Apply Harten-Hyman entropy fix on acoustic eigenvalues,
+c               evaluate Roe flux, and check star-state positivity.
+c       Step 6: Inverse-permute flux(2:4) and flux(5:7) to lab order.
+c
+c     Units, Residency, & Invariants:
+c       All inputs and outputs are in code units. In imeth = 2, pre_l
+c       and pre_r are overwritten with total pressure p + 0.5*B^2.
+c       Thread-safe aside from threadprivate /printff/.
+c=======================================================================
       subroutine calc_fluxAI_mhd(gamma,wl,wr,flux,cmax,index,imeth
      $     ,csmin)
         implicit none
@@ -530,6 +600,7 @@ c...  local variable
         data half/0.5_RKIND/
 
         gm1 = gamma - 1.0_RKIND
+c     Step 1: Permute lab (x,y,z) L/R states to face (n,t1,t2) order.
         if (index.eq. 1) then
 c
 c...  x-direction
@@ -581,6 +652,7 @@ c...  z-direction
         end if
 
         rho_r = wr(1)
+c     Step 2: Compute L/R magnetosonic speeds (csmin floor) and energy.
         rho_l = wl(1)
         rho_l_inv = 1._RKIND/rho_l
         rho_r_inv = 1._RKIND/rho_r
@@ -631,9 +703,7 @@ c...  z-direction
           v_E_rf = half*rho_r*vv_r + half*bb_r
           v_E_lf = half*rho_l*vv_l + half*bb_l
         end if
-c
-c...  calculate flux at right and left interface
-c
+c     Compute face-aligned L/R fluxes (calc_flux1_mhd keeps (n,t1,t2)).
         call calc_flux1_mhd(8,wl,v_E_lf,flux_l,index)
         call calc_flux1_mhd(8,wr,v_E_rf,flux_r,index)
 c
@@ -659,8 +729,7 @@ c...  state delta
         do i = 1, 8
           del_u(i) = ustater(i) - ustatel(i)
         end do
-c
-c...  calculate the average state wa*
+c     Step 3: Arithmetic-mean state and 8-wave eigensystem evaluation.
         rho_a =  half*(rho_l + rho_r)
         wa_un =  half*(wl_un + wr_un)
         wa_ut1 = half*(wl_ut1 + wr_ut1)
@@ -691,7 +760,7 @@ c-----------------------------------------------------------
         cmax = abs(wa_un) + v_cf_af
 
         if (imeth.lt.4) then
-c.... HLL family flux
+c     Step 4: Two-wave HLLE or Batten three-state HLLC flux (imeth < 4).
           ampx = max(v_eig(5), wr_un + v_cf_rf)
           ammx = min(v_eig(7), wl_un - v_cf_lf)
 
@@ -792,9 +861,7 @@ c...  calculate the middle state ur*
 
         if (imeth .lt. 3) goto 99
         if (imeth .eq. 3) then
-c
-c...  HLLE with anti-diffusion term
-c...  anti-diffusion for other than fast magnetosonic fields
+c     HLLEM anti-diffusion for non-fast waves (i /= 5, 7) in subsonic zone.
           if (ammx .lt. 0._RKIND .and. ampx .gt. 0._RKIND) then
             tmp1 = v_c_af
             delta1 = (ampx*ammx)/(ampx - ammx)
@@ -821,6 +888,7 @@ c...  anti-diffusion for other than fast magnetosonic fields
           goto 99
         end if
 
+c     Step 5: Harten-Hyman entropy fix on slow/fast waves before Roe flux.
         tmp1 = (wr_un+v_cs_rf) - (wl_un+v_cs_lf)
         tmp1 = max(0._RKIND, 4.0_RKIND*tmp1)
         if (abs(v_eig(4)) .lt. tmp1*half) then
@@ -889,6 +957,7 @@ c...  possible modification for imeth = 4 combined with HLL flux
             goto 99
           end if
 
+c     Verify positivity of HLL left/right star density and gas pressure.
           do i = 1, 8
             su(i) = ustatel(i) + (flux(i) - flux_l(i))/ammx
           end do
@@ -920,6 +989,7 @@ c...  possible modification for imeth = 4 combined with HLL flux
           end if
         end if
    99   continue
+c     Step 6: Inverse-permute flux(2:4) and flux(5:7) back to lab (x,y,z).
         if (index.eq.2) then
           tmp1 = flux(2)
           flux(2) = flux(4)
@@ -942,6 +1012,16 @@ c...  possible modification for imeth = 4 combined with HLL flux
         return
       end
 
+c=======================================================================
+c     Routine: calc_fluxAIN1_mhd
+c     Compute the 1D interface flux of modified entropy
+c     S = p / rho^(gamma - 1) from lab-order primitive states wl/wr
+c     (Heaviside-Lorentz B units, code units) along index (1=x, 2=y,
+c     3=z). Uses HLL when iflux=1 or an HLLC-like contact wave am built
+c     from total pressure p + 0.5*B^2 otherwise. Note: fast-speed
+c     discriminant lacks a max(0, ...) roundoff guard. Thread-safe aside
+c     from threadprivate /printff/.
+c=======================================================================
       subroutine calc_fluxAIN1_mhd(gamma,wl,wr,flux,index,iflux,csmin)
         implicit none
 #include "fortran_types.def"
@@ -1018,6 +1098,16 @@ c.... HLL family flux
         return
       end
 c
+c=======================================================================
+c     Routine: calc_fluxAIN2_mhd
+c     Compute the 1D interface flux of thermal internal energy density
+c     e_int = p / (gamma - 1) from lab-order primitive states wl/wr
+c     (Heaviside-Lorentz B units, code units) along index (1=x, 2=y,
+c     3=z). Identical HLL (iflux=1) / HLLC-like contact logic to
+c     calc_fluxAIN1_mhd, but omits an isothermal (gamma = 1) guard and
+c     a max(0, ...) roundoff guard in the fast-speed discriminant.
+c     Thread-safe aside from threadprivate /printff/.
+c=======================================================================
       subroutine calc_fluxAIN2_mhd(gamma,wl,wr,flux,index,iflux,csmin)
         implicit none
 #include "fortran_types.def"
@@ -1092,6 +1182,41 @@ c.... HLL family flux
         end if
         return
       end
+c=======================================================================
+c     Routine: calc_fluxAIN_mhd
+c
+c     Purpose:
+c       Compute the 1D interface flux fluxE of modified entropy
+c       S = p / rho^(gamma - 1) for Enzo's dual-energy MHD solver
+c       (pde1dsolver_mhd.F) using the 8-wave entropy-variable
+c       eigensystem from calc_eigvN_mhd.
+c
+c     Governing Equations & Flux Selectors:
+c       Accepts lab-order primitive states wl/wr = (rho, u_x, u_y, u_z,
+c       B_x, B_y, B_z, p) in code units (Heaviside-Lorentz B units,
+c       p_mag = 0.5*B^2). Selector imeth chooses the flux formula:
+c         imeth < 2 : two-wave HLLE entropy flux
+c         imeth = 2 : HLLC-like entropy flux via contact speed am
+c         imeth = 3 : HLLEM (HLLE plus non-fast anti-diffusion terms)
+c         imeth >= 4: 8-wave Roe entropy flux (no entropy fix applied)
+c       del_u(1:7) holds conservative jumps (rho, rho*u, B) matching
+c       calc_eigvN_mhd's left eigenvectors; del_u(8) holds S_R - S_L.
+c       No isothermal (gamma = 1) guard is present.
+c
+c     Algorithm:
+c       Step 1: Cyclically permute L/R states to face (n, t1, t2) order.
+c       Step 2: Compute L/R fast speeds (csmin floor) and del_u(1:7).
+c       Step 3: Form mean state, entropy states v_S_lf/rf, and invoke
+c               calc_eigvN_mhd (choice = 1, 2, or 0).
+c       Step 4: Evaluate HLL/HLLC flux (imeth < 4) and optional HLLEM
+c               anti-diffusion (imeth = 3); jump to exit.
+c       Step 5: Project del_u(1:8) onto l_eigv and assemble Roe fluxE.
+c
+c     Units, Residency, & Invariants:
+c       All quantities are in code units. rhoag = rho_a^gamma and
+c       pre_a = 0.5*(S_L + S_R)*rho_a^(gamma - 1). Thread-safe aside
+c       from legacy threadprivate /printff/.
+c=======================================================================
       subroutine calc_fluxAIN_mhd(gamma,wl,wr,fluxE,index,imeth,csmin)
         implicit none
 #include "fortran_types.def"
@@ -1119,6 +1244,7 @@ c...  local variable
         data half/0.5_RKIND/
 
         gm1 = gamma - 1._RKIND
+c     Step 1: Permute lab (x,y,z) L/R states to face (n,t1,t2) order.
         if (index.eq. 1) then
 c
 c...  x-direction
@@ -1170,6 +1296,7 @@ c...  z-direction
         end if
 
         rho_r = wr(1)
+c     Step 2: Compute L/R fast magnetosonic speeds (csmin floor).
         rho_l = wl(1)
         rho_l_inv = 1._RKIND/rho_l
         rho_r_inv = 1._RKIND/rho_r
@@ -1223,8 +1350,7 @@ c...  state delta
         do i = 1, 7
           del_u(i) = ustater(i) - ustatel(i)
         end do
-c
-c...  calculate the average state wa*
+c     Step 3: Mean state, entropy S = p/rho^(gamma-1), and eigensystem.
         rho_a =  half*(rho_l + rho_r)
         wa_un =  half*(wl_un + wr_un)
         wa_ut1 = half*(wl_ut1 + wr_ut1)
@@ -1259,7 +1385,7 @@ c...  calculate the eigenvalue and eigenvector at interface.
         end if
 
         if (imeth.lt.4) then
-c.... HLL family flux
+c     Step 4: HLL/HLLC entropy flux (imeth < 4) and HLLEM (imeth = 3).
           ampx = max(v_eig(5), wr_un + v_cf_rf)
           ammx = min(v_eig(7), wl_un - v_cf_lf)
           if (ammx.ge.0._RKIND) then
@@ -1289,9 +1415,7 @@ c.... HLL family flux
         if (imeth .lt. 3) goto 99
         del_u(8) = v_S_rf - v_S_lf
         if (imeth .eq. 3) then
-c
-c...  HLLE with anti-diffusion term
-c...  anti-diffusion for other than fast magnetosonic fields
+c     HLLEM anti-diffusion for non-fast waves (i /= 5, 7) in subsonic zone.
           if (ammx .lt. 0._RKIND .and. ampx .gt. 0._RKIND) then
             tmp1 = v_c_af
             delta1 = (ampx*ammx)/(ampx - ammx)
@@ -1316,6 +1440,7 @@ c...  anti-diffusion for other than fast magnetosonic fields
           goto 99
         end if
 
+c     Step 5: Project del_u onto l_eigv and assemble 8-wave Roe fluxE.
         do i = 1, 8
           alpha(i) = 0._RKIND
         end do
@@ -1335,13 +1460,43 @@ c...  anti-diffusion for other than fast magnetosonic fields
         return
       end
 
+c=======================================================================
+c     Routine: char_limiter_MHD
+c
+c     Purpose:
+c       Compute limited cell-centered half-slopes qx = 0.5 * h * dq/dx
+c       for the 8 primitive ideal MHD variables (rho, u_x, u_y, u_z,
+c       B_x, B_y, B_z, p) along sweep direction idir (1=x, 2=y, 3=z)
+c       over cells lmin - 1 .. lmax + 1. Output is qx (not q); du is
+c       caller-supplied scratch workspace.
+c
+c     Governing Equations & Limiting Scheme:
+c       Uses the 8-wave primitive ideal MHD characteristic decomposition
+c       in Heaviside-Lorentz B units with sound-speed-squared floor
+c       csmin and sqhalf degeneracy fallbacks (c_f = c_s or B_perp = 0).
+c       Applies minmod (theta = 1) to compressive fast/slow waves (and
+c       to normal velocity/pressure in primitive mode) and sharper MC /
+c       Woodward limiting (theta = 2) to linearly degenerate entropy,
+c       Alfven, and divergence waves. Setting method = 4, or local Mach
+c       number |u|/c > hmach (= 10), falls back to primitive limiting.
+c
+c     Algorithm:
+c       Step 1: Map idir to normal/tangential indices and form undivided
+c               differences du(i, j) = q(i + 1, j) - q(i, j).
+c       Step 2: Apply primitive-only limiting and return if method = 4.
+c       Step 3: Compute local wave speeds, Brio-Wu weights, and Mach
+c               number (falling back to primitive limiting if Mach > 10).
+c       Step 4: Project du onto the 8 primitive left eigenvectors and
+c               limit wave amplitudes at1 .. at8.
+c       Step 5: Reconstruct primitive half-slopes qx from at1 .. at8.
+c
+c     Units, Residency, & Invariants:
+c       All quantities are in code units. Requires two ghost cells on
+c       each side (q accessed on lmin - 2 .. lmax + 2). Thread-safe per
+c       1D pencil with no shared mutable state.
+c=======================================================================
       subroutine char_limiter_MHD(q,qx,ndx,nu,lmin,lmax,gamma,idir,
      $     method,du,csmin)
-c---------------------------------------------------------------------
-c     characteristic limiting for gas dynamics
-c        output: q
-c        workspace: du
-c---------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
         integer(kind=4) ndx, nu,lmin, lmax, idir, method
@@ -1356,6 +1511,7 @@ c...  local variables
      $       t01, t02, t1,t2,t3,t4
         R_PREC sign
         data  hmach/10/
+c     Step 1: Map sweep direction idir to (inorm, itan1, itan2).
         if (idir.eq.1) then
           inorm = 2
           itan1 = 3
@@ -1378,6 +1534,7 @@ c...  calculate the undivided difference
         end do
 
         if (method.eq.4) then
+c     Step 2: Primitive-only limiting path (theta=1 for u_n/p, else 2).
           do i = lmin-1, lmax+1
             im1 = i - 1
 c
@@ -1401,8 +1558,7 @@ c...  limited on the primitive variables
         ibt1 = itan1 + 3
         ibt2 = itan2 + 3
         sqhalf = sqrt(0.5_RKIND)
-c
-c...  calculate the alpha strength
+c     Step 3: Local MHD wave speeds and Brio-Wu weights per cell.
         do i = lmin-1, lmax+1
           im1 = i - 1
           rho = q(i,1)
@@ -1464,8 +1620,7 @@ c...  limited on the primitive variables
               qx(i,j) = 0.5_RKIND*at1
             end do
           else
-c
-c...  Left-going fast magnetoacoustic wave u - cf
+c     Step 4: Left-going fast magnetoacoustic wave (u - cf, theta = 1).
             t01 = rho*cf
             t02 = rho*cs
             t1 = c*sqrho
@@ -1539,6 +1694,7 @@ c...  Right-going fast magnetoacoustic wave u+cf
             at8 = 0.5_RKIND*(sign(1._RKIND,dul)+sign(1._RKIND,dur))*
      $           min(abs(dul),0.5_RKIND*abs(dul+dur),abs(dur))
 
+c     Step 5: Reconstruct primitive half-slopes qx from wave slopes at.
             t1 = as*cs*sbn*tau
             t2 = af*cf*sbn*tau
             t3 = c*sqtau
@@ -1563,29 +1719,19 @@ c...  Right-going fast magnetoacoustic wave u+cf
         return
       end
 
+c=======================================================================
+c     Routine: limiter1
+c     Compute limited cell-centered half-slopes ux = 0.5 * h * du/dx
+c     (and color slopes ucx for method = 1) along one 1D pencil of
+c     length ndx over active range nxbe(2) - 1 .. nxbe(3) + 1 (requires
+c     two ghost cells per side). method = 0 zeroes ux (1st order),
+c     method = 1 applies generalized minmod xmic (theta=1 minmod,
+c     theta=2 Woodward/MC) to u and uc, and method = 2 applies van Leer
+c     limiting (1e-12 denominator softening) to u only. Thread-safe.
+c=======================================================================
       subroutine limiter1(u,ndx,nu,nxbe,theta,ux,method
      $                     , uc, ucx, nc
      $                    )
-c=====================================================================
-c     Input:
-c        ndx  -- number of points in x-direction
-c        nu   -- number of compoment of solution at one point
-c        nxbe -- logical structure for x
-c        u(:,:) -- solution (cell-centered value)
-c        uc(:,:) -- color fields
-c        nc   -- number of colours
-c        theta -- parameter for minmod limiter
-c        method -- 1, generalized minmod limiter
-C                     theta = 1 -- minmod limiter
-c                     theta = 2 -- woodward limiter
-C
-c                  2, van Leer's limiter
-c
-c     Output:
-c        ux   -- difference in x-direction
-c        ucx  -- difference for the colours (only for method=1)
-c	 uchoice --
-c=======================================================================
         implicit none
 #include "fortran_types.def"
         integer(kind=4) ndx,nu,nxbe(4),method
@@ -1719,6 +1865,7 @@ c
 
         sqhalf = sqrt(0.5_RKIND)
 
+c     Preload left-side cell (lmin - 1) state and half-slopes before loop.
         i = lmin-1
         rho = q(i,1)
         u   = q(i,inorm)
@@ -1770,6 +1917,7 @@ c...  renormalization coefficients
         sqrho = sqrt(rho)
         sqtau = 1._RKIND/sqrho
 c
+c     Sweep interfaces ip1 = i + 1 to predict left/right states ul/ur.
         do i = lmin-1,lmax
           ip1 = i + 1
 c....from the left side----------------------------------------------
@@ -2002,11 +2150,42 @@ c
         return
       end
 c
+c=======================================================================
+c     Routine: hncokpred_mhd
+c
+c     Purpose:
+c       Advance cell-centered primitive MHD variables q and advected
+c       color densities uc by half a timestep (0.5 * dt) to predict
+c       left/right interface states ul, ur (and qcl, qcr) at cell face
+c       i + 1/2 (stored at ip1 = i + 1) for the MUSCL-Hancock (MHM)
+c       scheme in pde1dsolver_mhd.F.
+c
+c     Governing Equations & Discretization:
+c       Evaluates the quasi-linear 1D ideal MHD primitive system in
+c       face-aligned (n, t1, t2) order (Heaviside-Lorentz B units,
+c       cs2 = rho * max(csmin, gamma * p / rho)). Because input slopes
+c       qx = 0.5 * h * dq/dx and ucx = 0.5 * h * duc/dx already carry
+c       the factor 0.5, dtdx = dt / dx yields the half-step increments
+c       at = 0.5 * dt * A * dq/dx directly. Normal induction includes
+c       the 8-wave u * dB_n/dx term; colors follow conservative density
+c       advection d(uc)/dt + d(uc * u)/dx = 0.
+c
+c     Algorithm:
+c       Step 1: Map sweep index idir to normal/tangential indices.
+c       Step 2: Preload cell lmin - 1 state, colors, and half-step
+c               increments at1 .. at8 and atc.
+c       Step 3: Sweep interfaces ip1 = i + 1 to build left-side states
+c               ul(ip1) (floored at smallr/smallp) and qcl(ip1).
+c       Step 4: Load cell ip1, compute its half-step increments, and
+c               build right-side states ur(ip1) and qcr(ip1).
+c
+c     Units, Residency, & Invariants:
+c       All quantities are in code units. Unlike plmpred_mhd, qcl/qcr
+c       are not floored at zero here. Uses automatic arrays sized by
+c       nc. Thread-safe per 1D pencil with no shared mutable state.
+c=======================================================================
       subroutine hncokpred_mhd(q,qx,ndx,nu,lmin,lmax,dt,dx,gamma,
      $     idir,ur,ul,smallp, smallr,csmin, uc, ucx, nc, qcl, qcr)
-c-----------------------------------------------------------------------
-c     Hancock predictor (MHM) -- qx = 0.5hu_x
-c-----------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
         integer(kind=4) ndx, nu,lmin, lmax, idir, nc, ic
@@ -2023,10 +2202,7 @@ c...  local variables
      $       tau,bn,bt1,bt2
         R_PREC uctemp(nc), ucxtemp(nc), atc(nc)
         R_PREC total, total2, total3
-c
-c predictor step for variables at midtime at cell edges for muscl
-c working on row number j
-c
+c     Step 1: Map sweep direction idir to (inorm, itan1, itan2) and B.
         gamma1 = gamma - 1._RKIND
         dtdx = dt/dx
         if (idir.eq.1) then
@@ -2046,6 +2222,7 @@ c
         ibt1 = itan1 + 3
         ibt2 = itan2 + 3
 
+c     Step 2: Preload cell lmin - 1 and compute half-step increments at.
         i = lmin - 1
         rho = q(i,1)
         u   = q(i,inorm)
@@ -2083,6 +2260,7 @@ c
         at7 = dtdx*(bt2*ux - bn*wx + btx2*u)
         at8 = dtdx*(cs2*ux + u*px)
 
+c     Step 3: Build left-side interface state at face i + 1/2 (ip1).
         do i = lmin-1,lmax
           ip1 = i + 1
 c
@@ -2098,7 +2276,7 @@ c
           do ic=1,nc
             qcl(ip1,ic) = ucxtemp(ic) - atc(ic) + uctemp(ic)
           end do
-c
+c     Step 4: Load right cell ip1 and colors for face i + 1/2 state ur.
           rho = q(ip1,1)
           u   = q(ip1,inorm)
           v   = q(ip1,itan1)
@@ -2123,7 +2301,7 @@ c
 
           tau = 1._RKIND/rho
           cs2 = max(csmin,gamma*pr*tau)*rho
-c
+c     Compute right-cell quasi-linear MHD increments (0.5 absorbed in qx).
           at1 = dtdx*(u*rx + rho*ux)
           at2 = dtdx*(u*ux + tau*(px + bt1*btx1 + bt2*btx2))
           at3 = dtdx*(u*vx - bn*tau*btx1)
@@ -2148,7 +2326,16 @@ c
 c
         return
       end
-c---------------------------------------------------
+c=======================================================================
+c     Routine: calc_flux1_mhd
+c     Evaluate the 8-component ideal MHD physical flux from lab-order
+c     primitive state w = (rho, u_x, u_y, u_z, B_x, B_y, B_z, p) and
+c     caller-supplied total energy density eng (code units, Heaviside-
+c     Lorentz B with p_mag = 0.5*B^2). Outputs momentum (flux(2:4)) and
+c     induction (flux(5:7)) in face-aligned cyclic (n, t1, t2) order
+c     with flux(5) = 0, matching calc_fluxAI_mhd's inverse rotation
+c     (unlike calc_flux2_mhd/calc_flux_mhd7, which use lab order). Pure.
+c=======================================================================
       subroutine calc_flux1_mhd(nu,w,eng,flux,index)
         implicit none
 #include "fortran_types.def"
@@ -2207,6 +2394,16 @@ c... z-direction
         return
       end
 c
+c=======================================================================
+c     Routine: calc_flux2_mhd
+c     Evaluate the 8-component ideal MHD physical flux from lab-order
+c     primitive state w = (rho, u_x, u_y, u_z, B_x, B_y, B_z, p) and
+c     gm1 = gamma - 1 (code units, Heaviside-Lorentz B, p_mag=0.5*B^2).
+c     Computes total energy density eng internally (omitting p/gm1 for
+c     gm1 <= 1e-12). Unlike calc_flux1_mhd, outputs momentum and
+c     induction components directly in lab (x, y, z) order with
+c     flux(index + 4) = 0. Pure and thread-safe.
+c=======================================================================
       subroutine calc_flux2_mhd(nu,w,flux,gm1,index)
         implicit none
 #include "fortran_types.def"
@@ -2271,6 +2468,14 @@ c... z-direction
       end
 c
 
+c=======================================================================
+c     Routine: calc_flux_mhd7
+c     Evaluate only the first 7 ideal MHD flux components (mass,
+c     momentum, and magnetic induction; total energy flux(8) is omitted
+c     and gm1 is unused) from lab-order primitive state w (code units,
+c     Heaviside-Lorentz B, p_mag = 0.5*B^2). Outputs components in lab
+c     (x, y, z) order with flux(index + 4) = 0. Pure and thread-safe.
+c=======================================================================
       subroutine calc_flux_mhd7(nu,w,flux,gm1,index)
         implicit none
 #include "fortran_types.def"
@@ -2324,11 +2529,13 @@ c... z-direction
         return
       end
 
-c-----------------------------------------------
+c=======================================================================
+c     Routine: prim2consv_mhd
+c     Convert primitive w = (rho, u_x, u_y, u_z, B_x, B_y, B_z, p) to
+c     conservative u = (rho, rho*u, B, E) in code units (Heaviside-
+c     Lorentz magnetic energy 0.5*B^2) with gamm1 = gamma - 1 > 0. Pure.
+c=======================================================================
       subroutine prim2consv_mhd(nu,w,u,gamm1)
-c----------------------------------------------------------------
-c     transform the primitive variables to conservative variables
-c----------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
         integer(kind=4) nu
@@ -2352,10 +2559,14 @@ c---  total energy
         return
       end
 
+c=======================================================================
+c     Routine: consv2prim_mhd
+c     Convert conservative u = (rho, rho*u, B, E) to primitive
+c     w = (rho, u_x, u_y, u_z, B_x, B_y, B_z, p) in code units
+c     (Heaviside-Lorentz magnetic energy 0.5*B^2) with gamm1 = gamma - 1
+c     and rho > 0 (no positivity or isothermal guard). Pure.
+c=======================================================================
       subroutine consv2prim_mhd(nu,u,w,gamm1)
-c----------------------------------------------------------------
-c     transform the primitive variables to conservative variables
-c----------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
         integer(kind=4) nu

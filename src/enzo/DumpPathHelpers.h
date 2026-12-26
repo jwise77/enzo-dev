@@ -81,6 +81,9 @@ inline int CurrentTimeDumpNumber(const TopGridData &meta) noexcept {
   return HasDistinctTimeDump(meta) ? meta.TimeDumpNumber : meta.DataDumpNumber;
 }
 
+// Classifies a dump `basename` (or `dump_dir_override`) into a `DumpKind` and
+// returns its target directory prefix, log label, and mkdir-logging policy.
+// Prefers exact `basename` matches before falling back to longest substring.
 inline ResolvedDumpTarget ResolveDumpTarget(const TopGridData &meta, const char *basename,
                                             const char *dump_dir_override = NULL) noexcept {
   if (dump_dir_override != NULL) {
@@ -127,6 +130,9 @@ inline ResolvedDumpTarget ResolveDumpTarget(const TopGridData &meta, const char 
   return best;
 }
 
+// Formats the output subdirectory `dumpdirname` and full dump file path `name`
+// (applying `LocalDir`/`GlobalDir`, optional per-rank `/mpi<pid>`, and zero-
+// padded dump `id`) from `meta` and `ResolveDumpTarget`.
 inline ResolvedDumpTarget FormatDumpPaths(const TopGridData &meta, const char *basename,
                                           int filenumber, const char *id, const char *pid,
                                           bool use_node_local, const char *dump_dir_override,
@@ -138,6 +144,7 @@ inline ResolvedDumpTarget FormatDumpPaths(const TopGridData &meta, const char *b
 
   const ResolvedDumpTarget target = ResolveDumpTarget(meta, basename, dump_dir_override);
   if (target.kind != DumpKind::kUnknown && basename != NULL) {
+    // Build directory and file paths via LocalDir (with optional /mpi<pid>) or GlobalDir.
     if (target.dump_dir != NULL) {
       if (meta.LocalDir != NULL) {
         enzo::copy_str(dumpdirname, meta.LocalDir);
@@ -166,6 +173,7 @@ inline ResolvedDumpTarget FormatDumpPaths(const TopGridData &meta, const char *b
       enzo::copy_str(name, basename);
     }
 
+    // Log resolved output path if debugging or always_log_mkdir is enabled.
     if (log_stream != NULL && (debug_enabled || target.always_log_mkdir)) {
       if (debug_enabled || log_stream == stderr) {
         enzo::print(log_stream, "{} dump: {}\n", target.label, name);
@@ -181,6 +189,8 @@ inline ResolvedDumpTarget FormatDumpPaths(const TopGridData &meta, const char *b
   return target;
 }
 
+// Creates `dumpdirname` on disk when `target` specifies a subdirectory, using
+// `SysMkdir` (`use_syscall == true`) or `mkdir -p`, and logs on debug/mkdir flags.
 inline void CreateDumpDirectory(const ResolvedDumpTarget &target, const char *dumpdirname,
                                 bool use_syscall, std::FILE *log_stream, bool debug_enabled) {
   if (target.kind == DumpKind::kUnknown || target.dump_dir == NULL || dumpdirname == NULL ||
@@ -204,6 +214,7 @@ inline void CreateDumpDirectory(const ResolvedDumpTarget &target, const char *du
   }
 }
 
+// Returns true if `s` is non-null and begins with at least `min_digits` ASCII digits.
 inline bool StartsWithDigits(const char *s, int min_digits = 1) noexcept {
   if (s == NULL) {
     return false;
@@ -228,6 +239,7 @@ inline bool ParseExistingDumpParameterPath(const char *parameter_file, const Top
     return false;
   }
 
+  // Split parameter_file into parent_dir (immediate parent) and file_part.
   const char *slash = std::strrchr(parameter_file, '/');
   const char *file_part = (slash != NULL) ? (slash + 1) : parameter_file;
 
@@ -244,6 +256,7 @@ inline bool ParseExistingDumpParameterPath(const char *parameter_file, const Top
     }
   }
 
+  // Match file_part (and parent_dir when present) against dump prefixes, longest first.
   struct PrefixEntry {
     const char *name;
     const char *dir;
@@ -302,6 +315,7 @@ inline bool ParseExistingDumpParameterPath(const char *parameter_file, const Top
   enzo::copy_str(dump_name_out, matched->name);
   dump_dir_out = matched->dir;
 
+  // Extract the numeric dump index following the matched file or parent prefix.
   const char *num_ptr = NULL;
   if (std::strncmp(file_part, matched->name, matched_name_len) == 0 &&
       StartsWithDigits(file_part + matched_name_len)) {

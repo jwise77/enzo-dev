@@ -4,38 +4,32 @@
 c=======================================================================
 c///////////////////////  SUBROUTINE TSCINT1D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  PURPOSE:
+c     Interpolates a 1D coarse `parent(dim1)` field onto a refined
+c     child `grid(gdim1)` over whole parent-cell blocks using a
+c     conservative, monotonicity-preserving third-order
+c     Triangular-Shaped-Cloud (TSC) prolongation stencil.
+c
+c  INPUTS / OUTPUTS:
+c     parent(dim1)     - coarse parent field (input, code units)
+c     start1, end1     - 1-based child-cell range covering whole parent
+c                        cells
+c     refine1          - integer(kind=4) refinement factor (<= 32)
+c     grid(gdim1)      - child field (output over gstart1..gstart1+
+c                        end1-start1)
+c     gstart1          - 1-based starting offset in `grid`
+c
+c  RESIDENCY & INVARIANTS:
+c     Precomputes cubic TSC weights (`coefm, coef0, coefp`), enforces
+c     per-parent-cell conservation by additive residual redistribution,
+c     damps local extrema against neighboring values (`fraction` in
+c     [0, 1]), and rescales by `refine1` to restore cell averages. Pure
+c     serial Fortran kernel with no MPI or OpenMP calls.
+c-----------------------------------------------------------------------
+c
       subroutine tscint1d(parent, dim1, start1, end1, refine1,
      &                    grid, gdim1, gstart1)
 c
-c  PERFORMS A 1D TSC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       November, 1994
-c     modified1:  January, 1995 to make the scheme monotonic (GB)
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a varient of the third-order triangular-shaped-cloud interpolation
-c     scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in by
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     parent    - parent field
-c     dim1      - declared dimension of parent
-c     start1    - starting index in parent in units of grid (one based)
-c     end1      - ending index in parent in units of grid (one based)
-c     refine1   - integer(kind=4) refinement factors
-c     gdim1     - declared dimension of grid
-c     gstart1   - starting offset of refined region in grid (one based)
-c
-c  OUTPUTS:
-c     grid      - grid with refined region
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c     fraction  - a work array of size gdim1/refine1
-c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c

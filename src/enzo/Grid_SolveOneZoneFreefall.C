@@ -29,6 +29,33 @@
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
+// Purpose: Advances density, specific internal/total energy, and advected
+// species/metal densities for the analytical one-zone free-fall collapse
+// test model with pressure-gradient retardation (Omukai et al. 2005,
+// ApJ 626, 627, Eq. 9).
+//
+// Governing Equations & Units:
+//   C_ff = sqrt(32 * GravitationalConstant / (3 * pi)) in code units.
+//   rho_new = (rho^-0.5 - 0.5 * C_ff * dt * sqrt(1 - f))^-2, where f is
+//   the ratio of pressure-gradient force to gravity from
+//   ComputeOneZoneCollapseFactor. Adiabatic compression heats TENum via
+//   de = (Gamma - 1) * e * C_ff * sqrt(rho) * dt (copied to GENum under
+//   DualEnergyFormalism); note gamma_field is evaluated into scratch while
+//   the update uses scalar Gamma. Species and metal fields scale by
+//   rho_new / rho_old to conserve mass fractions.
+//
+// Algorithm Steps:
+//   Step 1: Build cooling context and compute pooled gamma_field,
+//           pressure, and Omukai force_factor.
+//   Step 2: Allocate (if null) and shift the 3-step persistent history
+//           arrays freefall_density/pressure, saving current values at [0].
+//   Step 3: Locate the peak-density active cell for CGS logging.
+//   Step 4: Advance active cells with retarded free-fall density,
+//           compressional heating, and species/metal density scaling.
+//
+// Residency & Invariants: Host-only (RequireOnHost kBaryons read-write on
+// the owning rank; no-op elsewhere or without baryon fields). Persistent
+// history slots freefall_density/pressure[0..2] use heap allocations.
 int grid::SolveOneZoneFreefall() {
   /* Return if this doesn't concern us. */
 
@@ -64,8 +91,7 @@ int grid::SolveOneZoneFreefall() {
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
 
-  /* Get gamma field for updating densities and energies. */
-
+  // Step 1: Compute pooled gamma_field, pressure, and Omukai force_factor.
   Real *gamma_field = scratch.alloc<Real>(n_cells);
   if (this->ComputeGammaField(gamma_field) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeGammaField.\n");
@@ -95,7 +121,7 @@ int grid::SolveOneZoneFreefall() {
   Real NewDensity, DensityRatio;
   Real FreefallTimeConstant = enzo::pow(((32 * GravitationalConstant) / (3 * pi)), 0.5);
 
-  /* Initialize pressure and density history. */
+  // Step 2: Allocate and shift the 3-step density/pressure history ring.
   for (t = 0; t < 3; t++) {
     if (freefall_density[t] == NULL) {
       freefall_density[t] = new Real[size];
@@ -117,6 +143,7 @@ int grid::SolveOneZoneFreefall() {
     freefall_pressure[0][i] = pressure[i];
   }
 
+  // Step 3: Find the densest active cell for diagnostic logging.
   int max_rho_index = -1;
   Real max_rho = -1.0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
@@ -131,8 +158,7 @@ int grid::SolveOneZoneFreefall() {
     }
   }
 
-  /* Update all cells. */
-
+  // Step 4: Advance density, energy, and species/metal fields per cell.
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {  // energy

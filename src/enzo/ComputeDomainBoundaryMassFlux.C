@@ -41,6 +41,11 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
+// Sum per-field domain-boundary mass fluxes across all root-level (level == 0)
+// grids when StoreDomainBoundaryMassFlux is enabled, reduce globally via MPI,
+// and on ROOT_PROCESSOR accumulate outward flux (max with 0, in Msun per grid
+// method units) into BoundaryMassFluxContainer and append to
+// BoundaryMassFluxFilename (writing the header on first output).
 int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
                                   TopGridData *MetaData) {
   if (!StoreDomainBoundaryMassFlux)

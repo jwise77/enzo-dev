@@ -71,6 +71,9 @@ class List {
 
   T *front() { return theList->wrappedObject; }
 
+  // Delete every wrapped T element and list node, then reset the list to a
+  // fresh empty sentinel node (theList == theEnd, listSize == 0). Not
+  // thread-safe; caller must ensure no concurrent iterators remain live.
   void clear() {
     Iterator *it = theList;
 

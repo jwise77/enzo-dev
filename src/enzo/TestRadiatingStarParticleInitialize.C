@@ -34,6 +34,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Problem initializer for a single radiating Pop III star particle (TestStarParticleStarMass
+// in solar masses) embedded in a uniform medium (TestStarParticleDensity and
+// TestStarParticleEnergy in code units) with metallicity TestProblemData.MetallicityField_Fraction.
+// Parses parameters from fptr, initializes TopGrid (returning Initialdt), and registers the
+// photon-test baryon/metal schema. Executed redundantly on all MPI ranks; CPU-only setup.
 int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                         TopGridData &MetaData, Real *Initialdt) {
   /* declarations */

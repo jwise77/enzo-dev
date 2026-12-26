@@ -33,6 +33,10 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Scatters baryon field `SendField` from the temporary `FeedbackZone` grid back
+// onto overlapping real grids `Grids[0..NumberOfGrids-1]` using Enzo's
+// two-phase non-blocking MPI protocol (`POST_RECEIVE`, `SEND`,
+// `CommunicationReceiveHandler`), then purges MPI communication buffers.
 int DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, int NumberOfGrids,
                            int SendField) {
   int i;

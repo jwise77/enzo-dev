@@ -30,6 +30,11 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/* Parse 1D MHD linear-wave perturbation parameters (DensityPert, Velocity*Pert,
+   EtotPert, B*Pert) and RefineAtStart from fptr, convert physical inputs to
+   code units using PressureUnits and Gaussian MagneticUnits = sqrt(4*pi*P)
+   when UsePhysicalUnit is set, initialize TopGrid (and optional AMR levels),
+   register the HydroRK MHD schema, and log parameters on ROOT_PROCESSOR. */
 int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData) {
   /* declarations */

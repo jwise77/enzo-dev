@@ -23,6 +23,11 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "phys_constants.h"
 
+// Iteratively expands MBH thermal feedback spheres (MBHFeedback == 1 and
+// MBHFeedbackThermalRadius < 0) via batched GatherMultiGridRadialShells passes until each
+// encloses target_mass = (4*pi/3)*|MBHFeedbackThermalRadius|^3 [Msun], rescaling code-unit
+// ejecta_dens, ejecta_metal_dens, and ejecta_thermal_energy by (init_r / radii)^3 (plus
+// optional 1/r^2 or constant-specific-energy weighting). Collective across all MPI ranks.
 int RecalibrateMBHFeedbackThermalRadiusBatch(
     LevelHierarchyEntry *LevelArray[], int level, const std::vector<int> &star_indices,
     std::vector<Real> &radii, std::vector<double> &ejecta_dens,
@@ -35,12 +40,14 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
   const double target_mass =
       (4.0 * pi / 3.0) * std::pow(static_cast<double>(-MBHFeedbackThermalRadius), 3.0);
 
+  // Initialize target enclosed mass [Msun] and per-star shell accumulation state.
   const std::size_t n = star_indices.size();
   std::vector<Real> init_r = radii;
   std::vector<double> cum_mass(n, 0.0);
   std::vector<double> cum_inv_r2(n, 0.0);
   std::vector<std::uint8_t> done(n, (MBHFeedback != 1 || MBHFeedbackThermalRadius >= 0) ? 1U : 0U);
 
+  // Expand spheres outward in up to 8 batches of kMaxRadialBins * dx radial shells per pass.
   for (int pass = 0; pass < 8; ++pass) {
     std::vector<enzo::particles::RadialShellRequest> reqs;
     std::vector<std::size_t> req_owner;
@@ -65,6 +72,7 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
       req_owner.push_back(i);
     }
 
+    // Gather shell masses collectively and freeze each star once enclosed mass >= target_mass.
     std::vector<enzo::particles::RadialShellHistogram> hists;
     if (enzo::particles::GatherMultiGridRadialShells(LevelArray, 0, reqs, hists) == FAIL) {
       return FAIL;
@@ -92,6 +100,7 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
       }
     }
 
+    // Synchronize convergence across all MPI ranks before launching another shell pass.
     int global_pending = local_pending;
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
@@ -103,6 +112,7 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
     }
   }
 
+  // Rescale code-unit ejecta densities and thermal energy to the calibrated feedback radius.
   for (std::size_t i = 0; i < n; ++i) {
     if (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0 && radii[i] > static_cast<Real>(0)) {
       const double scale3 =

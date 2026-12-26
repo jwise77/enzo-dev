@@ -98,6 +98,7 @@ struct DeferredReadBatch {
   std::vector<DeferredBaryonRead> baryons;
   std::vector<DeferredFlatRead> flats;
 
+  // Map a file path to a dense batch index used for fd-window sorting and I/O grouping.
   int get_file_idx(const char *path) {
     auto it = file_map.find(path);
     if (it != file_map.end()) {
@@ -109,6 +110,7 @@ struct DeferredReadBatch {
     return idx;
   }
 
+  // Reset batch state and drop queued read descriptors without freeing caller buffers.
   void clear() {
     active = false;
     files.clear();
@@ -124,6 +126,8 @@ DeferredReadBatch &deferred_read_batch() {
   return batch;
 }
 
+// Loop ::pread across short reads and EINTR until exactly nbytes are read from offset.
+// Returns false on EOF or unrecoverable read error; thread-safe for concurrent fd access.
 bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noexcept {
   auto *p = static_cast<std::uint8_t *>(buf);
   std::size_t done = 0;
@@ -160,6 +164,9 @@ bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
   return true;
 }
 
+// Query whether dataset dset_name in group_id is stored contiguously on disk with exact
+// byte length expected_bytes and native HDF5 datatype matching mem_type.
+// Sets offset_out to the raw file byte offset and returns true on success.
 bool try_query_contiguous_dset(hid_t group_id, const char *dset_name, hid_t mem_type,
                                std::size_t expected_bytes, std::uint64_t &offset_out) noexcept {
   const hid_t dset_id = H5Dopen(group_id, dset_name);
@@ -193,6 +200,25 @@ void BeginDeferredGroupReads() noexcept {
   b.active = true;
 }
 
+// Execute all deferred host baryon and flat particle reads collected since
+// BeginDeferredGroupReads() using direct parallel pread() into slab/particle buffers.
+//
+// Protocol & Rationale:
+//   Contiguous HDF5 datasets whose byte length and native datatype match memory layout
+//   are read directly by file offset to bypass serialized HDF5 library locking and
+//   per-grid open/close overhead during large multi-file restarts.
+//
+// Algorithm Steps:
+//   Step 1: Sort queued baryon and flat descriptors by (file_idx, offset) for locality.
+//   Step 2: First-touch zero deferred host baryon slabs in parallel before scatter.
+//   Step 3: Iterate over sorted descriptors in bounded file-descriptor windows.
+//   Step 4: Read baryon slabs into thread-local staging buffers (recording all-zero
+//           fields in ZeroBaryonFieldMask_) and flat particle arrays directly in place.
+//   Step 5: Close window fds and report deferred I/O or particle_type failures.
+//
+// Residency & Threading:
+//   Host-only; throws ENZO_FAIL/ENZO_VFAIL after releasing all open descriptors. OpenMP
+//   loops run when work >= 64 items and track errors atomically/critically inside parallel.
 int FlushDeferredGroupReads() {
   auto &b = deferred_read_batch();
   if (!b.active) {
@@ -203,6 +229,7 @@ int FlushDeferredGroupReads() {
     return SUCCESS;
   }
 
+  // Step 1: Sort queued baryon and flat reads by (file_idx, byte offset) for locality.
   std::sort(b.baryons.begin(), b.baryons.end(),
             [](const DeferredBaryonRead &a, const DeferredBaryonRead &c) {
               return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
@@ -219,7 +246,7 @@ int FlushDeferredGroupReads() {
   const std::size_t nb = b.baryons.size();
   const std::size_t nf = b.flats.size();
 
-  /* Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
+  /* Step 2: Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
 #ifdef _OPENMP
 #pragma omp parallel for if (nz >= 64) schedule(dynamic, 16)
 #endif
@@ -229,7 +256,7 @@ int FlushDeferredGroupReads() {
     }
   }
 
-  // Process sorted reads in bounded file-descriptor windows so restarting checkpoints
+  // Step 3: Process sorted reads in bounded file-descriptor windows so restarting checkpoints
   // with >1024 .cpuXXXX files never exhausts process RLIMIT_NOFILE (EMFILE).
   constexpr std::size_t kMaxOpenFds = 256;
   std::size_t b_lo = 0;
@@ -249,6 +276,7 @@ int FlushDeferredGroupReads() {
       continue;
     }
 
+    // Open read-only descriptors for this window; roll back already-open fds on failure.
     const std::size_t win_files = f_hi - f_lo;
     std::vector<int> fds(win_files, -1);
     for (std::size_t i = 0; i < win_files; ++i) {
@@ -265,6 +293,8 @@ int FlushDeferredGroupReads() {
       }
     }
 
+    // Step 4: Parallel pread scatter for baryon slabs and direct reads for flat arrays.
+    // Thread-local t_buf is reused across datasets to avoid per-field heap churn.
 #ifdef _OPENMP
     const std::size_t win_work = (b_hi - b_lo) + (fl_hi - fl_lo);
 #pragma omp parallel if (win_work >= 64)
@@ -291,6 +321,8 @@ int FlushDeferredGroupReads() {
           io_err = 1;
           continue;
         }
+        // Flag bit-exact zero baryon datasets with a relaxed atomic OR so the first GPU
+        // RequireOnDevice issues cuMemsetD8 instead of a host-to-device transfer.
         if (buffer_all_zero_bytes(t_buf.data(), r.active_bytes)) {
           if (r.zero_mask_ptr != nullptr && r.field < 64) {
             __atomic_fetch_or(r.zero_mask_ptr, std::uint64_t(1) << r.field, __ATOMIC_RELAXED);
@@ -312,6 +344,7 @@ int FlushDeferredGroupReads() {
         }
       }
 
+      // Read contiguous flat particle arrays straight into destination host pointers.
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 32)
 #endif
@@ -328,6 +361,7 @@ int FlushDeferredGroupReads() {
           io_err = 1;
           continue;
         }
+        // Reject unknown signed particle_type values; capture only the first offender.
         if (r.validate_ptype_count > 0) {
           const int *pt = static_cast<const int *>(r.dst);
           for (int i = 0; i < r.validate_ptype_count; ++i) {
@@ -349,6 +383,7 @@ int FlushDeferredGroupReads() {
       }
     }
 
+    // Release all descriptors in this window before advancing or aborting on error.
     for (int fd : fds) {
       if (fd >= 0) {
         ::close(fd);
@@ -362,6 +397,7 @@ int FlushDeferredGroupReads() {
   }
   b.clear();
 
+  // Step 5: Report deferred I/O or particle-type validation failures after closing fds.
   if (io_err != 0) {
     ENZO_FAIL("FlushDeferredGroupReads: pread failed during parallel HDF5 restart read.\n");
   }
@@ -382,6 +418,8 @@ struct ReadH5FileCache {
   bool active = false;
   std::vector<std::pair<std::string, hid_t>> entries;
 
+  // Return a cached read-only HDF5 handle for path; evicts the oldest FIFO entry at
+  // kMaxOpen. When caching is inactive, opens a fresh uncached handle via H5Fopen.
   hid_t open_or_get(const char *path) {
     if (!active) {
       return H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
@@ -410,6 +448,7 @@ struct ReadH5FileCache {
     }
   }
 
+  // Close every cached HDF5 file handle and clear the table (host-only teardown).
   void close_all() {
     for (auto &kv : entries) {
       if (kv.second >= 0) {
@@ -438,6 +477,33 @@ void EndGroupReadH5Cache() noexcept {
 
 }  // namespace enzo::io
 
+// Read grid metadata, baryon fields, MHD-CT faces, particles, active particles, and
+// optional checkpoint state from the hierarchy file stream and HDF5 data file.
+//
+// Format & Conventions:
+//   HDF5 datasets are written with reversed (Fortran-order) dimensions relative to Enzo's
+//   C-order axis numbering; active-only restarts copy active cells into ghost-padded
+//   slabs while leaving ghost zones zero until boundary exchange. Floating-point arrays
+//   are read in code units matching native Real/Coord memory precision.
+//
+// Algorithm Steps:
+//   Step 1: Parse hierarchy text metadata (when HierarchyFileInputFormat == 1) and adjust
+//           ghost-zone dimensions if the checkpoint differs from NumberOfGhostZones.
+//   Step 2: Initialize MHD-CT field labels and staggered dimensions when is_mhd_ct holds.
+//   Step 3: Open the owning rank's HDF5 grid group, load OldFields/ObservedCost, allocate
+//           baryon slabs (reserving pending RT/feedback slots), read or defer baryon
+//           datasets, and load staggered MHD-CT MagneticField faces.
+//   Step 4: Append missing Dedner Phi/Phi_p or Grav_Potential fields required on restart
+//           and compute derived grid geometry via PrepareGridDerivedQuantities().
+//   Step 5: Load standard particle arrays (or register /RankParticles source for
+//           ParticleIOFormat == 1), deferring contiguous reads when batching is active.
+//   Step 6: Load enabled active particles via per-type callbacks and bind grid/level.
+//   Step 7: Load Monte Carlo tracer state when MCTracerParams.Enabled is set.
+//   Step 8: Read optional extra fields on ReadEverything, then close HDF5 handles.
+//
+// Residency & MPI:
+//   Metadata steps execute on all ranks; HDF5 reads execute only on the owning rank
+//   (MyProcessorNumber == ProcessorNumber) into host-resident slabs/particle arrays.
 int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilename[], int ReadText,
                          int ReadData, bool ReadParticlesOnly, int ReadEverything) {
   int i, j, field, size, active_size;
@@ -476,7 +542,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   }
 
   if (ReadText && HierarchyFileInputFormat == 1) {
-    /* Read general grid class data */
+    /* Step 1: Read general grid class metadata from ASCII hierarchy file. */
 
     if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
       ENZO_FAIL("Error reading GridRank.");
@@ -631,13 +697,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   enzo::format_to_buf(name, MAX_LINE_LENGTH - 1, "/Grid{:08d}", GridID);
 
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-    //
-    // Set up metadata for MHD.
-    //
+    // Step 2: Set up staggered labels and dimensions for MHD-CT.
     MHDCTSetupFieldLabels();
     this->MHD_SetupDims();
   }
 
+  // Step 3: Read owned baryon fields, OldFields, ObservedCost, and MHD-CT faces from HDF5.
   if (NumberOfBaryonFields > 0 && ReadData && !ReadParticlesOnly &&
       (MyProcessorNumber == ProcessorNumber)) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
@@ -731,6 +796,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       this->AllocateOldBaryonSlab(NumberOfBaryonFields, size, true);
     }
 
+    // Skip obsolete RT fields during active-only restarts when disabled, marking their
+    // slab slots zero so downstream GPU syncs skip host-to-device uploads.
     const bool check_obsolete_rt =
         (ReadOnlyActive == TRUE) &&
         (RadiativeTransfer || RadiativeTransferFLD || StarParticleFeedback);
@@ -758,6 +825,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       return false;
     };
 
+    // Precompute row width and 3D strides for scattering contiguous disk active zones
+    // into ghost-padded BaryonField slabs.
     const int nx_act = GridEndIndex[0] - GridStartIndex[0] + 1;
     const std::size_t row_bytes = static_cast<std::size_t>(nx_act) * sizeof(Real);
     const std::size_t dst_stride_y = static_cast<std::size_t>(GridDimension[0]);
@@ -778,6 +847,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
           }
           continue;
         }
+        // Enqueue contiguous HDF5 datasets for parallel pread scatter during flush.
         if (use_deferred_bary) {
           std::uint64_t dset_off = 0;
           if (try_query_contiguous_dset(group_id, DataLabel[field], enzo::hdf5_mem_type<Real>(),
@@ -807,6 +877,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
             continue;
           }
         }
+        // Synchronous HDF5 fallback must clear any pending deferred slab zero before write.
         if (slab_zero_pending) {
           std::memset(BaryonSlab_, 0, BaryonSlabBytes_);
           def_batch.zero_slabs[zero_slab_idx].first = nullptr;
@@ -899,6 +970,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&
   //      (MyProcessorNumber == ProcessorNumber)) {
 
+  // Step 4: Add Dedner Phi/Phi_p or Grav_Potential fields missing from older restarts.
   if (HydroMethod ==
       MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
 
@@ -951,6 +1023,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
   this->PrepareGridDerivedQuantities();
 
+  // Step 5: Read standard particle datasets (or record /RankParticles deferred source).
   if (NumberOfParticles > 0 && ReadData && (MyProcessorNumber == ProcessorNumber)) {
     /* Open file if not already done (note: particle name must = grid name). */
 
@@ -1048,6 +1121,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
             }
           }
         }
+        // Synchronous fallback when dataset is non-contiguous or batching is inactive;
+        // validates signed particle_type magnitudes against known particle type range.
         if (!deferred_pt) {
           if (H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                       (void *)ParticleType) == h5_error) {
@@ -1088,6 +1163,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
           }
           H5E_END_TRY;
 
+          // Defer contiguous native-Real attributes into the batch; otherwise H5Dread.
           if (dset_id != h5_error) {
             bool deferred_attr = false;
             if (use_deferred_part) {
@@ -1126,6 +1202,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
   }  // end: if (NumberOfParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
 
+  // Step 6: Read enabled active particle types and assign grid pointer/level.
   if (NumberOfActiveParticles > 0 && ReadData && (MyProcessorNumber == ProcessorNumber)) {
     /* Open file if not already done (note: particle name must = grid name). */
 
@@ -1181,6 +1258,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
   }  // end: if (NumberOfActiveParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
 
+  // Step 7: Read Monte Carlo tracer particles attached to this grid group.
   if (MCTracerParams.Enabled && ReadData && !ReadParticlesOnly &&
       (MyProcessorNumber == ProcessorNumber)) {
     if (enzo::mctp::RankMCTracerStore::instance().read_grid_hdf5(
@@ -1190,7 +1268,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
   }
 
-  /* Close file. */
+  /* Step 8: Read optional extra fields on full checkpoints, then close HDF5 handles. */
 
   if ((MyProcessorNumber == ProcessorNumber) && ReadData && (group_id >= 0)) {
     if (ReadEverything == TRUE)
@@ -1208,6 +1286,10 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   return SUCCESS;
 }
 
+// Open, read, and close HDF5 dataset `name` inside `group` into host buffer `read_to`
+// using native datatype `data_type`. When `copy_back_active == TRUE`, scatters the
+// packed `active_dims` sub-volume row-by-row into `copy_to` across
+// `[grid_start_index, grid_end_index]` using `data_dims` strides (defaulting to grid dims).
 int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dims, const char *name,
                        hid_t group, hid_t data_type, void *read_to, int copy_back_active,
                        Real *copy_to, int *active_dims, int *grid_start_index, int *grid_end_index,
@@ -1264,6 +1346,9 @@ int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dim
   return SUCCESS;
 }
 
+// Read NumberOfSubgrids, SubgridFluxStorage[], and optional BoundaryFluxes from the
+// "Fluxes" subgroup under HDF5 group `grid_node` into newly allocated host flux structs.
+// Precondition: caller holds host-side ownership of this grid and an open `grid_node`.
 int grid::ReadAllFluxes(hid_t grid_node) {
   /* We get the attribute describing to us the number of subgrids. */
 
@@ -1310,6 +1395,10 @@ int grid::ReadAllFluxes(hid_t grid_node) {
   return SUCCESS;
 }
 
+// Populate `fluxgroup` from HDF5 group `flux_group` across all `GridRank` axes.
+// Reads global int64 start/end index attributes and allocates/loads LeftFluxes and
+// RightFluxes arrays for each baryon field in code units; fails hard if any dataset is
+// missing and assumes `fluxgroup` has no pre-existing allocations (host-only).
 int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup) {
   hid_t h5_error = -1;
   hid_t axis_group = h5_error;
@@ -1381,6 +1470,10 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup) {
   return SUCCESS;
 }
 
+// Restore optional full-checkpoint fields present under HDF5 group `group_id`:
+// AccelerationField[0..GridRank-1], GravitatingMassField, PotentialField (using reversed
+// HDF5 dimensions), and all subgrid/boundary fluxes via ReadAllFluxes().
+// Precondition: called on the owning rank for host-resident slabs.
 int grid::ReadExtraFields(hid_t group_id) {
   hid_t acc_node;
   hid_t h5_error = -1;
@@ -1411,6 +1504,7 @@ int grid::ReadExtraFields(hid_t group_id) {
     }
     H5Gclose(acc_node);
   }
+  // Restore GravitatingMassField if persisted, using reversed HDF5 GMF dimensions.
   H5E_BEGIN_TRY {
     acc_node = H5Dopen(group_id, "GravitatingMassField");
   }
@@ -1428,6 +1522,7 @@ int grid::ReadExtraFields(hid_t group_id) {
                        enzo::hdf5_mem_type<Real>(), (void *)this->GravitatingMassField, FALSE);
   }
 
+  // Restore PotentialField with GravitatingMassFieldDimension layout, then read fluxes.
   H5E_BEGIN_TRY {
     acc_node = H5Dopen(group_id, "PotentialField");
   }

@@ -45,6 +45,12 @@ int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
+// Re-initialize a restarted simulation by inserting sink particles on level 0.
+// Reads the checkpoint named PutSinkRestartName from fptr, resolves CGS unit
+// conversions via GetUnits at the restart time, calls each grid's
+// PutSinkRestartInitialize across all hierarchy levels, and projects finer-level
+// states upward to parent grids. Runs collectively across MPI ranks; rank 0
+// records PutSinkRestartName to Outfptr.
 int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData, ExternalBoundary &Exterior) {
   enzo::print("       PutSinkRestart STARTED\n");

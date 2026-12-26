@@ -29,6 +29,10 @@
 #include "fortran.def"
 #include "AMRH5writer.h"
 
+/* Initialize streaming movie output when MovieSkipTimestep is defined: write
+   movieHeader.dat and, if Movie3DVolumes > 0, create per-rank Amira AMRHDF5
+   grid files (and optional separate non-DM particle files) with code-unit
+   metadata and MetaData.Time in code units (returns SUCCESS or FAIL). */
 int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   if (MovieSkipTimestep == INT_UNDEFINED)
     return SUCCESS;
@@ -79,6 +83,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   enzo::append_str(AmiraFileName, 80, pid);
   enzo::append_str(AmiraFileName, 80, ".hdf5");
 
+  /* Collect movie baryon field labels (translating TEMPERATURE_FIELD index). */
   int field;
   int nFields = 0;
   while (MovieDataField[nFields] != INT_UNDEFINED)
@@ -96,6 +101,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
       enzo::copy_str(FieldNames[field], 64, "Temperature");
   }
 
+  /* Create per-rank Amira HDF5 volume and optional merged particle datasets. */
   if (Movie3DVolumes > 0) {
     MetaData.AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, DataType, stag, field_type,
                                      MetaData.CycleNumber, MetaData.Time, InitialRedshift, root_dx,

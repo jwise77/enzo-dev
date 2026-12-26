@@ -33,14 +33,33 @@ void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum);
 
+/*
+ * Purpose: Initializes a cool-core galaxy cluster simulation composed of up to
+ * MAX_SPHERES gas/DM spheres embedded in an ambient medium, configures external
+ * boundary faces and particle BCs, partitions TopGrid across MPI ranks, and
+ * optionally refines the initial AMR hierarchy.
+ *
+ * Physics & Units: Supports sphere types, core radii, densities, temperatures,
+ * bulk/orbital velocities, optional tracer colour fields, and spin parameter
+ * ClusterInitialSpinParameter via ClusterInitializeGrid().
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize default sphere/medium parameters and parse fptr inputs.
+ *   Step 2: Populate TopGrid and set default minimum mass for refinement.
+ *   Step 3: Initialize external boundary faces, particle BCs, and partition grid.
+ *   Step 4: Refine initial hierarchy if ClusterRefineAtStart is enabled.
+ *   Step 5: Register sphere-collapse field schema and write parameters on root rank.
+ *
+ * Residency & Invariants: CPU-only setup across all MPI ranks; TopGrid is
+ * partitioned via CommunicationPartitionGrid before RefineHierarchyAtStart, and
+ * Outfptr parameter output runs on ROOT_PROCESSOR only.
+ */
 int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                       ExternalBoundary &Exterior) {
-  /* declarations */
-
   char line[MAX_LINE_LENGTH];
   int dim, ret, sphere;
 
-  /* set default parameters */
+  // Step 1: Initialize default sphere and background parameters, then parse fptr.
 
   int ClusterNumberOfSpheres = 1;
   int ClusterRefineAtStart = TRUE;
@@ -68,12 +87,9 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     ClusterUniformVelocity[dim] = 0;
 
-  /* read input from file */
-
+  // Parse cluster sphere and medium parameters from input file.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-
-    /* read parameters */
 
     ret += enzo::read_param(line, "ClusterNumberOfSpheres", ClusterNumberOfSpheres);
     ret += enzo::read_param(line, "ClusterRefineAtStart", ClusterRefineAtStart);
@@ -97,8 +113,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
 
   }  // end input from parameter file
 
-  /* set up grid */
-
+  // Step 2: Populate TopGrid via ClusterInitializeGrid and set refinement mass defaults.
   if (TopGrid.GridData->ClusterInitializeGrid(
           ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
           ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,
@@ -113,6 +128,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
 
   enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
+  // Step 3: Initialize external boundary faces, particle BCs, and partition TopGrid.
   Exterior.Prepare(TopGrid.GridData);
 
   Real Dummy[MAX_DIMENSION];
@@ -130,8 +146,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
 
   CommunicationPartitionGrid(&TopGrid, 0);
 
-  /* If requested, refine the grid to the desired level. */
-
+  // Step 4: Refine initial AMR hierarchy around cluster cores if requested.
   if (ClusterRefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, int child_level) {
           if (subgrid->ClusterInitializeGrid(
@@ -149,14 +164,11 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
     }
   }  // end: if (ClusterRefineAtStart)
 
-  /* set up field names and units */
-
+  // Step 5: Register global sphere-collapse schema and write parameters on root rank.
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildSphereCollapseFieldSchema(MetaData.TopGridRank, false, ClusterUseColour != 0,
                                                  "colour"),
       false);
-
-  /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "ClusterNumberOfSpheres    = {}\n", ClusterNumberOfSpheres);

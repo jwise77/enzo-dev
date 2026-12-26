@@ -28,6 +28,11 @@ extern "C" void FORTRAN_NAME(turboinit)(int *rank, int *nbox, Real *u, Real *v, 
                                         int *jn, int *kn, int *ig, int *jg, int *kg,
                                         FLOAT *RandomMachNumber);
 
+// Generate stochastic turbulent velocity or acceleration fields via Fortran turboinit using
+// RandomForcingMachNumber over the global domain mesh (nbox cells in x, shifted by Offset from
+// DomainLeftEdge in cell-width units). mode == 0 populates BaryonField[Vel1..3Num] (code
+// velocity); mode == 1 allocates (if NULL) and fills RandomForcingField[0..2]. Runs on the
+// owning MPI rank after RequireOnHost(kBaryons, kReadWrite), using scratch zeros if GridRank < 3.
 int grid::ComputeRandomForcingFields(int mode) {
   /* Return if this doesn't concern us. */
 

@@ -48,6 +48,43 @@ double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 
 static int PhotonTestParticleCount = 0;
 
+// ---------------------------------------------------------------------------------------------
+// grid::PhotonTestInitializeGrid
+//
+// Purpose:
+//   Initialize baryon fields, optional HDF5 initial profiles, radiative-transfer fields,
+//   optional dark-matter particles, and optical-depth refinement flags for photon-transport
+//   collapse, ionization, and blastwave test problems.
+//
+// Governing Physics, Units & Discretization:
+//   - Tabulates a 500-point hydrostatic NFW profile (log-spaced from SphereRadius[0] down by
+//     10^-3) integrating dP/dr = -G M(<r) rho / r^2 via the trapezoidal rule to yield NFWTemp,
+//     NFWSigma, and m200 (written to NFWProfile.out on rank 0).
+//   - Overlays up to NumberOfSpheres regions (SphereType: 1 uniform, 2 r^-2, 3 NFW table,
+//     4 Gaussian, 5 cored r^-2, 6 free expansion with slope 9, 7 hydrostatic uniform, 10 Kruit
+//     & Searle 1982 sech^2 disk), with optional tanh surface smoothing, solid-body rotation,
+//     and 1D Maxwellian turbulence (ph_Maxwellian).
+//   - Conserves H/He mass fractions under MultiSpecies (1-3) and computes self-consistent mean
+//     molecular weight mu_data for thermal/total energy. Inputs: radii and positions in code
+//     length; SphereDensity in code density (overdensity for NFW); temperatures in K;
+//     velocities in code units; *Filename as "<hdf5_path>/<dataset_name>".
+//
+// Algorithm Steps:
+//   Step 1: Validate RadiativeTransfer + MultiSpecies, register fields, reset photon
+//           packages, and read/broadcast optional HDF5 active-region profiles from rank 0.
+//   Step 2: Compute unit conversions (and cosmological CriticalDensity/BoxLength) and build
+//           the 500-point hydrostatic NFW lookup table.
+//   Step 3: Loop once (or twice with SphereUseParticles to count then allocate DM particles),
+//           allocate grids, initialize RT fields, and precompute per-sphere properties.
+//   Step 4: Sweep mesh cells to overlay HDF5 profiles and overlapping sphere/disk states.
+//   Step 5: Write floored density, conserved MultiSpecies fields, colour, velocities, energy,
+//           optional DM particles, and optical-depth refinement flags at radiation sources.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   CPU-only. HDF5 profile reads run on ROOT_PROCESSOR and broadcast via enzo::bcast_vector;
+//   grid allocation and cell/particle initialization run only on owning ranks. Not thread-
+//   safe due to file-scope PhotonTestParticleCount, rand(), and static state in ph_gasdev().
+// ---------------------------------------------------------------------------------------------
 int grid::PhotonTestInitializeGrid(
     int NumberOfSpheres, Real SphereRadius[MAX_SPHERES], Real SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
@@ -74,7 +111,7 @@ int grid::PhotonTestInitializeGrid(
   Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
        *Temperature_field = NULL;
 
-  /* create fields */
+  // Step 1: Validate RT requires MultiSpecies, register fields, and reset photon packages.
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     ENZO_FAIL("Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
   }
@@ -115,6 +152,8 @@ int grid::PhotonTestInitializeGrid(
     active_size *= ActiveDims[dim];
   }
 
+  // Parse "<hdf5_path>/<dataset_name>" specs on rank 0 (active-grid OutDims reversed for
+  // HDF5 row-major layout) and broadcast contiguous vectors to all MPI ranks.
   std::vector<Real> density_vec, HII_vec, HeII_vec, HeIII_vec, Temperature_vec;
   if (ReadData && DensityFilename != NULL) {
     hsize_t OutDims[MAX_DIMENSION];
@@ -125,6 +164,7 @@ int grid::PhotonTestInitializeGrid(
                                  const char *label) {
       if (filename == NULL)
         return;
+      // Split at the final '/' into file path and dataset name; read active region only.
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         char buf[MAX_LINE_LENGTH];
         std::snprintf(buf, sizeof(buf), "%s", filename);
@@ -158,6 +198,8 @@ int grid::PhotonTestInitializeGrid(
     read_profile_hdf5(TemperatureFilename, Temperature_vec, "temperature");
   }
 
+  // Non-owning or deferred ParallelRootGridIO grids still populate NumberOfParticles
+  // (active cell count when SphereUseParticles > 0) before returning early.
   if (ProcessorNumber != MyProcessorNumber || !ReadData) {
     NumberOfParticles = (SphereUseParticles > 0) ? 1 : 0;
     for (dim = 0; dim < GridRank; dim++)
@@ -171,7 +213,7 @@ int grid::PhotonTestInitializeGrid(
   HeIII_field = HeIII_vec.empty() ? NULL : HeIII_vec.data();
   Temperature_field = Temperature_vec.empty() ? NULL : Temperature_vec.data();
 
-  /* Set various units. */
+  // Step 2: Compute unit conversions and build the 500-point hydrostatic NFW profile table.
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
       CriticalDensity = 1, BoxLength = 1, mu = 0.6, mu_data;
@@ -236,8 +278,7 @@ int grid::PhotonTestInitializeGrid(
     fclose(fptr);
   }
 
-  /* Loop over the set-up twice, once to count the particles, the second
-     time to initialize them. */
+  // Step 3: Execute one pass (or two passes when SphereUseParticles > 0: count then fill).
 
   int SetupLoopCount, npart = 0;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
@@ -341,7 +382,7 @@ int grid::PhotonTestInitializeGrid(
 
     }  // ENDFOR sphere
 
-    /* Loop over mesh */
+    // Step 4: Sweep mesh cells to overlay HDF5 profiles and overlapping sphere/disk regions.
 
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)
@@ -640,7 +681,7 @@ int grid::PhotonTestInitializeGrid(
 
           }  // end: loop over spheres
 
-          /* Set density. */
+          // Step 5: Write floored density, conserved species, velocity, energy, and particles.
 
           BaryonField[0][n] = enzo::max(density * BaryonMeanDensity, tiny_number);
 
@@ -810,12 +851,13 @@ int grid::PhotonTestInitializeGrid(
 }
 
 /************************************************************************/
-/* Routine to return a Gaussian random deviate with zero mean and unite
-   variance (adapted from Numerical Recipes). */
-
+// Cached spare deviate state for the Box-Muller polar pair in ph_gasdev().
 static int ph_gasdev_iset = 0;
 static Real ph_gasdev_gset;
 
+// Return a Gaussian random deviate with zero mean and unit variance using the Numerical
+// Recipes polar Box-Muller transform. Uses file-scope static spare state (ph_gasdev_iset,
+// ph_gasdev_gset) and rand(), so it is not re-entrant or thread-safe.
 Real ph_gasdev() {
   Real v1 = 0.0, v2 = 0.0, r = 0, fac, ph_gasdev_ret;
   if (ph_gasdev_iset == 0) {
@@ -861,6 +903,9 @@ double ph_Ang(double a1, double a2, double R, double r) {
 
 /************************************************************************/
 
+// Draw a 1D Maxwellian velocity component (returned in code units) via Box-Muller sampling
+// from code sound speed c_tilda, velocity scale vel_unit (cm s^-1), mean molecular weight
+// mu, and adiabatic index gamma. Uses rand(), so it is not thread-safe.
 double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma) {
   // Compute temperature in cgs units
   double c = c_tilda * vel_unit;

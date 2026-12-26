@@ -26,6 +26,8 @@
 #include "EnzoDirectionalAxis.h"
 #include "EnzoScratchPool.h"
 
+// Applies the standard step=1 centered Laplacian (code length units) over
+// [MatrixStartIndex, MatrixEndIndex] via apply_strided_laplacian. Host-only.
 template <typename T>
 int grid::multA(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex) {
   const FLOAT cell_width[3] = {
@@ -38,6 +40,8 @@ int grid::multA(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex)
   return SUCCESS;
 }
 
+// Applies the wide step=2 (4*dx) centered Laplacian (code length units)
+// for PoissonSolverCGA difftype == 2 via apply_strided_laplacian. Host-only.
 template <typename T>
 int grid::multA2(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex) {
   const FLOAT cell_width[3] = {
@@ -60,6 +64,8 @@ T grid::dot(T *a, T *b, int size) {
   return output;
 }
 
+// Zeroes x outside [MatrixStartIndex, MatrixEndIndex] (ghost zones) to
+// impose homogeneous Dirichlet boundaries for stencil matvecs. Host-only.
 template <typename T>
 int grid::setDirichletBC(T *x, int *MatrixStartIndex, int *MatrixEndIndex) {
   int ijk[3] = {0, 0, 0};
@@ -74,6 +80,9 @@ int grid::setDirichletBC(T *x, int *MatrixStartIndex, int *MatrixEndIndex) {
   return SUCCESS;
 }
 
+// Zeroes the two outermost active shells along every active axis
+// (GridRank) to enforce the legacy Neumann boundary mask for CG operators.
+// Parameter type is currently unused (commented legacy branch). Host-only.
 template <typename T>
 int grid::setNeumannBC(T *x, int *MatrixStartIndex, int *MatrixEndIndex, int type) {
   int ijk[3] = {0, 0, 0};
@@ -182,6 +191,26 @@ int grid::setNeumannBC(T *x, int *MatrixStartIndex, int *MatrixEndIndex, int typ
   return SUCCESS;
 }
 
+// Purpose: Solves A * Phi_p = divB_p on the active grid for MHD divergence
+// cleaning and writes the updated potential back to BaryonField[Phi_pNum].
+//
+// Discretization: Unpreconditioned Conjugate Gradient (despite the file
+// banner) in double precision. difftype == 1 uses the 2*dx Laplacian
+// (multA); difftype == 2 uses the 4*dx wide Laplacian (multA2). Supports
+// Dirichlet (zero ghost zones) and Neumann (zero two outermost active
+// shells) PoissonBoundaryType masks.
+//
+// Algorithm Steps:
+//   Step 1: Allocate pooled CG workspaces and copy active Phi_p into x.
+//   Step 2: Apply boundary masks, evaluate r_old = divB_p - Ax, and check
+//           initial L2 residual against PoissonApproximationThreshold.
+//   Step 3: Iterate CG updates (aliasing Ap to Ax) up to size steps until
+//           ||r_new||_2 < PoissonApproximationThreshold.
+//   Step 4: Reapply boundary mask and copy x back to BaryonField[Phi_pNum].
+//
+// Residency & Invariants: Host-only (RequireOnHost kBaryons read-write on
+// the owning rank; no-op elsewhere). All temporary arrays come from
+// enzo::ScratchScope.
 int grid::PoissonSolverCGA(int difftype, double *divB_p) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -197,6 +226,8 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
   int igrid;
   double threshold = PoissonApproximationThreshold;
 
+  // Step 1: Allocate pooled double CG workspaces and copy active Phi_p
+  // into x so ghost zones remain zero for the matrix-vector products.
   enzo::ScratchScope scratch;
   const std::size_t grid_n = static_cast<std::size_t>(size);
   double *x = scratch.alloc_zeroed<double>(grid_n);
@@ -205,14 +236,9 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
   double *r_new = scratch.alloc_zeroed<double>(grid_n);
   double *p = scratch.alloc_zeroed<double>(grid_n);
 
-  //Solve on the complete grid, only change the cleaning step so different boundaries
-
+  // Solve on the complete grid; boundary handling changes at cleanup.
   int MatrixStartIndex[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
   int MatrixEndIndex[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
-
-  /* Copy only the active part of BaryonField[Phi_pNum] to x so x 
-     has zero values in the ghost cells. This will simplify the 
-     matrix multiplication significantly. */
 
   int Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
 
@@ -225,6 +251,8 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
     }
   }
 
+  // Step 2: Apply boundary masks, form r_old = divB_p - Ax, and initialize
+  // the search direction p = r_old.
   if (PoissonBoundaryType == Dirichlet)
     setDirichletBC(x, MatrixStartIndex, MatrixEndIndex);
 
@@ -265,6 +293,8 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
     return SUCCESS;
   }
 
+  // Step 3: Run unpreconditioned CG loop until ||r_new||_2 < threshold or
+  // iteration counter reaches grid size.
   int counter = 0;
   while (!converge && counter < size) {
     if (PoissonBoundaryType == Dirichlet) {
@@ -283,6 +313,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
       setNeumannBC(Ap, MatrixStartIndex, MatrixEndIndex, 1);
     }
 
+    // Compute step length alpha = (r_old . r_old) / (p . Ap).
     a = dot(r_old, r_old, size) / dot(p, Ap, size);
 
     /* x = x + a * p */
@@ -303,6 +334,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
           r_new[igrid] = r_old[igrid] - a * Ap[igrid];
         }
 
+    // Evaluate CG direction coefficient g = (r_new . r_new) / (r_old . r_old).
     dotnr = dot(r_new, r_new, size);
     g = dotnr / dot(r_old, r_old, size);
 
@@ -349,6 +381,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p) {
       enzo::print("Iterations reached limit, maxnr = {:g}\n", dotnr);
   }
 
+  // Step 4: Reapply boundary mask and write full buffer back to Phi_pNum.
   if (PoissonBoundaryType == Neumann)
     setNeumannBC(x, MatrixStartIndex, MatrixEndIndex, 0);
 

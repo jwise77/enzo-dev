@@ -7,6 +7,8 @@
 #include "typedefs.h"
 #include "global_data.h"
 
+// Return the index of cubename in the global CubeDumps registry, or -1 if
+// no matching entry is registered.
 int FindCube(const char *cubename) {
   int i;
 

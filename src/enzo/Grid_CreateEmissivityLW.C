@@ -11,6 +11,7 @@
 /
 ************************************************************************/
 
+// Step 4: Exchange off-rank FLDEmissivityDepositPOD records via 1-way SparseExchangeNBX.
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
@@ -49,6 +50,10 @@ struct FLDEmissivityDepositPOD {
   std::int32_t pad32;
 };
 
+// Deposit a point source's Lyman-Werner luminosity eta_erg_s (proper erg s^-1) into the
+// nearest-grid-point cell of g's Emissivity0 field (proper erg s^-1 cm^-3), clamping pos
+// (code length units) to active grid indices. No-op if g is non-local or Emissivity0 is absent.
+// Caller must ensure BaryonField on g is host-resident (kReadWrite).
 void deposit_eta_into_local_grid(grid *g, const Coord pos[3], double eta_erg_s) {
   if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber || eta_erg_s <= 0.0) {
     return;
@@ -57,6 +62,7 @@ void deposit_eta_into_local_grid(grid *g, const Coord pos[3], double eta_erg_s) 
   if (eta_num < 0) {
     return;
   }
+  // Step 2: Deposit local RankStarTable stars via root ancestor or queue remote NBX sends.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
            g->ReturnTime());
@@ -82,6 +88,10 @@ void deposit_eta_into_local_grid(grid *g, const Coord pos[3], double eta_erg_s) 
   g->AccessBaryonField(eta_num)[idx] += static_cast<Real>(eta_erg_s / cell_vol);
 }
 
+// Compute a Star particle's time-averaged Lyman-Werner luminosity (proper erg s^-1) over
+// the FLD step [time_fld, time_fld + dt_fld] (code time units), scaling photon rate lum[3]
+// by bin-3 photon energy (default 12.8 eV) and remaining stellar lifetime fraction.
+// time_units converts code time to seconds. Returns 0.0 if inactive, expired, or dt_fld <= 0.
 double compute_star_lw_eta_erg_s(Star &cstar, Real time_units, FLOAT time_fld, Real dt_fld) {
   if (!cstar.IsActive() || dt_fld <= Real(0.0)) {
     return 0.0;
@@ -106,6 +116,11 @@ double compute_star_lw_eta_erg_s(Star &cstar, Real time_units, FLOAT time_fld, R
 
 }  // namespace
 
+// Append and zero Emissivity0 (erg s^-1 cm^-3) on this grid and, on the owning rank,
+// deposit LW emissivity for ProblemType == 50 GlobalRadiationSources or (standalone
+// single-grid fallback) local RankStarTable stars inside this grid. TimeFLD and dtFLD are
+// in code time units; LConv converts internal source rates to photons s^-1.
+// Preconditions: Appends Emissivity0 to FieldType on all ranks; host-stages kBaryons on owner.
 int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -114,6 +129,7 @@ int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
     return SUCCESS;
   }
 
+  // Register Emissivity0 in FieldType on all ranks, then allocate and zero on owning rank.
   const int EtaNum = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Emissivity0;
 
@@ -128,6 +144,7 @@ int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
     CellVolume *= CellWidth[dim][0];
   }
 
+  // Step 2: Deposit local RankStarTable stars via root ancestor or queue remote NBX sends.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   CellVolume *= enzo::pow(LengthUnits, 3.0);
@@ -137,6 +154,7 @@ int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
     BaryonField[EtaNum][i] = Real(0.0);
   }
 
+  // ProblemType 50: deposit GlobalRadiationSources overlapping this grid directly.
   if (ProblemType == 50) {
     const double LConv =
         static_cast<double>(TimeUnits) / std::pow(static_cast<double>(LengthUnits), 3);
@@ -153,6 +171,7 @@ int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
       if (TimeFraction <= Real(0.0)) {
         continue;
       }
+      // Select 11.2-13.6 eV LW SED bin (fallback bin 3 or LWLuminosity) and NGP cell.
       int lw_bin = -1;
       for (int ebin = 0; ebin < RS->EnergyBins; ++ebin) {
         if (RS->Energy[ebin] >= 11.2 && RS->Energy[ebin] < 13.6) {
@@ -200,6 +219,21 @@ int grid::CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD) {
   return SUCCESS;
 }
 
+// Allocate/zero Emissivity0 on every level-0 root grid and deposit LW emissivity
+// (proper erg s^-1 cm^-3) from all active stars and active-particle GlobalRadiationSources.
+//
+// Role: Root-grid source builder for the optically thin Lyman-Werner FLD solver; replaces
+// O(N_root * N_star) global scans with O(1) RankParticleStore root ancestor lookups (>99%)
+// plus 1-way SparseExchangeNBX scatter for cross-rank stars.
+//
+// Steps:
+//   1. Collect root grids, allocate/zero Emissivity0 (handling ProblemType == 50 inline).
+//   2. Deposit local RankStarTable stars via ancestor_local_idx[0] or queue remote NBX sends.
+//   3. Deposit ActiveParticle GlobalRadiationSources into covering local or remote root grids.
+//   4. Exchange off-rank FLDEmissivityDepositPOD records via SparseExchangeNBX.
+//
+// Preconditions: Host-stages kBaryons kReadWrite on local root grids; passes dtFLD = 0 to
+// CreateEmissivityLW on initial allocation so local stars are not double-deposited before Step 2.
 int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, Real dtFLD) {
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE || LevelArray == nullptr ||
       LevelArray[0] == NULL) {
@@ -218,10 +252,11 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
   }
   const int nroot = static_cast<int>(root_grids.size());
 
-  // 1. Allocate and zero Emissivity0 on every root grid (also handles ProblemType == 50).
+  // Step 1: Allocate and zero Emissivity0 on every root grid (also handles ProblemType == 50).
   for (grid *rg : root_grids) {
     const int eta_prev = rg->FindBaryonFieldIndex(Emissivity0);
     if (eta_prev < 0) {
+      // ProblemType 50: deposit GlobalRadiationSources overlapping this grid directly.
       if (ProblemType == 50) {
         rg->CreateEmissivityLW(TimeFLD, dtFLD);
         continue;
@@ -235,6 +270,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       for (int c = 0; c < sz; ++c) {
         eta_buf[c] = Real(0.0);
       }
+      // Re-deposit ProblemType 50 sources when Emissivity0 was already allocated on rg.
       if (ProblemType == 50 && GlobalRadiationSources != NULL) {
         Real DensityU = 1, LengthU = 1, TempU = 1, TimeU = 1, VelU = 1;
         GetUnits(&DensityU, &LengthU, &TempU, &TimeU, &VelU, rg->ReturnTime());
@@ -257,6 +293,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
           if (TimeFraction <= Real(0.0)) {
             continue;
           }
+          // Select 11.2-13.6 eV LW SED bin (or bin 3 / LWLuminosity fallback) and deposit.
           int lw_bin = -1;
           for (int ebin = 0; ebin < RS->EnergyBins; ++ebin) {
             if (RS->Energy != NULL && RS->Energy[ebin] >= 11.2 && RS->Energy[ebin] < 13.6) {
@@ -284,10 +321,12 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       }
     }
   }
+  // ProblemType 50: deposit GlobalRadiationSources overlapping this grid directly.
   if (ProblemType == 50) {
     return SUCCESS;
   }
 
+  // Step 2: Deposit local RankStarTable stars via root ancestor or queue remote NBX sends.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
            LevelArray[0]->GridData->ReturnTime());
@@ -353,7 +392,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
     }
   }
 
-  // Also deposit any rank-local ActiveParticle GlobalRadiationSources into their covering root grid.
+  // Step 3: Deposit active-particle GlobalRadiationSources into covering root grids.
   if (dtFLD > Real(0.0) && GlobalRadiationSources != NULL) {
     const double LConv =
         static_cast<double>(TimeUnits) / std::pow(static_cast<double>(LengthUnits), 3);
@@ -373,6 +412,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       if (TimeFraction <= Real(0.0)) {
         continue;
       }
+      // Select LW energy bin (11.2-13.6 eV or LWLuminosity) and compute time-weighted eta.
       int lw_bin = -1;
       for (int ebin = 0; ebin < RS->EnergyBins; ++ebin) {
         if (RS->Energy != NULL && RS->Energy[ebin] >= Real(11.2) && RS->Energy[ebin] < Real(13.6)) {
@@ -393,6 +433,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       if (eta <= 0.0) {
         continue;
       }
+      // Match source position to covering root grid and deposit locally or queue NBX send.
       for (int ri = 0; ri < nroot; ++ri) {
         grid *rg = root_grids[static_cast<std::size_t>(ri)];
         if (rg != nullptr && rg->PointInGrid(RS->Position)) {
@@ -414,6 +455,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
     }
   }
 
+  // Step 4: Exchange off-rank FLDEmissivityDepositPOD records via 1-way SparseExchangeNBX.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBX<FLDEmissivityDepositPOD>(

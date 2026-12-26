@@ -443,6 +443,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level, TopGridData *M
     haveMax = TRUE;
   MaxDensity = value;
 
+  // Mask coordinates on non-owning ranks so MPI_MAX selects the global peak position.
   if (haveMax == FALSE)
     for (i = 0; i < MAX_DIMENSION; i++)
       pos[i] = -huge_number;
@@ -450,6 +451,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level, TopGridData *M
   CommunicationReduceValues(pos, 3, MPI_MAX);
 #endif /* USE_MPI */
 
+  // Root rank writes densestPoint.dat header when open==TRUE, appending peak rows thereafter.
   FILE *fptr;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (open == TRUE) {

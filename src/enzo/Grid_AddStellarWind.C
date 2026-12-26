@@ -26,6 +26,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
+// Impose a steady spherically symmetric 1/r^2 stellar wind profile within
+// StellarWindRadius of StellarWindCenterPosition on the owning grid.
+// Overwrites baryon density (code units), radial velocity (from CGS
+// StellarWindSpeed), and total energy (from StellarWindTemperature in K with
+// Mu = 0.6, adding kinetic energy unless HydroMethod == Zeus_Hydro).
 int grid::AddStellarWind() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

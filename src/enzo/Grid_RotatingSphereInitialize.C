@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/   GRID CLASS (INITIALIZE THE GRID FOR SEDOV BLAST WAVE TEST)
+/   GRID CLASS (INITIALIZE THE GRID FOR ROTATING SPHERE TEST)
 /
 /   written by: Greg Meece
 /   date:          April 2014
@@ -92,6 +92,48 @@ const Real MIN_BIN_RADIUS = 1.0e-1;           // Code units
 const Real MAX_BIN_RADIUS = 2.0e3;            // Code units
 const Real RS_INTEGRATION_INTERVAL = 1.0e-2;  // Code units
 
+// Purpose:
+//   Initialize a rotating, hydrostatic gas sphere embedded in a static
+//   NFW dark-matter halo (Meece 2014, ApJ), with optional 3D turbulent
+//   velocity perturbations read from 'turbulence.in'.
+//
+// Physics, Discretization & Units:
+//   - GravitationalConstant is set to 4*pi*G*rho_u*t_u^2 in code units.
+//   - NFW halo parameters use virial overdensity VIRIAL_COEFFICIENT = 200
+//     relative to get_critical_density(z) (H0 = 70 km/s/Mpc, Omega_m = 0.3,
+//     Omega_Lambda = 0.7). PointSourceGravityConstant and
+//     PointSourceGravityCoreRadius are stored in code units for the radial
+//     ODE integrators and converted to CGS (expected by
+//     Grid_ComputeAccelerationFieldExternal) only inside the
+//     RotatingSphereUseTurbulence branch.
+//   - Radial profiles are tabulated on N_RADIAL_BINS = 2048 log-spaced bins
+//     over [MIN_BIN_RADIUS, MAX_BIN_RADIUS] code units using
+//     N_SAMPLES_PER_BIN = 10 samples per bin. Density uses a broken power
+//     law floored at critical density; temperature integrates hydrostatic
+//     equilibrium inward by RK4 inside core_radius, follows an adiabat to
+//     r_sphere, and stays constant outside.
+//   - Angular velocity is normalized from Peebles spin parameter lambda via
+//     enclosed mass/binding-energy RK4 integration and cumulative mass
+//     exponent RotatingSphereAngularMomentumExponent.
+//   - MultiSpecies chemistry initializes species across the entire box
+//     with HI/HeI set by conservation and electron density scaled by
+//     m_p / m_e. TotalEnergy adds 0.5*v^2 for HydroMethod != Zeus_Hydro.
+//
+// Algorithm Steps:
+//   Step 1: Broadcast optional turbulence.in, guard owning rank, and get
+//           field indices and code units.
+//   Step 2: Set 4*pi*G and NFW PointSourceGravity parameters (code units).
+//   Step 3: Build log-spaced radial tables for density, temperature, and
+//           angular velocity.
+//   Step 4: Parse and RMS-normalize turbulence.in to nfw_cs, then convert
+//           PointSourceGravity parameters to CGS.
+//   Step 5: Populate all cells with radial profiles, clamped turbulence,
+//           energies, metals, and MultiSpecies, then free turbulence arrays.
+//
+// MPI / OpenMP / GPU & Preconditions:
+//   Step 1's enzo::read_text_file_rank0_bcast is collective across all MPI
+//   ranks and must precede the ProcessorNumber != MyProcessorNumber return.
+//   All remaining work is host-serial on the owning rank.
 int grid::RotatingSphereInitializeGrid(
     Real RotatingSphereNFWMass, Real RotatingSphereNFWConcentration, Real RotatingSphereCoreRadius,
     Real RotatingSphereCentralDensity, Real RotatingSphereCoreDensityExponent,
@@ -99,6 +141,8 @@ int grid::RotatingSphereInitializeGrid(
     Real RotatingSphereSpinParameter, Real RotatingSphereAngularMomentumExponent,
     int RotatingSphereUseTurbulence, Real RotatingSphereTurbulenceRMS,
     Real RotatingSphereRedshift) {
+  // Step 1: Collectively load optional turbulence.in before returning on
+  // non-owning ranks, then resolve field indices and code units.
   std::string turbulence_text;
   if (RotatingSphereUseTurbulence) {
     if (!enzo::read_text_file_rank0_bcast("turbulence.in", turbulence_text)) {
@@ -145,8 +189,8 @@ int grid::RotatingSphereInitializeGrid(
 
   enzo::print("Getting ready to set up the sphere.\n");
 
-  // Set the gravitational constant that Enzo uses.
-  // This is 4 pi G_Cgs in code units.
+  // Step 2: Set 4*pi*G in code units and initialize NFW PointSourceGravity
+  // parameters in code units (for the radial ODE integrators below).
   GravitationalConstant = 4.0 * pi * GravConst * DensityUnits * pow(TimeUnits, 2.0);
 
   // Set up the NFW halo.
@@ -179,10 +223,8 @@ int grid::RotatingSphereInitializeGrid(
 
   enzo::print("Finished setting up the NFW halo.\n");
 
-  /* Divide the sphere into radial bins.
-    * Set the temperature, density, and rotational velocity in each one.
-    * All values are in code units.
-    */
+  // Step 3: Build N_RADIAL_BINS log-spaced radial lookup tables (code units)
+  // for density, HSE/adiabatic temperature, and rotational angular velocity.
 
   Real bin_left_edge[N_RADIAL_BINS];
   Real bin_right_edge[N_RADIAL_BINS];
@@ -277,7 +319,8 @@ int grid::RotatingSphereInitializeGrid(
 
   enzo::print("Done setting up rotation.\n");
 
-  // Set up the turblence field.
+  // Step 4: Parse turbulence.in, RMS-normalize to nfw_cs, and convert
+  // PointSourceGravity parameters to CGS when turbulence is enabled.
   int pert_size_x = 0;
   int pert_size_y = 0;
   int pert_size_z = 0;
@@ -383,7 +426,8 @@ int grid::RotatingSphereInitializeGrid(
     enzo::print("Finished reading in turbulence.\n");
   }  // End if RotatingSphereUseTurbulence
 
-  // Set grid values.
+  // Step 5: Map radial profiles, clamped turbulence, energies, metals, and
+  // MultiSpecies onto all grid cells, then free temporary turbulence buffers.
   enzo::print("Setting grid values. This might take a minute.\n");
 
   int cell_index, bin_index;

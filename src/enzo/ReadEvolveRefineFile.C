@@ -32,6 +32,10 @@
 
 namespace {
 
+// Reads an 8-column evolving refinement table (time/redshift, left_edge[3], right_edge[3],
+// min_level) on rank 0 and broadcasts its text to all MPI ranks. Populates times, left_edge,
+// right_edge, optional min_level_out (nullptr if level column unused), and ntimes_out; fails
+// if ntimes_out exceeds MAX_REFINE_REGIONS.
 int ReadEightColumnRefineRegionFile(const char *filename, const char *label, int time_type,
                                     FLOAT times[], FLOAT left_edge[][MAX_DIMENSION],
                                     FLOAT right_edge[][MAX_DIMENSION], int *min_level_out,
@@ -44,6 +48,7 @@ int ReadEightColumnRefineRegionFile(const char *filename, const char *label, int
     return FAIL;
   }
 
+  // Parse 8-column entries line by line, warning on rank 0 and skipping malformed rows.
   enzo::MemoryLineReader reader(table_text);
   char line[MAX_LINE_LENGTH];
   int i = 0;
@@ -69,6 +74,7 @@ int ReadEightColumnRefineRegionFile(const char *filename, const char *label, int
     ntimes_out++;
   }
 
+  // Enforce static MAX_REFINE_REGIONS capacity and optionally echo parsed table on rank 0.
   if (ntimes_out > MAX_REFINE_REGIONS) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr,
@@ -103,6 +109,9 @@ int ReadEightColumnRefineRegionFile(const char *filename, const char *label, int
 
 }  // namespace
 
+// Collective loader for evolving RefineRegion (7-column), MustRefineRegion (8-column), and
+// CoolingRefineRegion (8-column) ASCII schedules when TimeType is 0 (time) or 1 (redshift).
+// Rank 0 reads each file and broadcasts its text via enzo::read_text_file_rank0_bcast.
 int ReadEvolveRefineFile(void) {
   /* Read in data file for an evolving RefineRegion */
   if ((RefineRegionTimeType == 0) || (RefineRegionTimeType == 1)) {
@@ -114,6 +123,7 @@ int ReadEvolveRefineFile(void) {
       return FAIL;
     }
 
+    // Parse 7-column RefineRegion entries (time, left_edge[3], right_edge[3]) line by line.
     enzo::MemoryLineReader reader(table_text);
     char line[MAX_LINE_LENGTH];
     int nret, i = 0;

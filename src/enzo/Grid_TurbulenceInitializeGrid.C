@@ -30,12 +30,58 @@
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
                           Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
+// Purpose:
+//   Initialize a hydro, MHD (MHD_RK / MHD_CT), or radiative-transfer
+//   turbulent molecular-cloud grid, including optional initial velocity
+//   turbulence, zero-mean driving force field, primordial MultiSpecies
+//   chemistry, and level-0 must-refine sink/dummy particles.
+//
+// Physics, Discretization & Units:
+//   - Computes code-unit conversions via GetUnits (when UsePhysicalUnit is
+//     set) and GravitationalConstant = 4*pi*G*MassUnits*TimeUnits^2 /
+//     LengthUnits^3. Assumes an isothermal initial pressure
+//     P = CloudDensity * CloudSoundSpeed^2 and queries EOS(..., EOSType, 1)
+//     for CloudInternalEnergy.
+//   - Inside CloudRadius (centered at (0.5, 0.5, 0.5)), CloudType 0..7
+//     select uniform, Nakamura & Li (ApJ 662, 395), rotating uniform, or
+//     flattened 1/r^2 density profiles with distinct exterior contrasts.
+//   - For MHD, sets a uniform z-field InitialBField and adds
+//     0.5 * InitialBField^2 / Density to TotalEnergy (preserving the
+//     existing file convention) while zeroing PhiField for MHD_RK and
+//     setting MagneticField[0] = 0 for MHD_CT.
+//   - Turbulence_Generator builds a spectral-index-4.0 velocity field
+//     added inside CloudRadius with TotalEnergy updated by (new_ke - old_ke);
+//     for level > 0, CloudMachNumber acts as the velocity normalization
+//     factor. The driving field (k in [3, 4], dk = 1) is shifted to zero
+//     mean over active zones.
+//   - PutSink 1..3 allocates PARTICLE_TYPE_MUST_REFINE particles on
+//     level == 0 (3.415 M_sun single/64-lattice or 1.989e13 g dummy grid).
+//
+// Algorithm Steps:
+//   Step 1: Validate RT/MultiSpecies, apply HydroRK field schema, resolve
+//           field indices, and compute code units and GravitationalConstant.
+//   Step 2: Early-return for non-owning ranks or schema-only pass; allocate
+//           grid/RT fields, zeroed work arrays, and isothermal EOS state.
+//   Step 3: Populate cloud/ambient density, velocity, energy, MHD, driving,
+//           and primordial MultiSpecies fields cell by cell.
+//   Step 4: Generate, normalize, and add the turbulent velocity field
+//           inside CloudRadius with conservative kinetic-energy update.
+//   Step 5: Generate the zero-mean driving force field on active zones,
+//           copy to DrivingField1..3, and release temporary buffers.
+//   Step 6: Create optional level-0 must-refine sink/dummy particles.
+//
+// MPI / OpenMP / GPU & Preconditions:
+//   Step 1 executes on all MPI ranks before the ProcessorNumber check so
+//   the global field schema stays consistent; Steps 2-6 run host-serial on
+//   the owning rank. Temporary velocity/driving buffers are freed via
+//   delete[] before Step 6.
 int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                    Real CloudMachNumber, Real CloudAngularVelocity,
                                    Real InitialBField, int SetTurbulence, int CloudType,
                                    int TurbulenceSeed, int PutSink, int level,
                                    int SetBaryonFields) {
-  /* declarations */
+  // Step 1: Validate RT/MultiSpecies, register HydroRK field schema, and
+  // resolve field indices (runs on all ranks before ownership return).
 
   int dim, i, j, k, l, n, size, igrid, activesize;
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
@@ -54,6 +100,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
   schema_opts.include_driving = true;
   schema_opts.include_grav_potential = true;
   schema_opts.include_accel_fields = true;
+  // Map schema field slots; [[maybe_unused]] handles hydro-only configs.
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
   [[maybe_unused]] const int iden = schema.find_or_zero(Density);
@@ -82,6 +129,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
   const int idrivey = schema.find_or_zero(DrivingField2);
   const int idrivez = schema.find_or_zero(DrivingField3);
 
+  // Evaluate code-unit factors at Time and set 4*pi*G in code units.
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
   if (UsePhysicalUnit)
@@ -94,7 +142,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
   GravitationalConstant =
       4.0 * pi * GravConst * MassUnits * pow(TimeUnits, 2) / pow(LengthUnits, 3);
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Return on non-owning ranks or schema-only pass; then allocate
+  // grids, RT fields, scratch arrays, and the initial isothermal EOS state.
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -151,7 +200,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     CloudRadius = 10.0;
     } */
 
-  /* Cloud center is box center. */
+  // Step 3: Populate cloud/ambient hydro, MHD, driving, and MultiSpecies
+  // fields with the cloud centered at (0.5, 0.5, 0.5).
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, xpos, ypos, x, y, z, r;
   Real Density, eint, Velx, Vely, Velz;
   n = 0;
@@ -352,7 +402,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     }
   }
 
-  /* Initialize turbulent velocity field */
+  // Step 4: Generate, normalize, and add the turbulent velocity spectrum
+  // inside CloudRadius, updating TotalEnergy by (new_ke - old_ke).
 
   if (SetTurbulence) {
     Real k1 = 0.0, k2 = 0.0, dk = 0.0;
@@ -445,7 +496,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     }
   }
 
-  /* Initialize driving force field = efficiency * density * velocity / t_ff*/
+  // Step 5: Generate the zero-mean driving force field (k = 3..4, dk = 1)
+  // over active zones, store in DrivingField1..3, and free scratch arrays.
 
   if (UseDrivingField) {
     Real k1, k2, dk;
@@ -531,7 +583,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     delete[] DrivingField[dim];
   }
 
-  /* Put a sink particle if we are studying massive star formation */
+  // Step 6: Optionally place level-0 PARTICLE_TYPE_MUST_REFINE sink or
+  // dummy particles (TestMerge below is currently disabled at 0).
 
   //  if (PutSink == 1 && level == MaximumRefinementLevel) {
   if (PutSink == 1 && level == 0) {  // set it up on level zero and make it mustrefine

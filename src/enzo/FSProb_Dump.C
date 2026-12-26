@@ -10,18 +10,21 @@
 /
 /  Free-streaming Radiation Implicit Problem Class
 /  Dump routine
-/  
+/
 /  written by: Daniel Reynolds
 /  date:       March, 2009
-/  modified:   
-/
-/  PURPOSE: Outputs entire problem state to stderr and files.  Useful 
-/           upon solve failure.
+/  modified:
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/*
+ * Dumps the current `FSProb` solver diagnostics, unit scaling factors, and parameters
+ * (`FSdump.params`) when `debug` is set, and writes the distributed radiation field `sol`
+ * to `Ef.vec` via collective `EnzoVector::writeall` (used on solver failure; `ucur` is
+ * retained for interface compatibility).
+ */
 int FSProb::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "\n\nDumping FSProb:\n");

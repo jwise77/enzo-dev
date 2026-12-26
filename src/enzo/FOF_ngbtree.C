@@ -21,6 +21,9 @@
 #define SECFACTOR 1.2
 static ngb_t _TopData;
 
+// Finds the desngb nearest neighbors of xyz[3] in particle array P via adaptive
+// search-cube expansion and selectb(), returning the squared smoothing radius h2max
+// and pointers to the candidate index/distance buffers in _TopData.
 Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, int **ngblistback,
                   Real **r2listback) {
   void ngb_treesearch(NODE * THIS, FOF_particle_data * P);
@@ -55,6 +58,7 @@ Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, 
 
   }  // ENDELSE
 
+  // Grow or rescale search cube until at least desngb particles fall within radius sr.
   do {
     for (k = 0; k < 3; k++) {
       _TopData.searchmin[k] = xyz[k] - sr;
@@ -73,6 +77,7 @@ Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, 
       continue;
     }  // ENDIF
 
+    // Compute exact squared distances and select the desngb-th smallest (1-based selectb).
     for (i = 0; i < _TopData.numngb; i++) {
       ind = _TopData.ngblist[i];
       dx = P[ind].Pos[0] - xyz[0];
@@ -101,6 +106,8 @@ Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, 
 
 /************************************************************************/
 
+// Recursively collects all particles inside [_TopData.searchmin, _TopData.searchmax]
+// into _TopData.ngblist, fast-pathing octree nodes fully enclosed by the search box.
 void ngb_treesearch(NODE *THIS, FOF_particle_data *P) {
   int k, p;
   NODE *nn;

@@ -48,6 +48,23 @@ int InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
 namespace enzo::rt {
 
+// Computes the deduplicated ordered list of radiative-transfer, star-feedback, FUV/PE, and
+// metal baryon field enums missing from existing_types[0..num_existing).
+//
+// Selects candidate fields from compile-time TRANSFER and runtime RT/FLD/star-feedback
+// parameters (RadiativeTransfer, RadiativeTransferFLD, StarParticleFeedback,
+// RadiativeTransferHydrogenOnly, MultiSpecies, RadiationPressure, PopIII/Ia/r-process
+// metal tracers, and IndividualStarParams), writes missing enum IDs to out_types (if
+// non-null), pads trailing entries up to MAX_NUMBER_OF_BARYON_FIELDS with FieldUndefined,
+// and returns the count of fields to add.
+//
+// Algorithm:
+//   Step 1: Collect active RT, star-feedback, and multi-group FLD candidate fields.
+//   Step 2: Append standalone optically thin LW/H-/H2+, FUV/PE, and Pop III NSM fields.
+//   Step 3: Filter candidates against existing_types and append missing types to out_types.
+//   Step 4: Pad remaining out_types slots with FieldUndefined (or all slots if !TRANSFER).
+//
+// Pure CPU host helper (noexcept, stack-only storage bounded by MAX_NUMBER_OF_BARYON_FIELDS).
 int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
                                 [[maybe_unused]] int num_existing, int *out_types) noexcept {
 #ifdef TRANSFER
@@ -71,6 +88,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   const bool want_standalone_hm =
       (!RadiativeTransfer && !RadiativeTransferFLD && NeedsHMRadiationField());
 
+  // Step 1: Collect active RT, star-feedback, and multi-group FLD candidate fields.
   if (RadiativeTransfer || StarParticleFeedback) {
     bool added_metallicity = false;
     if (RadiativeTransfer) {
@@ -89,6 +107,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
           push_cand(kdissH2II);
         }
       }
+      // Radiation pressure acceleration vector, metal tracers, and ray-segment diagnostics.
       if (RadiationPressure) {
         for (int i = RadPressure0; i <= RadPressure2; ++i) {
           push_cand(i);
@@ -114,6 +133,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
     if (StarMakerTypeIaSNe && StarParticleFeedback > 0) {
       push_cand(MetalSNIaDensity);
     }
+    // Multi-group FLD mode without ray tracing or star feedback.
   } else if (RadiativeTransferFLD > 1) {
     push_cand(RadiationFreq0);
     if (RadiativeCooling) {
@@ -128,6 +148,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
       }
     }
   }
+  // Step 2: Append standalone optically thin LW/H-/H2+, FUV/PE, and Pop III NSM fields.
   if (want_standalone_lw) {
     push_cand(kdissH2I);
   }
@@ -146,6 +167,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
     push_cand(MetalRProcessDensity);
   }
 
+  // Step 3: Filter candidates against existing_types and append missing types to out_types.
   int nadd = 0;
   for (int i = 0; i < ncand; ++i) {
     bool found = false;
@@ -158,12 +180,14 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
       }
     }
     if (!found) {
+      // Step 4: Pad remaining out_types slots with FieldUndefined.
       if (out_types != nullptr) {
         out_types[nadd] = candidates[i];
       }
       ++nadd;
     }
   }
+  // Step 4: Pad remaining out_types slots with FieldUndefined.
   if (out_types != nullptr) {
     for (int i = nadd; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
       out_types[i] = FieldUndefined;
@@ -171,6 +195,7 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   }
   return nadd;
 #else
+  // Step 4: Pad remaining out_types slots with FieldUndefined.
   if (out_types != nullptr) {
     for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
       out_types[i] = FieldUndefined;
@@ -182,6 +207,27 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
 
 }  // namespace enzo::rt
 
+// Initializes radiative transfer, implicit FLD solvers, and RT/feedback baryon fields on
+// simulation startup or restart from a non-radiative snapshot.
+//
+// Reads RT parameters and static ProblemType == 50 photon sources (setting PhotonTime and
+// MetaData.FLDTime in code time units), instantiates gFLDProblem, FSProb, gFLDSplit, or
+// NullProblem for RadiativeTransferFLD, reconciles grid and ExternalBoundary fields via
+// ComputePendingRestartFields, prunes disabled/obsolete radiation fields, and builds the
+// multi-frequency spectrum table when RadiativeTransferTraceSpectrum == TRUE.
+//
+// Algorithm:
+//   Step 1: Delete obsolete radiation fields and return early if all radiative modes are off.
+//   Step 2: Broadcast ParameterFile from rank 0 and read RT parameters and photon sources.
+//   Step 3: Instantiate and initialize the implicit FLD solver (requires HYPRE).
+//   Step 4: Compute missing RT/feedback fields and verify MAX_NUMBER_OF_BARYON_FIELDS capacity.
+//   Step 5: Add missing fields across all AMR grids (OpenMP) and ExternalBoundary.
+//   Step 6: Assign DataLabel strings for newly added fields.
+//   Step 7: Delete obsolete radiation fields across grids and ExternalBoundary.
+//   Step 8: Initialize the radiative transfer spectrum lookup table if enabled.
+//
+// Collective across all MPI ranks. Grid 0 runs DeleteObsoleteFields serially before the
+// OpenMP loop over remaining grids so global DataLabel/DataUnits updates occur once.
 int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
                                 ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
                                 LevelHierarchyEntry *LevelArray[]) {
@@ -218,7 +264,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
 
   if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0 &&
       !want_ot_only) {
-    /* Check for radiation fields and delete them */
+    // Step 1: Delete obsolete radiation fields and return early when all RT modes are off.
 
     NumberOfObsoleteFields = 15;
     ObsoleteFields[0] = kphHI;
@@ -246,7 +292,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
     return SUCCESS;
   }
 
-  /* Read and set parameter values and static radiation sources */
+  // Step 2: Broadcast ParameterFile from rank 0 and parse RT parameters and photon sources.
 
   std::string param_text;
   if (!enzo::read_text_file_rank0_bcast(ParameterFile, param_text)) {
@@ -269,11 +315,10 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
 
   fclose(fptr);
 
-  // If FLD solver handles LW radiation, set solver type
+  // Step 3: Select, instantiate, and initialize the implicit FLD solver (gFLDProblem/FSProb).
   if (RadiativeTransferFLD == 1)
     ImplicitProblem = 2;
 
-  // if using an implicit RT solver, declare the appropriate object here
   if (RadiativeTransferFLD) {
     if (ImplicitProblem == 1)
       ImplicitSolver = new gFLDProblem;
@@ -311,9 +356,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   //	ENZO_FAIL("Error in grid::FindStarParticles.\n");
   //      }
 
-  /* If we're restarting from a non-radiative run, create radiation
-     fields.  We will check if the field already exists inside the
-     grid routine. */
+  // Step 4: Determine missing fields for radiative restart and verify field-array capacity.
 
   int TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
   int ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
@@ -346,6 +389,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
                                             "RadiativeTransferInitialize");
   }
 
+  // Step 5: Gather all AMR grids and allocate missing fields (OpenMP) and boundaries.
   std::vector<grid *> all_grids;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
@@ -367,7 +411,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
     Exterior.AddField(TypesToAdd[i]);
   }  // ENDFOR fields
 
-  // Assign the radiation field DataLabels
+  // Step 6: Assign DataLabel strings for newly appended RT, feedback, and metal fields.
   for (i = 0; i < FieldsToAdd; i++) {
     switch (TypesToAdd[i]) {
       case kphHI:
@@ -391,6 +435,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       case kdissH2II:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)kdissH2IIName;
         break;
+      // Radiation acceleration vector components, metal tracers, and SN colour field.
       case RadPressure0:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)RadAccel1Name;
         break;
@@ -409,6 +454,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       case SNColour:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)ColourName;
         break;
+      // Multi-frequency FLD energy groups, ray-segment diagnostics, and FUV/PE/chem labels.
       case RadiationFreq0:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)Rad0Name;
         break;
@@ -446,8 +492,8 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields + i]);
   }  // ENDFOR fields
 
-  /* Check for obsolete radiation fields (gammaHeI/II, disabled He/RaySegments,
-     and unused HM_kph / H2II_kdiss when optically thin H2 omits them). */
+  // Step 7: Delete obsolete radiation fields (gammaHeI/II, disabled He/RaySegments,
+  // and unused HM_kph / H2II_kdiss / FUV/PE fields) across all grids and boundaries.
 
   NumberOfObsoleteFields = 0;
   ObsoleteFields[NumberOfObsoleteFields++] = gammaHeI;
@@ -483,7 +529,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
 
   Exterior.DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
-  /* If set, initialize spectrum table */
+  // Step 8: Initialize the radiative transfer spectrum lookup table when enabled.
   if (RadiativeTransfer == TRUE && RadiativeTransferTraceSpectrum == TRUE) {
     if (InitializeRadiativeTransferSpectrumTable(MetaData.Time) == FAIL) {
       ENZO_FAIL("Error in InitializeRadiativeTransferSpectrumTable.");

@@ -24,6 +24,16 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Sets the central explosion region for the 2D Sedov-Taylor blast wave test.
+ *
+ * Inputs: explosion radius dr (code length, measured from the active grid
+ * center) and SedovBlastInnerTotalEnergy (code specific energy). Zeroes
+ * velocities and assigns the inner energy inside x^2 + y^2 < dr^2 while
+ * preserving existing cell densities.
+ * Residency: Host-only; returns early when ProcessorNumber != MyProcessorNumber
+ * and assumes baryon fields are already allocated.
+ */
 int grid::SedovBlastInitializeGrid(Real dr, Real SedovBlastInnerTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

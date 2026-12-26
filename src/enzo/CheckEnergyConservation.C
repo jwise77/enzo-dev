@@ -23,6 +23,11 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Accumulate per-level gas kinetic, gas thermal, particle kinetic, and
+// gravitational potential energies across `Grids[0..NumberOfGrids-1]` (using
+// `dt` in code time) and append global energy totals plus the comoving
+// Layzer-Irvine integral (`EnergySum[level][6]`) to `amr_energy.out`.
+// Serial-output diagnostic; invoked once per grid with summation on `grid == NumberOfGrids - 1`.
 int CheckEnergyConservation(HierarchyEntry *Grids[], int grid, int NumberOfGrids, int level,
                             Real dt) {
   /* Preserves the energy values:

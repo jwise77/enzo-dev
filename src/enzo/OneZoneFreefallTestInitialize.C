@@ -32,6 +32,12 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Initialize the one-zone free-fall collapse chemistry and cooling test in code units.
+ * Disables AMR (MaximumRefinementLevel = 0), reads density, energy/metallicity bounds, and
+ * TestProblemData chemistry parameters from fptr, sets periodic boundaries and free-fall
+ * timescale constant, populates TopGrid, registers cooling-test fields, and logs to Outfptr.
+ */
 int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                   TopGridData &MetaData) {
   enzo::print(stderr, "Initializing one-zone free-fall test.\n");

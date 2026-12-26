@@ -113,8 +113,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !    &                                 edge1,edge2,edge3
 
 !
-!     a) 1D
-!
+!     1D linear CIC prolongation from coarse cell centers to dest.
   if (ndim .eq. 1) then
     weight = fact1
 !
@@ -152,9 +151,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
       dest(i1 + 1, 1, 1) = dest(i1 + 1, 1, 1) + mass*(1.0_RKIND - dx)
     end do
   end if
-!
-!     b) 2D
-!
+!     2D bilinear CIC prolongation across four surrounding coarse cells.
   if (ndim .eq. 2) then
     weight = fact1*fact2
 !
@@ -179,6 +176,8 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         temp(i1 + 1, j1 + 1, 1, 1) = temp(i1 + 1, j1 + 1, 1, 1) + &
                                      mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)
 !
+        ! Deposit mass-weighted x- and y-momenta (averaging ZEUS staggered
+        ! face velocities to cell centers when ihydro == 2).
         temp1 = velx(i, j, 1)*mass
         if (ihydro .eq. 2) temp1 = &
           0.5_RKIND*(velx(i, j, 1) + velx(i + 1, j, 1))*mass
@@ -232,9 +231,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
       end do
     end do
   end if
-!
-!     c) 3D
-!
+!     3D trilinear CIC prolongation across eight surrounding coarse cells.
   if (ndim .eq. 3) then
     weight = fact1*fact2*fact3
 
@@ -283,6 +280,8 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1 + 1, j1 + 1, k1 + 1, 1) = temp(i1 + 1, j1 + 1, k1 + 1, 1) + &
                                             mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
+          ! Deposit mass-weighted x-velocity into temp(:,:,:,2) (averaging
+          ! ZEUS face-centered velocities when ihydro == 2).
           temp1 = velx(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
             0.5_RKIND*(velx(i, j, k) + velx(i + 1, j, k))*mass
@@ -303,6 +302,8 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1 + 1, j1 + 1, k1 + 1, 2) = temp(i1 + 1, j1 + 1, k1 + 1, 2) + &
                                             temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
+          ! Deposit mass-weighted y-velocity into temp(:,:,:,3) via 8-cell
+          ! trilinear CIC weights.
           temp1 = vely(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
             0.5_RKIND*(vely(i, j, k) + vely(i, j + 1, k))*mass
@@ -323,6 +324,8 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1 + 1, j1 + 1, k1 + 1, 3) = temp(i1 + 1, j1 + 1, k1 + 1, 3) + &
                                             temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
+          ! Deposit mass-weighted z-velocity into temp(:,:,:,4) via 8-cell
+          ! trilinear CIC weights.
           temp1 = velz(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
             0.5_RKIND*(velz(i, j, k) + velz(i, j, k + 1))*mass
@@ -477,8 +480,7 @@ subroutine int_grid_cic(source, dest, ndim, &
   fact2 = 1.0_RKIND/real(refine2, RKIND)
   fact3 = 1.0_RKIND/real(refine3, RKIND)
 !
-!     a) 1D
-!
+!     1D linear CIC prolongation from coarse cell centers to dest.
   if (ndim .eq. 1) then
     do i = 1, ddim1
       x = (start1 + i - 0.5_RKIND)*fact1
@@ -488,9 +490,7 @@ subroutine int_grid_cic(source, dest, ndim, &
                       source(i1 + 1, 1, 1)*(1.0_RKIND - dx)
     end do
   end if
-!
-!     b) 2D
-!
+!     2D bilinear CIC prolongation across four surrounding coarse cells.
   if (ndim .eq. 2) then
     do j = 1, ddim2
       y = (start2 + j - 0.5_RKIND)*fact2
@@ -507,9 +507,7 @@ subroutine int_grid_cic(source, dest, ndim, &
       end do
     end do
   end if
-!
-!     c) 3D
-!
+!     3D trilinear CIC prolongation across eight surrounding coarse cells.
   if (ndim .eq. 3) then
     do k = 1, ddim3
       z = (start3 + k - 0.5_RKIND)*fact3

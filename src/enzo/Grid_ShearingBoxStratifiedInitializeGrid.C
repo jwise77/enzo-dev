@@ -32,11 +32,31 @@
 
 double Gaussian(double cs);
 
+/*
+ * Purpose: Initializes a stratified shearing-box hydrodynamic or MHD grid
+ * with either a central overdensity or sinusoidal shear-wave perturbation.
+ *
+ * Governing physics & references: Initializes ShearingBoxProblemType 0 (two-
+ * tier central overdensity at 500x and 50x background density moving along
+ * ShearingBoundaryDirection) or 1 (sinusoidal velocity modes) superposed on
+ * linear shear v_shearing -= q * Omega * x_boundary with isothermal pressure
+ * P = c_s^2 * rho / Gamma and magnetic field scaled by ThermalMagneticRatio.
+ *
+ * Algorithm steps:
+ *   Step 1: Register shearing-box fields, check grid ownership, map MHD
+ *           axis indices, allocate grids, and compute unit conversions.
+ *   Step 2: Loop over cells to assign density and initial velocities for
+ *           ShearingBoxProblemType 0 or 1.
+ *   Step 3: Evaluate EOS internal energy, add background shear, and populate
+ *           MHD B-field (along ShearingOtherDirection) and TotalEnergy.
+ *
+ * Residency & invariants: Registers fields on all ranks via ApplyFieldSchema
+ * before returning early when ProcessorNumber != MyProcessorNumber.
+ */
 int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction,
                                               Real ShearingGeometry,
                                               int InitialMagneticFieldConfiguration) {
-  /* declarations */
-
+  // Step 1: Register shearing-box fields and check local grid ownership.
   const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox3DFieldSchema();
   this->ApplyFieldSchema(schema);
   int iden = schema.find_or_zero(Density);
@@ -60,7 +80,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
     return SUCCESS;
   }
 
-  //  int iBx, iBy, iBz;
+  // Map directional MHD field indices and allocate grid storage.
   int iB[3] = {-1, -1, -1};
   if (enzo::hydro::is_mhd(HydroMethod)) {
     iB[0] = iBx;
@@ -96,6 +116,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
 
   FLOAT x, y, z;
 
+  // Step 2: Populate cell coordinates and ShearingBoxProblemType 0/1 state.
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -132,6 +153,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
           BaryonField[iden][n] = rho;
         }
 
+        // Step 3: Compute pressure, EOS internal energy, and background shear.
         Real rhoActual = BaryonField[iden][n];
         pressure = c_s * c_s * rhoActual / Gamma;
         Real realpressure = pressure * PressureUnits;
@@ -155,6 +177,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
           BaryonField[ieint][n] = eint;
         }
 
+        // Store total energy, adding transverse B-field energy for MHD runs.
         v2 = xVel[0] * xVel[0] + xVel[1] * xVel[1] + xVel[2] * xVel[2];
 
         if (enzo::hydro::is_mhd(HydroMethod)) {

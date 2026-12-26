@@ -24,6 +24,9 @@
 #include "phys_constants.h"
 #include "TopGridData.h"
 
+// Compute CGS conversion factors (g cm^-3, cm, K per mu, s, cm s^-1) and
+// optional MassUnits (g; DensityUnits * LengthUnits^3 in comoving runs or
+// GlobalMassUnits otherwise) at simulation time Time.
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time) {
   if (GetUnits(DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, Time) ==
@@ -39,6 +42,9 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real
   return SUCCESS;
 }
 
+// Compute CGS conversion factors for density, length, temperature (K assuming
+// mu = 1), time, and velocity at simulation time Time from CosmologyGetUnits
+// or Global*Units.
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time) {
   /* If using cosmology, get cosmology units */

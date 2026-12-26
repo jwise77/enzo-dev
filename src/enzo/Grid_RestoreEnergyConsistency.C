@@ -33,6 +33,11 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 
+/* Recompute TotalEnergy from internal gas energy (GasEnergy), kinetic energy,
+ * and (when MHD is active) magnetic energy via compose_total_energy in code
+ * units under DualEnergyFormalism (skipped for Zeus hydro). Region selects
+ * ENTIRE_REGION or ONLY_BOUNDARY ghost zones. Runs on GPU or host SoA slabs
+ * via parallel_for_1d, with a non-slab host fallback. */
 int grid::RestoreEnergyConsistency(int Region) {
   if (Region != ENTIRE_REGION && Region != ONLY_BOUNDARY) {
     ENZO_VFAIL("Region type {} unknown.\n", Region)
@@ -52,6 +57,7 @@ int grid::RestoreEnergyConsistency(int Region) {
     ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
   }
 
+  // Select active execution space (GPU device or host SoA slab) and ensure residency.
   const bool use_gpu = enzo::target::gpu_active();
   Real *slab = nullptr;
   int field_stride = 0;
@@ -77,6 +83,7 @@ int grid::RestoreEnergyConsistency(int Region) {
   const bool is_mhd = enzo::eos::is_mhd_active();
   const int total = d0 * d1 * d2;
 
+  // Launch 1D SoA kernel across all cells, filtering interior cells for ONLY_BOUNDARY.
   if (slab != nullptr && field_stride > 0) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = use_gpu;

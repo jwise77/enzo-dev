@@ -46,6 +46,12 @@ void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RadiativeTransferReadParameters(FILE *fptr);
 int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
 
+/*
+ * Initialize a radiative-transfer photon test from a saved restart output.
+ * Reads PhotonTestRestartName via Group_ReadAllData, parses RT parameters and photon
+ * sources, resets FLD/photon clocks, invokes PhotonTestRestartInitialize across all AMR
+ * levels in code units, projects fine grids to parents, and logs restart name on rank 0.
+ */
 int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, ExternalBoundary &Exterior) {
   enzo::print("       PhotonTestRestart STARTED\n");

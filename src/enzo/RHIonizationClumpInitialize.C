@@ -38,6 +38,25 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Purpose: Initialize the 3D radiation-hydrodynamics clump ionization test
+//   (dense cold clump in a warm ambient medium) when TRANSFER is enabled.
+//
+// Physics & Discretization: Reads clump/ambient number densities (cm^-3),
+//   temperatures (K), radiation energy density (erg/cm^3), velocities (cm/s),
+//   species fractions, and normalized clump geometry from RadHydroParameterFname.
+//   Enforces T >= MIN_TEMP, computes mean molecular weight mu for {0, 1, 3}
+//   chemical species, and converts temperatures to specific internal energy
+//   (erg/g) via kboltz * T / (mu * mh * (Gamma - 1)).
+//
+// Algorithm:
+//   Step 1: Parse test parameters on rank 0 and broadcast to all MPI ranks.
+//   Step 2: Validate Mu consistency, initialize CoolData rates, and convert
+//           temperatures to specific internal energy in CGS units.
+//   Step 3: Initialize baryon/radiation fields on all level-0 grids and
+//           register the global FLD field schema.
+//
+// Residency & Invariants: Collective over MPI ranks via rank-0 file broadcast;
+//   ParallelRootGridIO passes local to gate allocation on owned root grids.
 int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local) {
 #ifdef TRANSFER
@@ -74,7 +93,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   Real ClumpCenterZ = 3.3;
   Real ClumpRadius = 0.8;
 
-  // overwrite input from RadHydroParamFile file, if it exists
+  // Step 1: Parse RadHydroParameterFname on rank 0 and broadcast to all ranks.
   if (MetaData.RadHydroParameterFname != NULL) {
     std::string param_text;
     if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
@@ -102,7 +121,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     }
   }
 
-  /* error checking */
+  // Step 2: Validate Mu, initialize CoolData rates, and compute CGS internal energy.
   if (Mu != Real(DEFAULT_MU)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
@@ -150,7 +169,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   Real RadHydroIEnergyIn = kboltz * RadHydroTemperatureIn / mu / mh / (Gamma - 1.0);
   Real RadHydroIEnergyOut = kboltz * RadHydroTemperatureOut / mu / mh / (Gamma - 1.0);
 
-  // set up the grid(s) on this level
+  // Step 3: Populate level-0 grid fields and register the global FLD schema.
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->RHIonizationClumpInitializeGrid(

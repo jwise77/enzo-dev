@@ -24,6 +24,9 @@ extern char libyt_script_name[512];
 extern void *param_yt;
 extern void *param_libyt;
 
+/* Allocate global libyt parameter structs, configure inline script options,
+   and initialize the embedded Python interpreter via yt_initialize (called on
+   all MPI ranks; returns 0). */
 int InitializeLibytByItself(int argc, char *argv[]) {
   param_libyt = (void *)malloc(sizeof(yt_param_libyt));
   param_yt = (void *)malloc(sizeof(yt_param_yt));
@@ -66,10 +69,12 @@ int FinalizeLibytInterface() {
   return SUCCESS;
 }
 
+/* Compute CGS unit conversions and cosmological redshift at CurrentTime, then
+   export simulation metadata, cosmology parameters, and grid dimensions to
+   libyt user parameters in code units (CurrentTime, OldTime, dtFixed in code
+   time; executed on all MPI ranks). */
 void ExportParameterFileToLibyt(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime,
                                 Real dtFixed) {
-  /* We need: */
-
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, CurrentTime);

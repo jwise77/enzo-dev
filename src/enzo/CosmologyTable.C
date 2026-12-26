@@ -27,6 +27,10 @@ FLOAT myageint(FLOAT a) {
       -0.5);
 }
 
+// Allocate and populate global CosmologyTableLoga and CosmologyTableLogt arrays of length
+// CosmologyTableNumberOfBins. Integrates dimensionless t*H0 across uniform log10(a) bins on
+// [CosmologyTableLogaInitial, CosmologyTableLogaFinal] using composite Simpson's rule over the
+// Friedmann integrand myageint(a), then stores log10(t*H0). Fails if tables are allocated.
 int InitializeCosmologyTable() {
   if ((CosmologyTableLoga != NULL) || (CosmologyTableLogt != NULL)) {
     ENZO_FAIL("Cosmology tables have already been initialized.\n");
@@ -66,9 +70,9 @@ int InitializeCosmologyTable() {
   return SUCCESS;
 }
 
+// Interpolate dimensionless time t*H0 from the precomputed log10(t*H0) vs. log10(a) table
+// for redshift z, clamping the uniform log10(a) bin index to [0, CosmologyTableNumberOfBins-2].
 int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time) {
-  /* Compute t/tH0 from redshift. */
-
   int i;
   FLOAT loga, dloga;
 
@@ -84,9 +88,9 @@ int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time) {
   return SUCCESS;
 }
 
+// Compute physical expansion factor a = 1 / (1 + z) from dimensionless time t*H0 by binary
+// searching CosmologyTableLogt (clamped at table bounds) and linearly interpolating log10(a).
 int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a) {
-  /* Compute expansion factor from t/tH0. */
-
   int i = 0;
   int bhigh, bmid;
   FLOAT logt = log10(time);

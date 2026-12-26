@@ -20,6 +20,16 @@
 
 static int groupid;
 
+/*
+ * Walks the SUBFIND merger tree bottom-up/top-down and performs gravitational unbinding
+ * on all candidate subhalos in the current parent FOF group.
+ *
+ * Allocates the Barnes-Hut gravitational force tree (`force_treeallocate`), assigns
+ * initial 1-based contiguous group IDs (>= 2 in `D.NewHead`, reserving 1 for unbound
+ * background particles), invokes `unbind_node` across `D.GroupTree[AnzNodes..1]`,
+ * swaps `Head`/`NewHead`, and runs a final self-boundedness verification pass over all
+ * remaining groups before freeing the force tree. Rank-local serial CPU routine.
+ */
 void walk_tree_and_unbind(FOFData &D) {
   int i, j, len, start;
   int *saveptr;
@@ -53,8 +63,8 @@ void walk_tree_and_unbind(FOFData &D) {
       ENZO_FAIL("FOF: can't be!\n");
     }
 
-  /* mark_old_subgroups(); 
-     unbind(0, -1);  
+  /* mark_old_subgroups();
+     unbind(0, -1);
   */
 
   if (D.AnzNodes > 0)
@@ -66,10 +76,8 @@ void walk_tree_and_unbind(FOFData &D) {
   D.NewHead = D.Head;
   D.Head = saveptr;
 
-  /*** now we check again all groups for self-boundedness */
-  /*** let's consider all the subgroups, 
-       all particles that have not yet been
-       assigned to a group -> backround group (tagged with 1)*/
+  /* Re-check all surviving groups for self-boundedness; unassigned particles
+     fall back to the background group (tagged with 1). */
 
   iindexx(D.NumInGroup, D.Head, D.Node);
 
@@ -109,6 +117,11 @@ void walk_tree_and_unbind(FOFData &D) {
   force_treefree();
 }
 
+/*
+ * Iteratively traverses `D.GroupTree[k..1]` from the root merger down, unbinding the
+ * smaller child branch first (or both branches when sizes match) so stripped
+ * particles cascade into the larger sibling/host before it is unbound.
+ */
 void unbind_node(FOFData &D, int k) {
   while (k >= 1) {
     if (D.GroupTree[k].leftlen < D.GroupTree[k].rightlen)
@@ -134,6 +147,31 @@ int number_of_unbound(FOFData &D, int head, int len) {
   return count;
 }
 
+/*
+ * Iteratively removes gravitationally unbound particles (`E > 0`) from a candidate
+ * subhalo and assigns surviving bound cores (`>= D.DesLinkNgb`) a unique `groupid`.
+ *
+ * Governing physics & units:
+ *   Evaluates gravitational potential via the Barnes-Hut tree (`D.Theta`, softening
+ *   `D.Epsilon` in comoving kpc, self-potential correction `Mass / Epsilon`, scaled by
+ *   `D.G / a` where `a = D.Time`) and computes specific kinetic energy from peculiar
+ *   velocity `dv = sqrt(a) * (v - v_bulk) + H(a) * a * (x - x_minpot)` anchored at
+ *   the minimum-potential particle `s`. Particles are sorted by specific energy
+ *   `E = phi + 0.5 * |dv|^2` and unbound particles (`E > 0`) are stripped in batches of
+ *   at most 25% per pass until <= 1% are removed or size drops below `D.DesLinkNgb`.
+ *
+ * Algorithm steps:
+ *   Step 1: Chain candidate particles into `D.Index` (from `NewHead == 1` when
+ *           `len == -1`, or `len` entries starting at `head`).
+ *   Step 2: Compute bulk velocity `v`, rebuild the force tree on remaining candidates,
+ *           evaluate softened potentials, and locate the minimum-potential center `s`.
+ *   Step 3: Evaluate specific total energy `E`, sort with `sort2_flt_int`, strip up
+ *           to 25% unbound particles per iteration, and test convergence.
+ *   Step 4: Tag surviving bound particles (`num >= D.DesLinkNgb`) in `D.NewHead`.
+ *
+ * Residency: Rank-local serial CPU routine using 1-based `FOFData` work arrays and an
+ * initialized Barnes-Hut force tree; returns 1 if the subhalo survives, 0 otherwise.
+ */
 int unbind(FOFData &D, int head, int len) {
   int i, j, p;
   int first, last, num;
@@ -151,8 +189,7 @@ int unbind(FOFData &D, int head, int len) {
   H_of_a = D.H0 * sqrt(D.Omega / (D.Time * D.Time * D.Time) +
                        (1 - D.Omega - D.OmegaLambda) / (D.Time * D.Time) + D.OmegaLambda);
 
-  /* here: use index as 'next' array */
-
+  // Step 1: Chain candidate particles into temporary D.Index linked list.
   first = 0;
   num = 0;
 
@@ -189,6 +226,7 @@ int unbind(FOFData &D, int head, int len) {
     if (num <= 0) {
       break;
     }
+    // Step 2: Compute bulk velocity, build force tree, evaluate potentials, and find min.
     for (i = 0, p = first, s[0] = s[1] = s[2] = v[0] = v[1] = v[2] = 0; i < num;
          i++, p = D.Index[p]) {
       for (j = 0; j < 3; j++)
@@ -200,6 +238,7 @@ int unbind(FOFData &D, int head, int len) {
 
     force_treebuild(D, first, num, D.Theta);
 
+    // Step 3: Evaluate total specific energy (phi + 0.5*|dv|^2) and sort ascending.
     for (i = 0, p = first; i < num; i++, p = D.Index[p]) {
       force_treeevaluate_potential(&D.P[p].Pos[0], &D.Potential[p], D.Epsilon);
 
@@ -217,6 +256,7 @@ int unbind(FOFData &D, int head, int len) {
     for (j = 0; j < 3; j++)
       s[j] = D.P[minindex].Pos[j]; /* position of minimum potential */
 
+    // Step 3: Evaluate total specific energy (phi + 0.5*|dv|^2) and sort ascending.
     for (i = 0, p = first; i < num; i++, p = D.Index[p]) {
       for (j = 0; j < 3; j++) {
         dv[j] = sqa * (D.P[p].Vel[j] - v[j]);
@@ -234,10 +274,8 @@ int unbind(FOFData &D, int head, int len) {
 
     sort2_flt_int(num, D.Energy, D.SortId);
 
-    /* remove at most some fraction of the particles in each iteration */
+    /* Remove at most 25% of particles per iteration to preserve potential stability. */
     max_remove_per_step = 0.25 * num;
-
-    /* now omit unbound particles,  but at most max_remove_per_step */
 
     first = 0;
     newnum = 0;
@@ -271,6 +309,7 @@ int unbind(FOFData &D, int head, int len) {
 
   } while (flag);
 
+  // Step 4: Tag surviving bound subhalo (`num >= DesLinkNgb`) with a new groupid.
   if (num >= D.DesLinkNgb) { /* sets the minimum size */
     for (i = 0, p = first; i < num; i++, p = D.Index[p])
       D.NewHead[p] = groupid;

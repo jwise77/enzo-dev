@@ -23,6 +23,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Copy overlapping active/ghost zones (including periodic wraps defined by MetaData) from all
+// sibling grids on LevelArray[level] into CurrentGrid. Must be invoked inside an active
+// CommunicationDirection pass (POST_RECEIVE, SEND, or SEND_RECEIVE) under MPI.
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level) {
   /* Loop over all grids in list (except for self). */

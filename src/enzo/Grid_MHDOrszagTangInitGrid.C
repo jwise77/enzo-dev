@@ -33,6 +33,12 @@ extern "C" void FORTRAN_NAME(curl_of_e)(Real *bx, Real *by, Real *bz, Real *ex, 
                                         int *kdim, int *i1, int *i2, int *j1, int *j2, int *k1,
                                         int *k2, Real *dt, int *method);
 
+// Initialize the 2D Orszag-Tang MHD vortex (Collins et al. 2010) in code units using
+// vector potential A_z = B0 * (cos(4*pi*X)/(4*pi) + cos(2*pi*Y)/(2*pi)) stored in
+// ElectricField[2] and curled via MHD_Curl(..., 0) to guarantee discrete div(B) = 0.
+// Sets uniform DensityIn, Vx = -V0*sin(2*pi*Y), Vy = V0*sin(2*pi*X), and specific total
+// energy (omitting TENum for isothermal MHD_Li with EOSType == 3). ApplyFieldSchema runs
+// on all ranks; allocation and field writes run only on the owning host rank.
 int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0) {
   //Every processor needs to know this for every grid,
   //WHETHER OR NOT IT HAS THE DATA.
@@ -117,6 +123,8 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
     return FAIL;
   }
 
+  // Evaluate vortex velocities at cell centers (+0.5*Scale), and store specific energies
+  // (omitting TENum for isothermal MHD_Li EOSType == 3; GasEnergy when DualEnergy is on).
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
       for (i = 0; i < GridDimension[0]; i++) {

@@ -374,6 +374,8 @@ class enzo_timer {
   bool first_write;  // Is this the first time we've written out?
 };
 
+// Starts the named timing section if timer is non-null; guarded by omp masked
+// so only the primary OpenMP thread mutates timing maps.
 inline void start(enzo_timer *timer, const char *name) {
   if (timer == NULL)
     return;
@@ -383,6 +385,8 @@ inline void start(enzo_timer *timer, const char *name) {
   timer->start(name);
 }
 
+// Stops the named timing section and accumulates elapsed wall time if timer
+// is non-null; guarded by omp masked for OpenMP thread safety.
 inline void stop(enzo_timer *timer, const char *name) {
   if (timer == NULL)
     return;
@@ -392,6 +396,8 @@ inline void stop(enzo_timer *timer, const char *name) {
   timer->stop(name);
 }
 
+// Reduces per-rank timer statistics to rank 0 and writes the performance log
+// entry for cycle; guarded by omp masked so MPI_Gather runs on one thread.
 inline void write_out(enzo_timer *timer, int cycle) {
   if (timer == NULL)
     return;
@@ -401,6 +407,7 @@ inline void write_out(enzo_timer *timer, int cycle) {
   timer->write_out(cycle);
 }
 
+// Registers a named timing section on timer if non-null, guarded by omp masked.
 inline void create(enzo_timer *timer, const char *name) {
   if (timer == NULL)
     return;
@@ -410,6 +417,8 @@ inline void create(enzo_timer *timer, const char *name) {
   timer->create(name);
 }
 
+// Accumulates updated cell count for AMR level on timer if non-null, guarded by
+// omp masked.
 inline void add_cells_to_level(enzo_timer *timer, int level, double cells) {
   if (timer == NULL)
     return;
@@ -419,6 +428,8 @@ inline void add_cells_to_level(enzo_timer *timer, int level, double cells) {
   timer->get_level(level)->add_cells(cells);
 }
 
+// Records the active grid count for AMR level on timer if non-null, guarded by
+// omp masked.
 inline void add_grids_to_level(enzo_timer *timer, int level, long int grids) {
   if (timer == NULL)
     return;

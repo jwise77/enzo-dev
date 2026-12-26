@@ -15,6 +15,12 @@
   (a) = (b);        \
   (b) = tempi;
 
+/*
+ * In-place Quickselect (Numerical Recipes `select`) over 1-based arrays `arr[1..n]`
+ * and companion `ind[1..n]`. Partitions `arr` in place while permuting `ind` in
+ * lockstep so `arr[k]` holds the k-th smallest value (1 <= k <= n) and returns
+ * `arr[k]`. Serial CPU routine; callers with 0-based arrays pass `ptr - 1`.
+ */
 Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]) {
   unsigned long i, ir, j, l, mid;
   Real a, temp;
@@ -23,6 +29,7 @@ Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]) {
   l = 1;
   ir = n;
   for (;;) {
+    // Base case: subarray of size <= 2 is directly ordered and arr[k] is ready.
     if (ir <= l + 1) {
       if (ir == l + 1 && arr[ir] < arr[l]) {
         SWAP(arr[l], arr[ir])
@@ -30,6 +37,7 @@ Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]) {
       }
       return arr[k];
     } else {
+      // Choose median-of-three pivot from l, mid, ir and place it at arr[l + 1].
       mid = (l + ir) >> 1;
 
       SWAP(arr[mid], arr[l + 1])
@@ -52,6 +60,7 @@ Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]) {
       a = arr[l + 1];
       ai = ind[l + 1];
 
+      // Hoare partition around pivot a, keeping companion index array synchronized.
       for (;;) {
         do
           i++;

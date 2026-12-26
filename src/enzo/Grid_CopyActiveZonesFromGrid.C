@@ -45,8 +45,25 @@ int check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DI
                   FLOAT t[MAX_DIMENSION], int dims, FLOAT period[MAX_DIMENSION], int *shift,
                   int skipto);
 
+// Copy overlapping active zones from OtherGrid into this grid (including ghost zones).
+//
+// Role: Used during grid rebuilds and repartitioning to populate BaryonField (ALL_FIELDS) or
+// GravitatingMassField across matching-resolution grids without overwriting with source ghosts.
+//
+// Inputs/Units: EdgeOffset[MAX_DIMENSION] shifts this grid's coordinates in code length units
+// to align periodic images; SendField selects ALL_FIELDS or GRAVITATING_MASS_FIELD.
+//
+// Steps:
+//   1. Verify local involvement, matching cell widths (<= 1e-5), host residency, and periodicity.
+//   2. Enumerate all periodic overlaps via check_overlap and map index bounds for both grids.
+//   3. Stage/execute MPI CommunicationSendRegion when OtherGrid lives on a remote rank.
+//   4. Copy the 3D slice via copy3drel on the owning rank and free remote source storage.
+//
+// Preconditions: Stages host residency (OtherGrid read-only, this read-write) on owning ranks.
+// Multiple periodic images can overlap a single grid pair, so remote OtherGrid fields are
+// deleted only after the overlap loop terminates.
 int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION], int SendField) {
-  /* Return if this doesn't involve us. */
+  // Step 1: Return early if non-local, baryon-empty, or cell widths differ; stage host data.
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -83,10 +100,7 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
     shift[dim] = -1;
   }
 
-  /* Check to see if there's overlap. Grids can overlap with more than one
-     shift vector, so we need to keep checking until we've got them all.
-     The loop breaks when check_overlap returns -1.
-   */
+  // Step 2: Iterate over all periodic image overlaps until check_overlap returns -1.
   int overlap = 0;
   while (true) {
     for (dim = 0; dim < GridRank; dim++) {
@@ -177,7 +191,7 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
     }  // dim
     /* Calculate dimensions */
 
-    /* If posting a receive, then record details of call. */
+    // Step 3: Stage asynchronous receive metadata and transfer remote region via MPI.
 
 #ifdef USE_MPI
     // Fix Bug #4: capture SendField strictly inside the POST_RECEIVE guard.
@@ -216,7 +230,7 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
       }
     }
 
-    /* Return if this is not our concern. */
+    // Step 4: On the owning rank, copy the overlapping 3D slice via copy3drel.
 
     if (ProcessorNumber != MyProcessorNumber) {
       delete[] shift;

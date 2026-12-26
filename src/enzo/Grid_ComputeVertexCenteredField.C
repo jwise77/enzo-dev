@@ -24,14 +24,17 @@
 #include "fortran.def"
 #include "Grid.h"
 
+// Allocate and compute vertex-centered InterpolatedField[Num] by equal-weight averaging of the
+// 2^GridRank surrounding BaryonField[Num] cells (same code units) over (End - Start + 2)
+// vertices per axis. No-op on non-owning MPI ranks or when InterpolatedField[Num] != NULL;
+// requires kBaryons host-resident (kReadWrite) and >= 1 ghost cell on each active boundary.
 int grid::ComputeVertexCenteredField(int Num) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons,
-                      enzo::target::AccessMode::
-                          kReadWrite); /* Return if the interpolated field is already calculated */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
+  /* Return if the interpolated field is already calculated */
   if (InterpolatedField[Num] != NULL)
     return SUCCESS;
 
@@ -89,6 +92,9 @@ int grid::ComputeVertexCenteredField(int Num) {
 
 /***********************************************************************/
 
+// Trilinearly interpolate host-resident InterpolatedField[Num] at 3D vertex cell
+// (vci, vcj, vck) with fractional offsets (mx, my, mz) in [0, 1]^3, returning FLOAT_UNDEFINED
+// if InterpolatedField[Num] is NULL (units match BaryonField[Num]).
 Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, Real mx, Real my, Real mz) {
   if (InterpolatedField[Num] == NULL)
 
@@ -107,6 +113,8 @@ Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, Real mx,
 
 /************************************************************************/
 
+// Populate vi[0..7] with flat BaryonField cell offsets for the 8 corners of a 2x2x2 cube
+// rooted at cell-centered offset index, using full GridDimension strides.
 int grid::NeighborIndices(int index, int vi[]) {
   vi[0] = index;                                        // BOTTOM-SW (ORIGIN)
   vi[1] = index + 1;                                    // BOTTOM-SE (i+1,j,k)
@@ -122,6 +130,8 @@ int grid::NeighborIndices(int index, int vi[]) {
 
 /************************************************************************/
 
+// Populate vi[0..7] with flat InterpolatedField vertex offsets for the 8 corners of a 2x2x2
+// vertex cube rooted at index, using active-vertex strides (GridEndIndex - GridStartIndex + 2).
 int grid::NeighborVertexIndices(int index, int vi[]) {
   int dim, vcdim[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)

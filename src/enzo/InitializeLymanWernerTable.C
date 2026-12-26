@@ -23,6 +23,10 @@
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
 
+/* Load the tabulated Lyman-Werner background spectrum from LW_J21.in on the
+   root MPI rank, broadcast the file text to all ranks, and populate
+   RadiationData.LymanWerner_redshift and RadiationData.LymanWerner_J21
+   (redshift z and J21 specific-intensity bins; returns SUCCESS or FAIL). */
 int InitializeLymanWernerTable() {
   /* Open input file for data. */
 

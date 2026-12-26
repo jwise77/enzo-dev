@@ -5,6 +5,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+!> Single-precision (real*4) 1D stride-1 complex FFT using SGI SCSL ccfft.
+!! Initializes `table` via ccfft(0,...) and transforms `x(n1)` in place,
+!! scaling by 1 for inverse (idir == -1) or 1/n1 for forward transforms.
+!! Serial routine; requires Altix SCSL library and no MPI/OpenMP calls.
       subroutine sgi_st1(x, n1, idir)
 
         use, intrinsic :: iso_fortran_env, only: error_unit, real64
@@ -48,6 +52,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+!> Double-precision (real64) 1D stride-1 complex FFT using SGI SCSL zzfft.
+!! Initializes `table` via zzfft(0,...) and transforms `x(n1)` in place,
+!! scaling by 1 for inverse (idir == -1) or 1/n1 for forward transforms.
+!! Serial routine; requires Altix SCSL library and no MPI/OpenMP calls.
       subroutine sgi_st1(x, n1, idir)
 
         use, intrinsic :: iso_fortran_env, only: error_unit, real64
@@ -94,6 +102,8 @@
 
 #else
 
+!> Non-Altix build stub: reports missing SGI SCSL FFT library and aborts
+!! via ERROR_MESSAGE.
       subroutine sgi_st1(x, n1, idir)
 
         use, intrinsic :: iso_fortran_env, only: error_unit

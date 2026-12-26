@@ -33,21 +33,16 @@ int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], int Dimens
 int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Real &norm,
                     Real &mean, int start_depth, Real tolerance, int max_iter);
 
-int grid::PoissonSolver(int level, bool *cleaned_out)
-/* 
-     Input: type: 
-     1= SOR (Successive OverRelaxation)
-     2= SOR2 (with 4dx differencing)
-     3= CGA (Conjugate Gradient)
-     4= CGA2 (with 4dx differencing)
-     5= FFT
-     6= Multigrid     
-
-     Methods 2 is sort of a failed experiment.  
-     3 and 4 work very well.  
-     1, 5, and 6 are placeholders for further work.
-  */
-{
+// Computes centered-difference div(B) (code B / code length) into a pooled
+// double scratch array, tracks the peak normalized monopole residual, and
+// dispatches the divergence-cleaning Poisson solve when the residual meets
+// PoissonDivergenceCleaningThreshold. UsePoissonDivergenceCleaning selects:
+// 1 = SOR (stub), 2 = SOR2 (4*dx, NOUSE), 3 = CGA (2*dx stencil),
+// 4 = CGA2 (4*dx stencil), 5 = FFT (stub), 6 = Multigrid (NOUSE); only 3
+// and 4 are active. Calls PoissonCleanStep(level) and sets *cleaned_out
+// when non-null. Runs on the owning rank when cleaning and MHD are enabled;
+// host residency for BaryonField is expected from the caller/callee.
+int grid::PoissonSolver(int level, bool *cleaned_out) {
   if (cleaned_out != NULL) {
     *cleaned_out = false;
   }
@@ -89,6 +84,8 @@ int grid::PoissonSolver(int level, bool *cleaned_out)
   int MatrixStartIndex[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
   int MatrixEndIndex[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
 
+  // Accumulate centered div(B) in code units; Bdiff omits 1/dx for the
+  // dimensionless monopole residual |sum dB_i| / |B| on active cells.
   for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
     for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
       for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
@@ -124,6 +121,8 @@ int grid::PoissonSolver(int level, bool *cleaned_out)
     }
   }
 
+  // Dispatch the configured Poisson solver and apply the Phi_p gradient
+  // correction when the monopole residual exceeds the threshold.
   if (monopoleDensity < PoissonDivergenceCleaningThreshold) {
     if (debug)
       enzo::print("Monopole Density {:g} < {:g}\n", monopoleDensity,
@@ -168,6 +167,13 @@ int grid::PoissonSolver(int level, bool *cleaned_out)
   return SUCCESS;
 }
 
+// Applies the divergence-cleaning potential Phi_pField to cell-centered
+// Bfield1..3 across active cells inset by
+// PoissonDivergenceCleaningBoundaryBuffer (k = 0 for GridRank == 2).
+// Subtracts old 0.5 * B^2 / rho from TotalEnergy, updates B -= grad(Phi_p)
+// via centered 2*dx differences (code units), and adds back the cleaned
+// magnetic energy so thermal and kinetic specific energy are preserved.
+// Requires kBaryons read-write on host for the owning rank.
 int grid::PoissonCleanStep(int level) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -409,6 +415,9 @@ int grid::PoissonSolverSOR() {
   return SUCCESS;
 }
 
+// Disabled prototype (#ifdef NOUSE) of a red-black SOR divergence-cleaning
+// solver using a 4*dx Laplacian stencil and zero-gradient boundaries;
+// compiles as a no-op returning SUCCESS.
 int grid::PoissonSolverSOR2()
 
 {
@@ -517,6 +526,9 @@ int grid::PoissonSolverFFT() {
   return SUCCESS;
 }
 
+// Disabled prototype (#ifdef NOUSE) delegating divergence cleaning to
+// MultigridSolver for Phi_p. Requests kBaryons read-write on host on the
+// owning rank and returns SUCCESS without modifying fields.
 int grid::PoissonSolverMultigrid() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -745,6 +757,9 @@ int grid::PrintToScreenBoundaries(Real *field, const char *display) {
   return SUCCESS;
 }
 
+// Diagnostic helper printing OldBaryonField and BaryonField boundary
+// slices along axes 1 and 0 at NumberOfGhostZones for the grid at
+// GridLeftEdge == (0, 1, 0). Requires kOldBaryons | kBaryons on host.
 int grid::PrintToScreenBoundaries() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
@@ -771,6 +786,8 @@ int grid::PrintToScreenBoundaries() {
   return SUCCESS;
 }
 
+// Diagnostic overload printing BaryonField[field] on host via the
+// two-argument PrintToScreenBoundaries helper (hardcoded "Density" label).
 int grid::PrintToScreenBoundaries(int field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

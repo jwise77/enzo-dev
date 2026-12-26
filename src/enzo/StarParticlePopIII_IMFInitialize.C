@@ -29,6 +29,10 @@ std::uint64_t mt_random(void);
 
 namespace {
 
+// Build the normalized cumulative Pop III IMF lookup table IMFData[IMF_TABLE_ENTRIES]
+// over log-spaced masses [PopIIILowerMassCutoff, PopIIIUpperMassCutoff] (in solar masses)
+// for dN/dM ~ M^PopIIIInitialMassFunctionSlope * exp(-(PopIIIStarMass / M)^1.6).
+// Returns true if IMFData was newly allocated and populated, false if already initialized.
 bool InitializePopIIIIMFTable() {
   const Real CutoffExponent = 1.6;
 
@@ -59,6 +63,9 @@ bool InitializePopIIIIMFTable() {
 
 }  // namespace
 
+// Initialize the Pop III IMF lookup table and restore the Mersenne Twister RNG state for
+// standard Pop III star particles by replaying 1 + PopIIIInitialMassFunctionCalls draws
+// across restarts. Executed independently per MPI rank; CPU-only.
 int StarParticlePopIII_IMFInitialize(void) {
   if (!InitializePopIIIIMFTable())
     return SUCCESS;
@@ -77,6 +84,9 @@ int StarParticlePopIII_IMFInitialize(void) {
   return SUCCESS;
 }
 
+// Initialize the Pop III IMF lookup table and seed the Mersenne Twister RNG for
+// ActiveParticle SmartStar Pop III formation, offsetting ActiveParticlesIMFSeed (or
+// time(NULL) when negative) by MyProcessorNumber for per-rank decorrelation. CPU-only.
 int SmartStarPopIII_IMFInitialize(void) {
   if (!InitializePopIIIIMFTable())
     return SUCCESS;

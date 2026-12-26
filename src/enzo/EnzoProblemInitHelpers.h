@@ -39,6 +39,8 @@ class FieldSchema {
  public:
   FieldSchema() = default;
 
+  // Appends (type, label, units) up to MAX_NUMBER_OF_BARYON_FIELDS while always incrementing
+  // requested_count_ for capacity diagnostics.
   FieldSchema &add(field_type type, const char *label, const char *units = NULL) {
     ++requested_count_;
     if (count_ < MAX_NUMBER_OF_BARYON_FIELDS) {
@@ -50,6 +52,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends (type, label, units) only if no existing entry already has type (skipping
+  // deduplication for FieldUndefined).
   FieldSchema &add_unique(field_type type, const char *label, const char *units = NULL) {
     if (type != FieldUndefined) {
       for (int i = 0; i < count_; ++i) {
@@ -76,6 +80,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Convenience overload building HydroFieldsOptions from (rank, always_3_vel, dual_energy,
+  // ge_label) and appending standard hydro fields.
   FieldSchema &add_hydro(int rank, bool always_3_vel, bool dual_energy,
                          const char *ge_label = "GasEnergy") {
     HydroFieldsOptions opts;
@@ -86,6 +92,8 @@ class FieldSchema {
     return add_hydro(opts);
   }
 
+  // Appends cell-centered MHD magnetic fields (Bx, By, Bz) and optional hyperbolic (Phi) or
+  // Poisson (Phip) divergence-cleaning potentials.
   FieldSchema &add_mhd(bool use_mhd, bool has_phi, bool has_phip, const char *phip_label = "Phip") {
     if (use_mhd) {
       add(Bfield1, "Bx");
@@ -105,6 +113,8 @@ class FieldSchema {
     return add_if(cr_model, CRDensity, label);
   }
 
+  // Appends primordial chemistry species densities for multi_species levels 1 (e-, H, He),
+  // 2 (HM, H2I, H2II), and 3 (DI, DII, HDI).
   FieldSchema &add_species(int multi_species) {
     if (multi_species > 0) {
       add(ElectronDensity, "Electron_Density");
@@ -127,6 +137,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends deduplicated metallicity, optional SNIa/SNII metal tracers, and legacy
+  // MultiMetals == 1 (ExtraType0/1) fields when use_metals is true.
   FieldSchema &add_metals(bool use_metals, bool snia = false, bool snii = false,
                           bool multi_metals = false, const char *metal_label = "Metal_Density") {
     if (use_metals) {
@@ -145,6 +157,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends Glover chemical network species densities selected by GloverChemistryModel (gcm
+  // modes 1, 2, 3, 5, 7).
   FieldSchema &add_glover(int gcm) {
     if (gcm <= 0) {
       return *this;
@@ -160,6 +174,7 @@ class FieldSchema {
       add(HeIIDensity, "HeII_Density");
       add(HeIIIDensity, "HeIII_Density");
     }
+    // Heavy atomic/ionic coolants (CO, C, O, Si) and molecular species for modes 2, 3, 5, 7.
     if (gcm == 3 || gcm == 5 || gcm == 7) {
       add(COIDensity, "COI_Density");
     }
@@ -195,6 +210,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends Moray/ray-tracing photoionization and photodissociation rate fields (HI_kph,
+  // PhotoGamma, optional He rates, and H2/HM rates) when TRANSFER is compiled and active.
   FieldSchema &add_rt_rates(bool rt_active, int multi_species, bool hydrogen_only,
                             bool include_h2ii_hm = true) {
 #ifdef TRANSFER
@@ -221,6 +238,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends FLD photoionization/photodissociation rate fields (kphHI, PhotoGamma, optional
+  // He and H2I rates) when TRANSFER is compiled and active.
   FieldSchema &add_fld_rates(bool active, bool hydrogen_only, bool include_h2 = false) {
 #ifdef TRANSFER
     if (active) {
@@ -242,6 +261,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends 3-component radiation pressure acceleration fields (RadAccel1..3 or
+  // x/y/z-RadPressure) when TRANSFER is compiled and active.
   FieldSchema &add_rad_pressure(bool rad_pressure_active, bool use_rad_accel_labels = false) {
 #ifdef TRANSFER
     if (rad_pressure_active) {
@@ -267,6 +288,8 @@ class FieldSchema {
     return add_if(active, RadiationFreq0, label);
   }
 
+  // Appends fuzzy dark matter (FDM) wavefunction components (RePsi, ImPsi) and optional
+  // FDMDensity field.
   FieldSchema &add_fdm(bool active, bool underscore_labels = true,
                        bool include_fdm_density = true) {
     if (active) {
@@ -279,6 +302,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends 3D turbulent driving acceleration fields (x/y/z-acceleration or
+  // DrivingField1..3) when active.
   FieldSchema &add_driving(bool active, bool accel_labels = false) {
     if (active) {
       if (accel_labels) {
@@ -294,6 +319,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends shock-finder Mach number and optional PreShock_Temperature and
+  // PreShock_Density fields.
   FieldSchema &add_shocks(bool shock_find, bool store_preshock = true) {
     if (shock_find) {
       add(Mach, "Mach");
@@ -305,6 +332,8 @@ class FieldSchema {
     return *this;
   }
 
+  // Appends gravitational potential (pot_label) and optional 3-component acceleration fields
+  // when write_potential is enabled.
   FieldSchema &add_grav_potential(bool write_potential, const char *pot_label = "Grav_Potential",
                                   bool include_accel_fields = false) {
     if (write_potential) {
@@ -324,6 +353,7 @@ class FieldSchema {
 
   const FieldEntry &entry(int idx) const { return entries_[idx]; }
 
+  // Linear search returning the zero-based slot index of type, or -1 if absent.
   int find(field_type type) const {
     for (int i = 0; i < count_; ++i) {
       if (entries_[i].type == type) {
@@ -354,6 +384,8 @@ class FieldSchema {
   }
 
  private:
+  // Appends primary energy (TotalEnergy or InternalEnergy for ZEUS) and secondary GasEnergy
+  // when dual_energy is enabled.
   void add_energy_fields(const HydroFieldsOptions &opts) {
     if (opts.include_total_energy) {
       if (opts.zeus_uses_internal_energy) {
@@ -367,6 +399,7 @@ class FieldSchema {
     }
   }
 
+  // Appends Velocity1..3 according to rank (or all three when always_3_vel is true).
   void add_velocity_fields(int rank, bool always_3_vel) {
     add(Velocity1, "x-velocity");
     if (rank > 1 || always_3_vel) {
@@ -382,6 +415,8 @@ class FieldSchema {
   int requested_count_ = 0;
 };
 
+// Computes default Lagrangian refinement mass threshold overdensity * prod_d(dx_d)^power
+// in code units from top-grid cell widths.
 inline Real ComputeDefaultMinMassForRefinement(Real overdensity, int rank, const FLOAT left_edge[],
                                                const FLOAT right_edge[], const int dims[],
                                                int power = 1) {

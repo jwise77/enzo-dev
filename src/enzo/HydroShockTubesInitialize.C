@@ -15,6 +15,9 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/* Parse HydroShockTubes* parameters, initialize TopGrid (and optional AMR start
+   subgrids via RefineHierarchyAtStart) for a 2- or 3-region Riemann shock tube in
+   code units, register field labels, and write active parameters on ROOT_PROCESSOR. */
 int HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData) {
   /* declarations */

@@ -9,6 +9,10 @@
 
 #include "macros_and_parameters.h"
 
+// Query IBM LoadLeveler for free physical memory (in MiB) on the named compute
+// node, falling back to platform-specific defaults (Seaborg/DataStar or
+// 12 GiB baseline) if the LL query fails. Used only when TASKMAP and USE_LL
+// are enabled.
 std::int64_t FreeRealMem(char *node) {
   LL_element *queryObject;
   LL_element *job, *step;
@@ -116,6 +120,8 @@ std::int64_t FreeRealMem(char *node) {
 
 #include "macros_and_parameters.h"
 
+// Return static default physical node memory (in MiB) derived from the
+// hostname prefix when TASKMAP is enabled without IBM LoadLeveler (USE_LL).
 std::int64_t FreeRealMem(char *node) {
   std::int64_t freemem;
   std::int64_t def_mem;

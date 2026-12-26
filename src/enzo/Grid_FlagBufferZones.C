@@ -12,10 +12,6 @@
 /
 ************************************************************************/
 
-// This routine flags all cells which are adjacent (diagonally counts) to
-//  an already flagged Cell.  It also removes all flagged cells which are
-//  in the boundary.
-
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -27,8 +23,27 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Purpose & pipeline role:
+//   Dilates AMR refinement flags in FlaggingField by NumberOfBufferZones cells
+//   (including diagonal neighbors), strips flags in ghost zones and outside
+//   RefineRegion, clamps remaining flags to 1, and returns the flagged count.
+//
+// Discretization & mechanics:
+//   Each buffer pass sweeps active axes sequentially, adding FlaggingField[i +/- Offset]
+//   into TempBuffer and copying back after each axis so one pass expands by a
+//   3x3x3 Chebyshev cube. Active cell centers (CellLeftEdge + 0.5*CellWidth, code
+//   length units) outside [RefineRegionLeftEdge, RefineRegionRightEdge] are cleared.
+//
+// Algorithm steps:
+//   Step 1: Guard ownership, verify FlaggingField, and allocate TempBuffer.
+//   Step 2: Dilate FlaggingField across NumberOfBufferZones sweeps over active axes.
+//   Step 3: Zero ghost zones and out-of-region cells, clamp to 1, and count flags.
+//
+// Residency & invariants:
+//   Host-only (operates on host FlaggingField); local to owning MPI rank
+//   (MyProcessorNumber == ProcessorNumber); exits immediately if FlaggingField is null.
 int grid::FlagBufferZones() {
-  /* Return if this grid is not on this processor. */
+  // Step 1: Guard grid ownership, validate FlaggingField, and allocate TempBuffer.
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -50,9 +65,7 @@ int grid::FlagBufferZones() {
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Flag buffer points (i.e. all cells that surround any existing cell.
-     At the same time, copy the TempBuffer into the FlaggingField. */
-
+  // Step 2: Dilate FlaggingField by NumberOfBufferZones Chebyshev buffer layers.
   int Index, Offset = 1;
 
   /* allocate a temporary Flagging field buffer */
@@ -105,8 +118,7 @@ int grid::FlagBufferZones() {
     }
   }
 
-  /* Remove points in ghost zones. */
-
+  // Step 3: Clear flags in ghost zones, mask outside RefineRegion, clamp to 1, and tally.
   if (GridDimension[0] > 1)
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++) {
@@ -119,6 +131,7 @@ int grid::FlagBufferZones() {
         }
       }
 
+  // Clear left and right y-axis ghost slabs when the y dimension is active.
   if (GridDimension[1] > 1)
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridStartIndex[1]; j++) {
@@ -136,6 +149,7 @@ int grid::FlagBufferZones() {
       }
     }
 
+  // Clear left and right z-axis ghost slabs when the z dimension is active.
   if (GridDimension[2] > 1)
     for (j = 0; j < GridDimension[1]; j++) {
       for (k = 0; k < GridStartIndex[2]; k++) {

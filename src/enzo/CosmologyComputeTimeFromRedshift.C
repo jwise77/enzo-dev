@@ -22,6 +22,9 @@
 
 int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
 
+// Compute simulation time TimeCodeUnits (Enzo cosmology code units) at the given Redshift
+// by interpolating dimensionless t*H0 from the cosmology table and dividing by H0 * TimeUnits.
+// Pure rank-local lookup assuming InitializeCosmologyTable() has already run.
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits) {
   FLOAT TimeHubble0;
 

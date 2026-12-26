@@ -308,7 +308,8 @@ inline long long LcaPerf::get_virt_() const {
 #endif
 
 //----------------------------------------------------------------------
-
+// Read active PAPI hardware counter values into papi_counter_values_ (zeroed
+// first when papi_event_set_ != PAPI_NULL); no-op when USE_PAPI is off.
 inline void LcaPerf::read_papi_() {
 #ifdef USE_PAPI
   if (papi_event_set_ != PAPI_NULL) {
@@ -363,6 +364,8 @@ inline void LcaPerf::overhead_stop_(int index) {
 //------------------------------------------------------------------------
 
 #ifdef OVERHEAD
+// Print per-method LcaPerf instrumentation overhead (microseconds and % of total
+// wallclock runtime since overhead_init_()) from rank ip_ == 0 to stdout.
 inline void LcaPerf::overhead_write_() const {
   const char *names[] = {"LcaPerf()",           // 0
                          "~LcaPerf()",          // 1

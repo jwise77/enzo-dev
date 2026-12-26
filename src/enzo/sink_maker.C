@@ -1,47 +1,52 @@
-/***********************************************************************
-  CREATES AND ADDS TO SINK PARTICLES
-
-  written by: Greg Bryan
-  date:       November, 2002
-  modified1:
-
-  INPUTS:
-    d     - density field
-    u,v,w - velocity fields
-    r     - refinement field (non-zero if zone is further refined)
-    dt    - current timestep
-    dx    - zone size (code units)
-    t     - current time
-    z     - current redshift
-    d1,x1,v1,t1 - factors to convert d,dx,v,t to physical units
-    nx,ny,nz - dimensions of field arrays
-    ibuff    - number of buffer zones at each end of grid
-    imethod  - Hydro method (0/1 -- PPM DE/LR, 2 - ZEUS)
-    massthresh - maximum allowed mass in a cell
-    level - current level of refinement
-    procnum - processor number (for output)
-    npold - number of sink particles already on grid
-    xp-zpold - current sink particle positions
-    up-wpold - current sink particle velocities
-    mpold - curernt sink particle masses
-    tcp   - star particle creation time (0 for dm particles)
-    tdp   - star particle dynamic time (not used here)
-    nmax     - particle array size specified by calling routine
-    x/y/z start - starting position of grid origin
-    jlrefine - Jeans length refinement (<0 for none)
-    temp - temperature
-
-  OUTPUTS:
-    np   - number of particles created
-    xp,yp,zp - positions of created particles
-    up,vp,wp - velocities of created particles
-    mp       - mass of new particles
-***********************************************************************/
 #include <stdio.h>
 #include <math.h>
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 
+/*
+ * Purpose & Pipeline Role:
+ *   Legacy sink-particle merger, accretion, and creation kernel invoked by
+ *   Grid::StarParticleHandler for non-RK/non-wind hydro methods
+ *   (PPM_DirectEuler, PPM_LagrangeRemap, Zeus_Hydro).
+ *
+ * Governing Physics, Thresholds, & Units:
+ *   Converts massthresh to a code-density cap densthresh = massthresh / dx^3.
+ *   When jlrefine > 0, evaluates the Jeans-length density threshold
+ *   jeansthresh = 1.01 * jlsquared * my_temp / d[index], where
+ *   jlsquared = (pi * kboltz / GravConst) / (d1 * mh) / x1^2 / jlrefine^2
+ *   and my_temp = (*JRCT > 0) ? *JRCT : temp[index] (K); cells are capped at
+ *   maxdens = min(jlsquared * my_temp / dx^2, densthresh). Excess density
+ *   adddens = d[index] - maxdens is drained from unrefined active cells
+ *   (r[index] == 0) and accreted onto the nearest sink or stored in a new sink
+ *   (mp/mpold hold cell-density units converted to mass by the caller; xp..zp
+ *   and dx are code lengths; up..wp are code velocities; d1, x1, v1, t1 are
+ *   CGS unit factors; imethod == 2 averages staggered ZEUS face velocities).
+ *
+ * Inputs / Outputs:
+ *   nx, ny, nz, size - grid dimensions and cell count
+ *   d, u, v, w, temp - density, velocity, and gas temperature (K) fields
+ *   r                - refinement flag field (0 = leaf/unrefined zone)
+ *   dt, dx, t, z     - timestep, cell width, current time, redshift
+ *   d1, x1, v1, t1   - code-to-CGS density, length, velocity, time factors
+ *   xstart..zstart   - grid left-edge origin (code length); ibuff = ghosts
+ *   imethod, level   - hydro method ID and AMR level
+ *   massthresh       - cell mass threshold (code mass); JRCT = Jeans T floor
+ *   jlrefine         - Jeans refinement factor (<= 0 disables Jeans check)
+ *   ctype, nmax      - sink particle type ID and max new particle capacity
+ *   np, xp..mp, tcp, tdp, type       - output newly created sink arrays
+ *   npold, xpold..typeold            - in/out existing sink particle arrays
+ *
+ * Algorithm Steps:
+ *   Step 1: Compute density/Jeans thresholds and collect existing sinks.
+ *   Step 2: Merge existing sinks within 5*dx and compact deleted slots.
+ *   Step 3: Scan unrefined active cells to accrete or create sink particles.
+ *   Step 4: Report new sink count, enforce nmax guard, and free workspace.
+ *
+ * Residency & Invariants:
+ *   Single-grid host C++ routine with no MPI or OpenMP calls. Absorbed sinks
+ *   are flagged with mpold = FLOAT_UNDEFINED for caller compaction; returns
+ *   FAIL if new sink count ii reaches *nmax.
+ */
 int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
                Real *r, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1,
                Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff,
@@ -61,7 +66,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
   // exceeds the critical value times by this factor
   Real overflowFactor = 1.01;
 
-  /* Convert mass threshold to density */
+  // Step 1: Compute density/Jeans thresholds and collect existing sinks.
 
   densthresh = *massthresh / pow(*dx, 3);
 
@@ -82,7 +87,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
     if (typeold[n] == *ctype && tcpold[n] > 0 && tdpold[n] == 0)
       sink_index[nsinks++] = n;
 
-  /* Merge any sink particles that are within 5 cells of each other */
+  // Step 2: Merge existing sinks within 5*dx and compact deleted slots.
 
   double mfrac_b, mfrac_c, total_mass;
   Real index_b[3], index_c[3];
@@ -105,8 +110,6 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
       dist2 = delx * delx + dely * dely + delz * delz;
 
       if (dist2 < 25.0 * dx2 && dist2 < nearestdx2) {
-        //	printf("star_maker3[merge]: (part %" ISYM" + %" ISYM"): dx = %" GSYM", nearestdx = %" GSYM"\n",
-        //	       bb, cc, sqrt(dist2/dx2), sqrt(nearestdx2/dx2));
         nearestdx2 = dist2;
         closest = cc;
       }
@@ -175,7 +178,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
   yo = *nx;
   zo = (*nx) * (*ny);
 
-  /* Loop over grid looking for a cell with mass larger than massthres */
+  // Step 3: Scan unrefined active cells to accrete or create sink particles.
 
   for (k = *ibuff; k < *nz - *ibuff; k++) {
     for (j = *ibuff; j < *ny - *ibuff; j++) {
@@ -187,9 +190,6 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
 
         if (*jlrefine > 0)
           jeansthresh = overflowFactor * jlsquared * my_temp / d[index];
-
-        //	printf("star_maker3[a]: %" ISYM" %" ISYM" %" ISYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", i, j, k,
-        //	       densthresh, d[index], jeansthresh, dx2, *jlrefine, jlsquared);
 
         if (r[index] == 0 && (d[index] > densthresh || (*jlrefine > 0 && dx2 > jeansthresh))) {
           xpos = *xstart + ((Real)i - 0.5) * (*dx);
@@ -209,8 +209,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
 
           d[index] = maxdens;
 
-          /* Get velocity at grid center (averaged over cells ... ONLY
-	     for PPM) */
+          /* Get velocity at grid center (averaged over staggered faces for ZEUS) */
 
           if (*imethod == 2) {
             ugrid = 0.5 * (u[index] + u[index + xo]);
@@ -237,8 +236,6 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
             /* If sink is within 5 cells and closest one, then add to it */
 
             if (dist2 < 25.0 * dx2 && dist2 < nearestdx2) {
-              //	      printf("star_maker3[addold]: (part %" ISYM"): dx = %" GSYM", nearestdx = %" GSYM"\n",
-              //		     cc, sqrt(dist2/dx2), sqrt(nearestdx2/dx2));
               nearestdx2 = dist2;
               closest = n;
             }  // ENDIF check if closest
@@ -274,8 +271,6 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
             /* If sink is within 5 cells, then add to it */
 
             if (dist2 < 25.0 * dx2 && dist2 < nearestdx2) {
-              //	      printf("star_maker3[addnew]: (part %" ISYM"): dx = %" GSYM", nearestdx = %" GSYM"\n",
-              //		     n, sqrt(dist2/dx2), sqrt(nearestdx2/dx2));
               nearestdx2 = dist2;
               closest = n;
             }  // ENDIF check if closest
@@ -316,7 +311,6 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
             tcp[ii] = (Real)*t;
             tdp[ii] = 0.0;
 
-            //	    printf("star_maker3[d]: Created new particle %" ISYM"\n", ii);
             ii++;
 
           }  // ENDIF create a new sink
@@ -326,6 +320,8 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, 
       }  // ENDFOR i
     }  // ENDFOR j
   }  // ENDFOR k
+
+  // Step 4: Report new sink count, enforce nmax guard, and free workspace.
 
   if (ii > 0)
     enzo::print("sink_maker[add]: {} new sink particles\n", ii);

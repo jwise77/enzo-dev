@@ -45,6 +45,10 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 /*  function */
 
+// Frees all grids and hierarchy nodes in LevelArray (preserving &TopGrid), reloads the
+// latest checkpoint LastFileNameWritten via Group_ReadAllData, re-applies level-0 external
+// and 3-phase non-blocking CopyOverlappingZones boundaries, and rebuilds finer AMR levels
+// via RebuildHierarchy to compact heap fragmentation. Collective across all MPI ranks.
 int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
                         LevelHierarchyEntry *LevelArray[]) {
   /* Declarations. */

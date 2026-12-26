@@ -36,6 +36,12 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initialize the grey radiating shock test (TRANSFER required). Broadcasts
+// density (g/cm^3), gas/radiation temperatures (K if CGSType==1, eV if 2),
+// velocity (cm/s), ShockDir, and CGSType from RadHydroParameterFname across
+// MPI ranks, converts to CGS total specific energy (erg/g) and radiation
+// energy density (erg/cm^3) with Mu = 0.5, populates owned level-0 grids
+// (gated by local), and registers the global FLD field schema.
 int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData, int local) {
 #ifdef TRANSFER

@@ -14,6 +14,12 @@
 #define M 7
 #define NSTACK 50
 
+/*
+ * Iterative in-place Quicksort with insertion-sort cutoff (`M = 7`) sorting 1-based
+ * `int` keys `arr[1..n]` in ascending order while permuting companion 1-based `int`
+ * payload `brr[1..n]` in lockstep. Uses an explicit `istack[1..NSTACK]` buffer
+ * (`NSTACK = 50`); serial CPU routine (aborts via `nrerror` on stack overflow).
+ */
 void sort2_int(unsigned long n, int arr[], int brr[]) {
   unsigned long i, ir = n, j, k, l = 1;
   int *istack, jstack = 0;
@@ -21,6 +27,7 @@ void sort2_int(unsigned long n, int arr[], int brr[]) {
 
   istack = ivector(1, NSTACK);
   for (;;) {
+    // Insertion sort subarrays smaller than M, then pop next pending interval.
     if (ir - l < M) {
       for (j = l + 1; j <= ir; j++) {
         a = arr[j];
@@ -42,6 +49,7 @@ void sort2_int(unsigned long n, int arr[], int brr[]) {
       l = istack[jstack - 1];
       jstack -= 2;
     } else {
+      // Select median-of-three pivot and enforce arr[l] <= arr[l + 1] <= arr[ir].
       k = (l + ir) >> 1;
       SWAP(arr[k], arr[l + 1])
       SWAP(brr[k], brr[l + 1])
@@ -61,6 +69,7 @@ void sort2_int(unsigned long n, int arr[], int brr[]) {
       j = ir;
       a = arr[l + 1];
       b = brr[l + 1];
+      // Partition around pivot a and push larger sub-interval onto istack first.
       for (;;) {
         do
           i++;

@@ -10,10 +10,6 @@
 /
 ************************************************************************/
 
-//
-//  Assign basic values to a grid (allocate fields)
-//
-
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -26,6 +22,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Copies grid rank, simulation Time, baryon FieldType metadata, hydro/PPM solver
+// settings, and ghost-zone counts from ParentGrid, and marks GravityBoundaryType
+// as SubGridIsolated. Does not allocate BaryonField arrays.
 void grid::InheritProperties(grid *ParentGrid) {
   /*  Set rank and current time */
 

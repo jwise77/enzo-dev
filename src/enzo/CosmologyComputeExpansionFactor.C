@@ -23,6 +23,11 @@
 
 int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
 
+// Compute the code-unit expansion factor a (normalized so a(InitialRedshift) = 1) and its
+// code-time derivative dadt = da/dt_code at simulation time (code units), using a 4-entry
+// thread_local ring cache keyed on time and cosmological parameters. Converts time to t*H0,
+// interpolates 1/(1+z) from the cosmology table, and evaluates the Friedmann equation
+// (Peebles 1993, eq. 13.3). Thread-safe and rank-local.
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt) {
   /* Error check. */
 

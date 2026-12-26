@@ -98,6 +98,31 @@ Code flow:
 void RotateVector(Real *Vector, Real *Normal);
 int SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData &MetaData);
 
+/*
+ * Purpose:
+ *   Problem-setup entry point for generalized two-state MHD discontinuities (spherical or
+ *   cylindrical blast waves, planar shock tubes, Kelvin-Helmholtz, and Rayleigh-Taylor
+ *   tests), invoked during simulation initialization prior to time integration.
+ *
+ * Physics & Units:
+ *   Converts user-supplied pressure, specific thermal energy, or total energy in code
+ *   units for states A and B into total specific energy e = e_int + v^2/2 + B^2/(2*rho)
+ *   under an ideal-gas EOS with ratio of specific heats Gamma. Snaps subgrid edges to
+ *   top-grid cell boundaries and determines LongDimension for radius scaling.
+ *
+ * Algorithm Steps:
+ *   Step 1: Parse A/B state, geometry, perturbation, and subgrid parameters from fptr.
+ *   Step 2: Snap subgrid edges to top-grid cell boundaries and find LongDimension.
+ *   Step 3: Compute code-unit total specific energies Energy0 and Energy1.
+ *   Step 4: Initialize TopGrid via MHDBlastInitializeGrid.
+ *   Step 5: Build startup AMR subgrids and project fine B-fields to parent grids.
+ *   Step 6: Register the MHDBlast global field schema (potential and metals if enabled).
+ *
+ * MPI & Invariants:
+ *   Collective across all MPI ranks. Temporarily sets MHD_ProjectE = FALSE and
+ *   MHD_ProjectB = TRUE while projecting fine grids to parents so initial magnetic
+ *   fields remain divergence-consistent across AMR levels, then restores both flags.
+ */
 int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                        ExternalBoundary &Exterior) {
   // General control variable
@@ -131,9 +156,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   Real Pressure0 = 1.0, Pressure1 = 1.0;
   Real Energy0 = TotalEnergyA, Energy1 = TotalEnergyB;
 
-  //
-  // Read Parameter File.
-  //
+  // Step 1: Parse A/B state, geometry, perturbation, and subgrid parameters from fptr.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     //I changed some nomenclature, to make things easier on myself
@@ -184,8 +207,8 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
 
   }  //line loop
 
-  //Re scale the subgrid edges to line up with the parent grid.
-  // nCellsL and nCellsR are the number of cells from the domain left edge.
+  // Step 2: Snap subgrid edges to top-grid cell boundaries (nCellsL/R from left edge)
+  // and select LongDimension from the longest subgrid axis in cells.
 
   int nCellsL[3], nCellsR[3];
   int nCells[3] = {0, 0, 0};
@@ -231,9 +254,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
       break;
     }
 
-  //
-  // Calculate Total Energy.
-  //
+  // Step 3: Convert pressure or gas energy inputs to code-unit total specific energy.
 
   if (Pflag > 0) {
     GasEnergyA = Pressure0 / ((Gamma - 1) * DensityA);
@@ -257,9 +278,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
     Energy1 = TotalEnergyB;
   }
 
-  //
-  // Initialize the top grid.  Cant' decide if I want a uniform grid here or MHDBlastInitialize.
-  //
+  // Step 4: Populate the root grid in code units via MHDBlastInitializeGrid.
 
   if (TopGrid.GridData->MHDBlastInitializeGrid(
           DensityA, DensityB, Energy0, Energy1, VelocityA, VelocityB, BA, BB, MetalDensityA,
@@ -267,9 +286,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
           PerturbAmplitude, PerturbMethod, PerturbWavelength, InitStyle) == FAIL)
     ENZO_FAIL("MHDBlastInitialize:  Error in MHDBlastInitializeGrid.");
 
-  //
-  // Generate Hierarchy.
-  //
+  // Step 5: Build startup AMR subgrids and project fine B-fields to parents.
   if (RefineOnStartup == 1) {
     //Create as many subgrids as there are refinement levels
     //needed to resolve the initial explosion region upon the start-up.
@@ -364,6 +381,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
     MHD_ProjectB = MHD_ProjectBtmp;
 
   }  //RefineOnStartup
+  // Step 6: Register the MHDBlast global field schema (with optional potential/metals).
   enzo::init::RegisterGlobalFieldSchema(
       enzo::init::BuildMHDBlastLoopFieldSchema(WritePotential != 0, UseMetal != 0));
 

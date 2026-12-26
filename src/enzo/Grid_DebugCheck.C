@@ -31,6 +31,10 @@
 #define DEBUG_CHECK_OFF
 #define TRACE_OFF
 
+// Diagnostic hook (enabled via TRACE_ON / DEBUG_CHECK_ON) that prints message on the owning
+// rank and scans BaryonField and particle positions/velocities for NaNs, calling exit on hit.
+// Preconditions: No-op under default DEBUG_CHECK_OFF/TRACE_OFF. When DEBUG_CHECK_ON is set,
+// host-stages kBaryons | kParticles kReadOnly on the owning rank.
 int grid::DebugCheck(const char *message) {
 #ifdef TRACE_ON
 

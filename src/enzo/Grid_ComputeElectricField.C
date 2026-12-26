@@ -136,6 +136,25 @@ inline void SSSe(Real *BsL, Real *BsR, Real WindDirection) {
   }
 }
 
+// Computes edge-centered dT * E (ElectricField[0..2]) from solver fluxes for Constrained
+// Transport (CT) magnetic field updates in SolveHydroEquations (MHD_Li).
+//
+// Implements Gardiner & Stone (2005) CT electric field reconstruction selected by
+// MHD_CT_Method (CT_BalsaraSpicer, CT_Athena_LF with CT_AthenaDissipation, or upwinded
+// CT_Athena_Switch via SSSe). Stores dT * E in code units so AMR EMF/flux correction
+// applies directly; in comoving coordinates scales by 1 / sqrt(a) at Time + 0.5*dtFixed
+// for Enzo's half-comoving magnetic field convention B_{half} = B_{comoving} * sqrt(a).
+//
+// Algorithm Steps:
+//   Step 1: Stage host kBaryons | kMhdCt, evaluate inv_sqrt_aNpHalf at Time + 0.5*dtFixed,
+//           and configure cyclic strides (Dc, Db, Li_B) and edge loop bounds.
+//   Step 2: Sweep grid edges and cyclic components dimX = 0..2 to map corner cell (C1..C4),
+//           face magnetic (B1..B4), and Riemann flux (F1..F4) indices.
+//   Step 3: Select CT weights (As, Bs, Cs), combine transverse fluxes with orthogonal
+//           (B x v) and optional dissipation terms, and scale edge output by dT / sqrt(a).
+//
+// Residency & Invariants: Requires host BaryonField, MagneticField, and ElectricField RW
+// on owning MPI rank; returns FAIL for HydroMethod != MHD_Li.
 int grid::ComputeElectricField(Real dT, Real **Fluxes) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
@@ -154,11 +173,8 @@ int grid::ComputeElectricField(Real dT, Real **Fluxes) {
   //inverse timestep.
   Real dTi = 1.0 / dT;
 
-  //Expansion factor at t^{n+1/2}
-  //dB/dt - 1/a curl(E) = 0
-  //provided B = B_{half comoving} = B_{comoving} * sqrt(a)
-  // E_{half comoving} = (VxB_{comoving})*sqrt{a}
-  // thus 1/sqrt{a} for both a terms
+  // Step 1: Evaluate 1/sqrt(a) at t^{n+1/2} for dB/dt - (1/a) curl(E) = 0 (since
+  // E_{half} = (v x B_{comoving}) * sqrt(a)) and initialize cyclic cell/face strides.
   FLOAT aNpHalf = 1.0, dadtNpHalf = 0.0, inv_sqrt_aNpHalf = 1.0;
   if (ComovingCoordinates == 1) {
     CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &aNpHalf, &dadtNpHalf);
@@ -233,6 +249,7 @@ int grid::ComputeElectricField(Real dT, Real **Fluxes) {
     EndY = 0;
   }
 
+  // Step 2: Sweep grid edges and cyclic components dimX = 0..2 to compute edge EMF.
   for (k = ElectricStart[2]; k <= ElectricEnd[2] + EndZ; k++)
     for (j = ElectricStart[1]; j <= ElectricEnd[1] + EndY; j++)
       for (i = ElectricStart[0]; i <= ElectricEnd[0] + EndX; i++) {
@@ -272,11 +289,7 @@ int grid::ComputeElectricField(Real dT, Real **Fluxes) {
               return FAIL;
           }
 
-          //
-          // Solution/Parameter Sensitive Switches:
-          // The flags are for, in order,  -d/dy, +d/dy, -d/dz, +d/dz
-          //     terms in the reconstruction.
-
+          // Step 3: Select CT weights (As, Bs, Cs) for -d/dy, +d/dy, -d/dz, +d/dz terms.
           for (flag = 0; flag < 4; flag++) {
             As[flag] = 1;
             switch (MHD_CT_Method) {
