@@ -410,8 +410,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
   /* Now we handle the particles (if any). */
 
   if (NumberOfParticles > 0) {
-    if (enzo::target::gpu_active() && NumberOfProcessors == 1 &&
-        Exterior->BoundaryRank == GridRank && Exterior->ParticleBoundaryType == periodic) {
+    if (enzo::target::gpu_active() && Exterior->BoundaryRank == GridRank &&
+        Exterior->ParticleBoundaryType == periodic) {
       this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
       FLOAT *dx = this->GetDeviceParticlePosition(0);
       FLOAT *dy = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
