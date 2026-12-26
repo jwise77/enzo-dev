@@ -18,6 +18,9 @@ commands:
             echo 'export CCACHE_MAXSIZE=2G' >> $BASH_ENV
             echo 'export CCACHE_COMPRESS=true' >> $BASH_ENV
             echo 'export OMPI_MCA_btl_vader_single_copy_mechanism=none' >> $BASH_ENV
+            echo 'export OMPI_MCA_rmaps_base_oversubscribe=1' >> $BASH_ENV
+            echo 'export PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe' >> $BASH_ENV
+            echo 'export PRTE_MCA_hwloc_default_binding_policy=none' >> $BASH_ENV
             echo 'export OMP_PROC_BIND=false' >> $BASH_ENV
             echo 'export MPLCONFIGDIR=/tmp/matplotlib' >> $BASH_ENV
             detect_ci_cores() {
@@ -223,7 +226,7 @@ commands:
               echo "=== [$cur_idx] Building $name on node $NODE_INDEX/$NODE_TOTAL (CI_CORES=$CI_CORES) ==="
               cmake -B build-$name -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
               if [ "$name" = "fortran-abi" ]; then
-                ./scripts/enzo-lint.sh fortran-abi || exit 1
+                ./scripts/enzo-lint.sh fortran-abi -j "$CI_CORES" || exit 1
                 (set -o pipefail; cmake --build build-$name --target enzo inits enzohop ring anyl P-GroupFinder test_fortran_abi test_phys_constants_and_geometry test_directional_sweeps_and_mg test_subgrid_star_kernels --parallel "$CI_CORES" 2>&1 | tee build-$name.log) || exit 1
                 ! grep -iE "warning:" build-$name.log || exit 1
                 OMP_NUM_THREADS=1 ctest --test-dir build-$name -R "test_fortran_abi|test_phys_constants_and_geometry|test_directional_sweeps_and_mg|test_subgrid_star_kernels" --output-on-failure || exit 1
@@ -267,7 +270,7 @@ commands:
 jobs:
   test-suite:
     docker:
-      - image: cimg/base:current-24.04
+      - image: cimg/base:current-26.04
 
     resource_class: large
     working_directory: ~/enzo-dev
@@ -278,13 +281,13 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v8
+          key: dependencies-v9-u2604
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v8
+          key: dependencies-v9-u2604
           paths:
             - ~/.cache/pip
             - ~/venv
@@ -296,13 +299,13 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v2-testsuite-{{ .Branch }}-{{ .Revision }}
-            - ccache-v2-testsuite-{{ .Branch }}-
-            - ccache-v2-testsuite-
+            - ccache-v4-u2604-testsuite-{{ .Branch }}-{{ .Revision }}
+            - ccache-v4-u2604-testsuite-{{ .Branch }}-
+            - ccache-v4-u2604-testsuite-
 
       - restore_cache:
           name: "Restore test answers."
-          key: test-answers-v18-e18cc44
+          key: test-answers-v18-u2604-e18cc44
 
       - build-and-test:
           tag: gold-standard-v18
@@ -311,7 +314,7 @@ jobs:
 
       - save_cache:
           name: "Save test answers cache."
-          key: test-answers-v18-e18cc44
+          key: test-answers-v18-u2604-e18cc44
           paths:
             - ~/enzo_test/push_suite
 
@@ -322,7 +325,7 @@ jobs:
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v2-testsuite-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v4-u2604-testsuite-{{ .Branch }}-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 
@@ -331,7 +334,7 @@ jobs:
 
   test-compile-options:
     docker:
-      - image: cimg/base:current-24.04
+      - image: cimg/base:current-26.04
 
     resource_class: large
     parallelism: 4
@@ -343,13 +346,13 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v8
+          key: dependencies-v9-u2604
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v8
+          key: dependencies-v9-u2604
           paths:
             - ~/.cache/pip
             - ~/venv
@@ -360,15 +363,15 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
-            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-
-            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-
+            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
+            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-
+            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-
 
       - compile-test
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 
@@ -377,7 +380,7 @@ jobs:
 
   docs-build:
     docker:
-      - image: cimg/base:current-24.04
+      - image: cimg/base:current-26.04
 
     working_directory: ~/enzo-dev
 
@@ -388,7 +391,7 @@ jobs:
 
   format-check:
     docker:
-      - image: cimg/base:current-24.04
+      - image: cimg/base:current-26.04
 
     working_directory: ~/enzo-dev
 
@@ -396,7 +399,7 @@ jobs:
       - checkout
       - restore_cache:
           name: "Restore formatting tools cache."
-          key: format-tools-v1
+          key: format-tools-v2-u2604
       - run:
           name: "Install formatting tools (clang-format, findent 4.4.3, fprettify)"
           command: |
@@ -416,7 +419,7 @@ jobs:
             fi
       - save_cache:
           name: "Save formatting tools cache."
-          key: format-tools-v1
+          key: format-tools-v2-u2604
           paths:
             - ~/.cache/pip
             - ~/venv

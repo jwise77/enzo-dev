@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 #ifdef CRAYX1
 
 #ifdef CONFIG_BFLOAT_4
@@ -280,7 +281,7 @@ c     Dummy 1D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
         CMPLX_PREC x(n1)
 
         write(0,'("Dummy Cray X1 1D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
@@ -295,7 +296,7 @@ c     Dummy 2D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
         CMPLX_PREC x(n1,n2)
 
         write(0,'("Dummy Cray X1 2D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
@@ -310,7 +311,7 @@ c     Dummy 3D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
         CMPLX_PREC x(n1,n2,n3)
 
         write(0,'("Dummy Cray X1 3D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
