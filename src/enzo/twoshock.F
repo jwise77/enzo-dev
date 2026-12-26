@@ -200,12 +200,9 @@ c     &         ps(i) = min(pls(i,j), prs(i,j))
               enddo
             endif
 c
-c  Newton iterations to compute succesive guesses for pbar, l and r ubar
-c    (there are some gravity changes in here but they have not really
-c     been worked out yet).
-c
-
-c     Step 3: Masked Newton-Raphson iterations on two-shock curves.
+c     Step 3: Masked Newton-Raphson iterations on the two-shock curves
+c     for successive pbar, ubl, and ubr guesses (gravity terms here are
+c     incomplete / not yet worked out).
             do i=i1,i2
               old_ps(i) = ps(i)
               delta_ps(i) = ps(i)
@@ -274,10 +271,7 @@ c            if (ps(i) .lt. pmin) ps(i) = min(pls(i,j),prs(i,j))
 !         write(0,'((8(1x,i4,1pe11.3)))') (jfail(i), fails(i), i=1,jjj)
 !       end if
 
-c
-c  Compute final values of resolved state
-c
-c     Step 4: Apply final pressure floor and compute pbar, ubar.
+c     Step 4: Apply final pressure floor and compute resolved pbar, ubar.
             do i=i1,i2
               if (ps(i) .lt. pmin) ps(i) = min(pls(i,j),prs(i,j))
               pbar(i,j) = ps(i)

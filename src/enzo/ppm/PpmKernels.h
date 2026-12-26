@@ -890,8 +890,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   return out;
 }
 
-/* ---------- Riemann Solvers: TwoShock, HLL, HLLC ---------- */
-
+// ---------- Riemann Solvers: TwoShock, HLL, HLLC ----------
 // Solves the interface Riemann problem via the CW84 two-shock secant
 // iteration (port of twoshock.F + flux_twoshock.F). Returns dt/dx-scaled
 // conserved fluxes, advection velocity `u_adv`, and passive-colour upwind

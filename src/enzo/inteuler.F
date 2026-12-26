@@ -326,11 +326,8 @@ c
           enddo
 c
 c
-c     Step 4: Characteristic domain-of-dependence averages and wave corr.
-c
-c Correct the initial guess from the linearized gas equations
-c
-c     First, compute averge over characteristic domain of dependance (3.5)
+c     Step 4: Characteristic domain-of-dependence averages (3.5) and
+c     linearized gas-equation wave corrections
 c
 c
           do i=i1,i2+1

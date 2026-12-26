@@ -256,8 +256,8 @@ inline int classify_single_particle_kernel(
     raw_pos[2] = pz[p];
   }
 
-  // Periodic domain wrap across periodic active dimensions.
-  // Step 2: Apply single-image periodic wrap with floor fallback for multi-box jumps.
+  // Step 2: Apply single-image periodic domain wrap across periodic active dimensions, with
+  // floor fallback for multi-box jumps.
   Coord pos[3] = {raw_pos[0], raw_pos[1], raw_pos[2]};
   bool did_wrap = false;
   for (int d = 0; d < 3 && d < ndim; ++d) {
@@ -1292,9 +1292,8 @@ class RankParticleRebinAccess {
       hdr.chain_dims[d] = 1;
     }
 
-    // Attempt O(1) L0 rectilinear GridMap when min_level == 0; validate bijection so irregular
-    // synthetic L0 layouts automatically use the chaining mesh fallback.
-    // Step 4: Attempt O(1) L0 rectilinear GridMap and verify its exact edge bijection.
+    // Step 4: Attempt O(1) L0 rectilinear GridMap when min_level == 0 and verify exact edge
+    // bijection so irregular synthetic L0 layouts automatically use the chaining mesh fallback.
     const int n_base = hdr.base_level_end - hdr.base_level_begin;
     hdr.use_l0_grid_map = 0;
     aux.l0_starts.clear();
@@ -1970,9 +1969,8 @@ class RankParticleRebinAccess {
     const int *dst_arr = state.dst_loc_idx.data();
     const std::uint8_t *st_arr =
         state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
-    // Save per-thread histogram on single-rank multi-grid rebins so Stage A scatter reuses it
-    // directly without scanning dst_arr (67 MiB on L0) a second time!
-    // Parallel histogram saves per-thread destination counts for reuse in Stage 3 scatter.
+    // Save per-thread destination histogram in parallel on single-rank multi-grid rebins so
+    // Stage 3 (Stage A) scatter reuses it without re-scanning dst_arr (67 MiB on L0).
 #ifdef _OPENMP
     std::vector<int> &saved_tl_counts = ctx.saved_tl_counts;
     saved_tl_counts.clear();

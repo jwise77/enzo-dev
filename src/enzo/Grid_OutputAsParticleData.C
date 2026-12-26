@@ -217,7 +217,6 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /* Set dark matter particle list */
 
   // Step 3: Count particles inside the output region by type and allocate buffers.
-  /* Count number of particles in region. */
 
   size = 0;
   for (n = 0; n < NumberOfParticles; n++) {

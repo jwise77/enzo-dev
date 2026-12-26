@@ -192,9 +192,8 @@ c  Loop through this slice, doing 1 sweep at a time
 c
         do j = j1,j2
 c
-c     Step 1: Compute Roe-averaged states, sound speeds, and bm/bp bounds
-c
-c     Compute the Roe-averaged data from the left and right states
+c     Step 1: Compute Roe-averaged states from left/right data, sound
+c     speeds, and bm/bp wave-speed bounds
 c
           do i = i1,i2+1
             sqrtdl = sqrt(dls(i,j))
@@ -238,9 +237,7 @@ c
             bp0(i) = urs(i,j) - bp(i)
           enddo
 c
-c     Step 2: Region weights for left, right, and HLLC star states
-c
-c     Weights for different (left, right, star) regions in the cell
+c     Step 2: Cell region weights for left, right, and HLLC star states
 c
           if (ihllc .eq. 0) then
             do i = i1,i2+1
@@ -304,9 +301,7 @@ c
             enddo
           endif
 c
-c     Step 4: Left/right characteristic fluxes and weighted interface sum
-c
-c     Compute the left and right fluxes along the characteristics.
+c     Step 4: Left/right characteristic fluxes and weighted interface sum.
 c     Preserve exact HLL vs HLLC density flux factoring for 0-ULP parity.
 c
           do i = i1,i2+1
@@ -386,9 +381,8 @@ c
             enddo
           endif
 c
-c     Step 5: Dual-energy p*dv source term and dt/dx (or dt) flux scaling
-c
-c     Calculate source term for gas energy
+c     Step 5: Dual-energy p*dv gas-energy source term and dt/dx (or dt)
+c     flux scaling
 c
           if (idual .eq. 1) then
             do i=i1, i2+1

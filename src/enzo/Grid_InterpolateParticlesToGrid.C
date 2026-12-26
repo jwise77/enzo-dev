@@ -91,8 +91,6 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
   Real *buffer;
 #endif /* USE_MPI */
 
-  /* Calculate the overlapping slabs */
-
   // Step 1: Bound MPI x-slabs overlapping [GridLeftEdge[0], GridRightEdge[0]].
   if (NumberOfProcessors == 1) {
     min_slab = 0;
@@ -283,7 +281,6 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
             }  // ENDFOR n
 
           // Step 4: Normalize smoothed density/velocities and convert to code units.
-          // Normalize and convert to enzo units
           InterpolatedField[DensNum][index] *= hinv3;
 
           for (field = VrmsNum; field <= Vel3Num && field < NumberOfFields; field++)

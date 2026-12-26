@@ -889,11 +889,10 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   };
 
   const int nranks = std::max(1, NumberOfProcessors);
-  // Fast single-rank GPU path: skip std::unordered_set hashing (50K+ insertions/call)
-  // and MPI staging, snapshot RT dirty flags before the parallel region, discover sibling
-  // overlap blocks in parallel into reentrant local storage, and request kReadWrite only on
-  // modified destination grids while pure-source sibling grids request kReadOnly.
-  // Step 2: Fast single-rank GPU path skipping hash sets and MPI super-buffer staging.
+  // Step 2: Fast single-rank GPU path: skip std::unordered_set hashing (50K+ insertions/call)
+  // and MPI super-buffer staging, snapshot RT dirty flags before the parallel region, discover
+  // sibling overlap blocks in parallel into reentrant local storage, and request kReadWrite
+  // only on modified destination grids while pure-source sibling grids request kReadOnly.
   if (nranks == 1 && on_dev) {
     const int ngrids = std::max(0, EndGrid - StartGrid);
     const int nthr = (ngrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;

@@ -627,9 +627,8 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
       static_cast<std::size_t>(required_fields) * static_cast<std::size_t>(stride);
   const std::size_t new_bytes = total_elems * sizeof(Real);
 
-  // Step 3: Discrete-GPU D2D growth fast path for contiguous device-valid slabs.
-  // Fast path: if the old slab is contiguous and currently valid on device, grow directly
-  // on the GPU via D2D copy instead of pulling all fields D2H and later re-uploading H2D.
+  // Step 3: Discrete-GPU D2D growth fast path: if the old slab is contiguous and valid on
+  // device, grow directly on GPU via D2D copy instead of pulling D2H and re-uploading H2D.
   bool old_contiguous_on_slab =
       (BaryonSlab_ != NULL && BaryonFieldStride_ == stride && ZeroBaryonFieldHostPendingMask_ == 0);
   if (old_contiguous_on_slab) {

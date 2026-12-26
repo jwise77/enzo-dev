@@ -359,11 +359,10 @@ c
 c
 c-----------------------------------------------------------------------
 c
-c     Fast active-star pre-scan to skip empty grids and tighten the
-c     conserved-delta bounding box to only cells touched by active stars.
-c
-c     Initialize active-star pre-scan bounding box and query inner
-c     OpenMP thread budget for the dense-accumulation heuristic.
+c     Pre-scan active stars to skip empty grids and tighten the
+c     conserved-delta bounding box to touched cells; initialize the box
+c     bounds and query the inner OpenMP thread budget for the
+c     dense-accumulation heuristic.
         nactive = 0
         bimin = nx + 1
         bimax = 0

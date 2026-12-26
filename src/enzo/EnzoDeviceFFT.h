@@ -84,12 +84,10 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
   const std::size_t mask_o0 = static_cast<std::size_t>(n_other0 - 1);
   const Real pi_val = static_cast<Real>(pi);
 
-  // Step 2: Fast single-launch team-shared 1D Cooley-Tukey radix-2 FFT for power-of-two
-  // axes <= 512: executes all log2(axis_n) butterfly stages inside team-private
-  // shared memory (512 * 2 * sizeof(Real): 4 KiB in FP32, 8 KiB in FP64),
-  // requiring 1 global-memory pass instead of log2(N) ping-pong passes.
-  // Uses strided `bb` loops across `[0, half_n)` so any runtime OpenMP thread
-  // cap (`nth < half_n`) still computes all `half_n` butterflies accurately.
+  // Step 2: Single-launch 1D Cooley-Tukey radix-2 FFT for power-of-two axes <= 512: runs
+  // all log2(axis_n) stages in team-private shared memory (512*2*sizeof(Real): 4 KiB FP32,
+  // 8 KiB FP64) with 1 global pass instead of log2(N) ping-pong passes, using strided `bb`
+  // loops over `[0, half_n)` so any OpenMP thread cap (`nth < half_n`) covers all butterflies.
   if (axis_n >= 2 && axis_n <= 512 && (axis_n & (axis_n - 1)) == 0) {
     const int log2_n = log2_pow2(axis_n);
     const std::size_t n_lines = n_tot / static_cast<std::size_t>(axis_n);

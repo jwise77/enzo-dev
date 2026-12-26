@@ -173,7 +173,6 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const Real Age = static_cast<Real>(Time - SS->BirthTime);
 
   // Step 3: Protostellar accretion luminosity heating for young Pop III and SMS sources.
-  /* Protostellar feedback from accretion luminosity for Pop III and SMS */
   constexpr Real ProtostellarLifetime = 1e4;  // yr
   if ((SS->ParticleClass == SMS || SS->ParticleClass == POPIII) &&
       (Age < ProtostellarLifetime * yr_s / TimeUnits)) {
@@ -223,8 +222,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     return SUCCESS;
   }
 
-  // Step 4: Pop III end-of-life supernova / direct collapse or non-RT HII thermal floor.
-  /* Pop III end-of-life supernova / direct collapse or non-RT >500 Msun thermal HII fallback */
+  // Step 4: Pop III end-of-life SNe / direct collapse or non-RT >500 Msun HII thermal floor.
   if (SS->ParticleClass == POPIII) {
     const double StellarMass = SS->Mass * MassConversion / SolarMass;
     if (Age > SS->RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3) {

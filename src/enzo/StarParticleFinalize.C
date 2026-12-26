@@ -310,9 +310,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   LCAPERF_START("StarParticleFinalize");
 
-  // Step 1: Flush deferred births/tombstones, sync global counts/IDs, and refresh RankStarTable.
-  /* Flush any deferred host or GPU-native particle births/tombstones on this level
-     before counting and assigning monotonic 64-bit particle IDs. */
+  // Step 1: Flush deferred host/GPU-native births and tombstones on this level before
+  // counting, assigning monotonic 64-bit particle IDs, and refreshing RankStarTable.
   store.flush_mutations(level, LevelArray);
 
   const PINT prev_nsp = NumberOfStarParticles;
@@ -395,8 +394,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     return FAIL;
   }
 
-  // Step 6: Activate newly formed stars, mirror dirty records, and merge max-level sinks.
-  /* 5. Activate newly formed stars that reached threshold mass & mirror dirty records in O(1) */
+  // Step 6: Activate newly formed stars that reached threshold mass, mirror dirty records
+  // in O(1), and merge sinks on MaximumRefinementLevel.
   const int nloc_surv = table.num_local_stars();
   bool local_changed = false;
   for (int i = 0; i < nloc_surv; ++i) {

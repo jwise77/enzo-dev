@@ -223,8 +223,7 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
 #endif
 
 // --- Precision-Preserving Math Helpers ---
-
-// Device-callable inline math helpers exported to OpenMP target offload regions.
+// Device-callable inline overloads exported to OpenMP target offload regions.
 ENZO_BEGIN_DECLARE_TARGET
 
 template <typename A, typename B>

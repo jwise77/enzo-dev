@@ -1927,7 +1927,7 @@ void RankParticleStore::refresh_grid_global_ids() noexcept {
 }
 
 // ============================================================================
-// Monotonic 64-Bit NextParticleID & Per-Grid Deletion Deltas
+// Global Particle ID Synchronization & Per-Grid Deletion Deltas
 // ============================================================================
 
 // Computes a globally consistent monotonic NextParticleID via MPI_Allreduce(MPI_MAX)
@@ -2650,8 +2650,8 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     has_device_appends_ = false;
   }
 
-  // Step 2: Scan host-valid levels >= min_level for legacy in-place FLOAT_UNDEFINED markers
-  // (e.g. sink_maker / RemoveMergedParticles marking ParticleMass[i] = FLOAT_UNDEFINED).
+  // Step 2: Scan host-valid levels >= min_level for legacy negative-mass or
+  // FLOAT_UNDEFINED deletion markers (e.g. from sink_maker or RemoveMergedParticles).
   const int eff_min = std::max(0, std::min(min_level, lowest_mutated_level_));
   if (eff_min < MAX_DEPTH_OF_HIERARCHY && h_mass_ != nullptr && h_type_ != nullptr) {
     for (int l = eff_min; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -2693,8 +2693,8 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     }
   }
 
-  // Zero-D2H-bounce discrete GPU splice path when suffix has appends, zero tombstones, and at
-  // least one suffix level is discrete-device-resident (avoiding D2H+H2D of pos/vel/mass).
+  // Detect whether any suffix level is discrete-device-resident with appends and zero
+  // tombstones so we can splice directly on GPU without a D2H+H2D bounce of pos/vel/mass.
   bool any_dev_only_suffix = false;
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() && !has_tombstones_ &&
       (dev_app_n > 0 || !append_buffer_.empty())) {
@@ -2959,8 +2959,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     new_suffix_total += survive + append_counts[rel];
   }
 
-  // Fast in-place compaction if total suffix size did not grow AND zero appends exist.
-  // Step 6: Fast in-place compaction when suffix only lost tombstones (zero appends).
+  // Step 6: Fast in-place host compaction when suffix only lost tombstones (zero appends).
   if (total_appends == 0) {
     std::lock_guard<std::mutex> res_lock(residency_mtx_);
     int dst = prefix_particles;
@@ -3560,10 +3559,6 @@ void RankParticleStore::flush_pending_device_mirrors_locked() {
   pending_device_mirrors_.clear();
   pending_mirror_slot_idx_.clear();
 }
-
-// ============================================================================
-// Single-File-Per-Output Deleted-Particle HDF5 Archive (<name>.deleted_particles)
-// ============================================================================
 
 // ============================================================================
 // write_and_clear_deleted_particles

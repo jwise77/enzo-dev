@@ -884,10 +884,10 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     any_sn = true;
   }
 
-  // Step 5: Compute feedback kinetic fraction, update Star mass/counters once, and validate.
-  // Feedback kinematics split: classic PopIII and classic-origin NSBinary use pure thermal
-  // injection (kinetic_fraction = 0); IndividualStar* and individual-origin NSBinary apply
-  // IndividualStarFeedbackMode (0=thermal+star-frame, 1=Simpson+15, 2=fixed kinetic fraction).
+  // Step 5: Partition kinetic energy (then commit Star mass/counters once and validate):
+  // classic PopIII and classic-origin NSBinary inject purely thermal energy
+  // (kinetic_fraction = 0), whereas IndividualStar* and individual-origin NSBinary apply
+  // IndividualStarFeedbackMode (0=thermal+star-frame, 1=Simpson+15, 2=fixed fraction).
   const bool force_classic_thermal =
       is_classic_pop3_sn ||
       (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY && star.GetOriginIndividualStarValue() == 0U);

@@ -194,8 +194,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles)
           return FAIL;
 
-        // Step 2: Enforce Jeans/overdensity ceiling and strictly converging flow.
-        // 2. Does this cell violate the Jeans condition or overdensity threshold
+        // Step 2: Check Jeans condition or base overdensity ceiling and converging flow.
 #if JEANSREFINEMENT
         if (JeansRefinement) {
           CellTemperature = (JeansRefinementColdTemperature > 0) ? JeansRefinementColdTemperature
@@ -543,8 +542,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   ap_table.sync_from_hierarchy(LevelArray);
   const auto &local_ss = ap_table.entries(SmartStarID);
 
-  // Step 1: Collect newborn SmartStars in deterministic class and PINT order, then sync.
-  /* Identify rank-local newly formed SmartStars, ordered SMS -> POPIII -> POPII -> ascending PINT. */
+  // Step 1: Collect rank-local newborn SmartStars (SMS -> POPIII -> POPII -> ascending PINT).
   std::vector<ActiveParticleType_SmartStar *> local_new_stars;
   constexpr int kClassOrder[3] = {SMS, POPIII, POPII};
   for (int c = 0; c < 3; c++) {
@@ -762,8 +760,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     lowres_cands.push_back(cand);
   }
 
-  // Step 4: Build level AABB index and batch K-bin radial shell requests collectively.
-  /* Distributed K-bin radial shell evaluation for low-resolution multi-grid formation spheres */
+  // Step 4: Build level AABB index and batch distributed K-bin radial shell sphere requests.
   int loc_has_lowres = lowres_cands.empty() ? 0 : 1;
   int glb_has_lowres = loc_has_lowres;
 #ifdef USE_MPI
@@ -1552,8 +1549,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       fb_sources.push_back(src);
     };
 
-    // Step 4: Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr).
-    /* 1. Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr) */
+    // Step 4 (1): Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr).
     constexpr Real ProtostellarLifetime = 1e4;
     if ((SS->ParticleClass == SMS || SS->ParticleClass == POPIII) &&
         (Age < ProtostellarLifetime * yr_s / TimeUnits)) {
@@ -1615,8 +1611,8 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           push_source(enzo::particles::DistributedSourceMode::kSupernova, Radius, ej_rho, ej_u,
                       ej_metal);
 
-          // Record PISN deletion preserving exact pre-explosion mass before source push.
-          // True physical deletion preserving exact pre-explosion StellarMass (never * tiny_number).
+          // Queue physical PISN deletion preserving exact pre-explosion StellarMass
+          // (never * tiny_number).
           enzo::particles::ActiveParticleRemovalAction act{};
           act.id = SS->ReturnID();
           act.merged_into_id = -1;
@@ -1706,8 +1702,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       continue;
     }
 
-    // Step 5: Black hole thermal feedback and local supercell bipolar jet injection.
-    /* 5. Black Hole thermal and bipolar jet feedback */
+    // Step 5 (5): Black hole thermal feedback and local supercell bipolar jet injection.
     if (SS->ParticleClass == BH && SmartStarBHFeedback == TRUE) {
       constexpr Real kRampTimeYr = Real(100000.0);
       if (SmartStarBHThermalFeedback == TRUE) {

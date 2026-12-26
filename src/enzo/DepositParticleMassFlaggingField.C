@@ -508,9 +508,8 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
       }  // ENDFOR grids
     }  // ENDIF TotalNumberOfRecv > 0
 
-    // Step 4: Issue remote sends, process local grids with OpenMP, and complete receives.
-    /* Calculate and send field: issue remote MPI sends on master thread,
-       then process local grids concurrently with OpenMP. */
+    // Step 4: Issue remote MPI sends on master thread, process local grids concurrently
+    // with OpenMP, and complete receives.
 
     CommunicationDirection = COMMUNICATION_SEND;
     std::vector<int> local_pmf_grids;

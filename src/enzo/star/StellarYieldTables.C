@@ -187,9 +187,8 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
   out.metal_mtot.assign(nmz, 0.0);
   out.elem_yields.assign(static_cast<std::size_t>(out.num_elem_cols) * nmz, 0.0);
 
-  // Step 6: Transpose disk (im, iz, disk_col) order into contiguous (elem_col, im, iz) planes.
-  // On disk, yields has shape (Nm, Nz, n_disk_cols) in C row-major order:
-  // raw[(im * Nz + iz) * n_disk_cols + disk_col].
+  // Step 6: Transpose C row-major yields raw[(im * Nz + iz) * n_disk_cols + disk_col]
+  // of shape (Nm, Nz, n_disk_cols) into contiguous (elem_col, im, iz) planes.
   for (int im = 0; im < out.nm; ++im) {
     for (int iz = 0; iz < out.nz; ++iz) {
       const std::size_t mz_idx = static_cast<std::size_t>(im * out.nz + iz);

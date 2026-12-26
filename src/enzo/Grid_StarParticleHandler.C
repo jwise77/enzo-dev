@@ -1080,12 +1080,10 @@ bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandle
   hctx.ExpansionFactor = ctx.units.a;
   hctx.zred = 1.0 * (1.0 + InitialRedshift) / hctx.ExpansionFactor - 1.0;
 
-  /* Fast path for standard Cen & Ostriker creation/feedback: skip expensive
-     temperature, cooling time, dark-matter copy, and temporary particle grid
-     allocations when no unrefined cell meets the overdensity threshold. */
-  // Step 3: Fast host scan to skip prep when NORMAL_STAR has no work.
-  // Exclude MHD_RK, dual-metal, Ia/PN, and emissivity runs from the simple
-  // Cen & Ostriker host fast scan because they require extra prep or feedback fields.
+  // Step 3: Fast host scan for standard Cen & Ostriker (NORMAL_STAR) creation/feedback:
+  // skip expensive temperature, cooling time, dark-matter copy, and temporary particle grid
+  // allocations when no unrefined cell meets the overdensity threshold. Exclude MHD_RK,
+  // dual-metal, Ia/PN, and emissivity runs because they require extra prep or feedback fields.
   hctx.run_creation = (StarParticleCreation > 0);
   bool need_temp_and_dm = true;
   bool normal_star_only =
