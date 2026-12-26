@@ -1755,7 +1755,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   std::map<int, std::vector<RawSibRemote>> sib_send_by_peer;
   std::map<int, std::vector<RawSibRemote>> sib_recv_by_peer;
 
-  const bool par_sib_single_rank = (NumberOfProcessors == 1 && ng >= 32);
+  const bool par_sib = (ng >= 32);
 
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
@@ -1768,8 +1768,19 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       if (d_dst_gmf == nullptr) {
         ENZO_FAIL("PrepareGMF2aLevelDevice: null destination GMF slab.\n");
       }
-      if (par_sib_single_rank && cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+      if (par_sib) {
+        if (cur->GetDeviceGravitatingMassFieldParticles() == nullptr) {
+          cur->RequireOnDevice(enzo::target::kGravMassParticles,
+                               enzo::target::AccessMode::kReadOnly);
+        }
+      }
+    }
+    if (par_sib) {
+      if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
         cur->InitializeGravitatingMassField(RefineBy);
+      }
+      if (cur->GravitatingMassFieldParticlesCellSize <= FLOAT(0.0)) {
+        cur->InitializeGravitatingMassFieldParticles(RefineBy);
       }
     }
 
@@ -1816,7 +1827,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
-    if (!par_sib_single_rank) {
+    if (!par_sib) {
       /* Sibling + self AddOverlappingParticleMassField boxes. */
       for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; ++s2) {
         grid *sib = SiblingList[g1].GridList[s2];
@@ -1930,11 +1941,14 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
-  if (par_sib_single_rank) {
-    /* OpenMP-parallel read-only sibling overlap box discovery (single-rank):
-       all kGravMass and kGravMassParticles slabs are already device-resident. */
+  if (par_sib) {
+    /* OpenMP-parallel read-only sibling overlap box discovery (single- and multi-rank):
+       all kGravMass and kGravMassParticles slabs are already initialized and device-resident.
+       schedule(static) + tid-ordered merge preserves exact peer send/recv ordering across ranks. */
     const int n_thr = enzo_omp::max_threads();
     std::vector<std::vector<GravOverlapBoxDesc>> t_ovls(static_cast<std::size_t>(n_thr));
+    std::vector<std::map<int, std::vector<RawSibRemote>>> t_send(static_cast<std::size_t>(n_thr));
+    std::vector<std::map<int, std::vector<RawSibRemote>>> t_recv(static_cast<std::size_t>(n_thr));
 #ifdef _OPENMP
 #pragma omp parallel num_threads(n_thr)
 #endif
@@ -1945,13 +1959,16 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       const int tid = 0;
 #endif
       auto &my_ovl = t_ovls[static_cast<std::size_t>(tid)];
+      auto &my_send = t_send[static_cast<std::size_t>(tid)];
+      auto &my_recv = t_recv[static_cast<std::size_t>(tid)];
       my_ovl.reserve(static_cast<std::size_t>(ng / n_thr + 1) * 8u);
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
       for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
         grid *cur = Grids[g1]->GridData;
-        Real *d_dst_gmf = cur->GetDeviceGravitatingMassField();
+        const int p1 = cur->ProcessorNumber;
+        Real *d_dst_gmf = (p1 == MyProcessorNumber) ? cur->GetDeviceGravitatingMassField() : nullptr;
         const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
                                  cur->CellLeftEdge[2][0]};
         const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
@@ -1960,9 +1977,16 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
         const int nsib = SiblingList[g1].NumberOfSiblings;
         for (int s2 = 0; s2 < nsib; ++s2) {
           grid *sib = SiblingList[g1].GridList[s2];
-          const Real *d_src_pmf = sib->GetDeviceGravitatingMassFieldParticles();
-          if (d_src_pmf == nullptr) {
+          const int p2 = sib->ProcessorNumber;
+          if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
             continue;
+          }
+          const Real *d_src_pmf = nullptr;
+          if (p2 == MyProcessorNumber) {
+            d_src_pmf = sib->GetDeviceGravitatingMassFieldParticles();
+            if (d_src_pmf == nullptr) {
+              continue;
+            }
           }
           enzo::geo::enumerate_periodic_images_3d(
               3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
@@ -2000,25 +2024,39 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
                       enzo::nint((Left[d] - sib->GravitatingMassFieldParticlesLeftEdge[d]) /
                                  sib->GravitatingMassFieldParticlesCellSize);
                 }
-                GravOverlapBoxDesc od{};
-                od.d_dst = d_dst_gmf;
-                od.d_src = d_src_pmf;
-                od.td0 = cur->GravitatingMassFieldDimension[0];
-                od.td1 = cur->GravitatingMassFieldDimension[1];
-                od.od0 = sib->GravitatingMassFieldParticlesDimension[0];
-                od.od1 = sib->GravitatingMassFieldParticlesDimension[1];
-                od.s0 = Start[0];
-                od.s1 = Start[1];
-                od.s2 = Start[2];
-                od.so0 = StartOther[0];
-                od.so1 = StartOther[1];
-                od.so2 = StartOther[2];
-                od.d0 = Dim[0];
-                od.d1 = Dim[1];
-                od.d2 = Dim[2];
-                od.plane = Dim[0] * Dim[1];
-                od.total = od.plane * Dim[2];
-                my_ovl.push_back(od);
+                if (p1 == p2) {
+                  GravOverlapBoxDesc od{};
+                  od.d_dst = d_dst_gmf;
+                  od.d_src = d_src_pmf;
+                  od.td0 = cur->GravitatingMassFieldDimension[0];
+                  od.td1 = cur->GravitatingMassFieldDimension[1];
+                  od.od0 = sib->GravitatingMassFieldParticlesDimension[0];
+                  od.od1 = sib->GravitatingMassFieldParticlesDimension[1];
+                  od.s0 = Start[0];
+                  od.s1 = Start[1];
+                  od.s2 = Start[2];
+                  od.so0 = StartOther[0];
+                  od.so1 = StartOther[1];
+                  od.so2 = StartOther[2];
+                  od.d0 = Dim[0];
+                  od.d1 = Dim[1];
+                  od.d2 = Dim[2];
+                  od.plane = Dim[0] * Dim[1];
+                  od.total = od.plane * Dim[2];
+                  my_ovl.push_back(od);
+                } else {
+                  const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                            static_cast<std::size_t>(Dim[1]) *
+                                            static_cast<std::size_t>(Dim[2]);
+                  RawSibRemote rs{sib,      cur,           Start[0],      Start[1],
+                                  Start[2], StartOther[0], StartOther[1], StartOther[2],
+                                  Dim[0],   Dim[1],        Dim[2],        elems};
+                  if (p2 == MyProcessorNumber) {
+                    my_send[p1].push_back(rs);
+                  } else {
+                    my_recv[p2].push_back(rs);
+                  }
+                }
               });
         }
       }
@@ -2029,10 +2067,18 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
     h_ovl.reserve(tot_ovl);
     h_otoffs.reserve(tot_ovl + 1u);
-    for (const auto &v : t_ovls) {
-      for (const GravOverlapBoxDesc &od : v) {
+    for (int t = 0; t < n_thr; ++t) {
+      for (const GravOverlapBoxDesc &od : t_ovls[static_cast<std::size_t>(t)]) {
         h_ovl.push_back(od);
         append_tile_offset(h_otoffs, static_cast<std::int32_t>(od.total));
+      }
+      for (const auto &kv : t_send[static_cast<std::size_t>(t)]) {
+        auto &dst_vec = sib_send_by_peer[kv.first];
+        dst_vec.insert(dst_vec.end(), kv.second.begin(), kv.second.end());
+      }
+      for (const auto &kv : t_recv[static_cast<std::size_t>(t)]) {
+        auto &dst_vec = sib_recv_by_peer[kv.first];
+        dst_vec.insert(dst_vec.end(), kv.second.begin(), kv.second.end());
       }
     }
   }
@@ -2578,112 +2624,261 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
   std::map<int, std::vector<RawComfRemote>> send_by_peer;
   std::map<int, std::vector<RawComfRemote>> recv_by_peer;
 
-  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-    grid *cur = Grids[g1]->GridData;
-    const int p1 = cur->ProcessorNumber;
-    Real *d_dst = nullptr;
-    if (p1 == MyProcessorNumber) {
-      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
-      d_dst = cur->GetDeviceGravitatingMassField();
-      if (d_dst == nullptr) {
-        ENZO_FAIL("CopyOverlappingMassFieldLevelDevice: null destination GMF slab.\n");
-      }
-    }
-    for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; ++s2) {
-      grid *sib = SiblingList[g1].GridList[s2];
-      const int p2 = sib->ProcessorNumber;
-      if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
-        continue;
+  const int ng = EndGrid - StartGrid;
+  const bool par_comf = (ng >= 32);
+  if (par_comf) {
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      grid *cur = Grids[g1]->GridData;
+      if (cur->ProcessorNumber == MyProcessorNumber) {
+        cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+        if (cur->GetDeviceGravitatingMassField() == nullptr) {
+          ENZO_FAIL("CopyOverlappingMassFieldLevelDevice: null destination GMF slab.\n");
+        }
       }
       if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
         cur->InitializeGravitatingMassField(RefineBy);
       }
-      if (sib->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
-        sib->InitializeGravitatingMassField(RefineBy);
-      }
-      const Real *d_src = nullptr;
-      if (p2 == MyProcessorNumber) {
-        d_src = sib->GetDeviceGravitatingMassField();
-        if (d_src == nullptr) {
-          sib->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
-          d_src = sib->GetDeviceGravitatingMassField();
-          if (d_src == nullptr) {
+    }
+    const int n_thr = enzo_omp::max_threads();
+    std::vector<std::vector<GravOverlapBoxDesc>> t_boxes(static_cast<std::size_t>(n_thr));
+    std::vector<std::map<int, std::vector<RawComfRemote>>> t_send(static_cast<std::size_t>(n_thr));
+    std::vector<std::map<int, std::vector<RawComfRemote>>> t_recv(static_cast<std::size_t>(n_thr));
+#ifdef _OPENMP
+#pragma omp parallel num_threads(n_thr)
+#endif
+    {
+#ifdef _OPENMP
+      const int tid = omp_get_thread_num();
+#else
+      const int tid = 0;
+#endif
+      auto &my_boxes = t_boxes[static_cast<std::size_t>(tid)];
+      auto &my_send = t_send[static_cast<std::size_t>(tid)];
+      auto &my_recv = t_recv[static_cast<std::size_t>(tid)];
+      my_boxes.reserve(static_cast<std::size_t>(ng / n_thr + 1) * 4u);
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+      for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+        grid *cur = Grids[g1]->GridData;
+        const int p1 = cur->ProcessorNumber;
+        Real *d_dst = (p1 == MyProcessorNumber) ? cur->GetDeviceGravitatingMassField() : nullptr;
+        const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
+                                 cur->CellLeftEdge[2][0]};
+        const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
+                                 cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
+                                 cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
+        const int nsib = SiblingList[g1].NumberOfSiblings;
+        for (int s2 = 0; s2 < nsib; ++s2) {
+          grid *sib = SiblingList[g1].GridList[s2];
+          const int p2 = sib->ProcessorNumber;
+          if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
             continue;
           }
+          const Real *d_src = nullptr;
+          if (p2 == MyProcessorNumber) {
+            d_src = sib->GetDeviceGravitatingMassField();
+            if (d_src == nullptr) {
+              continue;
+            }
+          }
+          enzo::geo::enumerate_periodic_images_3d(
+              3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+              /*include_zero_shift=*/(cur != sib), [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+                FLOAT Left[3], Right[3];
+                for (int d = 0; d < 3; ++d) {
+                  Left[d] = enzo::max(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d],
+                                      sib->GridLeftEdge[d]);
+                  Right[d] = enzo::min(
+                      cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d] +
+                          cur->GravitatingMassFieldCellSize * cur->GravitatingMassFieldDimension[d],
+                      sib->GridRightEdge[d]);
+                  if (Left[d] >= Right[d]) {
+                    return;
+                  }
+                }
+                int Start[3], Dim[3], StartOther[3];
+                for (int d = 0; d < 3; ++d) {
+                  Start[d] = enzo::nint(
+                      (Left[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                      cur->GravitatingMassFieldCellSize);
+                  const int End = enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] +
+                                                          EdgeOffset[d])) /
+                                             cur->GravitatingMassFieldCellSize) -
+                                  1;
+                  if (End - Start[d] < 0) {
+                    return;
+                  }
+                  Dim[d] = End - Start[d] + 1;
+                  StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldLeftEdge[d]) /
+                                             sib->GravitatingMassFieldCellSize);
+                }
+                if (p1 == p2) {
+                  GravOverlapBoxDesc bd{};
+                  bd.d_dst = d_dst;
+                  bd.d_src = d_src;
+                  bd.td0 = cur->GravitatingMassFieldDimension[0];
+                  bd.td1 = cur->GravitatingMassFieldDimension[1];
+                  bd.od0 = sib->GravitatingMassFieldDimension[0];
+                  bd.od1 = sib->GravitatingMassFieldDimension[1];
+                  bd.s0 = Start[0];
+                  bd.s1 = Start[1];
+                  bd.s2 = Start[2];
+                  bd.so0 = StartOther[0];
+                  bd.so1 = StartOther[1];
+                  bd.so2 = StartOther[2];
+                  bd.d0 = Dim[0];
+                  bd.d1 = Dim[1];
+                  bd.d2 = Dim[2];
+                  bd.plane = Dim[0] * Dim[1];
+                  bd.total = bd.plane * Dim[2];
+                  my_boxes.push_back(bd);
+                } else {
+                  const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                            static_cast<std::size_t>(Dim[1]) *
+                                            static_cast<std::size_t>(Dim[2]);
+                  RawComfRemote rc{sib,      cur,           Start[0],      Start[1],
+                                   Start[2], StartOther[0], StartOther[1], StartOther[2],
+                                   Dim[0],   Dim[1],        Dim[2],        elems};
+                  if (p2 == MyProcessorNumber) {
+                    my_send[p1].push_back(rc);
+                  } else {
+                    my_recv[p2].push_back(rc);
+                  }
+                }
+              });
         }
       }
-      const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
-                               cur->CellLeftEdge[2][0]};
-      const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
-                               cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
-                               cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
-      enzo::geo::enumerate_periodic_images_3d(
-          3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
-          MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
-          /*include_zero_shift=*/(cur != sib), [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
-            FLOAT Left[3], Right[3];
-            for (int d = 0; d < 3; ++d) {
-              Left[d] = enzo::max(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d],
-                                  sib->GridLeftEdge[d]);
-              Right[d] = enzo::min(
-                  cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d] +
-                      cur->GravitatingMassFieldCellSize * cur->GravitatingMassFieldDimension[d],
-                  sib->GridRightEdge[d]);
-              if (Left[d] >= Right[d]) {
-                return;
-              }
+    }
+    std::size_t tot_boxes = 0;
+    for (const auto &v : t_boxes) {
+      tot_boxes += v.size();
+    }
+    h_boxes.reserve(tot_boxes);
+    h_toffs.reserve(tot_boxes + 1u);
+    for (int t = 0; t < n_thr; ++t) {
+      for (const GravOverlapBoxDesc &bd : t_boxes[static_cast<std::size_t>(t)]) {
+        h_boxes.push_back(bd);
+        append_tile_offset(h_toffs, static_cast<std::int32_t>(bd.total));
+      }
+      for (const auto &kv : t_send[static_cast<std::size_t>(t)]) {
+        auto &dst_vec = send_by_peer[kv.first];
+        dst_vec.insert(dst_vec.end(), kv.second.begin(), kv.second.end());
+      }
+      for (const auto &kv : t_recv[static_cast<std::size_t>(t)]) {
+        auto &dst_vec = recv_by_peer[kv.first];
+        dst_vec.insert(dst_vec.end(), kv.second.begin(), kv.second.end());
+      }
+    }
+  } else {
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      grid *cur = Grids[g1]->GridData;
+      const int p1 = cur->ProcessorNumber;
+      Real *d_dst = nullptr;
+      if (p1 == MyProcessorNumber) {
+        cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+        d_dst = cur->GetDeviceGravitatingMassField();
+        if (d_dst == nullptr) {
+          ENZO_FAIL("CopyOverlappingMassFieldLevelDevice: null destination GMF slab.\n");
+        }
+      }
+      for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; ++s2) {
+        grid *sib = SiblingList[g1].GridList[s2];
+        const int p2 = sib->ProcessorNumber;
+        if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
+          continue;
+        }
+        if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+          cur->InitializeGravitatingMassField(RefineBy);
+        }
+        if (sib->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+          sib->InitializeGravitatingMassField(RefineBy);
+        }
+        const Real *d_src = nullptr;
+        if (p2 == MyProcessorNumber) {
+          d_src = sib->GetDeviceGravitatingMassField();
+          if (d_src == nullptr) {
+            sib->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+            d_src = sib->GetDeviceGravitatingMassField();
+            if (d_src == nullptr) {
+              continue;
             }
-            int Start[3], Dim[3], StartOther[3];
-            for (int d = 0; d < 3; ++d) {
-              Start[d] =
-                  enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
-                             cur->GravitatingMassFieldCellSize);
-              const int End =
-                  enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
-                             cur->GravitatingMassFieldCellSize) -
-                  1;
-              if (End - Start[d] < 0) {
-                return;
+          }
+        }
+        const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
+                                 cur->CellLeftEdge[2][0]};
+        const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
+                                 cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
+                                 cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
+        enzo::geo::enumerate_periodic_images_3d(
+            3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+            /*include_zero_shift=*/(cur != sib), [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+              FLOAT Left[3], Right[3];
+              for (int d = 0; d < 3; ++d) {
+                Left[d] = enzo::max(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d],
+                                    sib->GridLeftEdge[d]);
+                Right[d] = enzo::min(
+                    cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d] +
+                        cur->GravitatingMassFieldCellSize * cur->GravitatingMassFieldDimension[d],
+                    sib->GridRightEdge[d]);
+                if (Left[d] >= Right[d]) {
+                  return;
+                }
               }
-              Dim[d] = End - Start[d] + 1;
-              StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldLeftEdge[d]) /
-                                         sib->GravitatingMassFieldCellSize);
-            }
-            if (p1 == p2) {
-              GravOverlapBoxDesc bd{};
-              bd.d_dst = d_dst;
-              bd.d_src = d_src;
-              bd.td0 = cur->GravitatingMassFieldDimension[0];
-              bd.td1 = cur->GravitatingMassFieldDimension[1];
-              bd.od0 = sib->GravitatingMassFieldDimension[0];
-              bd.od1 = sib->GravitatingMassFieldDimension[1];
-              bd.s0 = Start[0];
-              bd.s1 = Start[1];
-              bd.s2 = Start[2];
-              bd.so0 = StartOther[0];
-              bd.so1 = StartOther[1];
-              bd.so2 = StartOther[2];
-              bd.d0 = Dim[0];
-              bd.d1 = Dim[1];
-              bd.d2 = Dim[2];
-              bd.plane = Dim[0] * Dim[1];
-              bd.total = bd.plane * Dim[2];
-              h_boxes.push_back(bd);
-              append_tile_offset(h_toffs, static_cast<std::int32_t>(bd.total));
-            } else {
-              const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
-                                        static_cast<std::size_t>(Dim[1]) *
-                                        static_cast<std::size_t>(Dim[2]);
-              RawComfRemote rc{sib,      cur,           Start[0],      Start[1],
-                               Start[2], StartOther[0], StartOther[1], StartOther[2],
-                               Dim[0],   Dim[1],        Dim[2],        elems};
-              if (p2 == MyProcessorNumber) {
-                send_by_peer[p1].push_back(rc);
+              int Start[3], Dim[3], StartOther[3];
+              for (int d = 0; d < 3; ++d) {
+                Start[d] =
+                    enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                               cur->GravitatingMassFieldCellSize);
+                const int End =
+                    enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                               cur->GravitatingMassFieldCellSize) -
+                    1;
+                if (End - Start[d] < 0) {
+                  return;
+                }
+                Dim[d] = End - Start[d] + 1;
+                StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldLeftEdge[d]) /
+                                           sib->GravitatingMassFieldCellSize);
+              }
+              if (p1 == p2) {
+                GravOverlapBoxDesc bd{};
+                bd.d_dst = d_dst;
+                bd.d_src = d_src;
+                bd.td0 = cur->GravitatingMassFieldDimension[0];
+                bd.td1 = cur->GravitatingMassFieldDimension[1];
+                bd.od0 = sib->GravitatingMassFieldDimension[0];
+                bd.od1 = sib->GravitatingMassFieldDimension[1];
+                bd.s0 = Start[0];
+                bd.s1 = Start[1];
+                bd.s2 = Start[2];
+                bd.so0 = StartOther[0];
+                bd.so1 = StartOther[1];
+                bd.so2 = StartOther[2];
+                bd.d0 = Dim[0];
+                bd.d1 = Dim[1];
+                bd.d2 = Dim[2];
+                bd.plane = Dim[0] * Dim[1];
+                bd.total = bd.plane * Dim[2];
+                h_boxes.push_back(bd);
+                append_tile_offset(h_toffs, static_cast<std::int32_t>(bd.total));
               } else {
-                recv_by_peer[p2].push_back(rc);
+                const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                          static_cast<std::size_t>(Dim[1]) *
+                                          static_cast<std::size_t>(Dim[2]);
+                RawComfRemote rc{sib,      cur,           Start[0],      Start[1],
+                                 Start[2], StartOther[0], StartOther[1], StartOther[2],
+                                 Dim[0],   Dim[1],        Dim[2],        elems};
+                if (p2 == MyProcessorNumber) {
+                  send_by_peer[p1].push_back(rc);
+                } else {
+                  recv_by_peer[p2].push_back(rc);
+                }
               }
-            }
-          });
+            });
+      }
     }
   }
 

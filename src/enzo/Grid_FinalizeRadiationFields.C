@@ -31,6 +31,8 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
 #include "phys_constants.h"
 #include "EnzoOpenMP.h"
 
@@ -416,5 +418,86 @@ int grid::CountRadiationCells(void) {
       ncells++;
 
   return ncells;
+}
+
+int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
+  if (!enzo::target::gpu_active() || LevelArray == nullptr) {
+    return -1;
+  }
+  struct RadLevelGridDesc {
+    const Real *d_kph = nullptr;
+    std::int32_t size = 0;
+    std::int32_t level = 0;
+  };
+  static thread_local std::vector<RadLevelGridDesc> h_rdescs;
+  static thread_local std::vector<std::int32_t> h_rtoffs;
+  h_rdescs.clear();
+  h_rtoffs.clear();
+  h_rtoffs.push_back(0);
+
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    for (LevelHierarchyEntry *Temp = LevelArray[l]; Temp != nullptr;
+         Temp = Temp->NextGridThisLevel) {
+      grid *g = Temp->GridData;
+      if (g->ReturnProcessorNumber() != MyProcessorNumber ||
+          (!g->RadiationPresent() && !g->ReturnRTFieldsDirty())) {
+        continue;
+      }
+      int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0,
+          kphHMNum = 0, kdissH2IINum = 0;
+      if (g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum,
+                                             kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
+        enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
+        continue;
+      }
+      int sz = 1;
+      const int rank = g->GetGridRank();
+      for (int dim = 0; dim < rank; ++dim) {
+        sz *= g->GetGridDimension(dim);
+      }
+      if (sz <= 0) {
+        continue;
+      }
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *d_kph = g->GetDeviceBaryonSlab() +
+                          static_cast<std::int64_t>(kphHINum) *
+                              static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      h_rdescs.push_back({d_kph, static_cast<std::int32_t>(sz), static_cast<std::int32_t>(l)});
+      enzo::batch::append_tile_offset(h_rtoffs, sz, 256);
+    }
+  }
+
+  if (h_rdescs.empty() || h_rtoffs.back() <= 0) {
+    return -1;
+  }
+
+  enzo::staging::StagingPack rpack;
+  const auto s_descs = rpack.reserve(h_rdescs);
+  const auto s_toffs = rpack.reserve(h_rtoffs);
+  const auto s_hits = rpack.reserve<std::int32_t>(MAX_DEPTH_OF_HIERARCHY);
+  rpack.allocate();
+  rpack.copy_in(s_descs, h_rdescs);
+  rpack.copy_in(s_toffs, h_rtoffs);
+  rpack.zero_in(s_hits);
+  rpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const RadLevelGridDesc *d_descs = rpack.device_ptr(s_descs);
+  const std::int32_t *d_toffs = rpack.device_ptr(s_toffs);
+  std::int32_t *d_hits = rpack.device_ptr(s_hits);
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, h_rdescs.size(), h_rtoffs.back(),
+      [d_descs, d_hits](std::int32_t gi, std::int32_t idx) noexcept {
+        const RadLevelGridDesc gd = d_descs[gi];
+        if (idx < gd.size && gd.d_kph[idx] > Real(1.0)) {
+          d_hits[gd.level] = 1;
+        }
+      });
+  rpack.download_slice(s_hits, 0, enzo::target::FieldGroupIndex::kCount);
+  const std::int32_t *h_hits = rpack.host_ptr(s_hits);
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    if (h_hits[l] != 0) {
+      return l;
+    }
+  }
+  return -1;
 }
 #endif /* TRANSFER */
