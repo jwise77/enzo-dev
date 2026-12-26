@@ -456,6 +456,16 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               if (d_src == nullptr || d_dst == nullptr) {
                 return;
               }
+              int fmask = 0;
+              if (Start[2] == 0) fmask |= 1;
+              if (Start[2] + Dim[2] == gd2) fmask |= 2;
+              if (Start[1] == 0) fmask |= 4;
+              if (Start[1] + Dim[1] == gd1) fmask |= 8;
+              if (Start[0] == 0) fmask |= 16;
+              if (Start[0] + Dim[0] == gd0) fmask |= 32;
+              if (fmask == 0) {
+                return;
+              }
               PotOverlapDesc ov{};
               ov.d_src = d_src;
               ov.s0 = Start[0];
@@ -469,6 +479,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               ov.so2 = StartOther[2];
               ov.odim0 = OtherDim[0];
               ov.odim1 = OtherDim[1];
+              ov.do_avg = (fmask << 1);
               my_loc_ovs.push_back(ov);
             }
           });
@@ -594,6 +605,14 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
       recv_ovs_raw.emplace_back();
       recv_offs_by_dest.emplace_back();
     }
+    const PotDestDesc &rdd = recv_dests_raw[static_cast<std::size_t>(slot)];
+    int fmask = 0;
+    if (rf.s2 == 0) fmask |= 1;
+    if (rf.s2 + rf.d2 == rdd.gdim2) fmask |= 2;
+    if (rf.s1 == 0) fmask |= 4;
+    if (rf.s1 + rf.d1 == rdd.gdim1) fmask |= 8;
+    if (rf.s0 == 0) fmask |= 16;
+    if (rf.s0 + rf.d0 == rdd.gdim0) fmask |= 32;
     PotOverlapDesc ov{};
     ov.d_src = nullptr;
     ov.s0 = rf.s0;
@@ -607,6 +626,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     ov.so2 = 0;
     ov.odim0 = rf.d0;
     ov.odim1 = rf.d1;
+    ov.do_avg = (fmask << 1);
     recv_ovs_raw[static_cast<std::size_t>(slot)].push_back(ov);
     recv_offs_by_dest[static_cast<std::size_t>(slot)].push_back(plan.total_recv_elems);
     plan.total_recv_elems += rf.elems;

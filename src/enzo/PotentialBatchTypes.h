@@ -172,12 +172,14 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   int i = 0;
   int j = 0;
   int k = 0;
+  int fbit = 0;
   if (idx < n_z) {
     const int side = (idx >= n_zface) ? 1 : 0;
     const int r = idx - side * n_zface;
     j = r / g0;
     i = r - j * g0;
     k = side ? (g2 - 1) : 0;
+    fbit = side ? 2 : 1;
   } else if (idx < n_z + n_y) {
     int r = idx - n_z;
     const int side = (r >= n_yface) ? 1 : 0;
@@ -186,6 +188,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
     i = r - kk * g0;
     k = 1 + kk;
     j = side ? (g1 - 1) : 0;
+    fbit = side ? 8 : 4;
   } else {
     int r = idx - n_z - n_y;
     const int n_xface = ny_in * nz_in;
@@ -196,6 +199,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
     k = 1 + kk;
     j = 1 + jj;
     i = side ? (g0 - 1) : 0;
+    fbit = side ? 32 : 16;
   }
   const std::size_t tidx =
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
@@ -206,6 +210,10 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
   for (int ov = static_cast<int>(dd.ov_off); ov < ov_end; ++ov) {
     const PotOverlapDesc &o = d_overlaps[ov];
+    const int fmask = static_cast<int>(o.do_avg) >> 1;
+    if (fmask != 0 && (fmask & fbit) == 0) {
+      continue;
+    }
     const int s0 = static_cast<int>(o.s0);
     const int s1 = static_cast<int>(o.s1);
     const int s2 = static_cast<int>(o.s2);
@@ -217,7 +225,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
                                    static_cast<std::size_t>(o.odim0) +
                                static_cast<std::size_t>(i - s0 + static_cast<int>(o.so0));
       const Real sval = CoherentL2 ? load_coherent(&o.d_src[oidx]) : o.d_src[oidx];
-      const bool use_avg = override_do_avg ? do_avg_override : (o.do_avg != 0);
+      const bool use_avg = override_do_avg ? do_avg_override : ((o.do_avg & 1) != 0);
       val = use_avg ? (Real(0.5) * (val + sval)) : sval;
       touched = true;
     }
