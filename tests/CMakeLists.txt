@@ -536,6 +536,17 @@ target_sources(test_hp_sensor_and_halos PRIVATE
 add_executable(test_rk_low_mach_riemann unit/test_rk_low_mach_riemann.C)
 target_link_libraries(test_rk_low_mach_riemann PRIVATE enzo_lib)
 add_test(NAME test_rk_low_mach_riemann COMMAND test_rk_low_mach_riemann)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_rk_low_mach_riemann_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rk_low_mach_riemann>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rk_low_mach_riemann_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
 
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)

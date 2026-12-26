@@ -915,6 +915,20 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
              : 0;
 }
 
+// Builds the first-order LLF fallback stage descriptor shared by CPU and GPU FOFC passes.
+inline RkStageParams make_fofc_low_order_params(const RkStageParams &sp) noexcept {
+  RkStageParams sp_lo = sp;
+  sp_lo.fallback = 1;
+  sp_lo.recon = ZERO;
+  sp_lo.riemann = LLF;
+  sp_lo.use_transverse_lap = 0;
+  sp_lo.use_char_proj = 0;
+  sp_lo.ppm_diffusion = 0;
+  sp_lo.low_mach_fix = 0;
+  sp_lo.carbuncle_fix = 0;
+  return sp_lo;
+}
+
 // Applies a posteriori First-Order Flux Correction (FOFC) at one face touching a troubled
 // cell by replacing the high-order flux F_HO with first-order LLF flux F_LLF in place.
 //
@@ -2009,16 +2023,9 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
           const Real S_m = (p_l_term - p_r_term) * inv_mom;
           Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
           if (use_lm) {
-            const Real dvx = vx_r - vx_l;
-            const Real dvy = vy_r - vy_l;
-            const Real dvz = vz_r - vz_l;
-            const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
-            const Real v_max = enzo::max(enzo::sqrt(vx_l * vx_l + vy_l * vy_l + vz_l * vz_l),
-                                         enzo::sqrt(vx_r * vx_r + vy_r * vy_r + vz_r * vz_r));
-            const Real c_max = enzo::max(cs_l, cs_r);
-            const Real phi = low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max,
-                                                      sp.low_mach_ceiling);
-            p_star = low_mach_contact_pressure(mom_l, mom_r, p_l, p_r, dvx, phi, inv_mom);
+            p_star =
+                eval_low_mach_pstar(sp.low_mach_fix, sp.low_mach_ceiling, mom_l, mom_r, inv_mom,
+                                    p_l, p_r, vx_l, vy_l, vz_l, vx_r, vy_r, vz_r, cs_l, cs_r);
           }
 
           // Select left-star (S_m >= 0) or right-star (S_m < 0) HLLC interface flux.
@@ -2049,9 +2056,6 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
             if (fge != nullptr) {
               fge[i] = fd_v * (p_r * inv_gm1 * inv_rr);
             }
-          }
-          if (fd[i] != fd[i]) {
-            err = 1;
           }
         }
         // Optional multidimensional shock carbuncle guard: blend smoothly toward HLL.
@@ -2100,6 +2104,9 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
           if (fge != nullptr) {
             fge[i] = oma * fge[i] + alpha * hGe;
           }
+        }
+        if (rk_flux_nonfinite(fd[i], fs_n[i], fe[i]) != 0) {
+          err = 1;
         }
       }
       return err;
@@ -2205,8 +2212,10 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
       priml[f] = ql[f][i];
       primr[f] = qr[f][i];
     }
-    err |= eval_core_flux_from_prims(priml, primr, axis, sp, riemann, core_flux,
-                                     (carb_alpha != nullptr) ? carb_alpha[i] : Real(0.0));
+    if (eval_core_flux_from_prims(priml, primr, axis, sp, riemann, core_flux,
+                                  (carb_alpha != nullptr) ? carb_alpha[i] : Real(0.0)) != 0) {
+      err = 1;
+    }
     for (int f = 0; f < eq.neq; ++f) {
       flx_out[f][i] = core_flux[f];
     }
@@ -2550,8 +2559,8 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       ((recon == PPM && sp.ppm_flattening != 0) ||
        ((recon == WENO3 || recon == WENO5 || recon == PPM5) && sp.use_shock_flat != 0));
   const bool do_steep = (sp.fallback == 0) && uses_p && (recon == PPM && sp.ppm_steepening != 0);
-  const bool do_carbuncle = (sp.fallback == 0) && (sp.carbuncle_fix != 0) && (gd.rank > 1) &&
-                            (sp.riemann == HLLC || sp.riemann == HLLD);
+  const bool do_carbuncle = (sp.fallback == 0) && uses_p && (sp.carbuncle_fix != 0) &&
+                            (gd.rank > 1) && (sp.riemann == HLLC || sp.riemann == HLLD);
 
   /* Shared grid-level scratch (allocated once on outer ScratchScope). */
   Real *p_slab = sc.alloc<Real>(static_cast<std::size_t>(gd.total_size));
@@ -3442,15 +3451,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     }
     // Apply first-order LLF flux delta (F_LLF - F_HO) on every face touching a troubled cell.
     if (any_troubled != 0) {
-      RkStageParams sp_lo = sp;
-      sp_lo.fallback = 1;
-      sp_lo.recon = ZERO;
-      sp_lo.riemann = LLF;
-      sp_lo.use_transverse_lap = 0;
-      sp_lo.use_char_proj = 0;
-      sp_lo.ppm_diffusion = 0;
-      sp_lo.low_mach_fix = 0;
-      sp_lo.carbuncle_fix = 0;
+      const RkStageParams sp_lo = make_fofc_low_order_params(sp);
       for (int axis = 0; axis < gd.rank; ++axis) {
         const int t1_a = (axis + 1) % 3;
         const int t2_a = (axis + 2) % 3;
@@ -4312,13 +4313,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
       }
       // Build first-order LLF fallback parameters and correct faces touching troubled cells.
       if (any_troubled != 0) {
-        RkStageParams sp_lo = sess.stage_params;
-        sp_lo.fallback = 1;
-        sp_lo.recon = ZERO;
-        sp_lo.riemann = LLF;
-        sp_lo.use_transverse_lap = 0;
-        sp_lo.use_char_proj = 0;
-        sp_lo.ppm_diffusion = 0;
+        const RkStageParams sp_lo = make_fofc_low_order_params(sess.stage_params);
         const std::size_t *d_flux_offs =
             reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
         const std::size_t total_fc = sess.total_flux_cells;
