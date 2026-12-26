@@ -2056,6 +2056,32 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Maximum AMR level allowed for shock and gradient *h*-refinement
     flags (``CellFlaggingMethod`` = 1, 3, 9, 14, 15); values < 0 defer
     to ``MaximumRefinementLevel``. Default: -1
+``HPShockHRefineHotMaxLevel`` (external)
+    Maximum AMR level allowed for hot-shock *h*-refinement when
+    ``HPShockHRefineMaxLevel >= 0`` and
+    ``HPShockHRefineHotMaxLevel > HPShockHRefineMaxLevel``; values < 0
+    disable hot-shock gating. On levels in
+    ``[HPShockHRefineMaxLevel, HPShockHRefineHotMaxLevel)`` the
+    hot-shock detector runs automatically whenever any gradient/shock
+    method (``CellFlaggingMethod`` = 1, 3, 14, 15) is active.
+    Default: -1
+``HPCellShockFallback`` (external)
+    Demotes individual shocked stencil cells inside higher-order
+    (``PPM``, ``WENO3``, ``WENO5``, ``PPM5``) RK patches to primitive
+    ``PLM`` reconstruction for core, species/color, and transverse
+    fluxes (0 - off, 1 - on). Default: 0
+``HPShockHotMinTemp`` (external)
+    Minimum local post-shock temperature [K] required across
+    ``(i-1, i, i+1)`` for deep hot-shock refinement. Must be >= 0.
+    Default: 3.0e4
+``HPShockHotMinVelJump`` (external)
+    Minimum centered converging velocity jump [km/s] required for deep
+    hot-shock refinement (0 disables the velocity-jump floor). Must be
+    >= 0. Default: 0.0
+``HPShockHotRequireMetals`` (external)
+    Requires local total metal mass fraction ``Z_tot / rho`` across
+    ``(i-1, i, i+1)`` to exceed ``EnrichedMetalFraction`` for deep
+    hot-shock refinement (0 - off, 1 - on). Default: 0
 ``HPShockThreshold`` (external)
     Discontinuity sensor threshold above which a patch drops to
     ``PLM`` (``p = 1``) and permits shock *h*-refinement. Must satisfy
@@ -2064,6 +2090,12 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Discontinuity sensor threshold below which a patch is eligible for
     truncation-driven promotion to ``HPMaxOrder`` or demotion to
     ``HPMinOrder``. Default: 0.18
+``HPSmoothQuantile`` (external)
+    Quantile in ``(0.5, 1.0]`` of per-cell ``max_axis`` smoothness
+    values used for ``SmoothnessMetric`` when promoting patches (1.0
+    recovers the legacy patch maximum). ``MaxSmoothnessMetric`` always
+    stores the exact patch maximum for shock *h*-refinement capping.
+    Default: 1.0
 ``HPTruncationHighThreshold`` (external)
     Fifth-versus-second-order normalized truncation-error threshold
     above which smooth patches promote to ``HPMaxOrder``. Must satisfy

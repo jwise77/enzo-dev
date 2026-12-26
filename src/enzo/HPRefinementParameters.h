@@ -56,8 +56,14 @@ struct HPRefinementParams {
   int impedance_buffer_layers = 1;   /* HPImpedanceBufferLayers (PR 6C) */
   int suppress_h_min_level = 0;      /* HPSuppressHMinLevel (PR 6C) */
   int shock_h_refine_max_level = -1; /* HPShockHRefineMaxLevel (<0 = max level; PR 6C) */
+  int shock_h_refine_hot_max_level = -1; /* HPShockHRefineHotMaxLevel (<0 = disabled) */
+  int cell_shock_fallback = 0;           /* HPCellShockFallback (0/1): PLM on shocked faces */
+  int shock_hot_require_metals = 0;      /* HPShockHotRequireMetals (0/1): Z/rho > enriched */
   Real shock_threshold = Real(0.45);
   Real smooth_threshold = Real(0.18);
+  Real smooth_quantile = Real(1.0);        /* HPSmoothQuantile in (0.5, 1.0]; 1.0 = max */
+  Real shock_hot_min_temp = Real(3.0e4);   /* HPShockHotMinTemp [K] for deep hot shocks */
+  Real shock_hot_min_vel_jump = Real(0.0); /* HPShockHotMinVelJump [km/s], 0 = disabled */
   Real trunc_high_threshold = Real(1.0e-3);
   Real trunc_low_threshold = Real(1.0e-4);
   Real hydro_cost_fraction = Real(-1.0); /* <0: auto 1.0 pure hydro, 0.35 w/ chemistry */
@@ -194,6 +200,10 @@ inline constexpr int compute_effective_ghosts(int max_ghosts, int active_ghosts,
    while still returning O(1) at step shocks, contacts, and grid-scale spikes. */
 inline Real lohner_indicator_5pt(Real qm2, Real qm1, Real q0, Real qp1, Real qp2,
                                  Real q_floor) noexcept {
+  if (!enzo::is_finite_bits(qm2) || !enzo::is_finite_bits(qm1) || !enzo::is_finite_bits(q0) ||
+      !enzo::is_finite_bits(qp1) || !enzo::is_finite_bits(qp2)) {
+    return Real(1.0);
+  }
   constexpr Real kEpsL = Real(0.10);
   const Real d2_m = q0 - Real(2.0) * qm1 + qm2;
   const Real d2_0 = qp1 - Real(2.0) * q0 + qm1;
@@ -202,6 +212,9 @@ inline Real lohner_indicator_5pt(Real qm2, Real qm1, Real q0, Real qp1, Real qp2
   const Real den3 = enzo::abs(qp1 - q0) + enzo::abs(q0 - qm1) +
                     kEpsL * (enzo::abs(qp1) + Real(2.0) * enzo::abs(q0) + enzo::abs(qm1) + q_floor);
   Real l3 = (den3 > Real(0.0)) ? (enzo::abs(d2_0) / den3) : Real(0.0);
+  if (!enzo::is_finite_bits(l3)) {
+    return Real(1.0);
+  }
   if (l3 > Real(1.0)) {
     l3 = Real(1.0);
   }
@@ -212,6 +225,9 @@ inline Real lohner_indicator_5pt(Real qm2, Real qm1, Real q0, Real qp1, Real qp2
         enzo::abs(d2_m) + enzo::abs(d2_0) + enzo::abs(d2_p) +
         kEpsL * (enzo::abs(qm2) + Real(2.0) * enzo::abs(q0) + enzo::abs(qp2) + q_floor);
     Real l_ext = (den_ext > Real(0.0)) ? (num_ext / den_ext) : Real(0.0);
+    if (!enzo::is_finite_bits(l_ext)) {
+      return Real(1.0);
+    }
     if (l_ext > Real(1.0)) {
       l_ext = Real(1.0);
     }
@@ -226,6 +242,10 @@ inline Real lohner_indicator_5pt(Real qm2, Real qm1, Real q0, Real qp1, Real qp2
    cosmological compressions do not demote smooth patches from WENO5-Z to PLM. */
 inline Real patch_shock_indicator(Real pm2, Real pm1, Real pp1, Real pp2, Real vm1,
                                   Real vp1) noexcept {
+  if (!enzo::is_finite_bits(pm2) || !enzo::is_finite_bits(pm1) || !enzo::is_finite_bits(pp1) ||
+      !enzo::is_finite_bits(pp2) || !enzo::is_finite_bits(vm1) || !enzo::is_finite_bits(vp1)) {
+    return Real(1.0);
+  }
   if (!(vm1 > vp1)) {
     return Real(0.0);
   }
@@ -236,6 +256,9 @@ inline Real patch_shock_indicator(Real pm2, Real pm1, Real pp1, Real pp2, Real v
     return Real(0.0);
   }
   const Real f = (dp1 / dp2 - Real(0.75)) * Real(10.0);
+  if (!enzo::is_finite_bits(f)) {
+    return Real(1.0);
+  }
   return (f <= Real(0.0)) ? Real(0.0) : ((f >= Real(1.0)) ? Real(1.0) : f);
 }
 

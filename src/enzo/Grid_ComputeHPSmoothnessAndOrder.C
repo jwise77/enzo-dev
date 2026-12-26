@@ -46,21 +46,10 @@ extern "C" {
 #include "HPRefinementParameters.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "rk/HPSmoothnessDevice.h"
 #include "rk/RkReconstructHP.h"
 
 namespace {
-
-/* Compute the left-biased 2nd-order PLM face state at i+1/2 using the
-   harmonic van Leer slope limiter (returns q0 at local extrema). */
-inline Real plm_left_vanleer(Real qm1, Real q0, Real qp1) noexcept {
-  const Real dl = q0 - qm1;
-  const Real dr = qp1 - q0;
-  if (dl * dr <= Real(0.0)) {
-    return q0;
-  }
-  const Real slope = Real(2.0) * dl * dr / (dl + dr);
-  return q0 + Real(0.5) * slope;
-}
 
 /* Test whether grids a and b touch or overlap within 0.5 * min(dx_a, dx_b),
    accounting for periodic wrapping across DomainLeftEdge..DomainRightEdge
@@ -136,21 +125,23 @@ Real grid::ComputeHPGridWorkFactor() const noexcept {
  *   2014) vs. 2nd-order van Leer PLM left states for TruncationErrorMetric.
  *
  * Algorithm Steps:
- *   Step 1: Verify local residency, stage baryons on host, and bind field views.
- *   Step 2: Define effective total pressure and 5th-vs-2nd truncation lambdas.
- *   Step 3: Sweep interior cells along each axis to accumulate S_patch & E_trunc.
- *   Step 4: Classify hysteretic LocalReconstructionOrder and required ghost widths.
+ *   Step 1: Verify local residency, resolve indices, and select device or host path.
+ *   Step 2: Build SmoothnessSensorDesc for shared CPU/GPU evaluation.
+ *   Step 3: Reduce per-cell max_axis smoothness, 256-bin histogram + bin_max, and E_trunc.
+ *   Step 4: Extract S_q quantile, store MaxSmoothnessMetric & SmoothnessMetric, and classify.
  *
  * Residency & Invariants:
- *   Skips non-local or baryonless patches; calls RequireOnHost read-only for
- *   kBaryons when GPU execution is active and honors DualEnergyFormalism/MHD.
+ *   Skips non-local or baryonless patches; dispatches directly on device when kBaryons is
+ *   already device-resident to avoid unnecessary D2H transfers.
  */
 int grid::ComputeHPSmoothnessAndOrder() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields <= 0) {
     return SUCCESS;
   }
-  // Step 1: Stage baryon fields to host if GPU-resident and resolve indices.
-  if (enzo::target::gpu_active()) {
+  // Step 1: Prefer device-resident evaluation when kBaryons is already valid on GPU.
+  const bool run_on_device = enzo::target::gpu_active() &&
+                             DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons);
+  if (enzo::target::gpu_active() && !run_on_device) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
 
@@ -163,172 +154,111 @@ int grid::ComputeHPSmoothnessAndOrder() {
   const int HIINum =
       (MultiSpecies > 0) ? FindField(HIIDensity, FieldType, NumberOfBaryonFields) : -1;
   const bool is_mhd = enzo::hydro::is_mhd(HydroMethod) && B1Num >= 0 && B2Num >= 0 && B3Num >= 0;
-  const int v_idx[3] = {Vel1Num, Vel2Num, Vel3Num};
-  const int d0 = GridDimension[0];
-  const int d1 = GridDimension[1];
-  const std::size_t s_axis[3] = {std::size_t(1), static_cast<std::size_t>(d0),
-                                 static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1)};
-  const Real *rho_arr = BaryonField[DensNum];
-  const Real *te_arr = BaryonField[TENum];
-  const Real *ge_arr = (DualEnergyFormalism && GENum >= 0) ? BaryonField[GENum] : nullptr;
-  const Real *vx_arr = BaryonField[Vel1Num];
-  const Real *vy_arr = (MaxVelocityIndex >= 2 && Vel2Num >= 0) ? BaryonField[Vel2Num] : nullptr;
-  const Real *vz_arr = (MaxVelocityIndex >= 3 && Vel3Num >= 0) ? BaryonField[Vel3Num] : nullptr;
-  const Real *b1_arr = is_mhd ? BaryonField[B1Num] : nullptr;
-  const Real *b2_arr = is_mhd ? BaryonField[B2Num] : nullptr;
-  const Real *b3_arr = is_mhd ? BaryonField[B3Num] : nullptr;
-  const Real *hii_arr = (HIINum >= 0) ? BaryonField[HIINum] : nullptr;
 
-  const Real gm1 = (Gamma > Real(1.0)) ? (Gamma - Real(1.0)) : Real(0.0);
-  const Real rho_floor = enzo::max(DensityFloor, Real(1.0e-20));
-  const Real p_floor = Real(1.0e-20);
-  const int high_recon = HPParams.high_scheme;
+  // Step 2: Populate shared POD descriptor using device slab pointers or host BaryonField.
+  enzo::hp::SmoothnessSensorDesc desc{};
+  desc.rank = GridRank;
+  for (int d = 0; d < 3; ++d) {
+    desc.dims[d] = GridDimension[d];
+    desc.start[d] = GridStartIndex[d];
+    desc.end[d] = GridEndIndex[d];
+  }
+  desc.is_mhd = is_mhd ? 1 : 0;
+  desc.high_recon = HPParams.high_scheme;
+  desc.gm1 = (Gamma > Real(1.0)) ? (Gamma - Real(1.0)) : Real(0.0);
+  desc.rho_floor = enzo::max(DensityFloor, Real(1.0e-20));
+  desc.p_floor = Real(1.0e-20);
+  desc.t_floor = enzo::max(TemperatureFloor, Real(1.0e-20));
+  desc.shock_threshold = HPParams.shock_threshold;
 
-  // Step 2: Define P_eff = P_gas + B^2/2 (respecting DualEnergyFormalism and Gamma > 1)
-  // and 5th-vs-2nd-order scalar truncation-error normalized by max(|q0|, q_ref).
-  auto peff_at = [&](std::size_t c) noexcept -> Real {
-    const Real rho = enzo::max(rho_arr[c], rho_floor);
-    const Real vx = vx_arr[c];
-    const Real vy = (vy_arr != nullptr) ? vy_arr[c] : Real(0.0);
-    const Real vz = (vz_arr != nullptr) ? vz_arr[c] : Real(0.0);
-    Real me = Real(0.0);
-    if (is_mhd) {
-      const Real bx = b1_arr[c];
-      const Real by = b2_arr[c];
-      const Real bz = b3_arr[c];
-      me = Real(0.5) * (bx * bx + by * by + bz * bz);
-    }
-    Real p_gas = Real(0.0);
-    if (ge_arr != nullptr && gm1 > Real(0.0)) {
-      p_gas = gm1 * rho * enzo::max(ge_arr[c], Real(0.0));
-    } else if (gm1 > Real(0.0)) {
-      const Real ke = Real(0.5) * (vx * vx + vy * vy + vz * vz);
-      p_gas = gm1 * enzo::max(rho * (te_arr[c] - ke) - me, Real(0.0));
-    } else {
-      p_gas = rho * enzo::max(TemperatureFloor, Real(1.0e-20));
-    }
-    return enzo::max(p_gas + me, p_floor);
-  };
-
-  // Compare high-order (WENO5-Z/PPM5) vs. 2nd-order PLM left state on a clamped 5-pt stencil.
-  auto check_trunc = [&](const Real *arr, int i, int j, int k, int axis,
-                         Real q_ref) noexcept -> Real {
-    if (arr == nullptr) {
-      return Real(0.0);
-    }
-    const int coord[3] = {i, j, k};
-    const int pos = coord[axis];
-    const int hi = GridDimension[axis] - 1;
-    auto cl = [&](int off) noexcept -> std::size_t {
-      int p = pos + off;
-      if (p < 0)
-        p = 0;
-      if (p > hi)
-        p = hi;
-      int cc[3] = {i, j, k};
-      cc[axis] = p;
-      return static_cast<std::size_t>(cc[0]) + static_cast<std::size_t>(cc[1]) * s_axis[1] +
-             static_cast<std::size_t>(cc[2]) * s_axis[2];
+  if (run_on_device) {
+    const Real *d_slab = this->GetDeviceBaryonSlab();
+    const std::size_t fstride = static_cast<std::size_t>(this->GetBaryonFieldStride());
+    auto d_ptr = [&](int idx) noexcept -> const Real * {
+      return (idx >= 0) ? (d_slab + static_cast<std::size_t>(idx) * fstride) : nullptr;
     };
-    const Real qm2 = arr[cl(-2)];
-    const Real qm1 = arr[cl(-1)];
-    const Real q0 = arr[cl(0)];
-    const Real qp1 = arr[cl(1)];
-    const Real qp2 = arr[cl(2)];
-    Real q5_l = q0, q5_r = q0;
-    enzo::rk::hp::reconstruct_scalar_hp(high_recon, qm2, qm1, q0, qp1, qp2, Real(0.0), q5_l, q5_r);
-    const Real q2_l = plm_left_vanleer(qm1, q0, qp1);
-    const Real denom = enzo::max(enzo::abs(q0), q_ref);
-    if (!(denom > Real(0.0))) {
-      return Real(0.0);
-    }
-    return enzo::abs(q5_l - q2_l) / denom;
-  };
+    desc.rho = d_ptr(DensNum);
+    desc.te = d_ptr(TENum);
+    desc.ge = (DualEnergyFormalism && GENum >= 0) ? d_ptr(GENum) : nullptr;
+    desc.vel[0] = d_ptr(Vel1Num);
+    desc.vel[1] = (MaxVelocityIndex >= 2) ? d_ptr(Vel2Num) : nullptr;
+    desc.vel[2] = (MaxVelocityIndex >= 3) ? d_ptr(Vel3Num) : nullptr;
+    desc.b[0] = is_mhd ? d_ptr(B1Num) : nullptr;
+    desc.b[1] = is_mhd ? d_ptr(B2Num) : nullptr;
+    desc.b[2] = is_mhd ? d_ptr(B3Num) : nullptr;
+    desc.hii = d_ptr(HIINum);
+  } else {
+    desc.rho = BaryonField[DensNum];
+    desc.te = BaryonField[TENum];
+    desc.ge = (DualEnergyFormalism && GENum >= 0) ? BaryonField[GENum] : nullptr;
+    desc.vel[0] = BaryonField[Vel1Num];
+    desc.vel[1] = (MaxVelocityIndex >= 2 && Vel2Num >= 0) ? BaryonField[Vel2Num] : nullptr;
+    desc.vel[2] = (MaxVelocityIndex >= 3 && Vel3Num >= 0) ? BaryonField[Vel3Num] : nullptr;
+    desc.b[0] = is_mhd ? BaryonField[B1Num] : nullptr;
+    desc.b[1] = is_mhd ? BaryonField[B2Num] : nullptr;
+    desc.b[2] = is_mhd ? BaryonField[B3Num] : nullptr;
+    desc.hii = (HIINum >= 0) ? BaryonField[HIINum] : nullptr;
+  }
 
+  // Step 3: Accumulate 256-bin histogram + exact per-bin max and unshocked truncation error.
   Real s_max = Real(0.0);
   Real e_max = Real(0.0);
+  std::uint64_t hist[enzo::hp::kSmoothHistBins] = {};
+  Real bin_max[enzo::hp::kSmoothHistBins] = {};
+  const std::int64_t n_active = static_cast<std::int64_t>(GridEndIndex[0] - GridStartIndex[0] + 1) *
+                                static_cast<std::int64_t>(GridEndIndex[1] - GridStartIndex[1] + 1) *
+                                static_cast<std::int64_t>(GridEndIndex[2] - GridStartIndex[2] + 1);
 
-  // Step 3: Sweep active interior cells and all coordinate axes with clamped stencils.
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i) {
-        const std::size_t c = static_cast<std::size_t>(i) +
-                              static_cast<std::size_t>(j) * s_axis[1] +
-                              static_cast<std::size_t>(k) * s_axis[2];
-        const int coord[3] = {i, j, k};
-        for (int axis = 0; axis < GridRank; ++axis) {
-          const int pos = coord[axis];
-          const int hi = GridDimension[axis] - 1;
-          auto idx_off = [&](int off) noexcept -> std::size_t {
-            int p = pos + off;
-            if (p < 0)
-              p = 0;
-            if (p > hi)
-              p = hi;
-            int cc[3] = {i, j, k};
-            cc[axis] = p;
-            return static_cast<std::size_t>(cc[0]) + static_cast<std::size_t>(cc[1]) * s_axis[1] +
-                   static_cast<std::size_t>(cc[2]) * s_axis[2];
-          };
-          const std::size_t cm2 = idx_off(-2);
-          const std::size_t cm1 = idx_off(-1);
-          const std::size_t cp1 = idx_off(1);
-          const std::size_t cp2 = idx_off(2);
-
-          // Combine Lohner density/pressure sensors, CW84 shock flag, and HII jump.
-          const Real l_rho = enzo::hp::lohner_indicator_5pt(rho_arr[cm2], rho_arr[cm1], rho_arr[c],
-                                                            rho_arr[cp1], rho_arr[cp2], rho_floor);
-          const Real pm2 = peff_at(cm2);
-          const Real pm1 = peff_at(cm1);
-          const Real p0 = peff_at(c);
-          const Real pp1 = peff_at(cp1);
-          const Real pp2 = peff_at(cp2);
-          const Real l_p = enzo::hp::lohner_indicator_5pt(pm2, pm1, p0, pp1, pp2, p_floor);
-
-          const Real *va = (v_idx[axis] >= 0) ? BaryonField[v_idx[axis]] : nullptr;
-          Real cw_shock = Real(0.0);
-          if (va != nullptr) {
-            cw_shock = enzo::hp::patch_shock_indicator(pm2, pm1, pp1, pp2, va[cm1], va[cp1]);
+  bool used_device = false;
+  if (run_on_device) {
+    used_device = enzo::hp::compute_patch_smoothness_device(desc, s_max, e_max, hist, bin_max);
+    if (!used_device) {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      desc.rho = BaryonField[DensNum];
+      desc.te = BaryonField[TENum];
+      desc.ge = (DualEnergyFormalism && GENum >= 0) ? BaryonField[GENum] : nullptr;
+      desc.vel[0] = BaryonField[Vel1Num];
+      desc.vel[1] = (MaxVelocityIndex >= 2 && Vel2Num >= 0) ? BaryonField[Vel2Num] : nullptr;
+      desc.vel[2] = (MaxVelocityIndex >= 3 && Vel3Num >= 0) ? BaryonField[Vel3Num] : nullptr;
+      desc.b[0] = is_mhd ? BaryonField[B1Num] : nullptr;
+      desc.b[1] = is_mhd ? BaryonField[B2Num] : nullptr;
+      desc.b[2] = is_mhd ? BaryonField[B3Num] : nullptr;
+      desc.hii = (HIINum >= 0) ? BaryonField[HIINum] : nullptr;
+    }
+  }
+  // Fall back to host cell-by-cell sensor reduction when GPU path is inactive or unavailable.
+  if (!used_device) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i) {
+          Real s_cell = Real(0.0);
+          Real e_cell = Real(0.0);
+          enzo::hp::eval_smooth_cell(desc, i, j, k, s_cell, e_cell);
+          Real s_val = Real(0.0);
+          const int b = enzo::hp::smooth_bin_and_clamp(s_cell, s_val);
+          hist[b] += 1u;
+          if (s_val > bin_max[b]) {
+            bin_max[b] = s_val;
           }
-          Real ion_jump = Real(0.0);
-          if (hii_arr != nullptr) {
-            const Real x_l = hii_arr[cm1] / enzo::max(rho_arr[cm1], rho_floor);
-            const Real x_r = hii_arr[cp1] / enzo::max(rho_arr[cp1], rho_floor);
-            if (enzo::abs(x_r - x_l) > Real(0.3)) {
-              ion_jump = Real(1.0);
-            }
+          if (s_val > s_max) {
+            s_max = s_val;
           }
-          const Real s_cell = enzo::max(enzo::max(l_rho, l_p), enzo::max(cw_shock, ion_jump));
-          if (s_cell > s_max) {
-            s_max = s_cell;
-          }
-
-          /* Truncation error only matters if patch is not already shock-flagged. */
-          if (s_max < HPParams.shock_threshold) {
-            Real e_cell = check_trunc(rho_arr, i, j, k, axis, rho_floor);
-            e_cell = enzo::max(e_cell, check_trunc(vx_arr, i, j, k, axis, Real(1.0e-3)));
-            e_cell = enzo::max(e_cell, check_trunc(vy_arr, i, j, k, axis, Real(1.0e-3)));
-            e_cell = enzo::max(e_cell, check_trunc(vz_arr, i, j, k, axis, Real(1.0e-3)));
-            e_cell = enzo::max(e_cell, check_trunc(te_arr, i, j, k, axis, Real(1.0e-3)));
-            if (is_mhd) {
-              e_cell = enzo::max(e_cell, check_trunc(b1_arr, i, j, k, axis, Real(1.0e-6)));
-              e_cell = enzo::max(e_cell, check_trunc(b2_arr, i, j, k, axis, Real(1.0e-6)));
-              e_cell = enzo::max(e_cell, check_trunc(b3_arr, i, j, k, axis, Real(1.0e-6)));
-            }
-            if (e_cell > e_max) {
-              e_max = e_cell;
-            }
+          if (e_cell > e_max) {
+            e_max = e_cell;
           }
         }
       }
     }
   }
 
-  // Step 4: Update hysteretic order and active/effective ghost widths.
-  SmoothnessMetric = s_max;
+  // Step 4: Persist true max and quantile smoothness, then classify order and ghost widths.
+  const Real s_q =
+      enzo::hp::extract_smooth_quantile(hist, bin_max, n_active, s_max, HPParams.smooth_quantile);
+  MaxSmoothnessMetric = s_max;
+  SmoothnessMetric = s_q;
   TruncationErrorMetric = e_max;
   const int new_order =
-      enzo::hp::classify_hp_order(s_max, e_max, LocalReconstructionOrder, HPParams);
+      enzo::hp::classify_hp_order(SmoothnessMetric, e_max, LocalReconstructionOrder, HPParams);
   LocalReconstructionOrder = new_order;
   ActiveGhostZones = enzo::hp::required_active_ghosts(new_order, HPParams);
   EffectiveGhostZones = ActiveGhostZones;
@@ -388,25 +318,29 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  /* Broadcast (LocalReconstructionOrder, SmoothnessMetric > shock_threshold) across ranks. */
+  /* Broadcast order and bit-packed shock predicates (bit0=max, bit1=quantile) via MPI_BOR. */
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     std::vector<int> ord_buf(total_grids, -1);
-    std::vector<int> shk_buf(total_grids, 0);
+    std::vector<unsigned int> shk_buf(total_grids, 0u);
     std::size_t k = 0;
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       for (grid *g : levels[static_cast<std::size_t>(lv)]) {
         if (g->ReturnProcessorNumber() == MyProcessorNumber) {
           ord_buf[k] = g->GetLocalReconstructionOrder();
-          shk_buf[k] = (g->GetSmoothnessMetric() > HPParams.shock_threshold) ? 1 : 0;
+          const unsigned int bit_max =
+              (g->GetMaxSmoothnessMetric() > HPParams.shock_threshold) ? 1u : 0u;
+          const unsigned int bit_q =
+              (g->GetSmoothnessMetric() > HPParams.shock_threshold) ? 2u : 0u;
+          shk_buf[k] = bit_max | bit_q;
         }
         ++k;
       }
     }
     MPI_Allreduce(MPI_IN_PLACE, ord_buf.data(), static_cast<int>(total_grids), MPI_INT, MPI_MAX,
                   MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, shk_buf.data(), static_cast<int>(total_grids), MPI_INT, MPI_MAX,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, shk_buf.data(), static_cast<int>(total_grids), MPI_UNSIGNED,
+                  MPI_BOR, MPI_COMM_WORLD);
     k = 0;
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       for (grid *g : levels[static_cast<std::size_t>(lv)]) {
@@ -417,8 +351,10 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
           g->SetEffectiveGhostZones(g->GetActiveGhostZones());
         }
         if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-          g->SetSmoothnessMetric((shk_buf[k] != 0) ? (HPParams.shock_threshold + Real(0.1))
-                                                   : Real(0.0));
+          g->SetMaxSmoothnessMetric(
+              ((shk_buf[k] & 1u) != 0u) ? (HPParams.shock_threshold + Real(0.1)) : Real(0.0));
+          g->SetSmoothnessMetric(((shk_buf[k] & 2u) != 0u) ? (HPParams.shock_threshold + Real(0.1))
+                                                           : Real(0.0));
         }
         ++k;
       }

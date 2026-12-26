@@ -165,6 +165,8 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
   sp.use_shock_flat =
       (fallback == 0 && (HPParams.use_ppm_flattening != 0 || sp.ppm_flattening != 0)) ? 1 : 0;
+  sp.cell_shock_fallback = (fallback == 0) ? HPParams.cell_shock_fallback : 0;
+  sp.cell_shock_threshold = HPParams.shock_threshold;
 
   // Copy runtime geometry, source-term enables, and shearing-box flags from global state.
   sp.coordinate = static_cast<int>(Coordinate);
@@ -548,9 +550,10 @@ ENZO_NOINLINE inline void eval_interface_species_flux_outofline(const RkGridDesc
                                                                 int base_j, int base_k, int axis,
                                                                 int f_idx, const RkStageParams &sp,
                                                                 Real flux_dens, Real *flux_dst,
-                                                                std::size_t flux_stride) noexcept {
+                                                                std::size_t flux_stride,
+                                                                bool force_plm = false) noexcept {
   eval_interface_species_flux(gd, base_i, base_j, base_k, axis, f_idx, sp, flux_dens, flux_dst,
-                              flux_stride);
+                              flux_stride, force_plm);
 }
 
 // Compile-time specialized host/device RK face-flux evaluator for ideal-gas Hydro/MHD paths
@@ -579,8 +582,9 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
            static_cast<std::size_t>(gd.flux_dims[1]) * static_cast<std::size_t>(fcoord[2]));
 
   Real core_flux[kMaxRkCoreEq] = {};
+  bool force_plm = false;
   const int err = eval_interface_core_flux_fast<IsMHD, ReconMode, RiemannMode, CharProj>(
-      gd, base[0], base[1], base[2], axis, f_idx, sp, core_flux);
+      gd, base[0], base[1], base[2], axis, f_idx, sp, core_flux, &force_plm);
   if (err != 0 && d_grid_fail_slot != nullptr) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -588,6 +592,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
     *d_grid_fail_slot = 1;
   }
 
+  // Store core fluxes, optional dual energy, passive species, and CW84 Lapidus diffusion.
   const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
   Real *dst = d_flux + gd.flux_offset + iflux;
   constexpr int kBaseEq = IsMHD ? 9 : 5;
@@ -599,7 +604,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
   }
   if (eq.nspecies > 0 || eq.ncolor > 0) {
     eval_interface_species_flux_outofline(gd, base[0], base[1], base[2], axis, f_idx, sp,
-                                          core_flux[eq.iD], dst, fstride);
+                                          core_flux[eq.iD], dst, fstride, force_plm);
   }
   if (sp.ppm_diffusion != 0) {
     apply_cw84_lapidus_flux_strided(gd, sp, axis, base[0], base[1], base[2], f_idx, dst, fstride);
@@ -632,12 +637,14 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
 
   // Dispatch transverse-Laplacian path only for 2D/3D WENO5/PPM5 outside fallback mode.
   Real core_flux[kMaxRkCoreEq] = {};
+  bool force_plm = false;
   const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
                          (sp.recon == WENO5 || sp.recon == PPM5);
-  const int err = use_trans ? eval_interface_core_flux_transverse(gd, base[0], base[1], base[2],
-                                                                  axis, f_idx, sp, core_flux)
-                            : eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx,
-                                                       sp, core_flux);
+  const int err = use_trans
+                      ? eval_interface_core_flux_transverse(gd, base[0], base[1], base[2], axis,
+                                                            f_idx, sp, core_flux, &force_plm)
+                      : eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp,
+                                                 core_flux, &force_plm);
   if (err != 0 && d_grid_fail_slot != nullptr) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -645,6 +652,7 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
     *d_grid_fail_slot = 1;
   }
 
+  // Store core fluxes, optional dual energy, passive species, and CW84 Lapidus diffusion.
   const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
   Real *dst = d_flux + gd.flux_offset + iflux;
   for (int f = 0; f < eq.neq; ++f) {
@@ -652,7 +660,7 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
   }
   if (eq.nspecies > 0 || eq.ncolor > 0) {
     eval_interface_species_flux_outofline(gd, base[0], base[1], base[2], axis, f_idx, sp,
-                                          core_flux[eq.iD], dst, fstride);
+                                          core_flux[eq.iD], dst, fstride, force_plm);
   }
   if (sp.ppm_diffusion != 0) {
     apply_cw84_lapidus_flux_strided(gd, sp, axis, base[0], base[1], base[2], f_idx, dst, fstride);
@@ -946,12 +954,14 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   Real flx_hi[kMaxCorePlusSpecies] = {};
   Real flx_lo[kMaxCorePlusSpecies] = {};
   // Step 1: Evaluate F_HO (with optional transverse stencil) and first-order F_LLF.
+  bool force_plm_hi = false;
   const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
                          (sp.recon == WENO5 || sp.recon == PPM5);
   if (use_trans) {
-    eval_interface_core_flux_transverse(gd, base[0], base[1], base[2], axis, f_idx, sp, flx_hi);
+    eval_interface_core_flux_transverse(gd, base[0], base[1], base[2], axis, f_idx, sp, flx_hi,
+                                        &force_plm_hi);
   } else {
-    eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, flx_hi);
+    eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, flx_hi, &force_plm_hi);
   }
   eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo, flx_lo);
 
@@ -964,7 +974,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
 
   if (eq.nspecies > 0) {
     eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_cs, flx_hi[eq.iD],
-                                flx_hi, 1);
+                                flx_hi, 1, force_plm_hi);
     eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo_cs, flx_lo[eq.iD],
                                 flx_lo, 1);
   }
@@ -1120,7 +1130,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     const int f = n_core_sp + c_i;
     const int bf = gd.bf_map[f];
     Real f_hi = eval_single_color_interface_flux(gd, base[0], base[1], base[2], axis, f_idx, sp,
-                                                 fd_hi_pre, bf);
+                                                 fd_hi_pre, bf, force_plm_hi);
     if (lap_diffc > Real(0.0) && bf >= 0) {
       f_hi += lap_diffc * (load_bf(gd.baryon_slab, gd.baryon_stride, bf, lap_ig_l) -
                            load_bf(gd.baryon_slab, gd.baryon_stride, bf, lap_ig_r));
@@ -1339,12 +1349,54 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
                          const Real *const pp1[kMaxRkCoreEq], const Real *const pp2[kMaxRkCoreEq],
                          const Real *flat_row, const Real *steep_row,
                          Real *const ql_out[kMaxRkCoreEq], Real *const qr_out[kMaxRkCoreEq],
-                         const RkStageParams &sp) noexcept {
+                         const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr) noexcept {
   const Real small_rho = sp.small_rho;
   const bool uses_p = prim_uses_pressure(sp);
   const Real p_floor =
       uses_p ? effective_p_floor(sp) : (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30));
   const Real theta = sp.theta_limiter;
+
+  // Apply cell-local primitive PLM fallback on shocked cells for Recon > PLM.
+  auto apply_cell_shock_fallback = [&]() noexcept {
+    if constexpr (Recon == PPM || Recon == WENO3 || Recon == WENO5 || Recon == PPM5) {
+      if (sp.cell_shock_fallback == 0) {
+        if (shock_cell_out != nullptr) {
+          std::memset(shock_cell_out, 0, static_cast<std::size_t>(n_cells));
+        }
+        return;
+      }
+      const Real *rm2 = pm2[0], *rm1 = pm1[0], *r0 = p0[0], *rp1 = pp1[0], *rp2 = pp2[0];
+      const Real *p_m2 = pm2[1], *p_m1 = pm1[1], *p_0 = p0[1], *p_p1 = pp1[1], *p_p2 = pp2[1];
+      const Real *vxm1 = pm1[2], *vxp1 = pp1[2];
+      const Real thresh = sp.cell_shock_threshold;
+      for (int i = 0; i < n_cells; ++i) {
+        const bool shk = hp::cell_shock_plm_triggered(rm2[i], rm1[i], r0[i], rp1[i], rp2[i],
+                                                      p_m2[i], p_m1[i], p_0[i], p_p1[i], p_p2[i],
+                                                      vxm1[i], vxp1[i], small_rho, p_floor, thresh);
+        if (shock_cell_out != nullptr) {
+          shock_cell_out[i] = shk ? std::uint8_t(1) : std::uint8_t(0);
+        }
+        if (shk) {
+          for (int f = 0; f < nc; ++f) {
+            Real ql = Real(0.0), qr = Real(0.0);
+            hp::plm_cell(pm1[f][i], p0[f][i], pp1[f][i], theta, ql, qr);
+            ql_out[f][i] = ql;
+            qr_out[f][i] = qr;
+          }
+          ql_out[0][i] = enzo::max(ql_out[0][i], small_rho);
+          qr_out[0][i] = enzo::max(qr_out[0][i], small_rho);
+          ql_out[1][i] = enzo::max(ql_out[1][i], p_floor);
+          qr_out[1][i] = enzo::max(qr_out[1][i], p_floor);
+          if (sp.eq.cr_model && nc > 9) {
+            ql_out[9][i] = enzo::max(ql_out[9][i], sp.cr_dens_floor);
+            qr_out[9][i] = enzo::max(qr_out[9][i], sp.cr_dens_floor);
+          }
+        }
+      }
+    } else if (shock_cell_out != nullptr) {
+      std::memset(shock_cell_out, 0, static_cast<std::size_t>(n_cells));
+    }
+  };
 
   // Step 1: First-order ZERO piecewise-constant states (no slope limiting or floors needed).
   if constexpr (Recon == ZERO) {
@@ -1452,6 +1504,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       ql1[i] = enzo::max(ql1[i], p_floor);
       qr1[i] = enzo::max(qr1[i], p_floor);
     }
+    apply_cell_shock_fallback();
     return;
   }
 
@@ -1751,6 +1804,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     } else {
       dispatch_fs(std::false_type{});
     }
+    apply_cell_shock_fallback();
     return;
   }
 
@@ -1859,6 +1913,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       qr_out[9][i] = enzo::max(cr_m, sp.cr_dens_floor);
     }
   }
+  apply_cell_shock_fallback();
 }
 
 // Dispatches runtime `(recon, do_char, is_mhd)` to the matching compile-time
@@ -1869,24 +1924,24 @@ void dispatch_reconstruct_row_cpu(
     const Real *const pm1[kMaxRkCoreEq], const Real *const p0[kMaxRkCoreEq],
     const Real *const pp1[kMaxRkCoreEq], const Real *const pp2[kMaxRkCoreEq], const Real *flat_row,
     const Real *steep_row, Real *const ql_out[kMaxRkCoreEq], Real *const qr_out[kMaxRkCoreEq],
-    const RkStageParams &sp) noexcept {
+    const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr) noexcept {
   auto run_for_recon = [&](auto recon_tag) noexcept {
     constexpr int R = decltype(recon_tag)::value;
     if (!is_mhd) {
       if (do_char) {
         reconstruct_row_cpu<R, true, false>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                            steep_row, ql_out, qr_out, sp);
+                                            steep_row, ql_out, qr_out, sp, shock_cell_out);
       } else {
         reconstruct_row_cpu<R, false, false>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                             steep_row, ql_out, qr_out, sp);
+                                             steep_row, ql_out, qr_out, sp, shock_cell_out);
       }
     } else {
       if (do_char) {
         reconstruct_row_cpu<R, true, true>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row, steep_row,
-                                           ql_out, qr_out, sp);
+                                           ql_out, qr_out, sp, shock_cell_out);
       } else {
         reconstruct_row_cpu<R, false, true>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                            steep_row, ql_out, qr_out, sp);
+                                            steep_row, ql_out, qr_out, sp, shock_cell_out);
       }
     }
   };
@@ -2152,7 +2207,8 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
 /* Evaluates species/color fluxes for a full row along x (for axis = 0, 1, or 2). */
 void eval_species_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, int axis, int n_faces,
                           int row_j, int row_k, int face_idx_yz, const Real *flx_dens,
-                          Real *const flx_out[MAX_NUMBER_OF_BARYON_FIELDS]) noexcept {
+                          Real *const flx_out[MAX_NUMBER_OF_BARYON_FIELDS],
+                          const std::uint8_t *force_plm_row = nullptr) noexcept {
   const auto &eq = sp.eq;
   if (eq.nspecies <= 0 && eq.ncolor <= 0) {
     return;
@@ -2163,8 +2219,9 @@ void eval_species_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, int axi
     const int base_j = (axis == 1) ? 0 : row_j;
     const int base_k = (axis == 2) ? 0 : row_k;
     const int f_idx = (axis == 0) ? m : face_idx_yz;
+    const bool fplm = (force_plm_row != nullptr) && (force_plm_row[m] != 0);
     eval_interface_species_flux(gd, base_i, base_j, base_k, axis, f_idx, sp, flx_dens[m], tmp_row,
-                                1);
+                                1, fplm);
     for (int f = eq.neq; f < eq.ntotal; ++f) {
       flx_out[f][m] = tmp_row[f];
     }
@@ -2496,6 +2553,16 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
         tsc.alloc<Real>(static_cast<std::size_t>(ntot) * static_cast<std::size_t>(row_cap));
     Real *flat_buf = do_flat ? tsc.alloc<Real>(static_cast<std::size_t>(row_cap) * 4) : nullptr;
     Real *steep_buf = do_steep ? tsc.alloc<Real>(static_cast<std::size_t>(row_cap)) : nullptr;
+    const bool need_shock_sp =
+        (sp.cell_shock_fallback != 0) &&
+        (recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5) &&
+        (eq.nspecies > 0 || eq.ncolor > 0);
+    std::uint8_t *shock_a_buf =
+        need_shock_sp ? tsc.alloc<std::uint8_t>(static_cast<std::size_t>(row_cap)) : nullptr;
+    std::uint8_t *shock_b_buf =
+        need_shock_sp ? tsc.alloc<std::uint8_t>(static_cast<std::size_t>(row_cap)) : nullptr;
+    std::uint8_t *shock_face_buf =
+        need_shock_sp ? tsc.alloc<std::uint8_t>(static_cast<std::size_t>(row_cap)) : nullptr;
 
     Real *ql_a[kMaxRkCoreEq] = {}, *ql_b[kMaxRkCoreEq] = {}, *qr_p[kMaxRkCoreEq] = {};
     for (int f = 0; f < nc; ++f) {
@@ -2606,7 +2673,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
         }
 
         dispatch_reconstruct_row_cpu(recon, do_char, eq.is_mhd != 0, n_rec, nc, pm2, pm1, p0, pp1,
-                                     pp2, fl_x, steep_buf, ql_a, qr_p, sp);
+                                     pp2, fl_x, steep_buf, ql_a, qr_p, sp, shock_a_buf);
 
         /* Face f_idx in [0, act_x] has left state ql_a[f][f_idx] and right state qr_p[f][f_idx+1].
          */
@@ -2623,7 +2690,14 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           continue;
         }
         if (eq.nspecies > 0 || eq.ncolor > 0) {
-          eval_species_row_cpu(gd, sp, 0, n_faces, j, k, 0, flx_a[eq.iD], flx_a);
+          if (shock_face_buf != nullptr) {
+            for (int m = 0; m < n_faces; ++m) {
+              shock_face_buf[m] = (shock_a_buf[m] != 0 || shock_a_buf[m + 1] != 0)
+                                      ? std::uint8_t(1)
+                                      : std::uint8_t(0);
+            }
+          }
+          eval_species_row_cpu(gd, sp, 0, n_faces, j, k, 0, flx_a[eq.iD], flx_a, shock_face_buf);
         }
         if (sp.ppm_diffusion != 0) {
           apply_cw84_lapidus_row_cpu(gd, sp, 0, n_faces, j, k, 0, flx_a);
@@ -2753,6 +2827,8 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
         Real **ql_curr = ql_b;
         Real **flx_prev = flx_a;
         Real **flx_curr = flx_b;
+        std::uint8_t *shk_prev = shock_a_buf;
+        std::uint8_t *shk_curr = shock_b_buf;
 
         if (do_flat) {
           const int p_init = pos_lo - 1;
@@ -2834,7 +2910,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           }
 
           dispatch_reconstruct_row_cpu(recon, do_char, eq.is_mhd != 0, act_x, nc, pm2, pm1, p0, pp1,
-                                       pp2, fl_row, steep_buf, ql_curr, qr_p, sp);
+                                       pp2, fl_row, steep_buf, ql_curr, qr_p, sp, shk_curr);
 
           // Solve Riemann, species, and Lapidus fluxes at face between ql_prev and qr_p.
           const int local_f = pos - pos_lo;
@@ -2853,8 +2929,15 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
               return;
             }
             if (eq.nspecies > 0 || eq.ncolor > 0) {
+              if (shock_face_buf != nullptr) {
+                for (int ai = 0; ai < act_x; ++ai) {
+                  shock_face_buf[ai] =
+                      (shk_prev[ai] != 0 || shk_curr[ai] != 0) ? std::uint8_t(1) : std::uint8_t(0);
+                }
+              }
               eval_species_row_cpu(gd, sp, axis, act_x, (axis == 1) ? 0 : outer,
-                                   (axis == 1) ? outer : 0, f_idx, flx_curr[eq.iD], flx_curr);
+                                   (axis == 1) ? outer : 0, f_idx, flx_curr[eq.iD], flx_curr,
+                                   shock_face_buf);
             }
             if (sp.ppm_diffusion != 0) {
               apply_cw84_lapidus_row_cpu(gd, sp, axis, act_x, (axis == 1) ? 0 : outer,
@@ -2961,6 +3044,9 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           Real **tmp_q = ql_prev;
           ql_prev = ql_curr;
           ql_curr = tmp_q;
+          std::uint8_t *tmp_s = shk_prev;
+          shk_prev = shk_curr;
+          shk_curr = tmp_s;
         }
       };
 

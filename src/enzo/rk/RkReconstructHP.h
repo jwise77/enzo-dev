@@ -28,9 +28,11 @@
 #ifndef ENZO_RK_RECONSTRUCT_HP_H_
 #define ENZO_RK_RECONSTRUCT_HP_H_
 
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
+#include "HPRefinementParameters.h"
 #include "typedefs.h"
 
 namespace enzo::rk::hp {
@@ -739,6 +741,24 @@ inline void reconstruct_scalar_hp(int recon, T qm2, T qm1, T q0, T qp1, T qp2, T
     q_plus_left = q0;
     q_minus_right = q0;
   }
+}
+
+// Single-source cell-local shock trigger for demoting higher-order stencils (PPM, WENO3,
+// WENO5, PPM5) to primitive PLM on shocked faces without extra memory loads.
+// Evaluates max(lohner_indicator_5pt(rho), lohner_indicator_5pt(p), patch_shock_indicator(p, vn))
+// and returns true on values > thresh or non-finite IEEE bit patterns (immune to target-fast).
+template <typename T>
+inline bool cell_shock_plm_triggered(T rm2, T rm1, T r0, T rp1, T rp2, T pm2, T pm1, T p0, T pp1,
+                                     T pp2, T vm1, T vp1, T rho_floor, T p_floor,
+                                     T thresh) noexcept {
+  const T l_rho = enzo::hp::lohner_indicator_5pt(rm2, rm1, r0, rp1, rp2, rho_floor);
+  const T l_p = enzo::hp::lohner_indicator_5pt(pm2, pm1, p0, pp1, pp2, p_floor);
+  const T cw = enzo::hp::patch_shock_indicator(pm2, pm1, pp1, pp2, vm1, vp1);
+  if (!enzo::device::is_finite_bits(l_rho) || !enzo::device::is_finite_bits(l_p) ||
+      !enzo::device::is_finite_bits(cw)) {
+    return true;
+  }
+  return enzo::max(enzo::max(l_rho, l_p), cw) > thresh;
 }
 
 ENZO_END_DECLARE_TARGET

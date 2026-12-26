@@ -2562,11 +2562,11 @@ void run_host_temp_prolongation_pipeline(
             for (int d = 0; d < GridRank; ++d) {
               p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
             }
+            const bool is_energy = !accel_mode && (ft == InternalEnergy || ft == TotalEnergy);
             const bool is_passive = !accel_mode && enzo::chem::is_passive_mass_scalar(ft);
             const bool pos_floor =
-                (!accel_mode && (ft == InternalEnergy || ft == TotalEnergy)) || is_passive;
-            const Real floor_val = is_passive ? enzo::chem::passive_scalar_floor(Real(tiny_number))
-                                              : Real(tiny_number);
+                !accel_mode && (is_energy || is_passive || FieldTypeIsDensity(ft));
+            const Real floor_val = is_energy ? Real(tiny_number) : Real(0.0);
             enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                            Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                            pos_floor, floor_val);

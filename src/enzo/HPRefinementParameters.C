@@ -31,7 +31,12 @@ bool HasNonDefaultHPParams(const HPRefinementParams &p) noexcept {
          p.impedance_buffer_layers != d.impedance_buffer_layers ||
          p.suppress_h_min_level != d.suppress_h_min_level ||
          p.shock_h_refine_max_level != d.shock_h_refine_max_level ||
+         p.shock_h_refine_hot_max_level != d.shock_h_refine_hot_max_level ||
+         p.cell_shock_fallback != d.cell_shock_fallback ||
+         p.shock_hot_require_metals != d.shock_hot_require_metals ||
          p.shock_threshold != d.shock_threshold || p.smooth_threshold != d.smooth_threshold ||
+         p.smooth_quantile != d.smooth_quantile || p.shock_hot_min_temp != d.shock_hot_min_temp ||
+         p.shock_hot_min_vel_jump != d.shock_hot_min_vel_jump ||
          p.trunc_high_threshold != d.trunc_high_threshold ||
          p.trunc_low_threshold != d.trunc_low_threshold ||
          p.hydro_cost_fraction != d.hydro_cost_fraction;
@@ -55,8 +60,14 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
   ret += enzo::read_param(line, "HPImpedanceBufferLayers", p.impedance_buffer_layers);
   ret += enzo::read_param(line, "HPSuppressHMinLevel", p.suppress_h_min_level);
   ret += enzo::read_param(line, "HPShockHRefineMaxLevel", p.shock_h_refine_max_level);
+  ret += enzo::read_param(line, "HPShockHRefineHotMaxLevel", p.shock_h_refine_hot_max_level);
+  ret += enzo::read_param(line, "HPCellShockFallback", p.cell_shock_fallback);
+  ret += enzo::read_param(line, "HPShockHotMinTemp", p.shock_hot_min_temp);
+  ret += enzo::read_param(line, "HPShockHotMinVelJump", p.shock_hot_min_vel_jump);
+  ret += enzo::read_param(line, "HPShockHotRequireMetals", p.shock_hot_require_metals);
   ret += enzo::read_param(line, "HPShockThreshold", p.shock_threshold);
   ret += enzo::read_param(line, "HPSmoothThreshold", p.smooth_threshold);
+  ret += enzo::read_param(line, "HPSmoothQuantile", p.smooth_quantile);
   ret += enzo::read_param(line, "HPTruncationHighThreshold", p.trunc_high_threshold);
   ret += enzo::read_param(line, "HPTruncationLowThreshold", p.trunc_low_threshold);
   ret += enzo::read_param(line, "HPHydroCostFraction", p.hydro_cost_fraction);
@@ -92,6 +103,39 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   }
   if (p.trim_active_ghosts != 0 && p.trim_active_ghosts != 1) {
     ENZO_VFAIL("HPTrimActiveGhostZones must be 0 or 1 (got {}).\n", p.trim_active_ghosts);
+  }
+  // Validate cell-local shock fallback and hot-shock refinement gating parameters.
+  if (p.cell_shock_fallback != 0 && p.cell_shock_fallback != 1) {
+    ENZO_VFAIL("HPCellShockFallback must be 0 or 1 (got {}).\n", p.cell_shock_fallback);
+  }
+  if (p.shock_hot_require_metals != 0 && p.shock_hot_require_metals != 1) {
+    ENZO_VFAIL("HPShockHotRequireMetals must be 0 or 1 (got {}).\n", p.shock_hot_require_metals);
+  }
+  if (!(p.smooth_quantile > Real(0.5) && p.smooth_quantile <= Real(1.0))) {
+    ENZO_VFAIL("HPSmoothQuantile must be in (0.5, 1.0] (got {}).\n", p.smooth_quantile);
+  }
+  if (!(p.shock_hot_min_temp >= Real(0.0))) {
+    ENZO_VFAIL("HPShockHotMinTemp must be >= 0 (got {}).\n", p.shock_hot_min_temp);
+  }
+  if (!(p.shock_hot_min_vel_jump >= Real(0.0))) {
+    ENZO_VFAIL("HPShockHotMinVelJump must be >= 0 (got {}).\n", p.shock_hot_min_vel_jump);
+  }
+  if (p.shock_h_refine_max_level < -1) {
+    ENZO_VFAIL("HPShockHRefineMaxLevel must be >= -1 (got {}).\n", p.shock_h_refine_max_level);
+  }
+  if (p.shock_h_refine_hot_max_level < -1) {
+    ENZO_VFAIL("HPShockHRefineHotMaxLevel must be >= -1 (got {}).\n",
+               p.shock_h_refine_hot_max_level);
+  }
+  if (p.shock_h_refine_hot_max_level >= 0 && p.shock_h_refine_max_level < 0) {
+    ENZO_VFAIL("HPShockHRefineHotMaxLevel ({}) requires HPShockHRefineMaxLevel >= 0 (got {}).\n",
+               p.shock_h_refine_hot_max_level, p.shock_h_refine_max_level);
+  }
+  if (p.shock_h_refine_hot_max_level >= 0 && p.shock_h_refine_max_level >= 0 &&
+      p.shock_h_refine_hot_max_level < p.shock_h_refine_max_level) {
+    ENZO_VFAIL(
+        "HPShockHRefineHotMaxLevel ({}) must be >= HPShockHRefineMaxLevel ({}) when both >= 0.\n",
+        p.shock_h_refine_hot_max_level, p.shock_h_refine_max_level);
   }
   if (p.enabled != 0 && p.enabled != 1) {
     ENZO_VFAIL("UseHPRefinement must be 0 or 1 (got {}).\n", p.enabled);
@@ -185,8 +229,14 @@ void WriteHPParams(FILE *fp, const HPRefinementParams &p) {
   sec.write("HPImpedanceBufferLayers", p.impedance_buffer_layers);
   sec.write("HPSuppressHMinLevel", p.suppress_h_min_level);
   sec.write("HPShockHRefineMaxLevel", p.shock_h_refine_max_level);
+  sec.write("HPShockHRefineHotMaxLevel", p.shock_h_refine_hot_max_level);
+  sec.write("HPCellShockFallback", p.cell_shock_fallback);
+  sec.write("HPShockHotMinTemp", p.shock_hot_min_temp);
+  sec.write("HPShockHotMinVelJump", p.shock_hot_min_vel_jump);
+  sec.write("HPShockHotRequireMetals", p.shock_hot_require_metals);
   sec.write("HPShockThreshold", p.shock_threshold);
   sec.write("HPSmoothThreshold", p.smooth_threshold);
+  sec.write("HPSmoothQuantile", p.smooth_quantile);
   sec.write("HPTruncationHighThreshold", p.trunc_high_threshold);
   sec.write("HPTruncationLowThreshold", p.trunc_low_threshold);
   sec.write("HPHydroCostFraction", p.hydro_cost_fraction);
