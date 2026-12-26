@@ -663,6 +663,109 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       static_cast<double>(DomainRightEdge[2] - DomainLeftEdge[2]) / static_cast<double>(layout[2]),
   };
 
+  // Precompute overlap volumes of each new L0 grid against InitialLoadBalanceHierarchy's
+  // disk root grid ownership, then assign balanced per-rank quotas (floor/ceil(n_new/P))
+  // in descending preference-margin order so L0 cells/particles stay balanced while
+  // preserving maximal spatial colocation with L1+ subtrees.
+  const int nprocs = enzo::max(1, NumberOfProcessors);
+  std::vector<int> l0_owner(static_cast<std::size_t>(n_new), 0);
+  if (nprocs > 1) {
+    struct GridPref {
+      int idx = 0;
+      std::vector<std::int64_t> vol;
+      std::int64_t margin = 0;
+    };
+    std::vector<GridPref> prefs(static_cast<std::size_t>(n_new));
+    int gidx_pre = 0;
+    for (int kz = 0; kz < layout[2]; ++kz) {
+      for (int ky = 0; ky < layout[1]; ++ky) {
+        for (int kx = 0; kx < layout[0]; ++kx, ++gidx_pre) {
+          auto &gp = prefs[static_cast<std::size_t>(gidx_pre)];
+          gp.idx = gidx_pre;
+          gp.vol.assign(static_cast<std::size_t>(nprocs), 0);
+          const int g_i0 = kx * act_dims[0];
+          const int g_j0 = ky * act_dims[1];
+          const int g_k0 = kz * act_dims[2];
+          for (const auto &dm : disk_meta) {
+            if (dm.old_task < 0 || dm.old_task >= nprocs) {
+              continue;
+            }
+            const int d_i0 =
+                enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
+            const int d_j0 =
+                enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
+            const int d_k0 =
+                enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
+            const int d_ni = dm.end[0] - dm.start[0] + 1;
+            const int d_nj = dm.end[1] - dm.start[1] + 1;
+            const int d_nk = dm.end[2] - dm.start[2] + 1;
+            const int ov_i = enzo::min(g_i0 + act_dims[0], d_i0 + d_ni) - enzo::max(g_i0, d_i0);
+            const int ov_j = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj) - enzo::max(g_j0, d_j0);
+            const int ov_k = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk) - enzo::max(g_k0, d_k0);
+            if (ov_i > 0 && ov_j > 0 && ov_k > 0) {
+              gp.vol[static_cast<std::size_t>(dm.old_task)] +=
+                  static_cast<std::int64_t>(ov_i) * static_cast<std::int64_t>(ov_j) *
+                  static_cast<std::int64_t>(ov_k);
+            }
+          }
+          std::int64_t top1 = -1;
+          std::int64_t top2 = -1;
+          for (int p = 0; p < nprocs; ++p) {
+            const std::int64_t v = gp.vol[static_cast<std::size_t>(p)];
+            if (v > top1) {
+              top2 = top1;
+              top1 = v;
+            } else if (v > top2) {
+              top2 = v;
+            }
+          }
+          gp.margin = top1 - enzo::max<std::int64_t>(0, top2);
+        }
+      }
+    }
+    std::vector<int> order(static_cast<std::size_t>(n_new));
+    for (int i = 0; i < n_new; ++i) {
+      order[static_cast<std::size_t>(i)] = i;
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+      const auto &pa = prefs[static_cast<std::size_t>(a)];
+      const auto &pb = prefs[static_cast<std::size_t>(b)];
+      if (pa.margin != pb.margin) {
+        return pa.margin > pb.margin;
+      }
+      return a < b;
+    });
+    const int base_cap = n_new / nprocs;
+    const int extra_cap = n_new % nprocs;
+    std::vector<int> cap(static_cast<std::size_t>(nprocs), base_cap);
+    for (int p = 0; p < extra_cap; ++p) {
+      cap[static_cast<std::size_t>(p)] += 1;
+    }
+    std::vector<int> assigned(static_cast<std::size_t>(nprocs), 0);
+    for (int gi : order) {
+      const auto &gp = prefs[static_cast<std::size_t>(gi)];
+      int best_p = -1;
+      std::int64_t best_v = -1;
+      for (int p = 0; p < nprocs; ++p) {
+        if (assigned[static_cast<std::size_t>(p)] >= cap[static_cast<std::size_t>(p)]) {
+          continue;
+        }
+        const std::int64_t v = gp.vol[static_cast<std::size_t>(p)];
+        if (best_p < 0 || v > best_v ||
+            (v == best_v &&
+             assigned[static_cast<std::size_t>(p)] < assigned[static_cast<std::size_t>(best_p)])) {
+          best_v = v;
+          best_p = p;
+        }
+      }
+      if (best_p < 0) {
+        best_p = gi % nprocs;
+      }
+      l0_owner[static_cast<std::size_t>(gi)] = best_p;
+      assigned[static_cast<std::size_t>(best_p)] += 1;
+    }
+  }
+
   FileHandleCache fcache;
   std::vector<HierarchyEntry *> new_l0(static_cast<std::size_t>(n_new), nullptr);
   int idx = 0;
@@ -694,45 +797,10 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         int dims_arr[MAX_DIMENSION] = {g_dims[0], g_dims[1], g_dims[2]};
         entry->GridData->PrepareGrid(3, dims_arr, left, right, 0);
         entry->GridData->SetTime(MetaData.Time);
-        // Preserve InitialLoadBalanceHierarchy's spatial domain decomposition by
-        // assigning each new L0 grid to the overlap-volume-weighted majority owner
-        // of the on-disk L0 grids it covers (falling back to round-robin if none).
         const int g_i0 = kx * act_dims[0];
         const int g_j0 = ky * act_dims[1];
         const int g_k0 = kz * act_dims[2];
-        int owner_proc = idx % enzo::max(1, NumberOfProcessors);
-        if (NumberOfProcessors > 1) {
-          std::vector<std::int64_t> vol_by_proc(static_cast<std::size_t>(NumberOfProcessors), 0);
-          for (const auto &dm : disk_meta) {
-            if (dm.old_task < 0 || dm.old_task >= NumberOfProcessors) {
-              continue;
-            }
-            const int d_i0 =
-                enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
-            const int d_j0 =
-                enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
-            const int d_k0 =
-                enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
-            const int d_ni = dm.end[0] - dm.start[0] + 1;
-            const int d_nj = dm.end[1] - dm.start[1] + 1;
-            const int d_nk = dm.end[2] - dm.start[2] + 1;
-            const int ov_i = enzo::min(g_i0 + act_dims[0], d_i0 + d_ni) - enzo::max(g_i0, d_i0);
-            const int ov_j = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj) - enzo::max(g_j0, d_j0);
-            const int ov_k = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk) - enzo::max(g_k0, d_k0);
-            if (ov_i > 0 && ov_j > 0 && ov_k > 0) {
-              vol_by_proc[static_cast<std::size_t>(dm.old_task)] +=
-                  static_cast<std::int64_t>(ov_i) * static_cast<std::int64_t>(ov_j) *
-                  static_cast<std::int64_t>(ov_k);
-            }
-          }
-          std::int64_t best_vol = 0;
-          for (int p = 0; p < NumberOfProcessors; ++p) {
-            if (vol_by_proc[static_cast<std::size_t>(p)] > best_vol) {
-              best_vol = vol_by_proc[static_cast<std::size_t>(p)];
-              owner_proc = p;
-            }
-          }
-        }
+        const int owner_proc = l0_owner[static_cast<std::size_t>(idx)];
         entry->GridData->SetProcessorNumber(owner_proc);
         entry->GridData->SetHydroParameters(
             MetaData.CourantSafetyNumber, MetaData.PPMFlatteningParameter,
