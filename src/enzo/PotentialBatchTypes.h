@@ -74,6 +74,8 @@ struct PotDestDesc {
 };
 
 struct LevelPotentialExchangePlan {
+  struct DeviceCache;
+
   int global_xrank_overlaps = 0;
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
@@ -89,6 +91,13 @@ struct LevelPotentialExchangePlan {
   std::vector<std::size_t> recv_ov_buf_off;
   int max_recv_shell = 0;
   std::size_t total_recv_elems = 0;
+  DeviceCache *dev_cache = nullptr;
+
+  LevelPotentialExchangePlan() = default;
+  ~LevelPotentialExchangePlan();
+  LevelPotentialExchangePlan(const LevelPotentialExchangePlan &) = delete;
+  LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
+  void clear();
 };
 
 struct MGRhsScaleDesc {
@@ -115,7 +124,9 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   int i = 0;
   int j = 0;
   int k = 0;
-  enzo::shell3d::HollowShell3D::make_symmetric(g0, g1, g2, 1).decode(idx_in, i, j, k);
+  int fbit = 0;
+  enzo::shell3d::HollowShell3D::make_symmetric(g0, g1, g2, 1).decode_with_face(idx_in, i, j, k,
+                                                                               fbit);
   const std::size_t tidx =
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
@@ -125,6 +136,10 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
   for (int ov = static_cast<int>(dd.ov_off); ov < ov_end; ++ov) {
     const PotOverlapDesc &o = d_overlaps[ov];
+    const int fmask = static_cast<int>(o.do_avg) >> 1;
+    if (fmask != 0 && (fmask & fbit) == 0) {
+      continue;
+    }
     const int s0 = static_cast<int>(o.s0);
     const int s1 = static_cast<int>(o.s1);
     const int s2 = static_cast<int>(o.s2);
@@ -136,7 +151,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
                                    static_cast<std::size_t>(o.odim0) +
                                static_cast<std::size_t>(i - s0 + static_cast<int>(o.so0));
       const Real sval = CoherentL2 ? load_coherent(&o.d_src[oidx]) : o.d_src[oidx];
-      const bool use_avg = override_do_avg ? do_avg_override : (o.do_avg != 0);
+      const bool use_avg = override_do_avg ? do_avg_override : ((o.do_avg & 1) != 0);
       val = use_avg ? (Real(0.5) * (val + sval)) : sval;
       touched = true;
     }
@@ -189,7 +204,16 @@ int MultigridSolverPersistentDevice(int num_patches, Real *const d_RHS_in[], Rea
                                     const PotDestDesc *h_pot_dests, int num_pot_dests,
                                     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
                                     int max_pot_shell, Real *out_norms = nullptr,
-                                    Real *out_means = nullptr);
+                                    Real *out_means = nullptr,
+                                    int (*between_iters_cb)(void *, int) = nullptr,
+                                    void *between_iters_ctx = nullptr,
+                                    const std::uint8_t *h_patch_has_overlap = nullptr);
+
+int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
+                                                FLOAT PotentialTime, int NumIterations,
+                                                int (*between_iters_cb)(void *, int),
+                                                void *between_iters_ctx,
+                                                const std::uint8_t *h_patch_has_overlap);
 
 }  // namespace enzo::grav
 

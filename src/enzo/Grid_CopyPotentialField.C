@@ -34,8 +34,10 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
@@ -197,38 +199,30 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
   if (ndest <= 0 || noverlaps <= 0 || max_n_shell <= 0) {
     return SUCCESS;
   }
-  const std::size_t dest_raw_bytes = static_cast<std::size_t>(ndest) * sizeof(PotDestDesc);
-  const std::size_t ov_raw_bytes = static_cast<std::size_t>(noverlaps) * sizeof(PotOverlapDesc);
-  const std::size_t dest_bytes = enzo::target::align_up_bytes(dest_raw_bytes);
-  const std::size_t ov_bytes = enzo::target::align_up_bytes(ov_raw_bytes);
-  const std::size_t slab_bytes = dest_bytes + ov_bytes;
-
-  std::uint8_t *d_slab = nullptr;
-  const PotDestDesc *d_dests = nullptr;
-  const PotOverlapDesc *d_overlaps = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_dests = h_dests;
-    d_overlaps = h_overlaps;
-  } else {
-    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
-    auto *d_d = reinterpret_cast<PotDestDesc *>(d_slab);
-    auto *d_o = reinterpret_cast<PotOverlapDesc *>(d_slab + dest_bytes);
-    enzo::device_pool::memcpy_h2d(d_d, h_dests, dest_raw_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    enzo::device_pool::memcpy_h2d(d_o, h_overlaps, ov_raw_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    d_dests = d_d;
-    d_overlaps = d_o;
+  const std::size_t nd = static_cast<std::size_t>(ndest);
+  const auto h_toffs = enzo::batch::build_tile_offsets(
+      nd, [&](std::size_t d) { return static_cast<std::int64_t>(h_dests[d].n_shell); }, 256);
+  if (h_toffs.back() <= 0) {
+    return SUCCESS;
   }
 
-  enzo::exec::ExecPolicy pol;
-  pol.allow_gpu = true;
-  const std::int64_t stride_shell = static_cast<std::int64_t>(max_n_shell);
-  enzo::exec::parallel_for_1d(
-      static_cast<std::int64_t>(ndest) * stride_shell, pol, [=](std::int64_t w) {
-        const int d = static_cast<int>(w / stride_shell);
+  enzo::staging::StagingPack pack;
+  const auto s_d = pack.reserve<PotDestDesc>(nd);
+  const auto s_o = pack.reserve<PotOverlapDesc>(static_cast<std::size_t>(noverlaps));
+  const auto s_t = pack.reserve<std::int32_t>(h_toffs);
+  pack.allocate();
+  pack.copy_in(s_d, h_dests, nd);
+  pack.copy_in(s_o, h_overlaps, static_cast<std::size_t>(noverlaps));
+  pack.copy_in(s_t, h_toffs);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+  const PotDestDesc *d_dests = pack.device_ptr(s_d);
+  const PotOverlapDesc *d_overlaps = pack.device_ptr(s_o);
+  const std::int32_t *d_toffs = pack.device_ptr(s_t);
+
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, nd, h_toffs.back(), [=](std::int32_t d, std::int32_t idx) {
         const PotDestDesc &dd = d_dests[d];
-        const int idx = static_cast<int>(w - static_cast<std::int64_t>(d) * stride_shell);
         if (idx >= dd.n_shell) {
           return;
         }
@@ -236,9 +230,6 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
                                                   do_avg_override);
       });
 
-  if (d_slab != nullptr) {
-    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
-  }
   return SUCCESS;
 }
 

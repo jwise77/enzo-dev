@@ -574,9 +574,10 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   bool any_local_standalone = false;
   const int n_targets = EndGrid - StartGrid;
 
-  if (NumberOfProcessors == 1 && n_targets >= 2) {
+  if (n_targets >= 2) {
     int invalid_grid = 0;
     int local_standalone_flag = 0;
+    int xrank_desc_flag = 0;
 #ifdef _OPENMP
 #pragma omp parallel if (n_targets >= 2)
 #endif
@@ -585,6 +586,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       t_stack.reserve(128);
       int t_invalid = 0;
       int t_standalone = 0;
+      int t_xrank = 0;
 #ifdef _OPENMP
       const int chunk = (n_targets < 64) ? 1 : 16;
 #pragma omp for schedule(dynamic, chunk)
@@ -609,7 +611,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           t_invalid = 1;
           continue;
         }
-        if (tg->ReturnNumberOfParticles() > 0 && !tg->IsStoreBackedParticleSlice()) {
+        const int tg_proc = tg->ReturnProcessorNumber();
+        if (tg_proc == MyProcessorNumber && tg->ReturnNumberOfParticles() > 0 &&
+            !tg->IsStoreBackedParticleSlice()) {
           t_standalone = 1;
         }
         t_stack.clear();
@@ -623,7 +627,11 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
             continue;
           }
           grid *cg = cur->GridData;
-          if (cg->ReturnNumberOfParticles() > 0 && !cg->IsStoreBackedParticleSlice()) {
+          if (cg->ReturnProcessorNumber() != tg_proc) {
+            t_xrank = 1;
+          }
+          if (cg->ReturnProcessorNumber() == MyProcessorNumber &&
+              cg->ReturnNumberOfParticles() > 0 && !cg->IsStoreBackedParticleSlice()) {
             t_standalone = 1;
           }
           if (cur->NextGridThisLevel != nullptr) {
@@ -634,7 +642,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           }
         }
       }
-      if (t_invalid != 0 || t_standalone != 0) {
+      if (t_invalid != 0 || t_standalone != 0 || t_xrank != 0) {
 #ifdef _OPENMP
 #pragma omp critical(dep_rank_part_elig)
 #endif
@@ -645,6 +653,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           if (t_standalone != 0) {
             local_standalone_flag = 1;
           }
+          if (t_xrank != 0) {
+            xrank_desc_flag = 1;
+          }
         }
       }
     }
@@ -652,6 +663,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       return false;
     }
     any_local_standalone = (local_standalone_flag != 0);
+    any_cross_rank_descendant = (xrank_desc_flag != 0);
   } else {
     std::vector<HierarchyEntry *> stack;
     stack.reserve(128);
@@ -896,9 +908,10 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
   };
 
-  if (NumberOfProcessors == 1 && n_targets >= 2) {
-    /* Single-rank fast path: all target grids are local (no send_patches) and same-level
-       subtrees are disjoint, so src_descs[rel] writes are race-free across target grids. */
+  if ((NumberOfProcessors == 1 || !any_cross_rank_descendant) && n_targets >= 2) {
+    /* Fast path when no descendant crosses MPI ranks: all local sources deposit directly
+       into their local target grid (no send_patches), and same-level subtrees are disjoint,
+       so src_descs[rel] writes are race-free across target grids. */
     enzo_omp::ParallelExceptionGuard reg_exc;
 #ifdef _OPENMP
 #pragma omp parallel if (n_targets >= 2)
