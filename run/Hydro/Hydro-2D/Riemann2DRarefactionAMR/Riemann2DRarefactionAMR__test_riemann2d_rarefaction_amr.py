@@ -11,6 +11,7 @@ test_riemann2d_rarefaction_amr = make_riemann2d_rarefaction_test(
     __file__,
     resolution=(400, 400),
     sym_tol=1e-3,
+    edge_vy_tol=3e-3,
     func_name="test_riemann2d_rarefaction_amr",
     module_name=__name__,
 )

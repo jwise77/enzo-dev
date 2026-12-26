@@ -454,6 +454,7 @@ def verify_riemann2d_four_rarefaction_fields(
     gamma=1.4,
     edge_l1_tol=0.015,
     sym_tol=1e-10,
+    edge_vy_tol=1e-3,
 ):
     """Validate 2D four-rarefaction fields `[nx, ny]` against invariants and exact 1D profile.
 
@@ -506,7 +507,9 @@ def verify_riemann2d_four_rarefaction_fields(
     assert l1_rho < edge_l1_tol, f"Edge density L1 error {l1_rho} >= {edge_l1_tol}"
     assert l1_vx < edge_l1_tol, f"Edge velocity_x L1 error {l1_vx} >= {edge_l1_tol}"
     assert l1_p < edge_l1_tol, f"Edge pressure L1 error {l1_p} >= {edge_l1_tol}"
-    assert max_vy_edge < 1e-3, f"Edge transverse |vy| {max_vy_edge} >= 1e-3"
+    assert max_vy_edge < edge_vy_tol, (
+        f"Edge transverse |vy| {max_vy_edge} >= {edge_vy_tol}"
+    )
 
     return {
         "rho_min": rho_min,

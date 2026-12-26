@@ -624,6 +624,7 @@ def make_riemann2d_rarefaction_test(
     gamma=1.4,
     edge_l1_tol=0.015,
     sym_tol=1e-6,
+    edge_vy_tol=1e-3,
     func_name="test_riemann2d_rarefaction",
     pf_name=None,
     module_name=None,
@@ -634,8 +635,7 @@ def make_riemann2d_rarefaction_test(
     dir_name, resolved_pf = resolve_test_paths(module_file, pf_name)
     nx, ny = int(resolution[0]), int(resolution[1])
 
-    @requires_outputlog(dir_name, resolved_pf)
-    def _test():
+    def _run_verification():
         ds = load_final_output(resolved_pf, dir_name, find_outputs=True)
         t = float(ds.current_time)
         slc = ds.slice(2, 0.5)
@@ -662,7 +662,14 @@ def make_riemann2d_rarefaction_test(
             gamma=gamma,
             edge_l1_tol=edge_l1_tol,
             sym_tol=sym_tol,
+            edge_vy_tol=edge_vy_tol,
         )
+
+    _run_verification.__name__ = f"{func_name}_verify"
+
+    @requires_outputlog(dir_name, resolved_pf)
+    def _test():
+        yield _run_verification
 
     return _bind_to_module(_test, module_name, func_name)
 
