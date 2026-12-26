@@ -78,7 +78,7 @@
 #endif
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
-int AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);

@@ -1713,68 +1713,78 @@ class RankParticleRebinAccess {
     state.valid = true;
   }
 
-  static int commit_classified(RankParticleStore &store, LevelHierarchyEntry *LevelArray[],
-                               SubgridClassifyState &state, bool keep_local_on_static,
-                               [[maybe_unused]] bool sync_remote_counts, RebinStats *stats_out,
-                               bool hold_deep_transit = false) {
-    if (!state.valid) {
-      return FAIL;
-    }
-    const int ndim = store.rank_ndim_;
-    const int nattr = store.num_attrs_;
-    const int min_lvl = state.min_level;
-    const int max_lvl = state.max_level;
-    const int sb = state.suffix_begin;
-    const int n_old = state.suffix_count;
-    const int num_loc_grids_table = static_cast<int>(state.grids.size());
+  // Per-commit context shared across RankParticleRebinAccess::commit_classified stages.
+  // Declares perm_scratch directly so non-copyable/non-movable lifetime guarantees every
+  // permutation and metadata buffer allocated in Stage 3 remains valid through Stage 5.
+  struct CommitRebinCtx {
+    RankParticleStore &store;
+    LevelHierarchyEntry **LevelArray;
+    SubgridClassifyState &state;
+    RebinStats *stats_out = nullptr;
 
-    if (store.level_offsets_[min_lvl] != sb || (store.num_particles_ - sb) != n_old) {
-      ENZO_VFAIL(
-          "RankParticleRebin: store particle layout mutated between "
-          "ClassifySubgridParticles (sb={}, n={}) and CommitClassifiedParticles "
-          "(sb={}, n={}).\n",
-          sb, n_old, store.level_offsets_[min_lvl],
-          store.num_particles_ - store.level_offsets_[min_lvl]);
-    }
-    if (state.ran_on_device && !enzo::target::unified_memory_compiled() && n_old > 0) {
-      bool need_reupload = false;
-      {
-        std::lock_guard<std::mutex> lk(store.residency_mtx_);
-        for (int l = min_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-          if (store.level_offsets_[l + 1] > store.level_offsets_[l] &&
-              !is_dev_valid_res(store.level_residency_[l])) {
-            need_reupload = true;
-            break;
-          }
-        }
-      }
-      if (need_reupload) {
-        store.require_on_device(min_lvl, enzo::target::AccessMode::kReadWrite);
-      }
-    }
+    bool keep_local_on_static = false;
+    bool sync_remote_counts = false;
+    bool hold_deep_transit = false;
 
-    // Refresh target ProcessorNumber from live grid* pointers in case LoadBalancing reassigned
-    // subgrids between ClassifySubgridParticles and CommitClassifiedParticles!
-    for (int gi = 0; gi < num_loc_grids_table; ++gi) {
-      grid *g = state.grid_ptrs[static_cast<std::size_t>(gi)];
-      if (g != nullptr) {
-        state.grids[static_cast<std::size_t>(gi)].proc = g->ReturnProcessorNumber();
-        if (g->GetGridID() >= 0) {
-          state.grids[static_cast<std::size_t>(gi)].global_grid_id = g->GetGridID();
-        }
-      }
-    }
+    int ndim = 0;
+    int nattr = 0;
+    int min_lvl = 0;
+    int max_lvl = 0;
+    int sb = 0;
+    int n_old = 0;
+    int num_loc_grids_table = 0;
+    bool have_pre_lvl = false;
+    const std::int8_t *pre_rebuild_lvl_ptr = nullptr;
 
-    const bool have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_old);
-    auto should_hold_particle_locally = [&](int s, int dl) noexcept -> bool {
+    // Stage 1 outputs: counts and deterministic ascending-src_rank NBX receive buffer.
+    int stayed_cnt = 0;
+    int remote_send_cnt = 0;
+    int held_transit_cnt = 0;
+    int n_recv = 0;
+    bool did_particle_nbx = false;
+    std::vector<int> loc_grid_counts;
+#ifdef _OPENMP
+    std::vector<int> saved_tl_counts;
+    int saved_tl_nt = 0;
+#endif
+    std::vector<ParticleWirePOD> recv_wire;
+    std::vector<std::pair<PINT, int>> outgoing_special_to_proc;
+
+    // Stage 2 outputs: suffix CSR layout and active grid bindings.
+    int prefix_grids = 0;
+    int suffix_store_grids = 0;
+    int new_total_grids = 0;
+    int n_new_suffix = 0;
+    int new_total_particles = 0;
+    std::vector<int> loc_to_new_store_grid;
+    std::vector<grid *> suffix_grids;
+    std::vector<GridParticleGeomPOD> suffix_geom;
+    std::vector<int> suffix_offsets;
+    int new_level_first_grid[MAX_DEPTH_OF_HIERARCHY + 1]{};
+    int new_level_offsets[MAX_DEPTH_OF_HIERARCHY + 1]{};
+
+    // Stage 3 RAII workspace and permutation tables (must remain alive through Stage 5).
+    enzo::ScratchScope perm_scratch;
+    int *local_perm_dst = nullptr;
+    int *recv_perm_dst = nullptr;
+    int *new_rel_gidx_for_slot = nullptr;
+    std::int8_t *new_lvl_for_slot = nullptr;
+    int *stage_a_order = nullptr;
+
+    CommitRebinCtx(RankParticleStore &store_in, LevelHierarchyEntry **level_array_in,
+                   SubgridClassifyState &state_in, RebinStats *stats_in)
+        : store(store_in), LevelArray(level_array_in), state(state_in), stats_out(stats_in) {}
+
+    // Inline predicate holding deep-hierarchy transit particles on p_old during
+    // RebuildHierarchy collapse or per-level subgrid commits.
+    inline bool should_hold_particle_locally(int s, int dl) const noexcept {
       if (keep_local_on_static) {
         return true;
       }
       if (!hold_deep_transit || !have_pre_lvl || dl < 0 || dl >= num_loc_grids_table) {
         return false;
       }
-      const int pre_l =
-          static_cast<int>(store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)]);
+      const int pre_l = static_cast<int>(pre_rebuild_lvl_ptr[static_cast<std::size_t>(sb + s)]);
       const int dst_l = state.grids[static_cast<std::size_t>(dl)].level;
       if (max_lvl == min_lvl) {
         // Initial RebuildHierarchy collapse onto base level: hold deep descendants
@@ -1785,20 +1795,42 @@ class RankParticleRebinAccess {
       // (including early de-refinements) AND leaf entrants (pre_l <= dst_l); hold only deep-halo
       // transit particles (pre_l > dst_l) that have finer levels ahead.
       return (dst_l > min_lvl && pre_l > dst_l && dst_l < MaximumRefinementLevel);
-    };
+    }
+  };
 
+  // Stage 1 of commit_classified: count per-grid destinations and exchange off-rank particles.
+  //
+  // Algorithm:
+  //   1. Tally stayed, held-transit, remote-send, and local destination counts across the suffix
+  //      (saving per-thread histograms under OpenMP so Stage 3 avoids re-scanning dst_loc_idx).
+  //   2. Under USE_MPI, pack only off-rank slots (on GPU when resident so 99%+ of local particles
+  //      incur 0 B PCIe bounce), run one MPI-3 SparseExchangeNBX hop, and flatten recv buckets in
+  //      ascending src_rank order so MPI_ANY_SOURCE arrival jitter cannot perturb ordering.
+  //
+  // MPI / OpenMP / GPU invariants:
+  //   - Suffix particle data remains device-resident when state.ran_on_device && non-UM.
+  //   - Saved thread-local histograms are exact for single-rank reuse in Stage 3.
+  static void exchange_off_rank_classified_nbx(CommitRebinCtx &ctx) {
+    SubgridClassifyState &state = ctx.state;
+    const int n_old = ctx.n_old;
+    const int num_loc_grids_table = ctx.num_loc_grids_table;
+    const bool keep_local_on_static = ctx.keep_local_on_static;
+
+    // Step 1: Tally local destinations, stayed particles, held transit, and remote sends.
     int stayed_cnt = (state.stayed_cnt_precomputed >= 0) ? state.stayed_cnt_precomputed : 0;
     const bool need_sum_stayed = (state.stayed_cnt_precomputed < 0);
     int remote_send_cnt = 0;
     int held_transit_cnt = 0;
-    std::vector<int> loc_grid_counts(static_cast<std::size_t>(num_loc_grids_table), 0);
+    std::vector<int> &loc_grid_counts = ctx.loc_grid_counts;
+    loc_grid_counts.assign(static_cast<std::size_t>(num_loc_grids_table), 0);
     const int *dst_arr = state.dst_loc_idx.data();
     const std::uint8_t *st_arr =
         state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
     // Save per-thread histogram on single-rank multi-grid rebins so Stage A scatter reuses it
     // directly without scanning dst_arr (67 MiB on L0) a second time!
 #ifdef _OPENMP
-    std::vector<int> saved_tl_counts;
+    std::vector<int> &saved_tl_counts = ctx.saved_tl_counts;
+    saved_tl_counts.clear();
     int saved_tl_nt = 0;
     const int cnt_nt = enzo_omp::max_threads();
     if (n_old >= 16384 && num_loc_grids_table > 0 && cnt_nt > 1 && !omp_in_parallel()) {
@@ -1825,7 +1857,7 @@ class RankParticleRebinAccess {
           if (dl >= 0 && dl < num_loc_grids_table) {
             if (NumberOfProcessors > 1 &&
                 state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber) {
-              if (should_hold_particle_locally(s, dl)) {
+              if (ctx.should_hold_particle_locally(s, dl)) {
                 if (!keep_local_on_static) {
                   ++held_transit_cnt;
                 }
@@ -1848,6 +1880,7 @@ class RankParticleRebinAccess {
           loc_grid_counts[static_cast<std::size_t>(g)] += my_cnt[g];
         }
       }
+      ctx.saved_tl_nt = saved_tl_nt;
     } else
 #endif
     {
@@ -1859,7 +1892,7 @@ class RankParticleRebinAccess {
         if (dl >= 0 && dl < num_loc_grids_table) {
           if (NumberOfProcessors > 1 &&
               state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber) {
-            if (should_hold_particle_locally(s, dl)) {
+            if (ctx.should_hold_particle_locally(s, dl)) {
               if (!keep_local_on_static) {
                 ++held_transit_cnt;
               }
@@ -1873,14 +1906,25 @@ class RankParticleRebinAccess {
         }
       }
     }
+    ctx.stayed_cnt = stayed_cnt;
+    ctx.remote_send_cnt = remote_send_cnt;
+    ctx.held_transit_cnt = held_transit_cnt;
 
-    // Pack <1% off-rank particles and exchange in ONE single MPI-3 SparseExchangeNBX hop.
-    std::vector<ParticleWirePOD> recv_wire;
-    std::vector<std::pair<PINT, int>> outgoing_special_to_proc;
-    bool did_particle_nbx = false;
+    // Step 2: Pack <1% off-rank particles and exchange in one MPI-3 SparseExchangeNBX hop.
+    std::vector<ParticleWirePOD> &recv_wire = ctx.recv_wire;
+    std::vector<std::pair<PINT, int>> &outgoing_special_to_proc = ctx.outgoing_special_to_proc;
+    recv_wire.clear();
+    outgoing_special_to_proc.clear();
+    ctx.did_particle_nbx = false;
 #ifdef USE_MPI
     if (!keep_local_on_static && NumberOfProcessors > 1) {
-      did_particle_nbx = true;
+      RankParticleStore &store = ctx.store;
+      const int ndim = ctx.ndim;
+      const int nattr = ctx.nattr;
+      const int min_lvl = ctx.min_lvl;
+      const int sb = ctx.sb;
+      const bool have_pre_lvl = ctx.have_pre_lvl;
+      ctx.did_particle_nbx = true;
       std::map<int, std::vector<ParticleWirePOD>> peer_sends;
       if (remote_send_cnt > 0) {
         if (state.ran_on_device && !enzo::target::unified_memory_compiled()) {
@@ -1892,7 +1936,7 @@ class RankParticleRebinAccess {
           h_rem_procs.reserve(static_cast<std::size_t>(remote_send_cnt));
           for (int s = 0; s < n_old; ++s) {
             const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-            if (dl < 0 || dl >= num_loc_grids_table || should_hold_particle_locally(s, dl)) {
+            if (dl < 0 || dl >= num_loc_grids_table || ctx.should_hold_particle_locally(s, dl)) {
               continue;
             }
             const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
@@ -1985,7 +2029,7 @@ class RankParticleRebinAccess {
         } else {
           for (int s = 0; s < n_old; ++s) {
             const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-            if (dl < 0 || dl >= num_loc_grids_table || should_hold_particle_locally(s, dl)) {
+            if (dl < 0 || dl >= num_loc_grids_table || ctx.should_hold_particle_locally(s, dl)) {
               continue;
             }
             const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
@@ -2043,8 +2087,38 @@ class RankParticleRebinAccess {
     }
 #endif  // USE_MPI
 
-    const int n_recv = static_cast<int>(recv_wire.size());
+    ctx.n_recv = static_cast<int>(recv_wire.size());
+  }
 
+  // Stage 2 of commit_classified: compute active suffix CSR layout and grow store capacity.
+  //
+  // Algorithm:
+  //   1. Fold received NBX particle counts into per-grid destination totals and unbind previous
+  //      store-backed suffix grids at levels >= min_lvl.
+  //   2. Assign contiguous suffix CSR offsets across owned grids (plus remote proxy grids with
+  //      nonzero count under static staging or deep-transit hold), build GridParticleGeomPOD
+  //      entries with ancestor_local_idx[] links, and zero unowned empty finer-level grids.
+  //   3. Grow host (and device when ran_on_device) store capacity to fit new_total_particles.
+  //
+  // Residency invariants:
+  //   - Prefix grids [0, level_first_grid_[min_lvl]) and particles [0, sb) are untouched.
+  //   - Unowned remote grids outside proxy-retention mode are unbound and zeroed here.
+  static void bind_active_suffix_slices(CommitRebinCtx &ctx) {
+    RankParticleStore &store = ctx.store;
+    LevelHierarchyEntry **LevelArray = ctx.LevelArray;
+    SubgridClassifyState &state = ctx.state;
+    const int ndim = ctx.ndim;
+    const int min_lvl = ctx.min_lvl;
+    const int max_lvl = ctx.max_lvl;
+    const int sb = ctx.sb;
+    const int n_recv = ctx.n_recv;
+    const int num_loc_grids_table = ctx.num_loc_grids_table;
+    const bool keep_local_on_static = ctx.keep_local_on_static;
+    const bool hold_deep_transit = ctx.hold_deep_transit;
+    const std::vector<ParticleWirePOD> &recv_wire = ctx.recv_wire;
+    std::vector<int> &loc_grid_counts = ctx.loc_grid_counts;
+
+    // Step 1: Fold NBX arrivals into grid counts and unbind stale suffix slices.
     // Determine which grids on levels >= min_lvl become active RankParticleStore slices on this
     // rank:
     //   - Normal mode (!keep_local_on_static): all grids with ProcessorNumber == MyProcessorNumber
@@ -2061,6 +2135,7 @@ class RankParticleRebinAccess {
     }
 
     const int prefix_grids = store.level_first_grid_[min_lvl];
+    ctx.prefix_grids = prefix_grids;
     // Unbind any previously bound suffix grids that are remote and won't stay bound.
     for (int g = prefix_grids; g < store.num_local_grids_; ++g) {
       grid *old_gp = store.local_grids_[static_cast<std::size_t>(g)];
@@ -2069,17 +2144,22 @@ class RankParticleRebinAccess {
       }
     }
 
-    std::vector<int> loc_to_new_store_grid(static_cast<std::size_t>(num_loc_grids_table), -1);
-    std::vector<grid *> suffix_grids;
-    std::vector<GridParticleGeomPOD> suffix_geom;
-    std::vector<int> suffix_offsets;
+    // Step 2: Assign contiguous suffix CSR offsets and build ancestor-linked geometry pods.
+    std::vector<int> &loc_to_new_store_grid = ctx.loc_to_new_store_grid;
+    std::vector<grid *> &suffix_grids = ctx.suffix_grids;
+    std::vector<GridParticleGeomPOD> &suffix_geom = ctx.suffix_geom;
+    std::vector<int> &suffix_offsets = ctx.suffix_offsets;
+    loc_to_new_store_grid.assign(static_cast<std::size_t>(num_loc_grids_table), -1);
+    suffix_grids.clear();
+    suffix_geom.clear();
+    suffix_offsets.clear();
     suffix_grids.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table)));
     suffix_geom.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table)));
     suffix_offsets.reserve(static_cast<std::size_t>(std::max(16, num_loc_grids_table) + 1));
     suffix_offsets.push_back(sb);
 
-    int new_level_first_grid[MAX_DEPTH_OF_HIERARCHY + 1];
-    int new_level_offsets[MAX_DEPTH_OF_HIERARCHY + 1];
+    int (&new_level_first_grid)[MAX_DEPTH_OF_HIERARCHY + 1] = ctx.new_level_first_grid;
+    int (&new_level_offsets)[MAX_DEPTH_OF_HIERARCHY + 1] = ctx.new_level_offsets;
     for (int l = 0; l < min_lvl; ++l) {
       new_level_first_grid[l] = store.level_first_grid_[l];
       new_level_offsets[l] = store.level_offsets_[l];
@@ -2179,6 +2259,7 @@ class RankParticleRebinAccess {
         }
       }
     }
+    // Step 3: Record final suffix bounds and grow host/device channel capacities.
     const int suffix_store_grids = static_cast<int>(suffix_grids.size());
     const int new_total_grids = prefix_grids + suffix_store_grids;
     new_level_first_grid[MAX_DEPTH_OF_HIERARCHY] = new_total_grids;
@@ -2186,24 +2267,60 @@ class RankParticleRebinAccess {
 
     const int n_new_suffix = particle_cursor - sb;
     const int new_total_particles = particle_cursor;
+    ctx.suffix_store_grids = suffix_store_grids;
+    ctx.new_total_grids = new_total_grids;
+    ctx.n_new_suffix = n_new_suffix;
+    ctx.new_total_particles = new_total_particles;
 
     store.ensure_host_capacity(std::max(new_total_particles, 1));
     if (state.ran_on_device) {
       store.ensure_device_capacity();
     }
+  }
 
-    // Stage A + Stage B deterministic permutation construction on host (using ScratchScope).
-    // Encodes unified item IDs: [0, n_old) = local suffix slot s; [n_old, n_old + n_recv) =
-    // NBX received slot n_old + r. Produces inverse scatter tables:
-    //   local_perm_dst[s] in [-1, n_new_suffix)  (-1 if migrated off-rank)
-    //   recv_perm_dst[r]  in [0, n_new_suffix)
-    enzo::ScratchScope perm_scratch;
+  // Stage 3 of commit_classified: build deterministic Stage-A grouping and Stage-B Morton order.
+  //
+  // Algorithm:
+  //   1. Allocate cross-stage permutation and metadata arrays from ctx.perm_scratch and initialize
+  //      local_perm_dst to -1 (migrated off-rank).
+  //   2. Stage A: scatter unified item IDs ([0, n_old) local, [n_old, n_old + n_recv) NBX arrivals)
+  //      into per-grid CSR buckets, reusing Stage 1's per-thread histogram when single-rank.
+  //   3. Stage B: when do_morton_sort is enabled, run stable 3-pass 10-bit radix sort on 30-bit
+  //      Morton keys (large >= 65536-particle grids run multi-threaded; smaller grids parallelize
+  //      across grids) preserving exact Stage-A arrival order on ties.
+  //   4. Invert stage_a_order into local_perm_dst/recv_perm_dst and fill per-slot grid/level maps.
+  //
+  // Memory & OpenMP invariants:
+  //   - Outputs allocated from ctx.perm_scratch stay valid until commit_classified returns.
+  //   - Large grids are sorted outside the parallel-over-grids loop to avoid 1-core stalls.
+  static void build_suffix_morton_permutation(CommitRebinCtx &ctx) {
+    SubgridClassifyState &state = ctx.state;
+    const int sb = ctx.sb;
+    const int n_old = ctx.n_old;
+    const int n_recv = ctx.n_recv;
+    const int n_new_suffix = ctx.n_new_suffix;
+    const int num_loc_grids_table = ctx.num_loc_grids_table;
+    const int prefix_grids = ctx.prefix_grids;
+    const int suffix_store_grids = ctx.suffix_store_grids;
+    const int *dst_arr = state.dst_loc_idx.data();
+    const std::vector<int> &loc_to_new_store_grid = ctx.loc_to_new_store_grid;
+    const std::vector<GridParticleGeomPOD> &suffix_geom = ctx.suffix_geom;
+    const std::vector<int> &suffix_offsets = ctx.suffix_offsets;
+    const std::vector<ParticleWirePOD> &recv_wire = ctx.recv_wire;
+
+    // Step 1: Allocate cross-stage permutation buffers in ctx.perm_scratch.
+    enzo::ScratchScope &perm_scratch = ctx.perm_scratch;
     int *local_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_old)));
     int *recv_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_recv)));
     int *new_rel_gidx_for_slot =
         perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
     std::int8_t *new_lvl_for_slot =
         perm_scratch.alloc<std::int8_t>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
+    ctx.local_perm_dst = local_perm_dst;
+    ctx.recv_perm_dst = recv_perm_dst;
+    ctx.new_rel_gidx_for_slot = new_rel_gidx_for_slot;
+    ctx.new_lvl_for_slot = new_lvl_for_slot;
+    ctx.stage_a_order = nullptr;
 
 #ifdef _OPENMP
     const int init_nt = enzo_omp::max_threads();
@@ -2213,6 +2330,7 @@ class RankParticleRebinAccess {
       local_perm_dst[s] = -1;
     }
 
+    // Step 2: Stage A per-grid grouping into contiguous suffix CSR ranges.
     int *stage_a_order = nullptr;
     if (n_new_suffix > 0 && suffix_store_grids > 0) {
       int *grid_write_cursor =
@@ -2222,6 +2340,7 @@ class RankParticleRebinAccess {
       }
 
       stage_a_order = perm_scratch.alloc<int>(static_cast<std::size_t>(n_new_suffix));
+      ctx.stage_a_order = stage_a_order;
       if (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
           NumberOfProcessors == 1) {
         // Single-grid collapse fast path (e.g. L0 root collection): all n_old particles map
@@ -2242,6 +2361,8 @@ class RankParticleRebinAccess {
                   4ull * 1024ull * 1024ull) {
         const int scat_nt = enzo_omp::max_threads();
         const int *loc_to_new_ptr = loc_to_new_store_grid.data();
+        const std::vector<int> &saved_tl_counts = ctx.saved_tl_counts;
+        const int saved_tl_nt = ctx.saved_tl_nt;
         std::vector<int> tl_cnt;
         int actual_nt = 1;
         if (saved_tl_nt > 0 && NumberOfProcessors == 1 &&
@@ -2289,7 +2410,7 @@ class RankParticleRebinAccess {
               }
               if (NumberOfProcessors > 1 &&
                   state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-                  !should_hold_particle_locally(s, dl)) {
+                  !ctx.should_hold_particle_locally(s, dl)) {
                 continue;
               }
               const int sg_idx = loc_to_new_ptr[dl];
@@ -2327,7 +2448,7 @@ class RankParticleRebinAccess {
             }
             if (NumberOfProcessors > 1 &&
                 state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-                !should_hold_particle_locally(s, dl)) {
+                !ctx.should_hold_particle_locally(s, dl)) {
               continue;
             }
             const int sg_idx = loc_to_new_ptr[dl];
@@ -2347,7 +2468,7 @@ class RankParticleRebinAccess {
           }
           if (NumberOfProcessors > 1 &&
               state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-              !should_hold_particle_locally(s, dl)) {
+              !ctx.should_hold_particle_locally(s, dl)) {
             continue;
           }
           const int sg_idx = loc_to_new_store_grid[static_cast<std::size_t>(dl)];
@@ -2372,7 +2493,7 @@ class RankParticleRebinAccess {
         stage_a_order[pos_in_suf] = n_old + r;
       }
 
-      // Stage B: Optional per-grid 30-bit Morton radix sort for grids with >= 64 particles.
+      // Step 3: Optional per-grid 30-bit Morton radix sort for grids with >= 64 particles.
       if (state.do_morton_sort) {
         const std::uint32_t *unified_keys_ptr = nullptr;
         if (n_recv == 0 && !state.morton_key.empty()) {
@@ -2434,7 +2555,7 @@ class RankParticleRebinAccess {
         }
       }
 
-      // Invert stage_a_order -> local_perm_dst / recv_perm_dst & fill grid/level metadata.
+      // Step 4: Invert stage_a_order -> local_perm_dst / recv_perm_dst & fill metadata.
       // Split large grids (>= 65536) into inner-parallel loops so a multi-million-particle root
       // grid never stalls 1 core while the other threads wait at the grid-parallel barrier.
 #ifdef _OPENMP
@@ -2502,86 +2623,212 @@ class RankParticleRebinAccess {
       }
 #endif
     }
+  }
 
-    // Execute suffix-only ping-pong permutation on GPU (zero host bounce) or OpenMP host.
-    if (state.ran_on_device && !enzo::target::unified_memory_compiled()) {
-      if (n_new_suffix > 0) {
-        const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
-        const std::size_t n_old_sz = static_cast<std::size_t>(std::max(1, n_old));
-        const auto grp = enzo::target::FieldGroupIndex::kParticles;
+  // Stage 4 of commit_classified: permute suffix channels on discrete GPU (non-UM residency).
+  //
+  // Algorithm:
+  //   1. Upload local_perm_dst, optional host mass_scale, recv_perm_dst, and recv_wire once via
+  //      ScopedStagingBuffer (zero bounce of particle channel arrays).
+  //   2. Under ENZO_OMP_OFFLOAD with n_recv == 0 and channels fitting kMaxFusedTempBytes (640 MiB),
+  //      run fused 1-slab (2-launch) or 2-chunk (4-launch) gather/scatter kernels across all
+  //      channels; otherwise run per-channel device scatter/copy fallback (also compiled on CPU).
+  //   3. Permute compact host h_id_/h_type_ directly via stage_a_order to avoid 192+ MiB D2H, fill
+  //      d_local_grid_idx_/d_level_ on GPU for large suffixes, release d_mass_scale_owned, and
+  //      incrementally remap store.special_id_to_slot_ on host.
+  //
+  // Preconditions:
+  //   - Called only when state.ran_on_device && !enzo::target::unified_memory_compiled().
+  static void permute_suffix_channels_device(CommitRebinCtx &ctx) {
+    RankParticleStore &store = ctx.store;
+    SubgridClassifyState &state = ctx.state;
+    const int ndim = ctx.ndim;
+    const int nattr = ctx.nattr;
+    const int min_lvl = ctx.min_lvl;
+    const int sb = ctx.sb;
+    const int n_old = ctx.n_old;
+    const int n_recv = ctx.n_recv;
+    const int n_new_suffix = ctx.n_new_suffix;
+    const std::vector<ParticleWirePOD> &recv_wire = ctx.recv_wire;
+    enzo::ScratchScope &perm_scratch = ctx.perm_scratch;
+    const int *local_perm_dst = ctx.local_perm_dst;
+    const int *recv_perm_dst = ctx.recv_perm_dst;
+    const int *new_rel_gidx_for_slot = ctx.new_rel_gidx_for_slot;
+    const std::int8_t *new_lvl_for_slot = ctx.new_lvl_for_slot;
+    const int *stage_a_order = ctx.stage_a_order;
 
-        const bool use_dev_ms = (state.d_mass_scale_owned != nullptr);
-        const std::size_t n_recv_sz = static_cast<std::size_t>(std::max(1, n_recv));
-        const std::size_t off_lp = 0;
-        std::size_t pcur = align256_offset(off_lp + n_old_sz * sizeof(int));
-        const std::size_t off_ms = pcur;
-        if (!use_dev_ms) {
-          pcur = align256_offset(pcur + n_old_sz * sizeof(Real));
+    // Step 1: Stage permutation tables and wire arrivals to device (0 B channel bounce).
+    if (n_new_suffix > 0) {
+      const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
+      const std::size_t n_old_sz = static_cast<std::size_t>(std::max(1, n_old));
+      const auto grp = enzo::target::FieldGroupIndex::kParticles;
+
+      const bool use_dev_ms = (state.d_mass_scale_owned != nullptr);
+      const std::size_t n_recv_sz = static_cast<std::size_t>(std::max(1, n_recv));
+      const std::size_t off_lp = 0;
+      std::size_t pcur = align256_offset(off_lp + n_old_sz * sizeof(int));
+      const std::size_t off_ms = pcur;
+      if (!use_dev_ms) {
+        pcur = align256_offset(pcur + n_old_sz * sizeof(Real));
+      }
+      const std::size_t off_rp = pcur;
+      pcur = align256_offset(pcur + n_recv_sz * sizeof(int));
+      const std::size_t off_rw = pcur;
+      const std::size_t perm_bytes = align256_offset(off_rw + n_recv_sz * sizeof(ParticleWirePOD));
+      enzo::device_pool::ScopedStagingBuffer perm_stage(perm_bytes);
+      auto *hp = static_cast<std::uint8_t *>(perm_stage.host());
+      if (n_old > 0 && local_perm_dst != nullptr) {
+        std::memcpy(hp + off_lp, local_perm_dst, static_cast<std::size_t>(n_old) * sizeof(int));
+        if (!use_dev_ms && !state.mass_scale.empty()) {
+          std::memcpy(hp + off_ms, state.mass_scale.data(),
+                      static_cast<std::size_t>(n_old) * sizeof(Real));
         }
-        const std::size_t off_rp = pcur;
-        pcur = align256_offset(pcur + n_recv_sz * sizeof(int));
-        const std::size_t off_rw = pcur;
-        const std::size_t perm_bytes =
-            align256_offset(off_rw + n_recv_sz * sizeof(ParticleWirePOD));
-        enzo::device_pool::ScopedStagingBuffer perm_stage(perm_bytes);
-        auto *hp = static_cast<std::uint8_t *>(perm_stage.host());
-        if (n_old > 0 && local_perm_dst != nullptr) {
-          std::memcpy(hp + off_lp, local_perm_dst, static_cast<std::size_t>(n_old) * sizeof(int));
-          if (!use_dev_ms && !state.mass_scale.empty()) {
-            std::memcpy(hp + off_ms, state.mass_scale.data(),
-                        static_cast<std::size_t>(n_old) * sizeof(Real));
-          }
+      }
+      if (n_recv > 0 && recv_perm_dst != nullptr && !recv_wire.empty()) {
+        const ParticleWirePOD *rw_src = recv_wire.data();
+        if (rw_src != nullptr) {
+          std::memcpy(hp + off_rp, recv_perm_dst, static_cast<std::size_t>(n_recv) * sizeof(int));
+          std::memcpy(hp + off_rw, rw_src,
+                      static_cast<std::size_t>(n_recv) * sizeof(ParticleWirePOD));
         }
-        if (n_recv > 0 && recv_perm_dst != nullptr && !recv_wire.empty()) {
-          const ParticleWirePOD *rw_src = recv_wire.data();
-          if (rw_src != nullptr) {
-            std::memcpy(hp + off_rp, recv_perm_dst, static_cast<std::size_t>(n_recv) * sizeof(int));
-            std::memcpy(hp + off_rw, rw_src,
-                        static_cast<std::size_t>(n_recv) * sizeof(ParticleWirePOD));
-          }
-        }
-        perm_stage.upload(perm_bytes, min_lvl, grp);
+      }
+      perm_stage.upload(perm_bytes, min_lvl, grp);
 
-        const auto *dp = static_cast<const std::uint8_t *>(perm_stage.device());
-        const auto *d_lp = reinterpret_cast<const int *>(dp + off_lp);
-        const auto *d_ms = use_dev_ms ? static_cast<const Real *>(state.d_mass_scale_owned)
-                                      : reinterpret_cast<const Real *>(dp + off_ms);
-        const auto *d_rp = reinterpret_cast<const int *>(dp + off_rp);
-        const auto *d_rw = reinterpret_cast<const ParticleWirePOD *>(dp + off_rw);
+      const auto *dp = static_cast<const std::uint8_t *>(perm_stage.device());
+      const auto *d_lp = reinterpret_cast<const int *>(dp + off_lp);
+      const auto *d_ms = use_dev_ms ? static_cast<const Real *>(state.d_mass_scale_owned)
+                                    : reinterpret_cast<const Real *>(dp + off_ms);
+      const auto *d_rp = reinterpret_cast<const int *>(dp + off_rp);
+      const auto *d_rw = reinterpret_cast<const ParticleWirePOD *>(dp + off_rw);
 
+      // Step 2: Run fused GPU gather/scatter when n_recv == 0, else per-channel fallback.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-        constexpr std::size_t kMaxFusedTempBytes = 640ull * 1024ull * 1024ull;
-        const std::size_t g1_bytes =
-            static_cast<std::size_t>(ndim) * align256_offset(n_new_sz * sizeof(Coord)) +
-            align256_offset(n_new_sz * sizeof(PINT));
-        const std::size_t g2_bytes =
-            static_cast<std::size_t>(ndim + 1 + nattr) * align256_offset(n_new_sz * sizeof(Real)) +
-            align256_offset(n_new_sz * sizeof(int));
-        if (n_old > 0 && n_recv == 0 && enzo::target::gpu_active() &&
-            g1_bytes <= kMaxFusedTempBytes && g2_bytes <= kMaxFusedTempBytes) {
-          Coord *d_px = store.d_pos_[0] + sb;
-          Coord *d_py = (ndim > 1 && store.d_pos_[1] != nullptr) ? (store.d_pos_[1] + sb) : nullptr;
-          Coord *d_pz = (ndim > 2 && store.d_pos_[2] != nullptr) ? (store.d_pos_[2] + sb) : nullptr;
-          Real *d_vx = store.d_vel_[0] + sb;
-          Real *d_vy = (ndim > 1 && store.d_vel_[1] != nullptr) ? (store.d_vel_[1] + sb) : nullptr;
-          Real *d_vz = (ndim > 2 && store.d_vel_[2] != nullptr) ? (store.d_vel_[2] + sb) : nullptr;
-          Real *d_m = store.d_mass_ + sb;
-          PINT *d_id = store.d_id_ + sb;
-          int *d_tp = store.d_type_ + sb;
-          Real *d_a0 = (nattr > 0) ? (store.d_attr_[0] + sb) : nullptr;
-          Real *d_a1 = (nattr > 1) ? (store.d_attr_[1] + sb) : nullptr;
-          Real *d_a2 = (nattr > 2) ? (store.d_attr_[2] + sb) : nullptr;
-          Real *d_a3 = (nattr > 3) ? (store.d_attr_[3] + sb) : nullptr;
+      constexpr std::size_t kMaxFusedTempBytes = 640ull * 1024ull * 1024ull;
+      const std::size_t g1_bytes =
+          static_cast<std::size_t>(ndim) * align256_offset(n_new_sz * sizeof(Coord)) +
+          align256_offset(n_new_sz * sizeof(PINT));
+      const std::size_t g2_bytes =
+          static_cast<std::size_t>(ndim + 1 + nattr) * align256_offset(n_new_sz * sizeof(Real)) +
+          align256_offset(n_new_sz * sizeof(int));
+      if (n_old > 0 && n_recv == 0 && enzo::target::gpu_active() &&
+          g1_bytes <= kMaxFusedTempBytes && g2_bytes <= kMaxFusedTempBytes) {
+        Coord *d_px = store.d_pos_[0] + sb;
+        Coord *d_py = (ndim > 1 && store.d_pos_[1] != nullptr) ? (store.d_pos_[1] + sb) : nullptr;
+        Coord *d_pz = (ndim > 2 && store.d_pos_[2] != nullptr) ? (store.d_pos_[2] + sb) : nullptr;
+        Real *d_vx = store.d_vel_[0] + sb;
+        Real *d_vy = (ndim > 1 && store.d_vel_[1] != nullptr) ? (store.d_vel_[1] + sb) : nullptr;
+        Real *d_vz = (ndim > 2 && store.d_vel_[2] != nullptr) ? (store.d_vel_[2] + sb) : nullptr;
+        Real *d_m = store.d_mass_ + sb;
+        PINT *d_id = store.d_id_ + sb;
+        int *d_tp = store.d_type_ + sb;
+        Real *d_a0 = (nattr > 0) ? (store.d_attr_[0] + sb) : nullptr;
+        Real *d_a1 = (nattr > 1) ? (store.d_attr_[1] + sb) : nullptr;
+        Real *d_a2 = (nattr > 2) ? (store.d_attr_[2] + sb) : nullptr;
+        Real *d_a3 = (nattr > 3) ? (store.d_attr_[3] + sb) : nullptr;
 
-          const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
-          const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
-          const std::size_t pint_stride = align256_offset(n_new_sz * sizeof(PINT));
-          const std::size_t int_stride = align256_offset(n_new_sz * sizeof(int));
+        const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
+        const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
+        const std::size_t pint_stride = align256_offset(n_new_sz * sizeof(PINT));
+        const std::size_t int_stride = align256_offset(n_new_sz * sizeof(int));
 
-          if (g1_bytes + g2_bytes <= kMaxFusedTempBytes) {
-            // Single-slab 2-launch fused permutation across ALL channels (cuts 24 ops -> 2)!
-            enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
-            std::uint8_t *base = d_all.as<std::uint8_t>();
+        if (g1_bytes + g2_bytes <= kMaxFusedTempBytes) {
+          // Single-slab 2-launch fused permutation across ALL channels (cuts 24 ops -> 2)!
+          enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
+          std::uint8_t *base = d_all.as<std::uint8_t>();
+          std::size_t off = 0;
+          auto *t_px = reinterpret_cast<Coord *>(base + off);
+          off += coord_stride;
+          auto *t_py = (ndim > 1) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+          if (ndim > 1)
+            off += coord_stride;
+          auto *t_pz = (ndim > 2) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+          if (ndim > 2)
+            off += coord_stride;
+          auto *t_id = reinterpret_cast<PINT *>(base + off);
+          off += pint_stride;
+          auto *t_vx = reinterpret_cast<Real *>(base + off);
+          off += real_stride;
+          auto *t_vy = (ndim > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+          if (ndim > 1)
+            off += real_stride;
+          auto *t_vz = (ndim > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+          if (ndim > 2)
+            off += real_stride;
+          auto *t_m = reinterpret_cast<Real *>(base + off);
+          off += real_stride;
+          auto *t_tp = reinterpret_cast<int *>(base + off);
+          off += int_stride;
+          auto *t_a0 = (nattr > 0) ? reinterpret_cast<Real *>(base + off) : nullptr;
+          if (nattr > 0)
+            off += real_stride;
+          auto *t_a1 = (nattr > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+          if (nattr > 1)
+            off += real_stride;
+          auto *t_a2 = (nattr > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+          if (nattr > 2)
+            off += real_stride;
+          auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
+
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                \
+        d_lp, d_ms, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, \
+            t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+          for (int s = 0; s < n_old; ++s) {
+            const int dst = d_lp[s];
+            if (dst >= 0) {
+              t_px[dst] = d_px[s];
+              if (ndim > 1 && d_py != nullptr)
+                t_py[dst] = d_py[s];
+              if (ndim > 2 && d_pz != nullptr)
+                t_pz[dst] = d_pz[s];
+              t_id[dst] = d_id[s];
+              t_vx[dst] = d_vx[s];
+              if (ndim > 1 && d_vy != nullptr)
+                t_vy[dst] = d_vy[s];
+              if (ndim > 2 && d_vz != nullptr)
+                t_vz[dst] = d_vz[s];
+              t_m[dst] = d_m[s] * d_ms[s];
+              t_tp[dst] = d_tp[s];
+              if (nattr > 0 && d_a0 != nullptr)
+                t_a0[dst] = d_a0[s];
+              if (nattr > 1 && d_a1 != nullptr)
+                t_a1[dst] = d_a1[s];
+              if (nattr > 2 && d_a2 != nullptr)
+                t_a2[dst] = d_a2[s];
+              if (nattr > 3 && d_a3 != nullptr)
+                t_a3[dst] = d_a3[s];
+            }
+          }
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, \
+                      t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+          for (int i = 0; i < n_new_suffix; ++i) {
+            d_px[i] = t_px[i];
+            if (ndim > 1 && d_py != nullptr)
+              d_py[i] = t_py[i];
+            if (ndim > 2 && d_pz != nullptr)
+              d_pz[i] = t_pz[i];
+            d_id[i] = t_id[i];
+            d_vx[i] = t_vx[i];
+            if (ndim > 1 && d_vy != nullptr)
+              d_vy[i] = t_vy[i];
+            if (ndim > 2 && d_vz != nullptr)
+              d_vz[i] = t_vz[i];
+            d_m[i] = t_m[i];
+            d_tp[i] = t_tp[i];
+            if (nattr > 0 && d_a0 != nullptr)
+              d_a0[i] = t_a0[i];
+            if (nattr > 1 && d_a1 != nullptr)
+              d_a1[i] = t_a1[i];
+            if (nattr > 2 && d_a2 != nullptr)
+              d_a2[i] = t_a2[i];
+            if (nattr > 3 && d_a3 != nullptr)
+              d_a3[i] = t_a3[i];
+          }
+        } else {
+          // Two-chunk 4-launch fused permutation (bounds temp VRAM <= 512 MiB on huge L0).
+          enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
+          std::uint8_t *base = d_chunk.as<std::uint8_t>();
+          {
             std::size_t off = 0;
             auto *t_px = reinterpret_cast<Coord *>(base + off);
             off += coord_stride;
@@ -2592,7 +2839,32 @@ class RankParticleRebinAccess {
             if (ndim > 2)
               off += coord_stride;
             auto *t_id = reinterpret_cast<PINT *>(base + off);
-            off += pint_stride;
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_lp, d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
+            for (int s = 0; s < n_old; ++s) {
+              const int dst = d_lp[s];
+              if (dst >= 0) {
+                t_px[dst] = d_px[s];
+                if (ndim > 1 && d_py != nullptr)
+                  t_py[dst] = d_py[s];
+                if (ndim > 2 && d_pz != nullptr)
+                  t_pz[dst] = d_pz[s];
+                t_id[dst] = d_id[s];
+              }
+            }
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
+            for (int i = 0; i < n_new_suffix; ++i) {
+              d_px[i] = t_px[i];
+              if (ndim > 1 && d_py != nullptr)
+                d_py[i] = t_py[i];
+              if (ndim > 2 && d_pz != nullptr)
+                d_pz[i] = t_pz[i];
+              d_id[i] = t_id[i];
+            }
+          }
+          {
+            std::size_t off = 0;
             auto *t_vx = reinterpret_cast<Real *>(base + off);
             off += real_stride;
             auto *t_vy = (ndim > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
@@ -2615,19 +2887,12 @@ class RankParticleRebinAccess {
             if (nattr > 2)
               off += real_stride;
             auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
-
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                \
-        d_lp, d_ms, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, \
-            t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_lp, d_ms, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, \
+                      t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
             for (int s = 0; s < n_old; ++s) {
               const int dst = d_lp[s];
               if (dst >= 0) {
-                t_px[dst] = d_px[s];
-                if (ndim > 1 && d_py != nullptr)
-                  t_py[dst] = d_py[s];
-                if (ndim > 2 && d_pz != nullptr)
-                  t_pz[dst] = d_pz[s];
-                t_id[dst] = d_id[s];
                 t_vx[dst] = d_vx[s];
                 if (ndim > 1 && d_vy != nullptr)
                   t_vy[dst] = d_vy[s];
@@ -2645,16 +2910,10 @@ class RankParticleRebinAccess {
                   t_a3[dst] = d_a3[s];
               }
             }
-#pragma omp target teams distribute parallel for thread_limit(256)                             \
-    is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, \
-                      t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+#pragma omp target teams distribute parallel for thread_limit(256)                            \
+    is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m, \
+                      t_tp, t_a0, t_a1, t_a2, t_a3)
             for (int i = 0; i < n_new_suffix; ++i) {
-              d_px[i] = t_px[i];
-              if (ndim > 1 && d_py != nullptr)
-                d_py[i] = t_py[i];
-              if (ndim > 2 && d_pz != nullptr)
-                d_pz[i] = t_pz[i];
-              d_id[i] = t_id[i];
               d_vx[i] = t_vx[i];
               if (ndim > 1 && d_vy != nullptr)
                 d_vy[i] = t_vy[i];
@@ -2671,367 +2930,313 @@ class RankParticleRebinAccess {
               if (nattr > 3 && d_a3 != nullptr)
                 d_a3[i] = t_a3[i];
             }
-          } else {
-            // Two-chunk 4-launch fused permutation (bounds temp VRAM <= 512 MiB on huge L0).
-            enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
-            std::uint8_t *base = d_chunk.as<std::uint8_t>();
-            {
-              std::size_t off = 0;
-              auto *t_px = reinterpret_cast<Coord *>(base + off);
-              off += coord_stride;
-              auto *t_py = (ndim > 1) ? reinterpret_cast<Coord *>(base + off) : nullptr;
-              if (ndim > 1)
-                off += coord_stride;
-              auto *t_pz = (ndim > 2) ? reinterpret_cast<Coord *>(base + off) : nullptr;
-              if (ndim > 2)
-                off += coord_stride;
-              auto *t_id = reinterpret_cast<PINT *>(base + off);
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_lp, d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
-              for (int s = 0; s < n_old; ++s) {
-                const int dst = d_lp[s];
-                if (dst >= 0) {
-                  t_px[dst] = d_px[s];
-                  if (ndim > 1 && d_py != nullptr)
-                    t_py[dst] = d_py[s];
-                  if (ndim > 2 && d_pz != nullptr)
-                    t_pz[dst] = d_pz[s];
-                  t_id[dst] = d_id[s];
-                }
-              }
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
-              for (int i = 0; i < n_new_suffix; ++i) {
-                d_px[i] = t_px[i];
-                if (ndim > 1 && d_py != nullptr)
-                  d_py[i] = t_py[i];
-                if (ndim > 2 && d_pz != nullptr)
-                  d_pz[i] = t_pz[i];
-                d_id[i] = t_id[i];
-              }
-            }
-            {
-              std::size_t off = 0;
-              auto *t_vx = reinterpret_cast<Real *>(base + off);
-              off += real_stride;
-              auto *t_vy = (ndim > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
-              if (ndim > 1)
-                off += real_stride;
-              auto *t_vz = (ndim > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
-              if (ndim > 2)
-                off += real_stride;
-              auto *t_m = reinterpret_cast<Real *>(base + off);
-              off += real_stride;
-              auto *t_tp = reinterpret_cast<int *>(base + off);
-              off += int_stride;
-              auto *t_a0 = (nattr > 0) ? reinterpret_cast<Real *>(base + off) : nullptr;
-              if (nattr > 0)
-                off += real_stride;
-              auto *t_a1 = (nattr > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
-              if (nattr > 1)
-                off += real_stride;
-              auto *t_a2 = (nattr > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
-              if (nattr > 2)
-                off += real_stride;
-              auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
-#pragma omp target teams distribute parallel for thread_limit(256)                             \
-    is_device_ptr(d_lp, d_ms, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, \
-                      t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
-              for (int s = 0; s < n_old; ++s) {
-                const int dst = d_lp[s];
-                if (dst >= 0) {
-                  t_vx[dst] = d_vx[s];
-                  if (ndim > 1 && d_vy != nullptr)
-                    t_vy[dst] = d_vy[s];
-                  if (ndim > 2 && d_vz != nullptr)
-                    t_vz[dst] = d_vz[s];
-                  t_m[dst] = d_m[s] * d_ms[s];
-                  t_tp[dst] = d_tp[s];
-                  if (nattr > 0 && d_a0 != nullptr)
-                    t_a0[dst] = d_a0[s];
-                  if (nattr > 1 && d_a1 != nullptr)
-                    t_a1[dst] = d_a1[s];
-                  if (nattr > 2 && d_a2 != nullptr)
-                    t_a2[dst] = d_a2[s];
-                  if (nattr > 3 && d_a3 != nullptr)
-                    t_a3[dst] = d_a3[s];
-                }
-              }
-#pragma omp target teams distribute parallel for thread_limit(256)                            \
-    is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m, \
-                      t_tp, t_a0, t_a1, t_a2, t_a3)
-              for (int i = 0; i < n_new_suffix; ++i) {
-                d_vx[i] = t_vx[i];
-                if (ndim > 1 && d_vy != nullptr)
-                  d_vy[i] = t_vy[i];
-                if (ndim > 2 && d_vz != nullptr)
-                  d_vz[i] = t_vz[i];
-                d_m[i] = t_m[i];
-                d_tp[i] = t_tp[i];
-                if (nattr > 0 && d_a0 != nullptr)
-                  d_a0[i] = t_a0[i];
-                if (nattr > 1 && d_a1 != nullptr)
-                  d_a1[i] = t_a1[i];
-                if (nattr > 2 && d_a2 != nullptr)
-                  d_a2[i] = t_a2[i];
-                if (nattr > 3 && d_a3 != nullptr)
-                  d_a3[i] = t_a3[i];
-              }
-            }
-          }
-        } else
-#endif
-        {
-          const std::size_t max_chan_bytes =
-              n_new_sz * std::max({sizeof(Coord), sizeof(Real), sizeof(PINT), sizeof(int)});
-          enzo::staging::ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
-          void *d_tmp_raw = d_tmp_slab.raw();
-
-          auto scatter_and_commit_coord = [&](int dim) {
-            auto *d_tmp = static_cast<Coord *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_local_channel_device<Coord>(d_tmp, store.d_pos_[dim] + sb, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].pos[dim];
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_pos_[dim] + sb, d_tmp, n_new_sz * sizeof(Coord));
-          };
-
-          auto scatter_and_commit_vel = [&](int dim) {
-            auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_local_channel_device<Real>(d_tmp, store.d_vel_[dim] + sb, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].vel[dim];
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_vel_[dim] + sb, d_tmp, n_new_sz * sizeof(Real));
-          };
-
-          for (int d = 0; d < ndim; ++d) {
-            scatter_and_commit_coord(d);
-            scatter_and_commit_vel(d);
-          }
-
-          // Mass (with level refinement volume scaling).
-          {
-            auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_scaled_mass_device(d_tmp, store.d_mass_ + sb, d_ms, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].mass;
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_mass_ + sb, d_tmp, n_new_sz * sizeof(Real));
-          }
-
-          // 64-bit PINT ID.
-          {
-            auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_local_channel_device<PINT>(d_tmp, store.d_id_ + sb, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].id;
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_id_ + sb, d_tmp, n_new_sz * sizeof(PINT));
-          }
-
-          // 32-bit ParticleType.
-          {
-            auto *d_tmp = static_cast<int *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_local_channel_device<int>(d_tmp, store.d_type_ + sb, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].type;
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_type_ + sb, d_tmp, n_new_sz * sizeof(int));
-          }
-
-          // ParticleAttributes[0 .. nattr - 1].
-          for (int a = 0; a < nattr; ++a) {
-            auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-            if (n_old > 0) {
-              permute_local_channel_device<Real>(d_tmp, store.d_attr_[a] + sb, d_lp, n_old);
-            }
-            if (n_recv > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
-#endif
-              for (int r = 0; r < n_recv; ++r) {
-                d_tmp[d_rp[r]] = d_rw[r].attr[a];
-              }
-            }
-            enzo::device_pool::memcpy_d2d(store.d_attr_[a] + sb, d_tmp, n_new_sz * sizeof(Real));
           }
         }
-
-        // Update host/device local_grid_idx, level, and compact host id/type metadata for suffix.
-        // Permute h_id_ and h_type_ on host directly (no GPU kernel mutates IDs/types) to avoid
-        // a 192+ MiB D2H round-trip across PCIe!
-        if (stage_a_order != nullptr && store.h_id_ != nullptr && store.h_type_ != nullptr) {
-          PINT *tmp_id = perm_scratch.alloc<PINT>(n_new_sz);
-          int *tmp_type = perm_scratch.alloc<int>(n_new_sz);
-          const PINT *src_id = store.h_id_ + sb;
-          const int *src_type = store.h_type_ + sb;
-          const ParticleWirePOD *rw_ptr = recv_wire.empty() ? nullptr : recv_wire.data();
-#ifdef _OPENMP
-          const int perm_nt = enzo_omp::max_threads();
-#pragma omp parallel for if (n_new_suffix >= 4096 && perm_nt > 1) schedule(static)
+      } else
 #endif
-          for (int dst = 0; dst < n_new_suffix; ++dst) {
-            const int item = stage_a_order[dst];
-            if (item < n_old) {
-              tmp_id[dst] = src_id[item];
-              tmp_type[dst] = src_type[item];
-            } else {
-              const ParticleWirePOD &w = rw_ptr[item - n_old];
-              tmp_id[dst] = w.id;
-              tmp_type[dst] = w.type;
+      {
+        const std::size_t max_chan_bytes =
+            n_new_sz * std::max({sizeof(Coord), sizeof(Real), sizeof(PINT), sizeof(int)});
+        enzo::staging::ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
+        void *d_tmp_raw = d_tmp_slab.raw();
+
+        auto scatter_and_commit_coord = [&](int dim) {
+          auto *d_tmp = static_cast<Coord *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_local_channel_device<Coord>(d_tmp, store.d_pos_[dim] + sb, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].pos[dim];
             }
           }
+          enzo::device_pool::memcpy_d2d(store.d_pos_[dim] + sb, d_tmp, n_new_sz * sizeof(Coord));
+        };
+
+        auto scatter_and_commit_vel = [&](int dim) {
+          auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_local_channel_device<Real>(d_tmp, store.d_vel_[dim] + sb, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].vel[dim];
+            }
+          }
+          enzo::device_pool::memcpy_d2d(store.d_vel_[dim] + sb, d_tmp, n_new_sz * sizeof(Real));
+        };
+
+        for (int d = 0; d < ndim; ++d) {
+          scatter_and_commit_coord(d);
+          scatter_and_commit_vel(d);
+        }
+
+        // Mass (with level refinement volume scaling).
+        {
+          auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_scaled_mass_device(d_tmp, store.d_mass_ + sb, d_ms, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].mass;
+            }
+          }
+          enzo::device_pool::memcpy_d2d(store.d_mass_ + sb, d_tmp, n_new_sz * sizeof(Real));
+        }
+
+        // 64-bit PINT ID.
+        {
+          auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_local_channel_device<PINT>(d_tmp, store.d_id_ + sb, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].id;
+            }
+          }
+          enzo::device_pool::memcpy_d2d(store.d_id_ + sb, d_tmp, n_new_sz * sizeof(PINT));
+        }
+
+        // 32-bit ParticleType.
+        {
+          auto *d_tmp = static_cast<int *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_local_channel_device<int>(d_tmp, store.d_type_ + sb, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].type;
+            }
+          }
+          enzo::device_pool::memcpy_d2d(store.d_type_ + sb, d_tmp, n_new_sz * sizeof(int));
+        }
+
+        // ParticleAttributes[0 .. nattr - 1].
+        for (int a = 0; a < nattr; ++a) {
+          auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+          if (n_old > 0) {
+            permute_local_channel_device<Real>(d_tmp, store.d_attr_[a] + sb, d_lp, n_old);
+          }
+          if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+            for (int r = 0; r < n_recv; ++r) {
+              d_tmp[d_rp[r]] = d_rw[r].attr[a];
+            }
+          }
+          enzo::device_pool::memcpy_d2d(store.d_attr_[a] + sb, d_tmp, n_new_sz * sizeof(Real));
+        }
+      }
+
+      // Step 3: Update host/device local_grid_idx, level, and compact host id/type metadata.
+      // Permute h_id_ and h_type_ on host directly (no GPU kernel mutates IDs/types) to avoid
+      // a 192+ MiB D2H round-trip across PCIe!
+      if (stage_a_order != nullptr && store.h_id_ != nullptr && store.h_type_ != nullptr) {
+        PINT *tmp_id = perm_scratch.alloc<PINT>(n_new_sz);
+        int *tmp_type = perm_scratch.alloc<int>(n_new_sz);
+        const PINT *src_id = store.h_id_ + sb;
+        const int *src_type = store.h_type_ + sb;
+        const ParticleWirePOD *rw_ptr = recv_wire.empty() ? nullptr : recv_wire.data();
+#ifdef _OPENMP
+        const int perm_nt = enzo_omp::max_threads();
+#pragma omp parallel for if (n_new_suffix >= 4096 && perm_nt > 1) schedule(static)
+#endif
+        for (int dst = 0; dst < n_new_suffix; ++dst) {
+          const int item = stage_a_order[dst];
+          if (item < n_old) {
+            tmp_id[dst] = src_id[item];
+            tmp_type[dst] = src_type[item];
+          } else {
+            const ParticleWirePOD &w = rw_ptr[item - n_old];
+            tmp_id[dst] = w.id;
+            tmp_type[dst] = w.type;
+          }
+        }
 #ifdef _OPENMP
 #pragma omp parallel for if (n_new_suffix >= 16384 && perm_nt > 1) schedule(static)
 #endif
-          for (int dst = 0; dst < n_new_suffix; ++dst) {
-            store.h_id_[sb + dst] = tmp_id[dst];
-            store.h_type_[sb + dst] = tmp_type[dst];
-            store.h_local_grid_idx_[sb + dst] = new_rel_gidx_for_slot[dst];
-            store.h_level_[sb + dst] = new_lvl_for_slot[dst];
-          }
-        } else {
-          enzo::device_pool::memcpy_d2h(store.h_id_ + sb, store.d_id_ + sb, n_new_sz * sizeof(PINT),
-                                        min_lvl, grp);
-          enzo::device_pool::memcpy_d2h(store.h_type_ + sb, store.d_type_ + sb,
-                                        n_new_sz * sizeof(int), min_lvl, grp);
-          std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
-          std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
+        for (int dst = 0; dst < n_new_suffix; ++dst) {
+          store.h_id_[sb + dst] = tmp_id[dst];
+          store.h_type_[sb + dst] = tmp_type[dst];
+          store.h_local_grid_idx_[sb + dst] = new_rel_gidx_for_slot[dst];
+          store.h_level_[sb + dst] = new_lvl_for_slot[dst];
         }
+      } else {
+        enzo::device_pool::memcpy_d2h(store.h_id_ + sb, store.d_id_ + sb, n_new_sz * sizeof(PINT),
+                                      min_lvl, grp);
+        enzo::device_pool::memcpy_d2h(store.h_type_ + sb, store.d_type_ + sb,
+                                      n_new_sz * sizeof(int), min_lvl, grp);
+        std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
+        std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
+      }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-        if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
-          /* Fill d_local_grid_idx_ and d_level_ directly on GPU from per-grid prefix
+      const int suffix_store_grids = ctx.suffix_store_grids;
+      if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
+        /* Fill d_local_grid_idx_ and d_level_ directly on GPU from per-grid prefix
              offsets instead of uploading 5 bytes/particle (~84+ MiB) over PCIe H2D. */
-          std::vector<int> h_rel_offs(static_cast<std::size_t>(suffix_store_grids) + 1u);
-          std::vector<std::int8_t> h_grid_lvls(static_cast<std::size_t>(suffix_store_grids));
-          for (int rg = 0; rg < suffix_store_grids; ++rg) {
-            h_rel_offs[static_cast<std::size_t>(rg)] =
-                suffix_offsets[static_cast<std::size_t>(rg)] - sb;
-            h_grid_lvls[static_cast<std::size_t>(rg)] =
-                static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
-          }
-          h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
-          enzo::staging::StagingPack fpack;
-          const auto s_ro = fpack.reserve(h_rel_offs);
-          const auto s_gl = fpack.reserve(h_grid_lvls);
-          fpack.allocate();
-          fpack.copy_in(s_ro, h_rel_offs);
-          fpack.copy_in(s_gl, h_grid_lvls);
-          fpack.upload(min_lvl, grp);
-          const int *d_ro = fpack.device_ptr(s_ro);
-          const std::int8_t *d_gl = fpack.device_ptr(s_gl);
-          int *d_lg_dst = store.d_local_grid_idx_ + sb;
-          std::int8_t *d_lv_dst = store.d_level_ + sb;
-          const int ng_suf = suffix_store_grids;
-          const int pref_g = prefix_grids;
-          const int n_fill = n_new_suffix;
-          const int dev = enzo::target::target_device();
+        const std::vector<int> &suffix_offsets = ctx.suffix_offsets;
+        const std::vector<GridParticleGeomPOD> &suffix_geom = ctx.suffix_geom;
+        std::vector<int> h_rel_offs(static_cast<std::size_t>(suffix_store_grids) + 1u);
+        std::vector<std::int8_t> h_grid_lvls(static_cast<std::size_t>(suffix_store_grids));
+        for (int rg = 0; rg < suffix_store_grids; ++rg) {
+          h_rel_offs[static_cast<std::size_t>(rg)] =
+              suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+          h_grid_lvls[static_cast<std::size_t>(rg)] =
+              static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+        }
+        h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
+        enzo::staging::StagingPack fpack;
+        const auto s_ro = fpack.reserve(h_rel_offs);
+        const auto s_gl = fpack.reserve(h_grid_lvls);
+        fpack.allocate();
+        fpack.copy_in(s_ro, h_rel_offs);
+        fpack.copy_in(s_gl, h_grid_lvls);
+        fpack.upload(min_lvl, grp);
+        const int *d_ro = fpack.device_ptr(s_ro);
+        const std::int8_t *d_gl = fpack.device_ptr(s_gl);
+        int *d_lg_dst = store.d_local_grid_idx_ + sb;
+        std::int8_t *d_lv_dst = store.d_level_ + sb;
+        const int ng_suf = suffix_store_grids;
+        const int pref_g = ctx.prefix_grids;
+        const int n_fill = n_new_suffix;
+        const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_ro, d_gl, d_lg_dst, d_lv_dst) firstprivate(ng_suf, pref_g, n_fill)
-          for (int dst = 0; dst < n_fill; ++dst) {
-            int lo = 0;
-            int hi = ng_suf;
-            while (lo + 1 < hi) {
-              const int mid = lo + ((hi - lo) >> 1);
-              if (d_ro[mid] <= dst) {
-                lo = mid;
-              } else {
-                hi = mid;
-              }
+        for (int dst = 0; dst < n_fill; ++dst) {
+          int lo = 0;
+          int hi = ng_suf;
+          while (lo + 1 < hi) {
+            const int mid = lo + ((hi - lo) >> 1);
+            if (d_ro[mid] <= dst) {
+              lo = mid;
+            } else {
+              hi = mid;
             }
-            d_lg_dst[dst] = pref_g + lo;
-            d_lv_dst[dst] = d_gl[lo];
           }
-        } else {
-          enzo::device_pool::ScopedBatchH2D meta_h2d;
-          enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
-                                        n_new_sz * sizeof(int), min_lvl, grp);
-          enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
-                                        n_new_sz * sizeof(std::int8_t), min_lvl, grp);
+          d_lg_dst[dst] = pref_g + lo;
+          d_lv_dst[dst] = d_gl[lo];
         }
-#else
-        {
-          enzo::device_pool::ScopedBatchH2D meta_h2d;
-          enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
-                                        n_new_sz * sizeof(int), min_lvl, grp);
-          enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
-                                        n_new_sz * sizeof(std::int8_t), min_lvl, grp);
-        }
-#endif
-        state.release_device_mass_scale();
       } else {
-        state.release_device_mass_scale();
+        enzo::device_pool::ScopedBatchH2D meta_h2d;
+        enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
+                                      n_new_sz * sizeof(int), min_lvl, grp);
+        enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
+                                      n_new_sz * sizeof(std::int8_t), min_lvl, grp);
       }
-
-      // Incrementally remap special_id_to_slot_ on host without D2H-bouncing d_id_/d_type_!
+#else
       {
-        std::lock_guard<std::mutex> lk(store.residency_mtx_);
-        if (store.special_id_to_slot_.live_count > 0) {
-          std::vector<std::pair<PINT, int>> remapped;
-          remapped.reserve(store.special_id_to_slot_.live_count);
-          for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {
-            if (!store.special_id_to_slot_.is_live_at(i)) {
-              continue;
-            }
-            const PINT k = store.special_id_to_slot_.keys[i];
-            const int old_slot = store.special_id_to_slot_.slots[i];
-            if (old_slot >= sb) {
-              store.special_id_to_slot_.tombstone_at(i);
-              const int s = old_slot - sb;
-              if (s >= 0 && s < n_old && local_perm_dst[s] >= 0) {
-                remapped.emplace_back(k, sb + local_perm_dst[s]);
-              }
-            }
+        enzo::device_pool::ScopedBatchH2D meta_h2d;
+        enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
+                                      n_new_sz * sizeof(int), min_lvl, grp);
+        enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
+                                      n_new_sz * sizeof(std::int8_t), min_lvl, grp);
+      }
+#endif
+      state.release_device_mass_scale();
+    } else {
+      state.release_device_mass_scale();
+    }
+
+    // Incrementally remap special_id_to_slot_ on host without D2H-bouncing d_id_/d_type_!
+    {
+      std::lock_guard<std::mutex> lk(store.residency_mtx_);
+      if (store.special_id_to_slot_.live_count > 0) {
+        std::vector<std::pair<PINT, int>> remapped;
+        remapped.reserve(store.special_id_to_slot_.live_count);
+        for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {
+          if (!store.special_id_to_slot_.is_live_at(i)) {
+            continue;
           }
-          for (const auto &kv : remapped) {
-            store.special_id_to_slot_.upsert(kv.first, kv.second);
+          const PINT k = store.special_id_to_slot_.keys[i];
+          const int old_slot = store.special_id_to_slot_.slots[i];
+          if (old_slot >= sb) {
+            store.special_id_to_slot_.tombstone_at(i);
+            const int s = old_slot - sb;
+            if (s >= 0 && s < n_old && local_perm_dst[s] >= 0) {
+              remapped.emplace_back(k, sb + local_perm_dst[s]);
+            }
           }
         }
-        for (int r = 0; r < n_recv; ++r) {
-          const ParticleWirePOD &w = recv_wire[static_cast<std::size_t>(r)];
-          if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
-            store.special_id_to_slot_.upsert(w.id, sb + recv_perm_dst[r]);
-          }
+        for (const auto &kv : remapped) {
+          store.special_id_to_slot_.upsert(kv.first, kv.second);
         }
       }
-    } else {
-      // Host suffix-only ping-pong permutation via ScratchScope (touches ZERO prefix bytes).
+      for (int r = 0; r < n_recv; ++r) {
+        const ParticleWirePOD &w = recv_wire[static_cast<std::size_t>(r)];
+        if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
+          store.special_id_to_slot_.upsert(w.id, sb + recv_perm_dst[r]);
+        }
+      }
+    }
+  }
+
+  // Stage 5 of commit_classified: run host fallback permutation (if needed) and commit metadata.
+  //
+  // Algorithm:
+  //   1. When running on host or unified memory, execute suffix-only ScratchScope ping-pong
+  //      permutation across all particle channels and copy results back in parallel.
+  //   2. Permute pre_rebuild_level_ in lockstep with [sb, new_total_particles).
+  //   3. Under store.residency_mtx_, replace suffix CSR tables, update residency/epoch counters,
+  //      rebuild special_id_to_slot_ on host/UM paths, and rebind active grid slice views.
+  //   4. Migrate RankStarTable, RankStarChemicalTable, and RankActiveParticleTable, optionally
+  //      sync remote grid counts, populate stats_out, and clear state.valid.
+  static void permute_suffix_channels_host_and_commit(CommitRebinCtx &ctx) {
+    RankParticleStore &store = ctx.store;
+    LevelHierarchyEntry **LevelArray = ctx.LevelArray;
+    SubgridClassifyState &state = ctx.state;
+    const int ndim = ctx.ndim;
+    const int nattr = ctx.nattr;
+    const int min_lvl = ctx.min_lvl;
+    const int sb = ctx.sb;
+    const int n_old = ctx.n_old;
+    const int n_recv = ctx.n_recv;
+    const int n_new_suffix = ctx.n_new_suffix;
+    const int new_total_particles = ctx.new_total_particles;
+    const int new_total_grids = ctx.new_total_grids;
+    const int prefix_grids = ctx.prefix_grids;
+    const int num_loc_grids_table = ctx.num_loc_grids_table;
+    const bool keep_local_on_static = ctx.keep_local_on_static;
+    const bool sync_remote_counts = ctx.sync_remote_counts;
+    const bool have_pre_lvl = ctx.have_pre_lvl;
+    const int stayed_cnt = ctx.stayed_cnt;
+    const int remote_send_cnt = ctx.remote_send_cnt;
+    const int held_transit_cnt = ctx.held_transit_cnt;
+    const bool did_particle_nbx = ctx.did_particle_nbx;
+    const std::vector<grid *> &suffix_grids = ctx.suffix_grids;
+    const std::vector<GridParticleGeomPOD> &suffix_geom = ctx.suffix_geom;
+    const std::vector<int> &suffix_offsets = ctx.suffix_offsets;
+    const int (&new_level_first_grid)[MAX_DEPTH_OF_HIERARCHY + 1] = ctx.new_level_first_grid;
+    const int (&new_level_offsets)[MAX_DEPTH_OF_HIERARCHY + 1] = ctx.new_level_offsets;
+    const std::vector<ParticleWirePOD> &recv_wire = ctx.recv_wire;
+    const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc =
+        ctx.outgoing_special_to_proc;
+    enzo::ScratchScope &perm_scratch = ctx.perm_scratch;
+    const int *local_perm_dst = ctx.local_perm_dst;
+    const int *recv_perm_dst = ctx.recv_perm_dst;
+    const int *new_rel_gidx_for_slot = ctx.new_rel_gidx_for_slot;
+    const std::int8_t *new_lvl_for_slot = ctx.new_lvl_for_slot;
+    RebinStats *stats_out = ctx.stats_out;
+
+    // Step 1: Host suffix-only ping-pong permutation via ScratchScope (touches ZERO prefix bytes).
+    if (!state.ran_on_device || enzo::target::unified_memory_compiled()) {
       if (n_new_suffix > 0) {
         const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
         Coord *tmp_pos[3] = {nullptr, nullptr, nullptr};
@@ -3115,7 +3320,7 @@ class RankParticleRebinAccess {
       }
     }
 
-    // Permute host pre_rebuild_level_ snapshot in lockstep with suffix permutation,
+    // Step 2: Permute host pre_rebuild_level_ snapshot in lockstep with suffix permutation,
     // touching only [sb, new_total_particles) in-place instead of reallocating/copying prefix.
     if (!store.pre_rebuild_level_.empty()) {
       std::int8_t *tmp_pre =
@@ -3148,7 +3353,7 @@ class RankParticleRebinAccess {
       }
     }
 
-    // Commit updated CSR tables & residency states on RankParticleStore (suffix-only in-place).
+    // Step 3: Commit updated CSR tables & residency states on RankParticleStore (suffix-only).
     {
       std::lock_guard<std::mutex> lk(store.residency_mtx_);
       store.local_grids_.resize(static_cast<std::size_t>(prefix_grids));
@@ -3205,6 +3410,7 @@ class RankParticleRebinAccess {
       }
     }
 
+    // Step 4: Migrate coupled tables, optionally sync remote counts, and record stats.
     RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl, outgoing_special_to_proc,
                                                      did_particle_nbx);
     RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
@@ -3229,6 +3435,89 @@ class RankParticleRebinAccess {
     }
 
     state.valid = false;
+  }
+
+  // Commit a prior execute_classification pass into RankParticleStore's suffix CSR layout.
+  //
+  // Pipeline:
+  //   1. Validate store suffix bounds, restore device residency if evicted, refresh live grid
+  //      ProcessorNumber/global_grid_id entries, and initialize CommitRebinCtx (owning perm_scratch
+  //      for the full lifetime of Stages 3-5).
+  //   2. exchange_off_rank_classified_nbx: count destinations and execute deterministic MPI-3 NBX.
+  //   3. bind_active_suffix_slices: rebuild suffix CSR ranges and grow host/device capacity.
+  //   4. build_suffix_morton_permutation: Stage-A grouping, Stage-B 30-bit Morton radix sort,
+  //      and inverse scatter map construction.
+  //   5. permute_suffix_channels_device (when state.ran_on_device && non-UM) followed by
+  //      permute_suffix_channels_host_and_commit (host fallback, store commit, table migrations).
+  static int commit_classified(RankParticleStore &store, LevelHierarchyEntry *LevelArray[],
+                               SubgridClassifyState &state, bool keep_local_on_static,
+                               bool sync_remote_counts, RebinStats *stats_out,
+                               bool hold_deep_transit = false) {
+    if (!state.valid) {
+      return FAIL;
+    }
+
+    // Step 1: Validate suffix layout, ensure device residency, and populate CommitRebinCtx.
+    CommitRebinCtx ctx(store, LevelArray, state, stats_out);
+    ctx.keep_local_on_static = keep_local_on_static;
+    ctx.sync_remote_counts = sync_remote_counts;
+    ctx.hold_deep_transit = hold_deep_transit;
+    ctx.ndim = store.rank_ndim_;
+    ctx.nattr = store.num_attrs_;
+    ctx.min_lvl = state.min_level;
+    ctx.max_lvl = state.max_level;
+    ctx.sb = state.suffix_begin;
+    ctx.n_old = state.suffix_count;
+    ctx.num_loc_grids_table = static_cast<int>(state.grids.size());
+
+    if (store.level_offsets_[ctx.min_lvl] != ctx.sb ||
+        (store.num_particles_ - ctx.sb) != ctx.n_old) {
+      ENZO_VFAIL(
+          "RankParticleRebin: store particle layout mutated between "
+          "ClassifySubgridParticles (sb={}, n={}) and CommitClassifiedParticles "
+          "(sb={}, n={}).\n",
+          ctx.sb, ctx.n_old, store.level_offsets_[ctx.min_lvl],
+          store.num_particles_ - store.level_offsets_[ctx.min_lvl]);
+    }
+    if (state.ran_on_device && !enzo::target::unified_memory_compiled() && ctx.n_old > 0) {
+      bool need_reupload = false;
+      {
+        std::lock_guard<std::mutex> lk(store.residency_mtx_);
+        for (int l = ctx.min_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          if (store.level_offsets_[l + 1] > store.level_offsets_[l] &&
+              !is_dev_valid_res(store.level_residency_[l])) {
+            need_reupload = true;
+            break;
+          }
+        }
+      }
+      if (need_reupload) {
+        store.require_on_device(ctx.min_lvl, enzo::target::AccessMode::kReadWrite);
+      }
+    }
+
+    // Refresh target ProcessorNumber from live grid* pointers in case LoadBalancing reassigned
+    // subgrids between ClassifySubgridParticles and CommitClassifiedParticles!
+    for (int gi = 0; gi < ctx.num_loc_grids_table; ++gi) {
+      grid *g = state.grid_ptrs[static_cast<std::size_t>(gi)];
+      if (g != nullptr) {
+        state.grids[static_cast<std::size_t>(gi)].proc = g->ReturnProcessorNumber();
+        if (g->GetGridID() >= 0) {
+          state.grids[static_cast<std::size_t>(gi)].global_grid_id = g->GetGridID();
+        }
+      }
+    }
+    ctx.have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= ctx.sb + ctx.n_old);
+    ctx.pre_rebuild_lvl_ptr = ctx.have_pre_lvl ? store.pre_rebuild_level_.data() : nullptr;
+
+    // Steps 2-5: Execute staged exchange, CSR slice binding, Morton sort, permutation, and commit.
+    exchange_off_rank_classified_nbx(ctx);
+    bind_active_suffix_slices(ctx);
+    build_suffix_morton_permutation(ctx);
+    if (ctx.state.ran_on_device && !enzo::target::unified_memory_compiled()) {
+      permute_suffix_channels_device(ctx);
+    }
+    permute_suffix_channels_host_and_commit(ctx);
     return SUCCESS;
   }
 

@@ -81,6 +81,9 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
 extern int CopyPotentialFieldAverage;
 
+// Recursively send particle-mass deposits from non-target-rank descendants of Grid into
+// DepositGrid->GRAVITATING_MASS_FIELD_PARTICLES at DepositTime (code units).
+// Must be invoked during COMMUNICATION_SEND after target ranks post matching receives.
 static int SendRemoteDepositParticleChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
                                              FLOAT DepositTime) {
   const int target_proc = DepositGrid->GridData->ReturnProcessorNumber();
@@ -108,6 +111,8 @@ static int SendRemoteDepositParticleChildren(HierarchyEntry *DepositGrid, Hierar
   return SUCCESS;
 }
 
+// Recursively deposit particles from local-rank descendants in Grid's subtree into
+// DepositGrid->GRAVITATING_MASS_FIELD_PARTICLES at DepositTime (code units).
 static int DepositLocalParticleSubtree(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
                                        FLOAT DepositTime) {
   if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -139,6 +144,8 @@ static void MarkChildUnderSubgrid(HierarchyEntry *Grid) {
   }
 }
 
+// Recursively send baryon-mass deposits from non-target-rank descendants of Grid into
+// DepositGrid at DepositTime (code units), masking subgrid-covered cells beforehand.
 static int SendRemoteDepositBaryonChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
                                            FLOAT DepositTime) {
   const int target_proc = DepositGrid->GridData->ReturnProcessorNumber();
@@ -164,6 +171,8 @@ static int SendRemoteDepositBaryonChildren(HierarchyEntry *DepositGrid, Hierarch
   return SUCCESS;
 }
 
+// Recursively deposit baryon mass from local-rank descendants in Grid's subtree into
+// DepositGrid at DepositTime (code units), masking subgrid-covered cells beforehand.
 static int DepositLocalBaryonSubtree(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
                                      FLOAT DepositTime) {
   if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -185,57 +194,86 @@ static int DepositLocalBaryonSubtree(HierarchyEntry *DepositGrid, HierarchyEntry
   return SUCCESS;
 }
 
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When, SiblingGridList **SiblingGridListStorage) {
-  /* Return if this does not concern us */
-  if (!SelfGravity)
-    return SUCCESS;
+namespace {
 
-  LCAPERF_START("PrepareDensityField");
+// Cold level-scoped context passed by const reference across the three PrepareDensityField
+// stages. Non-owning pointers reference hierarchy arrays, grid list, and sibling lists owned by
+// PrepareDensityField (or caller-provided SiblingGridListStorage).
+struct PrepareGravityLevelCtx {
+  LevelHierarchyEntry **LevelArray = nullptr;
+  int level = 0;
+  int reallevel = 0;
+  TopGridData *MetaData = nullptr;
+  FLOAT When = FLOAT(0.0);
+  FLOAT EvaluateTime = FLOAT(0.0);
+  FLOAT LevelTime = FLOAT(0.0);
+  FLOAT LevelTimeStep = FLOAT(0.0);
+  int RefinementFactor = 0;
+  HierarchyEntry **Grids = nullptr;
+  int NumberOfGrids = 0;
+  SiblingGridList *SiblingList = nullptr;
+  bool use_gpu_pdf = false;
+  bool mpi_barriers_safe = true;
+};
 
-  int grid1, grid2;
-
-  /* Set the time for evaluation of the fields, etc. */
-
-  FLOAT EvaluateTime = LevelArray[level]->GridData->ReturnTime() +
-                       When * LevelArray[level]->GridData->ReturnTimeStep();
-
-  /* If level is above MaximumGravityRefinementLevel, then just
-     update the gravity at the MaximumGravityRefinementLevel. */
-
-  int reallevel = level;
-  level = enzo::min(level, MaximumGravityRefinementLevel);
-
-  /* Create an array (Grids) of all the grids. */
-
-  HierarchyEntry **Grids;
-  int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-  struct OwnedSiblingListGuard {
-    SiblingGridList *list = NULL;
-    int num_grids = 0;
-    ~OwnedSiblingListGuard() {
-      if (list != NULL) {
-        for (int g = 0; g < num_grids; ++g) {
-          delete[] list[g].GridList;
-        }
-        delete[] list;
-      }
-    }
-  } owned_siblings;
-
-  SiblingGridList *SiblingList =
-      (SiblingGridListStorage != NULL) ? SiblingGridListStorage[level] : NULL;
-  if (SiblingList == NULL && NumberOfGrids > 0) {
-    owned_siblings.list = new SiblingGridList[NumberOfGrids]();
-    owned_siblings.num_grids = NumberOfGrids;
-    if (CreateSiblingList(Grids, NumberOfGrids, owned_siblings.list, FALSE, MetaData, level) ==
-        FAIL) {
-      delete[] Grids;
-      ENZO_FAIL("Error in CreateSiblingList in PrepareDensityField.\n");
-    }
-    SiblingList = owned_siblings.list;
+// Count particles across root's descendant subtree (or only local-rank descendants when
+// local_only is true, counting root unconditionally) to split heavy vs. light OpenMP tasks.
+static inline int CountSubtreeParticles(HierarchyEntry *root, bool local_only) {
+  int total = root->GridData->ReturnNumberOfParticles();
+  std::vector<HierarchyEntry *> stack;
+  if (root->NextGridNextLevel != NULL) {
+    stack.push_back(root->NextGridNextLevel);
   }
-  [[maybe_unused]] const bool use_gpu_pdf = enzo::level::LevelPipeline::DeviceOffloadActive();
+  while (!stack.empty()) {
+    HierarchyEntry *cur = stack.back();
+    stack.pop_back();
+    if (!local_only || cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      total += cur->GridData->ReturnNumberOfParticles();
+    }
+    if (cur->NextGridThisLevel != NULL) {
+      stack.push_back(cur->NextGridThisLevel);
+    }
+    if (cur->NextGridNextLevel != NULL) {
+      stack.push_back(cur->NextGridNextLevel);
+    }
+  }
+  return total;
+}
+
+}  // namespace
+
+// =======================================================================
+// Stage 1: DepositGravitatingMassParticlesLevel
+//
+// Purpose:
+//   Initialize GravitatingMassFieldParticles on every grid at ctx.level and
+//   deposit particles from each grid and its finer subgrid subtree at
+//   ctx.EvaluateTime (code units), feeding Stage 2 mass assembly.
+//
+// Algorithm steps:
+//   1. Attempt batched device particle deposition when BITWISE_IDENTICALITY
+//      is disabled and the level pipeline reports offload success.
+//   2. Post MPI receives (COMMUNICATION_POST_RECEIVE) or initialize remote
+//      particle mass fields on non-owning ranks.
+//   3. During COMMUNICATION_SEND, dispatch cross-rank descendant deposits on
+//      the master thread and deposit local grids with heavy/light nested
+//      OpenMP partitioning (single heavy patch uses inner parallelism; light
+//      patches run concurrently without nesting).
+//   4. Drain inbound deposits with CommunicationReceiveHandler and honor
+//      optional FORCE_BUFFER_PURGE / FORCE_MSG_PROGRESS barriers.
+//
+// MPI / OpenMP / GPU invariants:
+//   All MPI sends and CommunicationReceiveHandler run outside OpenMP parallel
+//   regions. Device offload disables outer OpenMP grid loops to avoid
+//   concurrent host threads racing on shared device staging buffers.
+// =======================================================================
+static int DepositGravitatingMassParticlesLevel(const PrepareGravityLevelCtx &ctx) {
+  const int level = ctx.level;
+  const FLOAT EvaluateTime = ctx.EvaluateTime;
+  HierarchyEntry **Grids = ctx.Grids;
+  const int NumberOfGrids = ctx.NumberOfGrids;
+  [[maybe_unused]] const bool use_gpu_pdf = ctx.use_gpu_pdf;
+  int grid1;
 
   /************************************************************************/
   /* Grids: Deposit particles in their GravitatingMassFieldParticles.
@@ -287,7 +325,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
             DepositParticleMassField(Grids[grid1], EvaluateTime);
           } else {
-            if (Grids[grid1]->GridData->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+            if (Grids[grid1]->GridData->InitializeGravitatingMassFieldParticles(
+                    ctx.RefinementFactor) == FAIL) {
               ENZO_FAIL("Error in grid->InitializeGravitatingMassFieldParticles.\n");
             }
           }
@@ -312,28 +351,14 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           std::vector<int> dep_light;
           dep_heavy.reserve(ng_dep);
           dep_light.reserve(ng_dep);
-          auto count_subtree_particles = [](HierarchyEntry *root) -> int {
-            int total = root->GridData->ReturnNumberOfParticles();
-            std::vector<HierarchyEntry *> stack;
-            if (root->NextGridNextLevel != NULL)
-              stack.push_back(root->NextGridNextLevel);
-            while (!stack.empty()) {
-              HierarchyEntry *cur = stack.back();
-              stack.pop_back();
-              total += cur->GridData->ReturnNumberOfParticles();
-              if (cur->NextGridThisLevel != NULL)
-                stack.push_back(cur->NextGridThisLevel);
-              if (cur->NextGridNextLevel != NULL)
-                stack.push_back(cur->NextGridNextLevel);
-            }
-            return total;
-          };
           std::vector<int> pcounts(ng_dep, 0);
           int tot_p = 0;
           for (int gi = 0; gi < ng_dep; gi++) {
-            pcounts[gi] = count_subtree_particles(Grids[gi]);
+            pcounts[gi] = CountSubtreeParticles(Grids[gi], false);
             tot_p += pcounts[gi];
           }
+          // Classify a single grid or any patch holding >= 1/3 of level particles (min 4096)
+          // as heavy so it receives all inner OpenMP threads; remaining patches run outer-parallel.
           for (int gi = 0; gi < ng_dep; gi++) {
             if (ng_dep == 1 || (pcounts[gi] >= 4096 && pcounts[gi] * 3 >= tot_p)) {
               dep_heavy.push_back(gi);
@@ -388,28 +413,11 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
         }
         /* Step B (OpenMP parallel with heavy/light nested partitioning across local target grids):
-           deposit self and all local descendants into each target grid while MPI messages are in flight. */
+           deposit self and all local descendants into each target grid while MPI messages are in
+           flight. */
         const int nloc = static_cast<int>(local_dep_grids.size());
         const int dep_max_t = static_cast<int>(enzo_omp::max_threads());
         if (dep_max_t > 1 && nloc > 0 && !use_gpu_pdf) {
-          auto count_local_subtree_particles = [](HierarchyEntry *root) -> int {
-            int total = root->GridData->ReturnNumberOfParticles();
-            std::vector<HierarchyEntry *> stack;
-            if (root->NextGridNextLevel != NULL)
-              stack.push_back(root->NextGridNextLevel);
-            while (!stack.empty()) {
-              HierarchyEntry *cur = stack.back();
-              stack.pop_back();
-              if (cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-                total += cur->GridData->ReturnNumberOfParticles();
-              }
-              if (cur->NextGridThisLevel != NULL)
-                stack.push_back(cur->NextGridThisLevel);
-              if (cur->NextGridNextLevel != NULL)
-                stack.push_back(cur->NextGridNextLevel);
-            }
-            return total;
-          };
           std::vector<int> dep_heavy;
           std::vector<int> dep_light;
           dep_heavy.reserve(nloc);
@@ -417,9 +425,10 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           std::vector<int> pcounts(nloc, 0);
           int tot_p = 0;
           for (int idx = 0; idx < nloc; idx++) {
-            pcounts[idx] = count_local_subtree_particles(Grids[local_dep_grids[idx]]);
+            pcounts[idx] = CountSubtreeParticles(Grids[local_dep_grids[idx]], true);
             tot_p += pcounts[idx];
           }
+          // Partition local target grids into heavy (inner-parallel) and light (outer-parallel).
           for (int idx = 0; idx < nloc; idx++) {
             if (nloc == 1 || (pcounts[idx] >= 4096 && pcounts[idx] * 3 >= tot_p)) {
               dep_heavy.push_back(local_dep_grids[idx]);
@@ -449,6 +458,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
             }
             return SUCCESS;
           };
+          // Run heavy target grids sequentially with full inner thread team, then light grids
+          // concurrently with single-threaded inner deposit loops.
           if (!dep_heavy.empty()) {
             enzo_omp::ScopedNestedGuard dep_hguard(1, dep_max_t);
             for (int g1 : dep_heavy) {
@@ -473,6 +484,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
             }
           }
         } else {
+          // Single-thread or GPU-offload fallback: deposit each local target and its subtree.
           enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
@@ -522,6 +534,48 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   CommunicationBarrier();
 #endif
 
+  return SUCCESS;
+}
+
+// =======================================================================
+// Stage 2: AssembleGravitatingMassFieldLevel
+//
+// Purpose:
+//   Allocate, zero, populate, and synchronize GravitatingMassField across
+//   all grids at ctx.level (combining baryon density, overlapping particle
+//   mass, and active-particle mass) before Stage 3 solves the Poisson
+//   equation.
+//
+// Algorithm steps:
+//   1. PrepareGravitatingMassField1: initialize and zero total mass fields
+//      (batching device zeroing via ScopedBatchZero on multi-rank CPU
+//      runs) and exchange parent-level state.
+//   2. PrepareGravitatingMassField2a: deposit baryons from self and
+//      descendant subgrids (when SelfGravityGasOff is false), add sibling
+//      particle-mass overlaps, and apply ComovingGravitySourceTerm.
+//   3. PrepareGravitatingMassField2b: finalize level > 0 mass fields with
+//      parent boundary coupling.
+//   4. CopyOverlappingMassField: synchronize overlapping sibling faces for
+//      consistency and boundary conditions, restore COMMUNICATION_SEND_RECEIVE,
+//      and call ActiveParticleDepositMass.
+//
+// MPI / OpenMP / GPU invariants:
+//   Each pass attempts its LevelPipeline GPU path first (2a skips GPU when
+//   BITWISE_IDENTICALITY is defined). Under BITWISE_IDENTICALITY, multi-rank
+//   2a chains receives in deterministic post order inside a serial nested
+//   guard and runs ComovingGravitySourceTerm after receive completion.
+// =======================================================================
+static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) {
+  LevelHierarchyEntry **LevelArray = ctx.LevelArray;
+  const int level = ctx.level;
+  TopGridData *MetaData = ctx.MetaData;
+  const FLOAT When = ctx.When;
+  HierarchyEntry **Grids = ctx.Grids;
+  const int NumberOfGrids = ctx.NumberOfGrids;
+  SiblingGridList *SiblingList = ctx.SiblingList;
+  [[maybe_unused]] const bool use_gpu_pdf = ctx.use_gpu_pdf;
+  int grid1, grid2;
+
   /******************************************************************/
   /* Grids: compute the GravitatingMassField (baryons & particles). */
   /*   This is now split into two section. */
@@ -559,7 +613,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           grid *g1 = Grids[grid1]->GridData;
           if (g1->ReturnProcessorNumber() != MyProcessorNumber) {
-            if (g1->InitializeGravitatingMassField(RefineBy) == FAIL) {
+            if (g1->InitializeGravitatingMassField(ctx.RefinementFactor) == FAIL) {
               ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
             }
             continue;
@@ -570,7 +624,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           if (pp != MyProcessorNumber) {
             PrepareGravitatingMassField1(Grids[grid1]);
           } else {
-            if (g1->InitializeGravitatingMassField(RefineBy) == FAIL) {
+            if (g1->InitializeGravitatingMassField(ctx.RefinementFactor) == FAIL) {
               ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
             }
             g1->ClearGravitatingMassField();
@@ -689,6 +743,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
             }
           }
           if (p1 == MyProcessorNumber) {
+            // Deposit local baryons after masking cells covered by finer subgrids.
             if (!SelfGravityGasOff) {
               const FLOAT TimeMidStep = cur_grid->ReturnTime() + When * cur_grid->ReturnTimeStep();
               cur_grid->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
@@ -705,6 +760,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
                 }
               }
             }
+            // Add local-rank sibling particle-mass overlaps before draining remote MPI receives.
             for (int s2 = 0; s2 < SiblingList[grid1].NumberOfSiblings; s2++) {
               grid *sib = SiblingList[grid1].GridList[s2];
               if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -773,7 +829,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
         }
         /* Step B (OpenMP parallel with heavy/light nested partitioning across local target grids):
-         deposit local baryons, add local sibling particle-mass overlaps, and apply ComovingGravitySourceTerm. */
+           deposit local baryons, add local sibling particle-mass overlaps, and apply
+           ComovingGravitySourceTerm. */
         const int nloc = static_cast<int>(local_pgmf2a.size());
         const int pg2a_max_t = static_cast<int>(enzo_omp::max_threads());
         auto run_local_pgmf2a = [&](int g1) -> int {
@@ -813,6 +870,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           END_LOAD_TIMER(cur_grid, 0);
           return rc;
         };
+        // Partition local target grids into heavy (>= 32768 active cells and >= 1/3 of level
+        // work, or single local grid) vs. light tasks for nested OpenMP scheduling.
         if (pg2a_max_t > 1 && nloc > 0 && !use_gpu_pdf) {
           std::vector<int> heavy_2a;
           std::vector<int> light_2a;
@@ -982,6 +1041,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       }
 
       CommunicationDirection = COMMUNICATION_SEND;
+      // Post cross-rank sends first, then run local-pair sibling copies while MPI is in flight.
       if (NumberOfProcessors > 1) {
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           const int p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
@@ -1046,6 +1106,51 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
    */
 
   ActiveParticleDepositMass(Grids, MetaData, NumberOfGrids, LevelArray, level);
+
+  return SUCCESS;
+}
+
+// =======================================================================
+// Stage 3: SolveGravityPotentialLevel
+//
+// Purpose:
+//   Solve the gravitational potential on ctx.level and, when ctx.reallevel
+//   exceeds MaximumGravityRefinementLevel, finalize coarser-level
+//   accelerations and interpolate them onto ctx.reallevel grids.
+//
+// Algorithm steps:
+//   1. At level == 0, call ComputePotentialFieldLevelZero (root FFT solve).
+//   2. At level > 0, sort local grids by descending active size, split
+//      heavy vs. light OpenMP tasks, and run one of four solver paths:
+//        (a) Fused GPU iterative batch (zero cross-rank overlaps and
+//            persistent all-SM multigrid teams available).
+//        (b) Coalesced multi-rank GPU plan with device-resident kPotential
+//            and batched cross-rank face exchange.
+//        (c) Coalesced multi-rank CPU plan with direct P2P MPI face
+//            exchange overlapped with local shell copies.
+//        (d) Legacy / BITWISE_IDENTICALITY iterative sibling
+//            CopyPotentialField loop skipping isolated grids for iter > 0.
+//   3. If ctx.reallevel > MaximumGravityRefinementLevel, solve potential
+//      and compute accelerations on coarse parent grids and interpolate
+//      accelerations onto ctx.reallevel via two-pass MPI exchange.
+//
+// MPI / OpenMP / GPU invariants:
+//   Always resets CopyPotentialFieldAverage to 0 after level > 0 solves.
+//   Pooled device/host slabs in path (b) are freed before exiting the
+//   branch (unified memory aliases d_send/d_recv to h_send/h_recv and skips
+//   separate device slab frees).
+// =======================================================================
+static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
+  LevelHierarchyEntry **LevelArray = ctx.LevelArray;
+  const int level = ctx.level;
+  const int reallevel = ctx.reallevel;
+  TopGridData *MetaData = ctx.MetaData;
+  const FLOAT EvaluateTime = ctx.EvaluateTime;
+  HierarchyEntry **Grids = ctx.Grids;
+  const int NumberOfGrids = ctx.NumberOfGrids;
+  SiblingGridList *SiblingList = ctx.SiblingList;
+  [[maybe_unused]] const bool use_gpu_pdf = ctx.use_gpu_pdf;
+  int grid1, grid2;
 
   /************************************************************************/
   /* Compute the potential for the top grid. */
@@ -1120,17 +1225,14 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         batch_pot_ptrs.push_back(Grids[local_pot_grids[idx]]->GridData);
     }
 #ifndef BITWISE_IDENTICALITY
-#ifdef FORCE_MSG_PROGRESS
-    const bool pot_mpi_barriers_safe = (NumberOfProcessors == 1);
-#else
-    const bool pot_mpi_barriers_safe = true;
-#endif
+    const bool pot_mpi_barriers_safe = ctx.mpi_barriers_safe;
     const bool use_gpu_pot_plan = pot_mpi_barriers_safe && use_gpu_pdf &&
                                   MetaData->TopGridRank == 3 && PotentialIterations >= 1;
     const bool use_host_pot_plan = pot_mpi_barriers_safe && !use_gpu_pdf &&
                                    NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
                                    PotentialIterations >= 1;
     enzo::grav::LevelPotentialExchangePlan pot_plan;
+    // Ensure device/host potential slabs exist before building peer exchange plans.
     if (use_gpu_pot_plan || use_host_pot_plan) {
       for (int idx = 0; idx < nloc_pot; ++idx) {
         grid *pg = Grids[local_pot_grids[idx]]->GridData;
@@ -1212,6 +1314,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
         }
       }
+      // Under unified memory d_send/d_recv alias h_send/h_recv and must not be freed separately.
       if (!enzo::target::unified_memory_compiled()) {
         if (d_send != nullptr) {
           enzo::device_pool::free_device_slab(d_send, send_bytes);
@@ -1237,6 +1340,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           has_sib_overlap[static_cast<std::size_t>(g1)] = 1U;
         }
       }
+      // Collect local grids that have at least one overlapping sibling for iterate > 0 solves.
       std::vector<int> heavy_pot_iter;
       std::vector<int> light_pot_iter;
       heavy_pot_iter.reserve(heavy_pot_grids.size());
@@ -1259,6 +1363,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         }
       }
 
+      // Run PotentialIterations with batched/nested solves followed by coalesced P2P MPI exchange.
       static std::vector<Real> pot_send_buf;
       static std::vector<Real> pot_recv_buf;
       for (iterate = 0; iterate < PotentialIterations; ++iterate) {
@@ -1358,6 +1463,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       }
 
       /* Build active subsets for iterate > 0 (grids whose BCs can actually change). */
+      // Collect local grids that have at least one overlapping sibling for iterate > 0 solves.
       std::vector<int> heavy_pot_iter;
       std::vector<int> light_pot_iter;
       heavy_pot_iter.reserve(heavy_pot_grids.size());
@@ -1424,6 +1530,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
 
         TIME_MSG("CopyPotentialField");
+        // Exchange cross-rank potential boundary faces (or post all sibling/self overlaps for
+        // np=1).
         if (NumberOfProcessors > 1) {
           if (any_xrank_pot) {
             CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -1599,19 +1707,118 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
   }  // end: if (reallevel > MaximumGravityRefinementLevel)
 
-  // --------------------------------------------------
-  // MEMORY LEAK FIX
-  //
-  // valgrind error: "1,388,304 (67,352 direct, 1,320,952 indirect)
-  // bytes in 130 blocks are definitely lost in loss record 22 of 46"
-  //
-  // Adding missing delete [] () for Grids[] allocated in
-  // GenerateGridArray()
-  // --------------------------------------------------
+  return SUCCESS;
+}
 
-  delete[] Grids;
+// =======================================================================
+// PrepareDensityField (called by EvolveLevel)
+//
+// Purpose:
+//   Orchestrate gravity source assembly and potential solves for all
+//   grids at level (clamped to MaximumGravityRefinementLevel when finer).
+//   Part of the two-pass MPI pipeline in EvolveLevel that posts receives
+//   before issuing sends and running local work.
+//
+// Algorithm steps:
+//   1. Compute EvaluateTime at the caller's level, clamp level to
+//      MaximumGravityRefinementLevel, build the flat Grids[] array and
+//      (if caller storage is absent) an owned SiblingList, and populate
+//      PrepareGravityLevelCtx.
+//   2. Step 1 (DepositGravitatingMassParticlesLevel): initialize and
+//      deposit particle mass fields across the level and subgrid subtrees.
+//   3. Step 2 (AssembleGravitatingMassFieldLevel): assemble baryon,
+//      particle, and active-particle mass fields and sync sibling overlaps.
+//   4. Step 3 (SolveGravityPotentialLevel): solve root FFT or subgrid
+//      multigrid potentials and interpolate accelerations if reallevel >
+//      MaximumGravityRefinementLevel.
+//
+// MPI / OpenMP / GPU invariants:
+//   OwnedGridsGuard and OwnedSiblingListGuard release Grids[] and any
+//   locally created sibling lists on every return path, including early
+//   FAIL returns and ENZO_FAIL exceptions (owned_siblings destructs first).
+// =======================================================================
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When, SiblingGridList **SiblingGridListStorage) {
+  if (!SelfGravity)
+    return SUCCESS;
 
-  // --------------------------------------------------
+  LCAPERF_START("PrepareDensityField");
+
+  // Evaluate time uses the un-clamped caller level before capping at
+  // MaximumGravityRefinementLevel.
+  const FLOAT level_time = LevelArray[level]->GridData->ReturnTime();
+  const FLOAT level_dt = LevelArray[level]->GridData->ReturnTimeStep();
+  const FLOAT evaluate_time = level_time + When * level_dt;
+  const int reallevel = level;
+  level = enzo::min(level, MaximumGravityRefinementLevel);
+
+  HierarchyEntry **Grids = NULL;
+  const int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  struct OwnedGridsGuard {
+    HierarchyEntry **ptr = NULL;
+    ~OwnedGridsGuard() { delete[] ptr; }
+  } owned_grids;
+  owned_grids.ptr = Grids;
+
+  struct OwnedSiblingListGuard {
+    SiblingGridList *list = NULL;
+    int num_grids = 0;
+    ~OwnedSiblingListGuard() {
+      if (list != NULL) {
+        for (int g = 0; g < num_grids; ++g) {
+          delete[] list[g].GridList;
+        }
+        delete[] list;
+      }
+    }
+  } owned_siblings;
+
+  SiblingGridList *SiblingList =
+      (SiblingGridListStorage != NULL) ? SiblingGridListStorage[level] : NULL;
+  if (SiblingList == NULL && NumberOfGrids > 0) {
+    owned_siblings.list = new SiblingGridList[NumberOfGrids]();
+    owned_siblings.num_grids = NumberOfGrids;
+    if (CreateSiblingList(Grids, NumberOfGrids, owned_siblings.list, FALSE, MetaData, level) ==
+        FAIL) {
+      ENZO_FAIL("Error in CreateSiblingList in PrepareDensityField.\n");
+    }
+    SiblingList = owned_siblings.list;
+  }
+
+  PrepareGravityLevelCtx ctx;
+  ctx.LevelArray = LevelArray;
+  ctx.level = level;
+  ctx.reallevel = reallevel;
+  ctx.MetaData = MetaData;
+  ctx.When = When;
+  ctx.EvaluateTime = evaluate_time;
+  ctx.LevelTime = level_time;
+  ctx.LevelTimeStep = level_dt;
+  ctx.RefinementFactor = RefineBy;
+  ctx.Grids = Grids;
+  ctx.NumberOfGrids = NumberOfGrids;
+  ctx.SiblingList = SiblingList;
+  ctx.use_gpu_pdf = enzo::level::LevelPipeline::DeviceOffloadActive();
+#ifdef FORCE_MSG_PROGRESS
+  ctx.mpi_barriers_safe = (NumberOfProcessors == 1);
+#else
+  ctx.mpi_barriers_safe = true;
+#endif
+
+  // Step 1: Deposit particles into GravitatingMassFieldParticles.
+  if (DepositGravitatingMassParticlesLevel(ctx) == FAIL) {
+    return FAIL;
+  }
+
+  // Step 2: Assemble total gravitating mass field (baryons, particles, active particles).
+  if (AssembleGravitatingMassFieldLevel(ctx) == FAIL) {
+    return FAIL;
+  }
+
+  // Step 3: Solve gravitational potential and interpolate coarse accelerations if needed.
+  if (SolveGravityPotentialLevel(ctx) == FAIL) {
+    return FAIL;
+  }
 
   LCAPERF_STOP("PrepareDensityField");
   return SUCCESS;
