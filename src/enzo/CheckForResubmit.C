@@ -53,7 +53,10 @@ int CheckForResubmit(TopGridData &MetaData, int &Stop) {
                             MetaData.ResubmitCommand, NumberOfProcessors, MetaData.DataDumpName,
                             MetaData.DataDumpNumber - 1);
       enzo::print("command: {}\n", cmd);
-      system(cmd);
+      int rc = system(cmd);
+      if (rc != 0) {
+        enzo::print(stderr, "Warning: ResubmitCommand exited with status {}\n", rc);
+      }
     }
     Stop = TRUE;
   }  // ENDIF

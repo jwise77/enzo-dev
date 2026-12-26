@@ -1,11 +1,12 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 ! Purpose: Compute an in-place 2D complex FFT via stride-1 1D passes and `rotate2d`
 !   transposes through temporary array `y(n2,n1)` so both axes are transformed at stride 1.
 ! Inputs/Outputs: `x(n1,n2)` (inout complex grid), `rank` (must be 2), `n1`/`n2`/`n3`
 !   (with `n3=1` enforced), `dir` (transform direction sign), `method` (external 1D FFT).
 ! Preconditions: Serial CPU routine; allocates transient `y(n2,n1)` workspace and calls
-!   `stop_all_cpus` if `rank /= 2` or `n3 /= 1`.
+!   ERROR_MESSAGE if `rank /= 2` or `n3 /= 1`.
       subroutine wrapper2d(x, rank, n1, n2, n3, dir, method)
 
         implicit none
@@ -21,12 +22,12 @@
 
         if( rank /= 2 ) then
           write(0,*) '2D wrapper rank != 2'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         if( n3 /= 1 ) then
           write(0,*) '2D wrapper dim3 > 1'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         n(1) = n1

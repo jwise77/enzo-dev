@@ -1,9 +1,30 @@
+#include <mpi.h>
+#include <stdio.h>
+#include <stdlib.h>
+
 #ifdef USE_HDF4
 #include "hdf.h"
 #endif
 #ifdef USE_HDF5
 #include "hdf5.h"
 #endif
+
+static inline void fof_read_exact(void *ptr, size_t size, size_t nmemb, FILE *fp) {
+  if (nmemb > 0 && fread(ptr, size, nmemb, fp) != nmemb) {
+    fprintf(stderr, "P-GroupFinder: unexpected EOF or read error\n");
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    exit(1);
+  }
+}
+
+static inline void fof_skip_marker(FILE *fp) {
+  int dummy = 0;
+  if (fread(&dummy, sizeof(dummy), 1, fp) != 1 && ferror(fp)) {
+    fprintf(stderr, "P-GroupFinder: read error while skipping record marker\n");
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    exit(1);
+  }
+}
 
 void allocate_memory(void);
 void check_cell(int p, int i, int j, int k);

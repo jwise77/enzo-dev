@@ -612,34 +612,41 @@ int GetGridInfo(int numberofgrids, char *hierfilename) {
     exit(EXIT_FAILURE);
   }
 
+  auto read_hier_line = [&]() {
+    if (fgets(line, MAX_LINE_LENGTH, hierfile) == NULL) {
+      enzo::print(stderr, "Unexpected EOF reading hierarchy file {}\n", hierfilename);
+      exit(EXIT_FAILURE);
+    }
+  };
+
   /* read through hierarchy file, get grid info */
   while (fgets(line, MAX_LINE_LENGTH, hierfile) != NULL) {
     /* lines that start with "Grid =" indicate a new set of grid info */
     if (strncmp(line, "Grid = ", 7) == 0) {
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* junk line */
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* junk line */
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* grid dim */
+      read_hier_line(); /* junk line */
+      read_hier_line(); /* junk line */
+      read_hier_line(); /* grid dim */
       enzo::read_param_multi(line, "GridDimension", griddimx, griddimy, griddimz);
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* start index */
+      read_hier_line(); /* start index */
       enzo::read_param_multi(line, "GridStartIndex", gridsex, gridsey, gridsez);
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* end index */
+      read_hier_line(); /* end index */
       enzo::read_param_multi(line, "GridEndIndex", grideex, grideey, grideez);
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* left edge */
+      read_hier_line(); /* left edge */
       enzo::read_param_multi(line, "GridLeftEdge", gridlex[grid], fjunk, fjunk);
 
-      fgets(line, MAX_LINE_LENGTH, hierfile); /* right edge */
+      read_hier_line(); /* right edge */
       enzo::read_param_multi(line, "GridRightEdge", gridrex[grid], fjunk, fjunk);
 
       for (i = 0; i < 3; i++)
-        fgets(line, MAX_LINE_LENGTH, hierfile);
+        read_hier_line();
       enzo::read_param(line, "NumberOfBaryonFields", nbfields);
 
       if (nbfields == 0) {
-        fgets(line, MAX_LINE_LENGTH, hierfile);
+        read_hier_line();
         enzo::read_param(line, "NumberOfParticles",
                          gridnump[grid]); /* number of particles on this grid */
 
-        fgets(line, MAX_LINE_LENGTH, hierfile);
+        read_hier_line();
         enzo::read_param_str(line, "ParticleFileName", gridfilenames[grid], MAX_LINE_LENGTH);
 
         if (debug)
@@ -649,14 +656,14 @@ int GetGridInfo(int numberofgrids, char *hierfilename) {
       } else {
         /* "junk" lines */
         for (i = 0; i < 2; i++)
-          fgets(line, MAX_LINE_LENGTH, hierfile);
+          read_hier_line();
 
         /* grid file name */
         enzo::read_param_str(line, "BaryonFileName", gridfilenames[grid], MAX_LINE_LENGTH);
 
         /* "junk" lines */
         for (i = 0; i < 5; i++)
-          fgets(line, MAX_LINE_LENGTH, hierfile);
+          read_hier_line();
 
         enzo::read_param(line, "NumberOfParticles",
                          gridnump[grid]); /* number of particles on this grid */

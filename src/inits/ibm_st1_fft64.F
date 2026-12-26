@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 #ifdef SP2
 
@@ -157,7 +158,7 @@ c     Dummy stride-1 IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
         CMPLX_PREC x(n1)
 
         write(0,'("IBM stride 1 FFT error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end

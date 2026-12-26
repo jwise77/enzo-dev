@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 #ifdef XT3
 
@@ -102,7 +103,7 @@
 #else
 
 !     Fallback stub for 1D ACML stride-1 FFT when compiled without -DXT3;
-!     logs an error to unit 0 and aborts all MPI ranks via stop_all_cpus.
+!     logs an error to unit 0 and aborts via ERROR_MESSAGE.
       subroutine acml_st1(x, n1, idir)
 
         implicit none
@@ -112,7 +113,7 @@
         CMPLX_PREC x(n1)
 
         write(0,'("ACML stride 1 FFT error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
