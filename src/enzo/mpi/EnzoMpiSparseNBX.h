@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <unordered_map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -35,66 +34,6 @@ inline bool sparse_nbx_enabled() noexcept {
 }
 
 #ifdef USE_MPI
-namespace detail {
-
-inline int &nbx_epoch_keyval() noexcept {
-  static int kv = MPI_KEYVAL_INVALID;
-  return kv;
-}
-
-// Finalize callback registered via register_finalize_callback to delete the NBX
-// tag-epoch attribute on MPI_COMM_WORLD and free nbx_epoch_keyval(). Guarded by
-// MPI_Finalized and resets the keyval to MPI_KEYVAL_INVALID for idempotent teardown.
-inline void cleanup_nbx_world_epoch_attr() noexcept {
-  int &kv = nbx_epoch_keyval();
-  if (kv == MPI_KEYVAL_INVALID) {
-    return;
-  }
-  int finalized = 0;
-  MPI_Finalized(&finalized);
-  if (!finalized) {
-    MPI_Comm_delete_attr(MPI_COMM_WORLD, kv);
-    MPI_Comm_free_keyval(&kv);
-  }
-  kv = MPI_KEYVAL_INVALID;
-}
-
-// Rotates per-(comm, base_tag) NBX tags across 4 disjoint windows of stride 4096
-// (staying strictly below the MPI-mandated minimum MPI_TAG_UB >= 32767) so a fast
-// rank completing epoch e's non-blocking MPI_Ibarrier and entering epoch e+1 can
-// never have its epoch-(e+1) MPI_Issend matched by a slower rank's final
-// MPI_Improbe poll in epoch e.
-inline int next_nbx_epoch_tag(MPI_Comm comm, int base_tag) {
-  using TagEpochMap = std::unordered_map<int, std::uint32_t>;
-  int &kv = nbx_epoch_keyval();
-  if (kv == MPI_KEYVAL_INVALID) {
-    auto delete_fn = [](MPI_Comm, int, void *attr_val, void *) -> int {
-      delete static_cast<TagEpochMap *>(attr_val);
-      return MPI_SUCCESS;
-    };
-    MPI_Comm_create_keyval(MPI_COMM_NULL_COPY_FN, +delete_fn, &kv, nullptr);
-    register_finalize_callback(&cleanup_nbx_world_epoch_attr);
-  }
-  void *attr_ptr = nullptr;
-  int flag = 0;
-  MPI_Comm_get_attr(comm, kv, &attr_ptr, &flag);
-  TagEpochMap *epoch_map = nullptr;
-  if (!flag || attr_ptr == nullptr) {
-    epoch_map = new TagEpochMap();
-    MPI_Comm_set_attr(comm, kv, epoch_map);
-  } else {
-    epoch_map = static_cast<TagEpochMap *>(attr_ptr);
-  }
-  const std::uint32_t ep = (*epoch_map)[base_tag]++;
-  constexpr int kEpochTagStride = 4096;
-  if (base_tag >= 0 && base_tag < kEpochTagStride) {
-    return base_tag + static_cast<int>(ep & 3U) * kEpochTagStride;
-  }
-  return base_tag;
-}
-
-}  // namespace detail
-
 // Purpose: Sparse dynamic exchange of per-peer vectors of trivially copyable T,
 // replacing O(P) MPI_Alltoall metadata exchanges with Hoefler-Siebert-Lumsdaine
 // NBX (or classic Alltoall + chunked P2P when ENZO_MPI_SPARSE_MODE=alltoall or
@@ -105,8 +44,9 @@ inline int next_nbx_epoch_tag(MPI_Comm comm, int base_tag) {
 //     remote peers on an epoch-alternating duplicate communicator and rotated tag.
 //   Step 2: Poll incoming chunks with MPI_Improbe / MPI_Mrecv while awaiting
 //     MPI_Testsome completion on all local sends to avoid buffer deadlock.
-//   Step 3: Enter non-blocking MPI_Ibarrier while continuing to drain arrivals until
-//     global termination proves no further epoch-e messages remain in flight.
+//   Step 3: Enter non-blocking 1-int MPI_Iallreduce (same consensus semantics as
+//     MPI_Ibarrier without OpenMPI libnbc Ibarrier latency) while continuing to
+//     drain arrivals until global termination proves no epoch-e messages remain.
 //
 // Invariants: Self-rank entries (dst == rank) are ignored. Chunks are capped at
 // `chunk_limit` (default kLargeChunkLimit). `on_receive_chunk(src_rank, data, count)`
@@ -122,7 +62,7 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
   if (size <= 1) {
     return;
   }
-  tag = detail::next_nbx_epoch_tag(comm, tag);
+  tag = next_nbx_epoch_tag(comm, tag);
 
   const MPI_Datatype dtype = contiguous_type<T>();
   const std::size_t eff_limit = (chunk_limit > 0) ? chunk_limit : kLargeChunkLimit;
@@ -214,17 +154,97 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     }
   }
 
-  // Step 3: Enter MPI_Ibarrier while continuing to drain arrivals; completion proves
-  // every rank posted all Issends and no epoch-e messages remain in flight.
+  // Step 3: Enter a 1-int MPI_Iallreduce barrier while continuing to drain arrivals;
+  // completion proves every rank posted all Issends and no epoch-e messages remain
+  // in flight, while avoiding high-latency libnbc MPI_Ibarrier schedules.
+  int barrier_in = 0;
+  int barrier_out = 0;
   MPI_Request barrier_req = MPI_REQUEST_NULL;
-  if (MPI_Ibarrier(nbx_comm, &barrier_req) != MPI_SUCCESS) {
-    ENZO_FAIL("SparseExchangeNBX: MPI_Ibarrier failed.\n");
+  if (MPI_Iallreduce(&barrier_in, &barrier_out, 1, MPI_INT, MPI_SUM, nbx_comm, &barrier_req) !=
+      MPI_SUCCESS) {
+    ENZO_FAIL("SparseExchangeNBX: MPI_Iallreduce barrier failed.\n");
   }
   int done = 0;
   while (!done) {
     poll_incoming();
     if (MPI_Test(&barrier_req, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
       ENZO_FAIL("SparseExchangeNBX: MPI_Test on barrier failed.\n");
+    }
+  }
+}
+
+// Purpose: Barrier-free exact-count peer-to-peer exchange when every rank already
+// knows both its outbound peer map and its exact expected inbound peer count.
+// Uses epoch-alternating duplicate communicators and rotated tags so back-to-back
+// exchanges across substeps cannot cross-match, and delivers received messages in
+// ascending src_rank order for bitwise MPI determinism.
+template <typename T, typename RecvFn>
+inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_send_buffers,
+                                    int expected_recv_peers, int base_tag, MPI_Comm parent_comm,
+                                    RecvFn &&on_receive_chunk) {
+  int rank = 0;
+  int size = 1;
+  MPI_Comm_rank(parent_comm, &rank);
+  MPI_Comm_size(parent_comm, &size);
+  if (size <= 1) {
+    return;
+  }
+  // Obtain both an alternating duplicate communicator and a rotated tag so
+  // fast ranks entering epoch e+1 cannot collide with slow ranks in epoch e.
+  const MPI_Comm ex_comm = next_nbx_epoch_comm(parent_comm);
+  const int ex_tag = next_nbx_epoch_tag(parent_comm, base_tag);
+  const MPI_Datatype dtype = contiguous_type<T>();
+
+  std::vector<MPI_Request> send_reqs;
+  send_reqs.reserve(peer_send_buffers.size());
+  for (const auto &kv : peer_send_buffers) {
+    const int dst = kv.first;
+    const auto &vec = kv.second;
+    if (dst < 0 || dst >= size || dst == rank || vec.empty()) {
+      continue;
+    }
+    MPI_Request req = MPI_REQUEST_NULL;
+    if (MPI_Isend(vec.data(), enzo::mpi_count(vec.size()), dtype, dst, ex_tag, ex_comm, &req) !=
+        MPI_SUCCESS) {
+      ENZO_FAIL("known_peer_exchange_p2p: MPI_Isend failed.\n");
+    }
+    send_reqs.push_back(req);
+  }
+
+  // Probe and receive exactly expected_recv_peers payloads, collecting by
+  // source rank so callback delivery is deterministic regardless of arrival order.
+  std::vector<std::pair<int, std::vector<T>>> received;
+  received.reserve(static_cast<std::size_t>(std::max(0, expected_recv_peers)));
+  for (int r = 0; r < expected_recv_peers; ++r) {
+    MPI_Message msg = MPI_MESSAGE_NULL;
+    MPI_Status status;
+    if (MPI_Mprobe(MPI_ANY_SOURCE, ex_tag, ex_comm, &msg, &status) != MPI_SUCCESS) {
+      ENZO_FAIL("known_peer_exchange_p2p: MPI_Mprobe failed.\n");
+    }
+    int count = 0;
+    if (MPI_Get_count(&status, dtype, &count) != MPI_SUCCESS || count == MPI_UNDEFINED ||
+        count < 0) {
+      ENZO_FAIL("known_peer_exchange_p2p: invalid MPI_Get_count (possible tag collision).\n");
+    }
+    std::vector<T> buf(static_cast<std::size_t>(count));
+    if (MPI_Mrecv(buf.data(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+      ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
+    }
+    received.emplace_back(status.MPI_SOURCE, std::move(buf));
+  }
+
+  if (!send_reqs.empty()) {
+    if (MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE) !=
+        MPI_SUCCESS) {
+      ENZO_FAIL("known_peer_exchange_p2p: MPI_Waitall failed.\n");
+    }
+  }
+
+  std::sort(received.begin(), received.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+  for (const auto &entry : received) {
+    if (!entry.second.empty()) {
+      on_receive_chunk(entry.first, entry.second.data(), entry.second.size());
     }
   }
 }
