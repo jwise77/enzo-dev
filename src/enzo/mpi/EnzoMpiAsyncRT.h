@@ -143,6 +143,17 @@ class PhotonAsyncSession {
     MPI_Comm_size(comm_, &nranks_);
     if (nranks_ > 1) {
       MPI_Comm_dup(comm_, &term_comm_);
+      MPI_Comm_split_type(comm_, MPI_COMM_TYPE_SHARED, my_rank_, MPI_INFO_NULL, &node_comm_);
+      if (node_comm_ != MPI_COMM_NULL) {
+        MPI_Comm_rank(node_comm_, &node_rank_);
+        MPI_Comm_size(node_comm_, &node_size_);
+        MPI_Comm_split(comm_, (node_rank_ == 0) ? 0 : MPI_UNDEFINED, my_rank_, &leader_comm_);
+        if (node_rank_ == 0 && leader_comm_ != MPI_COMM_NULL) {
+          MPI_Comm_size(leader_comm_, &leader_size_);
+        }
+        MPI_Bcast(&leader_size_, 1, MPI_INT, 0, node_comm_);
+        use_hier_term_ = (leader_size_ > 1 && nranks_ > leader_size_);
+      }
     }
     peer_buckets_.resize(static_cast<std::size_t>(std::max(1, nranks_)));
     active_peers_.reserve(static_cast<std::size_t>(std::max(1, nranks_)));
@@ -152,9 +163,19 @@ class PhotonAsyncSession {
     finalize_pending();
     int finalized = 0;
     MPI_Finalized(&finalized);
-    if (!finalized && term_comm_ != MPI_COMM_NULL) {
-      MPI_Comm_free(&term_comm_);
-      term_comm_ = MPI_COMM_NULL;
+    if (!finalized) {
+      if (leader_comm_ != MPI_COMM_NULL) {
+        MPI_Comm_free(&leader_comm_);
+        leader_comm_ = MPI_COMM_NULL;
+      }
+      if (node_comm_ != MPI_COMM_NULL) {
+        MPI_Comm_free(&node_comm_);
+        node_comm_ = MPI_COMM_NULL;
+      }
+      if (term_comm_ != MPI_COMM_NULL) {
+        MPI_Comm_free(&term_comm_);
+        term_comm_ = MPI_COMM_NULL;
+      }
     }
   }
 
@@ -362,52 +383,107 @@ class PhotonAsyncSession {
       idle_polls_ = 0;
     }
 
-    // Mattern double-snapshot count-based termination over a dedicated communicator
-    // (`term_comm_`, isolated from `MPI_Improbe(MPI_ANY_SOURCE)` tag matching on `comm_`).
+    // Mattern double-snapshot count-based termination over dedicated communicators
+    // (hierarchical 2-level shared-memory node_comm + 1-per-node leader_comm on multi-node runs,
+    // cutting inter-node IB libnbc collective participants by `ppn` e.g. 24x!).
+    auto finish_snapshot = [&]() -> ConsensusStatus {
+      st.iallred_completed += 1;
+      phase_ = ConsensusPhase::kIdle;
+      idle_polls_ = 0;
+      if (recv_counts_[3] != 0) {
+        return ConsensusStatus::kError;
+      }
+      // Mattern (1987) double-snapshot count termination: two consecutive snapshots with
+      // `sum(sent) == sum(recvd)` and identical `sum(sent)` (no messages sent in between)
+      // AND zero local work at snapshot launch (`recv_counts_[2] == 0`) guarantee global
+      // quiescence in 2 snapshot rounds instead of 3!
+      const bool clean = (recv_counts_[0] == recv_counts_[1]) && (recv_counts_[2] == 0);
+      if (clean && prev_clean_ && recv_counts_[0] == prev_clean_sent_) {
+        prev_clean_ = false;
+        prev_clean_sent_ = -1;
+        for (ActiveSend &s : active_sends_) {
+          if (s.req != MPI_REQUEST_NULL) {
+            MPI_Wait(&s.req, MPI_STATUS_IGNORE);
+          }
+          s.buf.clear();
+          if (free_send_bufs_.size() < 256u) {
+            free_send_bufs_.push_back(std::move(s.buf));
+          }
+        }
+        active_sends_.clear();
+        const double t_done = MPI_Wtime();
+        const double dur = std::max(0.0, t_done - round_t0_);
+        const double wave =
+            (last_msg_t_ > round_t0_) ? std::max(0.0, last_msg_t_ - round_t0_) : 0.0;
+        const double tail = std::max(0.0, t_done - std::max(round_t0_, last_msg_t_));
+        st.t_round_s += dur;
+        st.t_wave_s += wave;
+        st.t_tail_s += tail;
+        st.consensus_kdone += 1;
+        round_active_ = false;
+        return ConsensusStatus::kDone;
+      }
+      prev_clean_ = clean;
+      prev_clean_sent_ = recv_counts_[0];
+      return ConsensusStatus::kContinue;
+    };
+
+    if (phase_ == ConsensusPhase::kNodeReduce) {
+      int done = 0;
+      if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("PhotonAsyncSession: MPI_Test on node Ireduce failed.\n");
+      }
+      if (done) {
+        if (node_rank_ == 0) {
+          if (MPI_Iallreduce(node_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, leader_comm_,
+                             &reduce_req_) != MPI_SUCCESS) {
+            ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce on leader_comm failed.\n");
+          }
+          phase_ = ConsensusPhase::kLeaderReduce;
+        } else {
+          if (MPI_Ibcast(recv_counts_, 4, MPI_LONG_LONG, 0, node_comm_, &reduce_req_) !=
+              MPI_SUCCESS) {
+            ENZO_FAIL("PhotonAsyncSession: MPI_Ibcast on node_comm failed.\n");
+          }
+          phase_ = ConsensusPhase::kNodeBcast;
+        }
+      }
+      return ConsensusStatus::kContinue;
+    }
+
+    if (phase_ == ConsensusPhase::kLeaderReduce) {
+      int done = 0;
+      if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("PhotonAsyncSession: MPI_Test on leader Iallreduce failed.\n");
+      }
+      if (done) {
+        if (MPI_Ibcast(recv_counts_, 4, MPI_LONG_LONG, 0, node_comm_, &reduce_req_) !=
+            MPI_SUCCESS) {
+          ENZO_FAIL("PhotonAsyncSession: MPI_Ibcast on node_comm (root) failed.\n");
+        }
+        phase_ = ConsensusPhase::kNodeBcast;
+      }
+      return ConsensusStatus::kContinue;
+    }
+
+    if (phase_ == ConsensusPhase::kNodeBcast) {
+      int done = 0;
+      if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("PhotonAsyncSession: MPI_Test on node Ibcast failed.\n");
+      }
+      if (done) {
+        return finish_snapshot();
+      }
+      return ConsensusStatus::kContinue;
+    }
+
     if (phase_ == ConsensusPhase::kIallreduce) {
       int done = 0;
       if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
         ENZO_FAIL("PhotonAsyncSession: MPI_Test on Iallreduce failed.\n");
       }
       if (done) {
-        st.iallred_completed += 1;
-        phase_ = ConsensusPhase::kIdle;
-        idle_polls_ = 0;
-        if (recv_counts_[3] != 0) {
-          return ConsensusStatus::kError;
-        }
-        // Mattern (1987) double-snapshot count termination: two consecutive snapshots with
-        // `sum(sent) == sum(recvd)` and identical `sum(sent)` (no messages sent in between)
-        // AND zero local work at snapshot launch (`recv_counts_[2] == 0`) guarantee global
-        // quiescence in 2 Iallreduce rounds instead of 3!
-        const bool clean = (recv_counts_[0] == recv_counts_[1]) && (recv_counts_[2] == 0);
-        if (clean && prev_clean_ && recv_counts_[0] == prev_clean_sent_) {
-          prev_clean_ = false;
-          prev_clean_sent_ = -1;
-          for (ActiveSend &s : active_sends_) {
-            if (s.req != MPI_REQUEST_NULL) {
-              MPI_Wait(&s.req, MPI_STATUS_IGNORE);
-            }
-            s.buf.clear();
-            if (free_send_bufs_.size() < 256u) {
-              free_send_bufs_.push_back(std::move(s.buf));
-            }
-          }
-          active_sends_.clear();
-          const double t_done = MPI_Wtime();
-          const double dur = std::max(0.0, t_done - round_t0_);
-          const double wave =
-              (last_msg_t_ > round_t0_) ? std::max(0.0, last_msg_t_ - round_t0_) : 0.0;
-          const double tail = std::max(0.0, t_done - std::max(round_t0_, last_msg_t_));
-          st.t_round_s += dur;
-          st.t_wave_s += wave;
-          st.t_tail_s += tail;
-          st.consensus_kdone += 1;
-          round_active_ = false;
-          return ConsensusStatus::kDone;
-        }
-        prev_clean_ = clean;
-        prev_clean_sent_ = recv_counts_[0];
+        return finish_snapshot();
       }
       return ConsensusStatus::kContinue;
     }
@@ -417,7 +493,7 @@ class PhotonAsyncSession {
       return ConsensusStatus::kContinue;
     }
     // Brief local idle backoff before launching Snapshot #1 so active waves don't spam
-    // premature Iallreduce rounds while neighbor hops are in flight (zero delay on Snapshot #2).
+    // premature collective rounds while neighbor hops are in flight (zero delay on Snapshot #2).
     if (!prev_clean_ && ++idle_polls_ < 8u) {
       return ConsensusStatus::kContinue;
     }
@@ -431,11 +507,23 @@ class PhotonAsyncSession {
     recv_counts_[1] = 0;
     recv_counts_[2] = 0;
     recv_counts_[3] = 0;
-    if (MPI_Iallreduce(send_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, term_comm_,
-                       &reduce_req_) != MPI_SUCCESS) {
-      ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce failed.\n");
+    if (use_hier_term_) {
+      node_counts_[0] = 0;
+      node_counts_[1] = 0;
+      node_counts_[2] = 0;
+      node_counts_[3] = 0;
+      if (MPI_Ireduce(send_counts_, node_counts_, 4, MPI_LONG_LONG, MPI_SUM, 0, node_comm_,
+                      &reduce_req_) != MPI_SUCCESS) {
+        ENZO_FAIL("PhotonAsyncSession: MPI_Ireduce on node_comm failed.\n");
+      }
+      phase_ = ConsensusPhase::kNodeReduce;
+    } else {
+      if (MPI_Iallreduce(send_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, term_comm_,
+                         &reduce_req_) != MPI_SUCCESS) {
+        ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce failed.\n");
+      }
+      phase_ = ConsensusPhase::kIallreduce;
     }
-    phase_ = ConsensusPhase::kIallreduce;
     return ConsensusStatus::kContinue;
   }
 
@@ -470,6 +558,9 @@ class PhotonAsyncSession {
     kIdle = 0,
     kIbarrier,
     kIallreduce,
+    kNodeReduce,
+    kLeaderReduce,
+    kNodeBcast,
   };
 
   struct ActiveSend {
@@ -480,9 +571,15 @@ class PhotonAsyncSession {
   int tag_ = MPI_PHOTONGROUP_TAG;
   MPI_Comm comm_ = MPI_COMM_WORLD;
   MPI_Comm term_comm_ = MPI_COMM_NULL;
+  MPI_Comm node_comm_ = MPI_COMM_NULL;
+  MPI_Comm leader_comm_ = MPI_COMM_NULL;
   MPI_Datatype pkt_type_ = MPI_DATATYPE_NULL;
   int my_rank_ = 0;
   int nranks_ = 1;
+  int node_rank_ = 0;
+  int node_size_ = 1;
+  int leader_size_ = 1;
+  bool use_hier_term_ = false;
 
   std::vector<ActiveSend> active_sends_;
   std::vector<std::vector<GroupPhotonList>> free_send_bufs_;
@@ -496,6 +593,7 @@ class PhotonAsyncSession {
   MPI_Request barrier_req_ = MPI_REQUEST_NULL;
   MPI_Request reduce_req_ = MPI_REQUEST_NULL;
   long long send_counts_[4] = {0, 0, 0, 0};
+  long long node_counts_[4] = {0, 0, 0, 0};
   long long recv_counts_[4] = {0, 0, 0, 0};
   long long sent_msgs_ = 0;
   long long recvd_msgs_ = 0;

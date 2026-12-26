@@ -530,8 +530,12 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     });
   }
 
-  // Track projected per-rank compute load and VRAM headroom.
+  // Track projected per-rank compute load (overall + coarse L0..L3 vs fine L4+ round buckets)
+  // and VRAM headroom so Stage 2 never piles multiple coarse (rd=4) or fine (rd=0..3) hot
+  // replicas onto a rank already saturated in the same SuperSource merge round!
   std::vector<double> rank_load(static_cast<std::size_t>(nranks), 0.0);
+  std::vector<double> rank_coarse_load(static_cast<std::size_t>(nranks), 0.0);
+  std::vector<double> rank_fine_load(static_cast<std::size_t>(nranks), 0.0);
   std::vector<double> rank_mem(static_cast<std::size_t>(nranks), 0.0);
   if (base_rank_mem_bytes != nullptr) {
     for (int r = 0; r < nranks; ++r) {
@@ -552,8 +556,13 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       rank_mem[static_cast<std::size_t>(p)] += std::max(0.0, grids[g].tier1_mem_bytes);
     }
     if (is_super[static_cast<std::size_t>(g)] == 0) {
-      rank_load[static_cast<std::size_t>(p)] +=
-          std::max(0.0, grids[g].t_transport_sec) + std::max(0.0, grids[g].t_coupled_sec);
+      const double wt = std::max(0.0, grids[g].t_transport_sec);
+      rank_load[static_cast<std::size_t>(p)] += wt + std::max(0.0, grids[g].t_coupled_sec);
+      if (grids[g].geom.level <= 3) {
+        rank_coarse_load[static_cast<std::size_t>(p)] += wt;
+      } else {
+        rank_fine_load[static_cast<std::size_t>(p)] += wt;
+      }
     }
   }
 
@@ -565,15 +574,23 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     // Pre-reserve every super-grid's expected primary load BEFORE selecting secondary replicas
     // so earlier super-grids never pile secondary replicas onto ranks that own later super-grids!
     std::vector<double> pre_res_load(super_grids.size(), 0.0);
+    std::vector<double> pre_res_trans(super_grids.size(), 0.0);
     for (std::size_t si = 0; si < super_grids.size(); ++si) {
       const int g = super_grids[si];
       const RTGridPlanInput &gi = grids[g];
       const int dr =
           std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
-      const double res = gi.t_coupled_sec + gi.t_transport_sec / static_cast<double>(dr);
+      const double tr_share = gi.t_transport_sec / static_cast<double>(dr);
+      const double res = gi.t_coupled_sec + tr_share;
       pre_res_load[si] = res;
+      pre_res_trans[si] = tr_share;
       const int pp = std::clamp(cand_primary[static_cast<std::size_t>(g)], 0, nranks - 1);
       rank_load[static_cast<std::size_t>(pp)] += res;
+      if (gi.geom.level <= 3) {
+        rank_coarse_load[static_cast<std::size_t>(pp)] += tr_share;
+      } else {
+        rank_fine_load[static_cast<std::size_t>(pp)] += tr_share;
+      }
     }
 
     cand_groups.reserve(super_grids.size());
@@ -588,6 +605,13 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       int prim_p = cand_primary[static_cast<std::size_t>(g)];
       rank_load[static_cast<std::size_t>(prim_p)] =
           std::max(0.0, rank_load[static_cast<std::size_t>(prim_p)] - pre_res_load[si]);
+      if (gi.geom.level <= 3) {
+        rank_coarse_load[static_cast<std::size_t>(prim_p)] =
+            std::max(0.0, rank_coarse_load[static_cast<std::size_t>(prim_p)] - pre_res_trans[si]);
+      } else {
+        rank_fine_load[static_cast<std::size_t>(prim_p)] =
+            std::max(0.0, rank_fine_load[static_cast<std::size_t>(prim_p)] - pre_res_trans[si]);
+      }
       if (prim_p != home_p) {
         const double home_proj =
             rank_load[static_cast<std::size_t>(home_p)] + per_rep_trans + gi.t_coupled_sec;
@@ -603,6 +627,11 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
       if (desired_r <= 1) {
         rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+        if (gi.geom.level <= 3) {
+          rank_coarse_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
+        } else {
+          rank_fine_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
+        }
         continue;
       }
 
@@ -647,15 +676,18 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               (!topo.gpu_active && q_node_id == prim_node_id)
                   ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))
                   : t2_bytes;
-          // Anti-stacking penalty prevents piling 3+ hot secondary replicas onto the same rank
-          // (where each secondary incurs full arena zeroing + round-level tail latency).
+          // Anti-stacking + round-bucket affinity: prevent piling multiple coarse (rd=4) or
+          // fine (rd=0..3) hot replicas onto a rank already saturated in the same merge round.
           const double stack_pen =
-              0.20 * w_trans_cap * static_cast<double>(rank_sec_count[static_cast<std::size_t>(q)]);
+              0.40 * w_trans_cap * static_cast<double>(rank_sec_count[static_cast<std::size_t>(q)]);
+          const double bucket_load =
+              (gi.geom.level <= 3) ? rank_coarse_load[static_cast<std::size_t>(q)]
+                                   : rank_fine_load[static_cast<std::size_t>(q)];
           const double comm_pen =
               0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * eff_pen_bytes) +
               1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
-          const double score =
-              rank_load[static_cast<std::size_t>(q)] + per_rep_trans + stack_pen + comm_pen;
+          const double score = rank_load[static_cast<std::size_t>(q)] + 0.75 * bucket_load +
+                               per_rep_trans + stack_pen + comm_pen;
           if (score < best_score) {
             best_score = score;
             best_q = q;
@@ -726,6 +758,11 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       const int actual_r = static_cast<int>(chosen.size());
       if (actual_r <= 1) {
         rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+        if (gi.geom.level <= 3) {
+          rank_coarse_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
+        } else {
+          rank_fine_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
+        }
       } else {
         // Order secondary replicas by hardware topology distance from `prim_p` so same-node
         // replicas hold contiguous 48-cone sky wedges.
@@ -774,8 +811,13 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         for (int r = 0; r < actual_r; ++r) {
           const int q = chosen[static_cast<std::size_t>(r)];
           const int nc = cones_per_rep[static_cast<std::size_t>(r)];
-          rank_load[static_cast<std::size_t>(q)] +=
-              gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
+          const double rep_tr = gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
+          rank_load[static_cast<std::size_t>(q)] += rep_tr;
+          if (gi.geom.level <= 3) {
+            rank_coarse_load[static_cast<std::size_t>(q)] += rep_tr;
+          } else {
+            rank_fine_load[static_cast<std::size_t>(q)] += rep_tr;
+          }
           if (r > 0) {
             rank_mem[static_cast<std::size_t>(q)] += std::max(0.0, gi.tier2_mem_bytes);
             rank_sec_count[static_cast<std::size_t>(q)] += 1;
