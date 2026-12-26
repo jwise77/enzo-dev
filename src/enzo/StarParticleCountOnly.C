@@ -30,6 +30,11 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
+/*
+ * Globally reduces local star counts and minimum stellar lifetime (code time)
+ * across all AMR grids in LevelArray into G_TotalNumberOfStars and
+ * minStarLifetime. Collective across all MPI ranks when creation or feedback is on.
+ */
 int StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]) {
   int level, LocalNumberOfStars;
   Real LocalMinLifetime;

@@ -24,6 +24,10 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
+// Inserts or replaces a single `ActiveParticleType` (`ThisParticle`) on the owning rank's
+// `ActiveParticles` list after verifying its position falls within `[GridLeftEdge,
+// GridRightEdge)`. Updates `GridID`/`CurrentGrid` and increments `NumberOfActiveParticles`
+// on host; caller retains ownership of `ThisParticle`.
 int grid::AddActiveParticle(ActiveParticleType *ThisParticle) {
   bool IsHere;
   FLOAT *TPpos;

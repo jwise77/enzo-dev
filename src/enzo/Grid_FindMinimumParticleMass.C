@@ -19,6 +19,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Update min_mass (code mass units normalized to root level 0 via 8^(-level)) with the
+ * minimum valid dark matter particle mass on this grid. Skips disabled particles below
+ * 1e-10 and, when particle attributes exist, excludes particles with ParticleAttribute[0] > 0
+ * (non-DM creation time). Runs only on MyProcessorNumber == ProcessorNumber on host.
+ */
 int grid::FindMinimumParticleMass(Real &min_mass, int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

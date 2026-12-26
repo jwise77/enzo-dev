@@ -48,6 +48,11 @@ bool ActiveParticleType_RadiationParticle::FixedInSpace = TRUE;
 //Redshift
 Real CR = 0.0;
 
+// Copies global radiation-source parameters and SED bin tables into static class storage,
+// forces FixedInSpace = TRUE, validates RadiativeTransfer is enabled, loads source
+// positions and active redshifts via ReadRadiationParameterFile(), and registers base
+// active-particle attribute handlers. Collective across MPI ranks during initialization
+// because ReadRadiationParameterFile() broadcasts the table from ROOT_PROCESSOR.
 int ActiveParticleType_RadiationParticle::InitializeParticleType() {
   RadiationNumSources = NumberOfRadiationParticles;
   RadiationSEDNumberOfBins = NumberOfEnergyBins;
@@ -92,6 +97,16 @@ int ActiveParticleType_RadiationParticle::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Updates Root linked-list Create/Deleteme flags from the current redshift at Time and,
+// when TRANSFER is compiled and CallEvolvePhotons is true, registers active local
+// radiation particles with the global radiation source list.
+//
+// Units: LConv = TimeUnits / LengthUnits^3 converts RadiationPhotonsPerSecond (#/s) to
+// Enzo's RadiationSourceEntry::Luminosity units ([# / s] * TimeUnits / LengthUnits^3);
+// updates module-local redshift cache CR.
+//
+// MPI & residency: calls RankActiveParticleTable::global_count (collective) and iterates
+// rank-local entries without accessing baryon arrays on grids.
 template <class active_particle_class>
 int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
     HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
@@ -153,6 +168,8 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
 
 #ifdef TRANSFER
   if (any_node_active && CallEvolvePhotons) {
+    // Convert photons s^-1 to RadiationSourceEntry::Luminosity units
+    // ([# / s] * TimeUnits / LengthUnits^3).
     const double len_u = static_cast<double>(LengthUnits);
     const double LConv = static_cast<double>(TimeUnits) / (len_u * len_u * len_u);
     for (ActiveParticleType *base_ap : local_rps) {
@@ -190,6 +207,16 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
   return SUCCESS;
 }
 
+// Spawns scheduled massless (Mass = 0, vel = 0) ActiveParticleType_RadiationParticle
+// sources from the Root list on finest-level interior cells of thisgrid_orig where
+// Create && !Alive, marks expired Deleteme && Alive nodes inactive, and invokes
+// SetRadiationDefaults().
+//
+// Units: node Position coordinates are in code length units and mapped to 0-based grid
+// indices (including ghost zones) tested against [GhostZones, GridDimension - GhostZones).
+//
+// Residency: calls RequireOnHost (kBaryons | kParticles, kReadWrite) on thisgrid_orig;
+// local per-grid execution (returns early if CheckForParticleAction(Root) is false).
 int ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
                                                             ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
@@ -326,6 +353,9 @@ void ActiveParticleType_RadiationParticle::GetGridIndices(const FLOAT *position,
   out_indices[2] = (int)((position[2] - GridLeftEdge[2]) / CellWidth);
 }
 
+// Populates default global RadiativeTransfer* parameters whenever TRANSFER is compiled
+// and RadiativeTransfer == TRUE while individual fields remain zero/unset (e.g., when
+// radiative transfer is enabled mid-run). Mutates globals only; no grid or MPI calls.
 void ActiveParticleType_RadiationParticle::SetRadiationDefaults() {
 #ifdef TRANSFER
   if (RadiativeTransfer == TRUE) {
@@ -358,6 +388,11 @@ bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time) {
   return true;
 }
 
+// Allocates the RadiationNumSources-node InitData linked list at Root, reads
+// RadiationSourcesFileName on ROOT_PROCESSOR only via read_text_file_rank0_bcast, and
+// parses non-comment lines into (Position[3], Redshift, Redshift_end) with Position in
+// code length units. Frees the allocated list and returns FAIL if the file cannot open;
+// malformed lines are logged on ROOT_PROCESSOR and skipped.
 int ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
   int i = 0;
   char line[MAX_LINE_LENGTH];

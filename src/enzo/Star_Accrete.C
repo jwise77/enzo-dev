@@ -25,6 +25,11 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
+/* Accumulate scheduled (accretion_time/accretion_rate) and pending (DeltaMass) accretion
+   onto this->Mass [Msun], update velocity and Metallicity conservatively, and prune
+   consumed entries from the accretion schedule.
+   Units: time and dt are code time; accretion_rate is in Msun/s (scaled by TimeUnits);
+   Mass and DeltaMass are in Msun; vel is code velocity. Host-only per-Star update. */
 int Star::Accrete(void) {
   if (this->CurrentGrid == NULL || (this->naccretions == 0 && fabs(this->DeltaMass) < tiny_number))
     return SUCCESS;

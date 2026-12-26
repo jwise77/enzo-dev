@@ -29,6 +29,11 @@
 void QuickSortAndDrag(PINT List[], int left, int right, int NumberToDrag1, Real *DragList1[],
                       int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3, int *DragList3[]);
 
+/*
+ * Sorts all local particle SoA arrays in ascending order of ParticleNumber via
+ * QuickSortAndDrag on the owning MPI rank. Stages kParticles read-write on
+ * host and refreshes RankParticleStore special-slot indices if store-backed.
+ */
 void grid::SortParticlesByNumber() {
   /* Return if this doesn't concern us. */
 

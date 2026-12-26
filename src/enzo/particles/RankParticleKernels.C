@@ -81,6 +81,7 @@ class RankParticleKernelsAccess {
 
 namespace {
 
+// Host/device target region: POD descriptors and inline scalar particle kernels (no allocations).
 ENZO_BEGIN_DECLARE_TARGET
 
 struct AdvGridParamPOD {
@@ -132,6 +133,10 @@ struct CflGridWidthPOD {
   int valid;
 };
 
+// Performs a single-particle kick-drift-kick update across `rank` axes (1..3) in place.
+// Positions `px/py/pz` are in code coordinates, velocities `vx/vy/vz` in code/peculiar units,
+// and `ax/ay/az` in velocity-per-time units. Comoving runs apply centered Hubble-drag factors
+// `coef1`/`coef2` with `half_dt = 0.5*dt` and `pos_coef = dt/a`; safe for host and GPU targets.
 inline void advance_particle_kdk_nd(Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy, Real *vz,
                                     const Real *ax, const Real *ay, const Real *az, int p, int rank,
                                     bool has_accel, bool comoving, Real half_dt, Real pos_coef,
@@ -161,6 +166,10 @@ inline void advance_particle_kdk_nd(Coord *px, Coord *py, Coord *pz, Real *vx, R
   }
 }
 
+// Interpolates grid accelerations (`gd.ax_f/ay_f/az_f`) to a particle via CIC at time-centered
+// position `pos + half_coef * vel`. `gd.le*` are cell left-edge origins, `gd.inv_dx` is
+// `1 / GravitatingMassFieldCellSize`, and `gd.half_coef` is `(0.5 * dt) / a_half`.
+// Delegates 3D to `gather_cic_3d_vec3` and handles 1D/2D inline; safe for host and GPU targets.
 inline void gather_cic_nd_vec(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
                               const AccGatherGridDescPOD &gd, Real *pax, Real *pay, Real *paz,
                               int p) noexcept {
@@ -186,6 +195,7 @@ inline void gather_cic_nd_vec(Coord px, Coord py, Coord pz, Real vx, Real vy, Re
     return;
   }
 
+  // 2D bilinear gather; clamp fractional y and guard degenerate width-1 axes via j_step.
   const FLOAT edge1 = FLOAT(gd.dim1) - half;
   const FLOAT yp = enzo::min(
       enzo::max((py + static_cast<FLOAT>(gd.half_coef * vy) - gd.le1) * gd.inv_dx, half), edge1);
@@ -205,6 +215,9 @@ inline void gather_cic_nd_vec(Coord px, Coord py, Coord pz, Real vx, Real vy, Re
   }
 }
 
+// Returns minimum per-axis cell-crossing time `dc_d / max(|v_d|, tiny_v)` over `ndim` axes.
+// `dc0/dc1/dc2` are proper cell widths (`dx * a_exp`) matching particle velocities; caller
+// multiplies the level minimum by `ParticleCourantSafetyNumber`. Host/GPU device safe.
 inline Real particle_cfl_cell_dt(Real vx, Real vy, Real vz, int ndim, Real dc0, Real dc1, Real dc2,
                                  Real tiny_v) noexcept {
   Real v = dc0 / enzo::max(enzo::abs(vx), tiny_v);
@@ -248,6 +261,10 @@ inline Coord min_image_abs_dist_dev(Coord c, Coord p, Coord dom_w, bool periodic
   return d;
 }
 
+// Tests whether flattened row-major cell `cell_idx` in grid `gd` lies inside refinement zone
+// `z` under optional periodic minimum-image wrapping. L_inf cubic zones clip to active cells
+// `[start_idx, end_idx]` with radius `z.radius`; L2 spheres include ghost cells and expand
+// the effective radius to `z.radius + gd.dx[0]`. Safe for host and GPU device execution.
 inline bool cell_matches_refinement_zone_dev(int cell_idx, const ZoneStampGridDescPOD &gd,
                                              const RefinementZonePOD &z) noexcept {
   const int d0 = gd.dims[0];
@@ -271,6 +288,7 @@ inline bool cell_matches_refinement_zone_dev(int cell_idx, const ZoneStampGridDe
     }
   }
 
+  // Evaluate cell-center distance against L2 sphere (padded by dx[0]) or L_inf cube radius.
   const int idx_arr[3] = {i, j, k};
   if (is_sphere) {
     const Coord r_eff = z.radius + gd.dx[0];
@@ -305,6 +323,7 @@ struct RankDevicePMFFCache {
   std::vector<std::int64_t> word_offs;
   enzo::staging::PersistentDeviceBuffer bits_buf;
 
+  // Releases the persistent GPU bitmask allocation and resets all cached level metadata.
   void release() noexcept {
     bits_buf.release();
     valid = false;
@@ -320,6 +339,8 @@ RankDevicePMFFCache &get_rank_pmff_cache() noexcept {
   return cache;
 }
 
+// Recursively collects `node` and all descendant HierarchyEntry pointers into `by_lvl[lvl]`,
+// bounded by `MAX_DEPTH_OF_HIERARCHY` for level-ordered RankParticleStore ingestion.
 void collect_subtree_levels(HierarchyEntry *node, int cur_lvl,
                             std::vector<std::vector<HierarchyEntry *>> &by_lvl) {
   if (node == nullptr || cur_lvl < 0 || cur_lvl >= MAX_DEPTH_OF_HIERARCHY) {
@@ -337,6 +358,10 @@ void ReleaseRankPMFFBitmask() noexcept {
   get_rank_pmff_cache().release();
 }
 
+// Exposes the cached 1-bit-per-cell device PMFF bitmask for `level` when the exact pointer
+// sequence `grids[0..ngrids-1]` matches the cache. Writes per-grid uint32 word offsets (or -1
+// for empty/unhit grids) to `per_grid_word_off_out`. Pointer remains valid until
+// `ReleaseRankPMFFBitmask()` is called.
 bool TryConsumeRankPMFFBitmask(int level, grid *const *grids, int ngrids,
                                const std::uint32_t *&d_bits_out,
                                std::int64_t *per_grid_word_off_out) {
@@ -361,6 +386,28 @@ bool TryConsumeRankPMFFBitmask(int level, grid *const *grids, int ngrids,
 // 1. AdvanceRankParticlesLevel
 // ============================================================================
 
+// Purpose:
+//   Advances all non-deleted store-backed particles on `level` across the rank's SoA slab
+//   in one flat CPU OpenMP or GPU kernel, replacing per-grid `UpdateParticlePositions` loops.
+//
+// Governing Equations & Discretization:
+//   Second-order symplectic kick-drift-kick (leapfrog) centered at `t + 0.5*dt` using
+//   `a(t + 0.5*dt)` and `dadt(t + 0.5*dt)` when `ComovingCoordinates` is enabled:
+//   `coef = 0.5 * (dadt / a) * half_dt`, `coef1 = 1 - coef`, `coef2 = 1 / (1 + coef)`,
+//   `pos_coef = dt / a`, `half_dt = 0.5 * dt`.
+//
+// Algorithm Steps:
+//   Step 1: Validate eligibility (non-tracer, non-ProblemType 23/29, store-backed slices,
+//           non-negative dt, no active particles) and build per-grid `AdvGridParamPOD`.
+//   Step 2: Check whether every local level particle shares identical KDK coefficients.
+//   Step 3: Transition level particle SoA (`kReadWrite`) and optional accel (`kReadOnly`)
+//           slabs to the executing host or device space.
+//   Step 4: Dispatch flat 1D `parallel_for_1d` over `[lvl_begin, lvl_end)` using scalarized
+//           uniform parameters or a staged `AdvGridParamPOD` descriptor table.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Local rank-only operation (no MPI collectives). Returns `false` to trigger per-grid
+//   fallback when any grid violates preconditions; leaves particle counts/masses unchanged.
 bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level) {
   if (TracerParticleOn || ProblemType == 23 || ProblemType == 29 || level < 0 ||
       level >= MAX_DEPTH_OF_HIERARCHY) {
@@ -392,6 +439,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
   bool all_uniform = true;
   AdvGridParamPOD uniform_prm{};
 
+  // Step 1: Collect per-grid KDK parameters and validate store-backed slice bindings.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr) {
       continue;
@@ -415,6 +463,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
     if (gidx < g_first || gidx >= g_end) {
       return false;
     }
+    // Verify store-backed velocity and optional acceleration pointers across all axes.
     const int rank = g->GetGridRank();
     for (int d = 0; d < rank; ++d) {
       if (g->GetParticleVelocityHost(d) == NULL) {
@@ -433,6 +482,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
       }
       any_has_accel = true;
     }
+    // Mark star-bearing grids dirty; compute centered comoving drag factors at t + 0.5*dt.
     if (g->ReturnNumberOfStars() > 0) {
       g->MarkStarParticlesDirty();
     }
@@ -462,6 +512,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
     gparams[gidx - g_first] = prm;
     counted_particles += np;
 
+    // Detect whether any local particle-bearing grid differs in dt, accel, or cosmology.
     if (!uniform_valid) {
       uniform_prm = prm;
       uniform_valid = true;
@@ -479,6 +530,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
     all_uniform = false;
   }
 
+  // Step 2 & Step 3: Finalize uniformity check and establish host/device SoA residency.
   const int ndim = store.rank_ndim();
   const bool use_gpu = enzo::target::gpu_active();
   if (use_gpu) {
@@ -506,6 +558,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
   const int *ptype = sv.type;
   const int *pgidx = sv.local_grid_idx;
 
+  // Step 4: Launch flat 1D KDK kernel; uniform path scalarizes coefficients into registers.
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = use_gpu;
   pol.min_parallel_work = 1024;
@@ -526,6 +579,7 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
                               pcoef, c1, c2);
     });
   } else {
+    // Heterogeneous path: upload per-grid AdvGridParamPOD table via StagingPack on GPU.
     enzo::staging::StagingPack pack;
     const AdvGridParamPOD *gp_ptr = gparams;
     if (use_gpu) {
@@ -560,6 +614,35 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
 // 2. DepositRankParticlesToLevel
 // ============================================================================
 
+// Purpose:
+//   Deposits particle mass from `level` and all descendant subgrids into each target grid's
+//   `GravitatingMassFieldParticles` (GMFP) across `[StartGrid, EndGrid)` at `EvaluateTime`
+//   (or `t + 0.5*dt` when negative), using one flat rank-slice kernel per level.
+//
+// Governing Equations & Units:
+//   CIC (or NGP when `NGP_DEPOSIT` and `cell_size > 1.5 * cloud_size`) deposit via
+//   `enzo::cic::deposit_particle_nd`. Source-to-target cell-volume scaling uses
+//   `mass_factor = prod_d (src_dx_d / tg_dx_d)`. Drift uses
+//   `drift_coef = (time_mid - src_time) / a(src_time + 0.5 * |time_diff|)`. Remote ancestor
+//   sub-boxes span truncated integer cell indices `[src_le/dx - 2, src_re/dx + 3]`.
+//
+// Algorithm Steps:
+//   Step 1: Run globally identical eligibility checks (parallel on 1 rank, serial on MPI)
+//           to detect standalone non-store grids and cross-rank child->ancestor edges.
+//   Step 2: Auto-ingest into `RankParticleStore` only when uninitialized or on root-level
+//           (`level == 0 && StartGrid == 0`) standalone re-ingest.
+//   Step 3: Initialize GMFP metadata on all target grids (including remote proxies) and
+//           allocate/batch-zero owned GMFP slabs.
+//   Step 4: Build `DepSourceGridDescPOD` descriptors binding owned GMFPs directly or
+//           allocating a contiguous sub-box send-patch slab for remote ancestors.
+//   Step 5: Execute one flat 1D deposit kernel over `[p_begin, p_end)` (atomic on GPU/OMP).
+//   Step 6: Under MPI with cross-rank descendants, copy device patches to host, encode
+//           non-zero patches sparsely when smaller than dense, exchange via a single
+//           `SparseExchangeNBX`, and accumulate into target GMFPs.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Eligibility and `any_cross_rank_descendant` collective gates must match across ranks.
+//   Returns `false` to fall back if active particles exist or smooth radius exceeds cell size.
 bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int EndGrid, int level,
                                  FLOAT EvaluateTime) {
   if (Grids == nullptr || EndGrid <= StartGrid || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
@@ -574,6 +657,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   bool any_local_standalone = false;
   const int n_targets = EndGrid - StartGrid;
 
+  // Step 1a: Parallel single-rank eligibility scan across disjoint target subtrees.
   if (NumberOfProcessors == 1 && n_targets >= 2) {
     int invalid_grid = 0;
     int local_standalone_flag = 0;
@@ -609,6 +693,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           t_invalid = 1;
           continue;
         }
+        // Flag standalone particle slices and walk descendants for non-store grids.
         if (tg->ReturnNumberOfParticles() > 0 && !tg->IsStoreBackedParticleSlice()) {
           t_standalone = 1;
         }
@@ -634,6 +719,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           }
         }
       }
+      // Merge thread-local eligibility flags once under a critical guard.
       if (t_invalid != 0 || t_standalone != 0) {
 #ifdef _OPENMP
 #pragma omp critical(dep_rank_part_elig)
@@ -653,6 +739,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
     any_local_standalone = (local_standalone_flag != 0);
   } else {
+    // Step 1b: Serial multi-rank eligibility scan tracking cross-rank descendants.
     std::vector<HierarchyEntry *> stack;
     stack.reserve(128);
     for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -685,6 +772,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           continue;
         }
         grid *cg = cur->GridData;
+        // Record cross-rank child->ancestor edges to gate the collective MPI exchange.
         if (cg->ReturnProcessorNumber() != tg_proc) {
           any_cross_rank_descendant = true;
         }
@@ -715,6 +803,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
       collect_subtree_levels(Grids[g1], level, by_lvl);
     }
+    // Step 2: Flatten level-grouped entries into temporary LevelHierarchyEntry links.
     std::vector<LevelHierarchyEntry> nodes;
     std::size_t total_nodes = 0;
     for (const auto &v : by_lvl) {
@@ -774,6 +863,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     batch_zero_gmfp.flush();
   }
 
+  // Step 4: Allocate per-source-grid descriptors and metadata for cross-rank patches.
   const int g_first = RankParticleKernelsAccess::level_first_grid(store, level);
   const int g_total = store.num_local_grids();
   const int num_src_grids = std::max(0, g_total - g_first);
@@ -802,6 +892,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     src_descs[i].d_field = nullptr;
   }
 
+  // Build target-scaled mass factor, time-centered drift, and CIC/NGP deposit parameters.
   auto make_src_dp = [&](grid *src, grid *tg, FLOAT time_mid, const int dep_dim[3],
                          const FLOAT dep_left[3]) -> enzo::cic::DepositParams {
     const int rank = src->GetGridRank();
@@ -835,6 +926,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                                           drift_coef, mass_factor, false, Real(0.0), use_ngp);
   };
 
+  // Bind owned GMFP slab directly or reserve a ghost-padded remote sub-box patch.
   auto register_source_grid = [&](grid *src, grid *tg, int tg_arr_idx, FLOAT time_mid) {
     if (src->ReturnProcessorNumber() != MyProcessorNumber || src->ReturnNumberOfParticles() <= 0 ||
         !src->IsStoreBackedParticleSlice()) {
@@ -857,6 +949,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                                        : tg->GetGravitatingMassFieldParticlesHost();
       src_descs[rel].dp = make_src_dp(src, tg, time_mid, gmf_dim, gmf_left);
     } else {
+      // Remote ancestor: pad sub-box with ghost cells using truncated index minus 2.
       const FLOAT cell_size = tg->GetCellWidthSafe(0);
       int sub_dim[3] = {1, 1, 1};
       int sub_off[3] = {0, 0, 0};
@@ -911,6 +1004,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
 #pragma omp for schedule(dynamic, chunk)
 #endif
       for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+        // Guard OpenMP worker exceptions; same-level subtrees have disjoint source indices.
         reg_exc.run([&]() -> int {
           if (reg_exc.failed()) {
             return SUCCESS;
@@ -944,6 +1038,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
     reg_exc.check_or_rethrow();
   } else {
+    // Multi-rank / single-target path: serially register local and cross-rank sub-boxes.
     std::vector<HierarchyEntry *> stack;
     stack.reserve(128);
     for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -973,6 +1068,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
   }
 
+  // Allocate zeroed send-patch slab and bind deferred remote source descriptor pointers.
   Real *d_send_patch_slab = nullptr;
   Real *h_send_patch_slab = nullptr;
   const std::size_t send_patch_bytes = total_send_patch_elems * sizeof(Real);
@@ -1016,6 +1112,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       pack.upload(level, enzo::target::FieldGroupIndex::kGravMassParticles);
       const DepSourceGridDescPOD *d_sd = pack.device_ptr(s_sd);
 
+      // Step 5a: GPU flat rank-slice atomic deposit over local and remote patch slabs.
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
       enzo::exec::parallel_for_1d(n_dep_particles, pol, [=](int i) {
@@ -1040,6 +1137,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                                              sd.d_field);
       });
     } else {
+      // Step 5b: Host flat rank-slice deposit (OpenMP atomic when >= 1024 particles).
       store.require_on_host(level, enzo::target::AccessMode::kReadOnly);
       RankParticleSoAView hv = store.host_view();
       const Coord *px = hv.pos[0];
@@ -1074,6 +1172,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                                                src_descs[rel].dp, src_descs[rel].d_field);
         }
       } else {
+        // Single-thread host path disables atomics for lower store overhead.
         for (int i = 0; i < n_dep_particles; ++i) {
           const int p = p_begin + i;
           if (ptype[p] == kDeletedParticleType) {
@@ -1095,6 +1194,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
   }
 
+  // Transfer device remote send-patch slab back to host for MPI packing.
   if (use_gpu && d_send_patch_slab != nullptr) {
     enzo::device_pool::memcpy_d2h(h_send_patch_slab, d_send_patch_slab, send_patch_bytes, level,
                                   enzo::target::FieldGroupIndex::kGravMassParticles);
@@ -1129,6 +1229,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       if (nnz == 0) {
         continue;
       }
+      // Choose sparse (idx, val) wire encoding whenever smaller than dense sub-box payload.
       std::vector<std::uint8_t> &buf = peer_sends[pm.dest_proc];
       const bool use_sparse = (nnz * sizeof(SparseCellEntry) < pm.elems * sizeof(Real));
       PatchWireHeader hdr{};
@@ -1159,7 +1260,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       }
     }
 
-    // Collect received patches on host and accumulate (with single H2D upload per touched grid on GPU).
+    // Collect received patches on host and accumulate (single H2D upload per touched
+    // grid on GPU).
     std::unordered_map<grid *, std::vector<SparseCellEntry>> gpu_accum_by_grid;
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         peer_sends, enzo::mpi::Tag::kDepositParticleMass, MPI_COMM_WORLD,
@@ -1184,6 +1286,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                 hdr.off[2] + sd2 > td2) {
               break;
             }
+            // Decode sparse (idx, val) patch entries and bounds-check against target GMFP.
             const int td_total = td0 * td1 * td2;
             const int plane = sd0 * sd1;
             const std::size_t elems = static_cast<std::size_t>(sd0) *
@@ -1220,6 +1323,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
               }
               cur += pay;
             } else {
+              // Decode dense sub-box payload, skipping zero entries before accumulation.
               const std::size_t pay = elems * sizeof(Real);
               if (cur + pay > nbytes) {
                 break;
@@ -1253,6 +1357,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           }
         });
 
+    // Upload accumulated remote entries once per touched GPU grid and scatter atomically.
     if (use_gpu && !gpu_accum_by_grid.empty()) {
       for (auto &kv : gpu_accum_by_grid) {
         grid *tg = kv.first;
@@ -1289,6 +1394,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
 // 3. InterpolateRankParticleAccelerationsLevel
 // ============================================================================
 
+// Returns whether `InterpolateRankParticleAccelerationsLevel` can run on `Grids` for `level`.
+// Rejects `ComputePotential`, `ProblemType == 29`, non-normal `DiffType`, active particles,
+// non-store-backed slices, non-positive GMFP cell widths, or missing particle velocities.
 bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
                                                   int DiffType) {
   if (Grids == nullptr || NumberOfGrids <= 0 || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
@@ -1311,6 +1419,7 @@ bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int Number
     if (g->ReturnNumberOfActiveParticles() > 0) {
       return false;
     }
+    // Require store-backed particle slices, positive GMFP cell width, and velocities.
     const int np = g->ReturnNumberOfParticles();
     if (np <= 0) {
       continue;
@@ -1333,6 +1442,27 @@ bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int Number
   return true;
 }
 
+// Purpose:
+//   Interpolates grid `AccelerationField` components to all non-deleted store-backed
+//   particles on `level` via a single flat CPU OpenMP or GPU CIC gather kernel.
+//
+// Governing Discretization & Units:
+//   CIC gather evaluated at `pos + half_coef * vel`, with
+//   `half_coef = (0.5 * dt) / a(t + 0.5 * |0.5 * dt|)` and `inv_dx = 1 / GMFP_cell_size`.
+//   Uses `enzo::cic::gather_cic_3d_vec3` in 3D and clamped bilinear/linear gather in 2D/1D.
+//
+// Algorithm Steps:
+//   Step 1: Verify `CanInterpolateRankParticleAccelerationsLevel` and `AccelerationField`
+//           presence on all local particle-bearing grids (early-clearing if none).
+//   Step 2: Ensure accel capacity and use `kWriteOverwrite` when covering all `n_lvl`
+//           particles to avoid unnecessary H2D transfers.
+//   Step 3: Reallocate particle accel slices, cache `a_half` across matching `(time, dt)`
+//           grids, ensure `kAccel` `kReadOnly` residency, and build `AccGatherGridDescPOD`.
+//   Step 4: Execute flat 1D CIC gather over `[lvl_begin, lvl_end)` on GPU (via `StagingPack`)
+//           or CPU OpenMP, then mark acceleration level dirty on the executing space.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Local rank-only operation (no MPI collectives). Returns `false` if any precondition fails.
 bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
                                                int DiffType) {
   if (!CanInterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level, DiffType)) {
@@ -1435,6 +1565,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
       have_exp = true;
     }
 
+    // Ensure grid acceleration field residency and populate per-grid gather descriptors.
     const int rank = g->GetGridRank();
     if (use_gpu) {
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
@@ -1463,6 +1594,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     gd.valid = 1;
   }
 
+  // Step 4a: Stage descriptors and run GPU flat 1D CIC acceleration gather kernel.
   const int ndim = store.rank_ndim();
   if (use_gpu) {
     store.require_level_on_device(level, enzo::target::AccessMode::kReadOnly);
@@ -1487,6 +1619,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     pack.upload(level, enzo::target::FieldGroupIndex::kParticleAccel);
     const AccGatherGridDescPOD *d_gd = pack.device_ptr(s_gd);
 
+    // Skip deleted particles and out-of-range grid slots inside the device gather kernel.
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
@@ -1528,6 +1661,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
   const int *pgidx = hv.local_grid_idx;
   [[maybe_unused]] const int max_t = enzo_omp::max_threads();
 
+  // Step 4b: Dispatch CPU OpenMP gather over [lvl_begin, lvl_end) and mark host dirty.
 #ifdef _OPENMP
 #pragma omp parallel for if (n_lvl >= 1024 && max_t > 1) schedule(static)
 #endif
@@ -1554,6 +1688,31 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
 // 4. DepositRankParticleFlaggingLevel
 // ============================================================================
 
+// Purpose:
+//   Populates particle-mass (Method 4) and must-refine (Method 8) AMR flagging fields across
+//   `LevelArray[level]`, invalidating any prior `RankDevicePMFFCache` at entry.
+//
+// Governing Discretization & Thresholds:
+//   Method 4 deposits particle mass with cubic volume scaling `mass_factor = prod_d dx_d`,
+//   capping each particle contribution at `max_pmass = 0.99999 * thresh4`, where
+//   `thresh4 = MinimumMassForRefinement[m] * RefineBy^(level * exponent[m])`.
+//   Path A packs `d_pmff > thresh4` into a 1-bit-per-cell persistent GPU `uint32_t` bitmask
+//   for `FindSubgridsLevelDevice`; Path B writes full host `ParticleMassFlaggingField` arrays.
+//
+// Algorithm Steps:
+//   Step 1: Release prior bitmask cache, run globally identical eligibility checks, and
+//           ingest `LevelArray` if `RankParticleStore` is uninitialized or has standalone grids.
+//   Step 2 (Path A): When local-only on discrete-memory GPU with compatible flags/geometry,
+//           deposit into a pooled transient slab and threshold into 32-cell bitmask words.
+//   Step 3 (Path B): Clear owned PMFFs, allocate scratch PMFFs for non-empty remote proxies,
+//           and run GPU-only Method 4 or host Method 8 (`cic_flag_nd`) + Method 4 (+ optional
+//           AND mask at `MustRefineParticlesRefineToLevel`).
+//   Step 4 (Path B MPI): When `!AllLocal && NumberOfProcessors > 1`, exchange non-zero remote
+//           proxy PMFF contributions sparsely or densely via one `SparseExchangeNBX` pass.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Eligibility and Path B MPI collective gates must match across ranks. Returns `false` if
+//   active particles are enabled or any grid fails rank/cell-width/smooth-radius checks.
 bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int level,
                                       int ParticleMassMethod, int MustRefineMethod, bool AllLocal) {
   ReleaseRankPMFFBitmask();
@@ -1593,6 +1752,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     grid_to_level_ord.emplace(g, ord);
   }
 
+  // Ensure RankParticleStore covers this level before inspecting slice offsets.
   auto &store = RankParticleStore::instance();
   if (!store.is_initialized() || any_local_standalone) {
     const int ndim = all_level_grids.empty() ? 3 : all_level_grids[0]->GetGridRank();
@@ -1637,6 +1797,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
   }
 
+  // Check per-grid 3D cubic geometry, baryon fields, and ghost padding for Path A.
   std::vector<grid *> owned_grids;
   if (try_gpu_bitmask) {
     owned_grids.reserve(all_level_grids.size());
@@ -1667,6 +1828,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
   }
 
+  // Step 2 (Path A): Reset persistent bitmask cache metadata for owned grids.
   if (try_gpu_bitmask) {
     RankDevicePMFFCache &cache = get_rank_pmff_cache();
     const int nloc = static_cast<int>(owned_grids.size());
@@ -1690,6 +1852,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     std::size_t total_pmff_elems = 0;
     std::size_t total_bit_words = 0;
 
+    // Pack DepositParams and 32-cell bitmask word tile worklists per non-empty grid.
     for (int gi = 0; gi < nloc; ++gi) {
       grid *g = owned_grids[static_cast<std::size_t>(gi)];
       if (g->ReturnNumberOfParticles() <= 0 || !g->IsStoreBackedParticleSlice()) {
@@ -1725,6 +1888,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
                                       static_cast<std::int32_t>(nwords));
     }
 
+    // Allocate pooled transient PMFF slab and resize persistent device bitmask buffer.
     if (total_pmff_elems == 0) {
       cache.valid = true;
       return true;
@@ -1753,6 +1917,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       }
     }
 
+    // Stage grid descriptors, word tiles, and per-grid non-zero hit flags to device.
     enzo::staging::StagingPack pack;
     const auto s_descs = pack.reserve(h_descs);
     const auto s_wt = pack.reserve(h_wtiles);
@@ -1813,6 +1978,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
           }
         });
 
+    // Download per-grid hit flags, free transient PMFF slab, and publish valid offsets.
     pack.download_slice(s_any, level, enzo::target::FieldGroupIndex::kCount);
     const std::int32_t *h_any = pack.host_ptr(s_any);
     enzo::device_pool::free_device_slab(d_pmff_base, pmff_bytes);
@@ -1862,6 +2028,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     enzo::cic::DepositParams dp{};
   };
 
+  // Allocate per-grid target slots; remote proxies receive zeroed scratch PMFF buffers.
   FlagTargetSlot *slots =
       scratch.alloc<FlagTargetSlot>(static_cast<std::size_t>(std::max(num_store_lvl_grids, 1)));
   for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
@@ -1884,6 +2051,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     if (!is_owned && cnt <= 0) {
       continue;
     }
+    // Compute cell-volume mass factor and cap single-particle weight below threshold.
     const int rank = g->GetGridRank();
     FlagTargetSlot &sl = slots[rel];
     sl.g = g;
@@ -1906,6 +2074,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
                                            mass_factor, clamp, max_pmass, false);
   }
 
+  // Step 3 (Path B): Dispatch GPU-only Method 4 fast deposit when Method 8 is inactive.
   if (n_lvl > 0 && num_store_lvl_grids > 0) {
     const bool use_gpu_m4 = (!do_method8 && do_method4 && enzo::target::gpu_active() &&
                              !enzo::target::unified_memory_compiled());
@@ -1928,6 +2097,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
             enzo::target::align_up_elements(static_cast<std::size_t>(sl.gsize), sizeof(Real));
       }
       if (total_elems > 0) {
+        // Allocate 128B-aligned contiguous device PMFF slab and upload grid descriptors.
         store.require_level_on_device(level, enzo::target::AccessMode::kReadOnly);
         RankParticleSoAView dv = store.device_view();
         const Coord *px = dv.pos[0];
@@ -1954,6 +2124,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
         pack.upload(level, enzo::target::FieldGroupIndex::kCount);
         const PmffRankGridDescPOD *d_descs = pack.device_ptr(s_descs);
 
+        // Run flat GPU atomic CIC deposit over level particles and copy PMFF slab to host.
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
         enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
@@ -2025,6 +2196,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
             continue;
           }
 
+          // Classify particles against must-refine rules and optional create-mode 4 anti-rule.
           int *is_mrp = scratch.alloc<int>(static_cast<std::size_t>(cnt));
           int *is_anti = has_antirule ? scratch.alloc<int>(static_cast<std::size_t>(cnt)) : nullptr;
           for (int i = 0; i < cnt; ++i) {
@@ -2049,6 +2221,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
             }
           }
 
+          // Stamp CIC must-refine flags, subtract anti-rule cells, and fill PMFF values.
           const Coord *pos_ptrs[3] = {
               hv.pos[0] + sb, (ndim > 1 && hv.pos[1] != nullptr) ? (hv.pos[1] + sb) : nullptr,
               (ndim > 2 && hv.pos[2] != nullptr) ? (hv.pos[2] + sb) : nullptr};
@@ -2105,6 +2278,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
                                                  pm[p], slots[rel].dp, slots[rel].pmff);
           }
         } else {
+          // Serial host Method 4 deposit avoids atomic overhead below OpenMP threshold.
           for (int i = 0; i < n_lvl; ++i) {
             const int p = lvl_begin + i;
             if (ptype[p] == kDeletedParticleType) {
@@ -2121,6 +2295,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
           }
         }
 
+        // At the must-refine target level, mask Method 4 PMFF with Method 8 flag cells.
         if (and_flag) {
           for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
             FlagTargetSlot &sl = slots[rel];
@@ -2168,6 +2343,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       if (nnz == 0) {
         continue;
       }
+      // Encode remote proxy PMFF contributions sparsely when smaller than dense payload.
       const bool use_sparse = (static_cast<std::size_t>(nnz) * sizeof(SparsePmEntry) <
                                static_cast<std::size_t>(sl.gsize) * sizeof(Real));
       PmFlagWireHeader hdr{sl.level_ord, sl.gsize, use_sparse ? nnz : -1, 0};
@@ -2193,6 +2369,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       }
     }
 
+    // Step 4 (Path B MPI): Exchange and add remote proxy PMFF patches via SparseExchangeNBX.
     const int n_all_grids = static_cast<int>(all_level_grids.size());
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         peer_sends, enzo::mpi::Tag::kDepositPmFlagNbx, MPI_COMM_WORLD,
@@ -2225,6 +2402,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
               }
               cur += pay;
             } else {
+              // Decode dense Real[gsize] payload and accumulate into owned grid PMFF.
               const std::size_t pay = static_cast<std::size_t>(hdr.gsize) * sizeof(Real);
               if (cur + pay > nbytes) {
                 break;
@@ -2249,6 +2427,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
 
 namespace {
 
+// Resolves the PMFF marker mass for must-refine zones using `ParticleMassMethod`, else
+// `MustRefineMethod`, else the first Method-4 slot (or 0). Returns `0` for `ProblemType == 28`,
+// otherwise `1.001 * base_min_mass * RefineBy^(level * exponent)` (defaulting base <= 0 to 1).
 Real ResolveMustRefineFlagMass(int level, int ParticleMassMethod, int MustRefineMethod) noexcept {
   int ref_method = (ParticleMassMethod != INT_UNDEFINED && ParticleMassMethod >= 0)
                        ? ParticleMassMethod
@@ -2272,6 +2453,8 @@ Real ResolveMustRefineFlagMass(int level, int ParticleMassMethod, int MustRefine
                 enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ref_method]));
 }
 
+// Populates 3-component domain widths `dom_w` and periodicity flags `per` for axes `[0, ndim)`
+// from global domain edges and boundary conditions (unused axes default to width 1, non-per).
 void QueryDomainPeriodicity(int ndim, Coord dom_w[3], bool per[3]) noexcept {
   for (int d = 0; d < 3; ++d) {
     dom_w[d] = Coord(1);
@@ -2285,6 +2468,26 @@ void QueryDomainPeriodicity(int ndim, Coord dom_w[3], bool per[3]) noexcept {
   }
 }
 
+// Purpose:
+//   OR-stamps active refinement zones directly into `RankDevicePMFFCache`'s 1-bit-per-cell
+//   device bitmask without pulling PMFF arrays back to the host.
+//
+// Governing Geometry:
+//   Evaluates `cell_matches_refinement_zone_dev` per cell: L_inf cubes clipped to active
+//   indices with radius `z.radius`, and L2 spheres over ghost cells with `z.radius + dx[0]`,
+//   both using periodic minimum-image distances.
+//
+// Algorithm Steps:
+//   Step 1: Query `HierarchyAABBIndex` to bin positive-radius zones onto owned cached grids.
+//   Step 2: Grow `cache.bits_buf` via temporary D2D copy if newly hit grids exceed capacity,
+//           and zero-initialize appended word ranges.
+//   Step 3: Build `ZoneStampGridDescPOD`, flattened zone list, and 32-cell `BatchTile`
+//           worklist, uploading all three in one `StagingPack`.
+//   Step 4: Run `for_each_tiled_batch<256>` on device to OR matching zone bits per word.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Local rank-only device update. Each `(desc_idx, widx)` tile uniquely owns one `uint32_t`
+//   word, so `gd.d_bits[widx] |= add_mask` requires no atomics.
 void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
                                                const HierarchyAABBIndex &aabb, int level,
                                                const std::vector<RefinementZonePOD> &rank_zones) {
@@ -2303,6 +2506,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
     grid_to_gi.emplace(cache.grids[static_cast<std::size_t>(gi)], gi);
   }
 
+  // Step 1: Bin each positive-radius zone onto overlapping owned cached grids via AABB.
   std::vector<std::vector<RefinementZonePOD>> per_grid_zones(static_cast<std::size_t>(nloc));
   std::vector<int> hit_leaves;
   for (const RefinementZonePOD &z : rank_zones) {
@@ -2339,6 +2543,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
     return;
   }
 
+  // Step 2: Grow persistent bitmask buffer for newly hit grids and zero new words.
   if (extra_words > 0) {
     const std::size_t old_words = cache.used_words;
     const std::size_t new_words = old_words + extra_words;
@@ -2368,6 +2573,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
     cache.used_words = new_words;
   }
 
+  // Step 3: Build per-grid descriptors, flat zone list, and 32-cell word tile worklist.
   Coord dom_w[3] = {};
   bool per[3] = {};
   const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
@@ -2384,6 +2590,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
     grid *g = cache.grids[static_cast<std::size_t>(gi)];
     const auto &zlist = per_grid_zones[static_cast<std::size_t>(gi)];
 
+    // Populate grid bounds, periodic domain widths, and zone slice range per hit grid.
     ZoneStampGridDescPOD gd{};
     gd.d_bits = d_bits_base + cache.word_offs[static_cast<std::size_t>(gi)];
     gd.ndim = std::clamp(g->GetGridRank(), 1, 3);
@@ -2409,6 +2616,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
                                     static_cast<std::int32_t>(gd.nwords));
   }
 
+  // Upload descriptors, flat zones, and tile worklist in one StagingPack transfer.
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve(h_descs);
   const auto s_zones = pack.reserve(h_flat_zones);
@@ -2423,6 +2631,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
   const RefinementZonePOD *d_zones = pack.device_ptr(s_zones);
   const enzo::batch::BatchTile *d_wt = pack.device_ptr(s_wt);
 
+  // Step 4: Each tile uniquely owns one uint32_t word, so bitmask OR needs no atomics.
   enzo::batch::for_each_tiled_batch<256>(
       d_wt, h_wtiles.size(),
       [d_descs, d_zones](std::int32_t desc_idx, std::int32_t widx_i32) noexcept {
@@ -2452,6 +2661,11 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
 
 }  // namespace
 
+// Stamps a single `RefinementZonePOD` onto owned host grid `g`'s `ParticleMassFlaggingField`,
+// lazily allocating via `ClearParticleMassFlaggingField` when `allocate_pmff_if_missing` is
+// true (otherwise failing with `ENZO_FAIL`). Applies periodic AABB pre-culling; L2 spheres
+// span ghost cells with `r_eff = radius + dx[0]`, while L_inf cubes clip to active indices.
+// Updates PMFF additively or via max with `ResolveMustRefineFlagMass`.
 int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZonePOD &zone,
                                        int ParticleMassMethod, int MustRefineMethod, bool additive,
                                        bool allocate_pmff_if_missing) {
@@ -2460,6 +2674,7 @@ int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZoneP
   }
 
   const int ndim = std::clamp(g.GetGridRank(), 1, 3);
+  // Query domain periodicity and test periodic AABB overlap before scanning cells.
   Coord dom_w[3] = {};
   bool per[3] = {};
   QueryDomainPeriodicity(ndim, dom_w, per);
@@ -2488,6 +2703,7 @@ int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZoneP
     }
   }
 
+  // Ensure host PMFF exists unless caller forbids lazy allocation.
   if (g.GetParticleMassFlaggingFieldHost() == nullptr) {
     if (!allocate_pmff_if_missing) {
       ENZO_FAIL("Particle Mass Flagging Field is undefined!");
@@ -2513,6 +2729,7 @@ int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZoneP
       }
     }
     const Coord dz2 = dz * dz;
+    // Sweep clipped region (or ghost-padded sphere) with periodic min-image distances.
     for (int j = lo[1]; j <= hi[1]; ++j) {
       Coord dy = Coord(0);
       if (ndim > 1) {
@@ -2545,6 +2762,11 @@ int DepositLocalGridRefinementZoneHost(grid &g, int level, const RefinementZoneP
   return SUCCESS;
 }
 
+// Collects whether any rank carries refinement zones (`MPI_Allreduce` MAX), builds/reuses
+// `HierarchyAABBIndex` on `level`, routes positive-radius zones to local hits and deduplicated
+// peer send lists, and exchanges remote zones via `SparseExchangeNBXCollect`. Deposits hits
+// directly into `RankDevicePMFFCache` when valid for `level`, or onto host PMFF arrays via
+// `DepositLocalGridRefinementZoneHost`.
 int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int level,
                                       const std::vector<RefinementZonePOD> &local_zones,
                                       int nbx_tag, int ParticleMassMethod, int MustRefineMethod,
@@ -2572,6 +2794,7 @@ int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int lev
     return SUCCESS;
   }
 
+  // Query AABB leaf ownership to partition zones into local hits and peer send lists.
   std::vector<RefinementZonePOD> rank_zones;
   rank_zones.reserve(local_zones.size() + 8);
   std::map<int, std::vector<RefinementZonePOD>> peer_sends;
@@ -2605,6 +2828,7 @@ int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int lev
     }
   }
 
+  // Exchange remote zones via NBX and route hits to device bitmask or host PMFF.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<RefinementZonePOD>(peer_sends, nbx_tag, MPI_COMM_WORLD,
@@ -2644,6 +2868,26 @@ int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int lev
 // 5. ComputeRankParticleCflTimestepLevel
 // ============================================================================
 
+// Purpose:
+//   Computes the local rank's particle Courant timestep minimum across all non-deleted
+//   store-backed particles on `level` using one flat CPU OpenMP or GPU min-reduction.
+//
+// Governing Equation:
+//   `out_dt_particles = ParticleCourantSafetyNumber * min_{p,d} (dc_d / max(|v_d|, tiny_v))`
+//   where `dc_d = dx_d * a_exp` are proper cell widths matching peculiar velocities `v_d`.
+//
+// Algorithm Steps:
+//   Step 1: Validate store initialization and build `CflGridWidthPOD` per local grid while
+//           tracking whether cell widths are uniform across all particle-bearing grids.
+//   Step 2: Early-return `huge_number` for empty levels or null velocity, and transition
+//           level particle SoA to `kReadOnly` residency on device or host.
+//   Step 3: Execute `parallel_reduce_min<Real>` over `[lvl_begin, lvl_end)` (skipping
+//           `kDeletedParticleType`) with scalarized uniform widths or staged width table.
+//   Step 4: Scale finite minimum by `ParticleCourantSafetyNumber` into `out_dt_particles`.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Local rank-only reduction (caller performs MPI_Allreduce). Returns `false` to fall back
+//   if any local particle-bearing grid is not store-backed on `level`.
 bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                          FLOAT a_exp, Real &out_dt_particles) {
   const Real huge_v = static_cast<Real>(huge_number);
@@ -2673,6 +2917,7 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
   bool all_uniform = true;
   CflGridWidthPOD uniform_w{};
 
+  // Step 1: Collect proper cell widths (dx * a_exp) per local particle-bearing grid.
   for (int g = 0; g < NumberOfGrids; ++g) {
     if (Grids[g] == nullptr || Grids[g]->GridData == nullptr) {
       continue;
@@ -2701,6 +2946,7 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
     gwidths[gidx - g_first] = w;
     counted_particles += np;
 
+    // Track whether all local particle-bearing grids share identical proper cell widths.
     if (!uniform_valid) {
       uniform_w = w;
       uniform_valid = true;
@@ -2709,6 +2955,7 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
     }
   }
 
+  // Step 2: Handle empty levels and transition particle SoA to read-only residency.
   if (counted_particles == 0 || n_lvl <= 0) {
     out_dt_particles = huge_v;
     return true;
@@ -2736,6 +2983,7 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
     return true;
   }
 
+  // Step 3: Reduce minimum cell-crossing dt across [lvl_begin, lvl_end), skipping deleted.
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = use_gpu;
   pol.min_parallel_work = 1024;
@@ -2755,6 +3003,7 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
       return particle_cfl_cell_dt(vx[p], vy_v, vz_v, ndim, dc0, dc1, dc2, tiny_v);
     });
   } else {
+    // Heterogeneous path: stage CflGridWidthPOD table on device when cell widths differ.
     enzo::staging::StagingPack pack;
     const CflGridWidthPOD *gw_ptr = gwidths;
     if (use_gpu) {

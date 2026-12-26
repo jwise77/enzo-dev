@@ -37,7 +37,37 @@
 
 namespace {
 
+/* Purpose & Pipeline Role:
+   Advances the two-component evolutionary state machine for Pop III binary stars
+   (classic PopIII and IndividualStarPopIII) inside Star::HitEndpoint when the currently
+   active component reaches the end of its lifetime.
+
+   Governing Astrophysics & State Transitions:
+   - kBothAlive: Primary M1 finishes first; triggers primary SN feedback if exploding,
+     otherwise stores RemnantMass1 = M1 (BH), evaluates secondary M2 Schaerer (2002)
+     lifetime tau2_code, sets Mass = RemnantMass1 + M2, and enters kSecondaryAlive.
+   - kSecondaryAlive: Secondary M2 finishes; triggers secondary SN feedback if exploding,
+     otherwise stores RemnantMass2 = M2 (BH). If both remnants are NS (kNS), NSM is
+     enabled, and DrawNSMBinarySurvivesKicks succeeds, promotes particle to NSBinary
+     (kNSBinary) with sampled inspiral delay_code. If both suffered total PISN disruption
+     (kNone), retires via KILL_ALL (when StarParticleTrueDeletion is true) or leaves a
+     tiny-mass remnant (KILL_STAR). Otherwise converts surviving non-NSM pairs to
+     IndividualStarRemnant, active BlackHole (PopIIIBlackHoles), or dark matter.
+
+   Algorithm Steps:
+   - Step 1: Load IndividualStarParams, PopIIINSMParams, RankStarChemicalTable, and define
+     explosion-eligibility and chemical-table synchronization helpers.
+   - Step 2: Advance kBothAlive primary endpoint to feedback or kSecondaryAlive.
+   - Step 3: Advance kSecondaryAlive endpoint to feedback, NSBinary, PISN deletion, or
+     terminal compact-remnant state.
+   - Step 4: Fallback demotion for already-merged/dead binary stages.
+
+   Residency & Invariants:
+   Host-only; synchronizes every surviving transition to RankStarChemicalTable via
+   update_binary_state and logs true PISN deletions via retire_to_deleted_ledger before
+   returning KILL_ALL. */
 int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star) {
+  // Step 1: Load parameter singletons, chemical table, and component transition helpers.
   const auto &params = enzo::star::GlobalIndividualStarParams();
   const auto &nsm_params = enzo::star::GlobalPopIIINSMParams();
   auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
@@ -70,6 +100,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
   const bool fb_done = (star.ReturnFeedbackFlag() == DEATH ||
                         star.ReturnFeedbackFlag() == INDIVIDUAL_STAR_SN_COMPLETE);
 
+  // Step 2: Handle primary endpoint in kBothAlive (arm SN or transition to kSecondaryAlive).
   if (stage == enzo::star::PopIIIBinaryStage::kBothAlive) {
     const double m1 = static_cast<double>((star.GetBirthMassValue() > static_cast<Real>(0))
                                               ? star.GetBirthMassValue()
@@ -84,6 +115,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
       star.SetPrimaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kBH));
     }
 
+    // Reset LifeTime to secondary's Schaerer (2002) lifetime and sync combined mass.
     Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
     GetUnits(&du, &lu, &tu, &time_u, &vu, Time);
     const Real tau2_code = static_cast<Real>(enzo::star::ComputePopIIILifetimeSeconds(m2) /
@@ -96,6 +128,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
     return NO_DEATH;
   }
 
+  // Step 3: Handle secondary endpoint in kSecondaryAlive (SN, NSBinary, PISN, or remnant).
   if (stage == enzo::star::PopIIIBinaryStage::kSecondaryAlive) {
     const double m2 = static_cast<double>(star.GetSecondaryBirthMassValue());
     if (fb_enabled && will_component_explode(m2) && !fb_done) {
@@ -112,6 +145,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
     const auto rk2 =
         static_cast<enzo::star::PopIIIRemnantKind>(star.GetSecondaryRemnantKindValue());
 
+    // Bound NS+NS pairs surviving natal kicks transition to inspiraling NSBinary.
     if (nsm_params.enabled != 0 && rk1 == enzo::star::PopIIIRemnantKind::kNS &&
         rk2 == enzo::star::PopIIIRemnantKind::kNS &&
         enzo::star::DrawNSMBinarySurvivesKicks(star.ReturnID(), nsm_params)) {
@@ -172,7 +206,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
     return KILL_STAR;
   }
 
-  // Fallback for already-merged/dead binary state.
+  // Step 4: Fallback for already-merged/dead binary state.
   star.SetFeedbackFlag(NO_FEEDBACK);
   if (is_individual_star) {
     star.SetType(IndividualStarRemnant);
@@ -185,10 +219,38 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
 
 }  // namespace
 
+/* Purpose & Pipeline Role:
+   Determines whether an active Star particle has reached the end of its evolutionary or
+   inspiral lifetime at simulation code time Time, arming final feedback or transitioning
+   the star into a remnant, compact object, or deleted-particle ledger entry.
+
+   Governing Astrophysics & Lifecycle Channels:
+   - PopIII: Delegates binaries to AdvancePopIIIBinaryEndpoint; handles single-star
+     multi-element SN remnants, legacy WillPopIIIExplode bubbles, PopIIIBlackHoles
+     conversion, and sub-1e-9 Msun SN tracer preservation.
+   - IndividualStar: Classifies BirthMass [Msun] into SN II ([snii_mass_cutoff,
+     direct_collapse_threshold)), direct collapse (>= direct_collapse_threshold), or
+     AGB/WD ([wd_min_mass, wd_max_mass]), applying Cummings et al. (2019) IFMR (or
+     yield-subtracted remaining mass) and SampleWhiteDwarfSNIaFate (~95.7% passive WDs).
+   - IndividualStarWD / IndividualStarPopIII / NSBinary: Arms SNIa, PopIIISN, or NSM
+     feedback before retiring via KILL_ALL (preserving pre-explosion Mass for graveyard
+     logging when StarParticleTrueDeletion == TRUE) or demoting via KILL_STAR.
+
+   Algorithm Steps:
+   - Step 1: Check active lifetime horizon BirthTime + LifeTime; exit early if alive.
+   - Step 2: Process classic PopIII endpoints (binaries, multi-element/legacy SNe, BHs).
+   - Step 3: Process IndividualStar endpoints (SN II, direct collapse, AGB/WD + SN Ia).
+   - Step 4: Process IndividualStarWD, IndividualStarPopIII, NSBinary, and remnants.
+
+   Residency & Invariants:
+   Host-only; returns NO_DEATH (0), KILL_STAR (1, demote from active star list), or
+   KILL_ALL (2, true particle deletion). Synchronizes RankStarChemicalTable on every
+   individual-star or binary lifecycle transition. */
 int Star::HitEndpoint(FLOAT Time) {
   /* First check if the star's past its active lifetime (unified with
      enzo::star::ActiveStarEndTime across runtime and checkpoint restart). */
 
+  // Step 1: Check whether active star (type >= 0) has passed BirthTime + LifeTime.
   int result = NO_DEATH;
   if ((Time > static_cast<FLOAT>(this->BirthTime) + static_cast<FLOAT>(this->LifeTime)) &&
       this->type >= 0)
@@ -196,6 +258,7 @@ int Star::HitEndpoint(FLOAT Time) {
   else
     return result;
 
+  // Step 2: Dispatch classic PopIII lifecycle endpoints (binaries, SNe, BHs, tracers).
   switch (this->type) {
     case PopIII:
       if (this->HasBinaryState()) {
@@ -289,6 +352,7 @@ int Star::HitEndpoint(FLOAT Time) {
     case PopIII_CF:
       break;
 
+    // Step 3: Classify IndividualStar endpoint by ZAMS BirthMass and sync chem table.
     case IndividualStar: {
       this->EnsureIndividualStarProperties();
       const auto &params = enzo::star::GlobalIndividualStarParams();
@@ -297,6 +361,7 @@ int Star::HitEndpoint(FLOAT Time) {
       const double mproj = static_cast<double>(this->BirthMass);
       const bool do_fb = (STARFEED_METHOD(INDIVIDUAL_STAR) != 0);
 
+      // Branch on SN II vs direct-collapse BH vs AGB/WD progenitor mass windows.
       if (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
           mproj < static_cast<double>(params.direct_collapse_threshold)) {
         if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
@@ -341,6 +406,7 @@ int Star::HitEndpoint(FLOAT Time) {
           this->type = IndividualStarWD;
           this->FeedbackFlag = NO_FEEDBACK;
 
+          // Draw SN Ia channel and delay time; non-exploding WDs demote immediately.
           Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
                VelocityUnits = 1;
           GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -379,11 +445,13 @@ int Star::HitEndpoint(FLOAT Time) {
       break;
     }
 
+    // Step 4: Dispatch post-MS endpoints (IndividualStarWD, IndividualStarPopIII, NSBinary).
     case IndividualStarWD: {
       if (STARFEED_METHOD(INDIVIDUAL_STAR) && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
         this->FeedbackFlag = INDIVIDUAL_STAR_SNIA;
         result = NO_DEATH;
       } else {
+        // Retire SN Ia particle completely under StarParticleTrueDeletion or demote.
         this->LifeTime = static_cast<Real>(Time - this->BirthTime);
         auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
         if (StarParticleTrueDeletion == TRUE) {
@@ -409,6 +477,7 @@ int Star::HitEndpoint(FLOAT Time) {
       break;
     }
 
+    // Single or binary IndividualStarPopIII endpoint (type II / PISN / silent remnant).
     case IndividualStarPopIII: {
       if (this->HasBinaryState()) {
         result = AdvancePopIIIBinaryEndpoint(*this, Time, /*is_individual_star=*/true);
@@ -428,6 +497,7 @@ int Star::HitEndpoint(FLOAT Time) {
           this->FeedbackFlag = INDIVIDUAL_STAR_POPIIISN;
           result = NO_DEATH;
         } else {
+          // Retire PISN with pre-explosion Mass logged, or demote CCSN to remnant.
           this->LifeTime = static_cast<Real>(Time - this->BirthTime);
           if (is_pisn) {
             if (StarParticleTrueDeletion == TRUE) {
@@ -464,6 +534,7 @@ int Star::HitEndpoint(FLOAT Time) {
       break;
     }
 
+    // Inspiraling NS+NS binary reaches merger: arm NSM feedback, then demote to remnant/BH.
     case NSBinary: {
       const bool do_fb = (STARFEED_METHOD(INDIVIDUAL_STAR) != 0 || STARFEED_METHOD(POP3_STAR) != 0);
       if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {

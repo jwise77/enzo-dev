@@ -27,6 +27,32 @@
 #include "ListOfParticles.h"
 #include "phys_constants.h"
 
+/*
+ * Extract unmasked baryon leaf cells and simulation particles inside [RegionLeftEdge,
+ * RegionRightEdge] (code length units) into per-type ListOfParticles output buffers
+ * (type 0 = gas, type 1 = DM, type 2+ = stars/other types).
+ *
+ * Physics, units, and discretization:
+ * - When ComovingCoordinates is enabled, converts densities to Msun / Mpc^3
+ *   (DensityUnits / SolarMass * Mpc_cm^3), velocities to km/s (VelocityUnits / km_cm),
+ *   and scales CellVolume using BoxSize = ComovingBoxSize / HubbleConstantNow * a / (1 + z_i).
+ * - Filters baryon cells by BaryonField[NumberOfBaryonFields] (UNDER_SUBGRID_FLAG == 0)
+ *   so cells covered by finer AMR child grids are not double-counted.
+ * - Assigns smoothing radii BaseRadius * rho^(-1/3) using cell density for gas and
+ *   GravitatingMassFieldParticles (falling back to ParticleMass[n]) for particles.
+ * - Stores 3 values per gas pseudo-particle (mass, code density, temperature [K]) and
+ *   2 values per particle (mass, local density) alongside ParticleNumber[n].
+ *
+ * Algorithm steps:
+ *   Step 1: Compute unit conversions, initialize ParticleList headers, and check overlap.
+ *   Step 2: Compute temperature, count leaf cells in region, and populate gas particles.
+ *   Step 3: Count in-region simulation particles by type and allocate ParticleList[1..N-1].
+ *   Step 4: Copy particle positions, velocities, radii, masses, densities, and IDs.
+ *
+ * Residency and ownership invariants:
+ * - Requires host residency of kBaryons | kParticles | kGravMassParticles on the owning rank.
+ * - Allocates ParticleList arrays with new[]; the caller owns and must free them.
+ */
 int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
                                ListOfParticles *ParticleList[NUM_PARTICLE_TYPES], Real BaseRadius) {
   if (MyProcessorNumber == ProcessorNumber) {
@@ -44,6 +70,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Set the Conversion factor for velocity. */
 
+  // Step 1: Compute CGS/cosmological unit conversions and check region overlap.
   Real DensityConversion = 1, VelocityConversion = 1;
   FLOAT a = 1, dadt;
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
@@ -89,6 +116,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /*-------------------------------------------------------------------*/
   /* Set Baryon particle list */
 
+  // Step 2: Emit baryon pseudo-particles from unmasked AMR leaf cells in region.
   if (NumberOfBaryonFields > 0) {
     /* Find fields: density, total energy, velocity1-3. */
 
@@ -188,6 +216,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /*-------------------------------------------------------------------*/
   /* Set dark matter particle list */
 
+  // Step 3: Count particles inside the output region by type and allocate buffers.
   /* Count number of particles in region. */
 
   size = 0;
@@ -227,6 +256,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Create Particles. */
 
+  // Step 4: Populate particle positions, velocities, radii, masses, and densities.
   int FieldPosition[MAX_DIMENSION], index, count, itype;
   Real density;
   for (n = 0; n < NumberOfParticles; n++) {

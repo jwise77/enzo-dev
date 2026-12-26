@@ -27,6 +27,13 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+/*
+ * Writes star-particle properties (3D code position, mass, attributes) to
+ * StarFile as packed 32-bit floats for particles with ParticleAttribute[0] > 0.
+ * Converts mass to solar masses in comoving runs (code cell mass otherwise) and
+ * scales creation/lifetime attributes (indices 4, 5) by TimeUnits into CGS/yr.
+ * Stages kParticles read-only on host on the owning rank. Returns SUCCESS.
+ */
 int grid::OutputStarParticleInformation(FILE *StarFile) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);

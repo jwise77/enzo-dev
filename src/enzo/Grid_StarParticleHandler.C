@@ -54,6 +54,14 @@ std::uint64_t mt_random();
 
 namespace {
 
+// Resolve the code-unit baryon overdensity threshold and velocity-divergence gate
+// shared by GPU star-candidate pre-filters (POP3_STAR, STAR_CLUSTER, INDIVIDUAL_STAR).
+// Inputs: CGS density conversion factor `density_units` (g cm^-3).
+// Outputs: `out_overdensity_thresh` in code units (negative PopIIIOverDensityThreshold
+// is converted from hydrogen number density n_H in cm^-3, clamping values below 1 to
+// huge_number; INDIVIDUAL_STAR scales by 0.45 * m_H / density_units and takes the min
+// when combined) and `out_require_vel_div` (ANDed when both method families are active).
+// Host-only noexcept helper reading global star-maker parameters.
 void ComputeStarCandidateFilterCriteria(Real density_units, Real &out_overdensity_thresh,
                                         bool &out_require_vel_div) noexcept {
   if (PopIIIOverDensityThreshold < 0) {
@@ -82,6 +90,12 @@ void ComputeStarCandidateFilterCriteria(Real density_units, Real &out_overdensit
       (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div) : (has_indiv ? indiv_div : pop3_div);
 }
 
+// Project child subgrids overlapping a parent grid onto inclusive parent active-cell
+// index bounds [ss, se] and append them to `out_boxes` so GPU candidate pre-filters
+// mask refined interiors consistently with ZERO_UNDER_SUBGRID_FIELD.
+// Inputs: child linked list `first_subgrid`, code-unit parent edges and cell widths
+// (`parent_left`, `parent_right`, `parent_dx`), and active bounds (`parent_gs`/`ge`).
+// Host-only metadata traversal over sibling subgrid headers.
 void AppendOverlappingChildSubgridBoxes(HierarchyEntry *first_subgrid, const FLOAT parent_left[3],
                                         const FLOAT parent_right[3], const FLOAT parent_dx[3],
                                         const int parent_gs[3], const int parent_ge[3],
@@ -120,6 +134,13 @@ void AppendOverlappingChildSubgridBoxes(HierarchyEntry *first_subgrid, const FLO
   }
 }
 
+// Host Pop III color-tracer maker mirroring Fortran pop3_color_maker. Scans unrefined
+// interior cells (mask `r[c] == 0`) with physical density `d[c] * d1 >= odthresh`
+// (g cm^-3), creating negative-type (`-ctype`) tracer particles of `tiny_number` mass
+// at cell centers with 7-cell density-weighted velocities until `np == nmax`.
+// Inputs: dims (`nx, ny, nz`), code-unit fields (`d, u, v, w`), mask `r`, code width
+// `dx`, time `t`, CGS units (`d1, x1`), grid origins (`xstart..zstart`), ghost width
+// `ibuff`, hydro scheme `imethod`, and threshold `odthresh`. Host-only CPU helper.
 inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const Real *u,
                                   const Real *v, const Real *w, const Real *r, Real dx, FLOAT t,
                                   Real d1, [[maybe_unused]] Real x1, int nmax, FLOAT xstart,
@@ -134,6 +155,9 @@ inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const R
   const bool is_zeus = (imethod == Zeus_Hydro);
   const FLOAT fdx = static_cast<FLOAT>(dx);
 
+  // Iterate interior cells padded by `ibuff` so the 1-cell face stencil stays in bounds
+  // (Zeus_Hydro additionally reads i+2/j+2/k+2 staggered faces). Physical density is
+  // `d[c] * d1` (g cm^-3); `-ctype` marks a newly spawned tracer before sign flip.
   for (int k = ibuff; k < nz - ibuff; k++) {
     for (int j = ibuff; j < ny - ibuff; j++) {
       for (int i = ibuff; i < nx - ibuff; i++) {
@@ -158,6 +182,8 @@ inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const R
         const int zm = idx(i, j, k - 1), zp1 = idx(i, j, k + 1);
         const Real dsum = d[c] + d[xm] + d[xp1] + d[ym] + d[yp1] + d[zm] + d[zp1];
 
+        // Seven-cell density-weighted velocity average: Zeus_Hydro stores velocities
+        // on staggered cell faces, so interpolate adjacent faces to cell centers first.
         if (is_zeus) {
           const Real half = Real(0.5);
           up[ii] = (half * (u[c] + u[xp1]) * d[c] + half * (u[xm] + u[c]) * d[xm] +
@@ -184,6 +210,8 @@ inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const R
                half * (w[zp1] + w[idx(i, j, k + 2)]) * d[zp1] + half * (w[zm] + w[c]) * d[zm]) /
               dsum;
         } else {
+          // Cell-centered hydro schemes directly density-weight the 7-point stencil;
+          // tracer particles receive `tiny_number` mass to avoid perturbing gravity.
           auto avg_cc = [&](const Real *f) -> Real {
             return (f[c] * d[c] + f[xm] * d[xm] + f[xp1] * d[xp1] + f[ym] * d[ym] +
                     f[yp1] * d[yp1] + f[zm] * d[zm] + f[zp1] * d[zp1]) /
@@ -617,6 +645,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
                                        parent_dx, self->GridStartIndex, self->GridEndIndex,
                                        sub_boxes);
 
+    // Pack grid/active bounds, baryon indices (MHD slots when active), and runtime
+    // flags for the single-grid device candidate pre-filter (4-byte count D2H).
     enzo::star::StarCandidateFilterParams fprm;
     fprm.dim0 = static_cast<std::int32_t>(self->GridDimension[0]);
     fprm.dim1 = static_cast<std::int32_t>(self->GridDimension[1]);
@@ -648,6 +678,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
         self->GetDeviceBaryonSlab(), self->GetBaryonFieldStride(), fprm, sub_boxes, cands, true);
   }
 
+  // Exclude dual-metal runs (star_maker2 tracks one active metal slot) and unsupported
+  // EOS, cooling, problem-type, H2, or thermal-criterion flags from device creation.
   int n_color_fields = 0;
   for (int f = 0; f < self->NumberOfBaryonFields; ++f) {
     if (enzo::chem::is_passive_mass_scalar(self->FieldType[f])) {
@@ -676,6 +708,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
         ENZO_FAIL("Error in GetUnits.");
       }
 
+      // Carry code geometry/time (`TopGridTimeStep` when forming once per root step)
+      // and CGS units into device star formation; ProblemType 7 uses mu=1 and tiny T.
       enzo::star::NormalStarFormationParams sf_prm;
       sf_prm.dim0 = static_cast<std::int32_t>(self->GridDimension[0]);
       sf_prm.dim1 = static_cast<std::int32_t>(self->GridDimension[1]);
@@ -701,6 +735,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
       sf_prm.mu = (ProblemType == 7) ? Real(1.0) : Mu;
       sf_prm.min_temp = (ProblemType == 7) ? tiny_number : Real(1.0);
       sf_prm.tiny_val = tiny_number;
+      // Thresholds, store slot coordinates (for DeviceAppendRecordPOD), and physics
+      // switches matching the CPU star_maker2 formation criteria.
       sf_prm.odthresh = StarMakerOverDensityThreshold;
       sf_prm.masseff = StarMakerMassEfficiency;
       sf_prm.smthresh = StarMakerMinimumMass;
@@ -718,6 +754,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
       sf_prm.vel_div_crit = static_cast<std::int32_t>(StarMakerVelDivCrit);
       sf_prm.self_bound_crit = static_cast<std::int32_t>(StarMakerSelfBoundCrit);
       sf_prm.use_jeans = static_cast<std::int32_t>(StarMakerUseJeansMass);
+      // Bind baryon/MHD indices, the preferred metal slot (MetalNum over SNColourNum),
+      // and optional 6-species chemistry indices when MultiSpecies is enabled.
       sf_prm.f_dens = static_cast<std::int16_t>(DensNum);
       sf_prm.f_te = static_cast<std::int16_t>(TENum);
       sf_prm.f_ge = static_cast<std::int16_t>(GENum);
@@ -755,6 +793,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
       }
       sf_prm.n_drain_fields = ndr;
 
+      // When gravity refinement reaches this level, pass the padded dark-matter mass
+      // field and integer offsets `dm_off*` mapping CellLeftEdge into its mesh frame.
       const Real *d_dm_grav = nullptr;
       if (level <= MaximumGravityRefinementLevel && self->GravitatingMassFieldParticles != NULL) {
         self->RequireOnDevice(enzo::target::kGravMassParticles,
@@ -774,6 +814,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
                        self->GravitatingMassFieldParticlesCellSize));
       }
 
+      // Reserve `cand_count + 16` POD append slots in RankParticleStore on device and
+      // flag new-particle/star indices dirty whenever stars are created.
       self->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       std::int32_t *d_app_cnt = nullptr;
       int app_cap = 0;
@@ -810,6 +852,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
       return true;
     }
 
+    // Fetch CGS VelocityUnits at self->Time; promote kParticles to read-write only
+    // when existing stars are active, avoiding particle transfers for appended stars.
     Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
     if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                  self->Time) == FAIL) {
@@ -837,6 +881,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
     fb_prm.time = self->Time;
     fb_prm.dt = self->dtFixed;
     fb_prm.velocity_units = VelocityUnits;
+    // Feedback energetics, distribution stencil radii/steps, hydro/MHD mode, and
+    // active metal slot mirroring Fortran star_feedback2 inputs.
     fb_prm.sn_param = StarEnergyToThermalFeedback;
     fb_prm.m_eject = StarMassEjectionFraction;
     fb_prm.yield = StarMetalYield;
@@ -851,6 +897,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
     fb_prm.imetal = (active_metal != -1) ? 1 : 0;
     fb_prm.crmodel = static_cast<std::int32_t>(CRModel);
     fb_prm.star_type = PARTICLE_TYPE_STAR;
+    // Bind baryon, MHD, metal, and optional CRDensity slots; collect remaining passive
+    // mass scalars in `scale_fields` to rescale without double-scaling `active_metal`.
     fb_prm.f_dens = static_cast<std::int16_t>(DensNum);
     fb_prm.f_te = static_cast<std::int16_t>(TENum);
     fb_prm.f_ge = static_cast<std::int16_t>(GENum);
@@ -877,6 +925,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
     }
     fb_prm.n_scale_fields = nsc;
 
+    // Sum `justburn` (code-unit star mass formed/burned) across existing and appended
+    // stars, then merge atomically into RadiationData.IntegratedStarFormation.
     Real gpu_justburn = Real(0.0);
     if (active_fb > 0) {
       const Real *d_pattr2 =
@@ -1034,6 +1084,8 @@ bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandle
      temperature, cooling time, dark-matter copy, and temporary particle grid
      allocations when no unrefined cell meets the overdensity threshold. */
   // Step 3: Fast host scan to skip prep when NORMAL_STAR has no work.
+  // Exclude MHD_RK, dual-metal, Ia/PN, and emissivity runs from the simple
+  // Cen & Ostriker host fast scan because they require extra prep or feedback fields.
   hctx.run_creation = (StarParticleCreation > 0);
   bool need_temp_and_dm = true;
   bool normal_star_only =
@@ -1064,6 +1116,8 @@ bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandle
         }
       }
     }
+    // With no candidate cells, clear MakeStars (if once per root step) and check
+    // whether any NORMAL_STAR remains inside its 12 * tdp star_feedback2 active window.
     if (!has_candidate_cell) {
       hctx.run_creation = false;
       need_temp_and_dm = false;
@@ -1073,6 +1127,8 @@ bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandle
       bool has_active_feedback_star = false;
       if (STARFEED_METHOD(NORMAL_STAR) && self->NumberOfParticles > 0) {
         [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+        // Skip OpenMP thread fork below 2048 particles to avoid overhead on small
+        // grids; free the temporary subgrid-mask slot before early return.
         if (inner_nt > 1 && self->NumberOfParticles >= 2048) {
           int active_cnt = 0;
 #ifdef _OPENMP
@@ -1763,6 +1819,8 @@ void StarParticleHandlerAccess::ExecuteStarParticleCreation(grid *self, StarHand
       }
 #endif
       //printf("      test line\n");
+      // star_maker8 handles RK hydro/MHD, ProblemType 107, and WINDS jet axes
+      // (ParticleAttribute[3..5]); non-RK/non-wind runs fall back to sink_maker below.
       if (star_maker8(
               self->GridDimension, self->GridDimension + 1, self->GridDimension + 2, &hctx.size,
               self->BaryonField[hctx.DensNum], self->BaryonField[hctx.TENum],
@@ -1788,6 +1846,7 @@ void StarParticleHandlerAccess::ExecuteStarParticleCreation(grid *self, StarHand
         ENZO_FAIL("Error in star_maker8.\n");
       }
     } else {
+      // Legacy non-RK/non-wind sink maker using JeansRefinementColdTemperature.
       enzo::print("Grid_StarParticleHandler 784 - sink maker called (NOT STAR_MAKER8)\n");
       if (sink_maker(self->GridDimension, self->GridDimension + 1, self->GridDimension + 2,
                      &hctx.size, self->BaryonField[hctx.DensNum], self->BaryonField[hctx.Vel1Num],
@@ -2013,6 +2072,8 @@ void StarParticleHandlerAccess::ExecuteStarParticleFeedbackAndRestore(grid *self
       }
     }
 
+    // Pass cell-wise mean molecular weight `mu_field` (H, He, optional H2/D/HD) plus
+    // optional MultiMetals companion fields and kinetic momentum fraction.
     Real *metal_arg = (hctx.MetalNum >= 0) ? self->BaryonField[hctx.MetalNum] : hctx.MetalPointer;
     Real *zfield1_arg =
         (MultiMetals && hctx.MetalNum >= 0) ? self->BaryonField[hctx.MetalNum + 1] : NULL;
@@ -2242,6 +2303,8 @@ void StarParticleHandlerAccess::ExecuteStarParticleFeedbackAndRestore(grid *self
         }
     }
 
+    // Type II SN metal fraction sits in ParticleAttribute[3 + StarMakerTypeIaSNe]
+    // after optional Type Ia metadata; s49_tot carries 10^49 ionizing photons s^-1.
     int metalII = 3 + StarMakerTypeIaSNe;
 
     FORTRAN_NAME(star_feedback_ssn)(
@@ -2356,6 +2419,8 @@ void StarParticleHandlerAccess::ExecuteStarParticleFeedbackAndRestore(grid *self
         self->ParticleType, &hctx.justburn);
   }
 
+  // Delayed PN and Type Ia SN feedback runs independently of StarParticleFeedback,
+  // reusing StarFeedbackDist* and writing optional Ia ejecta to MetalIaNum.
   if (StarMakerTypeIaSNe == 1 || StarMakerPlanetaryNebulae == 1) {
     FORTRAN_NAME(star_feedback_pn_snia)(
         self->GridDimension, self->GridDimension + 1, self->GridDimension + 2,
@@ -2471,6 +2536,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       }
     }
 
+    // Skip STAR_CLUSTER grids outside the active region box; otherwise run the device
+    // filter on read-only kBaryons (4-byte count D2H, zero host copy on empty grids).
     std::int32_t cand_count = 0;
     if (this->MakeStars || !StarFormationOncePerRootGridTimeStep) {
       int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
@@ -2496,6 +2563,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       AppendOverlappingChildSubgridBoxes(SubgridPointer, GridLeftEdge, GridRightEdge, parent_dx,
                                          GridStartIndex, GridEndIndex, sub_boxes);
 
+      // MHD slots are omitted because the POP3/cluster/individual pre-filter only
+      // inspects density, optional velocity divergence, and child-subgrid overlap.
       enzo::star::StarCandidateFilterParams fprm;
       fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
       fprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
@@ -2522,6 +2591,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), fprm, sub_boxes, cands, true);
     }
 
+    // Zero candidates guarantees no creation or feedback here; reset MakeStars under
+    // once-per-root-step mode before returning.
     if (cand_count == 0) {
       if (StarFormationOncePerRootGridTimeStep)
         this->MakeStars = 0;
@@ -2549,8 +2620,35 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
   return SUCCESS;
 }
 
+// Batched GPU pre-filter across a level's grids for POP3_STAR, STAR_CLUSTER, and
+// INDIVIDUAL_STAR creation, flagging empty grids to skip host StarParticleHandler work.
+//
+// Purpose & Pipeline Role: Called ahead of per-grid StarParticleHandler dispatch on a
+// level so grids with zero unrefined candidate cells avoid host baryon/particle copies
+// and preparation overhead.
+//
+// Governing Criteria: Uses ComputeStarCandidateFilterCriteria (code-unit density
+// threshold, including n_H or 0.45 * m_H INDIVIDUAL_STAR scaling, and velocity
+// divergence flag) plus AppendOverlappingChildSubgridBoxes to match the single-grid
+// pre-filter and ZERO_UNDER_SUBGRID_FIELD masking identically.
+//
+// Algorithm Steps:
+//   Step 1: Initialize `skip_star_out` and reject ineligible GPU/physics modes
+//           (including StarFormationOncePerRootGridTimeStep, non-POP3/cluster/indiv
+//           creation or feedback bits, Ia/PN, and EMISSIVITY).
+//   Step 2: Gather owned 3D grids with baryon fields, lazily caching GetUnits per
+//           unique grid time, and pack device slabs plus child-subgrid slices into
+//           contiguous `batch_grids` and `all_subs` arrays.
+//   Step 3: Run FilterStarCandidatesBatchDevice and mark `skip_star_out[g] = 1` only
+//           for evaluated grids that returned zero candidates.
+//
+// Residency & Invariants: Calls RequireOnDevice(kBaryons, kReadOnly) without forcing
+// host transfers. Returns false if batching is ineligible (caller must run all grids).
+// Non-batched grids (remote, non-3D, null slab) remain 0 so callers still visit them.
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                                    std::vector<std::uint8_t> &skip_star_out) {
+  // Step 1: Zero output mask and bail out for unsupported GPU or physics modes
+  // (once-per-root-step mode requires per-grid MakeStars state updates).
   skip_star_out.assign(static_cast<std::size_t>(NumberOfGrids > 0 ? NumberOfGrids : 0), 0);
   if (!enzo::target::gpu_active() || NumberOfGrids <= 0 || Grids == NULL)
     return false;
@@ -2568,6 +2666,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   if (!ok)
     return false;
 
+  // Step 2: Pack owned 3D device baryon slabs and flattened child-subgrid overlap
+  // boxes (each grid indexes `all_subs[sub_start .. sub_start + sub_count)`).
   std::vector<enzo::star::StarCandidateBatchGrid> batch_grids;
   std::vector<int> batch_gidx;
   std::vector<enzo::star::SubgridBox> all_subs;
@@ -2594,6 +2694,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     if (rank != 3)
       continue;
 
+    // Lazily refresh GetUnits and filter thresholds only when grid time changes so
+    // synchronized level grids share one cosmology evaluation.
     const FLOAT gtime = g->ReturnTime();
     if (!have_units || gtime != units_time) {
       Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
@@ -2631,6 +2733,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                                        all_subs);
     const std::int32_t sub_count = static_cast<std::int32_t>(all_subs.size()) - sub_start;
 
+    // Pack slab stride, active bounds derived from NumberOfGhostZones, child-subgrid
+    // slice, and density/velocity field slots for the batched device scan kernel.
     enzo::star::StarCandidateBatchGrid bg{};
     bg.bslab = d_slab;
     bg.fstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
@@ -2660,6 +2764,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   if (batch_grids.empty())
     return true;
 
+  // Step 3: Launch batched device candidate filter and mark only evaluated empty grids
+  // (`has_cand[bi] == 0`); skipped remote/non-3D/null-slab grids stay 0 for safety.
   std::vector<std::uint8_t> has_cand;
   enzo::star::FilterStarCandidatesBatchDevice(batch_grids, all_subs, has_cand);
   for (std::size_t bi = 0; bi < batch_gidx.size(); ++bi) {

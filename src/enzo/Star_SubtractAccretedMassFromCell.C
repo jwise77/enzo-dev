@@ -33,8 +33,26 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 
+/* Purpose: Subtract accreted gas mass (this->DeltaMass, in Msun, computed in Star::Accrete) from
+   the host grid cell containing a BlackHole star particle. MBH particles use multi-cell sphere
+   subtraction in Grid_SubtractAccretedMassFromSphere.C instead.
+
+   Physics & Conservation: Converts DeltaMass to code density via MassConversion =
+   LengthUnits^3 * CellVolume * DensityUnits / SolarMass and floors post-accretion density at
+   tiny_number. Particle velocity is updated to conserve total linear momentum while keeping cell
+   velocity fixed. Under non-ZEUS MHD, internal energy is extracted and recomposed at constant
+   magnetic field (bx, by, bz) so 0.5*B^2 is not scaled down with density.
+
+   Algorithm Steps:
+   - Step 1: Validate BlackHole type and grid ownership, sync host baryons, and look up fields.
+   - Step 2: Locate the host cell index and compute MassConversion (Msun per code density unit).
+   - Step 3: Clamp drained density, update particle velocity, and rescale density and MHD TENum.
+   - Step 4: Rescale multispecies and metal/colour fields by factor = NewDensity / OldDensity.
+
+   Residency & Invariants: Host-only; runs solely on the rank owning CurrentGrid and acquires
+   read-write host access to baryon fields via RequireOnHost. */
 int Star::SubtractAccretedMassFromCell(void) {
-  /* Check if the star type is correct */
+  // Step 1: Verify BlackHole particle on local grid and bring baryon fields to host.
 
   if ((this->type != BlackHole) || (this->CurrentGrid == NULL) ||
       (MyProcessorNumber != CurrentGrid->ReturnProcessorNumber()))
@@ -76,7 +94,7 @@ int Star::SubtractAccretedMassFromCell(void) {
                                         Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
-  /* Now let's start working! */
+  // Step 2: Map particle position to clamped active cell index and compute MassConversion.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     if (dim < CurrentGrid->GridRank) {
@@ -103,7 +121,7 @@ int Star::SubtractAccretedMassFromCell(void) {
   Real ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
   double OldDensity, NewDensity, factor;
 
-  /* Subtract accreted mass from the grids, and calculate new densities */
+  // Step 3: Drain cell density (floored at tiny_number) and conserve momentum and B-field energy.
 
   OldDensity = CurrentGrid->BaryonField[DensNum][index];
   if (OldDensity <= tiny_number) {
@@ -155,7 +173,7 @@ int Star::SubtractAccretedMassFromCell(void) {
   //  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  vel_p[1] = %g -> %g\n",
   //	  this->Identifier, vsink, vel[1]);
 
-  /* Update species and colour fields */
+  // Step 4: Scale passive species and colour densities by the same factor as total gas density.
 
   if (MultiSpecies) {
     CurrentGrid->BaryonField[DeNum][index] *= factor;

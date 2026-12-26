@@ -30,6 +30,9 @@
 #include "ActiveParticle.h"
 #include "particles/RankActiveParticleTable.h"
 
+// Syncs the rank-local active-particle CSR table from LevelArray and dispatches each enabled
+// plugin's DepositMass hook on `level` to populate temporary gravitating mass buffers. Returns
+// immediately if no active-particle types are enabled. Host-only.
 int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                               LevelHierarchyEntry *LevelArray[], int level) {
   int i;

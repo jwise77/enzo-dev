@@ -65,6 +65,7 @@ class ParticleAttributeHandler {
 template <class APClass, typename Type, Type APClass::*var>
 class Handler : public ParticleAttributeHandler {
  public:
+  // Bind scalar member variable var of APClass with matching MPI and HDF5 types.
   Handler(std::string name, int offset = 0) {
     this->name = name;
     this->offset = offset;
@@ -95,6 +96,8 @@ class Handler : public ParticleAttributeHandler {
   }
 };
 
+// Fixed-size array attribute handler mapping APClass::var[N] (or a single axis
+// slice via offset for particle_position / particle_velocity) to MPI/HDF5 types.
 template <class APClass, typename Type, int N, Type (APClass::*var)[N]>
 class ArrayHandler : public ParticleAttributeHandler {
  public:
@@ -157,6 +160,7 @@ class ArrayHandler : public ParticleAttributeHandler {
 template <class APClass, typename Type, std::vector<Type> APClass::*var>
 class VectorHandler : public ParticleAttributeHandler {
  public:
+  // Bind variable-length std::vector<Type> member var with element MPI/HDF5 types.
   VectorHandler(std::string name, int offset = 0) {
     this->name = name;
     this->offset = offset;
@@ -179,6 +183,7 @@ class VectorHandler : public ParticleAttributeHandler {
     return static_cast<int>((pp->*var).size());
   }
 
+  // Deserialize length-prefixed [int len][len * Type] payload from *buffer into pp->*var.
   void SetAttribute(char **buffer, ActiveParticleType *pp_) override {
     APClass *pp = static_cast<APClass *>(pp_);
     int len = 0;
@@ -197,6 +202,7 @@ class VectorHandler : public ParticleAttributeHandler {
     }
   }
 
+  // Serialize pp->*var as [int len][len * Type] into *buffer; return total bytes.
   int GetAttribute(char **buffer, ActiveParticleType *pp_) override {
     APClass *pp = static_cast<APClass *>(pp_);
     const auto &vec = pp->*var;
@@ -211,6 +217,7 @@ class VectorHandler : public ParticleAttributeHandler {
     return static_cast<int>(sizeof(int) + nbytes);
   }
 
+  // Write up to padded_len elements then pad_value sentinels into *buffer.
   void PackPaddedVector(char **buffer, ActiveParticleType *pp_, int padded_len,
                         double pad_value) const override {
     const APClass *pp = static_cast<const APClass *>(pp_);
@@ -229,6 +236,7 @@ class VectorHandler : public ParticleAttributeHandler {
     }
   }
 
+  // Read stored_len elements from *buffer and strip trailing pad_value sentinels.
   void UnpackPaddedVector(char **buffer, ActiveParticleType *pp_, int stored_len,
                           double pad_value) const override {
     if (stored_len < 0) {

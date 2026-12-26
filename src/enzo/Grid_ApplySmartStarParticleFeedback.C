@@ -47,6 +47,32 @@
 Real GetStellarRadius(Real cmass, Real accrate);
 int search_lower_bound(Real *arr, Real value, int low, int high, int total);
 
+// Purpose: Applies local SmartStar feedback onto this grid for one particle during
+// feedback evaluation on the owning rank (radiative feedback runs in BeforeEvolveLevel).
+//
+// Governing Physics & References:
+//   - Protostellar phase (Age < 1e4 yr): accretion luminosity L_acc = G * M * Mdot / R_*
+//     using Hosokawa+ (2011) SMS radii or Smith+ (2011) protostellar radii.
+//   - SMS end of life: direct collapse into a black hole (DCBH).
+//   - Pop III end of life: PISN disruption, Nomoto et al. (2006) Type II / hypernova
+//     interpolation (25% remnant, 75% ejecta), direct collapse, or 3e4 K HII floor when RT
+//     is disabled for stars above 500 Msun.
+//   - Pop II clusters: continuous SNe from kStarClusterSNeStartMyr to kStarClusterSNeEndMyr.
+//   - Black holes: thermal feedback (5% disk coupling, optional MadauFit super-Eddington
+//     efficiency, 100 kyr linear ramp) and bipolar supercell jets (pi/360 half-opening).
+//
+// Algorithm Steps:
+//   Step 1: Verify grid ownership, bounding-box overlap, and convert units/field indices.
+//   Step 2: Define B-field-preserving internal-energy extract/write helpers.
+//   Step 3: Apply protostellar accretion heating or SMS direct-collapse transition.
+//   Step 4: Apply Pop III SNe / PISN / HII fallback or Pop II continuous cluster SNe.
+//   Step 5: Apply BH thermal feedback (with optional MadauFit super-Eddington scaling).
+//   Step 6: Inject BH bipolar jet mass/momentum across supercell edges at fixed B.
+//
+// Residency & Conservation Invariants:
+//   - Host-only read-write access on baryon fields; exits immediately on non-owning ranks.
+//   - Jet mass injection preserves magnetic energy and specific internal energy while
+//     scaling MultiSpecies proportionally; reserve mass keeps >= THRESHOLDFRACTION Msun.
 int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)
@@ -93,6 +119,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const double MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   const double MassConversion = static_cast<double>(dx * dx * dx) * MassUnits;  // g per code dens
 
+  // Step 1: Resolve code-to-CGS mass factor and baryon field indices on the owning grid.
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
@@ -100,6 +127,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
+  // Step 2: Shared cell-level EOS helpers keep magnetic energy fixed during jet mass
+  // addition and co-update GasEnergy and TotalEnergy under DualEnergyFormalism.
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool is_mhd = enzo::eos::is_mhd_active();
   const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
@@ -127,6 +156,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
                                                   is_mhd, is_zeus);
   };
 
+  // Optional chemical species indices scaled proportionally when jet mass is added.
   enzo::subgrid::SpeciesIndices sp;
   if (MultiSpecies) {
     if (this->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm, sp.h2i,
@@ -142,6 +172,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const FLOAT Time = this->ReturnTime();
   const Real Age = static_cast<Real>(Time - SS->BirthTime);
 
+  // Step 3: Protostellar accretion luminosity heating for young Pop III and SMS sources.
   /* Protostellar feedback from accretion luminosity for Pop III and SMS */
   constexpr Real ProtostellarLifetime = 1e4;  // yr
   if ((SS->ParticleClass == SMS || SS->ParticleClass == POPIII) &&
@@ -192,6 +223,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     return SUCCESS;
   }
 
+  // Step 4: Pop III end-of-life supernova / direct collapse or non-RT HII thermal floor.
   /* Pop III end-of-life supernova / direct collapse or non-RT >500 Msun thermal HII fallback */
   if (SS->ParticleClass == POPIII) {
     const double StellarMass = SS->Mass * MassConversion / SolarMass;
@@ -306,12 +338,14 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     if (SmartStarBHFeedback == FALSE)
       return SUCCESS;
 
+    // Step 5: Thermal BH feedback with 5% disk coupling and optional super-Eddington cap.
     /***********************************************************************
                                 MBH_THERMAL
     ************************************************************************/
     if (SmartStarBHThermalFeedback == TRUE) {
       const Real mdot = SS->CurrentAccretionRate();  // CodeMass/CodeTime
       if (mdot > Real(0.0)) {
+        // Compute radiative efficiency eta/(1-eta), spherical volume, and Eddington rate.
         Real epsilon = SS->eta_disk / (Real(1.0) - SS->eta_disk);
         const double accrate = mdot * MassUnits / (SolarMass * TimeUnits) * yr_s;  // Msun/yr
         const double mdot_cgs = mdot * MassUnits / TimeUnits;                      // g/s
@@ -323,6 +357,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk) *
             yr_s / SolarMass;  // Msun/yr
 
+        // Replace thin-disk efficiency with MadauFit luminosity above Eddington rate.
         if (SmartStarSuperEddingtonAdjustment == TRUE && accrate > eddrate) {
           const Real mue = 1.22, a = 0.7;
           const double Ledd =
@@ -332,6 +367,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
           epsilon = static_cast<Real>(LSuperEdd / (mdot_cgs * clight * clight));
         }
 
+        // Spread coupled disk energy across sphere cells; rho_ej = -1 marks thermal-only.
         const Real SmartStarDiskEnergyCoupling = 0.05;
         const Real NumCells = static_cast<Real>(EjectaVolume / (dx * dx * dx));
         Real EjectaThermalEnergy =
@@ -348,6 +384,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       }
     }
 
+    // Step 6: Bipolar jet feedback across supercell edges aligned with accreted spin.
     /***********************************************************************
                                 MBH_JETS
     ************************************************************************/
@@ -363,6 +400,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         return SUCCESS;
       }
 
+      // Map particle position to grid indices and require containment inside active zone.
       const int i = static_cast<int>((pos[0] - this->CellLeftEdge[0][0]) / dx);
       const int j = static_cast<int>((pos[1] - this->CellLeftEdge[1][0]) / dx);
       const int k = static_cast<int>((pos[2] - this->CellLeftEdge[2][0]) / dx);
@@ -373,6 +411,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         return SUCCESS;
       }
 
+      // Fold newly queued jet mass into NotEjectedMass and check Eddington threshold.
       const Real mdot = SS->CurrentAccretionRate();
       const double BHMass = SS->ReturnMass() * MassConversion / SolarMass;
       const double eddrate =
@@ -394,12 +433,14 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         return SUCCESS;
       }
 
+      // Require a 1-cell interior margin so the 3x3x3 supercell never touches ghosts.
       if (i < ibuff + SUPERCELL || i > this->GridDimension[0] - ibuff - SUPERCELL - 1 ||
           j < ibuff + SUPERCELL || j > this->GridDimension[1] - ibuff - SUPERCELL - 1 ||
           k < ibuff + SUPERCELL || k > this->GridDimension[2] - ibuff - SUPERCELL - 1) {
         return SUCCESS;
       }
 
+      // Retain THRESHOLDFRACTION Msun in reserve and orient jets along accreted L (+z if 0).
 #if IMPOSETHRESHOLD
       const Real MassKeptInReserve = enzo::max(
           MassEjected - static_cast<Real>(THRESHOLDFRACTION * SolarMass / MassUnits), Real(0.0));
@@ -420,6 +461,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         nz_L = L_z / L_s;
       }
 
+      // Gather opposing supercell edge cells within half-opening angle pi/360 around L.
       n_cell_edge = enzo::subgrid::CollectSupercellJetEdges(
           i, j, k, this->GetGridDimension(0), this->GetGridDimension(1), SUPERCELL, nx_L, ny_L,
           nz_L, costheta, MAX_SUPERCELL_NUMBER, jet_edges, &n_cell_inside);
@@ -436,6 +478,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         return SUCCESS;
       }
 
+      // Guard against ultra-relativistic speeds before modifying grid baryon fields.
       if (MBHJetsVelocity * VelocityUnits > 0.99 * clight) {
         ENZO_VFAIL(
             "grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n",
@@ -443,6 +486,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
       }
 
+      // Inject bipolar mass and momentum at fixed B and specific internal energy oldGE,
+      // then scale MultiSpecies fractions proportionally to post/pre density ratio.
       for (int ic = 0; ic < n_cell_edge; ic++) {
         const int index = jet_edges[ic].index;
         const int dir_sign =
@@ -472,6 +517,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
                                                increase);
       }
 
+      // Persist un-ejected reserve mass and floor the next jet ejection threshold.
 #if IMPOSETHRESHOLD
       SS->NotEjectedMass = MassKeptInReserve;
       SS->EjectedMassThreshold = enzo::max(static_cast<Real>(THRESHOLDFRACTION), Real(1e-3));

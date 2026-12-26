@@ -189,6 +189,8 @@ class RankStarTable {
   const IndividualStarSidecarPOD *indiv_sidecars_data() const noexcept {
     return indiv_sidecars_.empty() ? nullptr : indiv_sidecars_.data();
   }
+  // Returns the non-owning individual-star sidecar for record_idx, or nullptr if out of bounds
+  // or if the star carries no sidecar (indiv_sidecar_idx < 0).
   const IndividualStarSidecarPOD *indiv_sidecar_for_record(int record_idx) const noexcept {
     if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
       return nullptr;

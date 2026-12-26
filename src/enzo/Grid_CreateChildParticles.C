@@ -40,6 +40,31 @@ void mt_init(unsigned int seed);
 
 std::uint64_t mt_random();
 
+/*
+ * Purpose:
+ *   Splits eligible parent particles within the configured refinement subvolume
+ *   into 13 equal-mass particles (1 modified parent + 12 HCP children) during
+ *   particle-splitting refinement.
+ *
+ * Physics & Discretization:
+ *   Implements Kitsionas & Whitworth (2002) hexagonal close-packed (HCP)
+ *   splitting: parent mass is divided by (CHILDRENPERPARENT + 1) = 13, and 12
+ *   children are placed on an HCP shell of radius rad = dx * separation^iter
+ *   with a deterministic random 3D Euler rotation (Marion & Thornton 1995,
+ *   Eq. 11.99) seeded by ParticleSplitterRandomSeed.
+ *
+ * Algorithm Steps:
+ *   Step 1: Stage particles on host, compute shell radius, and bound subvolume.
+ *   Step 2: Filter eligible parent particles and divide parent mass by 13.
+ *   Step 3: Construct 12 HCP template offsets and draw random Euler matrix.
+ *   Step 4: Place rotated children, wrap periodic axes, and check domain bounds.
+ *   Step 5: Copy parent mass, velocity, type, and attributes; check capacity.
+ *
+ * Residency & Invariants:
+ *   Stages kParticles read-write on host when local; conserves total mass and
+ *   linear momentum; fails if a child exits a non-periodic domain or exceeds
+ *   MaximumNumberOfNewParticles.
+ */
 int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMass,
                                int *ParticleType, FLOAT *ParticlePosition[],
                                Real *ParticleVelocity[], Real *ParticleAttribute[],
@@ -47,6 +72,7 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
                                int MaximumNumberOfNewParticles, int iter, int *NumberOfNewParticles)
 
 {
+  // Step 1: Stage particles on host, set HCP shell radius, and init MT RNG.
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
@@ -133,14 +159,9 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
       RightEdge[2]);
 #endif
 
-  /* 
-   * Loop over existing (parent) particles; It implicitly assumes that 
-   * only DM and conventional star particles  get splitted.  Other 
-   * particles - which usually become Star class particles - doesn't 
-   * seem to have any reason to be splitted.  (as of Oct.2009)
+  /* Step 2: Loop over existing (parent) particles; implicitly assumes only DM
+   * and conventional star particles (plus MUST_REFINE as of Apr 2018) split.
    */
-
-  /* (Apr 2018) Include must-refine particles */
 
   for (partnum = 0; partnum < NumberOfParticles; partnum++) {
     if (ParticleMass[partnum] > 0.0 &&
@@ -187,19 +208,10 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
       /* First reduce the mass of the parent down to 1/(children+parent) = 1/13 */
       ParticleMass[partnum] = ParticleMass[partnum] / (Real)(ChildrenPerParent + 1.0);
       /*
-	   * ===================================
-	   * Step I - Positioning
-	   * ===================================
-  
-	   * Now carefully set the position.  Populate 12 children particles 
-	   * around the parent at (0,0,0) assuming HCP (hexagonal closed-packed) 
-	   * structure in an xyz space.  Keep in mind that Any three neighboring 
-	   * children and the parent will form a tetrahedron of edge length rad.  
-
-
-	   *  Step[I-1]: 6 children on the same x-y plane as the parent 
-	   *  (counter-clockwise; again, here we assume the parent is at the origin)
-	   */
+       * Step 3: Positioning & Rotation - place 12 HCP children around the
+       * parent at (0,0,0) with tetrahedron edge length rad: 6 in-plane (x-y),
+       * 3 above at +sqrt(2/3)*rad, and 3 below at -sqrt(2/3)*rad.
+       */
       sin60 = sin(pi / 3.0);
       NewPos[0][0] = rad;
       NewPos[1][0] = 0.0;
@@ -298,13 +310,10 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
       l23 = cos(alpha[2]) * sin(alpha[1]);
       l33 = cos(alpha[1]);
 
-      /*          
-	   * Step[II-3]: Use NewPos and Euler angles to generate ChildPos.
-	   * Here we add the initial position of the parent [xyz]pos.		 
-	   *
-	   * Step III
-	   * Copy other particle attributes from parent to child
-	   */
+      /*
+       * Step 4: Rotate HCP template offsets by the Euler matrix, shift to the
+       * parent position, and validate domain bounds (wrapping periodic axes).
+       */
 
       for (child = total_children, innerchild = 0; child < total_children + CHILDRENPERPARENT;
            child++, innerchild++) {
@@ -318,6 +327,7 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
             ParticlePosition[2][partnum] + l31 * NewPos[0][innerchild] +
             l32 * NewPos[1][innerchild] + l33 * NewPos[2][innerchild];
 
+        // Wrap periodic axes into [DomainLeftEdge, DomainRightEdge) and abort on exit.
         bool out_of_domain = false;
         for (i = 0; i < GridRank; i++) {
           if (IsDomainPeriodicAxis(i)) {
@@ -355,6 +365,7 @@ int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMas
           return FAIL;
         }
 
+        // Step 5: Copy split mass, velocity, type, and attributes to child.
         this->ParticleMass[child] = ParticleMass[partnum];
         for (i = 0; i < 3; i++)
           this->ParticleVelocity[i][child] = ParticleVelocity[i][partnum];

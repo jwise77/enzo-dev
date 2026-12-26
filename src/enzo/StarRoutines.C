@@ -35,6 +35,10 @@
 #include "star/IndividualStarTables.h"
 #include "phys_constants.h"
 
+/*
+ * Inserts NewNode immediately after Node in a doubly-linked Star list,
+ * initializing Node if the list is currently empty. Host-only pointer helper.
+ */
 void InsertStarAfter(Star *&Node, Star *&NewNode) {
   if (Node == NULL) {
     Node = NewNode;
@@ -48,6 +52,10 @@ void InsertStarAfter(Star *&Node, Star *&NewNode) {
   }
 }
 
+/*
+ * Frees all Star nodes in the doubly-linked list starting at Node and resets
+ * Node to NULL. Host-only cleanup helper.
+ */
 void DeleteStarList(Star *&Node) {
   Star *cur = Node;
   while (cur != NULL) {
@@ -60,6 +68,10 @@ void DeleteStarList(Star *&Node) {
   Node = NULL;
 }
 
+/*
+ * Releases heap-allocated accretion_time / accretion_rate buffers when
+ * naccretions > 2 (avoiding delete[] on 2-slot inline storage) and zeroes state.
+ */
 void Star::FreeAccretionSchedule(void) noexcept {
   if (accretion_rate != NULL && accretion_rate != accr_rate_inline_) {
     delete[] accretion_rate;
@@ -76,6 +88,10 @@ void Star::FreeAccretionSchedule(void) noexcept {
   accr_time_inline_[1] = static_cast<FLOAT>(0);
 }
 
+/*
+ * Sets a single accretion sample (sample_time [code time], sample_rate [Msun/s])
+ * using zero-allocation inline storage.
+ */
 void Star::SetSingleAccretionSample(FLOAT sample_time, Real sample_rate) noexcept {
   FreeAccretionSchedule();
   naccretions = 1;
@@ -85,6 +101,11 @@ void Star::SetSingleAccretionSample(FLOAT sample_time, Real sample_rate) noexcep
   accretion_rate = accr_rate_inline_;
 }
 
+/*
+ * Copies `count` accretion samples (`times` [code time], `rates` [Msun/s]) into
+ * inline 2-slot storage (count <= 2) or heap arrays (count > 2), safely
+ * handling aliased input pointers before freeing any prior schedule.
+ */
 void Star::SetAccretionSchedule(int count, const FLOAT *times, const Real *rates) {
   if (count <= 0 || times == NULL || rates == NULL) {
     FreeAccretionSchedule();
@@ -116,6 +137,11 @@ void Star::SetAccretionSchedule(int count, const FLOAT *times, const Real *rates
   }
 }
 
+/*
+ * Hydrates a Star from RankStarTable POD fields: positions/birth_t/life_t in
+ * code units, masses in Msun, last_mdot in Msun/s, and accretion schedule in
+ * (code time, Msun/s). Initializes individual-star and binary fields to defaults.
+ */
 void Star::LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, int lvl, int gid,
                              const FLOAT p[3], const Real v[3], const Real dv[3],
                              const Real angmom[3], Real mass_msun, Real final_mass_msun,
@@ -148,6 +174,7 @@ void Star::LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, in
   MergedIntoID = -1;
   OriginalTypeForLedger = stype;
   DeletionReason = 0;
+  // Initialize individual-star and binary sidecar fields before loading accretion schedule.
   BirthMass = mass_msun;
   WindMassEjected = static_cast<Real>(0);
   SNMassEjected = static_cast<Real>(0);
@@ -173,6 +200,11 @@ void Star::LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, in
   SetAccretionSchedule(nacc, acc_t, acc_r);
 }
 
+/*
+ * Populates individual-star ZAMS/ejecta masses (Msun), photospheric values
+ * (TeffK [K], RadiusCm [cm], SurfaceGravityCgs [cm/s^2], LuminosityLsun [Lsun]),
+ * AgbStartSec [s], and Pop III binary state from RankStarTable sidecar data.
+ */
 void Star::LoadIndividualSidecarFields(Real birth_mass_msun, Real wind_ej_msun, Real sn_ej_msun,
                                        double teff_k, double radius_cm, double surf_grav_cgs,
                                        double lum_lsun, double agb_start_s, std::int8_t snia_ch,
@@ -206,6 +238,10 @@ bool Star::IsIndividualStarFamily(void) const noexcept {
   return enzo::star::IsIndividualStarFamilyType(static_cast<int>(type));
 }
 
+/*
+ * Lazily interpolates PARSEC ZAMS photospheric properties and AGB onset time [s]
+ * from (BirthMass [Msun], Metallicity) once ParsecZamsTable is loaded on host.
+ */
 void Star::EnsureIndividualStarProperties(void) {
   if (IndivPropsValid != 0U || !(BirthMass > static_cast<Real>(0))) {
     return;
@@ -264,6 +300,11 @@ Star::Star(void) {
   OriginIndividualStar = 0U;
 }
 
+/*
+ * Constructs a Star from grid particle slot `_id` on AMR `_level`, converting
+ * ParticleMass to Msun, scaling ParticleAttribute[1] by ActiveStarLifetimeFactor
+ * for active LifeTime (code time), and restoring individual-star/binary metadata.
+ */
 Star::Star(grid *_grid, int _id, int _level) {
   assert(_id < _grid->NumberOfParticles);
 
@@ -296,6 +337,7 @@ Star::Star(grid *_grid, int _id, int _level) {
   MergedIntoID = -1;
   DeletionReason = 0;
   Identifier = _grid->ParticleNumber[_id];
+  // Convert code particle mass to Msun and read birth time, active lifetime, and metallicity.
   Mass = FinalMass = _grid->ParticleMass[_id];
   BirthTime = (NumberOfParticleAttributes > 0 && _grid->ParticleAttribute[0] != NULL)
                   ? static_cast<FLOAT>(_grid->ParticleAttribute[0][_id])
@@ -309,6 +351,7 @@ Star::Star(grid *_grid, int _id, int _level) {
                     ? _grid->ParticleAttribute[2][_id]
                     : static_cast<Real>(0);
   this->ConvertAllMassesToSolar();
+  // Initialize individual-star/binary sidecar flags and restore chem-table metadata if needed.
   BirthMass = Mass;
   WindMassEjected = static_cast<Real>(0);
   SNMassEjected = static_cast<Real>(0);
@@ -348,6 +391,10 @@ Star::~Star(void) {
     OPERATORS
  ***************/
 
+/*
+ * Deep-copies scalar, kinematic, individual-star sidecar, and accretion-schedule
+ * state from `a` while guarding against self-assignment.
+ */
 Star &Star::operator=(const Star &a) {
   if (this == &a) {
     return *this;
@@ -378,6 +425,7 @@ Star &Star::operator=(const Star &a) {
   MergedIntoID = a.MergedIntoID;
   OriginalTypeForLedger = a.OriginalTypeForLedger;
   DeletionReason = a.DeletionReason;
+  // Copy ledger, individual-star photospheric/yield fields, and binary evolution state.
   BirthMass = a.BirthMass;
   WindMassEjected = a.WindMassEjected;
   SNMassEjected = a.SNMassEjected;
@@ -422,6 +470,10 @@ Star *Star::copy(void) {
   return a;
 }
 
+/*
+ * Converts Mass and FinalMass from code particle mass (rho_code * dx^3) to Msun
+ * using GetUnits at CurrentGrid->Time.
+ */
 void Star::ConvertAllMassesToSolar(void) {
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -434,6 +486,10 @@ void Star::ConvertAllMassesToSolar(void) {
   this->FinalMass *= MassConversion;
 }
 
+/*
+ * Converts Mass from code particle mass (rho_code * dx^3) to Msun using
+ * GetUnits at CurrentGrid->Time.
+ */
 void Star::ConvertMassToSolar(void) {
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -445,6 +501,11 @@ void Star::ConvertMassToSolar(void) {
   this->Mass *= MassConversion;
 }
 
+/*
+ * Merges star `a` into `this` using mass-weighted averages for pos, vel,
+ * Metallicity, and accreted_angmom while summing Mass, DeltaMass,
+ * last_accretion_rate, and NotEjectedMass (Msun, Msun/s).
+ */
 void Star::Merge(Star a) {
   const double m_sum = static_cast<double>(Mass) + static_cast<double>(a.Mass);
   const double ratio1 = (m_sum > 0.0) ? (static_cast<double>(Mass) / m_sum) : 0.5;
@@ -466,6 +527,10 @@ void Star::Merge(Star *a) {
   this->Merge(*a);
 }
 
+/*
+ * Returns true if both stars share the same unborn (type < 0) non-individual,
+ * non-NSBinary stellar type eligible for pre-birth clustering.
+ */
 bool Star::Mergable(Star a) {
   if (IsIndividualStarFamily() || a.IsIndividualStarFamily() ||
       enzo::abs(static_cast<int>(type)) == PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
@@ -485,6 +550,10 @@ bool Star::MergableMBH(Star *a) {
   return this->MergableMBH(*a);
 }
 
+/*
+ * Returns squared Euclidean separation |pos - a.pos|^2 in code length units
+ * without periodic boundary wrapping.
+ */
 Real Star::Separation2(Star a) {
   Real result = 0;
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -504,6 +573,9 @@ Real Star::Separation(Star *a) {
   return this->Separation(*a);
 }
 
+/*
+ * Returns squared relative velocity |vel - a.vel|^2 in code velocity units.
+ */
 Real Star::RelativeVelocity2(Star a) {
   Real result = 0;
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -516,6 +588,10 @@ Real Star::RelativeVelocity2(Star *a) {
   return this->RelativeVelocity2(*a);
 }
 
+/*
+ * Copies this Star back into its matching RankStarTable record on the local
+ * rank and marks it dirty for particle-store mirroring.
+ */
 void Star::CopyToGrid() {
   if (CurrentGrid != NULL) {
     auto &table = enzo::particles::RankStarTable::instance();
@@ -526,6 +602,10 @@ void Star::CopyToGrid() {
   }
 }
 
+/*
+ * Refreshes pos and vel (code units) from RankParticleStore when store-backed,
+ * or from CurrentGrid host particle arrays otherwise.
+ */
 void Star::UpdatePositionVelocity(void) {
   LCAPERF_START("star_UpdatePositionVelocity");
   if (CurrentGrid != NULL && type != 0 && type != enzo::particles::kDeletedParticleType) {
@@ -552,6 +632,11 @@ void Star::UpdatePositionVelocity(void) {
   LCAPERF_STOP("star_UpdatePositionVelocity");
 }
 
+/*
+ * Syncs kinematics, grid location, BirthTime, scaled LifeTime, Metallicity, and
+ * (for PARTICLE_TYPE_STAR) Mass (Msun) from `_grid` slot `_id` on `_level`,
+ * restoring individual-star/binary metadata if present.
+ */
 void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = (dim < _grid->GridRank) ? _grid->ParticlePosition[dim][_id] : static_cast<FLOAT>(0);
@@ -580,6 +665,11 @@ void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
   }
 }
 
+/*
+ * Restores progenitor BirthMass (Msun), SNIaChannel, PopIIIFlag, binary
+ * companion/remnant metadata, and WindMassEjected from ParticleAttribute[3] and
+ * RankStarChemicalTable, then populates ZAMS photospheric properties on host.
+ */
 void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id) {
   const int abs_t = enzo::abs(static_cast<int>(type));
   const bool already_has_binary_fields =
@@ -599,6 +689,7 @@ void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id)
     if (meta.pop3_flag != 0U) {
       PopIIIFlag = 1U;
     }
+    // Restore Pop III binary companion and remnant state unless already populated on Star.
     if (!already_has_binary_fields &&
         (chem_hdr->binary_stage != 0U ||
          chem_hdr->secondary_birth_mass_msun > static_cast<Real>(0))) {
@@ -622,6 +713,10 @@ void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id)
   }
 }
 
+/*
+ * Prints star identifier, kinematics (code units), accretion history, age and
+ * lifetime, metallicity, and masses (Msun) to stdout for diagnostics.
+ */
 void Star::PrintInfo(void) {
   enzo::print("[P{}] Star {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber,
               Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
@@ -645,6 +740,10 @@ void Star::PrintInfo(void) {
 }
 
 #ifdef TRANSFER
+/*
+ * Allocates and populates a RadiationSourceEntry from this star's type,
+ * lifetime, creation time, and periodically wrapped code position.
+ */
 RadiationSourceEntry *Star::RadiationSourceInitialize(void) {
   RadiationSourceEntry *source = new RadiationSourceEntry;
   source->PreviousSource = GlobalRadiationSources;

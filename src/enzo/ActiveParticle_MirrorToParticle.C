@@ -23,6 +23,17 @@
 #include "ActiveParticle.h"
 #include "particles/RankParticleStore.h"
 
+// Mirrors this active particle's updated state (pos, vel, Mass, type, BirthTime,
+// DynamicalTime, Metallicity) back into the matching ParticleNumber entry on CurrentGrid.
+// No-op when CurrentGrid is NULL.
+//
+// Units: Mass is stored in solar masses here and converted to code density via
+// MassConversion = (LengthUnits * CellWidth)^3 * DensityUnits / SolarMass at
+// CurrentGrid->Time; pos and vel are copied directly in code units.
+//
+// Residency & fast path: tries RankParticleStore::mirror_update_special first for
+// store-backed particle slices, falling back to RequireOnHost (kParticles, kReadWrite)
+// and a linear scan of CurrentGrid->ParticleNumber (calling ENZO_FAIL if missing).
 void ActiveParticleType::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
@@ -36,10 +47,12 @@ void ActiveParticleType::MirrorToParticle(void) {
            CurrentGrid->Time);
 
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
+  // Convert solar-mass active particle mass to grid code density at CurrentGrid->Time.
   MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / Msun);
   const Real new_mass = (Real)(this->Mass) / MassConversion;
   const Real attrs[3] = {this->BirthTime, this->DynamicalTime, this->Metallicity};
 
+  // Fast path: update store-backed particle slice without host materialization.
   if (CurrentGrid->IsStoreBackedParticleSlice()) {
     if (enzo::particles::RankParticleStore::instance().mirror_update_special(
             this->Identifier, CurrentGrid, this->pos, this->vel, new_mass, this->type, attrs)) {

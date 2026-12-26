@@ -29,6 +29,10 @@ namespace enzo::particles {
 
 namespace {
 
+// Quantizes a grid centroid `c` (code length units) within [dleft, dleft + dwidth] into
+// 10-bit coordinates [0, 1023] per active axis and returns the MSB-first 30-bit Morton key
+// (X-Y-Z priority for Karras LBVH splits). Non-positive widths and NaNs clamp to 0; upper-bound
+// values clamp to 0.9999999 so multiplication by 1024 stays within [0, 1023].
 std::uint32_t morton3d_from_centroid(const Coord c[3], const Coord dleft[3], const Coord dwidth[3],
                                      int ndim) noexcept {
   std::uint32_t q[3] = {0U, 0U, 0U};
@@ -54,8 +58,14 @@ std::uint64_t fnv1a_mix_u64(std::uint64_t h, std::uint64_t v) noexcept {
   return h;
 }
 
+// Computes a 64-bit FNV-1a fingerprint over one AMR level's linked list to detect topology
+// relinking, owner/ID shifts, particle-store rebinding, or grid-edge movement without MPI.
+// Writes the live-grid count to `count_out` and the first live grid's rank to `ndim_out`
+// (left unchanged if the level has no live grids). Host-only, read-only traversal.
 std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_out,
                                         int &ndim_out) noexcept {
+  // FNV-1a 64-bit offset basis; mix link pointers before the null-grid guard so empty wrapper
+  // node changes also alter the fingerprint.
   std::uint64_t h = 14695981039346656037ULL;
   int cnt = 0;
   int rank_found = 0;
@@ -78,6 +88,8 @@ std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_ou
     if (cnt == 0) {
       rank_found = grank;
     }
+    // Mix live-grid links, owner rank, global grid ID, and particle-store slice slot (-1 when
+    // not store-backed) so in-place slot rebinding invalidates cached `local_grid_idx` leaves.
     h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur));
     h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(cur->GridHierarchyEntry));
     h = fnv1a_mix_u64(
@@ -91,6 +103,8 @@ std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_ou
     const int store_slice_idx =
         g->IsStoreBackedParticleSlice() ? g->GetParticleStoreLocalGridIdx() : -1;
     h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(store_slice_idx)));
+    // Widen grid edges (code length units) to IEEE-754 double and hash raw bit patterns so
+    // exact boundary moves are detected identically across Coord precisions.
     for (int d = 0; d < grank && d < 3; ++d) {
       std::uint64_t bits_l = 0;
       std::uint64_t bits_r = 0;
@@ -115,6 +129,8 @@ struct QueryBox3D {
   Coord hi[3];
 };
 
+// Returns true if two `ndim`-dimensional AABBs (code length units) intersect; touching faces
+// (`==`) count as overlapping.
 bool boxes_overlap(const Coord a_lo[3], const Coord a_hi[3], const Coord b_lo[3],
                    const Coord b_hi[3], int ndim) noexcept {
   for (int d = 0; d < ndim; ++d) {
@@ -125,6 +141,8 @@ bool boxes_overlap(const Coord a_lo[3], const Coord a_hi[3], const Coord b_lo[3]
   return true;
 }
 
+// Returns true if `b` spans strictly more than `eps` (code length units) along every active
+// axis `0..ndim-1`, culling degenerate slivers produced by AABB subtraction.
 bool box_has_positive_volume(const QueryBox3D &b, int ndim, Coord eps) noexcept {
   for (int d = 0; d < ndim; ++d) {
     if (b.hi[d] - b.lo[d] <= eps) {
@@ -167,6 +185,8 @@ void subtract_aabb_from_box(const QueryBox3D &in, const Coord g_lo[3], const Coo
 
 }  // namespace
 
+// Returns whether legacy 2^ndim corner-only containment parity mode is enabled. A non-empty
+// ENZO_STAR_LEGACY_SPHERE_CORNERS env var overrides `StarOverlapMode == 1` (nonzero enables).
 bool legacy_sphere_corners_enabled() noexcept {
   if (const char *env = std::getenv("ENZO_STAR_LEGACY_SPHERE_CORNERS")) {
     if (env[0] != '\0') {
@@ -208,6 +228,8 @@ Coord HierarchyAABBIndex::level_cell_width(int level) const noexcept {
   return levels_[level].dx0;
 }
 
+// Returns the Morton-sorted leaf vector for `level`, or a static empty vector when `level` is
+// out of bounds or invalidated. Caller must run `ensure_built` for the current epoch first.
 const std::vector<HierarchyGridLeafPOD> &HierarchyAABBIndex::level_leaves(
     int level) const noexcept {
   static const std::vector<HierarchyGridLeafPOD> kEmpty;
@@ -217,6 +239,11 @@ const std::vector<HierarchyGridLeafPOD> &HierarchyAABBIndex::level_leaves(
   return levels_[level].leaves;
 }
 
+// Synchronizes cached per-level LBVHs over [min_level, max_level] (clamped to hierarchy bounds)
+// against `LevelArray` using DomainLeftEdge/DomainRightEdge (code length) and periodicity.
+// Invalidates all levels if domain bounds or periodicity change, clears empty levels across the
+// full hierarchy depth, rebuilds any level whose topology epoch, grid count, or geometry
+// fingerprint changed, and updates `max_populated_level_`. Zero MPI, host-only, mutates cache.
 void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], int min_level,
                                       int max_level) {
   const int l0 = std::max(0, min_level);
@@ -238,6 +265,8 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
     ndim_ = detected_ndim;
   }
 
+  // Refresh cached domain extents and periodicity (code length units); invalidate all levels if
+  // any axis shifted because Morton keys and periodic shifts depend on global box geometry.
   bool domain_changed = false;
   for (int d = 0; d < 3; ++d) {
     const Coord dl = (d < ndim_) ? DomainLeftEdge[d] : static_cast<Coord>(0);
@@ -290,6 +319,11 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
   }
 }
 
+// Rebuilds the flat LBVH on `level` from linked list `head` (code length units). Extracts
+// active and ghost-padded AABBs per live grid, assigns 30-bit MSB-first Morton keys, sorts with
+// `level_order_idx` tie-breaking for determinism, and constructs a contiguous node array.
+// Host-only, zero-MPI; stored raw grid and LevelHierarchyEntry pointers remain valid only until
+// the next regrid or derefinement invalidates this level.
 void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
   LevelTree &tree = levels_[level];
   tree.leaves.clear();
@@ -302,6 +336,8 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     return;
   }
 
+  // Extract one leaf record per non-null grid; `local_counter` tracks dense local-grid fallback
+  // numbering for grids not backed by the unified particle store.
   int local_counter = 0;
   int order_idx = 0;
   for (LevelHierarchyEntry *cur = head; cur != nullptr; cur = cur->NextGridThisLevel, ++order_idx) {
@@ -315,6 +351,8 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     Coord gr[MAX_DIMENSION] = {0, 0, 0};
     g->ReturnGridInfo(&grank, gdims, gl, gr);
 
+    // Derive cell width from active span (falling back to GetCellWidthSafe if `act <= 0`) and
+    // pad ghost AABBs symmetrically by `gsi * cw` around active grid edges.
     HierarchyGridLeafPOD leaf{};
     Coord centroid[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
     for (int d = 0; d < 3; ++d) {
@@ -345,6 +383,8 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
         leaf.end_index[d] = 0;
       }
     }
+    // Cache the first grid's x-axis width as the level length scale (`dx0`) for containment
+    // tolerances; store-backed slices report their store slot as `local_grid_idx` (-1 remote).
     if (order_idx == 0) {
       tree.dx0 = leaf.dx[0];
     }
@@ -369,6 +409,8 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     return;
   }
 
+  // Sort leaves by ascending 30-bit MSB-first Morton key with `level_order_idx` tie-breaking so
+  // coincident centroids stay deterministically ordered.
   std::sort(tree.leaves.begin(), tree.leaves.end(),
             [](const HierarchyGridLeafPOD &a, const HierarchyGridLeafPOD &b) {
               if (a.morton_key != b.morton_key) {
@@ -377,6 +419,8 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
               return a.level_order_idx < b.level_order_idx;
             });
 
+  // Preallocate `2 * num_grids` flat BVH nodes (covers all `2*N - 1` binary nodes without
+  // reallocation). A single-leaf root uses `~0` for leaf 0 and `-1` as the right sentinel.
   tree.nodes.reserve(static_cast<std::size_t>(2 * tree.num_grids));
   if (tree.num_grids == 1) {
     FlatBVHNodePOD root{};
@@ -394,6 +438,12 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
   }
 }
 
+// Recursively builds a Karras-style binary LBVH node over Morton-sorted leaves `[begin, end)`
+// (caller ensures `end - begin >= 2` and reserves `2 * num_grids` nodes). Splits at the highest
+// differing bit between first and last 30-bit Morton keys, falling back to midpoint when keys
+// tie. Child indices >= 0 index `tree.nodes`; negative values encode leaves via `~leaf_idx`.
+// Propagates active (`bmin`/`bmax`) and ghost-padded (`gmin`/`gmax`) AABBs (code length units).
+// Host-only, zero-MPI; returns the created internal node index in `tree.nodes`.
 int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end) {
   const int node_idx = static_cast<int>(tree.nodes.size());
   tree.nodes.push_back(FlatBVHNodePOD{});
@@ -406,6 +456,7 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
   Coord gmin[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Coord gmax[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
 
+  // Helpers to seed and union active and ghost-padded bounds across leaves and child nodes.
   auto init_from_leaf = [&](int li) {
     const auto &lf = tree.leaves[static_cast<std::size_t>(li)];
     for (int d = 0; d < 3; ++d) {
@@ -434,6 +485,7 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
     }
   };
 
+  // Base case: link two adjacent sorted leaves directly via bitwise-complement indices.
   if (span == 2) {
     left_c = ~begin;
     right_c = ~(begin + 1);
@@ -464,6 +516,7 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
       mid = lo + 1;
     }
 
+    // Encode singleton ranges directly as `~leaf_idx`; recurse only for spans >= 2.
     if (mid - begin == 1) {
       left_c = ~begin;
     } else {
@@ -475,6 +528,7 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
       right_c = build_bvh_recursive(tree, mid, end);
     }
 
+    // Merge child AABBs bottom-up, seeding from the left child before folding in the right.
     if (left_c < 0) {
       init_from_leaf(~left_c);
     } else {
@@ -487,6 +541,7 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
     }
   }
 
+  // Re-index `node_idx` after recursion so writes remain valid even if `nodes` reallocated.
   FlatBVHNodePOD &dst = tree.nodes[static_cast<std::size_t>(node_idx)];
   for (int d = 0; d < 3; ++d) {
     dst.bmin[d] = bmin[d];
@@ -499,6 +554,10 @@ int HierarchyAABBIndex::build_bvh_recursive(LevelTree &tree, int begin, int end)
   return node_idx;
 }
 
+// Clears `leaf_indices_out` and populates indices into `level_leaves(level)` for all grids
+// overlapping the periodic-aware AABB [pos - radius, pos + radius] (code length units). Uses
+// ghost-padded bounds when `include_ghost_reach` is true, else active edges. Deduplicates only
+// when periodic wrapping tests multiple image shifts. Read-only, zero-MPI, host thread-safe.
 void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], Coord radius,
                                                  bool include_ghost_reach,
                                                  std::vector<int> &leaf_indices_out) const {
@@ -523,6 +582,7 @@ void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], 
     }
   }
 
+  // Fixed-depth DFS stack avoids heap allocations in hot lookup loops; `sp < 128` guards depth.
   int stack[128];
   const bool multi_shift = (smin[0] != smax[0]) || (smin[1] != smax[1]) || (smin[2] != smax[2]);
 
@@ -538,6 +598,8 @@ void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], 
           qhi[d] = c + radius;
         }
 
+        // Iterative LBVH DFS against active (`bmin`/`bmax`) or ghost (`gmin`/`gmax`) bounds;
+        // skips sentinel `right_child == -1` on single-leaf root nodes.
         int sp = 0;
         stack[sp++] = 0;
         while (sp > 0) {
@@ -571,6 +633,7 @@ void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], 
     }
   }
 
+  // Deduplicate leaves matched by multiple periodic image shifts (skipped for single shift).
   if (multi_shift && leaf_indices_out.size() > 1) {
     std::sort(leaf_indices_out.begin(), leaf_indices_out.end());
     leaf_indices_out.erase(std::unique(leaf_indices_out.begin(), leaf_indices_out.end()),
@@ -578,6 +641,10 @@ void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], 
   }
 }
 
+// Returns true if point `pt` (code length units, active axes `0..ndim_-1`) lies inside or on
+// the face of any grid's active AABB on `level`. Does not apply periodic wrapping; callers must
+// wrap `pt` into the primary domain beforehand. Fixed 128-entry iterative DFS skips single-leaf
+// sentinel `right_child == -1`. Read-only, zero-MPI, host thread-safe after `ensure_built`.
 bool HierarchyAABBIndex::point_in_any_grid(int level, const Coord pt[3]) const noexcept {
   if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || !levels_[level].valid ||
       levels_[level].num_grids == 0) {
@@ -612,6 +679,33 @@ bool HierarchyAABBIndex::point_in_any_grid(int level, const Coord pt[3]) const n
   return false;
 }
 
+// Purpose:
+//   Zero-MPI test checking whether the query cube [pos - reach, pos + reach] (with
+//   `reach = Coord(margin_factor) * Coord(radius)`, code length units) is completely covered by
+//   active grid AABBs (no ghost zones) on `level`, avoiding collective MPI containment queries
+//   in star/feedback placement and stencil checks.
+//
+// Method & Modes:
+//   By default (when `force_legacy_corners == 0`, or `-1` with legacy parity disabled), tests
+//   exact union coverage over axis-aligned active grid boxes by iterative orthogonal box
+//   subtraction (`subtract_aabb_from_box`). Unlike corner-only sampling, this catches interior
+//   gaps or narrow uncovered holes. Legacy parity mode (`force_legacy_corners > 0`, or `-1`
+//   with `ENZO_STAR_LEGACY_SPHERE_CORNERS` or `StarOverlapMode == 1`) tests only the 2^ndim
+//   periodically wrapped cube corners via `point_in_any_grid`.
+//
+// Algorithm Steps:
+//   Step 1: Validate level availability, compute `reach`, and dispatch legacy 2^ndim corner
+//           parity mode when enabled.
+//   Step 2: Reject non-periodic domain escapes (within `coord_epsilon * domain_width`), clamp
+//           boundary roundoff, and split periodic seam crossings into wrapped query sub-boxes.
+//   Step 3: Collect candidate leaves overlapping the query cube with zero ghost reach and set
+//           sliver tolerance `eps = 16 * coord_epsilon * max(dx0, 1e-12)`.
+//   Step 4: Fast-path single-grid containment, then iteratively subtract each candidate active
+//           AABB from the remaining uncovered sub-boxes.
+//
+// Concurrency & Invariants:
+//   Read-only, zero-MPI, host-only, and thread-safe on a built `HierarchyAABBIndex` snapshot.
+//   Returns false conservatively if any positive-volume sub-box remains uncovered.
 bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real radius,
                                           Real margin_factor, int force_legacy_corners) const {
   if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || !levels_[level].valid ||
@@ -620,6 +714,7 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
   }
   const Coord reach = static_cast<Coord>(margin_factor) * static_cast<Coord>(radius);
 
+  // Step 1: Dispatch legacy 2^ndim wrapped corner-only parity check when enabled.
   const bool use_corners =
       (force_legacy_corners >= 0) ? (force_legacy_corners != 0) : legacy_sphere_corners_enabled();
   if (use_corners) {
@@ -645,7 +740,7 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
     return true;
   }
 
-  // Exact zero-MPI AABB union subtraction coverage test.
+  // Step 2: Exact zero-MPI AABB union subtraction coverage test.
   // First check non-periodic domain escape and split periodic seam crossings into wrapped boxes.
   std::vector<QueryBox3D> boxes;
   boxes.reserve(8);
@@ -704,6 +799,7 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
     boxes.swap(split);
   }
 
+  // Step 3: Set sliver tolerance from `dx0` and gather overlapping active-grid candidates.
   const LevelTree &tree = levels_[level];
   const Coord eps =
       static_cast<Coord>(16) * enzo::coord_epsilon * std::max(tree.dx0, static_cast<Coord>(1e-12));
@@ -714,7 +810,7 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
     return false;
   }
 
-  // Fast path (>90% of queries): single wrapped box completely inside one candidate grid.
+  // Step 4: Fast path (>90% of queries): single wrapped box inside one candidate grid.
   if (boxes.size() == 1) {
     const QueryBox3D &q = boxes[0];
     for (int li : candidates) {
@@ -747,6 +843,10 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
   return boxes.empty();
 }
 
+// Clears `remote_ranks_out` and collects sorted, unique remote MPI ranks (excluding
+// `MyProcessorNumber`) owning at least one valid grid in [min_level, max_level] intersecting
+// periodic-aware [pos - radius, pos + radius] (code length units; ghost-padded if
+// `include_ghost_reach`). No-op on 1 rank. Read-only, zero-MPI, host thread-safe after build.
 void HierarchyAABBIndex::query_remote_ranks_in_ball(int min_level, int max_level,
                                                     const Coord pos[3], Coord radius,
                                                     bool include_ghost_reach,

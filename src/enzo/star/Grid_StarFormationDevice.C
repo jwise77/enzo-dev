@@ -38,6 +38,7 @@ namespace enzo::star {
 
 namespace {
 
+// Begin OpenMP device-target region for pure-SPMD star formation and feedback helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline enzo::Real sf_load_field(const enzo::Real *bslab, std::int64_t fs, std::int16_t fidx,
@@ -45,6 +46,8 @@ inline enzo::Real sf_load_field(const enzo::Real *bslab, std::int64_t fs, std::i
   return (fidx >= 0) ? bslab[static_cast<std::int64_t>(fidx) * fs + cell] : enzo::Real(0);
 }
 
+// Tests if cell (i, j, k) lies inside any inclusive SubgridBox in subs[sub_start, sub_end).
+// Host/GPU helper with no allocation; callers pass device pointers inside target regions.
 inline bool sf_cell_in_subgrids(std::int32_t i, std::int32_t j, std::int32_t k,
                                 const SubgridBox *subs, std::int32_t sub_start,
                                 std::int32_t sub_end) noexcept {
@@ -57,6 +60,10 @@ inline bool sf_cell_in_subgrids(std::int32_t i, std::int32_t j, std::int32_t k,
   return false;
 }
 
+// Computes unnormalized velocity differences (dvx, dvy, dvz) and sum div in code velocity units
+// around flattened cell idx on a grid with stride dims (dim0, dim1) and field stride fs.
+// Uses forward differences for face-centered ZEUS velocities and centered 2-cell diffs for
+// collocated solvers; missing f_vy/f_vz (< 0) fall back to f_vx_p. Callable on host or GPU.
 inline void sf_velocity_diffs(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
                               std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
                               std::int16_t f_vy, std::int16_t f_vz, bool is_zeus, enzo::Real &dvx,
@@ -78,6 +85,8 @@ inline void sf_velocity_diffs(const enzo::Real *bslab, std::int64_t fs, std::int
   div = dvx + dvy + dvz;
 }
 
+// Returns true when flattened cell idx has strictly negative velocity divergence (converging
+// flow), or trivially true if any velocity component index is absent (< 0). Device-callable.
 inline bool sf_cell_converging(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
                                std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
                                std::int16_t f_vy, std::int16_t f_vz, bool is_zeus) noexcept {
@@ -89,10 +98,15 @@ inline bool sf_cell_converging(const enzo::Real *bslab, std::int64_t fs, std::in
   return div < enzo::Real(0);
 }
 
+// Screens cell (i, j, k) against star-candidate criteria and populates cell_out in code units.
+// Inputs: SoA baryon slab bslab (field stride fs), filter parameters prm, and subgrid mask subs
+// of length nsub. Rejects subgrid cells, low density, optional diverging flow,
+// out-of-window metallicity, and sub-critical H2 fraction. Runs pure SPMD on host or GPU.
 inline bool sf_eval_star_candidate(const enzo::Real *bslab, std::int64_t fs,
                                    const StarCandidateFilterParams &prm, const SubgridBox *subs,
                                    std::int32_t nsub, std::int32_t i, std::int32_t j,
                                    std::int32_t k, StarCandidateCell &cell_out) noexcept {
+  // Reject subgrid-covered, low-density, or optionally non-converging cells first.
   if (sf_cell_in_subgrids(i, j, k, subs, 0, nsub)) {
     return false;
   }
@@ -105,6 +119,7 @@ inline bool sf_eval_star_candidate(const enzo::Real *bslab, std::int64_t fs,
                                            prm.f_vz, prm.is_zeus != 0)) {
     return false;
   }
+  // Screen metallicity window and optional critical H2 mass fraction (both normalized by rho).
   const enzo::Real mf = (prm.f_metal >= 0 && rho > enzo::Real(0))
                             ? (bslab[static_cast<std::int64_t>(prm.f_metal) * fs + idx] / rho)
                             : enzo::Real(0);
@@ -118,6 +133,8 @@ inline bool sf_eval_star_candidate(const enzo::Real *bslab, std::int64_t fs,
     return false;
   }
 
+  // Copy primitive state and compute specific internal energy (subtracting KE and B^2/(2*rho)
+  // when dual energy is off or f_ge is unavailable).
   cell_out.i = i;
   cell_out.j = j;
   cell_out.k = k;
@@ -153,6 +170,8 @@ inline bool sf_is_active_normal_star(int ptype, enzo::Real pmass, enzo::Real pat
              enzo::Coord(12.0) * static_cast<enzo::Coord>(pattr1);
 }
 
+// Accumulates val into delta slot dst using OpenMP atomic update when UseAtomic is true (GPU
+// and threaded scatter pass) or a plain addition on serial CPU. Device-callable.
 template <bool UseAtomic>
 inline void sf_accum_delta(enzo::Real &dst, enzo::Real val) noexcept {
   if constexpr (UseAtomic) {
@@ -165,6 +184,12 @@ inline void sf_accum_delta(enzo::Real &dst, enzo::Real val) noexcept {
   }
 }
 
+// Pass 1 scatter kernel for one normal star particle matching star_feedback2 in code units.
+// Evaluates Cen & Ostriker (1992) exponential star-formation mass over [time, time + dt] using
+// creation time tcp, dynamical time tdp, and surviving density-mass mp_ref (decremented in
+// place by mform * prm.m_eject). Scatters conserved increments into 7-component delta slab
+// (stride ds: [0]=drho, [1]=deth, [2..4]=dp, [5]=dz, [6]=dcr) over a Manhattan sphere; returns
+// justburn proxy mform * dt * dx^3. UseAtomic=true protects concurrent GPU/OpenMP scatter.
 template <bool UseAtomic>
 inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo::Coord pz,
                                             enzo::Real vx, enzo::Real vy, enzo::Real vz,
@@ -174,6 +199,7 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
                                             const NormalStarFeedbackParams &prm,
                                             enzo::Real inv_distcells, enzo::Real energy_coeff,
                                             enzo::Real dx3) noexcept {
+  // Skip non-star, zero-mass, unformed (tcp <= 0), or expired (> 12 dynamical times) particles.
   if (ptype_val != prm.star_type || mp_ref <= enzo::Real(0) || tcp <= enzo::Real(0)) {
     return 0.0;
   }
@@ -181,6 +207,7 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
   if (xv1 > enzo::Real(12.0)) {
     return 0.0;
   }
+  // Recover initial mass from mp_ref under prm.m_eject, then integrate mform across dt.
   const enzo::Real xv2 = static_cast<enzo::Real>(prm.time + static_cast<enzo::Coord>(prm.dt) -
                                                  static_cast<enzo::Coord>(tcp)) /
                          tdp;
@@ -192,6 +219,8 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
   enzo::Real mform = minitial * ((enzo::Real(1.0) + xv1) * e1 - (enzo::Real(1.0) + xv2) * e2);
   mform = enzo::max(enzo::min(mform, mp_val), enzo::Real(0.0));
 
+  // Locate host cell and clamp feedback stencil center inside active region plus ghost margin
+  // so the Manhattan sphere never indexes out of bounds.
   const std::int32_t nx = prm.dim0;
   const std::int32_t ny = prm.dim1;
   const std::int32_t nz = prm.dim2;
@@ -216,6 +245,8 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
     k = enzo::max(ibuff + drad, enzo::min(nz - 1 - ibuff - drad, k));
   }
 
+  // Update particle mass in place and compute thermal/CR, metal, and momentum deposits.
+  // Metal yield sums newly made metals (1 - Z_p) * yield plus recycled ejecta Z_p * m_ej.
   mp_ref = mp_val - mform * prm.m_eject;
   const double jb = static_cast<double>(mform * prm.dt * dx3);
 
@@ -231,6 +262,7 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
   const enzo::Real py_add = distmass * vy;
   const enzo::Real pz_add = distmass * vz;
 
+  // Scatter into the 3D Manhattan-distance diamond (|ic-i| + |jc-j| + |kc-k| <= prm.diststep).
   for (std::int32_t kc = k - drad; kc <= k + drad; kc++) {
     const std::int32_t sk = (kc >= k) ? (kc - k) : (k - kc);
     for (std::int32_t jc = j - drad; jc <= j + drad; jc++) {
@@ -257,6 +289,8 @@ inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo
   return jb;
 }
 
+// Forwards SoA particle arrays at index p to sf_deposit_normal_star_values<UseAtomic>,
+// defaulting stellar metallicity pattr2[p] to zero when pattr2 is null. Device-callable.
 template <bool UseAtomic>
 inline double sf_deposit_normal_star_particle(
     std::int32_t p, enzo::Real *delta, std::int64_t ds, const enzo::Coord *ppos0,
@@ -271,12 +305,41 @@ inline double sf_deposit_normal_star_particle(
       pattr1[p], metalf_p, delta, ds, f_dens, prm, inv_distcells, energy_coeff, dx3);
 }
 
+// Evaluates normal star formation for one cell (i, j, k), appending new stars and draining gas.
+//
+// Purpose & Pipeline Role:
+//   Device/CPU per-cell kernel invoked by RunNormalStarFormationDevice. Evaluates Cen &
+//   Ostriker star-formation criteria on a single non-subgrid cell, claims an append slot in
+//   global memory, writes a DeviceAppendRecordPOD, and drains gas and passive species fields.
+//
+// Governing Physics & Discretization:
+//   - Overdensity rho >= prm.odthresh and optional converging flow (div v < 0).
+//   - Free-fall time tdyn = sqrt(3*pi / (32*G*(rho + rho_dm)*d1)) / t1 in double precision to
+//     prevent float overflow under ENZO_PRECISION=32.
+//   - Jeans mass M_J = (pi/6) * rho_cgs^(-1/2) * (pi*c_s^2 / G)^(3/2) / Msun if use_jeans==1.
+//   - Hopkins et al. (2013) eq. 3 virial parameter alpha = 0.5*(div^2+curl^2)/(G*rho_cgs) < 1.
+//   - Star fraction min(masseff * dt / tdyn, 0.9) (or fixed masseff when tindsf==1), gated by
+//     minimum star mass prm.smthresh [Msun].
+//
+// Algorithm Steps:
+//   Step 1: Exclude subgrid cells, screen overdensity and velocity divergence, and read DM rho.
+//   Step 2: Compute cell pressure and ideal-gas temperature matching ComputeTemperatureField.
+//   Step 3: Evaluate tdyn, Jeans criterion, and Hopkins self-bound virial parameter alpha.
+//   Step 4: Compute star fraction, enforce minimum mass prm.smthresh, and claim an append slot.
+//   Step 5: Populate DeviceAppendRecordPOD directly in global memory (ZEUS face-averaged vel).
+//   Step 6: Drain gas/species densities by (1 - starfraction) while keeping 0.5*B^2 constant.
+//
+// Residency & Conservation Invariants:
+//   Pure SPMD (maxLOCAL = 0 scalar layout) with no thread-local struct copies; slot claims use
+//   enzo::batch::atomic_claim_slot. Non-ZEUS MHD shifts specific TotalEnergy by
+//   0.5*B^2 * (1/rho_new - 1/rho) so magnetic energy density stays invariant under mass drain.
 inline void sf_eval_normal_star_formation_cell(
     enzo::Real *bslab, std::int64_t fs, const enzo::Real *dm_grav_slab,
     const NormalStarFormationParams &prm, const SubgridBox *subs, std::int32_t nsub,
     const std::int16_t *drain_fields, std::int32_t i, std::int32_t j, std::int32_t k,
     enzo::particles::DeviceAppendRecordPOD *d_out, std::int32_t *d_count,
     std::int32_t append_capacity) noexcept {
+  // Step 1: Exclude subgrid cells, check density threshold, velocity convergence, and DM rho.
   if (sf_cell_in_subgrids(i, j, k, subs, 0, nsub)) {
     return;
   }
@@ -317,7 +380,7 @@ inline void sf_eval_normal_star_formation_cell(
     }
   }
 
-  // Pointwise ideal-gas temperature matching Grid::ComputeTemperatureField.
+  // Step 2: Pointwise ideal-gas temperature matching Grid::ComputeTemperatureField.
   const enzo::Real te_val = sf_load_field(bslab, fs, prm.f_te, idx);
   const enzo::Real ge_in = sf_load_field(bslab, fs, prm.f_ge, idx);
   const enzo::Real bx =
@@ -355,8 +418,8 @@ inline void sf_eval_normal_star_formation_cell(
         enzo::Real(1.0));
   }
 
-  // sm_tdyn_and_jeans (star_maker_common.F90): evaluate intermediate quotient in double so
-  // low-density high-z cells never overflow FLT_MAX under ENZO_PRECISION=32.
+  // Step 3: sm_tdyn_and_jeans (star_maker_common.F90): evaluate intermediate quotient in double
+  // so low-density high-z cells never overflow FLT_MAX under ENZO_PRECISION=32.
   const double dtot =
       (static_cast<double>(rho) + static_cast<double>(rho_dm)) * static_cast<double>(prm.d1);
   if (!(dtot > 0.0)) {
@@ -397,6 +460,7 @@ inline void sf_eval_normal_star_formation_cell(
     }
   }
 
+  // Step 4: Evaluate star fraction, enforce minimum mass, and claim an append slot atomically.
   enzo::Real starfraction = enzo::Real(0);
   const enzo::Real tdyn_min = prm.mintdyn * static_cast<enzo::Real>(enzo::phys::yr_s) / prm.t1;
   if (prm.tindsf == 1) {
@@ -415,7 +479,7 @@ inline void sf_eval_normal_star_formation_cell(
     return;
   }
 
-  // Write directly to global device memory slot (zero thread-local struct stack/local spill).
+  // Step 5: Write directly to global device memory slot (zero thread-local stack/local spill).
   enzo::particles::DeviceAppendRecordPOD &out = d_out[slot];
   const enzo::Coord fdx = static_cast<enzo::Coord>(prm.dx);
   out.pos[0] = prm.xstart + (static_cast<enzo::Coord>(i) + enzo::Coord(0.5)) * fdx;
@@ -442,7 +506,7 @@ inline void sf_eval_normal_star_formation_cell(
     out.attr[a] = enzo::Real(0);
   }
 
-  // Drain cell gas & species/color densities at fixed fractions and fixed 0.5*B^2.
+  // Step 6: Drain cell gas & species/color densities at fixed fractions and fixed 0.5*B^2.
   const enzo::Real keep_frac = enzo::Real(1.0) - starfraction;
   const enzo::Real rho_new = keep_frac * rho;
   f_d[idx] = rho_new;
@@ -460,11 +524,17 @@ inline void sf_eval_normal_star_formation_cell(
   }
 }
 
+// Pass 2 conservative apply kernel for normal star feedback at cell idx in code units.
+// Reads the 7-component delta slab (stride ds) and updates density, thermal/total energy,
+// momenta, optional CR and metal densities, and scales passive fields in scale_fields by
+// dnew / d0. Preserves fixed magnetic energy density 0.5*B^2 and keeps TotalEnergy consistent
+// with GasEnergy under DualEnergyFormalism for non-ZEUS solvers. Lock-free, one cell/thread.
 inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, std::int64_t ds,
                                           const enzo::Real *delta,
                                           const NormalStarFeedbackParams &prm,
                                           const std::int16_t *scale_fields,
                                           std::int32_t idx) noexcept {
+  // Skip untouched cells or non-positive post-update density; extract fixed 0.5*B^2.
   const enzo::Real drho = delta[idx];
   if (drho <= enzo::Real(0)) {
     return;
@@ -488,6 +558,7 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
     const enzo::Real bz = bslab[static_cast<std::int64_t>(prm.f_bz) * fs + idx];
     b2_half = enzo::Real(0.5) * (bx * bx + by * by + bz * bz);
   }
+  // Conserve hydrodynamic energy density (f_te*d0 - b2_half) while leaving 0.5*B^2 unchanged.
   const enzo::Real hydro_edens_old =
       (d0 > enzo::Real(0)) ? (f_te[idx] * d0 - b2_half) : enzo::Real(0);
   enzo::Real te_new = (hydro_edens_old + e_th + b2_half) * inv_dnew;
@@ -499,6 +570,8 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
     f_ge[idx] = ge_new;
   }
 
+  // Conservatively mix momenta and recompute TotalEnergy from GasEnergy+KE+B^2/(2*rho) when
+  // DualEnergyFormalism is active on non-ZEUS solvers.
   const enzo::Real vx_new = (f_vx[idx] * d0 + delta[2 * ds + idx]) * inv_dnew;
   f_vx[idx] = vx_new;
   enzo::Real vy_new = enzo::Real(0);
@@ -521,6 +594,7 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
   }
   f_te[idx] = te_new;
 
+  // Deposit CR and metal densities, then scale passive species/color densities by dnew / d0.
   if (prm.crmodel > 0 && prm.f_cr >= 0) {
     bslab[static_cast<std::int64_t>(prm.f_cr) * fs + idx] += delta[6 * ds + idx];
   }
@@ -538,6 +612,9 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
   }
 }
 
+// Computes minimum-image distance magnitudes (delx, dely, delz), star-to-cell sign flags
+// (sx, sy, sz in {-1, +1}), and squared radius r^2 in code units for cell idx relative to
+// prm.star_pos, wrapping axes where prm.periodic_axis != 0. Device-callable pure helper.
 inline enzo::Coord sf_periodic_sphere_offset(std::int32_t idx, std::int32_t dim01,
                                              const FeedbackSphereParams &prm, enzo::Coord &delx,
                                              enzo::Coord &dely, enzo::Coord &delz, enzo::Real &sx,
@@ -571,11 +648,39 @@ inline enzo::Coord sf_periodic_sphere_offset(std::int32_t idx, std::int32_t dim0
   return delx * delx + dely * dely + delz * delz;
 }
 
+// Applies one spherical feedback mode to cell idx on SoA baryon slab bslab (code units).
+//
+// Purpose & Pipeline Role:
+//   Device/CPU per-cell kernel invoked by ApplyFeedbackSphereDevice. Supports five modes in
+//   SphereFeedbackMode: kSupernova, kMbhThermal, kStroemgren, kFormation, and kColorField.
+//   Returns 1 when cell idx lies inside the sphere and is updated, otherwise 0.
+//
+// Governing Physics & Discretization:
+//   - kSupernova / kMbhThermal: dilutes ejecta density and thermal energy using
+//     FeedbackSphereRampDouble(r / R) capped at prm.max_ge; scales species by
+//     max(new_rho / old_rho - delta_fz, 0) for injected metals while preserving 0.5*B^2.
+//   - kStroemgren: imposes ramped density, thermal energy, and radial outflow speed
+//     stroem_coef * (r1^2 + 2*r1) * ramp relative to prm.star_vel.
+//   - kFormation: resets cell to ionized H II region state (ion_frac = 0.999) with optional
+//     homogenized legacy colour densities fcoldens and fixed-B^2 TotalEnergy shift.
+//   - kColorField: tags prm.f_color_forbid with cell density inside strict r < outer_r.
+//
+// Algorithm Steps:
+//   Step 1: Compute minimum-image offset and reject cells outside outer_r2.
+//   Step 2: kSupernova / kMbhThermal mass, thermal energy (fixed B^2), species, and metals.
+//   Step 3: kStroemgren radial density, velocity, thermal energy, and MHD TotalEnergy update.
+//   Step 4: kFormation ionized reset, colour scaling/homogenization, and MHD energy shift.
+//   Step 5: kColorField density tagging inside the forbidden-formation sphere.
+//
+// Residency & Conservation Invariants:
+//   Pure SPMD (one cell per thread, no cross-cell writes). Device callers supply pre-uploaded
+//   lfields, cfields, and fcoldens pointers to avoid dynamically indexed local arrays on NVPTX.
 inline std::int32_t sf_apply_feedback_sphere_cell(
     enzo::Real *bslab, std::int64_t fs, const FeedbackSphereParams &prm,
     const std::int16_t *lfields, const std::int16_t *cfields, const double *fcoldens,
     std::int32_t idx, std::int32_t dim01, enzo::Real outer_r2, enzo::Real metal_r2,
     enzo::Real stroem_coef) noexcept {
+  // Step 1: Compute minimum-image offset and cull cells outside outer_r2.
   enzo::Coord delx, dely, delz;
   enzo::Real sx, sy, sz;
   const enzo::Coord r2 = sf_periodic_sphere_offset(idx, dim01, prm, delx, dely, delz, sx, sy, sz);
@@ -593,6 +698,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
 
   enzo::Real *const f_d = bslab + static_cast<std::int64_t>(prm.f_dens) * fs;
 
+  // Step 2: kSupernova / kMbhThermal mass, thermal energy (fixed 0.5*B^2), and species update.
   if (prm.mode == SphereFeedbackMode::kSupernova || prm.mode == SphereFeedbackMode::kMbhThermal) {
     const double r1 = std::sqrt(static_cast<double>(r2)) / static_cast<double>(prm.radius);
     const double ramp = enzo::subgrid::FeedbackSphereRampDouble(r1);
@@ -616,6 +722,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
       b2_half = enzo::Real(0.5) * (bx * bx + by * by + bz * bz);
     }
 
+    // Supernova stores specific thermal energy in ejecta_thermal_energy; MBH stores volumetric.
     const enzo::Real dE_vol =
         (prm.mode == SphereFeedbackMode::kSupernova)
             ? static_cast<enzo::Real>(ramp * energy_scale * prm.ejecta_density *
@@ -649,6 +756,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
       f_te[idx] = new_ge + ke + b2_half / new_rho;
     }
 
+    // Scale primordial species by non-metal density increment factor inc_r and add metals.
     const std::int16_t target_metal_f = static_cast<std::int16_t>(
         enzo::subgrid::ResolveStarMetalField(prm.f_metal, prm.f_sn_colour, prm.star_type));
     const double added_metals = (prm.metallicity_field && target_metal_f >= 0)
@@ -684,6 +792,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
       bslab[static_cast<std::int64_t>(prm.f_mbh_col) * fs + idx] += drho;
     }
     return std::int32_t(1);
+    // Step 3: kStroemgren radial density, velocity outflow, thermal energy, and MHD energy.
   } else if (prm.mode == SphereFeedbackMode::kStroemgren) {
     const enzo::Coord R_rad = std::sqrt(r2);
     const enzo::Real r1 = static_cast<enzo::Real>(R_rad) / prm.radius;
@@ -723,6 +832,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
     }
     bslab[static_cast<std::int64_t>(prm.f_te) * fs + idx] = te_val;
     return std::int32_t(1);
+    // Step 4: kFormation computes metallicity (homogenized or local) before ionized reset.
   } else if (prm.mode == SphereFeedbackMode::kFormation) {
     const enzo::Real old_rho = f_d[idx];
     const enzo::Real new_rho = static_cast<enzo::Real>(prm.ejecta_density);
@@ -757,6 +867,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
         metallicity = enzo::Real(1);
       }
     }
+    // Reset H/He/D species to ionized fraction 0.999 and set electrons by charge neutrality.
     const enzo::Real fhz = prm.fh * (enzo::Real(1.0) - metallicity);
     const enzo::Real fhez = (enzo::Real(1.0) - prm.fh) * (enzo::Real(1.0) - metallicity);
     const enzo::Real rho_change = (old_rho > enzo::Real(0)) ? (new_rho / old_rho) : enzo::Real(0);
@@ -789,6 +900,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
           new_rho * prm.fh * prm.d_to_h * ion_frac;
       bslab[static_cast<std::int64_t>(prm.f_hdi) * fs + idx] = enzo::Real(1.0e-20) * new_rho;
     }
+    // Scale color tracers, overwrite homogenized legacy channels, and keep 0.5*B^2 invariant.
     for (std::int32_t nc = 0; nc < prm.n_color_fields; nc++) {
       const std::int16_t cf = cfields[nc];
       if (cf >= 0 && cf != prm.f_dens) {
@@ -813,6 +925,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
           b2_half * (enzo::Real(1.0) / new_rho - enzo::Real(1.0) / old_rho);
     }
     return std::int32_t(1);
+    // Step 5: kColorField tags forbidden-formation mask with current baryon density.
   } else if (prm.mode == SphereFeedbackMode::kColorField && prm.f_color_forbid >= 0) {
     bslab[static_cast<std::int64_t>(prm.f_color_forbid) * fs + idx] = f_d[idx];
     return std::int32_t(1);
@@ -820,10 +933,15 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
   return std::int32_t(0);
 }
 
+// End OpenMP device-target region for pure-SPMD star formation and feedback helpers.
 ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
+// Filters active grid cells matching prm on CPU or GPU and returns the total candidate count.
+// Inputs: SoA baryon slab bslab (stride fstride, residency matching on_device), filter prm, and
+// subgrid exclusion boxes subgrids. Output: candidates_out holds compacted records only when
+// 0 < count <= max_c (GPU path downloads only the 4-byte count when count == 0 or overflows).
 std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fstride,
                                         const StarCandidateFilterParams &prm,
                                         const std::vector<SubgridBox> &subgrids,
@@ -880,6 +998,7 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
+  // Launch active-cell compaction kernel using atomic global-slot claims on device/OpenMP.
   const std::int32_t nxy = nx * ny;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -902,6 +1021,7 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
     }
   }
 
+  // Copy back 4-byte count; transfer candidate payload only when it fits within max_c.
   std::int32_t h_count = 0;
   enzo::device_pool::memcpy_d2h(&h_count, d_count, cnt_bytes, 0,
                                 enzo::target::FieldGroupIndex::kCount);
@@ -919,6 +1039,9 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
   return h_count;
 }
 
+// Counts active normal star particles matching sf_is_active_normal_star (age <= 12 * tdp).
+// Inputs: particle SoA arrays of length npart (device-resident when on_device is true), current
+// code time, and star_type. Returns active particle count via parallel_reduce_sum on device.
 std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const int *d_ptype,
                                           const enzo::Real *d_pattr0, const enzo::Real *d_pattr1,
                                           std::int32_t npart, enzo::Coord time,
@@ -951,6 +1074,10 @@ std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const int *
       });
 }
 
+// Two-pass conserved normal-star feedback driver matching star_feedback2 on CPU or GPU.
+// Inputs: SoA baryon slab bslab (stride fstride), particle SoA arrays of length npart, and prm
+// (pointers must match on_device residency); updates pmass in place and returns justburn sum
+// in code units. Uses a 32-element-padded 7-component delta slab from EnzoDevicePool on GPU.
 enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
                                        const enzo::Coord *ppos0, const enzo::Coord *ppos1,
                                        const enzo::Coord *ppos2, const enzo::Real *pvel0,
@@ -1045,6 +1172,9 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
   return static_cast<enzo::Real>(justburn_sum);
 }
 
+// Executes spherical feedback mode prm.mode across all cells of bslab (stride fstride) on CPU
+// or GPU and returns the count of modified cells. Uploads small index/density tables to device
+// memory when on_device is true to avoid dynamically indexed local arrays in NVPTX kernels.
 std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
                                        const FeedbackSphereParams &prm, bool on_device) {
   const std::int32_t size = prm.dim0 * prm.dim1 * prm.dim2;
@@ -1061,8 +1191,7 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   const enzo::Real stroem_coef = max_vel / enzo::Real(0.8 * 0.8 + 2.0 * 0.8);
   const std::int32_t dim01 = prm.dim0 * prm.dim1;
 
-  // Upload dynamic color_fields plus 7-entry legacy_colour_fields and formation_colour_dens lists
-  // when on device (zero dynamically-indexed local arrays on NVPTX!).
+  // Stage small index and density metadata arrays to device memory (NVPTX-safe flat pointers).
   std::int16_t *d_lfields = nullptr;
   std::int16_t *d_cfields = nullptr;
   double *d_fcoldens = nullptr;
@@ -1084,6 +1213,7 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
+  // Execute per-cell feedback reduction on device or host, then release device staging buffers.
   std::int32_t cells_modified = 0;
 
   if (on_device) {
@@ -1112,9 +1242,14 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   return cells_modified;
 }
 
+// Tiled multi-grid coarse pre-filter setting has_candidate_out[gi] = 1 when any non-subgrid
+// active cell in grids[gi] meets rho >= rho_thresh and optional converging velocity (skips
+// metallicity and H2 criteria for fast screening). Packs descriptors, tiles, subgrids, and byte
+// flags via StagingPack and launches one 256-cell tiled batch kernel across all valid grids.
 void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &grids,
                                      const std::vector<SubgridBox> &all_subgrids,
                                      std::vector<std::uint8_t> &has_candidate_out) {
+  // Build 256-cell work tiles across grids with valid density slabs and positive active volume.
   const std::size_t ng = grids.size();
   has_candidate_out.assign(ng, 0);
   if (ng == 0)
@@ -1137,6 +1272,7 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
   if (h_tiles.empty())
     return;
 
+  // Stage grid descriptors, tiles, subgrid boxes, and zeroed output flags in one packed upload.
   const std::size_t ntiles = h_tiles.size();
   enzo::staging::StagingPack pack;
   const auto sl_grids = pack.reserve(grids);
@@ -1159,6 +1295,7 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
   const SubgridBox *d_subs = pack.device_ptr(sl_subs);
   std::uint8_t *d_flags = pack.device_ptr(sl_flags);
 
+  // Set byte flag d_flags[gi] = 1 for any eligible cell (idempotent write, no atomic needed).
   enzo::batch::for_each_tiled_batch<kTile>(
       d_tiles, ntiles, [d_grids, d_subs, d_flags](std::int32_t gi, std::int32_t c) noexcept {
         const StarCandidateBatchGrid gd = d_grids[gi];
@@ -1193,11 +1330,34 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
                      enzo::target::FieldGroupIndex::kCount);
 }
 
+// Launches normal star formation across one grid's active region and appends new star records.
+//
+// Purpose & Pipeline Role:
+//   Host orchestration wrapper for sf_eval_normal_star_formation_cell on CPU or GPU. Appends
+//   newly formed stars into d_append_records[app_begin_out, app_begin_out + returned) using the
+//   shared atomic counter d_append_count bounded by append_capacity.
+//
+// Governing Physics & Discretization:
+//   Delegates pointwise overdensity, Jeans, Hopkins virial, dynamical time, slot-claim, and
+//   fixed-0.5*B^2 gas-drain logic to sf_eval_normal_star_formation_cell (all in code units
+//   except M_J and smthresh in Msun).
+//
+// Algorithm Steps:
+//   Step 1: Validate inputs and snapshot starting append index app_begin_out (D2H on discrete).
+//   Step 2: CPU path runs triple-nested active-cell loop and fails on append-buffer overflow.
+//   Step 3: GPU/OpenMP path stages subgrid masks and drain IDs via StagingPack and launches
+//           a flat active-cell loop (splitting dm_grav_slab != nullptr for is_device_ptr).
+//   Step 4: Read back raw_end, clamp and fail on overflow, or return newly formed count.
+//
+// Residency & Overflow Invariants:
+//   All baryon, DM, and append pointers must match on_device residency. Discrete GPUs sync the
+//   4-byte counter only; overflows clamp the device counter to append_capacity before failing.
 std::int32_t RunNormalStarFormationDevice(
     enzo::Real *bslab, std::size_t fstride, const enzo::Real *dm_grav_slab,
     const NormalStarFormationParams &prm, const std::vector<SubgridBox> &subgrids,
     enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t *d_append_count,
     std::int32_t append_capacity, std::int32_t &app_begin_out, bool on_device) {
+  // Step 1: Validate active volume and pointers, then read initial app_begin_out counter.
   app_begin_out = 0;
   const std::int32_t nx = prm.ge0 - prm.gs0 + 1;
   const std::int32_t ny = prm.ge1 - prm.gs1 + 1;
@@ -1220,6 +1380,7 @@ std::int32_t RunNormalStarFormationDevice(
     app_begin_out = *d_append_count;
   }
 
+  // Step 2: Host-serial fallback evaluating active cells and checking append capacity overflow.
   if (!on_device) {
     const SubgridBox *subs = subgrids.empty() ? nullptr : subgrids.data();
     for (std::int32_t k = prm.gs2; k <= prm.ge2; ++k) {
@@ -1240,6 +1401,7 @@ std::int32_t RunNormalStarFormationDevice(
     return std::max<std::int32_t>(0, *d_append_count - app_begin_out);
   }
 
+  // Step 3: Stage subgrid masks and drain-field indices via StagingPack, then launch kernel.
   enzo::staging::StagingPack pack;
   const auto sl_subs = pack.reserve<SubgridBox>(subgrids.empty() ? 1 : subgrids.size());
   const std::size_t ndrain =
@@ -1262,6 +1424,7 @@ std::int32_t RunNormalStarFormationDevice(
   const std::int16_t *d_drain = pack.device_ptr(sl_drain);
   const std::int32_t nxy = nx * ny;
 
+  // Separate dm_grav_slab != nullptr branch avoids passing null into OpenMP is_device_ptr.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (dm_grav_slab != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) \
@@ -1297,6 +1460,7 @@ std::int32_t RunNormalStarFormationDevice(
   }
 #endif
 
+  // Step 4: Read back raw_end, clamp/abort on append overflow, or return newly formed count.
   std::int32_t raw_end = 0;
   if (discrete_gpu) {
     enzo::device_pool::memcpy_d2h(&raw_end, d_append_count, sizeof(std::int32_t), prm.level,
@@ -1318,10 +1482,15 @@ std::int32_t RunNormalStarFormationDevice(
   return std::max<std::int32_t>(0, raw_end - app_begin_out);
 }
 
+// Two-pass conserved feedback driver over newly formed stars in
+// d_append_records[app_begin, app_end), updating rec.mass in place and returning justburn in
+// code units. Shares the same 32-element-padded 7-component delta slab and fixed-B^2 apply pass
+// as RunNormalStarFeedbackDevice; all pointers must match on_device residency.
 enzo::Real RunNormalStarFeedbackAppendedDevice(
     enzo::Real *bslab, std::size_t fstride,
     enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t app_begin,
     std::int32_t app_end, const NormalStarFeedbackParams &prm, bool on_device) {
+  // Allocate zeroed 32-element-padded 7-component delta slab and stage scale_fields on device.
   const std::int32_t npart = app_end - app_begin;
   const std::int32_t size = prm.dim0 * prm.dim1 * prm.dim2;
   if (npart <= 0 || app_begin < 0 || size <= 0 || bslab == nullptr || d_append_records == nullptr) {
@@ -1355,6 +1524,7 @@ enzo::Real RunNormalStarFeedbackAppendedDevice(
     }
   }
 
+  // Pass 1: Scatter appended star deposits into delta slab (atomic on GPU, serial on CPU).
   const enzo::Real inv_distcells = enzo::Real(1.0) / static_cast<enzo::Real>(prm.distcells);
   const enzo::Real c_over_v1 = enzo::Real(clight) / prm.velocity_units;
   const enzo::Real energy_coeff = prm.sn_param * (c_over_v1 * c_over_v1) * inv_distcells;
@@ -1385,6 +1555,7 @@ enzo::Real RunNormalStarFeedbackAppendedDevice(
     }
   }
 
+  // Pass 2: Apply delta slab conservatively to baryon fields, then release device temporaries.
   if (on_device) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \

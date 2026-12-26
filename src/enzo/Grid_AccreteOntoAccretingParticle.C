@@ -29,9 +29,30 @@
 
 #define NO_DEBUG_AP
 
+/*
+ * Computes the Bondi-Hoyle accretion rate onto an active sink particle (`ThisParticle`) and
+ * removes accreted mass and momentum from overlapping host grid cells within `AccretionRadius`.
+ *
+ * Physics: Follows Krumholz, McKee & Klein (2004, ApJ 611, 399) Eqns. 11-13. The Gaussian
+ * kernel radius is clamped to `[dx/4, AccretionRadius/2]` around `BondiHoyleRadius`, and the
+ * accretion rate (`*AccretionRate` in code density * volume / time) uses the Gaussian-weighted
+ * gas density, central sound speed `cInfinity`, and relative speed `vInfinity`. Sink mass is
+ * stored in code density units (`M_phys_code / CellVolume`).
+ *
+ * Step 1: Guard rank ownership, require host baryon residency, and test bounding-box overlap.
+ * Step 2: Compute `cInfinity`, `vInfinity`, `BondiHoyleRadius`, `KernelRadius`, and
+ *         Gaussian-weighted `AverageDensity` and `*AccretionRate`.
+ * Step 3: Subtract capped mass and relative momentum per cell within `AccretionRadius`,
+ *         preserving magnetic fields and enforcing density/thermal-energy floors.
+ * Step 4: Conservatively update `ThisParticle` velocity and add `AccretedMass`.
+ *
+ * Residency/Conservation: Host-only (`RequireOnHost(kBaryons, kReadWrite)`), uses
+ * `enzo::ScratchScope` for temporary temperature, preserves `B` at fixed magnetic energy, and
+ * conserves total mass and momentum across the accreted cells and sink particle.
+ */
 int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                        Real *AccretionRate) {
-  /* Return if this doesn't involve us */
+  // Step 1: Return if this grid is remote or does not overlap the accretion cube.
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -90,7 +111,7 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
   Real vsink[3] = {ThisParticle->ReturnVelocity()[0], ThisParticle->ReturnVelocity()[1],
                    ThisParticle->ReturnVelocity()[2]};
 
-  /* Find the Bondi-Hoyle radius */
+  // Step 2: Compute gas temperature, Bondi-Hoyle radius, kernel radius, and accretion rate.
   enzo::ScratchScope scratch;
   Real *Temperature = scratch.alloc_zeroed<Real>(size);
 
@@ -110,7 +131,7 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
   FLOAT BondiHoyleRadius =
       enzo::subgrid::ComputeBondiHoyleRadius(GravitationalConstant, msink, vInfinity, cInfinity);
 
-  // Eqn 13
+  // Krumholz, McKee & Klein (2004) Eqn 13: clamp kernel radius between dx/4 and r_acc/2.
   if (BondiHoyleRadius < CellWidth[0][0] / 4.0)
     KernelRadius = CellWidth[0][0] / 4.0;
   else if (BondiHoyleRadius < AccretionRadius / 2.0)
@@ -130,10 +151,11 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
   }
   AverageDensity = sphere_stats.weighted_density_sum / SumOfWeights;
 
-  // Eqns 11-12
+  // Krumholz, McKee & Klein (2004) Eqns 11-12: Bondi-Hoyle rate from weighted density.
   *AccretionRate = enzo::subgrid::ComputeBondiHoyleAccretionRate(
       AverageDensity, CellWidth[0][0], BondiHoyleRadius, cInfinity, vInfinity);
 
+  // Step 3: Subtract accreted mass and momentum from cells inside `AccretionRadius`.
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
@@ -255,6 +277,7 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
     }
   }
 
+  // Step 4: Conservatively update sink particle velocity and accumulated mass.
   Real Mass = ThisParticle->Mass * CellVolume;
   Real *Vel = ThisParticle->vel;
 

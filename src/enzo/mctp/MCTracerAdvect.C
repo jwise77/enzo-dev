@@ -52,6 +52,8 @@ namespace enzo::mctp {
 
 namespace {
 
+// Extracts padded/active grid dimensions and code-unit box bounds/cell widths from `g`,
+// normalizing unused axes `>= gm.rank` to singleton unit spans. Host-only read.
 MCAdvectGridGeomPOD make_advect_geom(grid *g, Coord left_out[3], Coord right_out[3],
                                      Coord dx_out[3]) {
   MCAdvectGridGeomPOD gm{};
@@ -82,6 +84,7 @@ MCAdvectGridGeomPOD make_advect_geom(grid *g, Coord left_out[3], Coord right_out
   return gm;
 }
 
+// Inverts a flat `(k * ny + j) * nx + i` padded grid cell index into `(i, j, k)`.
 inline void unpack_ijk(const MCAdvectGridGeomPOD &gm, int cell, int &i, int &j, int &k) noexcept {
   const int nx = gm.dims[0];
   const int ny = gm.dims[1];
@@ -95,6 +98,7 @@ inline int pack_ijk(const MCAdvectGridGeomPOD &gm, int i, int j, int k) noexcept
   return (k * gm.dims[1] + j) * gm.dims[0] + i;
 }
 
+// Computes code-unit cell-center coordinates `out[0..2]` for padded indices `(i, j, k)`.
 inline void cell_center(const MCAdvectGridGeomPOD &gm, const Coord left[3], const Coord dx[3],
                         int i, int j, int k, Coord out[3]) noexcept {
   const int ijk[3] = {i, j, k};
@@ -106,6 +110,7 @@ inline void cell_center(const MCAdvectGridGeomPOD &gm, const Coord left[3], cons
   }
 }
 
+// Maps code-unit position `pos` to the nearest clamped active-region flat cell index on `gm`.
 inline int resolve_active_cell(const MCAdvectGridGeomPOD &gm, const Coord left[3],
                                const Coord dx[3], const Coord pos[3]) noexcept {
   int ijk[3] = {0, 0, 0};
@@ -118,6 +123,9 @@ inline int resolve_active_cell(const MCAdvectGridGeomPOD &gm, const Coord left[3
   return pack_ijk(gm, ijk[0], ijk[1], ijk[2]);
 }
 
+// Wraps `pt` across periodic domain boundaries into `wrapped_pt_out` [code length] and tests
+// containment against `HierarchyAABBIndex` leaves on `level`. Sets `leaf_idx_out` to the
+// matching leaf index (or -1 if uncovered). Reuses `cand_scratch` to avoid heap allocations.
 bool point_covered_on_level(const enzo::particles::HierarchyAABBIndex &aabb, int level,
                             const Coord pt[3], int &leaf_idx_out, Coord wrapped_pt_out[3],
                             const TopGridData *meta, std::vector<int> &cand_scratch) {
@@ -204,6 +212,8 @@ void build_coarse_fine_masks(const MCAdvectGridGeomPOD &gm, const Coord left[3],
     }
   }
 
+  // Encode 6-bit coarse-fine face mask (`2*d + side`) for uncovered active cells bordering
+  // any level + 1 neighbor; cells already covered by level + 1 receive `0x3Fu`.
   const int strides[3] = {1, gm.dims[0], gm.dims[0] * gm.dims[1]};
   for (int k = gm.start[2]; k <= gm.end[2]; ++k) {
     for (int j = gm.start[1]; j <= gm.end[1]; ++j) {
@@ -231,6 +241,10 @@ void build_coarse_fine_masks(const MCAdvectGridGeomPOD &gm, const Coord left[3],
   }
 }
 
+// Advances `kGasCell` tracers on one grid via `mctp_advect_cell_jump` using counter-based PRNG
+// `(seed, uid, cycle, level)`, skipping tracers already exchanged or staged from finer levels.
+// Uses OpenMP target GPU offload (`device_pool` slabs, `thread_limit(256)`) when `gpu_active()`
+// and `n >= 2048` with valid device pointers; otherwise runs host OpenMP (`n >= 1024`) or serial.
 void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTracerBucket &b,
                                        std::uint64_t seed, int cycle, int level,
                                        const Real *h_old_dens, const Real *h_mf0, const Real *h_mf1,
@@ -250,6 +264,7 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
   const std::uint8_t *ctype = b.carrier_type.data();
   std::uint8_t *flgs = b.flags.data();
 
+  // GPU offload path: stage SoA arrays in `device_pool` slabs for grids with >= 2048 tracers.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && n >= 2048 && d_old_dens != nullptr) {
     const int dev = enzo::target::target_device();
@@ -276,6 +291,7 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
     enzo::device_pool::memcpy_h2d(d_ct, ctype, bytes_u8, level);
     enzo::device_pool::memcpy_h2d(d_fl, flgs, bytes_u8, level);
 
+    // Launch single-source jump kernel per tracer; update cell, count, and exchange bit in place.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_old_dens, d_mf0, d_mf1, d_mf2, d_cf, d_cells, d_exch, d_uids, d_ct, d_fl)
     for (std::size_t t = 0; t < n; ++t) {
@@ -294,6 +310,7 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
       }
     }
 
+    // Pull mutated SoA arrays back to host and release device slabs in reverse LIFO order.
     enzo::device_pool::memcpy_d2h(cells, d_cells, bytes_i32, level);
     enzo::device_pool::memcpy_d2h(exch_cnt, d_exch, bytes_i32, level);
     enzo::device_pool::memcpy_d2h(flgs, d_fl, bytes_u8, level);
@@ -308,6 +325,7 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
   }
 #endif
 
+  // Host OpenMP/serial path executes the identical single-source `mctp_advect_cell_jump` kernel.
 #ifdef _OPENMP
   const bool run_omp = (!omp_in_parallel()) && (omp_get_max_threads() > 1) && (n >= 1024);
 #pragma omp parallel for if (run_omp) schedule(static)
@@ -331,6 +349,31 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
 
 }  // namespace
 
+// Executes level-wide Monte Carlo tracer advection (Genel et al. 2013), sibling and
+// fine-to-coarse boundary handoffs, and subcycled coarse-to-fine inflow transfers on `level`.
+//
+// Governing Discretization:
+// - Intra-grid 6-face jumps consume `OldBaryonField[DensNum]` and directional mass fluxes
+//   `h_mf[d]` [code density delta]; coarse-fine masked faces are skipped so covered faces are
+//   advanced exclusively on the fine level.
+// - Post-coarse-pass remaining mass `M_tilde_C = max(0, rem_rho * cell_vol)` [code mass] tracks
+//   unmasked coarse mass available for subcycled fine inflow pulls of `delta_mass = drho_in * dV`.
+//   Coarse tracers transfer probabilistically against `max(sum_dm, rem_m)` so outflows never
+//   overdraw the coarse cell mass budget.
+//
+// Algorithm Steps:
+//   Step 1: Build `HierarchyAABBIndex` over `[level-1, level+1]` and gather level/parent grids.
+//   Step 2: Build CF masks, capture `coarse_remaining_mass`, advect locally, classify ghost
+//           exits (escape, reflect, sibling, or level-1 staging), and scan fine inflow faces.
+//   Step 3: Exchange sibling and fine-to-coarse exits via `SparseExchangeNBXCollect`.
+//   Step 4: Exchange `CoarseInflowRequestPOD`, sort deterministically, sample coarse tracers via
+//           `kMCStreamCoarseInflow`, return replies via NBX, and sync remote grid counts.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+// - `OldBaryons` and fluxes are read on host (mirrored to device only for `n >= 2048` GPU offload).
+// - Per-grid masks use thread-local `enzo::ScratchScope`.
+// - Sorting inflow requests by `(coarse_grid, coarse_cell, fine_grid, fine_cell)` keeps draws
+//   deterministic across MPI rank decompositions.
 int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                          [[maybe_unused]] ExternalBoundary *Exterior, int level, int cycle) {
   auto &store = RankMCTracerStore::instance();
@@ -338,6 +381,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
     return SUCCESS;
   }
 
+  // Step 1: Ensure AABB covers adjacent levels and collect level / parent grid pointer lists.
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   const int min_aabb_lvl = std::max(0, level - 1);
   const int max_aabb_lvl = std::min(MAX_DEPTH_OF_HIERARCHY - 1, level + 1);
@@ -366,8 +410,8 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
   std::vector<int> cand_scratch;
 
   // -------------------------------------------------------------------------
-  // Phase 1: Intra-grid 6-face advection + coarse remaining-mass capture +
-  //          ghost-zone exit classification + fine uncovered outer-face inflow scan.
+  // Step 2 (Phase 1): Intra-grid 6-face advection + coarse remaining-mass capture +
+  //                   ghost-zone exit classification + fine uncovered outer-face inflow scan.
   // -------------------------------------------------------------------------
   for (std::size_t g_ord = 0; g_ord < level_grids.size(); ++g_ord) {
     grid *g = level_grids[g_ord];
@@ -446,6 +490,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
       bucket.coarse_remaining_mass.clear();
     }
 
+    // Mirror old density and mass fluxes to device only above the GPU launch threshold.
     if (!bucket.empty()) {
       const Real *d_old_dens = nullptr;
       const Real *d_mf[3] = {nullptr, nullptr, nullptr};
@@ -519,6 +564,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
           }
         }
 
+        // Retire escaped tracers at open boundaries or reflect into the boundary active cell.
         if (domain_escaped) {
           bucket.erase_swap(idx, num_attrs);
           store.add_escaped(1);
@@ -536,6 +582,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
           continue;
         }
 
+        // Look up periodic-wrapped sibling on `level` and queue wire transfer if covered.
         int sib_li = -1;
         if (point_covered_on_level(aabb, level, ghost_pos, sib_li, wrapped_pos, MetaData,
                                    cand_scratch)) {
@@ -682,6 +729,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
               act_ijk[t2] = c2;
               const int f_cidx = pack_ijk(gm, act_ijk[0], act_ijk[1], act_ijk[2]);
 
+              // Emit coarse-to-fine inflow mass request in code mass units (`drho_in * cell_vol`).
               CoarseInflowRequestPOD req{};
               req.coarse_grid_order_idx = plf.level_order_idx;
               req.coarse_cell_idx = p_cidx;
@@ -706,7 +754,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
   }
 
   // -------------------------------------------------------------------------
-  // Phase 2: Deliver sibling & fine->coarse boundary exits via SparseExchangeNBX.
+  // Step 3 (Phase 2): Deliver sibling & fine->coarse boundary exits via SparseExchangeNBX.
   // -------------------------------------------------------------------------
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -729,7 +777,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
   }
 
   // -------------------------------------------------------------------------
-  // Phase 3: Subcycled Coarse -> Fine inflow draws against coarse_remaining_mass.
+  // Step 4 (Phase 3): Subcycled Coarse -> Fine inflow draws against coarse_remaining_mass.
   // -------------------------------------------------------------------------
   if (level > 0) {
 #ifdef USE_MPI
@@ -790,6 +838,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
               dm_sum += inflow_req_local[c_end].delta_mass;
               ++c_end;
             }
+            // Cap remaining cell mass after reserving total requested inflow across fine faces.
             const Real rem_m =
                 (cc >= 0 && static_cast<std::size_t>(cc) < cb->coarse_remaining_mass.size())
                     ? cb->coarse_remaining_mass[static_cast<std::size_t>(cc)]
@@ -809,6 +858,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
             c_beg = c_end;
           }
 
+          // Draw eligible coarse tracers via `u * max(sum_dm, rem_m)` on `kMCStreamCoarseInflow`.
           if (!groups.empty() && !cb->empty()) {
             std::size_t tidx = 0;
             while (tidx < cb->size()) {
@@ -840,6 +890,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
                   break;
                 }
               }
+              // Build wire reply for chosen fine cell, bump exchange count, and swap-erase.
               const CoarseInflowRequestPOD &creq = inflow_req_local[picked];
               MCTracerWirePOD w = cb->extract_wire(tidx, num_attrs);
               for (int d = 0; d < 3; ++d) {
@@ -864,6 +915,7 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
       }
     }
 
+    // Collect remote coarse-to-fine inflow replies via NBX and append to fine buckets.
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
       enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
@@ -881,6 +933,9 @@ int AdvectLevelMCTracers(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
   return store.sync_remote_grid_counts(LevelArray, std::max(0, level - 1));
 }
 
+// Clears temporary `coarse_remaining_mass` buffers and per-step exchange/staging flags on all
+// local grids of `level`, then updates thermodynamic history attributes and synchronizes remote
+// tracer counts across MPI ranks.
 int FinalizeLevelMCTracers(LevelHierarchyEntry *LevelArray[], int level) {
   auto &store = RankMCTracerStore::instance();
   if (!store.is_active() || LevelArray == nullptr || LevelArray[level] == nullptr) {

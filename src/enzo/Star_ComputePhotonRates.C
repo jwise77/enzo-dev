@@ -56,6 +56,7 @@ void EvalIndividualPopIIIComponentUnpacked(double mass_msun, double comp_life_s,
        indiv_params.ir_radiation != 0 || rt_raytraced_h2 || !indiv_params.rt_optically_thin_fuv ||
        !indiv_params.rt_optically_thin_ir) &&
       (mass_msun >= static_cast<double>(indiv_params.ot_radiation_mass));
+  // Heger & Woosley (2010) 8-bin spectrum: [0..2]=ionizing, [3]=LW, [4]=IR, [7]=FUV.
   if (indiv_params.pop3_radiation_model == 1) {
     const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(mass_msun, safe_life_s);
     nbins_unpacked = want_ot ? 8 : 3;
@@ -82,6 +83,7 @@ void EvalIndividualPopIIIComponentUnpacked(double mass_msun, double comp_life_s,
       }
     }
   } else {
+    // Schaerer (2002) ionizing fits over 5-500 Msun, with optional HW2010 FUV in slot 7.
     nbins_unpacked = (PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly) ? 3 : 1;
     if (rt_raytraced_h2) {
       nbins_unpacked++;
@@ -144,6 +146,8 @@ void EvalClassicPopIIIComponentUnpacked(double mass_msun, double comp_life_s, do
   }
 }
 
+// Sums photon emission rates `q1 + q2` [photons/s] across `nslots` unpacked bins and sets
+// `e_out` [eV] to the photon-rate-weighted mean energy (or the nonzero input when `q_sum == 0`).
 void CombineUnpackedRates(const Real e1[], const double q1[], const Real e2[], const double q2[],
                           int nslots, Real e_out[], double q_out[]) {
   for (int b = 0; b < nslots; ++b) {
@@ -160,6 +164,28 @@ void CombineUnpackedRates(const Real e1[], const double q1[], const Real e2[], c
 
 }  // namespace
 
+// Computes spectral photon emission rates `Q[]` [photons/s], mean photon energies `E[]` [eV],
+// and active bin count `nbins` for all star, black-hole, and radiative test particle types.
+//
+// Governing Spectra & References:
+// - `IndividualStarPopIII` & `PopIII` (single/binary): Heger & Woosley (2010) or Schaerer (2002)
+//   fits, plus rotating/non-rotating 9-120 Msun fits clamped at age fraction 0.8.
+// - `IndividualStar`: `Ostar2002Table` lookup with bounded Planck blackbody fallback.
+// - `PopII`: Schaerer (2003) IMF-averaged ionizing/LW fractions plus FUV-to-ionizing ratio.
+// - `BlackHole`: Kuhlen & Madau (2004) / Alvarez et al. (2009) 460 eV multi-color disk SED.
+// - `MBH`: Sazonov et al. (2004) 2 keV average quasar SED or traced-spectrum mean energy.
+// - `NormalStar`: Cen & Ostriker UV conversion from `CalculateMassLoss(dtPhoton)`.
+//
+// Algorithm Steps:
+//   Step 1: Zero base bins, choose effective mass (`BirthMass`/`FinalMass`/`Mass`), read flags.
+//   Step 2: Dispatch individual-star models (`IndividualStarPopIII`, `IndividualStar`).
+//   Step 3: Dispatch classic `PopIII` and `PopII` populations with binary sum & LW packing.
+//   Step 4: Dispatch `BlackHole`, `MBH`, `SimpleSource`, and `NormalStar` SEDs.
+//
+// Units, Ownership & Invariants:
+// - `TimeUnits` converts code lifetimes/ages to seconds; callers must size `E`/`Q` to >= 8 slots
+//   whenever `fuv_heating` or optically thin/ray-traced LW/IR bands set `nbins = 8`.
+// - Host-only, collective-free evaluation; `Ostar2002Table` must be initialized collectively.
 int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]) {
   int i;
   double _mass;
@@ -169,6 +195,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
   double L_UV, cgs_convert;
   Real Mform;
 #endif
+  // Step 1: Zero base 4 bins, choose effective stellar mass, and query binary/RT flags.
   for (int b = 0; b < 4; ++b) {
     E[b] = Real(0.0);
     Q[b] = 0.0;
@@ -193,6 +220,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
   const bool rt_raytraced_h2 = false;
 #endif
 
+  // Step 2: Individual-star spectral models (`IndividualStarPopIII` and `IndividualStar`).
   switch (abs_type) {
       /* Individual Pop III star (single or binary): Schaerer (2002) or Heger & Woosley (2010) */
 
@@ -208,6 +236,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
       const double cur_life_s =
           static_cast<double>(this->LifeTime) * static_cast<double>(TimeUnits);
 
+      // Combine primary and secondary unpacked 8-bin rates when both binary members are alive.
       if (bstage == enzo::star::PopIIIBinaryStage::kBothAlive &&
           this->SecondaryBirthMass > Real(0.0)) {
         Real e1[8] = {}, e2[8] = {};
@@ -233,6 +262,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
                                               nbins_tot, e_tot, q_tot);
       }
 
+      // Write active unpacked bins (4 or 8); mirror LW into slot 1 for Schaerer `nbins == 2`.
       nbins = nbins_tot;
       const int write_n = (nbins > 4) ? 8 : 4;
       for (int b = 0; b < write_n; ++b) {
@@ -262,6 +292,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
       const double z_met = static_cast<double>(this->Metallicity);
       const auto rates = ostar.evaluate_bands(teff_k, rad_cm, grav_cgs, z_met, indiv_params);
 
+      // Populate ionizing bins [0..2] only above `ionizing_radiation_min_mass`.
       nbins = 3;
       if (_mass >= static_cast<double>(indiv_params.ionizing_radiation_min_mass)) {
         E[0] = static_cast<Real>(rates.e_hi_ev);
@@ -272,6 +303,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
         Q[2] = RadiativeTransferHydrogenOnly ? 0.0 : rates.q_heii_photons_s;
       }
 
+      // Append LW ([3]), IR ([4]), and FUV ([7]) bands when enabled above `ot_radiation_mass`.
       const bool want_ot =
           (indiv_params.fuv_heating != 0 || indiv_params.lw_radiation != 0 ||
            indiv_params.ir_radiation != 0 || rt_raytraced_h2 ||
@@ -306,7 +338,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
       nbins = 0;
       break;
 
-      /* Luminosities from Schaerer (2002) (single or binary classic Pop III) */
+      // Step 3: Luminosities from Schaerer (2002) (single or binary classic Pop III).
 
     case PopIII: {
       if (bstage == enzo::star::PopIIIBinaryStage::kNSBinary ||
@@ -325,6 +357,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
       Real e_tot[4] = {};
       double q_tot[4] = {};
 
+      // Sum primary and secondary 4-bin rates if both survive; else evaluate the live star.
       if (bstage == enzo::star::PopIIIBinaryStage::kBothAlive &&
           this->SecondaryBirthMass > Real(0.0)) {
         Real e1[4] = {}, e2[4] = {};
@@ -408,8 +441,8 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
       }
       break;
 
-      /* Approximation to the multi-color disk and power law of an
-       accreting BH (Kuhlen & Madau 2004; Alvarez et al. 2009) */
+      // Step 4: Approximation to the multi-color disk and power law of an accreting BH
+      // (Kuhlen & Madau 2004; Alvarez et al. 2009).
 
     case BlackHole:
       nbins = 1;

@@ -57,6 +57,9 @@ int ActiveParticleType_SmartStar::FeedbackDistTotalCells = INT_UNDEFINED;
 int ActiveParticleType_SmartStar::FeedbackDistCellStep = INT_UNDEFINED;
 Real GetStellarRadius(Real cmass, Real accrate);
 int SmartStarPopIII_IMFInitialize(void);
+// Initializes SmartStar static thresholds, SED array storage, and feedback distribution
+// settings, enables particle-mass refinement flagging, registers all SmartStar attribute
+// handlers, and initializes the Pop III IMF when enabled. Called on every rank at startup.
 int ActiveParticleType_SmartStar::InitializeParticleType() {
   EjectedMassThreshold = 1.0;
   RadiationSEDNumberOfBins = NUMRADIATIONBINS;
@@ -105,12 +108,35 @@ int ActiveParticleType_SmartStar::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Purpose: Evaluates SmartStar formation criteria across cells on MaximumRefinementLevel
+// and inserts tagged candidate particles (BirthTime = FLOAT_UNDEFINED, Mass = 0) whose
+// gas drain and birth-time finalization occur in RemoveMassFromGridAfterFormation.
+//
+// Governing Physics & Equations:
+//   - Jeans density: rho_J = 1.01 * (Gamma*pi*k_B*T) / (mu*m_H*G*(JEANS_FACTOR*dx)^2),
+//     converted to code units and combined via min(BaseDensityThreshold, rho_J).
+//   - Converging flow: all three axial velocity differences <= 0 (forward for Zeus).
+//   - Excess mass threshold >= MASSTHRESHOLD (0.1 Msun) and local gravitational potential
+//     minimum within one Jeans length (ComputeJeansLengthCGS / LengthUnits).
+//   - Classification: POPII (Z > Z_crit), SMS (Gauss Mdot > 10 * CRITICAL_ACCRETION_RATE
+//     and dx < SMS_RESOLUTION pc), or POPIII (f_H2 > PopIIIH2CriticalFraction).
+//
+// Algorithm Steps:
+//   Step 1: Guard MaximumRefinementLevel, pull baryons read-only, compute unit factors.
+//   Step 2: Check Jeans/base overdensity threshold and negative 3D velocity divergence.
+//   Step 3: Check excess cell mass and local potential minimum over one Jeans length.
+//   Step 4: Compute Gauss converging accretion rate, classify star, and spawn candidate.
+//
+// Residency & Invariants:
+//   - Read-only host baryon access; never mutates grid density or velocities directly.
+//   - Potential field uses pooled ScratchScope memory when absent from BaryonField.
 int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
                                                     ActiveParticleFormationData &data) {
   // No need to do the rest if we're not on the maximum refinement level.
   if (data.level != MaximumRefinementLevel)
     return SUCCESS;
 
+  // Step 1: Pull baryons to host read-only and precompute code/CGS conversion factors.
   SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(thisgrid_orig);
   thisGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
@@ -168,6 +194,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles)
           return FAIL;
 
+        // Step 2: Enforce Jeans/overdensity ceiling and strictly converging flow.
         // 2. Does this cell violate the Jeans condition or overdensity threshold
 #if JEANSREFINEMENT
         if (JeansRefinement) {
@@ -220,6 +247,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         if (tdyn < data.CoolingTime[index] && data.Temperature[index] > 1.1e4)
           continue;
 #endif
+        // Step 3: Verify excess cell mass above threshold and local potential minimum.
 #if MASSTHRESHOLDCHECK
         ExtraDensity = density[index] - DensityThreshold;
         TotalMass = ExtraDensity * dx * dx * dx;
@@ -262,6 +290,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
           continue;
 #endif
 
+        // Step 4: Measure Gauss converging inflow, classify star type, and spawn candidate.
         Real cellvel[MAX_DIMENSION] = {velx[index], vely[index], velz[index]};
         if (HydroMethod == Zeus_Hydro) {
           cellvel[0] = Real(0.5) * (velx[index] + velx[index + offset[0]]);
@@ -352,6 +381,9 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid * /*thisgrid_orig*/,
   return SUCCESS;
 }
 
+// Declares supplemental grid fields needed by EvaluateFormation: dark matter density,
+// temperature, metallicity, H2 fraction (when MultiSpecies > 1), and cooling time only
+// when COOLING_TIME is enabled at compile time.
 void ActiveParticleType_SmartStar::DescribeSupplementalData(
     ActiveParticleFormationDataFlags &flags) {
   flags.DarkMatterDensity = true;
@@ -422,6 +454,7 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel(
         if (ThisParticle->ParticleClass == BH && ThisParticle->CurrentAccretionRate() <= Real(0.0))
           continue;
 
+        // Set radiation ramp timescale in code units (10 kyr for Pop III/SMS; tdyn for Pop II).
         Real ramptime = 0.0;
         if (POPIII == ThisParticle->ParticleClass || SMS == ThisParticle->ParticleClass) {
           ramptime = yr_s * 1e4 / TimeUnits;
@@ -429,6 +462,7 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel(
           ramptime = yr_s * StarClusterMinDynamicalTime / TimeUnits;
         }
 
+        // Build global radiation source; cap emitting mass at 1e5 Msun and copy SED bins.
         RadiationSourceEntry *source = ThisParticle->RadiationSourceInitialize();
         source->GridID = INT_UNDEFINED;
         source->GridLevel = INT_UNDEFINED;
@@ -467,6 +501,30 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel(
   return SUCCESS;
 }
 
+// Purpose: Finalizes newborn SmartStar particles (BirthTime == FLOAT_UNDEFINED) after
+// formation by draining host-cell gas (well-resolved cases) or iteratively expanding
+// multi-grid radial spheres across MPI ranks (low-resolution cases) and deleting rejects.
+//
+// Governing Physics & Equations:
+//   - Well-resolved cell drain: dm = max(0.01*rho, min(rho - rho_thresh, 0.5*rho)),
+//     scaling species and colour channels proportionally at fixed B and internal energy.
+//   - Low-resolution Pop III / SMS: expand until enclosed mass >= 2 * M_target
+//     (IMF draw for Pop III, 1e4 Msun for SMS); Pop II expands until enclosed dynamical
+//     time sqrt(3*pi / (32*G*avg_rho)) >= StarClusterMinDynamicalTime, forming
+//     (M_cold / M_enc) * StarClusterFormEfficiency * M_enc.
+//   - Homogenized formation spheres apply post-drain density and scaled colour densities.
+//
+// Algorithm Steps:
+//   Step 1: Sync table, sort local newborns (SMS -> POPIII -> POPII -> PINT), allreduce.
+//   Step 2: Resolve host cell, species/colour indices, and optional Jeans density ceiling.
+//   Step 3: Drain well-resolved hosts or queue low-resolution IMF candidates for spheres.
+//   Step 4: Build HierarchyAABBIndex and gather batched K-bin radial shell histograms.
+//   Step 5: Walk shell bins to pick formation radius, mass, and homogenized colour fields.
+//   Step 6: Execute distributed formation sources and collectively remove rejected stars.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   - Deterministic SMS -> POPIII -> POPII -> ascending PINT order before collectives.
+//   - Host read-write access on baryon fields; B-field preserved during mass extraction.
 int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel, int SmartStarID) {
   if (LevelArray[ThisLevel] == NULL) {
@@ -485,6 +543,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   ap_table.sync_from_hierarchy(LevelArray);
   const auto &local_ss = ap_table.entries(SmartStarID);
 
+  // Step 1: Collect newborn SmartStars in deterministic class and PINT order, then sync.
   /* Identify rank-local newly formed SmartStars, ordered SMS -> POPIII -> POPII -> ascending PINT. */
   std::vector<ActiveParticleType_SmartStar *> local_new_stars;
   constexpr int kClassOrder[3] = {SMS, POPIII, POPII};
@@ -506,6 +565,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     local_new_stars.insert(local_new_stars.end(), class_bucket.begin(), class_bucket.end());
   }
 
+  // Global early exit when no rank owns newly formed SmartStar candidates.
   int loc_has_new = local_new_stars.empty() ? 0 : 1;
   int glb_has_new = loc_has_new;
 #ifdef USE_MPI
@@ -526,6 +586,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool use_dual = (DualEnergyFormalism != 0);
 
+  // Track per-candidate cumulative radial-shell integrals for unresolved formation spheres.
   struct LowResCandidate {
     ActiveParticleType_SmartStar *ss = nullptr;
     double imf_mass_msun = 0.0;
@@ -541,6 +602,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   std::vector<LowResCandidate> lowres_cands;
   std::vector<enzo::particles::ActiveParticleRemovalAction> removals;
 
+  // Step 2: Pull owning grid baryons to host and resolve field/species/colour indices.
   for (ActiveParticleType_SmartStar *SS : local_new_stars) {
     SmartStarGrid *APGrid = static_cast<SmartStarGrid *>(SS->ReturnCurrentGrid());
     if (APGrid == nullptr || APGrid->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -570,6 +632,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
         MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
+    // Map particle position to active host cell and compute optional Jeans density floor.
     Real *density = APGrid->BaryonField[DensNum];
     int cellindex_x =
         static_cast<int>((SS->pos[0] - APGrid->CellLeftEdge[0][0]) / APGrid->CellWidth[0][0]);
@@ -603,6 +666,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     }
 #endif
 
+    // Step 3: Compute local mass drain and define fixed-B species-scaling drain lambda.
     const Real old_cell_rho = density[cellindex];
     const Real ParticleDensity =
         enzo::max(Real(0.01) * old_cell_rho,
@@ -640,6 +704,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           APGrid->BaryonField[TENum][cellindex], ge_ptr, use_dual, is_mhd, is_zeus);
     };
 
+    // Queue invalid drains for removal; finalize well-resolved SMS, POPIII, and POPII.
     if (ParticleDensity <= Real(0.0) || newcelldensity <= Real(0.0)) {
       enzo::particles::ActiveParticleRemovalAction act{};
       act.id = SS->ReturnID();
@@ -662,6 +727,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       SS->InfluenceRadius = dx * ACCRETIONRADIUS;
       continue;
     }
+    // Finalize well-resolved Pop III and Pop II hosts directly from the host cell.
     if (POPIII == SS->ParticleClass && dx_pc <= POPIII_RESOLUTION) {
       update_cell_after_mass_drain(newcelldensity);
       SS->BirthTime = APGrid->ReturnTime();
@@ -685,6 +751,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       }
     }
 
+    // Queue unresolved candidates for distributed spheres; sample Pop III IMF mass/life.
     LowResCandidate cand{};
     cand.ss = SS;
     if (POPIII == SS->ParticleClass) {
@@ -695,6 +762,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     lowres_cands.push_back(cand);
   }
 
+  // Step 4: Build level AABB index and batch K-bin radial shell requests collectively.
   /* Distributed K-bin radial shell evaluation for low-resolution multi-grid formation spheres */
   int loc_has_lowres = lowres_cands.empty() ? 0 : 1;
   int glb_has_lowres = loc_has_lowres;
@@ -713,6 +781,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     while (true) {
       std::vector<enzo::particles::RadialShellRequest> shell_reqs;
       std::vector<std::size_t> req_cand_idx;
+      // Queue next K-bin radial slab for unresolved candidates; remove if past box width.
       for (std::size_t ci = 0; ci < lowres_cands.size(); ++ci) {
         auto &cand = lowres_cands[ci];
         if (cand.resolved) {
@@ -747,6 +816,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         req_cand_idx.push_back(ci);
       }
 
+      // Collective check stops iteration once all ranks resolve their formation spheres.
       int loc_pass_any = shell_reqs.empty() ? 0 : 1;
       int glb_pass_any = loc_pass_any;
 #ifdef USE_MPI
@@ -764,6 +834,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         return FAIL;
       }
 
+      // Step 5: Integrate returned shell bins until formation criterion or stop boundary.
       for (std::size_t ri = 0; ri < shell_hists.size(); ++ri) {
         auto &cand = lowres_cands[req_cand_idx[ri]];
         ActiveParticleType_SmartStar *SS = cand.ss;
@@ -791,6 +862,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
             break;
           }
 
+          // Test class criterion: 2*M_target mass (Pop III/SMS) or free-fall time (Pop II).
           double stellar_mass_remove = 0.0;
           if (POPIII == SS->ParticleClass) {
             const double target_msun = cand.imf_mass_msun;
@@ -823,6 +895,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
             SS->StellarAge = SS->RadiationLifetime;
           }
 
+          // Compute homogenized post-drain density and remaining fraction across shell vol.
           const double rem_mass_msun = std::max(cand.cum_mass_msun - stellar_mass_remove, 0.0);
           const double len_u = static_cast<double>(LengthUnits);
           const double vol_cgs =
@@ -838,6 +911,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           }
         }
 
+        // Step 6: Emit homogenized kFormation source proxy or queue unresolved removal.
         if (!sphere_too_small && cand.cum_mass_msun > 0.0 && chosen_rho_after > Real(0.0)) {
           SS->InfluenceRadius = chosen_radius;
           SS->BirthTime = Time;
@@ -870,6 +944,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           src.max_level = ThisLevel;
           formation_sources.push_back(src);
           cand.resolved = true;
+          // Advance to the next K-bin radial annulus or mark stopped candidate for deletion.
         } else if (hit_stop) {
           enzo::particles::ActiveParticleRemovalAction act{};
           act.id = SS->ReturnID();
@@ -887,6 +962,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       }
     }
 
+    // Remove any candidates still unresolved after exit and execute distributed sources.
     for (auto &cand : lowres_cands) {
       if (!cand.resolved) {
         enzo::particles::ActiveParticleRemovalAction act{};
@@ -910,6 +986,28 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   return ap_table.apply_removals_collective(removals, LevelArray, ThisLevel);
 }
 
+// Purpose: Computes accretion rates and performs distributed multi-grid Gaussian-kernel
+// mass and momentum accretion onto eligible SmartStar particles on MaximumRefinementLevel.
+//
+// Governing Physics & Modes:
+//   - Evaluates one of SmartStarAccretion: Bondi-Hoyle (optional vorticity blend with
+//     fw = 1 / (1 + vort_k^0.9)), viscous alpha disk, Cen (2012) disk, angular-momentum
+//     limited Bondi-Hoyle (c_visc = 2.1e6), or converging inflow (surface or Gauss).
+//   - BH accretion applies radiative loss (1 - eta_disk), optional Eddington cap, and
+//     super-Eddington jet budget partitioning (eta_jet = 1.3 * spin^2, beta_jet =
+//     2 * eta_jet / v_jet^2, drain_mult = (1 - eta_jet) + beta_jet).
+//
+// Algorithm Steps:
+//   Step 1: Guard MaximumRefinementLevel, compute code/CGS conversions, sync table.
+//   Step 2: Filter eligible stars, estimate Bondi-Hoyle radius, pack sphere queries.
+//   Step 3: Gather multi-grid accretion sphere stats and refine sound speed / r_bh.
+//   Step 4: Compute raw accretion rate mdot for the configured SmartStarAccretion mode.
+//   Step 5: Apply BH radiative efficiency, Eddington cap, and super-Eddington jet budget.
+//   Step 6: Execute distributed sinks, conserve momentum, and split BH growth vs jet mass.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   - Host read-only access for host-cell estimation; grid drains run collectively via
+//     ExecuteMultiGridSinks with max_cell_fraction = 0.5 and 1e-10 * DensityFloor.
 int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelArray[],
                                           int ThisLevel, int SmartStarID) {
   if (ThisLevel < MaximumRefinementLevel || LevelArray[ThisLevel] == NULL)
@@ -919,6 +1017,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
+  // Step 1: Compute code/CGS units, 100 kyr post-SN BH delay, and sync particle table.
   const double MassUnits =
       static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3);
   const double msun_to_code_mass = SolarMass / MassUnits;
@@ -950,6 +1049,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
   metas.reserve(local_ss.size());
   queries.reserve(local_ss.size());
 
+  // Step 2: Filter eligible stars (resolved Pop III/SMS, delayed BH; skip Pop II).
   for (ActiveParticleType *base_ap : local_ss) {
     if (base_ap == nullptr) {
       continue;
@@ -970,6 +1070,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
       continue;
     }
 
+    // Read host-cell gas state on CPU to estimate relative speed v_inf and temperature.
     auto *sg = static_cast<SmartStarGrid *>(SS->ReturnCurrentGrid());
     if (sg == nullptr || sg->ReturnProcessorNumber() != MyProcessorNumber) {
       continue;
@@ -995,6 +1096,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
       sg->ComputeTemperatureField(temp_f);
       host_temp = temp_f[host_cell];
     }
+    // Estimate Bondi-Hoyle and Gaussian kernel radii and enqueue distributed sphere query.
     const Real dv0 = v[0] - sg->BaryonField[Vel1Num][host_cell];
     const Real dv1 = v[1] - sg->BaryonField[Vel2Num][host_cell];
     const Real dv2 = v[2] - sg->BaryonField[Vel3Num][host_cell];
@@ -1026,6 +1128,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
                                        sg->dtFixed});
   }
 
+  // Step 3: Collectively gather multi-grid accretion-sphere density and thermal moments.
   std::vector<enzo::particles::AccretionSphereStats> sphere_stats;
   if (enzo::particles::GatherMultiGridAccretionSpheres(LevelArray, ThisLevel, queries,
                                                        sphere_stats) == FAIL) {
@@ -1050,6 +1153,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
     const auto &st = sphere_stats[idx];
     SS->mass_in_accretion_sphere = static_cast<Real>(st.total_gas_mass_code / CellVolume);
 
+    // Derive mean density/temperature, sound speed c_inf, and refined Bondi-Hoyle radius.
     const Real avg_rho = (st.weight_sum > 0.0)
                              ? static_cast<Real>(st.weighted_density_sum / st.weight_sum)
                              : m.host_rho;
@@ -1070,6 +1174,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
     const Real r_bh =
         static_cast<Real>(enzo::subgrid::ComputeBondiHoyleRadius(Gcode, mparticle, m.v_inf, c_inf));
 
+    // Step 4: Evaluate accretion rate mdot according to SmartStarAccretion mode.
     Real mdot = Real(0);
     if (SmartStarAccretion == SPHERICAL_BONDI_HOYLE_FORMALISM ||
         SmartStarAccretion == SPHERICAL_BONDI_HOYLE_FORMALISM_WITH_VORTICITY) {
@@ -1091,6 +1196,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
               enzo::pow(enzo::pow(mdot, Real(-2.0)) + enzo::pow(mdot_vort, Real(-2.0)), Real(-0.5));
         }
       }
+      // Viscous alpha-disk, Cen (2012) disk, or angular-momentum-limited Bondi-Hoyle modes.
     } else if (SmartStarAccretion == VISCOUS_ANGULAR_MOMENTUM_TRANSPORT) {
       const Real alpha = Real(0.1);
       const Real c_s = std::sqrt(Gamma * kboltz * avg_t / (Mu * mh)) / LengthUnits * TimeUnits;
@@ -1118,6 +1224,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
       if (enzo::pow(c_visc, Real(1.0 / 3.0)) * vphi_cgs > cs_cgs && vphi_cgs > tiny_number) {
         mdot *= enzo::pow(cs_cgs / vphi_cgs, Real(3.0)) / c_visc;
       }
+      // Converging-flow modes (spherical surface average or Gauss theorem), clamped to 0.5*M/dt.
     } else if (SmartStarAccretion == CONVERGING_MASS_FLOW ||
                SmartStarAccretion == CONVERGING_MASS_FLOW_GAUSS) {
       if (SmartStarAccretion == CONVERGING_MASS_FLOW) {
@@ -1136,6 +1243,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
       }
     }
 
+    // Step 5: Apply BH radiative efficiency, Eddington cap, and super-Eddington jet split.
     Real max_mdot = huge_number;
     bool jet_super_edd = false;
     Real eta_jet = Real(0);
@@ -1150,6 +1258,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
         max_mdot =
             (accrate_cgs > mdot_edd) ? static_cast<Real>(mdot_edd * TimeUnits / MassUnits) : mdot;
       }
+      // Partition super-Eddington disk inflow between BH growth and bipolar jet ejecta.
       if (SmartStarBHJetFeedback && mdot_disk > Real(0)) {
         const double bh_mass_msun = SS->ReturnMass() * MassConversion / SolarMass;
         const Real eddrate_msun_yr =
@@ -1180,6 +1289,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
       }
     }
 
+    // Step 6: Enqueue Gaussian-kernel sink drain with comoving momentum transfer.
     const Real eff_mdot = std::min(mdot, max_mdot);
     const double kernel_denom = st.weighted_density_sum * static_cast<double>(CellVolume);
     if (!(eff_mdot > Real(0)) || !(m.dt_fixed > Real(0)) || !(kernel_denom > 0.0)) {
@@ -1208,6 +1318,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
     plans.push_back(DrainPlan{idx, jet_super_edd, eta_jet, drain_mult, m.dt_fixed});
   }
 
+  // Execute distributed sinks collectively across all ranks overlapping accretion spheres.
   std::vector<enzo::particles::SphereSinkResult> sink_results;
   if (enzo::particles::ExecuteMultiGridSinks(LevelArray, ThisLevel, sink_reqs, sink_results) ==
       FAIL) {
@@ -1221,6 +1332,7 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
     }
     const auto &pl = plans[r];
     ActiveParticleType_SmartStar *SS = metas[pl.meta_idx].ss;
+    // Conserve linear momentum and partition drained mass into BH growth vs jet ejecta.
     const double dm_code = res.drained_mass_msun * msun_to_code_mass;
     const double old_m_code = SS->ReturnMass() * static_cast<double>(CellVolume);
     const double new_m_code = old_m_code + dm_code;
@@ -1248,6 +1360,9 @@ int ActiveParticleType_SmartStar::Accrete(FLOAT dx, LevelHierarchyEntry *LevelAr
   return SUCCESS;
 }
 
+// Collects AccretionRadius refinement zones for all rank-local SmartStar particles from
+// RankActiveParticleTable and deposits them onto level via deposit_refinement_zones.
+// Runs collectively across MPI ranks on host; returns SUCCESS or FAIL.
 int ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
                                                    int /*TopGridDims*/[], int SmartStarID) {
   auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
@@ -1271,6 +1386,11 @@ int ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelArr
   return ap_table.deposit_refinement_zones(LevelArray, level, local_zones);
 }
 
+// Computes the feedback sphere radius in code length units at simulation Time and finest
+// cell width dx (LengthUnits, TimeUnits convert CGS). Returns InfluenceRadius (falling
+// back to AccretionRadius) during the 10 kyr protostellar stage; expands post-lifetime
+// Pop III stars (> 1 kyr age) to max(PopIIISupernovaRadius, 3.5*dx), Pop II clusters to
+// max(InfluenceRadius, 2*dx), and BHs to max(InfluenceRadius, AccretionRadius).
 FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, Real LengthUnits,
                                                           Real TimeUnits) const {
   FLOAT radius =
@@ -1294,6 +1414,29 @@ FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, 
   return radius;
 }
 
+// Purpose: Executes distributed multi-grid mechanical and thermal SmartStar feedback on
+// MaximumRefinementLevel plus local BH bipolar supercell jets, followed by collective
+// particle deletion (including exact pre-explosion mass logging for Pop III PISNe).
+//
+// Governing Physics & Equations:
+//   - Protostellar accretion heating (Age < 1e4 yr): Hosokawa+ (2011) or Smith+ (2011) R_*.
+//   - SMS direct collapse to BH; Pop III PISN disruption, Nomoto+ (2006) Type II /
+//     hypernova interpolation (25% remnant, 75% ejecta), or non-RT 3e4 K HII floor.
+//   - Pop II clusters: continuous SNe from kStarClusterSNeStartMyr to kStarClusterSNeEndMyr.
+//   - BHs: thermal feedback (5% coupling, optional MadauFit super-Eddington scaling,
+//     100 kyr ramp) and bipolar jets along accreted spin (half-opening angle pi/360).
+//
+// Algorithm Steps:
+//   Step 1: Compute unit conversions, Nomoto+ (2006) lookup tables, and sync table.
+//   Step 2: Filter owning-rank particles and queue deletions (< 1e-10 mass / ShouldDelete).
+//   Step 3: Resolve feedback radius and define non-periodic boundary clamping helper.
+//   Step 4: Queue protostellar heating, SMS collapse, Pop III SNe/PISN, or Pop II SNe.
+//   Step 5: Queue BH thermal feedback and inject local supercell bipolar jets at fixed B.
+//   Step 6: Execute distributed sources and apply collective particle removals.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   - Volume-normalized modes (kSupernova, kMbhThermal) preserve unclamped radii so energy
+//     density matches normalization volume; local jet pass requires host read-write baryons.
 int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
                                                             LevelHierarchyEntry *LevelArray[],
                                                             int ThisLevel, int SmartStarID) {
@@ -1312,6 +1455,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3);
   const double MassConversion = static_cast<double>(dx * dx * dx) * MassUnits;
 
+  // Step 1: Resolve unit factors and select Nomoto+ (2006) hypernova vs Type II tables.
   static constexpr Real HypernovaMetals[5] = {3.36, 3.53, 5.48, 7.03, 8.59};      // Msun
   static constexpr Real HypernovaEnergy[5] = {10, 10, 20, 25, 30};                // 1e51 erg
   static constexpr Real CoreCollapseMetals[5] = {3.63, 4.41, 6.71, 8.95, 11.19};  // Msun
@@ -1330,6 +1474,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   std::vector<enzo::particles::ActiveParticleRemovalAction> removals;
   fb_sources.reserve(local_ss.size());
 
+  // Step 2: Clamp non-periodic feedback spheres and queue sub-threshold deletions.
   auto clamp_sphere_to_domain = [&](const FLOAT pos[3], FLOAT rad) -> FLOAT {
     FLOAT dist_to_boundary = huge_number;
     for (int dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -1348,6 +1493,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
     return rad;
   };
 
+  // Filter rank-local SmartStars owned by MyProcessorNumber; delete dead/tiny particles.
   for (ActiveParticleType *base_ap : local_ss) {
     if (base_ap == nullptr) {
       continue;
@@ -1370,6 +1516,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       continue;
     }
 
+    // Step 3: Build distributed proxy; keep radius unclamped for volume-normalized modes.
     const Real dt = static_cast<Real>(sg->ReturnTimeStep());
     const Real Age = static_cast<Real>(Time - SS->BirthTime);
     const FLOAT *pos = SS->ReturnPosition();
@@ -1405,6 +1552,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       fb_sources.push_back(src);
     };
 
+    // Step 4: Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr).
     /* 1. Protostellar accretion thermal feedback for Pop III and SMS (< 1e4 yr) */
     constexpr Real ProtostellarLifetime = 1e4;
     if ((SS->ParticleClass == SMS || SS->ParticleClass == POPIII) &&
@@ -1467,6 +1615,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           push_source(enzo::particles::DistributedSourceMode::kSupernova, Radius, ej_rho, ej_u,
                       ej_metal);
 
+          // Record PISN deletion preserving exact pre-explosion mass before source push.
           // True physical deletion preserving exact pre-explosion StellarMass (never * tiny_number).
           enzo::particles::ActiveParticleRemovalAction act{};
           act.id = SS->ReturnID();
@@ -1477,6 +1626,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           act.enabled_type_id = SmartStarID;
           act.reason = enzo::particles::ParticleDeletionReason::kPairInstabilitySN;
           removals.push_back(act);
+          // Interpolate Nomoto+ (2006) Type II/hypernova yields; leave 25% compact remnant.
         } else if (enzo::star::IsTypeIIMass(StellarMass)) {
           double SNEnergy = 1e51;
           double MetalMass = 0.0;
@@ -1497,6 +1647,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
             MetalMass = SNExplosionMetals[bin] +
                         frac * (SNExplosionMetals[bin + 1] - SNExplosionMetals[bin]);
           }
+          // Convert progenitor to BH and enqueue 75% ejecta mass, metals, and energy.
           const double RemnantMass = 0.25 * StellarMass;
           const double EjectaMass = StellarMass - RemnantMass;
           MetalMass = std::min(MetalMass, EjectaMass);
@@ -1515,6 +1666,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
           SS->StellarAge = SS->RadiationLifetime;
           SS->RadiationLifetime = 1e20;
         }
+        // Non-RT fallback: impose 3e4 K HII-region floor around massive (> 500 Msun) Pop III.
       } else if (StellarMass > 500.0 &&
                  (!RadiativeTransfer || SmartStarStellarRadiativeFeedback == FALSE)) {
         const Real hii_region_temp = Real(3e4);
@@ -1554,6 +1706,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       continue;
     }
 
+    // Step 5: Black hole thermal feedback and local supercell bipolar jet injection.
     /* 5. Black Hole thermal and bipolar jet feedback */
     if (SS->ParticleClass == BH && SmartStarBHFeedback == TRUE) {
       constexpr Real kRampTimeYr = Real(100000.0);
@@ -1572,6 +1725,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
               enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk) *
               yr_s / SolarMass;
 
+          // Apply MadauFit super-Eddington efficiency scaling and 100 kyr linear ramp.
           if (SmartStarSuperEddingtonAdjustment == TRUE && accrate > eddrate) {
             const Real mue = Real(1.22), a = Real(0.7);
             const double Ledd =
@@ -1597,6 +1751,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
         }
       }
 
+      // Local BH bipolar jets on MaximumRefinementLevel inside non-ghost supercell margin.
       if (SmartStarBHJetFeedback == TRUE && SS->level >= MaximumRefinementLevel) {
         if ((SS->NotEjectedMass + SS->MassToBeEjected) * MassUnits / SolarMass >= 1e-10) {
           sg->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -1620,6 +1775,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
 
             const double edd_ratio = (eddrate > 0.0) ? (AccretionRate * yr_s / eddrate) : 0.0;
             const Real BH_Age_yr = static_cast<Real>((Age - SS->StellarAge) * TimeUnits / yr_s);
+            // Hold 1 Msun reserve un-ejected and compute jet axis from accreted spin (+z).
             if (SS->NotEjectedMass * MassUnits / SolarMass > SS->EjectedMassThreshold &&
                 AccretionRate > 0.0 && edd_ratio > 1.0 && BH_Age_yr >= kRampTimeYr &&
                 ic >= ibuff + kSupercell && ic <= sg->GridDimension[0] - ibuff - kSupercell - 1 &&
@@ -1648,6 +1804,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
               const int n_cell_edge = enzo::subgrid::CollectSupercellJetEdges(
                   ic, jc, kc, sg->GetGridDimension(0), sg->GetGridDimension(1), kSupercell, nx_L,
                   ny_L, nz_L, costheta, kMaxSupercell, jet_edges, &n_cell_inside);
+              // Guard jet speed (< 0.99 c) and resolve EOS/species field indices on host.
               if (n_cell_edge > 0) {
                 const Real MBHJetsVelocity = clight * SmartStarJetVelocity / VelocityUnits;
                 if (MBHJetsVelocity * VelocityUnits > 0.99 * clight) {
@@ -1668,6 +1825,8 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
                 const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
                 const Real cell_vol = static_cast<Real>(dx * dx * dx);
                 const Real rho_jet = MassEjected / (static_cast<Real>(n_cell_edge) * cell_vol);
+                // Inject bipolar jet mass/momentum at fixed B and specific internal energy,
+                // then scale MultiSpecies proportionally and keep reserve mass un-ejected.
                 for (int je = 0; je < n_cell_edge; ++je) {
                   const int idx = jet_edges[je].index;
                   const int dir_sign = enzo::sign(
@@ -1690,6 +1849,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
                       (pre_rho * vy_o + rho_jet * dir_sign * ny_L * MBHJetsVelocity) / post_rho;
                   const Real vz_n =
                       (pre_rho * vz_o + rho_jet * dir_sign * nz_L * MBHJetsVelocity) / post_rho;
+                  // Update cell momentum and energy at fixed B, then scale species fractions.
                   sg->BaryonField[Vel1Num][idx] = vx_n;
                   sg->BaryonField[Vel2Num][idx] = vy_n;
                   sg->BaryonField[Vel3Num][idx] = vz_n;
@@ -1713,6 +1873,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
     }
   }
 
+  // Step 6: Execute distributed sources and collectively delete expired/PISN particles.
   if (enzo::particles::ExecuteMultiGridSources(LevelArray, ThisLevel, fb_sources) == FAIL) {
     return FAIL;
   }
@@ -1727,6 +1888,11 @@ bool ActiveParticleType_SmartStar::IsARadiationSource(FLOAT Time) {
   return false;
 }
 
+// Updates accretion-rate history vectors (AccretionRate, AccretionRateTime, oldmass) for
+// rank-local SmartStars when elapsed time exceeds TIMEGAP * dt or TimeIndex <= 0. Stores
+// (dm / dt) * dx^3 in code accretion units; converts via MassUnits / TimeUnits to Msun/yr
+// to switch POPIII <-> SMS across CRITICAL_ACCRETION_RATE when dx_pc < SMS_RESOLUTION.
+// Runs on host using RankActiveParticleTable; returns SUCCESS.
 int ActiveParticleType_SmartStar::UpdateAccretionRateStats(FLOAT dx,
                                                            LevelHierarchyEntry *LevelArray[],
                                                            int ThisLevel, int SmartStarID) {
@@ -1767,6 +1933,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(FLOAT dx,
           cmass = omass;
         }
 
+        // Compute average accretion rate over [otime, ctime] and append sample to history.
         Real otime = prev_time;
         if (otime < Real(0.0) && !SS->AccretionRateTime.empty()) {
           otime = SS->AccretionRateTime[0];
@@ -1788,6 +1955,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(FLOAT dx,
                       deltatime * TimeUnits / yr_s, SS->TimeIndex,
                       SS->ReturnMass() * MassConversion, SS->ParticleClass);
         }
+        // Hysteretic POPIII <-> SMS transition at CRITICAL_ACCRETION_RATE when resolved.
         if (SS->ParticleClass <= SMS && dx_pc < SMS_RESOLUTION) {
           if (latest_rate_msun_yr > CRITICAL_ACCRETION_RATE) {
             if (SS->ParticleClass == POPIII && debug) {

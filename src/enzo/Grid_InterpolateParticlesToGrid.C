@@ -41,6 +41,33 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
+/*
+ * Interpolate SPH-smoothed dark matter density (and optionally velocity dispersion and
+ * 3D bulk velocity when OutputSmoothedDarkMatter == 2) from the FOF/Subfind neighbor tree
+ * onto this grid's active cells in InterpolatedField[0..NumberOfFields-1].
+ *
+ * Governing equations and unit conversions:
+ * - Tree coordinates in D->P are in comoving kpc (LengthConversion = (LengthUnits / kpc_cm)
+ *   * (1 + z)), particle masses in 1e10 Msun, and velocities in proper km/s.
+ * - For each active cell inside the local rank's x-slab, ngb_treefind locates the
+ *   D->DesDensityNgb nearest neighbors and smoothing length h = sqrt(h2).
+ * - Tabulated cubic-spline kernel weights wk[n] = m_n * W(r_n/h) accumulate density
+ *   (scaled by h^-3 * 6.76779e-22 * (1+z)^3 / DensityUnits to code density units) and
+ *   velocity moments (scaled by 1e5 / VelocityUnits to code velocity units).
+ *
+ * Algorithm steps:
+ *   Step 1: Determine overlapping x-slabs [min_slab, max_slab] and output field count.
+ *   Step 2: In COMMUNICATION_POST_RECEIVE, post MPI_Irecv buffers on ProcessorNumber.
+ *   Step 3: In COMMUNICATION_SEND, slice the grid to the local x-slab and evaluate SPH
+ *           kernel sums over D->DesDensityNgb neighbors per cell.
+ *   Step 4: Normalize, convert to code units, and send non-local slab buffers to
+ *           ProcessorNumber (or accumulate incoming slabs in COMMUNICATION_RECEIVE).
+ *
+ * MPI/residency invariants:
+ * - Executes on host CPU only; D must be non-null in COMMUNICATION_SEND.
+ * - Overlapping x-slabs from ranks [min_slab, max_slab] are summed onto ProcessorNumber's
+ *   InterpolatedField; non-overlapping owning ranks still zero-allocate InterpolatedField.
+ */
 int grid::InterpolateParticlesToGrid(FOFData *D) {
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
       CommunicationDirection == COMMUNICATION_RECEIVE)
@@ -66,6 +93,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
 
   /* Calculate the overlapping slabs */
 
+  // Step 1: Bound MPI x-slabs overlapping [GridLeftEdge[0], GridRightEdge[0]].
   if (NumberOfProcessors == 1) {
     min_slab = 0;
     max_slab = 0;
@@ -112,6 +140,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
   /************************* POST-RECEIVE MODE *************************/
 
 #ifdef USE_MPI
+  // Step 2: Post asynchronous receives from all overlapping remote x-slabs.
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
     Count = size;
     for (proc = min_slab; proc <= max_slab; proc++)
@@ -140,6 +169,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
   /************************* SEND MODE *************************/
   // Interpolate from particles to grid here.  Then send if needed.
 
+  // Step 3: Evaluate SPH-smoothed fields on the local x-slab and convert units.
   if (CommunicationDirection == COMMUNICATION_SEND) {
     Real *r2list = NULL;
     int *ngblist = NULL;
@@ -252,6 +282,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
               }  // ENDFOR dim
             }  // ENDFOR n
 
+          // Step 4: Normalize smoothed density/velocities and convert to code units.
           // Normalize and convert to enzo units
           InterpolatedField[DensNum][index] *= hinv3;
 

@@ -27,6 +27,29 @@
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
+// Computes instantaneous accretion rate (`mdot` [Msun/s]) and Bondi radius (`BondiRadius` [code
+// length]) for `BlackHole` and `MBH` star particles, returning the host cell code density in
+// `density` and storing one accretion sample at `OldTime` (or `Time - dtFixed` if non-positive).
+//
+// Governing Physics & Modes:
+// - Bondi-Hoyle-Lyttleton baseline: `mdot = 4 pi G^2 M^2 rho / (c_s^2 + v_rel^2)^(3/2)` and
+//   `R_B = 2 G M / (c_s^2 + v_rel^2)` with optional `MBHAccretingMassRatio` or analytic
+//   `min((dx / R_B)^1.5, 1)` resolution correction (Wang et al. 2009).
+// - `MBHAccretion` selects: 2/12 fixed T & `v_rel=0`; 3/13 fixed rate; 4/14 `v_rel=0`;
+//   5/15 Krumholz et al. (2006) Eq. (3) vorticity suppression; 6/16 DeBuhr et al. (2010) Eq. (6)
+//   alpha-disk; 7/17 Cen (2011) 27-cell angular-momentum alpha-disk; 8/18 `-rho A div(v)`.
+// - Caps `mdot` at the Eddington rate using `max(MBHFeedbackRadiativeEfficiency, 0.1)` unless
+//   `MBHAccretion >= 10` or `BONDI_ACCRETION_CORRECT_NUMERICAL` is selected.
+//
+// Algorithm Steps:
+//   Step 1: Check ownership, fetch host baryons/units/species, and compute cell temperature.
+//   Step 2: Evaluate `BlackHole` Bondi-Hoyle accretion rate and store sample.
+//   Step 3: Evaluate `MBH` accretion rate with mode-specific corrections/alternatives.
+//   Step 4: Apply Eddington cap, floor/NaN guards, and commit accretion sample.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+// - Host-only read (`RequireOnHost` on `kBaryons`); no MPI collectives (skips remote ranks).
+// - Temporary temperature array is allocated from thread-local `enzo::ScratchScope`.
 int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
   if ((this->type != BlackHole && this->type != MBH) || (this->CurrentGrid == NULL))
     return SUCCESS;
@@ -37,6 +60,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
   if (CurrentGrid->ReturnProcessorNumber() != MyProcessorNumber)
     return SUCCESS;
 
+  // Step 1: Ensure host baryon residency, evaluate units at step start, and locate host cell.
   CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   const int AccretionType = LOCAL_ACCRETION;
@@ -94,6 +118,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
 
   this->ResetAccretion();
 
+  // Step 2: Evaluate Bondi-Hoyle-Lyttleton accretion for non-MBH BlackHole particles.
   if (AccretionType == LOCAL_ACCRETION && this->type != MBH) {
     // Calculate gas density inside cell
     index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
@@ -158,6 +183,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
   /* Let us just make a separate routine for MBH Accretion;
      It became too comlicated...  By Ji-hoon Kim in Dec.2010 */
 
+  // Step 3: Evaluate MBH accretion with configured Bondi, vorticity, disk, or flux-inflow model.
   if (AccretionType == LOCAL_ACCRETION && this->type == MBH) {
     // Calculate gas density inside cell
     index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
@@ -287,6 +313,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
                    igrid[1] + CurrentGrid->GridStartIndex[1]) *
                       CurrentGrid->GridDimension[0] +
                   igrid[0] + CurrentGrid->GridStartIndex[0];
+      // Compute centered finite-difference velocity curl on the 6-neighbor stencil [1/time].
       curl_x = Real((0.5 *
                          (CurrentGrid->BaryonField[Vel3Num][index_yp1] -
                           CurrentGrid->BaryonField[Vel3Num][index_ym1]) /
@@ -502,6 +529,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
                      CurrentGrid->GridDimension[0] +
                  igrid[0] + CurrentGrid->GridStartIndex[0];
 
+      // Zeus (HydroMethod == 2) uses face-staggered one-sided differences; others use centered.
       if (HydroMethod == 2) {
         divergence =
             CurrentGrid->BaryonField[Vel1Num][index_i1] - CurrentGrid->BaryonField[Vel1Num][index] +
@@ -523,10 +551,8 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
                                 divergence * VelocityUnits / SolarMass);
     }
 
-    /* Calculate Eddington accretion rate in SolarMass/s; In general, when calculating 
-       the Eddington limit the radiative efficiency shouldn't be smaller than 
-       0.1 even when MBHFeedbackRadiativeEfficiency is set to be lower than 0.1 for 
-       a logistical purpose (to combine radiative+mechanical feedbacks for example) */
+    // Step 4: Calculate Eddington accretion rate in SolarMass/s; cap radiative efficiency
+    // floor at 0.1 even if MBHFeedbackRadiativeEfficiency is lowered for multi-mode feedback.
 
     mdot_Edd = 4.0 * PI * GravConst * old_mass * mh /
                enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;

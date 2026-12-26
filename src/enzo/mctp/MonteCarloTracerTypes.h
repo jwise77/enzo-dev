@@ -122,6 +122,8 @@ inline std::uint64_t mctp_mix64(std::uint64_t z) noexcept {
   return z ^ (z >> 31);
 }
 
+// Stateless 64-bit SplitMix-style counter hash mixing `seed`, tracer `uid`, packed
+// `(cycle, level, stream)` step key, and optional `draw` index. Host/device pure helper.
 inline std::uint64_t mctp_hash_counter(std::uint64_t seed, PINT uid, int cycle, int level,
                                        std::uint32_t stream, std::uint32_t draw = 0u) noexcept {
   std::uint64_t h = seed ^ 0x9e3779b97f4a7c15ULL;
@@ -137,6 +139,8 @@ inline std::uint64_t mctp_hash_counter(std::uint64_t seed, PINT uid, int cycle, 
   return h;
 }
 
+// Maps `mctp_hash_counter` bits to a uniform variate in `[0, 1)` using full 53-bit FP64 or
+// 24-bit FP32 mantissa precision. Host/device pure helper inside target declare region.
 inline Real mctp_uniform01(std::uint64_t seed, PINT uid, int cycle, int level, std::uint32_t stream,
                            std::uint32_t draw = 0u) noexcept {
   const std::uint64_t bits = mctp_hash_counter(seed, uid, cycle, level, stream, draw);
@@ -149,8 +153,12 @@ inline Real mctp_uniform01(std::uint64_t seed, PINT uid, int cycle, int level, s
   }
 }
 
+// End OpenMP target device-resident declaration region for MC tracer types and PRNG.
 ENZO_END_DECLARE_TARGET
 
+// Maps zero-based tracer attribute slot `attr_idx` to its canonical HDF5 dataset name
+// (`MonteCarloTracer*`), falling back to `MonteCarloTracerAttributeExtra` outside `0..7`.
+// Host-only helper returning a static string literal pointer.
 inline const char *attribute_dataset_name(int attr_idx) noexcept {
   switch (attr_idx) {
     case kMCAttrMaxTemperature:

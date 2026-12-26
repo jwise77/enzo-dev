@@ -24,6 +24,8 @@ struct GalaxyCandidateRow {
 int g_galaxy_cached_cycle = -1;
 std::vector<GalaxyCandidateRow> g_galaxy_candidates;
 
+// Parses whitespace-delimited (x, y, z, vx, vy, vz, dens, radius) rows (code units) from
+// in-memory `text` into `out`, clearing `out` first.
 void ParseGalaxyCandidates(std::string_view text, std::vector<GalaxyCandidateRow> &out) {
   out.clear();
   enzo::MemoryLineReader reader(text);
@@ -64,6 +66,8 @@ int ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
   return SUCCESS;
 }
 
+// Collectively checks and reads `gp{:04d}.txt` on rank 0 once per root-grid cycle via
+// MPI_Bcast helpers, caching parsed rows in g_galaxy_candidates for EvaluateFormation.
 int ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(int cycle) {
   if (g_galaxy_cached_cycle == cycle) {
     return SUCCESS;
@@ -83,6 +87,10 @@ int ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(int cycle) {
   return SUCCESS;
 }
 
+// Inserts zero-mass galaxy active particles from the cached per-cycle `gp{:04d}.txt` table
+// (using a local file fallback when invoked standalone outside BeforeEvolveLevel) for each
+// candidate inside [GridLeftEdge, GridRightEdge). Mass is populated later in EvaluateFeedback.
+// Host-only.
 int ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
                                                          ActiveParticleFormationData &data) {
   // We actually allow insertion where there isn't maximum refinement,
@@ -166,6 +174,9 @@ void ActiveParticleType_GalaxyParticle::DescribeSupplementalData(
   flags.MetalField = true;
 }
 
+// Syncs RankActiveParticleTable and deposits spherical refinement zones using each rank-local
+// galaxy particle's Radius (code units) onto `level` via deposit_refinement_zones. Host-only;
+// MPI-collective.
 int ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
                                                         int level, int /*TopGridDims*/[],
                                                         int GalaxyParticleID) {
@@ -189,9 +200,14 @@ int ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *Lev
   return ap_table.deposit_refinement_zones(LevelArray, level, local_zones);
 }
 
+// Collectively gathers all GalaxyParticle instances across MPI ranks into OutList in
+// deterministic ascending rank then ascending Identifier order, and rebinds CurrentGrid on
+// each entry against LevelArray (GridID match, falling back to PointInGrid). Under serial or
+// non-MPI builds, unpacks directly from the local serialized buffer. Host-only.
 void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
     LevelHierarchyEntry *LevelArray[], int GalaxyParticleID,
     ActiveParticleList<ActiveParticleType> &OutList) {
+  // Step 1: Sync local table, clone rank-local galaxy particles, and pack into loc_buf.
   OutList.clear();
   if (GalaxyParticleID < 0 || GalaxyParticleID >= EnabledActiveParticlesCount ||
       EnabledActiveParticles[GalaxyParticleID] == nullptr) {
@@ -216,6 +232,7 @@ void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
     info->FillBuffer(local_list, loc_cnt, loc_buf.data());
   }
 
+  // Step 2: Gather serialized payloads across ranks in ascending rank order for determinism.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     std::vector<int> rcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
@@ -252,6 +269,7 @@ void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
     }
   }
 
+  // Step 3: Rebind CurrentGrid pointers on LevelArray (GridID match, PointInGrid fallback).
   for (int i = 0; i < OutList.size(); ++i) {
     auto *gp = static_cast<ActiveParticleType_GalaxyParticle *>(OutList[i]);
     if (gp == nullptr) {
@@ -285,6 +303,7 @@ void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
       }
     }
   }
+  // Step 4: Sort gathered particles by ascending Identifier for rank-independent order.
   if (OutList.size() > 1) {
     OutList.sort_number(0, OutList.size());
   }
@@ -364,6 +383,10 @@ int ActiveParticleType_GalaxyParticle::SubtractMassFromGrid(
   //   return SUCCESS;
 }
 
+// Applies galaxy-particle feedback over ALL_FIELDS on MaximumRefinementLevel. For each
+// particle, builds a temporary FeedbackZone of integer radius nint(Radius / dx), runs
+// ApplyGalaxyParticleFeedback on its owning rank, and distributes updated fields back to
+// overlapping grids. Host-only; MPI-collective via Construct/DistributeFeedbackZone.
 int ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
     int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
     LevelHierarchyEntry *LevelArray[], int ThisLevel, FLOAT period[MAX_DIMENSION]) {
@@ -411,6 +434,10 @@ int ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
   return SUCCESS;
 }
 
+// Applies galaxy-particle gravitational mass deposition over GRAVITATING_MASS_FIELD on
+// MaximumRefinementLevel using temporary FeedbackZones of integer radius nint(Radius / dx),
+// executing ApplyGalaxyParticleGravity on the owning rank and distributing results back to
+// overlapping grids. Host-only; MPI-collective via Construct/DistributeFeedbackZone.
 int ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
     int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
     LevelHierarchyEntry *LevelArray[], int ThisLevel, FLOAT period[MAX_DIMENSION]) {

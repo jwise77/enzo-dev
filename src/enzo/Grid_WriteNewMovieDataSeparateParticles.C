@@ -29,6 +29,10 @@
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/* Gather all non-dark-matter particles on this grid when overlapping the movie
+   region [RegionLeftEdge, RegionRightEdge] (code units) and write them via
+   AmiraGrid.writeSeparateParticles, tagged with WriteTime and CurrentRedshift
+   (-1.0 if non-comoving). Runs on the owning rank with host particle residency. */
 int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
                                              FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
                                              int lastMovieStep, int WriteMe, FLOAT WriteTime,

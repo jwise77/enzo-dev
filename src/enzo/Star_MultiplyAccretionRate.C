@@ -34,6 +34,9 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
+/* Rescale the primary accretion rate (Msun / s) in place by RecalibrateAccretingMassRatio and
+   clamp to the Eddington limit (Msun / s, radiative efficiency floored at 0.1). Assumes
+   naccretions == 1 and host-resident Star state (Mass in Msun). */
 void Star::MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio) {
   Real mdot, mdot_Edd;
 

@@ -28,12 +28,21 @@
 #include "LevelHierarchy.h"
 #include "particles/RankParticleStore.h"
 
+/*
+ * Removes or disables the particle matching ID on the owning MPI rank.
+ * When disable is true, demotes the particle to PARTICLE_TYPE_DARK_MATTER
+ * with tiny_number code mass and unregisters any special ID; otherwise marks
+ * the slot deleted in RankParticleStore or sets ParticleMass to
+ * FLOAT_UNDEFINED. Stages kParticles read-write on host; returns TRUE if
+ * found, FALSE otherwise.
+ */
 int grid::RemoveParticle(PINT ID, bool disable) {
   int i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
     return found;
 
+  // O(1) special-ID slot lookup in RankParticleStore for store-backed slices.
   if (this->IsStoreBackedParticleSlice()) {
     auto &store = enzo::particles::RankParticleStore::instance();
     const int slice_begin = this->GetParticleSliceBegin();
@@ -56,6 +65,7 @@ int grid::RemoveParticle(PINT ID, bool disable) {
   if (NumberOfParticles > 0)
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
+  // Linear fallback scan for standalone slabs or non-special store particles.
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleNumber[i] == ID) {
       if (disable) {
@@ -77,11 +87,19 @@ int grid::RemoveParticle(PINT ID, bool disable) {
   return found;
 }
 
+/*
+ * Compacts particles marked deleted (kDeletedParticleType, FLOAT_UNDEFINED,
+ * or negative ParticleMass) on the owning rank. Store-backed slices forward
+ * tombstones to RankParticleStore and flush outside OpenMP regions; standalone
+ * slabs compact in-place and release empty arrays. Stages kParticles on host
+ * (kReadOnly for store checks, kReadWrite for standalone compaction).
+ */
 int grid::CompactMarkedParticles() {
   if (NumberOfParticles <= 0 || MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
   }
 
+  // Forward marked slots to RankParticleStore and flush if outside OpenMP.
   if (this->IsStoreBackedParticleSlice()) {
     auto &store = enzo::particles::RankParticleStore::instance();
     const int lvl = this->GetStoreGridLevel();
@@ -101,6 +119,7 @@ int grid::CompactMarkedParticles() {
     return SUCCESS;
   }
 
+  // Standalone slab: compact surviving particles in-place across SoA arrays.
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   int out = 0;
   for (int i = 0; i < NumberOfParticles; ++i) {
@@ -131,6 +150,13 @@ int grid::CompactMarkedParticles() {
   return SUCCESS;
 }
 
+/*
+ * Transfers newly created standard and active particles from TempGrid into
+ * this grid, scaling TempGrid code mass density by the inverse cell-volume
+ * refinement ratio and adjusting active-particle refinement levels. Appends
+ * standard particles to RankParticleStore (flushed outside OpenMP) or to the
+ * standalone host slab. Requires both grids local to MyProcessorNumber.
+ */
 int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
   if (TempGrid == NULL || MyProcessorNumber != ProcessorNumber ||
       MyProcessorNumber != TempGrid->ProcessorNumber) {
@@ -142,6 +168,7 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
     return SUCCESS;
   }
 
+  // Convert TempGrid code mass density (per TempGrid cell) to this grid's cell volume.
   Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
   if (TempGrid->CellWidth[0] != NULL && CellWidth[0] != NULL) {
     this->ComputeRefinementFactorsFloat(TempGrid, ref_factors);
@@ -152,6 +179,7 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
   }
   mass_scale = (mass_scale > Real(0)) ? (Real(1.0) / mass_scale) : Real(1.0);
 
+  // Transfer active particles, updating mass, AMR level, and owning grid ID.
   if (n_ap > 0) {
     ActiveParticleList<ActiveParticleType> move_ap(n_ap);
     const int dlevel = (ref_factors[0] > Real(0) && RefineBy > 1)
@@ -170,6 +198,7 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
 
   if (n_new > 0) {
     TempGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    // Append into RankParticleStore and flush immediately when outside OpenMP.
     if (this->IsStoreBackedParticleSlice()) {
       auto &store = enzo::particles::RankParticleStore::instance();
       const int store_lvl = this->GetStoreGridLevel();

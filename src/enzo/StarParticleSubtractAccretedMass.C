@@ -33,6 +33,37 @@ int CalculateSubtractionParametersBatch(
     const std::vector<int> &star_levels, std::vector<Real> &radii_out,
     std::vector<double> &subtractions_out, std::vector<double> &accreted_masses_out);
 
+/*
+ * StarParticleSubtractAccretedMass
+ *
+ * Purpose & pipeline role:
+ *   Stage 3 of StarParticleFinalize, draining gas mass accreted during
+ *   StarParticleAccretion from local host cells (BlackHole) and multi-grid
+ *   spherical kernels (MBH).
+ *
+ * Governing physics & conservation invariants:
+ *   Updates LastSupernovaTime = Time (code time). Drains BlackHole accretion
+ *   from the containing cell via Star::SubtractAccretedMassFromCell, and
+ *   executes distributed fractional cell drains (kFractionalOfCellMass,
+ *   capped at 10% per cell with kLegacyMbhZeroMomentumBoost kinematics) for
+ *   MBH spheres contained within level..MaximumRefinementLevel and smaller than
+ *   RootCellWidth / 2. Under StarOverlapMode == 0, any clamped mesh shortfall
+ *   (req_dm - drained_mass_msun) is deducted from the MBH mass (Msun) with
+ *   velocity rescaled by prev_mass / new_mass to conserve linear momentum.
+ *
+ * Algorithm steps:
+ *   Step 1: Drain single-cell BlackHole accretion locally and collect local
+ *     MBH spherical-subtraction candidates.
+ *   Step 2: Compute MBH subtraction radii (code length) and fractional drain
+ *     targets via CalculateSubtractionParametersBatch, filtering by AABB.
+ *   Step 3: Execute multi-grid spherical drains (ExecuteMultiGridSinks) and
+ *     reconcile clamped mass shortfalls under conserved StarOverlapMode == 0.
+ *
+ * MPI / residency invariants:
+ *   Collective across all MPI ranks whenever MBHAccretion > 0 and
+ *   MBHAccretionRadius != 0 (CalculateSubtractionParametersBatch and
+ *   ExecuteMultiGridSinks); requires globally consistent MBH parameters.
+ */
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                                      int level) {
   if (G_TotalNumberOfStars <= 0) {
@@ -55,7 +86,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
   std::vector<Real> mbh_rates;
   std::vector<int> mbh_levels;
 
-  // 1. Local single-cell BlackHole drain (0 MPI) + collect local MBH multi-grid sink candidates.
+  // Step 1: Local single-cell BlackHole drain (0 MPI) and collect local MBH candidates.
   for (int i = 0; i < nloc; ++i) {
     const auto &rec = table.records()[static_cast<std::size_t>(i)];
     if (rec.type == BlackHole) {
@@ -77,7 +108,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
     }
   }
 
-  // 2. Distributed multi-grid MBH spherical mass subtraction (gated on globally identical params).
+  // Step 2: Compute MBH subtraction parameters and build AABB-validated SphereSinkRequests.
   if (MBHAccretion > 0 && MBHAccretionRadius != static_cast<Real>(0)) {
     std::vector<Real> radii;
     std::vector<double> subtractions;
@@ -125,6 +156,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
       sink_owner.push_back(k);
     }
 
+    // Step 3: Execute multi-grid sinks and reconcile any clamped shortfall under StarOverlapMode.
     std::vector<enzo::particles::SphereSinkResult> sink_results;
     if (enzo::particles::ExecuteMultiGridSinks(LevelArray, level, sink_reqs, sink_results) ==
         FAIL) {

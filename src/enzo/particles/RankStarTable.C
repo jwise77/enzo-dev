@@ -46,6 +46,8 @@ namespace enzo::particles {
 
 namespace {
 
+// Returns solar masses per code mass unit for grid g at g->ReturnTime() via
+// (dx_phys)^3 * DensityUnits / SolarMass. Falls back to 1.0 when g is null or non-positive.
 double compute_grid_mass_conversion_msun(grid *g) {
   if (g == nullptr) {
     return 1.0;
@@ -61,6 +63,9 @@ double compute_grid_mass_conversion_msun(grid *g) {
   return (conv > 0.0) ? conv : 1.0;
 }
 
+// Copies individual-star and Pop III binary sidecar state from a Star wrapper into a POD
+// tagged with 64-bit particle ID id. Masses are in M_sun, Teff in K, radius in cm, surface
+// gravity in cm s^-2, luminosity in L_sun, and agb_start_s in seconds; host-only.
 IndividualStarSidecarPOD BuildSidecarFromStar(const Star &s, PINT id) noexcept {
   IndividualStarSidecarPOD sc{};
   sc.star_id = id;
@@ -92,6 +97,8 @@ RankStarTable &RankStarTable::instance() noexcept {
   return table;
 }
 
+// Resets all rank-local star records, overflow/sidecar pools, CSR offsets, epoch watermarks,
+// and per-grid NumberOfStars counts. Does not touch RankParticleStore or invoke MPI; host-only.
 void RankStarTable::clear() noexcept {
   for (grid *g : local_grids_) {
     if (g != nullptr) {
@@ -119,6 +126,8 @@ int RankStarTable::find_index_by_id(PINT id) const noexcept {
   return (it != id_to_idx_.end()) ? it->second : -1;
 }
 
+// Resolves g to its index in local_grids_ in O(1) via grid::GetParticleStoreLocalGridIdx()
+// when aligned with RankParticleStore, or via grid_to_local_idx_. Returns -1 if absent.
 int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
   if (g == nullptr) {
     return -1;
@@ -132,6 +141,9 @@ int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
   return (it != grid_to_local_idx_.end()) ? it->second : -1;
 }
 
+// Populates local_grids_ with grids owned by MyProcessorNumber. Mirrors RankParticleStore's
+// local grid order when initialized (skipped when grid_layout_epoch is unchanged), otherwise
+// scans LevelArray across all hierarchy levels and populates grid_to_local_idx_; host-only.
 void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
   auto &store = RankParticleStore::instance();
   if (store.is_initialized()) {
@@ -168,6 +180,9 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
   num_local_grids_ = static_cast<int>(local_grids_.size());
 }
 
+// Stores a star's future accretion schedule (code-time times, accretion rates) in rec. Keeps
+// up to 2 samples inline; larger schedules also append the full sequence to overflow_samples_
+// and record the starting offset in rec.accr_overflow_offset. Host-only.
 void RankStarTable::set_record_accretion_schedule(StarRecordPOD &rec, int count, const Coord *times,
                                                   const Real *rates) {
   const int n = (count > 0 && times != nullptr && rates != nullptr) ? count : 0;
@@ -194,6 +209,9 @@ void RankStarTable::set_record_accretion_schedule(StarRecordPOD &rec, int count,
   }
 }
 
+// Reclaims dead entries from overflow_samples_ by retaining only slices referenced by active
+// records with naccretions > 2 and valid bounds, remapping accr_overflow_offset in place.
+// Out-of-range overflow references are reset to -1 and truncated to 2 inline slots; host-only.
 void RankStarTable::compact_overflow_pool() {
   bool any_overflow = false;
   for (const StarRecordPOD &r : records_) {
@@ -230,6 +248,9 @@ void RankStarTable::compact_overflow_pool() {
   overflow_samples_.swap(compacted);
 }
 
+// Reclaims unused entries from indiv_sidecars_ by copying only slots still referenced by
+// records_ and rewriting indiv_sidecar_idx contiguously, resetting invalid indices to -1.
+// Host-only, rank-local.
 void RankStarTable::compact_indiv_sidecars() {
   bool any_indiv = false;
   for (const StarRecordPOD &r : records_) {
@@ -261,6 +282,10 @@ void RankStarTable::compact_indiv_sidecars() {
   indiv_sidecars_.swap(compacted);
 }
 
+// Serializes a Star wrapper into a StarRecordPOD bound to local_grid_idx (positions/times in
+// code units, masses in M_sun). When non-null, appends an IndividualStarSidecarPOD to indiv_out
+// for stars requiring sidecar state and full accretion schedules (>2 samples) to overflow_out.
+// Clears dirty_to_particle on the returned record; host-only.
 StarRecordPOD RankStarTable::make_record_from_star(
     const Star &in_star, int local_grid_idx, std::vector<StarAccretionSamplePOD> *overflow_out,
     std::vector<IndividualStarSidecarPOD> *indiv_out) const {
@@ -294,11 +319,13 @@ StarRecordPOD RankStarTable::make_record_from_star(
   rec.dirty_to_particle = 0U;
   rec.indiv_sidecar_idx = -1;
 
+  // Attach sidecar payload only for star types carrying individual/binary evolution state.
   if (indiv_out != nullptr && in_star.NeedsStarSidecar()) {
     rec.indiv_sidecar_idx = static_cast<int>(indiv_out->size());
     indiv_out->push_back(BuildSidecarFromStar(in_star, rec.id));
   }
 
+  // Always mirror the first 2 accretion samples inline; append >2 schedules to overflow_out.
   const int nacc = in_star.GetNumAccretions();
   const Coord *at = in_star.GetAccretionTimePtr();
   const Real *ar = in_star.GetAccretionRatePtr();
@@ -317,6 +344,10 @@ StarRecordPOD RankStarTable::make_record_from_star(
   return rec;
 }
 
+// Hydrates out_star from rec, cur_grid, optional overflow_base samples, and optional
+// indiv_base sidecar fields. Uses the 2 inline accretion slots when naccretions <= 2 or no
+// overflow buffer is provided, and restores full sidecar state when indiv_sidecar_idx >= 0.
+// Host-only; does not copy data from RankParticleStore.
 void RankStarTable::populate_star_from_record_pod(
     const StarRecordPOD &rec, const StarAccretionSamplePOD *overflow_base, grid *cur_grid,
     Star &out_star, const IndividualStarSidecarPOD *indiv_base) const {
@@ -354,6 +385,8 @@ void RankStarTable::populate_star_from_record_pod(
   }
 }
 
+// Materializes out_star from records_[record_idx] using the table's current overflow/sidecar
+// pools and local grid pointer. No-op when record_idx is out of bounds; host-only.
 void RankStarTable::record_to_star(int record_idx, Star &out_star) const {
   if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
     return;
@@ -365,6 +398,10 @@ void RankStarTable::record_to_star(int record_idx, Star &out_star) const {
                                 indiv_sidecars_.empty() ? nullptr : indiv_sidecars_.data());
 }
 
+// Writes in_star back into records_[record_idx], preserving local_grid_idx and reusing the
+// existing indiv_sidecar_idx slot when present. Also updates RankStarChemicalTable lifecycle
+// and binary state for sidecar-backed stars. Sets dirty_to_particle if mark_dirty is true,
+// otherwise preserves the previous dirty flag; host-only.
 void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mark_dirty) {
   if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
     return;
@@ -397,6 +434,10 @@ void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mar
   dst = updated;
 }
 
+// Inserts a new StarRecordPOD for in_star or updates the existing record matching its 64-bit
+// PINT id (marking it dirty to particle store). Resolves local_grid_idx from in_star's grid
+// when negative, increments the grid's NumberOfStars on insert, and returns the record index.
+// Callers must run rebuild_csr_partition() before relying on level/grid CSR ranges.
 int RankStarTable::upsert_from_star(const Star &in_star, int local_grid_idx) {
   int lgi = local_grid_idx;
   if (lgi < 0 && in_star.GetCurrentGridPtr() != nullptr) {
@@ -422,6 +463,10 @@ int RankStarTable::upsert_from_star(const Star &in_star, int local_grid_idx) {
   return idx;
 }
 
+// Sorts records_ into deterministic (level, local_grid_idx, id) CSR order, compacts overflow
+// and individual-sidecar pools, rebuilds id_to_idx_, level_offsets_, and grid_offsets_, and
+// writes each local grid's NumberOfStars count. Refreshes local_grids_ first when LevelArray
+// is non-null; resets out-of-range local_grid_idx to 0 and clamps level bounds.
 void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
   if (LevelArray != nullptr) {
     collect_local_grids(LevelArray);
@@ -439,6 +484,7 @@ void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
         std::max<std::int32_t>(0, std::min<std::int32_t>(MAX_DEPTH_OF_HIERARCHY - 1, rec.level));
   }
 
+  // Deterministic lexicographic ordering enables contiguous CSR ranges per level and grid.
   std::sort(records_.begin(), records_.end(), [](const StarRecordPOD &a, const StarRecordPOD &b) {
     if (a.level != b.level) {
       return a.level < b.level;
@@ -452,6 +498,7 @@ void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
   compact_overflow_pool();
   compact_indiv_sidecars();
 
+  // Rebuild O(1) id lookup and exclusive prefix sums for level and local-grid CSR slices.
   id_to_idx_.clear();
   id_to_idx_.reserve(records_.size() * 2 + 8);
   std::fill_n(level_offsets_, MAX_DEPTH_OF_HIERARCHY + 1, 0);
@@ -479,6 +526,24 @@ void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
   }
 }
 
+// Enrolls active stars on a single locally owned grid g at hierarchy level during
+// checkpoint-restart reconstruction.
+//
+// Evaluates enzo::star::IsRestartActiveStarCandidate at g->ReturnTime() (code units) along
+// with RankStarChemicalTable flags for SN Ia-destined white dwarfs and active Pop III binaries.
+// Black-hole particles with attr_life < 1.0 are normalized to huge_number to remain active,
+// and MBH stars print diagnostics and assign accreted angular momentum for MBHFeedback 2..5.
+//
+// Algorithm:
+//   Step 1: On store-backed slices, scan host-authoritative type/id arrays (parallel OpenMP
+//           pre-check when inner_threads() > 1 and np >= 16384) to skip empty candidate grids.
+//   Step 2: When <= 4096 candidates exist, batch point-read only those special slots from
+//           RankParticleStore without triggering a full-slab D2H copy or dirtying H2D state.
+//   Step 3: Otherwise call RequireOnHost(kParticles, kReadWrite) and register g if missing.
+//   Step 4: Filter candidates, normalize BH lifetimes, append deduplicated StarRecordPOD rows
+//           entries with sidecars/overflow, and add the enrolled count to g->NumberOfStars.
+//
+// Rank-local and host-only (no MPI). Call rebuild_csr_partition() after enrolling all grids.
 int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
@@ -496,10 +561,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
     return enzo::star::IsRestartStarCandidateType(pt, rad_fb);
   };
 
-  // Fast host-metadata scan for store-backed slices: h_type_ and h_id_ are always authoritative
-  // on host in RankParticleStore, so grids with zero restart-star candidates need 0 B D2H/H2D,
-  // and grids with <= 4096 candidates can point-read only those particles without pulling millions
-  // of dark-matter particles to host or dirtying the level for H2D re-upload.
+  // Step 1: Fast host-metadata scan for store-backed slices. h_type_ and h_id_ are always
+  // authoritative on host in RankParticleStore, so grids with zero restart-star candidates need
+  // 0 B D2H/H2D, and grids with <= 4096 candidates can point-read only those particles without
+  // pulling millions of dark-matter particles to host or dirtying the level for H2D re-upload.
   auto &store = RankParticleStore::instance();
   if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
     const auto hv = store.host_view();
@@ -531,6 +596,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
       if (cand_local_idx.empty()) {
         return SUCCESS;
       }
+      // Step 2: Batched point-read path avoids full-slab D2H/H2D on sparse star populations.
       if (cand_local_idx.size() <= 4096u) {
         int lgi = find_local_grid_index(g);
         if (lgi < 0) {
@@ -547,6 +613,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
         }
         std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(ncand));
         store.read_special_star_states_batch(cand_slots.data(), ncand, states.data());
+        // Filter candidates against restart active-window rules and normalize BH lifetimes.
         int added = 0;
         for (int c = 0; c < ncand; ++c) {
           const int i = cand_local_idx[static_cast<std::size_t>(c)];
@@ -573,6 +640,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
             Real attr_upd[3] = {st.attr[0], attr_life, st.attr[2]};
             store.mirror_update_special(pid, g, st.pos, st.vel, st.mass, pt, attr_upd);
           }
+          // Skip duplicate IDs; initialize angular momentum for MBHFeedback modes 2 to 5.
           if (find_index_by_id(pid) >= 0) {
             continue;
           }
@@ -596,6 +664,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
     }
   }
 
+  // Step 3: Fallback full-host grid scan when non-store-backed or > 4096 candidates.
   g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   int lgi = find_local_grid_index(g);
@@ -606,6 +675,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
     num_local_grids_ = static_cast<int>(local_grids_.size());
   }
 
+  // Step 4: Scan host particle arrays, normalize BH lifetime, and enroll unique active stars.
   int added = 0;
 
   for (int i = 0; i < np; ++i) {
@@ -628,6 +698,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
       attr_life = static_cast<Real>(huge_number);
       g->SetParticleAttributeAt(1, i, attr_life);
     }
+    // Deduplicate against already-enrolled records; construct Star and copy POD state.
     if (find_index_by_id(pid) >= 0) {
       continue;
     }
@@ -649,6 +720,9 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   return SUCCESS;
 }
 
+// Clears all rank-local star state, marks initial_discovery_done_, enrolls restart-active
+// stars across all locally owned grids on levels [0, MAX_DEPTH_OF_HIERARCHY - 2], and rebuilds
+// the CSR partition and per-grid NumberOfStars counts. Rank-local and host-only (no MPI).
 int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
   initial_discovery_done_ = true;
   records_.clear();
@@ -674,6 +748,24 @@ int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
   return SUCCESS;
 }
 
+// Enrolls newly formed or newly active stars on a single locally owned grid g at level.
+//
+// Evaluates enzo::star::IsRuntimeNewStarCandidate at g->ReturnTime() (code units), including
+// Pop III binary stars tracked in RankStarChemicalTable when PopIIINSMParams is enabled.
+// Unborn negative-type SINGLE_STAR particles (outside binary/IMF/ProblemType 252 modes) and
+// SIMPLE_SOURCE particles receive PopIIIStarMass as their assigned final mass.
+//
+// Algorithm:
+//   Step 1: On store-backed slices, scan host-authoritative type/id arrays (parallel OpenMP
+//           pre-check when inner_threads() > 1 and np >= 16384) to skip non-candidate grids.
+//   Step 2: Re-anchor already-enrolled IDs to (level, lgi, grid_id) and use point reads for
+//           <= 256 candidates so PARTICLE_TYPE_STAR checks avoid full-slab D2H copies.
+//   Step 3: If any unenrolled candidate remains (or non-store-backed), call RequireOnHost
+//           read-only and run an OpenMP reduction pre-check when np >= 8192.
+//   Step 4: Re-anchor existing IDs or construct StarRecordPOD entries with optional sidecars
+//           and overflow samples, then increment g->NumberOfStars.
+//
+// Rank-local and host-only (no MPI). Caller must rebuild CSR offsets when records are added.
 int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
   if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
@@ -693,9 +785,9 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     return enzo::star::IsNewStarCandidateType(pt, rad_fb, scan_pop3_binaries);
   };
 
-  // Fast host-metadata check for store-backed slices: RankParticleStore always keeps h_type_
-  // and h_id_ authoritative on host, so grids with zero unenrolled star candidates never need
-  // to D2H-copy millions of dark-matter particles just to verify membership.
+  // Step 1: Fast host-metadata check for store-backed slices. RankParticleStore always keeps
+  // h_type_ and h_id_ authoritative on host, so grids with zero unenrolled candidates never
+  // need to D2H-copy millions of dark-matter particles just to verify membership.
   auto &store = RankParticleStore::instance();
   if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
     const auto hv = store.host_view();
@@ -728,6 +820,8 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       if (cand_local_idx.empty()) {
         return SUCCESS;
       }
+      // Step 2: Re-anchor enrolled candidates and point-read sparse PARTICLE_TYPE_STAR slots
+      // so already-expired or inactive stars do not trigger a full-slab D2H transfer.
       int lgi = find_local_grid_index(g);
       bool any_unenrolled = false;
       const bool use_point_reads = (cand_local_idx.size() <= 256u);
@@ -748,6 +842,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
           if (RankStarChemicalTable::instance().has_active_binary_stage(id_p[pi])) {
             any_unenrolled = true;
           }
+          // Point-read code-time birth/lifetime attributes for sparse PARTICLE_TYPE_STAR checks.
         } else if (use_point_reads && pt == PARTICLE_TYPE_STAR) {
           Coord pos_tmp[3] = {0, 0, 0};
           Real vel_tmp[3] = {0, 0, 0};
@@ -774,6 +869,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     }
   }
 
+  // Step 3: Fall back to read-only host particle arrays with parallel reduction pre-check.
   g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
   int lgi = find_local_grid_index(g);
@@ -809,6 +905,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     }
   }
 
+  // Step 4: Enroll each active unenrolled candidate and re-anchor existing records in place.
   int added = 0;
   for (int i = 0; i < np; ++i) {
     const int pt = g->GetParticleTypeAt(i);
@@ -830,6 +927,8 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       records_[static_cast<std::size_t>(existing)].grid_id = g->GetGridID();
       continue;
     }
+    // Assign PopIIIStarMass for unborn single stars (outside binary/IMF/ProblemType 252) and
+    // simple sources before serializing Star state into StarRecordPOD.
     Star s(g, i, level);
     if (pt == -PARTICLE_TYPE_SINGLE_STAR && !s.HasBinaryState() &&
         PopIIIInitialMassFunction == FALSE && ProblemType != 252) {
@@ -849,6 +948,12 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
   return SUCCESS;
 }
 
+// Refreshes position, velocity, level, grid_id, and (for positive-type stars) birth_time,
+// lifetime, and metallicity for existing records on locally owned grid g at level. Converts
+// PARTICLE_TYPE_STAR code mass to M_sun via compute_grid_mass_conversion_msun(g) and scales
+// ParticleAttribute[1] by ActiveStarLifetimeFactor (12 * t_dyn without magnetic SN feedback).
+// Uses O(1) RankParticleStore special-slot reads when store-backed, otherwise scans g on host
+// while preserving each record's indiv_sidecar_idx slot. Rank-local, host-only.
 int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
   if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
@@ -868,6 +973,7 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
     }
     rec.level = level;
     rec.grid_id = g->GetGridID();
+    // Store-backed path: point-read special slot to avoid touching bulk dark-matter arrays.
     if (store_backed) {
       const int slot = store.find_special_slot(rec.id);
       if (slot >= 0) {
@@ -891,6 +997,7 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
           }
         }
       }
+      // Standalone non-store fallback: scan grid particles on host and reuse sidecar slot.
     } else if (g->ReturnNumberOfParticles() > 0) {
       g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
       const int np = g->ReturnNumberOfParticles();
@@ -922,6 +1029,24 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
   return SUCCESS;
 }
 
+// Synchronizes existing rank-local star records with RankParticleStore and enrolls newly
+// created star candidates on dirty local grids at or above min_level.
+//
+// Avoids full-slab D2H copies and unnecessary grid scans by gating kinematic refreshes on
+// RankParticleStore::level_kinematics_epoch(l) and scanning only grids flagged
+// NewStarScanDirty (optionally pre-filtered on GPU via ScanNewStarParticleCandidatesDevice).
+//
+// Algorithm:
+//   Step 1: On first call with empty records_, run rebuild_from_restart; refresh local_grids_
+//           and batch point-read living records whose level epoch or star-dirty flag changed.
+//           For PARTICLE_TYPE_STAR on dirty grids, convert code mass to M_sun and scale
+//           ParticleAttribute[1] by ActiveStarLifetimeFactor (12 * t_dyn unless magnetic SN).
+//   Step 2: Collect NewStarScanDirty non-empty local grids using store CSR level bounds (or
+//           LevelArray linked lists when store layout is unavailable).
+//   Step 3: Pre-filter dirty grids on device when offload is active, enroll candidate grids,
+//           clear NewStarScanDirty, and rebuild CSR offsets only if record count changed.
+//
+// Rank-local (no MPI collectives). Returns FAIL only if restart or enrollment fails.
 int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level) {
   if (!initial_discovery_done_) {
     initial_discovery_done_ = true;
@@ -945,7 +1070,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     return SUCCESS;
   }
 
-  // 1. Refresh existing active living records from RankParticleStore via batched special-slot read.
+  // Step 1: Refresh existing active living records from RankParticleStore via batched
+  // special-slot read, gated by per-level kinematics epochs.
   auto &store = RankParticleStore::instance();
   const bool store_ok = store.is_initialized();
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
@@ -959,6 +1085,7 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
     }
+    // Select active records whose level epoch changed or whose NormalStar grid is dirty.
     for (int ri = 0; ri < static_cast<int>(records_.size()); ++ri) {
       StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
       if (rec.level < min_level) {
@@ -989,6 +1116,7 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         }
       }
     }
+    // Execute batched special-slot read; update mass/attributes only for dirty NormalStars.
     if (!batch_slots.empty()) {
       const int nb = static_cast<int>(batch_slots.size());
       std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(nb));
@@ -1023,6 +1151,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     }
   }
 
+  // Fast exit when no star-object creation, feedback, radiative transfer, or Pop III NSM
+  // model can produce new records; clear transient dirty flags on all local grids.
   if (!can_create_star_objs) {
     for (grid *g : local_grids_) {
       if (g != nullptr) {
@@ -1033,7 +1163,7 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     return SUCCESS;
   }
 
-  // 2. Scan only NewStarScanDirty local grids (using batched GPU pre-filter when active).
+  // Step 2: Scan only NewStarScanDirty local grids (using batched GPU pre-filter when active).
   std::vector<grid *> dirty_grids;
   std::vector<int> dirty_levels;
 
@@ -1058,6 +1188,7 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         }
       }
     }
+    // Fallback linked-list traversal when RankParticleStore is uninitialized or unsized.
   } else {
     for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
@@ -1078,6 +1209,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     }
   }
 
+  // Step 3: Optionally pre-filter dirty grids on GPU, enroll candidates, and rebuild CSR
+  // offsets only when at least one new record was inserted.
   const int ndirty = static_cast<int>(dirty_grids.size());
   if (ndirty > 0) {
     std::vector<std::uint8_t> cand_status(static_cast<std::size_t>(ndirty), 2U);
@@ -1102,6 +1235,11 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   return SUCCESS;
 }
 
+// Writes dirty active records (or all records when force_all is true) back to their backing
+// particles. Converts mass_msun back to code mass via compute_grid_mass_conversion_msun(cg) and
+// divides lifetime by ActiveStarLifetimeFactor so NormalStar ParticleAttribute[1] retains
+// t_dyn (not 12 * t_dyn). Uses O(1) RankParticleStore::mirror_update_special on store-backed
+// slices, or Star::MirrorToParticle() on standalone grids, and clears dirty_to_particle.
 void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
   if (records_.empty()) {
     return;
@@ -1140,6 +1278,20 @@ void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
   }
 }
 
+// Migrates active StarRecordPOD entries, >2-sample accretion overflow histories, and
+// individual-star sidecars across grids and MPI ranks in lockstep with RankParticleStore.
+//
+// Algorithm:
+//   Step 1: Partition records listed in outgoing_special_to_proc by destination rank, serialize
+//           associated overflow samples and sidecars (tagging star_id), and compact local rows.
+//   Step 2: When do_mpi_exchange is true and NumberOfProcessors > 1, gate each payload channel
+//           with a single 3-int MPI_Allreduce(MPI_MAX) and run 1-hop SparseExchangeNBXCollect
+//           (deterministic ascending src_rank order); reassemble overflow and sidecar maps.
+//   Step 3: If no records remain on this rank, clear CSR offsets, maps, pools, and star counts.
+//   Step 4: Re-anchor surviving and received records to RankParticleStore special slots without
+//           full-slab D2H copies on device-valid levels, then rebuild CSR offsets.
+//
+// Collective over MPI_COMM_WORLD when do_mpi_exchange is true and NumberOfProcessors > 1.
 void RankStarTable::migrate_with_particles(
     LevelHierarchyEntry *LevelArray[], int min_level,
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
@@ -1150,6 +1302,7 @@ void RankStarTable::migrate_with_particles(
   std::map<int, std::vector<StarAccretionOverflowWirePOD>> peer_overflow_sends;
   std::map<int, std::vector<IndividualStarSidecarPOD>> peer_indiv_sends;
 
+  // Step 1: Extract outgoing stars by destination rank and compact surviving local records.
   if (!records_.empty() && !outgoing_special_to_proc.empty()) {
     std::vector<std::uint8_t> remove_mask(records_.size(), 0U);
     bool any_removed = false;
@@ -1177,6 +1330,7 @@ void RankStarTable::migrate_with_particles(
               StarAccretionOverflowWirePOD{wire.id, s, wire.naccretions, smp.time, smp.rate});
         }
       }
+      // Copy individual-star sidecar keyed by star_id and detach local pool offsets on wire.
       if (wire.indiv_sidecar_idx >= 0 &&
           wire.indiv_sidecar_idx < static_cast<int>(indiv_sidecars_.size())) {
         IndividualStarSidecarPOD sc =
@@ -1202,6 +1356,7 @@ void RankStarTable::migrate_with_particles(
   }
 
 #ifdef USE_MPI
+  // Step 2: Single 3-flag MPI_Allreduce skips NBX exchanges for globally empty channels.
   if (do_mpi_exchange && NumberOfProcessors > 1) {
     int loc_flags[3] = {peer_sends.empty() ? 0 : 1, peer_overflow_sends.empty() ? 0 : 1,
                         peer_indiv_sends.empty() ? 0 : 1};
@@ -1230,6 +1385,7 @@ void RankStarTable::migrate_with_particles(
       }
     }
 
+    // Exchange individual-star sidecars when any rank sends one, indexing by star_id.
     std::unordered_map<PINT, IndividualStarSidecarPOD> recvd_indiv_map;
     if (glb_flags[2] != 0) {
       std::vector<IndividualStarSidecarPOD> recvd_indiv;
@@ -1240,6 +1396,7 @@ void RankStarTable::migrate_with_particles(
       }
     }
 
+    // Reattach overflow schedules (falling back to 2 inline samples if incomplete) + sidecars.
     for (StarRecordPOD &r : recvd) {
       if (r.naccretions > 2) {
         const auto it = recvd_ov_map.find(r.id);
@@ -1263,6 +1420,7 @@ void RankStarTable::migrate_with_particles(
   }
 #endif
 
+  // Step 3: Clear CSR metadata and per-grid star counts when this rank retains zero records.
   if (records_.empty()) {
     std::fill_n(level_offsets_, MAX_DEPTH_OF_HIERARCHY + 1, 0);
     grid_offsets_.assign(static_cast<std::size_t>(num_local_grids_ + 1), 0);
@@ -1277,8 +1435,9 @@ void RankStarTable::migrate_with_particles(
     return;
   }
 
-  // Re-anchor every surviving + received StarRecordPOD to its backing slot in RankParticleStore
-  // without forcing a full-slab D2H copy when particle channels remain GPU-resident.
+  // Step 4: Re-anchor every surviving + received StarRecordPOD to its backing slot in
+  // RankParticleStore without forcing a full-slab D2H copy when particle channels remain
+  // GPU-resident.
   auto &store = RankParticleStore::instance();
   if (store.is_initialized()) {
     std::vector<StarRecordPOD> valid_recs;
@@ -1297,6 +1456,7 @@ void RankStarTable::migrate_with_particles(
       if (cg != nullptr) {
         rec.grid_id = cg->GetGridID();
       }
+      // Refresh host kinematics directly, or point-read special slot when device-valid.
       if (new_lvl >= min_level) {
         if (store.level_residency(new_lvl) != enzo::target::Residency::kDeviceValid) {
           for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
@@ -1315,9 +1475,32 @@ void RankStarTable::migrate_with_particles(
   rebuild_csr_partition(nullptr);
 }
 
+// Applies a batch of star retirements and deletions collectively across MPI_COMM_WORLD while
+// preserving global particle counts and non-owner grid metadata.
+//
+// Each StarRemovalAction selects one of three modes:
+//   - Passive demotion (!delete_backing_particle): mirrors final state and sidecar metadata
+//     into RankParticleStore/RankStarChemicalTable, drops non-special IDs from the special
+//     index, and retires the active record while keeping the gravitating particle.
+//   - Legacy zombie parity (StarParticleTrueDeletion == FALSE): disables the backing particle
+//     via RemoveParticle(..., disable=true) without compacting or incrementing deleted count.
+//   - True physical deletion: writes a DeletedParticleRecordPOD graveyard entry (using
+//     pre_death_mass_msun when positive), removes the particle, and retires chemical history.
+//
+// Algorithm:
+//   Step 1: Collective MPI_Allreduce(MPI_MAX) early exit when all ranks have zero removals.
+//   Step 2: Apply local actions, track touched grids and [del_star, del_other, del_total],
+//           compact records_, and rebuild CSR offsets.
+//   Step 3: Flush store deletions and MPI_Allreduce int64_t count deltas into global counters.
+//   Step 4: Encode deduplicated GridCountDeltaPOD entries for touched grids sorted by level.
+//   Step 5: Sparse MPI_Allgatherv deltas to update non-owner grid np/ns counts and bump
+//           enzo::stars::InvalidateStarCache().
+//
+// Collective over MPI_COMM_WORLD when NumberOfProcessors > 1; returns SUCCESS.
 int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction> &local_removals,
                                              LevelHierarchyEntry *LevelArray[],
                                              TopGridData *MetaData, int min_level) {
+  // Step 1: Collective early exit when no rank has removals or demotions to process.
   int local_any = local_removals.empty() ? 0 : 1;
   int global_any = local_any;
 #ifdef USE_MPI
@@ -1335,6 +1518,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
   bool need_flush = false;
   std::vector<std::pair<int, grid *>> touched_grids;
 
+  // Step 2: Execute local demotions/deletions, record touched grids, and compact records_.
   if (!local_removals.empty()) {
     touched_grids.reserve(local_removals.size());
     std::vector<std::uint8_t> drop_mask(records_.size(), 0U);
@@ -1422,6 +1606,8 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
         ledger.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
         ledger.reason = static_cast<std::uint8_t>(act.reason);
 
+        // Defer store compaction to flush_mutations(); compact standalone grids immediately and
+        // retire chemical history once deletion succeeds.
         bool deleted_ok = false;
         if (store_ok && cg != nullptr && cg->IsStoreBackedParticleSlice()) {
           deleted_ok = store.delete_special_particle_by_id(rec.id, ledger,
@@ -1457,6 +1643,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
     rebuild_csr_partition(LevelArray);
   }
 
+  // Step 3: Flush deferred store deletions and reduce [del_star, del_other, del_total] deltas.
   if (need_flush && store_ok) {
     store.flush_mutations(std::max(0, min_level), LevelArray);
   }
@@ -1474,9 +1661,9 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
     MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
   }
 
-  // Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized across removals,
-  // passive demotions, and StarParticleTrueDeletion == 0 disables using sparse delta allgather
-  // over ONLY the modified grids (O(K_modified) bytes instead of O(N_all_grids) MPI_Allreduce!).
+  // Step 4: Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized across
+  // removals, passive demotions, and StarParticleTrueDeletion == 0 disables using sparse delta
+  // allgather over ONLY the modified grids (O(K_modified) bytes instead of O(N_all_grids)).
 #ifdef USE_MPI
   if (global_any != 0 && LevelArray != nullptr && NumberOfProcessors > 1) {
     struct GridCountDeltaPOD {
@@ -1499,6 +1686,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
                           touched_grids.end());
       local_deltas.reserve(touched_grids.size());
 
+      // Map each touched grid to its linked-list position within its hierarchy level.
       std::size_t tg_i = 0;
       while (tg_i < touched_grids.size()) {
         const int lvl = touched_grids[tg_i].first;
@@ -1523,6 +1711,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
             }
           }
         }
+        // Emit (level, pos, np, ns), scanning all levels if recorded level drifted from layout.
         for (std::size_t k = tg_i; k < tg_j; ++k) {
           grid *g = touched_grids[k].second;
           const int pos = want_g[g];
@@ -1557,6 +1746,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
       }
     }
 
+    // Step 5: Gather sparse GridCountDeltaPOD entries across all ranks via Allgatherv.
     const int loc_nd = static_cast<int>(local_deltas.size());
     std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
     MPI_Allgather(&loc_nd, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
@@ -1566,6 +1756,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
       displs[static_cast<std::size_t>(r)] = tot_nd;
       tot_nd += counts[static_cast<std::size_t>(r)];
     }
+    // Exchange delta payloads and sort by (level, grid_pos) for single-pass list traversal.
     if (tot_nd > 0) {
       std::vector<GridCountDeltaPOD> all_deltas(static_cast<std::size_t>(tot_nd));
       const MPI_Datatype dt = enzo::mpi::contiguous_type<GridCountDeltaPOD>();
@@ -1579,6 +1770,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
                   return a.grid_pos < b.grid_pos;
                 });
 
+      // Walk each modified level once and overwrite metadata only on non-owner grid copies.
       std::size_t di = 0;
       while (di < all_deltas.size()) {
         const int lvl = all_deltas[di].level;
@@ -1612,6 +1804,9 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
   return SUCCESS;
 }
 
+// Gathers active PARTICLE_TYPE_MBH records from all ranks onto ROOT_PROCESSOR via
+// GatherPodRecordsToRoot for MBHParticleIO output (code_time in code units, masses in M_sun,
+// angular momentum in code units). Sorts out_root by ascending PINT id on root for determinism.
 void RankStarTable::gather_mbh_io_records_root(double code_time,
                                                std::vector<MBHIORecordPOD> &out_root) const {
   std::vector<MBHIORecordPOD> local_mbh;
@@ -1653,6 +1848,10 @@ std::uint64_t StarCacheEpoch() noexcept {
   return g_star_cache_epoch.load(std::memory_order_acquire);
 }
 
+// Computes global active star count, global MBH count, and minimum active-star lifetime across
+// MPI_COMM_WORLD (optionally calling discover_and_sync_local first). Filters min_life to stars
+// with mass_msun > 1e-9 M_sun (initialized to 1e20) and updates G_TotalNumberOfStars,
+// minStarLifetime, and RankStarTable::global_mbh_count(). Collective when MPI ranks > 1.
 int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool sync_local) {
   auto &table = enzo::particles::RankStarTable::instance();
   if (sync_local) {
@@ -1678,6 +1877,8 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
   std::int64_t global_mbh_count = local_mbh_count;
   Real global_min_life = local_min_life;
 #ifdef USE_MPI
+  // Fuse sum(count), sum(mbh_count), and min(min_life) into one commutative MPI_Op reduction;
+  // attach a MPI_COMM_SELF keyval destructor to free the cached op/keyval at MPI_Finalize().
   if (NumberOfProcessors > 1) {
     struct StarCountMinLifeTriple {
       std::int64_t count;

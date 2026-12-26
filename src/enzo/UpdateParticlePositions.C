@@ -22,6 +22,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
+/* Advance all particles on Grid across timestep dt (code time) via kick-drift-kick leapfrog.
+   Takes UpdateParticlePositionsFused when tracers are off, no active particles exist, dt >= 0,
+   and ProblemType != 23 or 29; otherwise runs half-kick, optional tracer velocity interpolation,
+   position drift (skipped for static-particle ProblemType == 23), and final half-kick. */
 int UpdateParticlePositions(grid *Grid) {
   Real dt = Grid->ReturnTimeStep();
 

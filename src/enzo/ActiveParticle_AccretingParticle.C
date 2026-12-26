@@ -37,6 +37,10 @@ Real *ActiveParticleType_AccretingParticle::RadiationEnergyBins = NULL;
 Real *ActiveParticleType_AccretingParticle::RadiationSED = NULL;
 Real ActiveParticleType_AccretingParticle::RadiationLifetime = FLOAT_UNDEFINED;
 
+// Initializes AccretingParticle class defaults (OverflowFactor = 1.01, LinkingLength =
+// AccretionRadius = 4 finest cells, single 21 eV radiation bin from global parameters),
+// validates RadiativeTransfer/MultiSpecies when radiating, enables particle-mass refinement,
+// and registers base plus AccretionRate attribute handlers. Host-only, called once at startup.
 int ActiveParticleType_AccretingParticle::InitializeParticleType() {
   // Leaving these defaults hardcoded for testing. NJG
 
@@ -74,6 +78,12 @@ int ActiveParticleType_AccretingParticle::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Forms accreting sink particles on MaximumRefinementLevel cells exceeding the Truelove Jeans
+// density threshold (OverflowFactor * Gamma * pi * k_B * T / (mu m_H G (4 dx)^2)) when
+// CellFlaggingMethod == 6 is enabled, using JeansRefinementColdTemperature if positive. Stores
+// drained excess code density in np->Mass, samples velocity from PPM cell centers or Zeus face
+// averages (failing on RK Hydro/MHD), copies metallicity, and drains mass via
+// DrainActiveParticleMassFromCell. Host-only (kBaryons | kParticles, read/write).
 int ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig,
                                                             ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
@@ -196,6 +206,8 @@ int ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig,
   return SUCCESS;
 }
 
+// Updates each grid-local active particle's cached `level` to match `data.level`. Host-only
+// (kBaryons | kParticles, read/write).
 int ActiveParticleType_AccretingParticle::EvaluateFeedback(grid *thisgrid_orig,
                                                            ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
@@ -223,6 +235,10 @@ void ActiveParticleType_AccretingParticle::DescribeSupplementalData(
   flags.MetalField = true;
 }
 
+// Under TRANSFER with CallEvolvePhotons set, syncs RankActiveParticleTable and inserts a
+// RadiationSourceEntry into GlobalRadiationSources for every rank-local radiating accreting
+// particle, converting code-density Mass to Msun via the particle level's cell volume and
+// scaling luminosity by TimeUnits / LengthUnits^3. Host-only.
 template <class active_particle_class>
 int ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
     HierarchyEntry * /*Grids*/[], TopGridData * /*MetaData*/, int /*NumberOfGrids*/,
@@ -272,9 +288,31 @@ int ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
   return SUCCESS;
 }
 
+// Purpose: Perform distributed multi-grid Bondi-Hoyle accretion onto all AccretingParticle
+// sinks living on MaximumRefinementLevel via DistributedSphereEngine (called from
+// AfterEvolveLevel).
+//
+// Physics & discretization: Evaluates the Bondi-Hoyle radius r_BH = G*M_sink/(v_inf^2+c_inf^2)
+// and accretion rate Mdot from kernel-weighted ambient density avg_rho, host-cell relative
+// speed v_inf, and sound speed c_inf = sqrt(Gamma*k_B*T/(mu*m_H)) converted to code units
+// (GlobalLengthUnits, GlobalTimeUnits). Gaussian kernel radius k_rad is clamped to
+// [0.25*dx, 0.5*acc_rad], per-cell drain is capped at 25% above 10*DensityFloor, and particle
+// Mass stores code density (mass / dx^3).
+//
+// Algorithm steps:
+//   Step 1: Guard finest level, sync RankActiveParticleTable, and compute unit conversions.
+//   Step 2: Build per-sink metadata (T, v_inf, c_inf, r_BH, k_rad) and sphere queries.
+//   Step 3: Gather multi-grid Gaussian-weighted densities via GatherMultiGridAccretionSpheres.
+//   Step 4: Evaluate Bondi-Hoyle Mdot and build SphereSinkRequest drain specifications.
+//   Step 5: Execute collective multi-grid drains via ExecuteMultiGridSinks.
+//   Step 6: Fold drained mass and momentum conservatively back onto owning sinks.
+//
+// Residency & invariants: Host-only; Steps 3 and 5 are collective across MPI ranks. Mass and
+// comoving linear momentum drained from cells (including ghost zones) are conserved on sinks.
 int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOAT dx,
                                                   LevelHierarchyEntry *LevelArray[], int ThisLevel,
                                                   int AccretingParticleID) {
+  // Step 1: Guard finest level, sync RankActiveParticleTable, and compute unit conversions.
   if (ThisLevel < MaximumRefinementLevel || LevelArray[ThisLevel] == NULL)
     return SUCCESS;
 
@@ -305,6 +343,7 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
   metas.reserve(local_aps.size());
   queries.reserve(local_aps.size());
 
+  // Step 2: For each locally owned sink, sample host-cell state and build a sphere query.
   for (ActiveParticleType *base_ap : local_aps) {
     if (base_ap == nullptr) {
       continue;
@@ -336,6 +375,7 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
       cell_temp = temp_f[host_cell];
     }
 
+    // Compute code-unit sound speed, relative speed, Bondi-Hoyle radius, and clamped k_rad.
     const Real dv0 = v[0] - ag->BaryonField[Vel1Num][host_cell];
     const Real dv1 = v[1] - ag->BaryonField[Vel2Num][host_cell];
     const Real dv2 = v[2] - ag->BaryonField[Vel3Num][host_cell];
@@ -368,12 +408,14 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
     metas.push_back(LocalAccrMeta{ap, r_bh, k_rad, c_inf, v_inf, ag->dtFixed});
   }
 
+  // Step 3: Collectively gather Gaussian-weighted ambient densities across overlapping grids.
   std::vector<enzo::particles::AccretionSphereStats> sphere_stats;
   if (enzo::particles::GatherMultiGridAccretionSpheres(LevelArray, ThisLevel, queries,
                                                        sphere_stats) == FAIL) {
     return FAIL;
   }
 
+  // Step 4: Evaluate Bondi-Hoyle Mdot and build volume-weighted Gaussian sink drain requests.
   std::vector<enzo::particles::SphereSinkRequest> sink_reqs;
   std::vector<std::size_t> req_to_meta;
   sink_reqs.reserve(metas.size());
@@ -394,6 +436,7 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
     if (!(req_mass_code > 0.0)) {
       continue;
     }
+    // Normalize Gaussian kernel by weight_sum; cap per-cell drain at 25% above 10*DensityFloor.
     const FLOAT *p = m.ap->ReturnPosition();
     enzo::particles::SphereSinkRequest req{};
     req.sink_id = m.ap->ReturnID();
@@ -416,12 +459,14 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
     req_to_meta.push_back(idx);
   }
 
+  // Step 5: Execute collective multi-grid mass and momentum drains across overlapping grids.
   std::vector<enzo::particles::SphereSinkResult> sink_results;
   if (enzo::particles::ExecuteMultiGridSinks(LevelArray, ThisLevel, sink_reqs, sink_results) ==
       FAIL) {
     return FAIL;
   }
 
+  // Step 6: Convert drained solar mass/momentum to code units and update each owning sink.
   for (std::size_t r = 0; r < sink_results.size(); ++r) {
     const auto &res = sink_results[r];
     if (!(res.drained_mass_msun > 0.0)) {
@@ -447,6 +492,9 @@ int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOA
   return SUCCESS;
 }
 
+// Syncs RankActiveParticleTable and deposits spherical refinement zones of radius
+// AccretionRadius * dx_finest (code units) around each rank-local accreting particle onto
+// `level` via deposit_refinement_zones. Host-only; collective across MPI ranks.
 int ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
                                                            int level, int TopGridDims[],
                                                            int AccretingParticleID) {

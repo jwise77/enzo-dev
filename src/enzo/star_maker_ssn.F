@@ -330,6 +330,8 @@ c
         R_PREC    dt, dx, z
         R_PREC    d1, x1, v1, t1, smthresh
         R_PREC    te1, mu
+c     Particle kinematics, creation/dynamical times, metal fractions,
+c     and precomputed SN/ionizing-flux flags (s49 in 10^49 phot/s).
         P_PREC xstart, ystart, zstart, t
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
@@ -488,6 +490,8 @@ c
               m_eject = m_eject + 12664879027.3_RKIND*td7p4*td7p2
               m_eject = m_eject - 9858823353.65_RKIND*td7p4*td7p2*td7
               m_eject = m_eject + 3345877714.47_RKIND*td7p4*td7p4
+c           Mid-age wind regime (0.447 <= td7 <= 3.24): 10th-degree
+c           polynomial fit to log10 wind mass-loss rate (Msun/yr).
             else if (td7.ge. 0.447_RKIND .and. td7 .le. 3.24_RKIND) then
               m_eject = m_eject - 69.9540656568_RKIND
               m_eject = m_eject + 540.489990705_RKIND*td7
@@ -501,6 +505,8 @@ c
               m_eject = m_eject + 11.3775633348_RKIND*td7p4*td7p4*td7
               m_eject = m_eject -
      &             0.597112042033_RKIND*td7p4*td7p4*td7p2
+c           Late wind/AGB regime (td7 >= 3.24): lower-order fits down
+c           to the linear tail above td7 = 7.8.
             else if (td7 .ge. 3.24_RKIND .and. td7 .le. 7.28_RKIND) then
               m_eject = m_eject + 14.8304028947_RKIND
               m_eject = m_eject - 16.0726787694_RKIND*td7
@@ -534,6 +540,8 @@ c           These are log specific energies with units of log((cm/s)^2)
      &             7534432.3913_RKIND*td7p4*td7p2*td7
               wind_energy = wind_energy -
      &             6577304.157_RKIND*td7p4*td7p4
+c           Transition from OB/WR winds (0.29 <= td7 <= 0.518):
+c           11th-degree fit to log10 specific energy in (cm/s)^2.
             else if( td7 .ge. 0.29 .and. td7 .le. 0.518) then
               wind_energy = wind_energy-8756108.90226_RKIND
               wind_energy = wind_energy+249183578.797_RKIND*td7
@@ -551,6 +559,8 @@ c           These are log specific energies with units of log((cm/s)^2)
      &             td7p4*td7p2
               wind_energy = wind_energy+246366864343.0_RKIND*td7p4*
      &             td7p4*td7p2*td7
+c           Core-collapse wind era (0.518 <= td7 <= 2.0) and late-time
+c           log10 floor of 12.654 (cm/s)^2 for td7 >= 3.23.
             else if(td7 .ge. 0.518 .and. td7 .le. 2.0) then
               wind_energy = wind_energy+300.659606389_RKIND
               wind_energy = wind_energy-2175.28137376_RKIND*td7
@@ -715,6 +725,8 @@ c
                   ZSN = ZSN - 10.2313474777_RKIND * td7
                   ZSN = ZSN + 42.3869874214_RKIND * td7p2
                   ZSN = ZSN - 46.7483110349_RKIND * td7p2*td7
+c               Sharp ejecta-yield transition (0.442 <= td7 <= 0.517)
+c               fitted with a 7th-degree polynomial in td7.
                 else if(.442_RKIND .le. td7 .and. td7 .le. .517_RKIND) then
                   ZSN = ZSN - 6913398.58591_RKIND
                   ZSN = ZSN + 99253357.5895_RKIND * td7
@@ -729,6 +741,8 @@ c
                   ZSN = ZSN + 2.72919708256_RKIND *td7
                   ZSN = ZSN - 1.22818002617_RKIND *td7p2
                   ZSN = ZSN - 0.536735943166_RKIND *td7p2*td7
+c               Intermediate and late SN ejecta metallicity branches
+c               (0.718 <= td7 <= 1.7, 1.7 <= td7 <= 3.2, and td7 > 3.2).
                 else if(.718_RKIND .le. td7 .and. td7 .le. 1.7_RKIND) then
                   ZSN = ZSN + 6.69150908774_RKIND
                   ZSN = ZSN - 51.5159032945_RKIND * td7

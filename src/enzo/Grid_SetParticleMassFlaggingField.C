@@ -38,6 +38,13 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
+/*
+ * Computes and MPI-reduces ParticleMassFlaggingField across ranks holding
+ * particles for this grid according to CommunicationDirection. Deposits
+ * must-refine particles first, then local particle masses capped at the level-
+ * scaled MinimumMassForRefinement threshold (via DepositParticleMaximumParticleMass
+ * in code mass units), using non-blocking sends/receives on host.
+ */
 int grid::SetParticleMassFlaggingField(int level, int ParticleMassMethod, int MustRefineMethod,
                                        int *SendProcs, int NumberOfSends) {
   //printf("grid::SetParticleMassFlaggingField called \n");

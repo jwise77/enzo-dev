@@ -24,6 +24,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Returns the count of star-counter particles on this grid (|ParticleType|
+ * equal to PARTICLE_TYPE_STAR or >= PARTICLE_TYPE_MUST_REFINE excluding MBHs).
+ * Stages standalone kParticles read-only on host; uses an OpenMP reduction
+ * for >= 4096 particles when inner_threads() >= max_threads() > 1.
+ */
 int grid::ReturnNumberOfStarParticles(void) {
   int np = 0;
   if (MyProcessorNumber == ProcessorNumber) {

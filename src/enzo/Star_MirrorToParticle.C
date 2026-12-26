@@ -26,6 +26,12 @@
 #include "phys_constants.h"
 #include "particles/RankParticleStore.h"
 
+/* Mirror updated Star attributes (pos, vel, Mass, type, BirthTime, LifeTime, Metallicity)
+   back into the matching grid particle or RankParticleStore slice.
+   Units: Mass [Msun] is divided by MassConversion (cell_volume_cgs * DensityUnits / Msun);
+   NormalStar LifeTime is divided by ActiveStarLifetimeFactor (12) to store t_dyn.
+   Residency: Tries store-backed update first; otherwise reads host kParticles read-only
+   and upgrades to kReadWrite only if at least one field actually changed. */
 void Star::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;

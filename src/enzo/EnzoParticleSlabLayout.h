@@ -20,6 +20,7 @@
 
 namespace enzo::slab {
 
+// Host/device target region for 128B-aligned particle SoA slab layout and copy kernels.
 ENZO_BEGIN_DECLARE_TARGET
 
 struct ParticleSlabLayout {
@@ -33,6 +34,8 @@ struct ParticleSlabLayout {
   int rank = 0;
   int num_attrs = 0;
 
+  // Computes 128B-aligned byte offsets and total slab size for `capacity` particles across
+  // `grid_rank` dimensions and `num_attributes` attributes; safe for host and GPU targets.
   static inline ParticleSlabLayout compute(int capacity, int grid_rank,
                                            int num_attributes) noexcept {
     ParticleSlabLayout lay{};
@@ -52,6 +55,7 @@ struct ParticleSlabLayout {
     const std::size_t pint_bytes = enzo::target::align_up_bytes(cap * sizeof(PINT));
     const std::size_t eint_bytes = enzo::target::align_up_bytes(cap * sizeof(int));
 
+    // Accumulate 128B-aligned byte offsets in SoA order: pos, vel, mass, num, type, attr.
     std::size_t off = 0;
     for (int d = 0; d < r; ++d) {
       lay.pos_off[d] = off;
@@ -76,6 +80,9 @@ struct ParticleSlabLayout {
   }
 };
 
+// Copies one 3D particle (`src_idx` -> `dst_idx`) between 128B-aligned SoA slabs (`src_cap`
+// and `dst_cap`), optionally scaling particle mass by `mass_scale` when `apply_scale` is true.
+// Scalarized (`maxLOCAL = 0`) for register-resident host/GPU execution.
 inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int src_idx,
                                  std::uint8_t *dst_slab, int dst_cap, int dst_idx, int nattr,
                                  Real mass_scale, bool apply_scale) noexcept {
@@ -95,6 +102,7 @@ inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int 
   const std::size_t d_pint = enzo::target::align_up_bytes(dcap * sizeof(PINT));
   const std::size_t d_int = enzo::target::align_up_bytes(dcap * sizeof(int));
 
+  // Walk matching SoA planes across 3D pos/vel, mass (with optional scale), ID, type, and attrs.
   std::size_t soff = 0;
   std::size_t doff = 0;
   for (int d = 0; d < 3; ++d) {

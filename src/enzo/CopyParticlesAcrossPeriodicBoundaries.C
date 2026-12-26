@@ -32,6 +32,12 @@
 void sm_copy_left(FOFData &D, int dim, double Edge, bool *&flag);
 void sm_copy_right(FOFData &D, int dim, double Edge, bool *flag);
 
+/*
+ * Wrap or replicate FOFData particles across periodic box faces within a buffer width
+ * sr = D.LinkLength * D.BoxSize / TopGridResolution [code length] before tree build. For
+ * x (dim == 0) in multi-rank slab runs, shadow particles were already exchanged, so only
+ * ranks 0 and N-1 wrap coordinates; serial x and y/z faces replicate via sm_copy_left/right.
+ */
 int CopyParticlesAcrossPeriodicBoundaries(FOFData &D, int TopGridResolution) {
   int i, dim;
   Real sr;
@@ -105,6 +111,12 @@ int CopyParticlesAcrossPeriodicBoundaries(FOFData &D, int TopGridResolution) {
   return SUCCESS;
 }
 
+/*
+ * Replicate particles with 1-based D.P[1..Nlocal].Pos[dim] > Edge (near the upper box
+ * face) shifted by -D.BoxSize across the periodic boundary. Reallocates D.Pbase/D.P via
+ * allocate_memory(D), flips PartID <= 0 on replicas to skip grid writeback, and records
+ * flag[i/j] so sm_copy_right will not re-duplicate the same particles.
+ */
 void sm_copy_left(FOFData &D, int dim, double Edge, bool *&flag) {
   FOF_particle_data *Pnew;
   int i, j, ncopy;
@@ -150,6 +162,11 @@ void sm_copy_left(FOFData &D, int dim, double Edge, bool *&flag) {
   return;
 }
 
+/*
+ * Replicate unflagged particles with 1-based D.P[1..Nlocal].Pos[dim] < Edge (near the
+ * lower box face) shifted by +D.BoxSize across the periodic boundary. Reallocates D.Pbase/D.P
+ * via allocate_memory(D) and negates PartID on replicas to prevent writeback to AMR grids.
+ */
 void sm_copy_right(FOFData &D, int dim, double Edge, bool *flag) {
   FOF_particle_data *Pnew;
   int i, j, ncopy;

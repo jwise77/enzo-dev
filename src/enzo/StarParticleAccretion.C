@@ -28,6 +28,37 @@ int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
                                   const std::vector<Real> &densities,
                                   std::vector<Real> &ratios_out);
 
+/*
+ * StarParticleAccretion
+ *
+ * Purpose & pipeline role:
+ *   Stage 2 of StarParticleFinalize, advancing accreted mass, stellar mass,
+ *   velocity kicks, and accreted angular momentum for rank-local active stars
+ *   in RankStarTable after feedback and before gas subtraction.
+ *
+ * Governing physics & units:
+ *   Evaluates per-star accretion rates via Star::CalculateMassAccretion
+ *   (Bondi-Hoyle / MBH or prescribed accretion_rate(t) in Msun/s) and
+ *   optionally calibrates numerical MBH Bondi rates using a batched shell
+ *   gather (RecalibrateAccretingMassBatch) when MBHAccretingMassRatio ==
+ *   BONDI_ACCRETION_CORRECT_NUMERICAL on the finest level. Accreted mass and
+ *   not-ejected mass are tracked in Msun; positions and velocities are in code
+ *   units.
+ *
+ * Algorithm steps:
+ *   Step 1: Hydrate local RankStarTable records, compute accretion rates, and
+ *     gather MBH candidates needing numerical Bondi shell calibration.
+ *   Step 2: Run collective NBX shell calibration on the finest level to rescale
+ *     MBH accretion rates.
+ *   Step 3: Integrate mass and angular momentum accretion and dirty-mark
+ *     RankStarTable entries whose fields or accretion samples changed.
+ *
+ * MPI / residency invariants:
+ *   Step 2 is MPI-collective when MBHAccretion > 0, MBHAccretingMassRatio ==
+ *   BONDI_ACCRETION_CORRECT_NUMERICAL, and is_finest holds; parameters must
+ *   match globally. Gas mass is drained later in
+ *   StarParticleSubtractAccretedMass.
+ */
 int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                           int level) {
   if (G_TotalNumberOfStars <= 0) {
@@ -51,6 +82,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
   std::vector<Real> recal_br;
   std::vector<Real> recal_rho;
 
+  // Step 1: Hydrate rank-local stars, evaluate accretion rates, and queue MBH calibration.
   for (int i = 0; i < nloc; ++i) {
     Star &s = active_stars[static_cast<std::size_t>(i)];
     table.record_to_star(i, s);
@@ -62,6 +94,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
                                  peak_rho[static_cast<std::size_t>(i)]) == FAIL) {
       ENZO_FAIL("Error in star::CalculateMassAccretion.\n");
     }
+    // Queue MBH stars with valid Bondi radius (code length) and peak gas density for shell fixup.
     if (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL &&
         s.ReturnType() == MBH && bondi_r[static_cast<std::size_t>(i)] > static_cast<Real>(0) &&
         peak_rho[static_cast<std::size_t>(i)] > static_cast<Real>(0)) {
@@ -76,7 +109,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
     }
   }
 
-  // Batched NBX shell gather for numerical Bondi calibration (gated on globally identical params).
+  // Step 2: Batched NBX shell gather for numerical Bondi calibration (globally identical params).
   if (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL && is_finest) {
     std::vector<Real> ratios;
     if (RecalibrateAccretingMassBatch(LevelArray, level, recal_ids, recal_pos, recal_br, recal_rho,
@@ -95,6 +128,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
     }
   }
 
+  // Step 3: Integrate mass and angular momentum accretion, then mirror changed records.
   for (int i = 0; i < nloc; ++i) {
     if (run_mask[static_cast<std::size_t>(i)] == 0U) {
       continue;
@@ -109,6 +143,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
     }
     std::vector<enzo::particles::StarAccretionSamplePOD> next_ov;
     const auto next = table.make_record_from_star(s, prev.local_grid_idx, &next_ov);
+    // Diff scalar and vector StarRecordPOD fields to avoid unnecessary dirty particle-store writes.
     bool changed =
         (next.birth_time != prev.birth_time) ||
         (next.last_accretion_rate != prev.last_accretion_rate) ||
@@ -124,6 +159,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
                 (next.delta_vel[d] != prev.delta_vel[d]) ||
                 (next.accreted_angmom[d] != prev.accreted_angmom[d]);
     }
+    // Compare inline (<= 2 samples) or overflow (> 2 samples) accretion history entries.
     if (!changed) {
       if (next.naccretions <= 2) {
         for (int k = 0; k < next.naccretions; ++k) {

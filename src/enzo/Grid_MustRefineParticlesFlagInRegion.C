@@ -25,6 +25,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Convert PARTICLE_TYPE_DARK_MATTER particles inside the inclusive axis-aligned box
+ * [MustRefineParticlesLeftEdge, MustRefineParticlesRightEdge] (code length units) to
+ * PARTICLE_TYPE_MUST_REFINE. Runs on MyProcessorNumber == ProcessorNumber with kParticles
+ * brought to host for read/write access.
+ */
 int grid::MustRefineParticlesFlagInRegion() {
   /* Local variable declarations. */
 

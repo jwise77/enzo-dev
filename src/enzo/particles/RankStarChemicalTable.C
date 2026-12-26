@@ -40,6 +40,9 @@ namespace enzo::particles {
 
 namespace {
 
+// Builds the canonical ordered list of particle chemical-tag fields for the active registry
+// config (multi_metals_flag=2, for_particles=true). Returns empty when output_chemical_tags
+// is disabled so the rank-local abundance slab occupies zero memory.
 std::vector<field_type> BuildCanonicalSchemaFields(const enzo::chem::ChemicalRegistryConfig &cfg) {
   if (enzo::star::GlobalIndividualStarParams().output_chemical_tags == 0) {
     return {};
@@ -57,6 +60,8 @@ RankStarChemicalTable &RankStarChemicalTable::instance() noexcept {
   return tbl;
 }
 
+// Resets schema mappings, live and deleted SoA stores, and any staged pre-ID births.
+// Acquires pending_mtx_ for pending_births_; callers must serialize live/deleted store access.
 void RankStarChemicalTable::clear() noexcept {
   schema_initialized_ = false;
   schema_fields_.clear();
@@ -67,6 +72,11 @@ void RankStarChemicalTable::clear() noexcept {
   pending_births_.clear();
 }
 
+// Ensures the column schema matches cfg's canonical particle chemical-tag field list.
+// Fast-returns when already initialized with an identical field sequence; otherwise rebuilds
+// field_to_tag_slot_ and remaps existing live_store_ and deleted_store_ columns in place so
+// surviving tag abundances are preserved while newly added columns start zeroed.
+// Rank-local; callers must synchronize schema-affecting changes identically across MPI ranks.
 void RankStarChemicalTable::ensure_schema(const enzo::chem::ChemicalRegistryConfig &cfg) {
   std::vector<field_type> desired = BuildCanonicalSchemaFields(cfg);
   if (schema_initialized_ && desired == schema_fields_) {
@@ -113,6 +123,9 @@ Real RankStarChemicalTable::get_element_fraction(PINT id, int atomic_number,
   return (ts >= 0 && fr != nullptr) ? fr[ts] : static_cast<Real>(0);
 }
 
+// Inserts or overwrites a chemical/metadata entry keyed by 64-bit PINT hdr.id (returns -1
+// for negative or INT_UNDEFINED IDs). Lazily initializes the schema if unset; fractions
+// (length fractions_count) are copied into the current num_tags()-stride slab slot.
 int RankStarChemicalTable::upsert_entry(const StarChemicalEntryHeaderPOD &hdr,
                                         const Real *fractions, int fractions_count) {
   if (hdr.id < 0 || hdr.id == INT_UNDEFINED) {
@@ -124,6 +137,12 @@ int RankStarChemicalTable::upsert_entry(const StarChemicalEntryHeaderPOD &hdr,
   return live_store_.upsert(hdr, fractions, fractions_count, num_tags());
 }
 
+// Thread-safely queues chemical/birth metadata for a newly created star on grid g before
+// SetNewParticleIndex assigns its global 64-bit PINT id. Optional birth_pos [code units]
+// is stored alongside hdr (masses in Msun, birth_time in code units, Z mass fraction) so
+// later FIFO matching can skip stale entries if an earlier unindexed star is deleted.
+// Guards pending_births_ with pending_mtx_ and lazily initializes the schema; no-op if g
+// is null.
 void RankStarChemicalTable::stage_pending_grid_birth(const grid *g,
                                                      const StarChemicalEntryHeaderPOD &hdr,
                                                      const std::vector<Real> &fractions,
@@ -147,6 +166,8 @@ void RankStarChemicalTable::stage_pending_grid_birth(const grid *g,
   pending_births_[g].push_back(std::move(rec));
 }
 
+// Thread-safely returns true if grid g has at least one staged pre-ID birth record awaiting
+// claim_next_pending_grid_birth (returns false when g is null).
 bool RankStarChemicalTable::has_pending_grid_births(const grid *g) const noexcept {
   if (g == nullptr) {
     return false;
@@ -156,6 +177,15 @@ bool RankStarChemicalTable::has_pending_grid_births(const grid *g) const noexcep
   return (it != pending_births_.end() && !it->second.empty());
 }
 
+// Claims the first staged birth record on grid g matching the assigned particle filters and
+// commits it to live_store_ under assigned_id. Filters compare expected_abs_type (if > 0),
+// expected_birth_mass_msun [Msun] (1e-5 relative tolerance, floor 1 Msun, if >= 0), and
+// expected_pos [code units] (1e-6 per-axis tolerance, if non-null and staged with position).
+//
+// Thread-safe under pending_mtx_ for queue removal; releases pending_mtx_ before calling
+// upsert_entry so live_store_ mutation never nests under the pending queue lock. Unmatched
+// stale entries ahead of a match are discarded in FIFO order; returns false if g is null or
+// no candidate matches.
 bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT assigned_id,
                                                           int expected_abs_type,
                                                           Real expected_birth_mass_msun,
@@ -172,6 +202,7 @@ bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT as
       return false;
     }
     auto &dq = it->second;
+    // Match optional type, birth mass [Msun], and code-unit position filters.
     auto matches_rec = [&](const PendingStarBirthRecord &cand) noexcept -> bool {
       if (expected_abs_type > 0 && cand.header.particle_type != expected_abs_type) {
         return false;
@@ -226,6 +257,8 @@ bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT as
   return true;
 }
 
+// Thread-safely drops queued pre-ID birth records for grid g, or for all grids when g is
+// null (e.g., on teardown or grid destruction before ID assignment).
 void RankStarChemicalTable::clear_pending_grid_births(const grid *g) noexcept {
   std::lock_guard<std::mutex> lock(pending_mtx_);
   if (g == nullptr) {
@@ -235,6 +268,9 @@ void RankStarChemicalTable::clear_pending_grid_births(const grid *g) noexcept {
   }
 }
 
+// Removes local live_store_ entries whose 64-bit PINT id is no longer registered in
+// RankParticleStore's special-particle slot map. Rank-local no-op when the store is
+// uninitialized or live_store_ is empty.
 void RankStarChemicalTable::prune_missing_store_entries() {
   auto &store = RankParticleStore::instance();
   if (!store.is_initialized() || live_store_.empty()) {
@@ -245,6 +281,8 @@ void RankStarChemicalTable::prune_missing_store_entries() {
   });
 }
 
+// Returns true when id exists in live_store_ and is an active Pop III binary in either the
+// kBothAlive or kSecondaryAlive evolutionary stage. Rank-local read-only lookup.
 bool RankStarChemicalTable::has_active_binary_stage(PINT id) const noexcept {
   const StarChemicalEntryHeaderPOD *h = find_header(id);
   if (h == nullptr) {
@@ -255,6 +293,9 @@ bool RankStarChemicalTable::has_active_binary_stage(PINT id) const noexcept {
          stage == enzo::star::PopIIIBinaryStage::kSecondaryAlive;
 }
 
+// Updates particle_type, Ruiter et al. (2011) snia_channel (-1 none, 0-3 channel), and
+// pop3_flag on an existing live_store_ entry (e.g., MS -> WD or remnant) while leaving
+// birth abundances unchanged. Silent no-op if id is absent on this rank.
 void RankStarChemicalTable::update_lifecycle_state(PINT id, std::int32_t new_particle_type,
                                                    std::int8_t snia_channel,
                                                    std::uint8_t pop3_flag) noexcept {
@@ -265,6 +306,14 @@ void RankStarChemicalTable::update_lifecycle_state(PINT id, std::int32_t new_par
   }
 }
 
+// Updates binary/remnant metadata on an existing live_store_ entry, or inserts a new
+// zero-fraction record when absent and the particle represents a Pop III binary or NSB
+// state (classic Pop III binaries bypass IndividualStar birth staging).
+//
+// All masses (birth_mass_msun, secondary_birth_mass_msun, remnant_mass1/2_msun) are in
+// Msun, birth_time is in code units, metallicity is metal mass fraction Z, and stage/kind
+// enums follow PopIIIBinaryStage / PopIIIRemnantKind. Existing abundance fractions and
+// snia_channel are always preserved; rank-local mutation requiring valid PINT id.
 void RankStarChemicalTable::update_binary_state(
     PINT id, std::int32_t new_particle_type, Real birth_mass_msun, Coord birth_time,
     Real metallicity, std::uint8_t binary_stage, Real secondary_birth_mass_msun,
@@ -275,6 +324,8 @@ void RankStarChemicalTable::update_binary_state(
     return;
   }
   if (StarChemicalEntryHeaderPOD *h = live_store_.find_mutable_header(id); h != nullptr) {
+    // Preserve existing abundance rows and snia_channel; retain positive birth_mass_msun
+    // and nonzero pop3_flag when callers supply partial binary-evolution updates.
     h->particle_type = new_particle_type;
     if (birth_mass_msun > static_cast<Real>(0)) {
       h->birth_mass_msun = birth_mass_msun;
@@ -291,6 +342,8 @@ void RankStarChemicalTable::update_binary_state(
     }
     return;
   }
+  // Absent IDs only create zero-fraction entries for active/remnant binary or NSB states,
+  // avoiding dummy rows for unrelated stars that never staged chemical abundances.
   if (binary_stage == 0U && !(secondary_birth_mass_msun > static_cast<Real>(0)) &&
       enzo::abs(new_particle_type) != PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
     return;
@@ -319,6 +372,12 @@ void RankStarChemicalTable::retire_to_deleted_ledger(PINT id, Coord death_time) 
       [death_time](StarChemicalEntryHeaderPOD &dh) { dh.death_time = death_time; });
 }
 
+// Migrates live_store_ entries across MPI ranks via non-blocking NBX exchange in lockstep
+// with outgoing_special_to_proc (pairs of PINT id, destination rank), then prunes any local
+// entries no longer present in RankParticleStore.
+//
+// All MPI ranks evaluate the same chem_active gate before calling migrate_nbx so NBX
+// collectives cannot deadlock when some ranks own zero entries while others own >= 1.
 void RankStarChemicalTable::migrate_with_particles(
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
     [[maybe_unused]] bool do_mpi_exchange) {
@@ -339,6 +398,11 @@ void RankStarChemicalTable::migrate_with_particles(
   prune_missing_store_entries();
 }
 
+// Reconciles t=0 problem-initializer entries across all MPI ranks after initial hierarchy
+// partitioning by gathering every rank's live_store_ via AllgatherPodAndSlab, resetting
+// local live_store_, and retaining only records whose PINT id is owned in this rank's
+// RankParticleStore. Preserves the active chemical-tag schema; collective MPI operation
+// (no-op if RankParticleStore is uninitialized).
 void RankStarChemicalTable::reconcile_after_initial_partition() {
   if (!schema_initialized_ && !live_store_.empty()) {
     ensure_schema();
@@ -367,11 +431,40 @@ void RankStarChemicalTable::reconcile_after_initial_partition() {
   }
 }
 
+// Purpose:
+//   Serializes all rank-local live chemical/binary records and retired deleted-star records
+//   (PISN / Type Ia SN true deletions) to `<output_basename>.star_abundances` in HDF5 format.
+//   Acts as a collective no-op when both global live and deleted counts are zero.
+//
+// Format & Ordering:
+//   Writes flat 1D SoA datasets keyed by 64-bit `particle_index` (PINT), sorted ascending
+//   by particle ID on root so output layout is deterministic and independent of MPI rank
+//   partitioning. Masses (`birth_mass_msun`, `secondary_birth_mass_msun`,
+//   `remnant_mass1_msun`, `remnant_mass2_msun`) are in Msun, `birth_time` / `death_time` /
+//   `CurrentTime` in code units, `metallicity` as mass fraction Z, and chemical tags under
+//   `StarAbundanceLabel(field)`. Deleted entries populate the `/DeletedStarAbundances`
+//   subgroup with an extra `death_time` dataset.
+//
+// Algorithm Steps:
+//   Step 1: Globally sum live and deleted record counts via MPI_Allreduce; return early if
+//     both totals are zero, otherwise ensure the canonical tag schema is initialized.
+//   Step 2: Gather live and deleted header/fraction slabs onto ROOT_PROCESSOR and clear the
+//     rank-local deleted_store_ ledger immediately after gathering.
+//   Step 3: On ROOT_PROCESSOR, sort each table by PINT id, pack columnar 1D buffers, and
+//     write HDF5 file attributes, live datasets, and optional /DeletedStarAbundances group.
+//   Step 4: Broadcast root_ok to all MPI ranks and abort collectively via ENZO_VFAIL if
+//     file creation or any HDF5 write failed.
+//
+// MPI / Conservation Invariants:
+//   All HDF5 file I/O occurs strictly on ROOT_PROCESSOR; collectives are symmetric across
+//   all ranks. deleted_store_ is cleared before root_ok validation because any root I/O
+//   failure terminates all ranks synchronously via ENZO_VFAIL.
 int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGridData &meta_data) {
   if (output_basename == nullptr || output_basename[0] == '\0') {
     return SUCCESS;
   }
 
+  // Step 1: Sum global live/deleted counts so empty outputs skip schema init and file I/O.
   const std::int64_t loc_cnts[2] = {static_cast<std::int64_t>(live_store_.size()),
                                     static_cast<std::int64_t>(deleted_store_.size())};
   std::int64_t glb_cnts[2] = {loc_cnts[0], loc_cnts[1]};
@@ -389,16 +482,19 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
   }
   const int nt = num_tags();
 
+  // Step 2: Gather live/deleted SoA slabs to root and drain local deleted_store_.
   std::vector<StarChemicalEntryHeaderPOD> root_live_h, root_del_h;
   std::vector<Real> root_live_f, root_del_f;
   GatherPodAndSlabToRoot(live_store_.headers(), &live_store_.slab(), nt, glb_cnts[0], root_live_h,
                          &root_live_f);
   GatherPodAndSlabToRoot(deleted_store_.headers(), &deleted_store_.slab(), nt, glb_cnts[1],
                          root_del_h, &root_del_f);
+  // Drain local ledger immediately after gather; root failure aborts all ranks below.
   deleted_store_.clear();
 
   int root_ok = 1;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
+    // Step 3: On root, sort records by ascending PINT id for rank-independent HDF5 layout.
     auto write_table_to_group =
         [&](hid_t grp_id, const std::vector<StarChemicalEntryHeaderPOD> &hdrs,
             const std::vector<Real> &fracs, bool include_death_time) -> bool {
@@ -410,6 +506,7 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
       std::sort(order.begin(), order.end(),
                 [&](std::size_t a, std::size_t b) { return hdrs[a].id < hdrs[b].id; });
 
+      // Transpose AoS headers in sorted ID order into contiguous 1D HDF5 column buffers.
       const hsize_t hn = static_cast<hsize_t>(n);
       std::vector<PINT> col_id(n);
       std::vector<std::int32_t> col_type(n);
@@ -438,6 +535,7 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
         col_orig[i] = h.origin_individual_star;
       }
 
+      // Write core, SNIa/Pop III, and binary/remnant columns plus optional death_time.
       if (!enzo::h5::write_dataset_1d(grp_id, "particle_index", enzo::hdf5_file_type<PINT>(),
                                       enzo::hdf5_mem_type<PINT>(), hn, col_id.data()) ||
           !enzo::h5::write_dataset_1d(grp_id, "particle_type", enzo::hdf5_file_type<std::int32_t>(),
@@ -469,12 +567,14 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
                                       H5T_NATIVE_UINT8, hn, col_orig.data())) {
         return false;
       }
+      // DeletedStarAbundances appends exact deletion time [code units].
       if (include_death_time &&
           !enzo::h5::write_dataset_1d(grp_id, "death_time", enzo::hdf5_file_type<Coord>(),
                                       enzo::hdf5_mem_type<Coord>(), hn, col_dtime.data())) {
         return false;
       }
 
+      // Extract and write each labeled chemical-tag column from the row-major fraction slab.
       std::vector<Real> col_tag(n);
       for (int t = 0; t < nt; ++t) {
         const char *lbl =
@@ -493,6 +593,7 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
       return true;
     };
 
+    // Create the output sidecar, attach metadata and SNIa legend attributes, and write groups.
     const std::string filename = std::string(output_basename) + ".star_abundances";
     const hid_t fid = H5Fcreate(filename.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     if (fid < 0) {
@@ -517,6 +618,7 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
           !write_table_to_group(fid, root_live_h, root_live_f, /*include_death_time=*/false)) {
         root_ok = 0;
       }
+      // Write retired PISN / Type Ia SN records with their deletion times in a subgroup.
       if (root_ok != 0 && !root_del_h.empty()) {
         const hid_t dgrp =
             H5Gcreate2(fid, "DeletedStarAbundances", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
@@ -533,6 +635,7 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
   }
 
 #ifdef USE_MPI
+  // Step 4: Broadcast root write status so all ranks fail synchronously on I/O errors.
   if (NumberOfProcessors > 1) {
     MPI_Bcast(&root_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
   }
@@ -543,6 +646,33 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
   return SUCCESS;
 }
 
+// Purpose:
+//   Reloads live chemical, SNIa, and Pop III binary/remnant records from
+//   `<input_basename>.star_abundances` on restart and populates each MPI rank's
+//   live_store_ with entries owned by its RankParticleStore. Returns SUCCESS without
+//   error when the sidecar file does not exist.
+//
+// Format & Backward Compatibility:
+//   Reads core 1D datasets (`particle_index`, `particle_type`, `birth_mass_msun` [Msun],
+//   `birth_time` [code units], `metallicity` [mass fraction Z], `snia_channel`,
+//   `pop3_flag`) and treats binary/remnant datasets as optional so older sidecars without
+//   Pop III binary evolution fields still load cleanly (defaulting absent columns to 0).
+//   Missing chemical-tag datasets also stay zero-filled in the active schema layout.
+//
+// Algorithm Steps:
+//   Step 1: Initialize the tag schema and broadcast file existence from ROOT_PROCESSOR;
+//     return early if absent, otherwise clear live_store_ before loading.
+//   Step 2: On ROOT_PROCESSOR, open the HDF5 sidecar, validate matching core column
+//     lengths, load optional binary/remnant columns, and pack row-major fraction slabs.
+//   Step 3: Broadcast `[root_ok, total_n]`, header structs (contiguous MPI_Datatype), and
+//     the flat fraction slab (guarded against 32-bit MPI_Bcast count overflow).
+//   Step 4: Abort collectively on root I/O errors; verify RankParticleStore is initialized
+//     and upsert only records matching a local special-particle slot (supports M -> N).
+//
+// MPI / Residency Invariants:
+//   All HDF5 reads run on ROOT_PROCESSOR only; all MPI ranks participate symmetrically in
+//   broadcasts and error checks. Filtering against RankParticleStore enables arbitrary
+//   M -> N MPI rank count restarts without storing non-local star entries.
 int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   if (input_basename == nullptr || input_basename[0] == '\0') {
     return SUCCESS;
@@ -550,6 +680,7 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   ensure_schema();
   const int nt = num_tags();
 
+  // Step 1: Probe sidecar existence on root and broadcast so absent files exit cleanly.
   const std::string filename = std::string(input_basename) + ".star_abundances";
   int file_exists = 0;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -575,6 +706,7 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   std::vector<StarChemicalEntryHeaderPOD> all_hdrs;
   std::vector<Real> all_fracs;
 
+  // Step 2: Load core and optional binary/remnant columns plus chemical tags on root.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     const hid_t fid = H5Fopen(filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     if (fid < 0) {
@@ -605,6 +737,8 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
               col_met.size() != n || col_snia.size() != n || col_pop3.size() != n) {
             root_ok = 0;
           } else {
+            // Read optional Pop III binary/remnant columns for backward compatibility with
+            // older sidecar files lacking those datasets.
             total_n = static_cast<int>(n);
             std::vector<Real> col_m2, col_rem1, col_rem2;
             std::vector<std::uint8_t> col_bstage, col_rk1, col_rk2, col_orig;
@@ -622,6 +756,7 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
             const bool has_rk1 = read_opt("primary_remnant_kind", H5T_NATIVE_UINT8, col_rk1);
             const bool has_rk2 = read_opt("secondary_remnant_kind", H5T_NATIVE_UINT8, col_rk2);
             const bool has_orig = read_opt("origin_individual_star", H5T_NATIVE_UINT8, col_orig);
+            // Pack columnar HDF5 vectors into contiguous StarChemicalEntryHeaderPOD records.
             all_hdrs.resize(n);
             for (std::size_t i = 0; i < n; ++i) {
               StarChemicalEntryHeaderPOD h{};
@@ -655,6 +790,8 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
               }
               all_hdrs[i] = h;
             }
+            // Gather active chemical-tag datasets into a row-major slab; missing tags
+            // stay zero-filled.
             if (nt > 0 && n > 0) {
               all_fracs.assign(n * static_cast<std::size_t>(nt), static_cast<Real>(0));
               std::vector<Real> col_tag;
@@ -679,6 +816,7 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   }
 
 #ifdef USE_MPI
+  // Step 3: Broadcast status, headers, and flat fraction slab (checking 32-bit count cap).
   if (NumberOfProcessors > 1) {
     int hdr[2] = {root_ok, total_n};
     MPI_Bcast(hdr, 2, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -709,6 +847,7 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   }
 #endif
 
+  // Step 4: Validate status and store readiness, then filter to locally owned PINTs.
   if (root_ok == 0) {
     ENZO_VFAIL("RankStarChemicalTable: failed reading {}.star_abundances.\n", input_basename);
   }

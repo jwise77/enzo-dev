@@ -36,6 +36,10 @@ namespace {
 bool g_must_refine_list_loaded = false;
 std::vector<PINT> g_must_refine_ids;
 
+/*
+ * Parse newline-separated particle IDs (PINT) from text, ignoring lines beginning with
+ * '#', sort and deduplicate them into g_must_refine_ids, and set g_must_refine_list_loaded.
+ */
 void ParseMustRefineFlaggingList(std::string_view text) {
   g_must_refine_ids.clear();
   enzo::MemoryLineReader reader(text);
@@ -55,6 +59,10 @@ void ParseMustRefineFlaggingList(std::string_view text) {
 }
 }  // namespace
 
+/*
+ * Read MustRefineParticlesFlaggingList.in on ROOT_PROCESSOR, broadcast its contents to
+ * all MPI ranks, and populate the sorted g_must_refine_ids lookup table.
+ */
 int InitializeMustRefineParticlesFlaggingList() {
   std::string list_text;
   if (!enzo::read_text_file_rank0_bcast("MustRefineParticlesFlaggingList.in", list_text)) {
@@ -64,6 +72,12 @@ int InitializeMustRefineParticlesFlaggingList() {
   return SUCCESS;
 }
 
+/*
+ * Flag particles on this grid whose ParticleNumber matches an entry in the sorted
+ * g_must_refine_ids list as PARTICLE_TYPE_MUST_REFINE. Lazily reads
+ * MustRefineParticlesFlaggingList.in locally if InitializeMustRefineParticlesFlaggingList
+ * has not yet populated the list. Runs on the owning rank with kParticles on host.
+ */
 int grid::MustRefineParticlesFlagFromList() {
   if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
     return SUCCESS;

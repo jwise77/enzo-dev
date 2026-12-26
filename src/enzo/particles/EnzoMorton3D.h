@@ -22,9 +22,12 @@
 
 namespace enzo::particles {
 
+// Host/device target region for branch-free, register-only 30-bit Morton bit-interleaving.
 ENZO_BEGIN_DECLARE_TARGET
 
-// Spreads the low 10 bits of `x` across bit positions 0, 3, 6, ..., 27.
+// Spreads the low 10 bits of `x` across bit positions 0, 3, 6, ..., 27 using five shift-mask
+// stages (bits >= 10 are masked off). Pure scalar arithmetic with zero branches or tables,
+// keeping host and OpenMP offload calls register-resident.
 inline std::uint32_t dilate_10_to_30(std::uint32_t x) noexcept {
   x &= 0x000003FFu;
   x = (x | (x << 16)) & 0x030000FFu;

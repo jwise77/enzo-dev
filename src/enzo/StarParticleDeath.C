@@ -26,6 +26,13 @@
 #define KILL_STAR 1
 #define KILL_ALL 2
 
+/*
+ * Evaluates stellar endpoint transitions (Star::HitEndpoint) for all rank-local
+ * stars in RankStarTable at their level TimeNow (code time), sets *output_now
+ * when PopIIIOutputOnFeedback triggers, and executes collective passive demotion
+ * (KILL_STAR) or true deletion (KILL_ALL, preserving pre-explosion mass in Msun).
+ * Collective across all MPI ranks; remaps local_added_feedback to post-removal order.
+ */
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                       std::vector<std::uint8_t> &local_added_feedback, int *output_now) {
   if (G_TotalNumberOfStars <= 0) {
@@ -128,6 +135,9 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   return SUCCESS;
 }
 
+/*
+ * Convenience overload forwarding to StarParticleDeath without output_now.
+ */
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                       std::vector<std::uint8_t> &local_added_feedback) {
   return StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, nullptr);

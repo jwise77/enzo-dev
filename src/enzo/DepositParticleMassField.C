@@ -28,8 +28,19 @@
 
 /* function prototypes */
 
+/*
+ * Recursively deposit particle mass from the subgrid subtree rooted at Grid into
+ * DepositGrid->GridData->GravitatingMassFieldParticles at DepositTime [code time]. Prints
+ * and returns FAIL without throwing when called inside an active OpenMP parallel region.
+ */
 int DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT Time);
 
+/*
+ * Initialize and clear GravitatingMassFieldParticles (in COMMUNICATION_POST_RECEIVE or
+ * COMMUNICATION_SEND_RECEIVE mode) and deposit particles from Grid and all descendant
+ * subgrids at TimeMidStep (defaulting to Time + 0.5*dt when < 0). Safe in OpenMP grid loops:
+ * prints and returns FAIL instead of throwing ENZO_FAIL when enzo_omp::in_parallel() is true.
+ */
 int DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
   START_LOAD_TIMER;
 
@@ -97,6 +108,11 @@ int DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
   return SUCCESS;
 }
 
+/*
+ * Recursively deposit particle mass from the subgrid subtree rooted at Grid into
+ * DepositGrid->GridData->GravitatingMassFieldParticles at DepositTime [code time]. Prints
+ * and returns FAIL without throwing when called inside an active OpenMP parallel region.
+ */
 int DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
                                      FLOAT DepositTime) {
   /* Deposit particles in Grid into DepositGrid at the given time. */

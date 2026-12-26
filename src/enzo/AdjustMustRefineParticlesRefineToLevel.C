@@ -43,6 +43,12 @@
 #include "Star.h"
 #include "phys_constants.h"
 
+/*
+ * Update MustRefineParticlesRefineToLevel on root-grid steps (EL_level == 0) in comoving
+ * 3D cubic-top-grid runs so cell width at that level matches
+ * MustRefineParticlesRefineToLevelAutoAdjust [pc]. Inputs: MetaData (Time, TopGridRank,
+ * TopGridDims), EL_level; updates global MustRefineParticlesRefineToLevel on all MPI ranks.
+ */
 int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level) {
   if (MustRefineParticlesRefineToLevelAutoAdjust == FALSE || EL_level != 0)
     return SUCCESS;

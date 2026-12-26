@@ -32,6 +32,10 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
+/* Subtract injected feedback ejecta mass from an MBH star particle and rescale vel to conserve
+   linear momentum (Radius in code length, EjectaDensity in code density, DensityUnits in g/cm^3,
+   LengthUnits in cm; Mass and NotEjectedMass in Msun). Host-only helper requiring CurrentGrid !=
+   NULL and CellsModified > 0; exits early as a no-op whenever EjectaDensity != 0. */
 int Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, Real DensityUnits,
                                           Real LengthUnits, int &CellsModified) {
   double old_mass;

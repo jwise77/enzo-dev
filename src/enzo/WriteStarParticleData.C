@@ -28,6 +28,9 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 
+/* Write global star, active-particle, and other-particle counts and IDs to fptr on
+   ROOT_PROCESSOR when star creation/feedback or active particles are enabled. Note: not
+   invoked when HierarchyFileInputFormat == 0. Host-only I/O routine. */
 int WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
   if (StarParticleCreation == FALSE && StarParticleFeedback == FALSE &&
       EnabledActiveParticlesCount == 0)

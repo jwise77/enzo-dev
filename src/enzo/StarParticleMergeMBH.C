@@ -33,8 +33,40 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
+/*
+ * StarParticleMergeMBH
+ *
+ * Purpose & pipeline role:
+ *   Merges gravitationally bound massive black hole (MBH) pairs across the
+ *   entire AMR hierarchy via DistributedSphereEngine, replacing legacy global
+ *   allgathers with rank-local spatial hashing and 1-hop NBX halo exchange.
+ *
+ * Governing physics & equations:
+ *   Converts MBHCombineRadius [pc] to code length (r_mbh = MBHCombineRadius *
+ *   pc_cm / LengthUnits) and applies the kMbhBoundPair criterion using
+ *   grav_vcirc_prefactor = G * Msun / (LengthUnits * VelocityUnits^2) so pair
+ *   binding energy and separation are evaluated consistently in code units and
+ *   Msun.
+ *
+ * Algorithm steps:
+ *   Step 1: Find TimeNow on the finest populated level, obtain CGS units, and
+ *     pack local MBH records from RankStarTable into MergeCandidatePOD entries.
+ *   Step 2: Cluster and merge bound MBH pairs via MergeClusteredCandidates.
+ *   Step 3: Apply COM kinematics, summed mass (Msun), and angular momentum to
+ *     surviving MBH records and mirror dirty fields to RankParticleStore.
+ *   Step 4: Collectively remove merged losers and re-bin rank particles if any
+ *     surviving MBH shifted across grid boundaries.
+ *
+ * MPI / conservation invariants:
+ *   Collective across all MPI ranks (MergeClusteredCandidates,
+ *   apply_removals_collective, MPI_Allreduce on local_moved, and
+ *   RebinAndMigrateRankParticles); conserves mass, momentum, and accreted
+ *   angular momentum.
+ */
 int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData) {
   auto &table = enzo::particles::RankStarTable::instance();
+
+  // Step 1: Locate finest populated level for TimeNow, fetch units, and pack MBH candidates.
 
   FLOAT TimeNow = static_cast<FLOAT>(0.0);
   int finest_level = 0;
@@ -75,6 +107,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
     cands.push_back(c);
   }
 
+  // Step 2: Cluster bound MBH pairs within r_mbh using circular-velocity prefactor.
   enzo::particles::MergeRuleParams params{};
   params.kind = enzo::particles::MergeRuleKind::kMbhBoundPair;
   params.base_merge_radius = r_mbh;
@@ -92,6 +125,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
     return FAIL;
   }
 
+  // Step 3: Update surviving MBH records in RankStarTable and mirror dirty fields to store.
   bool any_winner_moved = false;
   for (const auto &upd : survivors) {
     const int idx = table.find_index_by_id(upd.winner_id);
@@ -117,6 +151,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
     table.mirror_dirty_to_particle_store();
   }
 
+  // Step 4: Collectively remove merged losers and re-bin hierarchy if any winner moved.
   std::vector<enzo::particles::StarRemovalAction> removals;
   removals.reserve(losers.size());
   for (const auto &l : losers) {
@@ -140,6 +175,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDat
     return FAIL;
   }
 
+  // Globally check whether any surviving MBH COM moved across grid boundaries before re-binning.
   int local_moved = any_winner_moved ? 1 : 0;
   int global_moved = local_moved;
 #ifdef USE_MPI

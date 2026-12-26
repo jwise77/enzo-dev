@@ -22,6 +22,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Allocate and zero-initialize ParticleMassFlaggingField over all GridDimension
+   cells on the host CPU, warning and freeing any prior unfreed allocation. */
 void grid::ClearParticleMassFlaggingField() {
   /* error check */
 

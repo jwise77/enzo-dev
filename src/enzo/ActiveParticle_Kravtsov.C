@@ -23,6 +23,10 @@ Real ActiveParticleType_Kravtsov::DensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::StarFormationTimeConstant = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::MinimumStarMass = FLOAT_UNDEFINED;
 
+// Copies global StarMaker parameters into static class thresholds (DensityThreshold in
+// proper cm^-3, StarFormationTimeConstant in yr, MinimumStarMass in solar masses),
+// sets up base active-particle attribute handlers, and renames the "metallicity" handler
+// label to "metallicity_fraction" while keeping its bound field unchanged.
 int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
   DensityThreshold = StarMakerOverDensityThreshold;
   StarFormationTimeConstant = StarMakerMinimumDynamicalTime;
@@ -44,6 +48,21 @@ int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
   return SUCCESS;
 }
 
+// Evaluates Kravtsov (2003) density-threshold star formation on finest-level cells of
+// thisgrid_orig and inserts spawned ActiveParticleType_Kravtsov particles into
+// supp_data.NewParticles.
+//
+// Units & physics:
+//   - DensityThreshold (proper H-equivalent particles cm^-3) is converted to code density
+//     via DensityUnits / mh; StarFormationTimeConstant (yr) is converted to code time via
+//     yr_s / TimeUnits.
+//   - Each eligible cell converts gasfrac = min(0.9, dtFixed / timeconstant) of its gas
+//     density if the resulting mass meets MinimumStarMass (solar masses).
+//   - np->Mass is stored in code density units and drained conservatively from the cell
+//     via DrainActiveParticleMassFromCell; velocities use AveragedVelocityAtCell.
+//
+// Residency: calls RequireOnHost (kBaryons | kParticles, kReadWrite) on thisgrid_orig;
+// local per-grid execution with no MPI collectives.
 int ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
                                                    ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {

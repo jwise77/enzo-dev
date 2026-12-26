@@ -46,6 +46,12 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+/*
+ * Compute SPH-smoothed dark matter density (and optionally velocity/dispersion) fields on
+ * all AMR grids when OutputSmoothedDarkMatter != 0. Initializes slab-decomposed FOFData with
+ * LinkLength = 2 top-grid cells and SmoothedDarkMatterNeighbors neighbors, builds a periodic
+ * neighbor tree, interpolates via two-pass POST_RECEIVE/SEND MPI exchanges, and frees FOFData.
+ */
 int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid) {
   if (OutputSmoothedDarkMatter == 0)
     return SUCCESS;

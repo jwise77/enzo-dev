@@ -49,6 +49,7 @@ namespace {
 
 #ifndef USE_HDF4
 
+// Probes whether HDF5 dataset `name` exists under `loc_id` while suppressing HDF5 error stacks.
 bool dataset_exists_quiet(hid_t loc_id, const char *name) {
   hid_t dset = -1;
   H5E_BEGIN_TRY {
@@ -62,6 +63,7 @@ bool dataset_exists_quiet(hid_t loc_id, const char *name) {
   return false;
 }
 
+// Probes whether HDF5 group `name` exists under `loc_id` while suppressing HDF5 error stacks.
 bool group_exists_quiet(hid_t loc_id, const char *name) {
   hid_t grp = -1;
   H5E_BEGIN_TRY {
@@ -75,6 +77,8 @@ bool group_exists_quiet(hid_t loc_id, const char *name) {
   return false;
 }
 
+// Writes a contiguous 1D HDF5 dataset `name` of `count` elements under `group_id` using
+// `EnzoTraits.h` file/memory type mappings; emits an empty dataset when `count == 0`. Host-only.
 template <typename T>
 int write_1d_h5(hid_t group_id, const char *name, const T *data, std::size_t count) {
   const hsize_t dims[1] = {static_cast<hsize_t>(count)};
@@ -99,6 +103,8 @@ int write_1d_h5(hid_t group_id, const char *name, const T *data, std::size_t cou
   return SUCCESS;
 }
 
+// Opens 1D HDF5 dataset `name` under `group_id`, checks its extent equals `expected_count`, and
+// reads into `data` via `enzo::hdf5_mem_type<T>()`. Fails via `ENZO_VFAIL` on mismatch. Host-only.
 template <typename T>
 int read_1d_h5(hid_t group_id, const char *name, T *data, std::size_t expected_count) {
   const hid_t dset = H5Dopen(group_id, name);
@@ -125,6 +131,7 @@ int read_1d_h5(hid_t group_id, const char *name, T *data, std::size_t expected_c
   return SUCCESS;
 }
 
+// Recursively collects `(grid*, level)` pairs from `HierarchyEntry` in deterministic disk-ID order.
 void collect_hierarchy_grids(HierarchyEntry *entry, int level,
                              std::vector<std::pair<grid *, int>> &out) {
   for (HierarchyEntry *cur = entry; cur != nullptr; cur = cur->NextGridThisLevel) {
@@ -137,6 +144,8 @@ void collect_hierarchy_grids(HierarchyEntry *entry, int level,
   }
 }
 
+// Extracts 3D padded/active dimensions, start/end indices, left edge, and code-unit cell widths
+// from `g`, setting unused axes `>= rank` to singleton unit spans with `dx = 1`. Host-only.
 void extract_grid_box(grid *g, int &rank, int dims[3], int start[3], int end[3], int active[3],
                       Coord left[3], Coord dx[3]) {
   int dims_raw[MAX_DIMENSION] = {1, 1, 1};
@@ -166,6 +175,22 @@ void extract_grid_box(grid *g, int &rank, int dims[3], int start[3], int end[3],
 
 }  // namespace
 
+// Writes Mode 0 (`IOFormat == 0`) per-grid HDF5 datasets (`NumberOfMonteCarloTracersPerCell`
+// and 1D `MonteCarloTracer*` arrays) under `/GridXXXXXXXX` using `EnzoTraits.h` types.
+//
+// Layout & Ordering:
+// - Gas tracers are sorted deterministically by active cell-major index followed by non-gas
+//   carrier-bound tracers, preserving Corey Brummel-Smith's per-cell reader layout.
+// - `kGasCell` positions are reconstructed at code-unit cell centers from `cell_idx`.
+//
+// Algorithm Steps:
+//   Step 1: Guard Mode 0 ownership and extract grid dimensions and code-unit spacing.
+//   Step 2: Build active per-cell counts and deterministic cell-major sort order.
+//   Step 3: Write 3D `NumberOfMonteCarloTracersPerCell` active-region dataset.
+//   Step 4: Pack SoA staging buffers and write core 1D and active attribute datasets.
+//
+// Residency & Invariants:
+// - Host-only, collective-free write on the owning MPI rank; no-op under `USE_HDF4`.
 int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
                                        [[maybe_unused]] std::int64_t group_id_i64) const {
 #ifdef USE_HDF4
@@ -176,6 +201,7 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
     return SUCCESS;
   }
 
+  // Step 1: Extract grid dimensions and code-unit spacing on the owning rank.
   const hid_t group_id = static_cast<hid_t>(group_id_i64);
   int grank = 3;
   int dims[3], start[3], end[3], active[3];
@@ -218,7 +244,7 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
     }
   }
 
-  // Write active-region 3D NumberOfMonteCarloTracersPerCell dataset.
+  // Step 3: Write active-region 3D NumberOfMonteCarloTracersPerCell dataset.
   hsize_t out_dims[MAX_DIMENSION] = {1, 1, 1};
   for (int d = 0; d < grank; ++d) {
     out_dims[grank - d - 1] = static_cast<hsize_t>(active[d]);
@@ -242,6 +268,7 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
   H5Dclose(dset_cell);
   H5Sclose(dsp_cell);
 
+  // Step 4: Stage contiguous SoA buffers ordered by `order` when the grid holds tracers.
   if (n_tr == 0) {
     return SUCCESS;
   }
@@ -253,6 +280,7 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
   std::vector<Coord> ipos_x(n_tr), ipos_y(n_tr), ipos_z(n_tr);
   std::vector<Coord> pos_x(n_tr), pos_y(n_tr), pos_z(n_tr);
 
+  // Gather tracer fields and reconstruct code-unit cell centers for `kGasCell` entries.
   for (std::size_t out_i = 0; out_i < n_tr; ++out_i) {
     const std::size_t idx = order[out_i];
     uid[out_i] = b->unique_id[idx];
@@ -286,6 +314,7 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
     }
   }
 
+  // Emit core 1D tracer datasets followed by active history/extra attribute arrays.
   write_1d_h5<std::int32_t>(group_id, "MonteCarloTracerExchangeCount", exch.data(), n_tr);
   write_1d_h5<PINT>(group_id, "MonteCarloTracerGroupID", gid.data(), n_tr);
   write_1d_h5<PINT>(group_id, "MonteCarloTracerUniqueID", uid.data(), n_tr);
@@ -312,6 +341,23 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
 #endif
 }
 
+// Reads Mode 0 per-grid HDF5 tracer datasets for `g` during restart, or defers to
+// `read_rank_mctp_hdf5_if_present` when per-grid datasets are absent (Mode 1 or pre-restart).
+//
+// Data Mapping & Level Reconstruction:
+// - Initializes store rank and effective attribute count from `MCTracerParams`.
+// - Estimates `approx_lvl` via `log(TopGridDx[0] / dx[0]) / log(RefineBy)` and clamps positions
+//   to active cell indices; loaded tracers default to `kGasCell` with `kMCFlagNone`.
+//
+// Algorithm Steps:
+//   Step 1: Lazily open `procfilename` and `Grid{:08d}` when caller passes `group_id < 0`.
+//   Step 2: Probe Mode 0 datasets (recording deferred source if absent) and size `n_tr`.
+//   Step 3: Read 1D core and present optional attribute datasets into staging buffers.
+//   Step 4: Compute `approx_lvl`, clamp active cell indices, and append `MCTracerWirePOD` items.
+//
+// Residency & Invariants:
+// - Host-only, collective-free read on owning MPI rank; sets `seeded_or_loaded_ = true` once
+//   Mode 0 presence (even `n_tr == 0`) is confirmed; no-op under `USE_HDF4`.
 int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]] int disk_grid_id,
                                       [[maybe_unused]] std::int64_t group_id_i64,
                                       [[maybe_unused]] const char *procfilename,
@@ -329,6 +375,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
   hid_t file_id = -1;
   hid_t group_id = static_cast<hid_t>(group_id_i64);
   bool opened_group = false;
+  // Step 1: Open source `.cpuNNNN` file and grid group lazily when `group_id < 0`.
   if (group_id < 0) {
     if (procfilename == nullptr || procfilename[0] == '\0') {
       return SUCCESS;
@@ -365,6 +412,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     return SUCCESS;
   }
 
+  // Step 2: Query tracer count, reset bucket, and mark store loaded even for empty grids.
   std::size_t n_tr = 0;
   if (dataset_exists_quiet(group_id, "MonteCarloTracerUniqueID")) {
     const hid_t dset = H5Dopen(group_id, "MonteCarloTracerUniqueID");
@@ -387,6 +435,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     return SUCCESS;
   }
 
+  // Step 3: Read core 1D datasets and any present optional attribute arrays.
   std::vector<PINT> uid(n_tr), gid(n_tr);
   std::vector<std::int32_t> exch(n_tr, 0);
   std::vector<Real> tmass(n_tr);
@@ -416,6 +465,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
     }
   }
 
+  // Step 4: Extract grid box and estimate refinement level from dx ratio.
   int grank = 3;
   int dims[3], start[3], end[3], active[3];
   Coord left[3], dx[3];
@@ -425,6 +475,7 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
                                                std::log(static_cast<double>(RefineBy)))
                              : 0;
 
+  // Pack `MCTracerWirePOD` records with clamped active-cell indices and `kGasCell` carrier.
   b.reserve(n_tr, na);
   for (std::size_t i = 0; i < n_tr; ++i) {
     MCTracerWirePOD w{};
@@ -462,6 +513,10 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
 #endif
 }
 
+// Writes Mode 1 (`IOFormat == 1`) rank-contiguous HDF5 group `/RankMCTracers` into `file_id_i64`
+// for all local grids in `TopGrid`, indexed by 1-based `grid_ids` and CSR `grid_offsets`.
+// Reconstructs code-unit cell-center positions for `kGasCell` tracers and appends active
+// attribute datasets using `EnzoTraits.h` types. Host-only, collective-free; no-op under HDF4.
 int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_id_i64,
                                             [[maybe_unused]] HierarchyEntry *TopGrid) const {
 #ifdef USE_HDF4
@@ -478,6 +533,7 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
   std::vector<std::int64_t> grid_offsets;
   grid_offsets.push_back(0);
 
+  // Allocate rank-contiguous SoA staging arrays indexed by CSR `grid_offsets`.
   std::vector<PINT> uid, gid;
   std::vector<std::int32_t> exch;
   std::vector<Real> tmass;
@@ -502,6 +558,7 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
       Coord left[3], dx[3];
       extract_grid_box(g, grank, dims, start, end, active, left, dx);
       const std::size_t n = b->size();
+      // Append tracer properties for this local grid in bucket storage order.
       for (std::size_t idx = 0; idx < n; ++idx) {
         uid.push_back(b->unique_id[idx]);
         gid.push_back(b->group_id[idx]);
@@ -511,6 +568,7 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
         ipos_x.push_back(b->initial_pos[0][idx]);
         ipos_y.push_back(b->initial_pos[1][idx]);
         ipos_z.push_back(b->initial_pos[2][idx]);
+        // Reconstruct code-unit cell center for gas tracers; keep carrier position otherwise.
         if (b->carrier_type[idx] == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
           const int c = b->cell_idx[idx];
           const int q = c / dims[0];
@@ -540,6 +598,7 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
     grid_offsets.push_back(static_cast<std::int64_t>(uid.size()));
   }
 
+  // Create `/RankMCTracers` group and emit CSR index plus contiguous 1D tracer datasets.
   const hid_t file_id = static_cast<hid_t>(file_id_i64);
   const hid_t grp = H5Gcreate(file_id, "RankMCTracers", 0);
   if (grp < 0) {
@@ -570,6 +629,23 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
 #endif
 }
 
+// Reads Mode 1 (`/RankMCTracers`) rank-contiguous HDF5 tracer data for all deferred local grids
+// recorded in `restart_sources_` during `read_grid_hdf5`.
+//
+// Layout & Mapping:
+// - Groups local grids by `.cpuNNNN` filename so each HDF5 file is opened at most once.
+// - Slices contiguous datasets using CSR `grid_ids` and `grid_offsets`, reconstructs `approx_lvl`
+//   from `log(TopGridDx[0] / dx[0]) / log(RefineBy)`, and clamps positions to active cells.
+//
+// Algorithm Steps:
+//   Step 1: Group deferred local grids by `.cpuNNNN` source file and clear `restart_sources_`.
+//   Step 2: Open each file, probe `/RankMCTracers`, and read CSR index plus 1D tracer arrays.
+//   Step 3: Slice per-grid `[beg, end)` spans into `MCTracerWirePOD` entries in each bucket.
+//   Step 4: Close HDF5 handles and set `seeded_or_loaded_` if any rank group was loaded.
+//
+// Residency & Invariants:
+// - Host-only, collective-free per owning MPI rank; skips missing files or checkpoints without
+//   `/RankMCTracers` cleanly; no-op under `USE_HDF4`.
 int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] HierarchyEntry *TopGrid,
                                                       [[maybe_unused]] TopGridData &MetaData) {
 #ifdef USE_HDF4
@@ -597,6 +673,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
   const int na = std::clamp(num_attrs_, 0, kMaxMCTracerAttrs);
   bool found_any_rank_group = false;
 
+  // Step 2: Open each unique source file once and skip files lacking `/RankMCTracers`.
   for (const auto &fkv : file_to_grids) {
     const hid_t fid = H5Fopen(fkv.first.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     if (fid < 0) {
@@ -627,6 +704,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
       return (n > 0) ? static_cast<std::size_t>(n) : 0;
     };
 
+    // Read CSR `grid_ids`/`grid_offsets` index and size contiguous SoA read buffers to `tot`.
     const std::size_t n_gids = dset_len("grid_ids");
     const std::size_t n_offs = dset_len("grid_offsets");
     const std::size_t tot = dset_len("MonteCarloTracerUniqueID");
@@ -643,6 +721,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
     std::vector<Coord> pos_x(tot), pos_y(tot), pos_z(tot);
     std::vector<Real> attrs[kMaxMCTracerAttrs];
 
+    // Bulk-read core 1D arrays and any present optional attribute datasets for this file.
     if (tot > 0) {
       read_1d_h5<std::int32_t>(grp, "MonteCarloTracerExchangeCount", exch.data(), tot);
       read_1d_h5<PINT>(grp, "MonteCarloTracerGroupID", gid.data(), tot);
@@ -664,6 +743,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
       }
     }
 
+    // Step 3: Slice each owned grid's CSR range `[beg, end)` into its local bucket.
     for (std::size_t gi = 0; gi < n_gids && gi + 1 < n_offs; ++gi) {
       auto it = fkv.second.find(gids[gi]);
       if (it == fkv.second.end() || it->second == nullptr) {
@@ -687,6 +767,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
               ? enzo::nint<int>(std::log(static_cast<double>(TopGridDx[0] / dx[0])) /
                                 std::log(static_cast<double>(RefineBy)))
               : 0;
+      // Pack `MCTracerWirePOD` entries with clamped active cells and `kGasCell` carrier type.
       b.reserve(end - beg, na);
       for (std::size_t k = beg; k < end; ++k) {
         MCTracerWirePOD w{};
@@ -724,6 +805,7 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
     H5Fclose(fid);
   }
 
+  // Step 4: Mark store populated once at least one `/RankMCTracers` group has been restored.
   if (found_any_rank_group) {
     seeded_or_loaded_ = true;
   }

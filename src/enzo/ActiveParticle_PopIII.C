@@ -39,6 +39,21 @@ int ActiveParticleType_PopIII::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Evaluates Population III star formation criteria on finest-level cells of thisgrid_orig
+// and inserts new ActiveParticleType_PopIII particles into supp_data.NewParticles.
+//
+// Physics & units:
+//   - Requires code density >= OverDensityThreshold, converging velocity divergence
+//     (forward difference for face-centered Zeus_Hydro, centered otherwise),
+//     CoolingTime <= tdyn when Temperature > 1.1e4 K (tdyn from gas + dark matter
+//     density in CGS converted via TimeUnits), metallicity <= MetalCriticalFraction when
+//     present, and H2Fraction >= H2CriticalFraction.
+//   - Under RadiativeTransfer particles spawn with Mass = 0 for subsequent accretion;
+//     otherwise mass is min(0.5 * bmass, StarMass) in solar masses converted to code
+//     density via MassUnits * CellVolume. Lifetime is converted from yr to code time.
+//
+// Residency: calls RequireOnHost (kBaryons | kParticles, kReadOnly) on thisgrid_orig;
+// local per-grid execution with no MPI collectives or gas-mass draining here.
 int ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
                                                  ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {
@@ -186,6 +201,9 @@ bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time) {
   return true;
 }
 
+// Allocates an ActiveParticleType_PopIII instance, inserts it into data.NewParticles,
+// and populates its attributes from slot particle_index on thisgrid_orig. Calls
+// RequireOnHost (kBaryons | kParticles, kReadOnly) before reading grid particle arrays.
 int ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
                                               ActiveParticleFormationData &data,
                                               int particle_index) {

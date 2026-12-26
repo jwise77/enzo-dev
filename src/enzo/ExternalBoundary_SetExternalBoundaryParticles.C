@@ -23,8 +23,11 @@
 #include "Grid.h"
 #include "Grid_WriteGridCommon.h"
 
-//
-//
+// Enforces external boundary conditions on particle `Position` arrays (size
+// `NumberOfParticles` across `FieldRank` dimensions; `Velocity` is unused for periodic
+// wrapping). Validates `FieldRank == BoundaryRank` and `ParticleBoundaryType == periodic`,
+// wrapping out-of-range coordinates into `[DomainLeftEdge, DomainRightEdge)` along periodic
+// axes in serial runs (`NumberOfProcessors == 1`) on host.
 int ExternalBoundary::SetExternalBoundaryParticles(int FieldRank, int NumberOfParticles,
                                                    FLOAT *Position[], Real *Velocity[]) {
   /* declarations */

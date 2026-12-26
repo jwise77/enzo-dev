@@ -38,6 +38,11 @@
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+/* Append binary tracer-particle snapshots at WriteTime (code time) to per-rank file
+   <basename><MyProcessorNumber> when TracerParticleOn is enabled. Writes a 7-value header
+   (WriteTime, Redshift, CGS unit conversions as Real, and field count 2 + [1 or 2]*TopGridRank
+   as int), delegates grid output to TracerParticleOutputData, and writes a trailing 0 sentinel.
+   Host-only per-rank I/O with zero MPI communication. */
 int WriteTracerParticleData(char *basename, int dumpnumber, LevelHierarchyEntry *LevelArray[],
                             TopGridData *MetaData, FLOAT WriteTime) {
   /* Exit if tracer particles not turned on. */

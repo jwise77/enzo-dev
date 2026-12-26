@@ -45,7 +45,23 @@ void stage_add_overlapping_pmf_receive(grid *self, grid *other_grid,
 }  // namespace
 #endif /* USE_MPI */
 
+/*
+ * Adds the overlapping sub-volume of `OtherGrid->GravitatingMassFieldParticles` (with
+ * periodic `EdgeOffset` applied to `this`) into `this->GravitatingMassField`.
+ *
+ * Step 1: Return early if neither rank owns a grid or if the two mass fields do not overlap.
+ * Step 2: Convert the intersection box into grid index ranges (`Start`, `End`, `StartOther`)
+ *         using `GravitatingMassFieldCellSize`.
+ * Step 3: Under MPI across distinct ranks, stage receive callbacks and fetch the source slab
+ *         via `CommunicationSendRegion`, remapping `OtherDim` and `StartOther` to the buffer.
+ * Step 4: Accumulate overlapping cells on GPU (`parallel_for_1d`) or host CPU and release any
+ *         temporary transferred field allocations on `OtherGrid`.
+ *
+ * MPI/GPU Residency: Participates in Enzo's `POST_RECEIVE`/`SEND`/`RECEIVE` protocol; GPU path
+ * stages remote host slabs via `enzo::device_pool` unless unified memory is enabled.
+ */
 int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+  // Step 1: Skip if neither rank owns a participant grid.
   if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != OtherGrid->ProcessorNumber)
     return SUCCESS;
 
@@ -77,6 +93,7 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_
 
   /* There is some overlap, so copy overlapping region */
 
+  // Step 2: Compute overlapping cell index bounds for both grids.
   int Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
   int ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
 
@@ -116,6 +133,7 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_
 
   /* If posting a receive, then record details of call. */
 
+  // Step 3: Stage MPI receive and transfer remote particle mass sub-region if needed.
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
@@ -144,7 +162,7 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Add zones */
+  // Step 4: Add overlapping source cells into `GravitatingMassField` on GPU or host.
 
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
@@ -168,6 +186,7 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_
         d_src = d_tmp_other;
       }
     }
+    // Launch flattened 1D-over-3D GPU kernel accumulating `d_src` into `d_dst`.
     const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
     const int s0 = Start[0], s1 = Start[1], s2 = Start[2];
     const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];

@@ -26,6 +26,9 @@
 
 #define LIFETIME_IN_TDYN 12.0
 
+/* Compute supernova mass loss [Msun] over timestep dt [code time] for a radiative
+   NormalStar (returns 0 otherwise or when TRANSFER is disabled), reconstructing initial
+   mass M0 from current Mass via the (1 + x)*exp(-x) wind/SN profile over 12*t_dyn. */
 Real Star::CalculateMassLoss(const Real dt) {
   Real MassLoss = 0.0;
 

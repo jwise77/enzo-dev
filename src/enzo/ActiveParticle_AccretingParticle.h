@@ -80,6 +80,10 @@ class ActiveParticleType_AccretingParticle : public ActiveParticleType {
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 
+// Post-level hook active only on MaximumRefinementLevel when at least one accreting particle
+// exists globally. Runs distributed 2-pass spatial-hash + 1-hop NBX FOF merging with linking
+// length LinkingLength * dx_finest, re-checks global count, and executes multi-grid Bondi-Hoyle
+// accretion via Accrete (aborting via ENZO_FAIL on failure). Host-only; MPI-collective.
 template <class active_particle_class>
 int ActiveParticleType_AccretingParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
                                                            TopGridData *MetaData, int NumberOfGrids,

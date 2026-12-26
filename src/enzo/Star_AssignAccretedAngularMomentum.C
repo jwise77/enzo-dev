@@ -25,6 +25,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+/* Restore accreted_angmom [Msun * Mpc * km/s] and NotEjectedMass [Msun] for this MBH
+   particle by scanning MBHParticleIOFilename and taking the last row matching Identifier.
+   Host-side restart I/O when CurrentGrid != NULL; assumes zero accreted angular momentum
+   if the file is missing and aborts on malformed non-comment lines. */
 void Star::AssignAccretedAngularMomentum(void) {
   if (CurrentGrid == NULL)
     return;

@@ -50,6 +50,7 @@ struct YieldGrid2D {
 
   YieldGrid2D() { col_for_z.fill(-1); }
 
+  // Resets presence flag, grid dimensions, axis/yield vectors, and col_for_z entries to -1.
   void clear() noexcept {
     present = false;
     nm = 0;

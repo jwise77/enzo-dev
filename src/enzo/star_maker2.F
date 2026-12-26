@@ -362,6 +362,8 @@ c
 c     Fast active-star pre-scan to skip empty grids and tighten the
 c     conserved-delta bounding box to only cells touched by active stars.
 c
+c     Initialize active-star pre-scan bounding box and query inner
+c     OpenMP thread budget for the dense-accumulation heuristic.
         nactive = 0
         bimin = nx + 1
         bimax = 0
@@ -381,6 +383,7 @@ c
         do n = 1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
      &        type(n) .eq. 2) then
+c           Skip stars older than 12 dynamical times (negligible SN).
             xv1 = (t - tcp(n))/tdp(n)
             if (xv1 .gt. 12._RKIND) cycle
             i = int((xp(n) - xstart)/dx,4) + 1
@@ -389,6 +392,7 @@ c
             if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
      &          j .gt. ny .or. k .lt. 1 .or. k .gt. nz) cycle
             nactive = nactive + 1
+c           Clamp feedback stencil center inside active grid margins.
             if (distrad .gt. 0) then
               i = max((1 + ibuff + distrad),
      &             min((nx - ibuff - distrad), i))
@@ -408,6 +412,7 @@ c
 
         if (nactive .eq. 0) return
 
+c       Clamp tight active-star bounding box to grid array bounds.
         bimin = max(1, bimin)
         bimax = min(nx, bimax)
         bjmin = max(1, bjmin)
@@ -418,6 +423,8 @@ c
      &           (bjmax - bjmin + 1) *
      &           (bkmax - bkmin + 1)
 
+c       Use conserved-delta buffer only when star density amortizes
+c       zeroing and reducing the bounding slab (cap: 131072 cells).
         if (nactive .ge. 64 .and.
      &      bcells .le. 131072 .and.
      &      ((nthreads .gt. 1 .and.
@@ -426,6 +433,8 @@ c
      &          bcells .le. 8192))) .or.
      &       (nthreads .eq. 1 .and.
      &        nactive * 4 .ge. bcells))) then
+c         Allocate global conserved-delta slab: (dm, e_th, px, py, pz)
+c         plus optional metal (iz) and cosmic-ray energy (icr) planes.
           ncomp = 5
           iz = 0
           icr = 0
@@ -453,6 +462,8 @@ c
 !$omp& kc, jc, ic, stepk, stepj, cellstep,
 !$omp& timin, timax, tjmin, tjmax, tkmin, tkmax, ldelta)
 !$omp& reduction(+:justburn)
+c           Allocate private per-thread accumulation slab to avoid
+c           atomics and cache-line contention inside the stencil loop.
             allocate(ldelta(ncomp, bimin:bimax, bjmin:bjmax,
      &                      bkmin:bkmax))
             ldelta = 0._RKIND
@@ -469,6 +480,8 @@ c
      &            type(n) .eq. 2) then
                 xv1 = (t - tcp(n))/tdp(n)
                 if (xv1 .gt. 12._RKIND) cycle
+c               Reconstruct initial birth mass from remaining mp(n)
+c               and integrate Cen & Ostriker mass formed across dt.
                 xv2 = (t + dt - tcp(n))/tdp(n)
                 e1 = exp(-xv1)
                 e2 = exp(-xv2)
@@ -489,6 +502,8 @@ c
                 endif
                 if (mform/d(i,j,k) .lt. 1.e-10_RKIND) cycle
 
+c               Update particle mass, justburn diagnostic (code units),
+c               and split SN rest-mass energy into thermal and CR pools.
                 distmass = (mform * m_eject) / distcells
                 if (distrad .gt. 0) then
                   i = max((1 + ibuff + distrad),
@@ -525,6 +540,8 @@ c
                 py_add = distmass * vp(n)
                 pz_add = distmass * wp(n)
 
+c               Accumulate conserved increments onto the Manhattan-norm
+c               stencil (|di| + |dj| + |dk| <= diststep) in ldelta.
                 if (i - distrad .lt. timin) timin = i - distrad
                 if (i + distrad .gt. timax) timax = i + distrad
                 if (j - distrad .lt. tjmin) tjmin = j - distrad
@@ -561,6 +578,7 @@ c
             enddo
 !$omp end do
 
+c           Reduce each thread's non-empty touched sub-box into delta.
             if (timin .le. timax) then
 !$omp critical(star_fb2_reduce)
               if (timin .lt. gimin) gimin = timin
@@ -572,6 +590,7 @@ c
               do kc = tkmin, tkmax
                 do jc = tjmin, tjmax
                   do ic = timin, timax
+c                   Skip untouched cells while merging thread-local sums.
                     if (ldelta(1,ic,jc,kc) .gt. 0._RKIND) then
                       delta(1,ic,jc,kc) = delta(1,ic,jc,kc)
      &                     + ldelta(1,ic,jc,kc)
@@ -600,11 +619,15 @@ c
             deallocate(ldelta)
 !$omp end parallel
           else
+c           Serial dense-delta path: accumulate directly into delta
+c           without allocating a thread-local scratch copy.
             do n = 1, npart
               if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
      &            type(n) .eq. 2) then
                 xv1 = (t - tcp(n))/tdp(n)
                 if (xv1 .gt. 12._RKIND) cycle
+c               Reconstruct initial birth mass from remaining mp(n)
+c               and integrate Cen & Ostriker mass formed across dt.
                 xv2 = (t + dt - tcp(n))/tdp(n)
                 e1 = exp(-xv1)
                 e2 = exp(-xv2)
@@ -625,6 +648,8 @@ c
                 endif
                 if (mform/d(i,j,k) .lt. 1.e-10_RKIND) cycle
 
+c               Decrement particle mass and compute per-cell SN energy,
+c               cosmic-ray split, metal yield, and momentum increments.
                 distmass = (mform * m_eject) / distcells
                 if (distrad .gt. 0) then
                   i = max((1 + ibuff + distrad),
@@ -661,6 +686,8 @@ c
                 py_add = distmass * vp(n)
                 pz_add = distmass * wp(n)
 
+c               Expand global touched box and accumulate Manhattan-norm
+c               feedback stencil cells directly into delta.
                 if (i - distrad .lt. gimin) gimin = i - distrad
                 if (i + distrad .gt. gimax) gimax = i + distrad
                 if (j - distrad .lt. gjmin) gjmin = j - distrad
@@ -696,6 +723,8 @@ c
             enddo
           endif
 
+c         Apply accumulated conserved increments across the global
+c         touched box using mass-weighted specific-quantity updates.
           if (gimin .le. gimax) then
 !$omp parallel do if (nthreads .gt. 1 .and.
 !$omp& bcells .ge. 256) collapse(2)
@@ -746,6 +775,8 @@ c                   if UseMHD != 0, preserve 0.5*B^2/rho separately.
         endif
 
 c      write(6,*) 'star_feedback2: start'
+c       Sparse fallback path: deposit active stars one by one when
+c       density/count fails the dense conserved-delta heuristic.
         do n=1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
 c

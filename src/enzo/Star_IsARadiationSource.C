@@ -25,6 +25,14 @@
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 
+/* Return true if this Star is an active radiative source at simulation code time Time.
+   Excludes passive remnants, WDs, unresolved stars, NS binaries, unborn stars (type <= 0),
+   and post-merger/NSB binary stages; restricts FeedbackFlag to radiative states and checks
+   Time in [BirthTime, BirthTime + LifeTime] and Mass > tiny_number.
+   For IndividualStar/IndividualStarPopIII, tests effective mass (BirthMass, or
+   SecondaryBirthMass in kSecondaryAlive) against radiation_min_mass (or ot_radiation_mass
+   when sub-ionizing/FUV/LW/IR bands are active); BlackHole/MBH with an accretion schedule
+   also require positive accretion_rate[0] [Msun/s]. Host-only read. */
 bool Star::IsARadiationSource(FLOAT Time) {
   if (type == IndividualStarWD || type == IndividualStarRemnant ||
       type == IndividualStarUnresolved || type == NSBinary || type <= 0) {
@@ -35,6 +43,7 @@ bool Star::IsARadiationSource(FLOAT Time) {
       bstage == enzo::star::PopIIIBinaryStage::kMergedOrDead) {
     return false;
   }
+  // Require an eligible radiative feedback state, active age window, and non-zero mass.
   const bool rule0 = (FeedbackFlag == NO_FEEDBACK || FeedbackFlag == CONT_SUPERNOVA ||
                       FeedbackFlag == MBH_THERMAL || FeedbackFlag == MBH_JETS ||
                       FeedbackFlag == INDIVIDUAL_STAR_STELLAR_WIND);
@@ -43,6 +52,8 @@ bool Star::IsARadiationSource(FLOAT Time) {
   if (!rule0 || !rule1 || !rule3) {
     return false;
   }
+  // Individual stars lower their mass cutoff when optically thin or sub-ionizing RT is on;
+  // Pop III binaries use SecondaryBirthMass once the primary has already died.
   if (type == IndividualStar || type == IndividualStarPopIII) {
     const auto &p = enzo::star::GlobalIndividualStarParams();
     Real min_m = p.radiation_min_mass;
@@ -63,6 +74,7 @@ bool Star::IsARadiationSource(FLOAT Time) {
     }
     return m_eff >= min_m;
   }
+  // BlackHole and MBH sources with a schedule only shine while accretion_rate[0] > 0.
   const bool rule2 =
       ((type == BlackHole || type == MBH) && naccretions > 0 && accretion_rate != NULL)
           ? (accretion_rate[0] > tiny_number)

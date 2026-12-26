@@ -155,6 +155,7 @@ inline constexpr bool IsMultiElementStarFeedbackFlag(int fb) noexcept {
          fb == INDIVIDUAL_STAR_NSM;
 }
 
+/* Device-callable star-type classification helpers for GPU/host particle filters. */
 ENZO_BEGIN_DECLARE_TARGET
 
 /* Coarse type-only pre-filter for positive-type particles that could require a StarRecordPOD
@@ -191,6 +192,7 @@ inline constexpr bool IsNewStarCandidateType(int particle_type, bool rad_feedbac
          (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR);
 }
 
+/* End device-callable star-type filters; host-only restart/runtime predicates follow. */
 ENZO_END_DECLARE_TARGET
 /* True if a positive-type particle in RankParticleStore requires an active StarRecordPOD
    on checkpoint restart at simulation time `now`.

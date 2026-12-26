@@ -21,6 +21,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Identify dark matter particles inside [RefineRegionLeftEdge, RefineRegionRightEdge]
+ * (code length units) whose mass exceeds 1.5 * min_mass * 8^level (low-resolution DM
+ * particles relative to the root-normalized min_mass at this AMR level). When CountOnly
+ * is TRUE, increments npart only; otherwise appends particle coordinates to pos[dim][npart].
+ * Executes on the grid's owning MPI rank with host residency of kParticles.
+ */
 int grid::FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npart, int CountOnly) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -51,6 +58,7 @@ int grid::FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npar
       }  // ENDIF low-resolution DM particle
   }  // ENDIF CountOnly
   else {
+    // Populate caller-allocated position buffers for matching low-resolution particles.
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER && ParticleMass[i] > AdjustedMass) {
         inside = true;

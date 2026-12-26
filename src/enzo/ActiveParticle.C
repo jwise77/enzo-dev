@@ -53,6 +53,8 @@ ActiveParticleType_info *RegisterActiveParticle_SmartStar();
 ActiveParticleType_info *RegisterActiveParticle_SpringelHernquist();
 
 namespace {
+// Registers all nine built-in active particle plugins into the global factory map once per
+// process via a static guard. Host-only; must be serialized on first invocation.
 void EnsureBuiltinActiveParticlesRegistered() {
   static bool registered = false;
   if (registered)
@@ -75,6 +77,9 @@ ActiveParticleMap &get_active_particle_types() {
   return active_particle_type_map;
 }
 
+// Looks up a named active particle plugin (registering built-ins if needed), runs its
+// parameter initializer, appends it to EnabledActiveParticles, and assigns its process-local
+// 0-based runtime ID. Aborts via ENZO_FAIL on unknown names. Host-only.
 void EnableActiveParticleType(char *active_particle_type_name) {
   EnsureBuiltinActiveParticlesRegistered();
   std::string dummy = std::string(active_particle_type_name);
@@ -96,6 +101,9 @@ void EnableActiveParticleType(char *active_particle_type_name) {
   return;
 }
 
+// Reads an HDF5 dataset `name` (rank `ndims`, extents `dims`, HDF5 type `data_type`) under
+// `group` into caller-allocated host buffer `read_to` using H5P_DEFAULT. Returns SUCCESS or
+// aborts via ENZO_FAIL / ENZO_VFAIL on any HDF5 error. Host-only.
 int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
                                     hid_t data_type, void *read_to) {
   hid_t file_dsp_id;
@@ -128,6 +136,9 @@ int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name, 
   return SUCCESS;
 }
 
+// Creates and writes an HDF5 dataset `name` (rank `ndims`, extents `dims`, HDF5 type
+// `data_type`) under `group` from host buffer `data` using H5P_DEFAULT. Returns SUCCESS or
+// aborts via ENZO_VFAIL on any HDF5 error. Host-only.
 int ActiveParticleType::WriteDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
                                      hid_t data_type, void *data) {
   hid_t file_dsp_id;
@@ -158,15 +169,32 @@ int ActiveParticleType::WriteDataset(int ndims, hsize_t *dims, const char *name,
   return SUCCESS;
 }
 
+// Purpose: Populate the per-grid ActiveParticleFormationData bundle (field indices, unit
+// conversion factors, and scratch-backed derived fields) consumed by active-particle formation
+// and feedback hooks; derived from the legacy grid::StarParticleHandler setup.
+//
+// Physics & invariants: Temperature and CoolingTime are computed while TotalEnergy still
+// includes magnetic energy. On non-ZEUS active MHD grids, specific magnetic energy
+// B^2 / (8*pi*rho) (code units, via enzo::eos::magnetic_specific) is then stripped from
+// TotalEnergy and flagged via data.MagneticEnergyStripped so density drains preserve
+// volumetric 0.5*B^2; DestroyData restores it using post-update density. Color/metal fields
+// are converted to mass fractions for the duration of the formation/feedback call.
+//
+// Algorithm steps:
+//   Step 1: Build physics/units context and populate field indices and unit conversions.
+//   Step 2: Evaluate cosmological redshift zred at _grid->Time (a = 1 if non-comoving).
+//   Step 3: Compute optional Temperature and CoolingTime scratch fields before MHD stripping.
+//   Step 4: Strip specific magnetic energy from TotalEnergy on non-ZEUS active MHD grids.
+//   Step 5: Fill optional DarkMatterDensity and convert color fields to mass fractions.
+//   Step 6: Build optional H2Fraction, CoolingRate (GadgetCoolingRate), and TotalMetals views.
+//   Step 7: Cap MaxNumberOfNewParticles to the total grid cell count.
+//
+// Residency: Host-only. Derived arrays are allocated from caller-owned `scratch` and must
+// not outlive that ScratchScope.
 void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataFlags &flags,
                                        ActiveParticleFormationData &data,
                                        enzo::ScratchScope &scratch) {
-  /* We have a number of items that can be required; we now attempt to
-     generate them.
-
-     This uses code from the old grid::StarParticleHandler routine. */
-
-  /* initialize */
+  // Step 1: Build physics/units context and populate field indices and unit conversions.
 
   int i, j, k, index;
   int H2INum = 0, H2IINum = 0;
@@ -231,7 +259,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
   data.MetalNum = MetalNum;
   data.MetalIaNum = MetalIaNum;
 
-  /* Compute the redshift. */
+  // Step 2: Compute cosmological redshift zred at _grid->Time (a = 1 if non-comoving).
 
   Real zred;
   FLOAT a = 1, dadt;
@@ -239,6 +267,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
     CosmologyComputeExpansionFactor(_grid->Time, &a, &dadt);
   zred = 1.0 * (1.0 + InitialRedshift) / a - 1.0;
 
+  // Step 3: Compute optional Temperature and CoolingTime before MHD energy stripping.
   if (flags.Temperature) {
     /* Compute the temperature field before stripping MHD magnetic energy. */
 
@@ -254,9 +283,8 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
     _grid->ComputeCoolingTime(data.CoolingTime);
   }
 
-  /* Strip magnetic energy from total energy after temperature/cooling_time
-     evaluation so density changes during formation/feedback keep volumetric
-     0.5*B^2 fixed; DestroyData restores it using post-update density. */
+  // Step 4: Strip specific magnetic energy so mass drains preserve volumetric 0.5*B^2;
+  // DestroyData restores it using post-update density.
   const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
   if (is_mhd) {
     for (int n = 0; n < size; n++) {
@@ -267,6 +295,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
     data.MagneticEnergyStripped = true;
   }
 
+  // Step 5: Populate optional DarkMatterDensity and convert color fields to mass fractions.
   if (flags.DarkMatterDensity) {
     Real *dmfield = scratch.alloc<Real>(static_cast<std::size_t>(size));
     _grid->CopyDarkMatterFieldForSubgrid(data.level, dmfield);
@@ -275,7 +304,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   _grid->ConvertColorFieldsToFractions();
 
-  /* If creating primordial stars, make a total H2 density field */
+  // Step 6: Build optional H2Fraction, CoolingRate, and TotalMetals derived views.
 
   Real *h2field = NULL;
   if (flags.H2Fraction) {
@@ -331,11 +360,16 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   //printf("Star type \n");
 
+  // Step 7: Cap candidate new particle slots to the total cell count.
   data.MaxNumberOfNewParticles = size;
 
   return;
 }
 
+// Tears down ActiveParticleFormationData created by ConstructData: nulls scratch-backed
+// pointers (owned by caller's ScratchScope), restores specific magnetic energy into
+// TotalEnergy using post-update density on non-ZEUS active MHD grids, converts color fields
+// back from mass fractions to densities, and clears NewParticles. Host-only.
 void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &data) {
   /* Derived arrays in data are backed by the caller's enzo::ScratchScope. */
   data.DarkMatterDensity = NULL;
@@ -369,6 +403,9 @@ void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &d
   /* We don't need to reset anything else. */
 }
 
+// Appends the 14 base active-particle attribute handlers (code-unit pos/vel, Mass, BirthTime,
+// DynamicalTime, Metallicity, Identifier, level, GridID, WillDelete) to `handlers` for HDF5
+// I/O and MPI buffer serialization. Subclasses call this before appending custom attributes.
 void ActiveParticleType::SetupBaseParticleAttributes(
     std::vector<ParticleAttributeHandler *> &handlers) {
   typedef ActiveParticleType ap;
@@ -393,6 +430,8 @@ void ActiveParticleType::SetupBaseParticleAttributes(
   handlers.push_back(new Handler<ap, int, &ap::WillDelete>("WillDelete"));
 }
 
+// Inserts CellFlaggingMethod 4 (particle-mass refinement) into the first INT_UNDEFINED slot
+// when neither method 4 nor method 8 is already enabled. Host-only, invoked during plugin init.
 void ActiveParticleType::EnableParticleMassRefinement(void) {
   bool turn_on = true;
   for (int method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -422,6 +461,9 @@ FLOAT ActiveParticleType::FinestLevelCellWidth(const int TopGridDims[]) {
           enzo::pow(static_cast<FLOAT>(RefineBy), static_cast<FLOAT>(MaximumRefinementLevel)));
 }
 
+// Copies legacy grid particle fields (Mass, pos, vel, and ParticleAttribute[0..2] as
+// BirthTime, DynamicalTime, Metallicity) from `_grid` at `particle_index` into this active
+// particle, tagging level, GridID, CurrentGrid, and enabled type. Host-only.
 void ActiveParticleType::PopulateFromGridParticle(grid *_grid, ActiveParticleFormationData &data,
                                                   int particle_index) {
   this->level = data.level;
@@ -440,6 +482,8 @@ void ActiveParticleType::PopulateFromGridParticle(grid *_grid, ActiveParticleFor
   this->vel[2] = _grid->ParticleVelocity[2][particle_index];
 }
 
+// Writes this rank ID, Identifier, code-unit position/velocity, and Mass to std::cout on a
+// single diagnostic line. Host-only.
 void ActiveParticleType::OutputPositionInformation() {
   std::cout << "P: " << MyProcessorNumber << " ";
   std::cout << "API: " << this->ReturnID() << ": ";
@@ -455,6 +499,10 @@ void ActiveParticleType::OutputPositionInformation() {
   std::cout << std::endl;
 }
 
+// Subtracts `mass_density_drained` (code density) from `cell_index` on `_grid`, clamping the
+// result to >= 0. If `MagneticEnergyStripped` is false on a non-ZEUS active MHD grid with
+// positive pre- and post-drain density, shifts specific TotalEnergy so volumetric 0.5*B^2 is
+// preserved at fixed B. Host-only.
 void ActiveParticleType::DrainMassFromCell(grid *_grid, ActiveParticleFormationData &data,
                                            int cell_index, Real mass_density_drained) {
   if (_grid == NULL || data.DensNum < 0 || mass_density_drained <= Real(0.0))

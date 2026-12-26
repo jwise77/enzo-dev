@@ -21,6 +21,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Delegate to CosmologyReadGridParticlesImpl (calculate_positions = false) to
+   load 1-component 3D particle position/velocity/mass/type ICs at Offset (in
+   top-grid cells) and AMR level; returns SUCCESS or FAIL. */
 int grid::CosmologyReadParticles3D(char *CosmologySimulationParticleVelocityName,
                                    char *CosmologySimulationParticleMassName,
                                    char *CosmologySimulationParticleTypeName,

@@ -25,6 +25,11 @@
 #include "LevelHierarchy.h"
 #include "EnzoSubgridKernels.h"
 
+/* Promote an unborn (type < 0) Star particle to active (type >= 0) once its accumulated
+   Mass [Msun] meets the type-specific formation threshold (snapping values within
+   kStarMassThresholdSnapTol of StarClusterMinimumMass or FinalMass).
+   Inputs: Time and Timestep in code time units; updates type, Mass, and BirthTime
+   (shifted slightly before Time to avoid floating-point comparison ties). */
 void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
   int StarType;
   if (this->IsUnborn()) {  // unborn

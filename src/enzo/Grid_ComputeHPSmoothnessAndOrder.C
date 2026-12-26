@@ -50,6 +50,8 @@ extern "C" {
 
 namespace {
 
+/* Compute the left-biased 2nd-order PLM face state at i+1/2 using the
+   harmonic van Leer slope limiter (returns q0 at local extrema). */
 inline Real plm_left_vanleer(Real qm1, Real q0, Real qp1) noexcept {
   const Real dl = q0 - qm1;
   const Real dr = qp1 - q0;
@@ -60,6 +62,9 @@ inline Real plm_left_vanleer(Real qm1, Real q0, Real qp1) noexcept {
   return q0 + Real(0.5) * slope;
 }
 
+/* Test whether grids a and b touch or overlap within 0.5 * min(dx_a, dx_b),
+   accounting for periodic wrapping across DomainLeftEdge..DomainRightEdge
+   when MetaData specifies periodic boundary conditions along an axis. */
 inline bool grid_boxes_touch_or_overlap(grid *a, grid *b, int rank,
                                         const TopGridData *meta) noexcept {
   for (int d = 0; d < rank; ++d) {
@@ -82,6 +87,9 @@ inline bool grid_boxes_touch_or_overlap(grid *a, grid *b, int rank,
   return true;
 }
 
+/* Promote an adjacent coarse patch's reconstruction order one tier above the
+   neighboring fine patch (PC->PLM->Mid->High), clamped to max_order, to damp
+   coarse-fine numerical impedance reflections. */
 inline int promote_impedance_order(int p_fine, int max_order) noexcept {
   int target = enzo::hp::kOrderPLM;
   if (p_fine <= enzo::hp::kOrderPC) {
@@ -96,6 +104,8 @@ inline int promote_impedance_order(int p_fine, int max_order) noexcept {
 
 }  // namespace
 
+/* Return the chemistry-aware per-grid work multiplier 1 + f_hydro*(C_order - 1)
+   used for hp-refinement load balancing on this patch (1.0 when disabled). */
 Real grid::ComputeHPGridWorkFactor() const noexcept {
   if (!HPParams.enabled) {
     return Real(1.0);
@@ -111,10 +121,35 @@ Real grid::ComputeHPGridWorkFactor() const noexcept {
                                                use_grackle);
 }
 
+/*
+ * Purpose:
+ *   Evaluates patch-level discontinuity/shock and truncation-error sensors on
+ *   this grid and updates its hysteretic hp-refinement reconstruction order
+ *   and active/effective ghost-zone widths.
+ *
+ * Physics & Discretization:
+ *   Computes the 5-point extremum-preserving Lohner (1987) indicator on baryon
+ *   density and effective total pressure P_eff = P_gas + B^2/2, the Colella &
+ *   Woodward (1984) compressive shock flag, and an optional HII fraction jump
+ *   (|Delta x_HII| > 0.3) to form SmoothnessMetric (S_patch). On unshocked
+ *   patches, compares 5th-order (WENO5-Z Borges et al. 2008 / PPM5 Mignone
+ *   2014) vs. 2nd-order van Leer PLM left states for TruncationErrorMetric.
+ *
+ * Algorithm Steps:
+ *   Step 1: Verify local residency, stage baryons on host, and bind field views.
+ *   Step 2: Define effective total pressure and 5th-vs-2nd truncation lambdas.
+ *   Step 3: Sweep interior cells along each axis to accumulate S_patch & E_trunc.
+ *   Step 4: Classify hysteretic LocalReconstructionOrder and required ghost widths.
+ *
+ * Residency & Invariants:
+ *   Skips non-local or baryonless patches; calls RequireOnHost read-only for
+ *   kBaryons when GPU execution is active and honors DualEnergyFormalism/MHD.
+ */
 int grid::ComputeHPSmoothnessAndOrder() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields <= 0) {
     return SUCCESS;
   }
+  // Step 1: Stage baryon fields to host if GPU-resident and resolve indices.
   if (enzo::target::gpu_active()) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
@@ -149,6 +184,8 @@ int grid::ComputeHPSmoothnessAndOrder() {
   const Real p_floor = Real(1.0e-20);
   const int high_recon = HPParams.high_scheme;
 
+  // Step 2: Define P_eff = P_gas + B^2/2 (respecting DualEnergyFormalism and Gamma > 1)
+  // and 5th-vs-2nd-order scalar truncation-error normalized by max(|q0|, q_ref).
   auto peff_at = [&](std::size_t c) noexcept -> Real {
     const Real rho = enzo::max(rho_arr[c], rho_floor);
     const Real vx = vx_arr[c];
@@ -173,6 +210,7 @@ int grid::ComputeHPSmoothnessAndOrder() {
     return enzo::max(p_gas + me, p_floor);
   };
 
+  // Compare high-order (WENO5-Z/PPM5) vs. 2nd-order PLM left state on a clamped 5-pt stencil.
   auto check_trunc = [&](const Real *arr, int i, int j, int k, int axis,
                          Real q_ref) noexcept -> Real {
     if (arr == nullptr) {
@@ -210,6 +248,7 @@ int grid::ComputeHPSmoothnessAndOrder() {
   Real s_max = Real(0.0);
   Real e_max = Real(0.0);
 
+  // Step 3: Sweep active interior cells and all coordinate axes with clamped stencils.
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i) {
@@ -236,6 +275,7 @@ int grid::ComputeHPSmoothnessAndOrder() {
           const std::size_t cp1 = idx_off(1);
           const std::size_t cp2 = idx_off(2);
 
+          // Combine Lohner density/pressure sensors, CW84 shock flag, and HII jump.
           const Real l_rho = enzo::hp::lohner_indicator_5pt(rho_arr[cm2], rho_arr[cm1], rho_arr[c],
                                                             rho_arr[cp1], rho_arr[cp2], rho_floor);
           const Real pm2 = peff_at(cm2);
@@ -284,6 +324,7 @@ int grid::ComputeHPSmoothnessAndOrder() {
     }
   }
 
+  // Step 4: Update hysteretic order and active/effective ghost widths.
   SmoothnessMetric = s_max;
   TruncationErrorMetric = e_max;
   const int new_order =
@@ -294,13 +335,34 @@ int grid::ComputeHPSmoothnessAndOrder() {
   return SUCCESS;
 }
 
+/*
+ * Purpose:
+ *   Hierarchy-wide post-rebuild coordinator that assigns hp-refinement order
+ *   and ghost-zone requirements across all AMR levels and MPI ranks.
+ *
+ * Physics & Discretization:
+ *   Synchronizes per-grid sensor orders and shock flags across ranks, applies
+ *   a fine-to-coarse impedance-matching buffer on unshocked coarse neighbors to
+ *   suppress wave reflections at order jumps, and enforces the bottom-up parent
+ *   stencil lemma g_eff(parent) >= ceil(g_eff(child)/r) + s_prolong (G = 4).
+ *
+ * Algorithm Steps:
+ *   Step 1: Gather active grid pointers per level across the hierarchy.
+ *   Step 2: Evaluate smoothness/order on rank-local grids and MPI_Allreduce.
+ *   Step 3: Promote unshocked coarse grids touching finer grids by one tier.
+ *   Step 4: Compute bottom-up EffectiveGhostZones for child prolongation stencils.
+ *
+ * Residency & Invariants:
+ *   Evaluates sensors only on ProcessorNumber == MyProcessorNumber and updates
+ *   order/ghost metadata identically on every MPI rank via MPI_MAX allreduce.
+ */
 int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
                                         const TopGridData *MetaData) {
   if (!HPParams.enabled) {
     return SUCCESS;
   }
 
-  /* Collect all grids per level across the hierarchy. */
+  /* Step 1: Collect all grids per level across the hierarchy. */
   std::vector<std::vector<grid *>> levels(static_cast<std::size_t>(MaximumRefinementLevel + 1));
   std::size_t total_grids = 0;
   for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
@@ -315,7 +377,7 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
   }
 
-  /* Pass 1: Evaluate sensor on all rank-local grids. */
+  /* Step 2: Evaluate sensor on all rank-local grids and sync across ranks. */
   for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
     for (grid *g : levels[static_cast<std::size_t>(lv)]) {
       if (g->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -364,7 +426,7 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
   }
 #endif
 
-  /* Pass 2: Impedance-matching buffer (coarse unshocked patch >= min(max_order, fine + 1)). */
+  /* Step 3: Impedance-matching buffer (coarse unshocked patch >= min(max_order, fine + 1)). */
   if (HPParams.impedance_buffer_layers > 0) {
     for (int lv = MaximumRefinementLevel - 1; lv >= 0; --lv) {
       const auto &fine_vec = levels[static_cast<std::size_t>(lv + 1)];
@@ -395,7 +457,7 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  /* Pass 3: Bottom-up EffectiveGhostZones enforcing parent-stencil lemma (G = 4). */
+  /* Step 4: Bottom-up EffectiveGhostZones enforcing parent-stencil lemma (G = 4). */
   for (int lv = MaximumRefinementLevel - 1; lv >= 0; --lv) {
     const auto &fine_vec = levels[static_cast<std::size_t>(lv + 1)];
     if (fine_vec.empty()) {
