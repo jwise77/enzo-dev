@@ -10,10 +10,6 @@
 /
 ************************************************************************/
 
-// This function adds the hierarchy entry Grid to the head of the linked
-//   list begining at LevelArray[level].  It then recursively adds all
-//   the subgrids of Grid.
-
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -28,6 +24,10 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
+// Prepends `Grid` to the singly-linked `LevelArray[level]` list, sets
+// `Grid->GridData`'s AMR level index to `level` (when non-null), and
+// recursively inserts sibling entries (`NextGridThisLevel` at `level`) and
+// child entries (`NextGridNextLevel` at `level + 1`). Caller owns list nodes.
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level) {
   LevelHierarchyEntry *ThisLevel;
 

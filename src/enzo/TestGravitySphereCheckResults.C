@@ -28,6 +28,12 @@
 
 char TGSOutputFileName[] = "TestGravitySphereCheckResults.out";
 
+/*
+ * Writes radial and tangential gravitational force diagnostics (r, f_tang,
+ * f_radial, f_analytic in code units) for a spherical mass distribution across
+ * all grids in LevelArray to TestGravitySphereCheckResults.out. Host-only
+ * diagnostic; exits with FAIL on file open or grid evaluation error.
+ */
 int TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]) {
   /* declarations */
 

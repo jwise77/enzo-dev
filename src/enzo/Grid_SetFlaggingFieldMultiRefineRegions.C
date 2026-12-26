@@ -24,6 +24,30 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Purpose:
+ *   Enforces geometry-dependent minimum and maximum AMR refinement levels across up to
+ *   MAX_STATIC_REGIONS multi-refine regions (boxes, rings, and cylinders) on FlaggingField.
+ *
+ * Geometry & Level Rules:
+ *   Cell coordinates are evaluated in code units. Geometry 0 checks axis-aligned boxes in
+ *   1D/2D/3D; geometries 1 (ring/annulus) and 2 (cylinder) require 3D, project offsets around
+ *   MultiRefineRegionCenter perpendicular to MultiRefineRegionOrientation, and linearly ramp
+ *   LocalMaximumRefinementLevel down to MultiRefineRegionMaximumOuterLevel across
+ *   MultiRefineRegionStaggeredRefinement to avoid abrupt level jumps.
+ *
+ * Algorithm Steps:
+ *   Step 1: Validate FlaggingField, initialize outer level defaults, and allocate a per-cell
+ *           override mask TempFlaggingField initialized to -1 (outside all regions).
+ *   Step 2: Loop over active regions and active grid cells to mark TempFlaggingField as
+ *           1 (force refine), 0 (suppress refine), or 2 (keep existing physics flags).
+ *   Step 3: Merge TempFlaggingField onto FlaggingField (applying outer level rules where
+ *           TempFlaggingField < 0), clamp to {0, 1}, and count flagged cells.
+ *
+ * Residency & Invariants:
+ *   Executes on host only when MyProcessorNumber == ProcessorNumber and
+ *   MultiRefineRegionGeometry[0] >= 0. Later regions overwrite earlier ones in overlap zones.
+ */
 int grid::SetFlaggingFieldMultiRefineRegions(int level) {
   /* Return if this grid is not on this processor
      or if multi refined regions are not being used . */
@@ -31,7 +55,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level) {
   if (MyProcessorNumber != ProcessorNumber || MultiRefineRegionGeometry[0] < 0)
     return SUCCESS;
 
-  /* declarations */
+  // Step 1: Set outer level defaults, validate FlaggingField, and allocate override mask.
 
   int i, j, k, index, dim, region;
   Real xpos, ypos, zpos, rad, dr;
@@ -61,7 +85,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level) {
   for (i = 0; i < size; i++)
     TempFlaggingField[i] = -1;
 
-  /* loop over multiregions */
+  // Step 2: Evaluate each region geometry over active grid cells to populate override mask.
 
   for (region = 0; region < MAX_STATIC_REGIONS; region++) {
     if (MultiRefineRegionMaximumLevel[region] == INT_UNDEFINED)
@@ -250,6 +274,8 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level) {
         }
       }  // end loop over grid
   }  // end loop over regions
+
+  // Step 3: Merge override mask onto FlaggingField, clamp to {0, 1}, and count flagged cells.
 
   int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {

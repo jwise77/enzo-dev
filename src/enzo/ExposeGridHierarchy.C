@@ -26,6 +26,13 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+/*
+ * Populate the Python `hierarchy_information` dictionary with newly allocated 2D NumPy
+ * arrays describing all `NumberOfGrids` AMR grids (yt inline-analysis metadata hook).
+ * Clears `hierarchy_information` and inserts uninitialized `(NumberOfGrids, 3)` and
+ * `(NumberOfGrids, 1)` arrays typed with `enzo::numpy_type<int/Coord>()` when `USE_PYTHON`
+ * is enabled; caller fills array buffers afterward.
+ */
 void ExposeGridHierarchy(int NumberOfGrids) {
 #ifdef USE_PYTHON
 

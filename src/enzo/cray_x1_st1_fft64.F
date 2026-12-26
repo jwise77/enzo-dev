@@ -5,6 +5,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     In-place 1D stride-1 single-precision complex FFT via Cray X1
+c     ccfft (isys=0). Initializes table with i0=0 then runs jdir=idir.
+c     Unscaled for idir=-1; normalized by 1/n1 otherwise. Uses stack
+c     table (REAL*8 per LIBSCI) and REAL*4 work arrays.
       subroutine cray_st1(x, n1, idir)
 
         implicit none
@@ -44,6 +48,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     In-place 1D stride-1 double-precision complex FFT via Cray X1
+c     zzfft (isys=0). Initializes table with i0=0 then runs jdir=idir.
+c     Unscaled for idir=-1; normalized by 1/n1 otherwise. Uses stack
+c     REAL*8 table and work arrays.
       subroutine cray_st1(x, n1, idir)
 
         implicit none
@@ -83,6 +91,8 @@
 
 #else
 
+c     Abort stub compiled when CRAYX1 is undefined; writes an error
+c     to unit 0 and terminates via ERROR_MESSAGE.
       subroutine cray_st1(x, n1, idir)
 
         implicit none

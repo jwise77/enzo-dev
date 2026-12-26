@@ -1,5 +1,24 @@
 #include "fortran.def"
 
+! Purpose: Central Fortran dispatcher for in-place 1D, 2D, and 3D complex-to-complex
+! FFTs called from Enzo's FastFourierTransformPrepareComplex driver.
+!
+! Inputs/Outputs: `x(dim1, dim2, dim3)` holds CMPLX_PREC data transformed in place;
+! `rank` selects 1D, 2D, or 3D execution; `dir` selects transform sign/normalization
+! (-1 forward unnormalized, +1 inverse scaled by 1/prod(dims) under stride-1
+! wrappers; callers typically pass dir_inv = -direction).
+!
+! Algorithm:
+!   Step 1: Select dispatch mode (`method`: 1 = native multi-D, 2 = stride-1 wrapper)
+!     and backend (`choice`) from compile-time macros (SP2, CRAYX1, ALTIX, XT3, MKL);
+!     currently `method = 2` is forced and defaults to "s90" (singleton::fftn), while
+!     XT3 and MKL override to "ffte".
+!   Step 2: Dispatch 3D transform via native 3D routine or wrapper3d + 1D callback.
+!   Step 3: Dispatch 2D transform via native 2D routine or wrapper2d + 1D callback.
+!   Step 4: Dispatch 1D transform via native 1D routine or wrapper1d + 1D callback.
+!
+! Parallelism: Thread safety and OpenMP pencil parallelization are delegated to the
+! selected wrapper*d / backend routine; this dispatcher holds no mutable global state.
       subroutine fortfft(x, rank, dim1, dim2, dim3, dir)
 
         use, intrinsic :: iso_fortran_env, only: real64
@@ -28,6 +47,7 @@
 !     t0 = wall_clock()
 !     t1 = wall_clock()
 
+!     Step 1: Choose FFT dispatch method and backend from compile-time macros.
         method = 2  ! FFT method
         !  1 = 1D, 2D & 3D explicit calls
         !  2 = 1D stride-1 FFT with wrappers
@@ -90,6 +110,7 @@
 !     choice = "s66"
 !     choice = "ffte"
 
+!     Step 2: Dispatch 3D transform (native multi-D call or stride-1 wrapper3d).
         if (rank == 3) then
 
           if (method == 1) then
@@ -162,6 +183,7 @@
 
         end if
 
+!     Step 3: Dispatch 2D transform (native multi-D call or stride-1 wrapper2d).
         if (rank == 2) then
 
           if (method == 1) then
@@ -234,6 +256,7 @@
 
         end if
 
+!     Step 4: Dispatch 1D transform (native multi-D call or stride-1 wrapper1d).
         if (rank == 1) then
 
           if (method == 1) then

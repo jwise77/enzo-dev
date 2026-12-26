@@ -1,41 +1,22 @@
 #include "error.def"
 
 c=======================================================================
-c///////////////////////  SUBROUTINE PREFORT  \\\\\\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE PREFORT
+c
+c  Purpose: Driver preparing real-to-complex (isign = -1) and
+c    complex-to-real (isign /= -1) ND FFTs via fortfft (Robert Harkness,
+c    May 2003). Uses scratch tempbuffer(2*dim1,dim2,dim3) to unpack/pack
+c    Hermitian-symmetric Fourier modes stored in buffer(rdim1,rdim2,
+c    rdim3) where rdim1 >= dim1 + 2. Serial; inverse output is
+c    unnormalized (caller applies 1/(dim1*dim2*dim3) scaling if needed).
+c-----------------------------------------------------------------------
 c
       subroutine prefort(buffer, tempbuffer, dim1, dim2, dim3,
      &                   rdim1, rdim2, rdim3, rank, isign)
 c
-c  PREPARES THE REAL/CMPLX_PREC BUFFER FOR A CALL TO FORTRAN CMPLX_PREC FFT
-c
-c     written by: Robert Harkness
-c     date:       May, 2003
-c     modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     buffer      - real or CMPLX_PREC array to be transformed
-c     tempbuffer  - temporary buffer of size 2*dim1*dim2*dim3
-c     dim1,2,3    - dimension of transform
-c     rdim1,2,3   - declared dimension of buffer
-c     rank        - number of dimensions to be used in transform
-c     isign       - direction of transform
-c
-c  OUTPUTS:
-c     buffer      - transformed array
-c
-c  LOCALS:
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c-----------------------------------------------------------------------
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
 c
 c  arguments
 c

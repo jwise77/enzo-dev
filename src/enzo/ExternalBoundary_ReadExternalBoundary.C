@@ -32,11 +32,7 @@
 #include "Grid.h"
 void my_exit(int status);
 
-// This routine reads the external boundary from the provided file pointer
-
-// HDF5 function prototypes
-
-// function prototypes
+// HDF5 and helper function prototypes
 
 int ReadListOfInts(FILE *fptr, int N, int nums[]);
 int ReadListOfFloats(FILE *fptr, int N, Real floats[]);
@@ -46,6 +42,30 @@ int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsiz
 int WRITE_BV(Real *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[],
              int BoundaryRank, int Nfields);
 
+// Purpose & pipeline role:
+//   Restores ExternalBoundary metadata from ASCII stream fptr and, when ReadData is
+//   nonzero, reads boundary-type and boundary-value face slabs from the companion HDF5
+//   file named by BaryonFileName during simulation restart.
+//
+// Data layout & precision:
+//   Text metadata carries BoundaryRank, BoundaryDimension, NumberOfBaryonFields,
+//   ParticleBoundaryType, BoundaryFieldType, BaryonFileName, BoundaryValuePresent, and
+//   (for CT MHD) 18 MagneticBoundaryType entries; magnetic inflow values are unimplemented
+//   and abort via ENZO_FAIL. Each non-degenerate axis stores flattened 1D HDF5 datasets
+//   BoundaryDimensionType.<dim> and BoundaryDimensionValue.<dim> of length
+//   2 * NumberOfBaryonFields * slab_size, serialized as native float (sizeof(float) picks
+//   float_type_id) and converted via enzo::nint to boundary_type or cast to Real.
+//
+// Algorithm steps:
+//   Step 1: Select float_type_id from sizeof(float) and parse ASCII metadata (ReadText).
+//   Step 2: Open hdfname read-only (optional .log2 trace under IO_LOG) and loop over axes.
+//   Step 3: Open axis datasets, read (field, face) hyperslabs into host or OOC buffers.
+//   Step 4: Free staging buffers and close HDF5 handles and optional log stream.
+//
+// Residency & preconditions:
+//   Host-only restart I/O writing host BoundaryType/BoundaryValue (or OOC files via
+//   WRITE_BT/WRITE_BV); no MPI or device transfers. ReadData requires hdfname populated by
+//   ReadText, as calling with ReadText == 0 leaves hdfname uninitialized.
 int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadData) {
   int size, i;
   int BoundaryValuePresent[2 * MAX_DIMENSION];
@@ -90,6 +110,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
   int io_log = 0;
 #endif
 
+  // Step 1: Select HDF5 memory float type from sizeof(float) and parse ASCII metadata.
   int ii = sizeof(float);
 
   switch (ii) {
@@ -194,7 +215,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
   }
 
   if (ReadData && NumberOfBaryonFields > 0) {
-    /* Read HDF files */
+    // Step 2: Open companion HDF5 boundary file (optional .log2 trace) and loop axes.
 
     char *logname = new char[MAX_NAME_LENGTH];
     enzo::copy_str(logname, MAX_NAME_LENGTH, hdfname);
@@ -239,6 +260,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
             size *= BoundaryDimension[i];
           }
 
+        // Step 3: Build flattened 1D dataset names and open type/value handles for dim.
         char *nfile = new char[16];
         char *dname1 = new char[MAX_NAME_LENGTH];
         char *dname2 = new char[MAX_NAME_LENGTH];
@@ -281,6 +303,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
           return FAIL;
         }
 
+        // mem_dsp_id spans one face slab; file_dsp_id spans 2 * NumberOfBaryonFields slabs.
         file_offset = 0;
 
         mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_size, NULL);
@@ -387,6 +410,8 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
             file_offset = file_offset + size;
 
+            // On HDF5 read error, fall back to field 0's cached BoundaryType entries
+            // rather than aborting so legacy files with truncated type slabs keep loading.
             h5_status = H5Dread(dset_id1, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                                 (void *)buffer);
             if (io_log)
@@ -508,6 +533,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
       }  // end of loop over dims
 
+    // Step 4: Close the HDF5 file and optional I/O log stream after all axes finish.
     h5_status = H5Fclose(file_id);
     if (io_log)
       enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
@@ -523,6 +549,11 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 }
 
 #ifdef USE_HDF4
+// Legacy HDF4 reader counterpart to ReadExternalBoundary: parses ASCII boundary metadata
+// from fptr and loads BoundaryType/BoundaryValue slabs from BaryonFileName via
+// DFSDgetdims/DFSDgetdata, verifying reversed HDF4 dimension ordering. Converts float
+// buffers to boundary_type (enzo::nint) and Real on host. Host-only restart I/O; does not
+// support OOC_BOUNDARY or CT MHD magnetic boundary metadata.
 int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr) {
   /* declarations */
 

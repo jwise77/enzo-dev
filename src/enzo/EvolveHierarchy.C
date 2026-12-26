@@ -126,6 +126,28 @@ int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int lev
 
 #define NO_REDUCE_FRAGMENTATION
 
+// Drives top-level time integration of an initialized AMR hierarchy from
+// `MetaData.Time` until a time, cycle, wall-clock CPU, restart, stop-next, or
+// output-count stopping condition is met.
+//
+// Determines root-grid timesteps via `RootGridCourantSafetyNumber`, clamped to
+// `MaximumTopGridTimeStep`, output redshifts, time actions, data/libyt dump
+// intervals, and `StopTime` (or reuses `dtThisLevel[0]` on `CheckpointRestart`).
+// Also advances `MaximumRefinementLevel` when `max_refinement_physical_scale_pc`
+// requires finer proper cell spacing as cosmological/code length units grow.
+//
+// Algorithm steps:
+//   Step 1: Sync domain BCs, attach RandomForcing, and fill root-grid BCs.
+//   Step 2: Emit initial output/libyt checks, split particles, initial rebuild.
+//   Step 3: Enter main top-grid evolution loop until `Stop` is set.
+//   Step 4: Compute minimum root-grid `dt` (GPU batched or OpenMP reduction).
+//   Step 5: Advance the full AMR hierarchy via `EvolveLevel(level = 0)`.
+//   Step 6: Update clock, broadcast stop/restart flags, rebuild, and dump I/O.
+//   Step 7: Report final stats, run gravity test checks, final dump, RunFinished.
+//
+// MPI & residency invariants: `Stop`/`Restart` decisions are made on
+// `ROOT_PROCESSOR` and broadcast to all ranks; `RandomForcing` slots are attached
+// only during Step 1 boundary sync and detached before Step 2.
 int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
                     ImplicitProblemABC *ImplicitSolver,
@@ -159,7 +181,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   if (MetaData.CPUTime > 1e2 * MetaData.StopCPUTime)
     MetaData.CPUTime = 0.0;
 
-  /* Attach RandomForcingFields to BaryonFields temporarily to apply BCs */
+  // Step 1: Synchronize domain BCs, attach RandomForcing slots to BaryonFields
+  // temporarily, and exchange/apply root-grid external and overlapping BCs.
 
   if (RandomForcing) {  //AK
     Temp = LevelArray[0];
@@ -226,7 +249,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     Exterior->DetachForcingFromBaryonFields();
   }
 
-  /* Check for output. */
+  // Step 2: Run initial output and optional inline libyt checks before the
+  // first particle split or hierarchy rebuild.
 
   CheckForOutput(&TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
@@ -316,7 +340,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     SiblingGridListStorage[level] = NULL;
   }
 
-  /* ====== MAIN LOOP ===== */
+  // Step 3: Main root-grid evolution loop until a stopping condition fires.
 
   while (!Stop) {
     TIMER_START("Total");
@@ -356,7 +380,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     if (MyProcessorNumber == ROOT_PROCESSOR)
       fclose(LevelInfofptr);
 
-    /* Compute minimum timestep on the top level. */
+    // Step 4: Compute minimum root-grid timestep across local grids (GPU batch
+    // or OpenMP min-reduction) and clamp to output, action, and stop targets.
 
     Real dtProc = huge_number;
     Temp = LevelArray[0];
@@ -528,7 +553,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     if (DrivenFlowProfile)
       Forcing.Evolve(dt);
 
-    /* Evolve the top grid (and hence the entire hierarchy). */
+    // Step 5: Advance level 0 and all recursively subcycled finer levels by dt.
 
 #ifdef USE_MPI
 #ifdef SYNC_TIMING
@@ -581,9 +606,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     tlev1 = MPI_Wtime();
 #endif
 
-    /* Add time and check stopping criteria (steps #21 & #22)
-       (note the topgrid is also keeping its own time but this statement will
-       keep the two in synch). */
+    // Step 6: Advance clock/cycle counters, evaluate stop/restart limits on
+    // ROOT_PROCESSOR, broadcast `{Stop, Restart}`, and rebuild/check outputs.
 
     MetaData.Time += dt;
     MetaData.CycleNumber++;
@@ -765,7 +789,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
   MetaData.CPUTime = ReturnWallTime() - MetaData.StartCPUTime;
 
-  /* Done, so report on current time, etc. */
+  // Step 7: Report final time, cycle, wallclock, and OpenMP/LB5 diagnostics.
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print("Time     = {:9f}   CycleNumber = {:6d}    Wallclock   = {:9f}\n", MetaData.Time,

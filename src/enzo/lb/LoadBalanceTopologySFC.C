@@ -48,6 +48,7 @@ void Partition1DPainters(const double *weights, int n_items, const double *bucke
     total_w += w[static_cast<std::size_t>(i)];
   }
 
+  // Sanitize bucket capacities; default to uniform weights if none are positive.
   std::vector<double> cap(static_cast<std::size_t>(n_buckets), 1.0);
   double total_cap = 0.0;
   double min_pos_cap = std::numeric_limits<double>::infinity();
@@ -244,6 +245,7 @@ void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
   std::vector<double> minv(static_cast<std::size_t>(n_cols + 1), kInf);
   std::vector<std::uint8_t> used(static_cast<std::size_t>(n_cols + 1), 0);
 
+  // Augment shortest alternating path for 1-indexed row i using dual potentials (u, v).
   for (int i = 1; i <= n_rows; ++i) {
     p[0] = i;
     int j0 = 0;
@@ -285,6 +287,7 @@ void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
         delta = 0.0;
       }
 
+      // Update row/column dual potentials and reduce slack along unmatched columns.
       for (int j = 0; j <= n_cols; ++j) {
         if (used[static_cast<std::size_t>(j)] != 0) {
           u[static_cast<std::size_t>(p[static_cast<std::size_t>(j)])] += delta;
@@ -296,6 +299,7 @@ void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
       j0 = j1;
     } while (p[static_cast<std::size_t>(j0)] != 0);
 
+    // Flip matching along the recorded predecessor chain back to sentinel column 0.
     while (j0 != 0) {
       const int j1 = way[static_cast<std::size_t>(j0)];
       p[static_cast<std::size_t>(j0)] = p[static_cast<std::size_t>(j1)];
@@ -378,6 +382,7 @@ struct IncrementalPartitionState {
 
   struct PeerPhaseHist {
     std::vector<std::pair<int, int>> bins;  // (phases, active_grid_count)
+    // Return maximum active message phase count across all bins (0 when empty).
     int max_phases() const noexcept {
       int m = 0;
       for (const auto &kv : bins) {
@@ -387,6 +392,7 @@ struct IncrementalPartitionState {
       }
       return m;
     }
+    // Adjust count for `phases` by `delta`, prune empty bins, and return new max.
     int update(int phases, int delta) {
       for (auto it = bins.begin(); it != bins.end(); ++it) {
         if (it->first == phases) {
@@ -469,6 +475,7 @@ struct IncrementalPartitionState {
     return hi;
   }
 
+  // Maximum raw rank_load(p) (excluding straggler debt) across occupied ranks.
   double max_raw_rank_load() const noexcept {
     double hi = 0.0;
     for (int p = 0; p < topo->num_ranks; ++p) {
@@ -484,6 +491,7 @@ struct IncrementalPartitionState {
     return max_critical_path() + kNetworkTrafficWeight * total_steady_comm_sec;
   }
 
+  // Return true iff every rank and node stays within its memory cap (1e-9 tolerance).
   bool all_caps_satisfied() const noexcept {
     for (int p = 0; p < topo->num_ranks; ++p) {
       if (rank_mem[static_cast<std::size_t>(p)] > rank_cap * (1.0 + 1.0e-9)) {
@@ -498,6 +506,9 @@ struct IncrementalPartitionState {
     return true;
   }
 
+  // Update directed active sibling edge count from rank p to q (no-op if p == q).
+  // Uses flat P x P storage when use_flat_peers is true, else sparse hash maps; adjusts
+  // rank_sib_lat_sec[p] and total_steady_comm_sec when count crosses zero.
   void adjust_sib_peer(int p, int q, int delta_edges) {
     if (p == q || p < 0 || q < 0) {
       return;
@@ -533,6 +544,9 @@ struct IncrementalPartitionState {
     }
   }
 
+  // Update involutive parent/root-subtree message-phase histogram between p and par_p.
+  // Tracks max active phases per peer pair; adds/subtracts only the max-phase latency
+  // delta (seconds) on rank_par_lat_sec[p] and total_steady_comm_sec.
   void adjust_par_peer(int p, int par_p, int phases, int delta) {
     if (p == par_p || p < 0 || par_p < 0 || phases <= 0) {
       return;
@@ -549,6 +563,7 @@ struct IncrementalPartitionState {
       new_ph = flat_par_hists[idx].update(phases, delta);
       flat_par_max_phase[idx] = new_ph;
     } else {
+      // Sparse peer map path for P > kFlatPeerLimit; erase empty histograms to cap RAM.
       auto &mp = par_peer_hists[pi];
       auto it = mp.find(par_p);
       old_ph = (it != mp.end()) ? it->second.max_phases() : 0;
@@ -566,6 +581,7 @@ struct IncrementalPartitionState {
         }
       }
     }
+    // Apply only the delta in max active message phases to coalesced peer latency.
     if (new_ph != old_ph) {
       const double dlat = static_cast<double>(new_ph - old_ph) * comm->alpha(tier(p, par_p));
       rank_par_lat_sec[pi] = std::max(0.0, rank_par_lat_sec[pi] + dlat);
@@ -573,6 +589,9 @@ struct IncrementalPartitionState {
     }
   }
 
+  // Update active migration-source peer count from destination p to old_p (no-op if
+  // p == old_p); adds or subtracts one tier latency alpha (seconds) on rank_mig_sec[p]
+  // when the peer count transitions between 0 and >0.
   void adjust_mig_peer(int p, int old_p, int delta) {
     if (p == old_p || p < 0 || old_p < 0) {
       return;
@@ -602,6 +621,7 @@ struct IncrementalPartitionState {
     }
   }
 
+  // Cross-rank parent and root-subtree CIC bandwidth time (s) for placing `it` on `p`.
   double grid_non_sib_par_bytes_sec(const GridBalanceItem &it, int p) const noexcept {
     double s = 0.0;
     if (it.parent_proc >= 0 && it.parent_proc != p && it.parent_comm_bytes > 0.0) {
@@ -613,6 +633,7 @@ struct IncrementalPartitionState {
     return s;
   }
 
+  // One-time migration bandwidth time (s) for saved old-owner and remaining bytes.
   double grid_mig_bytes_sec(const GridBalanceItem &it, int p) const noexcept {
     double m = 0.0;
     const double saved = std::max(0.0, std::min(it.saved_old_bytes, it.full_baryon_bytes));
@@ -629,12 +650,35 @@ struct IncrementalPartitionState {
     return m;
   }
 
+  // ==========================================================================
+  // Initialize Incremental Partition State From an Initial Assignment
+  //
+  // PURPOSE:
+  //   Bind read-only grid, sibling CSR, topology, and tier-cost inputs and compute all
+  //   per-rank/per-node load, memory, and coalesced peer-latency accumulators matching
+  //   `init_proc` in O(G + E + P^2) (flat peers) or O(G + E) (sparse peers).
+  //
+  // SYMMETRY & DEBT INVARIANTS:
+  //   Verifies 3D sibling CSR symmetry and averages asymmetric (u -> v)/(v -> u) byte
+  //   weights into an owned undirected CSR copy so `move_grid(g, q)` followed by
+  //   `move_grid(g, p)` is strictly involutive. Clamps per-rank straggler debt (s) to
+  //   +/- 2x mean occupied rank compute work.
+  //
+  // ALGORITHM STEPS:
+  //   Step 1: Bind caller descriptors and clear owned symmetrized CSR buffers.
+  //   Step 2: Validate sibling CSR symmetry (2a) and build undirected copy if needed (2b).
+  //   Step 3: Store topology/comm refs, rebuild amortization, caps, and clamped debt.
+  //   Step 4: Zero rank/node accumulators and seed base memory bytes from other levels.
+  //   Step 5: Allocate flat (P <= 256) or sparse per-rank peer-latency tracking tables.
+  //   Step 6: Accumulate per-grid compute, memory, parent/CIC, migration, and sibling
+  //           costs under `init_proc`.
+  // ==========================================================================
   void init(const GridBalanceItem *in_items, int n_grids, const SiblingCommEdge *in_edges,
             int n_edges, int sib_phases, const enzo::topo::TopologyInfo &in_topo,
             const enzo::topo::TierCommModel &in_comm, const double *base_rank_mem,
             const double *base_node_mem, const double *debt_in, int k_reb, double r_cap,
             double n_cap, const int *init_proc) {
-    // 1. Bind input grid descriptors and clear any owned symmetrized CSR sibling buffers.
+    // Step 1: Bind input grid descriptors and clear owned symmetrized CSR buffers.
     items = in_items;
     num_grids = n_grids;
     sib_edges = in_edges;
@@ -643,8 +687,8 @@ struct IncrementalPartitionState {
     sym_begin_owned.clear();
     sym_end_owned.clear();
 
-    // 2. Verify 3D sibling CSR symmetry, building a symmetrized undirected CSR copy when needed
-    //    so single-grid moves (`move_grid(g, q)` followed by `move_grid(g, p)`) are involutive.
+    // Step 2: Verify 3D sibling CSR symmetry, building a symmetrized undirected CSR copy
+    //         so single-grid moves (`move_grid(g, q)` then `move_grid(g, p)`) invert cleanly.
     if (in_edges != nullptr && n_edges > 0 && n_grids > 0) {
       bool is_symmetric = true;
       auto pack_key = [](int a, int b) noexcept -> std::uint64_t {
@@ -652,7 +696,7 @@ struct IncrementalPartitionState {
                static_cast<std::uint32_t>(b);
       };
 
-      // 2a. Accumulate directed (u -> v) byte weights and check bidirectional equality.
+      // Step 2a: Accumulate directed (u -> v) byte weights and check bidirectional equality.
       std::unordered_map<std::uint64_t, double> edge_w;
       edge_w.reserve(static_cast<std::size_t>(n_edges) * 2u);
       for (int g = 0; g < n_grids; ++g) {
@@ -676,7 +720,7 @@ struct IncrementalPartitionState {
         }
       }
 
-      // 2b. Construct symmetric undirected CSR edge list averaging (u -> v) and (v -> u) bytes.
+      // Step 2b: Construct symmetric undirected CSR averaging (u -> v) and (v -> u) bytes.
       if (!is_symmetric) {
         std::unordered_map<std::uint64_t, double> sym_map;
         sym_map.reserve(edge_w.size());
@@ -699,6 +743,7 @@ struct IncrementalPartitionState {
             }
           }
         }
+        // Build CSR row offsets (sym_begin_owned/sym_end_owned) and scatter undirected edges.
         std::vector<int> counts(static_cast<std::size_t>(n_grids), 0);
         for (const auto &kv : sym_map) {
           counts[static_cast<std::size_t>(kv.first >> 32)]++;
@@ -723,8 +768,8 @@ struct IncrementalPartitionState {
       }
     }
 
-    // 3. Configure topology/communication references, rebuild amortization, memory caps, and
-    //    clamped per-rank straggler debt (bounded to +-2x mean occupied rank compute work).
+    // Step 3: Configure topology/comm refs, rebuild amortization, memory caps, and clamped
+    //         per-rank straggler debt (bounded to +-2x mean occupied rank compute work).
     sib_msg_phases = std::max(1, sib_phases);
     topo = &in_topo;
     comm = &in_comm;
@@ -753,8 +798,8 @@ struct IncrementalPartitionState {
       }
     }
 
-    // 4. Zero per-rank compute/communication/migration accumulators and seed baseline rank and
-    //    node memory footprints from coarser AMR levels.
+    // Step 4: Zero per-rank compute/comm/migration accumulators and seed baseline rank and
+    //         node memory footprints from coarser AMR levels.
     rank_comp_sec.assign(static_cast<std::size_t>(P), 0.0);
     rank_sib_byte_sec.assign(static_cast<std::size_t>(P), 0.0);
     rank_sib_lat_sec.assign(static_cast<std::size_t>(P), 0.0);
@@ -783,8 +828,8 @@ struct IncrementalPartitionState {
       }
     }
 
-    // 5. Initialize coalesced peer-pair latency tracking tables (flat P x P arrays for P <= 256,
-    //    or sparse per-rank hash maps for larger rank counts).
+    // Step 5: Initialize coalesced peer-pair latency tracking tables (flat P x P arrays for
+    //         P <= 256, or sparse per-rank hash maps for larger rank counts).
     use_flat_peers = (P <= kFlatPeerLimit);
     flat_stride = P;
     if (use_flat_peers) {
@@ -807,8 +852,8 @@ struct IncrementalPartitionState {
     }
     total_steady_comm_sec = 0.0;
 
-    // 6. Accumulate initial per-grid compute, memory, parent/subtree transfer, migration, and
-    //    cross-rank 3D sibling communication costs under `init_proc`.
+    // Step 6: Accumulate initial per-grid compute, memory, parent/subtree transfer, migration,
+    //         and cross-rank 3D sibling communication costs under `init_proc`.
     for (int g = 0; g < n_grids; ++g) {
       const GridBalanceItem &it = items[g];
       const int p = proc[static_cast<std::size_t>(g)];
@@ -837,6 +882,7 @@ struct IncrementalPartitionState {
         adjust_mig_peer(p, it.old_proc, +1);
       }
 
+      // Accumulate cross-rank sibling bandwidth costs and peer-coalesced latency counters.
       const int eb = edge_begin(g);
       const int ee = edge_end(g);
       for (int e = eb; e < ee; ++e) {
@@ -956,6 +1002,11 @@ struct IncrementalPartitionState {
   }
 };
 
+// Compute cumulative per-rank and per-node memory caps (bytes) combining baseline
+// allocations, level grid bytes, physical VRAM/RAM limits, and relative headroom config.
+// Enforces physical min_vram/min_node_ram when mean cumulative footprint is below 95% of
+// usable capacity; falls back to relative headroom when intentionally oversubscribed (e.g.
+// EnzoDevicePool eviction), guaranteeing room for the lightest rank/node plus largest grid.
 void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
                                 const enzo::topo::TopologyInfo &topo,
                                 const double *base_rank_mem_bytes,
@@ -1063,6 +1114,7 @@ void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
   node_cap_out = std::max(node_cap_out, min_base_n + max_single_item_mem * 1.001);
 }
 
+// Select canonical anchor rank: old_proc, parent_proc, root_subtree_proc, or current_proc.
 int choose_anchored_proc(const GridBalanceItem &it, int P) noexcept {
   if (it.old_proc >= 0 && it.old_proc < P) {
     return it.old_proc;
@@ -1076,6 +1128,26 @@ int choose_anchored_proc(const GridBalanceItem &it, int P) noexcept {
   return std::clamp(it.current_proc, 0, std::max(0, P - 1));
 }
 
+// ============================================================================
+// Populate AssignmentTelemetry Snapshot From Final Partition State
+//
+// PURPOSE:
+//   Summarize load balance, cumulative memory peaks, coalesced message counts, and parent
+//   locality fractions from a finalized IncrementalPartitionState into `tel` for solver
+//   diagnostics without modifying partition state.
+//
+// METRICS & ALGORITHM STEPS:
+//   Step 1: Aggregate active rank load statistics (max, mean, imbalance ratio) and peak
+//           cumulative rank and node memory bytes.
+//   Step 2: Tally coalesced cross-rank sibling and parent message phases per hardware tier
+//           from flat P x P or sparse peer-tracking tables.
+//   Step 3: Count moves relative to choose_anchored_proc, parent tier co-location counts
+//           (rank/NUMA/node/switch), and cross-rank parent + sibling comm bytes per tier.
+//
+// INVARIANTS:
+//   Read-only over `st`. Sibling comm bytes sum each directed CSR edge stored in `st`
+//   whenever its endpoints reside on distinct ranks.
+// ============================================================================
 void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool kept_hysteresis,
                         int pass1_cnt, int pass2_cnt, AssignmentTelemetry &tel) {
   tel = AssignmentTelemetry{};
@@ -1087,6 +1159,7 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
   tel.node_mem_cap_bytes = st.node_cap;
   tel.total_comm_sec = st.total_steady_comm_sec;
 
+  // Step 1: Aggregate active rank load statistics and peak cumulative rank/node memory bytes.
   const int P = st.topo->num_ranks;
   double sum_load = 0.0;
   double max_load = 0.0;
@@ -1110,6 +1183,7 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
   tel.critical_path_imbalance =
       (tel.mean_active_load_sec > 0.0) ? (max_load / tel.mean_active_load_sec) : 1.0;
 
+  // Step 2: Tally coalesced cross-rank sibling and parent message phases per hardware tier.
   for (int p = 0; p < P; ++p) {
     if (st.use_flat_peers) {
       const std::size_t row = static_cast<std::size_t>(p * st.flat_stride);
@@ -1141,6 +1215,7 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
     }
   }
 
+  // Step 3: Count anchor moves, parent tier locality fractions, and cross-rank byte totals.
   for (int g = 0; g < st.num_grids; ++g) {
     const GridBalanceItem &it = st.items[g];
     const int p = st.proc[static_cast<std::size_t>(g)];
@@ -1167,6 +1242,7 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
         tel.tier_comm_bytes[static_cast<std::size_t>(d)] += it.parent_comm_bytes;
       }
     }
+    // Accumulate cross-rank 3D sibling boundary bytes by hardware tier distance.
     const int eb = st.edge_begin(g);
     const int ee = st.edge_end(g);
     for (int e = eb; e < ee; ++e) {
@@ -1390,6 +1466,7 @@ void ScopeActiveRanksAroundAnchors(TopologyAssignWorkspace &ws) {
     return comp_per_rank + est_comm;
   };
 
+  // Evaluate cumulative memory feasibility and minimum estimated cost across m = 1..max_M.
   double best_scope_cost = (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0)
                                                        : std::numeric_limits<double>::infinity();
   for (int m = 2; m <= max_M; ++m) {
@@ -1695,6 +1772,7 @@ void AssignInterNodeHilbertPainterJV(TopologyAssignWorkspace &ws) {
         (act > 0) ? (d_sum / static_cast<double>(act)) : 0.0;
   }
 
+  // Roll up NUMA/rank room and debt into per-node active totals (capped by node_cap).
   ws.node_active_ranks.assign(static_cast<std::size_t>(topo.num_nodes), 0);
   ws.node_rem_mem.assign(static_cast<std::size_t>(topo.num_nodes), 0.0);
   ws.node_mean_debt.assign(static_cast<std::size_t>(topo.num_nodes), 0.0);
@@ -1743,6 +1821,7 @@ void AssignInterNodeHilbertPainterJV(TopologyAssignWorkspace &ws) {
     }
   }
 
+  // Roll up switch totals into group-level active counts, capacities, and mean debt.
   std::vector<int> grp_active_ranks(static_cast<std::size_t>(topo.num_groups), 0);
   std::vector<double> grp_rem_mem(static_cast<std::size_t>(topo.num_groups), 0.0);
   std::vector<double> grp_mean_debt(static_cast<std::size_t>(topo.num_groups), 0.0);
@@ -2144,6 +2223,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     vec.insert(it, key);
   };
 
+  // Gather active affinity-linked ranks (plus local-node peers when !affinity_only).
   auto build_candidate_ranks = [&](int g, std::vector<int> &out_cands, bool affinity_only = false) {
     out_cands.clear();
     const GridBalanceItem &it = items[g];
@@ -2177,6 +2257,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     }
   };
 
+  // Check rank and cross-node memory caps before applying a 1-opt move of g to dst_p.
   auto move_respects_caps = [&](int g, int dst_p) -> bool {
     const int src_p = state.proc[static_cast<std::size_t>(g)];
     const double mg = std::max(0.0, items[g].mem_bytes);
@@ -2191,6 +2272,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     return true;
   };
 
+  // Symmetric rank and cross-node memory-cap check for exchanging g1 and g2.
   auto swap_respects_caps = [&](int g1, int g2) -> bool {
     const int p1 = state.proc[static_cast<std::size_t>(g1)];
     const int p2 = state.proc[static_cast<std::size_t>(g2)];
@@ -2324,6 +2406,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
         }
       }
 
+      // Commit the best improving 1-opt move or 2-opt swap and refresh sorted rank lists.
       if (best_dst >= 0) {
         sorted_remove(p_hi, g1);
         state.move_grid(g1, best_dst);
@@ -2441,6 +2524,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
           }
         }
 
+        // Commit the best communication-reducing boundary move or swap and refresh lists.
         if (best_dst >= 0) {
           sorted_remove(p1, g1);
           state.move_grid(g1, best_dst);
@@ -2588,6 +2672,7 @@ void ComputeTopologyAwareAssignment(
   }
   ws.mean_sib_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
 
+  // Test Stage-0 occupancy, memory-cap, and imbalance hysteresis before full re-solve.
   const double anch_crit = ws.anch_state.max_critical_path();
   double anch_mean_load = 0.0;
   int anch_occupied = 0;
@@ -2629,6 +2714,7 @@ void ComputeTopologyAwareAssignment(
   PolishAssignmentCruxLite(ws);
 }
 
+// Convenience overload selecting analytical or global TierCommModel from cfg without telemetry.
 void ComputeTopologyAwareAssignment(
     const GridBalanceItem *items, int num_grids, const SiblingCommEdge *sib_edges,
     int num_sib_edges, int sibling_exchange_phases_per_subcycle,

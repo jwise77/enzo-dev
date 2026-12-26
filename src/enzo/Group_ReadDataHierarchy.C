@@ -46,6 +46,10 @@ extern std::map<HierarchyEntry *, int> OriginalTaskID;
 static int ReadDataGridCounter = 0;
 
 namespace {
+
+// Parses a single hierarchy pointer line of the form
+// `Pointer: Grid[<grid_id>]-><field_name> = <next_id>`, skipping blank lines.
+// Returns true on match with `grid_id` and `next_id` populated, or false on EOF/mismatch.
 inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, int &grid_id, int &next_id) {
   char line[MAX_LINE_LENGTH];
   while (fgets(line, sizeof(line), fptr) != NULL) {
@@ -78,6 +82,35 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, int &grid_id
 }
 }  // namespace
 
+// ---------------------------------------------------------------------------
+// Group_ReadDataHierarchy
+//
+// Purpose: Recursively reconstructs the AMR HierarchyEntry tree and loads
+//   grid metadata, baryon fields, particles, and optional RandomForcing fields
+//   from an ASCII (format 1) or HDF5 (even format) hierarchy dump.
+//
+// Rank Assignment & Deferred Root I/O:
+//   Each grid is assigned an owning MPI rank according to compile-time and
+//   runtime precedence: SINGLE_HDF5_OPEN_ON_INPUT, ENABLE_TASKMAP,
+//   InitialLBProcessors (precomputed memory/locality balance),
+//   ResetLoadBalancing, LoadBalancing 4/5 root Hilbert mapping with child
+//   parent-inheritance (non-zoom runs), cyclic/permuted overrides, or
+//   analysis-only cyclic assignment (!LoadGridDataAtStart). When 3D root
+//   repartitioning is active, root grid data reads are deferred and recorded
+//   in Enzo's disk-root metadata registry instead of loading payloads inline.
+//
+// Algorithm Steps:
+//   Step 1: Read this grid's ID, owning task, and HDF5 child/sibling pointers.
+//   Step 2: Resolve final MPI processor ownership and increment the grid counter.
+//   Step 3: Read grid fields/particles immediately or defer/record IDs for later.
+//   Step 4: Set hydro/gravity parameters and load level-0 RandomForcing fields.
+//   Step 5: Parse sibling/child links (ASCII) and recurse across tree edges.
+//
+// MPI / Memory Invariants:
+//   Every MPI rank traverses the full hierarchy tree in identical DFS order
+//   so ReadDataGridCounter and collective metadata checks stay synchronized,
+//   while only the owning rank allocates and reads grid field/particle arrays.
+// ---------------------------------------------------------------------------
 int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, TopGridData &MetaData,
                             int GridID, HierarchyEntry *ParentGrid, hid_t file_id,
                             int NumberOfRootGrids, int *RootGridProcessors, bool ReadParticlesOnly,
@@ -89,9 +122,8 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
   for (int i = 0; i < MAX_LINE_LENGTH; i++)
     DataFilename[i] = 0;
 
+  // Step 1: Read this grid's ID, task, and HDF5 hierarchy linkage.
   if (HierarchyFileInputFormat == 1) {
-    /* Read header info for this grid */
-
     if (enzo::fscan_param_line(fptr, "Grid", TestGridID) != 1) {
       ENZO_VFAIL("Error reading Grid # in grid {}.\n", GridID)
     }
@@ -177,6 +209,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     }
   }
 
+  // Step 2: Resolve final MPI processor ownership from configured LB precedence.
   Grid->GridData->SetProcessorNumber(Task);
 
 #endif
@@ -223,12 +256,11 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     enzo::io::ValidateRepartitionRootGridsConfig(Grid->GridData);
   }
 
-  /* Read grid data for this grid. */
+  // Step 3: Load grid field/particle data or defer for later/repartitioned I/O.
   const bool defer_root_data = (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL &&
                                 LoadGridDataAtStart && !RandomForcing && !MCTracerParams.Enabled &&
                                 !ReadParticlesOnly && MetaData.TopGridRank == 3);
 
-  /* We pass in the global here as a parameter to the function */
   if (LoadGridDataAtStart && !defer_root_data) {
     if (Grid->GridData->Group_ReadGrid(fptr, GridID, file_id, DataFilename, TRUE, TRUE,
                                        ReadParticlesOnly, CheckpointRestart) == FAIL) {
@@ -248,7 +280,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     }
   }
 
-  /* Initialize grid hydrodynamics parameters */
+  // Step 4: Initialize hydro/gravity parameters and level-0 RandomForcing fields.
   Grid->GridData->SetHydroParameters(MetaData.CourantSafetyNumber, MetaData.PPMFlatteningParameter,
                                      MetaData.PPMDiffusionParameter,
                                      MetaData.PPMSteepeningParameter);
@@ -268,9 +300,8 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
       ENZO_VFAIL("Error in grid->ReadRandomForcingFields (grid {}).\n", GridID)
     }
 
+  // Step 5: Read ASCII sibling pointer and recurse down NextGridThisLevel.
   if (HierarchyFileInputFormat == 1) {
-    /* Read pointer information for the next grid this level. */
-
     if (!ReadGridPointerLine(fptr, "NextGridThisLevel", TestGridID, NextGridThisLevelID)) {
       ENZO_VFAIL("Error reading NextGridThisLevel pointer for grid {}.\n", GridID)
     }
@@ -290,9 +321,8 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
       ENZO_FAIL("Error in Group_ReadDataHierarchy(1).");
   }
 
+  // Read ASCII child pointer and recurse into NextGridNextLevel subtree.
   if (HierarchyFileInputFormat == 1) {
-    /* Read pointer information for the next grid next level. */
-
     if (!ReadGridPointerLine(fptr, "NextGridNextLevel", TestGridID, NextGridNextLevelID)) {
       ENZO_VFAIL("Error reading NextGridNextLevel pointer for grid {}.\n", GridID)
     }

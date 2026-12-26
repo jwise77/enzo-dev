@@ -291,6 +291,11 @@ int WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData
   return SUCCESS;
 }
 
+/*
+ * Recursively assigns sequential 1-based global grid IDs in depth-first
+ * pre-order across siblings and child subgrids, temporarily overwriting
+ * Grid::ID during HDF5 hierarchy export (ROOT_PROCESSOR only).
+ */
 int SetGlobalGridID(int &GlobalID, HierarchyEntry *Grid) {
   Grid->GridData->SetGridID(GlobalID++);
 

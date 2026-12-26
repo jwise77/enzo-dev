@@ -26,15 +26,10 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-// This is a wrapper for the prolongation routine.  Since the prolongation algorithm must
-// have the most resolved information for the grid, which may not always be contained in one
-// other grid, we must first calculate the derivatives that will be used in mhd_interpolate,
-// then do the actual interpolation.
-// For historic reasons, this is done entirely in one routine, mhd_interpolate (called from
-// grid::ProlongFineGrid)
-//
-// Note: MHDCT only works with RefineBy = 2, thus refinement factors are hard coded.
-
+// Verify all nine transverse and mixed MHDCT magnetic-field derivative arrays
+// (DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz, DxyBz) contain no NaNs
+// across the staggered RefineBy = 2 prolongation dimensions for ChildDim.
+// Host-only diagnostic; returns FAIL on the first NaN (skipped on non-owning ranks).
 int grid::MHD_DCheck(int *ChildDim, const char *mess) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -62,6 +57,7 @@ int grid::MHD_DCheck(int *ChildDim, const char *mess) {
       return FAIL;
     }
 
+  // Check y-face derivative arrays (DxBy, DzBy, DxzBy) for NaN values.
   for (i = 0; i < dYsize; i++)
     if (DxBy[i] != DxBy[i]) {
       enzo::print(stderr, "Dcheck Fail: 5\n");
@@ -78,6 +74,7 @@ int grid::MHD_DCheck(int *ChildDim, const char *mess) {
       return FAIL;
     }
   }
+  // Check z-face derivative arrays (DxBz, DyBz, DxyBz) for NaN values.
   for (i = 0; i < dZsize; i++) {
     if (DxBz[i] != DxBz[i]) {
       enzo::print(stderr, "Dcheck Fail 8\n");
@@ -136,6 +133,8 @@ int grid::MHD_ProlongAllocate(int *ChildDim) {
   return SUCCESS;
 }
 
+// Free the two contiguous host allocations owned by DyBx and DBxFlag and null
+// all twelve aliased MHDCT derivative and flag pointers.
 int grid::MHD_ProlongFree() {
   delete[] DyBx;
   DyBx = DzBx = DyzBx = NULL;

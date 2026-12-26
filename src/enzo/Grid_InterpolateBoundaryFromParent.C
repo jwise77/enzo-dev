@@ -176,7 +176,10 @@ struct InterpSubDesc {
   Real coef2 = Real(1.0);
 };
 
+// Device-callable parent loaders and ghost-shell prolongation kernels.
 ENZO_BEGIN_DECLARE_TARGET
+// Loads one linearly time-blended parent value `coef1 * pold + coef2 * pnew` at `(px, py, pz)`
+// using parent x-stride `pd0_s` and xy-plane stride `pplane_s`.
 inline Real interp_load_parent_3d(const Real *pold_f, const Real *pnew_f, Real coef1, Real coef2,
                                   std::size_t pd0_s, std::size_t pplane_s, int px, int py,
                                   int pz) noexcept {
@@ -229,6 +232,9 @@ struct ProlongCoarseShellGeom {
   Real inv_r0, inv_r1, inv_r2;
 };
 
+// Bundles child/parent ghost-shell extents, coarse sub-box offsets, refinement factors, and
+// precomputed reciprocals (`inv_r0..2`) for host and device prolongation kernels.
+// Caller ensures `r0, r1, r2 > 0`.
 inline ProlongCoarseShellGeom make_prolong_coarse_shell_geom(
     int gd0, int gd1, int gd2, int gs0, int gs1, int gs2, int ge0, int ge1, int ge2, int ps0,
     int ps1, int ps2, int psc0, int psc1, int psc2, int pts_i0, int pts_i1, int pts_i2, int r0,
@@ -264,6 +270,8 @@ inline ProlongCoarseShellGeom make_prolong_coarse_shell_geom(
   };
 }
 
+// Copies shell geometry from `InterpSubDesc`, zeroing `ps0..ps2` when indexing into a packed
+// `d_ptemp` sub-box (`zero_parent_start=true`).
 inline ProlongCoarseShellGeom make_prolong_coarse_shell_geom_from_sub(
     const InterpSubDesc &sd, bool zero_parent_start = false) noexcept {
   return make_prolong_coarse_shell_geom(
@@ -326,6 +334,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
   const std::size_t gd0_s = static_cast<std::size_t>(g.gd0);
   const std::size_t gplane = gd0_s * static_cast<std::size_t>(g.gd1);
 
+  // Debug or missing parent fields zero-fill ghost cells only, skipping active `[gs, ge]`.
   if (method == kMethodDebugZero || !valid_ptr) {
     for (int k1 = 0; k1 < g.r2; ++k1) {
       const int ck = ck_lo + k1;
@@ -356,6 +365,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
     return;
   }
 
+  // SecondOrderA: compute limited 3D linear slopes at parent coarse cell `(ps + psc + i/j/k)`.
   if (method == kMethodSecondOrderA) {
     Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
     enzo::prolong::compute_second_order_a_slopes_3d(load_p, g.ps0 + g.psc0 + i, g.ps1 + g.psc1 + j,
@@ -365,6 +375,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
     return;
   }
 
+  // CIC trilinear prolongation: `posflag == 1/2/3` shifts staggered faces from 0.5 to 1.0.
   if (method == kMethodCIC) {
     const Real xshift = (posflag == 1) ? Real(1.0) : Real(0.5);
     const Real yshift = (posflag == 2) ? Real(1.0) : Real(0.5);
@@ -380,6 +391,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
       const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
       const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
       const int kp = g.ps2 + kp1 - 1;
+      // `kp1/jp1/ip1` use legacy 1-based Fortran offsets; subtract 1 for 0-based `load_p`.
       for (int j1 = 0; j1 < g.r1; ++j1) {
         const int cj = cj_lo + j1;
         if (cj < 0 || cj >= g.gd1) {
@@ -414,6 +426,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
     return;
   }
 
+  // `kMethodNGP` (FirstOrderA): copy enclosing coarse parent cell into each fine ghost cell.
   for (int k1 = 0; k1 < g.r2; ++k1) {
     const int ck = ck_lo + k1;
     if (ck < 0 || ck >= g.gd2) {
@@ -445,8 +458,7 @@ inline void prolong_coarse_cell_to_ghost_shell_3d(const LoaderT &load_p, Real *d
   }
 }
 
-// Fast r=2 SecondOrderA 2x2x2 ghost-block writer and single-source (field, shell) kernel
-// parameterized on `OnlyNew` so pure-new and temporal-blend launches stay register-lean.
+// Fast r=2 SecondOrderA 2x2x2 ghost-block writer using symmetric `+/- 0.25 * slope` offsets.
 inline void write_r2_soa_ghost_2x2x2(Real *dst_f, std::size_t gd0_s, std::size_t gplane, int gd0,
                                      int gd1, int gd2, int gs0, int gs1, int gs2, int ge0, int ge1,
                                      int ge2, int ci_lo, int cj_lo, int ck_lo, Real fbar, Real fx,
@@ -481,6 +493,9 @@ inline void write_r2_soa_ghost_2x2x2(Real *dst_f, std::size_t gd0_s, std::size_t
   }
 }
 
+// Single-source device (field, shell) kernel for r=2 SecondOrderA prolongation.
+// Parameterized on `OnlyNew` so pure-new and temporal-blend launches stay register-lean and
+// instantiate one `compute_second_order_a_slopes_3d` path per kernel.
 template <bool OnlyNew>
 inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
                                             const InterpFieldMeta *d_metas, std::int32_t *d_err,
@@ -506,6 +521,7 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
     return;
   }
 
+  // `OnlyNew` binds `InterpField3DLoader` directly to `pnew_f` to avoid loading `pold_f`.
   const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
   const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
   const Real *pnew_f =
@@ -532,8 +548,11 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
                            sd.gs1, sd.gs2, sd.ge0, sd.ge1, sd.ge2, ci_lo, cj_lo, ck_lo, fbar, fx,
                            fy, fz);
 }
+// End device-callable prolongation kernel region.
 ENZO_END_DECLARE_TARGET
 
+// Populates `field_types[f]` and `s2b_flags[f]` over `[f_begin, f_end)` for `target`.
+// Under `Zeus_Hydro` `s2b_flags` holds the stagger shift flag; `SecondOrderB` sets 2; else 0.
 inline void populate_target_fields_and_s2b_flags(const grid *child,
                                                  enzo::amr::BoundaryFieldTarget target, int f_begin,
                                                  int f_end, int field_types[],
@@ -553,6 +572,10 @@ inline void populate_target_fields_and_s2b_flags(const grid *child,
   }
 }
 
+// Computes coarse-aligned parent sub-box indices, temporary dimensions, and workspace sizes
+// covering `child` (including ghosts) in units of parent/child cell indices. When
+// `allow_hp_pad2` is true, requests a 2-cell halo where parent bounds allow (else 1).
+// Returns false with `*bad_dim_out` set if the padded sub-box exceeds `[0, p_gdim)`.
 inline bool compute_parent_temp_geometry(
     grid *child, grid *parent, const int Refinement[MAX_DIMENSION], bool allow_hp_pad2,
     int Offset[MAX_DIMENSION], int ParentStartIndex[MAX_DIMENSION],
@@ -577,6 +600,7 @@ inline bool compute_parent_temp_geometry(
     sidx = (sidx / rf) * rf;
     eidx = (eidx / rf + 1) * rf - 1;
 
+    // Request a 2-cell parent halo for high-order stencils only when it fits inside parent.
     const int n_coarse = (eidx - sidx + 1) / rf;
     const int p_start = sidx / rf;
     const int p_gdim = parent->GetGridDimension(dim);
@@ -600,6 +624,7 @@ inline bool compute_parent_temp_geometry(
     TempSize *= TempDim[dim];
     WorkSize *= (TempDim[dim] / rf + 1);
   }
+  // Fill inactive dimensions beyond `rank` with unit extents and zero offsets.
   for (int dim = rank; dim < MAX_DIMENSION; ++dim) {
     Offset[dim] = 0;
     ParentStartIndex[dim] = 0;
@@ -728,6 +753,9 @@ inline void propagate_parent_rt_dirty_flags([[maybe_unused]] grid *child,
 #endif
 }
 
+// Returns true if a 3D non-`MHD_CT` subgrid uses only methods supported by the hollow-shell
+// prolongation kernels (`SecondOrderA`, `SecondOrderB` with `s2b==2`, `SecondOrderC`,
+// `FirstOrderA`, plus skipped `RaySegments` and `DebugField`).
 bool check_subgrid_shell_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
                                   const int field_types[], const int SecondOrderBFlag[]) {
   const bool block_mhd_ct =
@@ -766,6 +794,9 @@ bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryField
          check_subgrid_shell_eligible(grid_rank, nbf, target, field_types, SecondOrderBFlag);
 }
 
+// Host-side 3D hollow-shell prolongation over all coarse cells covering one child field's
+// ghost zone. Reads parent data via `load_p` and writes ghost cells of `dst_f` (code units),
+// latching `err_out` on slope error; caller ensures host-resident buffers and valid bounds.
 template <typename LoaderT>
 inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr<Real> dst_f,
                                         std::uint8_t method, std::uint8_t posflag, int gd0, int gd1,
@@ -778,6 +809,7 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
   const ProlongCoarseShellGeom geom = make_prolong_coarse_shell_geom(
       gd0, gd1, gd2, gs0, gs1, gs2, ge0, ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1,
       pts_i2, r0, r1, r2, off0, off1, off2);
+  // First coarse `i` index strictly past the child's right active boundary for interior skips.
   const int right_skip_i = (ge0 + 1 + off0) / r0;
 
   for (int k = 0; k < cdim2; ++k) {
@@ -814,6 +846,24 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
   }
 }
 
+// Purpose:
+//   Prolongs parent ghost values onto a 3D child grid directly on the host without allocating
+//   full `TempSize` temporary arrays, operating over field slice `[f_begin, f_end)`.
+//
+// Discretization & Temporal Blend:
+//   Blends `coef1 * pold + coef2 * pnew` inline (skipping old loads when `same_time`,
+//   `recv_is_preblended`, or accel fallback sets `pold == pnew`), zero-fills ghost slabs for
+//   `DebugField` or null parent fields, and invokes `prolong_shell_field_host_3d`.
+//
+// Steps:
+//   Step 1: Derive child ghost-shell extents, aligned coarse parent bounds, and strides.
+//   Step 2: Parallelize across `[f_begin, f_end)` and resolve parent slab pointers.
+//   Step 3: Zero-fill missing/`DebugField` ghosts or prolong via `classify_prolong_method`.
+//   Step 4: Raise lowest failing field error and optionally restore `DualEnergyFormalism`.
+//
+// OpenMP & Residency:
+//   Requires host-resident buffers. Field-level OpenMP engages only when `inner_nt > 1`,
+//   `fe - fb > 1`, and coarse volume >= 256; errors latch under `critical` and throw outside.
 int run_interp_boundary_host_shell_only(
     grid *child, grid *parent, const Real *direct_recv_buf, bool recv_is_preblended,
     enzo::amr::BoundaryFieldTarget target, const int ParentStartIndex[MAX_DIMENSION],
@@ -822,6 +872,7 @@ int run_interp_boundary_host_shell_only(
     const int Offset[MAX_DIMENSION], int ParentTempSize, int nbf, const int TargetFieldTypes[],
     const int SecondOrderBFlag[], Real coef1, Real coef2, bool same_time, int inner_nt,
     int f_begin = 0, int f_end = -1, bool do_restore_energy = true) {
+  // Step 1: Derive child ghost-shell extents, aligned coarse parent bounds, and strides.
   const bool accel_mode = enzo::amr::is_accel_target(target);
   const int gd0 = child->GetGridDimension(0);
   const int gd1 = child->GetGridDimension(1);
@@ -850,6 +901,7 @@ int run_interp_boundary_host_shell_only(
   const int cdim0 = (ParentTempEndIndex[0] - pts_i0 + 1) / r0;
   const int cdim1 = (ParentTempEndIndex[1] - pts_i1 + 1) / r1;
   const int cdim2 = (ParentTempEndIndex[2] - pts_i2 + 1) / r2;
+  // Flatten strides and enable field-level OpenMP above the coarse-volume threshold.
   const std::size_t pd0_s = static_cast<std::size_t>(ParentDim[0]);
   const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(ParentDim[1]);
   const std::size_t ptsz_s = static_cast<std::size_t>(ParentTempSize);
@@ -865,6 +917,7 @@ int run_interp_boundary_host_shell_only(
 #endif
   int failed_field = -1;
 
+// Step 2: Parallelize across `[f_begin, f_end)` and resolve parent slab pointers.
 #ifdef _OPENMP
 #pragma omp parallel for if (par_fields) num_threads(inner_nt) schedule(dynamic, 1)
 #endif
@@ -891,6 +944,7 @@ int run_interp_boundary_host_shell_only(
       pold_f = pnew_f;
     }
 
+    // Step 3: Zero-fill `DebugField` or missing parent pointers strictly inside ghost slabs.
     if (ft == DebugField || pnew_f == nullptr || pold_f == nullptr) {
       for (int kk = 0; kk < gd2; ++kk) {
         const bool k_in = (kk >= gs2 && kk <= ge2);
@@ -941,6 +995,7 @@ int run_interp_boundary_host_shell_only(
     }
   }
 
+  // Step 4: Raise lowest failing field error and optionally restore `DualEnergyFormalism`.
   if (failed_field >= 0) {
     ENZO_VFAIL("P{}: NaN/error interpolating field {} in shell-only host prolongation.\n",
                MyProcessorNumber, failed_field);
@@ -972,6 +1027,7 @@ struct GpuInterpBatchPlan {
   bool any_post_pass = false;
   bool any_conservative = false;
 
+  // Clears descriptors, staging offsets, and high-water marks while retaining vector capacity.
   void reset(int nsub) {
     h_subs.clear();
     h_metas.clear();
@@ -1029,6 +1085,8 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   sd.d_child = child->GetDeviceBoundaryTargetSlab(in.target);
   sd.child_stride = child->GetBoundaryTargetStride(in.target);
 
+  // Stage cross-rank `direct_recv_buf` onto device unless unified memory is compiled in;
+  // buffer packs `[new]` when `same_time` or `[new, old]` otherwise.
   if (in.direct_recv_buf != NULL) {
     const std::size_t recv_fields =
         same_time ? static_cast<std::size_t>(nbf) : static_cast<std::size_t>(2 * nbf);
@@ -1054,6 +1112,7 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
     return;
   }
 
+  // Memoize `RequireOnDevice` calls across children sharing the same parent and mask.
   if (accel_mode) {
     const bool has_old_acc = (parent->GetOldAccelerationFieldHost(0) != NULL);
     const std::uint32_t pmask = (same_time || !has_old_acc)
@@ -1077,6 +1136,7 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
     return;
   }
 
+  // Baryon path mirrors accel residency memoization; missing old slab falls back to `d_pnew`.
   const std::uint32_t pmask =
       same_time ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons);
   if (parent != pmemo.prev_parent || pmask != pmemo.prev_pmask || pmemo.prev_parent_accel) {
@@ -1120,6 +1180,7 @@ void populate_interp_sub_desc_geometry(const InterpPrepInput &in, InterpSubDesc 
   sd.ptd2 = in.ParentTempDim[2];
   sd.ptplane = sd.ptd0 * sd.ptd1;
   sd.ptsz = in.ParentTempSize;
+  // Coarse-cell box, corner-lattice (`cdim + 1`), and sub-box origin in coarse coordinates.
   sd.cdim0 = (in.ParentTempEndIndex[0] - in.ParentTempStartIndex[0] + 1) / in.Refinement[0];
   sd.cdim1 = (in.ParentTempEndIndex[1] - in.ParentTempStartIndex[1] + 1) / in.Refinement[1];
   sd.cdim2 = (in.ParentTempEndIndex[2] - in.ParentTempStartIndex[2] + 1) / in.Refinement[2];
@@ -1150,6 +1211,7 @@ void populate_interp_sub_desc_geometry(const InterpPrepInput &in, InterpSubDesc 
   sd.coef1 = in.coef1;
   sd.coef2 = in.coef2;
 
+  // Count ghost-shell cells as disjoint z-, interior-z y-, and interior-yz x-slabs.
   const int nz_mid = sd.ge2 - sd.gs2 + 1;
   const int ny_mid = sd.ge1 - sd.gs1 + 1;
   const int n_z = (sd.gs2 + (sd.gd2 - 1 - sd.ge2)) * sd.gd0 * sd.gd1;
@@ -1157,6 +1219,7 @@ void populate_interp_sub_desc_geometry(const InterpPrepInput &in, InterpSubDesc 
   const int n_x = (sd.gs0 + (sd.gd0 - 1 - sd.ge0)) * ny_mid * nz_mid;
   sd.n_shell = n_z + n_y + n_x;
 
+  // `hole_*` marks coarse cells fully inside `[gs, ge]`; empty sentinel is `1 > 0`.
   auto compute_hole_bounds = [](int cdim, int r, int off, int gs, int ge, int &h0,
                                 int &h1) noexcept {
     const int num_lo = gs + off;
@@ -1204,6 +1267,7 @@ void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
     resolve_gpu_subgrid_device_slabs(in, pmemo, plan, sd);
     populate_interp_sub_desc_geometry(in, sd);
 
+    // Reuse cached `DualEnergyFormalism` indices (`def_memo`) when primary field types match.
     if (sd.dual_energy) {
       if (def_memo.nbf == nbf && def_memo.d >= 0 && def_memo.d < nbf &&
           in.FieldTypes[def_memo.d] == Density && def_memo.ge >= 0 && def_memo.ge < nbf &&
@@ -1239,6 +1303,7 @@ void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
       }
     }
 
+    // Classify each field's prolongation method and pointer validity into `tmp_metas`.
     bool sub_has_soa = false;
     for (int f = 0; f < nbf; ++f) {
       const field_type ft = static_cast<field_type>(in.FieldTypes[f]);
@@ -1278,6 +1343,7 @@ void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
       plan.any_post_pass = true;
     }
 
+    // Align per-grid `ptemp`/`work` offsets; reserve `work` only when `SecondOrderA` runs.
     plan.ptemp_offs[static_cast<std::size_t>(s)] = plan.total_ptemp_elems;
     plan.total_ptemp_elems += enzo::target::align_up_elements(
         static_cast<std::size_t>(nbf) * static_cast<std::size_t>(sd.ptsz), sizeof(Real));
@@ -1301,8 +1367,18 @@ void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
   }
 }
 
-// Fast zero-temp single-launch fused GPU path for non-conservative prolongation on the
-// compacted hollow coarse ghost shell (inline temporal blend + prolongation + DualEnergy restore).
+// Purpose:
+//   Zero-temp fused GPU path for non-conservative prolongation on the compacted hollow coarse
+//   ghost shell, blending parent times inline and restoring `DualEnergyFormalism` total energy.
+//
+// Dispatch Tiers:
+//   1. `all_soa_only`: pure r=2 `SecondOrderA` across flattened `(field, shell)` tiles with
+//      `OnlyNew` specialization (~64 regs/thread) plus optional `DualEnergyFormalism` pass.
+//   2. `all_fast_r2`: mixed r=2 `SecondOrderA`/`NGP` reusing an 8-bit ghost mask across fields.
+//   3. General fallback: arbitrary refinement ratios, `CIC`, `DebugField`, and `MHD_RK`.
+//
+// Residency & Error Handling:
+//   Uploads descriptors and offsets via `StagingPack` and latches device errors in `d_err`.
 std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatchPlan &plan) {
   const auto &h_subs = plan.h_subs;
   const auto &h_metas = plan.h_metas;
@@ -1326,6 +1402,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       all_soa_only = false;
       break;
     }
+    // Qualify batch for r=2 fast paths; `MHD_RK` forces the general path for B-field energy.
     for (int f = 0; f < sd.nbf; ++f) {
       const InterpFieldMeta &fm = h_metas[static_cast<std::size_t>(sd.meta_off + f)];
       if (fm.method == kMethodSkip) {
@@ -1362,6 +1439,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                                      128)
                                : std::vector<std::int32_t>{};
 
+    // Pack descriptors, metadata, and tile offsets; reserve 1 dummy `s_toffs_f` slot if unused.
     enzo::staging::StagingPack pack;
     const auto s_err = pack.reserve<std::int32_t>(1);
     const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
@@ -1389,6 +1467,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
     const Real tiny_val = static_cast<Real>(tiny_number);
     const Real eps_denom = static_cast<Real>(1.0e-35);
 
+    // Dispatch `OnlyNew` vs temporal-blend r=2 `SecondOrderA` across flattened `(f, sh)` tiles.
     if (all_soa_only && h_toffs_f.back() > 0) {
       if (all_only_new) {
         enzo::batch::for_each_tile_offsets_batch<128>(
@@ -1405,6 +1484,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                                                      sub_idx, lin);
             });
       }
+      // Follow-up pass restores `DualEnergyFormalism` total energy (non-MHD_RK guaranteed).
       if (any_de) {
         enzo::batch::for_each_tile_offsets_batch<256>(
             d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
@@ -1431,6 +1511,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                   continue;
                 const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
                 const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                // Skip interior active cells so only the 2x2x2 ghost corners are rewritten.
                 for (int j1 = 0; j1 < 2; ++j1) {
                   const int cj = cj_lo + j1;
                   if (cj < 0 || cj >= sd.gd1)
@@ -1452,6 +1533,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
               }
             });
       }
+      // Mixed r=2 `SecondOrderA`/`NGP` path: one coarse cell per thread sharing the 8-bit mask.
     } else if (all_fast_r2) {
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
@@ -1509,6 +1591,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
               return;
             }
 
+            // Hoist pure-new / pure-old flags outside the field loop to skip unused slab reads.
             const bool only_new = (sd.coef1 == Real(0.0) && sd.coef2 == Real(1.0));
             const bool only_old = (sd.coef2 == Real(0.0) && sd.coef1 == Real(1.0));
 
@@ -1533,6 +1616,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                   enzo::prolong::compute_second_order_a_slopes_3d(
                       load_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
                 }
+                // Symmetric 2x2x2 linear offsets: `+/- 0.25 * slope`; mask gates ghost writes.
                 const Real qx = Real(0.25) * fx;
                 const Real qy = Real(0.25) * fy;
                 const Real qz = Real(0.25) * fz;
@@ -1581,6 +1665,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
               }
             }
 
+            // Restore `DualEnergyFormalism` total energy on masked ghosts after all fields.
             if (sd.dual_energy) {
               for (int k1 = 0; k1 < 2; ++k1) {
                 const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
@@ -1599,6 +1684,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
               }
             }
           });
+      // General hollow-shell path: arbitrary refinement, `CIC`, `DebugField`, and `MHD_RK`.
     } else {
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
@@ -1633,6 +1719,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
             const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
             const ProlongCoarseShellGeom geom = make_prolong_coarse_shell_geom_from_sub(sd);
 
+            // Prolong each active field via shared shell kernel with inline temporal blending.
             for (int f = 0; f < sd.nbf; ++f) {
               const InterpFieldMeta fm = d_metas[sd.meta_off + f];
               if (fm.method == kMethodSkip) {
@@ -1651,6 +1738,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                                                     ck_lo, tiny_val, eps_denom, d_err);
             }
 
+            // Restore `DualEnergyFormalism` total energy (including B^2 when `use_mhd_rk`).
             if (sd.dual_energy) {
               const bool use_mhd_rk = (sd.use_mhd_rk != 0);
               for (int k1 = 0; k1 < sd.r2; ++k1) {
@@ -1714,6 +1802,7 @@ void launch_gpu_conservative_blend_and_mult(const InterpSubDesc *d_subs,
     const std::size_t pold_s = static_cast<std::size_t>(sd.pold_stride);
     const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
     const std::size_t ptsz_s = static_cast<std::size_t>(sd.ptsz);
+    // Blend parent density first so conservative fields multiply by time-interpolated `rho_p`.
     Real rho_p = Real(1.0);
     if (sd.conservative_interp && sd.dens_f >= 0) {
       const InterpFieldMeta dfm = d_metas[sd.meta_off + sd.dens_f];
@@ -1865,6 +1954,7 @@ void launch_gpu_conservative_prolong_shell(const InterpSubDesc *d_subs,
           fbar, at_w(i, j, k), at_w(i + 1, j, k), at_w(i, j + 1, k), at_w(i + 1, j + 1, k),
           at_w(i, j, k + 1), at_w(i + 1, j, k + 1), at_w(i, j + 1, k + 1),
           at_w(i + 1, j + 1, k + 1), tiny_val, eps_denom, d_err, fx, fy, fz);
+      // Limit conservative slopes via density corners and 3-cell `U/rho` bounds.
       if (fm.is_conservative && sd.dens_f >= 0 &&
           d_metas[sd.meta_off + sd.dens_f].method == kMethodSecondOrderA) {
         const Real *prho =
@@ -1940,6 +2030,7 @@ void launch_gpu_conservative_div_and_def_restore(const InterpSubDesc *d_subs,
     const int n_z = (nz_lo + nz_hi) * sd.gplane;
     const int n_y = (ny_lo + ny_hi) * sd.gd0 * nz_mid;
 
+    // Map linear shell index `sh` across disjoint z-, interior-z y-, and interior-yz x-slabs.
     int ci = 0;
     int cj = 0;
     int ck = 0;
@@ -1967,6 +2058,7 @@ void launch_gpu_conservative_div_and_def_restore(const InterpSubDesc *d_subs,
     const std::size_t cidx = enzo::geo::grid_offset_3d(ci, cj, ck, sd.gd0, sd.gd1);
     const std::size_t cstr = static_cast<std::size_t>(sd.child_stride);
 
+    // Divide conservative ghosts by prolonged `rho_g`, then restore `DualEnergyFormalism`.
     if (sd.conservative_interp && sd.dens_f >= 0) {
       const Real rho_g = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cstr + cidx];
       for (int f = 0; f < sd.nbf; ++f) {
@@ -2005,6 +2097,7 @@ std::int32_t launch_gpu_interp_conservative_4stage(GpuInterpBatchPlan &plan) {
         d_work_base + plan.work_offs[static_cast<std::size_t>(s)];
   }
 
+  // Upload descriptors/metadata, run Stages 1-4 sequentially on `dev`, and free pooled scratch.
   enzo::staging::StagingPack pack;
   const auto s_err = pack.reserve<std::int32_t>(1);
   const auto s_subs = pack.reserve<InterpSubDesc>(plan.h_subs);
@@ -2105,6 +2198,7 @@ LocalBatchPrepStatus prepare_local_batch_interp_item(grid *child, grid *parent,
     }
   }
 
+  // Populate field flags and verify GPU eligibility, temporal weights, and parent bounds.
   populate_target_fields_and_s2b_flags(child, target, 0, nbf, prep.FieldTypes,
                                        prep.SecondOrderBFlag);
 
@@ -2230,6 +2324,8 @@ void require_host_residency_for_parent_interp(grid *child, grid *parent,
   }
 }
 
+// Prints diagnostic processor ID, parent/child grid IDs, and bounding edges before aborting via
+// `ENZO_FAIL`. Labels `failed_field` from `DataLabel` or `"Acceleration"` in accel mode.
 void report_parent_interp_grid_error(grid *child, grid *parent, bool is_density_err,
                                      bool accel_mode, int failed_field) {
   if (is_density_err) {
@@ -2258,9 +2354,20 @@ void report_parent_interp_grid_error(grid *child, grid *parent, bool is_density_
   ENZO_FAIL("");
 }
 
-// General host temporary-buffer prolongation pipeline (`combine3d` -> optional conservative
-// `* rho` -> Fortran `interpolate` / high-order `prolong_field_hp` -> `/= rho` -> ghost copy ->
-// `RestoreEnergyConsistency`).
+// Purpose:
+//   General host temp-buffer prolongation supporting conservative density weighting,
+//   high-order PPM5/WENOZ stencils, Fortran `interpolate`, and 1D/2D/3D grids.
+//
+// Algorithm Steps:
+//   Step 1: `combine3d` temporal blend into `ParentTemp` for every field in parallel.
+//   Step 2: Multiply conservative `ParentTemp` fields by `ParentTemp[densfield]`.
+//   Step 3: Prolong density on one thread so `TemporaryDensityField` is ready for `div3d`.
+//   Step 4: Prolong remaining fields, divide by prolonged density, limit specific values, copy
+//           ghost slabs, and call `RestoreEnergyConsistency(ONLY_BOUNDARY)`.
+//
+// OpenMP & Residency:
+//   Requires host-resident slabs. Uses `thread_local` scratch buffers to avoid per-grid heap
+//   allocation; parallelizes fields when `inner_nt > 1`, `nbf > 1`, and `TempSize >= 32768`.
 void run_host_temp_prolongation_pipeline(
     grid *child, grid *parent, Real *direct_recv_buf, enzo::amr::BoundaryFieldTarget target,
     int ParentDim[MAX_DIMENSION], int ParentStartIndex[MAX_DIMENSION],
@@ -2281,6 +2388,7 @@ void run_host_temp_prolongation_pipeline(
   int ZeroVector[MAX_DIMENSION] = {0, 0, 0};
   int One = 1, Zero = 0;
 
+  // Reuse `thread_local` scratch across calls; `ParentTemp[f]` slices `ibfp_parent_temp`.
   thread_local std::vector<Real> ibfp_temp_field;
   thread_local std::vector<Real> ibfp_temp_dens;
   thread_local std::vector<Real> ibfp_work;
@@ -2305,6 +2413,7 @@ void run_host_temp_prolongation_pipeline(
     ParentTemp[field] = ibfp_parent_temp.data() + static_cast<std::size_t>(field) * u_ptemp;
   }
 
+  // Allocate per-thread work slabs when nested field parallelism runs (`TempSize >= 32768`).
   const int inner_nt = enzo_omp::inner_threads();
   const bool parallel_fields = (inner_nt > 1 && nbf > 1 && TempSize >= 32768);
   thread_local std::vector<Real> ibfp_par_temp;
@@ -2432,6 +2541,7 @@ void run_host_temp_prolongation_pipeline(
           }
         }
 
+        // Prolong `DebugField` (zero), floored PPM5/WENOZ, or Fortran `interpolate`.
         int local_err = FALSE;
         if (ft == DebugField) {
           std::fill_n(LocalTempField, u_temp, Real(0));
@@ -2449,6 +2559,7 @@ void run_host_temp_prolongation_pipeline(
             enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                            Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                            pos_floor, floor_val);
+            // Standard Fortran prolongation kernel for second-order, CIC, and NGP methods.
           } else {
             FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim, ParentTempStartIndex,
                                       ParentTempEndIndex, Refinement, LocalTempField, TempDim,
@@ -2468,6 +2579,7 @@ void run_host_temp_prolongation_pipeline(
           }
         }
 
+        // Divide conservative fields by prolonged density, limit specific bounds, and scatter.
         if (use_conservative && MakeFieldConservative(ft)) {
           FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
                               &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
@@ -2530,6 +2642,7 @@ void run_host_mhd_ct_boundary_prolongation(
   child->ParentDy = resolve_parent_cw(1);
   child->ParentDz = resolve_parent_cw(2);
 
+  // Sync parent and child `MHD_CT` face-centered slabs to host when GPU offload is active.
   const bool same_time = (child->ReturnTime() == parent->ReturnTime());
   if (enzo::target::gpu_active()) {
     if (parent->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -2540,6 +2653,7 @@ void run_host_mhd_ct_boundary_prolongation(
     child->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
 
+  // Allocate staggered face temps (sentinel `-1e7` exposes missed stencils) and time-blend.
   for (int field = 0; field < 3; ++field) {
     for (int dim = 0; dim < 3; ++dim) {
       child->MHDParentTempPermanent[dim] = ParentTempDim[dim];
@@ -2564,6 +2678,7 @@ void run_host_mhd_ct_boundary_prolongation(
         &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1, ParentStartIndex + 2, &Zero, &Zero);
   }
 
+  // Two-step divergence-free `mhd_interpolate` face prolongation across the sub-box.
   child->MHD_ProlongAllocate(TempDim);
   int mhd_interpolate_face = 0;
   for (int Step = 1; Step <= 2; ++Step) {
@@ -2583,6 +2698,7 @@ void run_host_mhd_ct_boundary_prolongation(
                                        MHDChildTempSize[field], child->MagneticSize[field]);
   }
 
+  // Release prolongation temps and free remote parent magnetic/electric field slots.
   for (int field = 0; field < 3; ++field) {
     delete[] child->MHDParentTemp[field];
     child->MHDParentTemp[field] = NULL;
@@ -2598,11 +2714,30 @@ void run_host_mhd_ct_boundary_prolongation(
 
 }  // namespace
 
+// Purpose:
+//   Batches rank-local parent-boundary prolongations onto the GPU via
+//   `run_interp_boundary_batch_gpu`, keeping ineligible or `MHD_CT` grids on the host path.
+//
+// Dispatch Policy:
+//   Falls back sequentially to `InterpolateBoundaryFromParent` when GPU offload is inactive or
+//   non-accel `MHD_CT` is active. Large batches (`count >= 64` with `max_threads() > 1`) run
+//   `prepare_local_batch_interp_item` in parallel; smaller batches run serially while caching
+//   `densfield`.
+//
+// Algorithm Steps:
+//   Step 1: Dispatch directly to host if GPU offload is off or `MHD_CT` blocks batching.
+//   Step 2: For large batches, prepare items in parallel, report first error, and partition.
+//   Step 3: For smaller batches, prepare serially with cached `densfield`, then launch GPU.
+//
+// OpenMP & Residency:
+//   Reuses `thread_local` vectors across calls; errors are captured under `critical` and thrown
+//   outside OpenMP. Host fallbacks execute before/after GPU dispatch without overlap.
 int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int *local_indices,
                                              int count, enzo::amr::BoundaryFieldTarget target) {
   if (count <= 0 || Grids == NULL || local_indices == NULL) {
     return SUCCESS;
   }
+  // Step 1: Dispatch directly to host if GPU offload is off or `MHD_CT` blocks batching.
   const bool accel_mode = enzo::amr::is_accel_target(target);
   if (!enzo::target::gpu_active() || (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod))) {
     for (int idx = 0; idx < count; ++idx) {
@@ -2619,6 +2754,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   batch_inputs.clear();
   batch_inputs.reserve(static_cast<std::size_t>(count));
 
+  // Step 2: For large batches, prepare items in parallel, report first error, and partition.
   const int par_prep_nt = enzo_omp::max_threads();
   if (count >= 64 && par_prep_nt > 1) {
     static thread_local std::vector<InterpPrepInput> par_preps;
@@ -2655,6 +2791,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       status_ptr[idx] = st;
     }
 
+    // Report first captured prep error outside OpenMP, then split GPU-ready vs host fallback.
     if (par_err == LocalBatchPrepStatus::kErrNoDensity) {
       ENZO_FAIL("No density field!\n");
     } else if (par_err == LocalBatchPrepStatus::kErrBadTime) {
@@ -2681,6 +2818,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
                                       batch_inputs.data(), static_cast<int>(batch_inputs.size()));
   }
 
+  // Step 3: For smaller batches, prepare serially with cached `densfield`, then launch GPU.
   int cached_dens_f = -1;
   for (int idx = 0; idx < count; ++idx) {
     const int g1 = local_indices[idx];
@@ -2716,6 +2854,21 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
                                     batch_inputs.data(), static_cast<int>(batch_inputs.size()));
 }
 
+// Purpose:
+//   Prolongs parent `BaryonField` or `AccelerationField` values into this grid's ghost zones
+//   using linear time interpolation `coef1 * Old + coef2 * New`.
+//
+// Algorithm Steps:
+//   Step 1: Allocate missing accel slab, resolve field flags, refinement, and density index.
+//   Step 2: Compute temporal blend weights and coarse-aligned parent sub-box geometry.
+//   Step 3: Stage async MPI receive or send/receive remote parent sub-box (`direct_recv_buf`
+//           avoids extra copy when `can_direct_recv` is true).
+//   Step 4: Dispatch GPU batch (4a), host hollow-shell-only (4b), or general host temp pipeline
+//           plus `MHD_CT` face prolongation (4c), then propagate RT dirty flags and cleanup.
+//
+// MPI & Residency:
+//   On `COMMUNICATION_POST_RECEIVE`, registers `stage_grid_receive` callback and returns early.
+//   Remote parent buffers are freed after prolongation unless received via `direct_recv_buf`.
 int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFieldTarget target) {
   if (this->CommunicationMethodShouldExit(ParentGrid)) {
     return SUCCESS;
@@ -2725,6 +2878,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
   const bool can_direct_recv = accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod);
   const int nbf = this->GetBoundaryTargetNumFields(target);
 
+  // Step 1: Allocate missing accel slab, resolve field flags, refinement, and density index.
   if (NumberOfBaryonFields > 0 && nbf > 0) {
     if (accel_mode && ProcessorNumber == MyProcessorNumber && AccelerationField[0] == NULL) {
       this->AllocateAccelSlab(this->GetGridSize(), true);
@@ -2745,6 +2899,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       }
     }
 
+    // Step 2: Compute temporal blend weights and aligned parent sub-box geometry.
     Real coef1 = Real(0.0), coef2 = Real(1.0);
     if (!compute_temporal_interp_coefs(Time, ParentGrid->Time, ParentGrid->OldTime, coef1, coef2)) {
       ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
@@ -2767,6 +2922,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
           ParentGrid->GridDimension[bad_dim])
     }
 
+// Step 3: Stage asynchronous MPI receive or send/receive remote parent sub-box.
 #ifdef USE_MPI
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
         ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
@@ -2807,7 +2963,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return SUCCESS;
     }
 
-    /* Fast Path 1: GPU direct parent-boundary prolongation. */
+    /* Step 4a (Fast Path 1): GPU direct parent-boundary prolongation. */
     if ((ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
         check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
       InterpPrepInput prep{};
@@ -2818,7 +2974,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return run_interp_boundary_batch_gpu(&prep, 1);
     }
 
-    /* Fast Path 2: Host hollow-shell-only prolongation (non-conservative 3D grids). */
+    /* Step 4b (Fast Path 2): Host hollow-shell-only prolongation (non-conservative 3D). */
     const bool shell_conservative = (!accel_mode && ConservativeInterpolation != FALSE);
     if (!shell_conservative && !enzo::target::gpu_active() &&
         (ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
@@ -2835,7 +2991,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return SUCCESS;
     }
 
-    /* Fallback Path: General host temporary-buffer prolongation + optional MHD_CT face
+    /* Step 4c (Fallback Path): General host temp-buffer prolongation + optional MHD_CT face
      * prolongation. */
     require_host_residency_for_parent_interp(this, ParentGrid, direct_recv_buf, accel_mode);
     run_host_temp_prolongation_pipeline(
@@ -2970,6 +3126,7 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
   send_by_peer.assign(static_cast<std::size_t>(nranks), {});
   recv_by_peer.assign(static_cast<std::size_t>(nranks), {});
 
+  // Route each valid grid pair into rank-local work, outgoing sends, or incoming receives.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *child = Grids[g1]->GridData;
     grid *parent = Grids[g1]->ParentGrid->GridData;
@@ -3003,8 +3160,18 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
 }
 
 #ifdef USE_MPI
-// Posts non-blocking receives, packs pre-blended outgoing parent slices in parallel, and posts
-// sends.
+// Purpose:
+//   Packs pre-blended outgoing parent slices for remote child ranks in parallel and exchanges
+//   them using non-blocking `irecv_large`/`isend_large` calls.
+//
+// Algorithm Steps:
+//   Step 1: Sort peer lists and flatten per-peer spans to assign contiguous buffer offsets.
+//   Step 2: Grow reusable MPI send/recv buffers and post non-blocking recvs before packing.
+//   Step 3: Split large sends across field chunks and pre-blend `c1 * pold + c2 * pnew`.
+//   Step 4: Post non-blocking sends per sorted peer span after packing completes.
+//
+// MPI & Determinism:
+//   Sorting `send_peers`/`recv_peers` ensures deterministic tag/buffer ordering across ranks.
 void pack_and_post_remote_parent_slices_mpi(
     BoundaryFieldTarget target, int sbc_max_t,
     std::vector<std::vector<RemoteParentItem>> &send_by_peer,
@@ -3020,6 +3187,7 @@ void pack_and_post_remote_parent_slices_mpi(
     std::size_t offset = 0;
     std::size_t count = 0;
   };
+  // Step 1: Pack sorted peer lists into contiguous send/receive spans with buffer offsets.
   std::vector<PeerSpan> send_spans;
   std::vector<RemoteParentItem> flat_sends;
   std::size_t total_send_elems = 0;
@@ -3047,6 +3215,7 @@ void pack_and_post_remote_parent_slices_mpi(
     recv_spans.push_back({p, p_off, total_recv_elems - p_off});
   }
 
+  // Step 2: Grow reusable MPI buffers and post non-blocking receives before packing sends.
   if (send_buf.size() < total_send_elems) {
     send_buf.resize(total_send_elems);
   }
@@ -3063,6 +3232,7 @@ void pack_and_post_remote_parent_slices_mpi(
                            MPI_COMM_WORLD, reqs);
   }
 
+  // Step 3: Split large outgoing items across field chunks when grid count under-subscribes.
   const int n_sends = static_cast<int>(flat_sends.size());
   if (n_sends > 0) {
     struct SendSlice {
@@ -3088,6 +3258,7 @@ void pack_and_post_remote_parent_slices_mpi(
     const SendSlice *sslices_ptr = sslices.data();
     const RemoteParentItem *sends_ptr = flat_sends.data();
     Real *const send_base = send_buf.data();
+// Pack outgoing slices in parallel; pre-blend `c1 * pold + c2 * pnew` to skip `pold` on recv.
 #ifdef _OPENMP
 #pragma omp parallel for if (nss > 1) schedule(dynamic, 1)
 #endif
@@ -3121,6 +3292,7 @@ void pack_and_post_remote_parent_slices_mpi(
           continue;
         }
         std::size_t out_off = 0;
+        // `memcpy` unblended rows; else `omp simd` blend using `RestrictPtr` aliasing hints.
         if (pold == pnew) {
           for (int k = 0; k < ptd2; ++k) {
             const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
@@ -3154,6 +3326,7 @@ void pack_and_post_remote_parent_slices_mpi(
     }
   }
 
+  // Step 4: Post non-blocking sends per sorted peer span after packing completes.
   for (const PeerSpan &ss : send_spans) {
     enzo::mpi::isend_large(send_buf.data() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
                            MPI_COMM_WORLD, reqs);
@@ -3180,6 +3353,7 @@ void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &ite
     }
   }
 
+  // Split items across field chunks when `n_it < 2 * sbc_max_t`; defer DEF restore when split.
   struct ProlongTask {
     int idx;
     int f0;
@@ -3207,6 +3381,7 @@ void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &ite
       ptasks.push_back({idx, 0, it.nbf, true, it.total_elems});
     }
   }
+  // Longest-processing-time sort reduces tail imbalance under dynamic OpenMP scheduling.
   if (ptasks.size() > 1) {
     std::sort(ptasks.begin(), ptasks.end(),
               [](const ProlongTask &a, const ProlongTask &b) { return a.work > b.work; });

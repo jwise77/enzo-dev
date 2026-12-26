@@ -29,6 +29,12 @@
 
 int FindField(int f, int farray[], int n);
 
+// Flags cells whose baryon (CellFlaggingMethod == 2) or particle (== 4) mass exceeds
+// MinimumMassForRefinement[method] * RefineBy^(level * exponent) (0 for ProblemType == 28; code
+// mass units). RestrictFlag != 0 clears existing flags that fail the threshold rather than
+// incrementing FlaggingField. Uses a GPU parallel_reduce_sum fast path for baryon mass when
+// gpu_active() and MassFlaggingField == NULL; otherwise consumes and frees MassFlaggingField
+// or ParticleMassFlaggingField on host and returns the flagged cell count (or -1 on error).
 int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag) {
   /* Return if this grid is not on this processor. */
 
@@ -77,6 +83,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag) {
     int *d_flag = this->GetDeviceFlaggingField();
     const Real thresh = ModifiedMinimumMassForRefinement;
     const bool restrict_flag = (RestrictFlag != 0);
+    // Evaluate rho * dV > thresh on GPU and return the global flagged cell count directly.
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     const int NumberOfFlaggedCells =

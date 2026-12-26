@@ -122,6 +122,10 @@ struct IfvSubDesc {
   int b1_f = -1, b2_f = -1, b3_f = -1;
 };
 
+// Check whether a subgrid qualifies for the unified 3D batch prolongation kernel.
+// Excludes MHDCT (divergence-free face prolongation), RandomForcing, non-3D grids,
+// and 5-point high-order stencils; accepts SecondOrderA, SecondOrderB (flag=2),
+// SecondOrderC, and FirstOrderA (plus DebugField zero-fill). Host-side metadata check.
 bool ifv_subgrid_method_eligible(int rank, int nbf, const int field_types[],
                                  const int SecondOrderBFlag[]) {
   if (enzo::hydro::is_mhd_ct(HydroMethod) || RandomForcing) {
@@ -152,6 +156,8 @@ bool ifv_subgrid_method_eligible(int rank, int nbf, const int field_types[],
   return true;
 }
 
+// Gate GPU batch prolongation on an active target device, rank-local ownership of
+// both child and parent grids, and method eligibility. Pure host predicate.
 bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc,
                               const int field_types[], const int SecondOrderBFlag[]) {
   if (!enzo::target::gpu_active() || child_proc != MyProcessorNumber ||
@@ -161,6 +167,10 @@ bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc
   return ifv_subgrid_method_eligible(rank, nbf, field_types, SecondOrderBFlag);
 }
 
+// Compute parent-aligned prolongation box geometry for a child subgrid.
+// Outputs Refinement, child-to-aligned-parent Offset, ParentStartIndex (with 1-cell
+// halo padding), ParentTempDim, and total child cell count GridSizeOut in code-grid
+// index units; aborts via ENZO_VFAIL if the parent lacks the required stencil padding.
 void compute_ifv_subgrid_geometry(grid *child, grid *parent, int Refinement[3], int Offset[3],
                                   int ParentStartIndex[3], int ParentTempDim[3], int &GridSizeOut) {
   Refinement[0] = Refinement[1] = Refinement[2] = 1;
@@ -196,6 +206,10 @@ void compute_ifv_subgrid_geometry(grid *child, grid *parent, int Refinement[3], 
   }
 }
 
+// Populate one POD IfvSubDesc and append per-field IfvFieldMeta entries for batch
+// prolongation. Stores parent/child slab pointers (device or host matching caller),
+// coarse cell dimensions (excluding the 1-cell halo), refinement/offset tuples, and
+// DEF/MHD field indices; conservative interpolation requires a valid density slot.
 void populate_subgrid_desc(grid *child, int nbf, int densfield, const int field_types[],
                            const int SecondOrderBFlag[], const int Refinement[3],
                            const int Offset[3], const int ParentStartIndex[3],
@@ -235,6 +249,7 @@ void populate_subgrid_desc(grid *child, int nbf, int densfield, const int field_
   sd_out.dual_energy = DualEnergyFormalism ? 1 : 0;
   sd_out.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
 
+  // Resolve conserved-energy, velocity, and MHD field indices for DEF reconciliation.
   if (sd_out.dual_energy) {
     int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
     if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n) ==
@@ -252,6 +267,7 @@ void populate_subgrid_desc(grid *child, int nbf, int densfield, const int field_
     sd_out.b3_f = b3_n;
   }
 
+  // Classify per-field prolongation kernel codes and conservative density weighting.
   for (int f = 0; f < nbf; ++f) {
     const field_type ft = static_cast<field_type>(field_types[f]);
     IfvFieldMeta fm{};
@@ -290,7 +306,32 @@ struct IfvPackBrickDesc {
   int nbf = 0;
 };
 
-// Single-source GPU & OpenMP CPU execution of Kernel 1 + Kernel 2 over prepared IfvSubDescs.
+// Execute Kernel 1 (prolongation) and Kernel 2 (conservative divide-back, DEF
+// reconciliation, and non-DEF positivity limiting) over prepared IfvSubDescs using
+// one shared lambda path for GPU offload and OpenMP CPU execution.
+//
+// Prolongation schemes per field: DebugZero fills zero; SecondOrderA computes
+// monotone slopes (Van Leer limited) with conservative density-weighted limiting
+// against the 3x3x3 specific-field bounds [q_min, q_max] when is_conservative is
+// set; CIC performs Zeus cell/face-shifted trilinear interpolation (posflag 1..3
+// shifts along x/y/z faces); NGP copies the parent cell value. Under
+// ConservativeInterpolation with DualEnergyFormalism == 0, each full parent block
+// is blended linearly toward (E_bar, v_bar) by the tightest factor gamma in [0, 1]
+// so specific internal energy stays >= min(tiny_number, 0.1 * eint_bar) while
+// conserving mass, momentum, and total energy.
+//
+// Algorithm steps:
+//   Step 1: Stage descriptor, metadata, and tile arrays via StagingPack on device
+//           (or bind host vector pointers directly on CPU).
+//   Step 2: Launch tiled Kernel 1 over (field, coarse parent cell) pairs.
+//   Step 3: Launch tiled Kernel 2 to divide conserved fields by prolonged density,
+//           restore DEF TotalEnergy, and (Step 3b) apply the non-DEF block limiter.
+//   Step 4: Download device error flag, raise on failure, mark RT/H2I dirty, and
+//           run child DebugCheck.
+//
+// Residency & invariants: Caller supplies matched device or host slab pointers in
+// h_subs; non-zero err_ptr captures stencil failures without throwing inside GPU
+// kernels. batch_children must be non-empty when final_err != 0.
 int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                                const std::vector<IfvFieldMeta> &h_metas,
                                const std::vector<enzo::batch::BatchTile> &h_tiles1,
@@ -314,6 +355,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
   enzo::staging::Slice<enzo::batch::BatchTile> s_t2{};
   enzo::staging::Slice<std::int32_t> s_err{};
 
+  // Step 1: Stage descriptor, metadata, and tile arrays in one GPU upload pack.
   if (on_device) {
     s_subs = pack.reserve<IfvSubDesc>(h_subs);
     s_metas = pack.reserve<IfvFieldMeta>(h_metas);
@@ -345,6 +387,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
     err_ptr = pack.device_ptr(s_err);
   }
 
+  // Step 2: Kernel 1 prolongates each (field, coarse parent cell) into child tiles.
   if (!h_tiles1.empty()) {
     const Real tiny_val = static_cast<Real>(tiny_number);
     const Real eps_denom = static_cast<Real>(1.0e-35);
@@ -376,6 +419,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
           const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
           const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
 
+          // Zero-fill DebugField cells overlapping the coarse parent footprint.
           if (fm.method == kIfvDebugZero) {
             for (int k1 = 0; k1 < sd.r2; ++k1) {
               const int ck = ck_lo + k1;
@@ -398,6 +442,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
             return;
           }
 
+          // Bind parent field and optional density pointer for v * rho weighting.
           const Real *pf = sd.d_parent + static_cast<std::size_t>(f) * sd.parent_stride;
           const Real *prho =
               (fm.is_conservative && sd.dens_f >= 0)
@@ -417,6 +462,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
           const int pj = sd.ps1 + 1 + j;
           const int pk = sd.ps2 + 1 + k;
 
+          // SecondOrderA: monotone slopes plus conservative specific-field limiting.
           if (fm.method == kIfvSecondOrderA) {
             Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
             enzo::prolong::compute_second_order_a_slopes_3d(load_p, pi, pj, pk, tiny_val, eps_denom,
@@ -439,6 +485,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
               enzo::prolong::limit_conservative_second_order_a_slopes_3d(
                   rho_bar, rhox, rhoy, rhoz, q_bar, q_min, q_max, sd.r0, sd.r1, sd.r2, fx, fy, fz);
             }
+            // Evaluate linear reconstruction at each refined child sub-cell center.
             const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
             const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
             const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
@@ -470,6 +517,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                 }
               }
             }
+            // CIC: trilinear interpolation with Zeus face-stagger shift via posflag.
           } else if (fm.method == kIfvCIC) {
             const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
             const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
@@ -502,6 +550,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                   const int ci = ci_lo + i1;
                   if (ci < 0 || ci >= sd.gd0)
                     continue;
+                  // Compute x-axis shifted parent stencil coordinate and trilinear sample.
                   const int if_ = i * sd.r0 + i1;
                   const Real xpos =
                       (static_cast<Real>(sd.r0 + 1 + if_) - xshift) / static_cast<Real>(sd.r0) +
@@ -514,6 +563,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                 }
               }
             }
+            // Fallback NGP: copy parent cell value uniformly across refined sub-cells.
           } else {
             const Real pval = load_p(pi, pj, pk);
             for (int k1 = 0; k1 < sd.r2; ++k1) {
@@ -538,6 +588,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
         });
   }
 
+  // Step 3: Kernel 2 divides conserved fields by prolonged density and restores DEF.
   if (!h_tiles2.empty()) {
     enzo::batch::for_each_tiled_batch<256>(
         t2_ptr, h_tiles2.size(), [=](std::int32_t sub_idx, std::int64_t cidx_i64) {
@@ -564,8 +615,8 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
           }
         });
 
-    // When DualEnergyFormalism == 0 under ConservativeInterpolation, enforce
-    // positive inferred specific internal energy across each full parent block
+    // Step 3b: When DualEnergyFormalism == 0 under ConservativeInterpolation, keep
+    // inferred specific internal energy positive across each full parent block
     // while conserving exact mass, vector momentum, and total energy.
     std::vector<enzo::batch::BatchTile> h_non_def_tiles;
     for (std::size_t s = 0; s < h_subs.size(); ++s) {
@@ -587,6 +638,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
         nd_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
         nd_t_ptr = nd_pack.device_ptr(s_ndt);
       }
+      // Upload non-DEF parent-block tile list and launch per-block positivity limiter.
       enzo::batch::for_each_tiled_batch<256>(
           nd_t_ptr, h_non_def_tiles.size(), [=](std::int32_t sub_idx, std::int64_t c_i64) {
             const IfvSubDesc sd = subs_ptr[sub_idx];
@@ -609,6 +661,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                                      static_cast<std::size_t>(sd.ps1 + 1 + j) * p0 +
                                      static_cast<std::size_t>(sd.ps0 + 1 + i);
             const std::size_t ps = sd.parent_stride;
+            // Parent specific internal energy floor after removing KE and B^2/(2*rho).
             const Real rho_bar = sd.d_parent[static_cast<std::size_t>(sd.dens_f) * ps + pidx];
             const Real E_bar = sd.d_parent[static_cast<std::size_t>(sd.te_f) * ps + pidx];
             const Real vx_bar = sd.d_parent[static_cast<std::size_t>(sd.v1_f) * ps + pidx];
@@ -633,6 +686,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
             }
             const Real e_floor = enzo::min(tiny_e, Real(0.1) * eint_bar);
 
+            // Scan refined child sub-cells for minimum gamma keeping eint >= e_floor.
             const std::size_t cs = sd.child_stride;
             const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
             const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
@@ -666,6 +720,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
               }
             }
 
+            // Blend total energy and velocities toward parent mean when gamma < 1.
             if (gamma < Real(1.0)) {
               for (int k1 = 0; k1 < sd.r2; ++k1) {
                 const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
@@ -693,6 +748,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
     }
   }
 
+  // Step 4: Download device error flag and invalidate cached RT/H2I state.
   const std::int32_t final_err =
       on_device ? pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount) : host_err;
   if (final_err != 0) {
@@ -712,6 +768,12 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
 
 }  // namespace
 
+// Batch-prolongate rank-local child subgrids from their parent grids on the GPU.
+// Inputs: Subgrids[], local_indices[0..count-1], OldFineLevel, MetaData (passed
+// through to scalar InterpolateFieldValues for ineligible subgrids or when GPU
+// offload, MHDCT, or RandomForcing prevents batching). Sets child->Time = parent->Time,
+// acquires parent kBaryons ReadOnly and child kBaryons WriteOverwrite on device, and
+// launches Kernel 1/2 via run_ifv_prolong_batch_exec.
 int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *local_indices,
                                       int count, LevelHierarchyEntry *OldFineLevel,
                                       TopGridData *MetaData) {
@@ -729,6 +791,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     return SUCCESS;
   }
 
+  // Stage per-subgrid descriptors and tile lists for one combined device launch.
   std::vector<IfvSubDesc> h_subs;
   std::vector<IfvFieldMeta> h_metas;
   std::vector<enzo::batch::BatchTile> h_tiles1;
@@ -742,6 +805,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     grid *child = Subgrids[sg]->GridData;
     grid *parent = Subgrids[sg]->ParentGrid->GridData;
 
+    // Mark SecondOrderB positivity/monotonicity or Zeus staggered-velocity face flags.
     int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
     if (InterpolationMethod == SecondOrderB) {
       for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
@@ -774,6 +838,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
       ENZO_FAIL("No density field!");
     }
 
+    // Compute halo-padded parent bounds and ensure device-resident baryon slabs.
     int Refinement[3] = {1, 1, 1};
     int Offset[3] = {0, 0, 0};
     int ParentStartIndex[3] = {0, 0, 0};
@@ -797,6 +862,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
       continue;
     }
 
+    // Register descriptor and append coarse (Kernel 1) and child-cell (Kernel 2) tiles.
     IfvSubDesc sd{};
     populate_subgrid_desc(child, nbf, densfield, child->FieldType, SecondOrderBFlag, Refinement,
                           Offset, ParentStartIndex, ParentTempDim, parent->GridDimension[0],
@@ -821,6 +887,28 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
                                     /*on_device=*/true);
 }
 
+// Prolongate all subgrids in a level across MPI ranks using contiguous sub-brick
+// packing and overlapped local/remote batch execution.
+//
+// Avoids full-parent D2H transfers and avoids mutating remote ParentGrid->BaryonField
+// arrays: each sending rank packs only the halo-padded coarse brick required by each
+// remote child directly on device (or OpenMP host) into SendRecvSlabPair slabs, posts
+// non-blocking MPI_Irecv/MPI_Isend on Tag::kInterpolateCrossRankBatch, overlaps
+// rank-local batch prolongation while bricks are in flight, and prolongates all
+// received bricks in one GPU/OpenMP batch. Ineligible subgrids (1D/2D or 5-point HP)
+// use the 3-phase ExchangeContext fallback; MHDCT and RandomForcing return FAIL so
+// the caller falls back to the 2-stage ExchangeContext + MHD_CID path.
+//
+// Algorithm steps:
+//   Step 1: Classify subgrids into local batch, send/recv peer brick maps, or fallback.
+//   Step 2: Allocate slab spans, post MPI_Irecv, pack outgoing bricks, sync D2H, and
+//           post MPI_Isend.
+//   Step 3: Overlap rank-local prolongation while cross-rank MPI transfers are in flight.
+//   Step 4: Wait on MPI requests, sync received bricks H2D, and prolongate remote batch.
+//   Step 5: Run 3-phase ExchangeContext fallback for ineligible subgrids.
+//
+// Residency & invariants: Caller guarantees parent baryon data are valid on each owning
+// rank; child->Time is synchronized to parent->Time for every subgrid in Subgrids[].
 int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int subgrid_count,
                                                LevelHierarchyEntry *OldFineLevel,
                                                TopGridData *MetaData) {
@@ -850,6 +938,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     std::size_t slab_offset = 0;
   };
 
+  // Step 1: Classify subgrids into local batch, cross-rank brick maps, or fallback.
   std::vector<int> local_batch_sgs;
   std::vector<int> fallback_sgs;
   std::map<int, std::vector<XrankBrickItem>> send_by_peer;
@@ -879,6 +968,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       }
     }
 
+    // Route eligible pairs by owning rank; non-participating pairs are skipped.
     if (!ifv_subgrid_method_eligible(child->GridRank, nbf, child->FieldType, SecondOrderBFlag)) {
       fallback_sgs.push_back(sg);
       continue;
@@ -901,6 +991,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       ENZO_FAIL("No density field!");
     }
 
+    // Record halo-padded coarse brick geometry in send_by_peer or recv_by_peer.
     XrankBrickItem item{};
     item.sg = sg;
     item.nbf = nbf;
@@ -924,8 +1015,8 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     }
   }
 
-  // 1. Pack outgoing coarse sub-bricks directly on GPU (zero full-parent D2H) or OpenMP host,
-  //    and launch non-blocking MPI_Irecv / MPI_Isend spans.
+  // Step 2: Pack outgoing coarse sub-bricks directly on GPU (zero full-parent D2H) or
+  // OpenMP host, and launch non-blocking MPI_Irecv / MPI_Isend spans.
   std::size_t total_send_elems = 0;
   std::vector<std::pair<int, std::pair<std::size_t, std::size_t>>> send_spans;
   for (auto &kv : send_by_peer) {
@@ -948,6 +1039,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     recv_spans.push_back({kv.first, {peer_off, total_recv_elems - peer_off}});
   }
 
+  // Allocate contiguous send/recv slabs and post non-blocking receives before packing.
   enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev);
   enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev);
 
@@ -964,6 +1056,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
   }
 #endif
 
+  // Build coarse-brick copy descriptors from owning parent slabs into send_slab.
   if (total_send_elems > 0) {
     std::vector<IfvPackBrickDesc> pack_descs;
     std::vector<enzo::batch::BatchTile> pack_tiles;
@@ -985,6 +1078,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
           }
           src_slab = on_dev ? parent->GetDeviceBaryonSlab() : parent->BaryonSlab_;
         }
+        // Record parent slab slice and coarse brick bounds for the gather kernel.
         IfvPackBrickDesc pd{};
         pd.src_slab = src_slab;
         pd.dst_brick = dst_base + it.slab_offset;
@@ -1008,6 +1102,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       }
     }
 
+    // Stage brick descriptors on device and launch one fused gather kernel.
     enzo::staging::StagingPack ppack;
     const IfvPackBrickDesc *pdesc_ptr = pack_descs.data();
     const enzo::batch::BatchTile *ptile_ptr = pack_tiles.data();
@@ -1042,6 +1137,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
           pd.dst_brick[elem] = pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + sidx];
         });
 
+    // Copy packed bricks D2H when on device, then post non-blocking MPI sends.
     if (on_dev) {
       send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
     }
@@ -1059,8 +1155,8 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
   }
 #endif
 
-  // 2. Overlap local (p_child == p_parent == MyProcessorNumber) prolongation while cross-rank
-  //    sub-bricks are in flight!
+  // Step 3: Overlap local (p_child == p_parent == MyProcessorNumber) prolongation
+  // while cross-rank sub-bricks are in flight.
   if (!local_batch_sgs.empty()) {
     std::vector<IfvSubDesc> loc_subs;
     std::vector<IfvFieldMeta> loc_metas;
@@ -1090,6 +1186,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
           }
         }
       }
+      // Compute halo-padded geometry and acquire matched device or host slabs.
       int Ref[3], Off[3], PStart[3], PTempDim[3], GSize = 1;
       compute_ifv_subgrid_geometry(child, parent, Ref, Off, PStart, PTempDim, GSize);
 
@@ -1110,6 +1207,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
         child->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
       }
 
+      // Populate descriptor and enqueue coarse-cell and cell-wise post-pass tiles.
       const Real *p_ptr = on_dev ? parent->GetDeviceBaryonSlab() : parent->BaryonSlab_;
       Real *c_ptr = on_dev ? child->GetDeviceBaryonSlab() : child->BaryonSlab_;
       IfvSubDesc sd{};
@@ -1135,8 +1233,8 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     }
   }
 
-  // 3. Complete non-blocking MPI sub-brick wave and prolongate all received cross-rank subgrids
-  //    in 1 single GPU/OpenMP batch (zero mutation of remote ParentGrid->BaryonField[]).
+  // Step 4: Complete non-blocking MPI sub-brick wave and prolongate all received
+  // cross-rank subgrids in one GPU/OpenMP batch (no remote ParentGrid mutation).
 #ifdef USE_MPI
   if (!mpi_reqs.empty()) {
     if (MPI_Waitall(static_cast<int>(mpi_reqs.size()), mpi_reqs.data(), MPI_STATUSES_IGNORE) !=
@@ -1159,6 +1257,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     std::vector<enzo::batch::BatchTile> rem_t2;
     std::vector<grid *> rem_children;
 
+    // Allocate child slabs, bind received brick slices, and enqueue prolongation tiles.
     for (const auto &kv : recv_by_peer) {
       for (const XrankBrickItem &it : kv.second) {
         grid *child = Subgrids[it.sg]->GridData;
@@ -1195,7 +1294,7 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     }
   }
 
-  // 4. Fallback non-blocking 3-phase ExchangeContext path for any 1D/2D or HP 5-point subgrids.
+  // Step 5: Fallback non-blocking 3-phase ExchangeContext path for 1D/2D or HP subgrids.
   if (!fallback_sgs.empty()) {
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     for (int sg : fallback_sgs) {
@@ -1236,8 +1335,31 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
   return SUCCESS;
 }
 
-/* InterpolateBoundaryFromParent function */
-
+// Interpolate baryon (and MHDCT face-centered magnetic) field values from ParentGrid
+// onto this grid, covering the full region including ghost zones.
+//
+// Supports SecondOrderA/B/C, FirstOrderA, and 5-point high-order PPM5/WENOZ schemes
+// (prolong_field_hp), with optional ConservativeInterpolation (density-weighted
+// prolongation followed by div3d and specific-field limiting). For MHDCT, copies
+// staggered parent magnetic fields and calls mhd_interpolate plus MHD_CID (deferred
+// when OldFineLevel is non-null during 2-stage RebuildHierarchy). Restores energy
+// consistency via RestoreEnergyConsistency under DualEnergyFormalism, or applies the
+// non-DEF parent-block positivity limiter when ConservativeInterpolation is active.
+//
+// Algorithm steps (within NumberOfBaryonFields > 0):
+//   Compute parent-aligned bounds, halo padding (2 cells for HP stencils when in bounds,
+//   else 1), and cross-rank MPI receive/send via CommunicationSendRegion.
+//   Step 1: Copy required parent region into thread-local ParentTemp buffers.
+//   Step 2: Multiply conservative fields by parent density via mult3d.
+//   Step 3: Prolongate Density first so div3d can divide conserved fields back.
+//   Step 4: Prolongate remaining fields (OpenMP parallel across fields when large),
+//           divide by prolonged density, limit specific values, and copy to BaryonField.
+//   Post-loop: Run MHDCT prolongation/MHD_CID, restore DEF or non-DEF energy
+//              consistency, mark RT/H2I dirty, and free temporary remote parent fields.
+//
+// Residency & invariants: Executes on host (RequireOnHost kBaryons/kMhdCt); uses
+// thread_local scratch vectors to avoid per-call heap churn. Synchronizes Time to
+// ParentGrid->Time even when the grid is not owned by MyProcessorNumber.
 int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineLevel,
                                  TopGridData *MetaData) {
   /* set grid time to the parent grid time */
@@ -1441,6 +1563,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
     const std::size_t u_work = static_cast<std::size_t>(WorkSize);
     const std::size_t u_ptemp = static_cast<std::size_t>(ParentTempSize);
     const std::size_t u_all_ptemp = u_ptemp * static_cast<std::size_t>(NumberOfBaryonFields);
+    // Size thread-local buffers and ensure BaryonField slots are allocated.
     if (ifv_temp_field.size() < u_temp)
       ifv_temp_field.resize(u_temp);
     if (ifv_temp_dens.size() < u_temp)
@@ -1462,6 +1585,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
     if (any_null_baryon) {
       this->EnsureBaryonSlabCapacity(NumberOfBaryonFields, GridSize, NumberOfBaryonFields);
     }
+    // Map per-field slices into the contiguous thread-local ParentTemp buffer.
     for (field = 0; field < NumberOfBaryonFields; field++) {
       ParentTemp[field] = ifv_parent_temp.data() + static_cast<std::size_t>(field) * u_ptemp;
       if (BaryonField[field] == NULL) {
@@ -1469,6 +1593,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       }
     }
 
+    // Enable per-field OpenMP parallelism only for large grids with spare inner threads.
     const int inner_nt = enzo_omp::inner_threads();
     const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
     thread_local std::vector<Real> ifv_par_temp;
@@ -1567,6 +1692,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
           if (FieldTypeNoInterpolate(FieldType[f]) == TRUE)
             LocalInterpMethod = FirstOrderA;
 
+          // Select per-field method (Zeus face flags, no-interp override) and HP floors.
           int local_err = FALSE;
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
@@ -1603,6 +1729,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
             }
           }
 
+          // Convert prolonged conserved quantities back to specific values and limit.
           if (ConservativeInterpolation)
             if (MakeFieldConservative(FieldType[f])) {
               FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
@@ -1622,6 +1749,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       }
     }
 
+    // Report density or per-field prolongation failures with parent/child bounds.
     if (interp_error) {
       enzo::print(
           "P{}: Error interpolating density.\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} "
@@ -1648,6 +1776,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       ENZO_FAIL("interpolation error");
     }
 
+    // MHDCT path: divergence-free prolongation of face-staggered magnetic fields.
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       int MHDParentTempDims[3][3], MHDChildTempDims[3][3];
       Real dummy_val = 1.0;
@@ -1681,6 +1810,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
         }
       }
 
+      // Allocate staggered parent/child temp arrays and copy parent face B-fields.
       for (field = 0; field < 3; field++) {
         MHDParentTempPermanent[field] = ParentTempDim[field];
         MHDRefinementFactors[field] = Refinement[field];
@@ -1720,6 +1850,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
             &Zero, &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1, ParentStartIndex + 2);
       }
 
+      // Compute curl-preserving B derivatives via mhd_interpolate and check for NaNs.
       MHD_ProlongAllocate(TempDim);
       MHD_DCheck(TempDim, "one");
 
@@ -1737,6 +1868,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
 
       MHDProlongActive = true;
 
+      // Defer MHD_CID to Stage 3e-B unless called standalone or with no OldFineLevel.
       if (OldFineLevel == NULL) {
         if (this->MHD_ProlongFinalize() == FAIL)
           return FAIL;
@@ -1769,6 +1901,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
         const int b3_f = is_mhd_rk ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
         const bool use_mhd_e = is_mhd_rk && b1_f >= 0 && b2_f >= 0 && b3_f >= 0;
 
+        // Compute parent block indexing and strides for non-DEF positivity limiter.
         const int r0 = (GridRank >= 1) ? Refinement[0] : 1;
         const int r1 = (GridRank >= 2) ? Refinement[1] : 1;
         const int r2 = (GridRank >= 3) ? Refinement[2] : 1;
@@ -1804,6 +1937,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
               const std::size_t pidx = static_cast<std::size_t>(pad2 + k) * pplane +
                                        static_cast<std::size_t>(pad1 + j) * pd0 +
                                        static_cast<std::size_t>(pad0 + i);
+              // Evaluate parent-cell specific internal energy minus KE and MHD B^2/(2*rho).
               const Real rho_bar = ParentTemp[densfield][pidx];
               if (!(rho_bar > Real(0.0))) {
                 continue;
@@ -1835,6 +1969,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
               }
               const Real e_floor = enzo::min(tiny_e, Real(0.1) * eint_bar);
 
+              // Scan refined child cells for tightest gamma keeping eint >= e_floor.
               Real gamma = Real(1.0);
               for (int k1 = 0; k1 < r2; ++k1) {
                 const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
@@ -1861,6 +1996,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
                 }
               }
 
+              // Blend total energy and velocities toward parent mean when gamma < 1.
               if (gamma < Real(1.0)) {
                 for (int k1 = 0; k1 < r2; ++k1) {
                   const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;

@@ -1,34 +1,14 @@
 c=======================================================================
-c/////////////////////////  SUBROUTINE COPY3DFT  \\\\\\\\\\\\\\\\\\\\\\\\\
-c
+c     Forward 3D FFT slab transpose across the global 0-based index
+c     overlap. Copies real layout source(sdim1,sdim2,sdim3) into packed
+c     transposed dest(ddim3*2,ddim2,ddim1/2), pairing adjacent i, i+1
+c     entries into (k-dstart3)*2+1,+2. Parallelized over k with OpenMP
+c     (disjoint destination slabs; requires even overlap along dim 1).
+c     Written by Greg Bryan, October 1995.
       subroutine copy3dft(source, dest, sdim1, sdim2, sdim3,
      &                  ddim1, ddim2, ddim3,
      &                  sstart1, sstart2, sstart3,
      &                  dstart1, dstart2, dstart3)
-c
-c  COPIES PART OF FIELD FROM TO FIELD TO (FORWARD TRANSPOSE)
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
 c
         implicit NONE
 #include "fortran_types.def"
@@ -89,36 +69,16 @@ c
 
 
 c=======================================================================
-c/////////////////////////  SUBROUTINE COPY3DRT  \\\\\\\\\\\\\\\\\\\\\\\\\
-c
+c     Reverse 3D FFT slab transpose across the global 0-based index
+c     overlap. Unpacks transposed source(sdim3*2,sdim2,sdim1/2) back to
+c     real layout dest(ddim1,ddim2,ddim3), restoring paired k entries
+c     into adjacent i, i+1 positions. Parallelized over k with OpenMP
+c     (disjoint destination k-planes; requires even overlap along 1).
+c     Written by Greg Bryan, October 1995.
       subroutine copy3drt(source, dest, sdim1, sdim2, sdim3,
      &                  ddim1, ddim2, ddim3,
      &                  sstart1, sstart2, sstart3,
      &                  dstart1, dstart2, dstart3)
-c
-c  COPIES PART OF FIELD FROM TO FIELD TO (FORWARD TRANSPOSE)
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source, dest - source and destination fields
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     sstart1-3    - start of source field in global coordinates
-c     dstart1-3    - start of destination field in global coordinates
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
 c
         implicit NONE
 #include "fortran_types.def"

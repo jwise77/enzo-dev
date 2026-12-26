@@ -38,6 +38,29 @@ struct ExtBCFaceTable {
 
 }  // namespace
 
+// Apply exterior domain boundary conditions to baryon fields, MHDCT face-centered
+// magnetic fields, and particles on this grid.
+//
+// Dispatches time-dependent inflow callbacks for WavePool (2), ShockPool (3),
+// DoubleMach (4), Noh (9, right faces before reflecting left corners), GalaxySim (31),
+// and isothermal WengenCollidingFlow (201). For uniform periodic/outflow/reflecting
+// domain faces on non-MHDCT GPU builds, applies ghost-zone updates directly on device
+// (flipping normal velocity sign under reflection); otherwise falls back to OpenMP-
+// parallel Exterior->SetExternalBoundary on host. Face-centered MHDCT magnetic fields
+// are set via SetMagneticBoundary as plain vectors, and single-rank periodic particles
+// wrap directly on device.
+//
+// Algorithm steps:
+//   Step 1: Dispatch problem-specific exterior inflow callbacks and compute GridOffset.
+//   Step 2: Check uniformity of BoundaryType across faces touched by this grid.
+//   Step 3: Apply uniform outflow/reflecting ghost zones directly on GPU when eligible.
+//   Step 4: Host fallback via SetExternalBoundary (OpenMP with ParallelExceptionGuard).
+//   Step 5: Apply MHDCT magnetic boundaries and wrap/update particle boundaries.
+//
+// Residency & invariants: No-op on non-owning ranks. Device path keeps kBaryons and
+// single-rank periodic kParticles resident on GPU; host fallback syncs via
+// RequireOnHost and guards exceptions so none escape OpenMP regions. Disabled device
+// baryon fast-path under OOC_BOUNDARY.
 int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
   int dim, field;
 
@@ -158,6 +181,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                   uniform = false;
               }
             }
+            // Check uniformity on the y-face slice (dim == 1).
           } else if (dim == 1) {
             for (int k = 0; k < GridDimension[2] && uniform; k++) {
               for (int i = 0; i < GridDimension[0] && uniform; i++) {
@@ -170,6 +194,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                   uniform = false;
               }
             }
+            // Check uniformity on the z-face slice (dim == 2).
           } else {
             for (int j = 0; j < GridDimension[1] && uniform; j++) {
               for (int i = 0; i < GridDimension[0] && uniform; i++) {
@@ -196,6 +221,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
       }
     }
 
+    // Step 3: Apply uniform outflow/reflecting ghost zones directly on device.
     if (can_run_gpu) {
       if (any_non_periodic) {
         this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -216,6 +242,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
 
+        // Launch per-face 1D kernels on each domain boundary touched by this grid.
         for (dim = 0; dim < GridRank; dim++) {
           const bool touch_left = (Exterior->BoundaryDimension[dim] > 1 && GridOffset[dim] == 0);
           const bool touch_right =
@@ -238,6 +265,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                 const int rem = idx - f * nface;
                 const std::size_t fbase =
                     static_cast<std::size_t>(f) * static_cast<std::size_t>(fstride);
+                // Left x-face: mirror (2*s0 - 1 - i) for reflecting, else clamp to s0.
                 if (dim == 0) {
                   const int k = rem / (ng * d1);
                   const int rem2 = rem - k * ng * d1;
@@ -251,6 +279,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
+                  // Left y-face: mirror around s1 or clamp to s1.
                 } else if (dim == 1) {
                   const int k = rem / (d0 * ng);
                   const int rem2 = rem - k * d0 * ng;
@@ -264,6 +293,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(sj) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
+                  // Left z-face: mirror around s2 or clamp to s2.
                 } else {
                   const int k = rem / (d0 * d1);
                   const int rem2 = rem - k * d0 * d1;
@@ -282,6 +312,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
             }
           }
 
+          // Populate right-edge ghost layers (e0..e2 + 1..ng).
           if (touch_right) {
             const ExtBCFaceTable tbl = face_tbl[dim][1];
             const int ng = GridDimension[dim] - GridEndIndex[dim] - 1;
@@ -298,6 +329,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                 const int rem = idx - f * nface;
                 const std::size_t fbase =
                     static_cast<std::size_t>(f) * static_cast<std::size_t>(fstride);
+                // Right x-face: mirror (e0 - ii) for reflecting, else clamp to e0.
                 if (dim == 0) {
                   const int k = rem / (ng * d1);
                   const int rem2 = rem - k * ng * d1;
@@ -312,6 +344,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
+                  // Right y-face: mirror around e1 or clamp to e1.
                 } else if (dim == 1) {
                   const int k = rem / (d0 * ng);
                   const int rem2 = rem - k * d0 * ng;
@@ -326,6 +359,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(sj) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
+                  // Right z-face: mirror around e2 or clamp to e2.
                 } else {
                   const int k = rem / (d0 * d1);
                   const int rem2 = rem - k * d0 * d1;
@@ -351,6 +385,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
   }
 #endif
 
+  // Step 4: Host fallback via SetExternalBoundary (OpenMP across baryon fields).
   if (!handled_baryons_on_device) {
     if (enzo::target::gpu_active() && NumberOfBaryonFields > 0) {
       this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -379,6 +414,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
         ext_bc_failed = TRUE;
       }
     }
+    // Rethrow any captured exception outside the OpenMP parallel region.
     if (exc_guard.check_or_rethrow() == FAIL || ext_bc_failed) {
       ENZO_FAIL("Error in Exterior->SetExternalBoundary.\n");
     }
@@ -407,8 +443,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   }  // if(UseMHDCT)
 
-  /* Now we handle the particles (if any). */
-
+  // Step 5: Handle particles (device wrap for single-rank periodic, else host).
   if (NumberOfParticles > 0) {
     if (enzo::target::gpu_active() && NumberOfProcessors == 1 &&
         Exterior->BoundaryRank == GridRank && Exterior->ParticleBoundaryType == periodic) {
@@ -431,6 +466,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
             dx[p] += (dr0 - dl0);
           if (dx[p] > dr0)
             dx[p] -= (dr0 - dl0);
+          // Periodic wrap on y and z axes when active.
           if (rank > 1 && dy != nullptr) {
             if (dy[p] < dl1)
               dy[p] += (dr1 - dl1);

@@ -1,62 +1,58 @@
 c=======================================================================
-c/////////////////////////  SUBROUTINE PROLONG_TSC  \\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE PROLONG_TSC
 c
+c  Purpose:
+c    Prolongates (interpolates) a coarse baryon/mesh field `source` onto
+c    a finer destination grid `dest` using second-order quadratic
+c    Triangular-Shaped Cloud (TSC) interpolation in 1D, 2D, or 3D.
+c    Originally written by Greg Bryan (January 1998).
+c
+c  Discretization & Parameters:
+c    For each axis, fine cell `i` (with 0-based fine offset `start1..3`
+c    and integer refinement factor `refine1..3`) maps to coarse index
+c    coordinate `x = (i + start - 0.5)/refine + 0.5`, selects pivot cell
+c    `i1 = int(x) + 1`, and evaluates quadratic B-spline weights
+c    `dxm = 0.5*(i1 - x)^2`, `dxp = 0.5*(1 + x - i1)^2`, and
+c    `dx0 = 1 - dxp - dxm` (summing to unity). Dimensions `sdim1..3` and
+c    `ddim1..3` give array extents; fields are in dimensionless code
+c    units.
+c
+c  Algorithm Steps:
+c    Step 1: Precompute inverse refinement factors along each axis.
+c    Step 2: Prolongate 1D fields with the 3-point TSC stencil.
+c    Step 3: Prolongate 2D fields with the 9-point x-y tensor product.
+c    Step 4: Prolongate 3D fields with the 27-point x-y-z tensor product.
+c
+c  Preconditions & Concurrency:
+c    `source` must include at least one valid ghost cell on every active
+c    boundary (`i1 - 1 >= 1` and `i1 + 1 <= sdim1`, etc.) because the
+c    3-point stencil indexes neighbors without bounds clamping. Serial
+c    host Fortran kernel (no MPI or OpenMP).
+c=======================================================================
       subroutine prolong_tsc(source, dest, ndim, sdim1, sdim2, sdim3,
      &                       ddim1, ddim2, ddim3,
      &                       start1, start2, start3,
      &                       refine1, refine2, refine3)
-c
-c  PROLONG FROM SOURCE TO DEST
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source       - source field
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     ndim         - rank of fields
-c
-c  OUTPUT ARGUMENTS:
-c     dest         - restricted field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
+
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
-c
-c  argument declarations
-c
+
+c       Argument declarations
         integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
      &          start1, start2, start3, refine1, refine2, refine3
         R_PREC    source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3)
-c
-c  locals
-c
+
+c       Local variables
         integer(kind=4) i, j, k, i1, j1, k1
         R_PREC    fact1, fact2, fact3, x, y, z, dxm, dym, dzm, dx0, dy0,
      &          dz0, dxp, dyp, dzp
-c
-c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
-c=======================================================================
-c
-c     Precompute some things
-c
+
+c     Step 1: Precompute inverse refinement factors along each axis.
         fact1 = 1._RKIND/REAL(refine1,RKIND)
         fact2 = 1._RKIND/REAL(refine2,RKIND)
         fact3 = 1._RKIND/REAL(refine3,RKIND)
-c
-c     a) 1D
-c
+
+c     Step 2: Interpolate 1D fields with the 3-point quadratic TSC stencil.
         if (ndim .eq. 1) then
           do i=1, ddim1
             x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
@@ -69,9 +65,8 @@ c
      &                    source(i1+1,1,1)*dxp
           enddo
         endif
-c
-c     b) 2D
-c
+
+c     Step 3: Interpolate 2D fields via the 9-point x-y tensor-product stencil.
         if (ndim .eq. 2) then
           do j=1, ddim2
             y = (REAL(j+start2,RKIND)-0.5_RKIND)*fact2 + 0.5_RKIND
@@ -97,9 +92,8 @@ c
             enddo
           enddo
         endif
-c
-c     c) 3D
-c
+
+c     Step 4: Interpolate 3D fields using 27-point tensor-product TSC weights.
         if (ndim .eq. 3) then
           do k=1, ddim3
             z = (REAL(k+start3,RKIND)-0.5_RKIND)*fact3 + 0.5_RKIND
@@ -119,6 +113,7 @@ c
                 dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
                 dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
                 dx0 = 1._RKIND - dxp - dxm
+c               Accumulate the 3x3x3 coarse-stencil tensor product across z-planes.
                 dest(i,j,k) = source(i1-1,j1-1,k1-1)*dxm*dym*dzm +
      &                        source(i1  ,j1-1,k1-1)*dx0*dym*dzm +
      &                        source(i1+1,j1-1,k1-1)*dxp*dym*dzm +

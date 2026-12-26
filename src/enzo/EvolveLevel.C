@@ -241,6 +241,36 @@ namespace enzo::stars {
 void InvalidateStarCache() noexcept;
 }  // namespace enzo::stars
 
+// Recursively integrates all grids on AMR `level` (and finer descendants) until
+// elapsed level time `dtThisLevelSoFar[level]` catches up to `dtLevelAbove`
+// from the parent level (or executes one root step when `level == 0`).
+//
+// Each subcycle follows Berger-Colella lock-step subcycling: determine the
+// level timestep, prepare radiative transfer / star / active particles / gravity
+// density fields, advance hydro/MHD (1-stage PPM/ZEUS or multi-stage RK2/SSPRK3),
+// apply cooling/species rates, particles, star/active feedback, shocks,
+// conduction, cosmic rays, and comoving expansion, recurse into `level + 1`,
+// and apply conservative fine-to-coarse projection and refluxing.
+//
+// Algorithm steps:
+//   Step 1: Collect `Grids[]`, sort `HydroGridOrder`, build `SiblingList`, and
+//           adjust refine-region limits.
+//   Step 2: Apply initial level BCs and clear or restore `SubgridFluxesEstimate`.
+//   Step 3: Loop over subcycles: compute dt, init stars/RT/fluxes, prepare rho.
+//   Step 4: Run unified Euler/RK hydro-MHD stages with gravity and accel BCs.
+//   Step 5: Run MC tracers, radiation rates, cooling, particles, star/active
+//           handlers, shocks, diffusion, comoving terms, and LB5 diagnostics.
+//   Step 6: Evict `level - 1` old fields if needed and recurse to `level + 1`.
+//   Step 7: Project finer solutions, reflux, update B-field/rad field, rebuild.
+//
+// MPI, OpenMP & GPU invariants: `HydroGridOrder`/`PhysicsGridOrder` place local
+// grids first in descending work order for OpenMP balancing; `EvictInactiveLevel-
+// OldFields` spills `level - 1` old slabs to host RAM under VRAM pressure while
+// `level + 1` runs and discards `level` slabs on exit without D2H traffic.
+// `UsePoissonDivergenceCleaning` overlaps its `MPI_MAX` reduction with particle
+// gravity-mass deletion. `SiblingList` skips inner deletes when aliasing
+// `StaticLevelZero`. `SubgridFluxesEstimate` appends each grid's exterior flux
+// as the final entry for reflux correction.
 int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                 Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
@@ -267,7 +297,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   lcaperf.attribute("level", &lcaperf_level, LCAPERF_INT);
 #endif
 
-  /* Create an array (Grids) of all the grids. */
+  // Step 1: Collect all grids on this level into `Grids[]` and allocate
+  // per-grid subgrid, flux-estimate, and particle-count arrays.
 
   HierarchyEntry **Grids;
   int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
@@ -293,6 +324,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         hydro_max_work = w;
     }
   }
+  // Sort `HydroGridOrder` with local grids first in descending active-cell
+  // order so heavy grids launch first under OpenMP dynamic scheduling.
   if (local_grids > 0 && NumberOfGrids > 1) {
     std::sort(HydroGridOrder.begin(), HydroGridOrder.end(), [&](int a, int b) {
       const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -339,9 +372,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     AdjustMustRefineParticlesRefineToLevel(MetaData, level);
   }
 
-  /* ================================================================== */
-  /* For each grid: a) interpolate boundaries from its parent.
-                    b) copy any overlapping zones.  */
+  // Step 2: Populate ghost zones from parents/siblings (skipped on checkpoint
+  // restart) and clear or reload `SubgridFluxesEstimate`.
 
   if (CheckpointRestart == FALSE) {
     if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
@@ -388,9 +420,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   if (MetaData->FirstTimestepAfterRestart == TRUE && level == 0)
     WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
 
-  /* ================================================================== */
-  /* Loop over grid timesteps until the elapsed time equals the timestep
-     from the level above (or loop once for the top level). */
+  // Step 3: Subcycle grids on this level until elapsed time matches
+  // `dtLevelAbove` (or once on level 0 / checkpoint restart entry).
 
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
@@ -523,8 +554,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
-      /* ------------------------------------------------------- */
-      /* Unified Euler (1-stage) and Runge-Kutta (2-stage RK2 / 3-stage SSPRK3) evolution. */
+      // Step 4: Unified Euler (1-stage) and Runge-Kutta (RK2 / SSPRK3) hydro
+      // evolution, including gravity and acceleration BCs on stage 0.
 
       const enzo::lb::WallTimer lb_hydro_timer(LoadBalancing == 5 || diag_on);
       const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod)
@@ -558,6 +589,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
               }
             }
             enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
+            // Dispatch batched RK2 stage or flat PPM; fall back to an OpenMP
+            // per-grid loop only for grids not handled by the batched solver.
             if (IsRungeKuttaHydro(HydroMethod)) {
               if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                       stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level,
@@ -571,6 +604,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
               const bool solved_all_ppm = enzo::level::LevelPipeline::AdvanceLevelFlatPPM(
                   Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
                   NumberOfSubgrids, SubgridFluxesEstimate, MetaData, rem_ppm_grids);
+              // Host fallback for remaining PPM/ZEUS grids; disable outer OpenMP
+              // concurrency when GPU offload executes the active kernels.
               if (!solved_all_ppm) {
                 const int n_rem =
                     rem_ppm_grids.empty() ? NumberOfGrids : static_cast<int>(rem_ppm_grids.size());
@@ -586,6 +621,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                   exc_guard.run([&]() -> int {
                     int g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
                     START_LOAD_TIMER;
+                    // Retain old fields only when finer levels exist to prolong BCs.
                     Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField(level <
                                                                          MaximumRefinementLevel);
 
@@ -618,6 +654,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             }
           }
         } else {
+          // Subsequent RK2/SSPRK3 stages reuse stage-0 gravity and overlap halos.
           enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
           if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                   stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
@@ -701,7 +738,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       const enzo::level::WorkPartition phys_part = enzo::level::WorkPartition::PartitionByWork(
           Grids, PhysicsGridOrder, local_grids, 16.0, 0.45, 8192.0, 16384.0, 0.15);
 
-      /* Solve the cooling and species rate equations. */
+      // Step 5: Solve cooling/species rates, advance particles, run star/active
+      // particle handlers, shocks, conduction, CRs, and comoving terms.
 
       int loop_status = SUCCESS;
       double t_lb_phys_mesh_sec = 0.0;
@@ -846,6 +884,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             Grids[g1]->GridData->MagneticSupernovaList.clear();
         };
 
+        // Execute partitioned physics loop; approximate wall-clock star share
+        // by dividing thread-seconds by `max_threads` for LB5 phase accounting.
         phys_part.Execute(run_phys_grid, true);
         if (lb_phys_loop_timer.active()) {
           const double t_phys_wall = lb_phys_loop_timer.elapsed();
@@ -856,6 +896,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           t_lb_phys_ap_sec += t_star_local_wall;
           t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
         }
+        // Flush deferred particle mutations, invalidate the star cache if any
+        // local grid holds stars, and run deferred GPU comoving expansion.
         enzo::level::LevelPipeline::FlushLevelParticleMutations(level);
         if (G_TotalNumberOfStars > 0) {
           bool any_local_stars = false;
@@ -972,6 +1014,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             loc_act_sum += static_cast<double>(std::max<int>(1, g->GetActiveSize()));
           }
         }
+        // Compute inverse rank-local active cell total to allocate level-wide
+        // potential/hydro wall times proportionally across grids if needed.
         const double inv_act_sum = (loc_act_sum > 0.0) ? (1.0 / loc_act_sum) : 0.0;
         for (int dg = 0; dg < NumberOfGrids; ++dg) {
           grid *g = Grids[dg]->GridData;
@@ -991,6 +1035,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           grid *pg = (Grids[dg]->ParentGrid != NULL) ? Grids[dg]->ParentGrid->GridData : NULL;
           const double w_frac = static_cast<double>(act_c) * inv_act_sum;
           enzo::lb5diag::GridTimingRow row{};
+          // Populate and emit the LB5 per-grid timing diagnostic record.
           row.cycle = MetaData->CycleNumber;
           row.level = level;
           row.grid_id = gid;
@@ -1016,23 +1061,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
+      // Close level timer and clear FirstTimestepAfterRestart; checkpoint entry
+      // restores per-grid `dtFixed` directly from `dtThisLevel[level]`.
       TIMER_STOP(level_name);
-      /* ----------------------------------------- */
-      /* Evolve the next level down (recursively). */
-
       MetaData->FirstTimestepAfterRestart = FALSE;
 
     } else {  // CheckpointRestart
-      // dtThisLevelSoFar set during restart
-      // dtThisLevel set during restart
-      // Set dtFixed on each grid to dtThisLevel
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
     }
 
+    // Step 6: Spill coarser ancestor (`level - 1`) old slabs to host RAM under
+    // VRAM pressure while `level + 1` evolves, then recurse into `level + 1`.
     if (LevelArray[level + 1] != NULL) {
-      /* While level+1 evolves, only level (its parent) needs OldBaryonField/OldAccel on GPU;
-         losslessly spill coarser ancestor level-1's OldBaryonField/OldAccel to host RAM. */
       if (level > 0) {
         EvictInactiveLevelOldFields(LevelArray, level - 1, /*discard_device=*/false,
                                     128ull * 1024ull * 1024ull);
@@ -1090,12 +1131,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       StarParticleCreation -= pow(2, MBH_PARTICLE);
     }
 
-    /* ------------------------------------------------------- */
-    /* For each grid,
-     * (a) project the subgrid's solution into this grid (step #18)
-     * (b) correct for the difference between this grid's fluxes and the
-     *     subgrid's fluxes. (step #19)
-     */
+    // Step 7: Project finer subgrid solutions onto this level, apply conservative
+    // flux corrections, finalize tracers/MHD-CT/fluxes, and rebuild if needed.
 
     SUBlingList = new LevelHierarchyEntry *[NumberOfGrids];
     {

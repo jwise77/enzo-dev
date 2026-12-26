@@ -21,6 +21,8 @@ LoadBalanceConfig &GlobalLoadBalanceConfig() noexcept {
   return g_cfg;
 }
 
+// Returns true unconditionally under `BITWISE_IDENTICALITY`; otherwise inspects
+// `ENZO_DETERMINISTIC_LB`, treating unset/empty or 0/false/FALSE/off/OFF as false.
 bool DeterministicLoadBalanceForced() noexcept {
 #ifdef BITWISE_IDENTICALITY
   return true;
@@ -46,6 +48,8 @@ void SetDefaultLoadBalanceConfig(LoadBalanceConfig &cfg) noexcept {
   cfg = LoadBalanceConfig{};
 }
 
+// Parses one parameter-file `line` against all 11 `LoadBalancing*` keys via `enzo::read_param`,
+// returning the count of matched keys (0 if `line` is null or unrecognized). Host-only, no MPI.
 int ReadLoadBalanceConfigParam(const char *line, LoadBalanceConfig &cfg) {
   if (line == nullptr) {
     return 0;
@@ -65,6 +69,10 @@ int ReadLoadBalanceConfigParam(const char *line, LoadBalanceConfig &cfg) {
   return ret;
 }
 
+// Validates all 11 `LoadBalanceConfig` parameters after parsing, aborting via `ENZO_VFAIL` on
+// non-finite, out-of-range, or invalid binary flags (`cost_model` and `pre_place_rebuild` in
+// {0, 1}, tolerance in [0, 1], headroom >= 1.0, weights >= 0.0, topology/verbosity >= 0).
+// Returns `SUCCESS` when all invariants hold; host-only, no MPI.
 int ValidateLoadBalanceConfig(const LoadBalanceConfig &cfg) {
   if (cfg.cost_model != 0 && cfg.cost_model != 1) {
     ENZO_VFAIL("LoadBalancingCostModel = {} must be 0 (structural) or 1 (online Kalman).\n",
@@ -90,6 +98,7 @@ int ValidateLoadBalanceConfig(const LoadBalanceConfig &cfg) {
     ENZO_VFAIL("LoadBalancingActiveParticleWeight = {:g} must be >= 0.0.\n",
                cfg.active_particle_weight);
   }
+  // Validate discrete rebuild toggle, topology overrides (0 = auto-discover), and verbosity.
   if (cfg.pre_place_rebuild != 0 && cfg.pre_place_rebuild != 1) {
     ENZO_VFAIL("LoadBalancingPrePlaceRebuild = {} must be 0 or 1.\n", cfg.pre_place_rebuild);
   }
@@ -108,6 +117,8 @@ int ValidateLoadBalanceConfig(const LoadBalanceConfig &cfg) {
   return SUCCESS;
 }
 
+// Writes all 11 `LoadBalanceConfig` fields in canonical order to an open `enzo::ParamSection`.
+// Host-only, no MPI.
 void WriteLoadBalanceConfigParams(enzo::ParamSection &sec, const LoadBalanceConfig &cfg) {
   sec.write("LoadBalancingCostModel", cfg.cost_model);
   sec.write("LoadBalancingImbalanceTolerance", cfg.imbalance_tolerance);

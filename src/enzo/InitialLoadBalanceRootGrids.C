@@ -40,6 +40,32 @@
 int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int NumberOfGrids,
                                      int *&RootProcessors);
 
+// ---------------------------------------------------------------------------
+// InitialLoadBalanceRootGrids
+//
+// Purpose: Pre-scans Level-0 root grids from an ASCII or HDF5 hierarchy dump
+//   before loading grid payloads and assigns owning MPI ranks across
+//   `NumberOfProcessors`.
+//
+// Assignment & Topology Mapping:
+//   Always populates `NumberOfRootGrids` (collective across MPI_COMM_WORLD).
+//   When `LoadBalancing == 4` or `5`, reads root-grid dimensions and bounds,
+//   normalizes cell centers to [0, 1]^d, and partitions cell-count workloads
+//   via `LoadBalanceHilbertCurveRootGrids`. For `LoadBalancing == 5`, logical
+//   partition IDs are remapped through `hw_topo->topo_to_mpi_rank` for
+//   NUMA/node/switch locality.
+//
+// Algorithm Steps:
+//   Step 1: Count Level-0 grids on ROOT_PROCESSOR and exit early if LB != 4/5.
+//   Step 2: Discover hardware topology collectively (when LoadBalancing == 5).
+//   Step 3: Read root-grid bounds/cell counts on rank 0 and run Hilbert LB.
+//   Step 4: Broadcast `NumberOfRootGrids` and `RootProcessors` across MPI.
+//
+// MPI / Ownership Invariants:
+//   `DiscoverHardwareTopology` and `MPI_Bcast` are collective across
+//   `MPI_COMM_WORLD`. Allocates `RootProcessors[NumberOfRootGrids]` on all
+//   ranks when `NumberOfRootGrids > 1` (nullified otherwise; caller owns).
+// ---------------------------------------------------------------------------
 int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGrids,
                                 int *&RootProcessors) {
   if (NumberOfProcessors == 1 || LoadBalancing == 0)
@@ -58,12 +84,9 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
 
   hid_t group_id, dset_id, attr_id;
 
-  // Root processor does all of the work, and broadcasts the new
-  // processor numbers
-
+  // Step 1: Count Level-0 root grids on rank 0 and synchronize early if LB != 4/5.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    // Count number of level-0 grids (assume that all level-0 grids at
-    // the beginning)
+    // Assume all Level-0 grids appear at the start of the hierarchy file.
 
     if (HierarchyFileInputFormat % 2 == 0) {
       group_id = H5Gopen(Hfile_id, "/Level0");
@@ -97,6 +120,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
     return SUCCESS;
   }  // ENDIF LoadBalancing != 4 && != 5
 
+  // Step 2: Collectively discover hardware topology when topology-aware LB == 5.
   const enzo::topo::TopologyInfo *hw_topo = nullptr;
   if (LoadBalancing == 5) {
     const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
@@ -104,6 +128,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
                                                     lb_cfg.switches_per_group, false);
   }
 
+  // Step 3: Read root-grid geometry on rank 0 and compute Hilbert rank map.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     RootProcessors = new int[NumberOfRootGrids];
 
@@ -223,6 +248,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
 
   }  // ENDIF ROOT_PROCESSOR
 
+  // Step 4: Broadcast root grid count and rank map across all MPI ranks.
 #ifdef USE_MPI
   MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (NumberOfRootGrids > 1) {

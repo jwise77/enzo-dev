@@ -44,6 +44,8 @@ namespace enzo::topo {
 
 namespace {
 
+// Removes leading and trailing ASCII whitespace from nullable C string `s`.
+// Returns an empty string when `s` is null.
 std::string trim_ascii(const char *s) {
   if (s == nullptr) {
     return {};
@@ -59,6 +61,8 @@ std::string trim_ascii(const char *s) {
   return std::string(b, static_cast<std::size_t>(e - b));
 }
 
+// Returns true iff `tok` is non-empty and every byte is an ASCII decimal digit.
+// Casts to unsigned char before calling std::isdigit to avoid UB on negative chars.
 bool is_all_digits(const std::string &tok) noexcept {
   if (tok.empty()) {
     return false;
@@ -71,6 +75,8 @@ bool is_all_digits(const std::string &tok) noexcept {
   return true;
 }
 
+// Splits `s` on single delimiter `sep`, keeping empty tokens for consecutive
+// or trailing separators so fixed-position address fields preserve their indices.
 std::vector<std::string> split_char(const std::string &s, char sep) {
   std::vector<std::string> out;
   std::size_t start = 0;
@@ -86,6 +92,9 @@ std::vector<std::string> split_char(const std::string &s, char sep) {
   return out;
 }
 
+// Reads up to 511 bytes from the first line of `path` (e.g., procfs or sysfs)
+// and stores the ASCII-trimmed text in `out`. Returns false if `path` is null,
+// unreadable, empty, or contains only whitespace.
 bool read_first_line_file(const char *path, std::string &out) {
   out.clear();
   if (path == nullptr) {
@@ -105,6 +114,8 @@ bool read_first_line_file(const char *path, std::string &out) {
   return !out.empty();
 }
 
+// Parses `MemTotal:` (reported in KiB) from /proc/meminfo and converts it to bytes.
+// Returns 0 on non-Linux hosts or if /proc/meminfo cannot be opened or parsed.
 std::uint64_t query_proc_meminfo_bytes() noexcept {
 #if defined(__linux__)
   FILE *fp = std::fopen("/proc/meminfo", "r");
@@ -130,6 +141,8 @@ std::uint64_t query_proc_meminfo_bytes() noexcept {
 #endif
 }
 
+// Parses a single-line cgroup memory-limit file and returns the limit in bytes.
+// Treats "max", zero, invalid text, and kernel sentinels >= 1 EiB as unbounded (0).
 std::uint64_t parse_cgroup_byte_file(const char *path) noexcept {
   std::string txt;
   if (!read_first_line_file(path, txt)) {
@@ -151,6 +164,9 @@ std::uint64_t parse_cgroup_byte_file(const char *path) noexcept {
   return val;
 }
 
+// Queries the unified cgroup v2 hierarchy ("0::/..." in /proc/self/cgroup) and walks
+// upward to /sys/fs/cgroup/memory.max to find the tightest ancestor memory limit.
+// Returns the minimum finite limit in bytes, or 0 if unbounded or non-Linux.
 std::uint64_t query_cgroup_v2_memory_max_bytes() noexcept {
 #if defined(__linux__)
   std::uint64_t best = 0;
@@ -192,6 +208,9 @@ std::uint64_t query_cgroup_v2_memory_max_bytes() noexcept {
 #endif
 }
 
+// Queries the cgroup v1 memory controller path listed in /proc/self/cgroup plus the
+// root /sys/fs/cgroup/memory/memory.limit_in_bytes cap.
+// Returns the minimum finite limit in bytes, or 0 if unbounded or non-Linux.
 std::uint64_t query_cgroup_v1_memory_limit_bytes() noexcept {
 #if defined(__linux__)
   std::uint64_t best = 0;
@@ -231,6 +250,8 @@ std::uint64_t query_cgroup_v1_memory_limit_bytes() noexcept {
 #endif
 }
 
+// Parses an unsigned base-10 integer environment variable named `name`.
+// Returns 0 if the variable is unset, empty, or does not start with a digit.
 std::uint64_t parse_env_u64(const char *name) noexcept {
   const char *v = std::getenv(name);
   if (v == nullptr || v[0] == '\0') {
@@ -244,6 +265,9 @@ std::uint64_t parse_env_u64(const char *name) noexcept {
   return parsed;
 }
 
+// Derives the Slurm per-node RAM budget in bytes from SLURM_MEM_PER_NODE,
+// SLURM_MEM_PER_CPU, or SLURM_MEM_PER_GPU (all specified in MiB). Falls back to
+// `node_size` (local MPI rank count) when node CPU or GPU count env vars are unset.
 std::uint64_t query_slurm_node_mem_bytes(int node_size) noexcept {
   // SLURM_MEM_PER_NODE is in MiB.
   const std::uint64_t mem_per_node_mb = parse_env_u64("SLURM_MEM_PER_NODE");
@@ -274,8 +298,9 @@ std::uint64_t query_slurm_node_mem_bytes(int node_size) noexcept {
   return 0;
 }
 
-// Queries CUDA physical PCI Bus ID ("0000:xx:yy.z") via libcuda.so.1 if loaded/available,
-// returning true on success and populating `pci_bdf_out` + optional `pci_numa_out`.
+// Queries CUDA physical PCI Bus ID ("0000:xx:yy.z") via libcuda.so.1 if available
+// for logical device ordinal `target_dev`, populating lowercase `pci_bdf_out` and
+// sysfs host NUMA node `pci_numa_out` (-1 if unavailable). Returns true if BDF found.
 bool query_gpu_pci_bdf_and_numa([[maybe_unused]] int target_dev, std::string &pci_bdf_out,
                                 int &pci_numa_out) {
   pci_bdf_out.clear();
@@ -303,6 +328,7 @@ bool query_gpu_pci_bdf_and_numa([[maybe_unused]] int target_dev, std::string &pc
     }
     dlclose(lib);
   }
+  // Resolve the host NUMA domain from sysfs PCI metadata when a valid BDF was found.
   if (!pci_bdf_out.empty()) {
     const std::string sys_path = "/sys/bus/pci/devices/" + pci_bdf_out + "/numa_node";
     std::string numa_txt;
@@ -319,6 +345,9 @@ bool query_gpu_pci_bdf_and_numa([[maybe_unused]] int target_dev, std::string &pc
   return false;
 }
 
+// Determines the calling process's primary Linux NUMA node by intersecting its
+// sched_getaffinity CPU mask against /sys/devices/system/node/node<n>/cpulist for
+// n in [0, 64). Returns the node ID with largest CPU overlap, or -1 if unavailable.
 int detect_linux_cpu_affinity_numa() noexcept {
 #if defined(__linux__)
   cpu_set_t mask;
@@ -342,6 +371,7 @@ int detect_linux_cpu_affinity_numa() noexcept {
     if (!ParseLinuxCpuList(txt.c_str(), cpus)) {
       continue;
     }
+    // Count CPUs shared between this NUMA node and the calling rank's affinity mask.
     int overlap = 0;
     for (int c : cpus) {
       if (c >= 0 && c < CPU_SETSIZE && CPU_ISSET(c, &mask)) {
@@ -412,6 +442,9 @@ bool ParseSlurmTopologyAddr(const char *addr, std::string &group_key_out,
   return false;
 }
 
+// Parses an HPE Cray EX xname (x<cab>c<chassis>[s<slot>b<blade>n<node>...]) into
+// lowercase cabinet (`group_key_out`) and cabinet+chassis (`switch_key_out`) keys.
+// Returns false if `xname` does not match the x<digits>c<digits> prefix format.
 bool ParseCrayXname(const char *xname, std::string &group_key_out, std::string &switch_key_out) {
   group_key_out.clear();
   switch_key_out.clear();
@@ -449,6 +482,9 @@ bool ParseCrayXname(const char *xname, std::string &group_key_out, std::string &
   return true;
 }
 
+// Decodes an HPE Slingshot locally administered algorithmic MAC (02:xx:xx:GG:SS:PP)
+// into fabric group ID `group_id_out` (octet 3) and 16-bit switch ID `switch_id_out`
+// (octets 3 and 4). Returns false on malformed hex octets or non-0x02 first byte.
 bool ParseSlingshotAmaMac(const char *mac_str, int &group_id_out, int &switch_id_out) {
   group_id_out = -1;
   switch_id_out = -1;
@@ -481,6 +517,10 @@ bool ParseSlingshotAmaMac(const char *mac_str, int &group_id_out, int &switch_id
   return true;
 }
 
+// Extracts heuristic `(group_key_out, rack_key_out)` labels from a hostname after
+// stripping any FQDN domain suffix and lowercasing. Supports TACC (c301-004), GT PACE
+// data-center (atl1-1-02-004-21-0), and generic <prefix>-<digits> naming schemes.
+// Returns false when the hostname lacks a recognized trailing numeric node suffix.
 bool ParseHostnameRackPrefix(const char *hostname, std::string &group_key_out,
                              std::string &rack_key_out) {
   group_key_out.clear();
@@ -549,6 +589,9 @@ bool ParseHostnameRackPrefix(const char *hostname, std::string &group_key_out,
   return false;
 }
 
+// Parses a Linux sysfs cpulist string of comma-separated CPU IDs and inclusive a-b
+// ranges (e.g., "0-3,8,10-11") into `cpus_out`. Rejects negative values, CPU IDs
+// above 65536, inverted ranges, and range spans exceeding 16384 to bound memory.
 bool ParseLinuxCpuList(const char *cpulist_text, std::vector<int> &cpus_out) {
   cpus_out.clear();
   const std::string s = trim_ascii(cpulist_text);
@@ -572,6 +615,7 @@ bool ParseLinuxCpuList(const char *cpulist_text, std::vector<int> &cpus_out) {
       }
       cpus_out.push_back(static_cast<int>(val));
     } else {
+      // Expand inclusive "a-b" range after validating numeric bounds and span limit.
       const std::string a_str = part.substr(0, dash);
       const std::string b_str = part.substr(dash + 1u);
       if (!is_all_digits(a_str) || !is_all_digits(b_str)) {
@@ -595,6 +639,9 @@ bool ParseLinuxCpuList(const char *cpulist_text, std::vector<int> &cpus_out) {
   return !cpus_out.empty();
 }
 
+// Computes the usable per-node host RAM ceiling in bytes as 85% of the minimum
+// positive ceiling (< 1 EiB) across /proc/meminfo, cgroup v2, cgroup v1 (ignored
+// when it exceeds physical MemTotal), and the Slurm allocation. Returns 0 if none.
 std::uint64_t ComputeUsableNodeRamBytes(std::uint64_t proc_meminfo_bytes,
                                         std::uint64_t cgroup_v2_max_bytes,
                                         std::uint64_t cgroup_v1_limit_bytes,
@@ -622,6 +669,8 @@ std::uint64_t ComputeUsableNodeRamBytes(std::uint64_t proc_meminfo_bytes,
   return static_cast<std::uint64_t>(0.85 * static_cast<double>(eff));
 }
 
+// Computes per-rank usable GPU VRAM in bytes as 90% of `gpu_total_vram_bytes`
+// split evenly across `ranks_sharing_gpu` (clamped >= 1). Returns 0 if CPU-only.
 double ComputeUsableRankVramBytes(std::uint64_t gpu_total_vram_bytes,
                                   int ranks_sharing_gpu) noexcept {
   if (gpu_total_vram_bytes == 0) {
@@ -635,12 +684,35 @@ double ComputeUsableRankVramBytes(std::uint64_t gpu_total_vram_bytes,
 // CSR Topology Construction & Tier Distance
 // ============================================================================
 
+// Purpose:
+//   Builds a canonical TopologyInfo hierarchy and CSR adjacency tables from raw
+//   per-rank location metadata, plus per-rank VRAM and per-node RAM byte budgets.
+//   Called by both live discovery and synthetic unit-test topology builders.
+//
+// Ordering & Hierarchy Invariants:
+//   Raw IDs need not be contiguous or globally unique across parents; composite
+//   tuple keys map (group), (gid, switch), (gid, sid, node), and (gid, sid, nid,
+//   numa) to dense 0-based IDs forming a strict tree. Lexicographic sorting by
+//   (group, switch, node, numa, gpu_domain, local_rank, mpi_rank) defines
+//   `topo_to_mpi_rank` and its inverse `mpi_to_topo_index`.
+//
+// Algorithm Steps:
+//   Step 1: Return a degenerate single-rank topology if `raw_locs` is empty.
+//   Step 2: Sort ranks lexicographically and remap raw IDs into dense tree IDs.
+//   Step 3: Build inverse rank maps and downward parent-to-child CSR tables.
+//   Step 4: Build topology-canonical node->ranks and numa->ranks CSR tables.
+//   Step 5: Attach clamped non-negative per-rank VRAM and per-node RAM budgets.
+//
+// Residency & Determinism:
+//   Pure host CPU transformation with no MPI, OpenMP, or GPU calls; identical
+//   input vectors produce bit-identical CSR arrays and canonical orderings.
 TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_locs,
                                         const std::vector<double> &rank_vram_usable,
                                         const std::vector<double> &node_ram_usable,
                                         bool gpu_active) {
   TopologyInfo info;
   const int P = static_cast<int>(raw_locs.size());
+  // Step 1: Guard empty input with a valid single-rank degenerate CSR topology.
   if (P <= 0) {
     info.ranks.resize(1);
     info.topo_to_mpi_rank = {0};
@@ -668,8 +740,8 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
   info.gpu_active = gpu_active;
   info.ranks = raw_locs;
 
-  // Canonicalize group_id, switch_id (within group), node_id (within switch), and
-  // numa_id (within node) into contiguous 0-based indices with a clean tree structure.
+  // Step 2: Canonicalize group_id, switch_id (within group), node_id (within switch),
+  // and numa_id (within node) into contiguous 0-based indices forming a strict tree.
   std::map<int, int> group_remap;
   std::map<std::pair<int, int>, int> switch_remap;
   std::map<std::tuple<int, int, int>, int> node_remap;
@@ -708,6 +780,7 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
     const int r = order[static_cast<std::size_t>(ti)];
     const RankLocation &raw = raw_locs[static_cast<std::size_t>(r)];
 
+    // Composite parent-qualified keys prevent raw child-ID collisions across parents.
     auto [git, g_ins] = group_remap.emplace(raw.group_id, static_cast<int>(group_remap.size()));
     const int gid = git->second;
 
@@ -749,6 +822,7 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
   info.num_nodes = static_cast<int>(node_remap.size());
   info.num_numas = static_cast<int>(numa_remap.size());
 
+  // Step 3: Record inverse rank map and build downward CSRs in O(parents + children).
   info.topo_to_mpi_rank = order;
   info.mpi_to_topo_index.assign(static_cast<std::size_t>(P), 0);
   for (int ti = 0; ti < P; ++ti) {
@@ -782,7 +856,7 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
   build_csr(info.num_switches, info.node_to_switch, info.switch_node_offsets, info.switch_nodes);
   build_csr(info.num_nodes, info.numa_to_node, info.node_numa_offsets, info.node_numas);
 
-  // Build node -> ranks and numa -> ranks CSRs in topology-canonical order.
+  // Step 4: Build node -> ranks and numa -> ranks CSRs in topology-canonical order.
   info.node_rank_offsets.assign(static_cast<std::size_t>(info.num_nodes) + 1u, 0);
   info.numa_rank_offsets.assign(static_cast<std::size_t>(info.num_numas) + 1u, 0);
   for (int ti = 0; ti < P; ++ti) {
@@ -810,6 +884,8 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
     info.numa_ranks[static_cast<std::size_t>(mcur[static_cast<std::size_t>(loc.numa_id)]++)] = r;
   }
 
+  // Step 5: Attach clamped VRAM (bytes/rank) and RAM (bytes/node) budgets; map dense
+  // node IDs back through `raw_node_of_dense_node` to match caller-supplied ordering.
   info.per_rank_vram_usable_bytes.assign(static_cast<std::size_t>(P), 0.0);
   for (int r = 0; r < P; ++r) {
     if (static_cast<std::size_t>(r) < rank_vram_usable.size()) {
@@ -833,6 +909,10 @@ TopologyInfo BuildTopologyFromLocations(const std::vector<RankLocation> &raw_loc
   return info;
 }
 
+// Constructs a balanced synthetic cluster topology with dimensions (G, S, N, M, R),
+// clamping each count >= 1, with usable per-rank VRAM and per-node RAM in bytes.
+// When `cyclic_ranks` is true, MPI ranks are assigned round-robin across nodes;
+// GPU domains group `ranks_sharing_gpu` consecutive local ranks when VRAM > 0.
 TopologyInfo BuildSyntheticTopology(int num_groups, int switches_per_group, int nodes_per_switch,
                                     int numas_per_node, int ranks_per_numa,
                                     double rank_vram_usable_bytes, double node_ram_usable_bytes,
@@ -856,6 +936,7 @@ TopologyInfo BuildSyntheticTopology(int num_groups, int switches_per_group, int 
         const int node_id = sw_id * N + n;
         for (int m = 0; m < M; ++m) {
           for (int r = 0; r < R; ++r) {
+            // Map node-local rank into either cyclic (node-major stride) or block MPI order.
             const int local_r = m * R + r;
             const int mpi_r = cyclic_ranks ? (local_r * total_nodes + node_id) : seq_idx;
             ++seq_idx;
@@ -880,6 +961,9 @@ TopologyInfo BuildSyntheticTopology(int num_groups, int switches_per_group, int 
   return BuildTopologyFromLocations(locs, vram_vec, ram_vec, rank_vram_usable_bytes > 0.0);
 }
 
+// Returns discrete communication tier distance d in {0..5} between `rank_u` and
+// `rank_v`: 0 same rank, 1 same active GPU domain or NUMA, 2 same node, 3 same
+// switch, 4 same group, and 5 inter-group or out-of-range rank index.
 int RankPairTierDistance(const TopologyInfo &topo, int rank_u, int rank_v) noexcept {
   if (rank_u == rank_v) {
     return 0;
@@ -926,6 +1010,8 @@ CachedTopology &cached_topology_instance() noexcept {
 }
 
 #if defined(__linux__)
+// Probes /sys/class/net/hsn0..7/address for the first HPE Slingshot algorithmic MAC
+// carrying fabric group and switch IDs (Linux only). Returns true on match.
 bool discover_slingshot_hsn_ama(int &group_out, int &switch_out) {
   for (int nic = 0; nic < 8; ++nic) {
     char path[128];
@@ -942,6 +1028,36 @@ bool discover_slingshot_hsn_ama(int &group_out, int &switch_out) {
 
 }  // namespace
 
+// Purpose:
+//   Discovers, caches, and returns the live 6-tier hardware topology, usable node
+//   RAM budgets (bytes), and usable per-rank GPU VRAM budgets (bytes) for runtime
+//   LoadBalancing = 5 placement. Reuses the cached result unless `force_rediscover`
+//   is true or any override / GPU-active state differs from the cached build.
+//
+// Discovery Cascade & Memory Ceilings:
+//   - Node RAM ceiling = 0.85 * min(MemTotal, cgroup v2, cgroup v1, Slurm cap).
+//   - Rank VRAM ceiling = (0.90 * total_vram) / ranks_sharing_gpu via node_comm()
+//     exchange of PCI BDF (or device ordinal) keys to account for MPS sharing.
+//   - Switch/group keys prefer explicit sources (SLURM_TOPOLOGY_ADDR, Cray xname,
+//     Slingshot HSN AMA; explicit_source=2) over hostname rack prefixes (source=1,
+//     accepted only when > 2 nodes span 1 < unique_racks < num_nodes), then fall
+//     back to a single flat group/switch (source=0).
+//   - Explicit `nodes_per_switch_override` and `switches_per_group_override` replace
+//     discovered IDs when positive.
+//
+// Algorithm Steps:
+//   Step 1: Compute usable local node RAM ceiling (bytes) from OS and Slurm limits.
+//   Step 2: Query local GPU PCI BDF/VRAM and count ranks sharing each GPU per node.
+//   Step 3: Determine local NUMA domain via override, GPU PCI affinity, MPI HW-guided
+//           split, or Linux CPU affinity overlap.
+//   Step 4: Probe node-leader switch/group keys and broadcast unified node maps.
+//   Step 5: Apply explicit switch/group override strides to node IDs if requested.
+//   Step 6: Gather fixed-size RankGatherPOD records over world() and build CSRs.
+//
+// MPI / OpenMP / GPU Residency:
+//   Collective over node_comm(), node_leader_comm(), and world(); all ranks must
+//   pass identical overrides and `force_rediscover`. Single-threaded static cache:
+//   invoke outside OpenMP parallel regions. GPU BDF is queried lazily via libcuda.
 const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
                                              int nodes_per_switch_override,
                                              int switches_per_group_override,
@@ -962,7 +1078,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
   const int node_id = mpi_topo.node_id();
   const int num_nodes = mpi_topo.num_nodes();
 
-  // 1. Hardware RAM ceiling for this node (Slurm + cgroup v1/v2 + /proc/meminfo).
+  // Step 1: Hardware RAM ceiling for this node (Slurm + cgroup v1/v2 + /proc/meminfo).
   const std::uint64_t proc_ram = query_proc_meminfo_bytes();
   const std::uint64_t cg2_ram = query_cgroup_v2_memory_max_bytes();
   const std::uint64_t cg1_ram = query_cgroup_v1_memory_limit_bytes();
@@ -970,7 +1086,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
   const double local_node_usable_ram =
       static_cast<double>(ComputeUsableNodeRamBytes(proc_ram, cg2_ram, cg1_ram, slurm_ram));
 
-  // 2. Accelerator / MPS VRAM sharing & NUMA discovery on this node.
+  // Step 2: Accelerator / MPS VRAM sharing & NUMA discovery on this node.
   int my_gpu_domain = -1;
   int my_sharing_gpu = 1;
   double my_usable_vram = 0.0;
@@ -993,6 +1109,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
     }
 
 #ifdef USE_MPI
+    // Allgather keys on node_comm() to map shared GPUs (MPS) to one local domain ID.
     if (node_size > 1 && mpi_topo.node_comm() != MPI_COMM_NULL) {
       std::vector<char> all_keys(static_cast<std::size_t>(node_size) * 64u, '\0');
       MPI_Allgather(my_gpu_key, 64, MPI_CHAR, all_keys.data(), 64, MPI_CHAR, mpi_topo.node_comm());
@@ -1019,6 +1136,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
     }
   }
 
+  // Step 3: Local NUMA domain (override -> GPU PCI -> MPI hwloc split -> CPU mask).
   int my_local_numa = -1;
   if (ranks_per_numa_override > 0) {
     my_local_numa = local_rank / ranks_per_numa_override;
@@ -1049,6 +1167,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
       }
     }
 #endif
+    // Fall back to CPU-mask overlap, then GPU domain or 0 when MPI split is unavailable.
     if (my_local_numa < 0) {
       my_local_numa = detect_linux_cpu_affinity_numa();
     }
@@ -1057,7 +1176,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
     }
   }
 
-  // 3. Switch & Group discovery across nodes.
+  // Step 4: Switch & group discovery across nodes via node leaders.
   struct NodeStringKeys {
     char group_key[64];
     char switch_key[64];
@@ -1071,6 +1190,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
   local_nkeys.explicit_source = 0;
 
   if (local_rank == 0) {
+    // Prefer authoritative Slurm/Cray/Slingshot topology identifiers (source=2).
     std::string gk;
     std::string sk;
     if (const char *slurm_addr = std::getenv("SLURM_TOPOLOGY_ADDR");
@@ -1098,6 +1218,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
         local_nkeys.explicit_source = 2;
       }
     }
+    // Keep hostname prefixes tentative (source=1) pending cluster-wide validation.
     if (local_nkeys.explicit_source == 0) {
       char hname[256] = {};
       if (gethostname(hname, sizeof(hname) - 1) == 0) {
@@ -1115,6 +1236,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
 #endif
   }
 
+  // Node-leader collective gathers switch/group keys and RAM, then broadcasts locally.
   std::vector<int> node_group_ids(static_cast<std::size_t>(num_nodes), 0);
   std::vector<int> node_switch_ids(static_cast<std::size_t>(num_nodes), 0);
   std::vector<double> all_node_ram(static_cast<std::size_t>(num_nodes), local_node_usable_ram);
@@ -1144,6 +1266,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
         }
       }
 
+      // Reject hostname racks if all nodes collide into 1 rack or each forms its own.
       const bool valid_hostname_racks = all_hostname && num_nodes > 2 &&
                                         static_cast<int>(rack_set.size()) > 1 &&
                                         static_cast<int>(rack_set.size()) < num_nodes;
@@ -1176,6 +1299,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
   }
 #endif
 
+  // Step 5: Apply explicit switch/group count overrides to dense node indices.
   if (nodes_per_switch_override > 0) {
     for (int n = 0; n < num_nodes; ++n) {
       const int sw = n / nodes_per_switch_override;
@@ -1191,6 +1315,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
     }
   }
 
+  // Step 6: Gather fixed-size per-rank POD records across world() via MPI_BYTE.
   struct RankGatherPOD {
     int mpi_rank;
     int group_id;
@@ -1222,6 +1347,7 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
   }
 #endif
 
+  // Unpack gathered PODs into canonical TopologyInfo and update the static cache.
   std::vector<RankLocation> locs(static_cast<std::size_t>(P));
   std::vector<double> rank_vram(static_cast<std::size_t>(P), 0.0);
   for (int r = 0; r < P; ++r) {
@@ -1270,6 +1396,9 @@ TierCommModel MakeAnalyticalTierCommModel() noexcept {
   return m;
 }
 
+// Returns the default uncalibrated decomposed alpha-beta prior (alpha in s/msg,
+// gamma_stage and gamma_wire in s/byte) with `deterministic=false` so online
+// local staging Kalman updates remain enabled prior to MPI calibration.
 TierCommModel MakeDefaultCalibratedPriorModel() noexcept {
   TierCommModel m;
   m.alpha_sec = {0.0, 1.0e-6, 2.0e-6, 4.0e-6, 8.0e-6, 16.0e-6};
@@ -1280,6 +1409,9 @@ TierCommModel MakeDefaultCalibratedPriorModel() noexcept {
   return m;
 }
 
+// Enforces non-decreasing `alpha_sec` and `gamma_wire_sec_per_byte` across tiers 0..5,
+// zeroes tier-0 self-cost, and clamps `gamma_stage_sec_per_byte` to [1e-12, 1e-7] s/byte.
+// Uses negated `>=` checks so NaN entries are safely replaced by the previous tier.
 void EnforceTierModelMonotonicity(TierCommModel &model) noexcept {
   model.alpha_sec[0] = 0.0;
   model.gamma_wire_sec_per_byte[0] = 0.0;
@@ -1304,6 +1436,34 @@ TierCommModel &GlobalTierCommModel() noexcept {
   return g_model;
 }
 
+// Purpose:
+//   Calibrates contended alpha-beta parameters (`alpha_sec[d]` in s/msg and
+//   `gamma_d = gamma_stage + gamma_wire[d]` in s/byte) across populated topology
+//   tiers d = 1..5 using concurrent MPI exchanges within a 4.5 ms wall-clock cap.
+//
+// Contention & Decomposition Model:
+//   Intra-node tiers (d <= 2) pair distinct ranks within each node; inter-node
+//   tiers (d >= 3) pair whole nodes so local ranks transmit concurrently, capturing
+//   shared-NIC and PCIe root-complex contention. Each tier runs 64 B latency probes
+//   (1 warmup, 2 timed) and 1 MiB bandwidth probes (1 warmup, 1 timed) through
+//   `SendRecvSlabPair` (device-backed with H2D/D2H timing when GPU is active).
+//   The lowest measured tier seeds `gamma_stage = clamp(0.5 * g_min, 1e-12, 5e-8)`
+//   and resets the online Kalman estimator; subtracting `gamma_stage` isolates
+//   `gamma_wire[d]`, and unpopulated outer tiers extrapolate by CRUX weight ratios.
+//
+// Algorithm Steps:
+//   Step 1: Allocate 1 MiB send/recv slabs (device-backed if GPU active) and start
+//           the calibration budget timer.
+//   Step 2: Iterate tiers d = 1..5 with symmetric MPI_Allreduce(MAX) budget abort.
+//   Step 3: Build deterministic disjoint partner pairs and execute synchronized
+//           latency/bandwidth exchanges.
+//   Step 4: Decompose gamma_stage vs. gamma_wire[d], extrapolate outer tiers, and
+//           enforce monotonicity.
+//
+// MPI / OpenMP / GPU Residency:
+//   Collective over world(); all ranks execute identical tier iterations and budget
+//   checks to prevent mismatched collectives. Single-threaded; returns after
+//   monotonicity clamping if `!allow_mpi_pingpong`, `num_ranks <= 1`, or no MPI.
 void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
                             bool allow_mpi_pingpong) {
   if (!allow_mpi_pingpong || topo.num_ranks <= 1) {
@@ -1321,6 +1481,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
   constexpr std::size_t kLargeBytes = 1048576;  // 1 MiB concurrent contended probe
   constexpr double kCalibrationBudgetSec = 0.0045;
 
+  // Step 1: Allocate 1 MiB slabs (device-backed when GPU active) and start timer.
   const double calib_t0 = ReturnWallTime();
   const bool use_dev_slab = topo.gpu_active;
 
@@ -1335,15 +1496,15 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
   bool tier_measured[kNumCommTiers] = {};
 
   for (int d = 1; d < kNumCommTiers; ++d) {
-    // Check elapsed budget symmetrically across all ranks so no rank skips a collective early.
+    // Step 2: Check elapsed budget symmetrically so no rank skips a collective early.
     int over_budget = ((ReturnWallTime() - calib_t0) >= kCalibrationBudgetSec) ? 1 : 0;
     MPI_Allreduce(MPI_IN_PLACE, &over_budget, 1, MPI_INT, MPI_MAX, world);
     if (over_budget != 0) {
       break;
     }
 
-    // Build deterministic disjoint partner map across all ranks for tier d.
-    // For inter-node tiers (d >= 3), pair entire nodes so all local ranks exchange concurrently,
+    // Step 3: Build deterministic disjoint partner map across all ranks for tier d.
+    // Inter-node tiers (d >= 3) pair whole nodes so local ranks exchange concurrently,
     // capturing shared-NIC and PCIe root-complex contention directly.
     std::vector<int> partner(static_cast<std::size_t>(P), -1);
     int pair_count = 0;
@@ -1370,6 +1531,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
         }
       }
     } else {
+      // Pair distinct nodes whose representative ranks lie at exact tier distance d.
       std::vector<std::uint8_t> node_used(static_cast<std::size_t>(topo.num_nodes), 0);
       for (int na = 0; na < topo.num_nodes; ++na) {
         if (node_used[static_cast<std::size_t>(na)] != 0) {
@@ -1394,6 +1556,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
           if (RankPairTierDistance(topo, rep_a, rep_b) == d) {
             node_used[static_cast<std::size_t>(na)] = 1;
             node_used[static_cast<std::size_t>(nb)] = 1;
+            // Match corresponding local ranks up to the smaller node's rank count.
             const int n_pair = std::min(rea - rba, reb - rbb);
             for (int k = 0; k < n_pair; ++k) {
               const int ru =
@@ -1414,6 +1577,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
       continue;
     }
 
+    // Barrier-synchronized probe returns max per-iteration time across all ranks.
     const int peer = partner[static_cast<std::size_t>(my_rank)];
     auto run_concurrent_exchange = [&](std::size_t nbytes, int n_warmup, int n_timed) -> double {
       for (int it = 0; it < n_warmup; ++it) {
@@ -1427,6 +1591,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
         }
       }
       MPI_Barrier(world);
+      // Include H2D/D2H staging inside the timed window when device slabs are active.
       double local_dt = 0.0;
       if (peer >= 0) {
         const double t0 = ReturnWallTime();
@@ -1447,6 +1612,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
       return max_dt;
     };
 
+    // Isolate 1 MiB transfer slope by subtracting the 64 B latency intercept.
     const double lat_sec = run_concurrent_exchange(kSmallBytes, /*n_warmup=*/1, /*n_timed=*/2);
     const double bw_sec = run_concurrent_exchange(kLargeBytes, /*n_warmup=*/1, /*n_timed=*/1);
 
@@ -1459,8 +1625,8 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
     }
   }
 
-  // Decompose gamma_d = gamma_stage + gamma_wire[d] so unpopulated outer tiers scale smoothly
-  // and online local staging updates never violate wire monotonicity.
+  // Step 4: Decompose gamma_d = gamma_stage + gamma_wire[d] so unpopulated outer tiers
+  // scale smoothly and online local staging updates never violate wire monotonicity.
   int min_measured_tier = -1;
   for (int d = 1; d < kNumCommTiers; ++d) {
     if (tier_measured[d]) {
@@ -1473,6 +1639,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
     model.gamma_stage_sec_per_byte = std::clamp(0.5 * g_min, 1.0e-12, 5.0e-8);
     ResetLocalStagingEstimator(model.gamma_stage_sec_per_byte);
 
+    // Subtract shared staging slope; extrapolate unpopulated outer tiers by CRUX ratio.
     for (int d = 1; d < kNumCommTiers; ++d) {
       if (tier_measured[d]) {
         model.gamma_wire_sec_per_byte[static_cast<std::size_t>(d)] =
@@ -1504,6 +1671,9 @@ void ResetLocalStagingEstimator(double prior_gamma_sec_per_byte) noexcept {
   st.P_var = st.gamma_hat * st.gamma_hat;
 }
 
+// Updates the thread-safe 1D Kalman estimate of local staging inverse bandwidth
+// (`gamma_hat` in s/byte) from a transfer of `bytes` taking `elapsed_sec`. Ignores
+// samples < 64 KiB, non-finite times, or rates outside [5e-13, 1e-6] s/byte.
 void RecordLocalStagingSample(std::size_t bytes, double elapsed_sec) noexcept {
   if (bytes < 65536u || !(elapsed_sec > 0.0) || !std::isfinite(elapsed_sec)) {
     return;
@@ -1530,6 +1700,9 @@ double GetLocalStagingGammaSecPerByte() noexcept {
   return st.gamma_hat;
 }
 
+// Synchronizes `model.gamma_stage_sec_per_byte` (s/byte) across world() using the
+// MPI_MAX of local Kalman estimates (worst-rank pacing), clamps to [1e-12, 1e-7],
+// and re-enforces tier monotonicity. No-op when `model.deterministic` is true.
 void SyncTierCommStagingRate(TierCommModel &model) {
   if (model.deterministic) {
     return;

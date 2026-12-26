@@ -62,13 +62,13 @@ c     -- standard 4th order 13-point Laplacian --
 c
 
 c
-c     Precompute some things
+c     Axis-scaled prefactors h1..h3 (-1/12 factor) for 4th-order -(Lu - f).
 c
         h1 = -REAL(dim1-1,RKIND)/12._RKIND
         h2 = h1*REAL(dim2-1,RKIND)
         h3 = h2*REAL(dim3-1,RKIND)
 c
-c     a) 1D
+c     1D 5-point 4th-order stencil; zero two-cell boundary margins.
 c
         if (ndim .eq. 1) then
           do i=3, dim1-2
@@ -84,7 +84,7 @@ c
           defect(dim1-1,1,1)=0._RKIND
         endif
 c
-c     b) 2D
+c     2D 9-point 4th-order stencil; zero two-cell margins along both axes.
 c
         if (ndim .eq. 2) then
           do j=3, dim2-2
@@ -114,7 +114,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     3D 13-point 4th-order stencil across interior cells [3..dim-2].
 c
         if (ndim .eq. 3) then
           do k=3, dim3-2
@@ -136,6 +136,7 @@ c
      &                          90._RKIND* solution(i,j,k)) + rhs(i,j,k)
 
               enddo
+c             Zero two-cell Dirichlet defect margins on all six 3D faces.
               defect(1,j,k) = 0._RKIND
               defect(2,j,k) = 0._RKIND
               defect(dim1,j,k) = 0._RKIND
@@ -178,13 +179,13 @@ c     -- standard 6th order 19-point Laplacian --
 c
 
 c
-c     Precompute some things
+c     Axis-scaled prefactors h1..h3 (-1/1080 factor) for 6th-order -(Lu - f).
 c
         h1 = -REAL(dim1-1,RKIND)/1080._RKIND
         h2 = h1*REAL(dim2-1,RKIND)
         h3 = h2*REAL(dim3-1,RKIND)
 c
-c     a) 1D
+c     1D 7-point 6th-order stencil; zero three-cell boundary margins.
 c
         if (ndim .eq. 1) then
           do i=4, dim1-3
@@ -204,7 +205,7 @@ c
           defect(dim1-2,1,1) = 0._RKIND
         endif
 c
-c     b) 2D
+c     2D 13-point 6th-order stencil; zero three-cell margins along both axes.
 c
         if (ndim .eq. 2) then
           do j=4, dim2-3
@@ -232,6 +233,7 @@ c
             defect(dim1-1,j,1) = 0._RKIND
             defect(dim1-2,j,1) = 0._RKIND
           enddo
+c         Zero three-cell bottom and top y-margin rows for 2D defect.
           do i=1,dim1
             defect(i,1,1) = 0._RKIND
             defect(i,2,1) = 0._RKIND
@@ -242,7 +244,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     3D 19-point 6th-order stencil across interior cells [4..dim-3].
 c
         if (ndim .eq. 3) then
           do k=4, dim3-3
@@ -270,6 +272,7 @@ c
      &                 -8160._RKIND* solution(i,j,k)) + rhs(i,j,k)
 
               enddo
+c             Zero three-cell Dirichlet defect margins on all six 3D faces.
               defect(1,j,k) = 0._RKIND
               defect(2,j,k) = 0._RKIND
               defect(3,j,k) = 0._RKIND
@@ -319,13 +322,13 @@ c
 
 
 c
-c     Precompute some things
+c     Axis-scaled prefactors h1..h3 (unit factor) for 2nd-order -(Lu - f).
 c
         h1 = -REAL(dim1-1,RKIND)
         h2 = h1*REAL(dim2-1,RKIND)
         h3 = h2*REAL(dim3-1,RKIND)
 c
-c     a) 1D
+c     1D 3-point 2nd-order stencil; zero single-cell boundary endpoints.
 c
         if (ndim .eq. 1) then
           do i=2, dim1-1
@@ -336,7 +339,7 @@ c
           defect(dim1,1,1) = 0._RKIND
         endif
 c
-c     b) 2D
+c     2D 5-point 2nd-order stencil; zero single-cell margins along both axes.
 c
         if (ndim .eq. 2) then
           do j=2, dim2-1
@@ -355,7 +358,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     3D 7-point stencil with fused squared-defect reduction for L2 norm.
 c
         if (ndim .eq. 3) then
           sum = 0._RKIND
@@ -385,6 +388,7 @@ c
             enddo
 !$omp end parallel do
           else
+c           Serial 3D fallback matching the parallel fused stencil and reduction.
             do k=2, dim3-1
               do j=2, dim2-1
                 do i=2, dim1-1

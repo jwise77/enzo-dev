@@ -25,6 +25,11 @@ extern "C" void FORTRAN_NAME(copy3dint)(int *source, int *dest, int *sdim1, int 
                                         int *sstart2, int *sstart3, int *dstart1, int *dstart2,
                                         int *dststart3);
 
+// Extracts the sub-box [GridStart, GridEnd] along axis GridDim (parent-grid
+// index units) into a freshly constructed NewSubgrid. Updates NewSubgrid
+// dimensions, StartIndex/EndIndex, and GridLeftEdge/GridRightEdge (code
+// length units), then copies the matching slice of GridFlaggingField.
+// Serial CPU-only.
 int ProtoSubgrid::CopyToNewSubgrid(int GridDim, int GridStart, int GridEnd,
                                    ProtoSubgrid *NewSubgrid) {
   /* First copy scalar information. */

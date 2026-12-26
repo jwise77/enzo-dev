@@ -27,6 +27,8 @@
 namespace enzo::mpi {
 
 #ifdef USE_MPI
+// Waits on a non-null MPI_Request if MPI is not yet finalized, then clears it
+// to MPI_REQUEST_NULL. Used from noexcept destructors and move assignment.
 inline void safe_wait_and_ignore(MPI_Request &req) noexcept {
   if (req == MPI_REQUEST_NULL) {
     return;
@@ -52,6 +54,8 @@ class AsyncCollectiveBase {
   AsyncCollectiveBase(const AsyncCollectiveBase &) = delete;
   AsyncCollectiveBase &operator=(const AsyncCollectiveBase &) = delete;
 
+  // Transfers active/completed flags and MPI_Request ownership from other,
+  // leaving other inactive, completed, and holding MPI_REQUEST_NULL.
   AsyncCollectiveBase(AsyncCollectiveBase &&other) noexcept
       : active_(std::exchange(other.active_, false)),
         completed_(std::exchange(other.completed_, true))
@@ -62,6 +66,8 @@ class AsyncCollectiveBase {
   {
   }
 
+  // Waits on any currently owned request before stealing ownership and state
+  // flags from other (self-move safe).
   AsyncCollectiveBase &operator=(AsyncCollectiveBase &&other) noexcept {
     if (this != &other) {
 #ifdef USE_MPI
@@ -74,6 +80,9 @@ class AsyncCollectiveBase {
     return *this;
   }
 
+  // Non-blocking completion poll via MPI_Test. Returns true immediately when
+  // inactive, already completed, or built without USE_MPI; marks completed on
+  // finish and fails via ENZO_FAIL on MPI error.
   bool test() {
     if (!active_ || completed_) {
       return true;
@@ -94,6 +103,8 @@ class AsyncCollectiveBase {
 #endif
   }
 
+  // Blocks in MPI_Wait if an operation is still active and incomplete, then
+  // clears active_ and sets completed_ = true. Fails via ENZO_FAIL on error.
   void wait() {
     if (!active_ || completed_) {
       return;
@@ -126,6 +137,9 @@ class AsyncReduction : public AsyncCollectiveBase {
   AsyncReduction &operator=(AsyncReduction &&) noexcept = default;
 
 #ifdef USE_MPI
+  // Launches an MPI_Iallreduce of count elements of T via start_impl. Passing
+  // out == nullptr redirects the result into internal recv_buf_ (read via
+  // value() or data()).
   void start_allreduce(const T *in, T *out, int count, MPI_Op op, MPI_Comm comm = MPI_COMM_WORLD) {
     start_impl(
         in, out, count, comm,
@@ -139,6 +153,8 @@ class AsyncReduction : public AsyncCollectiveBase {
     start_allreduce(&val, nullptr, 1, op, comm);
   }
 
+  // Launches an MPI_Ireduce of count elements of T onto root via start_impl.
+  // Single-rank communicators copy locally without invoking MPI.
   void start_reduce(const T *in, T *out, int count, MPI_Op op, int root = 0,
                     MPI_Comm comm = MPI_COMM_WORLD) {
     start_impl(
@@ -167,6 +183,10 @@ class AsyncReduction : public AsyncCollectiveBase {
 
  private:
 #ifdef USE_MPI
+  // Shared launch path for non-blocking reductions. Drains any prior in-flight
+  // request, copies in[0..count) into send_buf_ so callers may reuse in right
+  // away, handles count <= 0 or size <= 1 locally, sizes recv_buf_ when
+  // out == nullptr, and calls launch with enzo::mpi_count(count).
   template <typename LaunchFn>
   void start_impl(const T *in, T *out, int count, MPI_Comm comm, LaunchFn &&launch,
                   const char *err_msg) {
@@ -214,6 +234,9 @@ template <typename T>
 class AsyncBcast : public AsyncCollectiveBase {
  public:
 #ifdef USE_MPI
+  // Launches an in-place MPI_Ibcast of count elements from root after waiting
+  // on any prior broadcast. No-op for count <= 0 or size <= 1; buf must remain
+  // valid until test() returns true or wait() returns.
   void start(T *buf, int count, int root = 0, MPI_Comm comm = MPI_COMM_WORLD) {
     wait();
     if (count <= 0) {
@@ -238,6 +261,9 @@ template <typename T>
 class AsyncAllgather : public AsyncCollectiveBase {
  public:
 #ifdef USE_MPI
+  // Launches an MPI_Iallgather of send_count elements per rank into recv_buf
+  // (sized for size * send_count elements) after finishing any prior request.
+  // Copies locally when size <= 1; both buffers must stay valid until complete.
   void start(const T *send_buf, int send_count, T *recv_buf, MPI_Comm comm = MPI_COMM_WORLD) {
     wait();
     if (send_count <= 0) {
@@ -264,6 +290,8 @@ class AsyncAllgather : public AsyncCollectiveBase {
 class AsyncBarrier : public AsyncCollectiveBase {
  public:
 #ifdef USE_MPI
+  // Launches an MPI_Ibarrier on comm after completing any prior barrier. No-op
+  // when communicator size <= 1.
   void start(MPI_Comm comm = MPI_COMM_WORLD) {
     wait();
     int size = 1;

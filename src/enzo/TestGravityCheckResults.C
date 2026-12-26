@@ -29,6 +29,12 @@
 
 char TGOutputFileName[] = "TestGravityCheckResults.out";
 
+/*
+ * Writes radial and tangential gravitational force diagnostics (r, f_tang,
+ * f_radial, f_analytic in code units) for all grids across LevelArray to
+ * TestGravityCheckResults.out (suffixed with 4-digit MyProcessorNumber in MPI
+ * runs). Host-only per-rank diagnostic; exits with FAIL on I/O or grid error.
+ */
 int TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]) {
   /* declarations */
 

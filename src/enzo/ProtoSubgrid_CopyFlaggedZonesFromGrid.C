@@ -25,6 +25,10 @@ extern "C" void FORTRAN_NAME(copy3dint)(int *source, int *dest, int *sdim1, int 
                                         int *sstart2, int *sstart3, int *dstart1, int *dstart2,
                                         int *dststart3);
 
+// Initializes a root ProtoSubgrid from the active (non-ghost) zone box of
+// Grid (GridStartIndex..GridEndIndex). Sets GridLeftEdge/GridRightEdge in
+// code length units, computes active GridDimension, and copies the flagged
+// mask from Grid->FlaggingField into GridFlaggingField. Serial CPU-only.
 int ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid) {
   /* Initialize. */
 

@@ -20,6 +20,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Default-constructs an empty ProtoSubgrid with unit dimensions, zeroed
+// index bounds, null flagging/signature buffers, and undefined flag count.
 ProtoSubgrid::ProtoSubgrid() {
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     GridDimension[dim] = 1;

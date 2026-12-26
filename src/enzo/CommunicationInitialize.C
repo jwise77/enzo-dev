@@ -58,6 +58,26 @@ void my_exit(int exit_status);
 void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
 #endif
 
+/*
+ * CommunicationInitialize
+ *
+ * Purpose: Initialize MPI, per-node topology, OpenMP target device runtime,
+ * and host/GPU thread-pool safeguards at simulation startup, setting global
+ * rank, processor-count, and core-count state.
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize MPI (MPI_THREAD_FUNNELED under OpenMP), attach the MPI
+ *           error handler, and discover intra-node rank topology.
+ *   Step 2: Initialize the OpenMP target device runtime and warm up the
+ *           persistent device memory pool when GPU offload is active.
+ *   Step 3: Apply OpenMP thread-count, glibc malloc arena, and passive wait
+ *           safeguards for hybrid MPI/OpenMP/GPU runs, and count host cores.
+ *   Step 4: Emit UCX single-node advisory if applicable and reset global
+ *           communication direction and non-blocking receive counters.
+ *
+ * MPI / OpenMP / GPU Residency: Must be called collectively once on startup
+ * before any Enzo communication, grid allocation, or device-pool call.
+ */
 int CommunicationInitialize(int *argc, char **argv[]) {
 #ifdef USE_MPI
 
@@ -82,6 +102,8 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   MPI_Init(argc, argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
 #endif
+  /* Step 1: Initialize MPI and node topology; install error handler and
+     epoch validation before reading rank/node counts. */
   MPI_Comm_create_errhandler(CommunicationErrorHandlerFn, &CommunicationErrorHandler);
   MPI_Comm_set_errhandler(comm, CommunicationErrorHandler);
 
@@ -107,6 +129,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 
 #endif /* USE_MPI */
 
+  /* Step 2: Initialize OpenMP target device runtime and warm up device pool. */
   enzo::target::initialize_device_runtime(local_mpi_rank);
   const bool device_warmed =
       enzo::target::gpu_active() ? enzo::device_pool::warmup_device() : false;
@@ -200,6 +223,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
                   omp_get_max_threads(), (wp != nullptr && wp[0] != '\0') ? wp : "<unset>");
     }
   }
+  /* Step 3: Probe OpenMP core count per rank and optional CPU affinity. */
   int CoresPerProcessor = 1;
 #pragma omp parallel default(shared)
   {
@@ -224,6 +248,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   NumberOfCores = NumberOfProcessors;
 #endif
 
+  /* Step 4: Check UCX intra-node transport advisory and reset comm state. */
   if (MyProcessorNumber == ROOT_PROCESSOR && NumberOfProcessors > 1) {
     const int n_local = enzo::mpi::Topology::instance().node_size();
     const bool is_ompi_or_ucx = (std::getenv("OMPI_COMM_WORLD_SIZE") != nullptr ||
@@ -248,6 +273,9 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 }
 
 #ifdef USE_MPI
+/* MPI communicator error handler registered on MPI_COMM_WORLD; prints the
+   MPI error class and message for non-MPI_ERR_OTHER codes and aborts via
+   ENZO_FAIL. */
 void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
   char error_string[1024];
   int length, error_class;
@@ -263,6 +291,8 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
 }
 #endif /* USE_MPI */
 
+/* Release device memory pool slabs, cached MPI neighborhood graph plans,
+   node topology state, and MPI error handler before calling MPI_Finalize. */
 int CommunicationFinalize() {
   enzo::device_pool::shutdown();
   enzo::mpi::invalidate_level_neighborhood_plans();

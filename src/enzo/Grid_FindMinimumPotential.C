@@ -22,6 +22,9 @@
 #include "Hierarchy.h"
 #include "phys_constants.h"
 
+// Scans active cells within spherical radius (code length units) of cellpos and returns the
+// minimum non-NaN value of PotentialField (code specific energy units), or 1e20 if none.
+// Calls ENZO_FAIL if PotentialField is null. Host-only.
 Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialField) {
   if (PotentialField == NULL)
     ENZO_FAIL("PotentialField not defined.");
@@ -60,11 +63,9 @@ Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialFie
   return GravitationalMinimum;
 }
 
-/*
- * Calculate the Potential Field in this grid by direct summation
- * This is an N^2 problem - be careful how frequently you call it.
- * Phi = -G m_j / (x - x_j)
- */
+// Computes the direct N^2 Newtonian potential Phi = -G * sum_j(m_j / r_ij) in place into
+// PotentialField (code specific energy units) from BaryonField[DensNum] (code density units),
+// using half-cell softening (dx / 2) for self-terms. Host-only (RequireOnHost kBaryons).
 void grid::CalculatePotentialField(Real *PotentialField, int DensNum, Real DensityUnits,
                                    Real TimeUnits, Real LengthUnits) {
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -86,6 +87,7 @@ void grid::CalculatePotentialField(Real *PotentialField, int DensNum, Real Densi
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
+        // Accumulate Newtonian -G * m_j / r from all active cells with dx/2 self-softening.
         for (kk = GridStartIndex[2]; kk <= GridEndIndex[2]; kk++) {
           pos_j[2] = CellLeftEdge[2][kk] + 0.5 * CellWidth[2][kk];
           dz = pos[2] - pos_j[2];

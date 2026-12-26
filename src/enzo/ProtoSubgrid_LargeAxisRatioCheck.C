@@ -20,6 +20,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Splits the ProtoSubgrid in half along its longest axis if the longest-to-
+// shortest cell-count ratio exceeds CriticalRatio (for GridRank > 1). Sets
+// SplitDim (or -1 if unsplit) and populates parent-index split bounds in
+// GridEnds[SplitDim * 2..SplitDim * 2 + 1]. Serial CPU-only.
 int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION * 2][2],
                                       Real CriticalRatio) {
   SplitDim = -1;

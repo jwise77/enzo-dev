@@ -53,6 +53,37 @@ void fpcol(Real *x, int n, int m, FILE *fptr);
 #define FUZZY_ITERATIONS 10
 #define NO_SYNC_TIMING
 
+// ---------------------------------------------------------------------------
+// LoadBalanceHilbertCurve (HierarchyEntry* overload)
+//
+// Purpose: Rebalances grids on AMR `level` across MPI ranks along a 3D
+//   space-filling Hilbert curve and migrates grid fields and particles.
+//
+// Cost Model & Partitioning:
+//   Each grid centroid is mapped to a 63-bit domain-normalized key via
+//   `HilbertKey3D_U64` and sorted globally. Owning ranks update per-grid work
+//   using an exponential moving average (`ALPHA_FADE = 0.1`) blending
+//   `ObservedCost` and `EstimatedCost` (falling back to `GetGridSize()`,
+//   scaled by `ComputeHPGridWorkFactor()` when `HPParams.enabled`). Rank 0
+//   greedily partitions sorted work across `NumberOfProcessors` and runs up to
+//   `FUZZY_ITERATIONS` pairwise boundary shifts within `FUZZY_BOUNDARY`
+//   until relative imbalance falls below `0.1 / NumberOfProcessors`.
+//
+// Algorithm Steps:
+//   Step 1: Compute level bounding box and 63-bit Hilbert keys per grid.
+//   Step 2: Sort along curve, update EMA costs, and reduce `GridWork`.
+//   Step 3: Greedily partition sorted workloads on `ROOT_PROCESSOR`.
+//   Step 4: Refine processor divisions via fuzzy Hilbert-boundary moves.
+//   Step 5: Broadcast assignments and migrate fields then particles (if moved).
+//   Step 6: Invalidate cached MPI neighborhood plans on `level` if moved.
+//
+// MPI / OpenMP Invariants:
+//   All ranks hold identical `GridHierarchyPointer` geometry and perform the
+//   same deterministic sort; `CommunicationSumValues` and
+//   `CommunicationBroadcastValues` are collective. Field migration temporarily
+//   appends `RandomForcing` slabs when enabled; particle migration runs
+//   `MigrateLoadBalancedGridSlices` when `MoveParticles == TRUE`.
+// ---------------------------------------------------------------------------
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                             int MoveParticles, int level) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -78,7 +109,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 #endif
   tt0 = ReturnWallTime();
 
-  /* Find the bounding box of the grids */
+  // Step 1: Compute level bounding box and 63-bit Hilbert key per grid.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     BoundingBox[0][dim] = +huge_number;
@@ -115,9 +146,8 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
   }  // ENDFOR grids
 
-  /* Sort the grids along the curve and partition it into pieces with
-     equal amounts of work.  Only the host processor knows about the
-     work. */
+  // Step 2: Sort grids along the curve, evaluate EMA work on owning rank,
+  // and sum across all ranks so ROOT_PROCESSOR sees every grid's cost.
 
   std::sort(HilbertData, HilbertData + NumberOfGrids, cmp_hkey());
   for (i = 0; i < NumberOfGrids; i++) {
@@ -162,7 +192,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     for (i = 0; i < NumberOfGrids; i++)
       TotalWork += GridWork[i];
 
-    /* Partition into nearly equal workloads */
+    // Step 3: Greedily partition sorted grids into equal-work rank spans.
 
     grid_num = 0;
     WorkLeft = TotalWork;
@@ -204,11 +234,8 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
       NewProcessorNumber[HilbertData[i].grid_num] = block_num;
     }
 
-    /* Fuzzy boundaries: There will be some work imbalance if we split
-       the grids along the Hilbert curve because the grids where the
-       work is split are too large.  So we further refine the balancing
-       by moving grids to adjacent processors within some epsilon on the
-       Hilbert curve. */
+    // Step 4: Refine boundaries by moving grids within FUZZY_BOUNDARY on the
+    // Hilbert curve to smooth imbalances from large grids straddling cuts.
 
     const double CriticalBalance = 0.1 / NumberOfProcessors;
     double div_hkey, min_hkey, max_hkey;
@@ -285,7 +312,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   delete[] HilbertData;
   delete[] GridWork;
 
-  /* Broadcast the new processor numbers to the other processors */
+  // Step 5: Broadcast rank assignments and migrate moved grids (fields, then particles).
 
   CommunicationBroadcastValues(NewProcessorNumber, NumberOfGrids, ROOT_PROCESSOR);
 
@@ -405,7 +432,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
                 GridsMoved, NumberOfGrids, tt1 - tt0);
   }
 
-  /* Cleanup */
+  // Step 6: Free temporary processor map and invalidate stale level MPI plans.
 
   delete[] NewProcessorNumber;
   if (GridsMoved > 0) {
@@ -415,11 +442,11 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   return SUCCESS;
 }
 
-/************************************************************************
-   Version that gives back the processor numbers instead of assigning
-   them.  Used in CommunicationPartitionGrid
-************************************************************************/
-
+// Overload for CommunicationPartitionGrid: computes a Hilbert-curve rank
+// assignment for `GridPointers[0..NumberOfGrids-1]` weighted by `CellsTotal`,
+// returning a newly allocated `NewProcessorNumber[NumberOfGrids]` array (caller
+// owns `delete[]`) without migrating grid data. Collective `CommunicationBarrier`
+// assumes all ranks hold identical `GridPointers` metadata.
 int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewProcessorNumber) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
@@ -443,7 +470,7 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewPr
 
   CommunicationBarrier();
 
-  /* Find the bounding box of the grids */
+  // Step 1: Compute level bounding box and 63-bit Hilbert key per grid.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     BoundingBox[0][dim] = +huge_number;

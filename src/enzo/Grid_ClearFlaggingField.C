@@ -25,6 +25,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Allocate and zero-initialize `FlaggingField` over `GridDimension` cells on the owning
+ * MPI rank, releasing any stale slab with a warning if already allocated. When GPU target
+ * offload is active outside an OpenMP parallel region, acquires `kWriteOverwrite` device
+ * residency on `kFlagging` and zeroes the device slab directly.
+ */
 void grid::ClearFlaggingField() {
   /* Return if this grid is not on this processor. */
 

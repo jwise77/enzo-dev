@@ -4,6 +4,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     In-place 1D single-precision complex FFT via Cray X1 ccfft
+c     (isys=0). Initializes table with i0=0 then executes jdir=idir.
+c     Unscaled for idir=-1; normalized by 1/n1 otherwise. rank/n2/n3
+c     are unused (shared wrapper interface). table is REAL*8 per LIBSCI.
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -42,6 +46,10 @@
 
 
 
+c     In-place 2D single-precision complex FFT via Cray X1 ccfft2d
+c     (isys=0, leading dim n1). Initializes with i0=0 then executes
+c     jdir=idir; unscaled for idir=-1, scaled by 1/(n1*n2) otherwise.
+c     rank and n3 are unused. table is REAL*8 per Cray LIBSCI.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -81,6 +89,10 @@
 
 
 
+c     In-place 3D single-precision complex FFT via Cray X1 ccfft3d
+c     (isys=0, leading dims n1, n2). Initializes with i0=0 then runs
+c     jdir=idir; unscaled for idir=-1, scaled by 1/(n1*n2*n3) else.
+c     rank is unused. table is REAL*8 per Cray LIBSCI.
       subroutine cray_3d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -124,6 +136,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     In-place 1D double-precision complex FFT via Cray X1 zzfft
+c     (isys=0). Initializes table with i0=0 then executes jdir=idir.
+c     Unscaled for idir=-1; normalized by 1/n1 otherwise. rank/n2/n3
+c     are unused (shared wrapper interface).
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -162,6 +178,10 @@
 
 
 
+c     In-place 2D double-precision complex FFT via Cray X1 zzfft2d
+c     (isys=0, leading dim n1). Initializes with i0=0 then executes
+c     jdir=idir; unscaled for idir=-1, scaled by 1/(n1*n2) otherwise.
+c     rank and n3 are unused.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -201,6 +221,10 @@
 
 
 
+c     In-place 3D double-precision complex FFT via Cray X1 zzfft3d
+c     (isys=0, leading dims n1, n2). Initializes with i0=0 then runs
+c     jdir=idir; unscaled for idir=-1, scaled by 1/(n1*n2*n3) else.
+c     rank is unused.
       subroutine cray_3d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -247,6 +271,8 @@
 
 #else
 
+c     Abort stub compiled when CRAYX1 is undefined; logs to stderr and
+c     terminates via ERROR_MESSAGE.
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -261,6 +287,8 @@
         return
       end
 
+c     Abort stub compiled when CRAYX1 is undefined; logs to stderr and
+c     terminates via ERROR_MESSAGE.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -275,6 +303,8 @@
         return
       end
 
+c     Abort stub compiled when CRAYX1 is undefined; logs to stderr and
+c     terminates via ERROR_MESSAGE.
       subroutine cray_3d( x, rank, n1, n2, n3, idir )
 
         implicit none

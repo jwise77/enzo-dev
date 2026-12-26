@@ -59,6 +59,27 @@ void stage_copy_parent_gmf_receive(grid *self, grid *parent_grid) {
 }  // namespace
 #endif /* USE_MPI */
 
+// Purpose & pipeline role:
+//   Fills the outer boundary buffer of a SubGridIsolated subgrid's GravitatingMassField
+//   (GMF) from ParentGrid's GMF before the subgrid Poisson solve deposits interior mass.
+//   Must be called first after clearing the subgrid GMF.
+//
+// Discretization:
+//   Maps parent GMF cells onto the boundary shell using nearest-neighbor integer-index
+//   prolongation (default NO_INTERPOLATE_LINEAR; compile-time INTERPOLATE_LINEAR invokes
+//   Fortran prolong). Adds +1.0 under ComovingCoordinates to match Enzo's comoving
+//   overdensity offset and zeroes the interior box [SubGridExtra, dim - SubGridExtra).
+//
+// Algorithm steps:
+//   Step 1: Screen non-local/non-SubGridIsolated grids; compute refinement & patch bounds.
+//   Step 2: Stage MPI receive or fetch cross-rank parent GMF slab, shifting offsets.
+//   Step 3: Fill boundary shell (+comoving offset) and zero interior on GPU or host.
+//   Step 4: Release temporary remote-parent GMF storage when not ExchangeContext-owned.
+//
+// Residency & invariants:
+//   In MPI receive mode, direct_parent_gmf is borrowed from ExchangeContext and freed by
+//   the caller after callback return (never delete[]d here). GPU path marks child GMF
+//   kWriteOverwrite, parent GMF kReadOnly, and stages non-UM remote slabs via device_pool.
 int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   //  return SUCCESS;
   /* If this doesn't concern us, return. */
@@ -77,7 +98,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
       Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim;
   [[maybe_unused]] int size = 1;
 
-  /* Compute refinement factors. */
+  // Step 1: Compute refinement factors and unused-dimension defaults.
 
   ParentGrid->ComputeRefinementFactors(this, Refinement);
 
@@ -121,9 +142,8 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   }
 #endif /* USE_MPI */
 
-  /* Copy data from other processor if needed (modify ParentDim and
-     ParentStartIndex to reflect the fact that we are only coping part of
-     the grid. */
+  // Step 2: Fetch parent GMF patch from another rank when needed and rebase ParentOffset
+  // and ParentDim onto the received sub-volume.
 
   Real *direct_parent_gmf = NULL;
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
@@ -172,7 +192,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   if (ParentGMF == NULL)
     ENZO_FAIL("NO GMF in PARENT");
 
-  /* Fused nearest-neighbor boundary fill, comoving +1.0 offset, and interior zeroing. */
+  // Step 3: Fused nearest-neighbor boundary fill, comoving +1.0 offset, interior zeroing.
   const int gdim0 = GravitatingMassFieldDimension[0];
   const int gdim1 = GravitatingMassFieldDimension[1];
   const int gdim2 = GravitatingMassFieldDimension[2];
@@ -187,6 +207,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
+  // GPU path: stage remote parent slab via device_pool if non-UM, then fill via 1D kernel.
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
     Real *d_dst = this->GetDeviceGravitatingMassField();
@@ -208,6 +229,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
       ParentGrid->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       d_src = ParentGrid->GetDeviceGravitatingMassField();
     }
+    // Fused 1D kernel zeroes the interior cube and copies parent GMF + offset outside.
     const int po0 = ParentOffset[0];
     const int po1 = ParentOffset[1];
     const int po2 = ParentOffset[2];
@@ -239,6 +261,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
       enzo::device_pool::free_device_slab(d_tmp_parent, tmp_bytes);
     }
   } else {
+    // Host OpenMP path: split interior rows along i to skip per-cell bounds checks.
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
     schedule(static)
@@ -274,9 +297,8 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
 #endif /* INTERPOLATE_LINEAR */
 
-  /* Clean up parent. */
-
-  // direct_parent_gmf is owned and freed by ExchangeContext after callback completes.
+  // Step 4: Free non-ExchangeContext temporary copy of a remote parent's GMF
+  // (direct_parent_gmf is owned and freed by ExchangeContext after callback completes).
   if (direct_parent_gmf == NULL && MyProcessorNumber != ParentGrid->ProcessorNumber) {
     delete[] ParentGrid->GravitatingMassField;
     ParentGrid->GravitatingMassField = NULL;

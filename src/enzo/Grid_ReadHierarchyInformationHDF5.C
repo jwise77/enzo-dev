@@ -47,6 +47,13 @@ int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], FILE *log_fptr);
 
+/*
+ * Reads grid hierarchy metadata, baryon/particle filenames, and geometry datasets for GridID
+ * from the HDF5 hierarchy file Hfile_id. Populates Task, NextGridThisLevelID,
+ * NextGridNextLevelID, DataFilename, and Grid* bounds/indices, optionally logging HDF5 calls
+ * to log_fptr. Adjusts GridDimension and GridStart/EndIndex when restarting with a different
+ * NumberOfGhostZones than stored in the file.
+ */
 int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
                                        int &NextGridThisLevelID, int &NextGridNextLevelID,
                                        char DataFilename[], FILE *log_fptr) {
@@ -103,6 +110,7 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
 
     HDF5_ReadAttribute(group_id, "PPMSteepeningParameter", PPMSteepeningParameter, log_fptr);
 
+    // Read optional hp-adaptivity attributes when present; default for legacy checkpoints.
     if (H5Aexists(group_id, "LocalReconstructionOrder") > 0) {
       HDF5_ReadAttribute(group_id, "LocalReconstructionOrder", LocalReconstructionOrder, log_fptr);
     } else {
@@ -377,7 +385,10 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute
   return SUCCESS;
 }
 
-// int
+/*
+ * Opens scalar integer dataset DatasetName in HDF5 group group_id, reads it into Dataset
+ * using enzo::hdf5_mem_type<int>(), and optionally logs HDF5 handle statuses to log_fptr.
+ */
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE *log_fptr) {
   hid_t dset_id;
 

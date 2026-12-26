@@ -544,6 +544,12 @@ static int DepositGravitatingMassParticlesLevel(const PrepareGravityLevelCtx &ct
 //   mass, and active-particle mass) before Stage 3 solves the Poisson
 //   equation.
 //
+// Governing source:
+//   Assembles the Poisson RHS density field (baryons + particles + active
+//   particles), masking finer-subgrid-covered cells. ComovingGravitySourceTerm
+//   subtracts the cosmic mean density (1.0 in cosmology code units where
+//   GravitationalConstant == 1, or 0.0 for ProblemType 50/60/61).
+//
 // Algorithm steps:
 //   1. PrepareGravitatingMassField1: initialize and zero total mass fields
 //      (batching device zeroing via ScopedBatchZero on multi-rank CPU
@@ -587,8 +593,7 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF1, level);
     if (!(use_gpu_pdf &&
           enzo::level::LevelPipeline::PrepareGMF1LevelDevice(Grids, 0, NumberOfGrids))) {
-      /* ----- section 1 ---- */
-      /* First, generate the receive calls. */
+      // Step 1: PrepareGravitatingMassField1 — post receives first (two-pass MPI protocol).
 
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
@@ -607,6 +612,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
           return FAIL;
         }
       } else {
+        // Remote grids only allocate; local grids with a remote parent post receives,
+        // and parent-local grids batch-zero via ScopedBatchZero to coalesce flushes.
         enzo::device_pool::ScopedBatchZero batch_zero_gmf;
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           grid *g1 = Grids[grid1]->GridData;
@@ -692,8 +699,7 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
     }
 #endif
     if (!pgmf2a_done) {
-      /* ----- section 2 ---- */
-      /* First, generate the receive calls. */
+      // Step 2: PrepareGravitatingMassField2a — post receives before mass assembly.
 
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
@@ -769,6 +775,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
             }
           }
         }
+        // Drain remote overlaps serially in post order under a (1, 1) guard before applying
+        // ComovingGravitySourceTerm (mean-density subtraction) in deterministic grid order.
         {
           enzo_omp::ScopedNestedGuard bitwise_recv_guard(1, 1);
           CommunicationReceiveHandler();
@@ -852,6 +860,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
               }
             }
           }
+          // Add local-rank sibling particle overlaps and subtract the comoving mean density
+          // inside the per-grid task to overlap CPU work with in-flight Step A MPI sends.
           for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
             grid *sib = SiblingList[g1].GridList[s2];
             if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -888,6 +898,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
               light_2a.push_back(g1);
             }
           }
+          // Run heavy grids serially so inner loops use all threads, then dispatch light
+          // grids outer-parallel with inner threads capped at 1 to avoid oversubscription.
           if (!heavy_2a.empty()) {
             enzo_omp::ScopedNestedGuard h2a_guard(1, pg2a_max_t);
             for (int g1 : heavy_2a) {
@@ -912,6 +924,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
             }
           }
         } else {
+          // Serial or GPU-offload fallback: skip nested splitting and disable outer
+          // OpenMP when use_gpu_pdf is active to avoid contending on device staging.
           enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
@@ -945,8 +959,7 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF2B, level);
     if (!(use_gpu_pdf &&
           enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(Grids, 0, NumberOfGrids, level))) {
-      /* ----- section 2 ---- */
-      /* First, generate the receive calls. */
+      // Step 3: PrepareGravitatingMassField2b — post parent-level boundary receives.
 
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
@@ -1003,7 +1016,7 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
   LCAPERF_STOP("PrepareGravitatingMassField2b");
 
   /************************************************************************/
-  /* Copy overlapping mass fields to ensure consistency and B.C.'s. */
+  // Step 4: CopyOverlappingMassField — sync sibling overlap faces for B.C. consistency.
 
   if (traceMPI)
     enzo::print(tracePtr, "PrepareDensityField: P({}): COMF1 (send)\n", MyProcessorNumber);
@@ -1054,6 +1067,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
           }
         }
       }
+      // Overlap local sibling mass-field copies with in-flight cross-rank sends; disable
+      // outer OpenMP under use_gpu_pdf to keep device staging single-threaded.
       {
         enzo_omp::ScopedNestedGuard nested_guard(NumberOfGrids, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
@@ -1083,6 +1098,8 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
         }
       }
 
+      // Drain inbound sibling overlaps before restoring default send-receive mode and
+      // calling ActiveParticleDepositMass on these same buffers.
       CommunicationReceiveHandler();
     }
   }
@@ -1115,6 +1132,10 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
 //   Solve the gravitational potential on ctx.level and, when ctx.reallevel
 //   exceeds MaximumGravityRefinementLevel, finalize coarser-level
 //   accelerations and interpolate them onto ctx.reallevel grids.
+//
+// Boundary coupling:
+//   CopyPotentialFieldAverage == 1 overwrites overlapping boundary faces on
+//   iteration 0; == 2 averages 0.5 * (self + other) on subsequent iterations.
 //
 // Algorithm steps:
 //   1. At level == 0, call ComputePotentialFieldLevelZero (root FFT solve).
@@ -1151,7 +1172,7 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
   int grid1, grid2;
 
   /************************************************************************/
-  /* Compute the potential for the top grid. */
+  // Step 1: Compute the level-0 potential via root FFT solve.
 
   if (level == 0) {
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_L0POT, level);
@@ -1167,7 +1188,7 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
   }
 
   /************************************************************************/
-  /* Compute a first iteration of the potential and share BV's. */
+  // Step 2: Solve level > 0 potentials and iteratively exchange sibling boundary faces.
 
   int iterate;
   if (level > 0) {
@@ -1293,6 +1314,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
         }
       }
+      // Keep kPotential device-resident across all iterations; CopyPotentialFieldAverage
+      // overwrites overlaps on iteration 0 (1) and averages 0.5*(self+other) thereafter.
       for (iterate = 0; iterate < PotentialIterations; iterate++) {
         const bool do_avg = (iterate > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
@@ -1361,7 +1384,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         }
       }
 
-      // Run PotentialIterations with batched/nested solves followed by coalesced P2P MPI exchange.
+      // Run PotentialIterations with batched/nested solves and coalesced P2P MPI exchange;
+      // pot_send_buf/pot_recv_buf are static to reuse allocations on the main thread.
       static std::vector<Real> pot_send_buf;
       static std::vector<Real> pot_recv_buf;
       for (iterate = 0; iterate < PotentialIterations; ++iterate) {
@@ -1379,6 +1403,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
               Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
             }
           }
+          // After heavy grids finish under (1, pot_max_t), run light grids outer-parallel
+          // with inner threads capped at 1 to avoid nested OpenMP oversubscription.
           const int nlight_cur = static_cast<int>(l_list.size());
           const int light_cur_outer = (nlight_cur < pot_max_t) ? nlight_cur : pot_max_t;
           if (nlight_cur > 0) {
@@ -1423,6 +1449,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
       std::vector<std::uint8_t> has_sib_overlap(static_cast<std::size_t>(NumberOfGrids), 0U);
       local_copy_grids.reserve(static_cast<std::size_t>(nloc_pot));
 
+      // xrank_recv_pairs holds only g1-local pairs (target posts receives), whereas
+      // xrank_send_pairs includes both sides because either owning rank initiates a send.
       bool any_xrank_pot = false;
       if (NumberOfProcessors > 1) {
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -1460,8 +1488,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         }
       }
 
-      /* Build active subsets for iterate > 0 (grids whose BCs can actually change). */
-      // Collect local grids that have at least one overlapping sibling for iterate > 0 solves.
+      // Build iterate > 0 active subsets containing only grids with overlapping siblings
+      // whose boundary conditions can change between potential iterations.
       std::vector<int> heavy_pot_iter;
       std::vector<int> light_pot_iter;
       heavy_pot_iter.reserve(heavy_pot_grids.size());
@@ -1484,6 +1512,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         }
       }
 
+      // First pass overwrites overlaps (CopyPotentialFieldAverage == 1); later passes
+      // average them (== 2) and skip isolated grids whose boundary values cannot change.
       for (iterate = 0; iterate < PotentialIterations; iterate++) {
         if (iterate > 0)
           CopyPotentialFieldAverage = 2;
@@ -1500,6 +1530,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
               Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
             }
           }
+          // After heavy grids use all inner threads, dispatch light grids outer-parallel
+          // (disabled under use_gpu_pdf to avoid concurrent device solver launches).
           const int nlight_cur = static_cast<int>(l_list.size());
           const int light_cur_outer = (nlight_cur < pot_max_t) ? nlight_cur : pot_max_t;
           if (nlight_cur > 0) {
@@ -1556,6 +1588,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
             }
           }
         } else {
+          // Single-rank runs still issue POST_RECEIVE then SEND to honor CheckForOverlap's
+          // two-pass contract, including self-overlaps for periodic boundaries.
           CommunicationDirection = COMMUNICATION_POST_RECEIVE;
           CommunicationReceiveIndex = 0;
           CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
@@ -1577,6 +1611,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           grid::BeginCopyPotentialBatch();
         }
 #endif
+        // Run local sibling and self CopyPotentialField calls while MPI is in flight,
+        // batched on GPU when use_gpu_pdf is active and serialized for BITWISE_IDENTICALITY.
         const int nloc_copy = static_cast<int>(local_copy_grids.size());
         if (nloc_copy > 0) {
 #if defined(_OPENMP) && !defined(BITWISE_IDENTICALITY)
@@ -1635,9 +1671,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     LCAPERF_STOP("SolveForPotential");
   }  // ENDIF level > 0
 
-  /* if level > MaximumGravityRefinementLevel, then do final potential
-     solve (and acceleration interpolation) here rather than in the main
-     EvolveLevel since it involves communications. */
+  // Step 3: When reallevel > MaximumGravityRefinementLevel, finalize coarse accelerations
+  // and interpolate them onto reallevel grids (two-pass MPI) before returning.
 
   if (reallevel > MaximumGravityRefinementLevel) {
     /* compute potential and acceleration on coarser level [LOCAL]
@@ -1771,6 +1806,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     }
   } owned_siblings;
 
+  // Borrow caller-supplied sibling storage when present; otherwise build a temporary list.
+  // Declaration order ensures owned_siblings destructs before owned_grids on every exit.
   SiblingGridList *SiblingList =
       (SiblingGridListStorage != NULL) ? SiblingGridListStorage[level] : NULL;
   if (SiblingList == NULL && NumberOfGrids > 0) {
@@ -1783,6 +1820,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     SiblingList = owned_siblings.list;
   }
 
+  // Under FORCE_MSG_PROGRESS on multi-rank runs, mpi_barriers_safe is false so
+  // SolveGravityPotentialLevel bypasses the coalesced peer-exchange plan paths.
   PrepareGravityLevelCtx ctx;
   ctx.LevelArray = LevelArray;
   ctx.level = level;

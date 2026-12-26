@@ -1,3 +1,8 @@
+! Stride-1 1D complex FFT callback wrapping Singleton's legacy fft66 kernel for
+! Enzo's wrapper*d routines. `a(2*n)` stores n interleaved complex elements of kind
+! R_PREC (real at odd indices, imaginary at even indices). `dir == -1` runs the
+! unnormalized transform (isn = -2); any other `dir` runs the opposite-sign pass
+! (isn = +2) scaled by 1/n. Stateless and thread-safe on disjoint OpenMP pencils.
       subroutine s66_st1(a, n, dir)
 
         implicit none

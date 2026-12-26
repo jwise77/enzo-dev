@@ -60,6 +60,29 @@ int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int *Dataset, int
 int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, FLOAT *Dataset, int NumberOfElements,
                       FILE *log_fptr);
 
+/*
+ * Purpose:
+ *   Serializes AMR grid metadata, geometry datasets, external data-file links, and
+ *   parent/daughter hierarchy soft links for one grid into an HDF5 level group.
+ *
+ * File Layout & Precision Notes:
+ *   Creates Group Grid{:08d} inside level_group_id and writes GridGlobalPosition as integer
+ *   level indices (GridLeftEdge - DomainLeftEdge) / CellWidth so long double positions can
+ *   be reconstructed cleanly even where HDF5 lacks native long double support. Writes
+ *   hp-adaptivity metrics (LocalReconstructionOrder, Active/EffectiveGhostZones,
+ *   SmoothnessMetric, TruncationErrorMetric) whenever non-default values are present.
+ *
+ * Algorithm Steps:
+ *   Step 1: Create the Grid{:08d} HDF5 group under level_group_id.
+ *   Step 2: Write grid scalar/array attributes, optional HP metrics, and link metadata.
+ *   Step 3: Write grid geometry datasets, GridGlobalPosition, and NumberOfParticles.
+ *   Step 4: Create an external link GridData to <base_name>.cpuXXXX (HDF5 >= 1.8).
+ *   Step 5: Create soft links for DaughterGrids and ParentGrids, then close the HDF5 group.
+ *
+ * Residency & Invariants:
+ *   Called during hierarchy output on the writing rank; optional WITH_HDF5_LINKS controls
+ *   creation of HDF5 external/soft links.
+ */
 int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, int level,
                                         int ParentGridIDs[], int NumberOfDaughterGrids,
                                         int DaughterGridIDs[], int NextGridThisLevelID,
@@ -81,7 +104,7 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
 
   enzo::format_to_buf(BaryonFileName, "{}.cpu{:04d}", base_name, ProcessorNumber);
 
-  // ***** Create Group For This Grid *****
+  // Step 1: Create HDF5 group for this grid under level_group_id.
 
   enzo::format_to_buf(GroupName, "Grid{:08d}", ID);
 
@@ -91,7 +114,7 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
   if (io_log)
     enzo::print(log_fptr, "H5Gcreate: group_id = {}\n", group_id);
 
-  // ***** Write Grid Attributes *****
+  // Step 2: Write grid attributes, optional HP metrics, and neighbor grid IDs.
 
   // Task
   HDF5_WriteAttribute(group_id, "Task", ProcessorNumber, log_fptr);
@@ -160,7 +183,7 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
   // NextGridNextLevelID
   HDF5_WriteAttribute(group_id, "NextGridNextLevelID", NextGridNextLevelID, log_fptr);
 
-  // ***** Write Grid Datasets *****
+  // Step 3: Write grid geometry datasets, GridGlobalPosition, and NumberOfParticles.
 
   // GridDimension
   HDF5_WriteDataset(group_id, "GridDimension", GridDimension, GridRank, log_fptr);
@@ -193,8 +216,7 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
   // NumberOfParticles
   HDF5_WriteDataset(group_id, "NumberOfParticles", NumberOfParticles, log_fptr);
 
-  // ***** External Link to the grid data in the external .cpuXXXX file *****
-  // (only supported under HDF5 1.8+)
+  // Step 4: Create external link to grid data in .cpuXXXX file (HDF5 1.8+).
 
 #ifdef WITH_HDF5_LINKS
 
@@ -213,7 +235,7 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
 
 #endif
 
-  // ***** Links to daughter grids *****
+  // Step 5: Create soft links to daughter grids (and parent grids below), then close.
   if (NumberOfDaughterGrids > 0) {
     // create DaughterGrids subgroup
     enzo::format_to_buf(GroupName, "DaughterGrids");
@@ -336,6 +358,10 @@ int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t 
   return SUCCESS;
 }
 
+/*
+ * Creates and writes a scalar 64-bit integer HDF5 attribute AttributeName on group_id,
+ * optionally logging HDF5 handles and status codes to log_fptr.
+ */
 int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t Attribute,
                         FILE *log_fptr) {
   hid_t dspace_id, attr_id;
@@ -562,7 +588,10 @@ int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attribu
   return SUCCESS;
 }
 
-// int
+/*
+ * Creates and writes a scalar integer HDF5 dataset DatasetName in group_id using
+ * enzo::hdf5_file_type<int>() / hdf5_mem_type<int>(), optionally logging to log_fptr.
+ */
 int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int Dataset, FILE *log_fptr) {
   hid_t dspace_id, dset_id;
 

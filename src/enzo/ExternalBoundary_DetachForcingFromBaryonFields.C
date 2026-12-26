@@ -24,9 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Reverses `AppendForcingToBaryonFields()` by resetting the trailing
+// `BoundaryRank` entries of `BoundaryFieldType` to `FieldUndefined` and
+// decrementing `NumberOfBaryonFields` by `BoundaryRank`.
 int ExternalBoundary::DetachForcingFromBaryonFields() {
-  /* BaryonFields. */
-
   for (int dim = 0; dim < BoundaryRank; dim++)
     BoundaryFieldType[NumberOfBaryonFields - 1 - dim] = FieldUndefined;
   NumberOfBaryonFields -= BoundaryRank;

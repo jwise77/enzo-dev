@@ -23,6 +23,11 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Synchronize subgrid AccelerationField ghost zones on level > 0 via
+// SetBoundaryConditions(..., BoundaryFieldTarget::Acceleration) without modifying
+// BaryonField[], FieldType[], or ConservativeInterpolation. No-op when no gravity source
+// is active, level == 0, or Grids[0] has no baryon fields; Exterior and CycleNumber are
+// unused. Collective across ranks matching SetBoundaryConditions preconditions.
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             [[maybe_unused]] ExternalBoundary *Exterior, LevelHierarchyEntry *Level,

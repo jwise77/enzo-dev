@@ -24,8 +24,10 @@
 #include "Grid.h"
 #include "MHD2DTestGlobalData.h"
 
-/* function prototypes */
-
+// Resolves indices of core hydro fields (`Density`, `TotalEnergy`, optional
+// `InternalEnergy` under `DualEnergyFormalism`, and `Velocity1..BoundaryRank`)
+// inside `BoundaryFieldType`, zeroing outputs first and aborting via `ENZO_FAIL`
+// if any required field is absent.
 int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
                                                  int &Vel2Num, int &Vel3Num, int &TENum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -72,6 +74,9 @@ int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &
   return SUCCESS;
 }
 
+// Cosmic-ray overload: delegates to the 6-argument hydro lookup and additionally
+// resolves `CRDensity` into `CRNum` when `CRModel` is enabled (0 otherwise),
+// aborting via `ENZO_FAIL` if the field is missing.
 int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
                                                  int &Vel2Num, int &Vel3Num, int &TENum,
                                                  int &CRNum) {
@@ -89,6 +94,10 @@ int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &
   return SUCCESS;
 }
 
+// MHD overload: resolves core hydro indices (requiring `Velocity2`/`Velocity3`
+// even in 1D/2D for `MHD_RK`), plus `Bfield1..3` whenever `is_mhd(HydroMethod)`
+// holds and Dedner `PhiField` for `MHD_RK`. Initializes all output indices to 0
+// and aborts via `ENZO_FAIL` if any required field is absent.
 int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
                                                  int &Vel2Num, int &Vel3Num, int &TENum, int &B1Num,
                                                  int &B2Num, int &B3Num, int &PhiNum) {

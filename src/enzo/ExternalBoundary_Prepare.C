@@ -23,14 +23,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-// Set the parameters of the external boundary from a grid passed in the
-// argument line.  This routine must be a friend of class grid.
-//
-
 /* function prototypes */
 
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+// Initialize ExternalBoundary dimensions, field types, and null face-array pointers
+// from TopGrid (requires friend access to class grid). When ParallelRootGridIO is TRUE,
+// zeroes TopGrid->NumberOfBaryonFields after copying for the legacy root-grid handoff;
+// under CT MHD, sets staggered MagneticBoundaryDims (+1 on each component's normal axis)
+// and nulls MagneticBoundaryValue. Host-only metadata setup; no allocation or MPI.
 int ExternalBoundary::Prepare(grid *TopGrid) {
   BoundaryRank = TopGrid->GridRank;
   NumberOfBaryonFields = TopGrid->NumberOfBaryonFields;

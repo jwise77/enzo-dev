@@ -34,12 +34,39 @@
 extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *sdim1, int *sdim2,
                                       int *sdim3);
 
+// Purpose:
+//   Flags AMR grid cells where the cell width exceeds the total-potential Jeans length divided
+//   by RefineByJeansLengthSafetyFactor, preventing artificial gravitational fragmentation.
+//
+// Physics & Discretization:
+//   Computes an effective gravitating density MaxDensity from the 3D Hessian determinant of the
+//   gravitational potential Phi (rho_eff = det(H(Phi))^(1/3) / (GravitationalConstant * dx^2)
+//   when det > 0, floored by local baryon density BaryonField[DensNum]), capturing dark-matter
+//   and tidal contributions alongside gas self-gravity. Flags cells where
+//   dx^2 > (pi * k_B / (G * rho_units * m_H * L_units^2 * S^2)) * T / MaxDensity for ideal gas
+//   (EOSType == 0, or 4*pi^2 / G for ProblemType 60/61), or where
+//   dx^2 > (pi * v_units^2 / (G * rho_units * L_units^2 * S^2)) * c_s^2 / MaxDensity using
+//   enzo::eos::eval for non-ideal or barotropic equations of state (EOSType != 0).
+//
+// Algorithm Steps:
+//   Step 1: Validate locality, FlaggingField, and baryon fields; ensure host residency and
+//           build the hydro+MHD physics context.
+//   Step 2: Allocate ScratchScope arrays and compute/clamp gas temperature (EOSType == 0).
+//   Step 3: Extract Phi from PotentialField (cropped from GravitatingMassField) or
+//           GravPotential and compute the 3D Hessian determinant to bound MaxDensity.
+//   Step 4: Evaluate the Jeans-length refinement criterion across active cells for ideal-gas
+//           or general EOS physics.
+//   Step 5: Normalize FlaggingField to {0, 1} and return the count of flagged cells.
+//
+// Residency & Invariants:
+//   Host-only CPU execution; calls RequireOnHost for baryons, optional PotentialField, and
+//   FlaggingField (when gpu_active()). Requires PotentialField or GravPotential populated on
+//   host and clamps 3D Hessian indices to [1, GridDimension - 2] to stay within grid bounds.
 int grid::FlagCellsToBeRefinedByTotalJeansLength() {
+  // Step 1: Validate locality, FlaggingField, and baryon count; sync host fields & context.
   if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
   }
-
-  /* error check */
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
@@ -57,7 +84,6 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   if (enzo::target::gpu_active()) {
     this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
   }
-  /* declarations */
 
   int i;
 
@@ -77,10 +103,9 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real VelocityUnits = ctx.units.VelocityUnits;
 
+  // Step 2: Allocate ScratchScope arrays and compute/clamp temperature for EOSType == 0.
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
-
-  /* Compute the temperature field. */
 
   Real *temperature = NULL;
   if (ProblemType != 60 && ProblemType != 61 && EOSType == 0) {  //AK
@@ -102,6 +127,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
     MaxDensity[i] = BaryonField[DensNum][i];
   }
 
+  // Step 3: Copy Phi from PotentialField or GravPotential and bound MaxDensity via 3D Hessian.
   FLOAT CellWidthSquared = CellWidth[0][0] * CellWidth[0][0];
   int j, jj, k, index;
   Real rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
@@ -138,9 +164,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
     }
   }
 
-  //  FORTRAN_NAME(smooth2)(BaryonField[GPotNum] ,Phi, &GridRank, GridDimension, GridDimension+1, GridDimension+2);
-
-  //  printf("GpotNum : %" ISYM "\n", GPotNum);
+  // Evaluate second-order central-difference Hessian of Phi inside [1, GridDimension - 2].
   rhox = rhoy = rhoz = 0.;
   int ci, cj, ck, cind;
   if (GridRank == 3) {
@@ -194,16 +218,14 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
     }
   }
 
-  /* Compute constant for Jean's length computation.
-     l_j = sqrt((pi*k*T) / (G \rho m_p))  . */
-
+  // Step 4: Precompute Jeans-length scale factors (l_J^2 = pi k_B T / (G rho m_H)) and flag.
   FLOAT JLSquared = (double(pi * kboltz / GravConst) / (double(DensityUnits) * double(mh))) /
                     (double(LengthUnits) * double(LengthUnits));
 
   if (ProblemType == 60 || ProblemType == 61)
     JLSquared = double(4.0 * pi * pi) / GravitationalConstant;  //AK
 
-  /* This is the safety factor to decrease the Jean's length by. */
+  /* Decrease the effective Jeans length by RefineByJeansLengthSafetyFactor. */
 
   const FLOAT safety_sq = enzo::pow(RefineByJeansLengthSafetyFactor, 2);
   JLSquared /= safety_sq;
@@ -219,12 +241,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
       EOSType,
       enzo::eos::UnitScale{static_cast<double>(DensityUnits), static_cast<double>(VelocityUnits)});
 
-  /* printf("jl: JL, dx, t, d = %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", sqrt(JLSquared), CellWidth[0][3],
-     temperature[(3 + 3*GridDimension[1])*GridDimension[0]+3],
-     BaryonField[DensNum][(3 + 3*GridDimension[1])*GridDimension[0]+3]);*/
-
-  /* Loop over grid. */
-
+  // Evaluate dx^2 > L_J^2 / S^2 across active cells using T (EOSType == 0) or EOS c_s^2.
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -262,14 +279,12 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
     };
   };
 
-  /* Count number of flagged Cells. */
-
+  // Step 5: Normalize FlaggingField to {0, 1} and return total flagged cells.
   int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1) ? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];
   };
-  //  printf("NumberOfFlaggedCells %" ISYM "\n", NumberOfFlaggedCells);
 
   return NumberOfFlaggedCells;
 }

@@ -64,6 +64,8 @@ struct ConflictFreeReceiveBuckets {
   std::vector<std::vector<int>> buckets;
   std::vector<int> bucket_order;
 
+  // Iterative Disjoint-Set Union root lookup with full path compression over
+  // dsu_parent (non-recursive to avoid stack growth on long chains).
   int dsu_find(int x) noexcept {
     int r = x;
     while (dsu_parent[static_cast<std::size_t>(r)] != r) {
@@ -93,6 +95,11 @@ struct ConflictFreeReceiveBuckets {
     return it->second;
   }
 
+  // Partitions par_batch into pairwise write-disjoint buckets by unioning each
+  // callback's writable keys (grid_one, grid_two unless g2_readonly, and
+  // &SubgridFluxesEstimate[flux_parent_igrid]), then sorts bucket_order by
+  // descending bucket size for dynamic OpenMP scheduling. Caller must keep
+  // SubgridFluxesEstimate valid for the duration of the wave.
   template <typename ReceiveVec>
   void build(const std::vector<int> &par_batch, const ReceiveVec &receives,
              fluxes **SubgridFluxesEstimate[]) {
@@ -102,6 +109,8 @@ struct ConflictFreeReceiveBuckets {
     bucket_order.clear();
     item_rep_key.resize(par_batch.size());
 
+    // Phase 1: Intern and union writable object keys for each ready receive;
+    // items touching no keyed object retain rep == -1.
     for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
       const int ridx = par_batch[bi];
       const ReceiveMeta &m = receives[static_cast<std::size_t>(ridx)].meta;
@@ -134,6 +143,8 @@ struct ConflictFreeReceiveBuckets {
       item_rep_key[bi] = rep;
     }
 
+    // Phase 2: Assign dense bucket IDs per DSU root; unkeyed items (rep < 0)
+    // become independent singleton buckets.
     root_to_bucket.assign(dsu_parent.size(), -1);
     for (std::size_t bi = 0; bi < par_batch.size(); ++bi) {
       const int ridx = par_batch[bi];
@@ -151,6 +162,8 @@ struct ConflictFreeReceiveBuckets {
       }
     }
 
+    // Phase 3: Sort bucket indices descending by cardinality so schedule(dynamic, 1)
+    // dispatches the longest serial chains first.
     const int nbuckets = static_cast<int>(buckets.size());
     if (nbuckets > 1) {
       bucket_order.resize(static_cast<std::size_t>(nbuckets));
@@ -196,6 +209,8 @@ std::size_t ExchangeContext::pending_receive_count() const noexcept {
 #endif
 }
 
+// Clears all queued receives, matched probes, and staged metadata and resets
+// legacy CommunicationReceiveIndex/DependsOn globals. Leaves active sends intact.
 void ExchangeContext::reset_receives() noexcept {
 #ifdef USE_MPI
   recv_reqs_.clear();
@@ -209,6 +224,9 @@ void ExchangeContext::reset_receives() noexcept {
 
 #ifdef USE_MPI
 
+// Registers an already-posted MPI_Request (or MPI_REQUEST_NULL if immediately
+// ready) with its owning SendRecvSlab, clears self-dependency, updates
+// CommunicationReceiveIndex, and returns the assigned slot index.
 int ExchangeContext::post_receive(MPI_Request req, SendRecvSlab slab, ReceiveMeta meta) {
   const int slot = static_cast<int>(receives_.size());
   if (meta.depends_on == slot) {
@@ -232,6 +250,9 @@ void ExchangeContext::clear_staged_receive_meta() noexcept {
   staged_meta_.reset();
 }
 
+// Consumes metadata saved by stage_receive_meta and registers it via
+// post_receive. depends_on_override != -2 replaces meta.depends_on (-2 keeps
+// the staged value because -1 means COMMUNICATION_NO_DEPENDENCE).
 int ExchangeContext::commit_staged_receive(MPI_Request req, SendRecvSlab slab,
                                            int depends_on_override) {
   if (!staged_meta_.has_value()) {
@@ -245,6 +266,10 @@ int ExchangeContext::commit_staged_receive(MPI_Request req, SendRecvSlab slab,
   return post_receive(req, std::move(slab), std::move(meta));
 }
 
+// Reserves a placeholder receive slot (MPI_REQUEST_NULL, done = false) and
+// queues a PendingMprobe entry for dynamic-size MPI_Improbe/MPI_Imrecv
+// matching. Pre-reserving keeps callers' depends_on slot indices stable across
+// mixed static and dynamic receives. Returns the reserved slot index.
 int ExchangeContext::post_mprobe_receive(int source, int tag, MPI_Comm comm, ReceiveMeta meta) {
   const int slot = static_cast<int>(receives_.size());
   if (meta.depends_on == slot) {
@@ -268,6 +293,9 @@ int ExchangeContext::post_mprobe_receive(int source, int tag, MPI_Comm comm, Rec
   return slot;
 }
 
+// Sweeps unmatched PendingMprobe entries with MPI_Improbe and posts MPI_Imrecv
+// into freshly pooled host slabs sized to each matched message, returning the
+// count matched during this call. Fails via ENZO_FAIL on MPI error.
 int ExchangeContext::poll_mprobes() {
   if (mprobes_.empty()) {
     return 0;
@@ -294,6 +322,8 @@ int ExchangeContext::poll_mprobes() {
       ENZO_FAIL("ExchangeContext: MPI_Improbe failed.\n");
     }
     if (flag) {
+      // Allocate an exact-sized pooled host slab, bind the MPI_Imrecv request
+      // to the pre-reserved recv_slot, and record unmatched keys to block reordering.
       int nbytes = 0;
       MPI_Get_count(&status, MPI_BYTE, &nbytes);
       const std::size_t bytes = (nbytes > 0) ? static_cast<std::size_t>(nbytes) : 0;
@@ -318,6 +348,9 @@ int ExchangeContext::poll_mprobes() {
   return matched_now;
 }
 
+// Returns an active send slot to free_send_slots_ in O(1) via swap-and-pop on
+// active_send_slots_, updates the swapped slot's active_pos, resets the owning
+// slab/request/tag, and decrements active_send_count_. No-op if inactive.
 void ExchangeContext::release_send_slot(int slot) noexcept {
   PendingSend &ps = sends_[static_cast<std::size_t>(slot)];
   if (!ps.active) {
@@ -341,6 +374,8 @@ void ExchangeContext::release_send_slot(int slot) noexcept {
   }
 }
 
+// Gathers active send MPI_Request handles and matching slot indices into the
+// reusable scratch buffers test_reqs_ and test_slots_.
 void ExchangeContext::collect_active_send_reqs() {
   test_reqs_.clear();
   test_slots_.clear();
@@ -355,6 +390,9 @@ void ExchangeContext::collect_active_send_reqs() {
   }
 }
 
+// Polls all active sends with non-blocking MPI_Testsome and releases completed
+// slots and their owning slabs back to the free list and memory pool. Fails via
+// ENZO_FAIL on MPI error.
 void ExchangeContext::reap_sends() {
   if (active_send_count_ == 0) {
     return;
@@ -386,6 +424,9 @@ int ExchangeContext::purge_sends() {
   return SUCCESS;
 }
 
+// Scans send slots to cancel and wait out active sends carrying tag, while
+// opportunistically reaping already-completed sends with other tags. Reads the
+// stored ps.tag before MPI_Test so Status.MPI_TAG is never read uninitialized.
 int ExchangeContext::cancel_sends_by_tag(int tag) {
   if (active_send_count_ == 0) {
     return SUCCESS;
@@ -422,6 +463,8 @@ int ExchangeContext::cancel_sends_by_tag(int tag) {
   return SUCCESS;
 }
 
+// Blocks in MPI_Waitall until all remaining active sends finish (recorded under
+// COMM_MPI_WAITALL when lb5diag is active) and releases their slots and slabs.
 void ExchangeContext::drain_all_sends() {
   while (active_send_count_ > 0) {
     collect_active_send_reqs();
@@ -443,6 +486,10 @@ void ExchangeContext::drain_all_sends() {
   }
 }
 
+// Posts an MPI_Isend from an owning SendRecvSlab stored in a recycled slot,
+// triggering amortized reap_sends() every max(kMinSendReapInterval, active/2)
+// calls and recording lb5diag byte counts when enabled. Rolls back the slot
+// and fails via ENZO_FAIL if MPI_Isend returns an error.
 int ExchangeContext::post_send(SendRecvSlab slab, int count, MPI_Datatype type, int dest, int tag,
                                MPI_Comm comm) {
   ++send_call_count_;
@@ -461,6 +508,8 @@ int ExchangeContext::post_send(SendRecvSlab slab, int count, MPI_Datatype type, 
     sends_.emplace_back();
   }
 
+  // Populate the slot with explicit tag metadata (used by cancel_sends_by_tag),
+  // launch MPI_Isend, and roll back ownership on error.
   PendingSend &ps = sends_[static_cast<std::size_t>(slot)];
   ps.slab = std::move(slab);
   ps.tag = tag;
@@ -495,6 +544,37 @@ void ExchangeContext::finish_receive_slot(int slot) {
 
 #endif  // USE_MPI
 
+// Drains all posted static receives and dynamic matched-probe receives until
+// completion, dispatching callbacks in dependency order and reaping finished
+// sends.
+//
+// Scheduling & Data Structures:
+//   Uses an O(N) singly linked dependency graph (dep_head/dep_next), a compact
+//   swap-and-pop live_reqs array for MPI_Waitsome/MPI_Testsome, and write-set
+//   DSU coloring (ConflictFreeReceiveBuckets) to execute parallel-safe ready
+//   callbacks in conflict-free OpenMP waves (serialized when gpu_active() or
+//   single-threaded).
+//
+// Algorithm Steps:
+//   Step 1: Verify no orphaned staged_meta_, index unmatched mprobes, build the
+//           O(N) dependency graph, and seed already-arrived slots.
+//   Step 2: Poll unmatched mprobes and advance live_reqs (MPI_Waitsome only
+//           when ready queues are empty and no mprobes remain unmatched;
+//           otherwise non-blocking MPI_Testsome to avoid stalling mprobes and
+//           to coalesce fuller parallel buckets).
+//   Step 3: Log MPI errors, enqueue newly arrived slots, compact live_reqs via
+//           descending swap-and-pop, and reap completed sends amortized.
+//   Step 4: Drain ready_serial callbacks serially (Step 4a), then dispatch
+//           ready_parallel callbacks through ConflictFreeReceiveBuckets (Step
+//           4b) under ScopedNestedGuard and ParallelExceptionGuard.
+//   Step 5: Detect dependency cycles if stalled, reset receive state, and reap
+//           remaining completed sends.
+//
+// MPI / OpenMP / GPU Invariants:
+//   Thread-local g_cur_recv_* state isolates active buffers across OpenMP
+//   threads; CommunicationReceiveIndex is mutated only on serial paths; C++
+//   exceptions are captured and rethrown outside the OpenMP region; returns
+//   SUCCESS immediately when USE_MPI is disabled.
 int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int NumberOfSubgrids[],
                                           TopGridData *MetaData) {
 #ifdef USE_MPI
@@ -511,7 +591,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     return SUCCESS;
   }
 
-  // Track which receive slots are backed by an unmatched mprobe.
+  // Step 1: Track which receive slots are backed by an unmatched mprobe.
   std::vector<std::uint8_t> is_unmatched_mprobe(static_cast<std::size_t>(total_receives), 0);
   int unmatched_mprobes = 0;
   for (const PendingMprobe &pm : mprobes_) {
@@ -536,6 +616,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
   std::vector<int> ready_parallel;
   const bool allow_parallel = (enzo_omp::max_threads() > 1 && !enzo::target::gpu_active());
 
+  // Enqueue into ready_serial or ready_parallel once arrived and dependency-free;
+  // gpu_active() forces serial callback execution.
   auto try_enqueue_ready = [&](int idx) {
     const std::size_t u = static_cast<std::size_t>(idx);
     if (enqueued[u] || receives_[u].done || !arrived[u]) {
@@ -554,6 +636,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     }
   };
 
+  // Populate dep_head/dep_next child lists, register live MPI requests, and
+  // mark MPI_REQUEST_NULL non-mprobe slots immediately arrived.
   int completed = 0;
   for (int idx = 0; idx < total_receives; ++idx) {
     const std::size_t u = static_cast<std::size_t>(idx);
@@ -589,6 +673,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
   bool no_error_so_far = true;
   std::size_t completed_since_reap = 0;
 
+  // Bind thread-local g_cur_recv_* state for one callback and time >= 64 KiB
+  // staging under LoadBalancing == 5, clearing pointers before returning.
   auto run_slot = [&](int idx, bool update_global_idx) -> int {
     PendingReceive &pr = receives_[static_cast<std::size_t>(idx)];
     const std::size_t nbytes = pr.slab.bytes();
@@ -612,6 +698,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     return rc;
   };
 
+  // Release the finished slot slab/callback and enqueue unblocked dependents.
   auto complete_slot_and_unblock = [&](int idx) {
     finish_receive_slot(idx);
     completed++;
@@ -623,7 +710,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
   };
 
   while (completed < total_receives) {
-    // Poll matched-probe receives when present.
+    // Step 2: Poll unmatched matched-probe receives when present.
     if (unmatched_mprobes > 0) {
       const int newly_matched = poll_mprobes();
       if (newly_matched > 0) {
@@ -645,6 +732,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
       }
     }
 
+    // Use blocking MPI_Waitsome only when nothing is ready and no mprobes stay
+    // unmatched; unmatched mprobes require non-blocking MPI_Testsome to poll.
     int n_complete = 0;
     const bool has_live_req = !live_reqs.empty();
     if (has_live_req && ready_serial.empty() && ready_parallel.empty()) {
@@ -679,6 +768,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
       CommunicationTime += ReturnWallTime() - t1;
     }
 
+    // Step 3: Process completed requests, compact live_reqs, and reap sends.
     if (n_complete != MPI_UNDEFINED && n_complete > 0) {
       for (int k = 0; k < n_complete; ++k) {
         const int live_idx = done_indices_[static_cast<std::size_t>(k)];
@@ -729,7 +819,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     while (!ready_serial.empty() || !ready_parallel.empty()) {
       any_progress = true;
 
-      // 1. Drain serial-only ready receives.
+      // Step 4a: Drain serial-only ready receives (safe to update global index).
       if (!ready_serial.empty()) {
         std::vector<int> ser_batch;
         ser_batch.swap(ready_serial);
@@ -742,8 +832,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
         }
       }
 
-      // 2. Drain parallel-safe ready receives via ConflictFreeReceiveBuckets (see header comment
-      //    for write-set DSU invariant and descending dynamic-scheduling rationale).
+      // Step 4b: Drain parallel-safe ready receives via ConflictFreeReceiveBuckets
+      // (see file-local header comment for DSU write-set invariant).
       if (!ready_parallel.empty()) {
         std::vector<int> par_batch;
         par_batch.swap(ready_parallel);
@@ -785,6 +875,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
               return SUCCESS;
             });
           }
+          // Check captured OpenMP exceptions and report lowest failing ridx
+          // deterministically before unblocking dependent children.
           if (exc_guard.check_or_rethrow() == FAIL || failed_idx >= 0) {
             if (failed_idx >= 0) {
               ENZO_VFAIL("Error in ExchangeContext handler, method {}\n",
@@ -801,6 +893,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
       }
     }
 
+    // Step 5: Fail if a dependency cycle stalls progress with no pending MPI work.
     if (live_reqs.empty() && unmatched_mprobes == 0 && !any_progress &&
         completed < total_receives) {
       ENZO_VFAIL(

@@ -75,6 +75,10 @@ PotBatchState &pot_batch_state() {
 
 namespace enzo::grav {
 
+// Computes the 3D overlap index box (Start, Dim in dst; StartOther, OtherDim in src) between
+// dst's GravitatingMassField shifted by EdgeOffset (code length units) and either src's
+// 1-cell-inset GravitatingMassField (when only_boundary is true) or src's active grid domain.
+// Returns false if disjoint or zero-width along any active axis. Host-only; assumes uniform dx.
 bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
                                    bool only_boundary, int Start[MAX_DIMENSION],
                                    int Dim[MAX_DIMENSION], int StartOther[MAX_DIMENSION],
@@ -99,6 +103,7 @@ bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[
       return false;
     }
   }
+  // Default inactive axes to unit extent, then map the intersecting physical span to cell indices.
   for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
     Start[dim] = 0;
     Dim[dim] = 1;
@@ -123,6 +128,11 @@ bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[
   return true;
 }
 
+// Compacts per-destination potential overlap vectors into flat device-ready PotDestDesc and
+// PotOverlapDesc arrays, computing each destination's 1-cell outer shell count via
+// HollowShell3D::make_symmetric and tracking out_max_n_shell for strided GPU launch. When
+// src_ov_buf_off is provided, remaps per-overlap staging offsets into out_ov_buf_off. Host-only;
+// clears dest_descs and overlaps_by_dest on exit.
 void finalize_pot_dests(std::vector<PotDestDesc> &dest_descs,
                         std::vector<std::vector<PotOverlapDesc>> &overlaps_by_dest,
                         std::vector<PotDestDesc> &out_dests,
@@ -139,11 +149,13 @@ void finalize_pot_dests(std::vector<PotDestDesc> &dest_descs,
   std::size_t flat_in = 0;
   std::vector<std::size_t> ov_base(dest_descs.size(), 0);
   if (src_ov_buf_off != nullptr) {
+    // Drop empty or sub-2-cell grids; pack active destinations and record max shell extent.
     for (std::size_t d = 0; d < dest_descs.size(); ++d) {
       ov_base[d] = flat_in;
       flat_in += overlaps_by_dest[d].size();
     }
   }
+  // Drop empty or sub-2-cell grids; pack active destinations and record max shell extent.
   for (std::size_t d = 0; d < dest_descs.size(); ++d) {
     const auto &ovs = overlaps_by_dest[d];
     if (ovs.empty()) {
@@ -172,6 +184,9 @@ void finalize_pot_dests(std::vector<PotDestDesc> &dest_descs,
   overlaps_by_dest.clear();
 }
 
+// Ends the thread-local potential batch recording session and compacts all accumulated local
+// boundary overlaps into contiguous host descriptor vectors via finalize_pot_dests. Host-only;
+// resets PotBatchState::recording even when no overlaps were recorded.
 void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
                                std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell) {
   out_dests.clear();
@@ -191,6 +206,10 @@ void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
   finalize_pot_dests(st.dest_descs, st.overlaps_by_dest, out_dests, out_overlaps, out_max_n_shell);
 }
 
+// Executes a batched GPU outer-shell potential copy/average pass across ndest destination grids
+// using a strided 1D parallel_for_1d over ndest * max_n_shell work items. Allocates a single
+// aligned EnzoDevicePool slab for h_dests and h_overlaps on discrete GPUs (or aliases host
+// pointers under unified memory). Requires destination and source kPotential on device.
 int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
                               const PotOverlapDesc *h_overlaps, int noverlaps, int max_n_shell,
                               bool override_do_avg, bool do_avg_override) {
@@ -221,6 +240,7 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
     d_overlaps = d_o;
   }
 
+  // Launch a uniform-stride 1D grid over (dest, shell_idx); excess threads exit early.
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
   const std::int64_t stride_shell = static_cast<std::int64_t>(max_n_shell);
@@ -252,6 +272,8 @@ void grid::BeginCopyPotentialBatch() {
   st.recording = enzo::target::gpu_active();
 }
 
+// Drains the active PotBatchState recording queue and dispatches the batched GPU outer-shell
+// boundary potential kernel via ApplyPotentialBatchDevice.
 int grid::FlushCopyPotentialBatch() {
   std::vector<PotDestDesc> h_dests;
   std::vector<PotOverlapDesc> h_overlaps;
@@ -274,6 +296,26 @@ void stage_copy_potential_receive(grid *self, grid *other_grid, FLOAT edge_offse
 }  // namespace
 #endif /* USE_MPI */
 
+// Purpose: Copies or 0.5-averages overlapping gravitational potential zones from
+// OtherGrid->PotentialField into this->PotentialField shifted by EdgeOffset (code length units),
+// used during subgrid potential boundary sweeps on AMR levels > 0.
+//
+// Physics & Mode: CopyPotentialFieldAverage == 0 copies OtherGrid's active grid box into all
+// overlapping cells of this grid (including ghost zones). Values > 0 enable OnlyBoundary mode,
+// restricting sources to OtherGrid's 1-cell-inset GravitatingMassField and updating only this
+// grid's 1-cell outer boundary shell (1 = overwrite, 2 = average 0.5 * (dst + src)).
+//
+// Algorithm Steps:
+//   Step 1: Compute shifted destination and source bounding boxes and exit if disjoint.
+//   Step 2: Map the physical overlap interval to integer cell ranges on both grids.
+//   Step 3: Execute MPI CommunicationSendRegion for POTENTIAL_FIELD when grids differ in rank.
+//   Step 4: On GPU, record local 3D boundary overlaps into PotBatchState or launch the 1D
+//           device copy/average kernel (staging remote host buffers if not unified memory).
+//   Step 5: On CPU, apply boundary-endpoint or full-line copy/average loops and free temporary
+//           off-rank OtherGrid fields.
+//
+// Residency & Invariants: Honors CommunicationDirection (POST_RECEIVE, SEND, RECEIVE); GPU
+// paths require kPotential on device; remote OtherGrid fields are deleted after consumption.
 int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
@@ -284,7 +326,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   int dim, OnlyBoundary = FALSE;
 
-  /* Compute the left and right edges of this grid (including ghost zones). */
+  // Step 1: Compute shifted destination and source bounding boxes and check for overlap.
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT OtherGridLeft[MAX_DIMENSION], OtherGridRight[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
@@ -321,8 +363,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
   int OtherDim[MAX_DIMENSION];
 
-  /* compute start and stop indicies of overlapping region for both this
-     grid and the Other grid. */
+  // Step 2: Convert the overlapping physical span into cell index ranges on both grids.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Start[dim] = End[dim] = StartOther[dim] = 0;
@@ -369,9 +410,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   }
 #endif /* USE_MPI */
 
-  /* Copy data from other processor if needed (modify OtherDim and
-     StartOther to reflect the fact that we are only coping part of
-     the grid. */
+  // Step 3: Transfer POTENTIAL_FIELD from OtherGrid's rank when grids reside on different ranks.
 
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
     OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, POTENTIAL_FIELD, NEW_ONLY,
@@ -390,7 +429,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Copy zones */
+  // Step 4: Execute GPU batch recording or direct device copy, or fall back to CPU loops.
 
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
@@ -404,6 +443,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       if (bst.recording && OnlyBoundary == TRUE && GridRank == 3 &&
           GravitatingMassFieldDimension[0] >= 2 && GravitatingMassFieldDimension[1] >= 2 &&
           GravitatingMassFieldDimension[2] >= 2 && d_dst != nullptr && d_src != nullptr) {
+        // Enqueue local 3D outer-shell overlap for deferred batched kernel execution.
         auto it = bst.dest_index.find(this);
         std::size_t slot = 0;
         if (it == bst.dest_index.end()) {
@@ -437,6 +477,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
         return SUCCESS;
       }
     } else {
+      // Stage off-rank host PotentialField data to the device unless unified memory is active.
       const std::size_t tmp_bytes =
           static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
       if (enzo::target::unified_memory_compiled()) {
@@ -448,6 +489,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
         d_src = reinterpret_cast<Real *>(remote_stage->device());
       }
     }
+    // Flatten the 3D overlap box onto 1D device threads, skipping interior cells if OnlyBoundary.
     const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
     const int s0 = Start[0], s1 = Start[1], s2 = Start[2];
     const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
@@ -460,6 +502,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     const bool do_avg = (CopyPotentialFieldAverage == 2);
     const int plane = d0 * d1;
     const int total = plane * d2;
+    // Launch a uniform-stride 1D grid over (dest, shell_idx); excess threads exit early.
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
@@ -486,6 +529,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       d_dst[tidx] = do_avg ? (Real(0.5) * (d_dst[tidx] + d_src[oidx])) : d_src[oidx];
     });
   } else {
+    // Step 5: CPU path copies or averages either outer boundary endpoints or full scanlines.
     int i, j, k, thisindex, otherindex, OnBoundary;
     for (k = 0; k < Dim[2]; k++)
       for (j = 0; j < Dim[1]; j++) {

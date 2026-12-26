@@ -108,7 +108,63 @@ int MustCollectParticlesToLevelZero = FALSE;  // Set only in NestedCosmologySimu
 
 #define NO_RH_PERF
 
-/* RebuildHierarchy function */
+/*
+ * RebuildHierarchy
+ *
+ * Purpose & Pipeline Role:
+ *   Rebuilds the AMR grid hierarchy from `level` down through all finer levels
+ *   (or redistributes particles and refreshes fine-grid boundaries when
+ *   `MetaData->StaticHierarchy == TRUE`). Invoked from `EvolveLevel` and
+ *   initialization after flagging criteria evolve; honors cycle-skipping and
+ *   conduction-driven dynamic rebuild intervals.
+ *
+ * Governing AMR Mechanics & Load-Balancing Strategy:
+ *   - Photon packages on levels > `level` are collected upward to `level` so
+ *     radiative transfer rays survive grid reconstruction.
+ *   - Under dynamic hierarchies, particles and active particles are collapsed
+ *     onto `LevelArray[level]`, re-binned in a split-phase classify/commit
+ *     protocol across newly created subgrids to avoid double-hop MPI transfers,
+ *     and optionally held in transit (`use_lb5_transit_hold`) under
+ *     `LoadBalancing == 5` until reaching `MaximumStaticSubgridLevel` or leaf
+ *     levels.
+ *   - New subgrids inherit parent solutions via two-stage non-blocking
+ *     prolongation (with deferred MHD-CT Balsara fine-derivative exchange from
+ *     old fine grids) and copy overlapping old fine-grid zones using a single
+ *     shared `ChainingMesh`.
+ *
+ * Algorithm Steps (matching inline markers):
+ *   - Pre-rebuild: Check skip/conduction cadence, reset step counters, sync
+ *     standalone grids into `RankParticleStore`, start async `NumberOfCells`
+ *     allreduce, and move radiative-transfer photon packages up to `level`.
+ *   - Step 1 (dynamic): Snapshot LB=5 state, stash active particles/MC tracers,
+ *     and collapse particles onto `LevelArray[level]` via single-hop exchange.
+ *   - Step 2 (dynamic): Release old grid field payloads on levels >= `level`
+ *     in parallel and delete old `HierarchyEntry` nodes on levels > `level`.
+ *   - Step 3 (dynamic, per level `i`): `3a` gather parent pointers; `3b.1`
+ *     deposit particle/active-particle flagging fields; `3b.2` find subgrids
+ *     and share across ranks; `3c` link new subgrids into `LevelArray[i+1]`;
+ *     `3g` (Phase A) classify particles onto new subgrids and bisect oversized
+ *     LB=5 proxy subgrids; `3d` build shared `ChainingMesh` and solve LB=5
+ *     topology placement; `3e` run two-stage prolongation (`3e-A`) and MHD-CT
+ *     Balsara exchange (`3e-B`); `3f` inherit RT ray segments, copy overlapping
+ *     old zones, and apply `LoadBalancing` (1/4/5); commit classified particles
+ *     (Phase B); `3h` commit MC tracers and free old `LevelHierarchyEntry`
+ *     wrappers.
+ *   - Static branch: Single-pass particle/MC-tracer redistribution and
+ *     three-phase `InterpolateBoundaryFromParent` across existing levels.
+ *   - Post-rebuild: Assign grid IDs, refresh global particle IDs and remote
+ *     counts, mark `SubgridMarker` dirty, invalidate star/MPI caches, trim
+ *     glibc heap on coarse levels, and update HP order/impedance if enabled.
+ *
+ * MPI / OpenMP / GPU Residency & Conservation Invariants:
+ *   - Collectives (`MPI_Allreduce`, `CommunicationSumValues`) execute across
+ *     all ranks in lockstep. OpenMP regions guard C++ exceptions with
+ *     `ParallelExceptionGuard` and bound nesting via `ScopedNestedGuard`.
+ *   - Device offload (`FindSubgridsLevelDevice`, `InterpolateFieldValuesBatch`)
+ *     is selected when active; host fallbacks call `EnsureGridsOnHost` /
+ *     `RequireOnHost` before reading baryons. `CommunicationDirection` is
+ *     always restored to `COMMUNICATION_SEND_RECEIVE` after each async phase.
+ */
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level) {
   if (RebuildHierarchyCycleSkip[level] > 1 && StepsSinceRebuildHierarchy[level] > 0 &&
@@ -235,6 +291,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         continue;
       }
 
+      /* Use pooled per-level scratch to group child grids under their
+         ancestor on `level` without heap churn across rebuild cycles. */
       enzo::ScratchScope level_scratch;
       const std::size_t ngrids = static_cast<std::size_t>(grids);
       grid **GridPointer = level_scratch.alloc<grid *>(ngrids);
@@ -260,6 +318,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           child_phot_counts[g] = static_cast<int>(cg->ReturnPhotonPackages().size());
         }
         next_in_group[g] = -1;
+        /* Walk parent links up to `level` and append this child to its
+           ancestor's intrusive linked list (head/tail/next). */
         HierarchyEntry *parent = Temp->GridHierarchyEntry->ParentGrid;
         for (j = i - 1; j > level; j--) {
           parent = parent->ParentGrid;
@@ -278,6 +338,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         }
       }
 
+/* Globalize child photon counts so every rank agrees on expected receives. */
 #ifdef USE_MPI
       if (NumberOfProcessors > 1) {
         MPI_Allreduce(MPI_IN_PLACE, child_phot_counts, grids, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
@@ -309,6 +370,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         }
         mg_counts[grp] = cnt;
       }
+/* Globalize parent package counts (active + finished) alongside grouped child slices. */
 #ifdef USE_MPI
       if (NumberOfProcessors > 1 && ngroups > 0) {
         MPI_Allreduce(MPI_IN_PLACE, parent_phot_counts, ngroups, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
@@ -318,6 +380,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         mg_parents[grp]->SetNumberOfPhotonPackages(parent_phot_counts[grp]);
       }
 
+      /* Non-blocking post-receive, send, and completion sweep for photon transfers. */
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (int gi = 0; gi < ngroups; gi++) {
         if (mg_parents[gi]->MoveAllPhotonPackages(mg_counts[gi], mg_children + mg_offsets[gi]) ==
@@ -337,6 +400,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           ENZO_FAIL("CommunicationReceiveHandler() error in MoveAllPhotonPackages.\n");
         }
       }
+      /* Reconcile parent package totals (owner uses exact local vector sizes)
+         and clear moved counts on every child grid. */
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
       for (int gi = 0; gi < ngroups; gi++) {
         int tot_phot = mg_parents[gi]->ReturnNumberOfPhotonPackages();
@@ -393,6 +458,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     if (MCTracerParams.Enabled) {
       enzo::mctp::RankMCTracerStore::instance().stash_levels_for_rebuild(LevelArray, level + 1);
     }
+    /* Hold deep LB=5 transit particles locally across intermediate levels when
+       no active particles or smooth-radius deposition require full visibility. */
     const bool use_lb5_transit_hold =
         (LoadBalancing == 5 && NumberOfProcessors > 1 && EnabledActiveParticlesCount <= 0 &&
          DepositPositionsParticleSmoothRadius <= 0);
@@ -411,6 +478,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     }
     TempLevelArray[level] = LevelArray[level];
 
+    /* Collapse particles from levels >= `level` onto `LevelArray[level]` before
+       deleting finer hierarchy entries; keep static-level particles local. */
     tt0 = ReturnWallTime();
     {
       enzo_omp::ScopedProfile prof_rh_rebin(enzo_omp::PROF_RH_COLLECT, level);
@@ -577,6 +646,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                                           enzo::target::kBaryons,
                                                           enzo::target::AccessMode::kReadOnly);
           }
+          /* Host fallback: run LPT-sorted grids concurrently via OpenMP after
+             syncing baryon fields to host memory; trap exceptions safely. */
           enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
@@ -596,6 +667,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           }
         }
       }
+      /* Sum flagged counts globally across ranks for diagnostic reporting. */
       std::int64_t FlaggedCounts[2] = {TotalFlaggedCells, static_cast<std::int64_t>(FlaggedGrids)};
       CommunicationSumValues(FlaggedCounts, 2);
       TotalFlaggedCells = FlaggedCounts[0];
@@ -672,6 +744,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         Temp = Temp->NextGridThisLevel;
       }
 
+      /* Build one ChainingMesh shared by LB=5 placement, RT ray inheritance,
+         and old-zone copying across this level. */
       tt0 = ReturnWallTime();
       if (dbx)
         enzo::print(stderr, "RH: Initialize FSL \n");
@@ -695,6 +769,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       if (dbx)
         enzo::print(stderr, "RH: FSL AddGrid exit \n");
 
+      /* Pre-place LB=5 subgrids before prolongation only when MHD-CT and
+         RandomForcing are inactive; otherwise migrate after old-zone copies. */
       const bool lb5_pre_place =
           (lb5_active && enzo::lb::GlobalLoadBalanceConfig().pre_place_rebuild != 0 &&
            !enzo::hydro::is_mhd_ct(HydroMethod) && !RandomForcing);
@@ -824,6 +900,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
             ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
           }
         } else if (is_mhdct) {
+          /* MHD-CT keeps grids sequential with inner threading to preserve
+             Balsara edge-derivative state ordering. */
           enzo_omp::ScopedNestedGuard mhdct_guard(
               1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
           for (int sg : local_interp) {
@@ -839,6 +917,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
             });
           }
 
+          /* Partition grids by active size: heavy grids (>= 32768 cells and
+             above half the fair-share load) use inner threads, light grids
+             share an outer dynamic pool. */
           std::vector<int> heavy_interp;
           std::vector<int> light_interp;
           heavy_interp.reserve(nloc_interp);
@@ -858,6 +939,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
             }
           }
 
+          /* Execute heavy grids sequentially with the full inner thread team,
+             then run light grids using outer-only nesting to avoid oversubscription. */
           if (!heavy_interp.empty()) {
             enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
             for (int sg : heavy_interp) {
@@ -920,6 +1003,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
               return FAIL;
             }
           }
+          /* Drain posted receives in deterministic post order before sending
+             so matched Balsara fine-derivative buffers complete cleanly. */
           if (NumberOfProcessors > 1) {
             enzo::mpi::ExchangeContext::global().chain_receives_in_post_order(0, true);
           }
@@ -936,6 +1021,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
               ENZO_FAIL("CommunicationReceiveHandler() error in RebuildHierarchy Step 3e-B.\n");
             }
           }
+          /* Finalize prolonged magnetic face fields on owned children after
+             remote Balsara derivatives arrive; then propagate parent cost. */
           CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
           for (j = 0; j < subgrids; j++) {
             grid *child_g = SubgridHierarchyPointer[j]->GridData;
@@ -1077,6 +1164,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       need_final_proxy_flush = (glob_has_proxy != 0);
     }
 
+    /* Flush remaining static-level or LB=5 transit-hold proxy slices with
+       `hold_deep_transit = false` so every particle lands on its owner before
+       pre-rebuild snapshots are released. */
     if (need_final_proxy_flush) {
       tt0 = ReturnWallTime();
       {

@@ -1,5 +1,9 @@
 #include "error.def"
 
+! Compute an in-place 2D complex FFT of x(n1,n2) via Numerical Recipes
+! fourn, aliasing x as interleaved R_PREC array xreal(2*n1*n2). Validates
+! rank == 2 and n3 == 1; dir == -1 is unnormalized forward, while inverse
+! transforms (dir /= -1) are normalized by 1/(n1*n2). Serial.
       subroutine nr_2d(x, rank, n1, n2, n3, dir)
 
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer

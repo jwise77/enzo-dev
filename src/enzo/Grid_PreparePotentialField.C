@@ -62,37 +62,53 @@ void stage_prepare_potential_receive(grid *self, grid *parent_grid) {
 }  // namespace
 #endif /* USE_MPI */
 
+// Purpose:
+//   Prepares the initial guess for this grid's PotentialField on the GravitatingMassField mesh
+//   by prolongating the coarser ParentGrid->PotentialField prior to the gravity solve.
+//
+// Discretization & Interpolation:
+//   Maps this grid's GravitatingMassField bounding box into ParentGrid's index space
+//   (ParentOffset, ParentStartIndex, ParentTempDim) with a 1-cell parent halo. By default
+//   (#ifndef SPLINE), performs 3D cell-centered trilinear prolongation with parent coordinates
+//   clamped to [0.5001, sdim - 0.5001]; falls back to Fortran prolong for GridRank < 3 or
+//   int_spline when #ifdef SPLINE is enabled.
+//
+// Algorithm Steps:
+//   Step 1: Validate ParentGrid, check communication-phase early exit, and allocate the local
+//           PotentialField slab when owned on this rank.
+//   Step 2: Compute parent-grid overlap indices and exchange off-processor parent potential
+//           data via MPI (stage_prepare_potential_receive / CommunicationSendRegion).
+//   Step 3: Prolongate ParentPot onto PotentialField via int_spline, the 3D GPU kernel, the 3D
+//           OpenMP CPU loop, or Fortran prolong.
+//   Step 4: Emit optional debug diagnostics and free temporary off-processor parent potential
+//           storage not owned by ExchangeContext.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Participates in Enzo's multi-phase receive-post/send/receive MPI protocol via
+//   CommunicationDirection. In 3D GPU mode, stages off-processor host buffers via unified
+//   memory or enzo::device_pool::alloc_device_slab + memcpy_h2d, reads ParentGrid device
+//   potential directly when co-resident, and writes PotentialField on device (kWriteOverwrite).
 int grid::PreparePotentialField(grid *ParentGrid) {
+  // Step 1: Validate ParentGrid, honor MPI phase early-exit, and allocate PotentialField slab.
   if (ParentGrid == NULL)
     ENZO_FAIL("Undefined ParentGrid!\n");
 
-  /* Return if this doesn't involve us. */
-
   if (this->CommunicationMethodShouldExit(ParentGrid))
     return SUCCESS;
-
-  /* Return if potential field already exists. */
-
-  //  if (PotentialField != NULL && NumberOfProcessors == 1)
-  //    return SUCCESS;
-
-  /* Allocate space for potential field. */
 
   int dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
 
-  // Only done in COMMUNICATION_SEND because
-  // CommunicationMethodShouldExit() will exit in other modes when the
-  // grids are on the same processor.
+  // Only allocated outside COMMUNICATION_POST_RECEIVE; CommunicationMethodShouldExit() handles
+  // non-send modes when both grids reside on the same rank.
   if (MyProcessorNumber == ProcessorNumber &&
       CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     if (PotentialField == NULL)
       this->AllocatePotentialSlab(size, false);
   }
 
-  /* Declarations. */
-
+  // Step 2: Compute parent-grid overlap bounds and exchange off-rank parent potential data.
   int ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
       Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION];
 
@@ -165,8 +181,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
 
   Real *ParentPot = (direct_parent_pot != NULL) ? direct_parent_pot : ParentGrid->PotentialField;
 
-  /* Interpolate */
-
+  // Step 3: Prolongate ParentPot onto PotentialField on GPU, OpenMP CPU, or Fortran.
 #ifdef SPLINE
 
   int size1 =
@@ -195,6 +210,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
     const Real *d_src = nullptr;
     Real *d_tmp_parent = nullptr;
     std::size_t tmp_bytes = 0;
+    // Stage received MPI parent buffer onto device (or reuse unified memory / co-resident slab).
     if (direct_parent_pot != NULL) {
       tmp_bytes =
           static_cast<std::size_t>(ParentDim[0]) * ParentDim[1] * ParentDim[2] * sizeof(Real);
@@ -211,6 +227,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
       d_src = ParentGrid->GetDevicePotentialField();
     }
 
+    // Precompute reciprocal refinement factors and clamp bounds [0.5001, sdim - 0.5001].
     const int ddim1 = GravitatingMassFieldDimension[0];
     const int ddim2 = GravitatingMassFieldDimension[1];
     const int sdim1 = ParentDim[0];
@@ -230,6 +247,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
     const int dplane = ddim1 * ddim2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
+    // Map flat child index idx -> clamped parent cell-center coords and trilinearly interpolate.
     enzo::exec::parallel_for_1d(size, pol, [=](int idx) {
       const int k0 = idx / dplane;
       const int rem = idx - k0 * dplane;
@@ -252,6 +270,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
       const Real dx = Real(i1 + 1) + Real(0.5) - x;
       const Real om_dx = Real(1.0) - dx;
 
+      // Blend the 8 surrounding parent potential values with y-z face weights w00..w11.
       const Real w00 = dy * dz;
       const Real w01 = om_dy * dz;
       const Real w10 = dy * om_dz;
@@ -270,6 +289,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
       enzo::device_pool::free_device_slab(d_tmp_parent, tmp_bytes);
     }
   } else if (GridRank == 3) {
+    // Host OpenMP path for 3D trilinear prolongation matching the GPU kernel above.
     const int ddim1 = GravitatingMassFieldDimension[0];
     const int ddim2 = GravitatingMassFieldDimension[1];
     const int ddim3 = GravitatingMassFieldDimension[2];
@@ -293,6 +313,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
 #endif
     for (int k = 1; k <= ddim3; k++) {
       for (int j = 1; j <= ddim2; j++) {
+        // Precompute parent k1/j1 indices and y-z weights once per (j, k) pencil.
         Real z = (Real(k + start3) - Real(0.5)) * fact3;
         if (z < half)
           z = half;
@@ -316,6 +337,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
         const Real w10 = dy * om_dz;
         const Real w11 = om_dy * om_dz;
 
+        // Hoist the 4 parent pencil pointers and stream along contiguous x cells.
         const Real *s00 = ParentPot + k1 * sstride + j1 * sdim1;
         const Real *s01 = s00 + sdim1;
         const Real *s10 = s00 + sstride;
@@ -339,6 +361,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
       }
     }
   } else {
+    // 1D/2D fallback uses the Fortran prolong kernel.
     FORTRAN_NAME(prolong)(ParentPot, PotentialField, &GridRank, ParentDim, ParentDim + 1,
                           ParentDim + 2, GravitatingMassFieldDimension,
                           GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
@@ -348,6 +371,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
 
 #endif /* SPLINE */
 
+  // Step 4: Emit optional debug diagnostics and free non-ExchangeContext off-rank parent data.
 #ifdef POTENTIALDEBUGOUTPUT
   for (int i = 0; i < GridDimension[0] + 6; i++) {
     int igrid = GRIDINDEX_NOGHOST(i, (6 + GridDimension[0]) / 2, (6 + GridDimension[0]) / 2);
@@ -363,8 +387,6 @@ int grid::PreparePotentialField(grid *ParentGrid) {
   if (debug1)
     enzo::print("PreparePotential: Potential minimum: {:g} \t maximum: {:g}\n", minPot, maxPot);
 #endif
-
-  /* Clean up parent. */
 
   // direct_parent_pot is owned and freed by ExchangeContext after callback completes.
   if (direct_parent_pot == NULL && MyProcessorNumber != ParentGrid->ProcessorNumber) {

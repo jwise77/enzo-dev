@@ -48,6 +48,10 @@ inline constexpr int kGpuMinSubgridEdge = 6;
 inline constexpr int kGpuMaxSubgridEdge = 8;  // guard against over-refining empty volume
 }  // namespace
 
+/* Adaptively compute MaximumSubgridSize and even MinimumSubgridEdge for
+   level > 0 when SubgridSizeAutoAdjust is enabled. Balances per-rank/core
+   target grid counts separately for GPU offload vs CPU OpenMP+MPI using
+   NumberOfCells, level, and MaximumStaticSubgridLevel. */
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
                                 int MaximumStaticSubgridLevel) {
   if (SubgridSizeAutoAdjust == FALSE)
@@ -69,6 +73,7 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
   const std::int64_t target_grids =
       enzo::max<std::int64_t>(1, target_units * static_cast<std::int64_t>(grids_per_rank));
 
+  /* Clamp MaximumSubgridSize within GPU or CPU min/max active-cell bounds. */
   const std::int64_t cpu_min_size =
       static_cast<std::int64_t>(enzo::max(1, SubgridSizeAutoAdjustMinCells));
   const std::int64_t min_size = gpu_mode ? kGpuMinSubgridSize : cpu_min_size;
@@ -86,6 +91,7 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
   const int min_edge = gpu_mode ? kGpuMinSubgridEdge : kCpuMinSubgridEdge;
   MaximumSubgridSize = static_cast<int>(max_sg);
 
+  /* Derive even MinimumSubgridEdge from cube root of MaximumSubgridSize. */
   const double edge_scale = is_dynamic ? 0.25 : 0.1;
   MinimumSubgridEdge =
       enzo::nint<int>(std::cbrt(static_cast<double>(MaximumSubgridSize)) * edge_scale);

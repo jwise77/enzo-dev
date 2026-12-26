@@ -108,6 +108,28 @@ struct ProjPairDesc {
 
 }  // namespace
 
+// Batch-project (restrict) active regions of local subgrids onto their parent grids
+// on the GPU in two fused tile-offset launches.
+//
+// Implements mass-weighted restriction for conservative fields (multiplying fine
+// values by fine density during accumulation and dividing by restricted coarse
+// density afterward), volume-weighted restriction otherwise, Zeus face-staggered
+// velocity subsampling via skip_{x,y,z} = Refinement[axis], RaySegments zeroing,
+// and FieldTypeNoInterpolate skipping. Under DualEnergyFormalism, restores parent
+// TotalEnergy from restricted internal, kinetic, and MHD magnetic energy via
+// enzo::eos::restore_total_energy.
+//
+// Algorithm steps:
+//   Step 1: Validate pairs, compute parent overlap bounds, cache ProjFieldMeta across
+//           matching pairs, acquire device kBaryons slabs, and build tile offsets.
+//   Step 2: Upload descriptors, field metadata, and tile offsets via StagingPack.
+//   Step 3: Launch 1 restricts all fields across all pairs in one tile-offset pass.
+//   Step 4: Launch 2 divides conservative fields by coarse density, restores DEF
+//           TotalEnergy, and runs parent DebugCheck on owned pairs.
+//
+// Residency & invariants: Requires active GPU and non-MHDCT HydroMethod; otherwise
+// delegates to scalar ProjectSolutionToParentGrid (also used for cross-rank pairs).
+// Propagates RT/H2I dirty flags onto parents under TRANSFER.
 int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
                                            int npairs) {
   if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
@@ -136,7 +158,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   h_nbf_toffs.push_back(0);
   h_cell_toffs.push_back(0);
 
-  // Cache IdentifyPhysicalQuantities + ProjFieldMeta across uniform pairs in the level batch.
+  // Step 1: Cache IdentifyPhysicalQuantities and ProjFieldMeta across uniform pairs.
   bool have_cached_meta = false;
   int cached_nbf = -1;
   int cached_ref[3] = {1, 1, 1};
@@ -145,6 +167,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   int c_DensNum = 0, c_GENum = 0, c_Vel1Num = 0, c_Vel2Num = 0, c_Vel3Num = 0, c_TENum = 0;
   int c_B1Num = 0, c_B2Num = 0, c_B3Num = 0;
 
+  // Verify post-projection invariants on all owned parent grids.
   for (int idx = 0; idx < npairs; ++idx) {
     grid *sub = Subgrids[idx];
     grid *par = Parents[idx];
@@ -163,6 +186,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
 
     sub->DebugCheck("ProjectSolutionToParentGrid (before)");
 
+    // Compute refinement factors and parent-grid index overlap; skip non-overlapping pairs.
     int ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
     int ParentEndIndex[MAX_DIMENSION] = {0, 0, 0};
     int ParentDim[MAX_DIMENSION] = {1, 1, 1};
@@ -191,6 +215,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       continue;
     }
 
+    // Refresh cached field metadata only when field count, types, or refinement change.
     const bool meta_match = have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
                             Refinement[0] == cached_ref[0] && Refinement[1] == cached_ref[1] &&
                             Refinement[2] == cached_ref[2] &&
@@ -228,6 +253,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
               Vel3Num = c_Vel3Num, TENum = c_TENum, B1Num = c_B1Num, B2Num = c_B2Num,
               B3Num = c_B3Num;
 
+    // Compute cell volume ratio and acquire device-resident baryon slabs.
     Real RelativeVolume = Real(1.0);
     for (int dim = 0; dim < sub->GridRank; ++dim) {
       RelativeVolume /= Real(Refinement[dim]);
@@ -259,6 +285,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
     pd.r0 = (sub->GridRank > 0) ? Refinement[0] : 1;
     pd.r1 = (sub->GridRank > 1) ? Refinement[1] : 1;
     pd.r2 = (sub->GridRank > 2) ? Refinement[2] : 1;
+    // Pack field indices, strides, and tile offsets; propagate RT/H2I dirty flags.
     pd.nbf = sub->NumberOfBaryonFields;
     pd.dens_f = DensNum;
     pd.ge_f = GENum;
@@ -295,6 +322,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
     return SUCCESS;
   }
 
+  // Step 2: Upload descriptors, metadata, and tile offsets in one StagingPack transfer.
   enzo::staging::StagingPack pack;
   const auto s_pairs = pack.reserve<ProjPairDesc>(h_pairs);
   const auto s_metas = pack.reserve<ProjFieldMeta>(h_metas);
@@ -312,7 +340,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   const std::int32_t *d_nbf_offs = pack.device_ptr(s_nbf_offs);
   const std::int32_t *d_cell_offs = pack.device_ptr(s_cell_offs);
 
-  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 tile-offset pass. */
+  // Step 3 (Launch 1): Restrict all fields across all pairs in one tile-offset pass.
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_nbf_offs, nb, total_nbf_tiles, [=](std::int32_t p, std::int32_t idx) {
         const ProjPairDesc &pd = d_pairs[p];
@@ -339,6 +367,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
           pd.d_parent[pidx] = Real(0.0);
           return;
         }
+        // Accumulate fine cells using Zeus staggered-face strides and mass weighting.
         const int sx = static_cast<int>(fm.skip_x);
         const int sy = static_cast<int>(fm.skip_y);
         const int sz = static_cast<int>(fm.skip_z);
@@ -367,7 +396,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
         pd.d_parent[pidx] = acc;
       });
 
-  /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
+  // Step 4 (Launch 2): Divide conserved fields by coarse density and restore DEF energy.
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_cell_offs, nb, total_cell_tiles, [=](std::int32_t p, std::int32_t rem) {
         const ProjPairDesc &pd = d_pairs[p];
@@ -390,6 +419,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
             pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
           }
         }
+        // Restore TotalEnergy from internal, kinetic, and optional MHD magnetic energy.
         if (pd.dual_energy) {
           const bool use_mhd = (pd.use_mhd != 0);
           const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
@@ -411,6 +441,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
         }
       });
 
+  // Verify post-projection invariants on all owned parent grids.
   for (int idx = 0; idx < npairs; ++idx) {
     if (Parents[idx] != NULL && Subgrids[idx] != NULL &&
         Subgrids[idx]->ProcessorNumber == MyProcessorNumber &&
@@ -421,6 +452,28 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   return SUCCESS;
 }
 
+// Project (restrict) this subgrid's active solution onto ParentGrid, covering
+// baryons and optional MHDCT face-centered magnetic/edge-centered electric fields.
+//
+// Multiplies conservative baryon fields by density before volume-weighted accumulation
+// (subsampling Zeus staggered velocities with compensating weights), zeros RaySegments
+// without projecting FieldTypeNoInterpolate fields, then divides both child and parent
+// conserved quantities back by density and restores DEF TotalEnergy. For MHDCT,
+// optionally projects AvgElectricField onto ParentGrid.ElectricField (MHD_ProjectE)
+// and MagneticField fluxes onto ParentGrid.MagneticField (MHD_ProjectB).
+//
+// Algorithm steps:
+//   1. Compute active-region overlap, refinement factors, and RelativeVolume.
+//   2. Fast-path local non-MHDCT GPU pairs to ProjectSolutionToParentGridBatch;
+//      otherwise ensure host coherency on owned sides.
+//   3. Multiply child conservative fields by density, allocate temporary parent buffers
+//      when cross-rank, zero parent target zones, and accumulate baryon/MHDCT fields.
+//   4. For cross-rank pairs, stage/receive data via CommunicationReceiveRegion into
+//      the owning parent; divide conserved fields by density and restore DEF energy.
+//   5. Free temporary remote buffers, propagate RT/H2I dirty flags, and DebugCheck.
+//
+// Residency & invariants: Parent and subgrid must share identical baryon field lists.
+// Cross-rank calls participate in the 3-phase ExchangeContext protocol.
 int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   /* Return if this doesn't involve us. */
 
@@ -560,6 +613,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
         continue;
       skipi = skipj = skipk = 1;
       Real weight = RelativeVolume;
+      // Subsample Zeus staggered velocities along their face axis to keep flux weight.
       if (HydroMethod == Zeus_Hydro) {
         if (FieldType[field] == Velocity1)
           skipi = Refinement[0];
@@ -593,6 +647,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       if (MHD_ProjectE == TRUE) {
         int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
         Real RefineInv;
+        // Allocate temporary parent edge buffers if cross-rank and zero target E-fields.
         for (field = 0; field < 3; field++) {
           for (dim = 0; dim < 3; dim++) {
             MHDeDim[field][dim] = Dim[dim] + ((field == dim) ? 0 : 1);
@@ -661,6 +716,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
                     ParentGrid.ReturnProcessorNumber());
         int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1};
 
+        // Compute staggered face dimensions and allocate cross-rank parent B buffers.
         for (field = 0; field < 3; field++) {
           for (dim = 0; dim < 3; dim++) {
             MHDDim[field][dim] = Dim[dim] + MHDAdd[field][dim];
@@ -675,6 +731,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
         }  //field
 
+        // Zero the target parent face-centered magnetic-field region before summing.
         for (field = 0; field < 3; field++)
           for (k = ParentStartIndex[2]; k <= ParentEndIndex[2] + MHDAdd[field][2]; k++)
             for (j = ParentStartIndex[1]; j <= ParentEndIndex[1] + MHDAdd[field][1]; j++)
@@ -687,6 +744,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
           skipi = skipj = skipk = 1;
           Real weight = RelativeVolume;
 
+          // Subsample along the normal face axis to average co-located magnetic fluxes.
           if (field == 0)
             skipi = Refinement[0];
           if (field == 1)

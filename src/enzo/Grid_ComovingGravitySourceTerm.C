@@ -26,6 +26,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Subtract the comoving background mean density from `GravitatingMassField` so the
+ * periodic Poisson solver operates on overdensity perturbations (`delta_rho / rho_bar`).
+ * Requires `GravitationalConstant == 1` (`CosmologyUnits`, mean density `1.0`, or `0.0`
+ * for `ProblemType` 50/60/61). Runs on owning MPI rank via GPU `parallel_for_1d` (`kGravMass`
+ * `kReadWrite`) or host OpenMP (`gsize >= 32768`).
+ */
 int grid::ComovingGravitySourceTerm() {
   /* Return is this is not the right processor. */
 

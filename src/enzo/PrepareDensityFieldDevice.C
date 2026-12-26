@@ -170,7 +170,10 @@ const std::vector<SubCoverBox> &non_empty_cover_boxes(const std::vector<SubCover
   return h_boxes.empty() ? kDummyBoxes : h_boxes;
 }
 
+// Device-callable sub-box masking helper used by baryon deposition kernels.
 ENZO_BEGIN_DECLARE_TARGET
+// Returns true if cell (ci, cj, ck) lies inside any child sub-box in d_bx[box_start..box_end),
+// preventing double-deposition of parent cells already covered by finer grids.
 inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int box_end,
                                       const SubCoverBox *d_bx) noexcept {
   for (int b = box_start; b < box_end; ++b) {
@@ -182,9 +185,13 @@ inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int
   }
   return false;
 }
+// End device-callable sub-box masking helper region.
 ENZO_END_DECLARE_TARGET
 
-// Populates the shared active-region and target-GMF geometry fields for baryon deposit descriptors.
+// Populates the shared active-region and target-GMF geometry fields for baryon deposit
+// descriptors. Host-only helper reading src/target grid metadata and pre-resolved device
+// pointers (d_rho, d_gmf); sets cell-volume weight 1/(r0*r1*r2) and shifts source indices by
+// start_shift (-0.5 for CIC drift deposits, 0.0 for NGP direct/descendant deposits).
 inline BaryDepBaseGeom make_bary_dep_base_geom(grid *src, grid *target, const Real *d_rho,
                                                Real *d_gmf, const int GridOffset[3],
                                                const Real GridStart[3], const int RegionDim[3],
@@ -203,6 +210,7 @@ inline BaryDepBaseGeom make_bary_dep_base_geom(grid *src, grid *target, const Re
   const Real fact2 = Real(1.0) / static_cast<Real>(Refinement[1]);
   const Real fact3 = Real(1.0) / static_cast<Real>(Refinement[2]);
 
+  // Pack active-zone counts, target GMF dimensions/offsets, and inverse refinement factors.
   BaryDepBaseGeom bg{};
   bg.d_rho = d_rho;
   bg.d_gmf = d_gmf;
@@ -230,6 +238,7 @@ inline BaryDepBaseGeom make_bary_dep_base_geom(grid *src, grid *target, const Re
   bg.fact2 = fact2;
   bg.fact3 = fact3;
   bg.weight = fact1 * fact2 * fact3;
+  // Map source active-index origin into target region coordinates with start_shift applied.
   bg.start1 =
       -static_cast<Real>(ss0) + start_shift + GridStart[0] * static_cast<Real>(Refinement[0]);
   bg.start2 =
@@ -241,6 +250,9 @@ inline BaryDepBaseGeom make_bary_dep_base_geom(grid *src, grid *target, const Re
   return bg;
 }
 
+// Builds a POD descriptor copying or accumulating a 3D overlap box of extent Dim[3] from
+// source offset StartOther[3] (strides od0, od1) to destination offset Start[3] (td0, td1)
+// using pre-resolved device pointers d_src and d_dst.
 inline GravOverlapBoxDesc make_grav_overlap_box_desc(Real *d_dst, const Real *d_src, int td0,
                                                      int td1, int od0, int od1, const int Start[3],
                                                      const int StartOther[3],
@@ -294,6 +306,8 @@ void compute_parent_gmf_box_geom(grid *child, grid *parent, int Refinement[MAX_D
 }
 
 #ifdef USE_MPI
+// Builds a POD descriptor gathering a 3D sub-box at source offset (so0, so1, so2) into a
+// contiguous device MPI send buffer slice starting at element offset buf_off.
 inline enzo::grav_xrank::SubBoxPackDesc make_subbox_pack_desc(const Real *d_src, int odim0,
                                                               int odim1, int so0, int so1, int so2,
                                                               int d0, int d1, int d2,
@@ -314,6 +328,8 @@ inline enzo::grav_xrank::SubBoxPackDesc make_subbox_pack_desc(const Real *d_src,
   return pd;
 }
 
+// Builds a POD descriptor unpacking a contiguous device MPI receive buffer slice at buf_off
+// into destination sub-box origin (s0, s1, s2) with row/plane strides (td0, td1).
 inline enzo::grav_xrank::SubBoxAddDesc make_subbox_add_desc(Real *d_dst, int td0, int td1, int s0,
                                                             int s1, int s2, int d0, int d1, int d2,
                                                             std::size_t buf_off) noexcept {
@@ -333,6 +349,9 @@ inline enzo::grav_xrank::SubBoxAddDesc make_subbox_add_desc(Real *d_dst, int td0
   return ad;
 }
 
+// Stages sub-box pack descriptors and tiles to device, then gathers 3D source sub-boxes into
+// contiguous slices inside d_out. Caller must ensure all d_src fields and d_out are resident
+// on device before launching.
 void launch_pack_subboxes(const std::vector<enzo::grav_xrank::SubBoxPackDesc> &h_packs,
                           const std::vector<enzo::batch::BatchTile> &h_tiles, Real *d_out) {
   if (h_tiles.empty() || d_out == nullptr) {
@@ -357,6 +376,9 @@ void launch_pack_subboxes(const std::vector<enzo::grav_xrank::SubBoxPackDesc> &h
       });
 }
 
+// Stages sub-box unpack descriptors and tiles to device, then copies (overwrite == true) or
+// atomically accumulates (overwrite == false) contiguous slices from d_in into destination 3D
+// sub-boxes. Caller must ensure d_dst targets and d_in are device-resident.
 void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_adds,
                          const std::vector<enzo::batch::BatchTile> &h_tiles, const Real *d_in,
                          bool overwrite) {
@@ -368,6 +390,7 @@ void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_a
       rpack.upload_all(0, enzo::target::FieldGroupIndex::kCount, h_adds, h_tiles);
   const auto *d_a = rpack.device_ptr(s_a);
   const auto *d_t = rpack.device_ptr(s_t);
+  // Direct copy path for disjoint destination sub-boxes (no atomic overhead needed).
   if (overwrite) {
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
@@ -382,6 +405,7 @@ void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_a
           ad.d_dst[tidx] = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
         });
   } else {
+    // Accumulate path: skip zero entries to reduce atomic contention on shared GMF edges.
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
           const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
@@ -446,6 +470,8 @@ struct CrossRankSubBoxExchange {
     recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true);
   }
 
+  // Initiates async MPI peer-span exchange on tag using persistent neighborhood collectives
+  // when collective_key is non-null, or point-to-point send/recv requests otherwise.
   void post_mpi_async(int tag, std::vector<MPI_Request> &requests,
                       const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr) {
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
@@ -459,6 +485,8 @@ struct CrossRankSubBoxExchange {
     }
   }
 
+  // Allocates device/host slab pairs, packs source sub-boxes on device, syncs D2H for MPI
+  // visibility under send_group, and posts asynchronous peer-span exchanges.
   void pack_and_post_async(enzo::target::FieldGroupIndex send_group, int tag,
                            std::vector<MPI_Request> &requests,
                            const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr) {
@@ -556,6 +584,7 @@ void launch_local_overlap_boxes_device(const GravOverlapBoxDesc *d_ov, const std
   if (n_descs <= 0 || total_tiles <= 0 || d_ov == nullptr || d_ot == nullptr) {
     return;
   }
+  // Direct overwrite path for non-overlapping sibling ghost-zone copies.
   if (overwrite) {
     for_each_tile_offsets_batch<256>(
         d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
@@ -572,6 +601,7 @@ void launch_local_overlap_boxes_device(const GravOverlapBoxDesc *d_ov, const std
           bd.d_dst[tidx] = bd.d_src[oidx];
         });
   } else {
+    // Additive path: skip zero values before atomic update into shared GMF boundary cells.
     for_each_tile_offsets_batch<256>(
         d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
           const GravOverlapBoxDesc od = d_ov[desc_idx];
@@ -595,6 +625,11 @@ void launch_local_overlap_boxes_device(const GravOverlapBoxDesc *d_ov, const std
   }
 }
 
+// Executes pre-staged baryon deposition descriptors on device via for_each_tiled_batch<256>.
+// Skips active source cells masked by child sub-boxes in d_bx, optionally averages d_rho with
+// d_rho_old for the RK2 second step, and atomically deposits either 1:1 self density or
+// NGP-coarsened mass weighted by 1/(r0*r1*r2) into d_gmf. All input pointers must be
+// device-resident.
 void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d_toffs,
                                   std::int32_t n_descs, std::int32_t total_tiles,
                                   const SubCoverBox *d_bx) {
@@ -620,6 +655,7 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
         const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, bg.sdim0, bg.sdim1);
         const Real rho_v =
             bd.use_old ? (Real(0.5) * (bg.d_rho[sidx] + bd.d_rho_old[sidx])) : bg.d_rho[sidx];
+        // Fast 1:1 self-deposition path for zero drift, unit refinement, and aligned edges.
         if (bd.is_self_simple) {
           const std::size_t gidx =
               enzo::geo::grid_offset_3d(bg.go0 + ii, bg.go1 + jj, bg.go2 + kk, bg.gdim0, bg.gdim1);
@@ -628,6 +664,7 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
 #endif
           bg.d_gmf[gidx] += rho_v;
         } else {
+          // Coarsened NGP target index clamped to [0, rdim-1] and scaled by volume weight.
           const int i1 = enzo::min(
               enzo::max(
                   static_cast<int>((bg.start1 + static_cast<Real>(ci + 1) - Real(0.5)) * bg.fact1),
@@ -655,6 +692,8 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
 }
 
 #ifdef USE_MPI
+// MPI helper wrapper that stages descriptor, tile-offset, and sub-box mask vectors (using a
+// 1-element sentinel when h_boxes is empty) before calling run_baryon_dep_kernel_device.
 void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                            const std::vector<std::int32_t> &h_btoffs,
                            const std::vector<SubCoverBox> &h_boxes) {
@@ -670,6 +709,23 @@ void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
 }
 #endif  // USE_MPI
 
+// Performs two-pass CIC velocity-drifted baryon self-deposition on device for grids with
+// active advection (HydroMethod >= 3, non-RK2 second step) or non-aligned sub-cell geometry.
+//
+// Pass 1 deposits weighted mass and momentum (m, m*vx, m*vy, m*vz) via trilinear CIC into a
+// zeroed 4*rsize per-grid slice of sd.d_temp, averaging face-centered velocities for Zeus_Hydro
+// and masking active cells covered by child sub-boxes in d_bx. Pass 2 computes the cell-based
+// mass-weighted shift sh = (sum(m*v) / max(m, tiny_number)) * coef, where coef = (dt/dx)*fact,
+// and re-deposits drifted mass via CIC into bg.d_gmf, clamping coordinates to [0.5001, edge].
+//
+// Algorithm steps:
+//   Step 1: Stage drift descriptors, active/region tile lists, and sub-box masks to device.
+//   Step 2: Pass 1 scatters mass and momentum onto per-grid temporary region buffers.
+//   Step 3: Pass 2 drifts region mass by dt*v and accumulates CIC weights into bg.d_gmf.
+//
+// Residency & invariants: Caller provides zero-filled aligned sd.d_temp slices and ensures
+// baryon, velocity, and d_gmf slabs are device-resident. OpenMP atomics serialize overlapping
+// 8-corner CIC writes while conserving total mass within the clamped deposit region.
 void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
                            const std::vector<enzo::batch::BatchTile> &h_dtiles_act,
                            const std::vector<enzo::batch::BatchTile> &h_dtiles_reg,
@@ -677,6 +733,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
   if (h_drifts.empty()) {
     return;
   }
+  // Step 1: Upload drift descriptors, active/region tile lists, and cover-box masks.
   enzo::staging::StagingPack pack;
   const auto [s_dd, s_ta, s_tr, s_bx] =
       pack.upload_all(0, enzo::target::FieldGroupIndex::kCount, h_drifts, h_dtiles_act,
@@ -689,7 +746,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
   const Real half = Real(0.5001);
   const Real tiny_v = static_cast<Real>(tiny_number);
 
-  // Pass 1: scatter mass and mass*v into each grid's 4*rsize temp slice.
+  // Step 2: Pass 1 -- scatter mass and mass*v into each grid's 4*rsize temp slice.
   enzo::batch::for_each_tiled_batch<256>(
       d_ta, h_dtiles_act.size(),
       [d_dd, d_bx, half](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
@@ -722,6 +779,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
         const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
         const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
         const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+        // Zeus stores staggered face velocities; average adjacent faces to cell centers.
         const Real vx =
             sd.is_zeus ? Real(0.5) * (sd.d_vx[sidx] + sd.d_vx[sidx + 1]) : sd.d_vx[sidx];
         const Real vy =
@@ -734,6 +792,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
         const Real wy[2] = {dy, Real(1.0) - dy};
         const Real wz[2] = {dz, Real(1.0) - dz};
         const std::size_t rsz = static_cast<std::size_t>(sd.rsize);
+        // Atomic trilinear CIC scatter of (mass, mass*vx, mass*vy, mass*vz) into d_temp.
         for (int oz = 0; oz < 2; ++oz) {
           for (int oy = 0; oy < 2; ++oy) {
             for (int ox = 0; ox < 2; ++ox) {
@@ -752,7 +811,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
         }
       });
 
-  // Pass 2: drift mass by dt*v and deposit into bg.d_gmf.
+  // Step 3: Pass 2 -- drift mass by dt*v and deposit into bg.d_gmf.
   enzo::batch::for_each_tiled_batch<256>(
       d_tr, h_dtiles_reg.size(),
       [d_dd, half, tiny_v](std::int32_t desc_idx, std::int32_t tidx_i32) noexcept {
@@ -786,6 +845,7 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
         const Real wx[2] = {dx, Real(1.0) - dx};
         const Real wy[2] = {dy, Real(1.0) - dy};
         const Real wz[2] = {dz, Real(1.0) - dz};
+        // Atomic CIC accumulation of drifted mass onto target GMF cells.
         for (int oz = 0; oz < 2; ++oz) {
           for (int oy = 0; oy < 2; ++oy) {
             for (int ox = 0; ox < 2; ++ox) {
@@ -802,6 +862,10 @@ void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
       });
 }
 
+// Stages Pgm1Desc descriptors and compact tile offsets, then initializes each grid's GMF on
+// device. Grids without parent copies and interior cells in [ex, ex_hi) are zeroed; isolated
+// subgrid boundary cells copy the coarse parent GMF value plus comov_off (1.0 in comoving
+// coordinates, 0.0 otherwise). Caller ensures d_dst and active d_src slabs are on device.
 void launch_pgm1_kernel(const std::vector<Pgm1Desc> &descs,
                         const std::vector<std::int32_t> &toffs) {
   if (descs.empty() || toffs.size() < 2 || toffs.back() <= 0) {
@@ -838,6 +902,9 @@ void launch_pgm1_kernel(const std::vector<Pgm1Desc> &descs,
                                    });
 }
 
+// Stages PotProlongDesc descriptors and tile offsets, then prolongs parent gravitational
+// potential onto each child GMF potential slab on device via prolong_potential_cell_3d using
+// 1-based target indices (i0+1, j0+1, k0+1). Source and destination slabs must be on device.
 void launch_pot_prolong_kernel(const std::vector<PotProlongDesc> &descs,
                                const std::vector<std::int32_t> &toffs) {
   if (descs.empty() || toffs.size() < 2 || toffs.back() <= 0) {
@@ -863,8 +930,10 @@ void launch_pot_prolong_kernel(const std::vector<PotProlongDesc> &descs,
       });
 }
 
-// Enumerates periodic sibling particle-mass-field overlaps against `cur`'s GMF.
-// Shared between multi-rank (`allow_init_and_remote == true`) and OpenMP single-rank discovery.
+// Enumerates periodic sibling particle-mass-field (PMF) overlaps against cur's GMF.
+// Outputs local GravOverlapBoxDesc records (and optional tile offsets) plus optional remote
+// send/recv peer maps. With allow_init_and_remote false, lazy initialization, device staging,
+// and remote map writes are skipped for thread-safe OpenMP single-rank discovery.
 void discover_sibling_pmf_overlaps_for_grid(
     grid *cur, Real *d_dst_gmf, const SiblingGridList &sib_list, TopGridData *MetaData,
     bool allow_init_and_remote, std::vector<GravOverlapBoxDesc> &local_ovl_out,
@@ -881,6 +950,7 @@ void discover_sibling_pmf_overlaps_for_grid(
   for (int s2 = 0; s2 < sib_list.NumberOfSiblings; ++s2) {
     grid *sib = sib_list.GridList[s2];
     const int p2 = sib->ReturnProcessorNumber();
+    // Multi-rank mode filters to pairs touching this rank and lazily initializes GMF/PMF.
     if (allow_init_and_remote) {
       if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
         continue;
@@ -910,6 +980,7 @@ void discover_sibling_pmf_overlaps_for_grid(
 
     const FLOAT cur_cs = cur->ReturnGravitatingMassFieldCellSize();
     const FLOAT sib_pcs = sib->ReturnGravitatingMassFieldParticlesCellSize();
+    // Intersect periodic images of cur's GMF with sib's PMF using a half-cell margin.
     enzo::geo::enumerate_periodic_images_3d(
         3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
         MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
@@ -938,6 +1009,7 @@ void discover_sibling_pmf_overlaps_for_grid(
             StartOther[d] = enzo::nint(
                 (Left[d] - sib->ReturnGravitatingMassFieldParticlesLeftEdge(d)) / sib_pcs);
           }
+          // Record same-rank overlaps for batched device execution, or queue cross-rank MPI.
           if (p1 == p2) {
             const GravOverlapBoxDesc od = make_grav_overlap_box_desc(
                 d_dst_gmf, d_src_pmf, cur->ReturnGravitatingMassFieldDimension(0),
@@ -967,12 +1039,30 @@ void discover_sibling_pmf_overlaps_for_grid(
 
 }  // namespace
 
+// Batched GPU/hybrid PrepareGMF1 stage initializing gravitating mass fields (GMF) for 3D
+// grids on a level before baryon and particle deposition. Returns false to trigger CPU
+// fallback when GPU is inactive, grid range is empty, or any grid is non-3D.
+//
+// Physics & geometry: Isolated subgrids (GravityBoundaryType == SubGridIsolated) copy the
+// coarse parent GMF into boundary cells outside interior [ex, ex_hi), adding comov_off (1.0
+// in comoving coordinates, 0.0 otherwise); interior cells and non-isolated grids are zeroed.
+//
+// Algorithm steps:
+//   Step 1: Validate 3D grids and reset thread-local descriptor and tile-offset vectors.
+//   Step 2: Initialize slabs, compute parent box geometry, and split local vs remote copies.
+//   Step 3: Post async MPI parent sub-box exchanges while launching local initialization.
+//   Step 4: Wait on MPI receives, sync H2D, and unpack remote parent copies into child GMFs.
+//
+// Residency & invariants: Parents use kGravMass kReadOnly and children use kWriteOverwrite.
+// Thread-local descriptor buffers reuse capacity across calls, and local GPU work overlaps
+// in-flight cross-rank parent sub-box messages.
 bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                         int EndGrid) {
   if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
     return false;
   }
 
+  // Step 1: Validate 3D grids and reset thread-local descriptor/tile-offset buffers.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     if (Grids[g1]->GridData->GridRank != 3) {
       return false;
@@ -993,6 +1083,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
   std::map<int, std::vector<RemoteParentBoxRecv>> recv_by_peer;
 #endif
 
+  // Step 2: Compute parent GMF overlap boxes and partition local vs cross-rank copies.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *g = he->GridData;
@@ -1020,6 +1111,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
       compute_parent_gmf_box_geom(g, parent, Refinement, ParentOffset, pstart, ptdim, SubGridExtra);
     }
 
+    // Cross-rank isolated subgrid copy: queue parent send and/or child receive metadata.
     if (has_parent_copy && gp != pp) {
 #ifdef USE_MPI
       const std::size_t elems = static_cast<std::size_t>(ptdim[0]) *
@@ -1051,6 +1143,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
       continue;
     }
 
+    // Local grid: ensure device GMF slab and initialize destination descriptor.
     const int gdim0 = g->GravitatingMassFieldDimension[0];
     const int gdim1 = g->GravitatingMassFieldDimension[1];
     const int gdim2 = g->GravitatingMassFieldDimension[2];
@@ -1068,6 +1161,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
     d.comov_off = comov_off;
     d.copy_parent = 0;
 
+    // Populate parent GMF source metadata for same-rank isolated subgrid copies.
     if (has_parent_copy) {
       parent->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       d.d_src = parent->GetDeviceGravitatingMassField();
@@ -1096,15 +1190,16 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
   }
 
 #ifdef USE_MPI
+  // Step 3: Post async MPI parent GMF boxes and overlap local GPU initialization.
   CrossRankSubBoxExchange ex;
   build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/false, ex);
   std::vector<MPI_Request> requests;
   ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMass, enzo::mpi::Tag::kPrepareGmf1,
                          requests);
 
-  // Overlap local grids while cross-rank parent GMF boxes are in flight.
   launch_pgm1_kernel(h_descs, h_toffs);
 
+  // Step 4: Finalize MPI receives, sync H2D, and translate parent offsets to sub-box space.
   wait_all_mpi_requests(requests);
   if (ex.recv_slab.bytes() > 0) {
     ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kGravMass);
@@ -1133,6 +1228,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
         d.ex0_hi = gdim0 - rr.ex[0];
         d.ex1_hi = gdim1 - rr.ex[1];
         d.ex2_hi = gdim2 - rr.ex[2];
+        // Convert global parent offset into coordinates local to the received sub-box.
         d.po0 = rr.po[0] - rr.pstart[0] * rr.ref[0];
         d.po1 = rr.po[1] - rr.pstart[1] * rr.ref[1];
         d.po2 = rr.po[2] - rr.pstart[2] * rr.ref[2];
@@ -1153,6 +1249,32 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
   return true;
 }
 
+// Batched GPU/hybrid PrepareGMF2a stage accumulating self and descendant baryon density,
+// periodic sibling particle-mass overlaps, and the comoving mean-density subtraction onto
+// each grid's GMF at epoch t + When * dtFixed. Returns false for CPU fallback when GPU is
+// inactive, shearing boundaries or QuantumPressure are enabled, comoving GravitationalConstant
+// != 1, or any processed grid or descendant is non-3D.
+//
+// Physics & discretization: Direct and descendant deposits use NGP coarsening weighted by
+// inverse refinement volume (averaging rho and rho_old when RK2SecondStepBaryonDeposit == 1)
+// while skipping cells covered by child sub-boxes. Self deposits with active advection
+// (HydroMethod >= 3, non-RK2 second pass) or non-unit alignment run two-pass CIC drift via
+// run_self_drift_kernel using dt = (TimeMidStep - src->Time) / a. Comoving runs subtract
+// avg_dens = 1 (0 for ProblemTypes 50, 60, and 61).
+//
+// Algorithm steps:
+//   Step 1: Validate preconditions, descendant ranks, and reset thread-local scratch buffers.
+//   Step 2: Pre-stage local GMF/PMF slabs and define geometry and deposit descriptor builders.
+//   Step 3: Traverse grids and descendants to queue baryon, drift, sibling, and comoving work.
+//   Step 4: Optionally run OpenMP single-rank sibling overlap discovery into per-thread lists.
+//   Step 5: Deposit/pack and post async MPI exchanges for cross-rank baryons and siblings.
+//   Step 6: Coalesce descriptor H2D upload and launch local baryon, drift, and overlap kernels.
+//   Step 7: Wait on MPI receives, apply remote additions, and subtract comoving mean density.
+//
+// Residency & invariants: Baryons, old baryons, and PMF are kReadOnly; target GMF is
+// kReadWrite. Thread-local vectors reuse capacity, single-rank OpenMP discovery (ng >= 32)
+// merges per-thread outputs in ascending tid order for determinism, and drift scratch slices
+// are padded with align_up_elements.
 bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, SiblingGridList SiblingList[],
                                                          TopGridData *MetaData, int /*level*/,
@@ -1168,6 +1290,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     return false;
   }
 
+  // Step 1: Validate 3D rank across level grids and all gas-bearing descendants.
   std::vector<HierarchyEntry *> stack;
   stack.reserve(128);
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -1208,6 +1331,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   static thread_local std::vector<ComovSubDesc> h_comov;
   static thread_local std::vector<std::int32_t> h_ctoffs;
 
+  // Reset reusable thread-local descriptor, tile, and cover-box buffers for this batch.
   h_bdeps.clear();
   h_btoffs.clear();
   h_btoffs.push_back(0);
@@ -1236,6 +1360,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   h_comov.reserve(static_cast<std::size_t>(ng));
   h_ctoffs.reserve(static_cast<std::size_t>(ng) + 1);
 
+  // Step 2: Pre-stage local GMF/PMF slabs and cache baryon field indices across grids.
   int cached_dens_num = -1;
   int cached_vel1_num = -1, cached_vel2_num = -1, cached_vel3_num = -1;
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -1251,6 +1376,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
+  // Map child active boxes into parent cell index ranges to mask double-deposition.
   auto record_cover_boxes = [&](HierarchyEntry *src_he, grid *src, int &box_start, int &box_end) {
     box_start = static_cast<int>(h_boxes.size());
     for (HierarchyEntry *sub_he = src_he->NextGridNextLevel; sub_he != NULL;
@@ -1264,6 +1390,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
           ov = false;
           break;
         }
+        // Convert child edges to inclusive parent indices clamped to active range.
         int lo =
             enzo::nint((sub->GridLeftEdge[dim] - src->GridLeftEdge[dim]) / src->CellWidth[dim][0]) +
             src->GridStartIndex[dim];
@@ -1294,6 +1421,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     box_end = static_cast<int>(h_boxes.size());
   };
 
+  // Compute target GMF offset, fractional start, and region extent (clamped for self grids).
   auto compute_bary_geom = [&](grid *src, grid *target, bool is_self, int Refinement[MAX_DIMENSION],
                                int GridOffset[3], Real GridStart[3], int RegionDim[3]) -> bool {
     if (target->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
@@ -1313,6 +1441,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
             enzo::nint((target->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
                        target->GravitatingMassFieldCellSize));
       }
+      // Preserve sub-cell fractional offset and clamp right endpoint for self deposits.
       GridStart[dim] = (src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
                            target->GravitatingMassFieldCellSize -
                        Real(GridOffset[dim]);
@@ -1334,6 +1463,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     return true;
   };
 
+  // Resolve baryon indices, midpoint expansion factor, and emit drift or NGP descriptors.
   auto add_baryon_dep = [&](HierarchyEntry *src_he, grid *target, bool is_self,
                             Real *d_dst_override, const int *go_override, const int *gdim_override,
                             std::vector<BaryDepDesc> &out_descs,
@@ -1367,6 +1497,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       ENZO_FAIL("PrepareGMF2aLevelDevice: invalid baryon deposit geometry.\n");
     }
 
+    // Compute target-epoch midpoint drift dt = (TimeMidStep - src->Time) / a for self grids.
     const FLOAT TimeMidStep = target->Time + When * target->dtFixed;
     Real dt = Real(0.0);
     if (is_self && HydroMethod >= 3 && RK2SecondStepBaryonDeposit == 0) {
@@ -1400,6 +1531,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
          enzo::abs(GridStart[1]) < Real(1e-5) && enzo::abs(GridStart[2]) < Real(1e-5));
     const Real *d_rho = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
 
+    // Self-deposit requires two-pass CIC advection if drifted, refined, or sub-cell shifted.
     if (is_self && !simple_self) {
       const int rplane = RegionDim[0] * RegionDim[1];
       const int rsize = rplane * RegionDim[2];
@@ -1432,6 +1564,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       return;
     }
 
+    // Direct or descendant NGP deposit descriptor (optional RK2 old-density average).
     BaryDepDesc bd{};
     bd.g = make_bary_dep_base_geom(src, target, d_rho, d_gmf, GridOffset, GridStart, RegionDim,
                                    Refinement, go_override, gdim_override, box_start, box_end,
@@ -1466,6 +1599,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   std::map<int, std::vector<RemoteOverlapSubBox>> *sib_recv_ptr = nullptr;
 #endif
 
+  // Step 3: Collect local and remote baryon deposits, sibling PMF overlaps, and comoving list.
   const bool par_sib_single_rank = (NumberOfProcessors == 1 && ng >= 32);
 
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -1484,6 +1618,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
+    // Deposit self grid baryons and DFS-traverse descendants for local/remote gas deposits.
     if (!SelfGravityGasOff) {
       if (p1 == MyProcessorNumber) {
         add_baryon_dep(he, cur, true, nullptr, nullptr, nullptr, h_bdeps, h_btoffs);
@@ -1502,6 +1637,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
           } else if (dg->NumberOfBaryonFields > 0 &&
                      (dp == MyProcessorNumber || p1 == MyProcessorNumber)) {
 #ifdef USE_MPI
+            // Cross-rank descendant gas deposit: queue send on owner or recv on target rank.
             int Ref[MAX_DIMENSION] = {1, 1, 1};
             int GOff[3] = {0, 0, 0};
             int RDim[3] = {1, 1, 1};
@@ -1529,6 +1665,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
+    // Discover sibling PMF overlaps inline unless deferred to single-rank OpenMP pass.
     if (!par_sib_single_rank) {
       discover_sibling_pmf_overlaps_for_grid(cur, d_dst_gmf, SiblingList[g1], MetaData,
                                              /*allow_init_and_remote=*/true, h_ovl, &h_otoffs,
@@ -1544,6 +1681,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
+  // Step 4: Parallel single-rank sibling overlap discovery merged in ascending thread order.
   if (par_sib_single_rank) {
     const int n_thr = enzo_omp::max_threads();
     std::vector<std::vector<GravOverlapBoxDesc>> t_ovls(static_cast<std::size_t>(n_thr));
@@ -1584,6 +1722,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   }
 
 #ifdef USE_MPI
+  // Step 5: Build and post async MPI exchanges for cross-rank baryons and sibling PMF boxes.
   CrossRankSubBoxExchange bary_ex;
   for (const auto &kv : bary_send_by_peer) {
     const std::size_t off = bary_ex.total_send;
@@ -1608,6 +1747,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   bary_ex.allocate_slabs();
 
   std::vector<MPI_Request> requests;
+  // Deposit remote descendant baryons into zeroed send slab using zero-based local offsets.
   if (bary_ex.total_send > 0) {
     enzo::device_pool::zero_device_slab(bary_ex.send_slab.device_ptr(), bary_ex.send_slab.bytes());
     const int zero_go[3] = {0, 0, 0};
@@ -1631,8 +1771,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
                              enzo::mpi::Tag::kPrepareGmf2aSibling, requests);
 #endif
 
-  // Coalesce local baryon deposits, sibling particle-mass overlaps, and ComovingGravitySourceTerm
-  // descriptors + compact tile offsets into a single H2D upload.
+  // Step 6: Coalesce local baryon deposits, sibling particle-mass overlaps, and
+  // ComovingGravitySourceTerm descriptors + tile offsets into a single H2D upload.
   const Real avg_dens =
       (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
   const bool run_bary = (!h_bdeps.empty() && h_btoffs.back() > 0);
@@ -1671,6 +1811,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
                                       /*overwrite=*/false);
   }
 
+  // Step 7: Finalize MPI receives and subtract comoving mean background density on device.
 #ifdef USE_MPI
   wait_all_mpi_requests(requests);
   bary_ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/false);
@@ -1694,6 +1835,23 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   return true;
 }
 
+// Batched GPU/hybrid PrepareGMF2b stage prolonging coarse parent gravitational potential onto
+// child GMF potential slabs for level > 0 (returns true immediately when level <= 0). Returns
+// false for CPU fallback when GPU is inactive, grid range is empty, or any grid lacks a parent
+// or is non-3D.
+//
+// Discretization: Calls compute_parent_gmf_box_geom for the padded coarse parent sub-box and
+// runs launch_pot_prolong_kernel with inverse refinement factors 1/Refinement[dim] and offset
+// ParentOffset[dim] (shifted by -pstart*ref when unpacked from a remote parent sub-box).
+//
+// Algorithm steps:
+//   Step 1: Validate level/3D parents and reset thread-local descriptor/tile-offset buffers.
+//   Step 2: Compute parent box geometry and split local vs cross-rank potential transfers.
+//   Step 3: Post async MPI parent potential exchange while prolonging local grids on device.
+//   Step 4: Wait on MPI receives, sync H2D, and prolong remote child potential slabs.
+//
+// Residency & invariants: Parent kPotential is kReadOnly and child kPotential is
+// kWriteOverwrite; local GPU prolongation overlaps in-flight cross-rank MPI transfers.
 bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, int level) {
   if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
@@ -1703,6 +1861,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     return true;
   }
 
+  // Step 1: Validate parent pointers/3D rank and reset reusable descriptor buffers.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     if (he->ParentGrid == NULL || he->GridData->GridRank != 3) {
@@ -1723,6 +1882,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
   std::map<int, std::vector<RemoteParentBoxRecv>> recv_by_peer;
 #endif
 
+  // Step 2: Compute padded parent GMF boxes and partition local vs cross-rank transfers.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *child = he->GridData;
@@ -1739,6 +1899,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     int ptdim[3] = {1, 1, 1};
     compute_parent_gmf_box_geom(child, parent, Refinement, ParentOffset, pstart, ptdim);
 
+    // Cross-rank parent/child pair: queue parent send and/or allocate child receive slab.
     if (cp != pp) {
 #ifdef USE_MPI
       const std::size_t elems = static_cast<std::size_t>(ptdim[0]) *
@@ -1767,6 +1928,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
       continue;
     }
 
+    // Same-rank pair: stage potential slabs and record direct prolongation descriptor.
     const int d0 = child->GravitatingMassFieldDimension[0];
     const int d1 = child->GravitatingMassFieldDimension[1];
     const int d2 = child->GravitatingMassFieldDimension[2];
@@ -1801,6 +1963,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
   }
 
 #ifdef USE_MPI
+  // Step 3: Post async MPI parent potential boxes while running local prolongation batch.
   CrossRankSubBoxExchange ex;
   build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/true, ex);
   std::vector<MPI_Request> requests;
@@ -1809,6 +1972,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
 
   launch_pot_prolong_kernel(h_descs, h_toffs);
 
+  // Step 4: Finalize MPI receives, sync H2D, and prolong remote sub-box-local offsets.
   wait_all_mpi_requests(requests);
   if (ex.recv_slab.bytes() > 0) {
     ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kPotential);
@@ -1832,6 +1996,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
         pd.sdim1 = rr.ptdim[1];
         pd.sdim2 = rr.ptdim[2];
         pd.sstride = pd.sdim0 * pd.sdim1;
+        // Convert global parent offset into coordinates local to the received sub-box.
         pd.start0 = rr.po[0] - rr.pstart[0] * rr.ref[0];
         pd.start1 = rr.po[1] - rr.pstart[1] * rr.ref[1];
         pd.start2 = rr.po[2] - rr.pstart[2] * rr.ref[2];
@@ -1850,6 +2015,24 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
   return true;
 }
 
+// Batched GPU/hybrid CopyOverlappingMassField stage copying total gravitating mass field (GMF)
+// values from sibling active interiors [GridLeftEdge, GridRightEdge] into each grid's GMF
+// ghost/boundary region across periodic images (excluding self zero-shift). Returns false for
+// CPU fallback if GPU is inactive, shearing boundaries are enabled, or any grid is non-3D.
+//
+// Discretization: Intersects cur's periodically shifted GMF box with each sibling grid box
+// (Left[d] < Right[d]) and converts endpoints to integer indices via nint. Same-rank pairs
+// record GravOverlapBoxDesc; cross-rank pairs use persistent MPI neighborhood exchange
+// (NeighborhoodSlot::kCopyOverlappingMass).
+//
+// Algorithm steps:
+//   Step 1: Validate preconditions, 3D ranks, and reset thread-local descriptor buffers.
+//   Step 2: Enumerate periodic sibling overlaps and partition local vs cross-rank boxes.
+//   Step 3: Post async MPI neighborhood exchange while launching local overwrite kernel.
+//   Step 4: Wait on MPI receives and overwrite remote overlap boxes on device.
+//
+// Residency & invariants: Destination kGravMass is kReadWrite and local source kGravMass is
+// kReadOnly; uses overwrite == true because sibling active interiors partition ghost zones.
 bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[],
                                                                      int StartGrid, int EndGrid,
                                                                      SiblingGridList SiblingList[],
@@ -1863,6 +2046,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     return false;
   }
 
+  // Step 1: Validate 3D ranks and reset reusable overlap descriptor/tile buffers.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     if (Grids[g1]->GridData->GridRank != 3) {
       return false;
@@ -1882,6 +2066,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
   std::map<int, std::vector<RemoteOverlapSubBox>> recv_by_peer;
 #endif
 
+  // Step 2: Enumerate periodic sibling active-box overlaps against each grid's GMF.
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     grid *cur = Grids[g1]->GridData;
     const int p1 = cur->ProcessorNumber;
@@ -1905,6 +2090,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
       if (sib->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
         sib->InitializeGravitatingMassField(RefineBy);
       }
+      // Resolve device GMF pointer for local sibling sources, staging on demand if absent.
       const Real *d_src = nullptr;
       if (p2 == MyProcessorNumber) {
         d_src = sib->GetDeviceGravitatingMassField();
@@ -1921,6 +2107,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
       const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
                                cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
                                cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
+      // Intersect periodic images of cur's GMF against sib's active grid bounding box.
       enzo::geo::enumerate_periodic_images_3d(
           3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
           MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
@@ -1953,6 +2140,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
               StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldLeftEdge[d]) /
                                          sib->GravitatingMassFieldCellSize);
             }
+            // Queue same-rank overlap for device copy or cross-rank sub-box for MPI exchange.
             if (p1 == p2) {
               const GravOverlapBoxDesc bd = make_grav_overlap_box_desc(
                   d_dst, d_src, cur->GravitatingMassFieldDimension[0],
@@ -1979,6 +2167,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     }
   }
 
+  // Step 3: Post persistent MPI neighborhood exchange while running local overwrite batch.
 #ifdef USE_MPI
   CrossRankSubBoxExchange ex;
   build_overlap_subbox_exchange(send_by_peer, recv_by_peer, /*src_is_particles=*/false, ex);
@@ -1998,6 +2187,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
                                       /*overwrite=*/true);
   }
 
+  // Step 4: Finalize MPI receives and overwrite remote sibling GMF boundary boxes.
 #ifdef USE_MPI
   wait_all_mpi_requests(requests);
   ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/true);

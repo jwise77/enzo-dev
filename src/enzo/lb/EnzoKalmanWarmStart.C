@@ -44,6 +44,8 @@ constexpr KalmanWarmStartEntry kBuiltinEntries[] = {
 
 constexpr std::size_t kNumBuiltinEntries = sizeof(kBuiltinEntries) / sizeof(kBuiltinEntries[0]);
 
+// Splits one CSV line on ',' into `cols`, stripping a trailing '\r' for CRLF inputs.
+// Does not handle quoted fields; returns false when the line produces no columns.
 bool parse_csv_line(const std::string &line, std::vector<std::string> &cols) {
   cols.clear();
   std::stringstream ss(line);
@@ -57,6 +59,8 @@ bool parse_csv_line(const std::string &line, std::vector<std::string> &cols) {
   return !cols.empty();
 }
 
+// Parses a non-empty string via `std::strtod`, rejecting non-numeric starts and non-finite
+// results. Writes `out` only on success; host-only, noexcept.
 bool parse_double_strict(const std::string &s, double &out) noexcept {
   if (s.empty()) {
     return false;
@@ -70,6 +74,8 @@ bool parse_double_strict(const std::string &s, double &out) noexcept {
   return true;
 }
 
+// Parses a finite numeric CSV token via `parse_double_strict` and rounds to nearest `int`
+// using `std::llround` so integer-valued floats (e.g. "1.0") are accepted.
 bool parse_int_strict(const std::string &s, int &out) noexcept {
   double v = 0.0;
   if (!parse_double_strict(s, v)) {
@@ -79,6 +85,10 @@ bool parse_int_strict(const std::string &s, int &out) noexcept {
   return true;
 }
 
+// Reads and validates Scale-1 warm-start entries from `csv_path` on the calling rank (no MPI).
+// Requires all 18 named header columns in any order; skips empty/`#` lines, short or malformed
+// rows, and invalid scales (`mean_pad_cells <= 0`, `theta_cell_sec <= 0`, `theta_0_sec < 0`).
+// Clamps metadata bounds and `f_cool` to [0.05, 0.85]; returns false if no valid rows remain.
 bool read_csv_entries_local(const char *csv_path, std::vector<KalmanWarmStartEntry> &out) {
   out.clear();
   if (csv_path == nullptr || csv_path[0] == '\0') {
@@ -100,6 +110,7 @@ bool read_csv_entries_local(const char *csv_path, std::vector<KalmanWarmStartEnt
   for (std::size_t i = 0; i < hcols.size(); ++i) {
     idx[hcols[i]] = i;
   }
+  // Verify all required schema columns exist regardless of column ordering in the CSV header.
   const char *req_cols[] = {
       "gpu_active",         "num_ranks",
       "threads_per_rank",   "hydro_method",
@@ -117,6 +128,7 @@ bool read_csv_entries_local(const char *csv_path, std::vector<KalmanWarmStartEnt
     }
   }
 
+  // Parse data rows strictly, skipping blank lines, comments, short rows, and invalid scales.
   std::string line;
   std::vector<std::string> cols;
   while (std::getline(fin, line)) {
@@ -149,6 +161,7 @@ bool read_csv_entries_local(const char *csv_path, std::vector<KalmanWarmStartEnt
     if (!ok || !(e.mean_pad_cells > 0.0) || !(e.theta_cell_sec > 0.0) || !(e.theta_0_sec >= 0.0)) {
       continue;
     }
+    // Clamp discrete metadata and cooling fraction to valid physical domains before storing.
     e.num_ranks = std::max(1, e.num_ranks);
     e.threads_per_rank = std::max(1, e.threads_per_rank);
     e.num_baryon_fields = std::max(1, e.num_baryon_fields);
@@ -164,6 +177,9 @@ bool read_csv_entries_local(const char *csv_path, std::vector<KalmanWarmStartEnt
 
 }  // namespace
 
+// Estimates effective intra-rank OpenMP speedup from thread count, grids per active rank, and
+// mean padded cells using scheduling saturation and a linear bandwidth penalty (0.045/thread).
+// Returns 1.0 on GPU or single-grid small-box (< 16384 padded cells) CPU levels.
 double WarmStartEffectiveThreadSpeedup(double threads, double gpr_active, double mean_pad_cells,
                                        bool gpu_active) noexcept {
   if (gpu_active) {
@@ -205,6 +221,10 @@ void KalmanWarmStartDatabase::ResetToBuiltin() noexcept {
   external_path_.clear();
 }
 
+// Loads optional external CSV entries on `ROOT_PROCESSOR` only and broadcasts count plus raw
+// POD bytes (`MPI_BYTE`, homogeneous rank ABI) to all ranks when `NumberOfProcessors > 1`.
+// Appends to or replaces `entries_`, updating `external_path_` only when `count > 0`; non-fatal
+// on missing or empty files. Returns the number of loaded entries.
 int KalmanWarmStartDatabase::LoadExternalCsvOnRootAndBroadcast(const char *csv_path, bool append) {
   std::vector<KalmanWarmStartEntry> loaded;
   int count = 0;
@@ -235,6 +255,29 @@ int KalmanWarmStartDatabase::LoadExternalCsvOnRootAndBroadcast(const char *csv_p
   return count;
 }
 
+// Purpose: Predicts Scale-1 `LevelCostKalman` warm-start parameters (theta_0, theta_cell,
+// theta_part, theta_ap, f_cool) for an AMR level from the loaded warm-start database.
+//
+// Governing Model & Interpolation:
+//   - Matches only entries with identical `gpu_active`. Squared distance combines log-space
+//     deviations divided by fixed widths (mean_pad_cells 0.80, pad_act_ratio 0.40,
+//     grids_per_active_rank 1.00, threads_per_rank 1.50, log1p(particles_per_grid) 3.00) plus
+//     categorical penalties (hydro 2.0, cooling 1.5, gravity 1.5, RT 0.5).
+//   - Top-k neighbors use weights 1 / (d^2 + 0.20). Per-cell rates are de-biased
+//     by reference thread speedup, active-cell work factor, and field/precision scaling
+//     ((nbf_q/nbf_r)^0.45 * (prec_q/prec_r)^0.35), then averaged in log space along with
+//     particle/AP cost ratios; overhead fraction `alpha_0` and `f_cool` are averaged linearly.
+//   - Launch overhead `alpha_0` is capped at 2048 (GPU) or 1024 (CPU) equivalent padded cells.
+//
+// Algorithm Steps:
+//   - Step 1: Derive normalized query geometry, thread speedup, and active-work factor.
+//   - Step 2: Score squared distances over all mode-matching database entries.
+//   - Step 3: Partially sort the k nearest neighbors and sum inverse-distance weights.
+//   - Step 4: Accumulate de-biased log-space rates and linear overhead/cooling fractions.
+//   - Step 5: Re-apply query work/thread scaling and clamp predicted outputs to safe bounds.
+//
+// Preconditions: Read-only host routine (no MPI, noexcept); returns `matched = false`
+// when database is empty, `k_neighbors <= 0`, or no entry shares `query.gpu_active`.
 KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmStartQuery &query,
                                                                int k_neighbors) const noexcept {
   KalmanWarmStartPrediction out{};
@@ -242,6 +285,7 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
     return out;
   }
 
+  // Step 1: Normalize query layout quantities and precompute thread and active-work factors.
   const bool gpu_q = (query.gpu_active != 0);
   const double q_npad = std::max(1.0, query.mean_pad_cells);
   const double q_nact = std::max(1.0, query.mean_act_cells);
@@ -267,6 +311,7 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
   const double ln_q_T = std::log(q_T);
   const double ln_q_part = std::log1p(q_part);
 
+  // Step 2: Compute squared distance across entries matching the query CPU/GPU execution mode.
   for (std::size_t i = 0; i < entries_.size(); ++i) {
     const KalmanWarmStartEntry &r = entries_[i];
     if ((r.gpu_active != 0) != gpu_q) {
@@ -300,6 +345,7 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
     return out;
   }
 
+  // Step 3: Select the k nearest neighbors and compute the inverse-distance weight sum.
   const std::size_t k_use = std::min(static_cast<std::size_t>(k_neighbors), dists.size());
   std::partial_sort(dists.begin(), dists.begin() + static_cast<std::ptrdiff_t>(k_use), dists.end(),
                     [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -312,6 +358,7 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
     return out;
   }
 
+  // Step 4: Accumulate de-biased log-space cost rates and linear overhead/cooling fractions.
   double log_base_core = 0.0;
   double alpha0_w = 0.0;
   double log_pw = 0.0;
@@ -344,6 +391,7 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
     fc_w += w * r.f_cool;
   }
 
+  // Step 5: Re-apply query active-work/thread factors and clamp outputs to physical bounds.
   const double pred_eff_cell = std::exp(log_base_core) * q_af / q_teff;
   const double pred_th_bar = pred_eff_cell * q_npad;
   const double max_alpha0 = gpu_q ? (2048.0 / (q_npad + 2048.0)) : (1024.0 / (q_npad + 1024.0));
@@ -362,6 +410,8 @@ KalmanWarmStartPrediction KalmanWarmStartDatabase::Interpolate(const KalmanWarmS
   return out;
 }
 
+// Returns true unless `ENZO_LB5_WARMSTART` is explicitly set to 0/false/FALSE/off/OFF.
+// Reads calling rank's environment only; broadcast from root when collective parity matters.
 bool KalmanWarmStartEnabled() noexcept {
   const char *env = std::getenv("ENZO_LB5_WARMSTART");
   if (env == nullptr || env[0] == '\0') {
@@ -372,6 +422,9 @@ bool KalmanWarmStartEnabled() noexcept {
           std::strcmp(env, "OFF") != 0);
 }
 
+// Constructs a `KalmanWarmStartQuery` from global physics flags (`HydroMethod`,
+// `RadiativeCooling`, `SelfGravity`, `RadiativeTransfer` under `TRANSFER`, `sizeof(Real) * 8`)
+// and caller-supplied level layout metrics (defaulting `num_baryon_fields` to 5 when <= 0).
 KalmanWarmStartQuery BuildWarmStartQueryFromGlobals(int num_ranks, int threads_per_rank,
                                                     bool gpu_active, int num_baryon_fields,
                                                     double num_grids, double mean_pad_cells,
@@ -398,12 +451,17 @@ KalmanWarmStartQuery BuildWarmStartQueryFromGlobals(int num_ranks, int threads_p
   return q;
 }
 
+// Warm-starts all populated levels in `LevelArray[0..max_level]` on startup or restart.
+// Reads `ENZO_LB5_WARMSTART` and any unloaded `ENZO_LB5_WARMSTART_DB` path on `ROOT_PROCESSOR`
+// only and broadcasts via `MPI_Bcast` for collective parity before loading CSV rows and
+// querying each non-empty level. Returns warm-started level count; host-only collective.
 int WarmStartAllLevelCostModelsFromHierarchy(LevelHierarchyEntry *LevelArray[], int max_level,
                                              int num_ranks, int threads_per_rank, bool gpu_active) {
   if (LevelArray == nullptr) {
     return 0;
   }
   auto &db = KalmanWarmStartDatabase::instance();
+  // Broadcast enable flag and any unloaded external DB path from root to avoid env-skew hangs.
   int hdr[2] = {0, 0};  // [0] = warm-start enabled on root, [1] = root external CSV path length
   std::string root_ext_path;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -434,6 +492,7 @@ int WarmStartAllLevelCostModelsFromHierarchy(LevelHierarchyEntry *LevelArray[], 
     db.LoadExternalCsvOnRootAndBroadcast(root_ext_path.c_str(), /*append=*/true);
   }
 
+  // Scan each populated hierarchy level to compute mean padded/active cell and particle counts.
   const int lim = std::min(std::max(0, max_level), MAX_DEPTH_OF_HIERARCHY - 1);
   int warmed = 0;
   for (int l = 0; l <= lim; ++l) {
@@ -458,6 +517,7 @@ int WarmStartAllLevelCostModelsFromHierarchy(LevelHierarchyEntry *LevelArray[], 
     if (ng <= 0) {
       continue;
     }
+    // Query k-NN database using level-mean layout metrics and seed LevelCostKalman if matched.
     const double inv_ng = 1.0 / static_cast<double>(ng);
     const KalmanWarmStartQuery q = BuildWarmStartQueryFromGlobals(
         num_ranks, threads_per_rank, gpu_active, nbf, static_cast<double>(ng), sum_pad * inv_ng,

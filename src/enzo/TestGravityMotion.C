@@ -31,6 +31,12 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+/*
+ * Initializes the TestGravityMotion particle-motion test problem by parsing
+ * TestGravityMotionParticleVelocity (default 1.0, code velocity units) from
+ * fptr, setting up TopGrid via TestGravityMotionInitializeGrid, and logging
+ * the parameter to Outfptr on ROOT_PROCESSOR (requires SelfGravity).
+ */
 int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 

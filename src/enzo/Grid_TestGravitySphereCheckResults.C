@@ -27,6 +27,13 @@
 
 Real TestGravitySphereComputeRadialForce(Real r, int GridRank);
 
+/*
+ * Evaluates gravitational force accuracy for the TestGravitySphere problem on grids owned by
+ * MyProcessorNumber. Compares particle accelerations (ParticleVelocity / Time) against
+ * TestGravitySphereComputeRadialForce and prints (r, tangential, -radial, analytic) to fptr.
+ * When NumberOfBaryonFields > 0, appends three diagnostic baryon fields (TangentialForce,
+ * RadialForce, AnalyticForce) computed from BaryonField[2 + dim] / Time on the host.
+ */
 int grid::TestGravitySphereCheckResults(FILE *fptr) {
   const char *TGSTangName = "TangentialForce";
   const char *TGSRadialName = "RadialForce";

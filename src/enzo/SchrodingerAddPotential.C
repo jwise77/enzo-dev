@@ -1,32 +1,10 @@
 /***********************************************************************
 c
-c  one step evolution of RK3-TVD
-c
 c  written by: Xinyu Li
 c  date:       May, 2017
-c  modified1: 
 c
 c  PURPOSE:
-c     Unitary operator of adding potential to Schrodinger Equation
-c
-c  EXTERNALS:
-c
-c  INPUTS:
-c     d       - density field (includes boundary zones)
-c     dx,y,z  - zone width arrays for each dimension
-c     e       - total specific energy field
-c     ge      - gas energy (used when idual = 1)
-c     gr_x,y,zacc - gravitational acceleration fields
-c     gravity - flag indicating whether or not to use gravity field (1 = yes)
-c     i,j,kn  - dimensions of field arrays
-c     igamfield - indicates if gamma should be a field
-c     ipresfree - pressure-free flag (0 = off, 1 = on, i.e. p=0)
-c     rank    - dimension of problem (not currently used)
-c     u       - x-velocity field
-c     v       - y-velocity field
-c     w       - z-velocity field
-c     C1,C2   - Linear and quadratic artifificla viscosity parameters
-c     minsupecoef - coefficient for minimum pressure support
+c     Unitary potential-kick operator for the Schrodinger-Poisson FDM solver.
 c
 ************************************************************************/
 
@@ -39,6 +17,13 @@ c
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 #define GIDX(a, b, c) (((c) * gjn + (b)) * gin + (a))
 
+/*
+ * Advances the fuzzy dark matter (FDM) wavefunction (repsi, impsi) in place by
+ * applying the unitary potential kick exp(-i * p * dt / hmcoef) across the
+ * in x jn x kn grid (code units; |psi|^2 = FDM density). Potential p (code
+ * velocity^2, size gin x gjn x gkn) is sampled at offset (start1, start2,
+ * start3); rank is unused and host residency is required.
+ */
 int SchrodingerAddPotential(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, int gin,
                             int gjn, int gkn, Real dt, double hmcoef, Real *p, int start1,
                             int start2, int start3) {
@@ -66,7 +51,7 @@ int SchrodingerAddPotential(Real *repsi, Real *impsi, int in, int jn, int kn, in
 
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
   return SUCCESS;
 }

@@ -59,6 +59,31 @@ struct L0FftFullCount {
 
 }  // namespace
 
+/*
+ * EnzoComputePotentialLevelZeroGpuFFT
+ *
+ * Purpose: Solve the level-0 periodic 3D Poisson equation directly on the GPU
+ * for single-rank non-USM OpenMP target offload runs without host-device data
+ * transfers of GravitatingMassField or PotentialField.
+ *
+ * Governing Equations & Discretization:
+ *   Solves nabla^2 phi = coef * rho in Fourier space via periodic Green's
+ *   function multiplier -coef / (k_x^2 + k_y^2 + k_z^2) with k_m = 2*pi*m / L
+ *   (wrapping modes > N/2 to -(N - m) and zeroing the k=0 DC mode), normalized
+ *   by 1 / (n0 * n1 * n2).
+ *
+ * Algorithm Steps:
+ *   Step 1: Validate single-rank 3D periodic power-of-two domain and gather
+ *           each grid's active GravitatingMassField interior into d_buf_a.
+ *   Step 2: Execute forward 3D Stockham FFT (X -> Y -> Z).
+ *   Step 3: Apply the periodic Green's function multiplier and FFT norm.
+ *   Step 4: Execute inverse 3D Stockham FFT (X -> Y -> Z).
+ *   Step 5: Scatter the real potential (including periodic ghost zones) into
+ *           each grid's device PotentialField slab and free scratch slabs.
+ *
+ * OpenMP / GPU Residency: Expects single-rank GPU offload with non-USM memory;
+ * returns false to fall back to the CPU solver when preconditions fail.
+ */
 bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
                                          [[maybe_unused]] HierarchyEntry *Grids[],
                                          [[maybe_unused]] int NumberOfGrids,
@@ -86,6 +111,7 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
     return false;
   }
 
+  /* Step 1a: Build per-grid device descriptors and verify GPU residency. */
   std::vector<L0FftGridDesc> h_descs;
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
 
@@ -108,6 +134,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
       return false;
     }
 
+    /* Ensure GravitatingMassField is readable and PotentialField slab exists
+       on device before recording device pointers in L0FftGridDesc. */
     g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
     g->EnsurePotentialSlab(pot_sz, false);
     g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
@@ -135,6 +163,7 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
     h_descs.push_back(d);
   }
 
+  /* Allocate ping-pong complex device slabs from persistent device pool. */
   const std::size_t n_tot =
       static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1) * static_cast<std::size_t>(n2);
   const std::size_t cplx_bytes = n_tot * 2u * sizeof(Real);
@@ -142,7 +171,7 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
   Real *d_buf_a = static_cast<Real *>(enzo::device_pool::alloc_device_slab(cplx_bytes));
   Real *d_buf_b = static_cast<Real *>(enzo::device_pool::alloc_device_slab(cplx_bytes));
 
-  // 1) Gather L0 GravitatingMassField interior into contiguous complex buffer d_buf_a.
+  /* Step 1b: Gather GravitatingMassField interior into complex d_buf_a. */
   enzo::batch::launch_tiled_items<256>(
       h_descs, L0FftActiveCount{},
       [d_buf_a, n0, n1](const L0FftGridDesc &g, std::int32_t, std::int32_t c) noexcept {
@@ -158,7 +187,7 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
         d_buf_a[2u * didx + 1u] = Real(0.0);
       });
 
-  // 2) Forward 3D Stockham FFT (X -> Y -> Z).
+  /* Step 2: Forward 3D Stockham FFT (X -> Y -> Z). */
   const int dev = enzo::target::target_device();
   Real *d_cur = d_buf_a;
   Real *d_tmp = d_buf_b;
@@ -166,7 +195,7 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
   enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 1, Real(-1.0), dev);
   enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 2, Real(-1.0), dev);
 
-  // 3) Multiply by periodic Green's function combined with 1/(n0*n1*n2) normalization.
+  /* Step 3: Multiply by periodic Green's function and 1/(n0*n1*n2) norm. */
   const Real twopi = Real(2.0) * static_cast<Real>(pi);
   const Real kfac0 = twopi / dom_size0;
   const Real kfac1 = twopi / dom_size1;
@@ -195,13 +224,13 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
     d_cur[2u * idx + 1u] *= mult;
   }
 
-  // 4) Inverse 3D Stockham FFT (X -> Y -> Z).
+  /* Step 4: Inverse 3D Stockham FFT (X -> Y -> Z). */
   enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 0, Real(1.0), dev);
   enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 1, Real(1.0), dev);
   enzo::fft::stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 2, Real(1.0), dev);
 
-  // 5) Scatter real part of periodic potential (interior + periodic ghost zones)
-  // directly into each L0 grid's device PotentialField slab (0 B D2H/H2D).
+  /* Step 5: Scatter real part of periodic potential (interior + periodic ghost
+     zones) directly into each L0 grid's device PotentialField slab. */
   enzo::batch::launch_tiled_items<256>(
       h_descs, L0FftFullCount{},
       [d_cur, n0, n1, n2](const L0FftGridDesc &g, std::int32_t, std::int32_t c) noexcept {

@@ -77,8 +77,13 @@ int PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   return SUCCESS;
 }
 
-/************************************************************************/
-
+// Stage 2a of gravitating mass field assembly on Grid (sibling index grid1).
+//
+// Deposits baryon density at epoch When (code units, unless SelfGravityGasOff
+// is set), accumulates overlapping particle mass from siblings in
+// SiblingList[grid1] respecting MetaData boundary conditions, and applies
+// ComovingGravitySourceTerm during SEND/SEND_RECEIVE when ComovingCoordinates
+// is enabled. Returns FAIL instead of throwing ENZO_FAIL inside OpenMP regions.
 int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1, SiblingGridList SiblingList[],
                                   TopGridData *MetaData, FLOAT When) {
   /* declarations */
@@ -134,8 +139,10 @@ int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1, SiblingGridLi
   return SUCCESS;
 }
 
-/************************************************************************/
-
+// Stage 2b of gravitating mass field assembly: resets
+// CommunicationReceiveCurrentDependsOn and, for level > 0, populates parent
+// potential boundary zones on Grid->GridData via PreparePotentialField.
+// Runs in the two-pass MPI receive/send sequence on the host CPU.
 int PrepareGravitatingMassField2b(HierarchyEntry *Grid, int level) {
   /* declarations */
 

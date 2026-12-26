@@ -29,6 +29,13 @@
 
 int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids);
 
+/*
+ * Identify newly refined child grids for `Grid` at AMR `level` during `RebuildHierarchy`,
+ * accumulating `TotalFlaggedCells` and `FlaggedGrids` and linking new child `HierarchyEntry`
+ * nodes onto `Grid->NextGridNextLevel` via `ProtoSubgrid` signature splitting.
+ * Executes only on the owning MPI rank (`MyProcessorNumber`) for `level < MaximumRefinementLevel`
+ * and allocates/frees `CurrentGrid`'s temporary flagging field within this call.
+ */
 int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
                  int &FlaggedGrids) {
   /* declarations */

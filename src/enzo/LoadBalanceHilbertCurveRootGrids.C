@@ -41,6 +41,31 @@ std::int32_t compare_hkey(const void *a, const void *b);
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
 
+// ---------------------------------------------------------------------------
+// LoadBalanceHilbertCurveRootGrids
+//
+// Purpose: Partitions Level-0 root grids across `NumberOfProcessors` along a
+//   3D Hilbert curve weighted by pre-scanned cell counts (`CellCount`).
+//
+// Algorithm & Weighting:
+//   Normalizes `GridCenters` against [DomainLeftEdge, DomainRightEdge] when
+//   outside [0, 1], computes 63-bit keys via `HilbertKey3D_UnitU64`, sorts
+//   grids along the curve, greedily partitions `CellCount` work into
+//   contiguous processor intervals, and runs up to `FUZZY_ITERATIONS`
+//   boundary-shift passes within `FUZZY_BOUNDARY` until relative imbalance
+//   falls below `0.1 / NumberOfProcessors`.
+//
+// Algorithm Steps:
+//   Step 1: Normalize grid centers to [0, 1]^3 and compute 63-bit keys.
+//   Step 2: Sort grids along the curve and gather `CellCount` weights.
+//   Step 3: Greedily partition sorted workloads into contiguous rank spans.
+//   Step 4: Refine cuts via fuzzy Hilbert-boundary moves and clean up.
+//
+// Execution & Ownership Preconditions:
+//   Intended to run on a single rank (`ROOT_PROCESSOR` during initial load
+//   balancing). No-op when `NumberOfProcessors == 1` or `NumberOfGrids <= 1`;
+//   otherwise allocates `RootProcessors[NumberOfGrids]` (caller owns).
+// ---------------------------------------------------------------------------
 int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int NumberOfGrids,
                                      int *&RootProcessors) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -59,8 +84,7 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int N
   int i, dim, grid_num, block_num;
   int iter;
 
-  /* Compute the position of each grid on a Hilbert curve */
-  // TODO: PARALLELIZE
+  // Step 1: Normalize centers and compute 63-bit Hilbert keys on [0, 1]^3.
 
   for (i = 0; i < NumberOfGrids; i++) {
     double unit_c[3] = {0.0, 0.0, 0.0};
@@ -80,10 +104,8 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int N
 
   }  // ENDFOR grids
 
-  /* Sort the grids along the curve and partition it into pieces with
-     equal amounts of work. */
+  // Step 2: Sort grids along the Hilbert curve and collect CellCount weights.
 
-  //qsort(HilbertData, NumberOfGrids, sizeof(hilbert_data), compare_hkey);
   std::sort(HilbertData, HilbertData + NumberOfGrids, cmp_hkey());
   TotalWork = 0;
   for (i = 0; i < NumberOfGrids; i++) {
@@ -91,7 +113,7 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int N
     TotalWork += CellCount[HilbertData[i].grid_num];
   }
 
-  /* Partition into nearly equal workloads */
+  // Step 3: Greedily partition sorted workloads into contiguous rank spans.
 
   grid_num = 0;
   WorkLeft = TotalWork;
@@ -133,11 +155,7 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int N
     RootProcessors[HilbertData[i].grid_num] = block_num;
   }
 
-  /* Fuzzy boundaries: There will be some work imbalance if we split
-     the grids along the Hilbert curve because the grids where the
-     work is split are too large.  So we further refine the balancing
-     by moving grids to adjacent processors within some epsilon on the
-     Hilbert curve. */
+  // Step 4: Smooth boundary imbalances via fuzzy Hilbert-curve grid moves.
 
   const double CriticalBalance = 0.1 / NumberOfProcessors;
   double div_hkey, min_hkey, max_hkey;

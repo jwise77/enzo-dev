@@ -19,6 +19,7 @@
 /
 ************************************************************************/
 
+// Broadcast grid count and rank assignment array to all MPI ranks.
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
@@ -66,6 +67,8 @@ struct RawGridMeta {
   bool present = false;
 };
 
+// Parses ENZO_INITIAL_HIERARCHY_LB: "0"/"off"/"false" -> 0 (disabled),
+// "2"/"force" -> 2 (forced), unset/other -> 1 (auto-trigger).
 int parse_initial_lb_mode() noexcept {
   const char *env = std::getenv("ENZO_INITIAL_HIERARCHY_LB");
   if (env == nullptr || env[0] == '\0') {
@@ -82,6 +85,10 @@ int parse_initial_lb_mode() noexcept {
   return 1;
 }
 
+// Estimates a grid's resident memory footprint (bytes, floored at 1024) from
+// padded grid dimensions (including ghost zones), BaryonField + OldBaryonField
+// (+2 RT fields when RadiativeTransfer is on), optional 6 SelfGravity slabs,
+// and particle storage (`3*Coord + (4 + n_attr)*Real + PINT + int`).
 double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   double padded_cells = 1.0;
   const int rank = std::max<int>(1, std::min<int>(g.rank, MAX_DIMENSION));
@@ -111,11 +118,28 @@ double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   return std::max(bytes, 1024.0);
 }
 
+// ---------------------------------------------------------------------------
+// scan_ascii_hierarchy
+//
+// Purpose: Pre-scans an open ASCII `.hierarchy` file (HierarchyFileInputFormat
+//   == 1) into `grids[1..max_gid]`, capturing raw MPI task IDs, grid ranks,
+//   padded dimensions, spatial edges, baryon/particle counts, and sibling/child
+//   links before any HDF5 grid data is opened.
+//
+// Algorithm Steps:
+//   Step 1: Rewind `fptr` and set up dynamic `ensure_grid` growth helper.
+//   Step 2: Parse `Pointer: Grid[owner]->NextGridThisLevel|NextGridNextLevel`.
+//   Step 3: Parse `Grid <gid>` headers and per-grid metadata attributes.
+//   Step 4: Rewind `fptr` for downstream hierarchy loading; return `max_gid > 0`.
+//
+// Precondition: Called on ROOT_PROCESSOR only with a valid rewindable `fptr`.
+// ---------------------------------------------------------------------------
 bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_gid,
                           int &max_raw_task) {
   if (fptr == nullptr) {
     return false;
   }
+  // Step 1: Rewind hierarchy stream and prepare on-demand grid table growth.
   std::rewind(fptr);
 
   auto ensure_grid = [&](int gid) -> RawGridMeta & {
@@ -139,6 +163,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
       continue;
     }
 
+    // Step 2: Parse tree linkage lines (`Pointer: Grid[owner]->...`).
     if (std::strncmp(p, "Pointer: Grid[", 14) == 0) {
       int owner = 0;
       const char *q = p + 14;
@@ -163,6 +188,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
       continue;
     }
 
+    // Step 3: Start a new grid record on `Grid <id>` and extract grid properties.
     int gid = 0;
     if (enzo::read_param(p, "Grid", gid) > 0 && gid >= 1) {
       cur_gid = gid;
@@ -192,6 +218,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
         cur.dims[d] = dtmp[d];
       }
     } else if (std::strncmp(p, "GridLeftEdge", 12) == 0) {
+      // Parse spatial bounds and field/particle counts for memory estimation.
       FLOAT ltmp[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
       const int nread =
           enzo::read_param_array(p, "GridLeftEdge", ltmp, static_cast<std::size_t>(cur.rank));
@@ -218,10 +245,14 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
     }
   }
 
+  // Step 4: Rewind `fptr` so Group_ReadDataHierarchy reads from offset 0.
   std::rewind(fptr);
   return (max_gid > 0);
 }
 
+// Reads raw grid metadata (task, rank, field/particle counts, bounds, and
+// sibling/child links) for `gid = 1..TotalNumberOfGrids` from an open HDF5
+// hierarchy file using `LevelLookupTable`. Called on ROOT_PROCESSOR only.
 bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &max_gid,
                          int &max_raw_task) {
   if (Hfile_id < 0 || TotalNumberOfGrids <= 0 || LevelLookupTable == nullptr) {
@@ -263,6 +294,13 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &m
 
 }  // namespace
 
+// Collective pre-read hierarchy balancer called before Group_ReadDataHierarchy.
+// Checks compile-time overrides and ENZO_INITIAL_HIERARCHY_LB mode, discovers
+// hardware topology collectively across all MPI ranks, scans the ASCII or HDF5
+// hierarchy on ROOT_PROCESSOR, solves for a memory-balanced and locality-aware
+// GridID -> rank assignment via ComputeInitialHierarchyAssignment, and
+// broadcasts `NumberOfGridsOut` and newly allocated `GridProcessorsOut` (caller
+// owns `delete[]`) to all ranks.
 int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOut,
                                 int *&GridProcessorsOut) {
   NumberOfGridsOut = 0;
@@ -288,6 +326,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
   std::vector<int> assigned_proc;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
+    // Scan hierarchy metadata on rank 0 and convert to solver grid descriptors.
     std::vector<RawGridMeta> grids;
     int max_raw_task = 0;
     bool ok = false;
@@ -320,6 +359,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
         sg.present = true;
       }
 
+      // Compute memory- and locality-balanced rank assignment and report summary.
       enzo::lb::InitialHierarchyAssignmentStats stats{};
       if (enzo::lb::ComputeInitialHierarchyAssignment(
               solver_grids, max_gid, max_raw_task, LoadBalancing, mode, ResetLoadBalancing == TRUE,
@@ -342,6 +382,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
     }
   }
 
+  // Broadcast grid count and rank assignment array to all MPI ranks.
 #ifdef USE_MPI
   MPI_Bcast(&NumberOfGridsOut, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif
@@ -352,6 +393,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
       std::memcpy(GridProcessorsOut, assigned_proc.data(),
                   static_cast<std::size_t>(NumberOfGridsOut) * sizeof(int));
     }
+    // Broadcast grid count and rank assignment array to all MPI ranks.
 #ifdef USE_MPI
     MPI_Bcast(GridProcessorsOut, NumberOfGridsOut, enzo::mpi_type<int>(), ROOT_PROCESSOR,
               MPI_COMM_WORLD);

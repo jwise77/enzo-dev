@@ -78,6 +78,9 @@ struct FlagGridDesc {
 
 }  // namespace
 
+// Populate ProtoSubgrid metadata (rank, edges, active bounds) from grid g and widen the
+// 1-byte active-zone mask into a newly allocated int GridFlaggingField owned by ps.
+// Host-only; mask must contain prod(EndIndex[d] - StartIndex[d] + 1) entries.
 void enzo::level::LevelPipeline::InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g,
                                                           const std::uint8_t *mask) {
   ps->GridRank = g->GridRank;
@@ -96,9 +99,41 @@ void enzo::level::LevelPipeline::InitProtoSubgridFromMask(ProtoSubgrid *ps, cons
   }
 }
 
+// Purpose & pipeline role:
+//   Level-batched GPU replacement for single-grid flagging and subgrid discovery
+//   (Grid_FlagCellsToBeRefinedByMass.C path). Evaluates flagging Methods 0/2/4/6/8, buffer
+//   dilation, RefineRegion clipping, and StaticRefineRegion boxes on device, then creates
+//   child HierarchyEntry objects on host. Returns false without modifying hierarchy links
+//   when runtime modes or grid layouts fall outside the fused kernel contract.
+//
+// Physics, equations & layout:
+//   Method 2 flags rho * cell_vol > MinimumMassForRefinement * RefineBy^(level * exp).
+//   Method 4 tests a 1-bit-per-cell PMFF bitmask (32x smaller H2D if host-packed, or
+//   device-resident from RH_FlagDep); AND-mode masks Methods 2/6 when must-refine
+//   particles restrict refinement. Method 6 flags dx^2 > jl_sq * T / rho with
+//   jl_sq = (Gamma * pi * k_B / (G * rho_unit * Mu * m_H * L_unit^2)) / safety^2, using
+//   JeansRefinementColdTemperature or ideal/multi-species EOS (H2 effective gamma via
+//   enzo::eos::compute_h2_gamma_eff for MultiSpecies > 1, metal weight 1/16). Kernel 2
+//   dilates by (2 * NumberOfBufferZones + 1)^3 inside RefineRegion and ORs up to
+//   kMaxGpuStaticBoxes (8) static boxes per grid.
+//
+// Algorithm steps:
+//   Step 1: Screen runtime options/flagging methods and validate local 3D grids.
+//   Step 2: Acquire/pack PMFF bitmask, build FlagGridDesc descriptors & 256-cell offsets.
+//   Step 3: Stage inputs via StagingPack and allocate 1-byte d_raw/d_act device scratch.
+//   Step 4: Run Kernel 1 (Methods 2/4/6 into d_raw; 0 B baryon D2H).
+//   Step 5: Run Kernel 2 (dilation, RefineRegion, static boxes, per-grid counts).
+//   Step 6: Download counts and active masks only for flagged grids (compact into d_raw).
+//   Step 7: Sort flagged grids by size and run signature partitioning via OpenMP.
+//
+// Residency & invariants:
+//   Local ranks only (ProcessorNumber == MyProcessorNumber; no MPI collectives). Device
+//   baryon slabs are kReadOnly; ScopedDevPmffGuard releases external PMFF bitmasks on all
+//   exits. Tile offsets align each grid to 256 cells for warp-uniform batch dispatch.
 bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[], int count,
                                                          int level, std::int64_t &TotalFlaggedCells,
                                                          int &FlaggedGrids) {
+  // Step 1: Reject unsupported runtime/physics configurations before touching grid state.
   if (!enzo::target::gpu_active() || count <= 0 || Grids == NULL) {
     return false;
   }
@@ -154,6 +189,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     return false;
   }
 
+  // Restrict Methods 2/6 via AND with Method 4 when non-particle methods coexist at
+  // MustRefineParticlesRefineToLevel; otherwise Method 4 OR-combines.
   const bool RestrictFlaggingToMustRefineParticles = (level == MustRefineParticlesRefineToLevel) &&
                                                      (MustRefineParticlesCreateParticles > 0) &&
                                                      (!ParticleRefinementOnly);
@@ -194,6 +231,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     local_grid_ptrs.push_back(g);
   }
 
+  // Prefer device-resident PMFF bitmask from RH_FlagDep; ScopedDevPmffGuard releases it
+  // on every exit. Clear NextGridNextLevel once all local grids pass validation.
   const int nloc = static_cast<int>(local_entries.size());
   const std::uint32_t *d_pmff_bits_ext = nullptr;
   std::vector<std::int64_t> dev_pmff_word_offs(static_cast<std::size_t>(nloc), -1);
@@ -231,8 +270,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
                       enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m4_idx]))
                 : Real(0.0);
 
-  /* Pack ParticleMassFlaggingField into a 1-bit-per-cell mask on host (32x smaller H2D) only
-     when GPU-deposited device PMFF bitmask was not already produced by RH_FlagDep. */
+  // Step 2: Pack host ParticleMassFlaggingField into 1-bit words (32x smaller H2D) only
+  // when RH_FlagDep did not supply a device-resident PMFF bitmask.
   std::vector<std::vector<std::uint32_t>> per_grid_bits(static_cast<std::size_t>(nloc));
   std::vector<std::uint8_t> per_grid_any_pmff(static_cast<std::size_t>(nloc), 0);
   if (need_pmff && !use_dev_pmff) {
@@ -266,6 +305,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
+  // Allocate per-grid POD descriptors and 256-cell-aligned batch tile offset tables.
   std::vector<FlagGridDesc> h_grids(static_cast<std::size_t>(nloc));
   std::vector<std::uint32_t> h_pmff_bits;
   std::vector<std::int32_t> h_toffs1;
@@ -283,6 +323,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   Real cached_Tunits = Real(1.0);
   FLOAT cached_jlsq = FLOAT(0.0);
 
+  // Populate active/padded extents, edge origins, and cell widths for device upload.
   for (int gi = 0; gi < nloc; ++gi) {
     grid *g = local_entries[static_cast<std::size_t>(gi)]->GridData;
     FlagGridDesc &gd = h_grids[static_cast<std::size_t>(gi)];
@@ -340,6 +381,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
+    // Record word offset into device or host-packed 1-bit PMFF bitmask (-1 if unused).
     if (need_pmff && use_dev_pmff) {
       gd.pmff_word_off = dev_pmff_word_offs[static_cast<std::size_t>(gi)];
     } else if (need_pmff && per_grid_any_pmff[static_cast<std::size_t>(gi)]) {
@@ -364,6 +406,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         return false;
       }
 
+      // Method 6 requires hydro/species field indices and time-cached Jeans scale jl_sq.
       if (run_m6) {
         int d_n = -1, ge_n = -1, v1_n = -1, v2_n = -1, v3_n = -1, te_n = -1;
         if (g->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n) == FAIL) {
@@ -395,6 +438,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           }
           gd.metal_f = mf;
         }
+        // Cache CGS units and safety-factored Jeans coefficient jl_sq per unique Time.
         if (!have_units || g->Time != cached_time) {
           Real du = 1, lu = 1, tu = 1, tiu = 1, vu = 1;
           if (GetUnits(&du, &lu, &tu, &tiu, &vu, g->Time) == FAIL) {
@@ -419,6 +463,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
+    // Append 256-cell-aligned tile spans; zero-length spans skip empty grid kernels.
     if (!k1_all_zero) {
       gd.raw_off = total_raw_bytes;
       total_raw_bytes += static_cast<std::size_t>(gd.gsize);
@@ -440,6 +485,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     return true;
   }
 
+  // Step 3: Upload descriptors, bitmasks, and tile offsets via StagingPack and allocate
+  // 1-byte d_raw/d_act scratch (raw_cap_bytes covers later compaction into dead d_raw).
   enzo::staging::StagingPack h2d_pack;
   const auto s_grids = h2d_pack.reserve(h_grids);
   const auto s_bits = h2d_pack.reserve<std::uint32_t>(h_pmff_bits.empty() ? 1 : h_pmff_bits.size());
@@ -470,7 +517,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   auto *d_raw = scratch_pack.device_ptr(s_raw);
   auto *d_act = scratch_pack.device_ptr(s_act);
 
-  /* Kernel 1: Evaluate Methods 2, 4, 6, 8 into compact 1-byte d_raw (0 B Baryons D2H!). */
+  // Step 4: Kernel 1 evaluates Methods 2, 4, 6 into 1-byte d_raw (0 B baryon D2H).
   if (h_toffs1.back() > 0) {
     const Real gamma_v = static_cast<Real>(Gamma);
     const Real gamma_m1 = static_cast<Real>(Gamma - 1.0);
@@ -502,6 +549,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
             }
           }
 
+          // Evaluate Method 2 (cell mass), Method 4 (PMFF OR-mode), and Method 6 (Jeans).
           bool flagged = false;
           Real rho = Real(0.0);
           const std::size_t ui = static_cast<std::size_t>(idx);
@@ -536,6 +584,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
               if (p < tiny_v) {
                 p = tiny_v;
               }
+              // Ideal or multi-species EOS temperature; ms > 1 applies H2 effective gamma.
               if (ms == 0) {
                 temp_val =
                     enzo::max(gd.temp_units * p * mu_val / enzo::max(rho, tiny_v), Real(1.0));
@@ -557,6 +606,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
                       enzo::eos::compute_h2_gamma_eff(t_approx, nd_safe, nH2, gamma_v);
                   p *= (gamma1 - Real(1.0)) / gamma_m1;
                 }
+                // Include H-, H2, and metal (inv_metal_mol = 1/16) densities in nd_tot.
                 Real nd_tot = nd_base;
                 if (ms > 1) {
                   nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.hm_f) * bs + ui] + nH2;
@@ -578,7 +628,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         });
   }
 
-  /* Kernel 2: Fused FlagBufferZones + RefineRegion + StaticRegions + Active Mask + Per-Grid Count. */
+  // Step 5: Kernel 2 fuses RefineRegion clip, buffer dilation, static boxes, and counts.
   {
     const int nbuf = NumberOfBufferZones;
     const FLOAT rr_l0 = RefineRegionLeftEdge[0];
@@ -605,6 +655,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           const int gi_y = gd.gs1 + jj;
           const int gi_z = gd.gs2 + kk;
 
+          // Clip cell center to RefineRegion, then dilate d_raw by NumberOfBufferZones.
           std::uint8_t out_f = 0;
           if (!gd.skip_k1) {
             const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
@@ -639,6 +690,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
             }
           }
 
+          // OR overlapping static refinement index boxes and atomically tally flagged.
           if (!out_f && gd.n_static > 0) {
             for (int sr = 0; sr < gd.n_static; ++sr) {
               if (gi_x >= gd.st_lo[sr][0] && gi_x <= gd.st_hi[sr][0] && gi_y >= gd.st_lo[sr][1] &&
@@ -664,7 +716,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
                          enzo::target::FieldGroupIndex::kCount);
 
-  /* Download compact 1-byte active masks ONLY for grids with flagged_count > 0! */
+  // Step 6: Download 1-byte active masks only for grids with flagged_count > 0.
   std::vector<int> flagged_idx;
   flagged_idx.reserve(static_cast<std::size_t>(nloc));
   std::size_t flagged_mask_bytes = 0;
@@ -743,7 +795,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
-  /* Run ProtoSubgrid signature partitioning & child HierarchyEntry creation in parallel across flagged grids. */
+  // Step 7: Partition flagged grids into child HierarchyEntries via OpenMP on host.
   const int nflag = static_cast<int>(flagged_idx.size());
   if (nflag > 0) {
     /* Sort descending by active grid size for load balance across host OMP threads. */
@@ -772,6 +824,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         HierarchyEntry *Grid = local_entries[static_cast<std::size_t>(gi)];
         grid *CurrentGrid = Grid->GridData;
 
+        // Split this grid's 1-byte mask into ProtoSubgrids via signature partitioning.
         std::vector<ProtoSubgrid *> SubgridList;
         SubgridList.reserve(64);
         int NumberOfSubgrids = 1;
@@ -795,6 +848,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           return SUCCESS;
         }
 
+        // Link child HierarchyEntries into the hierarchy and inherit parent metadata.
         HierarchyEntry *PreviousGrid = Grid;
         for (int si = 0; si < NumberOfSubgrids; ++si) {
           HierarchyEntry *ThisGrid = new HierarchyEntry;

@@ -28,6 +28,12 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
+/*
+ * Free all chaining-mesh storage in `Mesh` (legacy per-cell `HeadOfChain` linked lists,
+ * `OutsideMesh` linked list, and CSR `ChainOffsets`/`ChainGrids`/`OutsideGrids` arrays),
+ * resetting pointers to `NULL` and counts (`OutsideCount`, `MeshSize`) to zero.
+ * Host-only CPU teardown; safe regardless of whether legacy or CSR chains were built.
+ */
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh) {
   int i, dim, size = 1;
   ChainingMeshLink *link, *oldlink;

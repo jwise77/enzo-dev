@@ -132,6 +132,7 @@ inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
 }
 #endif
 
+// Device/host target region holding inlined multigrid stencils and team helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 #if defined(__clang__) || defined(__GNUC__)
@@ -146,6 +147,8 @@ ENZO_BEGIN_DECLARE_TARGET
 #define ENZO_MG_NO_UNROLL
 #endif
 
+// Reads *p via L2-coherent ld.cg when CoherentL2 is true (cross-team boundary
+// shells), or via a plain L1-cached load for team-private patch arrays.
 template <bool CoherentL2, typename T>
 ENZO_MG_ALWAYS_INLINE T mg_load_val(const T *p) noexcept {
   if constexpr (CoherentL2) {
@@ -155,6 +158,8 @@ ENZO_MG_ALWAYS_INLINE T mg_load_val(const T *p) noexcept {
   }
 }
 
+// Writes val to *p via L2-coherent st.wt when CoherentL2 is true (cross-team
+// boundary shells), or via a plain L1-cached store for team-private arrays.
 template <bool CoherentL2, typename T>
 ENZO_MG_ALWAYS_INLINE void mg_store_val(T *p, T val) noexcept {
   if constexpr (CoherentL2) {
@@ -320,6 +325,9 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
     !defined(GRAVITY_6S)
 
+// Performs one red/black (ipass 0 or 1) 7-point RB-GS update on half-plane flat
+// index c at pyramid depth dep using integer-division 3D unflattening.
+// Non-coherent (CoherentL2=false) fallback path; coef3 must equal 1/6.
 ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
                                                      int ipass, int c, Real coef3) noexcept {
   const int d1 = pd.dims[dep][0];
@@ -345,6 +353,8 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd
   }
 }
 
+// Computes the 7-point Poisson defect rhs - denom * Laplacian(sol) at flat index
+// idx on level dep using integer-division unflattening, zeroing boundary faces.
 ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
                                                  int idx) noexcept {
   const int d1 = pd.dims[dep][0];
@@ -360,6 +370,8 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, in
           : Real(0.0);
 }
 
+// Restricts fine defect pd.def[dep] onto coarse cell c of pd.rhs[dep + 1] and
+// zeroes the corresponding coarse correction guess pd.sol[dep + 1][c].
 ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
                                                    int c) noexcept {
   const int dd1 = pd.dims[dep + 1][0];
@@ -376,6 +388,8 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, 
   pd.sol[dep + 1][c] = Real(0.0);
 }
 
+// Trilinearly prolongs coarse correction pd.sol[dep + 1] and adds it into fine
+// cell c of pd.sol[dep] using integer-division unflattening on level dep.
 ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
                                                       int c) noexcept {
   const int dd1 = pd.dims[dep][0];
@@ -389,6 +403,8 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &p
       static_cast<int>(j), static_cast<int>(k));
 }
 
+// Accumulates |sol[idx]| over all level-0 cells and squared 7-point defect over
+// interior cells into caller-owned thread sums lsq and lmn (device fallback).
 ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, int idx,
                                                      Real &lsq, Real &lmn) noexcept {
   const int d1 = pd.dims[0][0];
@@ -945,6 +961,11 @@ ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams
   enzo::device::grid_barrier(d_ctrl->barrier, n_teams, tid, epoch);
 }
 
+// Runs all V-cycles (up to max_iter, plus 200 top-level RB-GS polish sweeps) for
+// one L1-resident light patch p inside a single GPU team. Optionally scales RHS
+// once when pit_base == 0, stores raw (sum_def_sq, sum_abs_sol) in d_ctrl->nm,
+// and atomically flags d_ctrl->unconverged if tol is missed. Uses team-private
+// CoherentL2=false accesses and requires scr_slot within d_ctrl->team_scr.
 ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
                                                     int tid, int actual_nth, int pit_base,
                                                     int scr_stride) noexcept {
@@ -990,6 +1011,8 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
       }
     }
 
+    // Reuse fused wavefront post-smooth norm when available; otherwise scan level 0,
+    // reduce (sq, mean) across the team, and broadcast convergence via t_sq[0].
     if (!have_norm) {
       mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
     }
@@ -1018,9 +1041,14 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
 #undef ENZO_MG_NO_UNROLL
 #undef ENZO_MG_ALWAYS_INLINE
 
+// End of target-declared multigrid stencil and team-helper region.
 ENZO_END_DECLARE_TARGET
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+// Initializes host-side MGDevicePatchDesc coarsening geometry, normalized Poisson
+// weights h3 = 1/denom and h3_neg = -denom, restriction/prolongation ratios, and
+// fine_bottom (<= 32768-cell cutoff) for one patch. Adds aligned pyramid buffer
+// element counts to total_ws_elems before device allocation and pointer binding.
 inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Real *d_sol0,
                                          const int top_dims[MAX_DIMENSION], Real tol,
                                          std::size_t &total_ws_elems,
@@ -1088,6 +1116,9 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
   }
 }
 
+// Binds aligned per-depth def[d], rhs[d + 1], and sol[d + 1] device pointers from
+// slab d_pyr, advancing element offset off identically to init_mg_device_patch_pyramid.
+// Leaves def[bottom] null since the coarsest level computes no defect.
 inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
                                         std::size_t &off) noexcept {
   for (int d = 0; d < pd.bottom; ++d) {
@@ -1107,6 +1138,8 @@ inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
 #endif
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+// Zeroes all six outer boundary faces of a d1 x d2 x d3 host buffer once before
+// V-cycles so interior-only defect kernels never leak stale face data into restriction.
 inline void zero_3d_boundary_faces(Real *def, int d1, int d2, int d3) noexcept {
   const int plane = d1 * d2;
   for (int j = 0; j < d2; j++) {
@@ -1127,6 +1160,8 @@ inline void zero_3d_boundary_faces(Real *def, int d1, int d2, int d3) noexcept {
   }
 }
 
+// Contracts the separable 3x3 quadratic TSC-like restriction stencil in (x, y) on
+// one source z-plane sk around fine cell (i1, j1) with weights dx* and dy*.
 inline Real mg_restrict_plane_row_host(const Real *src, int sk, int sjm, int sj0, int sjp, int i1,
                                        Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
                                        Real dyp) noexcept {
@@ -1139,6 +1174,10 @@ inline Real mg_restrict_plane_row_host(const Real *src, int sk, int sjm, int sj0
   return ym * dym + y0 * dy0 + yp * dyp;
 }
 
+// Restricts one interior coarse (j, k) row (1 <= ii < dd1 - 1) using separable
+// 3x3x3 quadratic TSC-like weights scaled by empirical 0.52 (matching Fortran
+// mg_restrict), and copies the two x-boundary endpoints via nearest-neighbor lookup.
+// Host-only helper; fact1..3 equal (sd - 1) / (dd - 1).
 inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, int splane, int dd1,
                                           int dplane, int k, int j, Real fact1, Real fact2,
                                           Real fact3) noexcept {
@@ -1167,6 +1206,8 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
 
+  // SIMD x-sweep evaluates quadratic weights per coarse point and contracts 3 z-planes;
+  // trailing stores populate the clamped x = 0 and x = dd1 - 1 endpoints.
 #ifdef _OPENMP
 #pragma omp simd
 #endif
@@ -1191,6 +1232,8 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
 }
 
+// Populates coarse y-boundary rows (j = 0, dd2 - 1) on slice k by clamped
+// nearest-neighbor sampling of src at mapped fine coordinates (i1, 0/sd2-1, k1).
 inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, int sd1, int sd2, int splane,
                                       int dd1, int dd2, int dplane, int k, Real fact1,
                                       Real fact3) noexcept {
@@ -1209,6 +1252,8 @@ inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, int sd1, int s
   }
 }
 
+// Populates coarse z-boundary planes (k = 0, dd3 - 1) along row j by clamped
+// nearest-neighbor sampling of src at mapped fine coordinates (i1, j1, 0/sd3-1).
 inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, int sd1, int sd2, int sd3,
                                       int splane, int dd1, int dd3, int dplane, int j, Real fact1,
                                       Real fact2) noexcept {
@@ -1230,6 +1275,9 @@ inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, int sd1, int s
   }
 }
 
+// Trilinearly interpolates coarse correction src onto one fine (j, k) row of dst
+// and adds it in place. Clamps fine coordinates to [0.5001, sd - 0.5001] to match
+// Fortran mg_prolong boundary stencils without out-of-bounds reads.
 inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2, int sd3, int dd1,
                                     int dplane, int k, int j, Real fact1, Real fact2,
                                     Real fact3) noexcept {
@@ -1268,6 +1316,9 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   }
 }
 
+// Executes one serial 3D 7-point RB-GS sweep in place on host solution sol using
+// h3 = 1/((d1-1)*(d2-1)*(d3-1)) and coef3 = 1/6. Fuses plane k red with plane k-1
+// black updates so interior planes stream through CPU cache only once per sweep.
 inline void mg_relax_3d_serial_host(enzo::RestrictPtr<Real> sol, enzo::RestrictPtr<const Real> rhs,
                                     int d1, int d2, int d3) noexcept {
   if (d1 <= 2 || d2 <= 2 || d3 <= 2) {
@@ -1315,6 +1366,8 @@ inline void mg_relax_3d_serial_host(enzo::RestrictPtr<Real> sol, enzo::RestrictP
   }
 }
 
+// Writes interior 7-point Poisson defects rhs - denom * Laplacian(sol) into host
+// buffer def across [1, d - 2]. Caller must pre-zero outer faces beforehand.
 inline void mg_calc_defect_3d_serial_host(enzo::RestrictPtr<const Real> sol,
                                           enzo::RestrictPtr<const Real> rhs,
                                           enzo::RestrictPtr<Real> def, int d1, int d2,
@@ -1334,6 +1387,9 @@ inline void mg_calc_defect_3d_serial_host(enzo::RestrictPtr<const Real> sol,
   }
 }
 
+// Computes L2 interior defect norm and L1 all-cell |sol| mean (both divided by
+// d1*d2*d3) on a host grid using double-precision accumulators to avoid FP32
+// cancellation and summation drift on large patches.
 inline void mg_calc_norm_mean_3d_serial_host(enzo::RestrictPtr<const Real> sol,
                                              enzo::RestrictPtr<const Real> rhs, int d1, int d2,
                                              int d3, Real &norm_out, Real &mean_out) noexcept {
@@ -1371,6 +1427,8 @@ inline void mg_calc_norm_mean_3d_serial_host(enzo::RestrictPtr<const Real> sol,
   mean_out = static_cast<Real>(smn * inv_sz);
 }
 
+// Restricts fine host defect src (sd1 x sd2 x sd3) to coarse RHS dst
+// (dd1 x dd2 x dd3) using quadratic interior rows and nearest-neighbor y/z faces.
 inline void mg_restrict_3d_serial_host(const Real *src, Real *dst, int sd1, int sd2, int sd3,
                                        int dd1, int dd2, int dd3) noexcept {
   const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
@@ -1389,6 +1447,8 @@ inline void mg_restrict_3d_serial_host(const Real *src, Real *dst, int sd1, int 
   }
 }
 
+// Trilinearly prolongs coarse host correction src (sd1 x sd2 x sd3) and adds it
+// into fine host solution dst (dd1 x dd2 x dd3) row by row.
 inline void mg_prolong_add_3d_serial_host(const Real *src, Real *dst, int sd1, int sd2, int sd3,
                                           int dd1, int dd2, int dd3) noexcept {
   const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
@@ -1402,6 +1462,9 @@ inline void mg_prolong_add_3d_serial_host(const Real *src, Real *dst, int sd1, i
   }
 }
 
+// Executes one non-recursive serial 3D V-cycle from start_dep down to bottom and
+// back on host arrays (PRE_SMOOTH down-sweeps, 3*PRE_SMOOTH bottom, POST_SMOOTH
+// up-sweeps), zeroing each coarse correction guess. Requires pre-zeroed def faces.
 inline void mg_coarse_sub_vcycle_3d_serial_host(Real *const Sol[], Real *const Rhs[],
                                                 Real *const Def[],
                                                 const int Dims[MAX_DIMENSION][MAX_DEPTH],
@@ -1437,6 +1500,10 @@ inline void mg_coarse_sub_vcycle_3d_serial_host(Real *const Sol[], Real *const R
 
 namespace enzo::grav {
 
+// Returns the capped count (<= kMaxPersistentTeams) of persistent GPU teams
+// eligible for cross-SM cooperative barriers on the active offload device, or 0
+// when running on CPU, host-target-test mode, or unsupported backends. Probes and
+// caches multiprocessor count once per device ID under probe_mtx.
 int QueryPersistentMultigridTeams() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && defined(__unix__) && \
     !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
@@ -1485,6 +1552,34 @@ int QueryPersistentMultigridTeams() noexcept {
 #endif
 }
 
+// Purpose:
+//   Persistent GPU multigrid driver solving a batch of 3D Poisson patches in
+//   device memory, optionally fusing RHS scaling (rhs = gmf * c) and multi-iteration
+//   Schwarz potential boundary shell exchanges into one cooperative kernel or
+//   concurrent light/heavy OpenMP target streams.
+//
+// Governing equations & solver schedule:
+//   Solves denom * Laplacian_7pt(sol) = rhs with denom = (d1-1)*(d2-1)*(d3-1) via
+//   V-cycles (PRE_SMOOTH=2 down, 3*PRE_SMOOTH=6 bottom, POST_SMOOTH=3 up,
+//   NUM_CYCLES=1) using 0.52-scaled quadratic restriction and trilinear prolongation,
+//   followed by up to 200 top-level RB-GS polish sweeps. Convergence requires
+//   p_norm <= tol * p_mean when p_mean > real_epsilon, else p_norm <= tol.
+//
+// Algorithm steps:
+//   Step 1: Build coarsening pyramids and FastDiv32 descriptors per patch.
+//   Step 2: Match shell-overlap destinations and build compact shell copy tiles.
+//   Step 3: Partition LPT-sorted light/heavy queues and optional Schwarz team bins.
+//   Step 4: Build 256-thread heavy tiles, allocate coalesced slab, upload metadata.
+//   Step 5: Define target launch lambdas for shell, light, heavy, and norm phases.
+//   Step 6: Run persistent Schwarz loop or concurrent light/heavy outer loop.
+//   Step 7: Download convergence flags and norms, free slab, and check convergence.
+//
+// Residency & concurrency invariants:
+//   Rank-local device pointers d_RHS_in/d_Sol_in (or unified memory); excluded under
+//   GRAVITY_4S/6S. Team-private light patches stay L1-resident (CoherentL2=false),
+//   while cross-team boundary shell updates after mg_grid_barrier use CoherentL2=true
+//   (ld.cg/st.wt). IntelLLVM runs target launches synchronously to avoid LLVM IR
+//   dominance bugs on nowait depend(...) inside capturing lambdas.
 int MultigridSolverPersistentDevice(
     [[maybe_unused]] int num_patches, [[maybe_unused]] Real *const d_RHS_in[],
     [[maybe_unused]] Real *const d_Sol_in[], [[maybe_unused]] const int TopDims_in[][MAX_DIMENSION],
@@ -1521,6 +1616,8 @@ int MultigridSolverPersistentDevice(
   h_ctrl.num_pot_dests = static_cast<int>(num_pot_dests);
   h_ctrl.max_pot_shell = static_cast<int>(max_pot_shell);
 
+  // Step 1: Build coarsening pyramids and precompute FastDiv32 multipliers so
+  // device kernels unflatten 3D indices without hardware integer division.
   std::size_t total_ws_elems = 0;
   int max_fine_bottom = 0;
   for (int p = 0; p < num_patches; ++p) {
@@ -1537,6 +1634,7 @@ int MultigridSolverPersistentDevice(
       const int hx = (nx + 1) / 2;
       pd.nint[d] = (dd1 > 2 && dd2 > 2 && dd3 > 2) ? (nx * ny * nz) : 0;
       pd.nhalf[d] = (dd1 > 2 && dd2 > 2 && dd3 > 2) ? (hx * ny * nz) : 0;
+      // Magic-number divisors for level-d stride, plane, interior, and half-plane.
       pd.fd_d1[d] = make_mg_fdiv(dd1);
       pd.fd_pl[d] = make_mg_fdiv(dd1 * dd2);
       pd.fd_nx[d] = make_mg_fdiv(nx);
@@ -1551,8 +1649,9 @@ int MultigridSolverPersistentDevice(
     }
   }
 
-  /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
-     and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
+  /* Step 2: Mark patches whose potential boundary is actually modified by sibling
+     CopyPotentialField, and build compact tiled dispatch descriptors for
+     launch_copy_pot_shell. */
   struct PotShellTile {
     int dest_idx;
     int start_sh;
@@ -1590,7 +1689,8 @@ int MultigridSolverPersistentDevice(
     }
   }
 
-  /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
+  /* Step 3: Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD
+     GPU multigrid:
      - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
        full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
      - Heavy patches (size[0] > heavy_cell_threshold && fine_bottom > 0): compact 256-thread
@@ -1672,6 +1772,8 @@ int MultigridSolverPersistentDevice(
       }
       return best;
     };
+    // Greedy LPT bin-packing places shell-overlap patches first in each team slice
+    // so subsequent Schwarz iterations skip non-shell patches cleanly.
     for (int p : h_light_shell_patches) {
       const int bt = pick_min_team(n_persist);
       team_sh[static_cast<std::size_t>(bt)].push_back(p);
@@ -1698,6 +1800,7 @@ int MultigridSolverPersistentDevice(
       h_ctrl.persist_all_end[t] = static_cast<int>(h_persist_patches.size());
     }
   }
+  // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
   const int norm_tpp = (num_heavy <= 4) ? kNormTeams : ((num_heavy <= 16) ? 16 : 8);
   h_ctrl.num_light = num_light;
   h_ctrl.num_light_shell = num_light_shell;
@@ -1711,7 +1814,8 @@ int MultigridSolverPersistentDevice(
     h_ctrl.team_frac[norm_tpp] = 32768u;
   }
 
-  /* Build compact 256-thread work tiles for heavy patches (zero padding waste, zero int-div). */
+  /* Step 4: Build compact 256-thread work tiles for heavy patches (zero padding waste,
+     zero int-div). */
   thread_local std::vector<MGWorkTile> h_heavy_rhs_tiles;
   thread_local std::vector<MGWorkTile> h_relax_tiles[kMaxGpuMGDepth];
   thread_local std::vector<MGWorkTile> h_cell_tiles[kMaxGpuMGDepth];
@@ -1815,6 +1919,7 @@ int MultigridSolverPersistentDevice(
     sl_cell_tiles[dep] = meta_pack.reserve(h_cell_tiles[dep]);
     sl_restrict_tiles[dep] = meta_pack.reserve(h_restrict_tiles[dep]);
   }
+  // Single coalesced device slab layout: pyramid | light_scr | heavy_scr | nm_part | nm.
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
 
   auto *d_slab =
@@ -1867,6 +1972,7 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_psht, h_shell_tiles);
   meta_pack.copy_in(sl_hrhs_tiles, h_heavy_rhs_tiles);
 
+  // Populate per-depth heavy tile pointers and patch device pointers into h_ctrl.
   MGWorkTile *d_relax_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_cell_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_restrict_tiles[kMaxGpuMGDepth] = {};
@@ -1913,6 +2019,8 @@ int MultigridSolverPersistentDevice(
   int heavy_dep_tok = 0;
 #endif
 
+  // Step 5: Define target kernel lambdas for shell exchange, light teams, heavy
+  // tiled phases, and GPU-side norm reduction. sync_mode resets heavy d_active.
   auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode) {
     if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
         h_shell_tiles.empty()) {
@@ -1941,6 +2049,7 @@ int MultigridSolverPersistentDevice(
           }
         }
       }
+      // Light-only mode keeps shell exchanges pipelined on light_dep_tok.
     } else {
       ENZO_MG_TARGET_DEP(light_dep_tok,
                          teams distribute parallel for thread_limit(256) device(dev)
@@ -1959,6 +2068,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // One 512-thread team per light patch; raw_id guard prevents double execution.
   auto launch_light_patches = [&](int outer_it) {
     const int active_light = (outer_it == 0) ? num_light : num_light_shell;
     if (active_light <= 0) {
@@ -1985,6 +2095,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Fused RHS scaling (sl.rhs = sl.gmf * sl.c) over 256-cell tiles on heavy_dep_tok.
   auto launch_heavy_rhs_scale = [&]() {
     if (d_rhs_scales == nullptr || d_heavy_rhs_tiles == nullptr || h_heavy_rhs_tiles.empty()) {
       return;
@@ -2003,6 +2114,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Two-color RB-GS half-plane tiles; skips converged patches via d_active.
   auto launch_heavy_fine_relax = [&](int dep) {
     MGWorkTile *d_tiles = d_relax_tiles[dep];
     if (d_tiles == nullptr || h_relax_tiles[dep].empty()) {
@@ -2030,6 +2142,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Computes 7-point Poisson defect across full 256-cell tiles (zeroing boundaries).
   auto launch_heavy_fine_defect = [&](int dep) {
     MGWorkTile *d_tiles = d_cell_tiles[dep];
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
@@ -2053,6 +2166,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Restricts fine defects to coarse RHS and zeroes coarse solution guesses.
   auto launch_heavy_fine_restrict_and_zero = [&](int dep) {
     MGWorkTile *d_tiles = d_restrict_tiles[dep];
     if (d_tiles == nullptr || h_restrict_tiles[dep].empty()) {
@@ -2077,6 +2191,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Trilinearly prolongs coarse corrections and accumulates onto fine tiles.
   auto launch_heavy_fine_prolong_add = [&](int dep) {
     MGWorkTile *d_tiles = d_cell_tiles[dep];
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
@@ -2100,6 +2215,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // One 512-thread team per active heavy patch runs depths fine_bottom..bottom in L1.
   auto launch_heavy_coarse_sub_vcycle = [&]() {
     const int total_threads = num_heavy * kLightTPB;
     ENZO_MG_TARGET_DEP(heavy_dep_tok,
@@ -2127,6 +2243,7 @@ int MultigridSolverPersistentDevice(
     }
   };
 
+  // Q15-sliced norm_tpp teams write partial (sq, mean) sums into d_ctrl->nm_part.
   auto eval_heavy_norm_and_active = [&]() -> bool {
     const int nteams = num_heavy * norm_tpp;
     const int total_threads = nteams * kTPB;
@@ -2154,6 +2271,7 @@ int MultigridSolverPersistentDevice(
       Real loc_sq = Real(0.0);
       Real loc_mn = Real(0.0);
       mg_norm_1d_slice<false>(pd, flo, fhi, tid, actual_nth, loc_sq, loc_mn);
+      // Reduce this team's Q15 slice in heavy_team_scr and store partial sums.
       Real *t_sq = d_ctrl->heavy_team_scr +
                    static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * kTPB);
       Real *t_mn = t_sq + kTPB;
@@ -2183,6 +2301,7 @@ int MultigridSolverPersistentDevice(
         d_ctrl->any_active = 0;
       }
       mg_team_sync();
+      // Sum norm_tpp slices per active heavy patch and flag any_active if unconverged.
       for (int hp = tid; hp < num_heavy; hp += actual_nth) {
         const int p = d_ctrl->heavy_patches[hp];
         if (d_active[p] == 0) {
@@ -2209,6 +2328,7 @@ int MultigridSolverPersistentDevice(
       }
     }
 
+    // Wait for heavy_dep_tok and fetch only the 4-byte any_active flag to gate iterations.
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait depend(in : heavy_dep_tok)
 #endif
@@ -2240,6 +2360,8 @@ int MultigridSolverPersistentDevice(
     }
   }
 
+  // Step 6: Run either one persistent cooperative-barrier Schwarz launch or the
+  // concurrent multi-launch light + heavy outer Schwarz loop.
   if (num_heavy > 0) {
     launch_heavy_rhs_scale();
   }
@@ -2269,6 +2391,7 @@ int MultigridSolverPersistentDevice(
           mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
           mg_team_sync();
         }
+        // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
         mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
 #pragma clang loop unroll(disable)
         for (int k = beg; k < sh_end; ++k) {
@@ -2344,6 +2467,7 @@ int MultigridSolverPersistentDevice(
 #undef ENZO_MG_TARGET_DEP
 #undef ENZO_MG_PRAGMA_IMPL
 
+  // Step 7: Download convergence flag and optional raw (sum_def_sq, sum_abs_sol) sums.
   if (num_light > 0) {
     int light_unconv = 0;
     if (enzo::target::unified_memory_compiled()) {
@@ -2369,6 +2493,7 @@ int MultigridSolverPersistentDevice(
     }
   }
 
+  // Release device scratch before converting raw sums to norms/means with 1/size[0].
   enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
 
   if (out_norms != nullptr || out_means != nullptr) {
@@ -2399,6 +2524,28 @@ int MultigridSolverBatchDevice(int num_patches, Real *const d_RHS_in[], Real *co
                                const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
                                int max_iter, Real *out_norms = nullptr, Real *out_means = nullptr);
 
+// Purpose:
+//   GPU batch entry point for 3D multigrid solves invoked by MultigridSolver (1 patch)
+//   and MultigridSolverBatch. Delegates to MultigridSolverPersistentDevice when
+//   cooperative teams are available; otherwise runs the multi-launch SPMD fallback.
+//
+// Governing equations & solver schedule:
+//   Solves denom * Laplacian_7pt(sol) = rhs with denom = (d1-1)*(d2-1)*(d3-1) via
+//   V-cycles (PRE_SMOOTH=2 down, 3*PRE_SMOOTH=6 bottom, POST_SMOOTH=3 up,
+//   NUM_CYCLES=1) and up to 200 top-level RB-GS polish sweeps, stopping when
+//   p_norm <= tol * p_mean (or p_norm <= tol when p_mean <= real_epsilon).
+//
+// Algorithm steps:
+//   Step 1: Try persistent driver; else initialize pyramids (all-SPMD on IntelLLVM).
+//   Step 2: Allocate pyramid/norm device slab and mirror or H2D-copy descriptors.
+//   Step 3: Compute per-depth extents and define fine, coarse, and norm lambdas.
+//   Step 4: Run V-cycles and up to 200 top-level RB-GS polish sweeps until converged.
+//   Step 5: Free device slabs and raise ENZO_VFAIL with first unconverged patch info.
+//
+// Residency & concurrency invariants:
+//   Accepts rank-local device pointers d_RHS_in/d_Sol_in (or unified memory); excluded
+//   under GRAVITY_4S/6S. Uses integer-division unflattening helpers (mg_*_cell_div_3d)
+//   and avoids nested parallel regions inside teams on IntelLLVM Level Zero builds.
 int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_RHS_in[],
                                [[maybe_unused]] Real *const d_Sol_in[],
                                [[maybe_unused]] const int TopDims_in[][MAX_DIMENSION],
@@ -2408,6 +2555,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  // Step 1: Delegate to persistent cooperative-team driver when supported.
   if (enzo::grav::QueryPersistentMultigridTeams() > 0) {
     const int pret = enzo::grav::MultigridSolverPersistentDevice(
         num_patches, d_RHS_in, d_Sol_in, TopDims_in, tol_in, max_iter, 1, nullptr, nullptr, 0,
@@ -2435,6 +2583,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
 #endif
   }
 
+  // Step 2: Size coalesced device slab for pyramid buffers and norm scratch.
   constexpr int kNormThreadsPerPatch = 256;
 #if defined(__INTEL_LLVM_COMPILER)
   constexpr bool kUseScratchNorm = true;
@@ -2459,6 +2608,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_ws, off);
   }
 
+  // Keep descriptors host-mirrored in unified memory, else upload once to device.
   const std::size_t nm_bytes = static_cast<std::size_t>(2 * num_patches) * sizeof(Real);
   std::vector<Real> h_nm(static_cast<std::size_t>(2 * num_patches), Real(0.0));
   Real *d_nm_part = (nm_part_elems > 0) ? (d_ws + off) : nullptr;
@@ -2476,7 +2626,8 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
-  /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
+  /* Step 3: Per-depth max interior / full cell count across patches for uniform 2D
+     launch. */
   int max_cells_at_depth[kMaxGpuMGDepth] = {};
   int max_int_at_depth[kMaxGpuMGDepth] = {};
   for (int d = 0; d < kMaxGpuMGDepth; ++d) {
@@ -2498,6 +2649,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     max_int_at_depth[d] = mi;
   }
 
+  // Two-color RB-GS half-plane sweep across active patches on level dep.
   auto launch_fine_relax = [&](int dep) {
     const int half_mi = max_int_at_depth[dep];
     if (half_mi <= 0)
@@ -2520,6 +2672,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     }
   };
 
+  // Computes 7-point Poisson defect across active patches on level dep.
   auto launch_fine_defect = [&](int dep) {
     const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
@@ -2542,6 +2695,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     }
   };
 
+  // Restricts fine defects to coarse RHS and zeroes coarse solution guesses.
   auto launch_fine_restrict_and_zero = [&](int dep) {
     const int mc = max_cells_at_depth[dep + 1];
     if (mc <= 0)
@@ -2564,6 +2718,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     }
   };
 
+  // Trilinearly prolongs coarse corrections onto active fine patches at level dep.
   auto launch_fine_prolong_add = [&](int dep) {
     const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
@@ -2627,6 +2782,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
       }
     }
 #else
+// Non-IntelLLVM path runs depths fine_bottom..bottom inside one team per active patch.
 #pragma omp target teams distribute thread_limit(128) device(dev_id) is_device_ptr(descs_p) \
     firstprivate(np, coef3)
     for (int p = 0; p < np; ++p) {
@@ -2702,6 +2858,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
 #endif
   };
 
+  // Single-patch runs use direct OpenMP reduction(+); multi-patch reduces via nm_part.
   auto launch_norm_and_mean = [&]() -> bool {
     MGDevicePatchDesc *const descs_p = d_descs;
     Real *const nm_part_p = d_nm_part;
@@ -2730,6 +2887,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
         h_nm[0] = lsq;
         h_nm[1] = lmn;
       }
+      // Batched path writes 256 partial sums per patch, then sums each (sq, mean) slice.
     } else {
       const int total_workers = np * kNormThreadsPerPatch;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
@@ -2768,6 +2926,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
       }
     }
 
+    // Evaluate tolerances on host and re-upload d_descs only when active flags change.
     bool any_active = false;
     bool active_changed = false;
     for (int p = 0; p < num_patches; ++p) {
@@ -2798,7 +2957,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     return any_active;
   };
 
-  /* Main V-cycle iteration loop (multi-launch fallback path) */
+  /* Step 4: Main V-cycle iteration loop (multi-launch fallback path) */
   bool any_active = true;
   int iter = 0;
   int repeat = 0;
@@ -2841,6 +3000,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     any_active = launch_norm_and_mean();
   }
 
+  // Step 5: Release device slabs and report diagnostics for first unconverged patch.
   if (!enzo::target::unified_memory_compiled()) {
     enzo::device_pool::free_device_slab(d_descs, desc_bytes);
   }
@@ -2875,6 +3035,28 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
 #endif
 }
 
+// Purpose:
+//   Single-patch multigrid Poisson solver supporting 1D/2D/3D CPU execution and 3D
+//   GPU offload (when start_depth == 0). Called by Enzo gravity drivers to relax
+//   potential TopSolution against density RHS TopRHS within relative tolerance.
+//
+// Governing equations & solver schedule:
+//   Solves denom * Laplacian_7pt(sol) = rhs with denom = prod(TopDims - 1) via
+//   V-cycles (PRE_SMOOTH=2 down, 3*PRE_SMOOTH=6 bottom, POST_SMOOTH=3 up,
+//   NUM_CYCLES=1) and up to 200 top-level RB-GS polish sweeps. Relative residual
+//   norm / mean <= tolerance switches to absolute norm <= tolerance when
+//   mean <= real_epsilon. Non-zero start_depth pre-smooths TopRHS via mg_prolong2.
+//
+// Algorithm steps:
+//   Step 1: Initialize level-0 dims and delegate 3D start_depth == 0 solves to GPU.
+//   Step 2: Build coarsening pyramid, validate depth, smooth RHS, slice workspace.
+//   Step 3: Run 3D C++ OpenMP or serial V-cycles (bypassed under GRAVITY_4S/6S).
+//   Step 4: Fallback to Fortran mg_* V-cycles/polish and verify final convergence.
+//
+// Residency & concurrency invariants:
+//   Rank-local host pointers TopRHS/TopSolution (staged to device slabs when GPU
+//   offload is enabled without unified memory). Reuses thread_local mg_workspace
+//   across solves; PaddedAccum pads per-thread sums to 64 B to avoid false sharing.
 int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Real &norm,
                     Real &mean, int start_depth, Real tolerance, int max_iter) {
   /* declarations. */
@@ -2892,6 +3074,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   Solution[0] = TopSolution;
   RHS[0] = TopRHS;
 
+// Step 1: Delegate 3D start_depth == 0 solves to GPU offload when active.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && Rank == 3 && start_depth == 0) {
     const std::size_t bytes = static_cast<std::size_t>(Size[0]) * sizeof(Real);
@@ -2924,7 +3107,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   }
 #endif
 
-  /* Compute dimensions and depth of V-cycle. */
+  /* Step 2: Compute dimensions and depth of V-cycle. */
 
   int depth = 0;
   for (depth = 0; depth < MAX_DEPTH; depth++) {
@@ -2999,7 +3182,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
     ws_ptr += Size[depth + 1];
   }
 
-  /* Iterate to convergence */
+  /* Step 3: Dispatch 3D C++ OpenMP/serial V-cycles (unless 4S/6S), then iterate. */
 
   int iter = 0;
   Real tol_check = 2 * tolerance;
@@ -3021,6 +3204,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
       par_bottom++;
     }
 
+    // Pad per-thread (sq, mean) accumulators to 64 B to eliminate false sharing.
     struct PaddedAccum {
       double sq;
       double mean;
@@ -3045,6 +3229,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
       int loc_iter = 0;
       int loc_repeat = 0;
       Real loc_tol = 2 * tolerance;
+      // Two-color RB-GS across collapsed (k, j) lines with SIMD x-stride.
       auto relax_3d = [&](int dep) {
         const int d1 = Dims[0][dep];
         const int d2 = Dims[1][dep];
@@ -3072,6 +3257,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         }
       };
 
+      // Interior 7-point defect; outer boundary faces were pre-zeroed once.
       auto calc_defect_3d = [&](int dep) {
         const int d1 = Dims[0][dep];
         const int d2 = Dims[1][dep];
@@ -3097,6 +3283,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         }
       };
 
+      // Thread-local (sq, mean) accumulation into tacc[tid] with barrier reduction.
       auto calc_norm_and_mean_0 = [&](bool inc_iter, bool inc_repeat) {
         const int d1 = Dims[0][0], d2 = Dims[1][0], d3 = Dims[2][0];
         const Real *sol = Solution[0];
@@ -3131,6 +3318,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
             }
           }
         }
+        // Barrier reduction updates shared norm/mean/tol_check/iter on thread 0.
         tacc[tid].sq = lsq;
         tacc[tid].mean = lmn;
 #ifdef _OPENMP
@@ -3156,6 +3344,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         }
       };
 
+      // When do_edges_and_zero is false, par_bottom faces and zeroing move to single block.
       auto restrict_3d = [&](int dep, bool do_edges_and_zero) {
         const int sd1 = Dims[0][dep], sd2 = Dims[1][dep], sd3 = Dims[2][dep];
         const int dd1 = Dims[0][dep + 1], dd2 = Dims[1][dep + 1], dd3 = Dims[2][dep + 1];
@@ -3176,6 +3365,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
                                             fact3);
             }
           }
+          // Populate coarse y/z boundary faces and zero Solution[dep + 1] inside team.
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
@@ -3208,6 +3398,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         }
       };
 
+      // Parallel trilinear prolongation and accumulation across all destination rows.
       auto prolong_add_3d = [&](int dep) {
         const int sd1 = Dims[0][dep + 1], sd2 = Dims[1][dep + 1], sd3 = Dims[2][dep + 1];
         const int dd1 = Dims[0][dep], dd2 = Dims[1][dep], dd3 = Dims[2][dep];
@@ -3294,6 +3485,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
       ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
     }
     return SUCCESS;
+    // Small-grid or single-thread 3D path uses serial C++ V-cycles with no barriers.
   } else if (Rank == 3) {
     for (int dep = 0; dep < bottom; ++dep) {
       zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
@@ -3322,6 +3514,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   }
 #endif
 
+  // Step 4: Fortran V-cycle/polish fallback (1D/2D or GRAVITY_4S/6S) and convergence check.
   while (iter < max_iter && tol_check > tolerance) {
     /* Loop over number of V-cycles. */
 
@@ -3439,8 +3632,31 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   return SUCCESS;
 }
 
+// Purpose:
+//   Batched 3D Poisson multigrid solver handling up to kMaxBatch = 32 patches on CPU
+//   via flattened OpenMP line lists, or any patch count on GPU via
+//   MultigridSolverBatchDevice.
+//
+// Governing equations & solver schedule:
+//   Solves denom * Laplacian_7pt(sol) = rhs with denom = prod(TopDims - 1) via
+//   V-cycles (PRE_SMOOTH=2 down, 3*PRE_SMOOTH=6 bottom, POST_SMOOTH=3 up,
+//   NUM_CYCLES=1) and up to 200 top-level RB-GS polish sweeps, stopping when
+//   norm / mean <= tol (or norm <= tol when mean <= real_epsilon).
+//
+// Algorithm steps:
+//   Step 1: Delegate to GPU when active; else fall back to serial for 1 or >32 patches.
+//   Step 2: Build pyramids (min_dim >= 4) and slice static workspace with zeroed faces.
+//   Step 3: Build flattened (b, k, j) line lists and size OpenMP thread count batch_t.
+//   Step 4: Run OpenMP V-cycles with active-list compaction and polish sweeps.
+//   Step 5: Verify per-patch convergence (and cover GRAVITY_4S/6S fallback).
+//
+// Residency & concurrency invariants:
+//   Non-reentrant on CPU: mg_batch_ws, fine_int_lines, fine_all_lines,
+//   coarse_int_lines, and tacc_buf are function-local static buffers, so callers must
+//   not invoke MultigridSolverBatch concurrently from multiple host threads.
 int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
                          const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter) {
+// Step 1: Delegate batch solves to GPU offload (staging H2D/D2H without unified memory).
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && num_patches >= 1) {
     std::vector<Real *> d_rhs(static_cast<std::size_t>(num_patches), nullptr);
@@ -3478,6 +3694,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     return ret;
   }
 #endif
+// CPU batch requires 2 <= num_patches <= kMaxBatch and multi-threading; else serial.
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   static constexpr int kMaxBatch = 32;
   const int max_t = enzo_omp::max_threads();
@@ -3493,6 +3710,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     return SUCCESS;
   }
 
+  // Step 2: Build coarsening pyramids requiring min_dim >= 4 so level 1 has an interior.
   int Dims[kMaxBatch][MAX_DIMENSION][MAX_DEPTH];
   int Size[kMaxBatch][MAX_DEPTH];
   int Bottom[kMaxBatch];
@@ -3558,6 +3776,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     }
   }
 
+  // Step 3: Flattened (b, k, j) line lists balance work across variable-size patches.
   struct BatchLine {
     int b;
     int k;
@@ -3595,6 +3814,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
   int n_fine_all = static_cast<int>(fine_all_lines.size());
   int n_coarse_int = static_cast<int>(coarse_int_lines.size());
 
+  // Initialize per-patch convergence state and budget 1 thread per 8192 fine cells.
   const Real coef3 = Real(1.0) / Real(6.0);
 
   Real tol_check[kMaxBatch];
@@ -3625,6 +3845,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
   }
   BatchAccum *tacc = tacc_buf.data();
 
+// Step 4: Persistent OpenMP team executes V-cycles and polish using shared tacc sums.
 #ifdef _OPENMP
 #pragma omp parallel if (batch_t > 1) num_threads(batch_t)
 #endif
@@ -3636,6 +3857,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     const int tid = 0;
     const int nt = 1;
 #endif
+    // Two-color RB-GS across flattened active interior (b, k, j) lines.
     auto relax_batch_0 = [&]() {
       for (int ipass = 0; ipass < 2; ipass++) {
 #ifdef _OPENMP
@@ -3664,6 +3886,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
       }
     };
 
+    // Computes per-patch (sq, mean) sums and compacts converged patches from line lists.
     auto norm_batch_0 = [&](bool inc_iter, bool inc_repeat) {
       double lsq[kMaxBatch], lmn[kMaxBatch];
       for (int b = 0; b < num_patches; b++) {
@@ -3686,6 +3909,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
         const Real *rhs = RHS[b][0];
         const int base = (k * d2 + j) * d1;
         const bool kj_in = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1);
+        // Accumulate |sol| on boundary rows and interior squared defects via SIMD.
         if (kj_in) {
           double smn_r = fabs(sol[base]) + fabs(sol[base + d1 - 1]);
           double ssq_r = 0.0;
@@ -3705,6 +3929,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
             lmn[b] += fabs(sol[base + ii]);
         }
       }
+      // Store thread-local patch sums into tacc before single-thread reduction.
       for (int b = 0; b < num_patches; b++) {
         tacc[tid].sq[b] = lsq[b];
         tacc[tid].mean[b] = lmn[b];
@@ -3734,6 +3959,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
           if (still)
             any = true;
         }
+        // Compact converged patches out of all three line lists to skip dead work.
         if (changed && any) {
           int w_fi = 0;
           for (int li = 0; li < n_fine_int; li++)
@@ -3873,6 +4099,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     }
   }
 
+  // Step 5: Verify convergence of every patch (and cover GRAVITY_4S/6S fallback).
   for (int b = 0; b < num_patches; b++) {
     if (tol_check[b] > tol_in[b]) {
       ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tol_in[b], tol_check[b])

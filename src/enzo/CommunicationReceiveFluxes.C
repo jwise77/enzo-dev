@@ -33,6 +33,11 @@
 #include "mpi/EnzoMpiExchange.h"
 void my_exit(int status);
 
+/* Receive and unpack Left/Right boundary fluxes from FromProc into Fluxes across
+   NumberOfFields and Rank dimensions. Under COMMUNICATION_POST_RECEIVE, stages
+   an MPI_Irecv into ExchangeContext; under COMMUNICATION_RECEIVE, unpacks the
+   completed slab onto host Fluxes (invalidating device flux validity). Cross-rank
+   blocking COMMUNICATION_SEND_RECEIVE is disallowed and aborts via ENZO_VFAIL. */
 int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields, int Rank) {
   /* Count space and allocate buffer. */
 

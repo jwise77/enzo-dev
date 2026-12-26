@@ -1,4 +1,10 @@
 #include "fortran.def"
+! Stride-1 1D complex FFT callback wrapping singleton::fftn (Fortran 90 Singleton
+! mixed-radix kernel) for Enzo's wrapper*d routines. `a(n)` is transformed in place
+! at precision fftkind. Because singleton::fftn applies unitary 1/sqrt(n) scaling,
+! `dir == -1` (inv=.false.) multiplies by sqrt(n) for an unnormalized forward DFT,
+! while any other `dir` (inv=.true.) divides by sqrt(n) for net 1/n inverse scaling,
+! matching s66_st1. Stateless and thread-safe across disjoint OpenMP pencils.
       subroutine s90_st1(a, n, dir)
 
         use singleton, only: fftintk, fftkind, fftlogk, fftn

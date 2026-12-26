@@ -24,6 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Flags cells whose total metal mass ((Metallicity + SNColour) * CellVolume, code mass units)
+// exceeds (MetallicityRefinementMinMetallicity * Zsun) * MinimumMassForRefinement[m] *
+// RefineBy^(level * exponent), where m is the baryon-mass flagging method and Zsun comes from
+// CoolData.SolarMetalFractionByMass. Host-only (RequireOnHost kBaryons); returns the flagged cell
+// count (or -1 if FlaggingField is null) and fails if baryon mass refinement or metals are absent.
 int grid::FlagCellsToBeRefinedByMetalMass(int level) {
   int i, dim, size, method;
   const Real Zsun = CoolData.SolarMetalFractionByMass;

@@ -36,6 +36,38 @@ extern "C" void FORTRAN_NAME(projplane)(Real *grid1, Real *grid2, Real *flaggrid
                                         FLOAT *pright, int *npstart, int *npend, Real *fracleft,
                                         Real *fracright);
 
+/*
+ * Purpose:
+ *   Accumulates 3D grid baryon, dark-matter, X-ray, Sunyaev-Zel'dovich, metallicity,
+ *   elemental column-density, and star-particle fields along ProjectionDimension onto 2D
+ *   ProjectedField slabs, masking cells covered by finer child grids.
+ *
+ * Physics, Units, & Equations:
+ *   Integrates cell quantities along the line of sight via FORTRAN projplane using fractional
+ *   boundary cell weights (LeftCellFraction, RightCellFraction). In ComovingCoordinates,
+ *   column densities scale to Msun Mpc^-2 and bolometric free-free X-ray emission scales
+ *   rho^2 * T^(1/2) by 1e-20 to avoid single-precision overflow; lookup-table X-ray
+ *   emissivity uses 10^-23 erg cm^-2 s^-1 scaled by LengthUnits * CellLength. Thermal SZ (y)
+ *   and kinetic SZ (Delta T / T) assume fully ionized gas with He mass fraction Y = 0.24
+ *   (electron weight 0.88 / m_H).
+ *
+ * Algorithm Steps:
+ *   Step 1: Validate 3D host residency, grid overlap, baryon/metal field indices, line-of-sight
+ *           cell bounds, and comoving/CGS unit conversions.
+ *   Step 2: Compute temperature and project baryon density (slot 0), X-ray luminosity (slot 1),
+ *           dark-matter density from GravitatingMassFieldParticles (slot 2), and
+ *           X-ray-weighted temperature (slot 3).
+ *   Step 3: Paint AMR level depth onto slot 4 and, for comoving runs, project thermal SZ (slot
+ *           5) and kinetic SZ (slot 6).
+ *   Step 4: Project metallicity (slot 7) and ionic/elemental column densities (slots 9+).
+ *   Step 5: Deposit star-particle surface density onto slot 8 via NGP interpolation (reached
+ *           directly via StarParticleLabel when level < 0).
+ *
+ * Residency & Invariants:
+ *   Runs on host only for grids owned by MyProcessorNumber; requires host copies of baryons,
+ *   gravitating mass particles, and particles. BaryonField[NumberOfBaryonFields] supplies the
+ *   UNDER_SUBGRID_FLAG mask when level >= 0.
+ */
 int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRightEdge[],
                          int ProjectedFieldDims[], Real *ProjectedField[], int ProjectionDimension,
                          int ProjectionSmooth, int NumberOfProjectedFields, int level,
@@ -53,7 +85,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
     ENZO_FAIL("UNDER_SUBGRID_FLAG field not set.\n");
   }
 
-  /* Declarations */
+  // Step 1: Validate host residency, overlap, field indices, LOS bounds, and unit factors.
 
   int i, j, k, dim, start, stop, Index[MAX_DIMENSION];
   Real LeftCellFraction, RightCellFraction, ConversionFactor;
@@ -166,7 +198,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
   if (level < 0)
     goto StarParticleLabel;
 
-  /* Compute the temperature. */
+  // Step 2: Compute temperature and project baryon, X-ray, DM, and X-ray-weighted T fields.
 
   temperature = new Real[size];
   if (NumberOfBaryonFields > 0) {
@@ -292,7 +324,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
     delete[] xray_emissivity;
   }
 
-  /* 5) Level depth. */
+  // Step 3: Paint AMR level depth (slot 4) and comoving thermal/kinetic SZ (slots 5-6).
 
   int PFStart[MAX_DIMENSION], PFStop[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
@@ -353,7 +385,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
 
   }  // end: SZ effects
 
-  /* 8) metallicity. */
+  // Step 4: Project metallicity (slot 7) and ionic/elemental column densities (slots 9+).
 
   if (MetallicityField)
     FORTRAN_NAME(projplane)(
@@ -387,7 +419,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
     delete[] elemental_density;
   }
 
-  /* 9) Star particle field (NGP interpolation). */
+  // Step 5: Deposit star-particle surface density onto slot 8 via NGP interpolation.
 
 StarParticleLabel:
 

@@ -1,43 +1,29 @@
 #include "error.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE INTERP1D  \\\\\\\\\\\\\\\\\\\\\\\\\
+c  PERFORMS A 1D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
 c
+c     written by: Greg Bryan (August, 1995)
+c
+c  PURPOSE: Interpolates coarse field parent onto refined grid using a
+c     slope-limited linear scheme that is monotonic and conservative
+c     (code field units). Restriction: [start1, end1] must align with
+c     whole parent-grid cells. Runs on host.
+c
+c  INPUTS:
+c     parent   - coarse parent field array(dim1)
+c     work     - corner-average scratch array(wdim1)
+c     start1   - 1-based starting index in units of refined grid
+c     end1     - 1-based ending index in units of refined grid
+c     refine1  - integer(kind=4) refinement factor (<= MAX_REFINE = 32)
+c     gdim1    - declared dimension of output grid
+c     gstart1  - 1-based starting offset of refined region in grid
+c
+c  OUTPUTS:
+c     grid     - refined grid array(gdim1)
+c=======================================================================
       subroutine interp1d(parent, work, dim1,
      &                    start1, end1, refine1, grid,
      &                    gdim1, gstart1, wdim1)
-c
-c  PERFORMS A 1D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
-c
-c     written by: Greg Bryan
-c     date:       August, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a linear, monotonic, conservative interpolation technique.
-c
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     parent      - parent field
-c     dim1        - declared dimension of parent
-c     start1      - starting index in parent in units of grid (one based)
-c     end1        - ending index in parent in units of grid (one based)
-c     refine1     - integer refinement factors
-c     gdim1       - declared dimension of grid
-c     gstart1     - starting offset of refined region in grid (one based)
-c     wdim1       - work dimensions
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c     temp        - temporary work field of size max(gdim#/refine#)
-c     fraction    - a work array of size max(gdim#/refine#)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"

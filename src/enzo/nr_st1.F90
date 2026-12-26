@@ -1,3 +1,6 @@
+! Compute a 1D stride-1 complex FFT of x(n1) in-place via Numerical Recipes
+! fourn, aliasing x as interleaved R_PREC array xreal(2*n1). Normalizes by
+! 1/n1 when idir == 1 (inverse); idir == -1 is unnormalized forward. Serial.
       subroutine nr_st1(x, n1, idir)
 
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer

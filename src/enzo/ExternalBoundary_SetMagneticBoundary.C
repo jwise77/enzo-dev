@@ -32,6 +32,29 @@ inline int indgen(int i, int j, int k, int nx, int ny, int nz) {
   return i + (nx) * (j + (ny) * (k));
 }
 
+// Purpose & pipeline role:
+//   Populates ghost layers of one face-centered constrained-transport (CT) magnetic field
+//   component (Bfield1, Bfield2, or Bfield3) on the six outer domain faces for a single
+//   grid patch. Kept separate from SetExternalBoundary because face-centered staggering
+//   requires component-specific index bounds and per-face BC loops.
+//
+// Staggering & BC conventions:
+//   Add[field] = 1 extends the active and total counts by one along the component's normal
+//   axis (nx = GridDims[0] - 2*nb + Add[0], nxt = nx + 2*nb). inflow zeroes boundary faces
+//   (ignoring unused table index Ai); outflow copies the nearest interior layer; reflecting
+//   mirrors interior layers with sign = +1 (unchanged). Each periodic case breaks before
+//   its legacy copy loop so sibling exchange handles wrap-around. FieldRank, StartIndex,
+//   and EndIndex are unused parameters.
+//
+// Algorithm steps:
+//   Step 1: Map FieldType to (field, Add[3]) and compute padded face-centered extents.
+//   Step 2: Apply left and right x-face BCs on outer domain edges.
+//   Step 3: Apply left and right y-face BCs when BoundaryDimension[1] > 1.
+//   Step 4: Apply left and right z-face BCs when BoundaryDimension[2] > 1.
+//
+// Residency & preconditions:
+//   Host-only per-grid update operating in place on caller array A of size nxt*nyt*nzt;
+//   no MPI calls, OpenMP regions, or device transfers.
 int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int GridOffset[],
                                           int StartIndex[], int EndIndex[], Real *A,
                                           int FieldType) {
@@ -48,9 +71,8 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
   int is, js, ks, ie, je, ke;
   bool verbose = 0;
 
-  //The fields centered on the boundary may require special attention.
-  //For instance, on the X face, Bx on the boundary, for reflecting conditions,  must be zero.
-  //Also indexing slightly changes.
+  // Step 1: Extend active/padded dimensions along the component's staggered normal axis
+  // (e.g., By sets Add = {0, 1, 0}); reflecting faces zeroing/sign depend on axis layout.
 
   int Add[3] = {0, 0, 0};
   if (FieldType == Bfield1) {
@@ -80,9 +102,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
   je = nyt;
   ke = nzt;
 
-  //
-  //left x
-  //
+  // Step 2a: Left x-face outer boundary (GridOffset[0] == 0).
 
   if (GridOffset[0] == 0)
     switch (MagneticBoundaryType[field][0][0]) {
@@ -122,6 +142,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
 
         break;
 
+      // Periodic wrap along x is handled by sibling exchange; break bypasses legacy copy.
       case periodic:
         if (verbose)
           enzo::print(stderr, "Periodic?\n");
@@ -142,7 +163,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
         break;
     }
 
-  // Right X face BC's
+  // Step 2b: Right x-face outer boundary (upper domain edge along x).
 
   if (BoundaryDimension[0] > 1 && GridOffset[0] + GridDims[0] == BoundaryDimension[0])
     switch (MagneticBoundaryType[field][0][1]) {
@@ -180,6 +201,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
 
         break;
 
+      // Upper-x periodic copy is bypassed; sibling exchange fills wrapped ghost faces.
       case periodic:
         break;
         if (GridOffset[0] == 0) {
@@ -201,8 +223,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
         break;
     }
 
-  // Left Y face
-  //
+  // Step 3a: Left y-face outer boundary (non-degenerate y axis, GridOffset[1] == 0).
 
   if (BoundaryDimension[1] > 1 && GridOffset[1] == 0)
     switch (MagneticBoundaryType[field][1][0]) {
@@ -237,6 +258,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
             }
         break;
 
+      // Lower-y periodic wrap relies on sibling exchange; break skips legacy copy block.
       case periodic:
         break;
         if (GridOffset[1] + GridDims[1] == BoundaryDimension[1]) {
@@ -256,8 +278,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
         break;
     }
 
-  //
-  // right y
+  // Step 3b: Right y-face outer boundary (upper domain edge along y).
 
   if (BoundaryDimension[1] > 1 && GridOffset[1] + GridDims[1] == BoundaryDimension[1])
     switch (MagneticBoundaryType[field][1][1]) {
@@ -292,6 +313,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
             }
         break;
 
+      // Upper-y periodic copy is skipped; sibling exchange populates periodic ghost zones.
       case periodic:
         break;
         if (GridOffset[1] == 0) {
@@ -313,9 +335,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
         break;
     }
 
-  //
-  // left z
-  //
+  // Step 4a: Left z-face outer boundary (non-degenerate z axis, GridOffset[2] == 0).
 
   if (BoundaryDimension[2] > 1 && GridOffset[2] == 0)
     switch (MagneticBoundaryType[field][2][0]) {
@@ -351,6 +371,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
             }
 
         break;
+      // Lower-z periodic wrap relies on sibling exchange; break skips legacy copy block.
       case periodic:
         break;
         if (GridOffset[2] + GridDims[2] == BoundaryDimension[2]) {
@@ -371,9 +392,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
           enzo::print(stderr, "Undefined Boundary\n");
         break;
     }
-  //
-  // right z
-  //
+  // Step 4b: Right z-face outer boundary (upper domain edge along z).
 
   if (BoundaryDimension[2] > 1 && GridOffset[2] + GridDims[2] == BoundaryDimension[2])
     switch (MagneticBoundaryType[field][2][1]) {
@@ -408,6 +427,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
             }
 
         break;
+      // Upper-z periodic copy is skipped; sibling exchange populates periodic ghost zones.
       case periodic:
         break;
         if (GridOffset[2] == 0) {

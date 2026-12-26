@@ -79,6 +79,13 @@ int grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids
 /**********************************************************************/
 /**********************************************************************/
 
+/*
+ * Decodes packed 32-bit (GridLevel << 24 | GridID) integers stored in the 6 ghost-zone
+ * faces of SubgridMarker back into grid * pointers (Grids[GridLevel][GridID]->GridData or
+ * NULL for INT_UNDEFINED) after parallel boundary exchange with a remote Parent grid.
+ * Uses a per-cell cellmask so overlapping corner/edge ghost cells are decoded at most once,
+ * preventing corruption of already-resolved 64-bit grid pointers.
+ */
 int grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[], int *NumberOfGrids) {
   /* Return if this grid is not on this processor or the parent is on
      the same processor. */

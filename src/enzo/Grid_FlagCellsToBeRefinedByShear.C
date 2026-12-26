@@ -28,16 +28,40 @@
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
+// Purpose:
+//   Flags AMR grid cells exhibiting strong velocity shear relative to the local sound-crossing
+//   rate during hierarchy refinement evaluation (or legacy shear+vorticity when OldShearMethod
+//   is nonzero).
+//
+// Physics & Discretization:
+//   With OldShearMethod == 0, accumulates off-diagonal symmetric shear tensor components
+//   DelVel1 = dvx/dy + dvy/dx, DelVel2 = dvx/dz + dvz/dx, and DelVel3 = dvz/dy + dvy/dz
+//   (scaled by dx) using centered [-1, +1] differences with Denom = 2 for PPM or staggered
+//   [-1, 0] differences with Denom = 1 for Zeus (HydroMethod == 2). Cells are flagged when
+//   (DelVel1^2 + DelVel2^2 + DelVel3^2) / (Denom^2 * c_sound^2) > MinimumShearForRefinement^2,
+//   where c_sound^2 = Gamma * P / rho for ideal gas (EOSType == 0) or 1.0 otherwise in code
+//   units. With OldShearMethod != 0, sums squared cross-derivatives against
+//   MinimumShearForRefinement assuming c_sound = 1.
+//
+// Algorithm Steps:
+//   Step 1: Require host baryon data, validate FlaggingField, build hydro context, and
+//           allocate ScratchScope workspace arrays (DelVel1..3, pressure).
+//   Step 2: Compute cell pressure via ComputePressure and select PPM vs. Zeus stencil offsets.
+//   Step 3: Accumulate directional velocity differences across active dimensions and flag
+//           cells exceeding the shear threshold (new symmetric vs. legacy method).
+//   Step 4: Count and return the total number of flagged cells across the grid.
+//
+// Residency & Invariants:
+//   Host-only CPU execution; calls RequireOnHost(kBaryons, kReadOnly) when local and uses
+//   thread-local enzo::ScratchScope buffers freed automatically on return.
 int grid::FlagCellsToBeRefinedByShear() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  /* declarations */
 
+  // Step 1: Validate FlaggingField, resolve hydro field indices, and allocate scratch arrays.
   int i, j, k, index, dim, LeftOffset, RightOffset;
   Real Shear2, Denom, c_sound2;
-
-  /* error check */
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
@@ -52,24 +76,21 @@ int grid::FlagCellsToBeRefinedByShear() {
   const int Vel2Num = ctx.hydro.Vel2;
   const int Vel3Num = ctx.hydro.Vel3;
 
-  /* Allocate temp arrays and fill with zeroes */
-
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
   Real *DelVel1 = scratch.alloc_zeroed<Real>(n_cells);
   Real *DelVel2 = scratch.alloc_zeroed<Real>(n_cells);
   Real *DelVel3 = scratch.alloc_zeroed<Real>(n_cells);
 
-  /* Create pressure field for calculating local sound speed */
-
+  // Step 2: Compute local pressure and configure PPM vs. Zeus finite-difference stencils.
   Real *pressure = scratch.alloc<Real>(n_cells);
 
   if (this->ComputePressure(Time, pressure) == FAIL) {
     ENZO_FAIL("Error in grid->ComputePressure.");
   }
 
-  /* Set up stencil for Zeus vs PPM data, since PPM uses cell-centered 
-     velocities and Zeus uses edge-centered velocities */
+  /* Set up stencil for Zeus vs PPM data, since PPM uses cell-centered
+     velocities and Zeus uses edge-centered velocities. */
   if (HydroMethod == 2) {  // Zeus
     LeftOffset = 1;
     RightOffset = 0;
@@ -80,15 +101,9 @@ int grid::FlagCellsToBeRefinedByShear() {
     Denom = 2.0;
   }
 
-  /* The old method for this refinement criterion refined on both
-     shear and vorticity, and it made a number of assumptions about
-     the simulation (c_s=1; PPM; etc.), but it is left below 
-     for reproducibility with old results.  To utilize the old method
-     for shear refinement, include the parameter "OldShearMethod = 1" in your
-     parameter file.
-
-     Here is the new method:
-  */
+  // Step 3: Accumulate directional velocity differences and flag cells exceeding shear limit.
+  // OldShearMethod == 0 uses symmetric shear normalized by local sound speed; OldShearMethod != 0
+  // preserves the legacy vorticity-inclusive criterion with c_s = 1 for reproducibility.
   if (OldShearMethod == 0) {
     /* loop over active dimensions */
 
@@ -235,8 +250,7 @@ int grid::FlagCellsToBeRefinedByShear() {
     }
   }
 
-  /* clean up */
-  /* Count number of flagged Cells. */
+  // Step 4: Count and return total flagged cells across the grid.
   int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i])

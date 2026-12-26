@@ -33,6 +33,12 @@ int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize
 int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize,
              int BoundaryDimension[], int BoundaryRank, int NumberOfBaryonFields);
 
+// Appends `FieldType` to this `ExternalBoundary`, validating capacity via
+// `enzo::chem::ValidateBaryonFieldCapacity` when at `MAX_NUMBER_OF_BARYON_FIELDS`.
+// For every axis with `BoundaryDimension[dim] > 1`, duplicates the boundary-type
+// flags of field 0 onto the new slot across both faces (rewriting out-of-core
+// slabs under `OOC_BOUNDARY`, or allocating in-core arrays; skipped for
+// `SimpleConstantBoundary`). Increments `NumberOfBaryonFields` on exit.
 int ExternalBoundary::AddField(int FieldType) {
   int i, j, dim, ifield, size;
 #ifdef OOC_BOUNDARY

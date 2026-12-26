@@ -50,6 +50,27 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 #define NUMBER_OF_PROJECTED_FIELDS 9
 
+// Projects a 3D sub-volume across AMR levels 0..ProjectLevel (plus deeper star-particle-only
+// passes) along orthogonal axis ProjectionDimension onto NUMBER_OF_PROJECTED_FIELDS (9) 2D
+// planes, writing HDF5 datasets to ProjectionFileName and appending an API trace to ".log".
+//
+// Physics & outputs: Reads optional ProjectionParameters (rank-0 broadcast) for X-ray energy
+// cutoffs (keV) and emissivity table path, plus fraction_data.out for elemental densities.
+// Normalizes X-ray-weighted temperature (field 3 by field 1) and metallicity (field 7 by
+// field 0) before narrowing Real planes to float for HDF5 writes. Note case 9 (OVII column
+// density) in the output switch is unreachable while NUMBER_OF_PROJECTED_FIELDS == 9, and
+// FILE_type_id is initialized without being used.
+//
+// Algorithm steps:
+//   Step 1: Select HDF5 datatypes and resolve index/coordinate projection bounds.
+//   Step 2: Load optional X-ray and elemental density tables and allocate 2D planes.
+//   Step 3: Sync gravity/ghost boundaries and project levels 0..ProjectLevel and deeper stars.
+//   Step 4: Open HDF5 output/log files, normalize weighted planes, and write all datasets.
+//
+// MPI & invariants: Uses two-phase COMMUNICATION_POST_RECEIVE/SEND plus receive-handler sweeps
+// for boundary and particle syncs, but performs no MPI reduction across ProjectedField (unlike
+// ProjectToPlane2) and writes HDF5 output directly from the caller. Preserves the legacy
+// SetTime(ReturnTime() * 1.2) bump before per-grid projection on levels <= ProjectLevel.
 int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int ProjectStartTemp[],
                    int ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
                    FLOAT ProjectEndCoordinate[], int ProjectLevel, int ProjectionDimension,
@@ -76,6 +97,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
 
   int io_log = 1;
 
+  // Step 1: Select HDF5 memory/file datatypes for float and FLOAT coordinates.
   int ii = sizeof(float);
 
   switch (ii) {
@@ -187,8 +209,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
     ENZO_VFAIL("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
 
-  /* Check to see if the file ProjectParameters exists.  If it does, read
-     the parameters within it. */
+  /* Step 2: Check to see if ProjectionParameters exists; if so, read via rank-0 broadcast. */
 
   char line[MAX_LINE_LENGTH], XrayTableFileName[MAX_LINE_LENGTH] = "lookup_metal0.3.data";
   Real XrayLowerCutoffkeV = 0.5, XrayUpperCutoffkeV = 2.5;
@@ -233,7 +254,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
   }
 
   /* --------------------------------------------------------------- */
-  /* Loop over the levels down to the requested one. */
+  /* Step 3: Loop over AMR levels down to ProjectLevel and accumulate projections. */
 
   for (level = 0; level <= ProjectLevel; level++) {
     if (LevelArray[level] == NULL) {
@@ -255,6 +276,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
       }
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+      // Exchange overlapping sibling particle-mass fields via two-phase MPI sweep.
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
@@ -268,6 +290,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
       }
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+      // Deposit child-grid particles onto parent GMF particle fields for level > 0.
       if (level > 0) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
@@ -292,6 +315,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
       }
     }
 
+    // Sync ghost zones from parents/siblings on refined levels, or external BCs on root.
     if (level > 0) {
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
@@ -414,7 +438,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
       delete[] float_temp;
     }
 
-  /* Write projected planes to HDF file. */
+  /* Step 4: Normalize weighted fields, narrow to float32, and write HDF5 datasets. */
 
   float_temp = new float[size];
 
@@ -465,6 +489,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 1: X-ray emissivity denominator used to normalize field 3 above.
       case 1:
         dset_name = "projected_x-ray_luminosity_div1e23";
 
@@ -484,6 +509,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 2: projected dark-matter column density.
       case 2:
         dset_name = "projected_dm_density";
 
@@ -503,6 +529,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 3: X-ray luminosity-weighted temperature (normalized above).
       case 3:
         dset_name = "projected_x-ray_weighted_temperature";
 
@@ -522,6 +549,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 4: projected AMR refinement level.
       case 4:
         dset_name = "projected_level";
 
@@ -541,6 +569,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 5: thermal Sunyaev-Zel'dovich Compton-y parameter.
       case 5:
         dset_name = "SZ_y_effect";
 
@@ -560,6 +589,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 6: kinematic Sunyaev-Zel'dovich / Doppler DT/T signal.
       case 6:
         dset_name = "DT_over_T_Doppler_effect";
 
@@ -579,6 +609,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 7: gas-density-weighted metallicity (normalized above).
       case 7:
         dset_name = "Metallicity";
 
@@ -598,6 +629,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 8: projected stellar mass surface density.
       case 8:
         dset_name = "projected_star_density";
 
@@ -617,6 +649,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         break;
 
+      // Field 9: OVII column density (unreachable while NUMBER_OF_PROJECTED_FIELDS == 9).
       case 9:
         dset_name = "OVII column density";
 
@@ -640,6 +673,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
         enzo::print(stderr, "No such case in ProjectToPlane\n");
     }
 
+    // Write float32 buffer to dataset and close HDF5 handles with optional logging.
     h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)float_temp);
     if (io_log)
       enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
