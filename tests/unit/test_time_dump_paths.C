@@ -1,18 +1,41 @@
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include "preincludes.h"
 #define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "TopGridData.h"
+#include "CosmologyParameters.h"
 #include "StarParticleData.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
 #undef DEFINE_STORAGE
 
 #define ENZO_DUMP_PATH_PURE_ONLY
 #include "DumpPathHelpers.h"
 #include "EnzoProlongationKernels.h"
+
+void my_exit(int status) {
+  std::exit(status);
+}
 
 namespace {
 
