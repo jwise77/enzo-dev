@@ -619,6 +619,8 @@ class grid {
   int ProjectSolutionToParentGrid(grid &ParentGrid);
   static int ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
                                               int npairs);
+  static bool ExchangeAndProjectSolutionToParentDevice(int level, HierarchyEntry *Grids[],
+                                                       int NumberOfGrids);
 
   /* Baryons: return boundary fluxes from this grid.  Downsample them to
            the refinement factors specified in the argument.
