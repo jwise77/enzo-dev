@@ -1904,11 +1904,15 @@ int MultigridSolverPersistentDevice(
   const bool use_persistent_schwarz =
       (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
        num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= 128);
-  const int n_persist = use_persistent_schwarz ? std::min(nt, num_light) : 0;
+  const bool use_grid_stride_light =
+      (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 &&
+       num_light > nt && nt > 0 && nt <= 128);
+  const bool use_persist_bins = use_persistent_schwarz || use_grid_stride_light;
+  const int n_persist = use_persist_bins ? std::min(nt, num_light) : 0;
 
   thread_local std::vector<int> h_persist_patches;
   h_persist_patches.clear();
-  if (use_persistent_schwarz) {
+  if (use_persist_bins) {
     thread_local std::vector<std::vector<int>> team_sh;
     thread_local std::vector<std::vector<int>> team_ns;
     team_sh.resize(static_cast<std::size_t>(n_persist));
@@ -2021,7 +2025,7 @@ int MultigridSolverPersistentDevice(
   }
 
   /* Coalesce pyramid workspace + disjoint light/heavy scratch + norms into ONE device slab. */
-  const int light_scr_teams = use_persistent_schwarz ? n_persist : num_light;
+  const int light_scr_teams = use_persist_bins ? n_persist : num_light;
   const std::size_t pyramid_bytes = enzo::target::align_up_bytes(total_ws_elems * sizeof(Real));
   const std::size_t light_scr_bytes =
       (light_scr_teams > 0) ? enzo::target::align_up_bytes(
@@ -2220,6 +2224,34 @@ int MultigridSolverPersistentDevice(
   };
 
   auto launch_light_patches = [&](int outer_it) {
+    if (use_grid_stride_light) {
+      const int total_threads = n_persist * kLightTPB;
+      const int pit_base = outer_it;
+      ENZO_MG_TARGET_DEP(
+          light_dep_tok,
+          teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB)
+              thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
+                  device(dev) is_device_ptr(d_ctrl)
+                      firstprivate(total_threads, pit_base, n_persist))
+      for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
+        const int actual_nth = omp_get_num_threads();
+        const int team_id = omp_get_team_num();
+        const int tid = omp_get_thread_num();
+        if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
+          continue;
+        }
+        const int beg = d_ctrl->persist_beg[team_id];
+        const int end_k =
+            (pit_base == 0) ? d_ctrl->persist_all_end[team_id] : d_ctrl->persist_shell_end[team_id];
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < end_k; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+          mg_team_sync();
+        }
+      }
+      return;
+    }
     const int active_light = (outer_it == 0) ? num_light : num_light_shell;
     if (active_light <= 0) {
       return;
