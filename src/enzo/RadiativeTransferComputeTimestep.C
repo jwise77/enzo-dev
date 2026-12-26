@@ -37,6 +37,9 @@
 #include "phys_constants.h"
 
 extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
+#ifdef TRANSFER
+int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]);
+#endif
 //int LastTimestepUseHII = FALSE;
 Real LastPhotonDT[2] = {-1, -1};
 
@@ -72,16 +75,23 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
 
   // Search for the maximum level with radiation
   maxLevel = -1;
-  for (l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; l--) {
-    ncells_rad = 0;
-    for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel) {
-      ncells_rad = Temp->GridData->CountRadiationCells();
-      if (ncells_rad > 0)
+#ifdef TRANSFER
+  if (enzo::target::gpu_active()) {
+    maxLevel = FindMaxRadiationLevelDevice(LevelArray);
+  } else
+#endif
+  {
+    for (l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; l--) {
+      ncells_rad = 0;
+      for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel) {
+        ncells_rad = Temp->GridData->CountRadiationCells();
+        if (ncells_rad > 0)
+          break;
+      }
+      if (ncells_rad > 0) {
+        maxLevel = l;
         break;
-    }
-    if (ncells_rad > 0) {
-      maxLevel = l;
-      break;
+      }
     }
   }
   // Launch maxLevel MPI_Iallreduce overlapped with GetUnits and CosmologyComputeExpansionFactor

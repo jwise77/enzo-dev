@@ -200,7 +200,8 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                 Grids[i][grid1]->ParentGrid->GridData, i);
           }
         }
-      } else {
+      } else if (!enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
+                     Grids, NumberOfGrids, UpdateMask[i], i)) {
         /* First stage: Post receives */
 
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
