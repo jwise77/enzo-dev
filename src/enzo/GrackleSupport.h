@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 #include "EnzoFormat.h"
@@ -16,6 +17,16 @@
 #include "ErrorExceptions.h"
 
 namespace enzo::grackle {
+
+[[noreturn]] inline void FailGrackleConsistency([[maybe_unused]] const char *file,
+                                                [[maybe_unused]] int line,
+                                                [[maybe_unused]] const std::string &msg) {
+#ifdef CONFIG_THROW_ABORT
+  std::abort();
+#else
+  throw EnzoFatalException(msg, file, line);
+#endif
+}
 
 // Determines whether a 1-cell library write into two 16-byte sentinel buffers
 // (initialized to 0xA5 and 0x5A respectively) wrote 4 bytes (float) or 8 bytes (double).
@@ -95,11 +106,13 @@ namespace enzo::grackle {
 inline void VerifyPrecisionConsistency(code_units *grackle_units, bool is_root_proc) {
 #ifdef ENZO_HAVE_GR_CHECK_CONSISTENCY
   if (gr_check_consistency() == 0) {
-    ENZO_VFAIL(
-        "Grackle header/library precision ABI mismatch detected by gr_check_consistency() "
-        "(header sizeof(gr_float) = {} bytes). Ensure <grackle.h> and libgrackle come from the "
-        "same build.\n",
-        sizeof(gr_float));
+    FailGrackleConsistency(
+        __FILE__, __LINE__,
+        enzo::format(
+            "Grackle header/library precision ABI mismatch detected by gr_check_consistency() "
+            "(header sizeof(gr_float) = {} bytes). Ensure <grackle.h> and libgrackle come from the "
+            "same build.\n",
+            sizeof(gr_float)));
   }
 #endif
 
@@ -140,10 +153,12 @@ inline void VerifyPrecisionConsistency(code_units *grackle_units, bool is_root_p
     if (rc1 != 0 && rc2 != 0) {
       const std::size_t lib_bytes = DetectProbeWriteBytes(probe_a5, probe_5a);
       if (lib_bytes != 0 && lib_bytes != sizeof(gr_float)) {
-        ENZO_VFAIL(
-            "Grackle header/library precision ABI mismatch: <grackle.h> defines {}-bit gr_float, "
-            "but linked libgrackle was compiled with {}-bit gr_float.\n",
-            sizeof(gr_float) * 8, lib_bytes * 8);
+        FailGrackleConsistency(
+            __FILE__, __LINE__,
+            enzo::format(
+                "Grackle header/library precision ABI mismatch: <grackle.h> defines {}-bit "
+                "gr_float, but linked libgrackle was compiled with {}-bit gr_float.\n",
+                sizeof(gr_float) * 8, lib_bytes * 8));
       }
     }
   }

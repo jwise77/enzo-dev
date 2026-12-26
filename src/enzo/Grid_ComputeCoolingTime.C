@@ -29,6 +29,7 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
+#include "cooling/PhotoelectricHeating.h"
 #include "cooling/RateCoolTypes.h"
 #include "star/IndividualStarParams.h"
 

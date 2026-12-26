@@ -33,6 +33,7 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
+#include "cooling/PhotoelectricHeating.h"
 #include "star/IndividualStarParams.h"
 
 /* function prototypes */
