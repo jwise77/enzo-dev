@@ -1,3 +1,4 @@
+#include "../enzo/error.def"
 !     2D complex-to-complex power-of-2 FFT wrapper around Numerical Recipes
 !     fourn. Aliases x(n1,n2) (CMPLX_PREC) as 2*n1*n2 R_PREC values via c_loc;
 !     requires rank == 2 and n3 == 1. Leaves x unscaled when dir == -1 and
@@ -19,12 +20,12 @@
 
         if( rank /= 2 ) then
           write(0,*) 'NR_2D rank != 2'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         if( n3 /= 1 ) then
           write(0,*) 'NR_2D dim3 > 1'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         n(1) = n1

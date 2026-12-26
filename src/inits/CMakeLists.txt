@@ -21,6 +21,14 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
         PROPERTIES COMPILE_FLAGS "${ENZO_FORTRAN_ALLOW_MISMATCH_FLAG} -w")
 endif()
 
+foreach(_inits_src IN LISTS INITS_SOURCES)
+    if (_inits_src MATCHES "\\.([Ff]|[Ff]90)$")
+        get_filename_component(_inits_fname "${_inits_src}" NAME)
+        set_source_files_properties("${_inits_src}" APPEND
+            PROPERTY COMPILE_DEFINITIONS "ENZO_FORTRAN_FILE=\"${_inits_fname}\"")
+    endif()
+endforeach()
+
 if (ENZO_USE_HDF4)
     target_link_libraries(inits PRIVATE HDF4::HDF4)
 else()
@@ -63,7 +71,7 @@ endif()
 
 if (ENZO_UNITY_BUILD)
     enzo_enable_unity_build(inits)
-    set_source_files_properties(Main.C enzo_seed.C ../enzo/wall_clock.c PROPERTIES
+    set_source_files_properties(Main.C enzo_seed.C ../enzo/c_message.C ../enzo/wall_clock.c PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
     )
 endif()

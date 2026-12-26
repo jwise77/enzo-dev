@@ -49,7 +49,8 @@ set(INITS_SOURCES
     SetParameterDefaults.C
     shift.F
     ../enzo/spline.F
-    stop_all_cpus.F
+    ../enzo/c_message.C
+    ../enzo/f_message.F
     ../enzo/wall_clock.c
     wrapper1d.F
     wrapper2d.F

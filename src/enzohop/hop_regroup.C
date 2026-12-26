@@ -321,8 +321,10 @@ void readtags(Slice *s, Grouplist *g, char *fname) {
   s->numlist = g->npart;
   s->ntag = ivector(1, s->numlist);
   s->ID = ivector(1, s->numlist);
-  fread(s->ntag + 1, SIZE_OF_INT, s->numlist, f); /* Read in all the tags */
-  fread(s->ID + 1, SIZE_OF_INT, s->numlist, f);   /* Read in the real particle IDs. S Skory */
+  if (fread(s->ntag + 1, SIZE_OF_INT, (size_t)s->numlist, f) != (size_t)s->numlist)
+    myerror("Tag file read error."); /* Read in all the tags */
+  if (fread(s->ID + 1, SIZE_OF_INT, (size_t)s->numlist, f) != (size_t)s->numlist)
+    myerror("Tag file read error."); /* Read in the real particle IDs. S Skory */
   fclose(f);
 
   return;
@@ -345,7 +347,8 @@ void densitycut(Slice *s, char *fname, float densthresh) {
   if ((f = fopen(fname, "r")) == NULL)
     myerror("Density file not found.");
   npart = 0;
-  fread(&npart, SIZE_OF_INT, 1, f);
+  if (fread(&npart, SIZE_OF_INT, 1, f) != 1)
+    myerror("Read error in density file.");
   if (npart != s->numpart)
     mywarn("Density file doesn't match slice description.");
 
