@@ -245,6 +245,89 @@ ENZO_DEV_ALWAYS_INLINE int atomic_fetch_add_i32(int *ptr, int val) noexcept {
 #endif
 }
 
+// IEEE-754 bit-level finiteness test immune to `-fopenmp-target-fast` (`-ffinite-math-only`)
+// optimizations that can fold relational `x != x` checks away on GPU targets.
+// Delegates to single-source `enzo::is_finite_bits` in `EnzoTypes.h`.
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE bool is_finite_bits(T val) noexcept {
+  return enzo::is_finite_bits(val);
+}
+
+// Atomic maximum for non-negative finite floating-point scalars (`val >= 0`).
+// Non-negative IEEE-754 bit patterns compare identically to floating-point order, allowing
+// lock-free integer atomic max on NVPTX SM >= 3.5 and CAS fallback on host/other targets.
+// Early-returns on non-finite or `!(val > 0)` inputs (protecting against `-0.0` sign-bit
+// poisoning where `0x80000000` / `0x8000000000000000` would dominate positive bit patterns).
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE void atomic_max_nonneg_real(T *ptr, T val) noexcept {
+  if (!is_finite_bits(val) || !(val > T(0))) {
+    return;
+  }
+#if defined(__NVPTX__)
+  if constexpr (sizeof(T) == 4) {
+    const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);
+    std::uint32_t old = 0u;
+    asm volatile("atom.global.max.u32 %0, [%1], %2;"
+                 : "=r"(old)
+                 : "l"(reinterpret_cast<std::uint32_t *>(ptr)), "r"(uv)
+                 : "memory");
+  } else if constexpr (sizeof(T) == 8) {
+    const std::uint64_t uv = __builtin_bit_cast(std::uint64_t, val);
+    std::uint64_t old = 0u;
+    asm volatile("atom.global.max.u64 %0, [%1], %2;"
+                 : "=l"(old)
+                 : "l"(reinterpret_cast<std::uint64_t *>(ptr)), "l"(uv)
+                 : "memory");
+  }
+#elif defined(__GNUC__) || defined(__clang__)
+  // Host GCC/Clang CAS loop compares non-negative IEEE-754 bit patterns directly.
+  if constexpr (sizeof(T) == 4) {
+    auto *uptr = reinterpret_cast<std::uint32_t *>(ptr);
+    const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);
+    std::uint32_t cur = __atomic_load_n(uptr, __ATOMIC_RELAXED);
+    while (uv > cur &&
+           !__atomic_compare_exchange_n(uptr, &cur, uv, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
+  } else if constexpr (sizeof(T) == 8) {
+    auto *uptr = reinterpret_cast<std::uint64_t *>(ptr);
+    const std::uint64_t uv = __builtin_bit_cast(std::uint64_t, val);
+    std::uint64_t cur = __atomic_load_n(uptr, __ATOMIC_RELAXED);
+    while (uv > cur &&
+           !__atomic_compare_exchange_n(uptr, &cur, uv, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
+  } else {
+#ifdef _OPENMP
+#pragma omp critical(enzo_atomic_max_ld)
+#endif
+    if (val > *ptr) {
+      *ptr = val;
+    }
+  }
+#else
+#ifdef _OPENMP
+#pragma omp critical(enzo_atomic_max_real)
+#endif
+  if (val > *ptr) {
+    *ptr = val;
+  }
+#endif
+}
+
+// Atomic unsigned 64-bit fetch-add for histogram accumulation on CPU and GPU targets.
+ENZO_DEV_ALWAYS_INLINE void atomic_add_u64(std::uint64_t *ptr, std::uint64_t val) noexcept {
+#if defined(__NVPTX__)
+  std::uint64_t old = 0u;
+  asm volatile("atom.global.add.u64 %0, [%1], %2;" : "=l"(old) : "l"(ptr), "l"(val) : "memory");
+#elif defined(__AMDGCN__) || defined(__GNUC__) || defined(__clang__)
+  __atomic_fetch_add(ptr, val, __ATOMIC_RELAXED);
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *ptr += val;
+#endif
+}
+
 // ---------------------------------------------------------------------------
 // Warp-level primitives and reductions (NVPTX SM >= 6.1 safe, with host stubs)
 // ---------------------------------------------------------------------------

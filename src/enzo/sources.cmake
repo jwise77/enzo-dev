@@ -1003,6 +1003,7 @@ set(ENZO_CORE_SOURCES
     rk/Grid_RK2Entrypoints.C
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
+    rk/Grid_ComputeHPSmoothness_Device.C
     uuid/clear.c
     uuid/compare.c
     uuid/copy.c
@@ -1133,6 +1134,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
+    rk/Grid_ComputeHPSmoothness_Device.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C

@@ -237,7 +237,8 @@ class grid {
   int LocalReconstructionOrder;  // -1 = global ReconstructionMethod; else 0, 1, 2, 4
   int ActiveGhostZones;          // Ghost layers required by this patch's own p-order
   int EffectiveGhostZones;       // max(ActiveGhostZones, parent-prolongation requirement)
-  Real SmoothnessMetric;         // Discontinuity sensor S_patch in [0, 1]
+  Real SmoothnessMetric;         // Quantile/discontinuity sensor S_q in [0, 1]
+  Real MaxSmoothnessMetric;      // True patch-maximum discontinuity sensor S_max in [0, 1]
   Real TruncationErrorMetric;    // High-vs-low-order truncation sensor E_trunc
                                  //
                                  //  Particle data
@@ -698,6 +699,8 @@ class grid {
   void SetEffectiveGhostZones(int ng) noexcept { EffectiveGhostZones = ng; }
   Real GetSmoothnessMetric() const noexcept { return SmoothnessMetric; }
   void SetSmoothnessMetric(Real s) noexcept { SmoothnessMetric = s; }
+  Real GetMaxSmoothnessMetric() const noexcept { return MaxSmoothnessMetric; }
+  void SetMaxSmoothnessMetric(Real s) noexcept { MaxSmoothnessMetric = s; }
   Real GetTruncationErrorMetric() const noexcept { return TruncationErrorMetric; }
   void SetTruncationErrorMetric(Real e) noexcept { TruncationErrorMetric = e; }
   int ComputeHPSmoothnessAndOrder();
@@ -1025,7 +1028,7 @@ gradient force to gravitational force for one-zone collapse test. */
      Returns the number of flagged cells.  Returns the number of flagged cells
      (gg #4) */
 
-  int FlagCellsToBeRefinedByShocks();
+  int FlagCellsToBeRefinedByShocks(bool hot_shock_mode = false);
 
   /* Flag all points based on the Mach number of the shock. */
 

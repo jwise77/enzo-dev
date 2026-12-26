@@ -266,6 +266,8 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `CR Transport Test (251)`_
 
+    * `Chemical Evolution Test (260)`_
+
     * `Poisson Solver Test (300)`_
 
     * `Radiation-Hydrodynamics Test 1 - Constant Fields (400)`_
@@ -504,6 +506,8 @@ have a look at :ref:`controlling_data_output` for more information.
 ``RestartDumpName`` (external)
     Base file name for restart dumps. Default: ``restart``
 ``HistoryDumpName`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``HistoryDumpDir`` (obsolete)
     Retired in Enzo 4.0 (history-dump output was never implemented; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``CosmologyOutputRedshift[NNNN]`` (external)
     The time and cycle-based outputs occur regularly at constant
@@ -1583,6 +1587,10 @@ General Hydrodynamics Parameters
     Default: 0
 
     More details on each of the above methods can be found at :ref:`hydro_methods`.
+``UseHydro``, ``UseMHD``, ``UseMHDCT`` (obsolete)
+    Retired in Enzo 4.0 (redundant with ``HydroMethod``, which directly selects ``NoHydro`` via ``5``, Dedner ``MHD_RK`` via ``4``, and constrained-transport ``MHD_Li`` via ``6``; accepted as deprecated compatibility flags for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``UseCUDA`` (obsolete)
+    Retired in Enzo 4.0 (the legacy CUDA solver backend has been replaced by OpenMP target offloading enabled via CMake ``-DENZO_OMP_OFFLOAD=ON``; ``UseCUDA = 0`` is ignored for legacy parameter files, whereas non-zero values abort at startup).
 ``FluxCorrection`` (external)
     This flag indicates if the flux fix-up step should be carried out
     around the boundaries of the sub-grid to preserve conservation (0 -
@@ -1708,6 +1716,8 @@ General Hydrodynamics Parameters
     AMR simulations.  Default: OFF
 ``PositiveReconstruction`` (obsolete)
     Retired in Enzo 4.0 (never completed in Enzo's RK solvers; superseded by ``RiemannSolverFallback``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``MixSpeciesAndColors`` (obsolete)
+    Retired in Enzo 4.0 (species and passive color advection/renormalization is handled automatically without a user toggle; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``Gamma`` (external)
     The ratio of specific heats for an ideal gas (used by all hydro
     methods). If using multiple species (i.e. ``MultiSpecies`` > 0), then
@@ -1803,6 +1813,12 @@ General Hydrodynamics Parameters
     reconstruction (``HydroMethod = 3, 4``).
 ``SmallRho`` (obsolete)
     Renamed to ``DensityFloor`` in Enzo 4.0 (accepted as a deprecated alias for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``SmallT`` (obsolete)
+    Renamed to ``TemperatureFloor`` in Enzo 4.0 (accepted as a deprecated alias for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``SmallP``, ``SmallEint`` (obsolete)
+    Retired in Enzo 4.0 (pressure and internal-energy floors are determined consistently from ``DensityFloor`` and ``TemperatureFloor`` through the equation of state; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``UseFloor``, ``MaximumAlvenSpeed`` (obsolete)
+    Retired in Enzo 4.0 (capping Alfvén speed via artificial mass injection violated mass and momentum conservation; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ZEUSQuadraticArtificialViscosity`` (external)
     This is the quadratic artificial viscosity parameter C2 of Stone &
     Norman, and corresponds (roughly) to the number of zones over which
@@ -1864,6 +1880,9 @@ Magnetohydrodynamics (CT) Parameters
 ``IsothermalSoundSpeed`` (external)
     Canonical sound speed for isothermal and barotropic ``EOSType`` models. Default: 1.0
 
+``tiny_pressure`` (obsolete)
+    Retired in Enzo 4.0 (unused MHD-CT floor parameter superseded by ``DensityFloor`` and ``TemperatureFloor``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+
 ``MHDCTSlopeLimiter`` (external, ct only) 
     For computing derivatives for the reconstruction,
     this switches between zero slope (0), minmod (1), VanLeer (2), and
@@ -1908,6 +1927,8 @@ Magnetohydrodynamics (CT) Parameters
 
 ``MHDLabel``, ``MHDUnits``, ``MHDeLabel``, ``MHDeUnits`` (internal)
     Indexed dataset label and unit strings for face-centered magnetic fields (``BxF``, ``ByF``, ``BzF``) and edge-centered electric fields (``Ex``, ``Ey``, ``Ez``) in MHD-CT HDF5 outputs. Default: NULL (auto-populated)
+``MHDcLabel`` (obsolete)
+    Retired cell-centered MHD-CT magnetic-field dataset label from pre-face-centered restart outputs; encountering ``MHDcLabel[i]`` aborts with instructions to convert the legacy dataset using ``src/CenteredBremover.py``. Default: none
 
 .. _mhd_dender_parameters:
 
@@ -1962,6 +1983,8 @@ with Enzo version 4.1.
     models across ``PPM_DirectEuler``, ``HD_RK``, ``MHD_RK``, and
     ``MHD_Li`` (replaces ``EOSSoundSpeed``; scaled by ``VelocityUnits``
     when ``UsePhysicalUnit = 1``). Default: 1.0
+``EOSSoundSpeed`` (obsolete)
+    Consolidated into ``IsothermalSoundSpeed`` in Enzo 4.0 (accepted as a deprecated alias for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``EOSCriticalDensity`` (external)
     Critical density for ``EOSType = 1, 2, 4, 6`` (Larson 1969 /
     Masunaga & Inutsuka 2000 first-core dust-opacity transition
@@ -1980,6 +2003,8 @@ with Enzo version 4.1.
     scalar applied along ``UniformGravityDirection``. Accumulates onto
     both ``AccelerationField`` and ``ParticleAcceleration``. Replaces
     ``UseConstantAcceleration`` and ``ConstantAcceleration``.
+``UseConstantAcceleration``, ``ConstantAcceleration`` (obsolete)
+    Consolidated into ``UniformGravity`` and the 3-component ``UniformGravityConstant`` vector in Enzo 4.0 (accepted as deprecated aliases for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``UseViscosity`` (external)
     Explicit Navier-Stokes viscosity for ``HD_RK`` and ``MHD_RK``
     (1 - constant, 2 - alpha; see
@@ -2053,6 +2078,32 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Maximum AMR level allowed for shock and gradient *h*-refinement
     flags (``CellFlaggingMethod`` = 1, 3, 9, 14, 15); values < 0 defer
     to ``MaximumRefinementLevel``. Default: -1
+``HPShockHRefineHotMaxLevel`` (external)
+    Maximum AMR level allowed for hot-shock *h*-refinement when
+    ``HPShockHRefineMaxLevel >= 0`` and
+    ``HPShockHRefineHotMaxLevel > HPShockHRefineMaxLevel``; values < 0
+    disable hot-shock gating. On levels in
+    ``[HPShockHRefineMaxLevel, HPShockHRefineHotMaxLevel)`` the
+    hot-shock detector runs automatically whenever any gradient/shock
+    method (``CellFlaggingMethod`` = 1, 3, 14, 15) is active.
+    Default: -1
+``HPCellShockFallback`` (external)
+    Demotes individual shocked stencil cells inside higher-order
+    (``PPM``, ``WENO3``, ``WENO5``, ``PPM5``) RK patches to primitive
+    ``PLM`` reconstruction for core, species/color, and transverse
+    fluxes (0 - off, 1 - on). Default: 0
+``HPShockHotMinTemp`` (external)
+    Minimum local post-shock temperature [K] required across
+    ``(i-1, i, i+1)`` for deep hot-shock refinement. Must be >= 0.
+    Default: 3.0e4
+``HPShockHotMinVelJump`` (external)
+    Minimum centered converging velocity jump [km/s] required for deep
+    hot-shock refinement (0 disables the velocity-jump floor). Must be
+    >= 0. Default: 0.0
+``HPShockHotRequireMetals`` (external)
+    Requires local total metal mass fraction ``Z_tot / rho`` across
+    ``(i-1, i, i+1)`` to exceed ``EnrichedMetalFraction`` for deep
+    hot-shock refinement (0 - off, 1 - on). Default: 0
 ``HPShockThreshold`` (external)
     Discontinuity sensor threshold above which a patch drops to
     ``PLM`` (``p = 1``) and permits shock *h*-refinement. Must satisfy
@@ -2061,6 +2112,12 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Discontinuity sensor threshold below which a patch is eligible for
     truncation-driven promotion to ``HPMaxOrder`` or demotion to
     ``HPMinOrder``. Default: 0.18
+``HPSmoothQuantile`` (external)
+    Quantile in ``(0.5, 1.0]`` of per-cell ``max_axis`` smoothness
+    values used for ``SmoothnessMetric`` when promoting patches (1.0
+    recovers the legacy patch maximum). ``MaxSmoothnessMetric`` always
+    stores the exact patch maximum for shock *h*-refinement capping.
+    Default: 1.0
 ``HPTruncationHighThreshold`` (external)
     Fifth-versus-second-order normalized truncation-error threshold
     above which smooth patches promote to ``HPMaxOrder``. Must satisfy
@@ -2095,6 +2152,8 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Boundary thickness excluded from Poisson cleaning. Default: 0
 ``PoissonDivergenceCleaningThreshold`` (external)
     Divergence threshold triggering Poisson cleaning. Default: 0.001
+``UseDivergenceCleaning``, ``DivergenceCleaningBoundaryBuffer``, ``DivergenceCleaningThreshold`` (external)
+    Legacy input aliases for ``UsePoissonDivergenceCleaning``, ``PoissonDivergenceCleaningBoundaryBuffer``, and ``PoissonDivergenceCleaningThreshold``, respectively (written to output parameter files under their canonical ``*PoissonDivergenceCleaning*`` names).
 ``PoissonApproximationThreshold`` (external)
     Solver tolerance for Poisson cleaning. Default: 0.001
 ``PoissonBoundaryType`` (external)
@@ -2205,6 +2264,8 @@ Simple Cooling Options
     Alternative integer list of atomic numbers (:math:`1..92`) specifying tracked
     elements when ``MultiMetals = 2`` (``StellarYieldsNumberOfSpecies`` is optional
     and inferred automatically from the list length).
+``ChemicalTracerElements`` (external)
+    Legacy input alias for ``StellarYieldsElements`` specifying tracked chemical element symbols or atomic numbers when ``MultiMetals = 2`` (written to output parameter files under ``StellarYieldsElements``).
 ``StellarYieldsNumberOfSpecies`` (internal)
     Informational count of tracked chemical elements written to output parameter files
     (inferred automatically on input from ``StellarYieldsElements`` or ``StellarYieldsAtomicNumbers``).
@@ -2221,6 +2282,8 @@ Simple Cooling Options
 ``StellarYieldsResetAtomicNumbers`` (external)
     List of atomic numbers (:math:`1..92`, or ``0`` / ``Z`` for total ``Metallicity``; alias
     ``StellarYieldsResetElements``) reinitialized when ``ResetStellarAbundances = 1``. Default: empty
+``StellarYieldsResetElements`` (external)
+    Element-symbol or atomic-number input alias for ``StellarYieldsResetAtomicNumbers`` specifying tracer fields (or ``0`` / ``Z`` / ``Metal`` / ``Metallicity`` for total ``Metallicity``) reinitialized when ``ResetStellarAbundances = 1``.
 ``IndividualStarFollowStellarYields`` (external)
     Enables multi-element nucleosynthetic stellar yield lookup and deposition from
     ``StellarYieldsFilename`` (auto-promoting ``MultiMetals`` from ``0`` to ``2``). Default: 0
@@ -2855,6 +2918,8 @@ The parameters below are considered in ``StarParticleCreation`` method 3.
     Default: 1.
 ``PopIIISupernovaUseColour`` (external)
     Set to 1 to trace the metals expelled from supernovae. Default: 0.
+``PopIIISupernovaMustRefine``, ``PopIIISupernovaMustRefineResolution`` (obsolete)
+    Retired in Enzo 4.0 (pre-supernova Pop III particle-type must-refine flagging and global metallicity-floor refinement are superseded by slope refinement and hybrid *hp*-refinement; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``PopIIIUseHypernova`` (external)
     Set to 1 to use the hypernova energies and metal ejecta masses
     from Nomoto et al. (2006).  If set to 0, then the supernova
@@ -3017,6 +3082,8 @@ The parameters below configure ``StarParticleCreation = 32768`` / ``StarParticle
     Minimum mass in :math:`M_\odot` spawned as an individually tracked ``IndividualStar`` particle; stars below this floor down to ``IndividualStarIMFLowerMassCutoff`` are pooled into passive ``IndividualStarUnresolved`` particles. Default: ``-1.0`` (uses ``IndividualStarIMFLowerMassCutoff``).
 ``IndividualStarIMFSeed`` (external)
     Base seed for the stateless rank-invariant SplitMix64 IMF/SNIa sampler. Default: ``INT_UNDEFINED`` (uses built-in deterministic seed).
+``IndividualStarIMFCalls`` (obsolete)
+    Retired in Enzo 4.0 (stateless rank-invariant SplitMix64 IMF sampling controlled by ``IndividualStarIMFSeed`` no longer requires a persistent call counter; accepted and ignored on input for backward compatibility).
 ``IndividualStarSalpeterSlope`` (external)
     Logarithmic IMF slope :math:`dN/d\log_{10} M` used when ``IndividualStarIMF = 0`` (``-1.35`` corresponds to :math:`dN/dM \propto M^{-2.35}`). Default: ``-1.35``.
 ``IndividualStarKroupaAlpha1`` / ``IndividualStarKroupaAlpha2`` / ``IndividualStarKroupaAlpha3`` (external)
@@ -3043,6 +3110,8 @@ The parameters below configure ``StarParticleCreation = 32768`` / ``StarParticle
     Toggle surface-abundance wind composition (default ``0``), Limongi & Chieffi low-metallicity :math:`\alpha`-enhancement pattern (default ``0``), and smooth yield interpolation across the :math:`[6, 13]\ M_\odot` AGB-CCSN table gap (default ``1``).
 ``IndividualStarOutputChemicalTags`` (external)
     When set to ``1``, writes star-only birth chemical abundance sidecar files ``<output>.star_abundances`` in HDF5 format (including ``/DeletedStarAbundances``). Default: ``1``.
+``IndividualStarSaveTablePositions`` (obsolete)
+    Retired in Enzo 4.0 (yield and ZAMS table lookups use direct per-step index interpolation without caching per-particle table indices; accepted and ignored on input for backward compatibility).
 ``IndividualStarRProcessMinMass`` / ``IndividualStarRProcessMaxMass`` / ``IndividualStarRProcessMass`` (external)
     Progenitor ZAMS mass window in :math:`M_\odot` (defaults ``24.37`` and ``25.00``) and tracer yield mass in :math:`M_\odot` (default ``1.0``) for CCSN-proxy r-process injection when ``IndividualStarRProcessModel = 1``.
 ``IndividualStarTableDirectory`` / ``StellarYieldsFilename`` (external)
@@ -3075,6 +3144,8 @@ Pop III Binary & Neutron Star Merger Parameters
     Fixed NS+NS merger inspiral delay time in Myr when ``> 0`` (``<= 0`` samples from the power-law delay-time distribution :math:`P(t_{\mathrm{delay}}) \propto t^{-\beta}` on ``[PopIIINSMDelayMinMyr, PopIIINSMDelayMaxMyr]``; legacy alias ``PopIII_NSMDelayTime``). Defaults: ``-1.0``, ``10.0``, ``13800.0``, and ``1.0``.
 ``PopIIINSMExplosionEnergy`` / ``PopIIINSMMetalMass`` / ``PopIIINSMSeed`` (external)
     Kilonova kinetic/thermal energy in erg (default ``1.0e50``; legacy alias ``PopIII_NSMExplosionEnergy``), total r-process ejecta mass in :math:`M_\odot` distributed across solar r-process elements :math:`Z = 38..92` and ``RProcess_Metal_Density`` (default ``0.025``; legacy alias ``PopIII_NSMMetalMass``), and stateless SplitMix64 RNG seed (default ``INT_UNDEFINED``).
+``PopIII_NeutronStarMergers``, ``PopIII_NSMDelayTime``, ``PopIII_NSMExplosionEnergy``, ``PopIII_NSMMetalMass`` (external)
+    Legacy underscore input aliases for ``PopIIINeutronStarMergers``, ``PopIIINSMDelayTime``, ``PopIIINSMExplosionEnergy``, and ``PopIIINSMMetalMass``, respectively (written to output parameter files under their canonical underscore-free names).
 
 
 
@@ -3196,6 +3267,9 @@ SmartStar Feedback
     The velocity that the jets are ejected at. Typically jets are observed to travel at a substantial fraction of the speed of light -
     especially those ejected during periods of high accretion. However,
     as mass gets entrained in the jet it slows down. The units of this parameter are as a fraction of the speed of light. Default: 0.1
+
+``SmartStarFeedbackEnergyCoupling`` (obsolete)
+    Retired in Enzo 4.0 (unused in SmartStar feedback routines; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 
 ``SmartStarFeedbackJetsThresholdMass`` (obsolete)
     Retired in Enzo 4.0 (unused in SmartStar jet feedback routines; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
@@ -4673,6 +4747,7 @@ Problem Type Description and Parameter List
 250          :ref:`cr_shocktube_param`
 251          :ref:`cr_transport_param`
 252          :ref:`teststarparticle_param`
+260          :ref:`chemical_evolution_test_param`
 300          :ref:`poissonsolver_param`
 400          :ref:`rhdtest1_param`
 401          :ref:`rhdtest2_param`
@@ -5906,6 +5981,12 @@ Isolated Galaxy Evolution (31)
 ``GalaxySimulationGasHaloMetallicity`` (external)
     Set the uniform CGM metallicity in units of solar.
     Default: 0.1
+``GalaxySimulationInitialHaloMetallicity`` (external)
+    Explicit initial CGM/halo gas metallicity in units of solar; when non-negative, overrides ``GalaxySimulationGasHaloMetallicity``. Default: -1.0 (unset; uses ``GalaxySimulationGasHaloMetallicity``)
+``GalaxySimulationInitialDiskMetallicity`` (external)
+    Explicit initial galactic disk gas metallicity in units of solar; when non-negative, overrides ``GalaxySimulationDiskMetallicityEnhancementFactor`` with ``GalaxySimulationInitialDiskMetallicity / GalaxySimulationGasHaloMetallicity`` (requiring a strictly positive halo metallicity). Default: -1.0 (unset; uses ``GalaxySimulationDiskMetallicityEnhancementFactor``)
+``GalaxySimulationInitialSpeciesFractionsDisk``, ``GalaxySimulationInitialSpeciesFractionsHalo`` (external)
+    Optional whitespace- or comma-separated lists of initial element mass fractions (:math:`M_X / M_{\mathrm{gas}}`) overriding scaled-solar chemical registry tracer fields (``MultiMetals = 2``) in galactic disk and CGM/halo cells, respectively. Each non-empty list must match either the full ``StellarYieldsElements`` count or the count of tracked metal elements with :math:`Z \ge 3` (values are floored at ``tiny_number``). Default: empty (uses baseline ``StellarYieldsScaledSolarInitialAbundances`` or ``tiny_number`` floor)
 ``GalaxySimulationGasHaloRotation`` (external)
     Set to 1 (on) to give the CGM an initial azimuthal velocity. 
     This velocity follows a power law with radius, multiplied by an additional
@@ -7123,6 +7204,73 @@ problems on a uniform or magnetized background.
 ``CRTransportTestBx``, ``CRTransportTestBy``, ``CRTransportTestBz`` (external)
     Uniform x-, y-, and z-magnetic field components. Default: 0.0 (each)
 
+.. _chemical_evolution_test_param:
+
+Chemical Evolution Test (260)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a 3D gas domain (uniform medium or spherical isothermal gas in
+hydrostatic equilibrium within an NFW dark matter halo potential) with
+configurable primordial chemistry, extensible :math:`Z = 1..92` chemical
+element and nucleosynthetic source-channel tracer fields (``MultiMetals = 2``),
+and zero, one, or multiple individual or Population III star particles
+registered with birth chemical abundance tags in ``RankStarChemicalTable``.
+
+``ChemicalEvolutionTestGasDistribution`` (external)
+    Selects the initial 3D gas profile: ``0`` initializes a uniform medium at ``ChemicalEvolutionTestGasDensity`` and ``ChemicalEvolutionTestGasTemperature``; ``1`` initializes a spherical isothermal gas profile in hydrostatic equilibrium within an NFW halo potential out to ``ChemicalEvolutionTestGasRadius`` embedded in a uniform ambient background. Default: 0
+``ChemicalEvolutionTestGasDensity`` (external)
+    Core (when ``ChemicalEvolutionTestGasDistribution = 1``) or uniform (when ``0``) gas mass density in g/cm\ :sup:`3`\  (must be strictly positive). Default: ``mh`` (:math:`1.67262171 \times 10^{-24}` g/cm\ :sup:`3`\ )
+``ChemicalEvolutionTestGasTemperature`` (external)
+    Core or uniform initial gas temperature in K (must be strictly positive). Default: 1.0e4
+``ChemicalEvolutionTestBackgroundGasDensity`` (external)
+    Ambient background gas mass density in g/cm\ :sup:`3`\  outside ``ChemicalEvolutionTestGasRadius`` when ``ChemicalEvolutionTestGasDistribution = 1``; values ``<= 0`` fall back to ``ChemicalEvolutionTestGasDensity``. Default: -1.0
+``ChemicalEvolutionTestBackgroundGasTemperature`` (external)
+    Ambient background gas temperature in K outside ``ChemicalEvolutionTestGasRadius`` when ``ChemicalEvolutionTestGasDistribution = 1``; values ``<= 0`` fall back to ``ChemicalEvolutionTestGasTemperature``. Default: -1.0
+``ChemicalEvolutionTestGasRadius`` (external)
+    Outer radius (in code length units) enclosing the NFW-confined isothermal gas sphere around the domain center when ``ChemicalEvolutionTestGasDistribution = 1``. Default: 0.25
+``ChemicalEvolutionTestHaloMass`` (external)
+    NFW dark matter halo virial mass :math:`M_{200}` in :math:`M_\odot` (evaluated at :math:`h = 0.70`) used for the hydrostatic gas profile when ``ChemicalEvolutionTestGasDistribution = 1`` and used to configure ``HaloCentralDensity`` and ``HaloVirialRadius`` when ``ExternalGravity = 1``. Default: 1.0e11
+``ChemicalEvolutionTestConcentration`` (external)
+    NFW halo concentration parameter :math:`c = r_{200} / r_s` paired with ``ChemicalEvolutionTestHaloMass`` (also assigned to ``HaloConcentration`` when ``ExternalGravity = 1``). Default: 10.0
+``ChemicalEvolutionTestUseMetals`` (external)
+    If non-zero, allocates and initializes the total ``Metal_Density`` baryon field. Default: 1
+``ChemicalEvolutionTestGasMetallicity`` (external)
+    Initial gas metal mass fraction (:math:`\rho_Z / \rho_{\mathrm{gas}}`) used to initialize ``Metal_Density`` when ``ChemicalEvolutionTestUseMetals = 1``. Default: ``tiny_number``
+``ChemicalEvolutionTestScaledSolarAbundances`` (external)
+    If non-zero, initializes ``MultiMetals = 2`` element tracer fields and initial star birth abundance tags for :math:`Z \ge 3` using solar abundance ratios from ``StellarYieldsSolarAbundanceTable`` scaled to local metallicity (unless overridden by ``ChemicalEvolutionTestSpeciesFractions``). Default: 1
+``ChemicalEvolutionTestSpeciesFractions`` (external)
+    Optional whitespace- or comma-separated list of explicit initial element mass fractions (:math:`M_X / M_{\mathrm{gas}}`) for ``MultiMetals = 2`` primary element tracer fields, matching either the full ``StellarYieldsElements`` count or the count of tracked metal elements with :math:`Z \ge 3`. Default: empty
+``ChemicalEvolutionTestHFraction`` (external)
+    Initial hydrogen mass fraction :math:`X = \rho_{\mathrm{H}} / \rho_{\mathrm{gas}}` (with total helium mass fraction :math:`1 - X`). Default: 0.75
+``ChemicalEvolutionTestHIIFraction`` (external)
+    Initial ionized hydrogen mass fraction relative to total hydrogen mass when ``MultiSpecies > 0``. Default: 1.0
+``ChemicalEvolutionTestHeIIFraction``, ``ChemicalEvolutionTestHeIIIFraction`` (external)
+    Initial singly and doubly ionized helium mass fractions relative to total helium mass when ``MultiSpecies > 0`` (with neutral HeI set from the remaining helium mass). Default: 0.0 and 1.0
+``ChemicalEvolutionTestHMFraction``, ``ChemicalEvolutionTestH2IFraction``, ``ChemicalEvolutionTestH2IIFraction`` (external)
+    Initial :math:`\mathrm{H}^-`, :math:`\mathrm{H}_2`, and :math:`\mathrm{H}_2^+` fractions when ``MultiSpecies > 1``. Default: 0.0 (each)
+``ChemicalEvolutionTestDeuteriumToHydrogenRatio`` (external)
+    Initial deuterium-to-hydrogen mass ratio scaling DI, DII, and HDI densities when ``MultiSpecies > 2``. Default: 0.0
+``ChemicalEvolutionTestRefineAtStart`` (external)
+    If non-zero and ``MaximumRefinementLevel > 0``, refines the AMR hierarchy at initialization after depositing initial stars on the root grid and re-deposits the stars onto the finest enclosing leaf grids. Default: 1
+``ChemicalEvolutionTestNumberOfStars`` (external)
+    Number of star particles deposited at initialization: ``0`` deposits no stars, ``1`` uses the single-star ``ChemicalEvolutionTestStar*`` parameters below, and ``> 1`` reads ``ChemicalEvolutionTestNumberOfStars`` entries from ``ChemicalEvolutionTestStarFile`` (must be ``>= 0``). Default: 1
+``ChemicalEvolutionTestStarPosition`` (external)
+    Three-element initial star coordinates in code units when ``ChemicalEvolutionTestNumberOfStars = 1``. Default: ``0.5 0.5 0.5``
+``ChemicalEvolutionTestStarVelocity`` (external)
+    Three-element initial star velocity vector in km/s when ``ChemicalEvolutionTestNumberOfStars = 1``. Default: ``0.0 0.0 0.0``
+``ChemicalEvolutionTestStarMass`` (external)
+    Initial primary star mass in :math:`M_\odot` when ``ChemicalEvolutionTestNumberOfStars = 1`` (must be strictly positive). Default: 25.0
+``ChemicalEvolutionTestStarSecondaryMass`` (external)
+    Optional binary companion mass in :math:`M_\odot` for Population III star types (``PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII = 15`` or ``PARTICLE_TYPE_SINGLE_STAR = 5``) when ``ChemicalEvolutionTestNumberOfStars = 1``; values ``<= 0`` initialize a single star, and if larger than ``ChemicalEvolutionTestStarMass`` the primary and secondary masses are swapped so primary >= secondary. Default: 0.0
+``ChemicalEvolutionTestStarMetallicity`` (external)
+    Initial stellar metallicity mass fraction :math:`Z` assigned to the star particle and its ``RankStarChemicalTable`` birth entry when ``ChemicalEvolutionTestNumberOfStars = 1``. Default: 0.002
+``ChemicalEvolutionTestStarType`` (external)
+    Integer Enzo particle type assigned to the deposited star when ``ChemicalEvolutionTestNumberOfStars = 1`` (e.g., ``12`` = ``PARTICLE_TYPE_INDIVIDUAL_STAR``, ``15`` = ``PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII``, ``5`` = ``PARTICLE_TYPE_SINGLE_STAR``, ``17`` = ``PARTICLE_TYPE_NEUTRON_STAR_BINARY``). Default: 12 (``PARTICLE_TYPE_INDIVIDUAL_STAR``)
+``ChemicalEvolutionTestStarLifetime`` (external)
+    Optional explicit stellar lifetime override in Myr when ``ChemicalEvolutionTestNumberOfStars = 1``; values ``<= 0`` compute the lifetime automatically from PARSEC ZAMS tables, Population III mass-lifetime fits, or the neutron-star merger delay-time distribution according to ``ChemicalEvolutionTestStarType``. Default: -1.0
+``ChemicalEvolutionTestStarFile`` (external)
+    Path to the ASCII star catalog read on the root MPI rank and broadcast when ``ChemicalEvolutionTestNumberOfStars > 1``. Each non-comment line supplies 9 to 11 whitespace-separated columns: ``x y z vx_kms vy_kms vz_kms mass_Msun Z particle_type [lifetime_Myr [secondary_mass_Msun]]``. Default: ``ChemicalEvolutionTest.inits``
+
 .. _poissonsolver_param:
 
 Poisson Solver Test (300)
@@ -7679,6 +7827,8 @@ Parsed via ``enzo::init::ReadTestProblemChemistryParam`` (stored in
     Initial primordial chemistry species mass fractions (ambient/outer
     region). Defaults: 1.0 for HI and HeI, ``2.0 * 3.4e-5`` for DI, and
     ``tiny_number`` for all other species.
+``TestProblemInitialHeIIIIFraction`` (external)
+    Legacy spelling-typo input alias for ``TestProblemInitialHeIIIFraction`` accepted by ``enzo::init::ReadTestProblemChemistryParam``. Default: ``tiny_number``
 ``TestProblemInitialHIFractionInner``, ``TestProblemInitialHIIFractionInner``, ``TestProblemInitialHeIFractionInner``, ``TestProblemInitialHeIIFractionInner``, ``TestProblemInitialHeIIIFractionInner``, ``TestProblemInitialHMFractionInner``, ``TestProblemInitialH2IFractionInner``, ``TestProblemInitialH2IIFractionInner``, ``TestProblemInitialDIFractionInner``, ``TestProblemInitialDIIFractionInner``, ``TestProblemInitialHDIFractionInner`` (external)
     Initial primordial chemistry species mass fractions inside the inner
     heated/perturbed region of two-zone test problems. Defaults match the

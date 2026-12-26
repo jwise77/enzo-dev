@@ -62,6 +62,7 @@ grid::grid() {
   ActiveGhostZones = NumberOfGhostZones;
   EffectiveGhostZones = NumberOfGhostZones;
   SmoothnessMetric = Real(0.0);
+  MaxSmoothnessMetric = Real(0.0);
   TruncationErrorMetric = Real(0.0);
   for (int ct = 0; ct < MAX_COMPUTE_TIMERS; ct++) {
     ParentCostPerCell[ct] = Real(0.0);

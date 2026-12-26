@@ -131,6 +131,11 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
     } else {
       SmoothnessMetric = Real(0.0);
     }
+    if (H5Aexists(group_id, "MaxSmoothnessMetric") > 0) {
+      HDF5_ReadAttribute(group_id, "MaxSmoothnessMetric", MaxSmoothnessMetric, log_fptr);
+    } else {
+      MaxSmoothnessMetric = SmoothnessMetric;
+    }
     if (H5Aexists(group_id, "TruncationErrorMetric") > 0) {
       HDF5_ReadAttribute(group_id, "TruncationErrorMetric", TruncationErrorMetric, log_fptr);
     } else {

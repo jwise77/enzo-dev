@@ -155,18 +155,10 @@ constexpr int kMaxRkCoreEq = 12;
 
 /* ---------- All-Speed Low-Mach & Carbuncle-Guard Riemann Helpers ---------- */
 
-// Fast-math-proof IEEE-754 finiteness check (immune to Clang -fopenmp-target-fast nnan).
+// Fast-math-proof IEEE-754 finiteness check (delegates to enzo::is_finite_bits in EnzoTypes.h).
 template <typename T>
-constexpr bool rk_is_finite_bits(T val) noexcept {
-  if constexpr (sizeof(T) == 4) {
-    const float f = static_cast<float>(val);
-    return (__builtin_bit_cast(std::uint32_t, f) & 0x7f800000u) != 0x7f800000u;
-  } else if constexpr (sizeof(T) == 8) {
-    const double d = static_cast<double>(val);
-    return (__builtin_bit_cast(std::uint64_t, d) & 0x7ff0000000000000ULL) != 0x7ff0000000000000ULL;
-  } else {
-    return std::isfinite(val);
-  }
+inline bool rk_is_finite_bits(T val) noexcept {
+  return enzo::is_finite_bits(val);
 }
 
 // Fast-math-proof finiteness check for core mass, normal-momentum, and total-energy fluxes.
@@ -1223,8 +1215,8 @@ ENZO_NOINLINE inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std
 inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t base_cell,
                                            std::size_t s_axis, int axis, int f_idx,
                                            const RkStageParams &sp, int recon,
-                                           Real priml[kMaxRkCoreEq],
-                                           Real primr[kMaxRkCoreEq]) noexcept {
+                                           Real priml[kMaxRkCoreEq], Real primr[kMaxRkCoreEq],
+                                           bool *force_plm_out = nullptr) noexcept {
   const auto &eq = sp.eq;
   const int nc = eq.nprim_core;
   const int line_dim = gd.dims[axis];
@@ -1509,6 +1501,41 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
           out[9] = enzo::max((side == 0) ? cr1 : cr2, sp.cr_dens_floor);
         }
       }
+    }
+  }
+
+  // Step 2b: Cell-local shock PLM fallback on c_l and c_l+1 (zero extra memory loads).
+  if (force_plm_out != nullptr) {
+    *force_plm_out = false;
+  }
+  const bool allow_cell_fb = (sp.cell_shock_fallback != 0) &&
+                             (recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5);
+  if (allow_cell_fb) {
+    const Real s_p_floor = uses_p ? p_floor_eff : ((sp.emin > Real(0.0)) ? sp.emin : Real(1.0e-30));
+    const bool shock_l = hp::cell_shock_plm_triggered(
+        ps[0][0], ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[0][1], ps[1][1], ps[2][1], ps[3][1],
+        ps[4][1], ps[1][2], ps[3][2], sp.small_rho, s_p_floor, sp.cell_shock_threshold);
+    const bool shock_r = hp::cell_shock_plm_triggered(
+        ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[5][0], ps[1][1], ps[2][1], ps[3][1], ps[4][1],
+        ps[5][1], ps[2][2], ps[4][2], sp.small_rho, s_p_floor, sp.cell_shock_threshold);
+    if (shock_l) {
+      for (int f = 0; f < nc; ++f) {
+        priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+      }
+      if (eq.cr_model) {
+        priml[9] = enzo::max(priml[9], sp.cr_dens_floor);
+      }
+    }
+    if (shock_r) {
+      for (int f = 0; f < nc; ++f) {
+        primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+      }
+      if (eq.cr_model) {
+        primr[9] = enzo::max(primr[9], sp.cr_dens_floor);
+      }
+    }
+    if (force_plm_out != nullptr) {
+      *force_plm_out = (shock_l || shock_r);
     }
   }
 
@@ -2166,7 +2193,11 @@ ENZO_NOINLINE inline Real compute_carbuncle_hll_alpha(const RkGridDesc &gd, int 
 template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
 inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                          int axis, int f_idx, const RkStageParams &sp,
-                                         Real flux_out[kMaxRkCoreEq]) noexcept {
+                                         Real flux_out[kMaxRkCoreEq],
+                                         bool *force_plm_out = nullptr) noexcept {
+  if (force_plm_out != nullptr) {
+    *force_plm_out = false;
+  }
   // Step 1: Compute axis stride, base cell offset, and clamped populated stencil bounds.
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
@@ -2405,6 +2436,29 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
         out[f] = (side == 0) ? qp : qm;
       }
     }
+    // Apply cell-local shock PLM fallback on c_l and c_l+1 (zero extra memory loads).
+    if (sp.cell_shock_fallback != 0 &&
+        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5)) {
+      const bool shock_l = hp::cell_shock_plm_triggered(
+          ps[0][0], ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[0][1], ps[1][1], ps[2][1], ps[3][1],
+          ps[4][1], ps[1][2], ps[3][2], sp.small_rho, p_floor_base, sp.cell_shock_threshold);
+      const bool shock_r = hp::cell_shock_plm_triggered(
+          ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[5][0], ps[1][1], ps[2][1], ps[3][1], ps[4][1],
+          ps[5][1], ps[2][2], ps[4][2], sp.small_rho, p_floor_base, sp.cell_shock_threshold);
+      if (shock_l) {
+        for (int f = 0; f < 5; ++f) {
+          priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+        }
+      }
+      if (shock_r) {
+        for (int f = 0; f < 5; ++f) {
+          primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+        }
+      }
+      if (force_plm_out != nullptr) {
+        *force_plm_out = (shock_l || shock_r);
+      }
+    }
   } else {
     // Component-wise 6-cell PPM/WENO3/WENO5/PPM5 reconstruction for Hydro or Dedner MHD.
     const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
@@ -2462,14 +2516,38 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       }
     }
 
+    // Optional cell-local shock PLM fallback using already-loaded rho6, p6, vn6 registers.
+    bool shock_l = false;
+    bool shock_r = false;
+    if (sp.cell_shock_fallback != 0 &&
+        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5)) {
+      shock_l = hp::cell_shock_plm_triggered(rho6[0], rho6[1], rho6[2], rho6[3], rho6[4], p6[0],
+                                             p6[1], p6[2], p6[3], p6[4], vn6[1], vn6[3],
+                                             sp.small_rho, p_floor_base, sp.cell_shock_threshold);
+      shock_r = hp::cell_shock_plm_triggered(rho6[1], rho6[2], rho6[3], rho6[4], rho6[5], p6[1],
+                                             p6[2], p6[3], p6[4], p6[5], vn6[2], vn6[4],
+                                             sp.small_rho, p_floor_base, sp.cell_shock_threshold);
+      if (force_plm_out != nullptr) {
+        *force_plm_out = (shock_l || shock_r);
+      }
+    }
+
     // Reconstruct scalar primitives (rho, p, vn, vt1, vt2, and B/Phi for MHD) at the face.
     auto recon_arr_hp = [&](const Real q[6], int slot, Real sl, Real sr) noexcept {
       Real dummy_r = Real(0.0);
       Real dummy_l = Real(0.0);
-      hp::reconstruct_scalar_hp(recon_val, q[0], q[1], q[2], q[3], q[4], flat_l, priml[slot],
-                                dummy_r, sp.theta_limiter, sl);
-      hp::reconstruct_scalar_hp(recon_val, q[1], q[2], q[3], q[4], q[5], flat_r, dummy_l,
-                                primr[slot], sp.theta_limiter, sr);
+      if (shock_l) {
+        priml[slot] = plm_left_state(q[1], q[2], q[3], sp.theta_limiter);
+      } else {
+        hp::reconstruct_scalar_hp(recon_val, q[0], q[1], q[2], q[3], q[4], flat_l, priml[slot],
+                                  dummy_r, sp.theta_limiter, sl);
+      }
+      if (shock_r) {
+        primr[slot] = plm_right_state(q[2], q[3], q[4], sp.theta_limiter);
+      } else {
+        hp::reconstruct_scalar_hp(recon_val, q[1], q[2], q[3], q[4], q[5], flat_r, dummy_l,
+                                  primr[slot], sp.theta_limiter, sr);
+      }
     };
     auto recon_bf_hp = [&](int bf, int slot) noexcept {
       Real q[6];
@@ -2619,7 +2697,11 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
    (between cells f_idx + nghost - 1 and f_idx + nghost along `axis`). */
 inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                     int axis, int f_idx, const RkStageParams &sp,
-                                    Real flux_out[kMaxRkCoreEq]) noexcept {
+                                    Real flux_out[kMaxRkCoreEq],
+                                    bool *force_plm_out = nullptr) noexcept {
+  if (force_plm_out != nullptr) {
+    *force_plm_out = false;
+  }
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -2707,7 +2789,8 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     }
   } else {
     /* Unified single-cell reconstruction: PPM, WENO3, WENO5-Z, PPM5, and char-projected PLM. */
-    reconstruct_interface_prims_hp(gd, base_cell, s_axis, axis, f_idx, sp, recon, priml, primr);
+    reconstruct_interface_prims_hp(gd, base_cell, s_axis, axis, f_idx, sp, recon, priml, primr,
+                                   force_plm_out);
   }
 
   const Real carb_alpha =
@@ -2870,15 +2953,47 @@ ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int ba
   return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out, carb_alpha);
 }
 
+// Evaluates whether c_l or c_l+1 at face f_idx along axis triggers cell-local shock PLM fallback.
+inline bool rk_face_shock_triggered(const RkGridDesc &gd, std::size_t base_cell, std::size_t s_axis,
+                                    int axis, int f_idx, const RkStageParams &sp) noexcept {
+  const int line_dim = gd.dims[axis];
+  int g_lo = 0, g_hi = line_dim - 1;
+  populated_axis_bounds(gd, axis, g_lo, g_hi);
+  const int c_l = f_idx + gd.start[axis] - 1;
+  Real rho6[6] = {}, p6[6] = {}, vn6[6] = {};
+  Real tmp[kMaxRkCoreEq] = {};
+  for (int m = 0; m < 6; ++m) {
+    const int cp = clamp_populated_pos(c_l - 2 + m, g_lo, g_hi);
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, cp, line_dim, sp, tmp);
+    rho6[m] = tmp[0];
+    p6[m] = tmp[1];
+    vn6[m] = tmp[2];
+  }
+  const Real s_p_floor = prim_uses_pressure(sp) ? effective_p_floor(sp)
+                                                : ((sp.emin > Real(0.0)) ? sp.emin : Real(1.0e-30));
+  const bool shock_l = hp::cell_shock_plm_triggered(
+      rho6[0], rho6[1], rho6[2], rho6[3], rho6[4], p6[0], p6[1], p6[2], p6[3], p6[4], vn6[1],
+      vn6[3], sp.small_rho, s_p_floor, sp.cell_shock_threshold);
+  const bool shock_r = hp::cell_shock_plm_triggered(
+      rho6[1], rho6[2], rho6[3], rho6[4], rho6[5], p6[1], p6[2], p6[3], p6[4], p6[5], vn6[2],
+      vn6[4], sp.small_rho, s_p_floor, sp.cell_shock_threshold);
+  return shock_l || shock_r;
+}
+
 /* 4th-order Buchmuller & Helzel (2014) / Felker & Stone (2018) transverse FV face flux:
      1. Reconstruct 1D face-averaged primitives <W>^{L/R} at center and transverse neighbors.
      2. De-average <W>^{L/R} -> W^{L/R,pt} via -theta/24 * sum_perp d2<W> (positivity limited).
      3. Evaluate pointwise Riemann flux F^pt at center and transverse neighbors.
-     4. Re-average F^pt -> <F> = F^pt + 1/24 * sum_perp d2(F^pt). */
-ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &gd, int base_i,
-                                                             int base_j, int base_k, int axis,
-                                                             int f_idx, const RkStageParams &sp,
-                                                             Real flux_out[kMaxRkCoreEq]) noexcept {
+     4. Re-average F^pt -> <F> = F^pt + 1/24 * sum_perp d2(F^pt).
+   When sp.cell_shock_fallback != 0 and any evaluated transverse stencil face triggers shock
+   fallback, suppresses both Step-2 transverse de-averaging and Step-4 flux re-averaging by
+   delegating to 1D eval_interface_core_flux (with primitive PLM demotion on shocked c_l/c_l+1). */
+ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
+    const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,
+    const RkStageParams &sp, Real flux_out[kMaxRkCoreEq], bool *force_plm_out = nullptr) noexcept {
+  if (force_plm_out != nullptr) {
+    *force_plm_out = false;
+  }
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -2888,6 +3003,35 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &g
                                  : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
   const int t1_a = (axis + 1) % 3;
   const int t2_a = (axis + 2) % 3;
+
+  // Test the transverse cross before any point-flux evaluation so shocked faces skip all 5
+  // transverse reconstructions and delegate cleanly to 1D eval_interface_core_flux.
+  if (sp.cell_shock_fallback != 0) {
+    bool shock_any = rk_face_shock_triggered(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 0), s_axis, axis,
+        f_idx, sp);
+    if (!shock_any && t1_a < gd.rank) {
+      shock_any = rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, -1, 0),
+                      s_axis, axis, f_idx, sp) ||
+                  rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 1, 0),
+                      s_axis, axis, f_idx, sp);
+    }
+    if (!shock_any && t2_a < gd.rank) {
+      shock_any = rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, -1),
+                      s_axis, axis, f_idx, sp) ||
+                  rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 1),
+                      s_axis, axis, f_idx, sp);
+    }
+    if (shock_any) {
+      return eval_interface_core_flux(gd, base_i, base_j, base_k, axis, f_idx, sp, flux_out,
+                                      force_plm_out);
+    }
+  }
+
   const Real e_floor =
       (sp.eos_p.eos_type == 0) ? (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30)) : sp.p_floor;
 
@@ -2927,8 +3071,8 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &g
 /* Reconstructs upwind passive-scalar mass fraction (rho_s / rho) at face index f_idx. */
 inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t base_cell,
                                                std::size_t s_axis, int axis, int iprim,
-                                               const RkStageParams &sp, Real f_dens_flux,
-                                               int bf) noexcept {
+                                               const RkStageParams &sp, Real f_dens_flux, int bf,
+                                               bool force_plm = false) noexcept {
   if (bf < 0) {
     return Real(0.0);
   }
@@ -2936,8 +3080,8 @@ inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t
   const std::size_t fs = gd.baryon_stride;
   const int f_dens = gd.bf_map[sp.eq.iden];
   const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
-  const bool use_hp_sp =
-      (sp.fallback == 0) && (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
+  const bool use_hp_sp = !force_plm && (sp.fallback == 0) &&
+                         (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
 
   if (use_zero) {
     const std::size_t c =
@@ -2981,8 +3125,8 @@ inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t
 /* Evaluates a single non-renormalized passive colour interface flux at face f_idx. */
 inline Real eval_single_color_interface_flux(const RkGridDesc &gd, int base_i, int base_j,
                                              int base_k, int axis, int f_idx,
-                                             const RkStageParams &sp, Real f_dens_flux,
-                                             int bf) noexcept {
+                                             const RkStageParams &sp, Real f_dens_flux, int bf,
+                                             bool force_plm = false) noexcept {
   if (bf < 0) {
     return Real(0.0);
   }
@@ -2997,8 +3141,8 @@ inline Real eval_single_color_interface_flux(const RkGridDesc &gd, int base_i, i
                                     static_cast<std::size_t>(d0) +
                                 static_cast<std::size_t>(base_i);
   const int iprim = f_idx + gd.start[axis] - 1;
-  return reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp, f_dens_flux,
-                                            bf) *
+  return reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp, f_dens_flux, bf,
+                                            force_plm) *
          f_dens_flux;
 }
 
@@ -3006,8 +3150,8 @@ inline Real eval_single_color_interface_flux(const RkGridDesc &gd, int base_i, i
    Stores Flux3D[f] for f in [eq.neq, eq.ntotal-1] in flux_dst with stride flux_stride. */
 inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                         int axis, int f_idx, const RkStageParams &sp,
-                                        Real f_dens_flux, Real *flux_dst,
-                                        std::size_t flux_stride) noexcept {
+                                        Real f_dens_flux, Real *flux_dst, std::size_t flux_stride,
+                                        bool force_plm = false) noexcept {
   const auto &eq = sp.eq;
   if (eq.nspecies <= 0 && eq.ncolor <= 0) {
     return;
@@ -3030,7 +3174,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
     for (int s = 0; s < eq.nspecies; ++s) {
       const int f = eq.neq + s;
       const Real val = reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp,
-                                                          f_dens_flux, gd.bf_map[f]);
+                                                          f_dens_flux, gd.bf_map[f], force_plm);
       flux_dst[static_cast<std::size_t>(f) * flux_stride] = val;
       sum += val;
     }
@@ -3051,7 +3195,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
   for (int c_i = 0; c_i < eq.ncolor; ++c_i) {
     const int f = eq.neq + eq.nspecies + c_i;
     const Real val = reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp,
-                                                        f_dens_flux, gd.bf_map[f]);
+                                                        f_dens_flux, gd.bf_map[f], force_plm);
     flux_dst[static_cast<std::size_t>(f) * flux_stride] = val * f_dens_flux;
   }
 }
