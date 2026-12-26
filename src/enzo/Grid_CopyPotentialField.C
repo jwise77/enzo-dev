@@ -33,6 +33,7 @@
 #include <unordered_map>
 #include <vector>
 #include "ErrorExceptions.h"
+#include "EnzoOpenMP.h"
 #include "macros_and_parameters.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
@@ -585,8 +586,9 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
   if (ndest <= 0) {
     return;
   }
+  [[maybe_unused]] const bool par_apply = (ndest >= 2 && overlaps.size() >= 8u);
 #ifdef _OPENMP
-#pragma omp parallel for if (ndest >= 2) schedule(dynamic, 1)
+#pragma omp parallel for if (par_apply) schedule(dynamic, 1)
 #endif
   for (int d = 0; d < ndest; ++d) {
     const PotDestDesc &dd = dests[static_cast<std::size_t>(d)];
@@ -666,14 +668,25 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
 
 }  // namespace
 
+PotHostProfStats &GlobalPotHostProfStats() noexcept {
+  static PotHostProfStats s;
+  return s;
+}
+
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg,
                                        [[maybe_unused]] int level,
                                        [[maybe_unused]] std::vector<Real> &h_send,
                                        [[maybe_unused]] std::vector<Real> &h_recv) {
+  const bool prof_on = enzo_omp::profile_enabled();
+  auto &ps = GlobalPotHostProfStats();
+  if (prof_on) {
+    ps.exch_calls += 1;
+  }
 #ifdef USE_MPI
   const bool has_sends = !plan.send_spans.empty() && plan.total_send_elems > 0;
   const bool has_recvs = !plan.recv_spans.empty() && plan.total_recv_elems > 0;
   std::vector<MPI_Request> requests;
+  const double tp0 = prof_on ? enzo_omp::profile_wtime() : 0.0;
   if (has_sends || has_recvs) {
     if (has_sends && h_send.size() < plan.total_send_elems) {
       h_send.resize(plan.total_send_elems);
@@ -706,7 +719,7 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
     if (has_sends) {
       const int nfaces = static_cast<int>(plan.send_faces.size());
 #ifdef _OPENMP
-#pragma omp parallel for if (nfaces >= 2) schedule(dynamic, 1)
+#pragma omp parallel for if (nfaces >= 2 && plan.total_send_elems >= 4096u) schedule(dynamic, 1)
 #endif
       for (int fi = 0; fi < nfaces; ++fi) {
         const PotFacePackDesc &fd = plan.send_faces[static_cast<std::size_t>(fi)];
@@ -744,20 +757,27 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
       }
     }
   }
+  const double tp1 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) ps.t_pack_s += (tp1 - tp0);
 
   // Overlap rank-local potential shell copies while P2P MPI transfers are in flight.
   if (!plan.local_dests.empty()) {
     apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);
   }
+  const double tp2 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) ps.t_local_s += (tp2 - tp1);
 
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
+  const double tp3 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) ps.t_wait_s += (tp3 - tp2);
 
   if (has_recvs && !plan.recv_dests.empty()) {
     apply_pot_dests_host(plan.recv_dests, plan.recv_overlaps, do_avg, h_recv.data(),
                          &plan.recv_ov_buf_off);
   }
+  if (prof_on) ps.t_apply_s += (enzo_omp::profile_wtime() - tp3);
 #else
   if (!plan.local_dests.empty()) {
     apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);

@@ -237,6 +237,19 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                          Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
 
+struct PotHostProfStats {
+  double t_plan_s = 0.0;
+  double t_mg_s = 0.0;
+  double t_pack_s = 0.0;
+  double t_local_s = 0.0;
+  double t_wait_s = 0.0;
+  double t_apply_s = 0.0;
+  long long plan_calls = 0;
+  long long exch_calls = 0;
+};
+
+PotHostProfStats &GlobalPotHostProfStats() noexcept;
+
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                        std::vector<Real> &h_send, std::vector<Real> &h_recv);
 

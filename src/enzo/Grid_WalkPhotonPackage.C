@@ -255,7 +255,6 @@ struct ThrRTState {
   void prepare_hop() {
     micro_stack.clear();
     spill_overflow.clear();
-    remote_out.clear();
   }
 
   void reset_slots() {
@@ -848,7 +847,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   int eff_stack_limit = local_stack_limit;
   if (eff_stack_limit < 0) {
     const char *wf_env = std::getenv("ENZO_RT_WAVEFRONT");
-    eff_stack_limit = (wf_env != nullptr && wf_env[0] == '1') ? 0 : 64;
+    eff_stack_limit =
+        (wf_env != nullptr && wf_env[0] == '1') ? 0 : ((enzo_omp::max_threads() > 1) ? 12 : 64);
   }
 
   /* Precompute MinimumPhotonFlux per AMR level */
@@ -2428,34 +2428,36 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
     if (n_active > 0) {
       const double t_walk0 = enzo_omp::profile_wtime();
+      if (do_rt_xray) {
+        xray_round_rays += static_cast<double>(n_active);
+      }
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
-      const int nthr =
-          (rt_max_t > 1 && n_active >= 16u)
-              ? std::min(rt_max_t, std::max(2, static_cast<int>(n_active / 8u)))
-              : 1;
+      while (n_active > 0) {
+        const int nthr = (rt_max_t > 1 && n_active >= 8u) ? rt_max_t : 1;
+        bool escalate_nthr = false;
 
-      std::size_t next_cap =
-          std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
-      nxt_q->clear();
-      nxt_q->reserve(next_cap);
+        std::size_t next_cap =
+            std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
+        nxt_q->clear();
+        nxt_q->reserve(next_cap);
 
-      std::atomic<std::size_t> shared_cursor(0);
-      std::atomic<std::size_t> next_count(0);
+        std::atomic<std::size_t> shared_cursor(0);
+        std::atomic<std::size_t> next_count(0);
 
 #ifdef _OPENMP
 #pragma omp parallel if (nthr > 1) num_threads(nthr)
 #endif
-      {
-        int tid = 0;
+        {
+          int tid = 0;
 #ifdef _OPENMP
-        tid = omp_get_thread_num();
+          tid = omp_get_thread_num();
 #endif
-        ThrRTState &thr = g_thr_states[tid];
-        thr.prepare_hop();
-        RayPhysicsCache phys_cache;
+          ThrRTState &thr = g_thr_states[tid];
+          thr.prepare_hop();
+          RayPhysicsCache phys_cache;
 
-        while (n_active > 0) {
+          while (n_active > 0 && !escalate_nthr) {
           const PhotonSoAConstView cur_v = cur_q->const_view();
           const PhotonSoAView nxt_v = nxt_q->view();
           const std::size_t tail_guard = static_cast<std::size_t>(2 * nthr);
@@ -3214,21 +3216,26 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             }
 
             if (n_active > 0) {
-              next_cap =
-                  std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
-              nxt_q->reserve(next_cap);
+              if (nthr < rt_max_t && n_active >= 8u) {
+                escalate_nthr = true;
+              } else {
+                next_cap =
+                    std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr),
+                                          16384);
+                nxt_q->reserve(next_cap);
+              }
             }
             shared_cursor.store(0, std::memory_order_relaxed);
             next_count.store(0, std::memory_order_relaxed);
           }  // omp single (implicit barrier)
-        }  // while (n_active > 0)
+        }  // while (n_active > 0 && !escalate_nthr)
       }  // omp parallel
+      }  // while (n_active > 0) escalation loop
       const double dt_walk = std::max(0.0, enzo_omp::profile_wtime() - t_walk0);
       cpu_walk_compute_sec += dt_walk;
       if (do_rt_xray) {
         xray_round_walk_s += dt_walk;
         ++xray_round_walk_calls;
-        xray_round_rays += static_cast<double>(g_queue_a.size());
       }
       if (enzo_omp::profile_enabled()) {
         enzo_omp::profile_add(enzo_omp::PROF_RT_TR_WALK, 0, dt_walk);
@@ -3290,30 +3297,34 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               (glb_sum[0] / static_cast<double>(NumberOfProcessors)) * 1e3, glb_sum[1],
               NumberOfProcessors, glb_max[2]);
         }
-        // Identify the hottest rank and its top local grids on Step 3!
-        if (s_rt_xray_step == 3 && (xray_round == 0 || xray_round >= 5)) {
+        // Identify the hottest rank and its top local grids on Step 3 across all rounds!
+        if (s_rt_xray_step == 3) {
           struct {
             double val;
             int rank;
           } in_ml = {xray_round_walk_s, MyProcessorNumber}, out_ml = {0.0, 0};
           MPI_Allreduce(&in_ml, &out_ml, 1, MPI_DOUBLE_INT, MPI_MAXLOC, MPI_COMM_WORLD);
-          if (MyProcessorNumber == out_ml.rank && out_ml.val > 0.005) {
+          if (MyProcessorNumber == out_ml.rank && out_ml.val > 0.002) {
             std::vector<std::pair<std::uint64_t, int>> top_g;
-            for (int fid = 0; fid < total_grids; ++fid) {
-              if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) continue;
+            for (int fid : local_valid_fids) {
               std::uint64_t seg = 0;
               for (int t = 0; t < rt_max_t; ++t) seg += g_thr_states[t].ray_seg_counts[fid];
               if (seg > 0) top_g.emplace_back(seg, fid);
             }
             std::sort(top_g.begin(), top_g.end(),
                       [](const auto &a, const auto &b) { return a.first > b.first; });
-            std::printf("[RT_XRAY_HOT] step=3 rd=%d rank=%d walk=%.2fms n_touched=%zu top:",
-                        xray_round, MyProcessorNumber, out_ml.val * 1e3, top_g.size());
-            for (std::size_t k = 0; k < std::min<std::size_t>(5, top_g.size()); ++k) {
+            std::printf(
+                "[RT_XRAY_HOT] step=3 rd=%d rank=%d walk=%.2fms calls=%d rays=%.0f n_touched=%zu "
+                "top:",
+                xray_round, MyProcessorNumber, out_ml.val * 1e3, xray_round_walk_calls,
+                xray_round_rays, top_g.size());
+            for (std::size_t k = 0; k < std::min<std::size_t>(4, top_g.size()); ++k) {
               const int fid = top_g[k].second;
               const int reps = overlay_active ? rt_overlay.ReplicaCount(fid) : 1;
               const int is_sec = grid_ctx[fid].is_secondary_replica ? 1 : 0;
-              std::printf(" (fid=%d L%d seg=%llu reps=%d sec=%d)", fid, grid_ctx[fid].level,
+              const int ub = grid_ctx[fid].use_thr_buf ? 1 : 0;
+              std::printf(" (fid=%d L%d sz=%d buf=%d seg=%llu reps=%d sec=%d)", fid,
+                          grid_ctx[fid].level, grid_ctx[fid].size, ub,
                           static_cast<unsigned long long>(top_g[k].first), reps, is_sec);
             }
             std::printf("\n");

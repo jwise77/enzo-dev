@@ -324,6 +324,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       // and migrate ONLY excess heavy active grids off overloaded ranks onto the topologically
       // closest underloaded ranks, preserving spatial locality and slashing Tier-1 setup/teardown
       // traffic by ~80-90% compared to a full SFC re-partition from scratch.
+      std::vector<double> s1_item_w(static_cast<std::size_t>(n_act), 0.0);
       std::vector<double> s1_load(static_cast<std::size_t>(nranks), 0.0);
       std::vector<double> s1_mem(static_cast<std::size_t>(nranks), 0.0);
       if (base_rank_mem_bytes != nullptr) {
@@ -334,18 +335,28 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       std::vector<std::vector<int>> rank_grids(static_cast<std::size_t>(nranks));
       double sum_s1_work = 0.0;
       for (int a = 0; a < n_act; ++a) {
+        const int g = act_fids[static_cast<std::size_t>(a)];
         const int hp = items[static_cast<std::size_t>(a)].current_proc;
         act_assigned[static_cast<std::size_t>(a)] = hp;
-        s1_load[static_cast<std::size_t>(hp)] += items[static_cast<std::size_t>(a)].work_sec;
-        sum_s1_work += items[static_cast<std::size_t>(a)].work_sec;
+        double eff_w = items[static_cast<std::size_t>(a)].work_sec;
+        if (allow_tier2 && w_trans_cap > 0.0 && r_max > 1 &&
+            grids[g].t_transport_sec > w_trans_cap * (1.0 + 1.0e-9)) {
+          const int dr = std::clamp(
+              static_cast<int>(std::ceil(grids[g].t_transport_sec / w_trans_cap)), 1, r_max);
+          eff_w = std::max(0.0, grids[g].t_coupled_sec) +
+                  grids[g].t_transport_sec / static_cast<double>(dr);
+        }
+        s1_item_w[static_cast<std::size_t>(a)] = eff_w;
+        s1_load[static_cast<std::size_t>(hp)] += eff_w;
+        sum_s1_work += eff_w;
         rank_grids[static_cast<std::size_t>(hp)].push_back(a);
       }
       for (int r = 0; r < nranks; ++r) {
         auto &rg = rank_grids[static_cast<std::size_t>(r)];
         if (rg.size() > 1) {
           std::sort(rg.begin(), rg.end(), [&](int aa, int ab) {
-            const double wa = items[static_cast<std::size_t>(aa)].work_sec;
-            const double wb = items[static_cast<std::size_t>(ab)].work_sec;
+            const double wa = s1_item_w[static_cast<std::size_t>(aa)];
+            const double wb = s1_item_w[static_cast<std::size_t>(ab)];
             if (wa != wb) {
               return wa > wb;
             }
@@ -355,8 +366,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       }
 
       const double target_s1 = sum_s1_work / static_cast<double>(nranks);
-      const double hi_thresh = 1.05 * target_s1;
+      const double hi_thresh = 1.25 * target_s1;
       std::vector<std::uint8_t> moved_flag(static_cast<std::size_t>(n_act), 0);
+      std::vector<std::uint8_t> rank_exhausted(static_cast<std::size_t>(nranks), 0);
       std::vector<double> nbr_affinity(static_cast<std::size_t>(nranks), 0.0);
       std::vector<int> touched_ranks;
       touched_ranks.reserve(32);
@@ -366,6 +378,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         int p_hi = -1;
         double max_l = hi_thresh;
         for (int r = 0; r < nranks; ++r) {
+          if (rank_exhausted[static_cast<std::size_t>(r)] != 0) {
+            continue;
+          }
           if (s1_load[static_cast<std::size_t>(r)] > max_l) {
             max_l = s1_load[static_cast<std::size_t>(r)];
             p_hi = r;
@@ -376,7 +391,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         }
         const auto &rg = rank_grids[static_cast<std::size_t>(p_hi)];
         if (rg.size() <= 1) {
-          break;
+          rank_exhausted[static_cast<std::size_t>(p_hi)] = 1;
+          continue;
         }
         const double excess = max_l - target_s1;
         int best_a = -1;
@@ -394,8 +410,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             continue;
           }
           const auto &it = items[static_cast<std::size_t>(a)];
-          const double wa = it.work_sec;
-          if (!(wa > 0.0) || wa < 0.002 * excess) {
+          const double wa = s1_item_w[static_cast<std::size_t>(a)];
+          if (!(wa > 0.0) || wa < std::max(0.05 * target_s1, 0.02 * excess)) {
             continue;
           }
           if (++tested > 48) {
@@ -457,13 +473,15 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           }
         }
         if (best_a < 0 || best_q < 0 || !(best_gain > 1.0e-12)) {
-          break;
+          rank_exhausted[static_cast<std::size_t>(p_hi)] = 1;
+          continue;
         }
         const auto &it = items[static_cast<std::size_t>(best_a)];
+        const double wa_mv = s1_item_w[static_cast<std::size_t>(best_a)];
         moved_flag[static_cast<std::size_t>(best_a)] = 1;
         act_assigned[static_cast<std::size_t>(best_a)] = best_q;
-        s1_load[static_cast<std::size_t>(p_hi)] -= it.work_sec;
-        s1_load[static_cast<std::size_t>(best_q)] += it.work_sec;
+        s1_load[static_cast<std::size_t>(p_hi)] -= wa_mv;
+        s1_load[static_cast<std::size_t>(best_q)] += wa_mv;
         s1_mem[static_cast<std::size_t>(best_q)] += it.mem_bytes;
         auto &src_vec = rank_grids[static_cast<std::size_t>(p_hi)];
         auto it_rm = std::find(src_vec.begin(), src_vec.end(), best_a);
@@ -535,19 +553,35 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
   std::vector<RTReplicaGroupPlan> cand_groups;
   std::vector<int> cand_group_idx(static_cast<std::size_t>(num_grids), -1);
+  std::vector<int> rank_sec_count(static_cast<std::size_t>(nranks), 0);
 
   if (!super_grids.empty() && r_max > 1) {
+    // Pre-reserve every super-grid's expected primary load BEFORE selecting secondary replicas
+    // so earlier super-grids never pile secondary replicas onto ranks that own later super-grids!
+    std::vector<double> pre_res_load(super_grids.size(), 0.0);
+    for (std::size_t si = 0; si < super_grids.size(); ++si) {
+      const int g = super_grids[si];
+      const RTGridPlanInput &gi = grids[g];
+      const int dr =
+          std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
+      const double res = gi.t_coupled_sec + gi.t_transport_sec / static_cast<double>(dr);
+      pre_res_load[si] = res;
+      const int pp = std::clamp(cand_primary[static_cast<std::size_t>(g)], 0, nranks - 1);
+      rank_load[static_cast<std::size_t>(pp)] += res;
+    }
+
     cand_groups.reserve(super_grids.size());
-    for (int g : super_grids) {
+    for (std::size_t si = 0; si < super_grids.size(); ++si) {
+      const int g = super_grids[si];
       const RTGridPlanInput &gi = grids[g];
       const int desired_r =
           std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
       const double per_rep_trans = gi.t_transport_sec / static_cast<double>(desired_r);
 
-      // If keeping `primary_proc[g] = home_proc[g]` avoids Tier-1 data movement without making
-      // `home_proc[g]` exceed target load after dividing transport by `desired_r`, keep it home!
       const int home_p = std::clamp(gi.home_proc, 0, nranks - 1);
       int prim_p = cand_primary[static_cast<std::size_t>(g)];
+      rank_load[static_cast<std::size_t>(prim_p)] =
+          std::max(0.0, rank_load[static_cast<std::size_t>(prim_p)] - pre_res_load[si]);
       if (prim_p != home_p) {
         const double home_proj =
             rank_load[static_cast<std::size_t>(home_p)] + per_rep_trans + gi.t_coupled_sec;
@@ -578,6 +612,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
       const double t2_bytes =
           std::max(0.0, gi.tier2_absorber_bytes) + std::max(0.0, gi.tier2_reduce_bytes);
+      const int prim_node_id =
+          (prim_p < static_cast<int>(topo.ranks.size())) ? topo.ranks[prim_p].node_id : 0;
 
       for (int slot = 1; slot < desired_r; ++slot) {
         int best_q = -1;
@@ -594,12 +630,21 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
           }
           const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
-          // Marginal communication preference: favor nearby tiers while keeping `rank_load[q]`
-          // dominant so multiple hot super-grids never pile onto the same busy rank!
+          const int q_node_id =
+              (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+          const double eff_pen_bytes =
+              (!topo.gpu_active && q_node_id == prim_node_id)
+                  ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))
+                  : t2_bytes;
+          // Anti-stacking penalty prevents piling 3+ hot secondary replicas onto the same rank
+          // (where each secondary incurs full arena zeroing + round-level tail latency).
+          const double stack_pen =
+              0.20 * w_trans_cap * static_cast<double>(rank_sec_count[static_cast<std::size_t>(q)]);
           const double comm_pen =
-              0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes) +
+              0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * eff_pen_bytes) +
               1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
-          const double score = rank_load[static_cast<std::size_t>(q)] + per_rep_trans + comm_pen;
+          const double score =
+              rank_load[static_cast<std::size_t>(q)] + per_rep_trans + stack_pen + comm_pen;
           if (score < best_score) {
             best_score = score;
             best_q = q;
@@ -722,6 +767,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
           if (r > 0) {
             rank_mem[static_cast<std::size_t>(q)] += std::max(0.0, gi.tier2_mem_bytes);
+            rank_sec_count[static_cast<std::size_t>(q)] += 1;
           }
           for (int k = 0; k < nc && cone_cursor < 48; ++k) {
             grp.cone_to_replica[static_cast<std::size_t>(cone_cursor++)] =

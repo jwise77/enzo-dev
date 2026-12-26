@@ -1119,8 +1119,14 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
         }
       }
+      const double t_plan0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
       enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
                                                   pot_plan, use_gpu_pot_plan);
+      if (enzo_omp::profile_enabled() && use_host_pot_plan) {
+        auto &ps = enzo::grav::GlobalPotHostProfStats();
+        ps.t_plan_s += (enzo_omp::profile_wtime() - t_plan0);
+        ps.plan_calls += 1;
+      }
     }
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
@@ -1238,6 +1244,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         const bool do_avg = (iterate > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
         const bool first_iter = (iterate == 0);
+        const double t_mg0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
         if (use_pot_batch && (first_iter || all_batch_have_overlap)) {
           grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
         } else {
@@ -1266,6 +1273,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
               return FAIL;
             }
           }
+        }
+        if (enzo_omp::profile_enabled()) {
+          enzo::grav::GlobalPotHostProfStats().t_mg_s += (enzo_omp::profile_wtime() - t_mg0);
         }
         if (enzo::grav::ExchangeAndApplyPotentialFacesHost(pot_plan, do_avg, level, pot_send_buf,
                                                            pot_recv_buf) == FAIL) {

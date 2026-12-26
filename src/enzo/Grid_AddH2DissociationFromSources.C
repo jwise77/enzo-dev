@@ -424,6 +424,16 @@ int grid::AddH2DissociationFromSources(void) {
         const FLOAT *cle2 = CellLeftEdge[2];
         [[maybe_unused]] const bool par_bricks = (lw_inner_nt > 1 && total_bricks >= 4);
 
+        const Coord grid_lo[3] = {cle0[gs0], cle1[gs1], cle2[gs2]};
+        const Coord grid_hi[3] = {cle0[gs0 + nx_act - 1] + cw0, cle1[gs1 + ny_act - 1] + cw1,
+                                  cle2[gs2 + nz_act - 1] + cw2};
+        std::vector<enzo::rt::LETSourceProxyPOD> grid_proxies;
+        if (total_bricks > 1) {
+          grid_proxies.reserve(64);
+          let.collect_for_box(grid_lo, grid_hi, grid_proxies);
+        }
+        const bool use_grid_proxies = (total_bricks > 1 && grid_proxies.size() <= 48u);
+
         auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
           const int bz = bi / (nbx * nby);
           const int rem = bi - bz * (nbx * nby);
@@ -437,12 +447,16 @@ int grid::AddH2DissociationFromSources(void) {
           const int bny = std::min(kTile, ny_act - j0);
           const int bnz = std::min(kTile, nz_act - k0);
 
-          const Coord bleft[3] = {cle0[gs0 + i0], cle1[gs1 + j0], cle2[gs2 + k0]};
-          const Coord bright[3] = {cle0[gs0 + i0 + bnx - 1] + cw0, cle1[gs1 + j0 + bny - 1] + cw1,
-                                   cle2[gs2 + k0 + bnz - 1] + cw2};
-
-          tile_proxies.clear();
-          let.collect_for_box(bleft, bright, tile_proxies);
+          const std::vector<enzo::rt::LETSourceProxyPOD> *proxies_ptr = &grid_proxies;
+          if (!use_grid_proxies) {
+            const Coord bleft[3] = {cle0[gs0 + i0], cle1[gs1 + j0], cle2[gs2 + k0]};
+            const Coord bright[3] = {cle0[gs0 + i0 + bnx - 1] + cw0,
+                                     cle1[gs1 + j0 + bny - 1] + cw1,
+                                     cle2[gs2 + k0 + bnz - 1] + cw2};
+            tile_proxies.clear();
+            let.collect_for_box(bleft, bright, tile_proxies);
+            proxies_ptr = &tile_proxies;
+          }
 
           Real tile_acc[kTile * kTile * kTile];
           const int bcells = bnx * bny * bnz;
@@ -474,8 +488,11 @@ int grid::AddH2DissociationFromSources(void) {
             cz[kk] = cle2[gs2 + k0 + kk] + FLOAT(0.5) * cw2;
           }
 
+          const bool dil_f_ok = (sizeof(Real) == 4 && dil_r2_d > 1.0e-30 && dil_r2_d < 1.0e30);
+          const float dil_r2_f = static_cast<float>(dil_r2_d);
           double ddr2_x[kTile], ddr2_y[kTile], ddr2_z[kTile];
-          for (const auto &st : tile_proxies) {
+          float fdr2_x[kTile], fdr2_y[kTile], fdr2_z[kTile];
+          for (const auto &st : *proxies_ptr) {
             for (int ii = 0; ii < bnx; ++ii) {
               FLOAT dr = fabs(cx[ii] - st.px);
               if (per0)
@@ -498,16 +515,38 @@ int grid::AddH2DissociationFromSources(void) {
               ddr2_z[kk] = d_d * d_d;
             }
             const double kdr2_d = st.kdr2_lw;
-            for (int kk = 0; kk < bnz; ++kk) {
-              const double z2 = ddr2_z[kk];
-              for (int jj = 0; jj < bny; ++jj) {
-                const double r2_yz = ddr2_y[jj] + z2;
-                Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
+            if (dil_f_ok && kdr2_d > 1.0e-30 && kdr2_d < 1.0e30) {
+              const float kdr2_f = static_cast<float>(kdr2_d);
+              for (int ii = 0; ii < bnx; ++ii) fdr2_x[ii] = static_cast<float>(ddr2_x[ii]);
+              for (int jj = 0; jj < bny; ++jj) fdr2_y[jj] = static_cast<float>(ddr2_y[jj]);
+              for (int kk = 0; kk < bnz; ++kk) fdr2_z[kk] = static_cast<float>(ddr2_z[kk]);
+              for (int kk = 0; kk < bnz; ++kk) {
+                const float z2 = fdr2_z[kk];
+                for (int jj = 0; jj < bny; ++jj) {
+                  const float r2_yz = fdr2_y[jj] + z2;
+                  Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-                for (int ii = 0; ii < bnx; ++ii) {
-                  acc_row[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + ddr2_x[ii], dil_r2_d);
+                  for (int ii = 0; ii < bnx; ++ii) {
+                    const float r2 = r2_yz + fdr2_x[ii];
+                    const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
+                    acc_row[ii] += static_cast<Real>(kdr2_f / r2c);
+                  }
+                }
+              }
+            } else {
+              for (int kk = 0; kk < bnz; ++kk) {
+                const double z2 = ddr2_z[kk];
+                for (int jj = 0; jj < bny; ++jj) {
+                  const double r2_yz = ddr2_y[jj] + z2;
+                  Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                  for (int ii = 0; ii < bnx; ++ii) {
+                    acc_row[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + ddr2_x[ii], dil_r2_d);
+                  }
                 }
               }
             }

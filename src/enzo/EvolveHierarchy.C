@@ -45,6 +45,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "PotentialBatchTypes.h"
 #include "lb/EnzoRebuildLoadBalance.h"
 #ifdef TRANSFER
 #include "rt/RTLoadBalanceOverlay.h"
@@ -762,6 +763,26 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   enzo_omp::profile_report();
   if (enzo_omp::profile_enabled()) {
     enzo::lb::PrintRebuildLBProfileSummary();
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      const auto &ps = enzo::grav::GlobalPotHostProfStats();
+      double loc_p[6] = {ps.t_plan_s,  ps.t_mg_s,   ps.t_pack_s,
+                         ps.t_local_s, ps.t_wait_s, ps.t_apply_s};
+      double sum_p[6] = {}, max_p[6] = {};
+      MPI_Reduce(loc_p, sum_p, 6, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+      MPI_Reduce(loc_p, max_p, 6, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+      if (MyProcessorNumber == ROOT_PROCESSOR && ps.plan_calls > 0) {
+        const double inv_p = 1.0 / static_cast<double>(NumberOfProcessors);
+        std::printf(
+            "[PDF_POT_PROF] plans=%lld exchs=%lld | mean(max): plan=%.3f(%.3f)s mg=%.3f(%.3f)s "
+            "pack=%.3f(%.3f)s local=%.3f(%.3f)s wait=%.3f(%.3f)s apply=%.3f(%.3f)s\n",
+            ps.plan_calls, ps.exch_calls, sum_p[0] * inv_p, max_p[0], sum_p[1] * inv_p, max_p[1],
+            sum_p[2] * inv_p, max_p[2], sum_p[3] * inv_p, max_p[3], sum_p[4] * inv_p, max_p[4],
+            sum_p[5] * inv_p, max_p[5]);
+        std::fflush(stdout);
+      }
+    }
+#endif
   }
 #ifdef TRANSFER
   if (enzo_omp::profile_enabled()) {
