@@ -1163,8 +1163,10 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
         On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
         (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
         step == -1 first so patches already within tol skip the V-cycle entirely. */
+  const bool is_single_pass_resolve =
+      (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
   const int start_step =
-      (d_ctrl->pot_dests == nullptr || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
+      (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
   bool converged = false;
 #pragma clang loop unroll(disable)
   for (int step = start_step; step < max_it + 200; ++step) {

@@ -2273,8 +2273,7 @@ class RankParticleRebinAccess {
         const int *loc_to_new_ptr = loc_to_new_store_grid.data();
         std::vector<int> tl_cnt;
         int actual_nt = 1;
-        if (saved_tl_nt > 0 && NumberOfProcessors == 1 &&
-            num_loc_grids_table == suffix_store_grids &&
+        if (saved_tl_nt > 0 &&
             static_cast<int>(saved_tl_counts.size()) >= saved_tl_nt * num_loc_grids_table) {
           // Reuse the per-thread histogram already built for loc_grid_counts (saves 67 MiB scan!).
           actual_nt = saved_tl_nt;

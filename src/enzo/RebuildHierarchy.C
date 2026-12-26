@@ -415,6 +415,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       top_rebin_opts.keep_local_on_static = (level <= MaximumStaticSubgridLevel);
       top_rebin_opts.hold_deep_transit = use_lb5_transit_hold;
       top_rebin_opts.sync_remote_counts = false;
+      // Particles collapsed to `level` are immediately re-classified and Morton-sorted into the
+      // newly built subgrids in CommitClassifiedParticles; skipping Morton sort on the transient
+      // collapse avoids a redundant 30-bit radix sort and morton_key D2H across all particles.
+      top_rebin_opts.force_morton_sort = 0;
       if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level,
                                                         top_rebin_opts) == FAIL) {
         clear_lb5_pre_rebuild();
