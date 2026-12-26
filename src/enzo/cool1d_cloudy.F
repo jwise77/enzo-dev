@@ -321,7 +321,9 @@
       end
 
 !=======================================================================
-!////////////////////  SUBROUTINE INTERPOLATE_1D  \\\\\\\\\\\\\\\\\\\\\\
+!  Linearly interpolate a 1D Cloudy cooling/heating table over input1,
+!  clamping input1 to [gridPar1(1), gridPar1(gridDim(1))].
+!
 
       subroutine interpolate_1D(input1, gridDim, gridPar1, dgridPar1,
      &     dataSize, dataField, value)
@@ -363,7 +365,9 @@
       end
 
 !=======================================================================
-!////////////////////  SUBROUTINE INTERPOLATE_2D  \\\\\\\\\\\\\\\\\\\\\\
+!  Bilinearly interpolate a 2D Cloudy cooling/heating table over
+!  (input1, input2), clamping both parameters to table bounds.
+!
 
       subroutine interpolate_2D(input1, input2, gridDim,
      &     gridPar1, dgridPar1,
@@ -424,7 +428,9 @@
       end
 
 !=======================================================================
-!////////////////////  SUBROUTINE INTERPOLATE_3D  \\\\\\\\\\\\\\\\\\\\\\
+!  Trilinearly interpolate a 3D Cloudy cooling/heating table over
+!  (input1, input2, input3), clamping each axis to table bounds.
+!
 
       subroutine interpolate_3D(input1, input2, input3, gridDim,
      &     gridPar1, dgridPar1,
@@ -504,7 +510,9 @@
       end
 
 !=======================================================================
-!////////////////////  SUBROUTINE INTERPOLATE_4D  \\\\\\\\\\\\\\\\\\\\\\
+!  Quadrilinearly interpolate a 4D Cloudy cooling/heating table over
+!  (input1..input4), clamping each axis to table bounds.
+!
 
       subroutine interpolate_4D(input1, input2, input3, input4,
      &     gridDim,
@@ -602,7 +610,9 @@
       end
 
 !=======================================================================
-!////////////////////  SUBROUTINE INTERPOLATE_5D  \\\\\\\\\\\\\\\\\\\\\\
+!  Multilinearly interpolate a 5D Cloudy cooling/heating table over
+!  (input1..input5), clamping each axis to table bounds.
+!
 
       subroutine interpolate_5D(input1, input2, input3, input4, input5,
      &     gridDim,

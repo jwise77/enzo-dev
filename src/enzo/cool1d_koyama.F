@@ -1,7 +1,9 @@
 #include "fortran.def"
 #include "phys_const.def"
 c=======================================================================
-c////////////////////////  SUBROUTINE cool1d_koyama  \\\\\\\\\\\\\\\\\\\\\\\\\\
+c  Evaluate optically thin ISM cooling and photoelectric heating rates
+c  (Koyama & Inutsuka 2006, astro-ph/0605528) along a 1D grid pencil.
+c  Outputs edot = de/dt in code units (utem, uxyz, urho, utim).
 c
       subroutine cool1d_koyama(d,e,ge,u,v,w ,
      &                  in,jn, kn, nratec, idual, idim, imethod, iter,

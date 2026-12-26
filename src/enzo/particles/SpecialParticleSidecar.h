@@ -97,6 +97,8 @@ class IdKeyedSlabStore {
     return slab_.data() + static_cast<std::size_t>(s) * static_cast<std::size_t>(num_cols);
   }
 
+  // Rebuilds the contiguous row-major slab from `old_cols` to `new_cols` columns using
+  // `old_to_new_col` mapping, zero-initializing unmapped destination columns.
   void remap_columns(int old_cols, int new_cols, const int *old_to_new_col) {
     const std::size_t n = headers_.size();
     if (n == 0 || new_cols <= 0) {
@@ -119,6 +121,8 @@ class IdKeyedSlabStore {
     slab_.swap(remapped);
   }
 
+  // Inserts or overwrites the record keyed by `hdr.id` and its `num_cols`-wide slab row
+  // (zero-padding beyond `row_count`), returning the slot index or -1 on invalid id.
   int upsert(const HeaderPOD &hdr, const SlabElemT *row_data, int row_count, int num_cols) {
     if (hdr.id < 0 || hdr.id == INT_UNDEFINED) {
       return -1;
@@ -204,6 +208,8 @@ class IdKeyedSlabStore {
     return true;
   }
 
+  // Compacts headers and slab rows in-place, retaining only entries where `keep_pred(hdr, i)`
+  // returns true, and rebuilds `id_to_slot_` if any entries were removed.
   template <typename KeepPred>
   void retain_if(int num_cols, KeepPred &&keep_pred) {
     if (headers_.empty()) {
@@ -282,6 +288,8 @@ class IdKeyedSlabStore {
     }
   }
 
+  // Deserializes `[HeaderPOD][int32_t ncols][ncols * SlabElemT]` packets received from
+  // SparseExchangeNBXCollect and upserts each record into local storage.
   void ingest_incoming_nbx_bytes(const std::vector<std::uint8_t> &recv_bytes, int num_cols) {
     std::size_t cursor = 0;
     std::vector<SlabElemT> tmp_row;
@@ -308,6 +316,8 @@ class IdKeyedSlabStore {
     }
   }
 
+  // Extracts migrating records to peer byte buffers and performs collective MPI-3 NBX
+  // exchange (`SparseExchangeNBXCollect`) whenever any rank has outgoing packets.
   void migrate_nbx(const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc, int num_cols,
                    int nbx_tag, bool do_mpi_exchange) {
     std::map<int, std::vector<std::uint8_t>> peer_byte_sends;
@@ -368,6 +378,7 @@ inline void GatherPodAndSlabToRoot(const std::vector<RecordPOD> &local_recs,
     return;
   }
 
+  // Verify combined record and slab element counts fit in signed 32-bit MPI_Gatherv counts.
   const std::int64_t max_elems = (nc > 0) ? (glb_n64 * static_cast<std::int64_t>(nc)) : glb_n64;
   if (glb_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max()) ||
       max_elems > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
@@ -396,12 +407,14 @@ inline void GatherPodAndSlabToRoot(const std::vector<RecordPOD> &local_recs,
       }
       out_root_recs.resize(static_cast<std::size_t>(glb_n));
     }
+    // Gather per-rank counts, build prefix displacements, and gather contiguous HeaderPOD records.
     const MPI_Datatype mpi_rec = enzo::mpi::contiguous_type<RecordPOD>();
     MPI_Gatherv((loc_n > 0) ? local_recs.data() : nullptr, loc_n, mpi_rec,
                 (MyProcessorNumber == ROOT_PROCESSOR) ? out_root_recs.data() : nullptr,
                 (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr,
                 (MyProcessorNumber == ROOT_PROCESSOR) ? displs.data() : nullptr, mpi_rec,
                 ROOT_PROCESSOR, MPI_COMM_WORLD);
+    // Scale counts/displacements by `nc` and gather row-major slab payloads onto ROOT_PROCESSOR.
     if (nc > 0) {
       std::vector<int> scounts;
       std::vector<int> sdispls;
@@ -439,6 +452,9 @@ inline void GatherPodRecordsToRoot(const std::vector<RecordPOD> &local_recs,
                                           nullptr);
 }
 
+// Collectively allgathers POD headers and optional `num_cols`-wide slab rows across all MPI
+// ranks (collective over MPI_COMM_WORLD). Returns true if multi-rank data was gathered, false
+// in serial builds or when all ranks hold zero records.
 template <typename HeaderPOD, typename SlabElemT = Real>
 inline bool AllgatherPodAndSlab(const std::vector<HeaderPOD> &local_hdrs,
                                 const std::vector<SlabElemT> &local_slab, int num_cols,
@@ -469,11 +485,13 @@ inline bool AllgatherPodAndSlab(const std::vector<HeaderPOD> &local_hdrs,
     return false;
   }
 
+  // Allgather POD header records across MPI_COMM_WORLD into contiguous `out_all_hdrs`.
   out_all_hdrs.resize(static_cast<std::size_t>(total_n));
   const MPI_Datatype mpi_hdr = enzo::mpi::contiguous_type<HeaderPOD>();
   MPI_Allgatherv((loc_n > 0) ? local_hdrs.data() : nullptr, loc_n, mpi_hdr, out_all_hdrs.data(),
                  counts.data(), displs.data(), mpi_hdr, MPI_COMM_WORLD);
 
+  // When slab columns are present, validate 32-bit MPI_Allgatherv bounds and gather slab rows.
   const int nc = std::max(0, num_cols);
   if (nc > 0) {
     const std::int64_t total_elems =

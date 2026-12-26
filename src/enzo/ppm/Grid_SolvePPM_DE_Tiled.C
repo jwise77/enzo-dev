@@ -471,6 +471,10 @@ inline bool ppm_unpack_subbox(const PpmSubBox &b, std::int32_t elem, int &ix, in
   return true;
 }
 
+// Evaluates PPM left/right interface states and solves the 1D Riemann problem (compile-time
+// Two-Shock, HLL, HLLC, or runtime dispatch when kRiemann == -1) at interface `idx` along `dir`.
+// Stores fluxes into `d_ws` (code units) and atomically sets `*d_fb_flag = 1` on density/energy
+// positivity fallback triggers. Always-inlined inside GPU target kernels (maxLOCAL = 0).
 template <int kRiemann = -1>
 [[gnu::always_inline]] inline void eval_interface_riemann_device(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
@@ -515,6 +519,7 @@ template <int kRiemann = -1>
                         ? aslab[static_cast<std::size_t>(dir) * astride + cell]
                         : Real(0.0);
 
+  // Reconstruct characteristic interface states from neighbor parabolas and solve Riemann flux.
   const PpmHydroParabolas pm = load_parabolas(d_ws, total_cells, idx_m1);
   const PpmHydroParabolas pp = load_parabolas(d_ws, total_cells, idx);
   const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);

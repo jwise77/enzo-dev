@@ -231,6 +231,7 @@ inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCou
   const std::size_t num_items = h_descs.size();
   const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
 
+  // Offload path: binary-search tile offsets per thread and reduce min across teams.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
@@ -257,6 +258,7 @@ inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCou
   }
 #endif
 
+  // Host OpenMP fallback executing the same tiled binary-search min-reduction.
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(min : acc)
 #endif

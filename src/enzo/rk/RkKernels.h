@@ -1373,6 +1373,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
     }
   }
 
+  // Step 3: Clamp density/pressure floors, solve 1D Riemann problem, and unpermute fluxes.
   priml[0] = enzo::max(priml[0], sp.small_rho);
   primr[0] = enzo::max(primr[0], sp.small_rho);
   if (uses_p) {
@@ -1896,10 +1897,18 @@ inline Real load_swept_ideal_pressure(const RkGridDesc &gd, std::size_t cell,
   return enzo::max(gm1 * rho * eint, p_floor);
 }
 
+/* Compile-time specialized 1D interface flux evaluator for ideal-gas Hydro (`IsMHD=false`,
+   5 core vars) and Dedner MHD (`IsMHD=true`, 9 core vars) at face `f_idx` along `axis`.
+   Reconstructs left/right states via PLM or 6-cell PPM/WENO3/WENO5/PPM5 (primitive or
+   characteristic-projected when `CharProj=true`), enforces density/pressure floors, solves the
+   register-resident Riemann problem (maxLOCAL = 0 for GPU SROA), and unpermutes directional
+   momentum/B-field fluxes into `flux_out` (code units). Returns 0 on success or non-zero on
+   Riemann failure. */
 template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
 inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                          int axis, int f_idx, const RkStageParams &sp,
                                          Real flux_out[kMaxRkCoreEq]) noexcept {
+  // Step 1: Compute axis stride, base cell offset, and clamped populated stencil bounds.
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -1928,6 +1937,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
   Real priml[kMaxRkCoreEq] = {};
   Real primr[kMaxRkCoreEq] = {};
 
+  // Step 2: Reconstruct left/right primitive states along `axis` (PLM, CharProj, or 6-cell).
   if constexpr (!CharProj && ReconMode == PLM) {
     const std::size_t c0 = cell_at(c_l - 1);
     const std::size_t c1 = cell_at(c_l);
@@ -2003,6 +2013,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       load_swept_ideal_hydro5(gd, cs[m], axis, sp, p_floor_base, ps[m]);
     }
 
+    // Compute CW84 shock flattening coefficients for left (c_l) and right (c_l+1) cells.
     const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
                           ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
                            sp.use_shock_flat != 0));
@@ -2034,6 +2045,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
                    : enzo::max(ft_r, (ps[4][1] < ps[2][1]) ? ft_rp1 : ft_l);
     }
 
+    // Compute optional PPM contact-discontinuity steepening factors eta for left/right cells.
     Real steep_l = Real(0.0);
     Real steep_r = Real(0.0);
     if constexpr (ReconMode == PPM || ReconMode < 0) {
@@ -2054,6 +2066,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       Real *out = (side == 0) ? priml : primr;
       const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
       const Real p0 = enzo::max(ps[ctr][1], p_floor_base);
+      // Highly supersonic WENO fallback: bypass characteristic projection when p << rho*v^2.
       if constexpr (ReconMode == WENO3 || ReconMode == WENO5 || ReconMode < 0) {
         if (recon_val == WENO3 || recon_val == WENO5) {
           const Real p_st_max = enzo::max(enzo::max(ps[off][1], ps[off + 1][1]),
@@ -2079,6 +2092,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           }
         }
       }
+      // Project 5-cell primitive differences into characteristic fields and reconstruct.
       const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
       Real w_st[5][5];
       for (int m = 0; m < 5; ++m) {
@@ -2095,6 +2109,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       Real dWp[5], dWm[5];
       hp::hd_char5_to_prim(wp, rho0, cs0, dWp);
       hp::hd_char5_to_prim(wm, rho0, cs0, dWm);
+      // Enforce primitive monotonicity/steepening/flattening bounds on projected states.
       for (int f = 0; f < 5; ++f) {
         const Real q_c = (f == 1) ? p0 : ps[ctr][f];
         Real qp = q_c + dWp[map_c[f]];
@@ -2132,6 +2147,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       }
     }
   } else {
+    // Component-wise 6-cell PPM/WENO3/WENO5/PPM5 reconstruction for Hydro or Dedner MHD.
     const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
     const int f_vn = v_fields[kRkCyclicMap[axis][0]];
     const int f_vt1 = v_fields[kRkCyclicMap[axis][1]];
@@ -2148,6 +2164,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       vn6[m] = load_bf(slab, fs, f_vn, cs[m]);
     }
 
+    // Evaluate CW84 shock flattening and optional PPM contact steepening on 6-cell stencil.
     const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
                           ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
                            sp.use_shock_flat != 0));
@@ -2186,6 +2203,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       }
     }
 
+    // Reconstruct scalar primitives (rho, p, vn, vt1, vt2, and B/Phi for MHD) at the face.
     auto recon_arr_hp = [&](const Real q[6], int slot, Real sl, Real sr) noexcept {
       Real dummy_r = Real(0.0);
       Real dummy_l = Real(0.0);
@@ -2216,6 +2234,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
   }
 
+  // Step 3: Clamp density/pressure floors, solve 1D Riemann problem, and unpermute fluxes.
   priml[0] = enzo::max(priml[0], sp.small_rho);
   primr[0] = enzo::max(primr[0], sp.small_rho);
   priml[1] = enzo::max(priml[1], p_floor_base);
@@ -2248,6 +2267,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
     return err;
   } else {
+    // Dedner MHD Riemann solve and cyclic axis unpermutation for momentum and B-field fluxes.
     Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
     Real fEtot = Real(0.0), fEint = Real(0.0);
     Real fBx = Real(0.0), fBy = Real(0.0), fBz = Real(0.0), fPhi = Real(0.0);

@@ -213,6 +213,9 @@ ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(enzo::RestrictPtr<const Real> 
   return w00 * dz + w10 * om_dz;
 }
 
+// Computes 3D quadratic-spline (3x3x3 stencil, scaled by 0.52) multigrid restriction from
+// fine grid `src` (sd1 x sd2 x sd3) to coarse cell (i, j, k) of (dd1 x dd2 x dd3); boundary
+// faces copy nearest clamped fine cell. Uses L2-coherent loads when `CoherentL2` is true.
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                 int sd3, int dd1, int dd2, int dd3,
@@ -222,6 +225,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
   const Real fact3 = fact[2];
   const int splane = sd1 * sd2;
 
+  // Coarse boundary cells copy the nearest clamped fine grid point directly.
   if (i == 0 || i == dd1 - 1 || j == 0 || j == dd2 - 1 || k == 0 || k == dd3 - 1) {
     int i1 = static_cast<int>(static_cast<Real>(i) * fact1 + Real(0.5));
     int j1 = static_cast<int>(static_cast<Real>(j) * fact2 + Real(0.5));
@@ -241,6 +245,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
     return mg_load_val<CoherentL2>(&src[k1 * splane + j1 * sd1 + i1]);
   }
 
+  // Compute separable 3-point quadratic B-spline restriction weights along z, y, and x.
   const Real z = static_cast<Real>(k) * fact3 + Real(0.5);
   const int k1 = static_cast<int>(z);
   const Real tmz = static_cast<Real>(k1 + 1) - z;
@@ -265,6 +270,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
   const Real dxp = Real(0.5) * tpx * tpx;
   const Real dx0 = Real(1.0) - dxp - dxm;
 
+  // Accumulate 3x3x3 weighted fine-grid stencil and apply Enzo's 0.52 restriction scaling.
   const int sjm = (j1 - 1) * sd1;
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
@@ -286,6 +292,8 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
   return Real(0.52) * acc;
 }
 
+// Computes 3D trilinear multigrid prolongation from coarse grid `src` (sd1 x sd2 x sd3) to
+// fine cell (i, j, k) via `fact[0..2]`, clamping coordinates to [0.5001, sd - 0.5001].
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                int sd3, const Real *fact, int i, int j,
@@ -441,6 +449,8 @@ ENZO_MG_ALWAYS_INLINE void mg_fdiv_unflatten_3d(int flat, int d1, int plane, con
   enzo::device::unflatten_3d_fast(flat, d1, plane, fd1, fpl, i, j, k);
 }
 
+// Performs one red/black (ipass 0 or 1) 7-point RB-GS update on half-plane flat index `c`
+// at pyramid depth `dep` using precomputed fast-division multipliers (`fd_hxy`, `fd_hx`).
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_relax_gs_point_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
                                                      int ipass, int c, Real coef3) noexcept {
@@ -516,6 +526,8 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_fdiv_3d(const MGDevicePatchDesc &
           mg_prolong_point_3d<CoherentL2>(pd.sol[dep + 1], sd1, sd2, sd3, pd.fact_p[dep], i, j, k));
 }
 
+// Strided team-parallel red/black Gauss-Seidel sweep over Q15 fractional slice [flo, fhi)
+// of pyramid depth `dep` using fast-division unflattening and optional L2-coherent loads/stores.
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int dep, int ipass,
                                              std::uint32_t flo, std::uint32_t fhi, int tid,
@@ -555,6 +567,8 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
   }
 }
 
+// Strided team-parallel 7-point Poisson defect evaluation `rhs - L(sol)` over Q15 slice
+// [flo, fhi) at depth `dep`; when `zero_bdy` is true, also zeros boundary shells.
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int dep, bool zero_bdy,
                                               std::uint32_t flo, std::uint32_t fhi, int tid,
@@ -599,6 +613,8 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
   }
 }
 
+// Strided team-parallel restriction of `def[dep]` into `rhs[dep+1]` (and zeroing `sol[dep+1]`)
+// over Q15 fractional slice [flo, fhi) of the coarse grid.
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                 std::uint32_t flo, std::uint32_t fhi, int tid,
@@ -630,6 +646,8 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int
   }
 }
 
+// Strided team-parallel trilinear prolongation adding coarse `sol[dep+1]` correction into
+// fine `sol[dep]` over Q15 fractional slice [flo, fhi) of the fine grid.
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                std::uint32_t flo, std::uint32_t fhi, int tid,
@@ -658,6 +676,8 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   }
 }
 
+// Strided team-parallel accumulation of interior squared defect (`out_sq`) and total |sol|
+// (`out_mn`) over Q15 fractional slice [flo, fhi) of the finest grid (`dep == 0`).
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::uint32_t flo,
                                             std::uint32_t fhi, int tid, int stride, Real &out_sq,
@@ -690,7 +710,6 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
   out_mn = loc_mn;
 }
 
-template <bool CoherentL2 = false, int kFuseMode = 0>
 // 3-plane temporal wavefront RBGS:
 //   Each 7-point RBGS sweep depends on planes (k-1, k, k+1), with Black trailing
 //   Red by 1 plane and sweep `s+1` trailing sweep `s` by 3 planes so all active
@@ -701,6 +720,7 @@ template <bool CoherentL2 = false, int kFuseMode = 0>
 //       step_k - 3*(nsweeps - 1) - 2.
 //   Fixed stack arrays `ks_r[4]` / `ks_b[4]` require nsweeps <= 4.
 // kFuseMode: 0 = smooth only, 1 = smooth + fused dep=0 defect, 2 = smooth + fused dep=0 norm
+template <bool CoherentL2 = false, int kFuseMode = 0>
 ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd, int dep,
                                                      int nsweeps, bool zero_bdy, int tid,
                                                      int stride, Real &out_sq,
@@ -847,6 +867,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
             }
           }
         } else {
+          // Fused L1-hot L2 defect norm and |sol| accumulation on completed plane k_fin.
           ENZO_MG_NO_UNROLL
           for (int p = tid; p < plane; p += stride) {
             const int idx = kbase + p;
@@ -868,6 +889,9 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
   }
 }
 
+// Executes a single-team multigrid sub-V-cycle from `start_dep` down to `pd.bottom` and back
+// up, selecting 3-plane temporal wavefront RBGS on large `dep == 0` patches. Returns true when
+// `FuseTopNorm` fused the finest-level defect norm into post-smoothing (`out_sq`, `out_mn`).
 template <bool CoherentL2 = false, bool FuseTopNorm = false>
 ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int start_dep,
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
@@ -877,6 +901,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
+  // Downward V-cycle leg: pre-smooth, compute defect, and restrict down to coarsest level.
   ENZO_MG_NO_UNROLL
   for (int dep = start_dep; dep <= bot; ++dep) {
     bool did_defect = false;
@@ -908,6 +933,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
       mg_team_sync();
     }
   }
+  // Upward V-cycle leg: prolongate coarse corrections and post-smooth (optionally fusing norm).
   bool computed_norm = false;
   ENZO_MG_NO_UNROLL
   for (int dep = bot - 1; dep >= start_dep; --dep) {

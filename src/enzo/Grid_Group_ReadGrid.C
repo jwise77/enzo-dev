@@ -635,11 +635,10 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       ENZO_FAIL("error reading NumberOfParticles.");
     }
 
-    /* Read in the number of active particles from the next line.  If fscanf returns 1, we have a dataset
-       from after the active particles were added and thus we have a couple of extra lines of text that
-       need to be read (but which are not currently used).  If fscanf does not return 1 this particular line
-       doesn't have any active particle information in it, and thus we have to manually set NumberOfActiveParticles
-       to zero. */
+    /* Read in the number of active particles from the next line. If fscanf returns 1, we have a
+       dataset from after active particles were added and thus we have a couple of extra lines of
+       text that need to be read (currently unused). Otherwise this line lacks active-particle
+       metadata, so set NumberOfActiveParticles = 0 manually. */
     if (enzo::fscan_param_line(fptr, "NumberOfActiveParticles", NumberOfActiveParticles) == 1) {
       // read but unused
       fgets(unused_string, MAX_LINE_LENGTH, fptr);
@@ -974,11 +973,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   if (HydroMethod ==
       MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
 
-    /* if we restart from a different solvers output without a Phi Field create here and set to zero */
+    /* If restarting from another solver's output without PhiField, create and zero it here. */
     int PhiNum;
     if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
       enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
-      enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
+      enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
       const char *PhiName = "Phi";
       PhiNum = NumberOfBaryonFields;
       int PhiToAdd = PhiField;
@@ -986,12 +985,13 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       DataLabel[PhiNum] = PhiName;
     }
 
-    /* if we restart from a different solvers output without a Phi_pField and yet want to use the divergence cleaning, create here and set to zero */
+    /* If restarting without Phi_pField when Poisson divergence cleaning is enabled, create and
+       zero it here. */
     if (UsePoissonDivergenceCleaning) {
       int Phi_pNum;
       if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
         enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
-        enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
+        enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
         const char *Phi_pName = "Phi_p";
         Phi_pNum = NumberOfBaryonFields;
         int Phi_pToAdd = Phi_pField;

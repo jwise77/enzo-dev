@@ -175,7 +175,6 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
 #pragma omp parallel for if (par_build) schedule(dynamic, 16)
 #endif
-  // Step 2: Count overlapping grids per chaining-mesh cell and total outside-mesh grids.
   for (int g = 0; g < NumberOfGrids; ++g) {
     grid *gd = Grids[g];
     if (gd == NULL) {

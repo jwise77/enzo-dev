@@ -100,8 +100,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     enzo::print("reading restart parameter file {}\n", PhotonTestRestartName);
 
   if (Group_ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile {}.\n", PhotonTestRestartName)
+    ENZO_VFAIL("Error in ParameterFile {}.\n", PhotonTestRestartName)
   }
 
   if (MyProcessorNumber == ROOT_PROCESSOR)

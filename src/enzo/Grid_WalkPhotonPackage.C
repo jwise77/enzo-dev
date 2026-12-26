@@ -3944,7 +3944,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Launch OpenMP+SIMD reduction of per-thread sparse arenas into BaryonField chunks.
+    // Step 2: Launch OpenMP+SIMD reduction of per-thread sparse arenas into BaryonField chunks.
     const int nchunks = static_cast<int>(red_chunks.size());
     if (nchunks > 0) {
 #ifdef _OPENMP
@@ -4059,7 +4059,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Sum thread ray segments, OR secondary I-front masks, and run Tier-2 fan-in.
+    // Step 3: Sum thread ray segments, OR secondary I-front masks, and run Tier-2 fan-in.
     std::vector<std::uint8_t> sec_ifront_tmp;
     for (int fid = 0; fid < total_grids; ++fid) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) {
@@ -4102,7 +4102,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    /* Unified post-reduction I-front maximum across all CPU paths (matching GPU) */
+    /* Step 4: Unified post-reduction I-front maximum across all CPU paths (matching GPU). */
     if (track_ifront) {
       std::vector<int> all_ifront_fids;
       std::vector<uint8_t> ifront_seen(static_cast<std::size_t>(total_grids), 0);

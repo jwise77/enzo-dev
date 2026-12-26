@@ -65,6 +65,8 @@ class ReceiveCallback {
     return *this;
   }
 
+  // Constructs an inline SBO-stored receive callback from any callable fitting in
+  // kStorageSize (96 B) with nothrow move semantics, wiring type-erased vtable thunks.
   template <typename Fn,
             typename = std::enable_if_t<!std::is_same_v<std::decay_t<Fn>, ReceiveCallback>>>
   ReceiveCallback(Fn &&fn) noexcept {  // NOLINT(google-explicit-constructor)

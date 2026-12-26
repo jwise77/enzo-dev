@@ -196,6 +196,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
     }
   }
 
+  // Remap [nu0, inf) -> x = nu0/nu in [Llimit, Ulimit] with step FreqH = 1e-4 for Simpson's rule.
   const Real FreqH = static_cast<Real>(1e-4);
   const Real Llimit = std::pow(epsilon, static_cast<Real>(0.35));
   const Real Ulimit = static_cast<Real>(1.0) - std::pow(epsilon, static_cast<Real>(0.47));
@@ -236,6 +237,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
         return false;
       }
 
+      // Accumulate composite Simpson weights with Jacobian d(nu) = (nu0 / x^2) dx.
       const Real weight = nu0 * (xr - xl) / static_cast<Real>(6.0);
       if (sigE_acc != nullptr) {
         const Real fl = fl_E / xl / xl;
@@ -265,6 +267,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
     return true;
   };
 
+  // Integrate each photoionization band starting from its respective threshold frequency nu0.
   if (!integrate_band(nu0_HI, 0, &out.intSigE, out.intSigESigHI, out.intSigESigHInu)) {
     return false;
   }

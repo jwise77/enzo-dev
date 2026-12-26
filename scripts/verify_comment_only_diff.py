@@ -105,7 +105,7 @@ def lex_cpp_tokens(source: str, filename: str = "<cpp>") -> List[Tuple[str, int]
       start = i
       while i < n and source[i] != "\n":
         i += 1
-      comment_body = source[start:i].rstrip("\r")
+      comment_body = source[start:i].rstrip(" \t\r")
       if comment_body.endswith("\\"):
         raise LexError(
             f"{filename}:{line}: single-line '//' comment ends with '\\' "
@@ -392,7 +392,6 @@ def lex_fixed_fortran_tokens(
         elif kw == "endif" and pp_open_stack:
           pp_open_stack.pop()
       pp_lines = [line]
-      pp_start = line_no
       while pp_lines[-1].rstrip().endswith("\\") and i + 1 < num_lines:
         i += 1
         pp_lines.append(raw_lines[i].rstrip("\r"))
@@ -703,10 +702,13 @@ int Foo(int n) {
 """
   assert compare_sources(cpp_before, cpp_after, "test.C") is None
   assert compare_sources(cpp_before, cpp_after.replace("+= i", "+= 2*i"), "test.C") is not None
-  # Trailing backslash on '//' comment must fail
+  # Trailing backslash on '//' comment must fail (including with trailing whitespace)
   bad_slash = cpp_before.replace("int total", "// dangerous comment \\\n  int total")
   err = compare_sources(cpp_before, bad_slash, "test.C")
   assert err is not None and "LEX-ERROR" in err
+  bad_slash_ws = cpp_before.replace("int total", "// dangerous comment \\   \t\n  int total")
+  err_ws = compare_sources(cpp_before, bad_slash_ws, "test.C")
+  assert err_ws is not None and "LEX-ERROR" in err_ws
 
   f77_before = """#include "fortran.def"
       subroutine step(a, n)

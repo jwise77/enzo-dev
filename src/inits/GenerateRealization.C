@@ -50,8 +50,8 @@ void RemoveSubGridParticles(FLOAT *From, FLOAT *To, int Dims[], int Start[], int
  *   Evaluates linear growth rate GrowthFunction = dlog(D+)/dlog(a) (calc_f) and
  *   expansion rate ayed = da/dt (calc_ayed) at aye = 1.0 (InitialRedshift).
  *   Velocities use v = (da/dt) * f * disp_k from Species 1 (DM) or Species 2
- *   (baryons). Particle Lagrangian positions add disp_k = v / (da/dt) to cell
- *   centers (LeftEdge + (i + ParticleOffset) * dx) wrapped periodically to [0, 1).
+ *   (baryons). Particle positions scale v in-place by 1 / (da/dt) (adding
+ *   f * disp_k, where f ~ 1 at high InitialRedshift) onto cell centers wrapped to [0, 1).
  *   DM particle mass scales as (OmegaMatterNow - OmegaBaryonNow)/OmegaMatterNow
  *   times the particle-to-grid refinement ratio; baryon density is
  *   max(1 + delta, 0.1) * (OmegaBaryonNow / OmegaMatterNow).

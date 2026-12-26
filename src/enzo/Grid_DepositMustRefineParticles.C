@@ -130,8 +130,6 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     // creation time for DM particles that are positive, indicating
     // that they are either inert stellar remnants or "leftovers" from
     // particle merging
-
-    // check particle type and uniform mass
     rule0 =
         (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE || ParticleType[i] == PARTICLE_TYPE_MBH) ||
         (ParticleMass[i] < UniformParticleMass && ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&

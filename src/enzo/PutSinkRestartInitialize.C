@@ -114,8 +114,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print("reading restart parameter file {}\n", PutSinkRestartName);
 
   if (Group_ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
+    ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
   }
 
   if (MyProcessorNumber == ROOT_PROCESSOR)

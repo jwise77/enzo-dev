@@ -758,7 +758,7 @@ Real EnzoVector::wl2norm(EnzoVector *w) const {
   return (sqrt(gsum));
 }
 
-//  Vector L-1 norm
+// Compute global MPI-reduced L-1 norm across all interior cells and species.
 Real EnzoVector::l1norm() const {
   Real sum = 0.0, gsum;
   int x0len = Nx0 + Ng0l + Ng0r;

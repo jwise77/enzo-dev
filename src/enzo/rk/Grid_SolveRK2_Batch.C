@@ -553,6 +553,10 @@ ENZO_NOINLINE inline void eval_interface_species_flux_outofline(const RkGridDesc
                               flux_stride);
 }
 
+// Compile-time specialized host/device RK face-flux evaluator for ideal-gas Hydro/MHD paths
+// (no CR or transverse Laplacian). Writes `kBaseEq` (+ dual energy), out-of-line species/color
+// fluxes, and optional CW84 Lapidus diffusion into SoA `d_flux` (code units); atomically latches
+// `*d_grid_fail_slot = 1` on Riemann failure without aborting inside GPU target regions.
 template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
 inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &sp, int axis,
                                      int f_idx, int t1, int t2, Real *d_flux,
@@ -3431,12 +3435,17 @@ void update_max_density_diagnostics_batch(grid *const grids[], int ngrids,
 }
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+// Launches specialized GPU face-flux kernels over `total_fc` flattened faces across `ng` grids
+// along `axis`. `mode_filter == 1` executes asynchronously (`nowait depend(inout : *dep_tok)`)
+// on strictly interior faces to overlap MPI halo exchanges; `mode_filter == 0/2` runs
+// synchronously over all or boundary/subface faces.
 template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
 void launch_gpu_rk_faces_spec(int dev, int ng, int axis, int mode_filter, int stencil_r,
                               std::size_t total_fc, const RkStageParams *d_sp,
                               const RkGridDesc *d_descs, const std::size_t *d_flux_offs,
                               Real *d_flux, std::int32_t *d_grid_fail,
                               std::uint8_t *dep_tok) noexcept {
+  // Async interior-only kernel overlapping GPU face fluxes with MPI ghost-zone communication.
   if (mode_filter == 1 && dep_tok != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail) nowait depend(inout : *dep_tok)
@@ -3469,6 +3478,7 @@ void launch_gpu_rk_faces_spec(int dev, int ng, int axis, int mode_filter, int st
     }
     return;
   }
+  // Synchronous kernel for full-grid (mode_filter == 0) or boundary/subface (mode_filter == 2).
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail)
   for (std::size_t idx = 0; idx < total_fc; ++idx) {

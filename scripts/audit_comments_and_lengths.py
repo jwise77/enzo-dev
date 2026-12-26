@@ -121,14 +121,18 @@ def is_first_party_source(rel_path: str) -> bool:
 
 
 def is_substantive_comment_text(text: str, routine_name: str = "") -> bool:
-  words = re.findall(r"[A-Za-z]{2,}", text)
+  words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
   if not words:
     return False
-  bare_name = routine_name.split("::")[-1].lower()
+  bare_name = routine_name.split("::")[-1].lstrip("~").lower()
+  excluded = {"subroutine", "function", "program", bare_name}
+  if bare_name:
+    for tok in re.findall(r"[a-z]{2,}", bare_name):
+      excluded.add(tok)
   filtered = [
       w
       for w in words
-      if w.lower() not in {"subroutine", "function", "program", bare_name}
+      if len(w) >= 2 and w.lower() not in excluded and re.search(r"[A-Za-z]", w)
   ]
   return sum(len(w) for w in filtered) >= 8
 
@@ -277,8 +281,9 @@ def check_cpp_header_above(
     has_code: Sequence[bool],
     comment_texts: Sequence[str],
     routine_name: str,
+    open_brace_idx: Optional[int] = None,
 ) -> bool:
-  """Check lines immediately above a C/C++ routine signature for prose docs."""
+  """Check lines immediately above a C/C++ routine signature (and pre-'{' comments) for prose docs."""
   collected: List[str] = []
   idx = sig_line_idx - 1
   while idx >= 0:
@@ -309,7 +314,60 @@ def check_cpp_header_above(
     # Hit an executable/declaration/include line before finding comments (or above comments)
     break
 
-  return is_substantive_comment_text(" ".join(reversed(collected)), routine_name)
+  if is_substantive_comment_text(" ".join(reversed(collected)), routine_name):
+    return True
+
+  # Also allow K&R-style documentation blocks placed strictly between the
+  # closing ')' of the parameter list and an opening '{' on its own line.
+  if open_brace_idx is not None and open_brace_idx > sig_line_idx:
+    brace_prefix = raw_lines[open_brace_idx].split("{", 1)[0].strip()
+    if not brace_prefix:
+      pre_brace: List[str] = []
+      k = open_brace_idx - 1
+      while k > sig_line_idx and not has_code[k]:
+        if comment_texts[k].strip():
+          pre_brace.append(comment_texts[k])
+        k -= 1
+      if pre_brace and has_code[k] and ")" in raw_lines[k]:
+        if is_substantive_comment_text(" ".join(reversed(pre_brace)), routine_name):
+          return True
+
+  return False
+
+
+def strip_leading_cpp_templates_and_target_macros(text: str) -> str:
+  """Strip ENZO_*_DECLARE_TARGET, access labels, and leading template <...> clauses."""
+  s = re.sub(r"\bENZO_(?:BEGIN|END)_DECLARE_TARGET\b", " ", text).strip()
+  while True:
+    m_acc = re.match(r"^(public|private|protected)\s*:\s*(.*)$", s)
+    if m_acc:
+      s = m_acc.group(2).strip()
+      continue
+    m_tpl = re.match(r"^template\s*<", s)
+    if m_tpl:
+      depth = 0
+      pdepth = 0
+      i = m_tpl.end() - 1
+      n = len(s)
+      while i < n:
+        ch = s[i]
+        if ch == "(":
+          pdepth += 1
+        elif ch == ")" and pdepth > 0:
+          pdepth -= 1
+        elif pdepth == 0:
+          if ch == "<":
+            depth += 1
+          elif ch == ">":
+            depth -= 1
+            if depth == 0:
+              i += 1
+              break
+        i += 1
+      s = s[i:].strip()
+      continue
+    break
+  return s
 
 
 def classify_cpp_open_brace(
@@ -327,22 +385,17 @@ def classify_cpp_open_brace(
   combined = " ".join(txt.strip() for _, txt in filtered).strip()
   sig_start = filtered[0][0]
 
-  # Strip leading public:/private:/protected: labels
-  while True:
-    m_acc = re.match(r"^(public|private|protected)\s*:\s*(.*)$", combined)
-    if not m_acc:
-      break
-    combined = m_acc.group(2).strip()
-  if not combined:
-    return ("OTHER", None, sig_start)
-
-  # Recompute accurate sig_start skipping access specifiers
+  # Recompute accurate sig_start skipping access specifiers and declare-target macros
   for ln, txt in filtered:
-    st = txt.strip()
-    if re.match(r"^(public|private|protected)\s*:$", st):
+    st = re.sub(r"\bENZO_(?:BEGIN|END)_DECLARE_TARGET\b", " ", txt).strip()
+    if not st or re.match(r"^(public|private|protected)\s*:$", st):
       continue
     sig_start = ln
     break
+
+  combined = strip_leading_cpp_templates_and_target_macros(combined)
+  if not combined:
+    return ("OTHER", None, sig_start)
 
   if re.match(r"^(inline\s+)?namespace\b", combined):
     return ("NAMESPACE", None, sig_start)
@@ -350,6 +403,17 @@ def classify_cpp_open_brace(
     return ("EXTERN_C", None, sig_start)
   if re.match(r"^(typedef\s+)?(enum|union)\b", combined):
     return ("OTHER", None, sig_start)
+
+  no_attr = re.sub(
+      r"\b(?:alignas|__attribute__)\s*\((?:[^()]*|\([^()]*\))*\)", " ", combined
+  )
+  before_colon = re.split(r"(?<!:):(?!:)", no_attr, maxsplit=1)[0]
+  if (
+      "(" not in before_colon
+      and "=" not in before_colon
+      and re.search(r"\b(class|struct)\b", before_colon)
+  ):
+    return ("TYPE", None, sig_start)
 
   # Check assignment initializer before '(' (excluding operator= / operator==)
   no_ops = re.sub(r"\boperator\s*(?:<<=|>>=|->\*|[+\-*/%^&|~!=<>]=?)", "operator_eq", combined)
@@ -550,12 +614,13 @@ def analyze_cpp_file(rel_file: str, source: str) -> FileSummary:
   )
 
   routines: List[RoutineReport] = []
-  # Scope stack entries: (kind, routine_name, sig_start_idx)
-  scope_stack: List[Tuple[str, Optional[str], int]] = []
-  # Preprocessor conditional stack to prevent unbalanced #if / #else '{' drift:
-  # entries are depth snapshots (len(scope_stack) at #if, max_len_seen)
-  pp_stack: List[int] = []
+  # Scope stack entries: (kind, routine_name, sig_start_idx, open_brace_idx)
+  scope_stack: List[Tuple[str, Optional[str], int, int]] = []
+  # Preprocessor conditional stack to prevent unbalanced #if / #else '{' or '(' drift:
+  # entries are snapshots (len(scope_stack), outer_paren_depth) at #if
+  pp_stack: List[Tuple[int, int]] = []
   header_buf: List[Tuple[int, str]] = []
+  outer_paren_depth = 0
   in_pp_continuation = False
 
   for line_idx, m_line in enumerate(masked_lines):
@@ -569,12 +634,13 @@ def analyze_cpp_file(rel_file: str, source: str) -> FileSummary:
       if m_pp:
         kw = m_pp.group(1)
         if kw in ("if", "ifdef", "ifndef"):
-          pp_stack.append(len(scope_stack))
+          pp_stack.append((len(scope_stack), outer_paren_depth))
         elif kw in ("else", "elif") and pp_stack:
-          # Restore brace depth to pre-#if depth if #if branch left an unclosed '{'
-          target_depth = pp_stack[-1]
+          # Restore brace and paren depth to pre-#if state if #if branch left unclosed delimiters
+          target_depth, target_paren = pp_stack[-1]
           while len(scope_stack) > target_depth:
             scope_stack.pop()
+          outer_paren_depth = target_paren
         elif kw == "endif" and pp_stack:
           pp_stack.pop()
       continue
@@ -582,8 +648,20 @@ def analyze_cpp_file(rel_file: str, source: str) -> FileSummary:
     in_func = any(s[0] == "FUNCTION" for s in scope_stack)
     seg_start = 0
     for col, ch in enumerate(m_line):
+      if not in_func:
+        if ch == "(":
+          outer_paren_depth += 1
+          continue
+        if ch == ")":
+          if outer_paren_depth > 0:
+            outer_paren_depth -= 1
+          continue
+        if outer_paren_depth > 0:
+          continue
+
       if ch == ";" and not in_func:
         header_buf.clear()
+        outer_paren_depth = 0
         seg_start = col + 1
       elif ch == "{":
         if not in_func:
@@ -598,19 +676,26 @@ def analyze_cpp_file(rel_file: str, source: str) -> FileSummary:
           else:
             kind, r_name, sig_start = ("OTHER", None, line_idx)
           header_buf.clear()
-          scope_stack.append((kind, r_name, sig_start))
+          outer_paren_depth = 0
+          scope_stack.append((kind, r_name, sig_start, line_idx))
           in_func = any(s[0] == "FUNCTION" for s in scope_stack)
         else:
-          scope_stack.append(("INNER", None, line_idx))
+          scope_stack.append(("INNER", None, line_idx, line_idx))
         seg_start = col + 1
       elif ch == "}":
         if not in_func:
           header_buf.clear()
+          outer_paren_depth = 0
         if scope_stack:
-          kind, r_name, sig_start = scope_stack.pop()
+          kind, r_name, sig_start, open_brace_idx = scope_stack.pop()
           if kind == "FUNCTION" and r_name is not None:
             has_hdr = check_cpp_header_above(
-                sig_start, raw_lines, has_code, comment_texts, r_name
+                sig_start,
+                raw_lines,
+                has_code,
+                comment_texts,
+                r_name,
+                open_brace_idx=open_brace_idx,
             )
             routines.append(
                 compute_routine_metrics(
@@ -779,6 +864,38 @@ def analyze_fortran_file(rel_file: str, source: str, fixed_form: bool) -> FileSu
       has_hdr = check_cpp_header_above(
           s_idx, raw_lines, has_code, comment_texts, r_name
       )
+      if not has_hdr:
+        # Inspect preamble documentation inside subroutine/function before implicit none
+        # or first executable/declaration statement (legacy KRONOS/Enzo Fortran headers).
+        preamble_comments: List[str] = []
+        in_sig_cont = True
+        prev_continued = (not fixed_form) and code_only_lines[s_idx].rstrip().endswith("&")
+        for k in range(s_idx + 1, idx):
+          if not has_code[k]:
+            if comment_texts[k].strip():
+              preamble_comments.append(comment_texts[k])
+            continue
+          if is_pp[k]:
+            continue
+          c_line = code_only_lines[k]
+          if fixed_form:
+            is_cont = (
+                len(c_line) >= 6
+                and c_line[5] not in (" ", "0")
+                and c_line[:5].strip() == ""
+            )
+            c_trim = (c_line[6:] if len(c_line) > 6 else "").strip()
+          else:
+            is_cont = prev_continued
+            prev_continued = c_line.rstrip().endswith("&")
+            c_trim = c_line.strip()
+          if in_sig_cont and is_cont:
+            continue
+          in_sig_cont = False
+          if re.match(r"^implicit\s+none\b", c_trim, re.IGNORECASE):
+            break
+          break
+        has_hdr = is_substantive_comment_text(" ".join(preamble_comments), r_name)
       routines.append(
           compute_routine_metrics(
               rel_file,
@@ -922,15 +1039,75 @@ int MissingHeaderFunc(int n) {
   }
   return acc;
 }
+
+template <bool IsMHD, int ReconMode = 1, bool CharProj = false>
+// Misplaced comment below template header must not count as above signature.
+void MisplacedTemplateHeader(int n) {
+  int acc = n;
+  (void)acc;
+}
+
+// Compute flux with default template args and brace-initialized default parameter.
+template <bool IsMHD = false>
+int BraceDefaultTemplate(int n, const Opts &o = Opts{}) {
+  return n + o.x;
+}
+
+template <typename HeaderPOD, typename SlabElemT = Real>
+class IdKeyedStore {
+ public:
+  // Retain matching entries in place using swap-and-pop.
+  int RetainItems(int n) {
+    return n;
+  }
+  int UndocMethod(int n) {
+    return n + 1;
+  }
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+namespace {
+// Scale scalar value on target device.
+int DeviceScaled(int x) {
+  return 2 * x;
+}
+}
+ENZO_END_DECLARE_TARGET
+
+struct alignas(64) CacheAlignedBox {
+  // Read aligned counter value.
+  int ReadValue() const {
+    return val;
+  }
+  int val;
+};
 """
   summary = analyze_cpp_file("src/enzo/sample.C", sample_cpp)
-  assert len(summary.routines) == 2, f"Expected 2 routines, got {len(summary.routines)}"
-  assert summary.routines[0].name == "ComputeKinetic"
-  assert summary.routines[0].has_header is True
-  assert summary.routines[1].name == "MissingHeaderFunc"
-  assert summary.routines[1].has_header is False
+  by_name = {r.name: r for r in summary.routines}
+  expected_names = {
+      "ComputeKinetic",
+      "MissingHeaderFunc",
+      "MisplacedTemplateHeader",
+      "BraceDefaultTemplate",
+      "RetainItems",
+      "UndocMethod",
+      "DeviceScaled",
+      "ReadValue",
+  }
+  assert set(by_name.keys()) == expected_names, (
+      f"Expected routines {sorted(expected_names)}, got {sorted(by_name.keys())}"
+  )
+  assert by_name["ComputeKinetic"].has_header is True
+  assert by_name["MissingHeaderFunc"].has_header is False
+  assert by_name["MisplacedTemplateHeader"].has_header is False
+  assert by_name["BraceDefaultTemplate"].has_header is True
+  assert by_name["RetainItems"].has_header is True
+  assert by_name["UndocMethod"].has_header is False
+  assert by_name["DeviceScaled"].has_header is True
+  assert by_name["ReadValue"].has_header is True
 
-  sample_f = """      subroutine banner_only(x, n)
+  sample_f = """c//// SUBROUTINE BANNER_ONLY \\\\\\\\
+      subroutine banner_only(x, n)
       implicit none
       integer(kind=4) n, i
       real(kind=8) x(n)
@@ -948,11 +1125,24 @@ c     Advance species mass fractions over one implicit substep dt.
       x(1) = 1.d0
       return
       end
+
+      subroutine preamble_doc_sub(x,
+     &                            n)
+c ------------------------------------------------------------------
+c     Compute radiative cooling rate in CGS units from table lookup.
+c ------------------------------------------------------------------
+      implicit none
+      integer(kind=4) n
+      real(kind=8) x(n)
+      x(1) = 2.d0
+      return
+      end
 """
   f_sum = analyze_fortran_file("src/enzo/sample.F", sample_f, fixed_form=True)
-  assert len(f_sum.routines) == 2, f"Expected 2 Fortran routines, got {len(f_sum.routines)}"
+  assert len(f_sum.routines) == 3, f"Expected 3 Fortran routines, got {len(f_sum.routines)}"
   assert f_sum.routines[0].has_header is False
   assert f_sum.routines[1].has_header is True
+  assert f_sum.routines[2].has_header is True
   print("SELF-TEST PASSED: audit_comments_and_lengths.py")
   return 0
 

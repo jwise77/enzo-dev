@@ -646,6 +646,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   const Real p2d = kCloudy9Species ? ((p.gamma - Real(1.0)) * d * ge)
                                    : rc_compute_gas_pressure(p, d, e, ge, ke_spec);
 
+  // Accumulate total number density n_tot (for ideal-gas T) and total hydrogen density rhoH.
   Real n_tot = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
   Real rhoH = HI + HII;
   if (kCloudy9Species || p.ispecies > 1) {
@@ -660,6 +661,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   Real tgas = (n_tot > Real(0.0)) ? enzo::max(p2d * p.utem / n_tot, p.temstart) : p.temstart;
   const Real nh = rhoH * p.dom;
 
+  // Adjust T for H2 internal degrees of freedom (gamma_eff) and map midpoint T to rate bin.
   if (kCloudy9Species || p.ispecies > 1) {
     const Real nH2 = Real(0.5) * (H2I + H2II);
     const Real nother = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
@@ -801,6 +803,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
               d_dom_inv;
         }
       } else {
+        // Apply self-shielding attenuation exp(-sigma * n_species * dx) to UV background heating.
         edot += (static_cast<double>(p.piHI) * d_HI *
                      static_cast<double>(enzo::exp(-p.avgsighp * HI * p.dom)) +
                  static_cast<double>(p.piHeI) * d_HeI * 0.25 *
@@ -837,6 +840,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const Real xe1 = p.logxe0 + static_cast<Real>(xe_idx) * p.dlogxea;
     const Real dlogT = tdef;
     const Real dlogxe = (log_xe - xe1) / p.dlogxea;
+    // Bilinearly interpolate JHW 2D metal cooling at T and T_CMB (row stride = nratec).
     const std::size_t nr = static_cast<std::size_t>(p.nratec);
     const std::size_t c0 = static_cast<std::size_t>(xe_idx) * nr;
     const std::size_t c1 = static_cast<std::size_t>(xe_idx + 1) * nr;
@@ -1202,6 +1206,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const Real r_t2 = r_bin.t2;
     const Real r_tdef = r_bin.tdef;
 
+    // Evaluate UV photoionization rates (k24..k26) with optional self-shielding and X-ray
+    // secondary ionizations, plus Sobolev-shielded H2 photodissociation rate k31s.
     Real k24s = p.k24;
     Real k25s = p.k25;
     Real k26s = p.k26;
@@ -1237,6 +1243,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const Real rt_kphHeII =
         (kCloudy9Species || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeII_v : Real(0.0);
 
+    // Evaluate 6/9-species dHI/dt, d(de)/dt, and Omukai H2 formation heating for subcycle dt.
     auto run_step = [&](const auto &rates, Real k50, Real k51, Real k52, Real k53, Real k54,
                         Real k55, Real k56, Real ncrn, Real ncrd1, Real ncrd2,
                         Real h2dust_v) noexcept -> bool {
@@ -1352,6 +1359,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
                         h2dust_hi_term, HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
       }
 
+      // Advance 12-species deuterium network (DI, DII, HDI) via linearly implicit BDF sweep.
       Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
       if constexpr (!kCloudy9Species) {
         if (p.ispecies > 2) {
@@ -1374,6 +1382,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         }
       }
 
+      // Floor updated species, enforce charge neutrality on de, and track dHI/dt, d(de)/dt.
       const Real inv_dtit = Real(1.0) / enzo::max(dtit, p.tiny_val);
       st.HIdot_prev = enzo::abs(st.HI - HIp) * inv_dtit;
       st.HI = enzo::max(HIp, p.tiny_val);
@@ -1425,6 +1434,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         break;
       }
     } else {
+      // General path: cache 6/9/12-species interpolated reaction rates and optional H2 dust rate.
       RateCached9Species rates{};
       rates.k1_v = rc_interp1d(tv.k1, r_idx, r_tdef);
       rates.k2_v = rc_interp1d(tv.k2, r_idx, r_tdef);
@@ -1455,6 +1465,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           rates.k13_v = rc_eval_k13dd(tv, p, r_idx, r_tdef, cs.tgas, st.HI);
         }
       }
+      // Interpolate 12-species deuterium reaction rates (k50..k56) and 2D dust H2 formation rate.
       Real k50 = Real(0.0), k51 = Real(0.0), k52 = Real(0.0), k53 = Real(0.0), k54 = Real(0.0),
            k55 = Real(0.0), k56 = Real(0.0);
       if (p.ispecies > 2) {
