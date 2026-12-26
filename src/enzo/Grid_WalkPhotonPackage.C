@@ -390,6 +390,10 @@ inline int ResolveRemotePacketDestRank(const PhotonRaySlot &ray, int dst_fid,
                                        const enzo_rt::HealpixRayTable &ray_table) {
   auto &overlay = enzo::rt::RTLoadBalanceOverlay::instance();
   if (paused_flag == FALSE && overlay.has_tier2_replicas() && overlay.ReplicaCount(dst_fid) > 1) {
+    if (ray.level >= 2) {
+      return overlay.ChooseIncomingReplicaRankByRay(dst_fid, ray.level, ray.ipix, 0,
+                                                    /*is_paused=*/false);
+    }
     enzo_rt::RayDirData rd;
     ray_table.GetRayDir(ray.level, ray.ipix, rd);
     const int cone48 = enzo::rt::HealpixBaseCone48(rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
@@ -2415,8 +2419,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
       const int nthr =
-          (rt_max_t > 1 && n_active >= 32u)
-              ? std::min(rt_max_t, static_cast<int>((n_active + 15u) / 16u))
+          (rt_max_t > 1 && n_active >= 4u)
+              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
               : 1;
 
       std::size_t next_cap =

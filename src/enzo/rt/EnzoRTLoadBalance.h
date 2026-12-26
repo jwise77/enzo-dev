@@ -38,7 +38,7 @@
 namespace enzo::rt {
 
 inline constexpr int kMaxTier2Replicas = 48;
-inline constexpr double kDefaultReplicaThresholdEta = 0.75;
+inline constexpr double kDefaultReplicaThresholdEta = 0.55;
 inline constexpr double kDefaultMinHysteresisBenefitSec = 2.0e-3;
 
 struct RTLoadBalanceConfig {

@@ -649,9 +649,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
       if (lb5_active && NumberOfProcessors > 1) {
         tt0 = ReturnWallTime();
-        enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
-                                               need_subgrid_rebin, subgrid_classify_state,
-                                               TempLevelArray[i + 1]);
+        {
+          enzo_omp::ScopedProfile prof_rh_bis(enzo_omp::PROF_RH_LB, i + 1);
+          enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
+                                                 need_subgrid_rebin, subgrid_classify_state,
+                                                 TempLevelArray[i + 1]);
+        }
         tt1 = ReturnWallTime();
         RHperf[13] += tt1 - tt0;
       }
@@ -1158,10 +1161,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     for (Temp = LevelArray[i], j = 0; Temp; Temp = Temp->NextGridThisLevel, j++)
       Temp->GridData->SetGridID(j);
 
-  if (enzo::particles::RankParticleStore::instance().is_initialized()) {
-    enzo::particles::RankParticleStore::instance().refresh_grid_global_ids();
+  {
+    enzo_omp::ScopedProfile prof_rh_sync(enzo_omp::PROF_RH_OTHER, level);
+    if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+      enzo::particles::RankParticleStore::instance().refresh_grid_global_ids();
+    }
+    enzo::particles::SyncRemoteGridParticleCounts(LevelArray, level);
   }
-  enzo::particles::SyncRemoteGridParticleCounts(LevelArray, level);
 
 #ifdef DEBUG_AP
   for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++)

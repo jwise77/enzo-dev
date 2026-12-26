@@ -148,6 +148,8 @@ class RTLoadBalanceOverlay {
   int ReplicaSlotForRank(int flat_id, int my_proc) const noexcept;
   const std::uint8_t *ConeToReplicaTable(int flat_id) const noexcept;
   int ChooseIncomingReplicaRank(int flat_id, int base_cone48, bool is_paused) const noexcept;
+  int ChooseIncomingReplicaRankByRay(int flat_id, int ray_level, std::int64_t ray_ipix,
+                                     int base_cone48, bool is_paused) const noexcept;
 
   // Sets up the Two-Tier ATPHR overlay once before `EvolvePhotons`'s substep loop (or returns
   // coalesced local emitters in-place with `active_ == false` when `RadiativeTransferLoadBalance == 0`

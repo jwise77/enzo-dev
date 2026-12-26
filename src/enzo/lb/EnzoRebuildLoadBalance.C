@@ -8,10 +8,14 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "lb/EnzoRebuildLoadBalance.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -103,7 +107,7 @@ double EstimateLiveGridMeshBytes(grid *g) noexcept {
 void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coarse_level,
                                  const enzo::topo::TopologyInfo &topo,
                                  std::vector<double> &out_rank_mem,
-                                 std::vector<double> &out_node_mem) {
+                                 std::vector<double> &out_node_mem, bool reuse_if_same = false) {
   const int P = std::max<int>(1, topo.num_ranks);
   const int N_nodes = std::max<int>(1, topo.num_nodes);
   out_rank_mem.assign(static_cast<std::size_t>(P), 0.0);
@@ -112,21 +116,53 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
     return;
   }
 
-  // Note: RebuildHierarchy zeros NumberOfParticles on remote non-owner grids until final count
-  // sync, so each rank tallies its own owned coarse grids + store-backed level particles locally
-  // and exchanges the P scalar totals symmetrically via MPI_Allgather.
+  static int s_cached_max_lvl = -1;
+  static int s_cached_P = -1;
+  static std::array<const LevelHierarchyEntry *, MAX_DEPTH_OF_HIERARCHY> s_cached_heads{};
+  static std::vector<double> s_cached_rank_mem;
+  static std::vector<double> s_cached_node_mem;
+  if (reuse_if_same && s_cached_max_lvl == max_coarse_level && s_cached_P == P &&
+      static_cast<int>(s_cached_rank_mem.size()) == P &&
+      static_cast<int>(s_cached_node_mem.size()) == N_nodes) {
+    bool same = true;
+    for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (s_cached_heads[static_cast<std::size_t>(l)] != LevelArray[l]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      out_rank_mem = s_cached_rank_mem;
+      out_node_mem = s_cached_node_mem;
+      return;
+    }
+  }
+
+  // Cache per-level local memory bytes for unchanged coarse levels (L0..max_coarse_level-1)
+  // so L7-L12 rebuilds don't re-traverse all 45,000 coarse grids 24 times per rebuild!
+  static std::array<const LevelHierarchyEntry *, MAX_DEPTH_OF_HIERARCHY> s_lvl_head{};
+  static std::array<double, MAX_DEPTH_OF_HIERARCHY> s_lvl_my_mem{};
   const double part_bytes = static_cast<double>(PerParticleStoreBytes());
   double my_mem = 0.0;
   for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    const std::size_t lu = static_cast<std::size_t>(l);
+    if (l < max_coarse_level && s_lvl_head[lu] != nullptr && s_lvl_head[lu] == LevelArray[l]) {
+      my_mem += s_lvl_my_mem[lu];
+      continue;
+    }
+    double lvl_mem = 0.0;
     for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
       grid *g = tmp->GridData;
       if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
         continue;
       }
-      my_mem += EstimateLiveGridMeshBytes(g);
+      lvl_mem += EstimateLiveGridMeshBytes(g);
       const int np = std::max<int>(0, g->ReturnNumberOfParticles());
-      my_mem += static_cast<double>(np) * part_bytes;
+      lvl_mem += static_cast<double>(np) * part_bytes;
     }
+    s_lvl_head[lu] = LevelArray[l];
+    s_lvl_my_mem[lu] = lvl_mem;
+    my_mem += lvl_mem;
   }
 #ifdef USE_MPI
   if (NumberOfProcessors > 1 && P == NumberOfProcessors) {
@@ -144,6 +180,13 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
       out_node_mem[static_cast<std::size_t>(nid)] += out_rank_mem[static_cast<std::size_t>(p)];
     }
   }
+  s_cached_max_lvl = max_coarse_level;
+  s_cached_P = P;
+  for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    s_cached_heads[static_cast<std::size_t>(l)] = LevelArray[l];
+  }
+  s_cached_rank_mem = out_rank_mem;
+  s_cached_node_mem = out_node_mem;
 }
 
 void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box_le,
@@ -241,6 +284,99 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
   //    deep fine-level star clusters are never billed repeatedly to coarser ancestor subgrids.
   const auto &store = enzo::particles::RankParticleStore::instance();
   const auto &star_tbl = enzo::particles::RankStarTable::instance();
+
+  // When `chaining_mesh == nullptr` and `num_subgrids > 32`, build a lightweight 16^3 spatial
+  // bucket index lazily only if this rank actually holds >= 1 eligible star or active particle.
+  bool fallback_buckets_built = false;
+  constexpr int kFbGrid = 16;
+  FLOAT fb_min[MAX_DIMENSION] = {};
+  FLOAT fb_inv_w[MAX_DIMENSION] = {};
+  std::vector<int> fb_head;
+  std::vector<int> fb_next;
+  std::vector<int> fb_sg;
+  auto ensure_fallback_buckets = [&]() {
+    if (fallback_buckets_built || num_subgrids <= 32 ||
+        (chaining_mesh != nullptr && ptr_to_sg != nullptr)) {
+      return;
+    }
+    fallback_buckets_built = true;
+    FLOAT fb_max[MAX_DIMENSION] = {};
+    for (int d = 0; d < rank_ndim; ++d) {
+      fb_min[d] = box_le[static_cast<std::size_t>(d)];
+      fb_max[d] = box_re[static_cast<std::size_t>(d)];
+    }
+    for (int sg = 1; sg < num_subgrids; ++sg) {
+      const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+      for (int d = 0; d < rank_ndim; ++d) {
+        fb_min[d] = std::min(fb_min[d], box_le[base + static_cast<std::size_t>(d)]);
+        fb_max[d] = std::max(fb_max[d], box_re[base + static_cast<std::size_t>(d)]);
+      }
+    }
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      const FLOAT span = (d < rank_ndim) ? (fb_max[d] - fb_min[d]) : static_cast<FLOAT>(1);
+      fb_inv_w[d] =
+          (span > static_cast<FLOAT>(0)) ? (static_cast<FLOAT>(kFbGrid) / span) : static_cast<FLOAT>(0);
+    }
+    const int n_buckets = (rank_ndim == 1) ? kFbGrid : ((rank_ndim == 2) ? kFbGrid * kFbGrid : kFbGrid * kFbGrid * kFbGrid);
+    fb_head.assign(static_cast<std::size_t>(n_buckets), -1);
+    fb_next.reserve(static_cast<std::size_t>(num_subgrids) * 2u);
+    fb_sg.reserve(static_cast<std::size_t>(num_subgrids) * 2u);
+    for (int sg = 0; sg < num_subgrids; ++sg) {
+      const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+      int lo[3] = {0, 0, 0};
+      int hi[3] = {0, 0, 0};
+      for (int d = 0; d < rank_ndim; ++d) {
+        lo[d] = std::clamp(
+            static_cast<int>((box_le[base + static_cast<std::size_t>(d)] - fb_min[d]) * fb_inv_w[d]),
+            0, kFbGrid - 1);
+        hi[d] = std::clamp(
+            static_cast<int>((box_re[base + static_cast<std::size_t>(d)] - fb_min[d]) * fb_inv_w[d]),
+            0, kFbGrid - 1);
+      }
+      for (int iz = lo[2]; iz <= hi[2]; ++iz) {
+        for (int iy = lo[1]; iy <= hi[1]; ++iy) {
+          for (int ix = lo[0]; ix <= hi[0]; ++ix) {
+            const int b = (iz * kFbGrid + iy) * kFbGrid + ix;
+            const int node = static_cast<int>(fb_sg.size());
+            fb_sg.push_back(sg);
+            fb_next.push_back(fb_head[static_cast<std::size_t>(b)]);
+            fb_head[static_cast<std::size_t>(b)] = node;
+          }
+        }
+      }
+    }
+  };
+
+  auto locate_covering_sg_fast = [&](const Coord pos[3]) -> int {
+    if (chaining_mesh != nullptr && ptr_to_sg != nullptr) {
+      return locate_covering_sg(pos);
+    }
+    if (num_subgrids <= 32) {
+      return locate_covering_sg(pos);
+    }
+    ensure_fallback_buckets();
+    int c[3] = {0, 0, 0};
+    for (int d = 0; d < rank_ndim; ++d) {
+      if (pos[d] < fb_min[d]) {
+        return -1;
+      }
+      const int idx = static_cast<int>((pos[d] - fb_min[d]) * fb_inv_w[d]);
+      if (idx >= kFbGrid) {
+        return -1;
+      }
+      c[d] = std::clamp(idx, 0, kFbGrid - 1);
+    }
+    const int b = (c[2] * kFbGrid + c[1]) * kFbGrid + c[0];
+    for (int node = fb_head[static_cast<std::size_t>(b)]; node >= 0;
+         node = fb_next[static_cast<std::size_t>(node)]) {
+      const int sg = fb_sg[static_cast<std::size_t>(node)];
+      if (point_in_sg(sg, pos)) {
+        return sg;
+      }
+    }
+    return -1;
+  };
+
   for (const auto &rec : star_tbl.records()) {
     int pre_lvl = rec.level;
     if (store.has_pre_rebuild_levels()) {
@@ -253,7 +389,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     if (!is_finest_possible && pre_lvl > fine_level) {
       continue;
     }
-    const int sg = locate_covering_sg(rec.pos);
+    const int sg = locate_covering_sg_fast(rec.pos);
     if (sg >= 0) {
       out_leaf_stars[static_cast<std::size_t>(sg)] += 1;
     }
@@ -279,7 +415,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
         }
         const Coord pos[3] = {p[0], (rank_ndim > 1) ? p[1] : static_cast<Coord>(0),
                               (rank_ndim > 2) ? p[2] : static_cast<Coord>(0)};
-        const int sg = locate_covering_sg(pos);
+        const int sg = locate_covering_sg_fast(pos);
         if (sg >= 0) {
           out_leaf_aps[static_cast<std::size_t>(sg)] += 1;
         }
@@ -640,6 +776,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       std::clamp((MetaData != nullptr) ? MetaData->TopGridRank : 3, 1, MAX_DIMENSION);
 
   int total_splits = 0;
+  bool classify_dirty = false;
   constexpr int kMaxBisectPasses = 3;
 
   for (int pass = 0; pass < kMaxBisectPasses; ++pass) {
@@ -1072,12 +1209,35 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       ++total_splits;
     }
 
-    if (need_subgrid_rebin) {
-      if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
-                                                    classify_state, -1,
-                                                    static_flush_min_level) == FAIL) {
-        ENZO_FAIL("BisectOversizedProxySubgrids: error re-running ClassifySubgridParticles.\n");
+    bool any_needs_followup_pass = false;
+    for (const PendingSplit &ps : to_split) {
+      if (sg_work[static_cast<std::size_t>(ps.sg)] > 1.75 * max_allowed_work ||
+          sg_mem[static_cast<std::size_t>(ps.sg)] > 1.75 * max_allowed_mem) {
+        any_needs_followup_pass = true;
+        break;
       }
+    }
+
+    classify_dirty = true;
+    if (pass + 1 < kMaxBisectPasses && any_needs_followup_pass) {
+      if (need_subgrid_rebin) {
+        if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
+                                                      classify_state, -1,
+                                                      static_flush_min_level) == FAIL) {
+          ENZO_FAIL("BisectOversizedProxySubgrids: error re-running ClassifySubgridParticles.\n");
+        }
+        classify_dirty = false;
+      }
+    } else {
+      break;
+    }
+  }
+
+  if (classify_dirty && need_subgrid_rebin) {
+    if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
+                                                  classify_state, -1,
+                                                  static_flush_min_level) == FAIL) {
+      ENZO_FAIL("BisectOversizedProxySubgrids: error re-running ClassifySubgridParticles.\n");
     }
   }
 
@@ -1191,7 +1351,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
   std::vector<double> base_rank_mem;
   std::vector<double> base_node_mem;
-  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
+                              /*reuse_if_same=*/true);
 
   // 2. Build local SubgridDynamicReducePOD array:
   //    - leaf & deep-transit CIC particle counts from ClassifySubgridParticles
@@ -1323,27 +1484,68 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     sib_edges.reserve(static_cast<std::size_t>(num_subgrids) * 6u);
     std::vector<int> edge_begin(static_cast<std::size_t>(num_subgrids), 0);
     std::vector<int> edge_end(static_cast<std::size_t>(num_subgrids), 0);
-    std::vector<int> seen_stamp(static_cast<std::size_t>(num_subgrids), 0);
-    std::vector<int> cand_neighbors;
-    cand_neighbors.reserve(64);
 
-    for (int sg = 0; sg < num_subgrids; ++sg) {
-      grid *g_u = SubgridHierarchyPointer[sg]->GridData;
-      edge_begin[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
-      const std::size_t base_u = static_cast<std::size_t>(sg) * MAX_DIMENSION;
-      QueryChainingMeshCandidatesGlobal(rank_ndim, g_u, &sg_le[base_u], &sg_re[base_u],
-                                        &sg_cw[base_u], chaining_mesh, ptr_to_sg, seen_stamp,
-                                        sg + 1, cand_neighbors);
-      const int nbf = std::max<int>(1, g_u->ReturnNumberOfBaryonFields());
-      for (int v : cand_neighbors) {
-        grid *g_v = SubgridHierarchyPointer[v]->GridData;
-        const double b = ComputeSiblingGhostOverlapBytes(
-            rank_ndim, g_u, g_v, chaining_mesh.BoundaryType, n_hydro_stages, nbf, grav_iters);
-        if (b > 0.0) {
-          sib_edges.push_back(SiblingCommEdge{v, b});
+    if (num_subgrids >= 64) {
+      std::vector<std::vector<SiblingCommEdge>> per_sg_edges(
+          static_cast<std::size_t>(num_subgrids));
+#ifdef _OPENMP
+#pragma omp parallel if (num_subgrids >= 128)
+#endif
+      {
+        std::vector<int> seen_stamp(static_cast<std::size_t>(num_subgrids), 0);
+        std::vector<int> cand_neighbors;
+        cand_neighbors.reserve(64);
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          grid *g_u = SubgridHierarchyPointer[sg]->GridData;
+          const std::size_t base_u = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+          QueryChainingMeshCandidatesGlobal(rank_ndim, g_u, &sg_le[base_u], &sg_re[base_u],
+                                            &sg_cw[base_u], chaining_mesh, ptr_to_sg, seen_stamp,
+                                            sg + 1, cand_neighbors);
+          const int nbf = std::max<int>(1, g_u->ReturnNumberOfBaryonFields());
+          auto &out_e = per_sg_edges[static_cast<std::size_t>(sg)];
+          out_e.reserve(cand_neighbors.size());
+          for (int v : cand_neighbors) {
+            grid *g_v = SubgridHierarchyPointer[v]->GridData;
+            const double b = ComputeSiblingGhostOverlapBytes(
+                rank_ndim, g_u, g_v, chaining_mesh.BoundaryType, n_hydro_stages, nbf, grav_iters);
+            if (b > 0.0) {
+              out_e.push_back(SiblingCommEdge{v, b});
+            }
+          }
         }
       }
-      edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        edge_begin[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
+        const auto &out_e = per_sg_edges[static_cast<std::size_t>(sg)];
+        sib_edges.insert(sib_edges.end(), out_e.begin(), out_e.end());
+        edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
+      }
+    } else {
+      std::vector<int> seen_stamp(static_cast<std::size_t>(num_subgrids), 0);
+      std::vector<int> cand_neighbors;
+      cand_neighbors.reserve(64);
+
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        grid *g_u = SubgridHierarchyPointer[sg]->GridData;
+        edge_begin[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
+        const std::size_t base_u = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+        QueryChainingMeshCandidatesGlobal(rank_ndim, g_u, &sg_le[base_u], &sg_re[base_u],
+                                          &sg_cw[base_u], chaining_mesh, ptr_to_sg, seen_stamp,
+                                          sg + 1, cand_neighbors);
+        const int nbf = std::max<int>(1, g_u->ReturnNumberOfBaryonFields());
+        for (int v : cand_neighbors) {
+          grid *g_v = SubgridHierarchyPointer[v]->GridData;
+          const double b = ComputeSiblingGhostOverlapBytes(
+              rank_ndim, g_u, g_v, chaining_mesh.BoundaryType, n_hydro_stages, nbf, grav_iters);
+          if (b > 0.0) {
+            sib_edges.push_back(SiblingCommEdge{v, b});
+          }
+        }
+        edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
+      }
     }
 
     const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);

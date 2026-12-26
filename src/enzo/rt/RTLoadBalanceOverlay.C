@@ -230,6 +230,31 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
 }
 
 #if defined(TRANSFER) && defined(USE_MPI)
+const std::vector<int> &GetCachedWorldToNodeRank(const enzo::mpi::Topology &mpi_topo) {
+  static int s_cached_nprocs = -1;
+  static int s_cached_node_size = -1;
+  static std::vector<int> s_world_to_node;
+  if (s_cached_nprocs == NumberOfProcessors && s_cached_node_size == mpi_topo.node_size() &&
+      static_cast<int>(s_world_to_node.size()) == NumberOfProcessors) {
+    return s_world_to_node;
+  }
+  s_world_to_node.assign(static_cast<std::size_t>(NumberOfProcessors), -1);
+  if (mpi_topo.node_size() > 1 && mpi_topo.node_comm() != MPI_COMM_NULL) {
+    std::vector<int> node_world_ranks(static_cast<std::size_t>(mpi_topo.node_size()), -1);
+    const int my_wr = MyProcessorNumber;
+    MPI_Allgather(&my_wr, 1, MPI_INT, node_world_ranks.data(), 1, MPI_INT, mpi_topo.node_comm());
+    for (int nr = 0; nr < mpi_topo.node_size(); ++nr) {
+      const int wr = node_world_ranks[static_cast<std::size_t>(nr)];
+      if (wr >= 0 && wr < NumberOfProcessors) {
+        s_world_to_node[static_cast<std::size_t>(wr)] = nr;
+      }
+    }
+  }
+  s_cached_nprocs = NumberOfProcessors;
+  s_cached_node_size = mpi_topo.node_size();
+  return s_world_to_node;
+}
+
 // Fast 3D interior `[nx * ny * nz]` <-> ghost-padded `GridDimension` row packer/unpacker.
 void pack_interior_3d(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
                       const int act_dims[3], enzo::Real *tight_dst) noexcept {
@@ -733,6 +758,43 @@ int RTLoadBalanceOverlay::ChooseIncomingReplicaRank(int flat_id, int base_cone48
     return prim;
   }
   const RTReplicaGroupPlan &grp = plan_.replica_groups[static_cast<std::size_t>(gidx)];
+  const int c = std::clamp(base_cone48, 0, 47);
+  const int slot =
+      std::clamp<int>(grp.cone_to_replica[static_cast<std::size_t>(c)], 0, grp.num_replicas - 1);
+  return grp.replica_ranks[static_cast<std::size_t>(slot)];
+}
+
+int RTLoadBalanceOverlay::ChooseIncomingReplicaRankByRay(int flat_id, int ray_level,
+                                                         std::int64_t ray_ipix, int base_cone48,
+                                                         bool is_paused) const noexcept {
+  if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
+    return 0;
+  }
+  const int prim = plan_.primary_proc[static_cast<std::size_t>(flat_id)];
+  if (is_paused) {
+    return prim;
+  }
+  const int gidx = plan_.replica_group_index[static_cast<std::size_t>(flat_id)];
+  if (gidx < 0) {
+    return prim;
+  }
+  const RTReplicaGroupPlan &grp = plan_.replica_groups[static_cast<std::size_t>(gidx)];
+  if (grp.num_replicas <= 1) {
+    return prim;
+  }
+  // For split rays (`ray_level >= 2`, >= 192 sky pixels), coarsen HEALPix NESTED index to
+  // target level 3 (NSIDE=8, 768 sub-cones = 16 sub-cones per NSIDE=2 base cone) and stripe
+  // deterministically across `num_replicas`. Every contiguous block of 64-256 fine sibling rays
+  // (ray_level 6-7) stays coalesced in the SAME MPI send while narrow outer L1-L4 grids balance
+  // uniformly across all Tier-2 replicas without piling onto 1 coarse base cone!
+  if (ray_level >= 2) {
+    const int target_lvl = std::min(ray_level, 3);
+    const int shift = 2 * (ray_level - target_lvl);
+    const std::uint64_t sub_cone = static_cast<std::uint64_t>(ray_ipix >> shift);
+    const int slot = static_cast<int>((sub_cone + static_cast<std::uint64_t>(flat_id)) %
+                                      static_cast<std::uint64_t>(grp.num_replicas));
+    return grp.replica_ranks[static_cast<std::size_t>(slot)];
+  }
   const int c = std::clamp(base_cone48, 0, 47);
   const int slot =
       std::clamp<int>(grp.cone_to_replica[static_cast<std::size_t>(c)], 0, grp.num_replicas - 1);
@@ -2213,20 +2275,14 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     std::vector<int> local_node_sec_comm_ranks;
   };
   std::vector<LocalNodeGroupLayout> my_node_layouts(plan_.replica_groups.size());
-  std::vector<int> world_to_node_rank;
+  const std::vector<int> *world_to_node_rank_ptr = nullptr;
   if (!use_cpu_shm && mpi_topo.num_nodes() > 1 && mpi_topo.node_size() > 1 &&
       mpi_topo.node_comm() != MPI_COMM_NULL) {
-    world_to_node_rank.assign(static_cast<std::size_t>(NumberOfProcessors), -1);
-    std::vector<int> node_world_ranks(static_cast<std::size_t>(mpi_topo.node_size()), -1);
-    const int my_wr = MyProcessorNumber;
-    MPI_Allgather(&my_wr, 1, MPI_INT, node_world_ranks.data(), 1, MPI_INT, mpi_topo.node_comm());
-    for (int nr = 0; nr < mpi_topo.node_size(); ++nr) {
-      const int wr = node_world_ranks[static_cast<std::size_t>(nr)];
-      if (wr >= 0 && wr < NumberOfProcessors) {
-        world_to_node_rank[static_cast<std::size_t>(wr)] = nr;
-      }
-    }
+    world_to_node_rank_ptr = &GetCachedWorldToNodeRank(mpi_topo);
   }
+  const std::vector<int> kEmptyWorldToNode;
+  const std::vector<int> &world_to_node_rank =
+      (world_to_node_rank_ptr != nullptr) ? *world_to_node_rank_ptr : kEmptyWorldToNode;
   {
     std::array<int, 12> abs_ft{}, acc_ft{};
     int n_abs = 0, n_acc = 0;
@@ -2809,19 +2865,9 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
                           : mpi_topo.node_id();
   const bool use_node_leader_reduce = (mpi_topo.num_nodes() > 1 && mpi_topo.node_size() > 1 &&
                                        mpi_topo.node_comm() != MPI_COMM_NULL);
-  std::vector<int> world_to_node_rank;
-  if (use_node_leader_reduce) {
-    world_to_node_rank.assign(static_cast<std::size_t>(NumberOfProcessors), -1);
-    std::vector<int> node_world_ranks(static_cast<std::size_t>(mpi_topo.node_size()), -1);
-    const int my_wr = MyProcessorNumber;
-    MPI_Allgather(&my_wr, 1, MPI_INT, node_world_ranks.data(), 1, MPI_INT, mpi_topo.node_comm());
-    for (int nr = 0; nr < mpi_topo.node_size(); ++nr) {
-      const int wr = node_world_ranks[static_cast<std::size_t>(nr)];
-      if (wr >= 0 && wr < NumberOfProcessors) {
-        world_to_node_rank[static_cast<std::size_t>(wr)] = nr;
-      }
-    }
-  }
+  const std::vector<int> kEmptyWorldToNode;
+  const std::vector<int> &world_to_node_rank =
+      use_node_leader_reduce ? GetCachedWorldToNodeRank(mpi_topo) : kEmptyWorldToNode;
 
   struct IncomingReplicaContrib {
     int flat_id = -1;

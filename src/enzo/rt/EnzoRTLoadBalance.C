@@ -391,10 +391,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           }
           const auto &it = items[static_cast<std::size_t>(a)];
           const double wa = it.work_sec;
-          if (!(wa > 0.0) || wa < 0.01 * excess) {
+          if (!(wa > 0.0) || wa < 0.002 * excess) {
             continue;
           }
-          if (++tested > 16) {
+          if (++tested > 48) {
             break;
           }
           // Compute neighbor flux affinity for candidate grid `a`.
@@ -590,10 +590,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
           }
           const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
-          // Marginal communication preference: strongly favors intra-node NVLink / shared-memory
-          // (`tier <= 2`), then same switch (`tier == 3`), then same group (`tier == 4`).
+          // Marginal communication preference: favor nearby tiers while keeping `rank_load[q]`
+          // dominant so multiple hot super-grids never pile onto the same busy rank!
           const double comm_pen =
-              comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes +
+              0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes) +
               1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
           const double score = rank_load[static_cast<std::size_t>(q)] + per_rep_trans + comm_pen;
           if (score < best_score) {
@@ -628,8 +628,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           const double intra_fan_bytes =
               topo.gpu_active ? t2_bytes : std::max(0.0, gi.tier2_reduce_bytes);
           if (node_already_present) {
-            const double comp_gain = gi.t_transport_sec / static_cast<double>(cur_r) -
-                                     gi.t_transport_sec / static_cast<double>(cur_r + 1);
+            const double comp_gain =
+                1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
+                       gi.t_transport_sec / static_cast<double>(cur_r + 1));
             const double marginal_comm = comm_model.gamma(std::min(2, tier)) * intra_fan_bytes;
             if (marginal_comm >= comp_gain) {
               break;
@@ -644,8 +645,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
             const int node_batch = std::max(1, std::min(desired_r - cur_r, avail_on_q_node));
             const double comp_gain_node =
-                gi.t_transport_sec / static_cast<double>(cur_r) -
-                gi.t_transport_sec / static_cast<double>(cur_r + node_batch);
+                1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
+                       gi.t_transport_sec / static_cast<double>(cur_r + node_batch));
             const double node_comm = 2.0 * comm_model.alpha(tier) +
                                      comm_model.gamma(tier) * t2_bytes +
                                      static_cast<double>(node_batch - 1) *
