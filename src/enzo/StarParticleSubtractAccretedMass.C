@@ -12,6 +12,9 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#endif
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -40,6 +43,33 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
   }
 
   LCAPERF_START("StarParticleSubtractAccretedMass");
+#ifdef TRANSFER
+  if (enzo::rt::RTLoadBalanceOverlay::instance().is_active()) {
+    int loc_need_flush = (MBHAccretion > 0 && MBHAccretionRadius != static_cast<Real>(0)) ? 1 : 0;
+    if (loc_need_flush == 0) {
+      const auto &tbl_chk = enzo::particles::RankStarTable::instance();
+      const int max_t1_lvl = enzo::rt::RTLoadBalanceOverlay::instance().max_tier1_moved_level();
+      for (const auto &rec : tbl_chk.records()) {
+        if (rec.type == BlackHole && rec.level <= max_t1_lvl) {
+          loc_need_flush = 1;
+          break;
+        }
+      }
+    }
+    int glb_need_flush = loc_need_flush;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_need_flush, &glb_need_flush, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    if (glb_need_flush != 0) {
+      if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+        ENZO_FAIL(
+            "Error flushing persistent RTLoadBalanceOverlay in StarParticleSubtractAccretedMass.\n");
+      }
+    }
+  }
+#endif
 
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();

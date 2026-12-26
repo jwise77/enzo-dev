@@ -545,6 +545,11 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
       }
       return FAIL;
     }
+#ifdef TRANSFER
+    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+      ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in EvolveHierarchy.\n");
+    }
+#endif
 
 #ifdef USE_MPI
 #ifdef SYNC_TIMING

@@ -97,6 +97,9 @@
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#endif
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -515,6 +518,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                     b) copy any overlapping zones.  */
 
   if (CheckpointRestart == FALSE) {
+#ifdef TRANSFER
+    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(
+            (level > 0) ? (level - 1) : 0) == FAIL) {
+      ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay before entry SBC.\n");
+    }
+#endif
     if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                               LevelArray[level]) == FAIL) {
       ENZO_FAIL("Error in SetBoundaryConditions");
@@ -661,6 +670,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
       EvolvePhotons(MetaData, LevelArray, GridTime, level);
+      if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(
+              (level > 0) ? (level - 1) : 0) == FAIL) {
+        ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay after EvolvePhotons.\n");
+      }
       TIMER_START(level_name);
 
 #endif /* TRANSFER */
@@ -1248,6 +1261,11 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      *     subgrid's fluxes. (step #19)
      */
 
+#ifdef TRANSFER
+    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level) == FAIL) {
+      ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay before UFG.\n");
+    }
+#endif
     SUBlingList = new LevelHierarchyEntry *[NumberOfGrids];
     {
       enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SIB, level);

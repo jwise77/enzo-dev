@@ -33,6 +33,9 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#endif
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -103,6 +106,11 @@ int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGri
     ENZO_VFAIL("ParticleIOFormat = {} requires packed HDF5 group I/O (Group_WriteAllData).\n",
                ParticleIOFormat);
   }
+#ifdef TRANSFER
+  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+    ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in WriteAllData.\n");
+  }
+#endif
 
   char id[MAX_CYCLE_TAG_SIZE], *cptr, name[MAX_LINE_LENGTH] = "";
   char dumpdirname[MAX_LINE_LENGTH] = "";

@@ -389,6 +389,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           if (moved_flag[static_cast<std::size_t>(a)] != 0) {
             continue;
           }
+          if (cfg.max_tier1_move_level >= 0 &&
+              grids[act_fids[static_cast<std::size_t>(a)]].geom.level > cfg.max_tier1_move_level) {
+            continue;
+          }
           const auto &it = items[static_cast<std::size_t>(a)];
           const double wa = it.work_sec;
           if (!(wa > 0.0) || wa < 0.002 * excess) {

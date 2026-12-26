@@ -57,6 +57,7 @@ void InvalidateStarCache() noexcept;
 #include "lb/EnzoRebuildLoadBalance.h"
 #ifdef TRANSFER
 #include "rt/EnzoRTCostModel.h"
+#include "rt/RTLoadBalanceOverlay.h"
 #endif
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiExchange.h"
@@ -127,6 +128,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   }
 
   /* This call rebuilds level and all finer levels; reset their step counters. */
+#ifdef TRANSFER
+  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+    ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in RebuildHierarchy.\n");
+  }
+#endif
   for (int i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     StepsSinceRebuildHierarchy[i] = 0;
   }

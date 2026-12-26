@@ -11,6 +11,9 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#endif
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -78,6 +81,11 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
 
   // Batched NBX shell gather for numerical Bondi calibration (gated on globally identical params).
   if (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL && is_finest) {
+#ifdef TRANSFER
+    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+      ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in StarParticleAccretion.\n");
+    }
+#endif
     std::vector<Real> ratios;
     if (RecalibrateAccretingMassBatch(LevelArray, level, recal_ids, recal_pos, recal_br, recal_rho,
                                       ratios) == FAIL) {

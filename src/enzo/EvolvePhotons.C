@@ -167,6 +167,15 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     else
       nGrids[lvl] = 0;
 
+  auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
+  if (rt_overlay.is_active() && !rt_overlay.MatchesHierarchy(Grids, nGrids)) {
+    enzo_omp::ScopedProfile prof_rt_tear(enzo_omp::PROF_RT_OV_TEAR, level);
+    if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {
+      ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown (hierarchy changed).\n");
+    }
+  }
+  const bool overlay_persisted_on_entry = rt_overlay.is_active();
+
   // Use epoch-cached HierarchyAABBIndex for O(log N_grids) host resolution per source
   // instead of O(N_local_sources * N_total_grids) linear hierarchy scans.
   auto &aabb_idx = enzo::particles::HierarchyAABBIndex::instance();
@@ -190,7 +199,10 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       int best_gid = INT_UNDEFINED;
       for (int li : aabb_hits) {
         const auto &lf = leaves[static_cast<std::size_t>(li)];
-        if (lf.owner_proc == MyProcessorNumber && lf.level_order_idx >= 0 &&
+        const int home_owner = (overlay_persisted_on_entry && lf.grid_ptr != NULL)
+                                   ? lf.grid_ptr->ReturnOriginalProcessorNumber()
+                                   : lf.owner_proc;
+        if (home_owner == MyProcessorNumber && lf.level_order_idx >= 0 &&
             lf.level_order_idx < nGrids[l] && lf.grid_ptr != NULL &&
             lf.grid_ptr->PointInGrid(const_cast<FLOAT *>(pos))) {
           if (best_gid == INT_UNDEFINED || lf.level_order_idx < best_gid) {
@@ -217,8 +229,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (RS->GridLevel >= 0 && RS->GridLevel < MAX_DEPTH_OF_HIERARCHY && RS->GridID >= 0 &&
         RS->GridID < nGrids[RS->GridLevel]) {
       grid *cand = Grids[RS->GridLevel][RS->GridID]->GridData;
-      if (cand != NULL && cand->ReturnProcessorNumber() == MyProcessorNumber &&
-          cand->PointInGrid(RS->Position)) {
+      const int cand_home = (cand != NULL)
+                                ? (overlay_persisted_on_entry ? cand->ReturnOriginalProcessorNumber()
+                                                              : cand->ReturnProcessorNumber())
+                                : -1;
+      if (cand != NULL && cand_home == MyProcessorNumber && cand->PointInGrid(RS->Position)) {
         valid_host = true;
         int finer_lvl = INT_UNDEFINED;
         int finer_gid = INT_UNDEFINED;
@@ -262,14 +277,24 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   }
 
   struct RTOverlayScopeGuard {
+    bool keep_persistent = false;
     ~RTOverlayScopeGuard() noexcept {
-      enzo::rt::RTLoadBalanceOverlay::instance().TeardownIfActive();
+      if (!keep_persistent) {
+        enzo::rt::RTLoadBalanceOverlay::instance().TeardownIfActive();
+      }
     }
   } rt_overlay_guard;
 
-  auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
   auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
-  bool overlay_initialized = false;
+  bool overlay_initialized = overlay_persisted_on_entry;
+  if (overlay_persisted_on_entry) {
+    rt_overlay.NotePersistentReuse();
+  }
+  const int persist_max_t1_lvl =
+      (RadiativeTransferAdaptiveTimestep != FALSE && level >= 4 && NumberOfProcessors > 1)
+          ? std::min(7, level - 2)
+          : -1;
+  bool last_global_many_bins = false;
   bool force_ss_rebuild_next_substep = false;
   bool allow_breakout_retier = true;
   std::vector<enzo::rt::RawEmitterInput> local_raw_sources;
@@ -409,12 +434,20 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       MPI_Allreduce(MPI_IN_PLACE, &global_many_bins, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     }
 #endif
+    last_global_many_bins = (global_many_bins != 0);
+    if (overlay_initialized && global_many_bins != 0 && rt_overlay.is_active()) {
+      enzo_omp::ScopedProfile prof_rt_tear(enzo_omp::PROF_RT_OV_TEAR, level);
+      if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {
+        ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown (many_bins).\n");
+      }
+      overlay_initialized = false;
+    }
     if (!overlay_initialized) {
       enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
       if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
         const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
         if (rt_overlay.SetupForEvolvePhotons(Grids, nGrids, MetaData, local_raw_sources, GridTime,
-                                             LoopTime, local_emitters) == FAIL) {
+                                             LoopTime, local_emitters, persist_max_t1_lvl) == FAIL) {
           ENZO_FAIL("Error in RTLoadBalanceOverlay::SetupForEvolvePhotons.\n");
         }
         if (enzo::lb5diag::enabled()) {
@@ -1042,8 +1075,17 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   }  // ENDWHILE GridTime >= PhotonTime
 
-  /* 1-shot Tier-1 / Tier-2 overlay teardown once at EvolvePhotons exit */
-  if (rt_overlay.is_active()) {
+  /* Persist Tier-1 / Tier-2 overlay across consecutive adaptive-timestep finest-level
+     EvolvePhotons calls when all Tier-1 moves lie strictly coarser than `level - 1`, avoiding
+     repeated setup/teardown churn between RebuildHierarchy events (flushed cleanly before any
+     coarser EvolveLevel, RebuildHierarchy, star feedback, or output dump!). */
+  const bool persist_overlay_on_exit =
+      (rt_overlay.is_active() && RadiativeTransferAdaptiveTimestep != FALSE && level >= 4 &&
+       NumberOfProcessors > 1 && !last_global_many_bins &&
+       rt_overlay.max_tier1_moved_level() <= level - 2);
+  if (persist_overlay_on_exit) {
+    rt_overlay_guard.keep_persistent = true;
+  } else if (rt_overlay.is_active()) {
     enzo_omp::ScopedProfile prof_rt_tear(enzo_omp::PROF_RT_OV_TEAR, level);
     const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
     if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {

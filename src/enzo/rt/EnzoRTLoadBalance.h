@@ -50,6 +50,7 @@ struct RTLoadBalanceConfig {
   double min_benefit_sec = kDefaultMinHysteresisBenefitSec;
   double observed_overlay_overhead_sec = 0.0;
   double replica_threshold_eta = kDefaultReplicaThresholdEta;
+  int max_tier1_move_level = -1;  // -1 = allow Tier-1 moves on all levels; >= 0 pins finer levels home
 };
 
 struct RTGridPlanInput {

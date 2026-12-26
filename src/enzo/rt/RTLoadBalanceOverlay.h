@@ -117,6 +117,8 @@ class NodeSharedArena {
   void *base_ptr_ = nullptr;
   std::size_t allocated_bytes_ = 0;
   bool using_shared_win_ = false;
+  bool using_posix_shm_ = false;
+  std::size_t posix_shm_bytes_ = 0;
 #ifdef USE_MPI
   MPI_Win win_ = MPI_WIN_NULL;
   MPI_Comm bound_comm_ = MPI_COMM_NULL;
@@ -137,7 +139,11 @@ class RTLoadBalanceOverlay {
   bool is_active() const noexcept { return active_; }
   bool has_tier1_moves() const noexcept { return active_ && plan_.has_tier1_moves; }
   bool has_tier2_replicas() const noexcept { return active_ && plan_.has_tier2_replicas; }
+  int max_tier1_moved_level() const noexcept { return max_tier1_moved_level_; }
   const RTLoadBalancePlan &plan() const noexcept { return plan_; }
+  bool MatchesHierarchy(HierarchyEntry **Grids[], const int *nGrids) const noexcept;
+  int FlushPersistentOverlayIfActive(int dirty_level = 0);
+  void NotePersistentReuse() noexcept { ++prof_persistent_reuses_; }
 
   // Returns true iff `my_proc` is either `primary_proc[flat_id]` or an active Tier-2 secondary
   // replica of `flat_id` during ray transport.
@@ -157,7 +163,8 @@ class RTLoadBalanceOverlay {
   int SetupForEvolvePhotons(HierarchyEntry **Grids[], const int *nGrids, TopGridData *MetaData,
                             const std::vector<RawEmitterInput> &local_raw_sources,
                             enzo::Coord grid_time, int loop_time,
-                            std::vector<CoalescedEmitter> &out_local_emitters);
+                            std::vector<CoalescedEmitter> &out_local_emitters,
+                            int persist_max_tier1_level = -1);
 
   // Refreshes coalesced emitter luminosities/existence on substeps 2..K_sub (or when sources
   // expire mid-loop) across Tier-1 / Tier-2 ranks.
@@ -287,9 +294,13 @@ class RTLoadBalanceOverlay {
   bool active_ = false;
   bool sm_broadcast_done_ = false;
   bool all_nodes_shared_win_ok_ = true;
+  int max_tier1_moved_level_ = -1;
   int total_grids_ = 0;
   int canonical_nbf_ = 0;
   std::array<int, 128> canonical_ft_{};
+  std::array<int, 64> persisted_n_grids_{};
+  std::array<const grid *, 64> persisted_head_grid_{};
+  long long prof_persistent_reuses_ = 0;
   std::vector<grid *> flat_grids_;
   std::vector<HierarchyEntry *> flat_entries_;
   std::vector<int> flat_levels_;

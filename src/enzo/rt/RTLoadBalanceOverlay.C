@@ -18,8 +18,16 @@ extern "C" {
 #include "EnzoOpenMP.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#if defined(__linux__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -546,18 +554,20 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
   int mpi_init = 0;
   MPI_Initialized(&mpi_init);
   if (mpi_init && node_comm != MPI_COMM_NULL) {
-    if (using_shared_win_ && win_ != MPI_WIN_NULL && bound_comm_ == node_comm &&
-        allocated_bytes_ >= alloc_sz && base_ptr_ != nullptr) {
+    if (using_shared_win_ && (win_ != MPI_WIN_NULL || using_posix_shm_) &&
+        bound_comm_ == node_comm && allocated_bytes_ >= alloc_sz && base_ptr_ != nullptr) {
       return base_ptr_;
     }
     Release();
 
     int nrank = 0;
+    int nsize = 1;
     MPI_Comm_rank(node_comm, &nrank);
+    MPI_Comm_size(node_comm, &nsize);
     const MPI_Aint loc_bytes = (nrank == 0) ? static_cast<MPI_Aint>(alloc_sz) : 0;
     void *loc_ptr = nullptr;
     // Temporarily switch node_comm to MPI_ERRORS_RETURN so MPI_ERR_RMA_SHARED (e.g., on
-    // non-shared communicators or constrained /dev/shm) triggers the fallback buffer cleanly
+    // non-shared communicators or constrained /dev/shm) triggers the fallback cleanly
     // instead of invoking Enzo's fatal MPI error handler.
     MPI_Errhandler prev_eh = MPI_ERRHANDLER_NULL;
     const bool have_eh = (MPI_Comm_get_errhandler(node_comm, &prev_eh) == MPI_SUCCESS);
@@ -587,6 +597,7 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
       base_ptr_ = shared_base;
       allocated_bytes_ = alloc_sz;
       using_shared_win_ = true;
+      using_posix_shm_ = false;
       bound_comm_ = node_comm;
       return base_ptr_;
     }
@@ -594,6 +605,69 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
       MPI_Win_free(&win_);
       win_ = MPI_WIN_NULL;
     }
+
+#if defined(__linux__)
+    // Fallback to POSIX /dev/shm (`shm_open` + `mmap(MAP_SHARED)` + immediate `shm_unlink`) when
+    // MPI_Win_allocate_shared is unsupported (e.g. OpenMPI 4.1.x + PMIx hostname-grouped node_comm
+    // or UCX OSC without osc/sm), restoring zero-copy 1x intra-node absorber sharing!
+    if (nsize > 1) {
+      static std::atomic<unsigned long long> s_shm_seq{0};
+      char shm_name[128] = {};
+      int fd = -1;
+      int root_ok = 0;
+      if (nrank == 0) {
+        const unsigned long long seq = s_shm_seq.fetch_add(1, std::memory_order_relaxed);
+        std::snprintf(shm_name, sizeof(shm_name), "/enzo_rt_shm_%ld_%llu",
+                      static_cast<long>(getpid()), seq);
+        fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
+        if (fd >= 0) {
+          if (ftruncate(fd, static_cast<off_t>(alloc_sz)) == 0) {
+            root_ok = 1;
+          } else {
+            close(fd);
+            fd = -1;
+            shm_unlink(shm_name);
+          }
+        }
+      }
+      MPI_Bcast(&root_ok, 1, MPI_INT, 0, node_comm);
+      if (root_ok) {
+        MPI_Bcast(shm_name, static_cast<int>(sizeof(shm_name)), MPI_CHAR, 0, node_comm);
+        void *mapped = MAP_FAILED;
+        if (nrank != 0) {
+          fd = shm_open(shm_name, O_RDWR, 0600);
+        }
+        if (fd >= 0) {
+          mapped = mmap(nullptr, alloc_sz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+          close(fd);
+          fd = -1;
+        }
+        int map_ok = (mapped != MAP_FAILED && mapped != nullptr) ? 1 : 0;
+        int all_map_ok = map_ok;
+        MPI_Allreduce(&map_ok, &all_map_ok, 1, MPI_INT, MPI_MIN, node_comm);
+        if (nrank == 0) {
+          shm_unlink(shm_name);
+        }
+        if (all_map_ok) {
+          if (nrank == 0) {
+            std::memset(mapped, 0, alloc_sz);
+          }
+          std::atomic_thread_fence(std::memory_order_seq_cst);
+          MPI_Barrier(node_comm);
+          base_ptr_ = mapped;
+          allocated_bytes_ = alloc_sz;
+          posix_shm_bytes_ = alloc_sz;
+          using_shared_win_ = true;
+          using_posix_shm_ = true;
+          bound_comm_ = node_comm;
+          return base_ptr_;
+        }
+        if (map_ok) {
+          munmap(mapped, alloc_sz);
+        }
+      }
+    }
+#endif
   }
 #endif
   if (fallback_buf_.size() < alloc_sz) {
@@ -602,6 +676,8 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
   base_ptr_ = fallback_buf_.data();
   allocated_bytes_ = fallback_buf_.size();
   using_shared_win_ = false;
+  using_posix_shm_ = false;
+  posix_shm_bytes_ = 0;
   return base_ptr_;
 }
 
@@ -611,14 +687,26 @@ void NodeSharedArena::SyncWriteToReaders(
 #endif
 ) const {
 #ifdef USE_MPI
-  if (using_shared_win_ && win_ != MPI_WIN_NULL && node_comm != MPI_COMM_NULL) {
-    MPI_Win_sync(win_);
-    MPI_Barrier(node_comm);
+  if (using_shared_win_ && node_comm != MPI_COMM_NULL) {
+    if (using_posix_shm_) {
+      std::atomic_thread_fence(std::memory_order_seq_cst);
+      MPI_Barrier(node_comm);
+    } else if (win_ != MPI_WIN_NULL) {
+      MPI_Win_sync(win_);
+      MPI_Barrier(node_comm);
+    }
   }
 #endif
 }
 
 void NodeSharedArena::Release() noexcept {
+#if defined(__linux__)
+  if (using_posix_shm_ && base_ptr_ != nullptr && posix_shm_bytes_ > 0) {
+    munmap(base_ptr_, posix_shm_bytes_);
+    using_posix_shm_ = false;
+    posix_shm_bytes_ = 0;
+  }
+#endif
 #ifdef USE_MPI
   if (using_shared_win_ && win_ != MPI_WIN_NULL) {
     int finalized = 0;
@@ -628,10 +716,12 @@ void NodeSharedArena::Release() noexcept {
       MPI_Win_free(&win_);
     }
     win_ = MPI_WIN_NULL;
-    bound_comm_ = MPI_COMM_NULL;
   }
+  bound_comm_ = MPI_COMM_NULL;
 #endif
   using_shared_win_ = false;
+  using_posix_shm_ = false;
+  posix_shm_bytes_ = 0;
   base_ptr_ = nullptr;
   allocated_bytes_ = 0;
   fallback_buf_.clear();
@@ -841,18 +931,59 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
   }
 }
 
+bool RTLoadBalanceOverlay::MatchesHierarchy(HierarchyEntry **Grids[],
+                                            const int *nGrids) const noexcept {
+  if (!active_ || Grids == nullptr || nGrids == nullptr) {
+    return false;
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY && l < 64; ++l) {
+    if (nGrids[l] != persisted_n_grids_[static_cast<std::size_t>(l)]) {
+      return false;
+    }
+    if (nGrids[l] > 0 &&
+        (Grids[l] == nullptr || Grids[l][0] == nullptr ||
+         Grids[l][0]->GridData != persisted_head_grid_[static_cast<std::size_t>(l)])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int RTLoadBalanceOverlay::FlushPersistentOverlayIfActive(int dirty_level) {
+#ifdef TRANSFER
+  if (!active_) {
+    return SUCCESS;
+  }
+  if (dirty_level > 0 && dirty_level > max_tier1_moved_level_) {
+    return SUCCESS;
+  }
+  return Teardown(nullptr, nullptr);
+#else
+  return SUCCESS;
+#endif
+}
+
 int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] TopGridData *MetaData,
     [[maybe_unused]] const std::vector<RawEmitterInput> &local_raw_sources,
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
-    std::vector<CoalescedEmitter> &out_local_emitters) {
+    std::vector<CoalescedEmitter> &out_local_emitters,
+    [[maybe_unused]] int persist_max_tier1_level) {
 #ifdef TRANSFER
   const double t_ov_setup0 = enzo_omp::profile_wtime();
   ++prof_setup_calls_;
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
   FlattenHierarchy(Grids, nGrids);
+  persisted_n_grids_.fill(0);
+  persisted_head_grid_.fill(nullptr);
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY && l < 64; ++l) {
+    persisted_n_grids_[static_cast<std::size_t>(l)] = nGrids[l];
+    persisted_head_grid_[static_cast<std::size_t>(l)] =
+        (nGrids[l] > 0 && Grids[l] != nullptr && Grids[l][0] != nullptr) ? Grids[l][0]->GridData
+                                                                         : nullptr;
+  }
   grid_replicated_flag_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), 0);
 
   // Always run ramped sub-cell birth coalescing even when RT load balancing is disabled (Model B)!
@@ -1002,6 +1133,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       fnv_mix_u64(plan_key, static_cast<std::uint64_t>(RadiativeTransferLoadBalanceCostModel));
   plan_key = fnv_mix_double(plan_key, static_cast<double>(RadiativeTransferLoadBalanceHysteresis));
   plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(exp_substeps));
+  plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(persist_max_tier1_level + 2));
 
   // Resolve canonical baryon FieldType[] schema only when needed (skip on cached inactive hit).
   const int max_plan_reuse = (cached_plan_valid_ && !cached_plan_.active) ? 12 : 8;
@@ -1404,6 +1536,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       cfg.min_benefit_sec = 1.25 * sync_overlay_overhead_sec;
     }
     cfg.expected_substeps = exp_substeps;
+    cfg.max_tier1_move_level = persist_max_tier1_level;
 
     const int nranks_topo = std::max(1, topo.num_ranks);
     const int nnodes_topo = std::max(1, topo.num_nodes);
@@ -1504,6 +1637,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
 #ifdef TRANSFER
   tier1_primary_states_.clear();
   out_primary_emitters.clear();
+  max_tier1_moved_level_ = -1;
 
   if (!plan_.has_tier1_moves) {
     for (const CoalescedEmitter &em : home_emitters) {
@@ -1513,6 +1647,13 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       }
     }
     return SUCCESS;
+  }
+  for (int fid = 0; fid < total_grids_; ++fid) {
+    if (plan_.primary_proc[static_cast<std::size_t>(fid)] !=
+        home_procs_[static_cast<std::size_t>(fid)]) {
+      max_tier1_moved_level_ =
+          std::max(max_tier1_moved_level_, flat_levels_[static_cast<std::size_t>(fid)]);
+    }
   }
 
   // Index home emitters by host_flat_id so moved grids carry their emitters to `primary_proc[g]`.
@@ -1967,7 +2108,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
       max_node_bytes = static_cast<std::size_t>(glb_b);
     }
     if (max_node_bytes > 0) {
-      MPI_Comm shm_comm = mpi_topo.node_comm_is_shared() ? mpi_topo.node_comm() : MPI_COMM_NULL;
+      MPI_Comm shm_comm = (mpi_topo.node_size() > 1) ? mpi_topo.node_comm() : MPI_COMM_NULL;
       cpu_node_arena_.EnsureCollective(max_node_bytes, shm_comm);
     }
     if (NumberOfProcessors > 1) {
@@ -3652,6 +3793,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   }
   active_ = false;
   sm_broadcast_done_ = false;
+  max_tier1_moved_level_ = -1;
   plan_ = RTLoadBalancePlan{};
   grid_replicated_flag_.clear();
 #endif
@@ -3695,6 +3837,7 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
   tier1_primary_states_.clear();
   active_ = false;
   sm_broadcast_done_ = false;
+  max_tier1_moved_level_ = -1;
   plan_ = RTLoadBalancePlan{};
 }
 
@@ -3706,10 +3849,10 @@ void RTLoadBalanceOverlay::PrintProfileSummary() const {
   const double inv_act =
       (prof_active_calls_ > 0) ? (1.0 / static_cast<double>(prof_active_calls_)) : 0.0;
   std::printf(
-      "[RT_OV_SUM] calls=%lld active=%lld plan_reused=%lld avg_nact=%.1f avg_t1_moved=%.1f "
-      "avg_t2_reps=%.1f edge_lvl_hits=%lld edge_lvl_misses=%lld\n",
-      prof_setup_calls_, prof_active_calls_, prof_plan_reused_,
-      static_cast<double>(prof_sum_nact_) * inv_calls,
+      "[RT_OV_SUM] calls=%lld active=%lld persist_reuses=%lld plan_reused=%lld shm=%d "
+      "avg_nact=%.1f avg_t1_moved=%.1f avg_t2_reps=%.1f edge_lvl_hits=%lld edge_lvl_misses=%lld\n",
+      prof_setup_calls_, prof_active_calls_, prof_persistent_reuses_, prof_plan_reused_,
+      all_nodes_shared_win_ok_ ? 1 : 0, static_cast<double>(prof_sum_nact_) * inv_calls,
       static_cast<double>(prof_sum_t1_moved_) * inv_act,
       static_cast<double>(prof_sum_t2_reps_) * inv_act, prof_edge_lvl_hits_, prof_edge_lvl_misses_);
   std::fflush(stdout);

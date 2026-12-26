@@ -28,6 +28,9 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#endif
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -147,6 +150,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     LCAPERF_STOP("StarParticleAddFeedback");
     return SUCCESS;
   }
+#ifdef TRANSFER
+  // StarParticleAddFeedback only queries and modifies grids at `[level .. MAX_DEPTH-1]`.
+  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level) == FAIL) {
+    ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in StarParticleAddFeedback.\n");
+  }
+#endif
   table.set_global_summary_dirty(true);
 
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
