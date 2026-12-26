@@ -993,7 +993,6 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
        DualEnergyFormalism restore on compacted hollow coarse ghost shell
        (1 packed H2D, 1 GPU launch, 0 temp slabs, 0 dead interior coarse threads). */
     bool all_fast_r2 = true;
-    bool all_soa_only = true;
     bool all_only_new = true;
     bool any_de = false;
     for (int s = 0; s < nb; ++s) {
@@ -1006,7 +1005,6 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       }
       if (sd.r0 != 2 || sd.r1 != 2 || sd.r2 != 2 || sd.use_mhd_rk != 0) {
         all_fast_r2 = false;
-        all_soa_only = false;
         break;
       }
       for (int f = 0; f < sd.nbf; ++f) {
@@ -1016,11 +1014,7 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
         }
         if (fm.valid_ptr == 0 || (fm.method != kMethodSecondOrderA && fm.method != kMethodNGP)) {
           all_fast_r2 = false;
-          all_soa_only = false;
           break;
-        }
-        if (fm.method != kMethodSecondOrderA) {
-          all_soa_only = false;
         }
       }
       if (!all_fast_r2) {
@@ -1033,11 +1027,11 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
         256);
 
     if (h_toffs.back() > 0) {
-      // For pure r=2 SecondOrderA batches, parallelize across (f, sh) with ONE lean
-      // compute_second_order_a_slopes_3d instantiation per kernel (~64 regs vs 254 regs!)
-      // and a tiny follow-up pass for DualEnergy restore.
+      // For r=2 SecondOrderA/NGP batches (including RT fields with FieldTypeNoInterpolate),
+      // parallelize across (f, sh) with ONE lean compute_second_order_a_slopes_3d instantiation
+      // per kernel (~64 regs vs 254 regs!) and a tiny follow-up pass for DualEnergy restore.
       const auto h_toffs_f =
-          all_soa_only
+          all_fast_r2
               ? enzo::batch::build_tile_offsets(
                     static_cast<std::size_t>(nb),
                     [&](std::size_t s) {
@@ -1074,7 +1068,7 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
 
-      if (all_soa_only && h_toffs_f.back() > 0) {
+      if (all_fast_r2 && h_toffs_f.back() > 0) {
         if (all_only_new) {
           enzo::batch::for_each_tile_offsets_batch<128>(
               d_toffs_f, static_cast<std::size_t>(nb), h_toffs_f.back(),
@@ -1085,7 +1079,8 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                   return;
                 }
                 const int f = lin / nsh;
-                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
+                const std::uint8_t method = d_metas[sd.meta_off + f].method;
+                if (method == kMethodSkip) {
                   return;
                 }
                 const int sh = lin - f * nsh;
@@ -1103,6 +1098,41 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                 const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
                 const Real *pnew_f =
                     sd.d_pnew + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pnew_stride);
+                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+                Real *dst_f =
+                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
+                if (method == kMethodNGP) {
+                  for (int k1 = 0; k1 < 2; ++k1) {
+                    const int ck = ck_lo + k1;
+                    if (ck < 0 || ck >= sd.gd2)
+                      continue;
+                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                    const int kp = sd.ps2 + (sd.pts_i2 + (k << 1) + k1) / 2;
+                    const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                    for (int j1 = 0; j1 < 2; ++j1) {
+                      const int cj = cj_lo + j1;
+                      if (cj < 0 || cj >= sd.gd1)
+                        continue;
+                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                      const int jp = sd.ps1 + (sd.pts_i1 + (j << 1) + j1) / 2;
+                      const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+                      for (int i1 = 0; i1 < 2; ++i1) {
+                        const int ci = ci_lo + i1;
+                        if (ci < 0 || ci >= sd.gd0)
+                          continue;
+                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                          continue;
+                        const int ip = sd.ps0 + (sd.pts_i0 + (i << 1) + i1) / 2;
+                        dst_f[row + static_cast<std::size_t>(ci)] =
+                            pnew_f[static_cast<std::size_t>(kp) * pplane_s +
+                                   static_cast<std::size_t>(jp) * pd0_s +
+                                   static_cast<std::size_t>(ip)];
+                      }
+                    }
+                  }
+                  return;
+                }
                 Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
                 const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
                 enzo::prolong::compute_second_order_a_slopes_3d(
@@ -1112,10 +1142,6 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                 const Real qx = Real(0.25) * fx;
                 const Real qy = Real(0.25) * fy;
                 const Real qz = Real(0.25) * fz;
-                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-                Real *dst_f =
-                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
                 for (int k1 = 0; k1 < 2; ++k1) {
                   const int ck = ck_lo + k1;
                   if (ck < 0 || ck >= sd.gd2)
@@ -1152,7 +1178,8 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                   return;
                 }
                 const int f = lin / nsh;
-                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
+                const std::uint8_t method = d_metas[sd.meta_off + f].method;
+                if (method == kMethodSkip) {
                   return;
                 }
                 const int sh = lin - f * nsh;
@@ -1172,9 +1199,51 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                     sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
                 const Real *pnew_f =
                     sd.d_pnew + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pnew_stride);
-                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+                Real *dst_f =
+                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
                 const InterpTemporalParentLoader load_p{
                     pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
+                if (method == kMethodNGP) {
+                  const bool only_new = (sd.coef1 == Real(0.0) && sd.coef2 == Real(1.0));
+                  const bool only_old = (sd.coef2 == Real(0.0) && sd.coef1 == Real(1.0));
+                  for (int k1 = 0; k1 < 2; ++k1) {
+                    const int ck = ck_lo + k1;
+                    if (ck < 0 || ck >= sd.gd2)
+                      continue;
+                    const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                    const int kp = sd.ps2 + (sd.pts_i2 + (k << 1) + k1) / 2;
+                    const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                    for (int j1 = 0; j1 < 2; ++j1) {
+                      const int cj = cj_lo + j1;
+                      if (cj < 0 || cj >= sd.gd1)
+                        continue;
+                      const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                      const int jp = sd.ps1 + (sd.pts_i1 + (j << 1) + j1) / 2;
+                      const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+                      for (int i1 = 0; i1 < 2; ++i1) {
+                        const int ci = ci_lo + i1;
+                        if (ci < 0 || ci >= sd.gd0)
+                          continue;
+                        if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                          continue;
+                        const int ip = sd.ps0 + (sd.pts_i0 + (i << 1) + i1) / 2;
+                        const Real val =
+                            only_new ? pnew_f[static_cast<std::size_t>(kp) * pplane_s +
+                                              static_cast<std::size_t>(jp) * pd0_s +
+                                              static_cast<std::size_t>(ip)]
+                                     : (only_old ? pold_f[static_cast<std::size_t>(kp) * pplane_s +
+                                                          static_cast<std::size_t>(jp) * pd0_s +
+                                                          static_cast<std::size_t>(ip)]
+                                                 : load_p(ip, jp, kp));
+                        dst_f[row + static_cast<std::size_t>(ci)] = val;
+                      }
+                    }
+                  }
+                  return;
+                }
+                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
                 enzo::prolong::compute_second_order_a_slopes_3d(
                     load_p, sd.ps0 + sd.psc0 + i, sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
                     tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
@@ -1182,10 +1251,6 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
                 const Real qx = Real(0.25) * fx;
                 const Real qy = Real(0.25) * fy;
                 const Real qz = Real(0.25) * fz;
-                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-                Real *dst_f =
-                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
                 for (int k1 = 0; k1 < 2; ++k1) {
                   const int ck = ck_lo + k1;
                   if (ck < 0 || ck >= sd.gd2)
