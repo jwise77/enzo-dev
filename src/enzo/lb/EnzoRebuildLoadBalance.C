@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "EnzoFormat.h"
+#include "EnzoOpenMP.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "EnzoTiming.h"
@@ -1038,20 +1039,76 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       store.require_on_host(classify_state.min_level, enzo::target::AccessMode::kReadOnly);
       const auto h_view = store.host_view();
       const int sub_loc_base = classify_state.level_grid_begin[fine_level];
-
-      for (int rel = 0; rel < classify_state.suffix_count; ++rel) {
-        const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
-        if (sg < 0 || sg >= n_sub) {
-          continue;
+      const int n_suf = classify_state.suffix_count;
+      const int n_hbins = static_cast<int>(hist_bins.size());
+      const int max_t = enzo_omp::max_threads();
+      if (max_t > 1 && n_suf >= 16384 && n_hbins > 0 && n_hbins <= 65536) {
+        std::vector<double> thr_hists(static_cast<std::size_t>(max_t) *
+                                          static_cast<std::size_t>(n_hbins),
+                                      0.0);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(max_t)
+#endif
+        {
+          int tid = 0;
+#ifdef _OPENMP
+          tid = omp_get_thread_num();
+#endif
+          double *my_hist =
+              thr_hists.data() + static_cast<std::size_t>(tid) * static_cast<std::size_t>(n_hbins);
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (int rel = 0; rel < n_suf; ++rel) {
+            const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+            if (sg < 0 || sg >= n_sub) {
+              continue;
+            }
+            const int ki = sg_to_split[static_cast<std::size_t>(sg)];
+            if (ki < 0) {
+              continue;
+            }
+            const std::size_t k = static_cast<std::size_t>(ki);
+            const PendingSplit &ps = to_split[k];
+            const int d = ps.best_dim;
+            const std::size_t base = static_cast<std::size_t>(ps.sg) * MAX_DIMENSION;
+            const FLOAT gle = bis_le[base + static_cast<std::size_t>(d)];
+            const FLOAT gre = bis_re[base + static_cast<std::size_t>(d)];
+            const FLOAT width = gre - gle;
+            if (width <= static_cast<FLOAT>(0)) {
+              continue;
+            }
+            const Coord x = h_view.pos[d][classify_state.suffix_begin + rel];
+            const double frac = static_cast<double>((x - gle) / width);
+            const int bin = std::clamp(
+                static_cast<int>(frac * static_cast<double>(ps.n_parent_cells)), 0,
+                ps.n_parent_cells - 1);
+            my_hist[static_cast<std::size_t>(hist_offsets[k]) + static_cast<std::size_t>(bin)] +=
+                cfg.particle_weight;
+          }
         }
-        const int ki = sg_to_split[static_cast<std::size_t>(sg)];
-        if (ki < 0) {
-          continue;
+        for (int t = 0; t < max_t; ++t) {
+          const double *my_hist =
+              thr_hists.data() + static_cast<std::size_t>(t) * static_cast<std::size_t>(n_hbins);
+          for (int b = 0; b < n_hbins; ++b) {
+            hist_bins[static_cast<std::size_t>(b)] += my_hist[b];
+          }
         }
-        const std::size_t k = static_cast<std::size_t>(ki);
-        const int slot = classify_state.suffix_begin + rel;
-        const Coord x = h_view.pos[to_split[k].best_dim][slot];
-        bin_coord_into_split(k, x, cfg.particle_weight);
+      } else {
+        for (int rel = 0; rel < n_suf; ++rel) {
+          const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+          if (sg < 0 || sg >= n_sub) {
+            continue;
+          }
+          const int ki = sg_to_split[static_cast<std::size_t>(sg)];
+          if (ki < 0) {
+            continue;
+          }
+          const std::size_t k = static_cast<std::size_t>(ki);
+          const int slot = classify_state.suffix_begin + rel;
+          const Coord x = h_view.pos[to_split[k].best_dim][slot];
+          bin_coord_into_split(k, x, cfg.particle_weight);
+        }
       }
     }
 

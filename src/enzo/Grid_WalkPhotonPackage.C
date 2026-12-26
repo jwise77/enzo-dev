@@ -236,13 +236,12 @@ struct ThrRTState {
       ifront_off.assign(static_cast<std::size_t>(ngrids), kRTNoSlot);
       direct_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
       kdiss_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
+      ray_seg_counts.assign(static_cast<std::size_t>(ngrids), 0ull);
     }
-    ray_seg_counts.assign(static_cast<std::size_t>(ngrids), 0ull);
     touched_fids.clear();
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
-    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
     micro_stack.clear();
@@ -262,21 +261,23 @@ struct ThrRTState {
   void reset_slots() {
     for (int fid : touched_fids) {
       buf_off[fid] = kRTNoSlot;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     for (int fid : ifront_touched_fids) {
       ifront_off[fid] = kRTNoSlot;
     }
     for (int fid : direct_touched_fids) {
       direct_touched_flag[fid] = 0;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     for (int fid : kdiss_touched_fids) {
       kdiss_touched_flag[fid] = 0;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     touched_fids.clear();
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
-    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
   }
@@ -1063,6 +1064,19 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
   }
 
+  std::vector<int> local_fids;
+  std::vector<int> local_valid_fids;
+  local_fids.reserve(static_cast<std::size_t>(total_grids / std::max(1, NumberOfProcessors) + 64));
+  local_valid_fids.reserve(local_fids.capacity());
+  for (int fid = 0; fid < total_grids; ++fid) {
+    if (grid_ctx[fid].is_local) {
+      local_fids.push_back(fid);
+      if (grid_ctx[fid].valid) {
+        local_valid_fids.push_back(fid);
+      }
+    }
+  }
+
   /* Persistent SoA wavefront queues and per-thread states reused across steps */
   static PhotonPackageSoA g_queue_a;
   static PhotonPackageSoA g_queue_b;
@@ -1088,9 +1102,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     dst_q.clear();
     std::vector<std::pair<int, std::size_t>> src_grids;
     std::size_t tot = 0;
-    for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local)
-        continue;
+    for (int fid : local_fids) {
       const std::size_t n = grid_ctx[fid].g->PhotonPackages.size();
       if (n > 0) {
         src_grids.emplace_back(fid, tot);
@@ -2419,8 +2431,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
       const int nthr =
-          (rt_max_t > 1 && n_active >= 4u)
-              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
+          (rt_max_t > 1 && n_active >= 16u)
+              ? std::min(rt_max_t, std::max(2, static_cast<int>(n_active / 8u)))
               : 1;
 
       std::size_t next_cap =
@@ -3592,9 +3604,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   if (has_tier2_cpu && track_ifront) {
     cpu_primary_ifront_offsets.assign(static_cast<std::size_t>(total_grids), -1);
     std::size_t tot_if = 0;
-    for (int fid = 0; fid < total_grids; ++fid) {
-      if (grid_ctx[fid].is_local && !grid_ctx[fid].is_secondary_replica && grid_ctx[fid].valid &&
-          rt_overlay.ReplicaCount(fid) > 1) {
+    for (int fid : local_valid_fids) {
+      if (!grid_ctx[fid].is_secondary_replica && rt_overlay.ReplicaCount(fid) > 1) {
         cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)] = static_cast<int>(tot_if);
         tot_if += static_cast<std::size_t>(grid_ctx[fid].size);
       }
@@ -3617,10 +3628,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   }
 
   std::vector<std::uint8_t> sec_ifront_tmp;
-  for (int fid = 0; fid < total_grids; ++fid) {
-    if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) {
-      continue;
-    }
+  for (int fid : local_valid_fids) {
     std::uint64_t sum_seg = 0ull;
     for (int t = 0; t < rt_max_t; ++t) {
       sum_seg += g_thr_states[t].ray_seg_counts[static_cast<std::size_t>(fid)];

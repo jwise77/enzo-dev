@@ -1172,6 +1172,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   const double t_ov_setup0 = enzo_omp::profile_wtime();
   ++prof_setup_calls_;
   register_rt_overlay_mpi_cleanup_once();
+  FinishPendingKalmanAllgather();
   TeardownIfActive();
   FlattenHierarchy(Grids, nGrids);
   persisted_n_grids_.fill(0);
@@ -3831,6 +3832,27 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
   return SUCCESS;
 }
 
+void RTLoadBalanceOverlay::FinishPendingKalmanAllgather() noexcept {
+#ifdef USE_MPI
+  if (pending_kalman_req_ == MPI_REQUEST_NULL) {
+    return;
+  }
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (finalized) {
+    pending_kalman_req_ = MPI_REQUEST_NULL;
+    return;
+  }
+  MPI_Wait(&pending_kalman_req_, MPI_STATUS_IGNORE);
+  pending_kalman_req_ = MPI_REQUEST_NULL;
+  const bool det_lb = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
+  if (!det_lb && static_cast<int>(pending_kalman_samples_.size()) == NumberOfProcessors) {
+    GlobalRTCostKalman().UpdateFromRankSamples(pending_kalman_samples_.data(), NumberOfProcessors,
+                                               enzo::target::gpu_active());
+  }
+#endif
+}
+
 int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] TopGridData *MetaData,
@@ -3844,6 +3866,8 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
   if (RadiativeTransferLoadBalance <= 0) {
     return SUCCESS;
   }
+
+  FinishPendingKalmanAllgather();
 
   // Record whether any offloaded primary grid had radiation on this substep so teardown knows
   // whether species/thermal energy were mutated by `RT_Coupled`.
@@ -3878,6 +3902,29 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     }
   }
 
+  const bool need_breakout_check =
+      (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
+       grid_time > PhotonTime &&
+       static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
+                                  static_cast<double>(dtPhoton))) >= 3);
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1 && !need_breakout_check) {
+    const bool det_lb = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
+    if (!det_lb) {
+      if (kalman_comm_ == MPI_COMM_NULL) {
+        MPI_Comm_dup(MPI_COMM_WORLD, &kalman_comm_);
+      }
+      pending_kalman_loc_ = loc_sample;
+      pending_kalman_samples_.resize(static_cast<std::size_t>(NumberOfProcessors));
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<RTRankTimingSample>();
+      MPI_Iallgather(&pending_kalman_loc_, 1, dt, pending_kalman_samples_.data(), 1, dt,
+                     kalman_comm_, &pending_kalman_req_);
+    }
+    return SUCCESS;
+  }
+#endif
+
   std::vector<RTRankTimingSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -3898,8 +3945,7 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
   // Check mid-loop I-front breakout re-tiering guard when K_rem >= 3 substeps remain!
   // Use pure local compute time (excluding MPI wait) when provided so cross-rank MPI wait
   // barriers do not mask 4x-40x walk-time skew on cold-start multi-substep calls.
-  if (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
-      grid_time > PhotonTime) {
+  if (need_breakout_check) {
     const int k_rem = static_cast<int>(
         std::ceil(static_cast<double>(grid_time - PhotonTime) / static_cast<double>(dtPhoton)));
     if (k_rem >= 3) {
@@ -4343,6 +4389,15 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 
 void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
   if (release_shared_arena) {
+    FinishPendingKalmanAllgather();
+#ifdef USE_MPI
+    int finalized = 0;
+    MPI_Finalized(&finalized);
+    if (!finalized && kalman_comm_ != MPI_COMM_NULL) {
+      MPI_Comm_free(&kalman_comm_);
+      kalman_comm_ = MPI_COMM_NULL;
+    }
+#endif
     cached_plan_valid_ = false;
     for (auto &c : cached_level_adj_) {
       c.valid = false;

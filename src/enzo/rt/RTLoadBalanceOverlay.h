@@ -375,12 +375,20 @@ class RTLoadBalanceOverlay {
     std::vector<Tier2ShmSecSlot> local_sec_slots;
   };
 
+  void FinishPendingKalmanAllgather() noexcept;
+
   RTLoadBalancePlan plan_;
   std::unordered_map<int, Tier1PrimarySavedState> tier1_primary_states_;
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
   std::vector<Tier2ShmGroupLayout> tier2_shm_layouts_;
   std::vector<std::uint8_t> grid_replicated_flag_;
   NodeSharedArena cpu_node_arena_;
+#ifdef USE_MPI
+  MPI_Comm kalman_comm_ = MPI_COMM_NULL;
+  MPI_Request pending_kalman_req_ = MPI_REQUEST_NULL;
+  RTRankTimingSample pending_kalman_loc_{};
+  std::vector<RTRankTimingSample> pending_kalman_samples_;
+#endif
   double measured_overlay_overhead_sec_ = 0.0;
   double last_setup_wall_sec_ = 0.0;
 };

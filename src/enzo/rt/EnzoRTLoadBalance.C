@@ -629,8 +629,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               break;
             }
           }
+          // On CPU, POSIX /dev/shm handles BOTH intra-node absorber broadcast and intra-node
+          // reduction with zero MPI copies (only a local memory add ~0.05x MPI bandwidth).
           const double intra_fan_bytes =
-              topo.gpu_active ? t2_bytes : std::max(0.0, gi.tier2_reduce_bytes);
+              topo.gpu_active ? t2_bytes : (0.05 * std::max(0.0, gi.tier2_reduce_bytes));
           if (node_already_present) {
             const double comp_gain =
                 1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -

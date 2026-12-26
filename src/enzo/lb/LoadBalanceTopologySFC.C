@@ -2343,8 +2343,8 @@ void ComputeTopologyAwareAssignment(
         std::max(state.max_raw_rank_load() * (1.0 + 1.0e-9),
                  (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
 
-    const int max_pass2_sweeps = (num_grids > 300) ? 1 : 2;
-    const bool allow_pass2_2opt = (topo.num_nodes > 1 && num_grids <= 2000);
+    const int max_pass2_sweeps = 1;
+    const bool allow_pass2_2opt = (topo.num_nodes > 1 && num_grids <= 128);
     for (int sweep = 0; sweep < max_pass2_sweeps; ++sweep) {
       bool improved_comm = false;
       for (int g1 = 0; g1 < num_grids; ++g1) {

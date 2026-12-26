@@ -715,7 +715,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* ------------------------------------------------------- */
       /* Unified Euler (1-stage) and Runge-Kutta (2-stage RK2 / 3-stage SSPRK3) evolution. */
 
-      const double t_lb_hydro0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
+      double t_lb_hydro_accum = 0.0;
       const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod)
                                        ? ((TimeStepping == 3) ? 3 : ((TimeStepping == 1) ? 1 : 2))
                                        : 1;
@@ -735,6 +735,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           }
 
           {
+            const double t_lb_hydro_s0 = (LoadBalancing == 5 || diag_on) ? ReturnWallTime() : 0.0;
             if (enzo::target::gpu_active()) {
               for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
                 grid *g = Grids[g1]->GridData;
@@ -805,8 +806,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                 }
               }
             }
+            if (LoadBalancing == 5 || diag_on) {
+              t_lb_hydro_accum += std::max(0.0, ReturnWallTime() - t_lb_hydro_s0);
+            }
           }
         } else {
+          const double t_lb_hydro_s1 = (LoadBalancing == 5 || diag_on) ? ReturnWallTime() : 0.0;
           enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
           if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                   stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
@@ -815,10 +820,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                   /*allow_halo_overlap=*/true) == FAIL) {
             return FAIL;
           }
+          if (LoadBalancing == 5 || diag_on) {
+            t_lb_hydro_accum += std::max(0.0, ReturnWallTime() - t_lb_hydro_s1);
+          }
         }
       }  // end unified hydro/RK stages
-      const double t_lb_hydro_sec =
-          (LoadBalancing == 5 || diag_on) ? std::max(0.0, ReturnWallTime() - t_lb_hydro0) : 0.0;
+      const double t_lb_hydro_sec = t_lb_hydro_accum;
 
       /* Precompute external radiation rates once on this level before the
          parallel cooling/star-formation loop to avoid concurrent updates to

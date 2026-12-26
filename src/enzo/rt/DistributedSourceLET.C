@@ -914,9 +914,10 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
-      global_source_count_ <= 32) {
-    // Fast direct-leaf path for small global source counts: avoid building/exchanging
-    // 73-node top-tree summaries and two SparseExchangeNBX (MPI_Ibarrier) rounds.
+      global_source_count_ <= 1024) {
+    // Fast direct-leaf path for moderate global source counts (<= 1024, <= ~120 KiB total):
+    // one Allgatherv avoids exchanging up to 73*P top-tree summaries and two SparseExchangeNBX
+    // (MPI_Ibarrier) rounds on every RT substep while feeding exact leaves into the merged BH tree.
     const int my_cnt = static_cast<int>(local_leaves_.size());
     std::vector<TopTreeSummaryWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
     for (int i = 0; i < my_cnt; ++i) {

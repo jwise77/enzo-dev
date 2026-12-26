@@ -21,7 +21,7 @@ namespace enzo::lb {
 inline constexpr double kCommOverlapFactor = 0.85;
 inline constexpr double kNetworkTrafficWeight = 0.05;
 inline constexpr double kStragglerDebtWeight = 0.35;
-inline constexpr double kProxySplitMaxWorkFrac = 0.50;
+inline constexpr double kProxySplitMaxWorkFrac = 0.68;
 inline constexpr double kProxySplitMaxMemFrac = 0.45;
 
 struct LoadBalanceConfig {
