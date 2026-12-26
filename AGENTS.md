@@ -178,3 +178,27 @@ Configure Git locally so `git blame` ignores both the C/C++/CUDA and Fortran bul
 ```bash
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
+
+---
+
+## 6. Inline Commenting, Routine Documentation, & Maximum Routine Length Policy
+
+### Maximum Routine Length (`<= 1,000` Non-Comment Code Lines)
+- **No routine across C/C++/CUDA or Fortran may exceed 1,000 non-comment, non-blank code lines.**
+- Decompose multi-stage orchestration drivers, restarts/parameter parsers, and grid-level coordinators into cohesive, single-purpose phase helpers (`<= 5` parameters via lightweight file-local POD/reference context structs) at **cold step-, level-, or grid-level boundaries only**—never introduce non-inlined function calls inside per-cell, per-face, per-particle, or per-ray inner loops or disturb `ENZO_BEGIN_DECLARE_TARGET` register-only (`maxLOCAL = 0`) GPU kernels.
+
+### Three-Tier Routine Header Comments (Above Every Non-Trivial Signature)
+- **Trivial 1–5 line accessors/setters:** Omit boilerplate unless units, coordinate frames, or memory ownership are subtle.
+- **Standard routines (20–100 code lines, plus subtle helpers `< 20` lines):** Place a concise 2–6 line header block immediately above the routine signature stating purpose, inputs/outputs with explicit physical/comoving/code units, and MPI/OpenMP/GPU residency preconditions.
+- **Involved routines (`> 100` code lines or non-trivial math, physics, or systems algorithms):** Place a structured multi-paragraph header block immediately above the signature covering:
+  1. **Purpose** and role in the timestep/hierarchy pipeline.
+  2. **Governing (Astro)physics, Discretization Equations, & Literature References.**
+  3. **Numbered Algorithm Steps** matching inline `// Step k:` markers inside the body.
+  4. **MPI / OpenMP / GPU Residency & Conservation Invariants.**
+
+### Two-Tier Inline Comments (Zero Opaque `> 40`–45 Line Code Runs)
+- Break up any contiguous uncommented code block exceeding ~35–40 code lines (15–25 lines in dense mathematical or low-level kernels) using two concise technical voices:
+  - **Enzo Developer Tier:** Explain non-obvious physics and numerical discretizations, exact comoving/proper/code unit conversion factors and evaluation epochs, subtle coupling/masking invariants (`SubgridMarker`, magnetic-energy-preserving mass updates, conservative flux corrections), and opaque legacy identifiers (`aye`, `dom`, `tdef`, `coola`, `k13dd`, `b5`). **Omit tutorial/User's Guide basics** (such as `GridStartIndex..GridEndIndex` vs. ghost zones, general AMR concepts, standard `DualEnergyFormalism` basics, or 0-based C++ vs. 1-based Fortran indexing).
+  - **Low-Level Optimization Tier:** Document hardware, compiler, and concurrency invariants explicitly—including `maxLOCAL = 0` scalarization for GPU register SROA, 128-byte SoA slab alignment, persistent `EnzoDevicePool` buffers, lock-free thread-local sparse tiles, 30-bit Morton / 63-bit Hilbert keys, and ascending `src_rank` bucket flattening after `MPI_ANY_SOURCE` NBX exchanges for bitwise MPI determinism.
+- Wrap all C/C++/CUDA and `.F90` comments manually to `<= 100` columns (`ReflowComments: false`), and keep fixed-form `.F` comments tab-free (`-Wtabs`) and `<= 100` columns.
+- Never add new `#ifdef UNUSED` dead-code blocks; delete dead code outright and rely on Git history. Verify routine lengths, header coverage, and comment-only diffs with `scripts/audit_comments_and_lengths.py` and `scripts/verify_comment_only_diff.py`.
