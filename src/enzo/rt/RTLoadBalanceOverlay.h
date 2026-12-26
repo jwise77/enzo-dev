@@ -365,6 +365,7 @@ class RTLoadBalanceOverlay {
   NodeSharedArena cpu_node_arena_;
 #ifdef USE_MPI
   MPI_Request pending_kalman_req_ = MPI_REQUEST_NULL;
+  RTRankTimingSample pending_kalman_send_sample_{};
   std::vector<RTRankTimingSample> pending_kalman_samples_;
 #endif
   double measured_overlay_overhead_sec_ = 0.0;

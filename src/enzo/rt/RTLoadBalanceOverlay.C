@@ -665,8 +665,9 @@ int RTLoadBalanceOverlay::ChooseIncomingReplicaRankByRay(int flat_id, int ray_le
     const int target_lvl = std::min(ray_level, 3);
     const int shift = 2 * (ray_level - target_lvl);
     const std::uint64_t sub_cone = static_cast<std::uint64_t>(ray_ipix >> shift);
-    const int slot = static_cast<int>((sub_cone + static_cast<std::uint64_t>(flat_id)) %
-                                      static_cast<std::uint64_t>(grp.num_replicas));
+    const int idx = static_cast<int>((sub_cone + static_cast<std::uint64_t>(flat_id)) % 48u);
+    const int slot = std::clamp<int>(grp.subcone_to_replica[static_cast<std::size_t>(idx)], 0,
+                                     grp.num_replicas - 1);
     return grp.replica_ranks[static_cast<std::size_t>(slot)];
   }
   const int c = std::clamp(base_cone48, 0, 47);
@@ -2392,14 +2393,17 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   const std::vector<int> &world_to_node_rank =
       need_w2n ? GetCachedWorldToNodeRank(mpi_topo) : kEmptyW2N;
   {
-    std::array<int, kMaxTier2SlotCap> abs_ft{}, acc_ft{};
-    int n_abs = 0, n_acc = 0;
-    select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc);
-    std::size_t cur_shm = 0;
-    // Assign one representative secondary per node for remote-node intra-node fan-out.
+    // Assign one representative secondary per node for remote-node intra-node fan-out,
+    // reusing the exact shared-memory offsets computed in PrepareTier2Structures().
     for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
       const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
       LocalNodeGroupLayout &lay = my_node_layouts[gi];
+      if (!gpu_on && gi < tier2_shm_layouts_.size() && tier2_shm_layouts_[gi].has_sec_on_my_node) {
+        const Tier2ShmGroupLayout &shm_lay = tier2_shm_layouts_[gi];
+        lay.meta_off = shm_lay.meta_off;
+        lay.sm_off = shm_lay.sm_off;
+        lay.abs_offs = shm_lay.abs_offs;
+      }
       for (int s = 1; s < grp.num_replicas; ++s) {
         const int r = grp.replica_ranks[static_cast<std::size_t>(s)];
         const int r_node =
@@ -2413,20 +2417,6 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
             lay.local_node_sec_comm_ranks.push_back(
                 world_to_node_rank[static_cast<std::size_t>(r)]);
           }
-        }
-      }
-      if (!gpu_on && lay.has_sec_on_my_node) {
-        int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-        get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(grp.grid_flat_id)], dims, sidx,
-                           eidx, adims, gsz, act);
-        lay.meta_off = enzo::staging::align128(cur_shm);
-        lay.sm_off = enzo::staging::align128(lay.meta_off + 128u);
-        cur_shm = enzo::staging::align128(lay.sm_off +
-                                          static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
-        for (int a = 0; a < n_abs + 2 && a < static_cast<int>(kMaxTier2SlotCap); ++a) {
-          lay.abs_offs[static_cast<std::size_t>(a)] = cur_shm;
-          cur_shm =
-              enzo::staging::align128(cur_shm + static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
         }
       }
     }
@@ -2735,7 +2725,7 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
   for (const CoalescedEmitter &em : local_emitters) {
     grid *host_g = nullptr;
     int fid = em.host_flat_id;
-    if (fid >= 0 && fid < total_grids_) {
+    if (active_ && fid >= 0 && fid < total_grids_) {
       host_g = flat_grids_[static_cast<std::size_t>(fid)];
     } else if (em.host_level >= 0 && em.host_level < MAX_DEPTH_OF_HIERARCHY &&
                em.host_grid_id >= 0 && em.host_grid_id < nGrids[em.host_level]) {
@@ -3743,9 +3733,10 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
       MPI_Allgather(&loc_sample, 1, dt, all_samples.data(), 1, dt, MPI_COMM_WORLD);
       samples_ready = true;
     } else {
+      pending_kalman_send_sample_ = loc_sample;
       pending_kalman_samples_.resize(static_cast<std::size_t>(NumberOfProcessors));
-      MPI_Iallgather(&loc_sample, 1, dt, pending_kalman_samples_.data(), 1, dt, MPI_COMM_WORLD,
-                     &pending_kalman_req_);
+      MPI_Iallgather(&pending_kalman_send_sample_, 1, dt, pending_kalman_samples_.data(), 1, dt,
+                     MPI_COMM_WORLD, &pending_kalman_req_);
     }
   } else
 #endif
@@ -4191,6 +4182,12 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   sm_broadcast_done_ = false;
   plan_ = RTLoadBalancePlan{};
   grid_replicated_flag_.clear();
+  flat_grids_.clear();
+  flat_entries_.clear();
+  flat_levels_.clear();
+  flat_grid_nums_.clear();
+  home_procs_.clear();
+  total_grids_ = 0;
 #endif
   return SUCCESS;
 }
@@ -4204,6 +4201,12 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
     if (release_shared_arena) {
       cpu_node_arena_.Release();
     }
+    flat_grids_.clear();
+    flat_entries_.clear();
+    flat_levels_.clear();
+    flat_grid_nums_.clear();
+    home_procs_.clear();
+    total_grids_ = 0;
     return;
   }
   ReleaseTier2Structures();
@@ -4230,6 +4233,13 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
   active_ = false;
   sm_broadcast_done_ = false;
   plan_ = RTLoadBalancePlan{};
+  grid_replicated_flag_.clear();
+  flat_grids_.clear();
+  flat_entries_.clear();
+  flat_levels_.clear();
+  flat_grid_nums_.clear();
+  home_procs_.clear();
+  total_grids_ = 0;
 }
 
 }  // namespace enzo::rt

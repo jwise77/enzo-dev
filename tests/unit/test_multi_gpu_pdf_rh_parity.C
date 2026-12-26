@@ -1517,6 +1517,11 @@ void TestHostGravitySessionsAndAbaCaches() {
     REQUIRE(pot_sess.exchange_and_apply(/*do_avg=*/false) == SUCCESS);
     pot_sess.finalize();
 
+    // Verify early finalize() after start_receives() cancels active persistent receives cleanly.
+    pot_sess.init(pot_plan, 0, h_send, h_recv);
+    pot_sess.start_receives();
+    pot_sess.finalize();
+
     delete[] sibs[0].GridList;
     delete[] sibs[1].GridList;
   }

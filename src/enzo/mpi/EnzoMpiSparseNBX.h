@@ -181,7 +181,8 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
 template <typename T, typename RecvFn>
 inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_send_buffers,
                                     int expected_recv_peers, int base_tag, MPI_Comm parent_comm,
-                                    RecvFn &&on_receive_chunk) {
+                                    RecvFn &&on_receive_chunk,
+                                    std::size_t chunk_limit = kLargeChunkLimit) {
   int rank = 0;
   int size = 1;
   MPI_Comm_rank(parent_comm, &rank);
@@ -194,6 +195,8 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
   const MPI_Comm ex_comm = next_nbx_epoch_comm(parent_comm);
   const int ex_tag = next_nbx_epoch_tag(parent_comm, base_tag);
   const MPI_Datatype dtype = contiguous_type<T>();
+  const std::size_t eff_limit =
+      (chunk_limit > 0 && chunk_limit <= kLargeChunkLimit) ? chunk_limit : kLargeChunkLimit;
 
   std::vector<MPI_Request> send_reqs;
   send_reqs.reserve(peer_send_buffers.size());
@@ -203,12 +206,24 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
     if (dst < 0 || dst >= size || dst == rank || vec.empty()) {
       continue;
     }
-    MPI_Request req = MPI_REQUEST_NULL;
-    if (MPI_Isend(vec.data(), enzo::mpi_count(vec.size()), dtype, dst, ex_tag, ex_comm, &req) !=
-        MPI_SUCCESS) {
-      ENZO_FAIL("known_peer_exchange_p2p: MPI_Isend failed.\n");
+    std::size_t off = 0;
+    while (off < vec.size()) {
+      const std::size_t chunk = (vec.size() - off > eff_limit) ? eff_limit : (vec.size() - off);
+      MPI_Request req = MPI_REQUEST_NULL;
+      if (MPI_Isend(vec.data() + off, enzo::mpi_count(chunk), dtype, dst, ex_tag, ex_comm, &req) !=
+          MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: MPI_Isend failed.\n");
+      }
+      send_reqs.push_back(req);
+      off += chunk;
     }
-    send_reqs.push_back(req);
+    if ((vec.size() % eff_limit) == 0u) {
+      MPI_Request zreq = MPI_REQUEST_NULL;
+      if (MPI_Isend(vec.data(), 0, dtype, dst, ex_tag, ex_comm, &zreq) != MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: trailing zero-length MPI_Isend failed.\n");
+      }
+      send_reqs.push_back(zreq);
+    }
   }
 
   // Probe and receive exactly expected_recv_peers payloads, collecting by
@@ -226,11 +241,29 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
         count < 0) {
       ENZO_FAIL("known_peer_exchange_p2p: invalid MPI_Get_count (possible tag collision).\n");
     }
+    const int src = status.MPI_SOURCE;
     std::vector<T> buf(static_cast<std::size_t>(count));
     if (MPI_Mrecv(buf.data(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
       ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
     }
-    received.emplace_back(status.MPI_SOURCE, std::move(buf));
+    while (static_cast<std::size_t>(count) == eff_limit) {
+      MPI_Message cmsg = MPI_MESSAGE_NULL;
+      MPI_Status cstatus;
+      if (MPI_Mprobe(src, ex_tag, ex_comm, &cmsg, &cstatus) != MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mprobe failed.\n");
+      }
+      if (MPI_Get_count(&cstatus, dtype, &count) != MPI_SUCCESS || count == MPI_UNDEFINED ||
+          count < 0) {
+        ENZO_FAIL("known_peer_exchange_p2p: invalid continuation MPI_Get_count.\n");
+      }
+      const std::size_t prev_sz = buf.size();
+      buf.resize(prev_sz + static_cast<std::size_t>(count));
+      T *recv_ptr = (count > 0) ? (buf.data() + prev_sz) : nullptr;
+      if (MPI_Mrecv(recv_ptr, count, dtype, &cmsg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mrecv failed.\n");
+      }
+    }
+    received.emplace_back(src, std::move(buf));
   }
 
   if (!send_reqs.empty()) {

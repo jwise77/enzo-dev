@@ -18,6 +18,9 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -741,7 +744,7 @@ inline void add_padded_interior_3d(const T *padded_src, const int dims[3], const
   const std::size_t d0 = static_cast<std::size_t>(dims[0]);
   const std::size_t d1 = static_cast<std::size_t>(dims[1]);
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nz >= 8 && \
+#pragma omp parallel for schedule(static) if (!omp_in_parallel() && nz >= 8 && \
                                                   static_cast<std::size_t>(nx) * ny * nz >= 32768)
 #endif
   for (int k = 0; k < nz; ++k) {
@@ -781,7 +784,8 @@ inline void add_padded_to_tight_3d(const T *padded_src, const int dims[3], const
   const std::size_t d1 = static_cast<std::size_t>(dims[1]);
   const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nz >= 8 && plane_elems * nz >= 32768)
+#pragma omp parallel for schedule(static) if (!omp_in_parallel() && nz >= 8 && \
+                                                  plane_elems * nz >= 32768)
 #endif
   for (int k = 0; k < nz; ++k) {
     const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
@@ -820,7 +824,7 @@ inline void or_padded_u8_interior_3d(const std::uint8_t *padded_src, const int d
   const std::size_t d0 = static_cast<std::size_t>(dims[0]);
   const std::size_t d1 = static_cast<std::size_t>(dims[1]);
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nz >= 8 && \
+#pragma omp parallel for schedule(static) if (!omp_in_parallel() && nz >= 8 && \
                                                   static_cast<std::size_t>(nx) * ny * nz >= 32768)
 #endif
   for (int k = 0; k < nz; ++k) {
@@ -855,7 +859,8 @@ inline void or_padded_u8_to_tight_3d(const std::uint8_t *padded_src, const int d
   const std::size_t d1 = static_cast<std::size_t>(dims[1]);
   const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nz >= 8 && plane_elems * nz >= 32768)
+#pragma omp parallel for schedule(static) if (!omp_in_parallel() && nz >= 8 && \
+                                                  plane_elems * nz >= 32768)
 #endif
   for (int k = 0; k < nz; ++k) {
     const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);

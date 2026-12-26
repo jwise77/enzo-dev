@@ -780,7 +780,6 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
   session.poll_incoming(unpack_pkt);
   if (any_err == 0 && active_count() > 0) {
     coalesce_small_batch();
-    session.note_local_work();
     return false;
   }
   for (;;) {

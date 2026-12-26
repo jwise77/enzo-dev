@@ -855,6 +855,25 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                 static_cast<std::uint8_t>(r);
           }
         }
+        // Build an interleaved 48-entry table with identical per-replica counts so
+        // split-ray sub-cone striping spreads narrow outer grids across replicas while
+        // preserving the planner's load-weighted replica shares.
+        std::vector<int> rem_counts = cones_per_rep;
+        int sub_cursor = 0;
+        while (sub_cursor < 48) {
+          bool progressed = false;
+          for (int r = actual_r - 1; r >= 0 && sub_cursor < 48; --r) {
+            if (rem_counts[static_cast<std::size_t>(r)] > 0) {
+              grp.subcone_to_replica[static_cast<std::size_t>(sub_cursor++)] =
+                  static_cast<std::uint8_t>(r);
+              --rem_counts[static_cast<std::size_t>(r)];
+              progressed = true;
+            }
+          }
+          if (!progressed) {
+            break;
+          }
+        }
         grp.replica_ranks = std::move(chosen);
         cand_group_idx[static_cast<std::size_t>(g)] = static_cast<int>(cand_groups.size());
         cand_groups.push_back(std::move(grp));

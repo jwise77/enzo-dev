@@ -79,6 +79,7 @@ struct RTReplicaGroupPlan {
   int num_replicas = 1;
   std::vector<int> replica_ranks;  // replica_ranks[0] == primary_proc[grid_flat_id]
   std::array<std::uint8_t, 48> cone_to_replica{};
+  std::array<std::uint8_t, 48> subcone_to_replica{};
 };
 
 struct RTLoadBalancePlan {

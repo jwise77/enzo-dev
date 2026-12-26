@@ -137,11 +137,11 @@ class AsyncRTTermBackend {
   struct alignas(64) ShmTermHeader {
     std::int64_t arrive_count[2];
     std::int64_t done_epoch;
-    long long global_counts[2][4];
+    long long global_counts[2][3];
   };
 
   struct alignas(64) ShmTermSlot {
-    long long counts[2][4];
+    long long counts[2][3];
   };
 
   static constexpr int kMaxP2pLeaders = 32;
@@ -178,13 +178,18 @@ class AsyncRTTermBackend {
         leader_comm_ = MPI_COMM_NULL;
       }
     }
-    use_hier_term_ = (leader_size_ > 1 && topo.world_size() > leader_size_);
+    int leader_comm_ok = (node_rank_ != 0 || leader_comm_ != MPI_COMM_NULL) ? 1 : 0;
+    int all_leaders_ok = leader_comm_ok;
+    MPI_Allreduce(&leader_comm_ok, &all_leaders_ok, 1, MPI_INT, MPI_MIN, topo.world());
+    use_hier_term_ = (all_leaders_ok != 0 && leader_size_ > 1 && topo.world_size() > leader_size_);
 
     // Allocate the shared-memory intra-node reduction window under
     // MPI_ERRORS_RETURN so non-shared MPI builds fall back cleanly to MPI.
+    // On asymmetric multi-node jobs, nodes with node_size_ == 1 need no
+    // shared window and report win_ok = 1 so multi-rank nodes still use SHM.
     const bool want_shm =
         topo.node_comm_is_shared() && node_size_ > 1 && (use_hier_term_ || leader_size_ == 1);
-    int win_ok = 0;
+    int win_ok = (use_hier_term_ && node_size_ == 1) ? 1 : 0;
     void *base_ptr = nullptr;
     if (want_shm && topo.node_comm() != MPI_COMM_NULL) {
       const std::size_t total_bytes =
@@ -202,39 +207,37 @@ class AsyncRTTermBackend {
         int disp = 1;
         if (MPI_Win_shared_query(shm_win_, 0, &qsz, &disp, &base_ptr) == MPI_SUCCESS &&
             base_ptr != nullptr && qsz >= static_cast<MPI_Aint>(total_bytes)) {
-          win_ok = 1;
+          if (node_rank_ == 0) {
+            std::memset(base_ptr, 0, total_bytes);
+          }
+          if (MPI_Win_lock_all(MPI_MODE_NOCHECK, shm_win_) == MPI_SUCCESS) {
+            win_locked_ = true;
+            MPI_Win_sync(shm_win_);
+            MPI_Barrier(topo.node_comm());
+            win_ok = 1;
+          }
         }
       }
     }
     int all_ok = win_ok;
     MPI_Allreduce(&win_ok, &all_ok, 1, MPI_INT, MPI_MIN, topo.world());
-    // Publish initialized shared-memory header/slots under MPI_Win_lock_all.
     if (all_ok != 0 && want_shm) {
       shm_hdr_ = static_cast<ShmTermHeader *>(base_ptr);
       shm_slots_ =
           reinterpret_cast<ShmTermSlot *>(static_cast<char *>(base_ptr) + sizeof(ShmTermHeader));
-      if (node_rank_ == 0) {
-        std::memset(
-            base_ptr, 0,
-            sizeof(ShmTermHeader) + static_cast<std::size_t>(node_size_) * sizeof(ShmTermSlot));
-      }
-      if (MPI_Win_lock_all(MPI_MODE_NOCHECK, shm_win_) == MPI_SUCCESS) {
-        win_locked_ = true;
-        MPI_Win_sync(shm_win_);
-        MPI_Barrier(topo.node_comm());
-        use_shm_node_term_ = true;
-        use_p2p_leader_ = (node_rank_ == 0 && leader_size_ > 1 && leader_size_ <= kMaxP2pLeaders &&
-                           leader_comm_ != MPI_COMM_NULL);
-      } else {
-        MPI_Win_free(&shm_win_);
-        shm_win_ = MPI_WIN_NULL;
-        shm_hdr_ = nullptr;
-        shm_slots_ = nullptr;
-      }
+      use_shm_node_term_ = true;
     } else if (shm_win_ != MPI_WIN_NULL) {
+      if (win_locked_) {
+        MPI_Win_unlock_all(shm_win_);
+        win_locked_ = false;
+      }
       MPI_Win_free(&shm_win_);
       shm_win_ = MPI_WIN_NULL;
     }
+    // Enable 1-hop P2P leader consensus on multi-node jobs (including ppn == 1
+    // hybrid MPI+OpenMP runs where node_size_ == 1) when leader_comm_ is small.
+    use_p2p_leader_ = (all_leaders_ok != 0 && node_rank_ == 0 && leader_size_ > 1 &&
+                       leader_size_ <= kMaxP2pLeaders && leader_comm_ != MPI_COMM_NULL);
   }
 
   static void finalize_static() noexcept { instance().finalize(); }
@@ -299,7 +302,7 @@ class PhotonAsyncSession {
       backend_ = &AsyncRTTermBackend::instance();
       backend_->ensure_initialized();
       if (backend_->use_p2p_leader_) {
-        leader_recv_buf_.assign(static_cast<std::size_t>(backend_->leader_size_) * 4u, 0ll);
+        leader_recv_buf_.assign(static_cast<std::size_t>(backend_->leader_size_) * 3u, 0ll);
         leader_recv_reqs_.reserve(static_cast<std::size_t>(backend_->leader_size_ - 1));
         leader_send_reqs_.reserve(static_cast<std::size_t>(backend_->leader_size_ - 1));
       }
@@ -317,11 +320,8 @@ class PhotonAsyncSession {
   std::size_t active_send_count() const noexcept { return active_sends_.size(); }
   bool in_consensus() const noexcept { return phase_ != ConsensusPhase::kIdle; }
 
-  void note_local_work() noexcept { work_since_snap_ = true; }
-
   void reset_for_reuse() noexcept {
     finalize_pending();
-    work_since_snap_ = false;
     sent_msgs_ = 0;
     recvd_msgs_ = 0;
     prev_clean_ = false;
@@ -419,7 +419,6 @@ class PhotonAsyncSession {
         }
         sent_msgs_ += 1;
         active_sends_.push_back({std::move(send_buf), req});
-        work_since_snap_ = true;
       } else {
         std::size_t off = 0;
         while (off < vec.size()) {
@@ -436,7 +435,6 @@ class PhotonAsyncSession {
           }
           sent_msgs_ += 1;
           active_sends_.push_back({std::move(send_buf), req});
-          work_since_snap_ = true;
           off += chunk;
         }
         vec.clear();
@@ -472,17 +470,14 @@ class PhotonAsyncSession {
       idle_polls_ = 0;
       recvd_msgs_ += msgs;
     }
-    if (total_recvd > 0) {
-      work_since_snap_ = true;
-    }
     return total_recvd;
   }
 
   // Advances Mattern (1987) double-snapshot count-based termination using a
   // persistent 2-level shared-memory node + leader backend on MPI_COMM_WORLD
   // (or MPI_Iallreduce on custom communicators). Two consecutive snapshots with
-  // sum(sent) == sum(recvd), zero local work, and unchanged sum(sent) prove
-  // global quiescence without any MPI_Ibarrier.
+  // sum(sent) == sum(recvd) and unchanged sum(sent) prove global quiescence
+  // without any MPI_Ibarrier.
   template <typename PacketFn>
   ConsensusStatus step_consensus(bool local_has_work, int local_err, PacketFn &&on_packet) {
     if (nranks_ <= 1) {
@@ -498,7 +493,6 @@ class PhotonAsyncSession {
     const std::size_t recvd = poll_incoming(on_packet);
     const bool busy = local_has_work || recvd > 0;
     if (busy) {
-      work_since_snap_ = true;
       idle_polls_ = 0;
     }
 
@@ -506,10 +500,10 @@ class PhotonAsyncSession {
     auto finish_snapshot = [&]() -> ConsensusStatus {
       phase_ = ConsensusPhase::kIdle;
       idle_polls_ = 0;
-      if (recv_counts_[3] != 0) {
+      if (recv_counts_[2] != 0) {
         return ConsensusStatus::kError;
       }
-      const bool clean = (recv_counts_[0] == recv_counts_[1]) && (recv_counts_[2] == 0);
+      const bool clean = (recv_counts_[0] == recv_counts_[1]);
       if (clean && prev_clean_ && recv_counts_[0] == prev_clean_sent_) {
         prev_clean_ = false;
         prev_clean_sent_ = -1;
@@ -523,6 +517,11 @@ class PhotonAsyncSession {
           }
         }
         active_sends_.clear();
+        if (!leader_send_reqs_.empty()) {
+          MPI_Waitall(static_cast<int>(leader_send_reqs_.size()), leader_send_reqs_.data(),
+                      MPI_STATUSES_IGNORE);
+          leader_send_reqs_.clear();
+        }
         if (backend_ != nullptr) {
           backend_->epoch_ = my_shm_epoch_;
         }
@@ -546,7 +545,7 @@ class PhotonAsyncSession {
                       MPI_STATUSES_IGNORE);
           leader_send_reqs_.clear();
         }
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < 3; ++k) {
           leader_send_buf_[k] = node_counts_[k];
         }
         const int etag = Tag::kRtAsyncLeaderTerm + static_cast<int>(my_shm_epoch_ & 1023ll);
@@ -556,7 +555,7 @@ class PhotonAsyncSession {
             continue;
           }
           MPI_Request rreq = MPI_REQUEST_NULL;
-          if (MPI_Irecv(leader_recv_buf_.data() + static_cast<std::size_t>(p) * 4u, 4,
+          if (MPI_Irecv(leader_recv_buf_.data() + static_cast<std::size_t>(p) * 3u, 3,
                         MPI_LONG_LONG, p, etag, backend_->leader_comm_, &rreq) != MPI_SUCCESS) {
             ENZO_FAIL("PhotonAsyncSession: MPI_Irecv on leader_comm failed.\n");
           }
@@ -567,14 +566,14 @@ class PhotonAsyncSession {
             continue;
           }
           MPI_Request sreq = MPI_REQUEST_NULL;
-          if (MPI_Isend(leader_send_buf_, 4, MPI_LONG_LONG, p, etag, backend_->leader_comm_,
+          if (MPI_Isend(leader_send_buf_, 3, MPI_LONG_LONG, p, etag, backend_->leader_comm_,
                         &sreq) != MPI_SUCCESS) {
             ENZO_FAIL("PhotonAsyncSession: MPI_Isend on leader_comm failed.\n");
           }
           leader_send_reqs_.push_back(sreq);
         }
       } else {
-        if (MPI_Iallreduce(node_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM,
+        if (MPI_Iallreduce(node_counts_, recv_counts_, 3, MPI_LONG_LONG, MPI_SUM,
                            backend_->leader_comm_, &reduce_req_) != MPI_SUCCESS) {
           ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce on leader_comm failed.\n");
         }
@@ -587,13 +586,11 @@ class PhotonAsyncSession {
       node_counts_[0] = 0;
       node_counts_[1] = 0;
       node_counts_[2] = 0;
-      node_counts_[3] = 0;
       for (int r = 0; r < backend_->node_size_; ++r) {
         const auto &sl = backend_->shm_slots_[r];
         node_counts_[0] += sl.counts[sidx][0];
         node_counts_[1] += sl.counts[sidx][1];
         node_counts_[2] += sl.counts[sidx][2];
-        node_counts_[3] += sl.counts[sidx][3];
       }
     };
 
@@ -609,7 +606,7 @@ class PhotonAsyncSession {
             sum_shm_node_slots(slot_idx);
             arrive_ref.store(0, std::memory_order_relaxed);
             if (backend_->leader_size_ <= 1) {
-              for (int k = 0; k < 4; ++k) {
+              for (int k = 0; k < 3; ++k) {
                 recv_counts_[k] = node_counts_[k];
                 backend_->shm_hdr_->global_counts[slot_idx][k] = node_counts_[k];
               }
@@ -623,7 +620,7 @@ class PhotonAsyncSession {
         } else {
           std::atomic_ref<std::int64_t> done_ref(backend_->shm_hdr_->done_epoch);
           if (done_ref.load(std::memory_order_acquire) >= my_shm_epoch_) {
-            for (int k = 0; k < 4; ++k) {
+            for (int k = 0; k < 3; ++k) {
               recv_counts_[k] = backend_->shm_hdr_->global_counts[slot_idx][k];
             }
             return finish_snapshot();
@@ -639,13 +636,9 @@ class PhotonAsyncSession {
       if (done) {
         Topology &topo = Topology::ensure_initialized();
         if (backend_->node_rank_ == 0) {
-          if (MPI_Iallreduce(node_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM,
-                             backend_->leader_comm_, &reduce_req_) != MPI_SUCCESS) {
-            ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce on leader_comm failed.\n");
-          }
-          phase_ = ConsensusPhase::kLeaderReduce;
+          launch_leader_exchange();
         } else {
-          if (MPI_Ibcast(recv_counts_, 4, MPI_LONG_LONG, 0, topo.node_comm(), &reduce_req_) !=
+          if (MPI_Ibcast(recv_counts_, 3, MPI_LONG_LONG, 0, topo.node_comm(), &reduce_req_) !=
               MPI_SUCCESS) {
             ENZO_FAIL("PhotonAsyncSession: MPI_Ibcast on node_comm failed.\n");
           }
@@ -657,7 +650,6 @@ class PhotonAsyncSession {
 
     // Poll inter-node leader exchange (P2P Testall or leader Iallreduce).
     if (phase_ == ConsensusPhase::kLeaderReduce) {
-      // Poll MPI node Ireduce completion and advance leader or node-broadcast phase.
       int done = 0;
       if (use_p2p) {
         if (MPI_Testall(static_cast<int>(leader_recv_reqs_.size()), leader_recv_reqs_.data(), &done,
@@ -666,18 +658,17 @@ class PhotonAsyncSession {
         }
         if (done) {
           leader_recv_reqs_.clear();
-          for (int k = 0; k < 4; ++k) {
+          for (int k = 0; k < 3; ++k) {
             recv_counts_[k] = node_counts_[k];
           }
           for (int p = 0; p < backend_->leader_size_; ++p) {
             if (p == backend_->leader_rank_) {
               continue;
             }
-            const std::size_t off = static_cast<std::size_t>(p) * 4u;
+            const std::size_t off = static_cast<std::size_t>(p) * 3u;
             recv_counts_[0] += leader_recv_buf_[off];
             recv_counts_[1] += leader_recv_buf_[off + 1u];
             recv_counts_[2] += leader_recv_buf_[off + 2u];
-            recv_counts_[3] += leader_recv_buf_[off + 3u];
           }
         }
       } else {
@@ -686,9 +677,8 @@ class PhotonAsyncSession {
         }
       }
       if (done) {
-        // Enter next Mattern snapshot via SHM arrival counter, hierarchical Ireduce, or Iallreduce.
         if (use_shm) {
-          for (int k = 0; k < 4; ++k) {
+          for (int k = 0; k < 3; ++k) {
             backend_->shm_hdr_->global_counts[slot_idx][k] = recv_counts_[k];
           }
           std::atomic_ref<std::int64_t>(backend_->shm_hdr_->done_epoch)
@@ -696,8 +686,11 @@ class PhotonAsyncSession {
           MPI_Win_sync(backend_->shm_win_);
           return finish_snapshot();
         }
+        if (backend_->node_size_ == 1) {
+          return finish_snapshot();
+        }
         Topology &topo = Topology::ensure_initialized();
-        if (MPI_Ibcast(recv_counts_, 4, MPI_LONG_LONG, 0, topo.node_comm(), &reduce_req_) !=
+        if (MPI_Ibcast(recv_counts_, 3, MPI_LONG_LONG, 0, topo.node_comm(), &reduce_req_) !=
             MPI_SUCCESS) {
           ENZO_FAIL("PhotonAsyncSession: MPI_Ibcast on node_comm (root) failed.\n");
         }
@@ -708,7 +701,6 @@ class PhotonAsyncSession {
 
     // Poll final node broadcast or flat Iallreduce completion.
     if (phase_ == ConsensusPhase::kNodeBcast || phase_ == ConsensusPhase::kIallreduce) {
-      // Poll MPI node Ireduce completion and advance leader or node-broadcast phase.
       int done = 0;
       if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
         ENZO_FAIL("PhotonAsyncSession: MPI_Test on consensus request failed.\n");
@@ -729,23 +721,24 @@ class PhotonAsyncSession {
     idle_polls_ = 0;
     send_counts_[0] = sent_msgs_;
     send_counts_[1] = recvd_msgs_;
-    send_counts_[2] = 0ll;
-    send_counts_[3] = (local_err != 0) ? 1ll : 0ll;
-    work_since_snap_ = false;
+    send_counts_[2] = (local_err != 0) ? 1ll : 0ll;
     recv_counts_[0] = 0;
     recv_counts_[1] = 0;
     recv_counts_[2] = 0;
-    recv_counts_[3] = 0;
 
-    // Enter next Mattern snapshot via SHM arrival counter, hierarchical Ireduce, or Iallreduce.
-    if (use_shm) {
+    // Advance epoch uniformly across all ranks before launching next snapshot.
+    if (backend_ != nullptr) {
       ++my_shm_epoch_;
+    }
+
+    // Enter next Mattern snapshot via SHM arrival counter, 1-rank-node leader P2P,
+    // hierarchical node Ireduce, or flat MPI_Iallreduce.
+    if (use_shm) {
       const int next_slot = static_cast<int>(my_shm_epoch_ & 1ll);
       auto &my_sl = backend_->shm_slots_[backend_->node_rank_];
       my_sl.counts[next_slot][0] = send_counts_[0];
       my_sl.counts[next_slot][1] = send_counts_[1];
       my_sl.counts[next_slot][2] = send_counts_[2];
-      my_sl.counts[next_slot][3] = send_counts_[3];
       std::atomic_ref<std::int64_t> arrive_ref(backend_->shm_hdr_->arrive_count[next_slot]);
       const std::int64_t arrived = arrive_ref.fetch_add(1, std::memory_order_acq_rel) + 1;
       MPI_Win_sync(backend_->shm_win_);
@@ -754,7 +747,7 @@ class PhotonAsyncSession {
         sum_shm_node_slots(next_slot);
         arrive_ref.store(0, std::memory_order_relaxed);
         if (backend_->leader_size_ <= 1) {
-          for (int k = 0; k < 4; ++k) {
+          for (int k = 0; k < 3; ++k) {
             recv_counts_[k] = node_counts_[k];
             backend_->shm_hdr_->global_counts[next_slot][k] = node_counts_[k];
           }
@@ -765,23 +758,28 @@ class PhotonAsyncSession {
         }
         launch_leader_exchange();
       }
-      // Fall back to hierarchical node Ireduce or flat MPI_Iallreduce on non-SHM builds.
-    } else if (use_hier) {
-      Topology &topo = Topology::ensure_initialized();
-      node_counts_[0] = 0;
-      node_counts_[1] = 0;
-      node_counts_[2] = 0;
-      node_counts_[3] = 0;
-      if (MPI_Ireduce(send_counts_, node_counts_, 4, MPI_LONG_LONG, MPI_SUM, 0, topo.node_comm(),
-                      &reduce_req_) != MPI_SUCCESS) {
-        ENZO_FAIL("PhotonAsyncSession: MPI_Ireduce on node_comm failed.\n");
+    } else if (use_hier || use_p2p) {
+      if (backend_->node_size_ == 1) {
+        for (int k = 0; k < 3; ++k) {
+          node_counts_[k] = send_counts_[k];
+        }
+        launch_leader_exchange();
+      } else {
+        Topology &topo = Topology::ensure_initialized();
+        node_counts_[0] = 0;
+        node_counts_[1] = 0;
+        node_counts_[2] = 0;
+        if (MPI_Ireduce(send_counts_, node_counts_, 3, MPI_LONG_LONG, MPI_SUM, 0, topo.node_comm(),
+                        &reduce_req_) != MPI_SUCCESS) {
+          ENZO_FAIL("PhotonAsyncSession: MPI_Ireduce on node_comm failed.\n");
+        }
+        phase_ = ConsensusPhase::kNodeReduce;
       }
-      phase_ = ConsensusPhase::kNodeReduce;
     } else {
       const MPI_Comm rcomm = (backend_ != nullptr && backend_->term_comm_ != MPI_COMM_NULL)
                                  ? backend_->term_comm_
                                  : comm_;
-      if (MPI_Iallreduce(send_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, rcomm,
+      if (MPI_Iallreduce(send_counts_, recv_counts_, 3, MPI_LONG_LONG, MPI_SUM, rcomm,
                          &reduce_req_) != MPI_SUCCESS) {
         ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce failed.\n");
       }
@@ -850,7 +848,7 @@ class PhotonAsyncSession {
   int nranks_ = 1;
   AsyncRTTermBackend *backend_ = nullptr;
   std::int64_t my_shm_epoch_ = 0;
-  long long leader_send_buf_[4] = {0, 0, 0, 0};
+  long long leader_send_buf_[3] = {0, 0, 0};
   std::vector<long long> leader_recv_buf_;
   std::vector<MPI_Request> leader_recv_reqs_;
   std::vector<MPI_Request> leader_send_reqs_;
@@ -865,14 +863,13 @@ class PhotonAsyncSession {
 
   ConsensusPhase phase_ = ConsensusPhase::kIdle;
   MPI_Request reduce_req_ = MPI_REQUEST_NULL;
-  long long send_counts_[4] = {0, 0, 0, 0};
-  long long node_counts_[4] = {0, 0, 0, 0};
-  long long recv_counts_[4] = {0, 0, 0, 0};
+  long long send_counts_[3] = {0, 0, 0};
+  long long node_counts_[3] = {0, 0, 0};
+  long long recv_counts_[3] = {0, 0, 0};
   long long sent_msgs_ = 0;
   long long recvd_msgs_ = 0;
   long long prev_clean_sent_ = -1;
   bool prev_clean_ = false;
-  bool work_since_snap_ = false;
   unsigned int reap_tick_ = 0;
   unsigned int idle_polls_ = 0;
 };

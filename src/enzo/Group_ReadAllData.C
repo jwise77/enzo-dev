@@ -47,6 +47,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "LevelAdjacencyCache.h"
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -245,6 +246,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   char pid[MAX_TASK_TAG_SIZE];
 
   CommunicationBarrier();
+  InvalidateCachedSublingLists();
 
   // Step 1: Parse TopGrid/RT parameters and optional forcing spectrum/RNG state.
 

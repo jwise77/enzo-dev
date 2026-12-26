@@ -943,6 +943,15 @@ void HostPotentialExchangeSession::finalize() noexcept {
   int finalized = 0;
   MPI_Finalized(&finalized);
   if (!finalized) {
+    if (recvs_started_) {
+      for (MPI_Request &req : recv_reqs_) {
+        if (req != MPI_REQUEST_NULL) {
+          MPI_Cancel(&req);
+          MPI_Wait(&req, MPI_STATUS_IGNORE);
+        }
+      }
+      recvs_started_ = false;
+    }
     for (MPI_Request &req : recv_reqs_) {
       if (req != MPI_REQUEST_NULL) {
         MPI_Request_free(&req);

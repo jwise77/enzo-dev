@@ -637,7 +637,6 @@ void test_photon_async_session() {
           reply.push_back(make_pkt(0, 200 + id, TRUE));
           sess.post_outgoing(reply);
         }
-        sess.note_local_work();
         continue;
       }
       if (!paused_q.empty()) {
@@ -648,7 +647,6 @@ void test_photon_async_session() {
           std::vector<RemotePhotonPacket> again;
           again.push_back(make_pkt(1, 500 + pid, FALSE));
           sess.post_outgoing(again);
-          sess.note_local_work();
           continue;
         }
       }
@@ -2166,6 +2164,45 @@ void test_known_peer_p2p_and_persistent_large() {
       }
       check(ok && sorted_ok,
             "known_peer_exchange_p2p delivers ascending src_rank with zero epoch collision");
+    }
+
+    // 1b. Multi-chunk known_peer_exchange_p2p exercising <, ==, and > chunk_limit payloads.
+    {
+      constexpr std::size_t kTestChunk = 5;
+      const std::size_t sizes[4] = {3, kTestChunk, 2 * kTestChunk, 2 * kTestChunk + 3};
+      std::map<int, std::vector<int>> sends;
+      for (int dst = 0; dst < g_size; ++dst) {
+        if (dst == g_rank) {
+          continue;
+        }
+        const std::size_t n = sizes[(g_rank + dst) % 4];
+        auto &v = sends[dst];
+        v.resize(n);
+        for (std::size_t k = 0; k < n; ++k) {
+          v[k] = g_rank * 10000 + dst * 100 + static_cast<int>(k);
+        }
+      }
+      std::vector<int> seen_srcs;
+      bool chunk_ok = true;
+      enzo::mpi::known_peer_exchange_p2p<int>(
+          sends, g_size - 1, enzo::mpi::Tag::kKnownPeerP2p, MPI_COMM_WORLD,
+          [&](int src, const int *data, std::size_t count) {
+            seen_srcs.push_back(src);
+            const std::size_t exp_n = sizes[(src + g_rank) % 4];
+            if (count != exp_n) {
+              chunk_ok = false;
+              return;
+            }
+            for (std::size_t k = 0; k < exp_n; ++k) {
+              if (data[k] != src * 10000 + g_rank * 100 + static_cast<int>(k)) {
+                chunk_ok = false;
+                break;
+              }
+            }
+          },
+          kTestChunk);
+      check(chunk_ok && static_cast<int>(seen_srcs.size()) == g_size - 1,
+            "known_peer_exchange_p2p multi-chunk reassembly matches exact payloads");
     }
 
     // 2. Persistent isend_init_large / irecv_init_large across 3 start/wait cycles.
