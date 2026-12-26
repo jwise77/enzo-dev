@@ -1398,7 +1398,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       enzo::lb5diag::record_kalman_trace(krow);
     }
     UpdateLevelGlobalStiffnessBaseline(fine_level, all_samples.data(), NumberOfProcessors);
-    enzo::topo::SyncTierCommStagingRate(enzo::topo::GlobalTierCommModel());
+    if (gpu_on) {
+      enzo::topo::SyncTierCommStagingRate(enzo::topo::GlobalTierCommModel());
+    }
   }
 
   std::vector<double> base_rank_mem;

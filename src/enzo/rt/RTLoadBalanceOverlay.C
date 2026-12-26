@@ -241,6 +241,171 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
 }
 
 #if defined(TRANSFER) && defined(USE_MPI)
+struct ShmReplicaRedMeta {
+  std::uint8_t ray_touched = 0;
+  std::uint8_t kdiss_touched = 0;
+  std::uint64_t ray_segments = 0;
+};
+
+void add_padded_interior_3d(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
+                            const int act_dims[3], enzo::Real *padded_dst) noexcept {
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t off =
+          (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+          static_cast<std::size_t>(start_idx[0]);
+      enzo::Real *dst_row = padded_dst + off;
+      const enzo::Real *src_row = padded_src + off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = 0; i < nx; ++i) {
+        dst_row[i] += src_row[i];
+      }
+    }
+  }
+}
+
+void add_padded_to_tight_3d(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
+                            const int act_dims[3], enzo::Real *tight_dst) noexcept {
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    std::size_t dst_off = static_cast<std::size_t>(k) * plane_elems;
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t src_off =
+          (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+          static_cast<std::size_t>(start_idx[0]);
+      enzo::Real *dst_row = tight_dst + dst_off;
+      const enzo::Real *src_row = padded_src + src_off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = 0; i < nx; ++i) {
+        dst_row[i] += src_row[i];
+      }
+      dst_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
+void or_padded_u8_interior_3d(const std::uint8_t *padded_src, const int dims[3],
+                              const int start_idx[3], const int act_dims[3],
+                              std::uint8_t *padded_dst) noexcept {
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t off =
+          (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+          static_cast<std::size_t>(start_idx[0]);
+      for (int i = 0; i < nx; ++i) {
+        padded_dst[off + static_cast<std::size_t>(i)] |=
+            padded_src[off + static_cast<std::size_t>(i)];
+      }
+    }
+  }
+}
+
+void or_padded_u8_to_tight_3d(const std::uint8_t *padded_src, const int dims[3],
+                              const int start_idx[3], const int act_dims[3],
+                              std::uint8_t *tight_dst) noexcept {
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  std::size_t dst_off = 0;
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t src_off =
+          (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+          static_cast<std::size_t>(start_idx[0]);
+      for (int i = 0; i < nx; ++i) {
+        tight_dst[dst_off + static_cast<std::size_t>(i)] |=
+            padded_src[src_off + static_cast<std::size_t>(i)];
+      }
+      dst_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
+// Known-peer direct P2P exchange for rank-identical RT overlay plans: uses eager MPI_Isend +
+// exact-count MPI_Mprobe/MPI_Mrecv with ZERO global MPI_Iallreduce termination barriers!
+template <typename RecvFn>
+void KnownPeerExchangeP2P(const std::map<int, std::vector<std::uint8_t>> &peer_sends,
+                          int num_expected_recvs, int tag, MPI_Comm comm, RecvFn &&on_recv) {
+  int rank = 0;
+  int size = 1;
+  MPI_Comm_rank(comm, &rank);
+  MPI_Comm_size(comm, &size);
+  if (size <= 1) {
+    return;
+  }
+
+  std::vector<MPI_Request> send_reqs;
+  send_reqs.reserve(peer_sends.size());
+  for (const auto &kv : peer_sends) {
+    const int dst = kv.first;
+    const auto &vec = kv.second;
+    if (dst < 0 || dst >= size || dst == rank || vec.empty()) {
+      continue;
+    }
+    if (vec.size() > enzo::mpi::kLargeChunkLimit) {
+      ENZO_FAIL("KnownPeerExchangeP2P: single peer buffer exceeded kLargeChunkLimit.\n");
+    }
+    MPI_Request req = MPI_REQUEST_NULL;
+    if (MPI_Isend(vec.data(), enzo::mpi_count(vec.size()), MPI_BYTE, dst, tag, comm, &req) !=
+        MPI_SUCCESS) {
+      ENZO_FAIL("KnownPeerExchangeP2P: MPI_Isend failed.\n");
+    }
+    send_reqs.push_back(req);
+  }
+
+  std::vector<std::uint8_t> recv_tmp;
+  for (int r = 0; r < num_expected_recvs; ++r) {
+    MPI_Message msg = MPI_MESSAGE_NULL;
+    MPI_Status status;
+    if (MPI_Mprobe(MPI_ANY_SOURCE, tag, comm, &msg, &status) != MPI_SUCCESS) {
+      ENZO_FAIL("KnownPeerExchangeP2P: MPI_Mprobe failed.\n");
+    }
+    int count = 0;
+    MPI_Get_count(&status, MPI_BYTE, &count);
+    if (count > 0) {
+      recv_tmp.resize(static_cast<std::size_t>(count));
+      if (MPI_Mrecv(recv_tmp.data(), count, MPI_BYTE, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("KnownPeerExchangeP2P: MPI_Mrecv failed.\n");
+      }
+      on_recv(status.MPI_SOURCE, recv_tmp.data(), static_cast<std::size_t>(count));
+    } else {
+      MPI_Mrecv(nullptr, 0, MPI_BYTE, &msg, MPI_STATUS_IGNORE);
+    }
+  }
+
+  if (!send_reqs.empty()) {
+    if (MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE) !=
+        MPI_SUCCESS) {
+      ENZO_FAIL("KnownPeerExchangeP2P: MPI_Waitall failed.\n");
+    }
+  }
+}
+
 const std::vector<int> &GetCachedWorldToNodeRank(const enzo::mpi::Topology &mpi_topo) {
   static int s_cached_nprocs = -1;
   static int s_cached_node_size = -1;
@@ -1857,8 +2022,21 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     }
   }
 
-  enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, enzo::mpi::Tag::kRtOverlayTier1SetupNbx, MPI_COMM_WORLD,
+  std::unordered_set<int> expected_t1_srcs;
+  for (int fid = 0; fid < total_grids_; ++fid) {
+    if (flat_levels_[static_cast<std::size_t>(fid)] < min_level) {
+      continue;
+    }
+    const int hp = home_procs_[static_cast<std::size_t>(fid)];
+    const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
+    if (hp != pp && pp == MyProcessorNumber) {
+      expected_t1_srcs.insert(hp);
+    }
+  }
+
+  KnownPeerExchangeP2P(
+      peer_sends, static_cast<int>(expected_t1_srcs.size()),
+      enzo::mpi::Tag::kRtOverlayTier1SetupNbx, MPI_COMM_WORLD,
       [&](int /*src_rank*/, const std::uint8_t *data, std::size_t len) {
         struct RecvTask {
           int fid = -1;
@@ -2044,6 +2222,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
 
   // Compute deterministic node-wide shared-memory layout across ALL Tier-2 groups that have at
   // least one replica on `my_node` so every rank on `my_node` computes identical byte offsets!
+  tier2_shm_layouts_.assign(plan_.replica_groups.size(), Tier2ShmGroupLayout{});
   std::size_t node_shm_bytes = 0;
   for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
     const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
@@ -2052,12 +2231,19 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     }
     bool any_on_my_node = false;
     int my_slot = -1;
+    int rep_on_my_node = -1;
+    const int prim_r = grp.replica_ranks[0];
+    const int prim_node =
+        (prim_r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[prim_r].node_id : 0;
     for (int s = 0; s < grp.num_replicas; ++s) {
       const int r = grp.replica_ranks[static_cast<std::size_t>(s)];
       const int r_node =
           (r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[r].node_id : 0;
       if (r_node == my_node && s >= 1) {
         any_on_my_node = true;
+        if (rep_on_my_node < 0) {
+          rep_on_my_node = r;
+        }
       }
       if (r == MyProcessorNumber) {
         my_slot = s;
@@ -2072,6 +2258,9 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     std::size_t meta_off = 0;
     std::size_t sm_off = 0;
     std::array<std::size_t, 12> abs_offs{};
+    std::size_t my_red_meta_off = 0;
+    std::size_t my_acc_off = 0;
+    std::size_t my_ifront_off = 0;
     if (!gpu_on && any_on_my_node) {
       meta_off = enzo::staging::align128(node_shm_bytes);
       sm_off = enzo::staging::align128(meta_off + 128u);
@@ -2083,6 +2272,53 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
         abs_offs[static_cast<std::size_t>(a)] = node_shm_bytes;
         node_shm_bytes = enzo::staging::align128(node_shm_bytes + static_cast<std::size_t>(gsz) *
                                                                       sizeof(enzo::Real));
+      }
+
+      Tier2ShmGroupLayout &lay = tier2_shm_layouts_[gi];
+      lay.group_idx = static_cast<int>(gi);
+      lay.flat_id = fid;
+      lay.primary_proc = prim_r;
+      lay.prim_node = prim_node;
+      lay.rep_rank_on_my_node = rep_on_my_node;
+      lay.has_sec_on_my_node = true;
+      lay.meta_off = meta_off;
+      lay.sm_off = sm_off;
+      lay.abs_offs = abs_offs;
+      lay.n_acc_fields = n_acc;
+      lay.grid_size = gsz;
+      lay.active_cells = act;
+      for (int d = 0; d < 3; ++d) {
+        lay.dims[d] = dims[d];
+        lay.start_idx[d] = sidx[d];
+        lay.active_dims[d] = adims[d];
+      }
+      const std::size_t acc_bytes =
+          static_cast<std::size_t>(std::max(1, n_acc)) * static_cast<std::size_t>(gsz) *
+          sizeof(enzo::Real);
+      for (int s = 1; s < grp.num_replicas; ++s) {
+        const int r = grp.replica_ranks[static_cast<std::size_t>(s)];
+        const int r_node =
+            (r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[r].node_id : 0;
+        if (r_node != my_node) {
+          continue;
+        }
+        Tier2ShmSecSlot ss{};
+        ss.replica_slot = s;
+        ss.rank = r;
+        ss.red_meta_offset = enzo::staging::align128(node_shm_bytes);
+        node_shm_bytes = enzo::staging::align128(ss.red_meta_offset + 128u);
+        ss.acc_offset = node_shm_bytes;
+        node_shm_bytes = enzo::staging::align128(ss.acc_offset + acc_bytes);
+        if (track_ifront) {
+          ss.ifront_offset = node_shm_bytes;
+          node_shm_bytes = enzo::staging::align128(ss.ifront_offset + static_cast<std::size_t>(gsz));
+        }
+        if (s == my_slot) {
+          my_red_meta_off = ss.red_meta_offset;
+          my_acc_off = ss.acc_offset;
+          my_ifront_off = ss.ifront_offset;
+        }
+        lay.local_sec_slots.push_back(ss);
       }
     }
 
@@ -2102,6 +2338,9 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
       sec.active_cells = act;
       sec.shm_meta_offset = meta_off;
       sec.shm_sm_offset = sm_off;
+      sec.shm_red_meta_offset = my_red_meta_off;
+      sec.shm_acc_offset = my_acc_off;
+      sec.shm_ifront_offset = my_ifront_off;
       sec.n_abs_fields = n_abs;
       sec.abs_field_types = abs_ft;
       sec.shm_abs_offsets = abs_offs;
@@ -2127,12 +2366,6 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
         }
       } else {
         sec.host_subgrid_marker.assign(static_cast<std::size_t>(gsz), nullptr);
-        sec.host_acc_slab.assign(
-            static_cast<std::size_t>(std::max(1, n_acc)) * static_cast<std::size_t>(gsz),
-            enzo::Real(0));
-        if (track_ifront) {
-          sec.host_ifront_mask.assign(static_cast<std::size_t>(gsz), 0);
-        }
       }
       tier2_sec_states_.emplace(fid, std::move(sec));
     }
@@ -2176,6 +2409,13 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
         sec.host_abs_fallback.assign(static_cast<std::size_t>(sec.n_abs_fields + 2) *
                                          static_cast<std::size_t>(sec.grid_size),
                                      enzo::Real(0));
+        sec.host_acc_slab.assign(
+            static_cast<std::size_t>(std::max(1, sec.n_acc_fields)) *
+                static_cast<std::size_t>(sec.grid_size),
+            enzo::Real(0));
+        if (track_ifront) {
+          sec.host_ifront_mask.assign(static_cast<std::size_t>(sec.grid_size), 0);
+        }
       }
     }
   }
@@ -2195,6 +2435,7 @@ void RTLoadBalanceOverlay::ReleaseTier2Structures() noexcept {
     sec.ReleaseDevice();
   }
   tier2_sec_states_.clear();
+  tier2_shm_layouts_.clear();
 }
 
 int RTLoadBalanceOverlay::RefreshSubstepEmitters(
@@ -2289,6 +2530,10 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
 
   const bool gpu_on = enzo::target::gpu_active();
 
+  const bool track_ifront_bcast = (RadiativeTransferHIIRestrictedTimestep != FALSE);
+  char *const shm_reset_base =
+      (!gpu_on && all_nodes_shared_win_ok_) ? static_cast<char *>(cpu_node_arena_.base_ptr())
+                                            : nullptr;
   // Reset secondary replica rate accumulators & flags at the start of every substep.
   for (auto &kv : tier2_sec_states_) {
     Tier2SecondaryState &sec = kv.second;
@@ -2309,6 +2554,17 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       if (sec.d_ifront_mask != nullptr && sec.d_ifront_bytes > 0) {
         enzo::device_pool::zero_device_slab(sec.d_ifront_mask, sec.d_ifront_bytes);
       }
+    } else if (shm_reset_base != nullptr) {
+      const std::size_t acc_bytes =
+          static_cast<std::size_t>(std::max(1, sec.n_acc_fields)) *
+          static_cast<std::size_t>(sec.grid_size) * sizeof(enzo::Real);
+      std::memset(shm_reset_base + sec.shm_acc_offset, 0, acc_bytes);
+      if (track_ifront_bcast) {
+        std::memset(shm_reset_base + sec.shm_ifront_offset, 0,
+                    static_cast<std::size_t>(sec.grid_size));
+      }
+      ShmReplicaRedMeta zero_m{};
+      std::memcpy(shm_reset_base + sec.shm_red_meta_offset, &zero_m, sizeof(zero_m));
     } else {
       std::fill(sec.host_acc_slab.begin(), sec.host_acc_slab.end(), enzo::Real(0));
       std::fill(sec.host_ifront_mask.begin(), sec.host_ifront_mask.end(), std::uint8_t(0));
@@ -2466,10 +2722,6 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   const std::vector<int> &world_to_node_rank =
       (world_to_node_rank_ptr != nullptr) ? *world_to_node_rank_ptr : kEmptyWorldToNode;
   {
-    std::array<int, 12> abs_ft{}, acc_ft{};
-    int n_abs = 0, n_acc = 0;
-    select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc);
-    std::size_t cur_shm = 0;
     for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
       const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
       LocalNodeGroupLayout &lay = my_node_layouts[gi];
@@ -2488,19 +2740,11 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
           }
         }
       }
-      if (!gpu_on && lay.has_sec_on_my_node) {
-        int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-        get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(grp.grid_flat_id)], dims, sidx,
-                           eidx, adims, gsz, act);
-        lay.meta_off = enzo::staging::align128(cur_shm);
-        lay.sm_off = enzo::staging::align128(lay.meta_off + 128u);
-        cur_shm = enzo::staging::align128(lay.sm_off +
-                                          static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
-        for (int a = 0; a < n_abs + 2 && a < 12; ++a) {
-          lay.abs_offs[static_cast<std::size_t>(a)] = cur_shm;
-          cur_shm =
-              enzo::staging::align128(cur_shm + static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
-        }
+      if (!gpu_on && lay.has_sec_on_my_node && gi < tier2_shm_layouts_.size() &&
+          tier2_shm_layouts_[gi].has_sec_on_my_node) {
+        lay.meta_off = tier2_shm_layouts_[gi].meta_off;
+        lay.sm_off = tier2_shm_layouts_[gi].sm_off;
+        lay.abs_offs = tier2_shm_layouts_[gi].abs_offs;
       }
     }
   }
@@ -2693,11 +2937,36 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   };
 
-  enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, enzo::mpi::Tag::kRtOverlayTier2AbsorbersNbx, MPI_COMM_WORLD,
-      [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
-        process_absorber_packet(data, len, /*allow_intra_forward=*/!world_to_node_rank.empty());
-      });
+  if (use_cpu_shm) {
+    std::unordered_set<int> expected_abs_srcs;
+    for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
+      const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
+      if (grp.num_replicas <= 1) {
+        continue;
+      }
+      const LocalNodeGroupLayout &lay = my_node_layouts[gi];
+      if (lay.rep_rank_on_my_node == MyProcessorNumber) {
+        const int prim_r = grp.replica_ranks[0];
+        const int prim_node =
+            (prim_r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[prim_r].node_id : 0;
+        if (prim_node != my_node) {
+          expected_abs_srcs.insert(prim_r);
+        }
+      }
+    }
+    KnownPeerExchangeP2P(
+        peer_sends, static_cast<int>(expected_abs_srcs.size()),
+        enzo::mpi::Tag::kRtOverlayTier2AbsorbersNbx, MPI_COMM_WORLD,
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          process_absorber_packet(data, len, /*allow_intra_forward=*/false);
+        });
+  } else {
+    enzo::mpi::SparseExchangeNBX<std::uint8_t>(
+        peer_sends, enzo::mpi::Tag::kRtOverlayTier2AbsorbersNbx, MPI_COMM_WORLD,
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          process_absorber_packet(data, len, /*allow_intra_forward=*/!world_to_node_rank.empty());
+        });
+  }
 
   if (!use_cpu_shm && !world_to_node_rank.empty()) {
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
@@ -2857,9 +3126,14 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
     out_view.temp_compton = resolve_abs_ptr(sec.n_abs_fields + 1);
   }
 
-  // Bind write-only rate accumulators to rank-private zeroed buffers.
+  // Bind write-only rate accumulators to zero-copy per-slot `/dev/shm` buffers (when shared
+  // memory is active) or rank-private heap buffers otherwise.
+  char *shm_rw = use_shm ? static_cast<char *>(cpu_node_arena_.base_ptr()) : nullptr;
+  enzo::Real *acc_base_ptr =
+      use_shm ? reinterpret_cast<enzo::Real *>(shm_rw + sec.shm_acc_offset)
+              : sec.host_acc_slab.data();
   for (int k = 0; k < sec.n_acc_fields; ++k) {
-    enzo::Real *ptr = sec.host_acc_slab.data() + static_cast<std::size_t>(k) * gsz;
+    enzo::Real *ptr = acc_base_ptr + static_cast<std::size_t>(k) * gsz;
     const int ft = sec.acc_field_types[static_cast<std::size_t>(k)];
     if (ft == kphHI)
       out_view.kph[0] = ptr;
@@ -2884,7 +3158,14 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
     else if (ft == RaySegments)
       out_view.ray_segments = ptr;
   }
-  out_view.ifront_mask = sec.host_ifront_mask.empty() ? nullptr : sec.host_ifront_mask.data();
+  if (use_shm) {
+    out_view.ifront_mask =
+        (RadiativeTransferHIIRestrictedTimestep != FALSE)
+            ? reinterpret_cast<std::uint8_t *>(shm_rw + sec.shm_ifront_offset)
+            : nullptr;
+  } else {
+    out_view.ifront_mask = sec.host_ifront_mask.empty() ? nullptr : sec.host_ifront_mask.data();
+  }
   out_view.subgrid_marker = sec.host_subgrid_marker.data();
   return true;
 #else
@@ -3019,10 +3300,22 @@ void RTLoadBalanceOverlay::NoteSecondaryReplicaTouched(int flat_id, bool ray_tou
     sec.kdiss_touched = true;
   }
   sec.ray_segments += ray_segments;
-  if (cpu_ifront_or != nullptr && !sec.host_ifront_mask.empty()) {
-    const int n = std::min(grid_size, static_cast<int>(sec.host_ifront_mask.size()));
-    for (int i = 0; i < n; ++i) {
-      sec.host_ifront_mask[static_cast<std::size_t>(i)] |= cpu_ifront_or[i];
+  if (cpu_ifront_or != nullptr && RadiativeTransferHIIRestrictedTimestep != FALSE) {
+    std::uint8_t *dst_if = nullptr;
+    int cap_if = 0;
+    if (all_nodes_shared_win_ok_ && cpu_node_arena_.base_ptr() != nullptr) {
+      dst_if = reinterpret_cast<std::uint8_t *>(static_cast<char *>(cpu_node_arena_.base_ptr()) +
+                                                sec.shm_ifront_offset);
+      cap_if = sec.grid_size;
+    } else if (!sec.host_ifront_mask.empty()) {
+      dst_if = sec.host_ifront_mask.data();
+      cap_if = static_cast<int>(sec.host_ifront_mask.size());
+    }
+    if (dst_if != nullptr) {
+      const int n = std::min(grid_size, cap_if);
+      for (int i = 0; i < n; ++i) {
+        dst_if[i] |= cpu_ifront_or[i];
+      }
     }
   }
 }
@@ -3114,6 +3407,132 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
   std::vector<IncomingReplicaContrib> node_leader_local;
   std::vector<std::uint8_t> h_full_if;
 
+  const bool use_shm_zero_copy =
+      (!gpu_transport_used && all_nodes_shared_win_ok_ && cpu_node_arena_.base_ptr() != nullptr);
+
+  std::array<int, 12> abs_ft{}, acc_ft{};
+  int n_abs = 0, n_acc_ref = 0;
+  select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc_ref);
+
+  if (use_shm_zero_copy) {
+    char *const shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
+    for (auto &kv : tier2_sec_states_) {
+      const Tier2SecondaryState &sec = kv.second;
+      ShmReplicaRedMeta m{};
+      m.ray_touched = sec.ray_touched ? 1u : 0u;
+      m.kdiss_touched = sec.kdiss_touched ? 1u : 0u;
+      m.ray_segments = sec.ray_segments;
+      std::memcpy(shm_base + sec.shm_red_meta_offset, &m, sizeof(m));
+    }
+    cpu_node_arena_.SyncWriteToReaders(mpi_topo.node_comm());
+
+    // Zero-copy intra-node reduction directly from `/dev/shm`!
+    // 1) Same-node primaries reduce all same-node secondary slots directly into `BaryonField` (0 MPI!)
+    // 2) Remote-node leaders sum all same-node secondary slots directly from `/dev/shm` into 1
+    //    inter-node packet per remote primary!
+    for (const Tier2ShmGroupLayout &lay : tier2_shm_layouts_) {
+      if (lay.local_sec_slots.empty()) {
+        continue;
+      }
+      const std::size_t gsz = static_cast<std::size_t>(lay.grid_size);
+      const std::size_t act = static_cast<std::size_t>(lay.active_cells);
+      if (lay.primary_proc == MyProcessorNumber) {
+        grid *g = flat_grids_[static_cast<std::size_t>(lay.flat_id)];
+        int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        const int nbf = g->ReturnNumberOfBaryonFields();
+        g->ReturnFieldType(ft);
+        int acc_slots[12];
+        for (int k = 0; k < lay.n_acc_fields && k < n_acc_ref; ++k) {
+          acc_slots[k] = FindField(acc_ft[static_cast<std::size_t>(k)], ft, nbf);
+        }
+        const int if_off = (track_ifront && cpu_primary_ifront_masks != nullptr &&
+                            cpu_primary_ifront_offsets != nullptr)
+                               ? cpu_primary_ifront_offsets[lay.flat_id]
+                               : -1;
+        for (const Tier2ShmSecSlot &ss : lay.local_sec_slots) {
+          ShmReplicaRedMeta m{};
+          std::memcpy(&m, shm_base + ss.red_meta_offset, sizeof(m));
+          g->AddRTRaySegmentsLastStep(m.ray_segments);
+          if (m.ray_touched == 0 && m.kdiss_touched == 0) {
+            continue;
+          }
+          if (m.ray_touched != 0) {
+            g->SetRadiation(TRUE);
+            g->RTFieldsDirty = TRUE;
+          }
+          if (m.kdiss_touched != 0) {
+            g->MarkKdissH2IDirty();
+          }
+          const auto *src_acc = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
+          for (int k = 0; k < lay.n_acc_fields && k < n_acc_ref; ++k) {
+            const int sl = acc_slots[k];
+            if (sl >= 0 && g->BaryonField[sl] != nullptr) {
+              add_padded_interior_3d(src_acc + static_cast<std::size_t>(k) * gsz, lay.dims,
+                                     lay.start_idx, lay.active_dims, g->BaryonField[sl]);
+            }
+          }
+          if (if_off >= 0 && static_cast<std::size_t>(if_off + lay.grid_size) <=
+                                 cpu_primary_ifront_masks->size()) {
+            const auto *src_if =
+                reinterpret_cast<const std::uint8_t *>(shm_base + ss.ifront_offset);
+            or_padded_u8_interior_3d(src_if, lay.dims, lay.start_idx, lay.active_dims,
+                                     cpu_primary_ifront_masks->data() + if_off);
+          }
+        }
+      } else if (lay.prim_node != my_node && lay.rep_rank_on_my_node == MyProcessorNumber) {
+        IncomingReplicaContrib agg{};
+        agg.flat_id = lay.flat_id;
+        agg.replica_slot = lay.local_sec_slots.front().replica_slot;
+        agg.primary_proc = lay.primary_proc;
+        agg.n_acc = lay.n_acc_fields;
+        agg.act = lay.active_cells;
+        bool any_payload = false;
+        for (const Tier2ShmSecSlot &ss : lay.local_sec_slots) {
+          ShmReplicaRedMeta m{};
+          std::memcpy(&m, shm_base + ss.red_meta_offset, sizeof(m));
+          agg.ray_segments += m.ray_segments;
+          if (m.ray_touched == 0 && m.kdiss_touched == 0) {
+            continue;
+          }
+          agg.ray_touched = agg.ray_touched || (m.ray_touched != 0);
+          agg.kdiss_touched = agg.kdiss_touched || (m.kdiss_touched != 0);
+          const auto *src_acc = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
+          if (!any_payload) {
+            agg.tight_acc.resize(static_cast<std::size_t>(lay.n_acc_fields) * act);
+            for (int k = 0; k < lay.n_acc_fields; ++k) {
+              pack_interior_3d(src_acc + static_cast<std::size_t>(k) * gsz, lay.dims, lay.start_idx,
+                               lay.active_dims,
+                               agg.tight_acc.data() + static_cast<std::size_t>(k) * act);
+            }
+            if (track_ifront) {
+              agg.tight_ifront.resize(act);
+              const auto *src_if =
+                  reinterpret_cast<const std::uint8_t *>(shm_base + ss.ifront_offset);
+              pack_interior_u8_3d(src_if, lay.dims, lay.start_idx, lay.active_dims,
+                                  agg.tight_ifront.data());
+            }
+            any_payload = true;
+          } else {
+            for (int k = 0; k < lay.n_acc_fields; ++k) {
+              add_padded_to_tight_3d(src_acc + static_cast<std::size_t>(k) * gsz, lay.dims,
+                                     lay.start_idx, lay.active_dims,
+                                     agg.tight_acc.data() + static_cast<std::size_t>(k) * act);
+            }
+            if (track_ifront) {
+              const auto *src_if =
+                  reinterpret_cast<const std::uint8_t *>(shm_base + ss.ifront_offset);
+              or_padded_u8_to_tight_3d(src_if, lay.dims, lay.start_idx, lay.active_dims,
+                                       agg.tight_ifront.data());
+            }
+          }
+        }
+        append_contrib_to_buf(peer_sends[agg.primary_proc], agg);
+      }
+    }
+    // Ensure all same-node `/dev/shm` readers finish before any secondary rank can clear its slab
+    // on the next substep!
+    cpu_node_arena_.SyncWriteToReaders(mpi_topo.node_comm());
+  } else {
   for (auto &kv : tier2_sec_states_) {
     Tier2SecondaryState &sec = kv.second;
     const int fid = sec.flat_id;
@@ -3280,13 +3699,39 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
       }
     }
   }
+  }  // end else (!use_shm_zero_copy)
 
   std::vector<IncomingReplicaContrib> recvd;
-  enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNbx, MPI_COMM_WORLD,
-      [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
-        parse_contribs_from_buf(data, len, recvd);
-      });
+  if (use_shm_zero_copy) {
+    std::unordered_set<int> expected_remote_leaders;
+    for (const RTReplicaGroupPlan &grp : plan_.replica_groups) {
+      if (grp.num_replicas <= 1 || grp.replica_ranks[0] != MyProcessorNumber) {
+        continue;
+      }
+      std::unordered_set<int> seen_nodes;
+      seen_nodes.insert(my_node);
+      for (int s = 1; s < grp.num_replicas; ++s) {
+        const int r = grp.replica_ranks[static_cast<std::size_t>(s)];
+        const int r_node =
+            (r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[r].node_id : 0;
+        if (seen_nodes.insert(r_node).second) {
+          expected_remote_leaders.insert(r);
+        }
+      }
+    }
+    KnownPeerExchangeP2P(
+        peer_sends, static_cast<int>(expected_remote_leaders.size()),
+        enzo::mpi::Tag::kRtOverlayTier2RatesNbx, MPI_COMM_WORLD,
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          parse_contribs_from_buf(data, len, recvd);
+        });
+  } else {
+    enzo::mpi::SparseExchangeNBX<std::uint8_t>(
+        peer_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNbx, MPI_COMM_WORLD,
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          parse_contribs_from_buf(data, len, recvd);
+        });
+  }
 
   if (recvd.empty()) {
     return SUCCESS;
@@ -3299,10 +3744,6 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
                 return a.flat_id < b.flat_id;
               return a.replica_slot < b.replica_slot;
             });
-
-  std::array<int, 12> abs_ft{}, acc_ft{};
-  int n_abs = 0, n_acc_ref = 0;
-  select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc_ref);
 
   for (const IncomingReplicaContrib &c : recvd) {
     grid *g = flat_grids_[static_cast<std::size_t>(c.flat_id)];
@@ -3699,8 +4140,18 @@ int RTLoadBalanceOverlay::TeardownTier1FromLevel([[maybe_unused]] int min_level)
     }
   }
 
-  enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, enzo::mpi::Tag::kRtOverlayFinalizeNbx, MPI_COMM_WORLD,
+  std::unordered_set<int> expected_td_srcs;
+  for (int fid : moved_fids) {
+    const int hp = home_procs_[static_cast<std::size_t>(fid)];
+    const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
+    if (hp != pp && hp == MyProcessorNumber) {
+      expected_td_srcs.insert(pp);
+    }
+  }
+
+  KnownPeerExchangeP2P(
+      peer_sends, static_cast<int>(expected_td_srcs.size()),
+      enzo::mpi::Tag::kRtOverlayFinalizeNbx, MPI_COMM_WORLD,
       [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
         struct TdRecvTask {
           ReturnHeaderPOD hdr{};

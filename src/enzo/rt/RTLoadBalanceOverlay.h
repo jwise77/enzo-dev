@@ -255,6 +255,9 @@ class RTLoadBalanceOverlay {
     // Shared-memory offsets (bytes) in `cpu_node_arena_` for CPU mode:
     std::size_t shm_meta_offset = 0;
     std::size_t shm_sm_offset = 0;
+    std::size_t shm_red_meta_offset = 0;
+    std::size_t shm_acc_offset = 0;
+    std::size_t shm_ifront_offset = 0;
     int n_abs_fields = 0;
     std::array<int, 12> abs_field_types{};
     std::array<std::size_t, 12> shm_abs_offsets{};
@@ -346,9 +349,36 @@ class RTLoadBalanceOverlay {
   long long prof_edge_lvl_hits_ = 0;
   long long prof_edge_lvl_misses_ = 0;
 
+  struct Tier2ShmSecSlot {
+    int replica_slot = 0;
+    int rank = 0;
+    std::size_t red_meta_offset = 0;
+    std::size_t acc_offset = 0;
+    std::size_t ifront_offset = 0;
+  };
+  struct Tier2ShmGroupLayout {
+    int group_idx = -1;
+    int flat_id = -1;
+    int primary_proc = 0;
+    int prim_node = 0;
+    int rep_rank_on_my_node = -1;
+    bool has_sec_on_my_node = false;
+    std::size_t meta_off = 0;
+    std::size_t sm_off = 0;
+    std::array<std::size_t, 12> abs_offs{};
+    int n_acc_fields = 0;
+    int grid_size = 0;
+    int active_cells = 0;
+    int dims[3] = {1, 1, 1};
+    int start_idx[3] = {0, 0, 0};
+    int active_dims[3] = {1, 1, 1};
+    std::vector<Tier2ShmSecSlot> local_sec_slots;
+  };
+
   RTLoadBalancePlan plan_;
   std::unordered_map<int, Tier1PrimarySavedState> tier1_primary_states_;
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
+  std::vector<Tier2ShmGroupLayout> tier2_shm_layouts_;
   std::vector<std::uint8_t> grid_replicated_flag_;
   NodeSharedArena cpu_node_arena_;
   double measured_overlay_overhead_sec_ = 0.0;
