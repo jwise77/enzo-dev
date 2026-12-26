@@ -31,7 +31,12 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <algorithm>
+#include <cstdint>
+#include <vector>
 #include "h5utilities.h"
+#include "mpi/EnzoMpi.h"
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -95,6 +100,91 @@ extern char CPUSuffix[];
 // Grid_ReadHierarchyInformationHDF5.C
 int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
+
+namespace {
+
+// RAII owner for an optional in-memory .hierarchy buffer and its FILE* stream.
+// Closes fptr before destroying mem_buf so early returns or throws never dangle.
+struct HierarchyReadStream {
+  std::vector<char> mem_buf;
+  FILE *fptr = nullptr;
+
+  HierarchyReadStream() = default;
+  ~HierarchyReadStream() noexcept { close(); }
+  HierarchyReadStream(const HierarchyReadStream &) = delete;
+  HierarchyReadStream &operator=(const HierarchyReadStream &) = delete;
+
+  void close() noexcept {
+    if (fptr != nullptr) {
+      fclose(fptr);
+      fptr = nullptr;
+    }
+    mem_buf.clear();
+  }
+};
+
+// Opens the ASCII .hierarchy file via rank-0 read, chunked MPI_Bcast, and POSIX
+// fmemopen when multi-rank memory headroom allows (<= 2 GiB per node), avoiding
+// P-rank parallel filesystem metadata storms. Open failures broadcast a negative
+// sentinel so all ranks fail symmetrically rather than blocking in MPI_Bcast.
+void OpenHierarchyReadStream(const char *hierarchyname, HierarchyReadStream &out) {
+#if defined(USE_MPI) && \
+    (defined(__linux__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200809L))
+  if (NumberOfProcessors > 1) {
+    constexpr std::uint64_t kMaxNodeHierBytes = 2ULL << 30;
+    const int node_sz = std::max(1, enzo::mpi::Topology::ensure_initialized().node_size());
+    std::int64_t wire_size = 0;
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      FILE *raw_f = fopen(hierarchyname, "rb");
+      if (raw_f == nullptr) {
+        wire_size = -1;
+      } else {
+        struct stat st{};
+        if (fstat(fileno(raw_f), &st) == 0 && st.st_size > 0) {
+          const std::uint64_t fsz = static_cast<std::uint64_t>(st.st_size);
+          if (fsz <= kMaxNodeHierBytes / static_cast<std::uint64_t>(node_sz)) {
+            out.mem_buf.resize(static_cast<std::size_t>(fsz));
+            const std::size_t nread = fread(out.mem_buf.data(), 1, out.mem_buf.size(), raw_f);
+            if (nread == out.mem_buf.size()) {
+              wire_size = static_cast<std::int64_t>(fsz);
+            } else {
+              out.mem_buf.clear();
+            }
+          }
+        }
+        fclose(raw_f);
+      }
+    }
+    MPI_Bcast(&wire_size, 1, MPI_INT64_T, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (wire_size < 0) {
+      ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname);
+    }
+    if (wire_size > 0) {
+      if (MyProcessorNumber != ROOT_PROCESSOR) {
+        out.mem_buf.resize(static_cast<std::size_t>(wire_size));
+      }
+      if (enzo::mpi::bcast_large(out.mem_buf.data(), out.mem_buf.size(), MPI_BYTE, ROOT_PROCESSOR,
+                                 MPI_COMM_WORLD) != MPI_SUCCESS) {
+        ENZO_VFAIL("Error broadcasting hierarchy file {}.\n", hierarchyname);
+      }
+      out.fptr = fmemopen(out.mem_buf.data(), out.mem_buf.size(), "r");
+      int local_ok = (out.fptr != nullptr) ? 1 : 0;
+      int all_ok = local_ok;
+      MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      if (all_ok != 0) {
+        return;
+      }
+      out.close();
+    }
+  }
+#endif
+  out.fptr = fopen(hierarchyname, "r");
+  if (out.fptr == nullptr) {
+    ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname);
+  }
+}
+
+}  // namespace
 
 // Purpose: Read a simulation data dump or checkpoint restart, populating the
 //   parameter metadata, external boundaries, grid hierarchy, field/particle
@@ -313,10 +403,10 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
   }
 
+  HierarchyReadStream hier_stream;
   if (HierarchyFileInputFormat == 1) {
-    if ((fptr = fopen(hierarchyname, "r")) == NULL) {
-      ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
-    }
+    OpenHierarchyReadStream(hierarchyname, hier_stream);
+    fptr = hier_stream.fptr;
   }
 
   if (ResetLoadBalancing && LoadBalancing == 0)
@@ -567,8 +657,10 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     delete[] LevelLookupTable;
   }
 
-  if (HierarchyFileInputFormat == 1)
-    fclose(fptr);
+  if (HierarchyFileInputFormat == 1) {
+    hier_stream.close();
+    fptr = NULL;
+  }
 
   /* If we added new particle attributes, unset flag so we don't carry
      this parameter to later data. */

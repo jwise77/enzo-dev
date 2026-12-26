@@ -134,6 +134,7 @@ class grid {
   FLOAT OldTime;                       // time corresponding to OldBaryonField
   int SubgridsAreStatic;               //
   int ID;                              // Grid ID Number
+  std::uint64_t GridInstanceID_;       // Process-local monotonic construction ID (ABA-safe)
   int sfSeed;
   //
   //  Baryon grid data
@@ -517,6 +518,7 @@ class grid {
 
   void SetGridID(int id) { ID = id; };
   int GetGridID(void) { return ID; };
+  std::uint64_t GetGridInstanceID(void) const noexcept { return GridInstanceID_; };
 
   /* Return, set level of this grid */
   int GetLevel() { return GridLevel; };

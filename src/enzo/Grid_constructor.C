@@ -9,6 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,6 +43,8 @@
 // Host-only CPU construction; performs no heap or GPU device allocations.
 grid::grid() {
   // Step 1: Initialize scalar state, timers, and load-balance metadata.
+  static std::atomic<std::uint64_t> next_grid_instance_id{1u};
+  GridInstanceID_ = next_grid_instance_id.fetch_add(1u, std::memory_order_relaxed);
 
   GridRank = 0;
   GridLevel = 0;

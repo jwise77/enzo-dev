@@ -111,8 +111,11 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     }
   }
 
-  if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) == FAIL) {
-    ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
+  if (MetaData->FirstTimestepAfterRestart || ThisLevel == 0 || table.global_summary_dirty()) {
+    if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) ==
+        FAIL) {
+      ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
+    }
   }
   if (MetaData->FirstTimestepAfterRestart) {
     enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);
