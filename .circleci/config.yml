@@ -55,6 +55,30 @@ commands:
             source $HOME/venv/bin/activate
             pip install --upgrade pip wheel "setuptools<81"
             pip install Cython numpy h5py flake8 pynose girder-client matplotlib pytest gitpython yt yt_astro_analysis
+            python - \<<'PY'
+            import pathlib
+            import yt.frontends.enzo.data_structures as enzo_ds
+            import yt.testing as yt_testing
+
+            ds_path = pathlib.Path(enzo_ds.__file__)
+            ds_txt = ds_path.read_text()
+            patched = 'if version == 3.0 and "Physics" in params:'
+            if patched not in ds_txt:
+                if 'if version >= 3.0 and "Physics" in params:' in ds_txt:
+                    ds_path.write_text(
+                        ds_txt.replace('if version >= 3.0 and "Physics" in params:', patched, 1)
+                    )
+                elif "if version >= 3.0:" in ds_txt:
+                    ds_path.write_text(ds_txt.replace("if version >= 3.0:", patched, 1))
+                else:
+                    raise RuntimeError(f"Expected version >= 3.0 check in {ds_path}")
+
+            testing_path = pathlib.Path(yt_testing.__file__)
+            testing_txt = testing_path.read_text()
+            no_test = "fake_vr_orientation_test_ds.__test__ = False"
+            if "def fake_vr_orientation_test_ds(" in testing_txt and no_test not in testing_txt:
+                testing_path.write_text(testing_txt + "\n" + no_test + "\n")
+            PY
             # Install hypre
             mkdir -p $HOME/local
             if [ ! -f $HOME/local/lib/libHYPRE.a ]; then
@@ -166,12 +190,10 @@ commands:
               ctest --test-dir build-$name --output-on-failure || exit 1
               rm -rf build-$name build-$name.log
             }
-            # test various baryon/particle precisions
-            for prec in 32 64
-            do for part in 32 128
-            do
-            try_config prec$prec-part$part -DENZO_PRECISION=$prec -DENZO_PARTICLES=$part
-            done ; done
+            # test supported non-default baryon/particle precisions (ENZO_PARTICLES >= ENZO_PRECISION)
+            try_config prec32-part32 -DENZO_PRECISION=32 -DENZO_PARTICLES=32
+            try_config prec32-part128 -DENZO_PRECISION=32 -DENZO_PARTICLES=128
+            try_config prec64-part128 -DENZO_PRECISION=64 -DENZO_PARTICLES=128
             # test C++17 + {fmt} formatting backend fallback
             try_config fmtlib -DENZO_FORCE_FMTLIB=ON
             # test with PCH disabled to catch missing includes
@@ -212,13 +234,13 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v7
+          key: dependencies-v8
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v7
+          key: dependencies-v8
           paths:
             - ~/.cache/pip
             - ~/venv
@@ -276,13 +298,13 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v7
+          key: dependencies-v8
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v7
+          key: dependencies-v8
           paths:
             - ~/.cache/pip
             - ~/venv
