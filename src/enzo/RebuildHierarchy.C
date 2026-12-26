@@ -647,8 +647,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
              before LoadBalancing so particles jump directly to final post-LB
              subgrid owners in Phase B with zero double-hops. */
 
-      const bool need_subgrid_rebin = (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel ||
-                                       (deferred_top_permute && i == level));
+      const bool need_subgrid_rebin =
+          (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel ||
+           (deferred_top_permute && i == level));
       const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
       enzo::particles::SubgridClassifyState subgrid_classify_state;
       if (need_subgrid_rebin) {

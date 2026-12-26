@@ -660,9 +660,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
                   cz <= rr_r2) {
                 const std::uint8_t *raw = d_raw + gd.raw_off;
                 if (nbuf == 0) {
-                  out_f = raw[static_cast<std::size_t>((gi_z - gd.r2_lo) * gd.rplane +
-                                                       (gi_y - gd.r1_lo) * gd.rx +
-                                                       (gi_x - gd.r0_lo))];
+                  out_f =
+                      raw[static_cast<std::size_t>((gi_z - gd.r2_lo) * gd.rplane +
+                                                   (gi_y - gd.r1_lo) * gd.rx + (gi_x - gd.r0_lo))];
                 } else if (gi_x >= 1 && gi_x < gd.gd0 - 1 && gi_y >= 1 && gi_y < gd.gd1 - 1 &&
                            gi_z >= 1 && gi_z < gd.gd2 - 1) {
                   const int k_lo = enzo::max(int(1), gi_z - nbuf) - gd.r2_lo;

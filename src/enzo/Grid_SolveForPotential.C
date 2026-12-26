@@ -379,10 +379,11 @@ namespace enzo::grav {
 // Runs all `NumIterations` Schwarz multigrid iterations on GPU with dynamic
 // work-stealing light patches, invoking `between_iters_cb` between iterations
 // to exchange cross-rank and local potential boundary shells.
-int SolveForPotentialIterativeBatchWithExchange(
-    grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime, int NumIterations,
-    int (*between_iters_cb)(void *, int), void *between_iters_ctx,
-    const std::uint8_t *h_patch_has_overlap) {
+int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
+                                                FLOAT PotentialTime, int NumIterations,
+                                                int (*between_iters_cb)(void *, int),
+                                                void *between_iters_ctx,
+                                                const std::uint8_t *h_patch_has_overlap) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && NumberOfGrids >= 1 && NumIterations >= 1 &&
       QueryPersistentMultigridTeams() > 0) {

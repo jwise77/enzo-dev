@@ -251,7 +251,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
       running += static_cast<std::size_t>(rank_counts[static_cast<std::size_t>(r)]);
     }
 
-    enzo::mpi::SendRecvSlabPair<Real> send_slab(static_cast<std::size_t>(my_count), /*on_dev=*/true);
+    enzo::mpi::SendRecvSlabPair<Real> send_slab(static_cast<std::size_t>(my_count),
+                                                /*on_dev=*/true);
     if (my_count > 0) {
       const auto &h_local_boxes = boxes_by_rank[static_cast<std::size_t>(MyProcessorNumber)];
       enzo::staging::StagingPack lpack;
@@ -290,7 +291,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
         if (r == MyProcessorNumber || rank_counts[static_cast<std::size_t>(r)] <= 0) {
           continue;
         }
-        const std::size_t r_cnt = static_cast<std::size_t>(rank_counts[static_cast<std::size_t>(r)]);
+        const std::size_t r_cnt =
+            static_cast<std::size_t>(rank_counts[static_cast<std::size_t>(r)]);
         enzo::device_pool::memcpy_h2d(d_rem + rem_off, h_all + displs[static_cast<std::size_t>(r)],
                                       r_cnt * sizeof(Real), 0,
                                       enzo::target::FieldGroupIndex::kGravMass);

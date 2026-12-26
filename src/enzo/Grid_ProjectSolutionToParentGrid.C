@@ -515,8 +515,8 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
   const int nranks = std::max(1, NumberOfProcessors);
   std::vector<grid *> local_parents;
   std::vector<grid *> local_subs;
-  std::vector<std::vector<RemoteProjItem>> send_by_peer(static_cast<std::size_t>(nranks));
-  std::vector<std::vector<RemoteProjItem>> recv_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<RemoteProjItem> > send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<RemoteProjItem> > recv_by_peer(static_cast<std::size_t>(nranks));
   std::vector<int> send_peers;
   std::vector<int> recv_peers;
 
@@ -571,6 +571,10 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
   int glob_ok = loc_ok;
   MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
   if (glob_ok == 0) {
+    return false;
+  }
+#else
+  if (loc_ok == 0) {
     return false;
   }
 #endif
@@ -653,12 +657,12 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
 
     for (const RemoteProjItem &it : flat_sends) {
       grid *sub = it.sub;
-      const bool meta_match =
-          have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
-          it.Refinement[0] == cached_ref[0] && it.Refinement[1] == cached_ref[1] &&
-          it.Refinement[2] == cached_ref[2] &&
-          std::memcmp(sub->FieldType, cached_ft,
-                      static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+      const bool meta_match = have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
+                              it.Refinement[0] == cached_ref[0] &&
+                              it.Refinement[1] == cached_ref[1] &&
+                              it.Refinement[2] == cached_ref[2] &&
+                              std::memcmp(sub->FieldType, cached_ft,
+                                          static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
       if (!meta_match) {
         c_DensNum = c_GENum = c_Vel1Num = c_Vel2Num = c_Vel3Num = c_TENum = 0;
         c_B1Num = c_B2Num = c_B3Num = 0;
@@ -779,10 +783,9 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
     for (const RemoteProjItem &it : flat_recvs) {
       grid *par = it.parent;
       par->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      const bool meta_match =
-          have_cached && par->NumberOfBaryonFields == cached_nbf &&
-          std::memcmp(par->FieldType, cached_ft,
-                      static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+      const bool meta_match = have_cached && par->NumberOfBaryonFields == cached_nbf &&
+                              std::memcmp(par->FieldType, cached_ft,
+                                          static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
       if (!meta_match) {
         cached_meta_off = static_cast<int>(h_metas.size());
         for (int f = 0; f < par->NumberOfBaryonFields; ++f) {

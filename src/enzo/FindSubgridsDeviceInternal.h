@@ -17,17 +17,20 @@
 #include <cstdint>
 #include <vector>
 
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
 struct HierarchyEntry;
 
 namespace enzo::amr::subgrid_detail {
 
+ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMaxGpuStaticBoxes = 8;
 inline constexpr int kMaxTeamSigInts = 1536;
 inline constexpr int kMaxGpuSubtreeSigInts = 128;
 inline constexpr int kMaxGpuSubtreeAxisDim = 64;
 inline constexpr int kMaxGpuSubtreeNodes = 16;
+ENZO_END_DECLARE_TARGET
 
 struct StaticBoxDesc {
   int lo[3] = {0, 0, 0};

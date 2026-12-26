@@ -1371,12 +1371,12 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
       std::lock_guard<std::mutex> mut_lk(mutation_mtx_);
       append_buffer_.clear();
       has_device_appends_ = false;
-  host_non_dm_slots_.clear();
-  host_non_dm_slots_valid_ = false;
-  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    host_grid_meta_dirty_[l] = false;
-    host_grid_idx_unpermuted_[l] = false;
-  }
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        host_grid_meta_dirty_[l] = false;
+        host_grid_idx_unpermuted_[l] = false;
+      }
       has_tombstones_ = false;
       lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
     }
@@ -1535,12 +1535,12 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       std::lock_guard<std::mutex> mut_lk(mutation_mtx_);
       append_buffer_.clear();
       has_device_appends_ = false;
-  host_non_dm_slots_.clear();
-  host_non_dm_slots_valid_ = false;
-  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    host_grid_meta_dirty_[l] = false;
-    host_grid_idx_unpermuted_[l] = false;
-  }
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        host_grid_meta_dirty_[l] = false;
+        host_grid_idx_unpermuted_[l] = false;
+      }
       has_tombstones_ = false;
       lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
     }

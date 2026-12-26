@@ -971,8 +971,7 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
         On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
         (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
         step == -1 first so patches already within tol skip the V-cycle entirely. */
-  const bool is_single_pass_resolve =
-      (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
+  const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
   const int start_step =
       (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
   bool converged = false;
@@ -1662,8 +1661,8 @@ int MultigridSolverPersistentDevice(
       (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
        num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams);
   const bool use_grid_stride_light =
-      (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 &&
-       num_light > nt && nt > 0 && nt <= kMaxPersistentTeams);
+      (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 && num_light > nt &&
+       nt > 0 && nt <= kMaxPersistentTeams);
   const bool use_persist_bins = use_persistent_schwarz || use_grid_stride_light;
   const int n_persist = use_persist_bins ? std::min(nt, num_light) : 0;
 
@@ -1999,8 +1998,7 @@ int MultigridSolverPersistentDevice(
           continue;
         }
         if (pit_base < 32) {
-          const int *plist =
-              (pit_base == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
+          const int *plist = (pit_base == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
 #pragma clang loop unroll(disable)
           for (;;) {
             if (tid == 0) {

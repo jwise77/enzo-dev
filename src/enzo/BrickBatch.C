@@ -1028,11 +1028,10 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
                Grids[StartGrid]->GridData != NULL)
                   ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
                   : 0;
-          const int key_gz =
-              (StartGrid < EndGrid && Grids[StartGrid] != NULL &&
-               Grids[StartGrid]->GridData != NULL)
-                  ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
-                  : 0;
+          const int key_gz = (StartGrid < EndGrid && Grids[StartGrid] != NULL &&
+                              Grids[StartGrid]->GridData != NULL)
+                                 ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
+                                 : 0;
           const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz,
                                                       StartGrid};
           enzo::mpi::exchange_peer_spans_collective_async(
@@ -1312,8 +1311,8 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
               : 0;
       const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz, StartGrid};
       enzo::mpi::exchange_peer_spans_collective_async(
-          nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
-          kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+          nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans,
+          mpi_real, kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
     }
   }
 #else

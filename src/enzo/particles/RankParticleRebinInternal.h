@@ -27,12 +27,14 @@
 
 namespace enzo::particles::rebin_detail {
 
+ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMortonSortMinGridParticles = 64;
 inline constexpr int kMaxChainAxis = 32;
 inline constexpr int kInlineNonDmCap = 256;
 inline constexpr int kSmallSortMaxParticles = 16384;
 inline constexpr int kMinTotalBigSortWarps = 2048;
 inline constexpr int kStayedStripes = 64;
+ENZO_END_DECLARE_TARGET
 
 inline std::size_t align256_offset(std::size_t bytes) noexcept {
   return (bytes + 255u) & ~std::size_t(255u);
@@ -477,14 +479,15 @@ inline int classify_single_particle_kernel(
 ENZO_END_DECLARE_TARGET
 
 // Pure-SPMD GPU launchers implemented in particles/RankParticleRebinDevice.C.
-void launch_classify_warp_device(
-    int n_cls_blocks, int n_suf, int sb, const DeviceLocatorHeaderPOD *d_hdr,
-    const LocatorGridPOD *d_grids, const LocatorChildBoxPOD *d_cb, const int *d_cbo,
-    const int *d_cbi, const OldGridMapPOD *d_old, const int *d_l0s, const int *d_l0m,
-    const int *d_co, const int *d_cg, const Real *d_mt, Coord *d_px, Coord *d_py, Coord *d_pz,
-    const int *d_og, const std::int8_t *d_ol, int *d_dst, std::uint32_t *d_mk, Real *d_ms,
-    int *d_sgc, int do_dev_sg_tally, int do_dev_stayed, int sg_beg_dev, int sg_end_dev,
-    int stayed_off_dev);
+void launch_classify_warp_device(int n_cls_blocks, int n_suf, int sb,
+                                 const DeviceLocatorHeaderPOD *d_hdr, const LocatorGridPOD *d_grids,
+                                 const LocatorChildBoxPOD *d_cb, const int *d_cbo, const int *d_cbi,
+                                 const OldGridMapPOD *d_old, const int *d_l0s, const int *d_l0m,
+                                 const int *d_co, const int *d_cg, const Real *d_mt, Coord *d_px,
+                                 Coord *d_py, Coord *d_pz, const int *d_og, const std::int8_t *d_ol,
+                                 int *d_dst, std::uint32_t *d_mk, Real *d_ms, int *d_sgc,
+                                 int do_dev_sg_tally, int do_dev_stayed, int sg_beg_dev,
+                                 int sg_end_dev, int stayed_off_dev);
 
 void launch_inplace_collapse_warp_device(
     int n_cls_blocks, int n_suf, int sb, int prefix_grids, int min_level_val, int num_base_grids,

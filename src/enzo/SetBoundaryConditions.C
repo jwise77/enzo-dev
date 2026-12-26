@@ -101,11 +101,10 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
 
       const bool used_coalesced_parent =
           (level > 0) &&
-          (enzo::target::gpu_active()
-               ? enzo::amr::ExchangeAndInterpolateParentBoundariesDevice(Grids, NumberOfGrids,
-                                                                         level, target)
-               : enzo::amr::ExchangeAndInterpolateParentBoundariesHost(Grids, NumberOfGrids, level,
-                                                                       target));
+          (enzo::target::gpu_active() ? enzo::amr::ExchangeAndInterpolateParentBoundariesDevice(
+                                            Grids, NumberOfGrids, level, target)
+                                      : enzo::amr::ExchangeAndInterpolateParentBoundariesHost(
+                                            Grids, NumberOfGrids, level, target));
 
       if (!used_coalesced_parent) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;

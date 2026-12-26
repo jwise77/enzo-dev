@@ -242,7 +242,7 @@ int FlushDeferredGroupReads() {
           t_buf.resize(nelems);
         }
         if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], t_buf.data(),
-                       r.active_bytes, r.offset)) {
+                                 r.active_bytes, r.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -279,7 +279,7 @@ int FlushDeferredGroupReads() {
         }
         const DeferredFlatRead &r = b.flats[idx];
         if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], r.dst, r.nbytes,
-                       r.offset)) {
+                                 r.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -735,9 +735,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         }
         if (use_deferred_bary) {
           std::uint64_t dset_off = 0;
-          if (enzo::h5::try_query_contiguous_dataset(
-                  group_id, DataLabel[field], enzo::hdf5_mem_type<Real>(),
-                                        active_bytes, dset_off)) {
+          if (enzo::h5::try_query_contiguous_dataset(group_id, DataLabel[field],
+                                                     enzo::hdf5_mem_type<Real>(), active_bytes,
+                                                     dset_off)) {
             DeferredBaryonRead dr{};
             dr.file_idx = def_fidx;
             dr.offset = dset_off;

@@ -200,11 +200,11 @@ inline void compute_child_flux_global_indices(grid *child, int rank,
   for (int dim = 0; dim < rank; ++dim) {
     const std::int64_t s = enzo::nint<std::int64_t>(
         (child->GetGridLeftEdge(dim) - DomainLeftEdge[dim]) / child->GetCellWidth(dim, 0));
-    const std::int64_t e = enzo::max(
-        enzo::nint<std::int64_t>((child->GetGridRightEdge(dim) - DomainLeftEdge[dim]) /
-                                 child->GetCellWidth(dim, 0)) -
-            1,
-        s);
+    const std::int64_t e =
+        enzo::max(enzo::nint<std::int64_t>((child->GetGridRightEdge(dim) - DomainLeftEdge[dim]) /
+                                           child->GetCellWidth(dim, 0)) -
+                      1,
+                  s);
     for (int j = 0; j < rank; ++j) {
       lstart[j][dim] = s;
       lend[j][dim] = e;
@@ -490,9 +490,9 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       const Real *d_cflux = is_remote ? pe.remote_flux_dev : pe.child_flux->FluxDeviceSlab;
       const std::size_t src_dim_off =
           is_remote ? pe.remote_dim_off[dim] : pe.child_flux->FluxDimOffset[dim];
-      const std::size_t src_face =
-          is_remote ? pe.remote_face[dim]
-                    : static_cast<std::size_t>(pe.child_flux->FluxFaceSize[dim]);
+      const std::size_t src_face = is_remote
+                                       ? pe.remote_face[dim]
+                                       : static_cast<std::size_t>(pe.child_flux->FluxFaceSize[dim]);
       const int src_nf = is_remote ? ref_nbf : pe.child_flux->FluxNumFields;
 
       if ((corr_left_bf || corr_right_bf) && CorrectParentBoundaryFlux &&
@@ -2544,8 +2544,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
         pt.rz = (dim == 2) ? 1 : it.rf[2];
         pt.dArea = dArea;
         enzo::batch::append_tile_offset(
-            h_ptoffs, static_cast<std::int64_t>(2 * pt.nbf) * static_cast<std::int64_t>(pt.dst_face),
-            256);
+            h_ptoffs,
+            static_cast<std::int64_t>(2 * pt.nbf) * static_cast<std::int64_t>(pt.dst_face), 256);
         h_ptasks.push_back(pt);
       }
     }

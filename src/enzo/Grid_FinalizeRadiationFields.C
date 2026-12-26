@@ -651,6 +651,7 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
   h_rtoffs.push_back(0);
   int max_level = -1;
   int kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, gammaNum = 0;
+  int kphHMNum = 0, kdissH2IINum = 0;
 
   for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
     for (LevelHierarchyEntry *Temp = LevelArray[l]; Temp != nullptr;
@@ -660,8 +661,9 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
           !(g->RadiationPresent() || g->ReturnRTFieldsDirty())) {
         continue;
       }
-      if (g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum,
-                                             kdissH2INum) == FAIL) {
+      if (g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                             kphHMNum, kdissH2IINum) == FAIL ||
+          kphHINum < 0) {
         continue;
       }
       const int sz = g->GetGridSize();

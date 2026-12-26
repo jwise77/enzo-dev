@@ -519,9 +519,9 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
 
   if (method == kMethodNGP) {
     const Real *pold_f =
-        OnlyNew ? pnew_f
-                : (sd.d_pold +
-                   static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride));
+        OnlyNew
+            ? pnew_f
+            : (sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride));
     const bool use_only_new = OnlyNew || (sd.coef1 == Real(0.0) && sd.coef2 == Real(1.0));
     const bool use_only_old = !OnlyNew && (sd.coef2 == Real(0.0) && sd.coef1 == Real(1.0));
     const InterpTemporalParentLoader load_p{pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
@@ -1077,10 +1077,10 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
 
   if (in.direct_recv_device_buf != nullptr) {
     sd.d_pnew = in.direct_recv_device_buf;
-    sd.d_pold = same_time ? in.direct_recv_device_buf
-                          : (in.direct_recv_device_buf +
-                             static_cast<std::size_t>(nbf) *
-                                 static_cast<std::size_t>(in.ParentTempSize));
+    sd.d_pold = same_time
+                    ? in.direct_recv_device_buf
+                    : (in.direct_recv_device_buf +
+                       static_cast<std::size_t>(nbf) * static_cast<std::size_t>(in.ParentTempSize));
     sd.pnew_stride = in.ParentTempSize;
     sd.pold_stride = in.ParentTempSize;
     return;
@@ -3404,9 +3404,8 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
   if (send_peers.empty() && recv_peers.empty()) {
     if (!local_grids.empty()) {
-      if (grid::InterpolateBoundaryFromParentBatch(Grids, local_grids.data(),
-                                                   static_cast<int>(local_grids.size()),
-                                                   target) == FAIL) {
+      if (grid::InterpolateBoundaryFromParentBatch(
+              Grids, local_grids.data(), static_cast<int>(local_grids.size()), target) == FAIL) {
         ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch.");
       }
     }
@@ -3513,9 +3512,9 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
         pold_stride =
             (it.same_time || !has_old_acc) ? pnew_stride : parent->GetOldAccelFieldStride();
       } else {
-        const std::uint32_t pmask =
-            it.same_time ? enzo::target::kBaryons
-                         : (enzo::target::kBaryons | enzo::target::kOldBaryons);
+        const std::uint32_t pmask = it.same_time
+                                        ? enzo::target::kBaryons
+                                        : (enzo::target::kBaryons | enzo::target::kOldBaryons);
         if (parent != prev_parent || pmask != prev_pmask) {
           parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
           prev_parent = parent;
@@ -3591,18 +3590,17 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
             const int i = rem - j * pd.ptd0;
             Real val = Real(0.0);
             if (pd.d_pnew != nullptr) {
-              const std::size_t p_idx = enzo::geo::grid_offset_3d(
-                  pd.ps0 + i, pd.ps1 + j, pd.ps2 + k, pd.pd0, pd.pd1);
+              const std::size_t p_idx =
+                  enzo::geo::grid_offset_3d(pd.ps0 + i, pd.ps1 + j, pd.ps2 + k, pd.pd0, pd.pd1);
               const Real vnew =
                   pd.d_pnew[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.pnew_stride) +
                             p_idx];
               if (pd.coef1 == Real(0.0)) {
                 val = vnew;
               } else {
-                const Real vold =
-                    pd.d_pold[static_cast<std::size_t>(f) *
-                                  static_cast<std::size_t>(pd.pold_stride) +
-                              p_idx];
+                const Real vold = pd.d_pold[static_cast<std::size_t>(f) *
+                                                static_cast<std::size_t>(pd.pold_stride) +
+                                            p_idx];
                 val = pd.coef1 * vold + pd.coef2 * vnew;
               }
             }
@@ -3619,9 +3617,8 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
   // Step 3: Overlap rank-local GPU prolongation while MPI transfers are in flight.
   if (!local_grids.empty()) {
-    if (grid::InterpolateBoundaryFromParentBatch(Grids, local_grids.data(),
-                                                 static_cast<int>(local_grids.size()),
-                                                 target) == FAIL) {
+    if (grid::InterpolateBoundaryFromParentBatch(
+            Grids, local_grids.data(), static_cast<int>(local_grids.size()), target) == FAIL) {
       ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch (local overlap).");
     }
   }
@@ -3688,8 +3685,8 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       remote_preps.push_back(prep);
     }
 
-    if (run_interp_boundary_batch_gpu(remote_preps.data(),
-                                      static_cast<int>(remote_preps.size())) == FAIL) {
+    if (run_interp_boundary_batch_gpu(remote_preps.data(), static_cast<int>(remote_preps.size())) ==
+        FAIL) {
       ENZO_FAIL("Error in run_interp_boundary_batch_gpu (remote parent batch).");
     }
   }

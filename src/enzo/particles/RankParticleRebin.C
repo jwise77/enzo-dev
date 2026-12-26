@@ -1089,19 +1089,17 @@ class RankParticleRebinAccess {
     const LocatorChildBoxPOD *h_cb_ptr =
         state.child_boxes.empty() ? &dummy_cb : state.child_boxes.data();
     const Real *h_mass_tbl = &state.level_mass_scale[0][0];
-    const bool have_pre_lvl_cls =
-        (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_suf);
     bool tallied_subgrid_counts_on_device = false;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    const bool have_pre_lvl_cls = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_suf);
     if (should_classify_on_device(store, state.min_level)) {
       state.ran_on_device = true;
       const bool keep_all_on_device =
           (!enzo::target::unified_memory_compiled() && !have_pre_lvl_cls && LoadBalancing != 5);
       // Keep mass_scale device-resident on discrete GPUs for both 1-rank and multi-rank fallbacks
       // so outbound wire packing multiplies d_m * d_ms_dev without bouncing mass_scale over PCIe.
-      const bool keep_ms_on_device =
-          keep_all_on_device || !enzo::target::unified_memory_compiled();
+      const bool keep_ms_on_device = keep_all_on_device || !enzo::target::unified_memory_compiled();
       if (keep_all_on_device) {
         state.dst_loc_idx.clear();
         state.morton_key.clear();
@@ -1564,9 +1562,10 @@ class RankParticleRebinAccess {
         ctx.gpu_b_eff = 1;
         return;
       }
-      const int max_warps_cap = std::clamp(
-          static_cast<int>((4ull * 1024ull * 1024ull) / (static_cast<std::size_t>(G) * sizeof(int))),
-          16, 512);
+      const int max_warps_cap =
+          std::clamp(static_cast<int>((4ull * 1024ull * 1024ull) /
+                                      (static_cast<std::size_t>(G) * sizeof(int))),
+                     16, 512);
       const int max_warps = std::clamp((n_old + 255) / 256, 1, max_warps_cap);
       ctx.gpu_chunk_len = std::max(32, (((n_old + max_warps - 1) / max_warps) + 31) & ~31);
       ctx.gpu_b_eff = (n_old + ctx.gpu_chunk_len - 1) / ctx.gpu_chunk_len;
@@ -1625,8 +1624,7 @@ class RankParticleRebinAccess {
 #ifdef _OPENMP
     const int cnt_nt = enzo_omp::max_threads();
     if (n_old >= 16384 && G > 0 && cnt_nt > 1 && !omp_in_parallel()) {
-      ctx.saved_tl_counts.assign(static_cast<std::size_t>(cnt_nt) * static_cast<std::size_t>(G),
-                                 0);
+      ctx.saved_tl_counts.assign(static_cast<std::size_t>(cnt_nt) * static_cast<std::size_t>(G), 0);
       int actual_nt = 1;
 #pragma omp parallel num_threads(cnt_nt) \
     reduction(+ : stayed_cnt, remote_send_cnt, held_transit_cnt)
@@ -1636,8 +1634,8 @@ class RankParticleRebinAccess {
         if (tid == 0) {
           actual_nt = nt;
         }
-        int *my_cnt =
-            ctx.saved_tl_counts.data() + static_cast<std::size_t>(tid) * static_cast<std::size_t>(G);
+        int *my_cnt = ctx.saved_tl_counts.data() +
+                      static_cast<std::size_t>(tid) * static_cast<std::size_t>(G);
         const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
         const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
         for (int s = beg; s < end; ++s) {
@@ -1829,9 +1827,9 @@ class RankParticleRebinAccess {
           const Real *d_a3 = (nattr > 3) ? (store.d_attr_[3] + sb) : nullptr;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for is_device_ptr(                              \
-        d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp, \
-            d_a0, d_a1, d_a2, d_a3)
+#pragma omp target teams distribute parallel for is_device_ptr(                                   \
+        d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp, d_a0, \
+            d_a1, d_a2, d_a3)
 #endif
           for (int r = 0; r < n_rem; ++r) {
             const int s = d_rem_slots[r];
@@ -1902,8 +1900,7 @@ class RankParticleRebinAccess {
           w.id = store.h_id_[p];
           w.type = store.h_type_[p];
           w.dst_loc_idx = dl;
-          w.morton_key =
-              state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
+          w.morton_key = state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
           w.pre_rebuild_level = ctx.have_pre_lvl
                                     ? static_cast<std::int32_t>(store.pre_rebuild_level_[p])
                                     : state.grids[static_cast<std::size_t>(dl)].level;
@@ -1941,13 +1938,14 @@ class RankParticleRebinAccess {
 
   // Runs the pure-SPMD GPU index pipeline (in-place collapse, identity fast path,
   // or Stage-A + Morton radix sort + fused gather permute + sparse non-DM sync).
-  static void run_gpu_index_pipeline_commit(
-      RankParticleStore &store, SubgridClassifyState &state, CommitCtx &ctx, int prefix_grids,
-      int suffix_store_grids, int n_new_suffix, int n_recv,
-      const std::vector<int> &loc_only_grid_counts,
-      const std::vector<int> &loc_to_new_store_grid,
-      const std::vector<GridParticleGeomPOD> &suffix_geom,
-      const std::vector<int> &suffix_max_adim, const std::vector<int> &suffix_offsets) {
+  static void run_gpu_index_pipeline_commit(RankParticleStore &store, SubgridClassifyState &state,
+                                            CommitCtx &ctx, int prefix_grids,
+                                            int suffix_store_grids, int n_new_suffix, int n_recv,
+                                            const std::vector<int> &loc_only_grid_counts,
+                                            const std::vector<int> &loc_to_new_store_grid,
+                                            const std::vector<GridParticleGeomPOD> &suffix_geom,
+                                            const std::vector<int> &suffix_max_adim,
+                                            const std::vector<int> &suffix_offsets) {
     const int sb = ctx.sb;
     const int n_old = ctx.n_old;
     const int ndim = ctx.ndim;
@@ -2033,9 +2031,8 @@ class RankParticleRebinAccess {
       return;
     }
 
-    const bool single_grid_no_recv =
-        (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
-         NumberOfProcessors == 1);
+    const bool single_grid_no_recv = (suffix_store_grids == 1 && n_recv == 0 &&
+                                      n_new_suffix == n_old && NumberOfProcessors == 1);
     const int G = ctx.num_loc_grids_table;
     std::vector<int> h_dl_base_off;
     if (!single_grid_no_recv && n_old > 0 && G > 0 && ctx.gpu_bhist_slab.has_value()) {
@@ -2203,19 +2200,21 @@ class RankParticleRebinAccess {
     const int sb = ctx.sb;
     const int n_old = ctx.n_old;
     const int num_loc_grids_table = ctx.num_loc_grids_table;
+#ifdef _OPENMP
     auto &saved_tl_counts = ctx.saved_tl_counts;
     const int saved_tl_nt = ctx.saved_tl_nt;
+#endif
     const auto &recv_wire = ctx.recv_wire;
     auto should_hold_particle_locally = [&](int s, int dl) noexcept -> bool {
       return ctx.should_hold_locally(store, state, s, dl);
     };
-      const int *dst_arr = state.dst_loc_idx.data();
-      local_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_old)));
-      recv_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_recv)));
-      new_rel_gidx_for_slot =
-          perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
-      new_lvl_for_slot =
-          perm_scratch.alloc<std::int8_t>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
+    const int *dst_arr = state.dst_loc_idx.data();
+    local_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_old)));
+    recv_perm_dst = perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_recv)));
+    new_rel_gidx_for_slot =
+        perm_scratch.alloc<int>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
+    new_lvl_for_slot =
+        perm_scratch.alloc<std::int8_t>(static_cast<std::size_t>(std::max(1, n_new_suffix)));
 
 #ifdef _OPENMP
     const int init_nt = enzo_omp::max_threads();
@@ -2513,14 +2512,13 @@ class RankParticleRebinAccess {
       }
 #endif
     }
-
   }
 
   // Applies the host-built suffix permutation on discrete GPU (VRAM-adaptive
   // fused multi-channel kernels or per-channel fallback) or OpenMP host buffers.
   static void apply_host_fallback_channel_permute(
-      RankParticleStore &store, SubgridClassifyState &state, const CommitCtx &ctx,
-      int prefix_grids, int suffix_store_grids, int n_new_suffix, int n_recv,
+      RankParticleStore &store, SubgridClassifyState &state, const CommitCtx &ctx, int prefix_grids,
+      int suffix_store_grids, int n_new_suffix, int n_recv,
       const std::vector<GridParticleGeomPOD> &suffix_geom, const std::vector<int> &suffix_offsets,
       enzo::ScratchScope &perm_scratch, const int *local_perm_dst, const int *recv_perm_dst,
       const int *new_rel_gidx_for_slot, const std::int8_t *new_lvl_for_slot,
@@ -2652,18 +2650,26 @@ class RankParticleRebinAccess {
                 const int dst = d_lp[s];
                 if (dst >= 0) {
                   t_px[dst] = d_px[s];
-                  if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
-                  if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
+                  if (ndim > 1 && d_py != nullptr)
+                    t_py[dst] = d_py[s];
+                  if (ndim > 2 && d_pz != nullptr)
+                    t_pz[dst] = d_pz[s];
                   t_id[dst] = d_id[s];
                   t_vx[dst] = d_vx[s];
-                  if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
-                  if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
+                  if (ndim > 1 && d_vy != nullptr)
+                    t_vy[dst] = d_vy[s];
+                  if (ndim > 2 && d_vz != nullptr)
+                    t_vz[dst] = d_vz[s];
                   t_m[dst] = d_m[s] * d_ms[s];
                   t_tp[dst] = d_tp[s];
-                  if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
-                  if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
-                  if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
-                  if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+                  if (nattr > 0 && d_a0 != nullptr)
+                    t_a0[dst] = d_a0[s];
+                  if (nattr > 1 && d_a1 != nullptr)
+                    t_a1[dst] = d_a1[s];
+                  if (nattr > 2 && d_a2 != nullptr)
+                    t_a2[dst] = d_a2[s];
+                  if (nattr > 3 && d_a3 != nullptr)
+                    t_a3[dst] = d_a3[s];
                 }
               }
             }
@@ -2674,18 +2680,26 @@ class RankParticleRebinAccess {
                 const int dst = d_rp[r];
                 const ParticleWirePOD w = d_rw[r];
                 t_px[dst] = w.pos[0];
-                if (ndim > 1 && t_py != nullptr) t_py[dst] = w.pos[1];
-                if (ndim > 2 && t_pz != nullptr) t_pz[dst] = w.pos[2];
+                if (ndim > 1 && t_py != nullptr)
+                  t_py[dst] = w.pos[1];
+                if (ndim > 2 && t_pz != nullptr)
+                  t_pz[dst] = w.pos[2];
                 t_id[dst] = w.id;
                 t_vx[dst] = w.vel[0];
-                if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
-                if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                if (ndim > 1 && t_vy != nullptr)
+                  t_vy[dst] = w.vel[1];
+                if (ndim > 2 && t_vz != nullptr)
+                  t_vz[dst] = w.vel[2];
                 t_m[dst] = w.mass;
                 t_tp[dst] = w.type;
-                if (nattr > 0 && t_a0 != nullptr) t_a0[dst] = w.attr[0];
-                if (nattr > 1 && t_a1 != nullptr) t_a1[dst] = w.attr[1];
-                if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
-                if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
+                if (nattr > 0 && t_a0 != nullptr)
+                  t_a0[dst] = w.attr[0];
+                if (nattr > 1 && t_a1 != nullptr)
+                  t_a1[dst] = w.attr[1];
+                if (nattr > 2 && t_a2 != nullptr)
+                  t_a2[dst] = w.attr[2];
+                if (nattr > 3 && t_a3 != nullptr)
+                  t_a3[dst] = w.attr[3];
               }
             }
 #pragma omp target teams distribute parallel for thread_limit(256)                             \
@@ -2736,8 +2750,10 @@ class RankParticleRebinAccess {
                   const int dst = d_lp[s];
                   if (dst >= 0) {
                     t_px[dst] = d_px[s];
-                    if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
-                    if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
+                    if (ndim > 1 && d_py != nullptr)
+                      t_py[dst] = d_py[s];
+                    if (ndim > 2 && d_pz != nullptr)
+                      t_pz[dst] = d_pz[s];
                     t_id[dst] = d_id[s];
                   }
                 }
@@ -2749,8 +2765,10 @@ class RankParticleRebinAccess {
                   const int dst = d_rp[r];
                   const ParticleWirePOD w = d_rw[r];
                   t_px[dst] = w.pos[0];
-                  if (ndim > 1 && t_py != nullptr) t_py[dst] = w.pos[1];
-                  if (ndim > 2 && t_pz != nullptr) t_pz[dst] = w.pos[2];
+                  if (ndim > 1 && t_py != nullptr)
+                    t_py[dst] = w.pos[1];
+                  if (ndim > 2 && t_pz != nullptr)
+                    t_pz[dst] = w.pos[2];
                   t_id[dst] = w.id;
                 }
               }
@@ -2797,32 +2815,44 @@ class RankParticleRebinAccess {
                   const int dst = d_lp[s];
                   if (dst >= 0) {
                     t_vx[dst] = d_vx[s];
-                    if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
-                    if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
+                    if (ndim > 1 && d_vy != nullptr)
+                      t_vy[dst] = d_vy[s];
+                    if (ndim > 2 && d_vz != nullptr)
+                      t_vz[dst] = d_vz[s];
                     t_m[dst] = d_m[s] * d_ms[s];
                     t_tp[dst] = d_tp[s];
-                    if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
-                    if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
-                    if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
-                    if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+                    if (nattr > 0 && d_a0 != nullptr)
+                      t_a0[dst] = d_a0[s];
+                    if (nattr > 1 && d_a1 != nullptr)
+                      t_a1[dst] = d_a1[s];
+                    if (nattr > 2 && d_a2 != nullptr)
+                      t_a2[dst] = d_a2[s];
+                    if (nattr > 3 && d_a3 != nullptr)
+                      t_a3[dst] = d_a3[s];
                   }
                 }
               }
               if (n_recv > 0) {
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
-        d_rp, d_rw, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_rp, d_rw, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
                 for (int r = 0; r < n_recv; ++r) {
                   const int dst = d_rp[r];
                   const ParticleWirePOD w = d_rw[r];
                   t_vx[dst] = w.vel[0];
-                  if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
-                  if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                  if (ndim > 1 && t_vy != nullptr)
+                    t_vy[dst] = w.vel[1];
+                  if (ndim > 2 && t_vz != nullptr)
+                    t_vz[dst] = w.vel[2];
                   t_m[dst] = w.mass;
                   t_tp[dst] = w.type;
-                  if (nattr > 0 && t_a0 != nullptr) t_a0[dst] = w.attr[0];
-                  if (nattr > 1 && t_a1 != nullptr) t_a1[dst] = w.attr[1];
-                  if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
-                  if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
+                  if (nattr > 0 && t_a0 != nullptr)
+                    t_a0[dst] = w.attr[0];
+                  if (nattr > 1 && t_a1 != nullptr)
+                    t_a1[dst] = w.attr[1];
+                  if (nattr > 2 && t_a2 != nullptr)
+                    t_a2[dst] = w.attr[2];
+                  if (nattr > 3 && t_a3 != nullptr)
+                    t_a3[dst] = w.attr[3];
                 }
               }
 #pragma omp target teams distribute parallel for thread_limit(256)                            \
@@ -3182,7 +3212,6 @@ class RankParticleRebinAccess {
         }
       }
     }
-
   }
 
   // Commits classified particles to RankParticleStore, exchanges off-rank halos
@@ -3516,8 +3545,7 @@ class RankParticleRebinAccess {
         } else if (state.ran_on_device) {
           store.level_residency_[l] = enzo::target::Residency::kDeviceValid;
           store.host_grid_meta_dirty_[l] = use_gpu_index_pipeline;
-          store.host_grid_idx_unpermuted_[l] =
-              (use_gpu_inplace_collapse && suffix_store_grids > 1);
+          store.host_grid_idx_unpermuted_[l] = (use_gpu_inplace_collapse && suffix_store_grids > 1);
         } else {
           store.level_residency_[l] = enzo::target::Residency::kHostValid;
           store.host_grid_meta_dirty_[l] = false;

@@ -793,7 +793,7 @@ bool QueryContiguous1D(hid_t grp_id, const char *dset_name, int npart, bool requ
 // Assigns balanced per-rank Level-0 grid quotas (floor/ceil(n_new / nprocs)) in
 // descending preference-margin order (top1 - top2 overlap volume) to keep L0
 // balanced while preserving maximal spatial colocation with L1+ subtrees.
-std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootMeta> &disk_meta,
+std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootGridMeta> &disk_meta,
                                         const int layout[3], const int act_dims[3],
                                         const double dx_root[3], int n_new, int nprocs) {
   std::vector<int> l0_owner(static_cast<std::size_t>(n_new), 0);
@@ -833,9 +833,9 @@ std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootMeta> &disk_me
           const int ov_j = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj) - enzo::max(g_j0, d_j0);
           const int ov_k = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk) - enzo::max(g_k0, d_k0);
           if (ov_i > 0 && ov_j > 0 && ov_k > 0) {
-            gp.vol[static_cast<std::size_t>(dm.old_task)] +=
-                static_cast<std::int64_t>(ov_i) * static_cast<std::int64_t>(ov_j) *
-                static_cast<std::int64_t>(ov_k);
+            gp.vol[static_cast<std::size_t>(dm.old_task)] += static_cast<std::int64_t>(ov_i) *
+                                                             static_cast<std::int64_t>(ov_j) *
+                                                             static_cast<std::int64_t>(ov_k);
           }
         }
         std::int64_t top1 = -1;
@@ -896,12 +896,13 @@ std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootMeta> &disk_me
 
 // Reads local Level-0 baryon fields from overlapping disk files using OpenMP-parallel
 // POSIX pread for contiguous native datasets, falling back to H5Dread hyperslabs.
-void ReadL0BaryonsParallelPread(FileHandleCache &fcache, const std::vector<DiskRootMeta> &disk_meta,
-                               const std::vector<BrickMeta> &brick_meta,
-                               const std::vector<HierarchyEntry *> &new_l0, const int act_dims[3],
-                               const int g_dims[3], const double dx_root[3], int ref_nbf,
-                               std::vector<std::string> &pread_paths,
-                               std::unordered_map<std::string, int> &path_to_fidx) {
+void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
+                                const std::vector<DiskRootGridMeta> &disk_meta,
+                                const std::vector<BrickMeta> &brick_meta,
+                                const std::vector<HierarchyEntry *> &new_l0, const int act_dims[3],
+                                const int g_dims[3], const double dx_root[3], int ref_nbf,
+                                std::vector<std::string> &pread_paths,
+                                std::unordered_map<std::string, int> &path_to_fidx) {
   if (ref_nbf <= 0) {
     return;
   }
@@ -1101,8 +1102,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache, const std::vector<DiskR
           ::close(fds[j]);
         }
       }
-      ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for parallel pread\n",
-                 pread_paths[i]);
+      ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for parallel pread\n", pread_paths[i]);
     }
   }
 
@@ -1171,14 +1171,15 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache, const std::vector<DiskR
 // Routes on-disk Level-0 particles to owning repartitioned Level-0 bricks using
 // OpenMP-parallel POSIX pread for contiguous native datasets, periodic coordinate
 // wrapping, deterministic disk-grid merge order, and global MPI conservation checks.
-void RouteAndAssignL0ParticlesParallelPread(FileHandleCache &fcache, const TopGridData &MetaData,
-                                             const std::vector<DiskRootMeta> &disk_meta,
-                                             const std::vector<BrickMeta> &brick_meta,
-                                             const std::vector<HierarchyEntry *> &new_l0,
-                                             const int layout[3], const int act_dims[3],
-                                             const double dx_root[3], const double grid_width[3],
-                                             std::vector<std::string> &pread_paths,
-                                             std::unordered_map<std::string, int> &path_to_fidx) {
+void RouteAndAssignL0ParticlesParallelPread(
+    FileHandleCache &fcache, const TopGridData &MetaData,
+    const std::vector<DiskRootGridMeta> &disk_meta, const std::vector<BrickMeta> &brick_meta,
+    const std::vector<HierarchyEntry *> &new_l0, const int layout[3], const int act_dims[3],
+    const double dx_root[3], const double grid_width[3], std::vector<std::string> &pread_paths,
+    std::unordered_map<std::string, int> &path_to_fidx, std::int64_t &total_l0_parts_out,
+    std::int64_t &local_l0_parts_out) {
+  total_l0_parts_out = 0;
+  local_l0_parts_out = 0;
   const int n_new = static_cast<int>(new_l0.size());
   const bool per_axis[3] = {
       (MetaData.LeftFaceBoundaryCondition[0] == periodic) || IsDomainPeriodicAxis(0),
@@ -1415,16 +1416,16 @@ void RouteAndAssignL0ParticlesParallelPread(FileHandleCache &fcache, const TopGr
         pm.resize(n);
         pid.resize(n);
         ptype.assign(n, 0);
-        bool ok = enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
-                  enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
-                  enzo::h5::pread_all(fd, pz.data(), n * sizeof(FLOAT), pj.pos_off[2]) &&
-                  enzo::h5::pread_all(fd, vx.data(), n * sizeof(Real), pj.vel_off[0]) &&
-                  enzo::h5::pread_all(fd, vy.data(), n * sizeof(Real), pj.vel_off[1]) &&
-                  enzo::h5::pread_all(fd, vz.data(), n * sizeof(Real), pj.vel_off[2]) &&
-                  enzo::h5::pread_all(fd, pm.data(), n * sizeof(Real), pj.mass_off) &&
-                  enzo::h5::pread_all(fd, pid.data(), n * sizeof(PINT), pj.pid_off) &&
-                  (!pj.has_type || enzo::h5::pread_all(fd, ptype.data(), n * sizeof(int),
-                                                       pj.type_off));
+        bool ok =
+            enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
+            enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
+            enzo::h5::pread_all(fd, pz.data(), n * sizeof(FLOAT), pj.pos_off[2]) &&
+            enzo::h5::pread_all(fd, vx.data(), n * sizeof(Real), pj.vel_off[0]) &&
+            enzo::h5::pread_all(fd, vy.data(), n * sizeof(Real), pj.vel_off[1]) &&
+            enzo::h5::pread_all(fd, vz.data(), n * sizeof(Real), pj.vel_off[2]) &&
+            enzo::h5::pread_all(fd, pm.data(), n * sizeof(Real), pj.mass_off) &&
+            enzo::h5::pread_all(fd, pid.data(), n * sizeof(PINT), pj.pid_off) &&
+            (!pj.has_type || enzo::h5::pread_all(fd, ptype.data(), n * sizeof(int), pj.type_off));
         for (int a = 0; ok && a < n_attr; ++a) {
           if (pj.has_attr[a]) {
             pattr[a].resize(n);
@@ -1503,6 +1504,7 @@ void RouteAndAssignL0ParticlesParallelPread(FileHandleCache &fcache, const TopGr
         global_routed_l0_parts, total_l0_parts);
   }
 
+  total_l0_parts_out = total_l0_parts;
   for (int i = 0; i < n_new; ++i) {
     grid *g = new_l0[static_cast<std::size_t>(i)]->GridData;
     const int synced_np = l0_part_counts[static_cast<std::size_t>(i)];
@@ -1510,6 +1512,7 @@ void RouteAndAssignL0ParticlesParallelPread(FileHandleCache &fcache, const TopGr
     if (!brick_meta[static_cast<std::size_t>(i)].local || synced_np <= 0) {
       continue;
     }
+    local_l0_parts_out += synced_np;
     std::vector<int> dm_offs(static_cast<std::size_t>(n_dm_routed) + 1u, 0);
     for (int d = 0; d < n_dm_routed; ++d) {
       dm_offs[static_cast<std::size_t>(d + 1)] =
@@ -1805,8 +1808,11 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
                              ref_nbf, pread_paths, path_to_fidx);
 
   // 3b. Route on-disk Level-0 particles to owning new Level-0 grids.
+  std::int64_t total_l0_parts = 0;
+  std::int64_t local_l0_parts = 0;
   RouteAndAssignL0ParticlesParallelPread(fcache, MetaData, disk_meta, brick_meta, new_l0, layout,
-                                         act_dims, dx_root, grid_width, pread_paths, path_to_fidx);
+                                         act_dims, dx_root, grid_width, pread_paths, path_to_fidx,
+                                         total_l0_parts, local_l0_parts);
 
   // 4. Re-attach or split any L1 grids straddling new L0 cut planes and sync L1 particle counts.
   std::int64_t initial_l1_parts = 0;

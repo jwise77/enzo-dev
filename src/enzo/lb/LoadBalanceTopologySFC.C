@@ -1280,9 +1280,8 @@ void ComputeTopologyAwareAssignment(
   constexpr double kMaxGpuConcMemBytes = 2048.0 * 1024.0 * 1024.0;
   const bool gpu_launch_bound_conc =
       (topo.gpu_active && P > 1 && num_grids <= 1024 && total_lvl_mem <= kMaxGpuConcMemBytes);
-  const bool gpu_prefers_concentrate =
-      (topo.gpu_active && anch_occupied > 1 &&
-       (gpu_launch_bound_conc || total_work_sec < anch_crit));
+  const bool gpu_prefers_concentrate = (topo.gpu_active && anch_occupied > 1 &&
+                                        (gpu_launch_bound_conc || total_work_sec < anch_crit));
   if (!gpu_prefers_concentrate && anch_occupied >= req_occ && anch_state.all_caps_satisfied() &&
       anch_mean_load > 0.0 && anch_crit <= eff_tol_mult * anch_mean_load) {
     std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);

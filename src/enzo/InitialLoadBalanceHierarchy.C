@@ -320,9 +320,9 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       const double dom_w = static_cast<double>(DomainRightEdge[d] - DomainLeftEdge[d]);
       const double c = 0.5 * static_cast<double>(rg.left_edge[d] + rg.right_edge[d]);
       const double u =
-          (dom_w > 0.0) ? std::clamp((c - static_cast<double>(DomainLeftEdge[d])) / dom_w, 0.0,
-                                     1.0 - 1.0e-12)
-                        : 0.0;
+          (dom_w > 0.0)
+              ? std::clamp((c - static_cast<double>(DomainLeftEdge[d])) / dom_w, 0.0, 1.0 - 1.0e-12)
+              : 0.0;
       idx3[d] = std::clamp(static_cast<int>(std::floor(u * static_cast<double>(layout[d]))), 0,
                            layout[d] - 1);
     }
@@ -400,8 +400,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       tot_work[static_cast<std::size_t>(bk)] += act;
 
       if (rg.has_left && rg.has_right) {
-        const int ix[3] = {b % layout[0], (b / layout[0]) % layout[1],
-                           b / (layout[0] * layout[1])};
+        const int ix[3] = {b % layout[0], (b / layout[0]) % layout[1], b / (layout[0] * layout[1])};
         for (int d = 0; d < 3; ++d) {
           if (layout[d] <= 1) {
             continue;
@@ -412,9 +411,9 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
           }
           const double b_left = static_cast<double>(DomainLeftEdge[d]) +
                                 dom_w * static_cast<double>(ix[d]) / static_cast<double>(layout[d]);
-          const double b_right = static_cast<double>(DomainLeftEdge[d]) +
-                                 dom_w * static_cast<double>(ix[d] + 1) /
-                                     static_cast<double>(layout[d]);
+          const double b_right =
+              static_cast<double>(DomainLeftEdge[d]) +
+              dom_w * static_cast<double>(ix[d] + 1) / static_cast<double>(layout[d]);
           // 4 cells of ghost/potential halo reach at level l
           const double dx_l = dom_w / static_cast<double>(top_dims[d] << std::min(l, 10));
           const double tol = 4.5 * dx_l;
@@ -478,18 +477,16 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         if (nb != b && (mask & (1u << static_cast<unsigned>(nb))) == 0u) {
           ++cut_faces;
           for (int bk = 0; bk < kBuckets; ++bk) {
-            cut_touch[bk] +=
-                face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
-                face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
+            cut_touch[bk] += face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
+                             face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
           }
         }
       }
     }
-    const double comm_pen = 0.010 * static_cast<double>(cut_faces) +
-                            0.00003 * static_cast<double>(cut_touch[0]) +
-                            0.0003 * static_cast<double>(cut_touch[1]) +
-                            0.0015 * static_cast<double>(cut_touch[2]) +
-                            ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
+    const double comm_pen =
+        0.010 * static_cast<double>(cut_faces) + 0.00003 * static_cast<double>(cut_touch[0]) +
+        0.0003 * static_cast<double>(cut_touch[1]) + 0.0015 * static_cast<double>(cut_touch[2]) +
+        ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
     score += comm_pen;
     if (score < best_score) {
       best_score = score;

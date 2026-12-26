@@ -751,6 +751,109 @@ int test_cooperative_barrier_state() {
   return 0;
 }
 
+// Verifies HollowShell3D::decode_with_face, atomic_fetch_add_i32, and
+// Pascal-safe warp_match_any_i32 across CPU and GPU NVPTX target builds.
+int test_shell_face_atomic_and_warp_match() {
+  const auto sh = enzo::shell3d::HollowShell3D::make_symmetric(6, 7, 8, 1);
+  const std::int32_t n_shell = sh.count();
+  std::vector<int> h_face_ok(static_cast<std::size_t>(n_shell), 0);
+
+  enzo::staging::StagingPack spack;
+  const auto s_fok = spack.reserve<int>(static_cast<std::size_t>(n_shell));
+  const auto s_cnt = spack.reserve<int>(1);
+  const auto s_seen = spack.reserve<int>(64);
+  const auto s_match_ok = spack.reserve<int>(1);
+  spack.allocate();
+  spack.zero_in(s_fok);
+  spack.copy_in_scalar(s_cnt, 0);
+  spack.zero_in(s_seen);
+  spack.copy_in_scalar(s_match_ok, 1);
+  spack.upload();
+
+  int *d_fok = spack.device_ptr(s_fok);
+  int *d_cnt = spack.device_ptr(s_cnt);
+  int *d_seen = spack.device_ptr(s_seen);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  int *d_match_ok = spack.device_ptr(s_match_ok);
+#endif
+
+  enzo::exec::parallel_for_1d(static_cast<int>(n_shell), enzo::exec::ExecPolicy{true, 64, 0},
+                              [sh, d_fok](int idx) noexcept {
+                                int i = -1, j = -1, k = -1, fbit = 0;
+                                sh.decode_with_face(idx, i, j, k, fbit);
+                                int expected = 0;
+                                if (k < sh.hz0) {
+                                  expected = 1;
+                                } else if (k > sh.hz1) {
+                                  expected = 2;
+                                } else if (j < sh.hy0) {
+                                  expected = 4;
+                                } else if (j > sh.hy1) {
+                                  expected = 8;
+                                } else if (i < sh.hx0) {
+                                  expected = 16;
+                                } else if (i > sh.hx1) {
+                                  expected = 32;
+                                }
+                                const bool in_bounds = (i >= 0 && i < sh.dim0 && j >= 0 &&
+                                                        j < sh.dim1 && k >= 0 && k < sh.dim2);
+                                d_fok[idx] = (in_bounds && fbit == expected) ? 1 : 0;
+                              });
+
+  spack.download_into(s_fok, h_face_ok.data(), static_cast<std::size_t>(n_shell));
+  for (std::int32_t idx = 0; idx < n_shell; ++idx) {
+    REQUIRE(h_face_ok[static_cast<std::size_t>(idx)] == 1);
+  }
+  const auto full_sh = enzo::shell3d::HollowShell3D::make_with_hole(3, 3, 3, 2, 1, 2, 1, 2, 1);
+  int fi = 0, fj = 0, fk = 0, ff = 0;
+  full_sh.decode_with_face(5, fi, fj, fk, ff);
+  REQUIRE(ff == 0x3F);
+
+  // Verify atomic_fetch_add_i32 yields unique dense slots [0, 64) and exact sum.
+  enzo::exec::parallel_for_1d(64, enzo::exec::ExecPolicy{true, 32, 0},
+                              [d_cnt, d_seen](int) noexcept {
+                                const int slot = enzo::device::atomic_fetch_add_i32(d_cnt, 1);
+                                if (slot >= 0 && slot < 64) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                                  d_seen[slot] += 1;
+                                }
+                              });
+  std::vector<int> h_seen(64, 0);
+  spack.download_into(s_seen, h_seen.data(), 64);
+  REQUIRE(spack.download_scalar(s_cnt) == 64);
+  for (int i = 0; i < 64; ++i) {
+    REQUIRE(h_seen[static_cast<std::size_t>(i)] == 1);
+  }
+
+  // Verify warp_match_any_i32 for all-same, all-unique, and multi-group keys.
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active() && enzo::target::num_devices() > 0) {
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for num_teams(1) num_threads(32) thread_limit(32) \
+    device(dev) is_device_ptr(d_match_ok)
+    for (int lane = 0; lane < 32; ++lane) {
+      const std::uint32_t all_same = enzo::device::warp_match_any_i32(0xFFFFFFFFu, 7);
+      const std::uint32_t all_uniq = enzo::device::warp_match_any_i32(0xFFFFFFFFu, lane);
+      const int grp = lane & 3;
+      const std::uint32_t multi = enzo::device::warp_match_any_i32(0xFFFFFFFFu, grp);
+      const std::uint32_t exp_multi = 0x11111111u << grp;
+      if (all_same != 0xFFFFFFFFu || all_uniq != (1u << lane) || multi != exp_multi) {
+#pragma omp atomic write
+        *d_match_ok = 0;
+      }
+    }
+  } else
+#endif
+  {
+    const std::uint32_t m = enzo::device::warp_match_any_i32(0xFFFFFFFFu, 7);
+    REQUIRE(m == 1u);
+  }
+  REQUIRE(spack.download_scalar(s_match_ok) == 1);
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -784,6 +887,9 @@ int main() {
     return rc;
   }
   if ((rc = test_cooperative_barrier_state()) != 0) {
+    return rc;
+  }
+  if ((rc = test_shell_face_atomic_and_warp_match()) != 0) {
     return rc;
   }
 

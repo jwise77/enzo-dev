@@ -136,8 +136,8 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   }
 
   int local_recv_xrank_overlaps = 0;
-  const bool run_par = (fast_peer_bins && nthr > 1);
 #ifdef _OPENMP
+  const bool run_par = (fast_peer_bins && nthr > 1);
 #pragma omp parallel for if (run_par) schedule(static) num_threads(nthr) \
     reduction(+ : local_recv_xrank_overlaps)
 #endif
@@ -190,8 +190,8 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                            static_cast<std::size_t>(fd1) *
                                            static_cast<std::size_t>(fd2);
                 if (src_proc == MyProcessorNumber) {
-                  const RawRemoteFace rf{dst_proc, g1,   dst,         src,         fs0,   fs1,
-                                         fs2,      fd0,  fd1,         fd2,         fso0,  fso1,
+                  const RawRemoteFace rf{dst_proc, g1,          dst,         src,   fs0,  fs1,
+                                         fs2,      fd0,         fd1,         fd2,   fso0, fso1,
                                          fso2,     OtherDim[0], OtherDim[1], felems};
                   if (fast_peer_bins) {
                     thr_send_bins[static_cast<std::size_t>(tid)][static_cast<std::size_t>(dst_proc)]
@@ -201,8 +201,8 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                   }
                 } else if (dst_local) {
                   ++local_recv_xrank_overlaps;
-                  const RawRemoteFace rf{src_proc, g1,   dst,         src,         fs0,   fs1,
-                                         fs2,      fd0,  fd1,         fd2,         fso0,  fso1,
+                  const RawRemoteFace rf{src_proc, g1,          dst,         src,   fs0,  fs1,
+                                         fs2,      fd0,         fd1,         fd2,   fso0, fso1,
                                          fso2,     OtherDim[0], OtherDim[1], felems};
                   if (fast_peer_bins) {
                     thr_recv_bins[static_cast<std::size_t>(tid)][static_cast<std::size_t>(src_proc)]
@@ -526,15 +526,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       }
     }
 
-    const auto s_sf = c.pack.reserve<PotFacePackDesc>(c.send_tiles > 0 ? plan.send_faces.size() : 0);
+    const auto s_sf =
+        c.pack.reserve<PotFacePackDesc>(c.send_tiles > 0 ? plan.send_faces.size() : 0);
     const auto s_st = c.pack.reserve<std::int32_t>(c.send_tiles > 0 ? h_send_toffs.size() : 0);
     const auto s_ld = c.pack.reserve<PotDestDesc>(c.local_tiles > 0 ? plan.local_dests.size() : 0);
     const auto s_lo =
         c.pack.reserve<PotOverlapDesc>(c.local_tiles > 0 ? plan.local_overlaps.size() : 0);
     const auto s_lt = c.pack.reserve<std::int32_t>(c.local_tiles > 0 ? h_local_toffs.size() : 0);
     const auto s_rd = c.pack.reserve<PotDestDesc>(c.recv_tiles > 0 ? plan.recv_dests.size() : 0);
-    const auto s_ro =
-        c.pack.reserve<PotOverlapDesc>(c.recv_tiles > 0 ? bound_recv_ovs.size() : 0);
+    const auto s_ro = c.pack.reserve<PotOverlapDesc>(c.recv_tiles > 0 ? bound_recv_ovs.size() : 0);
     const auto s_rt = c.pack.reserve<std::int32_t>(c.recv_tiles > 0 ? h_recv_toffs.size() : 0);
 
     if (c.send_tiles > 0 || c.local_tiles > 0 || c.recv_tiles > 0) {

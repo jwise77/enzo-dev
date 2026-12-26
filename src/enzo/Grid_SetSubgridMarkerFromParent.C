@@ -360,9 +360,9 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
     for (int d = 0; d < 3; ++d) {
       it.parent_start[d] =
           int((child->CellLeftEdge[d][0] - parent->CellLeftEdge[d][0]) / parent->CellWidth[d][0]);
-      it.cell_offset[d] = enzo::nint(
-          (child->CellLeftEdge[d][0] - parent->CellLeftEdge[d][it.parent_start[d]]) /
-          child->CellWidth[d][0]);
+      it.cell_offset[d] =
+          enzo::nint((child->CellLeftEdge[d][0] - parent->CellLeftEdge[d][it.parent_start[d]]) /
+                     child->CellWidth[d][0]);
     }
     std::size_t cur = 0;
     for (int dim = 0; dim < 3; ++dim) {
@@ -547,8 +547,8 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
 #endif
   for (int idx = 0; idx < nloc; ++idx) {
     const int g1 = local_same_rank[static_cast<std::size_t>(idx)];
-    Grids[level][g1]->GridData->SetSubgridMarkerFromParent(
-        Grids[level][g1]->ParentGrid->GridData, level);
+    Grids[level][g1]->GridData->SetSubgridMarkerFromParent(Grids[level][g1]->ParentGrid->GridData,
+                                                           level);
   }
 
   if (!requests.empty()) {

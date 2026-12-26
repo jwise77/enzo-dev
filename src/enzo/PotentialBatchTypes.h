@@ -125,8 +125,8 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   int j = 0;
   int k = 0;
   int fbit = 0;
-  enzo::shell3d::HollowShell3D::make_symmetric(g0, g1, g2, 1).decode_with_face(idx_in, i, j, k,
-                                                                               fbit);
+  enzo::shell3d::HollowShell3D::make_symmetric(g0, g1, g2, 1)
+      .decode_with_face(idx_in, i, j, k, fbit);
   const std::size_t tidx =
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
@@ -197,17 +197,14 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
 
 int QueryPersistentMultigridTeams() noexcept;
 
-int MultigridSolverPersistentDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
-                                    const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                                    int max_iter, int num_pot_iters,
-                                    const MGRhsScaleDesc *h_rhs_scales,
-                                    const PotDestDesc *h_pot_dests, int num_pot_dests,
-                                    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
-                                    int max_pot_shell, Real *out_norms = nullptr,
-                                    Real *out_means = nullptr,
-                                    int (*between_iters_cb)(void *, int) = nullptr,
-                                    void *between_iters_ctx = nullptr,
-                                    const std::uint8_t *h_patch_has_overlap = nullptr);
+int MultigridSolverPersistentDevice(
+    int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+    const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter, int num_pot_iters,
+    const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests, int num_pot_dests,
+    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell,
+    Real *out_norms = nullptr, Real *out_means = nullptr,
+    int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
+    const std::uint8_t *h_patch_has_overlap = nullptr);
 
 int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
                                                 FLOAT PotentialTime, int NumIterations,

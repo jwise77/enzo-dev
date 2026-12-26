@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ErrorExceptions.h"
+#include "fortran.def"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceIntrinsics.h"
@@ -116,9 +117,8 @@ inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_
 }
 
 // Writes per-team shared-memory signatures into global `d_sigs` (atomic when multi-team).
-inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc &bd,
-                                       const int *sx, const int *sy, const int *sz,
-                                       int *d_sigs) noexcept {
+inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc &bd, const int *sx,
+                                       const int *sy, const int *sz, int *d_sigs) noexcept {
   if (bd.num_teams == 1) {
     for (int t = tid; t < bd.dim0; t += nthr) {
       d_sigs[bd.sig_off0 + t] = sx[t];
@@ -246,9 +246,9 @@ inline NodeT make_split_child(const NodeT &src, int sdim, int gstart, int gend) 
 // Returns 1 on split chosen, 0 on caller-supplied scratch overflow or failure.
 template <typename NodeT>
 inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
-                                     const GpuSubtreeParams &prm, int *d2_scratch,
-                                     int d2_capacity, int &split_dim_out, int *zr_s_out,
-                                     int *zr_e_out, int max_zr, int &n_zr_out) noexcept {
+                                     const GpuSubtreeParams &prm, int *d2_scratch, int d2_capacity,
+                                     int &split_dim_out, int *zr_s_out, int *zr_e_out, int max_zr,
+                                     int &n_zr_out) noexcept {
   int temp_dim[3] = {u.dim[0], u.dim[1], u.dim[2]};
   int order[3] = {0, 1, 2};
   for (int pass = 0; pass < 2; ++pass) {
@@ -571,7 +571,7 @@ void complete_proto_subtrees_device(const std::uint8_t *d_act, const GpuSubtreeN
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for num_teams(n_blocks) thread_limit(128) device(dev) \
     is_device_ptr(d_act, d_roots, d_q_all, d_sig_all, d_d2_all, d_out_cnt)                         \
-        firstprivate(n_thr, num_boxes, prm)
+    firstprivate(n_thr, num_boxes, prm)
     for (int gtid = 0; gtid < n_thr; ++gtid) {
       gpu_subtree_warp_spmd_body(gtid, num_boxes, d_act, d_roots, prm, d_q_all, d_sig_all, d_d2_all,
                                  d_out_cnt);
@@ -600,9 +600,8 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
     is_device_ptr(d_act, d_boxes, d_team_offs, d_sigs) firstprivate(num_boxes, total_teams)
     for (int team_id = 0; team_id < total_teams; ++team_id) {
       int s_sig[kMaxTeamSigInts];
-      const std::size_t bi =
-          enzo::batch::upper_bound_segment(d_team_offs, static_cast<std::size_t>(num_boxes),
-                                           static_cast<std::int32_t>(team_id));
+      const std::size_t bi = enzo::batch::upper_bound_segment(
+          d_team_offs, static_cast<std::size_t>(num_boxes), static_cast<std::int32_t>(team_id));
       const GpuProtoBoxDesc bd = d_boxes[bi];
       const int local_team = team_id - d_team_offs[bi];
       const int sig_len = bd.dim0 + bd.dim1 + bd.dim2;
@@ -890,11 +889,10 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
           enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device());
       std::uint8_t *d_out_base =
           enzo::target::unified_memory_compiled() ? wave_sig_buf->host() : wave_sig_buf->device();
-      complete_proto_subtrees_device(d_act, d_roots, nb, prm,
-                                     reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q),
-                                     reinterpret_cast<int *>(d_out_base + off_sig),
-                                     reinterpret_cast<int *>(d_out_base + off_d2),
-                                     reinterpret_cast<int *>(d_out_base));
+      complete_proto_subtrees_device(
+          d_act, d_roots, nb, prm, reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q),
+          reinterpret_cast<int *>(d_out_base + off_sig),
+          reinterpret_cast<int *>(d_out_base + off_d2), reinterpret_cast<int *>(d_out_base));
       wave_sig_buf->download_slice(0, dl_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
       const auto *h_out_cnt = reinterpret_cast<const int *>(wave_sig_buf->host());
@@ -960,7 +958,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
       total_sig_ints += bd.dim2;
 
       const int n_rows = bd.dim1 * bd.dim2;
-      const std::int64_t vol = static_cast<std::int64_t>(bd.dim0) * static_cast<std::int64_t>(n_rows);
+      const std::int64_t vol =
+          static_cast<std::int64_t>(bd.dim0) * static_cast<std::int64_t>(n_rows);
       int nt = 1;
       if (vol > 16384 && n_rows > 1) {
         const int want = static_cast<int>((vol + 16383) / 16384);

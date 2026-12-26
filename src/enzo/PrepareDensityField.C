@@ -1207,9 +1207,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         auto *c = static_cast<MultiRankPotExCtx *>(vctx);
         const bool do_avg = (outer_it > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
-        return enzo::grav::ExchangeAndApplyPotentialFacesDevice(*c->plan, do_avg, c->level,
-                                                                c->h_send, c->d_send, c->h_recv,
-                                                                c->d_recv);
+        return enzo::grav::ExchangeAndApplyPotentialFacesDevice(
+            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv);
       };
 
       bool used_persistent_multi_iter = false;

@@ -164,9 +164,11 @@ struct LevelPipeline {
   static bool UpdateFromFinerGridsFluxLevelDevice(
       HierarchyEntry *Grids[], const int *local_flux_grids, int nloc_flux, int NumberOfSubgrids[],
       fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
-  static bool UpdateFromFinerGridsFluxLevelDeviceAllRanks(
-      int level, HierarchyEntry *Grids[], int NumberOfGrids, int NumberOfSubgrids[],
-      fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
+  static bool UpdateFromFinerGridsFluxLevelDeviceAllRanks(int level, HierarchyEntry *Grids[],
+                                                          int NumberOfGrids, int NumberOfSubgrids[],
+                                                          fluxes **SubgridFluxesEstimate[],
+                                                          LevelHierarchyEntry *SUBlingList[],
+                                                          TopGridData *MetaData);
 
   static void ScanNewStarParticleCandidatesDevice(grid *const *grids, int ngrids,
                                                   std::uint8_t *out_status);
