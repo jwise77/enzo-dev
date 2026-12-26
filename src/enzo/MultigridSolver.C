@@ -133,6 +133,8 @@ struct MGPersistentCtrl {
   int persist_beg[128] = {};
   int persist_shell_end[128] = {};
   int persist_all_end[128] = {};
+  int work_idx[32] = {};
+  int team_cur_k[128] = {};
   enzo::grav::MGRhsScaleDesc *rhs_scales = nullptr;
   enzo::grav::PotDestDesc *pot_dests = nullptr;
   enzo::grav::PotOverlapDesc *pot_overlaps = nullptr;
@@ -2229,12 +2231,16 @@ int MultigridSolverPersistentDevice(
     if (use_grid_stride_light) {
       const int total_threads = n_persist * kLightTPB;
       const int pit_base = outer_it;
+      const int active_light = (pit_base == 0) ? num_light : num_light_shell;
+      if (active_light <= 0) {
+        return;
+      }
       ENZO_MG_TARGET_DEP(
           light_dep_tok,
           teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB)
               thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
                   device(dev) is_device_ptr(d_ctrl)
-                      firstprivate(total_threads, pit_base, n_persist))
+                      firstprivate(total_threads, pit_base, n_persist, active_light))
       for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
         const int actual_nth = omp_get_num_threads();
         const int team_id = omp_get_team_num();
@@ -2242,14 +2248,47 @@ int MultigridSolverPersistentDevice(
         if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
           continue;
         }
-        const int beg = d_ctrl->persist_beg[team_id];
-        const int end_k =
-            (pit_base == 0) ? d_ctrl->persist_all_end[team_id] : d_ctrl->persist_shell_end[team_id];
+        if (pit_base < 32) {
+          const int *plist =
+              (pit_base == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
 #pragma clang loop unroll(disable)
-        for (int k = beg; k < end_k; ++k) {
-          const int p = d_ctrl->persist_patches[k];
-          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
-          mg_team_sync();
+          for (;;) {
+            if (tid == 0) {
+              int next_k = 0;
+#if defined(__NVPTX__)
+              asm volatile("atom.add.s32 %0, [%1], 1;"
+                           : "=r"(next_k)
+                           : "l"(&d_ctrl->work_idx[pit_base])
+                           : "memory");
+#elif defined(__AMDGCN__)
+              next_k = __atomic_fetch_add(&d_ctrl->work_idx[pit_base], 1, __ATOMIC_RELAXED);
+#else
+#ifdef _OPENMP
+#pragma omp atomic capture
+#endif
+              next_k = d_ctrl->work_idx[pit_base]++;
+#endif
+              d_ctrl->team_cur_k[team_id] = next_k;
+            }
+            mg_team_sync();
+            const int k = d_ctrl->team_cur_k[team_id];
+            if (k >= active_light) {
+              break;
+            }
+            const int p = plist[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+            mg_team_sync();
+          }
+        } else {
+          const int beg = d_ctrl->persist_beg[team_id];
+          const int end_k = (pit_base == 0) ? d_ctrl->persist_all_end[team_id]
+                                            : d_ctrl->persist_shell_end[team_id];
+#pragma clang loop unroll(disable)
+          for (int k = beg; k < end_k; ++k) {
+            const int p = d_ctrl->persist_patches[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+            mg_team_sync();
+          }
         }
       }
       return;
