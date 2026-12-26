@@ -49,6 +49,7 @@ struct RebinOptions {
   bool keep_local_on_static = false;
   bool hold_deep_transit = false;
   bool sync_remote_counts = true;
+  bool defer_channel_permute = false;
   int force_morton_sort = -1;  // -1: auto, 0: arrival order, 1: 30-bit Morton sort
 };
 
@@ -119,6 +120,8 @@ struct SubgridClassifyState {
   int suffix_count = 0;
   int num_subgrids = 0;
   bool do_morton_sort = false;
+  bool defer_channel_permute = false;
+  bool did_inplace_collapse = false;
   bool ran_on_device = false;
   bool valid = false;
 
@@ -136,6 +139,10 @@ struct SubgridClassifyState {
   std::vector<Real> mass_scale;
   std::vector<std::uint8_t> stayed_in_grid;
   int stayed_cnt_precomputed = -1;
+  void *d_dst_owned = nullptr;
+  std::size_t d_dst_bytes = 0;
+  void *d_morton_owned = nullptr;
+  std::size_t d_morton_bytes = 0;
   void *d_mass_scale_owned = nullptr;
   std::size_t d_mass_scale_bytes = 0;
 
@@ -154,6 +161,7 @@ struct SubgridClassifyState {
   //     (pre_rebuild_level > min_level + 1) billed strictly to cross-level CIC bytes/work.
   std::vector<int> subgrid_local_particle_counts;
   std::vector<int> subgrid_local_cic_particle_counts;
+  std::vector<int> inplace_base_grid_counts;
 };
 
 // Single-pass hierarchical spatial re-binner + single-hop SparseExchangeNBX migrator.

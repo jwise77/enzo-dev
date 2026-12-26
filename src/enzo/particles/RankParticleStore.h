@@ -370,6 +370,7 @@ class RankParticleStore {
   void require_accel_level_on_device_locked(int level, enzo::target::AccessMode mode);
   void require_accel_level_on_host_locked(int level, enzo::target::AccessMode mode);
   void flush_pending_device_mirrors_locked();
+  void sync_host_grid_meta_level_locked(int level) noexcept;
   void free_all_buffers() noexcept;
   void rebuild_special_table_from_range(int begin_slot, int end_slot);
   void bind_single_grid_view(int local_grid_idx) noexcept;
@@ -432,6 +433,10 @@ class RankParticleStore {
   std::vector<int> grid_offsets_;
   std::vector<grid *> local_grids_;
   std::vector<GridParticleGeomPOD> grid_geom_;
+  std::vector<int> host_non_dm_slots_;
+  bool host_non_dm_slots_valid_ = false;
+  bool host_grid_meta_dirty_[MAX_DEPTH_OF_HIERARCHY] = {};
+  bool host_grid_idx_unpermuted_[MAX_DEPTH_OF_HIERARCHY] = {};
 
   // Mutations, special-ID hash table, pending GPU mirrors, and deleted-particle graveyard.
   // Lock hierarchy: mutation_mtx_ -> residency_mtx_ (never acquire mutation_mtx_ while holding

@@ -1014,6 +1014,7 @@ set(ENZO_CORE_SOURCES
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleRebinDevice.C
     particles/RankParticleKernels.C
     particles/HierarchyAABBIndex.C
     particles/RankStarChemicalTable.C
@@ -1204,6 +1205,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleRebinDevice.C
     particles/RankParticleKernels.C
     particles/DistributedSphereEngine.C
     mctp/MCTracerAdvect.C
