@@ -26,17 +26,21 @@
 #include <hdf5.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "EnzoTarget.h"
+#include "RepartitionRootGrids.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "CommunicationUtilities.h"
@@ -261,6 +265,269 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &m
   return true;
 }
 
+bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids, int max_gid,
+                                          std::vector<int> &assigned_proc) {
+  if (RepartitionRootGridsOnRestart != TRUE || !enzo::target::gpu_active() ||
+      NumberOfProcessors != 2 || max_gid <= 1) {
+    return false;
+  }
+
+  // Collect Level-0 roots and infer TopGridDims from root grid bounds & active cells.
+  std::vector<int> roots;
+  std::vector<int> level(static_cast<std::size_t>(max_gid) + 1u, -1);
+  std::vector<int> root_brick(static_cast<std::size_t>(max_gid) + 1u, -1);
+  int top_dims[3] = {0, 0, 0};
+  for (int g0 = 1; g0 >= 1 && g0 <= max_gid; g0 = grids[static_cast<std::size_t>(g0)].next_sib) {
+    if (level[static_cast<std::size_t>(g0)] == 0) {
+      break;
+    }
+    const RawGridMeta &rg = grids[static_cast<std::size_t>(g0)];
+    if (!rg.present || rg.rank != 3 || !rg.has_left || !rg.has_right) {
+      return false;
+    }
+    if (roots.empty()) {
+      for (int d = 0; d < 3; ++d) {
+        const int act = rg.dims[d] - 2 * NumberOfGhostZones;
+        const double dom_w = static_cast<double>(DomainRightEdge[d] - DomainLeftEdge[d]);
+        const double gw = static_cast<double>(rg.right_edge[d] - rg.left_edge[d]);
+        if (act <= 0 || dom_w <= 0.0 || gw <= 0.0) {
+          return false;
+        }
+        top_dims[d] = enzo::nint<int>(static_cast<double>(act) * dom_w / gw);
+      }
+    }
+    level[static_cast<std::size_t>(g0)] = 0;
+    roots.push_back(g0);
+  }
+  const int num_roots = static_cast<int>(roots.size());
+  if (num_roots < 2 || max_gid <= num_roots || top_dims[0] <= 0 || top_dims[1] <= 0 ||
+      top_dims[2] <= 0) {
+    return false;
+  }
+
+  int layout[3] = {1, 1, 1};
+  enzo::io::ComputeOptimalRootGridLayout(top_dims, /*gpu_mode=*/true, NumberOfProcessors,
+                                         NumberOfCores, OptimalRootGridsPerComputeUnit, layout);
+  const int n_bricks = layout[0] * layout[1] * layout[2];
+  if (n_bricks < 2 || n_bricks > 16 || (n_bricks % 2) != 0) {
+    return false;
+  }
+
+  // Assign each Level-0 grid to its target repartitioned brick and propagate down its AMR subtree.
+  auto brick_of_center = [&](const RawGridMeta &rg) noexcept -> int {
+    int idx3[3] = {0, 0, 0};
+    for (int d = 0; d < 3; ++d) {
+      const double dom_w = static_cast<double>(DomainRightEdge[d] - DomainLeftEdge[d]);
+      const double c = 0.5 * static_cast<double>(rg.left_edge[d] + rg.right_edge[d]);
+      const double u =
+          (dom_w > 0.0) ? std::clamp((c - static_cast<double>(DomainLeftEdge[d])) / dom_w, 0.0,
+                                     1.0 - 1.0e-12)
+                        : 0.0;
+      idx3[d] = std::clamp(static_cast<int>(std::floor(u * static_cast<double>(layout[d]))), 0,
+                           layout[d] - 1);
+    }
+    return idx3[0] + layout[0] * (idx3[1] + layout[1] * idx3[2]);
+  };
+
+  struct Frame {
+    int gid;
+    int lvl;
+    int brick;
+  };
+  std::vector<Frame> stack;
+  stack.reserve(static_cast<std::size_t>(max_gid));
+  for (int g0 : roots) {
+    const int b = brick_of_center(grids[static_cast<std::size_t>(g0)]);
+    root_brick[static_cast<std::size_t>(g0)] = b;
+    const int fc = grids[static_cast<std::size_t>(g0)].first_child;
+    if (fc >= 1 && fc <= max_gid) {
+      stack.push_back({fc, 1, b});
+    }
+  }
+  while (!stack.empty()) {
+    const Frame fr = stack.back();
+    stack.pop_back();
+    if (fr.gid < 1 || fr.gid > max_gid) {
+      continue;
+    }
+    const std::size_t idx = static_cast<std::size_t>(fr.gid);
+    if (!grids[idx].present || root_brick[idx] >= 0) {
+      continue;
+    }
+    level[idx] = fr.lvl;
+    root_brick[idx] = fr.brick;
+    const int ns = grids[idx].next_sib;
+    const int fc = grids[idx].first_child;
+    if (ns >= 1 && ns <= max_gid) {
+      stack.push_back({ns, fr.lvl, fr.brick});
+    }
+    if (fc >= 1 && fc <= max_gid) {
+      stack.push_back({fc, fr.lvl + 1, fr.brick});
+    }
+  }
+
+  // Accumulate per-brick active cells across AMR levels (L1..L5+), memory, and
+  // per-brick boundary-face touch counts predicting cross-rank halo cuts.
+  constexpr int kBuckets = 5;  // L1, L2, L3, L4, L5+
+  std::vector<std::array<double, kBuckets>> b_work(static_cast<std::size_t>(n_bricks),
+                                                   std::array<double, kBuckets>{});
+  std::array<double, kBuckets> tot_work{};
+  std::vector<double> b_mem(static_cast<std::size_t>(n_bricks), 0.0);
+  // face_touch[(b * 3 + d) * kBuckets + bk] counts grids in brick b near its boundary along axis d.
+  std::vector<int> face_touch(static_cast<std::size_t>(n_bricks * 3 * kBuckets), 0);
+  int n_present = 0;
+  for (int gid = 1; gid <= max_gid; ++gid) {
+    const std::size_t idx = static_cast<std::size_t>(gid);
+    const RawGridMeta &rg = grids[idx];
+    if (!rg.present) {
+      continue;
+    }
+    ++n_present;
+    int b = root_brick[idx];
+    if (b < 0) {
+      b = (rg.has_left && rg.has_right) ? brick_of_center(rg) : 0;
+      root_brick[idx] = b;
+    }
+    b_mem[static_cast<std::size_t>(b)] += estimate_grid_memory_bytes(rg);
+    const int l = level[idx];
+    if (l >= 1) {
+      double act = 1.0;
+      for (int d = 0; d < 3; ++d) {
+        act *= static_cast<double>(std::max<int>(1, rg.dims[d] - 2 * NumberOfGhostZones));
+      }
+      const int bk = std::min(l - 1, kBuckets - 1);
+      b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)] += act;
+      tot_work[static_cast<std::size_t>(bk)] += act;
+
+      if (rg.has_left && rg.has_right) {
+        const int ix[3] = {b % layout[0], (b / layout[0]) % layout[1],
+                           b / (layout[0] * layout[1])};
+        for (int d = 0; d < 3; ++d) {
+          if (layout[d] <= 1) {
+            continue;
+          }
+          const double dom_w = static_cast<double>(DomainRightEdge[d] - DomainLeftEdge[d]);
+          if (dom_w <= 0.0) {
+            continue;
+          }
+          const double b_left = static_cast<double>(DomainLeftEdge[d]) +
+                                dom_w * static_cast<double>(ix[d]) / static_cast<double>(layout[d]);
+          const double b_right = static_cast<double>(DomainLeftEdge[d]) +
+                                 dom_w * static_cast<double>(ix[d] + 1) /
+                                     static_cast<double>(layout[d]);
+          // 4 cells of ghost/potential halo reach at level l
+          const double dx_l = dom_w / static_cast<double>(top_dims[d] << std::min(l, 10));
+          const double tol = 4.5 * dx_l;
+          if (static_cast<double>(rg.left_edge[d]) <= b_left + tol ||
+              static_cast<double>(rg.right_edge[d]) >= b_right - tol) {
+            face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] += 1;
+          }
+        }
+      }
+    }
+  }
+  if (tot_work[0] <= 0.0) {
+    return false;
+  }
+
+  // Exact search over balanced (n_bricks/2 vs n_bricks/2) brick partitions with brick 0 on rank 0.
+  const int half = n_bricks / 2;
+  constexpr double kWeights[kBuckets] = {2.00, 0.25, 0.15, 0.12, 0.10};
+  double best_score = std::numeric_limits<double>::infinity();
+  std::uint32_t best_mask = 0u;
+  double best_imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+  int best_cuts = 0;
+
+  const std::uint32_t limit = 1u << static_cast<unsigned>(n_bricks);
+  for (std::uint32_t mask = 1u; mask < limit; mask += 2u) {
+    if (__builtin_popcount(mask) != half) {
+      continue;
+    }
+    double score = 0.0;
+    double imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+    for (int bk = 0; bk < kBuckets; ++bk) {
+      if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
+        continue;
+      }
+      double s0 = 0.0;
+      for (int b = 0; b < n_bricks; ++b) {
+        if ((mask & (1u << static_cast<unsigned>(b))) != 0u) {
+          s0 += b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
+        }
+      }
+      const double s1 = tot_work[static_cast<std::size_t>(bk)] - s0;
+      imb[bk] = std::max(s0, s1) / (0.5 * tot_work[static_cast<std::size_t>(bk)]);
+      score += kWeights[bk] * imb[bk];
+    }
+    int cut_faces = 0;
+    int cut_touch[kBuckets] = {0, 0, 0, 0, 0};
+    for (int b = 0; b < n_bricks; ++b) {
+      if ((mask & (1u << static_cast<unsigned>(b))) == 0u) {
+        continue;
+      }
+      const int ix = b % layout[0];
+      const int iy = (b / layout[0]) % layout[1];
+      const int iz = b / (layout[0] * layout[1]);
+      const int nbrs[3] = {
+          ((ix + 1) % layout[0]) + layout[0] * (iy + layout[1] * iz),
+          ix + layout[0] * (((iy + 1) % layout[1]) + layout[1] * iz),
+          ix + layout[0] * (iy + layout[1] * ((iz + 1) % layout[2])),
+      };
+      for (int d = 0; d < 3; ++d) {
+        const int nb = nbrs[d];
+        if (nb != b && (mask & (1u << static_cast<unsigned>(nb))) == 0u) {
+          ++cut_faces;
+          for (int bk = 0; bk < kBuckets; ++bk) {
+            cut_touch[bk] +=
+                face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
+                face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
+          }
+        }
+      }
+    }
+    const double comm_pen = 0.010 * static_cast<double>(cut_faces) +
+                            0.00003 * static_cast<double>(cut_touch[0]) +
+                            0.0003 * static_cast<double>(cut_touch[1]) +
+                            0.0015 * static_cast<double>(cut_touch[2]) +
+                            ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
+    score += comm_pen;
+    if (score < best_score) {
+      best_score = score;
+      best_mask = mask;
+      best_cuts = cut_faces;
+      for (int bk = 0; bk < kBuckets; ++bk) {
+        best_imb[bk] = imb[bk];
+      }
+    }
+  }
+
+  if (best_mask == 0u) {
+    return false;
+  }
+
+  assigned_proc.assign(static_cast<std::size_t>(max_gid), 0);
+  double rmem[2] = {0.0, 0.0};
+  for (int b = 0; b < n_bricks; ++b) {
+    const int p = ((best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? 0 : 1;
+    rmem[p] += b_mem[static_cast<std::size_t>(b)];
+  }
+  for (int gid = 1; gid <= max_gid; ++gid) {
+    const int b = root_brick[static_cast<std::size_t>(gid)];
+    const int p = (b >= 0 && (best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? 0 : 1;
+    assigned_proc[static_cast<std::size_t>(gid - 1)] = p;
+  }
+
+  const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
+  enzo::print(
+      "InitialLoadBalanceHierarchy(brick-aligned {}x{}x{}): redistributed {} grids across 2 ranks "
+      "(est mem {:.2f}..{:.2f} GiB, parent-child cuts 0%, L1..L5+ imb "
+      "{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}, cut_faces={}).\n",
+      layout[0], layout[1], layout[2], n_present, std::min(rmem[0], rmem[1]) * inv_gib,
+      std::max(rmem[0], rmem[1]) * inv_gib, best_imb[0], best_imb[1], best_imb[2], best_imb[3],
+      best_imb[4], best_cuts);
+  return true;
+}
+
 }  // namespace
 
 int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOut,
@@ -298,46 +565,51 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
     }
 
     if (ok && max_gid > 1) {
-      std::vector<enzo::lb::InitialHierarchyGridMeta> solver_grids(
-          static_cast<std::size_t>(max_gid) + 1u);
-      for (int gid = 1; gid <= max_gid; ++gid) {
-        const RawGridMeta &rg = grids[static_cast<std::size_t>(gid)];
-        if (!rg.present) {
-          continue;
-        }
-        enzo::lb::InitialHierarchyGridMeta &sg = solver_grids[static_cast<std::size_t>(gid)];
-        sg.raw_task = rg.raw_task;
-        sg.rank = rg.rank;
-        for (int d = 0; d < MAX_DIMENSION; ++d) {
-          sg.dims[d] = rg.dims[d];
-          sg.left_edge[d] = rg.left_edge[d];
-          sg.right_edge[d] = rg.right_edge[d];
-        }
-        sg.mem_bytes = estimate_grid_memory_bytes(rg);
-        sg.next_sib = rg.next_sib;
-        sg.first_child = rg.first_child;
-        sg.has_bounds = (rg.has_left && rg.has_right);
-        sg.present = true;
-      }
-
-      enzo::lb::InitialHierarchyAssignmentStats stats{};
-      if (enzo::lb::ComputeInitialHierarchyAssignment(
-              solver_grids, max_gid, max_raw_task, LoadBalancing, mode, ResetLoadBalancing == TRUE,
-              hw_topo, DomainLeftEdge, DomainRightEdge, assigned_proc, &stats)) {
-        const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
-        const double cut_pct = (stats.parent_child_edges > 0)
-                                   ? (100.0 * static_cast<double>(stats.parent_child_cuts) /
-                                      static_cast<double>(stats.parent_child_edges))
-                                   : 0.0;
-        enzo::print(
-            "InitialLoadBalanceHierarchy: redistributed {} grids across {} ranks "
-            "(est mem {:.2f} GiB; imbalance {:.3f} -> {:.3f}, per-rank {:.2f}..{:.2f} GiB, "
-            "parent-child cuts {}/{} = {:.2f}%, L0 grids {}..{}).\n",
-            stats.num_present_grids, NumberOfProcessors, stats.total_mem_bytes * inv_gib,
-            stats.old_imbalance, stats.new_imbalance, stats.min_rank_mem_bytes * inv_gib,
-            stats.max_rank_mem_bytes * inv_gib, stats.parent_child_cuts, stats.parent_child_edges,
-            cut_pct, stats.min_rank_l0, stats.max_rank_l0);
+      if (try_brick_aligned_initial_assignment(grids, max_gid, assigned_proc)) {
         NumberOfGridsOut = max_gid;
+      } else {
+        std::vector<enzo::lb::InitialHierarchyGridMeta> solver_grids(
+            static_cast<std::size_t>(max_gid) + 1u);
+        for (int gid = 1; gid <= max_gid; ++gid) {
+          const RawGridMeta &rg = grids[static_cast<std::size_t>(gid)];
+          if (!rg.present) {
+            continue;
+          }
+          enzo::lb::InitialHierarchyGridMeta &sg = solver_grids[static_cast<std::size_t>(gid)];
+          sg.raw_task = rg.raw_task;
+          sg.rank = rg.rank;
+          for (int d = 0; d < MAX_DIMENSION; ++d) {
+            sg.dims[d] = rg.dims[d];
+            sg.left_edge[d] = rg.left_edge[d];
+            sg.right_edge[d] = rg.right_edge[d];
+          }
+          sg.mem_bytes = estimate_grid_memory_bytes(rg);
+          sg.next_sib = rg.next_sib;
+          sg.first_child = rg.first_child;
+          sg.has_bounds = (rg.has_left && rg.has_right);
+          sg.present = true;
+        }
+
+        enzo::lb::InitialHierarchyAssignmentStats stats{};
+        if (enzo::lb::ComputeInitialHierarchyAssignment(
+                solver_grids, max_gid, max_raw_task, LoadBalancing, mode,
+                ResetLoadBalancing == TRUE, hw_topo, DomainLeftEdge, DomainRightEdge, assigned_proc,
+                &stats)) {
+          const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
+          const double cut_pct = (stats.parent_child_edges > 0)
+                                     ? (100.0 * static_cast<double>(stats.parent_child_cuts) /
+                                        static_cast<double>(stats.parent_child_edges))
+                                     : 0.0;
+          enzo::print(
+              "InitialLoadBalanceHierarchy: redistributed {} grids across {} ranks "
+              "(est mem {:.2f} GiB; imbalance {:.3f} -> {:.3f}, per-rank {:.2f}..{:.2f} GiB, "
+              "parent-child cuts {}/{} = {:.2f}%, L0 grids {}..{}).\n",
+              stats.num_present_grids, NumberOfProcessors, stats.total_mem_bytes * inv_gib,
+              stats.old_imbalance, stats.new_imbalance, stats.min_rank_mem_bytes * inv_gib,
+              stats.max_rank_mem_bytes * inv_gib, stats.parent_child_cuts, stats.parent_child_edges,
+              cut_pct, stats.min_rank_l0, stats.max_rank_l0);
+          NumberOfGridsOut = max_gid;
+        }
       }
     }
   }

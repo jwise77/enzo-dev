@@ -1273,8 +1273,18 @@ void ComputeTopologyAwareAssignment(
       std::max(1.0 + std::max(0.0, cfg.imbalance_tolerance), discrete_floor);
   const int req_occ = (num_grids < 4 * P) ? std::max(1, (target_min_occ * 3) / 4) : target_min_occ;
 
-  if (anch_occupied >= req_occ && anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
-      anch_crit <= eff_tol_mult * anch_mean_load) {
+  // On discrete GPUs, fine AMR levels with <=1024 small grids (<=2 GiB total) suffer severe
+  // cross-rank PCIe/MPI latency and lose persistent single-launch Schwarz multigrid when
+  // reshuffled away from their parent ranks; scoping to M_active=1 lets the migration-amortized
+  // anchor gate preserve 100% parent-child co-location (zero cross-rank cuts) on disjoint subtrees.
+  constexpr double kMaxGpuConcMemBytes = 2048.0 * 1024.0 * 1024.0;
+  const bool gpu_launch_bound_conc =
+      (topo.gpu_active && P > 1 && num_grids <= 1024 && total_lvl_mem <= kMaxGpuConcMemBytes);
+  const bool gpu_prefers_concentrate =
+      (topo.gpu_active && anch_occupied > 1 &&
+       (gpu_launch_bound_conc || total_work_sec < anch_crit));
+  if (!gpu_prefers_concentrate && anch_occupied >= req_occ && anch_state.all_caps_satisfied() &&
+      anch_mean_load > 0.0 && anch_crit <= eff_tol_mult * anch_mean_load) {
     std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
     if (telemetry_out != nullptr) {
       populate_telemetry(anch_state, anch_occupied, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
@@ -1378,23 +1388,27 @@ void ComputeTopologyAwareAssignment(
 
   double best_scope_cost = (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0)
                                                        : std::numeric_limits<double>::infinity();
-  for (int m = 2; m <= max_M; ++m) {
-    const int r_new = cand_ranks[static_cast<std::size_t>(m - 1)];
-    cum_room += rank_room[static_cast<std::size_t>(r_new)];
-    max_tier_in_scope =
-        std::max(max_tier_in_scope, enzo::topo::RankPairTierDistance(topo, cand_ranks[0], r_new));
-    if (cum_room < total_lvl_mem && m < max_M) {
-      best_M = m;
-      continue;
+  if (gpu_launch_bound_conc && has_any_anchor && cum_room >= total_lvl_mem) {
+    best_M = 1;
+  } else {
+    for (int m = 2; m <= max_M; ++m) {
+      const int r_new = cand_ranks[static_cast<std::size_t>(m - 1)];
+      cum_room += rank_room[static_cast<std::size_t>(r_new)];
+      max_tier_in_scope =
+          std::max(max_tier_in_scope, enzo::topo::RankPairTierDistance(topo, cand_ranks[0], r_new));
+      if (cum_room < total_lvl_mem && m < max_M) {
+        best_M = m;
+        continue;
+      }
+      const double c = eval_scoped_cost(m, max_tier_in_scope);
+      if (c < best_scope_cost * (1.0 - 1.0e-4) || !std::isfinite(best_scope_cost)) {
+        best_scope_cost = c;
+        best_M = m;
+      }
     }
-    const double c = eval_scoped_cost(m, max_tier_in_scope);
-    if (c < best_scope_cost * (1.0 - 1.0e-4) || !std::isfinite(best_scope_cost)) {
-      best_scope_cost = c;
-      best_M = m;
+    if (!has_any_anchor) {
+      best_M = max_M;
     }
-  }
-  if (!has_any_anchor) {
-    best_M = max_M;
   }
 
   std::vector<std::uint8_t> rank_active(static_cast<std::size_t>(P), 0);

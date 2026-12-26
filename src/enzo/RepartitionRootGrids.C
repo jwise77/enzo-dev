@@ -10,9 +10,12 @@
 
 #include "RepartitionRootGrids.h"
 
+#include <fcntl.h>
 #include <hdf5.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -21,12 +24,15 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "EnzoFormat.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "ErrorExceptions.h"
+#include "h5utilities.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -759,6 +765,774 @@ void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *
   DiskRootMetaCache().push_back(std::move(m));
 }
 
+struct BrickMeta {
+  int g_i0 = 0;
+  int g_j0 = 0;
+  int g_k0 = 0;
+  bool local = false;
+};
+
+template <typename T>
+bool QueryContiguous1D(hid_t grp_id, const char *dset_name, int npart, bool required,
+                       bool &present_out, std::uint64_t &offset_out) noexcept {
+  present_out = false;
+  offset_out = 0;
+  if (dset_name == nullptr || npart <= 0) {
+    return true;
+  }
+  bool exists = false;
+  const std::size_t expected = static_cast<std::size_t>(npart) * sizeof(T);
+  if (enzo::h5::try_query_contiguous_dataset(grp_id, dset_name, enzo::hdf5_mem_type<T>(), expected,
+                                             offset_out, &exists)) {
+    present_out = true;
+    return true;
+  }
+  return (!exists && !required);
+}
+
+// Assigns balanced per-rank Level-0 grid quotas (floor/ceil(n_new / nprocs)) in
+// descending preference-margin order (top1 - top2 overlap volume) to keep L0
+// balanced while preserving maximal spatial colocation with L1+ subtrees.
+std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootMeta> &disk_meta,
+                                        const int layout[3], const int act_dims[3],
+                                        const double dx_root[3], int n_new, int nprocs) {
+  std::vector<int> l0_owner(static_cast<std::size_t>(n_new), 0);
+  if (nprocs <= 1) {
+    return l0_owner;
+  }
+  struct GridPref {
+    int idx = 0;
+    std::vector<std::int64_t> vol;
+    std::int64_t margin = 0;
+  };
+  std::vector<GridPref> prefs(static_cast<std::size_t>(n_new));
+  int gidx_pre = 0;
+  for (int kz = 0; kz < layout[2]; ++kz) {
+    for (int ky = 0; ky < layout[1]; ++ky) {
+      for (int kx = 0; kx < layout[0]; ++kx, ++gidx_pre) {
+        auto &gp = prefs[static_cast<std::size_t>(gidx_pre)];
+        gp.idx = gidx_pre;
+        gp.vol.assign(static_cast<std::size_t>(nprocs), 0);
+        const int g_i0 = kx * act_dims[0];
+        const int g_j0 = ky * act_dims[1];
+        const int g_k0 = kz * act_dims[2];
+        for (const auto &dm : disk_meta) {
+          if (dm.old_task < 0 || dm.old_task >= nprocs) {
+            continue;
+          }
+          const int d_i0 =
+              enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
+          const int d_j0 =
+              enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
+          const int d_k0 =
+              enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
+          const int d_ni = dm.end[0] - dm.start[0] + 1;
+          const int d_nj = dm.end[1] - dm.start[1] + 1;
+          const int d_nk = dm.end[2] - dm.start[2] + 1;
+          const int ov_i = enzo::min(g_i0 + act_dims[0], d_i0 + d_ni) - enzo::max(g_i0, d_i0);
+          const int ov_j = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj) - enzo::max(g_j0, d_j0);
+          const int ov_k = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk) - enzo::max(g_k0, d_k0);
+          if (ov_i > 0 && ov_j > 0 && ov_k > 0) {
+            gp.vol[static_cast<std::size_t>(dm.old_task)] +=
+                static_cast<std::int64_t>(ov_i) * static_cast<std::int64_t>(ov_j) *
+                static_cast<std::int64_t>(ov_k);
+          }
+        }
+        std::int64_t top1 = -1;
+        std::int64_t top2 = -1;
+        for (int p = 0; p < nprocs; ++p) {
+          const std::int64_t v = gp.vol[static_cast<std::size_t>(p)];
+          if (v > top1) {
+            top2 = top1;
+            top1 = v;
+          } else if (v > top2) {
+            top2 = v;
+          }
+        }
+        gp.margin = top1 - enzo::max<std::int64_t>(0, top2);
+      }
+    }
+  }
+  std::vector<int> order(static_cast<std::size_t>(n_new));
+  for (int i = 0; i < n_new; ++i) {
+    order[static_cast<std::size_t>(i)] = i;
+  }
+  std::sort(order.begin(), order.end(), [&](int a, int b) {
+    const auto &pa = prefs[static_cast<std::size_t>(a)];
+    const auto &pb = prefs[static_cast<std::size_t>(b)];
+    return (pa.margin != pb.margin) ? (pa.margin > pb.margin) : (a < b);
+  });
+  const int base_cap = n_new / nprocs;
+  const int extra_cap = n_new % nprocs;
+  std::vector<int> cap(static_cast<std::size_t>(nprocs), base_cap);
+  for (int p = 0; p < extra_cap; ++p) {
+    cap[static_cast<std::size_t>(p)] += 1;
+  }
+  std::vector<int> assigned(static_cast<std::size_t>(nprocs), 0);
+  for (int gi : order) {
+    const auto &gp = prefs[static_cast<std::size_t>(gi)];
+    int best_p = -1;
+    std::int64_t best_v = -1;
+    for (int p = 0; p < nprocs; ++p) {
+      if (assigned[static_cast<std::size_t>(p)] >= cap[static_cast<std::size_t>(p)]) {
+        continue;
+      }
+      const std::int64_t v = gp.vol[static_cast<std::size_t>(p)];
+      if (best_p < 0 || v > best_v ||
+          (v == best_v &&
+           assigned[static_cast<std::size_t>(p)] < assigned[static_cast<std::size_t>(best_p)])) {
+        best_v = v;
+        best_p = p;
+      }
+    }
+    if (best_p < 0) {
+      best_p = gi % nprocs;
+    }
+    l0_owner[static_cast<std::size_t>(gi)] = best_p;
+    assigned[static_cast<std::size_t>(best_p)] += 1;
+  }
+  return l0_owner;
+}
+
+// Reads local Level-0 baryon fields from overlapping disk files using OpenMP-parallel
+// POSIX pread for contiguous native datasets, falling back to H5Dread hyperslabs.
+void ReadL0BaryonsParallelPread(FileHandleCache &fcache, const std::vector<DiskRootMeta> &disk_meta,
+                               const std::vector<BrickMeta> &brick_meta,
+                               const std::vector<HierarchyEntry *> &new_l0, const int act_dims[3],
+                               const int g_dims[3], const double dx_root[3], int ref_nbf,
+                               std::vector<std::string> &pread_paths,
+                               std::unordered_map<std::string, int> &path_to_fidx) {
+  if (ref_nbf <= 0) {
+    return;
+  }
+  const int n_new = static_cast<int>(new_l0.size());
+  auto intern_pread_path = [&](const std::string &path) -> int {
+    auto it = path_to_fidx.find(path);
+    if (it != path_to_fidx.end()) {
+      return it->second;
+    }
+    const int fi = static_cast<int>(pread_paths.size());
+    pread_paths.push_back(path);
+    path_to_fidx.emplace(path, fi);
+    return fi;
+  };
+
+  struct BaryonScatterTarget {
+    Real *dst = nullptr;
+    int rel_st[3] = {0, 0, 0};
+    int dst_st[3] = {0, 0, 0};
+    int cnt[3] = {0, 0, 0};
+  };
+  struct PreadBaryonJob {
+    int file_idx = -1;
+    std::uint64_t offset = 0;
+    std::size_t total_bytes = 0;
+    int src_dims[3] = {0, 0, 0};
+    int src_ghost[3] = {0, 0, 0};
+    std::vector<BaryonScatterTarget> targets;
+  };
+  std::vector<PreadBaryonJob> baryon_jobs;
+  baryon_jobs.reserve(disk_meta.size() * static_cast<std::size_t>(ref_nbf));
+
+  struct BrickOv {
+    int bidx = 0;
+    int rel_st[3] = {0, 0, 0};
+    int dst_st[3] = {0, 0, 0};
+    int cnt[3] = {0, 0, 0};
+  };
+  std::vector<BrickOv> ovs;
+
+  for (const auto &dm : disk_meta) {
+    const int d_i0 =
+        enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
+    const int d_j0 =
+        enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
+    const int d_k0 =
+        enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
+    const int d_ni = dm.end[0] - dm.start[0] + 1;
+    const int d_nj = dm.end[1] - dm.start[1] + 1;
+    const int d_nk = dm.end[2] - dm.start[2] + 1;
+    const int d_act[3] = {d_ni, d_nj, d_nk};
+
+    ovs.clear();
+    for (int bi = 0; bi < n_new; ++bi) {
+      const BrickMeta &bm = brick_meta[static_cast<std::size_t>(bi)];
+      if (!bm.local) {
+        continue;
+      }
+      const int ov_i0 = enzo::max(bm.g_i0, d_i0);
+      const int ov_j0 = enzo::max(bm.g_j0, d_j0);
+      const int ov_k0 = enzo::max(bm.g_k0, d_k0);
+      const int ov_i1 = enzo::min(bm.g_i0 + act_dims[0], d_i0 + d_ni);
+      const int ov_j1 = enzo::min(bm.g_j0 + act_dims[1], d_j0 + d_nj);
+      const int ov_k1 = enzo::min(bm.g_k0 + act_dims[2], d_k0 + d_nk);
+      if (ov_i0 >= ov_i1 || ov_j0 >= ov_j1 || ov_k0 >= ov_k1) {
+        continue;
+      }
+      BrickOv bo{};
+      bo.bidx = bi;
+      bo.rel_st[0] = ov_i0 - d_i0;
+      bo.rel_st[1] = ov_j0 - d_j0;
+      bo.rel_st[2] = ov_k0 - d_k0;
+      bo.dst_st[0] = NumberOfGhostZones + (ov_i0 - bm.g_i0);
+      bo.dst_st[1] = NumberOfGhostZones + (ov_j0 - bm.g_j0);
+      bo.dst_st[2] = NumberOfGhostZones + (ov_k0 - bm.g_k0);
+      bo.cnt[0] = ov_i1 - ov_i0;
+      bo.cnt[1] = ov_j1 - ov_j0;
+      bo.cnt[2] = ov_k1 - ov_k0;
+      ovs.push_back(bo);
+    }
+    if (ovs.empty()) {
+      continue;
+    }
+
+    const hid_t file_id = fcache.get(dm.data_filename);
+    if (file_id < 0) {
+      ENZO_VFAIL("RepartitionRootGrids: H5Fopen failed for '{}' (grid {})\n", dm.data_filename,
+                 dm.grid_id);
+    }
+    char grp_name[64];
+    enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
+    const hid_t grp_id = H5Gopen2(file_id, grp_name, H5P_DEFAULT);
+    if (grp_id < 0) {
+      ENZO_VFAIL("RepartitionRootGrids: H5Gopen failed for '{}:{}'\n", dm.data_filename, grp_name);
+    }
+
+    const hsize_t f_act[3] = {static_cast<hsize_t>(d_act[2]), static_cast<hsize_t>(d_act[1]),
+                              static_cast<hsize_t>(d_act[0])};
+    const hsize_t f_full[3] = {static_cast<hsize_t>(dm.dims[2]), static_cast<hsize_t>(dm.dims[1]),
+                               static_cast<hsize_t>(dm.dims[0])};
+    const hid_t mem_real_t = enzo::hdf5_mem_type<Real>();
+
+    for (int f = 0; f < ref_nbf; ++f) {
+      const char *label = DataLabel[f];
+      if (label == nullptr) {
+        continue;
+      }
+      bool queued_pread = false;
+      const hid_t dset_id = H5Dopen2(grp_id, label, H5P_DEFAULT);
+      if (dset_id >= 0) {
+        const hid_t dcpl = H5Dget_create_plist(dset_id);
+        const bool is_contig = (dcpl >= 0 && H5Pget_layout(dcpl) == H5D_CONTIGUOUS);
+        if (dcpl >= 0) {
+          H5Pclose(dcpl);
+        }
+        const haddr_t off = is_contig ? H5Dget_offset(dset_id) : HADDR_UNDEF;
+        if (off != HADDR_UNDEF) {
+          const hid_t fspace = H5Dget_space(dset_id);
+          const hid_t dtype = H5Dget_type(dset_id);
+          hsize_t actual_dims[3] = {0, 0, 0};
+          if (fspace >= 0 && dtype >= 0 && H5Tequal(dtype, mem_real_t) > 0 &&
+              H5Sget_simple_extent_ndims(fspace) == 3 &&
+              H5Sget_simple_extent_dims(fspace, actual_dims, nullptr) == 3) {
+            const bool is_act = (actual_dims[0] == f_act[0] && actual_dims[1] == f_act[1] &&
+                                 actual_dims[2] == f_act[2]);
+            const bool is_full = (actual_dims[0] == f_full[0] && actual_dims[1] == f_full[1] &&
+                                  actual_dims[2] == f_full[2]);
+            const std::size_t n_elems = static_cast<std::size_t>(actual_dims[0]) *
+                                        static_cast<std::size_t>(actual_dims[1]) *
+                                        static_cast<std::size_t>(actual_dims[2]);
+            const std::size_t tot_bytes = n_elems * sizeof(Real);
+            if ((is_act || is_full) &&
+                H5Dget_storage_size(dset_id) == static_cast<hsize_t>(tot_bytes)) {
+              PreadBaryonJob job{};
+              job.file_idx = intern_pread_path(dm.data_filename);
+              job.offset = static_cast<std::uint64_t>(off);
+              job.total_bytes = tot_bytes;
+              job.src_dims[0] = static_cast<int>(actual_dims[2]);
+              job.src_dims[1] = static_cast<int>(actual_dims[1]);
+              job.src_dims[2] = static_cast<int>(actual_dims[0]);
+              for (int d = 0; d < 3; ++d) {
+                job.src_ghost[d] = is_full ? dm.start[d] : 0;
+              }
+              job.targets.reserve(ovs.size());
+              for (const BrickOv &bo : ovs) {
+                BaryonScatterTarget t{};
+                t.dst = new_l0[static_cast<std::size_t>(bo.bidx)]->GridData->AccessBaryonField(f);
+                for (int d = 0; d < 3; ++d) {
+                  t.rel_st[d] = bo.rel_st[d];
+                  t.dst_st[d] = bo.dst_st[d];
+                  t.cnt[d] = bo.cnt[d];
+                }
+                job.targets.push_back(t);
+              }
+              baryon_jobs.push_back(std::move(job));
+              queued_pread = true;
+            }
+          }
+          if (dtype >= 0) {
+            H5Tclose(dtype);
+          }
+          if (fspace >= 0) {
+            H5Sclose(fspace);
+          }
+        }
+        H5Dclose(dset_id);
+      }
+
+      if (!queued_pread) {
+        for (const BrickOv &bo : ovs) {
+          Real *dst = new_l0[static_cast<std::size_t>(bo.bidx)]->GridData->AccessBaryonField(f);
+          if (!ReadBaryonHyperslab(fcache, dm.data_filename, dm.grid_id, label, dm.dims, d_act,
+                                   dm.start, bo.rel_st, bo.cnt, g_dims, bo.dst_st, dst)) {
+            H5Gclose(grp_id);
+            ENZO_VFAIL("RepartitionRootGrids: failed hyperslab read for {} in grid {}\n", label,
+                       dm.grid_id);
+          }
+        }
+      }
+    }
+    H5Gclose(grp_id);
+  }
+
+  if (baryon_jobs.empty()) {
+    return;
+  }
+  std::sort(baryon_jobs.begin(), baryon_jobs.end(),
+            [](const PreadBaryonJob &a, const PreadBaryonJob &b) {
+              return (a.file_idx != b.file_idx) ? (a.file_idx < b.file_idx) : (a.offset < b.offset);
+            });
+  std::vector<int> fds(pread_paths.size(), -1);
+  for (std::size_t i = 0; i < pread_paths.size(); ++i) {
+    fds[i] = ::open(pread_paths[i].c_str(), O_RDONLY);
+    if (fds[i] < 0) {
+      for (std::size_t j = 0; j < i; ++j) {
+        if (fds[j] >= 0) {
+          ::close(fds[j]);
+        }
+      }
+      ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for parallel pread\n",
+                 pread_paths[i]);
+    }
+  }
+
+  int io_err = 0;
+  const int njobs = static_cast<int>(baryon_jobs.size());
+#ifdef _OPENMP
+#pragma omp parallel if (njobs > 1)
+#endif
+  {
+    std::vector<Real> t_buf;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 4)
+#endif
+    for (int ji = 0; ji < njobs; ++ji) {
+      if (io_err != 0) {
+        continue;
+      }
+      const PreadBaryonJob &job = baryon_jobs[static_cast<std::size_t>(ji)];
+      const std::size_t n_elems = job.total_bytes / sizeof(Real);
+      if (t_buf.size() < n_elems) {
+        t_buf.resize(n_elems);
+      }
+      if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(job.file_idx)], t_buf.data(),
+                               job.total_bytes, job.offset)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        io_err = 1;
+        continue;
+      }
+      const std::size_t sx = static_cast<std::size_t>(job.src_dims[0]);
+      const std::size_t sy = static_cast<std::size_t>(job.src_dims[1]);
+      const std::size_t dx = static_cast<std::size_t>(g_dims[0]);
+      const std::size_t dy = static_cast<std::size_t>(g_dims[1]);
+      for (const BaryonScatterTarget &t : job.targets) {
+        const std::size_t row_bytes = static_cast<std::size_t>(t.cnt[0]) * sizeof(Real);
+        const std::size_t s_i0 = static_cast<std::size_t>(t.rel_st[0] + job.src_ghost[0]);
+        const std::size_t s_j0 = static_cast<std::size_t>(t.rel_st[1] + job.src_ghost[1]);
+        const std::size_t s_k0 = static_cast<std::size_t>(t.rel_st[2] + job.src_ghost[2]);
+        const std::size_t d_i0 = static_cast<std::size_t>(t.dst_st[0]);
+        const std::size_t d_j0 = static_cast<std::size_t>(t.dst_st[1]);
+        const std::size_t d_k0 = static_cast<std::size_t>(t.dst_st[2]);
+        for (int kk = 0; kk < t.cnt[2]; ++kk) {
+          const std::size_t sk_off = (s_k0 + static_cast<std::size_t>(kk)) * sy;
+          const std::size_t dk_off = (d_k0 + static_cast<std::size_t>(kk)) * dy;
+          for (int jj = 0; jj < t.cnt[1]; ++jj) {
+            const Real *src_row =
+                t_buf.data() + (sk_off + s_j0 + static_cast<std::size_t>(jj)) * sx + s_i0;
+            Real *dst_row = t.dst + (dk_off + d_j0 + static_cast<std::size_t>(jj)) * dx + d_i0;
+            std::memcpy(dst_row, src_row, row_bytes);
+          }
+        }
+      }
+    }
+  }
+  for (int fd : fds) {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
+  if (io_err != 0) {
+    ENZO_FAIL("RepartitionRootGrids: parallel pread failed during L0 baryon read.\n");
+  }
+}
+
+// Routes on-disk Level-0 particles to owning repartitioned Level-0 bricks using
+// OpenMP-parallel POSIX pread for contiguous native datasets, periodic coordinate
+// wrapping, deterministic disk-grid merge order, and global MPI conservation checks.
+void RouteAndAssignL0ParticlesParallelPread(FileHandleCache &fcache, const TopGridData &MetaData,
+                                             const std::vector<DiskRootMeta> &disk_meta,
+                                             const std::vector<BrickMeta> &brick_meta,
+                                             const std::vector<HierarchyEntry *> &new_l0,
+                                             const int layout[3], const int act_dims[3],
+                                             const double dx_root[3], const double grid_width[3],
+                                             std::vector<std::string> &pread_paths,
+                                             std::unordered_map<std::string, int> &path_to_fidx) {
+  const int n_new = static_cast<int>(new_l0.size());
+  const bool per_axis[3] = {
+      (MetaData.LeftFaceBoundaryCondition[0] == periodic) || IsDomainPeriodicAxis(0),
+      (MetaData.LeftFaceBoundaryCondition[1] == periodic) || IsDomainPeriodicAxis(1),
+      (MetaData.LeftFaceBoundaryCondition[2] == periodic) || IsDomainPeriodicAxis(2),
+  };
+  const FLOAT dom_width[3] = {
+      DomainRightEdge[0] - DomainLeftEdge[0],
+      DomainRightEdge[1] - DomainLeftEdge[1],
+      DomainRightEdge[2] - DomainLeftEdge[2],
+  };
+  auto map_tile_index = [](int k, int n_tiles, bool is_per) noexcept -> int {
+    if (n_tiles <= 1) {
+      return 0;
+    }
+    if (is_per) {
+      int m = k % n_tiles;
+      if (m < 0) {
+        m += n_tiles;
+      }
+      return m;
+    }
+    return enzo::max(0, enzo::min(n_tiles - 1, k));
+  };
+  auto intern_pread_path = [&](const std::string &path) -> int {
+    auto it = path_to_fidx.find(path);
+    if (it != path_to_fidx.end()) {
+      return it->second;
+    }
+    const int fi = static_cast<int>(pread_paths.size());
+    pread_paths.push_back(path);
+    path_to_fidx.emplace(path, fi);
+    return fi;
+  };
+  auto wrap_and_tile = [&](FLOAT ppos[3]) noexcept -> int {
+    for (int d = 0; d < 3; ++d) {
+      if (per_axis[d] && dom_width[d] > FLOAT(0)) {
+        while (ppos[d] < DomainLeftEdge[d]) {
+          ppos[d] += dom_width[d];
+        }
+        while (ppos[d] >= DomainRightEdge[d]) {
+          ppos[d] -= dom_width[d];
+        }
+      }
+    }
+    const double rx = static_cast<double>(ppos[0] - DomainLeftEdge[0]) / grid_width[0];
+    const double ry = static_cast<double>(ppos[1] - DomainLeftEdge[1]) / grid_width[1];
+    const double rz = static_cast<double>(ppos[2] - DomainLeftEdge[2]) / grid_width[2];
+    const int kx = map_tile_index(static_cast<int>(std::floor(rx)), layout[0], per_axis[0]);
+    const int ky = map_tile_index(static_cast<int>(std::floor(ry)), layout[1], per_axis[1]);
+    const int kz = map_tile_index(static_cast<int>(std::floor(rz)), layout[2], per_axis[2]);
+    return (kz * layout[1] + ky) * layout[0] + kx;
+  };
+
+  struct PreadPartJob {
+    int dm_order = 0;
+    int file_idx = -1;
+    int npart = 0;
+    std::uint64_t pos_off[3] = {0, 0, 0};
+    std::uint64_t vel_off[3] = {0, 0, 0};
+    std::uint64_t mass_off = 0;
+    std::uint64_t pid_off = 0;
+    bool has_type = false;
+    std::uint64_t type_off = 0;
+    bool has_attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {};
+    std::uint64_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {};
+  };
+
+  std::vector<PreadPartJob> part_jobs;
+  std::vector<std::vector<std::vector<RoutedParticle>>> routed_by_dm;
+  std::int64_t total_l0_parts = 0;
+  std::int64_t local_l0_parts = 0;
+  const int n_attr =
+      enzo::min<int>(enzo::max(0, NumberOfParticleAttributes), MAX_NUMBER_OF_PARTICLE_ATTRIBUTES);
+
+  for (const auto &dm : disk_meta) {
+    if (dm.npart <= 0) {
+      continue;
+    }
+    total_l0_parts += dm.npart;
+    // Pad the candidate tile range by +/-1 (with periodic wrapping) so particles slightly
+    // outside their on-disk L0 active box are always read by the rank owning their new tile.
+    const int d_i0 =
+        enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
+    const int d_j0 =
+        enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
+    const int d_k0 =
+        enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
+    const int d_ni = dm.end[0] - dm.start[0] + 1;
+    const int d_nj = dm.end[1] - dm.start[1] + 1;
+    const int d_nk = dm.end[2] - dm.start[2] + 1;
+    const int kx0 = (d_i0 / act_dims[0]) - 1;
+    const int ky0 = (d_j0 / act_dims[1]) - 1;
+    const int kz0 = (d_k0 / act_dims[2]) - 1;
+    const int kx1 = ((d_i0 + d_ni - 1) / act_dims[0]) + 1;
+    const int ky1 = ((d_j0 + d_nj - 1) / act_dims[1]) + 1;
+    const int kz1 = ((d_k0 + d_nk - 1) / act_dims[2]) + 1;
+    bool any_local = false;
+    for (int kz_raw = kz0; kz_raw <= kz1 && !any_local; ++kz_raw) {
+      const int kz = map_tile_index(kz_raw, layout[2], per_axis[2]);
+      for (int ky_raw = ky0; ky_raw <= ky1 && !any_local; ++ky_raw) {
+        const int ky = map_tile_index(ky_raw, layout[1], per_axis[1]);
+        for (int kx_raw = kx0; kx_raw <= kx1 && !any_local; ++kx_raw) {
+          const int kx = map_tile_index(kx_raw, layout[0], per_axis[0]);
+          const int gidx = (kz * layout[1] + ky) * layout[0] + kx;
+          if (brick_meta[static_cast<std::size_t>(gidx)].local) {
+            any_local = true;
+          }
+        }
+      }
+    }
+    if (!any_local) {
+      continue;
+    }
+
+    const int dm_order = static_cast<int>(routed_by_dm.size());
+    routed_by_dm.emplace_back(static_cast<std::size_t>(n_new));
+
+    const hid_t file_id = fcache.get(dm.data_filename);
+    if (file_id < 0) {
+      ENZO_VFAIL("RepartitionRootGrids: failed opening {} for particles in grid {}\n",
+                 dm.data_filename, dm.grid_id);
+    }
+    char grp_name[64];
+    enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
+    const hid_t grp_id = H5Gopen2(file_id, grp_name, H5P_DEFAULT);
+    if (grp_id < 0) {
+      ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
+    }
+
+    PreadPartJob pj{};
+    pj.dm_order = dm_order;
+    pj.npart = dm.npart;
+    bool dummy_p = false;
+    bool all_contig =
+        QueryContiguous1D<FLOAT>(grp_id, kParticlePositionLabel[0], dm.npart, true, dummy_p,
+                                 pj.pos_off[0]) &&
+        QueryContiguous1D<FLOAT>(grp_id, kParticlePositionLabel[1], dm.npart, true, dummy_p,
+                                 pj.pos_off[1]) &&
+        QueryContiguous1D<FLOAT>(grp_id, kParticlePositionLabel[2], dm.npart, true, dummy_p,
+                                 pj.pos_off[2]) &&
+        QueryContiguous1D<Real>(grp_id, kParticleVelocityLabel[0], dm.npart, true, dummy_p,
+                                pj.vel_off[0]) &&
+        QueryContiguous1D<Real>(grp_id, kParticleVelocityLabel[1], dm.npart, true, dummy_p,
+                                pj.vel_off[1]) &&
+        QueryContiguous1D<Real>(grp_id, kParticleVelocityLabel[2], dm.npart, true, dummy_p,
+                                pj.vel_off[2]) &&
+        QueryContiguous1D<Real>(grp_id, "particle_mass", dm.npart, true, dummy_p, pj.mass_off) &&
+        QueryContiguous1D<PINT>(grp_id, "particle_index", dm.npart, true, dummy_p, pj.pid_off) &&
+        QueryContiguous1D<int>(grp_id, "particle_type", dm.npart, false, pj.has_type, pj.type_off);
+    for (int a = 0; all_contig && a < n_attr; ++a) {
+      all_contig = QueryContiguous1D<Real>(grp_id, kParticleAttributeLabel[a], dm.npart, false,
+                                           pj.has_attr[a], pj.attr_off[a]);
+    }
+    H5Gclose(grp_id);
+
+    if (all_contig) {
+      pj.file_idx = intern_pread_path(dm.data_filename);
+      part_jobs.push_back(pj);
+      continue;
+    }
+
+    // Fallback: H5Dread for non-contiguous/converted particle datasets.
+    LoadedGridParticles lp;
+    if (!LoadGridParticlesFromDisk(fcache, dm, lp)) {
+      ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
+    }
+    auto &dst_bins = routed_by_dm[static_cast<std::size_t>(dm_order)];
+    for (int i = 0; i < dm.npart; ++i) {
+      const std::size_t si = static_cast<std::size_t>(i);
+      FLOAT ppos[3] = {lp.px[si], lp.py[si], lp.pz[si]};
+      const int gidx = wrap_and_tile(ppos);
+      if (!brick_meta[static_cast<std::size_t>(gidx)].local) {
+        continue;
+      }
+      RoutedParticle rp{};
+      rp.pos[0] = ppos[0];
+      rp.pos[1] = ppos[1];
+      rp.pos[2] = ppos[2];
+      rp.vel[0] = lp.vx[si];
+      rp.vel[1] = lp.vy[si];
+      rp.vel[2] = lp.vz[si];
+      rp.mass = lp.pm[si];
+      rp.num = lp.pid[si];
+      rp.type = lp.ptype[si];
+      for (int a = 0; a < n_attr; ++a) {
+        rp.attr[a] = lp.pattr[a][si];
+      }
+      dst_bins[static_cast<std::size_t>(gidx)].push_back(rp);
+    }
+  }
+
+  if (!part_jobs.empty()) {
+    std::vector<int> fds(pread_paths.size(), -1);
+    for (std::size_t i = 0; i < pread_paths.size(); ++i) {
+      fds[i] = ::open(pread_paths[i].c_str(), O_RDONLY);
+      if (fds[i] < 0) {
+        for (std::size_t j = 0; j < i; ++j) {
+          if (fds[j] >= 0) {
+            ::close(fds[j]);
+          }
+        }
+        ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for particle pread\n",
+                   pread_paths[i]);
+      }
+    }
+    int io_err = 0;
+    const int npj = static_cast<int>(part_jobs.size());
+#ifdef _OPENMP
+#pragma omp parallel if (npj > 1)
+#endif
+    {
+      std::vector<FLOAT> px, py, pz;
+      std::vector<Real> vx, vy, vz, pm;
+      std::vector<PINT> pid;
+      std::vector<int> ptype;
+      std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+      for (int ji = 0; ji < npj; ++ji) {
+        if (io_err != 0) {
+          continue;
+        }
+        const PreadPartJob &pj = part_jobs[static_cast<std::size_t>(ji)];
+        const int fd = fds[static_cast<std::size_t>(pj.file_idx)];
+        const std::size_t n = static_cast<std::size_t>(pj.npart);
+        px.resize(n);
+        py.resize(n);
+        pz.resize(n);
+        vx.resize(n);
+        vy.resize(n);
+        vz.resize(n);
+        pm.resize(n);
+        pid.resize(n);
+        ptype.assign(n, 0);
+        bool ok = enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
+                  enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
+                  enzo::h5::pread_all(fd, pz.data(), n * sizeof(FLOAT), pj.pos_off[2]) &&
+                  enzo::h5::pread_all(fd, vx.data(), n * sizeof(Real), pj.vel_off[0]) &&
+                  enzo::h5::pread_all(fd, vy.data(), n * sizeof(Real), pj.vel_off[1]) &&
+                  enzo::h5::pread_all(fd, vz.data(), n * sizeof(Real), pj.vel_off[2]) &&
+                  enzo::h5::pread_all(fd, pm.data(), n * sizeof(Real), pj.mass_off) &&
+                  enzo::h5::pread_all(fd, pid.data(), n * sizeof(PINT), pj.pid_off) &&
+                  (!pj.has_type || enzo::h5::pread_all(fd, ptype.data(), n * sizeof(int),
+                                                       pj.type_off));
+        for (int a = 0; ok && a < n_attr; ++a) {
+          if (pj.has_attr[a]) {
+            pattr[a].resize(n);
+            ok = enzo::h5::pread_all(fd, pattr[a].data(), n * sizeof(Real), pj.attr_off[a]);
+          } else {
+            pattr[a].assign(n, static_cast<Real>(0));
+          }
+        }
+        if (!ok) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          io_err = 1;
+          continue;
+        }
+        auto &dst_bins = routed_by_dm[static_cast<std::size_t>(pj.dm_order)];
+        for (std::size_t si = 0; si < n; ++si) {
+          FLOAT ppos[3] = {px[si], py[si], pz[si]};
+          const int gidx = wrap_and_tile(ppos);
+          if (!brick_meta[static_cast<std::size_t>(gidx)].local) {
+            continue;
+          }
+          RoutedParticle rp{};
+          rp.pos[0] = ppos[0];
+          rp.pos[1] = ppos[1];
+          rp.pos[2] = ppos[2];
+          rp.vel[0] = vx[si];
+          rp.vel[1] = vy[si];
+          rp.vel[2] = vz[si];
+          rp.mass = pm[si];
+          rp.num = pid[si];
+          rp.type = ptype[si];
+          for (int a = 0; a < n_attr; ++a) {
+            rp.attr[a] = pattr[a][si];
+          }
+          dst_bins[static_cast<std::size_t>(gidx)].push_back(rp);
+        }
+      }
+    }
+    for (int fd : fds) {
+      if (fd >= 0) {
+        ::close(fd);
+      }
+    }
+    if (io_err != 0) {
+      ENZO_FAIL("RepartitionRootGrids: parallel pread failed during L0 particle read.\n");
+    }
+  }
+
+  const int n_dm_routed = static_cast<int>(routed_by_dm.size());
+  std::vector<int> l0_part_counts(static_cast<std::size_t>(n_new), 0);
+  for (int i = 0; i < n_new; ++i) {
+    if (!brick_meta[static_cast<std::size_t>(i)].local) {
+      continue;
+    }
+    int np = 0;
+    for (int d = 0; d < n_dm_routed; ++d) {
+      np += static_cast<int>(
+          routed_by_dm[static_cast<std::size_t>(d)][static_cast<std::size_t>(i)].size());
+    }
+    l0_part_counts[static_cast<std::size_t>(i)] = np;
+    local_l0_parts += np;
+  }
+
+  std::int64_t global_routed_l0_parts = local_l0_parts;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, &global_routed_l0_parts, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, l0_part_counts.data(), n_new, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  if (global_routed_l0_parts != total_l0_parts) {
+    ENZO_VFAIL(
+        "RepartitionRootGrids: Level-0 particle conservation check failed "
+        "(routed {} of {} on-disk particles).\n",
+        global_routed_l0_parts, total_l0_parts);
+  }
+
+  for (int i = 0; i < n_new; ++i) {
+    grid *g = new_l0[static_cast<std::size_t>(i)]->GridData;
+    const int synced_np = l0_part_counts[static_cast<std::size_t>(i)];
+    g->SetNumberOfParticles(synced_np);
+    if (!brick_meta[static_cast<std::size_t>(i)].local || synced_np <= 0) {
+      continue;
+    }
+    std::vector<int> dm_offs(static_cast<std::size_t>(n_dm_routed) + 1u, 0);
+    for (int d = 0; d < n_dm_routed; ++d) {
+      dm_offs[static_cast<std::size_t>(d + 1)] =
+          dm_offs[static_cast<std::size_t>(d)] +
+          static_cast<int>(
+              routed_by_dm[static_cast<std::size_t>(d)][static_cast<std::size_t>(i)].size());
+    }
+    g->AllocateNewParticles(synced_np);
+#ifdef _OPENMP
+#pragma omp parallel for if (n_dm_routed > 1) schedule(dynamic, 1)
+#endif
+    for (int d = 0; d < n_dm_routed; ++d) {
+      const auto &plist = routed_by_dm[static_cast<std::size_t>(d)][static_cast<std::size_t>(i)];
+      const int base = dm_offs[static_cast<std::size_t>(d)];
+      const int cnt = static_cast<int>(plist.size());
+      for (int p = 0; p < cnt; ++p) {
+        const auto &rp = plist[static_cast<std::size_t>(p)];
+        g->SetParticleAt(base + p, rp.mass, rp.num, rp.type, rp.pos, rp.vel, rp.attr, n_attr);
+      }
+    }
+  }
+}
+
 void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int nprocs, int ncores,
                                   int optimal_per_unit, int out_layout[3]) noexcept {
   const int grids_per_unit = (optimal_per_unit > 0) ? optimal_per_unit
@@ -957,8 +1731,13 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       static_cast<double>(DomainRightEdge[2] - DomainLeftEdge[2]) / static_cast<double>(layout[2]),
   };
 
+  const int nprocs = enzo::max(1, NumberOfProcessors);
+  const std::vector<int> l0_owner =
+      AssignBalancedL0Owners(disk_meta, layout, act_dims, dx_root, n_new, nprocs);
+
   FileHandleCache fcache;
   std::vector<HierarchyEntry *> new_l0(static_cast<std::size_t>(n_new), nullptr);
+  std::vector<BrickMeta> brick_meta(static_cast<std::size_t>(n_new));
   int idx = 0;
   for (int kz = 0; kz < layout[2]; ++kz) {
     for (int ky = 0; ky < layout[1]; ++ky) {
@@ -988,45 +1767,10 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         int dims_arr[MAX_DIMENSION] = {g_dims[0], g_dims[1], g_dims[2]};
         entry->GridData->PrepareGrid(3, dims_arr, left, right, 0);
         entry->GridData->SetTime(MetaData.Time);
-        // Preserve InitialLoadBalanceHierarchy's spatial domain decomposition by
-        // assigning each new L0 grid to the overlap-volume-weighted majority owner
-        // of the on-disk L0 grids it covers (falling back to round-robin if none).
         const int g_i0 = kx * act_dims[0];
         const int g_j0 = ky * act_dims[1];
         const int g_k0 = kz * act_dims[2];
-        int owner_proc = idx % enzo::max(1, NumberOfProcessors);
-        if (NumberOfProcessors > 1) {
-          std::vector<std::int64_t> vol_by_proc(static_cast<std::size_t>(NumberOfProcessors), 0);
-          for (const auto &dm : disk_meta) {
-            if (dm.old_task < 0 || dm.old_task >= NumberOfProcessors) {
-              continue;
-            }
-            const int d_i0 =
-                enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
-            const int d_j0 =
-                enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
-            const int d_k0 =
-                enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
-            const int d_ni = dm.end[0] - dm.start[0] + 1;
-            const int d_nj = dm.end[1] - dm.start[1] + 1;
-            const int d_nk = dm.end[2] - dm.start[2] + 1;
-            const int ov_i = enzo::min(g_i0 + act_dims[0], d_i0 + d_ni) - enzo::max(g_i0, d_i0);
-            const int ov_j = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj) - enzo::max(g_j0, d_j0);
-            const int ov_k = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk) - enzo::max(g_k0, d_k0);
-            if (ov_i > 0 && ov_j > 0 && ov_k > 0) {
-              vol_by_proc[static_cast<std::size_t>(dm.old_task)] +=
-                  static_cast<std::int64_t>(ov_i) * static_cast<std::int64_t>(ov_j) *
-                  static_cast<std::int64_t>(ov_k);
-            }
-          }
-          std::int64_t best_vol = 0;
-          for (int p = 0; p < NumberOfProcessors; ++p) {
-            if (vol_by_proc[static_cast<std::size_t>(p)] > best_vol) {
-              best_vol = vol_by_proc[static_cast<std::size_t>(p)];
-              owner_proc = p;
-            }
-          }
-        }
+        const int owner_proc = l0_owner[static_cast<std::size_t>(idx)];
         entry->GridData->SetProcessorNumber(owner_proc);
         entry->GridData->SetHydroParameters(
             MetaData.CourantSafetyNumber, MetaData.PPMFlatteningParameter,
@@ -1037,58 +1781,11 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         if (ref_nbf > 0) {
           entry->GridData->SetFieldTypes(ref_nbf, ref_ftypes);
         }
-
-        // 3. On owning rank, allocate and read baryon hyperslabs from overlapping disk L0 files.
-        if (entry->GridData->ReturnProcessorNumber() == MyProcessorNumber && ref_nbf > 0) {
+        const bool is_local = (owner_proc == MyProcessorNumber);
+        if (is_local && ref_nbf > 0) {
           entry->GridData->AllocateGrids();
-          for (const auto &dm : disk_meta) {
-            const int d_i0 =
-                enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
-            const int d_j0 =
-                enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
-            const int d_k0 =
-                enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
-            const int d_ni = dm.end[0] - dm.start[0] + 1;
-            const int d_nj = dm.end[1] - dm.start[1] + 1;
-            const int d_nk = dm.end[2] - dm.start[2] + 1;
-
-            const int ov_i0 = enzo::max(g_i0, d_i0);
-            const int ov_j0 = enzo::max(g_j0, d_j0);
-            const int ov_k0 = enzo::max(g_k0, d_k0);
-            const int ov_i1 = enzo::min(g_i0 + act_dims[0], d_i0 + d_ni);
-            const int ov_j1 = enzo::min(g_j0 + act_dims[1], d_j0 + d_nj);
-            const int ov_k1 = enzo::min(g_k0 + act_dims[2], d_k0 + d_nk);
-            if (ov_i0 >= ov_i1 || ov_j0 >= ov_j1 || ov_k0 >= ov_k1) {
-              continue;
-            }
-
-            const int d_act[3] = {d_ni, d_nj, d_nk};
-            const int rel_st[3] = {
-                ov_i0 - d_i0,
-                ov_j0 - d_j0,
-                ov_k0 - d_k0,
-            };
-            const int dst_st[3] = {
-                NumberOfGhostZones + (ov_i0 - g_i0),
-                NumberOfGhostZones + (ov_j0 - g_j0),
-                NumberOfGhostZones + (ov_k0 - g_k0),
-            };
-            const int cnt[3] = {ov_i1 - ov_i0, ov_j1 - ov_j0, ov_k1 - ov_k0};
-
-            for (int f = 0; f < ref_nbf; ++f) {
-              const char *label = DataLabel[f];
-              if (label == nullptr) {
-                continue;
-              }
-              Real *dst = entry->GridData->AccessBaryonField(f);
-              if (!ReadBaryonHyperslab(fcache, dm.data_filename, dm.grid_id, label, dm.dims, d_act,
-                                       dm.start, rel_st, cnt, g_dims, dst_st, dst)) {
-                ENZO_VFAIL("RepartitionRootGrids: failed hyperslab read for {} in grid {}\n", label,
-                           dm.grid_id);
-              }
-            }
-          }
         }
+        brick_meta[static_cast<std::size_t>(idx)] = {g_i0, g_j0, g_k0, is_local};
         new_l0[static_cast<std::size_t>(idx)] = entry;
       }
     }
@@ -1099,160 +1796,17 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
         new_l0[static_cast<std::size_t>(i + 1)];
   }
 
+  // Unique POSIX file table shared across L0 baryon & particle parallel pread passes.
+  std::vector<std::string> pread_paths;
+  std::unordered_map<std::string, int> path_to_fidx;
+
+  // 3a. Read local L0 baryon fields in parallel via POSIX pread (H5Dread fallback).
+  ReadL0BaryonsParallelPread(fcache, disk_meta, brick_meta, new_l0, act_dims, g_dims, dx_root,
+                             ref_nbf, pread_paths, path_to_fidx);
+
   // 3b. Route on-disk Level-0 particles to owning new Level-0 grids.
-  const bool per_axis[3] = {
-      (MetaData.LeftFaceBoundaryCondition[0] == periodic) || IsDomainPeriodicAxis(0),
-      (MetaData.LeftFaceBoundaryCondition[1] == periodic) || IsDomainPeriodicAxis(1),
-      (MetaData.LeftFaceBoundaryCondition[2] == periodic) || IsDomainPeriodicAxis(2),
-  };
-  const FLOAT dom_width[3] = {
-      DomainRightEdge[0] - DomainLeftEdge[0],
-      DomainRightEdge[1] - DomainLeftEdge[1],
-      DomainRightEdge[2] - DomainLeftEdge[2],
-  };
-  auto map_tile_index = [](int k, int n_tiles, bool is_per) noexcept -> int {
-    if (n_tiles <= 1) {
-      return 0;
-    }
-    if (is_per) {
-      int m = k % n_tiles;
-      if (m < 0) {
-        m += n_tiles;
-      }
-      return m;
-    }
-    return enzo::max(0, enzo::min(n_tiles - 1, k));
-  };
-
-  std::vector<std::vector<RoutedParticle>> routed_parts(static_cast<std::size_t>(n_new));
-  std::int64_t total_l0_parts = 0;
-  std::int64_t local_l0_parts = 0;
-  for (const auto &dm : disk_meta) {
-    if (dm.npart <= 0) {
-      continue;
-    }
-    total_l0_parts += dm.npart;
-    // Pad the candidate tile range by +/-1 (with periodic wrapping) so particles slightly
-    // outside their on-disk L0 active box are always read by the rank owning their new tile.
-    const int d_i0 =
-        enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
-    const int d_j0 =
-        enzo::nint<int>(static_cast<double>(dm.left[1] - DomainLeftEdge[1]) / dx_root[1]);
-    const int d_k0 =
-        enzo::nint<int>(static_cast<double>(dm.left[2] - DomainLeftEdge[2]) / dx_root[2]);
-    const int d_ni = dm.end[0] - dm.start[0] + 1;
-    const int d_nj = dm.end[1] - dm.start[1] + 1;
-    const int d_nk = dm.end[2] - dm.start[2] + 1;
-    const int kx0 = (d_i0 / act_dims[0]) - 1;
-    const int ky0 = (d_j0 / act_dims[1]) - 1;
-    const int kz0 = (d_k0 / act_dims[2]) - 1;
-    const int kx1 = ((d_i0 + d_ni - 1) / act_dims[0]) + 1;
-    const int ky1 = ((d_j0 + d_nj - 1) / act_dims[1]) + 1;
-    const int kz1 = ((d_k0 + d_nk - 1) / act_dims[2]) + 1;
-    bool any_local = false;
-    for (int kz_raw = kz0; kz_raw <= kz1 && !any_local; ++kz_raw) {
-      const int kz = map_tile_index(kz_raw, layout[2], per_axis[2]);
-      for (int ky_raw = ky0; ky_raw <= ky1 && !any_local; ++ky_raw) {
-        const int ky = map_tile_index(ky_raw, layout[1], per_axis[1]);
-        for (int kx_raw = kx0; kx_raw <= kx1 && !any_local; ++kx_raw) {
-          const int kx = map_tile_index(kx_raw, layout[0], per_axis[0]);
-          const int gidx = (kz * layout[1] + ky) * layout[0] + kx;
-          if (new_l0[static_cast<std::size_t>(gidx)]->GridData->ReturnProcessorNumber() ==
-              MyProcessorNumber) {
-            any_local = true;
-          }
-        }
-      }
-    }
-    if (!any_local) {
-      continue;
-    }
-
-    LoadedGridParticles lp;
-    if (!LoadGridParticlesFromDisk(fcache, dm, lp)) {
-      ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
-    }
-
-    const int n_attr =
-        enzo::min<int>(enzo::max(0, NumberOfParticleAttributes), MAX_NUMBER_OF_PARTICLE_ATTRIBUTES);
-    for (int i = 0; i < dm.npart; ++i) {
-      const std::size_t si = static_cast<std::size_t>(i);
-      FLOAT ppos[3] = {lp.px[si], lp.py[si], lp.pz[si]};
-      for (int d = 0; d < 3; ++d) {
-        if (per_axis[d] && dom_width[d] > FLOAT(0)) {
-          while (ppos[d] < DomainLeftEdge[d]) {
-            ppos[d] += dom_width[d];
-          }
-          while (ppos[d] >= DomainRightEdge[d]) {
-            ppos[d] -= dom_width[d];
-          }
-        }
-      }
-      const double rx = static_cast<double>(ppos[0] - DomainLeftEdge[0]) / grid_width[0];
-      const double ry = static_cast<double>(ppos[1] - DomainLeftEdge[1]) / grid_width[1];
-      const double rz = static_cast<double>(ppos[2] - DomainLeftEdge[2]) / grid_width[2];
-      const int kx = map_tile_index(static_cast<int>(std::floor(rx)), layout[0], per_axis[0]);
-      const int ky = map_tile_index(static_cast<int>(std::floor(ry)), layout[1], per_axis[1]);
-      const int kz = map_tile_index(static_cast<int>(std::floor(rz)), layout[2], per_axis[2]);
-      const int gidx = (kz * layout[1] + ky) * layout[0] + kx;
-      if (new_l0[static_cast<std::size_t>(gidx)]->GridData->ReturnProcessorNumber() !=
-          MyProcessorNumber) {
-        continue;
-      }
-      RoutedParticle rp{};
-      rp.pos[0] = ppos[0];
-      rp.pos[1] = ppos[1];
-      rp.pos[2] = ppos[2];
-      rp.vel[0] = lp.vx[si];
-      rp.vel[1] = lp.vy[si];
-      rp.vel[2] = lp.vz[si];
-      rp.mass = lp.pm[si];
-      rp.num = lp.pid[si];
-      rp.type = lp.ptype[si];
-      for (int a = 0; a < n_attr; ++a) {
-        rp.attr[a] = lp.pattr[a][si];
-      }
-      routed_parts[static_cast<std::size_t>(gidx)].push_back(rp);
-      local_l0_parts++;
-    }
-  }
-
-  std::int64_t global_routed_l0_parts = local_l0_parts;
-  std::vector<int> l0_part_counts(static_cast<std::size_t>(n_new), 0);
-  for (int i = 0; i < n_new; ++i) {
-    if (new_l0[static_cast<std::size_t>(i)]->GridData->ReturnProcessorNumber() ==
-        MyProcessorNumber) {
-      l0_part_counts[static_cast<std::size_t>(i)] =
-          static_cast<int>(routed_parts[static_cast<std::size_t>(i)].size());
-    }
-  }
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(MPI_IN_PLACE, &global_routed_l0_parts, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, l0_part_counts.data(), n_new, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-  }
-#endif
-  if (global_routed_l0_parts != total_l0_parts) {
-    ENZO_VFAIL(
-        "RepartitionRootGrids: Level-0 particle conservation check failed "
-        "(routed {} of {} on-disk particles).\n",
-        global_routed_l0_parts, total_l0_parts);
-  }
-
-  for (int i = 0; i < n_new; ++i) {
-    grid *g = new_l0[static_cast<std::size_t>(i)]->GridData;
-    const int synced_np = l0_part_counts[static_cast<std::size_t>(i)];
-    g->SetNumberOfParticles(synced_np);
-    if (g->ReturnProcessorNumber() == MyProcessorNumber && synced_np > 0) {
-      const auto &plist = routed_parts[static_cast<std::size_t>(i)];
-      g->AllocateNewParticles(synced_np);
-      for (int p = 0; p < synced_np; ++p) {
-        const auto &rp = plist[static_cast<std::size_t>(p)];
-        g->SetParticleAt(p, rp.mass, rp.num, rp.type, rp.pos, rp.vel, rp.attr,
-                         NumberOfParticleAttributes);
-      }
-    }
-  }
+  RouteAndAssignL0ParticlesParallelPread(fcache, MetaData, disk_meta, brick_meta, new_l0, layout,
+                                         act_dims, dx_root, grid_width, pread_paths, path_to_fidx);
 
   // 4. Re-attach or split any L1 grids straddling new L0 cut planes and sync L1 particle counts.
   std::int64_t initial_l1_parts = 0;
