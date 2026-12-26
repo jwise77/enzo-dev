@@ -245,10 +245,16 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 	 communication into grid pointers if the parent is on a
 	 different processor */
 
-        for (grid1 = 0; grid1 < nlev; grid1++)
-          if (UpdateMask[i][grid1])
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk)
+#endif
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1] &&
+              Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
             Grids[i][grid1]->GridData->SubgridMarkerPostParallelGZ(
                 Grids[i][grid1]->ParentGrid->GridData, Grids, NumberOfGrids);
+          }
+        }
       }
 
     }  // ENDIF level > 0

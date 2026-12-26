@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoScratchPool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -96,9 +97,8 @@ int grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[], in
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  char *cellmask = new char[size];
-  for (i = 0; i < size; i++)
-    cellmask[i] = 0;
+  enzo::ScratchScope scratch;
+  char *cellmask = scratch.alloc_zeroed<char>(static_cast<std::size_t>(size));
 
   /* check if the field has been allocated.  It should have been
      earlier! */
@@ -162,8 +162,6 @@ int grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[], in
       }  // ENDFOR j
 
   }  // ENDFOR dim
-
-  delete[] cellmask;
 
   return SUCCESS;
 }

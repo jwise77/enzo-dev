@@ -27,12 +27,17 @@
 
 #include <stdio.h>
 #include <algorithm>
+#include <cstring>
+#include <map>
+#include <unordered_map>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
+#include "EnzoMpiTags.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
 #include "PotentialBatchTypes.h"
@@ -56,6 +61,7 @@
 /* function prototypes */
 
 int DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+int DepositBaryons(HierarchyEntry *Grid, FLOAT When);
 
 int CommunicationBufferPurge(void);
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
@@ -181,6 +187,363 @@ static int DepositLocalBaryonSubtree(HierarchyEntry *DepositGrid, HierarchyEntry
   }
   return SUCCESS;
 }
+
+namespace {
+#ifdef USE_MPI
+enum class HostMassOverlapOp : int { kCopyGmf = 0, kAddPmf = 1 };
+
+struct HostMassOverlapBox {
+  int s0 = 0, s1 = 0, s2 = 0;
+  int d0 = 0, d1 = 0, d2 = 0;
+  int so0 = 0, so1 = 0, so2 = 0;
+  int odim0 = 1, odim1 = 1;
+  std::size_t elems = 0;
+};
+
+inline bool compute_host_mass_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
+                                          HostMassOverlapOp op, HostMassOverlapBox &out) noexcept {
+  const FLOAT dst_dx = dst->ReturnGravitatingMassFieldCellSize();
+  const FLOAT src_dx = (op == HostMassOverlapOp::kCopyGmf)
+                           ? src->ReturnGravitatingMassFieldCellSize()
+                           : src->ReturnGravitatingMassFieldParticlesCellSize();
+  if (dst_dx <= FLOAT(0.0) || src_dx <= FLOAT(0.0)) {
+    return false;
+  }
+  FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
+  for (int dim = 0; dim < 3; ++dim) {
+    const FLOAT dst_le = dst->ReturnGravitatingMassFieldLeftEdge(dim) + EdgeOffset[dim];
+    const FLOAT dst_re = dst_le + dst_dx * dst->ReturnGravitatingMassFieldDimension(dim);
+    FLOAT src_le = FLOAT(0.0);
+    FLOAT src_re = FLOAT(0.0);
+    if (op == HostMassOverlapOp::kCopyGmf) {
+      src_le = src->GetGridLeftEdge(dim);
+      src_re = src->GetGridRightEdge(dim);
+    } else {
+      src_le = src->ReturnGravitatingMassFieldParticlesLeftEdge(dim);
+      src_re = src_le + src_dx * src->ReturnGravitatingMassFieldParticlesDimension(dim);
+    }
+    Left[dim] = enzo::max(dst_le, src_le);
+    Right[dim] = enzo::min(dst_re, src_re);
+    if (op == HostMassOverlapOp::kCopyGmf) {
+      if (Left[dim] >= Right[dim]) {
+        return false;
+      }
+    } else {
+      if (Left[dim] + FLOAT(0.5) * dst_dx >= Right[dim]) {
+        return false;
+      }
+    }
+  }
+  int Start[3] = {0, 0, 0};
+  int Dim[3] = {1, 1, 1};
+  int StartOther[3] = {0, 0, 0};
+  int OtherDim[3] = {1, 1, 1};
+  for (int dim = 0; dim < 3; ++dim) {
+    const FLOAT dst_le = dst->ReturnGravitatingMassFieldLeftEdge(dim) + EdgeOffset[dim];
+    const FLOAT src_field_le = (op == HostMassOverlapOp::kCopyGmf)
+                                   ? src->ReturnGravitatingMassFieldLeftEdge(dim)
+                                   : src->ReturnGravitatingMassFieldParticlesLeftEdge(dim);
+    Start[dim] = enzo::nint((Left[dim] - dst_le) / dst_dx);
+    const int end_i = enzo::nint((Right[dim] - dst_le) / dst_dx) - 1;
+    if (end_i < Start[dim]) {
+      return false;
+    }
+    Dim[dim] = end_i - Start[dim] + 1;
+    StartOther[dim] = enzo::nint((Left[dim] - src_field_le) / src_dx);
+    OtherDim[dim] = (op == HostMassOverlapOp::kCopyGmf)
+                        ? src->ReturnGravitatingMassFieldDimension(dim)
+                        : src->ReturnGravitatingMassFieldParticlesDimension(dim);
+  }
+  out.s0 = Start[0];
+  out.s1 = Start[1];
+  out.s2 = Start[2];
+  out.d0 = Dim[0];
+  out.d1 = Dim[1];
+  out.d2 = Dim[2];
+  out.so0 = StartOther[0];
+  out.so1 = StartOther[1];
+  out.so2 = StartOther[2];
+  out.odim0 = OtherDim[0];
+  out.odim1 = OtherDim[1];
+  out.elems = static_cast<std::size_t>(Dim[0]) * static_cast<std::size_t>(Dim[1]) *
+              static_cast<std::size_t>(Dim[2]);
+  return out.elems > 0;
+}
+
+class HostMassOverlapExchange {
+ public:
+  void build_and_start(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                       TopGridData *MetaData, HostMassOverlapOp op, int mpi_tag) {
+    op_ = op;
+    send_reqs_.clear();
+    recv_reqs_.clear();
+    recv_dests_.clear();
+    recv_items_.clear();
+    total_send_elems_ = 0;
+    total_recv_elems_ = 0;
+    if (Grids == nullptr || SiblingList == nullptr || MetaData == nullptr || NumberOfGrids <= 0) {
+      return;
+    }
+
+    struct RawSend {
+      const Real *src_ptr = nullptr;
+      HostMassOverlapBox box;
+      std::size_t buf_off = 0;
+    };
+    struct RawRecv {
+      grid *dst = nullptr;
+      HostMassOverlapBox box;
+      std::size_t buf_off = 0;
+    };
+    std::map<int, std::vector<RawSend>> send_by_peer;
+    std::map<int, std::vector<RawRecv>> recv_by_peer;
+
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      grid *dst = Grids[g1]->GridData;
+      const int dst_proc = dst->ReturnProcessorNumber();
+      const int nsib = SiblingList[g1].NumberOfSiblings;
+      if (nsib <= 0) {
+        continue;
+      }
+      const FLOAT cle_lo[3] = {dst->GetCellLeftEdge(0, 0), dst->GetCellLeftEdge(1, 0),
+                               dst->GetCellLeftEdge(2, 0)};
+      const FLOAT cle_hi[3] = {dst->GetCellLeftEdge(0, dst->GetGridDimension(0) - 1),
+                               dst->GetCellLeftEdge(1, dst->GetGridDimension(1) - 1),
+                               dst->GetCellLeftEdge(2, dst->GetGridDimension(2) - 1)};
+      for (int s2 = 0; s2 < nsib; ++s2) {
+        grid *src = SiblingList[g1].GridList[s2];
+        const int src_proc = src->ReturnProcessorNumber();
+        if (dst_proc == src_proc ||
+            (dst_proc != MyProcessorNumber && src_proc != MyProcessorNumber)) {
+          continue;
+        }
+        enzo::geo::enumerate_periodic_images_3d(
+            3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+            /*include_zero_shift=*/true, [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+              HostMassOverlapBox box;
+              if (!compute_host_mass_overlap_box(dst, src, EdgeOffset, op, box)) {
+                return;
+              }
+              if (src_proc == MyProcessorNumber) {
+                const Real *sp = (op == HostMassOverlapOp::kCopyGmf)
+                                     ? src->GetGravitatingMassFieldHost()
+                                     : src->GetGravitatingMassFieldParticlesHost();
+                send_by_peer[dst_proc].push_back({sp, box, 0});
+              } else {
+                recv_by_peer[src_proc].push_back({dst, box, 0});
+              }
+            });
+      }
+    }
+
+    // Flatten outbound peer spans and post inbound coalesced MPI_Irecv per peer.
+    struct PeerSpan {
+      int peer = 0;
+      std::size_t off = 0;
+      std::size_t count = 0;
+    };
+    std::vector<RawSend> flat_sends;
+    std::vector<PeerSpan> send_spans;
+    send_spans.reserve(send_by_peer.size());
+    for (auto &kv : send_by_peer) {
+      const std::size_t peer_off = total_send_elems_;
+      for (RawSend &rs : kv.second) {
+        rs.buf_off = total_send_elems_;
+        total_send_elems_ += rs.box.elems;
+        flat_sends.push_back(rs);
+      }
+      send_spans.push_back({kv.first, peer_off, total_send_elems_ - peer_off});
+    }
+
+    std::unordered_map<grid *, std::size_t> dst_idx;
+    std::vector<std::vector<RecvItem>> items_by_dst;
+    std::vector<PeerSpan> recv_spans;
+    recv_spans.reserve(recv_by_peer.size());
+    for (auto &kv : recv_by_peer) {
+      const std::size_t peer_off = total_recv_elems_;
+      for (RawRecv &rr : kv.second) {
+        auto it = dst_idx.find(rr.dst);
+        std::size_t slot = 0;
+        if (it == dst_idx.end()) {
+          slot = recv_dests_.size();
+          dst_idx.emplace(rr.dst, slot);
+          RecvDest rd{};
+          rd.dst_ptr = rr.dst->GetGravitatingMassFieldHost();
+          rd.tdim0 = rr.dst->ReturnGravitatingMassFieldDimension(0);
+          rd.tdim1 = rr.dst->ReturnGravitatingMassFieldDimension(1);
+          recv_dests_.push_back(rd);
+          items_by_dst.emplace_back();
+        } else {
+          slot = it->second;
+        }
+        RecvItem item{};
+        item.s0 = rr.box.s0;
+        item.s1 = rr.box.s1;
+        item.s2 = rr.box.s2;
+        item.d0 = rr.box.d0;
+        item.d1 = rr.box.d1;
+        item.d2 = rr.box.d2;
+        item.buf_off = total_recv_elems_;
+        items_by_dst[slot].push_back(item);
+        total_recv_elems_ += rr.box.elems;
+      }
+      recv_spans.push_back({kv.first, peer_off, total_recv_elems_ - peer_off});
+    }
+    recv_items_.reserve(total_recv_elems_ > 0 ? items_by_dst.size() * 2u : 0u);
+    for (std::size_t d = 0; d < recv_dests_.size(); ++d) {
+      recv_dests_[d].begin = recv_items_.size();
+      recv_items_.insert(recv_items_.end(), items_by_dst[d].begin(), items_by_dst[d].end());
+      recv_dests_[d].end = recv_items_.size();
+    }
+
+    const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    if (total_recv_elems_ > 0) {
+      auto &rbuf = recv_scratch();
+      if (rbuf.size() < total_recv_elems_) {
+        rbuf.resize(total_recv_elems_);
+      }
+      recv_reqs_.reserve(recv_spans.size());
+      for (const PeerSpan &sp : recv_spans) {
+        enzo::mpi::irecv_large(rbuf.data() + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
+                               MPI_COMM_WORLD, recv_reqs_);
+      }
+    }
+
+    if (total_send_elems_ > 0) {
+      auto &sbuf = send_scratch();
+      if (sbuf.size() < total_send_elems_) {
+        sbuf.resize(total_send_elems_);
+      }
+      Real *send_base = sbuf.data();
+      const int nsend = static_cast<int>(flat_sends.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nsend >= 2 && total_send_elems_ >= 4096u) schedule(dynamic, 1)
+#endif
+      for (int idx = 0; idx < nsend; ++idx) {
+        const RawSend &rs = flat_sends[static_cast<std::size_t>(idx)];
+        Real *dst = send_base + rs.buf_off;
+        if (rs.src_ptr == nullptr) {
+          std::memset(dst, 0, rs.box.elems * sizeof(Real));
+          continue;
+        }
+        const std::size_t row_bytes = static_cast<std::size_t>(rs.box.d0) * sizeof(Real);
+        std::size_t out_off = 0;
+        for (int k = 0; k < rs.box.d2; ++k) {
+          const std::size_t sk = static_cast<std::size_t>(k + rs.box.so2) *
+                                 static_cast<std::size_t>(rs.box.odim1);
+          for (int j = 0; j < rs.box.d1; ++j) {
+            const std::size_t sidx =
+                (sk + static_cast<std::size_t>(j + rs.box.so1)) *
+                    static_cast<std::size_t>(rs.box.odim0) +
+                static_cast<std::size_t>(rs.box.so0);
+            std::memcpy(dst + out_off, rs.src_ptr + sidx, row_bytes);
+            out_off += static_cast<std::size_t>(rs.box.d0);
+          }
+        }
+      }
+      send_reqs_.reserve(send_spans.size());
+      for (const PeerSpan &sp : send_spans) {
+        enzo::mpi::isend_large(send_base + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
+                               MPI_COMM_WORLD, send_reqs_);
+      }
+    }
+  }
+
+  void wait_and_apply() {
+    if (!recv_reqs_.empty()) {
+      MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
+      recv_reqs_.clear();
+    }
+    if (!recv_dests_.empty()) {
+      const Real *recv_base = recv_scratch().data();
+      const int ndests = static_cast<int>(recv_dests_.size());
+      const HostMassOverlapOp op = op_;
+#ifdef _OPENMP
+#pragma omp parallel for if (ndests >= 2 && total_recv_elems_ >= 4096u) schedule(dynamic, 1)
+#endif
+      for (int di = 0; di < ndests; ++di) {
+        const RecvDest &rd = recv_dests_[static_cast<std::size_t>(di)];
+        if (rd.dst_ptr == nullptr) {
+          continue;
+        }
+        for (std::size_t ii = rd.begin; ii < rd.end; ++ii) {
+          const RecvItem &it = recv_items_[ii];
+          const Real *src = recv_base + it.buf_off;
+          const int d0 = it.d0;
+          std::size_t in_off = 0;
+          if (op == HostMassOverlapOp::kCopyGmf) {
+            const std::size_t row_bytes = static_cast<std::size_t>(d0) * sizeof(Real);
+            for (int k = 0; k < it.d2; ++k) {
+              const std::size_t dk =
+                  static_cast<std::size_t>(k + it.s2) * static_cast<std::size_t>(rd.tdim1);
+              for (int j = 0; j < it.d1; ++j) {
+                const std::size_t didx =
+                    (dk + static_cast<std::size_t>(j + it.s1)) * static_cast<std::size_t>(rd.tdim0) +
+                    static_cast<std::size_t>(it.s0);
+                std::memcpy(rd.dst_ptr + didx, src + in_off, row_bytes);
+                in_off += static_cast<std::size_t>(d0);
+              }
+            }
+          } else {
+            for (int k = 0; k < it.d2; ++k) {
+              const std::size_t dk =
+                  static_cast<std::size_t>(k + it.s2) * static_cast<std::size_t>(rd.tdim1);
+              for (int j = 0; j < it.d1; ++j) {
+                Real *dst_row = rd.dst_ptr +
+                                (dk + static_cast<std::size_t>(j + it.s1)) *
+                                    static_cast<std::size_t>(rd.tdim0) +
+                                static_cast<std::size_t>(it.s0);
+                const Real *src_row = src + in_off;
+                for (int i = 0; i < d0; ++i) {
+                  dst_row[i] += src_row[i];
+                }
+                in_off += static_cast<std::size_t>(d0);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!send_reqs_.empty()) {
+      MPI_Waitall(static_cast<int>(send_reqs_.size()), send_reqs_.data(), MPI_STATUSES_IGNORE);
+      send_reqs_.clear();
+    }
+  }
+
+ private:
+  struct RecvDest {
+    Real *dst_ptr = nullptr;
+    int tdim0 = 1;
+    int tdim1 = 1;
+    std::size_t begin = 0;
+    std::size_t end = 0;
+  };
+  struct RecvItem {
+    int s0 = 0, s1 = 0, s2 = 0;
+    int d0 = 0, d1 = 0, d2 = 0;
+    std::size_t buf_off = 0;
+  };
+
+  static std::vector<Real> &send_scratch() {
+    static std::vector<Real> buf;
+    return buf;
+  }
+  static std::vector<Real> &recv_scratch() {
+    static std::vector<Real> buf;
+    return buf;
+  }
+
+  HostMassOverlapOp op_ = HostMassOverlapOp::kCopyGmf;
+  std::vector<MPI_Request> send_reqs_;
+  std::vector<MPI_Request> recv_reqs_;
+  std::vector<RecvDest> recv_dests_;
+  std::vector<RecvItem> recv_items_;
+  std::size_t total_send_elems_ = 0;
+  std::size_t total_recv_elems_ = 0;
+};
+#endif /* USE_MPI */
+}  // namespace
 
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage) {
@@ -616,6 +979,19 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     if (!pgmf2a_done) {
       /* ----- section 2 ---- */
       /* First, generate the receive calls. */
+#if defined(USE_MPI) && !defined(BITWISE_IDENTICALITY)
+      const bool use_host_pmf_coalesced =
+          (!use_gpu_pdf && NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
+           ShearingBoundaryDirection == -1);
+      HostMassOverlapExchange pmf_exch;
+      if (use_host_pmf_coalesced) {
+        pmf_exch.build_and_start(Grids, NumberOfGrids, SiblingList, MetaData,
+                                 HostMassOverlapOp::kAddPmf,
+                                 enzo::mpi::Tag::kPrepareGmf2aSibling);
+      }
+#else
+      const bool use_host_pmf_coalesced = false;
+#endif
 
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
@@ -624,7 +1000,13 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         if (NumberOfProcessors == 1 ||
             Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-          PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, When);
+          if (use_host_pmf_coalesced) {
+            if (!SelfGravityGasOff && DepositBaryons(Grids[grid1], When) == FAIL) {
+              ENZO_FAIL("Error in DepositBaryons.\n");
+            }
+          } else {
+            PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, When);
+          }
         }
       }
 
@@ -653,13 +1035,15 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
               ENZO_FAIL("Error in SendRemoteDepositBaryonChildren.\n");
             }
           }
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-            grid *sib = SiblingList[grid1].GridList[grid2];
-            const int p2 = sib->ReturnProcessorNumber();
-            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
-              cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                        MetaData->RightFaceBoundaryCondition,
-                                        &grid::AddOverlappingParticleMassField);
+          if (!use_host_pmf_coalesced) {
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+              grid *sib = SiblingList[grid1].GridList[grid2];
+              const int p2 = sib->ReturnProcessorNumber();
+              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                          MetaData->RightFaceBoundaryCondition,
+                                          &grid::AddOverlappingParticleMassField);
+              }
             }
           }
           if (p1 == MyProcessorNumber) {
@@ -736,13 +1120,15 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
               ENZO_FAIL("Error in SendRemoteDepositBaryonChildren.\n");
             }
           }
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-            grid *sib = SiblingList[grid1].GridList[grid2];
-            const int p2 = sib->ReturnProcessorNumber();
-            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
-              cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                        MetaData->RightFaceBoundaryCondition,
-                                        &grid::AddOverlappingParticleMassField);
+          if (!use_host_pmf_coalesced) {
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+              grid *sib = SiblingList[grid1].GridList[grid2];
+              const int p2 = sib->ReturnProcessorNumber();
+              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                          MetaData->RightFaceBoundaryCondition,
+                                          &grid::AddOverlappingParticleMassField);
+              }
             }
           }
         }
@@ -842,6 +1228,11 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         }
       }
 
+#if defined(USE_MPI) && !defined(BITWISE_IDENTICALITY)
+      if (use_host_pmf_coalesced) {
+        pmf_exch.wait_and_apply();
+      }
+#endif
       CommunicationReceiveHandler();
 #endif /* BITWISE_IDENTICALITY */
     }
@@ -935,40 +1326,57 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       comf_done = true;
     }
     if (!comf_done) {
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      CommunicationReceiveIndex = 0;
-      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+#ifdef USE_MPI
+      const bool use_host_comf_coalesced =
+          (!use_gpu_pdf && NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
+           ShearingBoundaryDirection == -1);
+      HostMassOverlapExchange comf_exch;
+      if (use_host_comf_coalesced) {
+        comf_exch.build_and_start(Grids, NumberOfGrids, SiblingList, MetaData,
+                                  HostMassOverlapOp::kCopyGmf,
+                                  enzo::mpi::Tag::kCopyOverlappingMass);
+      }
+#else
+      const bool use_host_comf_coalesced = false;
+#endif
+      if (!use_host_comf_coalesced) {
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
+        CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        if (NumberOfProcessors > 1 &&
-            Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
-          continue;
-        }
-        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-          grid *sib = SiblingList[grid1].GridList[grid2];
-          if (NumberOfProcessors > 1 && sib->ReturnProcessorNumber() == MyProcessorNumber) {
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          if (NumberOfProcessors > 1 &&
+              Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
             continue;
           }
-          Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                  MetaData->RightFaceBoundaryCondition,
-                                                  &grid::CopyOverlappingMassField);
-        }
-      }
-
-      CommunicationDirection = COMMUNICATION_SEND;
-      if (NumberOfProcessors > 1) {
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          const int p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
           for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
             grid *sib = SiblingList[grid1].GridList[grid2];
-            const int p2 = sib->ReturnProcessorNumber();
-            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
-              Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                      MetaData->RightFaceBoundaryCondition,
-                                                      &grid::CopyOverlappingMassField);
+            if (NumberOfProcessors > 1 && sib->ReturnProcessorNumber() == MyProcessorNumber) {
+              continue;
+            }
+            Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                    MetaData->RightFaceBoundaryCondition,
+                                                    &grid::CopyOverlappingMassField);
+          }
+        }
+
+        CommunicationDirection = COMMUNICATION_SEND;
+        if (NumberOfProcessors > 1) {
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            const int p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+              grid *sib = SiblingList[grid1].GridList[grid2];
+              const int p2 = sib->ReturnProcessorNumber();
+              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                        MetaData->RightFaceBoundaryCondition,
+                                                        &grid::CopyOverlappingMassField);
+              }
             }
           }
         }
+      } else {
+        CommunicationDirection = COMMUNICATION_SEND;
       }
       {
         std::vector<int> local_comf_grids;
@@ -1010,7 +1418,15 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         }
       }
 
+#ifdef USE_MPI
+      if (use_host_comf_coalesced) {
+        comf_exch.wait_and_apply();
+      } else {
+        CommunicationReceiveHandler();
+      }
+#else
       CommunicationReceiveHandler();
+#endif
     }
   }
   LCAPERF_STOP("CopyOverlappingMassField");

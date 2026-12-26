@@ -1335,7 +1335,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(persist_max_tier1_level + 2));
 
   // Resolve canonical baryon FieldType[] schema only when needed (skip on cached inactive hit).
-  const int max_plan_reuse = (cached_plan_valid_ && !cached_plan_.active) ? 12 : 8;
+  const int max_plan_reuse = (cached_plan_valid_ && !cached_plan_.active) ? 24 : 16;
   const bool can_reuse_plan = cached_plan_valid_ && cached_plan_had_prior_segs_ &&
                               (RadiativeTransferLoadBalanceHysteresis > 0.0) &&
                               (plan_key == cached_plan_key_) &&
@@ -1402,20 +1402,24 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     ++prof_plan_reused_;
   } else {
     // Gather per-grid observed scalar segment counts + HasRadiation flags across all ranks.
-    std::vector<unsigned long long> loc_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
+    // Pack into uint32_t (bits 0..30 clamped segment count, bit 31 RadiationPresent) to halve
+    // MPI_Allreduce payload across 46k+ AMR grids.
+    std::vector<std::uint32_t> loc_seg_pack(static_cast<std::size_t>(total_grids_), 0u);
     for (int fid = 0; fid < total_grids_; ++fid) {
       grid *g = flat_grids_[static_cast<std::size_t>(fid)];
       if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
-        const unsigned long long seg =
-            static_cast<unsigned long long>(g->GetRTRaySegmentsLastStep()) & ((1ull << 62) - 1ull);
-        const unsigned long long rad = (g->RadiationPresent() == TRUE) ? (1ull << 62) : 0ull;
+        const std::uint64_t raw_seg =
+            static_cast<std::uint64_t>(g->GetRTRaySegmentsLastStep());
+        const std::uint32_t seg =
+            static_cast<std::uint32_t>(std::min<std::uint64_t>(raw_seg, 0x7fffffffu));
+        const std::uint32_t rad = (g->RadiationPresent() == TRUE) ? (1u << 31) : 0u;
         loc_seg_pack[static_cast<std::size_t>(fid)] = seg | rad;
       }
     }
-    std::vector<unsigned long long> glb_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
+    std::vector<std::uint32_t> glb_seg_pack(static_cast<std::size_t>(total_grids_), 0u);
 #ifdef USE_MPI
-    MPI_Allreduce(loc_seg_pack.data(), glb_seg_pack.data(), total_grids_, MPI_UNSIGNED_LONG_LONG,
-                  MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(loc_seg_pack.data(), glb_seg_pack.data(), total_grids_, MPI_UINT32_T, MPI_MAX,
+                  MPI_COMM_WORLD);
 #else
     glb_seg_pack = loc_seg_pack;
 #endif
@@ -1424,13 +1428,12 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     std::vector<std::uint8_t> prior_rad(static_cast<std::size_t>(total_grids_), 0);
     bool any_prior_seg = false;
     for (int fid = 0; fid < total_grids_; ++fid) {
-      const unsigned long long v = glb_seg_pack[static_cast<std::size_t>(fid)];
-      prior_segs[static_cast<std::size_t>(fid)] =
-          static_cast<std::uint64_t>(v & ((1ull << 62) - 1ull));
+      const std::uint32_t v = glb_seg_pack[static_cast<std::size_t>(fid)];
+      prior_segs[static_cast<std::size_t>(fid)] = static_cast<std::uint64_t>(v & 0x7fffffffu);
       if (prior_segs[static_cast<std::size_t>(fid)] > 0) {
         any_prior_seg = true;
       }
-      prior_rad[static_cast<std::size_t>(fid)] = ((v >> 62) != 0ull) ? 1 : 0;
+      prior_rad[static_cast<std::size_t>(fid)] = ((v >> 31) != 0u) ? 1 : 0;
     }
 
     Real dom_w[3] = {Real(1), Real(1), Real(1)};
@@ -1463,6 +1466,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
         n_t2_acc;
 
     std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
+    std::vector<double> home_bytes_vec(static_cast<std::size_t>(total_grids_), 0.0);
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
 #endif
@@ -1505,6 +1509,9 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       pi.tier2_absorber_bytes = static_cast<double>(std::max(1, n_t2_abs)) * act_real_b;
       pi.tier2_reduce_bytes = static_cast<double>(std::max(2, n_t2_acc)) * act_real_b;
       pi.tier2_mem_bytes = static_cast<double>(n_t2_abs + n_t2_acc) * pad_real_b;
+      home_bytes_vec[static_cast<std::size_t>(fid)] =
+          static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
+          static_cast<double>(gsz) * sizeof(grid *);
     }
 
     // Build 100% rank-independent multi-level sibling ray-flux edges across active grids,
@@ -1742,13 +1749,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     std::vector<double> base_rank_mem(static_cast<std::size_t>(nranks_topo), 0.0);
     std::vector<double> base_node_mem(static_cast<std::size_t>(nnodes_topo), 0.0);
     for (int fid = 0; fid < total_grids_; ++fid) {
-      int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-      get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
-                         act);
-      const double pad_real_b =
-          static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
-      const double home_bytes = static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
-                                static_cast<double>(gsz) * sizeof(grid *);
+      const double home_bytes = home_bytes_vec[static_cast<std::size_t>(fid)];
       const int hp = std::clamp(home_procs_[static_cast<std::size_t>(fid)], 0, nranks_topo - 1);
       base_rank_mem[static_cast<std::size_t>(hp)] += home_bytes;
       const int hn = (hp < static_cast<int>(topo.ranks.size()))

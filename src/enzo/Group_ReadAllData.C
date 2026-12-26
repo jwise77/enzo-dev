@@ -31,6 +31,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <cstdint>
+#include <vector>
 #include "h5utilities.h"
 
 #include "ErrorExceptions.h"
@@ -282,9 +284,52 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
   }
 
+  std::vector<char> hierarchy_mem_buf;
   if (HierarchyFileInputFormat == 1) {
-    if ((fptr = fopen(hierarchyname, "r")) == NULL) {
-      ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      std::uint64_t hier_size = 0;
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        FILE *raw_f = fopen(hierarchyname, "rb");
+        if (raw_f == NULL) {
+          ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
+        }
+        if (fseek(raw_f, 0, SEEK_END) == 0) {
+          const long fsz = ftell(raw_f);
+          if (fsz > 0) {
+            rewind(raw_f);
+            hierarchy_mem_buf.resize(static_cast<std::size_t>(fsz));
+            const std::size_t nread = fread(hierarchy_mem_buf.data(), 1, hierarchy_mem_buf.size(), raw_f);
+            if (nread == hierarchy_mem_buf.size()) {
+              hier_size = static_cast<std::uint64_t>(nread);
+            } else {
+              hierarchy_mem_buf.clear();
+            }
+          }
+        }
+        fclose(raw_f);
+      }
+      MPI_Bcast(&hier_size, 1, MPI_UINT64_T, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      if (hier_size > 0) {
+        if (MyProcessorNumber != ROOT_PROCESSOR) {
+          hierarchy_mem_buf.resize(static_cast<std::size_t>(hier_size));
+        }
+        std::size_t off = 0;
+        const std::size_t total_b = static_cast<std::size_t>(hier_size);
+        constexpr std::size_t kChunk = 256u * 1024u * 1024u;
+        while (off < total_b) {
+          const int cnt = static_cast<int>(std::min(kChunk, total_b - off));
+          MPI_Bcast(hierarchy_mem_buf.data() + off, cnt, MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+          off += static_cast<std::size_t>(cnt);
+        }
+        fptr = fmemopen(hierarchy_mem_buf.data(), hierarchy_mem_buf.size(), "r");
+      }
+    }
+#endif
+    if (fptr == NULL) {
+      if ((fptr = fopen(hierarchyname, "r")) == NULL) {
+        ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
+      }
     }
   }
 
