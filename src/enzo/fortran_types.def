@@ -28,3 +28,7 @@
 #define PINT_PREC integer(kind=8)
       integer, parameter :: PINTKIND = 8
 
+#if defined(CONFIG_BFLOAT_8) && defined(CONFIG_PFLOAT_4)
+#error "Invalid precision: ENZO_PARTICLES (32) must be >= ENZO_PRECISION (64)."
+#endif
+

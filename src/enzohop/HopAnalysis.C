@@ -459,9 +459,11 @@ int main(int argc, char *argv[]) {
     my_exit(EXIT_FAILURE);
   }
 
-  int nActive, nGroups;
-  fread(&nActive, 4, 1, fptr);
-  fread(&nGroups, 4, 1, fptr);
+  int nActive = 0, nGroups = 0;
+  if (fread(&nActive, 4, 1, fptr) != 1 || fread(&nGroups, 4, 1, fptr) != 1) {
+    enzo::print(stderr, "Error reading header from zregroup.hop\n");
+    my_exit(EXIT_FAILURE);
+  }
   enzo::print("nActive = {}(={})   nGroups = {}\n", nActive, kd->nActive, nGroups);
 
   /* Allocate space and read group memberships for the particles. */
@@ -480,7 +482,10 @@ int main(int argc, char *argv[]) {
     enzo::print(stderr, "Error opening regroup output output_hop.den\n");
     my_exit(EXIT_FAILURE);
   }
-  fread(&nActive, 4, 1, fptr);
+  if (fread(&nActive, 4, 1, fptr) != 1) {
+    enzo::print(stderr, "Error reading header from output_hop.den\n");
+    my_exit(EXIT_FAILURE);
+  }
   if (fread(Density, 4, nActive, fptr) != nActive) {
     enzo::print(stderr, "Error reading GroupID file output_hop.den\n");
     my_exit(EXIT_FAILURE);

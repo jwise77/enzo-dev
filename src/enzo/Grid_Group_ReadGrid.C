@@ -518,25 +518,33 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       ENZO_FAIL("Error reading GridDimension(1).");
     }
 
-    fscanf(fptr, "GridStartIndex = ");
+    if (fscanf(fptr, "GridStartIndex = ") != 0) {
+      ENZO_FAIL("Error reading GridStartIndex(0).");
+    }
 
     if (ReadListOfInts(fptr, GridRank, GridStartIndex) == FAIL) {
       ENZO_FAIL("Error reading GridStartIndex.");
     }
 
-    fscanf(fptr, "GridEndIndex = ");
+    if (fscanf(fptr, "GridEndIndex = ") != 0) {
+      ENZO_FAIL("Error reading GridEndIndex(0).");
+    }
 
     if (ReadListOfInts(fptr, GridRank, GridEndIndex) == FAIL) {
       ENZO_FAIL("Error reading GridEndIndex.");
     }
 
-    fscanf(fptr, "GridLeftEdge = ");
+    if (fscanf(fptr, "GridLeftEdge = ") != 0) {
+      ENZO_FAIL("Error reading GridLeftEdge(0).");
+    }
 
     if (ReadListOfFloats(fptr, GridRank, GridLeftEdge) == FAIL) {
       ENZO_FAIL("Error reading GridLeftEdge.");
     }
 
-    fscanf(fptr, "GridRightEdge = ");
+    if (fscanf(fptr, "GridRightEdge = ") != 0) {
+      ENZO_FAIL("Error reading GridRightEdge(0).");
+    }
 
     if (ReadListOfFloats(fptr, GridRank, GridRightEdge) == FAIL) {
       ENZO_FAIL("Error reading GridRightEdge.");
@@ -563,7 +571,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         enzo::chem::ValidateBaryonFieldCapacity(NumberOfBaryonFields, nullptr, 0,
                                                 "grid::Group_ReadGrid");
       }
-      fscanf(fptr, "FieldType = ");
+      if (fscanf(fptr, "FieldType = ") != 0) {
+        ENZO_FAIL("Error reading FieldType(0).");
+      }
 
       if (ReadListOfInts(fptr, NumberOfBaryonFields, FieldType) == FAIL) {
         ENZO_FAIL("Error reading FieldType.");
@@ -595,8 +605,10 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
        metadata, so set NumberOfActiveParticles = 0 manually. */
     if (enzo::fscan_param_line(fptr, "NumberOfActiveParticles", NumberOfActiveParticles) == 1) {
       // read but unused
-      fgets(unused_string, MAX_LINE_LENGTH, fptr);
-      fgets(unused_string, MAX_LINE_LENGTH, fptr);
+      if (fgets(unused_string, MAX_LINE_LENGTH, fptr) == NULL ||
+          fgets(unused_string, MAX_LINE_LENGTH, fptr) == NULL) {
+        ENZO_FAIL("Error reading active particle header lines.");
+      }
     } else {
       // manually set number of active particles to zero (for simulations from the pre-AP era)
       NumberOfActiveParticles = 0;
