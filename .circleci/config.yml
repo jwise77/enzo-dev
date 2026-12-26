@@ -115,7 +115,7 @@ commands:
               wget -q https://github.com/hypre-space/hypre/archive/refs/tags/v${HYPRE}.tar.gz
               tar xfz v${HYPRE}.tar.gz
               cd hypre-${HYPRE}/src
-              CC=mpicc CXX=mpicxx FC=mpifort ./configure --with-MPI --prefix=$HOME/local
+              CC=mpicc CXX=mpicxx FC=mpifort CFLAGS="-O2 -std=gnu17" ./configure --with-MPI --prefix=$HOME/local
               make -j "$CI_CORES" install
               cd $HOME
               rm -rf v${HYPRE}.tar.gz hypre-${HYPRE}
