@@ -104,7 +104,7 @@ inline void parallel_for_1d(int n, [[maybe_unused]] ExecPolicy policy, KernelT k
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) \
-    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+    num_threads(nt) if (n > 1 && n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (int i = 0; i < n; ++i) {
     kernel(i);
@@ -134,7 +134,7 @@ inline void parallel_for_1d(std::int64_t n, [[maybe_unused]] ExecPolicy policy, 
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) \
-    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+    num_threads(nt) if (n > 1 && n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (std::int64_t i = 0; i < n; ++i) {
     kernel(i);
@@ -179,7 +179,7 @@ inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]]
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) reduction(min : acc) \
-    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+    num_threads(nt) if (n > 1 && n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (int i = 0; i < n; ++i) {
     const ScalarT val = kernel(i);
@@ -228,7 +228,7 @@ inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]]
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) reduction(max : acc) \
-    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+    num_threads(nt) if (n > 1 && n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (int i = 0; i < n; ++i) {
     const ScalarT val = kernel(i);
@@ -272,7 +272,7 @@ inline ScalarT parallel_reduce_sum(int n, ScalarT identity_zero, [[maybe_unused]
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) reduction(+ : acc) \
-    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+    num_threads(nt) if (n > 1 && n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (int i = 0; i < n; ++i) {
     acc += kernel(i);

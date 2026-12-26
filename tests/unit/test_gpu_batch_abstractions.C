@@ -694,19 +694,19 @@ int test_cooperative_barrier_state() {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const int sm_cnt =
       enzo::target::gpu_active() ? enzo::device_pool::query_device_multiprocessor_count() : 0;
-  if (enzo::target::gpu_active() && enzo::target::num_devices() > 0 && sm_cnt >= 2) {
+  if (enzo::target::gpu_active() && enzo::target::num_devices() > 0 && sm_cnt >= 1) {
     const int dev = enzo::target::target_device();
-    constexpr int kLaunchTeams = 2;
+    const int launch_teams = (sm_cnt >= 2) ? 2 : 1;
     constexpr int kTPB = 32;
-    constexpr int kTotalThreads = kLaunchTeams * kTPB;
-#pragma omp target teams distribute parallel for num_teams(kLaunchTeams) num_threads(kTPB) \
+    const int total_threads = launch_teams * kTPB;
+#pragma omp target teams distribute parallel for num_teams(launch_teams) num_threads(kTPB) \
     thread_limit(kTPB) dist_schedule(static, kTPB) schedule(static, 1) device(dev)         \
     is_device_ptr(d_bar, d_slot, d_ok)
-    for (int raw_id = 0; raw_id < kTotalThreads; ++raw_id) {
+    for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int team = omp_get_team_num();
       const int tid = omp_get_thread_num();
       const int n_teams = omp_get_num_teams();
-      if (raw_id != team * kTPB + tid || team >= kLaunchTeams) {
+      if (raw_id != team * kTPB + tid || team >= launch_teams) {
         continue;
       }
       int epoch = 0;
@@ -715,7 +715,7 @@ int test_cooperative_barrier_state() {
           enzo::device::store_coherent(&d_slot[team], (r + 1) * 1000 + team);
         }
         enzo::device::grid_barrier(d_bar[0], n_teams, tid, epoch);
-        if (n_teams == kLaunchTeams) {
+        if (n_teams == 2) {
           const int other = 1 - team;
           if (enzo::device::load_coherent(&d_slot[other]) != (r + 1) * 1000 + other) {
 #pragma omp atomic write
@@ -732,7 +732,7 @@ int test_cooperative_barrier_state() {
   } else
 #endif
   {
-    enzo::exec::parallel_for_1d(1, enzo::exec::ExecPolicy{true, 1, 0},
+    enzo::exec::parallel_for_1d(1, enzo::exec::ExecPolicy{false, 1, 1},
                                 [d_bar, d_slot, d_ok](int) noexcept {
                                   int epoch = 0;
                                   d_slot[0] = 77;
