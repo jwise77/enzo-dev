@@ -67,9 +67,9 @@ description of what they do.
 
 ``src/enzo/GridList.h`` 
 
-  Structure for a linked list of grids.  Used when identifying new
-  subgrids, ``Grid_IdentifyNewSubgrids.C`` and
-  ``Grid_IdentifyNewSubgridsSmall.C``.
+  Structure for a linked list of grids used during hierarchy and
+  subgrid management (see ``FindSubgrids.C`` and
+  ``IdentifyNewSubgridsBySignature.C``).
 
 ``src/enzo/Hierarchy.h`` 
 

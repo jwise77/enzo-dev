@@ -10,7 +10,6 @@
 #endif
 #include <hdf5.h>
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +18,6 @@
 #include <type_traits>
 
 #define MAXCPU 16384
-#define FAIL 1
 #define MAX_LINE_LENGTH 512
 #define MAX_GRID_TAG_SIZE 16
 #define MAX_TASK_TAG_SIZE 16
@@ -141,18 +139,28 @@ struct RingFieldBuffers {
   T *out = NULL;
 };
 
-// Debug-only HDF5 identifier assertion that consumes id cleanly under NDEBUG.
-inline void AssertH5ValidId([[maybe_unused]] hid_t id) {
-#ifndef NDEBUG
-  assert(id != static_cast<hid_t>(-1));
+// Unconditional HDF5 identifier check (active in Release/-DNDEBUG builds).
+inline void AssertH5ValidId(hid_t id) {
+  if (id < 0) {
+    enzo::print(stderr, "Ring_Decomp: HDF5 handle error (id = {})\n", static_cast<long>(id));
+#ifdef USE_MPI
+    MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+#else
+    exit(EXIT_FAILURE);
 #endif
+  }
 }
 
-// Debug-only HDF5 status assertion that consumes status cleanly under NDEBUG.
-inline void AssertH5Ok([[maybe_unused]] herr_t status) {
-#ifndef NDEBUG
-  assert(status != static_cast<herr_t>(-1));
+// Unconditional HDF5 status check (active in Release/-DNDEBUG builds).
+inline void AssertH5Ok(herr_t status) {
+  if (status < 0) {
+    enzo::print(stderr, "Ring_Decomp: HDF5 call failed (status = {})\n", status);
+#ifdef USE_MPI
+    MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+#else
+    exit(EXIT_FAILURE);
 #endif
+  }
 }
 
 // Return wall-clock seconds via MPI_Wtime when USE_MPI is active, or steady_clock otherwise.
@@ -202,24 +210,24 @@ void ReadH5Attribute(hid_t dset_id, const char *attr_name, T *out, FILE *log, in
 
 // Write one HDF5 attribute array of length count on dset_id using an existing dataspace.
 template <typename T>
-void WriteH5Attribute(hid_t dset_id, const char *attr_name, hid_t attr_dsp_id, const T *values,
-                      FILE *log, int io_log) {
+void WriteH5Attribute(const RingDecompCtx &ctx, hid_t dset_id, const char *attr_name,
+                      hid_t attr_dsp_id, const T *values) {
   const hid_t attr_id =
       H5Acreate(dset_id, attr_name, enzo::hdf5_file_type<T>(), attr_dsp_id, H5P_DEFAULT);
-  if (io_log) {
-    enzo::print(log, "H5Acreate with Name = {}\n", attr_name);
+  if (ctx.io_log) {
+    enzo::print(ctx.log, "H5Acreate with Name = {}\n", attr_name);
   }
   AssertH5ValidId(attr_id);
 
   herr_t h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<T>(), values);
-  if (io_log) {
-    enzo::print(log, "H5Awrite: {}\n", h5_status);
+  if (ctx.io_log) {
+    enzo::print(ctx.log, "H5Awrite: {}\n", h5_status);
   }
   AssertH5Ok(h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) {
-    enzo::print(log, "H5Aclose: {}\n", h5_status);
+  if (ctx.io_log) {
+    enzo::print(ctx.log, "H5Aclose: {}\n", h5_status);
   }
   AssertH5Ok(h5_status);
 }
@@ -234,10 +242,8 @@ void WriteParticleDatasetAttrs(const RingDecompCtx &ctx, hid_t dset_id) {
   }
   AssertH5ValidId(attr_dsp_id);
 
-  WriteH5Attribute(dset_id, "NumberOfParticles", attr_dsp_id, &ctx.number_of_particles, ctx.log,
-                   ctx.io_log);
-  WriteH5Attribute(dset_id, "TotalParticleCount", attr_dsp_id, &ctx.total_particle_count, ctx.log,
-                   ctx.io_log);
+  WriteH5Attribute(ctx, dset_id, "NumberOfParticles", attr_dsp_id, &ctx.number_of_particles);
+  WriteH5Attribute(ctx, dset_id, "TotalParticleCount", attr_dsp_id, &ctx.total_particle_count);
 
   herr_t h5_status = H5Sclose(attr_dsp_id);
   if (ctx.io_log) {
@@ -252,8 +258,8 @@ void WriteParticleDatasetAttrs(const RingDecompCtx &ctx, hid_t dset_id) {
   }
   AssertH5ValidId(attr_dsp_id);
 
-  WriteH5Attribute(dset_id, "GridLeft", attr_dsp_id, ctx.left, ctx.log, ctx.io_log);
-  WriteH5Attribute(dset_id, "GridRight", attr_dsp_id, ctx.right, ctx.log, ctx.io_log);
+  WriteH5Attribute(ctx, dset_id, "GridLeft", attr_dsp_id, ctx.left);
+  WriteH5Attribute(ctx, dset_id, "GridRight", attr_dsp_id, ctx.right);
 
   h5_status = H5Sclose(attr_dsp_id);
   if (ctx.io_log) {
@@ -504,6 +510,9 @@ int ParseArgsAndProbeParticleInputs(RingDecompCtx &ctx, int argc, char *argv[]) 
   ctx.log = fopen(ctx.pg_name, "a");
   if (ctx.log == NULL) {
     enzo::print(stderr, "Error opening log file {}\n", ctx.pg_name);
+#ifdef USE_MPI
+    MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+#endif
     return EXIT_FAILURE;
   }
 

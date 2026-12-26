@@ -3674,6 +3674,13 @@ struct MorayTransportPhaseAccess {
       } else
 #endif
       {
+#ifdef USE_MPI
+        if (NumberOfProcessors > 1) {
+          int global_err = static_cast<int>(any_err);
+          CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
+          any_err = static_cast<std::int32_t>(global_err);
+        }
+#endif
         if (any_err)
           break;
 
@@ -4140,6 +4147,13 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         break;
       }
     }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      int gpu_flag = use_gpu_moray ? 1 : 0;
+      CommunicationAllReduceValues(&gpu_flag, 1, MPI_MIN);
+      use_gpu_moray = (gpu_flag != 0);
+    }
+#endif
   }
   if (use_gpu_moray) {
     MorayGpuTransportState gpu;

@@ -917,10 +917,11 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
 // and combined-metal scratch arrays from the caller's ScratchScope.
 //
 // Algorithm Steps:
-//   Step 1: Zero under-subgrid mask, identify H2REG species, and check any
-//           STAR_CLUSTER restriction region (before starting LCAPERF).
-//   Step 2: Start LCAPERF, RequireOnHost(kBaryons|kParticles), build the physics
-//           context, and populate hctx indices, MHD pointers, units, and redshift.
+//   Step 1: Identify H2REG species and check any STAR_CLUSTER restriction
+//           region (before starting LCAPERF or touching host baryon slabs).
+//   Step 2: Start LCAPERF, RequireOnHost(kBaryons|kParticles), mask cells
+//           covered by child subgrids, build the physics context, and populate
+//           hctx indices, MHD pointers, units, and redshift.
 //   Step 3: Skip temperature/DM work on NORMAL_STAR-only grids with no candidates;
 //           free the temporary mask slot and stop LCAPERF if no feedback stars exist.
 //   Step 4: Compute temperature and DM fields, convert colour fields to fractions,
@@ -930,14 +931,7 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
 // Residency & Conservation: Does not strip magnetic energy yet so
 // ComputeTemperatureField and ComputeCoolingTime see full total energy.
 bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandlerGridCtx &hctx) {
-  // Step 1: Under-subgrid masking and early STAR_CLUSTER region check.
-  /* First, set under_subgrid field */
-  self->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-  for (HierarchyEntry *Subgrid = hctx.SubgridPointer; Subgrid; Subgrid = Subgrid->NextGridThisLevel)
-    self->ZeroSolutionUnderSubgrid(Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD);
-
-  /* initialize */
-
+  // Step 1: Early STAR_CLUSTER region check and H2REG species lookup.
   hctx.GhostZones = NumberOfGhostZones;
 
   /* Find Multi-species fields. */
@@ -957,10 +951,13 @@ bool StarParticleHandlerAccess::PrepareStarHandlerContext(grid *self, StarHandle
           StarClusterRegionRightEdge[dim] <= self->GridLeftEdge[dim])
         return false;
 
-  // Step 2: Start profiler, ensure host residency, build physics context.
+  // Step 2: Start profiler, ensure host residency, mask subgrids, build physics context.
   LCAPERF_START("grid_StarParticleHandler");
   self->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                       enzo::target::AccessMode::kReadWrite);
+  self->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+  for (HierarchyEntry *Subgrid = hctx.SubgridPointer; Subgrid; Subgrid = Subgrid->NextGridThisLevel)
+    self->ZeroSolutionUnderSubgrid(Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD);
 
   enzo::ctx::PhysicsContextOptions ctx_opts;
   ctx_opts.include_hydro = true;
@@ -1485,10 +1482,10 @@ void StarParticleHandlerAccess::ExecuteStarParticleCreation(grid *self, StarHand
 
     NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
-    // Convert overdenstiy threshold to number density
-    // The user provides an o.d. threshold in particles/cc. This converts to code units for comparison w/ Density.
-    // We used to include a factor of Mu here (first in the denominator, then I changed it to the numerator...),
-    // but it seems like maybe Mu is hard-coded to be 7/5?
+    // Convert overdensity threshold to number density.
+    // The user provides an o.d. threshold in particles/cc; convert to code units
+    // for comparison with Density. We used to include a factor of Mu here (first in
+    // the denominator, then in the numerator), though Mu appears hard-coded to 7/5.
     Real odthresh = StarMakerOverDensityThreshold * mh / hctx.DensityUnits;
 
     // Only form stars on the maximum refinement level
@@ -2092,7 +2089,7 @@ void StarParticleHandlerAccess::ExecuteStarParticleFeedbackAndRestore(grid *self
   }  // end: if KRAVSTOV STAR
 
   if (STARFEED_METHOD(SINGLE_SUPERNOVA)) {  // John Forbes - Dec. 2013
-    //if (STARFEED_METHOD(SINGLE_SUPERNOVA) && level==MaximumRefinementLevel) { // John Forbes - Dec. 2013
+    // Previous guard: STARFEED_METHOD(SINGLE_SUPERNOVA) && level==MaximumRefinementLevel
 
 #define NO_PARTICLE_IN_GRID_CHECK
 

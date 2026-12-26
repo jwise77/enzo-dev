@@ -44,7 +44,6 @@ Particles
 ^^^^^^^^^
 ::
 
-	Grid_AddParticlesFromList.C
 	Grid_MoveAllParticles.C
 	Grid_MoveSubgridParticlesFast.C
 	Grid_TracerParticleCreateParticles.C
@@ -78,8 +77,6 @@ Gravity and acceleration
 ^^^^^^^^^^^^^^^^^^^^^^^^
 ::
 
-	Grid_AddBaryonsToGravitatingMassField.C
-	Grid_AddExternalAcceleration.C
 	Grid_AddExternalPotentialField.C
 	Grid_ComputeAccelerationField.C
 	Grid_ComputeAccelerationFieldExternal.C
@@ -89,7 +86,6 @@ Gravity and acceleration
 	Grid_DepositMustRefineParticles.C
 	Grid_DepositParticlePositions.C
 	Grid_PrepareFFT.C
-	Grid_PrepareGreensFunction.C
 	Grid_PreparePotentialField.C
 	Grid_SolveForPotential.C
 
@@ -117,8 +113,6 @@ Utilities
 	Grid_ComputeTemperatureField.C
 	Grid_IdentifyColourFields.C
 	Grid_IdentifyGloverSpeciesFields.C
-	Grid_IdentifyNewSubgrids.C
-	Grid_IdentifyNewSubgridsSmall.C
 	Grid_IdentifyPhysicalQuantities.C
 	Grid_IdentifyRadiationPressureFields.C
 	Grid_IdentifyRadiativeTransferFields.C

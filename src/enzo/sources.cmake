@@ -498,7 +498,6 @@ set(ENZO_CORE_SOURCES
     Grid_InterpolateParticlePositions.C
     Grid_InterpolateParticlesToGrid.C
     Grid_InterpolatePositions.C
-    Grid_InterpolateStarParticlesToGrid.C
     Grid_KHInitializeGrid.C
     Grid_KHInitializeGridRamp.C
     Grid_MagneticFieldResetter.C

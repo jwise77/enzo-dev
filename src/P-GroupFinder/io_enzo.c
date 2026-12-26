@@ -25,8 +25,6 @@
 #include "allvars.h"
 #include "proto.h"
 
-int **mark = NULL;
-
 void enzoLoadPositions(char *fname, int files) {
   int i, TotalLocal, TotalRecv, ptype_size;
   int *Nslab_recv, *disp_recv, *disp_local;
@@ -248,7 +246,7 @@ void enzoCountLocalParticles(char *fname, int files) {
   char **filename = (files > 0) ? (char **)calloc((size_t)files, sizeof(char *)) : NULL;
   char dummy_str[MAX_FILE_LENGTH];
 #endif
-  int i, j, dim, dummy, grid, filecount_local;
+  int i, j, dim, dummy, grid;
   int n, slab, TotalLocal, PbufPlace, ptype_size;
   long long LocalSize;
   PINT *id = NULL;
@@ -377,7 +375,6 @@ void enzoCountLocalParticles(char *fname, int files) {
     fflush(stdout);
   }
 
-  filecount_local = 0;
   const int progress_step = (files >= 20) ? (files / 20) : 1;
   for (i = 0; i < files; i++) {
     if (i % progress_step == 0 && ThisTask == 0) {
@@ -388,7 +385,6 @@ void enzoCountLocalParticles(char *fname, int files) {
     if (i % NTask != ThisTask)
       continue;
     if (!NpartInGrids[i] || !inside[i]) {
-      filecount_local++;
       continue;
     }
 
@@ -438,11 +434,6 @@ void enzoCountLocalParticles(char *fname, int files) {
 #endif
 
     for (n = 0; n < NpartInGrids[i]; n++) {
-      // If outside of finest grid, skip.
-      if (mark != NULL)
-        if (!mark[filecount_local][n])
-          continue;
-
       // Sometimes when pos = 1, it's deposited in slab = NTask,
       // which doesn't exist.  To avoid this, change pos to zero.
       if (pos[0][n] >= 1.0) {
@@ -510,17 +501,7 @@ void enzoCountLocalParticles(char *fname, int files) {
     if (ParticleTypeInFile == 1)
       free(ptype);
 
-    filecount_local++;
-
   }  // END file loop
-
-  // Delete marking array
-  if (mark != NULL) {
-    for (i = 0; i < filecount_local; i++)
-      if (mark[i] != NULL)
-        free(mark[i]);
-    free(mark);
-  }
 
 #ifdef USE_HDF5
   if (filename != NULL) {

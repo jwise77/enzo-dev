@@ -40,8 +40,11 @@ CPP_PUNCT_RE = re.compile(
 CPP_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # C++14/17 pp-number (includes digit separators like 1'000'000 and exponent signs)
 CPP_PPNUM_RE = re.compile(
-    r"(?:\.[0-9]|[0-9])(?:[0-9A-Za-z_.]|'[0-9A-Za-z_]|[eEpP][+\-])*"
+    r"(?:\.[0-9]|[0-9])(?:[eEpP][+\-]|[0-9A-Za-z_.]|'[0-9A-Za-z_])*"
 )
+PP_INCLUDE_RE = re.compile(r"[ \t]*(include|include_next)\b")
+RAW_STR_RE = re.compile(r'(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\(')
+STR_PREF_RE = re.compile(r"(?:u8|u|U|L)(?=[\"'])")
 
 FORTRAN_TOKEN_RE = re.compile(
     r"(?:\.[A-Za-z_]+\.|[0-9]+\.[0-9]*(?:[dDeEqQ][+\-]?[0-9]+)?(?:_[A-Za-z0-9_]+)?|"
@@ -135,7 +138,7 @@ def lex_cpp_tokens(source: str, filename: str = "<cpp>") -> List[Tuple[str, int]
       tokens.append(("#", line))
       i += 1
       # Peek directive name to detect #include <...>
-      m_dir = re.match(r"[ \t]*(include|include_next)\b", source[i:])
+      m_dir = PP_INCLUDE_RE.match(source, i)
       if m_dir:
         expect_include_header = True
       continue
@@ -154,7 +157,7 @@ def lex_cpp_tokens(source: str, filename: str = "<cpp>") -> List[Tuple[str, int]
       continue
 
     # Raw string literal R"delim(...)delim" (with optional encoding prefix)
-    m_raw = re.match(r'(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\(', source[i:])
+    m_raw = RAW_STR_RE.match(source, i)
     if m_raw:
       start_line = line
       delim = ")" + m_raw.group(1) + '"'
@@ -169,7 +172,7 @@ def lex_cpp_tokens(source: str, filename: str = "<cpp>") -> List[Tuple[str, int]
       continue
 
     # Prefixed string/char literal (u8"...", L"...", u'...', U'...')
-    m_pref = re.match(r"(?:u8|u|U|L)(?=[\"'])", source[i:])
+    m_pref = STR_PREF_RE.match(source, i)
     prefix = ""
     if m_pref:
       prefix = m_pref.group(0)
@@ -338,23 +341,32 @@ def lex_fixed_fortran_tokens(
   cur_stmt_label = ""
   cur_in_quote: Optional[str] = None
   cur_is_omp = False
+  has_open_stmt = False
+  pp_open_stack: List[Tuple[bool, Optional[str], bool]] = []
 
-  def flush_stmt() -> None:
-    nonlocal cur_stmt_parts, cur_stmt_label, cur_in_quote, cur_is_omp
+  def flush_partial_before_pp() -> None:
+    nonlocal cur_stmt_parts, cur_stmt_label, has_open_stmt
     if not cur_stmt_parts and not cur_stmt_label:
       return
     joined = "".join(cur_stmt_parts)
     if joined.strip() or cur_stmt_label:
-      if cur_is_omp:
+      if not has_open_stmt and cur_is_omp:
         tokens.append(("<OMP_START>", cur_stmt_line))
       if cur_stmt_label:
         tokens.append((f"<LABEL:{cur_stmt_label}>", cur_stmt_line))
       tokens.extend(tokenize_fortran_statement(joined, cur_stmt_line, filename))
-      tokens.append(("<OMP_END>" if cur_is_omp else "<STMT_END>", cur_stmt_line))
+      has_open_stmt = True
     cur_stmt_parts = []
     cur_stmt_label = ""
+
+  def flush_stmt() -> None:
+    nonlocal cur_in_quote, cur_is_omp, has_open_stmt
+    flush_partial_before_pp()
+    if has_open_stmt:
+      tokens.append(("<OMP_END>" if cur_is_omp else "<STMT_END>", cur_stmt_line))
     cur_in_quote = None
     cur_is_omp = False
+    has_open_stmt = False
 
   i = 0
   num_lines = len(raw_lines)
@@ -369,7 +381,16 @@ def lex_fixed_fortran_tokens(
 
     # C preprocessor line (handled via C/C++ lexer; join '\' continuations)
     if stripped.startswith("#"):
-      flush_stmt()
+      flush_partial_before_pp()
+      m_pp = re.match(r"^#\s*(if|ifdef|ifndef|elif|else|endif)\b", stripped)
+      if m_pp:
+        kw = m_pp.group(1)
+        if kw in ("if", "ifdef", "ifndef"):
+          pp_open_stack.append((has_open_stmt, cur_in_quote, cur_is_omp))
+        elif kw in ("else", "elif") and pp_open_stack:
+          has_open_stmt, cur_in_quote, cur_is_omp = pp_open_stack[-1]
+        elif kw == "endif" and pp_open_stack:
+          pp_open_stack.pop()
       pp_lines = [line]
       pp_start = line_no
       while pp_lines[-1].rstrip().endswith("\\") and i + 1 < num_lines:
@@ -386,9 +407,8 @@ def lex_fixed_fortran_tokens(
       if m_omp and (
           m_omp.group(1) is not None or (len(line) >= 6 and line[2:5].strip() == "")
       ):
-        omp_prefix_len = 5 if m_omp.group(1) is not None else 2
-        cont_char = line[omp_prefix_len] if len(line) > omp_prefix_len else " "
-        body_raw = line[omp_prefix_len + 1 :] if len(line) > omp_prefix_len + 1 else ""
+        cont_char = line[5] if len(line) > 5 else " "
+        body_raw = line[6:] if len(line) > 6 else ""
         is_cont = cont_char not in (" ", "0")
         if is_cont and cur_is_omp:
           body, cur_in_quote = strip_fortran_inline_comment_preserving_quote(
@@ -434,7 +454,7 @@ def lex_fixed_fortran_tokens(
     if is_cont:
       if cur_is_omp:
         flush_stmt()
-      if not cur_stmt_parts and not cur_stmt_label:
+      if not cur_stmt_parts and not cur_stmt_label and not has_open_stmt:
         raise LexError(
             f"{filename}:{line_no}: fixed-form continuation line without preceding statement"
         )
@@ -473,20 +493,30 @@ def lex_free_fortran_tokens(
   cur_in_quote: Optional[str] = None
   cur_is_omp = False
   expect_cont = False
+  stmt_started = False
+  pp_cont_stack: List[Tuple[bool, Optional[str], bool, bool]] = []
 
-  def flush() -> None:
-    nonlocal cur_parts, cur_in_quote, cur_is_omp, expect_cont
+  def flush_partial_before_pp() -> None:
+    nonlocal cur_parts, stmt_started
     if not cur_parts:
       return
     joined = "".join(cur_parts)
     if joined.strip():
-      tokens.append(("<OMP_START>" if cur_is_omp else "<STMT_START>", cur_line))
+      if not stmt_started:
+        tokens.append(("<OMP_START>" if cur_is_omp else "<STMT_START>", cur_line))
+        stmt_started = True
       tokens.extend(tokenize_fortran_statement(joined, cur_line, filename))
-      tokens.append(("<OMP_END>" if cur_is_omp else "<STMT_END>", cur_line))
     cur_parts = []
+
+  def flush() -> None:
+    nonlocal cur_in_quote, cur_is_omp, expect_cont, stmt_started
+    flush_partial_before_pp()
+    if stmt_started:
+      tokens.append(("<OMP_END>" if cur_is_omp else "<STMT_END>", cur_line))
     cur_in_quote = None
     cur_is_omp = False
     expect_cont = False
+    stmt_started = False
 
   i = 0
   num_lines = len(raw_lines)
@@ -500,7 +530,19 @@ def lex_free_fortran_tokens(
       continue
 
     if stripped.startswith("#"):
-      flush()
+      if expect_cont:
+        flush_partial_before_pp()
+      else:
+        flush()
+      m_pp = re.match(r"^#\s*(if|ifdef|ifndef|elif|else|endif)\b", stripped)
+      if m_pp:
+        kw = m_pp.group(1)
+        if kw in ("if", "ifdef", "ifndef"):
+          pp_cont_stack.append((expect_cont, cur_in_quote, cur_is_omp, stmt_started))
+        elif kw in ("else", "elif") and pp_cont_stack:
+          expect_cont, cur_in_quote, cur_is_omp, stmt_started = pp_cont_stack[-1]
+        elif kw == "endif" and pp_cont_stack:
+          pp_cont_stack.pop()
       pp_lines = [line]
       while pp_lines[-1].rstrip().endswith("\\") and i + 1 < num_lines:
         i += 1
@@ -738,6 +780,48 @@ subroutine adv(x, n)
 end subroutine adv
 """
   assert compare_sources(f90_before, f90_after, "adv.F90") is None
+
+  # Verify scientific-notation pp-numbers lex as a single token (e.g. 1e-5)
+  sci_toks = [t[0] for t in lex_cpp_tokens("double x = 1e-5 + 0x1p+4;", "sci.C")]
+  assert "1e-5" in sci_toks and "0x1p+4" in sci_toks
+
+  # Verify #ifdef inside continued fixed-form (.F) and free-form (.F90) statements
+  # plus 2-char fixed-form conditional OpenMP sentinels (!$, c$) with col-6 continuation
+  f77_pp_cont = """      subroutine pp_cont(a, b)
+      real a, b
+      a = b
+#ifdef EXTRA_TERM
+     &  + 2.0
+#endif
+!$    b = a
+!$   &  + 1.0
+      end
+"""
+  f77_pp_cont_commented = """      subroutine pp_cont(a, b)
+      real a, b
+c     Comment before pp-wrapped continuation
+      a = b
+#ifdef EXTRA_TERM
+     &  + 2.0 ! inline comment
+#endif
+!$    b = a ! conditional OpenMP line
+!$   &  + 1.0 ! conditional OpenMP continuation
+      end
+"""
+  assert compare_sources(f77_pp_cont, f77_pp_cont_commented, "pp_cont.F") is None
+
+  f90_pp_cont = """subroutine pp_free(a, b)
+  real :: a, b
+  a = b + &
+#ifdef EXTRA_TERM
+    & 2.0
+#else
+    & 3.0
+#endif
+end subroutine pp_free
+"""
+  f90_pp_cont_toks = [t[0] for t in lex_free_fortran_tokens(f90_pp_cont, "pp_free.F90")]
+  assert "&" not in f90_pp_cont_toks
   print("SELF-TEST PASSED: verify_comment_only_diff.py")
   return 0
 

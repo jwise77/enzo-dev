@@ -187,7 +187,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("OutputSmoothedDarkMatter",
               (OutputSmoothedDarkMatter < 0) ? 0 : OutputSmoothedDarkMatter);
     sec.write("SmoothedDarkMatterNeighbors", SmoothedDarkMatterNeighbors);
-    sec.write("OutputGriddedStarParticle", OutputGriddedStarParticle);
     sec.write("VelAnyl", VelAnyl);
     sec.write("BAnyl", BAnyl);
     sec.write("CubeDumpEnabled", CubeDumpEnabled);

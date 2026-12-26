@@ -743,7 +743,7 @@ void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, in
                              ? std::min(EnabledActiveParticlesCount, MAX_ACTIVE_PARTICLE_TYPES)
                              : 0;
   // Refresh ActiveParticleTypeCount[] on owning rank even on single-rank / non-MPI builds so
-  // New_Grid_WriteGrid (.hierarchy) always writes accurate per-type active particle counts.
+  // Grid_Group_WriteGrid (.hierarchy) always writes accurate per-type active particle counts.
   if (n_ap_types > 0) {
     for (int i = 0; i < ng; ++i) {
       grid *gp = grids[i];

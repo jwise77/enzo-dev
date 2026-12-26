@@ -337,7 +337,10 @@ int ParseMetaDataAndOutputLine(const char *line, ParamParseCtx &ctx) {
 
   ret += enzo::read_param(line, "OutputSmoothedDarkMatter", OutputSmoothedDarkMatter);
   ret += enzo::read_param(line, "SmoothedDarkMatterNeighbors", SmoothedDarkMatterNeighbors);
-  ret += enzo::read_param(line, "OutputGriddedStarParticle", OutputGriddedStarParticle);
+  if (enzo::read_param(line, "OutputGriddedStarParticle", legacy_discard_int) == 1) {
+    deprecations.record(enzo::hydro::DeprecatedParamId::kOutputGriddedStarParticle);
+    ret++;
+  }
 
   if (enzo::read_param(line, "ExtractFieldsOnly", legacy_discard_int) == 1) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kExtractFieldsOnly);
@@ -1555,6 +1558,12 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
 
   /* Active particle types and SmartStar accretion/feedback parameters */
   if (enzo::read_param_str(line, "AppendActiveParticleType", dummy, MAX_LINE_LENGTH) == 1) {
+    if (active_particles >= MAX_ACTIVE_PARTICLE_TYPES) {
+      ENZO_VFAIL(
+          "ReadParameterFile: AppendActiveParticleType count exceeds "
+          "MAX_ACTIVE_PARTICLE_TYPES ({}).\n",
+          MAX_ACTIVE_PARTICLE_TYPES);
+    }
     if (debug)
       enzo::print("ReadParameterFile: Found Active Particle {}\n", dummy);
     active_particle_types[active_particles] = dummy;

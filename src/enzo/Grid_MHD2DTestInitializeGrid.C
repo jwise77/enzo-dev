@@ -77,7 +77,7 @@ struct MHD2DInitCtx {
 };
 
 // Friend access helper exposing private grid members to the decomposed
-// 2D MHD problem-family initializers and field finalizer without altering Grid.h.
+// 2D MHD problem-family initializers and field finalizer without adding methods to Grid.h.
 struct MHD2DInitializeAccess {
   // Writes staggered 2D CT face-centered magnetic fields at cell (i, j) when
   // MHD_Li (CT) is active, exploiting 2D symmetry for Bx/By and filling both

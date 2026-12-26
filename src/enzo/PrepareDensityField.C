@@ -206,8 +206,6 @@ struct PrepareGravityLevelCtx {
   TopGridData *MetaData = nullptr;
   FLOAT When = FLOAT(0.0);
   FLOAT EvaluateTime = FLOAT(0.0);
-  FLOAT LevelTime = FLOAT(0.0);
-  FLOAT LevelTimeStep = FLOAT(0.0);
   int RefinementFactor = 0;
   HierarchyEntry **Grids = nullptr;
   int NumberOfGrids = 0;
@@ -1792,8 +1790,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   ctx.MetaData = MetaData;
   ctx.When = When;
   ctx.EvaluateTime = evaluate_time;
-  ctx.LevelTime = level_time;
-  ctx.LevelTimeStep = level_dt;
   ctx.RefinementFactor = RefineBy;
   ctx.Grids = Grids;
   ctx.NumberOfGrids = NumberOfGrids;

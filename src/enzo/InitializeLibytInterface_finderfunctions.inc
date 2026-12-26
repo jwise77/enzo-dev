@@ -184,7 +184,6 @@ enzo::set_libyt_user_param("OutputTemperature", 1, &OutputTemperature);
 enzo::set_libyt_user_param("OutputDustTemperature", 1, &OutputDustTemperature);
 enzo::set_libyt_user_param("OutputSmoothedDarkMatter", 1, &OutputSmoothedDarkMatter);
 enzo::set_libyt_user_param("SmoothedDarkMatterNeighbors", 1, &SmoothedDarkMatterNeighbors);
-enzo::set_libyt_user_param("OutputGriddedStarParticle", 1, &OutputGriddedStarParticle);
 enzo::set_libyt_user_param("ZEUSLinearArtificialViscosity", 1, &ZEUSLinearArtificialViscosity);
 enzo::set_libyt_user_param("ZEUSQuadraticArtificialViscosity", 1, &ZEUSQuadraticArtificialViscosity);
 enzo::set_libyt_user_param("UseMinimumPressureSupport", 1, &UseMinimumPressureSupport);

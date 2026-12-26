@@ -170,11 +170,6 @@ c
 c
         enddo
 c
-c     Compute (external) radiative heating terms
-c
-#ifdef RADIATION
-#endif /* RADIATION */
-c
 c     Set tgasold
 c
         do i=is+1, ie+1

@@ -76,6 +76,11 @@ CONTROL_KEYWORDS: Set[str] = {
     "return",
 }
 
+CPP_PPNUM_RE = re.compile(
+    r"(?:\.[0-9]|[0-9])(?:[eEpP][+\-]|[0-9A-Za-z_.]|'[0-9A-Za-z_])*"
+)
+CPP_RAW_STR_RE = re.compile(r'(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\(')
+
 
 @dataclass
 class RoutineReport:
@@ -196,10 +201,12 @@ def analyze_cpp_lines_and_mask(
           i += 1
       continue
 
-    # Raw string literal R"delim(...)delim"
-    if ch == "R" and i + 1 < n and source[i + 1] == '"':
-      m = re.match(r'R"([^ ()\\\t\r\n]{0,16})\(', source[i:])
-      if m:
+    # Raw string literal R"delim(...)delim" (with optional encoding prefix)
+    if ch in ("R", "u", "U", "L") and (
+        i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")
+    ):
+      m = CPP_RAW_STR_RE.match(source, i)
+      if m is not None:
         delim = ")" + m.group(1) + '"'
         has_code[line_idx] = True
         i += len(m.group(0))
@@ -218,18 +225,16 @@ def analyze_cpp_lines_and_mask(
           i += 1
         continue
 
-    # Standard string or char literal (accounting for C++14 digit separators)
-    if ch in ('"', "'"):
-      if (
-          ch == "'"
-          and i > 0
-          and i + 1 < n
-          and (source[i - 1].isalnum() or source[i - 1] == "_")
-          and (source[i + 1].isalnum() or source[i + 1] == "_")
-      ):
+    # Preprocessing number (consumes C++14 digit separators like 1'000'000 safely)
+    if ch.isdigit() or (ch == "." and i + 1 < n and source[i + 1].isdigit()):
+      m_num = CPP_PPNUM_RE.match(source, i)
+      if m_num is not None:
         has_code[line_idx] = True
-        i += 1
+        i = m_num.end()
         continue
+
+    # Standard string or char literal
+    if ch in ('"', "'"):
       quote = ch
       has_code[line_idx] = True
       i += 1
@@ -341,7 +346,7 @@ def classify_cpp_open_brace(
 
   if re.match(r"^(inline\s+)?namespace\b", combined):
     return ("NAMESPACE", None, sig_start)
-  if re.match(r'^extern\s+""', combined):
+  if re.match(r'^extern\s+"\s*"\s*$', combined):
     return ("EXTERN_C", None, sig_start)
   if re.match(r"^(typedef\s+)?(enum|union)\b", combined):
     return ("OTHER", None, sig_start)
@@ -448,9 +453,13 @@ def classify_cpp_open_brace(
             break
         pos -= 1
     m_name = re.search(r"((?:[A-Za-z_]\w*\s*::\s*)*~?[A-Za-z_]\w*)\s*$", prefix_clean)
-    if not m_name:
-      return ("OTHER", None, sig_start)
-    r_name = re.sub(r"\s+", "", m_name.group(1))
+    if m_name:
+      r_name = re.sub(r"\s+", "", m_name.group(1))
+    else:
+      m_macro_fn = re.search(r"\bFORTRAN_NAME\s*\(\s*([A-Za-z_]\w*)\s*\)\s*$", prefix_clean)
+      if not m_macro_fn:
+        return ("OTHER", None, sig_start)
+      r_name = m_macro_fn.group(1)
 
   bare = r_name.split("::")[-1].lstrip("~")
   if bare in CONTROL_KEYWORDS:
@@ -564,16 +573,8 @@ def analyze_cpp_file(rel_file: str, source: str) -> FileSummary:
         elif kw in ("else", "elif") and pp_stack:
           # Restore brace depth to pre-#if depth if #if branch left an unclosed '{'
           target_depth = pp_stack[-1]
-          while len(scope_stack) > target_depth and scope_stack[-1][0] != "FUNCTION":
+          while len(scope_stack) > target_depth:
             scope_stack.pop()
-          if (
-              len(scope_stack) > target_depth
-              and scope_stack[-1][0] == "FUNCTION"
-              and target_depth > 0
-          ):
-            # Conditional opening inside an already-open function body
-            while len(scope_stack) > target_depth:
-              scope_stack.pop()
         elif kw == "endif" and pp_stack:
           pp_stack.pop()
       continue

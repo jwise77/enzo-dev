@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoChemicalRegistry.h"
 
 void my_exit(int status);
 
@@ -86,6 +87,10 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
   HDF5_ReadAttribute(group_id, "NumberOfBaryonFields", NumberOfBaryonFields, log_fptr);
 
   if (NumberOfBaryonFields > 0) {
+    if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
+      enzo::chem::ValidateBaryonFieldCapacity(NumberOfBaryonFields, nullptr, 0,
+                                              "grid::ReadHierarchyInformationHDF5");
+    }
     HDF5_ReadAttribute(group_id, "FieldType", FieldType, NumberOfBaryonFields, log_fptr);
 
     HDF5_ReadAttribute(group_id, "BaryonFileName", DataFilename, log_fptr);

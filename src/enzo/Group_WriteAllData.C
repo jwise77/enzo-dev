@@ -91,7 +91,6 @@ void DeleteGridHierarchy(HierarchyEntry *GridEntry);
 void ContinueExecution(void);
 int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 
-int CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 int mt_save(char *fname);
 
 #ifdef TRANSFER

@@ -250,6 +250,7 @@ enum class DeprecatedParamId : int {
   kAngularVelocity,
   kVelocityGradient,
   kExtractFieldsOnly,
+  kOutputGriddedStarParticle,
   kCount
 };
 
@@ -388,6 +389,9 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
      "Renamed to ShearingBoxVelocityGradient to scope shearing-box shear parameters explicitly."},
     {DeprecatedParamId::kExtractFieldsOnly, "ExtractFieldsOnly",
      "Removed alongside legacy CLI extraction mode ('enzo -x' / ExtractSection)."},
+    {DeprecatedParamId::kOutputGriddedStarParticle, "OutputGriddedStarParticle",
+     "Removed alongside legacy unpacked Grid_WriteGrid paths "
+     "(InterpolateStarParticlesToGrid retired in Enzo 4.0)."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {

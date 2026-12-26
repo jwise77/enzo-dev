@@ -52,7 +52,7 @@ int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE 
 
 int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_id,
                           int WriteEverything) {
-  int i, j, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
+  int i, j, dim, field, size, ActiveDim[MAX_DIMENSION];
 
   int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
 
@@ -313,7 +313,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
         if (acc_node == h5_error)
           ENZO_FAIL("Couldn't create Acceleration node!");
 
-        /* If we're to write everything, we must also write 
+        /* If we're to write everything, we must also write
              the AccelerationField */
 
         for (dim = 0; dim < GridRank; dim++) {
@@ -444,7 +444,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
       }
     }  // end if for write external acceleration field
 
-    /* If requested, compute and output the temperature field 
+    /* If requested, compute and output the temperature field
        as well since its such a pain to compute after the fact. */
 
     if (OutputTemperature) {
@@ -534,7 +534,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
       delete[] MHDtmp;
     }  //UseMHDCT
 
-    /* If requested, compute and output the dust temperature field 
+    /* If requested, compute and output the dust temperature field
        as well since its such a pain to compute after the fact. */
 
     if (OutputDustTemperature != FALSE) {
@@ -679,14 +679,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
   /* 2b) Save particle quantities smoothed to the grid. */
 
   if (OutputSmoothedDarkMatter > 0) {
-    size = active_size = 1;
     for (dim = 0; dim < GridRank; dim++) {
       OutDims[GridRank - dim - 1] = ActiveDim[dim];
-      size *= GridDimension[dim];
-      active_size *= ActiveDim[dim];
     }
-
-    temp = new Real[active_size];
 
     int NumberOfDMFields = 0;
     switch (OutputSmoothedDarkMatter) {
@@ -712,8 +707,6 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
       InterpolatedField[field] = NULL;
 
     }  // ENDFOR field
-
-    delete[] temp;
 
   }  // ENDIF OutputSmoothedDarkMatter
 

@@ -201,7 +201,9 @@ Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceE
   const Real r2_clamped = enzo::max(min_radius, static_cast<Real>(radius2));
 
   // Larger than opening angle -> recurse into children (zero sqrt on internal nodes)
-  if (Leaf->ClusteringRadius * Leaf->ClusteringRadius > (angle * angle) * r2_clamped) {
+  const bool has_children = (Leaf->ChildSource[0] != NULL || Leaf->ChildSource[1] != NULL);
+  if (has_children && (angle <= Real(0) || Leaf->ClusteringRadius * Leaf->ClusteringRadius >
+                                               (angle * angle) * r2_clamped)) {
     result = CalculateLWFromTree(pos, angle, Leaf->ChildSource[0], min_radius, result);
     result = CalculateLWFromTree(pos, angle, Leaf->ChildSource[1], min_radius, result);
   } else {
