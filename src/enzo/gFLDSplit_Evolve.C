@@ -66,7 +66,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
 #endif
 
   // in case MPI is not included
-#ifndef MPI_INT
+#if !defined(MPI_INT) && defined(USE_HYPRE)
   int MPI_COMM_WORLD = 0;
 #endif
 

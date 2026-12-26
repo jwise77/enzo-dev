@@ -64,15 +64,20 @@ std::int64_t mused(void) {
   int ps = getpagesize();
 
   char procname[120];
-  std::int64_t kb, res;
   FILE *ptr;
 
   enzo::format_to_buf(procname, "/proc/{}/statm", ((std::int64_t)this_pid));
   ptr = fopen(procname, "r");
-  fscanf(ptr, "%lld %lld", &kb, &res);
+  if (ptr == NULL) {
+    return static_cast<std::int64_t>(0);
+  }
+  long long kb_ll = 0, res_ll = 0;
+  if (fscanf(ptr, "%lld %lld", &kb_ll, &res_ll) != 2) {
+    res_ll = 0;
+  }
   fclose(ptr);
   //fprintf(stderr, "Proc statm Bytes: %lld\n", ((Eint64) kb*ps));
-  return ((std::int64_t)ps * res);
+  return static_cast<std::int64_t>(ps) * static_cast<std::int64_t>(res_ll);
 #else
   return ((std::int64_t)0);
 #endif

@@ -489,7 +489,7 @@ class ParamSection {
 
   template <typename T>
   void write(std::string_view name, const T &val) {
-    entries_.emplace_back(std::string(name), detail::format_param_value(val));
+    write_raw(name, detail::format_param_value(val));
   }
 
   void write(std::string_view name, const char *val);
@@ -497,7 +497,7 @@ class ParamSection {
 
   template <typename T>
   void write_full(std::string_view name, const T &val) {
-    entries_.emplace_back(std::string(name), enzo::format("{}", enzo::full_prec(val)));
+    write_raw(name, enzo::format("{}", enzo::full_prec(val)));
   }
 
   // Buffers `name = arr[0] ... arr[count-1]` for aligned emission on flush (empty RHS if null).
@@ -512,7 +512,7 @@ class ParamSection {
         rhs += detail::format_param_value(arr[i]);
       }
     }
-    entries_.emplace_back(std::string(name), std::move(rhs));
+    write_raw(name, rhs);
   }
 
   template <typename T, std::size_t N>
@@ -533,7 +533,7 @@ class ParamSection {
       rhs += detail::format_param_value(v);
     };
     (append_one(args), ...);
-    entries_.emplace_back(std::string(name), std::move(rhs));
+    write_raw(name, rhs);
   }
 
   template <typename IdxT, typename T>

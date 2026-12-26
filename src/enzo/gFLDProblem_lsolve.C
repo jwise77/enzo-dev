@@ -103,7 +103,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
     ENZO_FAIL("lsolve error: gFLDProblem not yet prepared");
 
   // in case MPI is not included
-#ifndef MPI_INT
+#if !defined(MPI_INT) && defined(USE_HYPRE)
   int MPI_COMM_WORLD = 0;
 #endif
 

@@ -132,7 +132,8 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
     if (enzo::fscan_param_line(fptr, "BoundaryRank", BoundaryRank) != 1)
       ENZO_FAIL("Error reading BoundaryRank.");
 
-    fscanf(fptr, "BoundaryDimension =");
+    if (fscanf(fptr, "BoundaryDimension =") != 0)
+      ENZO_FAIL("Error reading BoundaryDimension(0).");
 
     if (ReadListOfInts(fptr, BoundaryRank, BoundaryDimension) == FAIL)
       ENZO_FAIL("Error reading BoundaryDimension.");
@@ -150,7 +151,8 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
     if (NumberOfBaryonFields > 0) {
       /* read field types */
 
-      fscanf(fptr, "BoundaryFieldType = ");
+      if (fscanf(fptr, "BoundaryFieldType = ") != 0)
+        ENZO_FAIL("Error reading BoundaryFieldType(0).");
 
       if (ReadListOfInts(fptr, NumberOfBaryonFields, BoundaryFieldType) == FAIL)
         ENZO_FAIL("Error reading BoundaryFieldType.");
@@ -162,14 +164,16 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
       /* read BoundaryValue present line */
 
-      fscanf(fptr, "BoundaryValuePresent = ");
+      if (fscanf(fptr, "BoundaryValuePresent = ") != 0)
+        ENZO_FAIL("Error reading BoundaryValuePresent(0).");
 
       if (ReadListOfInts(fptr, BoundaryRank * 2, BoundaryValuePresent) == FAIL)
         ENZO_FAIL("Error reading BoundaryValuePresent.");
     }
 
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-      fscanf(fptr, "MagneticBoundaryValuePresent = ");
+      if (fscanf(fptr, "MagneticBoundaryValuePresent = ") != 0)
+        ENZO_FAIL("Error reading MagneticBoundaryValuePresent.");
       ReadListOfInts(fptr, BoundaryRank * 2, MagneticBoundaryValuePresent);
       for (dim = 0; dim < 3; dim++)
         for (int i = 0; i < 2; i++) {
@@ -572,7 +576,10 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr) {
     return FAIL;
   }
 
-  fscanf(fptr, "BoundaryDimension =");
+  if (fscanf(fptr, "BoundaryDimension =") != 0) {
+    enzo::print(stderr, "Error reading BoundaryDimension(0).\n");
+    return FAIL;
+  }
   if (ReadListOfInts(fptr, BoundaryRank, BoundaryDimension) == FAIL) {
     enzo::print(stderr, "Error reading BoundaryDimension.\n");
     return FAIL;
@@ -595,7 +602,10 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr) {
   if (NumberOfBaryonFields > 0) {
     /* read field types */
 
-    fscanf(fptr, "BoundaryFieldType = ");
+    if (fscanf(fptr, "BoundaryFieldType = ") != 0) {
+      enzo::print(stderr, "Error reading BoundaryFieldType(0).\n");
+      return FAIL;
+    }
     if (ReadListOfInts(fptr, NumberOfBaryonFields, BoundaryFieldType) == FAIL) {
       enzo::print(stderr, "Error reading BoundaryFieldType.\n");
       return FAIL;
@@ -610,7 +620,10 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr) {
 
     /* read BoundaryValue present line */
 
-    fscanf(fptr, "BoundaryValuePresent = ");
+    if (fscanf(fptr, "BoundaryValuePresent = ") != 0) {
+      enzo::print(stderr, "Error reading BoundaryValuePresent(0).\n");
+      return FAIL;
+    }
     if (ReadListOfInts(fptr, BoundaryRank * 2, BoundaryValuePresent) == FAIL) {
       enzo::print(stderr, "Error reading BoundaryValuePresent.\n");
       return FAIL;

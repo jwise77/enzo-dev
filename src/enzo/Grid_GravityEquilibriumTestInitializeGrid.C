@@ -30,7 +30,7 @@ int grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
   /* declarations */
 
   int dim, field, i, index, j, k;
-  Real density, density_old, pressure;
+  Real density = 0.0, density_old = 0.0, pressure = 1.0;
 
   /* error check */
 

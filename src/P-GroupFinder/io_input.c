@@ -29,7 +29,6 @@ struct io_header_1 {
 } header1;
 
 #define BUFSIZE 10000
-#define SKIP fread(&dummy, sizeof(dummy), 1, fd);
 
 /* Streams Gadget-1 Fortran-unformatted snapshot file(s) (`fname` or `fname.<i>`) and
  * scatters particles via nonblocking MPI slab exchange into P[1..Nlocal].
@@ -47,7 +46,7 @@ struct io_header_1 {
 void loadpositions(char *fname, int files) {
   FILE *fd, *fdvel, *fdPID, *fdmass, *fdu, *fdrho, *fdmfs = NULL, *fdsfr = NULL, *fdclouds = NULL;
   char buf[200];
-  int i, j, k, dummy;
+  int i, j, k;
   int n, particleid;
   float pos[3], vel[3], mass, intenergy, rho;
   float mfs, sfr, mclouds;
@@ -75,258 +74,258 @@ void loadpositions(char *fname, int files) {
 
           // Step 2: Open per-field FILE streams and seek past preceding Fortran record blocks.
           fdvel = fopen(buf, "r");
-          fread(&dummy, sizeof(dummy), 1, fdvel);
-          fread(&header1, sizeof(header1), 1, fdvel);
-          fread(&dummy, sizeof(dummy), 1, fdvel);
-          fread(&dummy, sizeof(dummy), 1, fdvel);
+          fof_skip_marker(fdvel);
+          fof_read_exact(&header1, sizeof(header1), 1, fdvel);
+          fof_skip_marker(fdvel);
+          fof_skip_marker(fdvel);
           for (k = 0; k < 6; k++) /* skip pos data */
             fseek(fdvel, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdvel);
-          fread(&dummy, sizeof(dummy), 1, fdvel);
+          fof_skip_marker(fdvel);
+          fof_skip_marker(fdvel);
 
           fdPID = fopen(buf, "r");
-          fread(&dummy, sizeof(dummy), 1, fdPID);
-          fread(&header1, sizeof(header1), 1, fdPID);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
+          fof_skip_marker(fdPID);
+          fof_read_exact(&header1, sizeof(header1), 1, fdPID);
+          fof_skip_marker(fdPID);
+          fof_skip_marker(fdPID);
           for (k = 0; k < 6; k++) /* skip pos data */
             fseek(fdPID, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
+          fof_skip_marker(fdPID);
+          fof_skip_marker(fdPID);
           for (k = 0; k < 6; k++) /* skip vel data */
             fseek(fdPID, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
-          fread(&dummy, sizeof(dummy), 1, fdPID);
+          fof_skip_marker(fdPID);
+          fof_skip_marker(fdPID);
 
           fdmass = fopen(buf, "r");
-          fread(&dummy, sizeof(dummy), 1, fdmass);
-          fread(&header1, sizeof(header1), 1, fdmass);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
+          fof_skip_marker(fdmass);
+          fof_read_exact(&header1, sizeof(header1), 1, fdmass);
+          fof_skip_marker(fdmass);
+          fof_skip_marker(fdmass);
           for (k = 0; k < 6; k++) /* skip pos data */
             fseek(fdmass, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
+          fof_skip_marker(fdmass);
+          fof_skip_marker(fdmass);
           for (k = 0; k < 6; k++) /* skip vel data */
             fseek(fdmass, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
+          fof_skip_marker(fdmass);
+          fof_skip_marker(fdmass);
           for (k = 0; k < 6; k++) /* skip id data */
             fseek(fdmass, header1.npart[k] * sizeof(int), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
-          fread(&dummy, sizeof(dummy), 1, fdmass);
+          fof_skip_marker(fdmass);
+          fof_skip_marker(fdmass);
 
           fdu = fopen(buf, "r");
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&header1, sizeof(header1), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_read_exact(&header1, sizeof(header1), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_skip_marker(fdu);
           for (k = 0; k < 6; k++) /* skip pos data */
             fseek(fdu, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_skip_marker(fdu);
           for (k = 0; k < 6; k++) /* skip vel data */
             fseek(fdu, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_skip_marker(fdu);
           for (k = 0; k < 6; k++) /* skip id data */
             fseek(fdu, header1.npart[k] * sizeof(int), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_skip_marker(fdu);
           for (k = 0; k < 6; k++) /* skip masses */
             if (header1.mass[k] == 0)
               fseek(fdu, header1.npart[k] * sizeof(float), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdu);
-          fread(&dummy, sizeof(dummy), 1, fdu);
+          fof_skip_marker(fdu);
+          fof_skip_marker(fdu);
 
           fdrho = fopen(buf, "r");
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&header1, sizeof(header1), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_read_exact(&header1, sizeof(header1), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho);
           for (k = 0; k < 6; k++) /* skip pos data */
             fseek(fdrho, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho);
           for (k = 0; k < 6; k++) /* skip vel data */
             fseek(fdrho, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho);
           for (k = 0; k < 6; k++) /* skip id data */
             fseek(fdrho, header1.npart[k] * sizeof(int), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho);
           for (k = 0; k < 6; k++) /* skip masses */
             if (header1.mass[k] == 0)
               fseek(fdrho, header1.npart[k] * sizeof(float), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho); /* skip u */
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho); /* skip u */
           fseek(fdrho, header1.npart[0] * sizeof(float), SEEK_CUR);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
-          fread(&dummy, sizeof(dummy), 1, fdrho);
+          fof_skip_marker(fdrho);
+          fof_skip_marker(fdrho);
 
           if (header1.flag_sfr) {
             fdmfs = fopen(buf, "r");
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
-            fread(&header1, sizeof(header1), 1, fdmfs);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
+            fof_read_exact(&header1, sizeof(header1), 1, fdmfs);
+            fof_skip_marker(fdmfs);
+            fof_skip_marker(fdmfs);
             for (k = 0; k < 6; k++) /* skip pos data */
               fseek(fdmfs, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
+            fof_skip_marker(fdmfs);
             for (k = 0; k < 6; k++) /* skip vel data */
               fseek(fdmfs, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
+            fof_skip_marker(fdmfs);
             for (k = 0; k < 6; k++) /* skip id data */
               fseek(fdmfs, header1.npart[k] * sizeof(int), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
             for (k = 0; k < 6; k++) /* skip masses */
               if (header1.mass[k] == 0)
                 fseek(fdmfs, header1.npart[k] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs); /* skip u */
+            fof_skip_marker(fdmfs); /* skip u */
             fseek(fdmfs, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs); /* skip rho */
+            fof_skip_marker(fdmfs); /* skip rho */
             fseek(fdmfs, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs); /* skip ne */
+            fof_skip_marker(fdmfs); /* skip ne */
             fseek(fdmfs, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs); /* skip nh */
+            fof_skip_marker(fdmfs); /* skip nh */
             fseek(fdmfs, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
 
-            fread(&dummy, sizeof(dummy), 1, fdmfs);
+            fof_skip_marker(fdmfs);
           }
 
           if (header1.flag_sfr) {
             fdsfr = fopen(buf, "r");
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
-            fread(&header1, sizeof(header1), 1, fdsfr);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
+            fof_read_exact(&header1, sizeof(header1), 1, fdsfr);
+            fof_skip_marker(fdsfr);
+            fof_skip_marker(fdsfr);
             for (k = 0; k < 6; k++) /* skip pos data */
               fseek(fdsfr, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
+            fof_skip_marker(fdsfr);
             for (k = 0; k < 6; k++) /* skip vel data */
               fseek(fdsfr, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
+            fof_skip_marker(fdsfr);
             for (k = 0; k < 6; k++) /* skip id data */
               fseek(fdsfr, header1.npart[k] * sizeof(int), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
             for (k = 0; k < 6; k++) /* skip masses */
               if (header1.mass[k] == 0)
                 fseek(fdsfr, header1.npart[k] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip u */
+            fof_skip_marker(fdsfr); /* skip u */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip rho */
+            fof_skip_marker(fdsfr); /* skip rho */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip ne */
+            fof_skip_marker(fdsfr); /* skip ne */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip nh */
+            fof_skip_marker(fdsfr); /* skip nh */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip mfs */
+            fof_skip_marker(fdsfr); /* skip mfs */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
             if (header1.flag_multiphase > 0) {
-              fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip cold cloud mass */
+              fof_skip_marker(fdsfr); /* skip cold cloud mass */
               fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-              fread(&dummy, sizeof(dummy), 1, fdsfr);
+              fof_skip_marker(fdsfr);
             }
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr); /* skip hsml */
+            fof_skip_marker(fdsfr); /* skip hsml */
             fseek(fdsfr, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
 
-            fread(&dummy, sizeof(dummy), 1, fdsfr);
+            fof_skip_marker(fdsfr);
           }
 
           if (header1.flag_sfr && header1.flag_multiphase) {
             fdclouds = fopen(buf, "r");
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
-            fread(&header1, sizeof(header1), 1, fdclouds);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
+            fof_read_exact(&header1, sizeof(header1), 1, fdclouds);
+            fof_skip_marker(fdclouds);
+            fof_skip_marker(fdclouds);
             for (k = 0; k < 6; k++) /* skip pos data */
               fseek(fdclouds, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
+            fof_skip_marker(fdclouds);
             for (k = 0; k < 6; k++) /* skip vel data */
               fseek(fdclouds, header1.npart[k] * sizeof(float) * 3, SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
+            fof_skip_marker(fdclouds);
             for (k = 0; k < 6; k++) /* skip id data */
               fseek(fdclouds, header1.npart[k] * sizeof(int), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
             for (k = 0; k < 6; k++) /* skip masses */
               if (header1.mass[k] == 0)
                 fseek(fdclouds, header1.npart[k] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds); /* skip u */
+            fof_skip_marker(fdclouds); /* skip u */
             fseek(fdclouds, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds); /* skip rho */
+            fof_skip_marker(fdclouds); /* skip rho */
             fseek(fdclouds, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds); /* skip ne */
+            fof_skip_marker(fdclouds); /* skip ne */
             fseek(fdclouds, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds); /* skip nh */
+            fof_skip_marker(fdclouds); /* skip nh */
             fseek(fdclouds, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds); /* skip mfs */
+            fof_skip_marker(fdclouds); /* skip mfs */
             fseek(fdclouds, header1.npart[0] * sizeof(float), SEEK_CUR);
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
 
-            fread(&dummy, sizeof(dummy), 1, fdclouds);
+            fof_skip_marker(fdclouds);
           }
 
           // Step 3: Stream particle records for all 6 types, compute slab index, and emit.
-          fread(&dummy, sizeof(dummy), 1, fd);
-          fread(&header1, sizeof(header1), 1, fd);
-          fread(&dummy, sizeof(dummy), 1, fd);
+          fof_skip_marker(fd);
+          fof_read_exact(&header1, sizeof(header1), 1, fd);
+          fof_skip_marker(fd);
 
-          fread(&dummy, sizeof(dummy), 1, fd);
+          fof_skip_marker(fd);
           for (k = 0; k < 6; k++) {
             for (n = 0; n < header1.npart[k]; n++) {
-              fread(&pos[0], sizeof(float), 3, fd);
-              fread(&vel[0], sizeof(float), 3, fdvel);
-              fread(&particleid, sizeof(int), 1, fdPID);
+              fof_read_exact(&pos[0], sizeof(float), 3, fd);
+              fof_read_exact(&vel[0], sizeof(float), 3, fdvel);
+              fof_read_exact(&particleid, sizeof(int), 1, fdPID);
 
               if (k == 0) {
-                fread(&intenergy, sizeof(float), 1, fdu);
-                fread(&rho, sizeof(float), 1, fdrho);
+                fof_read_exact(&intenergy, sizeof(float), 1, fdu);
+                fof_read_exact(&rho, sizeof(float), 1, fdrho);
               } else
                 intenergy = rho = 0;
 
@@ -334,13 +333,13 @@ void loadpositions(char *fname, int files) {
               if (header1.mass[k] > 0)
                 mass = header1.mass[k];
               else
-                fread(&mass, sizeof(float), 1, fdmass);
+                fof_read_exact(&mass, sizeof(float), 1, fdmass);
 
               if (header1.flag_sfr && k == 0) {
-                fread(&mfs, sizeof(float), 1, fdmfs);
-                fread(&sfr, sizeof(float), 1, fdsfr);
+                fof_read_exact(&mfs, sizeof(float), 1, fdmfs);
+                fof_read_exact(&sfr, sizeof(float), 1, fdsfr);
                 if (header1.flag_multiphase)
-                  fread(&mclouds, sizeof(float), 1, fdclouds);
+                  fof_read_exact(&mclouds, sizeof(float), 1, fdclouds);
                 else
                   mclouds = 0;
               } else
@@ -365,7 +364,7 @@ void loadpositions(char *fname, int files) {
               emit(part);
             }
           }
-          fread(&dummy, sizeof(dummy), 1, fd);
+          fof_skip_marker(fd);
 
           // Step 4: Close all open snapshot streams for the current file.
           fclose(fd);
@@ -390,15 +389,15 @@ void loadpositions(char *fname, int files) {
 int find_files(char *fname) {
   FILE *fd;
   char buf[200], buf1[200];
-  int j, dummy;
+  int j;
 
   enzo::format_to_buf(buf, "{}.{}", fname, 0);
   enzo::format_to_buf(buf1, "{}", fname);
 
   if ((fd = fopen(buf, "r"))) {
-    fread(&dummy, sizeof(dummy), 1, fd);
-    fread(&header1, sizeof(header1), 1, fd);
-    fread(&dummy, sizeof(dummy), 1, fd);
+    fof_skip_marker(fd);
+    fof_read_exact(&header1, sizeof(header1), 1, fd);
+    fof_skip_marker(fd);
     fclose(fd);
 
     for (j = 0, NumPart = 0; j < 5; j++)
@@ -420,9 +419,9 @@ int find_files(char *fname) {
 
   // Fallback to single-file snapshot path when fname.0 is absent.
   if ((fd = fopen(buf1, "r"))) {
-    fread(&dummy, sizeof(dummy), 1, fd);
-    fread(&header1, sizeof(header1), 1, fd);
-    fread(&dummy, sizeof(dummy), 1, fd);
+    fof_skip_marker(fd);
+    fof_read_exact(&header1, sizeof(header1), 1, fd);
+    fof_skip_marker(fd);
     fclose(fd);
 
     for (j = 0, NumPart = 0; j < 5; j++)
@@ -454,7 +453,7 @@ int find_files(char *fname) {
 void count_local_particles(char *fname, int files) {
   FILE *fd;
   char buf[200];
-  int i, j, k, dummy;
+  int i, j, k;
   int n, slab;
   float pos[3];
 
@@ -484,15 +483,15 @@ void count_local_particles(char *fname, int files) {
       enzo::print("reading `{}' ...\n", buf);
       fflush(stdout);
 
-      fread(&dummy, sizeof(dummy), 1, fd);
-      fread(&header1, sizeof(header1), 1, fd);
-      fread(&dummy, sizeof(dummy), 1, fd);
+      fof_skip_marker(fd);
+      fof_read_exact(&header1, sizeof(header1), 1, fd);
+      fof_skip_marker(fd);
 
       // Classify each particle into slab [0, NTask) and check SearchRadius slab borders.
-      fread(&dummy, sizeof(dummy), 1, fd);
+      fof_skip_marker(fd);
       for (k = 0; k < 6; k++) {
         for (n = 0; n < header1.npart[k]; n++) {
-          fread(&pos[0], sizeof(float), 3, fd);
+          fof_read_exact(&pos[0], sizeof(float), 3, fd);
 
           slab = enzo::mpi::fof::compute_slab_index(static_cast<double>(pos[0]), BoxSize, NTask);
 
@@ -507,7 +506,7 @@ void count_local_particles(char *fname, int files) {
           }
         }
       }
-      fread(&dummy, sizeof(dummy), 1, fd);
+      fof_skip_marker(fd);
       fclose(fd);
     }
   }

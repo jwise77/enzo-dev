@@ -326,22 +326,25 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRig
 
   // Step 3: Paint AMR level depth (slot 4) and comoving thermal/kinetic SZ (slots 5-6).
 
-  int PFStart[MAX_DIMENSION], PFStop[MAX_DIMENSION];
-  for (dim = 0; dim < GridRank; dim++) {
-    PFStart[dim] = enzo::max(
-        enzo::nint((GridLeftEdge[dim] - ProjectedFieldLeftEdge[dim]) / ProjectedFieldCellSize), 0);
-    PFStop[dim] = enzo::min(enzo::nint((GridRightEdge[dim] - ProjectedFieldLeftEdge[dim]) /
-                                       ProjectedFieldCellSize),
-                            ProjectedFieldDims[dim]) -
-                  1;
-  }
-  /*  printf("PFStart = %" ISYM" %" ISYM"  PFStop = %" ISYM" %" ISYM", a/bdim = %" ISYM"/%" ISYM" level = %" GSYM"\n",
+  {
+    int PFStart[MAX_DIMENSION] = {0, 0, 0}, PFStop[MAX_DIMENSION] = {0, 0, 0};
+    for (dim = 0; dim < GridRank; dim++) {
+      PFStart[dim] = enzo::max(
+          enzo::nint((GridLeftEdge[dim] - ProjectedFieldLeftEdge[dim]) / ProjectedFieldCellSize),
+          0);
+      PFStop[dim] = enzo::min(enzo::nint((GridRightEdge[dim] - ProjectedFieldLeftEdge[dim]) /
+                                         ProjectedFieldCellSize),
+                              ProjectedFieldDims[dim]) -
+                    1;
+    }
+    /*  printf("PFStart = %" ISYM" %" ISYM"  PFStop = %" ISYM" %" ISYM", a/bdim = %" ISYM"/%" ISYM" level = %" GSYM"\n",
 	 PFStart[adim], PFStart[bdim], PFStop[adim], PFStop[bdim],
 	 adim, bdim, float(level)); */
 
-  for (j = PFStart[bdim]; j <= PFStop[bdim]; j++)
-    for (i = PFStart[adim]; i <= PFStop[adim]; i++)
-      ProjectedField[4][j * ProjectedFieldDims[adim] + i] = Real(level);
+    for (j = PFStart[bdim]; j <= PFStop[bdim]; j++)
+      for (i = PFStart[adim]; i <= PFStop[adim]; i++)
+        ProjectedField[4][j * ProjectedFieldDims[adim] + i] = Real(level);
+  }
 
   if (NumberOfBaryonFields > 0 && ComovingCoordinates) {
     /* 6) y parameter for the SZ effect

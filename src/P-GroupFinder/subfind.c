@@ -525,9 +525,15 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     fclose(fd);
 
     // Merge per-field shards into final .subcat, .subprop, and .fofprop files and clean up.
-    system(command);
-    system(commandsubprop);
-    system(commandprop);
+    if (system(command) != 0) {
+      enzo::print(stderr, "P-GroupFinder: command failed: {}\n", command);
+    }
+    if (system(commandsubprop) != 0) {
+      enzo::print(stderr, "P-GroupFinder: command failed: {}\n", commandsubprop);
+    }
+    if (system(commandprop) != 0) {
+      enzo::print(stderr, "P-GroupFinder: command failed: {}\n", commandprop);
+    }
 
     enzo::print("{} \n", commandsubprop);
 

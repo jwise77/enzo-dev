@@ -141,8 +141,9 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
       Workload[i] = 0;
 
     // Read the root grids from the hierarchy file
-    if (HierarchyFileInputFormat == 1)
-      fgets(line, MAX_LINE_LENGTH, fptr);
+    if (HierarchyFileInputFormat == 1 && fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+      ENZO_FAIL("Unexpected EOF in hierarchy file.");
+    }
     for (i = 0; i < NumberOfRootGrids; i++) {
       if (HierarchyFileInputFormat % 2 == 0) {
         GridID = i + 1;
@@ -181,8 +182,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
         Rank = 1;
         line[0] = 0;
         while (line[0] != '\n') {
-          fgets(line, MAX_LINE_LENGTH, fptr);
-          if (feof(fptr))
+          if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL)
             break;
 
           enzo::read_param(line, "Grid", GridID);

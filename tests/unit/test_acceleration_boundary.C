@@ -1034,18 +1034,26 @@ void test_critique_c1_c2_c3_and_2d(TopGridData &meta) {
         }
         CHECK(threw);
       }
+      // Phase 1: 3-phase non-blocking parent prolongation (must drain before
+      // sibling overlap copy so sibling ghosts overwrite prolonged parent ghosts,
+      // matching SetBoundaryConditions Step 1 -> Step 2).
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       CHECK(child0.InterpolateBoundaryFromParent(
                 &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
-      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
-
       CommunicationDirection = COMMUNICATION_SEND;
       CHECK(child0.InterpolateBoundaryFromParent(
                 &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
-      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+      CHECK(CommunicationReceiveHandler() == SUCCESS);
 
+      // Phase 2: 3-phase non-blocking sibling acceleration copy.
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+      CommunicationDirection = COMMUNICATION_SEND;
+      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
       CHECK(CommunicationReceiveHandler() == SUCCESS);
     }
 

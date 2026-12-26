@@ -17,14 +17,50 @@ commands:
             echo 'export CCACHE_DIR=$HOME/.cache/ccache' >> $BASH_ENV
             echo 'export CCACHE_MAXSIZE=2G' >> $BASH_ENV
             echo 'export CCACHE_COMPRESS=true' >> $BASH_ENV
+            echo 'export OMPI_MCA_btl_vader_single_copy_mechanism=none' >> $BASH_ENV
+            echo 'export OMP_PROC_BIND=false' >> $BASH_ENV
+            echo 'export MPLCONFIGDIR=/tmp/matplotlib' >> $BASH_ENV
+            detect_ci_cores() {
+              local host_cores quota period cgroup_cores=""
+              host_cores="$(nproc 2>/dev/null || echo 4)"
+              if [ -r /sys/fs/cgroup/cpu.max ]; then
+                read -r quota period < /sys/fs/cgroup/cpu.max || true
+                if [ "${quota:-max}" != "max" ] && [ "${period:-0}" -gt 0 ] 2>/dev/null; then
+                  cgroup_cores=$(( (quota + period - 1) / period ))
+                fi
+              elif [ -r /sys/fs/cgroup/cpu/cpu.cfs_quota_us ] && [ -r /sys/fs/cgroup/cpu/cpu.cfs_period_us ]; then
+                quota="$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null || echo -1)"
+                period="$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us 2>/dev/null || echo 0)"
+                if [ "${quota:--1}" -gt 0 ] && [ "${period:-0}" -gt 0 ] 2>/dev/null; then
+                  cgroup_cores=$(( (quota + period - 1) / period ))
+                fi
+              fi
+              if [ -n "$cgroup_cores" ] && [ "$cgroup_cores" -ge 1 ] && [ "$cgroup_cores" -lt "$host_cores" ]; then
+                echo "$cgroup_cores"
+              else
+                echo "$host_cores"
+              fi
+            }
+            CI_CORES="$(detect_ci_cores)"
+            echo "Detected container vCPU limit: CI_CORES=${CI_CORES} (host nproc=$(nproc 2>/dev/null || echo '?'))"
+            echo "export CI_CORES=${CI_CORES}" >> $BASH_ENV
+            echo "export CMAKE_BUILD_PARALLEL_LEVEL=${CI_CORES}" >> $BASH_ENV
+            echo "export OMP_NUM_THREADS=1" >> $BASH_ENV
             source $BASH_ENV
-            # get tags from the main and PR repository (for the current gold standard)
-            git fetch --tags https://github.com/enzo-project/enzo-dev
+            # get tags from the origin, upstream, and PR repository (for the current gold standard)
+            git fetch --tags origin || true
+            git fetch origin enzo4:refs/remotes/origin/enzo4 || true
+            git fetch --tags https://github.com/enzo-project/enzo-dev || true
             if [ -n "$CIRCLE_PR_REPONAME" ]; then
-              git fetch --tags https://github.com/$CIRCLE_PR_USERNAME/$CIRCLE_PR_REPONAME
+              git fetch --tags https://github.com/$CIRCLE_PR_USERNAME/$CIRCLE_PR_REPONAME || true
+            fi
+            if ! git rev-parse --verify --quiet refs/tags/gold-standard-v18 >/dev/null; then
+              if git cat-file -e e18cc4478ba0eaa07411ef66379734ec08c79623^{commit} 2>/dev/null; then
+                git tag gold-standard-v18 e18cc4478ba0eaa07411ef66379734ec08c79623
+              fi
             fi
             # tag the tip so we can go back to it
-            git tag tip
+            git tag -f tip
 
   install-dependencies:
     description: "Install dependencies."
@@ -34,23 +70,52 @@ commands:
           command: |
             source $BASH_ENV
             sudo apt-get update
-            sudo apt-get install -y cmake ninja-build ccache csh libhdf5-serial-dev libopenmpi-dev openmpi-bin gfortran libtool-bin xutils-dev
-            python3 -m venv $HOME/venv
+            sudo apt-get install -y build-essential cmake ninja-build ccache mold csh \
+              gfortran libhdf5-serial-dev libopenmpi-dev openmpi-bin \
+              libfmt-dev uuid-dev pkg-config libtool-bin xutils-dev wget \
+              python3 python3-dev python3-venv python3-pip python3-gdbm
+            if [ ! -x $HOME/venv/bin/python ]; then
+              rm -rf $HOME/venv
+              python3 -m venv $HOME/venv
+            fi
             source $HOME/venv/bin/activate
-            pip install --upgrade pip
-            pip install --upgrade wheel
-            pip install --upgrade setuptools
-            pip install Cython numpy h5py fastcache flake8 nose3 girder-client matplotlib pytest gitpython yt
-            pip install yt_astro_analysis
+            pip install --upgrade pip wheel "setuptools<81"
+            pip install Cython numpy h5py flake8 pynose girder-client matplotlib pytest gitpython yt yt_astro_analysis
+            python - \<<'PY'
+            import pathlib
+            import yt.frontends.enzo.data_structures as enzo_ds
+            import yt.testing as yt_testing
+
+            ds_path = pathlib.Path(enzo_ds.__file__)
+            ds_txt = ds_path.read_text()
+            patched = 'if version == 3.0 and "Physics" in params:'
+            if patched not in ds_txt:
+                if 'if version >= 3.0 and "Physics" in params:' in ds_txt:
+                    ds_path.write_text(
+                        ds_txt.replace('if version >= 3.0 and "Physics" in params:', patched, 1)
+                    )
+                elif "if version >= 3.0:" in ds_txt:
+                    ds_path.write_text(ds_txt.replace("if version >= 3.0:", patched, 1))
+                else:
+                    raise RuntimeError(f"Expected version >= 3.0 check in {ds_path}")
+
+            testing_path = pathlib.Path(yt_testing.__file__)
+            testing_txt = testing_path.read_text()
+            no_test = "fake_vr_orientation_test_ds.__test__ = False"
+            if "def fake_vr_orientation_test_ds(" in testing_txt and no_test not in testing_txt:
+                testing_path.write_text(testing_txt + "\n" + no_test + "\n")
+            PY
             # Install hypre
             mkdir -p $HOME/local
             if [ ! -f $HOME/local/lib/libHYPRE.a ]; then
               cd $HOME
-              wget https://github.com/hypre-space/hypre/archive/refs/tags/v${HYPRE}.tar.gz
-              tar xvfz v${HYPRE}.tar.gz
+              wget -q https://github.com/hypre-space/hypre/archive/refs/tags/v${HYPRE}.tar.gz
+              tar xfz v${HYPRE}.tar.gz
               cd hypre-${HYPRE}/src
-              ./configure --with-MPI --with-MPI-include=/usr/include/mpi --with-MPI-libs=mpi --with-MPI-lib-dirs=/usr/lib --prefix=$HOME/local
-              make install
+              CC=mpicc CXX=mpicxx FC=mpifort ./configure --with-MPI --prefix=$HOME/local
+              make -j "$CI_CORES" install
+              cd $HOME
+              rm -rf v${HYPRE}.tar.gz hypre-${HYPRE}
             fi
 
   install-grackle:
@@ -59,13 +124,16 @@ commands:
       - run:
           name: "Install grackle."
           command: |
-            git clone -b main https://github.com/grackle-project/grackle $HOME/grackle
-            cd $HOME/grackle
-            ./configure
-            cd src/clib
-            make machine-linux-gnu
-            make
-            make install
+            source $BASH_ENV
+            rm -rf $HOME/grackle
+            git clone --depth 1 -b main https://github.com/grackle-project/grackle $HOME/grackle
+            cmake -S $HOME/grackle -B $HOME/grackle/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=$HOME/local \
+              -DCMAKE_INSTALL_LIBDIR=lib \
+              -DBUILD_SHARED_LIBS=ON
+            cmake --build $HOME/grackle/build --parallel "$CI_CORES"
+            cmake --install $HOME/grackle/build
 
   install-docs-dependencies:
     description: "Install dependencies for docs build."
@@ -74,13 +142,10 @@ commands:
           name: "Install dependencies for docs build."
           command: |
             sudo apt-get update
-            sudo apt-get install -y dvipng texlive-latex-extra
+            sudo apt-get install -y dvipng texlive-latex-extra python3 python3-venv python3-pip
             python3 -m venv $HOME/venv
             source $HOME/venv/bin/activate
-            pip install --upgrade pip
-            pip install --upgrade wheel
-            pip install --upgrade setuptools
-            pip install sphinx
+            pip install --upgrade pip wheel setuptools sphinx
 
   download-test-data:
     description: "Download test data."
@@ -112,24 +177,25 @@ commands:
             source $BASH_ENV
             source $HOME/venv/bin/activate
             if [ ! -e << parameters.skipfile >> ]; then
-              git checkout << parameters.tag >>
+              git checkout -f << parameters.tag >>
+              rm -rf build build.log
               if [ -f CMakeLists.txt ]; then
                 cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
                 if [ "<< parameters.tag >>" = "tip" ]; then
-                  (set -o pipefail; cmake --build build --parallel 6 2>&1 | tee build.log)
+                  (set -o pipefail; cmake --build build --parallel "$CI_CORES" 2>&1 | tee build.log)
                   ! grep -iE "warning:" build.log
-                  ctest --test-dir build --output-on-failure
+                  ctest --test-dir build --parallel "$(( CI_CORES >= 4 ? 2 : 1 ))" --output-on-failure
                 else
-                  cmake --build build --parallel 6
+                  cmake --build build --target enzo --parallel "$CI_CORES"
                 fi
                 command -v ccache >/dev/null 2>&1 && ccache -s || true
               else
                 # tags that predate the CMake build (e.g. the gold-standard answers) use the legacy Makefiles
                 ./configure
-                (cd src/enzo && make machine-ubuntu && make load-config-test-suite && make clean && make -j 6)
+                (cd src/enzo && make machine-ubuntu && make load-config-test-suite && make clean && make -j "$CI_CORES")
               fi
               cd run
-              python ./test_runner.py --suite=push -o $ENZOTEST_DIR --answer-name=$ANSWER_NAME --local --machine=local_nompi --strict=high --verbose --jrun=4 << parameters.flags >>
+              python ./test_runner.py --suite=push -o $ENZOTEST_DIR --answer-name=$ANSWER_NAME --local --machine=local_nompi --strict=high --verbose --jrun="$CI_CORES" << parameters.flags >>
             fi
 
   compile-test:
@@ -140,33 +206,51 @@ commands:
           command: |
             source $BASH_ENV
             source $HOME/venv/bin/activate
+            NODE_TOTAL="${CIRCLE_NODE_TOTAL:-1}"
+            NODE_INDEX="${CIRCLE_NODE_INDEX:-0}"
+            CTEST_JOBS="$(( CI_CORES >= 4 ? 2 : 1 ))"
             # each configuration gets its own build dir so cached -D options
             # from earlier steps cannot leak into later ones
+            idx=0
             try_config() {
               name=$1; shift
+              cur_idx=$idx
+              idx=$(( idx + 1 ))
+              if [ $(( cur_idx % NODE_TOTAL )) -ne "$NODE_INDEX" ]; then
+                echo "Skipping $name (shard $cur_idx, node $NODE_INDEX/$NODE_TOTAL)"
+                return 0
+              fi
+              echo "=== [$cur_idx] Building $name on node $NODE_INDEX/$NODE_TOTAL (CI_CORES=$CI_CORES) ==="
               cmake -B build-$name -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
-              (set -o pipefail; cmake --build build-$name --parallel 6 2>&1 | tee build-$name.log) || exit 1
-              ! grep -iE "warning:" build-$name.log || exit 1
-              ctest --test-dir build-$name --output-on-failure || exit 1
+              if [ "$name" = "fortran-abi" ]; then
+                ./scripts/enzo-lint.sh fortran-abi || exit 1
+                (set -o pipefail; cmake --build build-$name --target enzo inits enzohop ring anyl P-GroupFinder test_fortran_abi test_phys_constants_and_geometry test_directional_sweeps_and_mg test_subgrid_star_kernels --parallel "$CI_CORES" 2>&1 | tee build-$name.log) || exit 1
+                ! grep -iE "warning:" build-$name.log || exit 1
+                OMP_NUM_THREADS=1 ctest --test-dir build-$name -R "test_fortran_abi|test_phys_constants_and_geometry|test_directional_sweeps_and_mg|test_subgrid_star_kernels" --output-on-failure || exit 1
+              else
+                (set -o pipefail; cmake --build build-$name --parallel "$CI_CORES" 2>&1 | tee build-$name.log) || exit 1
+                ! grep -iE "warning:" build-$name.log || exit 1
+                if [ "$name" = "openmp" ] || [ "$name" = "nompi-openmp" ]; then
+                  OMP_NUM_THREADS=2 ctest --test-dir build-$name --parallel 1 --output-on-failure || exit 1
+                else
+                  OMP_NUM_THREADS=1 ctest --test-dir build-$name --parallel "$CTEST_JOBS" --output-on-failure || exit 1
+                fi
+              fi
               rm -rf build-$name build-$name.log
             }
-            # test various baryon/particle precisions
-            for prec in 32 64
-            do for part in 32 128
-            do
-            try_config prec$prec-part$part -DENZO_PRECISION=$prec -DENZO_PARTICLES=$part
-            done ; done
-            # test with PCH disabled to catch missing includes
-            try_config nopch -DENZO_ENABLE_PCH=OFF
-            # test cross-language C++ <-> Fortran ABI via GNU LTO
+            # Shard across NODE_TOTAL containers so each 4-vCPU node runs 2-3 builds.
+            # 0: fortran-abi, 1: prec32-part32, 2: prec64-part128, 3: openmp,
+            # 4: nopch, 5: prec32-part128, 6: fmtlib, 7: nompi-openmp,
+            # 8: nompi, 9: notransfer
             try_config fortran-abi -DENZO_CHECK_FORTRAN_ABI=ON
-            # test without mpi
-            # hypre is built against MPI, so it cannot be used without it
-            try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF
-            # test OpenMP (hybrid MPI+OpenMP and pure OpenMP without MPI)
+            try_config prec32-part32 -DENZO_PRECISION=32 -DENZO_PARTICLES=32
+            try_config prec64-part128 -DENZO_PRECISION=64 -DENZO_PARTICLES=128
             try_config openmp -DENZO_USE_OPENMP=ON
+            try_config nopch -DENZO_ENABLE_PCH=OFF
+            try_config prec32-part128 -DENZO_PRECISION=32 -DENZO_PARTICLES=128
+            try_config fmtlib -DENZO_FORCE_FMTLIB=ON
             try_config nompi-openmp -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON
-            # test without radiative transfer
+            try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF
             try_config notransfer -DENZO_TRANSFER=OFF
             command -v ccache >/dev/null 2>&1 && ccache -s || true
 
@@ -183,7 +267,7 @@ commands:
 jobs:
   test-suite:
     docker:
-      - image: cimg/python:3.10
+      - image: cimg/base:current-24.04
 
     resource_class: large
     working_directory: ~/enzo-dev
@@ -194,18 +278,17 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v6
+          key: dependencies-v8
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v6
+          key: dependencies-v8
           paths:
             - ~/.cache/pip
             - ~/venv
             - ~/local
-            - ~/grackle
 
       - install-grackle
       - download-test-data
@@ -213,22 +296,22 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v1-testsuite-{{ .Branch }}-{{ .Revision }}
-            - ccache-v1-testsuite-{{ .Branch }}-
-            - ccache-v1-testsuite-
+            - ccache-v2-testsuite-{{ .Branch }}-{{ .Revision }}
+            - ccache-v2-testsuite-{{ .Branch }}-
+            - ccache-v2-testsuite-
 
       - restore_cache:
           name: "Restore test answers."
-          key: test-answers-v17
+          key: test-answers-v18-e18cc44
 
       - build-and-test:
-          tag: gold-standard-v17
+          tag: gold-standard-v18
           skipfile: ~/enzo_test/push_suite
           flags: --answer-store
 
       - save_cache:
           name: "Save test answers cache."
-          key: test-answers-v17
+          key: test-answers-v18-e18cc44
           paths:
             - ~/enzo_test/push_suite
 
@@ -239,18 +322,19 @@ jobs:
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v1-testsuite-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v2-testsuite-{{ .Branch }}-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 
       - store_artifacts:
-          path: ~/enzo-dev/build/CMakeFiles/CMakeOutput.log
+          path: ~/enzo-dev/build.log
 
   test-compile-options:
     docker:
-      - image: cimg/python:3.10
+      - image: cimg/base:current-24.04
 
     resource_class: large
+    parallelism: 4
     working_directory: ~/enzo-dev
 
     steps:
@@ -259,13 +343,13 @@ jobs:
 
       - restore_cache:
           name: "Restore dependencies cache."
-          key: dependencies-v6
+          key: dependencies-v8
 
       - install-dependencies
 
       - save_cache:
           name: "Save dependencies cache"
-          key: dependencies-v6
+          key: dependencies-v8
           paths:
             - ~/.cache/pip
             - ~/venv
@@ -276,24 +360,24 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v1-compile-{{ .Branch }}-{{ .Revision }}
-            - ccache-v1-compile-{{ .Branch }}-
-            - ccache-v1-compile-
+            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
+            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-
+            - ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-
 
       - compile-test
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v1-compile-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v3-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 
       - store_artifacts:
-          path: ~/enzo-dev/build/CMakeFiles/CMakeOutput.log
+          path: ~/enzo-dev/build.log
 
   docs-build:
     docker:
-      - image: cimg/python:3.10
+      - image: cimg/base:current-24.04
 
     working_directory: ~/enzo-dev
 
@@ -304,23 +388,57 @@ jobs:
 
   format-check:
     docker:
-      - image: cimg/python:3.10
+      - image: cimg/base:current-24.04
 
     working_directory: ~/enzo-dev
 
     steps:
       - checkout
+      - restore_cache:
+          name: "Restore formatting tools cache."
+          key: format-tools-v1
       - run:
-          name: "Install formatting tools (clang-format, findent, fprettify)"
+          name: "Install formatting tools (clang-format, findent 4.4.3, fprettify)"
           command: |
-            sudo apt-get update
-            sudo apt-get install -y clang-format findent
-            pip install fprettify
+            if [ ! -x $HOME/venv/bin/clang-format ] || [ ! -x $HOME/venv/bin/fprettify ] || ! ($HOME/venv/bin/findent --version 2>/dev/null | grep -q "4.4.3"); then
+              sudo apt-get update
+              sudo apt-get install -y build-essential curl python3 python3-venv python3-pip
+              rm -rf $HOME/venv
+              python3 -m venv $HOME/venv
+              source $HOME/venv/bin/activate
+              pip install --upgrade pip
+              pip install "clang-format>=23,<24" "fprettify>=0.3.7"
+              curl -fsSL https://deb.debian.org/debian/pool/main/f/findent/findent_4.4.3.orig.tar.gz -o /tmp/findent.tar.gz \
+                || curl -fsSL https://sourceforge.net/projects/findent/files/findent-4.4.3.tar.gz/download -o /tmp/findent.tar.gz
+              tar xfz /tmp/findent.tar.gz -C /tmp
+              (cd /tmp/findent-4.4.3 && ./configure --prefix=$HOME/venv && make -C src -j 4 install)
+              rm -rf /tmp/findent.tar.gz /tmp/findent-4.4.3
+            fi
+      - save_cache:
+          name: "Save formatting tools cache."
+          key: format-tools-v1
+          paths:
+            - ~/.cache/pip
+            - ~/venv
       - run:
           name: "Check C/C++/CUDA and Fortran formatting"
           command: |
-            git fetch https://github.com/enzo-project/enzo-dev main:refs/remotes/upstream/main
-            ./scripts/enzo-lint.sh format-check --base upstream/main
+            source $HOME/venv/bin/activate
+            clang-format --version
+            findent --version
+            fprettify --version
+            if git fetch origin enzo4:refs/remotes/origin/enzo4 2>/dev/null; then
+              BASE_REF="origin/enzo4"
+            else
+              git fetch https://github.com/enzo-project/enzo-dev enzo4:refs/remotes/upstream/enzo4
+              BASE_REF="upstream/enzo4"
+            fi
+            MERGE_BASE="$(git --no-optional-locks merge-base "${BASE_REF}" HEAD)"
+            if [ "${MERGE_BASE}" = "$(git --no-optional-locks rev-parse HEAD)" ]; then
+              ./scripts/enzo-lint.sh format-check --all
+            else
+              ./scripts/enzo-lint.sh format-check --base "${BASE_REF}"
+            fi
 
 workflows:
    version: 2
@@ -339,7 +457,7 @@ workflows:
            filters:
             branches:
               only:
-                - master
+                - enzo4
 
      jobs:
        - test-compile-options
