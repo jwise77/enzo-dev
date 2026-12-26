@@ -39,9 +39,7 @@
 #include "RepartitionRootGrids.h"
 
 extern std::map<HierarchyEntry *, int> OriginalGridID;
-#ifdef USE_HDF5_GROUPS
 extern std::map<HierarchyEntry *, int> OriginalTaskID;
-#endif
 
 /* function prototypes */
 
@@ -233,12 +231,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
   /* We pass in the global here as a parameter to the function */
   if (LoadGridDataAtStart && !defer_root_data) {
     if (Grid->GridData->Group_ReadGrid(fptr, GridID, file_id, DataFilename, TRUE, TRUE,
-                                       ReadParticlesOnly
-#ifdef NEW_GRID_IO
-                                       ,
-                                       CheckpointRestart
-#endif
-                                       ) == FAIL) {
+                                       ReadParticlesOnly, CheckpointRestart) == FAIL) {
       ENZO_VFAIL("Error in grid->Group_ReadGrid (grid {}).\n", GridID)
     }
   } else {
@@ -251,9 +244,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     } else if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       // Store grid and task id for later grid opening
       OriginalGridID[Grid] = GridID;
-#ifdef USE_HDF5_GROUPS
       OriginalTaskID[Grid] = Task;
-#endif
     }
   }
 
@@ -272,7 +263,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
 
   /* Read RandomForcingFields for the grid(s) on level 0. //AK */
 
-  if (RandomForcing && ParentGrid == NULL && extract != TRUE && LoadGridDataAtStart)
+  if (RandomForcing && ParentGrid == NULL && LoadGridDataAtStart)
     if (Grid->GridData->ReadRandomForcingFields(fptr, DataFilename) == FAIL) {
       ENZO_VFAIL("Error in grid->ReadRandomForcingFields (grid {}).\n", GridID)
     }

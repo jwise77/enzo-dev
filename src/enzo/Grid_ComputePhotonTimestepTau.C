@@ -134,17 +134,6 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
           this_dt = MAX_CHANGE * BaryonField[HINum][index] / (HIIdot * enzo::min(tau, 1.0));
           if (this_dt > 0)
             dt = enzo::min(dt, this_dt);
-#ifdef UNUSED
-          if (this_dt > 0) {
-            if (this_dt < dt) {
-              dt = this_dt;
-              enzo::print(
-                  "dtPhoton: ijk = {} {} {}, dt={:g}, tau={:g}, HIIdot={:g}, HI={:g}, kph={:g}\n",
-                  i, j, k, this_dt, tau, HIIdot, BaryonField[HINum][index],
-                  BaryonField[kphHINum][index]);
-            }
-          }
-#endif /* UNUSED */
 
         }  // ENDIF radiation
 

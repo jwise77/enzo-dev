@@ -40,8 +40,8 @@
 /* function prototypes */
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
 int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -111,7 +111,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   if (debug)
     enzo::print("reading restart parameter file {}\n", SupernovaRestartName);
-  if (ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
+  if (Group_ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       ENZO_VFAIL("Error in ParameterFile {}.\n", SupernovaRestartName)
   }

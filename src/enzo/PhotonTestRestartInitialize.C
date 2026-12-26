@@ -40,8 +40,6 @@
 /* function prototypes */
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -95,21 +93,10 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   if (debug)
     enzo::print("reading restart parameter file {}\n", PhotonTestRestartName);
 
-#ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "Error in Group_ReadAllData {}\n", PhotonTestRestartName);
-      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
-    }
-#endif
-    // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-        ENZO_VFAIL("Error in ParameterFile {}.\n", PhotonTestRestartName)
-    }
-#ifdef USE_HDF5_GROUPS
+    if (MyProcessorNumber == ROOT_PROCESSOR)
+      ENZO_VFAIL("Error in ParameterFile {}.\n", PhotonTestRestartName)
   }
-#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stderr, "Successfully read restart file {}.\n", PhotonTestRestartName);

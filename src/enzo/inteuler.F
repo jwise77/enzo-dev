@@ -285,20 +285,6 @@ c
      &                colr0(1,ic))
           enddo
 c
-#ifdef UNUSED
-          do i=i1,i2+1
-            if (dla(i)/dslice(i-1,j) .gt. 4._RKIND) then
-              write(6,*) 'inteuler left:',i,j
-              write(6,*) dla(i-1),dla(i),dla(i+1)
-              write(6,*) dslice(i-1,j),dslice(i,j),dslice(i+1,j)
-              write(6,*) dra(i-1),dra(i),dra(i+1)
-              write(6,*) ula(i-1),ula(i),ula(i+1)
-              write(6,*) pla(i-1),pla(i),pla(i+1)
-              write(6,*) uslice(i-1,j),uslice(i,j),uslice(i+1,j)
-            endif
-          enddo
-#endif /* UNUSED */
-c
 c
 c Correct the initial guess from the linearized gas equations
 c

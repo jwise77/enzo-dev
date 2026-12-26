@@ -40,15 +40,6 @@ grid::~grid() {
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
 
-  /* Error check. */
-
-#ifdef UNUSED
-  if (NumberOfParticles > 0) {
-    enzo::print(stderr, "warning: destroying live particles ({}).\n", NumberOfParticles);
-    /* exit(EXIT_FAILURE); */
-  }
-#endif /* UNUSED */
-
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete[] CellLeftEdge[i];
     delete[] CellWidth[i];

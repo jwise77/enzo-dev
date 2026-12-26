@@ -557,23 +557,6 @@ c
               xi = min(3._RKIND, metal(i,j,k)/(d(i,j,k)*ZSOLAR))
               edot(i,18) = -metalc(i) * d(i,j,k) * d(i,j,k) *
      $             (xi/JHW_METALS_NORMZ)
-#ifdef UNUSED
-              if (xi .gt. 1e-06) then
-                write(6,777) i,j,k, exp(log_xe), exp(logtem(i)),
-     $               exp(logTcmb), indixe(i), tcmb_idx
-                write(6,778) d(i,j,k), xi, dlogxe, dlogT
-                write(6,779) xe_idx, metala(indixe(i), xe_idx),
-     $               metalc(i), metalc_cmb
-                write(6,780) edot(i,18),
-     $               metalc(i)*d(i,j,k)*(xi/JHW_METALS_NORMZ)/dom,
-     $               coolunit
-                write(6,*) ''
-              endif
-  777         format('a0: ', 3(i5), 5x, 3(es14.3), 2(i5))
-  778         format('a1: ', 4(es14.3))
-  779         format('a2: ', i5, 3(es14.3))
-  780         format('a3: ', 3(es14.3))
-#endif
 
             endif
           enddo

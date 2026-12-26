@@ -27,9 +27,9 @@ void WriteConfigure(FILE *fp);
 int hide_isdigit(int c);
 
 int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
-                         int &extract, int &InformationOutput, int &OutputAsParticleData,
-                         int &project, int &ProjectionDimension, int &ProjectionSmooth,
-                         int &velanyl, char *ParameterFile[], int RegionStart[], int RegionEnd[],
+                         int &InformationOutput, int &OutputAsParticleData, int &project,
+                         int &ProjectionDimension, int &ProjectionSmooth, int &velanyl,
+                         char *ParameterFile[], int RegionStart[], int RegionEnd[],
                          FLOAT RegionStartCoordinate[], FLOAT RegionEndCoordinate[],
                          int &RegionLevel, int &HaloFinderOnly, int &WritePotentialOnly,
                          int &SmoothedDarkMatterOnly, int &WriteCoolingTimeOnly,
@@ -242,12 +242,6 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
           }
           break;
 
-          /* Extract section. */
-
-        case 'x':
-          extract = TRUE;
-          break;
-
         case 'v':
           velanyl = TRUE;
           break;
@@ -279,7 +273,7 @@ void PrintUsage(char *myname) {
   enzo::print(
       stderr,
       "usage: {} [options] param_file\n   options are:\n      -d(ebug)\n      -r(estart)\n      "
-      "-x(extract)\n         -l(evel_of_extract) level\n      -p(roject_to_plane) dimension\n      "
+      "-l(evel_of_region) level\n      -p(roject_to_plane) dimension\n      "
       "-P(roject_to_plane version 2) dimension\n         -m(smooth projection)\n      -o(utput as "
       "particle data)\n      -g (Write Potential field only)\n      -M (Write smoothed DM field "
       "only)\n      -F(riends-of-friends halo finder only)\n      -C(ooling time write only)\n     "

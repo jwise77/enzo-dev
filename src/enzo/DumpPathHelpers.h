@@ -33,20 +33,6 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        ImplicitProblemABC *ImplicitSolver,
 #endif
                        FLOAT WriteTime = -1, int CheckpointDump = FALSE);
-
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                 ImplicitProblemABC *ImplicitSolver,
-#endif
-                 FLOAT WriteTime, const char *dumpdir_override);
-
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                 ImplicitProblemABC *ImplicitSolver,
-#endif
-                 FLOAT WriteTime = -1);
 #endif  // ENZO_DUMP_PATH_PURE_ONLY
 
 namespace enzo::io {

@@ -156,20 +156,6 @@ int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCell
 
       ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
 
-#ifdef UNUSED
-      /* Create a new LevelHierarchyEntry and fill it in. */
-
-      LevelHierarchyEntry *Temp2 = new LevelHierarchyEntry;
-      if (*ListOfNewGrids != NULL)
-
-        Temp2->NextGridThisLevel = (*ListOfNewGrids)->NextGridThisLevel;
-      else
-        Temp2->NextGridThisLevel = NULL;
-      Temp2->GridData = ThisGrid->GridData;
-      Temp2->GridHierarchyEntry = ThisGrid;
-      *ListOfNewGrids = Temp2;
-#endif /* UNUSED */
-
       /* Go on to the next subgrid */
 
       PreviousGrid = ThisGrid;

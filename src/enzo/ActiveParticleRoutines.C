@@ -294,13 +294,6 @@ bool ActiveParticleType::Mergable(ActiveParticleType *a) {
   return type == a->type && type < 0;
 }
 
-#ifdef UNUSED
-bool ActiveParticleType::MergableMBH(ActiveParticleType *a) {
-  // Merge MBH particle with another
-  return type == a->type && type == MBH;
-}
-#endif
-
 /*
  * Return the square of the separation between two active 
  * particles

@@ -43,14 +43,12 @@ EXCLUDED_PREFIXES: Tuple[str, ...] = (
     "src/P-GroupFinder/nrsrc/",
     "src/mpgrafic/",
     "src/performance_tools/",
-    "src/inits/OO/",
     "src/enzo/auto_show_",
 )
 
 EXCLUDED_EXACT: Set[str] = {
     "src/inits/cosmo.h",
     "src/enzo/f2c.h",
-    "src/enzo/sse2neon.h",
     "src/enzo/ffte4X.F90",
     "src/inits/ffte4X.F",
 }
@@ -810,6 +808,17 @@ def analyze_fortran_file(rel_file: str, source: str, fixed_form: bool) -> FileSu
   )
 
 
+def git_tracked_files(repo_root: Path, paths: Sequence[str]) -> List[str]:
+  res = subprocess.run(
+      ["git", "--no-optional-locks", "ls-files", "--", *paths],
+      cwd=repo_root,
+      capture_output=True,
+      text=True,
+      check=True,
+  )
+  return [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+
+
 def collect_target_files(
     repo_root: Path,
     check_modified: bool,
@@ -825,11 +834,10 @@ def collect_target_files(
         if is_first_party_source(rel):
           found.append(rel)
       elif p.is_dir():
-        for child in sorted(p.rglob("*")):
-          if child.is_file():
-            rel = child.relative_to(repo_root).as_posix()
-            if is_first_party_source(rel):
-              found.append(rel)
+        rel_dir = p.relative_to(repo_root).as_posix()
+        for rel in git_tracked_files(repo_root, [rel_dir]):
+          if is_first_party_source(rel) and (repo_root / rel).is_file():
+            found.append(rel)
     return sorted(set(found))
 
   if check_modified:
@@ -853,24 +861,21 @@ def collect_target_files(
     ]
     return sorted(set(rels))
 
-  all_files: List[str] = []
-  src_dir = repo_root / "src"
-  for child in sorted(src_dir.rglob("*")):
-    if child.is_file():
-      rel = child.relative_to(repo_root).as_posix()
-      if is_first_party_source(rel):
-        all_files.append(rel)
-  return all_files
+  return [
+      rel
+      for rel in git_tracked_files(repo_root, ["src/"])
+      if is_first_party_source(rel) and (repo_root / rel).is_file()
+  ]
 
 
 def check_unused_blocks(repo_root: Path) -> List[str]:
   errors: List[str] = []
   unused_re = re.compile(r"^\s*#\s*(?:ifn?def\s+UNUSED\b|if\b.*\bUNUSED\b)")
   counts: Dict[str, List[int]] = {}
-  for child in sorted((repo_root / "src").rglob("*")):
+  for rel in git_tracked_files(repo_root, ["src/"]):
+    child = repo_root / rel
     if not child.is_file() or child.suffix not in ALL_SOURCE_EXTS:
       continue
-    rel = child.relative_to(repo_root).as_posix()
     text = child.read_text(encoding="utf-8", errors="replace")
     for idx, line in enumerate(text.splitlines(), start=1):
       if unused_re.match(line):
@@ -889,17 +894,14 @@ def check_unused_blocks(repo_root: Path) -> List[str]:
 def check_retired_macros(repo_root: Path) -> List[str]:
   errors: List[str] = []
   retired_re = re.compile(r"\b(NEW_GRID_IO|USE_HDF5_GROUPS)\b|sse2neon\.h")
-  roots = [repo_root / "src", repo_root / "cmake", repo_root / "CMakeLists.txt"]
-  for root in roots:
-    targets = [root] if root.is_file() else sorted(root.rglob("*"))
-    for child in targets:
-      if not child.is_file():
-        continue
-      rel = child.relative_to(repo_root).as_posix()
-      text = child.read_text(encoding="utf-8", errors="replace")
-      for idx, line in enumerate(text.splitlines(), start=1):
-        if retired_re.search(line):
-          errors.append(f"Retired macro/header reference in {rel}:{idx}: {line.strip()}")
+  for rel in git_tracked_files(repo_root, ["src/", "cmake/", "CMakeLists.txt"]):
+    child = repo_root / rel
+    if not child.is_file():
+      continue
+    text = child.read_text(encoding="utf-8", errors="replace")
+    for idx, line in enumerate(text.splitlines(), start=1):
+      if retired_re.search(line):
+        errors.append(f"Retired macro/header reference in {rel}:{idx}: {line.strip()}")
   return errors
 
 

@@ -285,9 +285,6 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   int dim, OnlyBoundary = FALSE;
 
   /* Compute the left and right edges of this grid (including ghost zones). */
-#ifdef UNUSED
-  FLOAT AnyOffset = EdgeOffset[0] + EdgeOffset[1] + EdgeOffset[2];
-#endif /* UNUSED */
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT OtherGridLeft[MAX_DIMENSION], OtherGridRight[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
@@ -309,21 +306,6 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       OtherGridLeft[dim] = OtherGrid->GridLeftEdge[dim];
       OtherGridRight[dim] = OtherGrid->GridRightEdge[dim];
     }
-
-    /* This little bit of logic makes sure that the outside edges of
-       the cube get copied by modifying the OtherGrid edges.  Only do
-       it if this is a periodic boundary copy in another dimension. */
-
-#ifdef UNUSED
-    if (fabs(AnyOffset) > 0 && EdgeOffset[dim] == 0) {
-      if (enzo::nint((OtherGrid->GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]) == 0)
-        OtherGridLeft[dim] = OtherGrid->CellLeftEdge[dim][0];
-      FLOAT OtherGridRE = OtherGrid->CellLeftEdge[dim][0] +
-                          OtherGrid->GridDimension[dim] * OtherGrid->CellWidth[dim][0];
-      if (enzo::nint((OtherGridRE - DomainRightEdge[dim]) / CellWidth[dim][0]) == 0)
-        OtherGridRight[dim] = OtherGridRE;
-    }
-#endif /* UNUSED */
   }
 
   /* Do a quick check to see if there is any overlap. */

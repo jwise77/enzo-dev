@@ -247,39 +247,6 @@ c
 c
           endif
 c
-#ifdef UNUSED
-          if (idir .eq. 1) then
-            if (niib(j,k) .eq. 1) eph(i1-1) = eph   (i1+1    )
-            if (niib(j,k) .eq. 2) eph(i1-1) = eslice(i1-1,j  )
-            if (niib(j,k) .eq. 3) eph(i1-1) = eiib  (     j,k)
-            if (niib(j,k) .eq. 4) eph(i1-1) = eph   (i2      )
-            if (noib(j,k) .eq. 1) eph(i2+2) = eph   (i2      )
-            if (noib(j,k) .eq. 2) eph(i2+2) = eslice(i2+1,j  )
-            if (noib(j,k) .eq. 3) eph(i2+2) = eoib  (     j,k)
-            if (noib(j,k) .eq. 4) eph(i2+2) = eph   (i1+1    )
-          endif
-          if (idir .eq. 2) then
-            if (niib(k,j) .eq. 1) eph(i1-1) = eph   (i1+1    )
-            if (niib(k,j) .eq. 2) eph(i1-1) = eslice(i1-1,j  )
-            if (niib(k,j) .eq. 3) eph(i1-1) = eiib  (     k,j)
-            if (niib(k,j) .eq. 4) eph(i1-1) = eph   (i2      )
-            if (noib(k,j) .eq. 1) eph(i2+2) = eph   (i2      )
-            if (noib(k,j) .eq. 2) eph(i2+2) = eslice(i2+1,j  )
-            if (noib(k,j) .eq. 3) eph(i2+2) = eoib  (     k,j)
-            if (noib(k,j) .eq. 4) eph(i2+2) = eph   (i1+1    )
-          endif
-          if (idir .eq. 3) then
-            if (niib(j,k) .eq. 1) eph(i1-1) = eph   (i1+1    )
-            if (niib(j,k) .eq. 2) eph(i1-1) = eslice(i1-1,j  )
-            if (niib(j,k) .eq. 3) eph(i1-1) = eiib  (     j,k)
-            if (niib(j,k) .eq. 4) eph(i1-1) = eph   (i2      )
-            if (noib(j,k) .eq. 1) eph(i2+2) = eph   (i2      )
-            if (noib(j,k) .eq. 2) eph(i2+2) = eslice(i2+1,j  )
-            if (noib(j,k) .eq. 3) eph(i2+2) = eoib  (     j,k)
-            if (noib(j,k) .eq. 4) eph(i2+2) = eph   (i1+1    )
-          endif
-#endif /* UNUSED */
-c
 c  left and right values
 c
           do i=i1-1, i2+1

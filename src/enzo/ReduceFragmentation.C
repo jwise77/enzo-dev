@@ -32,8 +32,8 @@
 
 /* function prototypes */
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 char LastFileNameWritten[MAX_LINE_LENGTH];
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
@@ -80,7 +80,7 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, External
 
   enzo::print(stderr, "reading {}...", LastFileNameWritten);
   CommunicationBarrier();
-  if (ReadAllData(LastFileNameWritten, &TopGrid, MetaData, Exterior, &dummy) == FAIL) {
+  if (Group_ReadAllData(LastFileNameWritten, &TopGrid, MetaData, Exterior, &dummy) == FAIL) {
     ENZO_VFAIL("Error reloading data: {}\n", LastFileNameWritten)
   }
   AddLevel(LevelArray, &TopGrid, 0);

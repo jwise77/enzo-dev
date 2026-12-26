@@ -137,7 +137,6 @@ class ActiveParticleType {
   void UpdatePositionVelocity(void);
   void MirrorToParticle(void);
   void CopyFromParticle(grid *_grid, int _id, int _level);
-  int SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Radius);
   void PrintInfo(void);
   bool ShouldDelete(void);
   //void  ActivateNewStar(FLOAT Time, float Timestep);

@@ -847,21 +847,6 @@ c
               xi = min(3._RKIND, metal(i,j,k)/(d(i,j,k)*z_solar))
               edot(i) = edot(i) - metalc(i) * d(i,j,k) * d(i,j,k) *
      $             (xi/JHW_METALS_NORMZ)
-#ifdef UNUSED
-              if (xi > 1.e-4_RKIND .and. tgas(i) < 1.e4_RKIND) then
-                write(6,'(a,3i5,2e12.4)') 'a0', i,j,k, exp(log_xe),
-     $               exp(logtem(i))
-                write(6,'(a,4e12.4)') 'a1', d(i,j,k), xi,
-     $               dlogxe, dlogT
-                write(6,'(a,i5,4e12.4)') 'a2', xe_idx,
-     $               metala(indixe(i), xe_idx),
-     $               metalc(i), metalc_cmb, coolunit
-                write(6,'(a,2e12.4)') 'a3', edot(i),
-     $               metalc(i)*d(i,j,k)*(xi/JHW_METALS_NORMZ)/dom
-
-                write(6,*) ''
-              endif
-#endif
 
               if (edot(i) .ne. edot(i)) then    !#####
                 write(6,*) 'cool1d_multi: edot = NaN!',

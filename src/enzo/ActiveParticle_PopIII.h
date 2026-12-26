@@ -24,7 +24,6 @@
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
-#include "FofLib.h"
 
 class ActiveParticleType_PopIII;
 

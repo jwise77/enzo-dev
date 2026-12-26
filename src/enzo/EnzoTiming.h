@@ -40,7 +40,13 @@ T max(const T &A, const T &B) {
 }
 
 double ReturnWallTime(void);
-void Reduce_Times(double time, double *time_array);
+inline void Reduce_Times(double time, double *time_array) {
+#ifdef USE_MPI
+  MPI_Gather(&time, 1, MPI_DOUBLE, time_array, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#else
+  time_array[0] = time;
+#endif
+}
 
 namespace enzo_timing {
 

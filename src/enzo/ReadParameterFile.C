@@ -749,7 +749,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "PartitionNestedGrids", PartitionNestedGrids);
 
-    ret += enzo::read_param(line, "ExtractFieldsOnly", ExtractFieldsOnly);
+    if (enzo::read_param(line, "ExtractFieldsOnly", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kExtractFieldsOnly);
+      ret++;
+    }
 
     ret += enzo::read_param(line, "CubeDumpEnabled", CubeDumpEnabled);
 
@@ -2101,15 +2104,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       break;
   }
 
-#ifdef UNUSED
-  if (MaximumGravityRefinementLevel == INT_UNDEFINED)
-    MaximumGravityRefinementLevel = (RadiativeCooling && SelfGravity && HydroMethod == Zeus_Hydro)
-                                        ? enzo::max(MaximumRefinementLevel - 2, 5)
-                                        : MaximumRefinementLevel;
-#else
   if (MaximumGravityRefinementLevel == INT_UNDEFINED)
     MaximumGravityRefinementLevel = MaximumRefinementLevel;
-#endif
 
   MaximumGravityRefinementLevel = enzo::min(MaximumGravityRefinementLevel, MaximumRefinementLevel);
 

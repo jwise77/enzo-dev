@@ -8,7 +8,9 @@
 /  modified2:  Alexei Kritsuk, Jan 2004   a trick for RandomForcing //AK
 /  modified3:  Robert Harkness, Jan 2007 for HDF5 memory buffering
 /  modified4:  Robert Harkness, April 2008
-/  modified5:  Michael Kuhlen, October 2010, HDF5 hierarchy
+/  modified5:  Matthew Turk, September 2009 for refactoring and removing IO_TYPE
+/  modified6:  Michael Kuhlen, October 2010, HDF5 hierarchy
+/  modified7:  Nathan Goldbaum, November 2011, Active Particle Support
 /
 /  PURPOSE:
 /
@@ -16,12 +18,22 @@
 
 //  Input a grid from file pointer fpt
 
+#include <fcntl.h>
 #include <hdf5.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <math.h>
+#include <assert.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include "h5utilities.h"
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -33,9 +45,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "EnzoChemicalRegistry.h"
 #include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
+#include "ActiveParticle.h"
+#include "mctp/RankMCTracerStore.h"
+
 void my_exit(int status);
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
@@ -49,39 +63,398 @@ void my_exit(int status);
 int ReadListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 int ReadListOfInts(FILE *fptr, int N, int nums[]);
 
-#ifndef NEW_GRID_IO
-int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilename[], int ReadText,
-                         int ReadData, bool ReadParticlesOnly) {
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt | enzo::target::kParticles,
-                        enzo::target::AccessMode::kReadWrite);
-  }
-  int i, j, k, field, size, active_size;
-  char name[MAX_LINE_LENGTH], dummy[MAX_LINE_LENGTH];
-  char logname[MAX_LINE_LENGTH];
-  char procfilename[MAX_LINE_LENGTH];
+namespace {
 
-  char id[MAX_GROUP_TAG_SIZE];
-  char pid[MAX_TASK_TAG_SIZE];
-  char gpid[MAX_TASK_TAG_SIZE];
+struct DeferredBaryonRead {
+  int file_idx = -1;
+  std::uint64_t offset = 0;
+  std::size_t active_bytes = 0;
+  Real *dst_base = nullptr;
+  std::uint64_t *zero_mask_ptr = nullptr;
+  int field = 0;
+  int gs0 = 0, gs1 = 0, gs2 = 0;
+  int ge0 = 0, ge1 = 0, ge2 = 0;
+  std::size_t row_bytes = 0;
+  std::size_t dst_stride_y = 0;
+  std::size_t dst_stride_z = 0;
+  std::size_t src_stride_y = 0;
+  std::size_t src_stride_z = 0;
+};
+
+struct DeferredFlatRead {
+  int file_idx = -1;
+  std::uint64_t offset = 0;
+  std::size_t nbytes = 0;
+  void *dst = nullptr;
+  int validate_ptype_count = 0;
+};
+
+struct DeferredReadBatch {
+  bool active = false;
+  std::vector<std::string> files;
+  std::unordered_map<std::string, int> file_map;
+  std::vector<std::pair<void *, std::size_t>> zero_slabs;
+  std::vector<DeferredBaryonRead> baryons;
+  std::vector<DeferredFlatRead> flats;
+
+  int get_file_idx(const char *path) {
+    auto it = file_map.find(path);
+    if (it != file_map.end()) {
+      return it->second;
+    }
+    const int idx = static_cast<int>(files.size());
+    files.emplace_back(path);
+    file_map.emplace(files.back(), idx);
+    return idx;
+  }
+
+  void clear() {
+    active = false;
+    files.clear();
+    file_map.clear();
+    zero_slabs.clear();
+    baryons.clear();
+    flats.clear();
+  }
+};
+
+DeferredReadBatch &deferred_read_batch() {
+  static DeferredReadBatch batch;
+  return batch;
+}
+
+bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noexcept {
+  auto *p = static_cast<std::uint8_t *>(buf);
+  std::size_t done = 0;
+  while (done < nbytes) {
+    const ssize_t rc = ::pread(fd, p + done, nbytes - done, static_cast<off_t>(offset + done));
+    if (rc > 0) {
+      done += static_cast<std::size_t>(rc);
+    } else if (rc < 0 && errno == EINTR) {
+      continue;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Strict-aliasing-safe, alignment-safe bit-exact all-zero scan (handles FP32 Real
+// buffers whose byte offset or length is only 4-byte aligned).
+bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
+  const auto *raw = static_cast<const std::uint8_t *>(buf);
+  const std::size_t n_u64 = nbytes / sizeof(std::uint64_t);
+  std::uint64_t word = 0;
+  for (std::size_t u = 0; u < n_u64; ++u) {
+    std::memcpy(&word, raw + u * sizeof(std::uint64_t), sizeof(word));
+    if (word != 0) {
+      return false;
+    }
+  }
+  for (std::size_t b = n_u64 * sizeof(std::uint64_t); b < nbytes; ++b) {
+    if (raw[b] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool try_query_contiguous_dset(hid_t group_id, const char *dset_name, hid_t mem_type,
+                               std::size_t expected_bytes, std::uint64_t &offset_out) noexcept {
+  const hid_t dset_id = H5Dopen(group_id, dset_name);
+  if (dset_id < 0) {
+    return false;
+  }
+  bool ok = false;
+  const haddr_t off = H5Dget_offset(dset_id);
+  if (off != HADDR_UNDEF) {
+    const hsize_t sz = H5Dget_storage_size(dset_id);
+    if (sz == static_cast<hsize_t>(expected_bytes)) {
+      const hid_t dtype = H5Dget_type(dset_id);
+      if (dtype >= 0) {
+        if (H5Tequal(dtype, mem_type) > 0) {
+          offset_out = static_cast<std::uint64_t>(off);
+          ok = true;
+        }
+        H5Tclose(dtype);
+      }
+    }
+  }
+  H5Dclose(dset_id);
+  return ok;
+}
+
+}  // namespace
+
+void BeginDeferredGroupReads() noexcept {
+  auto &b = deferred_read_batch();
+  b.clear();
+  b.active = true;
+}
+
+int FlushDeferredGroupReads() {
+  auto &b = deferred_read_batch();
+  if (!b.active) {
+    return SUCCESS;
+  }
+  if (b.zero_slabs.empty() && b.baryons.empty() && b.flats.empty()) {
+    b.clear();
+    return SUCCESS;
+  }
+
+  std::sort(b.baryons.begin(), b.baryons.end(),
+            [](const DeferredBaryonRead &a, const DeferredBaryonRead &c) {
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
+            });
+  std::sort(b.flats.begin(), b.flats.end(),
+            [](const DeferredFlatRead &a, const DeferredFlatRead &c) {
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
+            });
+
+  int io_err = 0;
+  int bad_ptype = 0;
+  int bad_ptype_idx = -1;
+  const std::size_t nz = b.zero_slabs.size();
+  const std::size_t nb = b.baryons.size();
+  const std::size_t nf = b.flats.size();
+
+  /* Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
+#ifdef _OPENMP
+#pragma omp parallel for if (nz >= 64) schedule(dynamic, 16)
+#endif
+  for (std::size_t idx = 0; idx < nz; ++idx) {
+    if (b.zero_slabs[idx].first != nullptr && b.zero_slabs[idx].second > 0) {
+      std::memset(b.zero_slabs[idx].first, 0, b.zero_slabs[idx].second);
+    }
+  }
+
+  // Process sorted reads in bounded file-descriptor windows so restarting checkpoints
+  // with >1024 .cpuXXXX files never exhausts process RLIMIT_NOFILE (EMFILE).
+  constexpr std::size_t kMaxOpenFds = 256;
+  std::size_t b_lo = 0;
+  std::size_t fl_lo = 0;
+  const std::size_t n_files = b.files.size();
+  for (std::size_t f_lo = 0; f_lo < n_files; f_lo += kMaxOpenFds) {
+    const std::size_t f_hi = std::min(f_lo + kMaxOpenFds, n_files);
+    std::size_t b_hi = b_lo;
+    while (b_hi < nb && static_cast<std::size_t>(b.baryons[b_hi].file_idx) < f_hi) {
+      ++b_hi;
+    }
+    std::size_t fl_hi = fl_lo;
+    while (fl_hi < nf && static_cast<std::size_t>(b.flats[fl_hi].file_idx) < f_hi) {
+      ++fl_hi;
+    }
+    if (b_lo == b_hi && fl_lo == fl_hi) {
+      continue;
+    }
+
+    const std::size_t win_files = f_hi - f_lo;
+    std::vector<int> fds(win_files, -1);
+    for (std::size_t i = 0; i < win_files; ++i) {
+      fds[i] = ::open(b.files[f_lo + i].c_str(), O_RDONLY);
+      if (fds[i] < 0) {
+        for (std::size_t j = 0; j < i; ++j) {
+          if (fds[j] >= 0) {
+            ::close(fds[j]);
+          }
+        }
+        const std::string bad_path = b.files[f_lo + i];
+        b.clear();
+        ENZO_VFAIL("FlushDeferredGroupReads: failed to open {} for parallel pread.\n", bad_path);
+      }
+    }
+
+#ifdef _OPENMP
+    const std::size_t win_work = (b_hi - b_lo) + (fl_hi - fl_lo);
+#pragma omp parallel if (win_work >= 64)
+#endif
+    {
+      std::vector<Real> t_buf;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 32)
+#endif
+      for (std::size_t idx = b_lo; idx < b_hi; ++idx) {
+        if (io_err != 0) {
+          continue;
+        }
+        const DeferredBaryonRead &r = b.baryons[idx];
+        const std::size_t nelems = (r.active_bytes + sizeof(Real) - 1) / sizeof(Real);
+        if (nelems > t_buf.size()) {
+          t_buf.resize(nelems);
+        }
+        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], t_buf.data(),
+                       r.active_bytes, r.offset)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          io_err = 1;
+          continue;
+        }
+        if (buffer_all_zero_bytes(t_buf.data(), r.active_bytes)) {
+          if (r.zero_mask_ptr != nullptr && r.field < 64) {
+            __atomic_fetch_or(r.zero_mask_ptr, std::uint64_t(1) << r.field, __ATOMIC_RELAXED);
+          }
+          continue;
+        }
+        const Real *src_base = t_buf.data();
+        Real *dst_base = r.dst_base;
+        for (int kk = r.gs2; kk <= r.ge2; ++kk) {
+          const std::size_t dst_z =
+              static_cast<std::size_t>(kk) * r.dst_stride_z + static_cast<std::size_t>(r.gs0);
+          const std::size_t src_z = static_cast<std::size_t>(kk - r.gs2) * r.src_stride_z;
+          for (int jj = r.gs1; jj <= r.ge1; ++jj) {
+            const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * r.dst_stride_y;
+            const std::size_t src_off =
+                src_z + static_cast<std::size_t>(jj - r.gs1) * r.src_stride_y;
+            std::memcpy(dst_base + dst_off, src_base + src_off, r.row_bytes);
+          }
+        }
+      }
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 32)
+#endif
+      for (std::size_t idx = fl_lo; idx < fl_hi; ++idx) {
+        if (io_err != 0) {
+          continue;
+        }
+        const DeferredFlatRead &r = b.flats[idx];
+        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], r.dst, r.nbytes,
+                       r.offset)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          io_err = 1;
+          continue;
+        }
+        if (r.validate_ptype_count > 0) {
+          const int *pt = static_cast<const int *>(r.dst);
+          for (int i = 0; i < r.validate_ptype_count; ++i) {
+            const int abs_type = enzo::abs(pt[i]);
+            if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
+#ifdef _OPENMP
+#pragma omp critical(deferred_ptype_err)
+#endif
+              {
+                if (bad_ptype_idx < 0) {
+                  bad_ptype_idx = i;
+                  bad_ptype = pt[i];
+                }
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (int fd : fds) {
+      if (fd >= 0) {
+        ::close(fd);
+      }
+    }
+    b_lo = b_hi;
+    fl_lo = fl_hi;
+    if (io_err != 0 || bad_ptype_idx >= 0) {
+      break;
+    }
+  }
+  b.clear();
+
+  if (io_err != 0) {
+    ENZO_FAIL("FlushDeferredGroupReads: pread failed during parallel HDF5 restart read.\n");
+  }
+  if (bad_ptype_idx >= 0) {
+    ENZO_VFAIL("FlushDeferredGroupReads: particle {} has unknown type {}\n", bad_ptype_idx,
+               bad_ptype);
+  }
+  return SUCCESS;
+}
+
+void MHDCTSetupFieldLabels(void);
+
+namespace enzo::io {
+
+namespace {
+struct ReadH5FileCache {
+  static constexpr std::size_t kMaxOpen = 8;
+  bool active = false;
+  std::vector<std::pair<std::string, hid_t>> entries;
+
+  hid_t open_or_get(const char *path) {
+    if (!active) {
+      return H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].first == path) {
+        return entries[i].second;
+      }
+    }
+    if (entries.size() >= kMaxOpen) {
+      H5Fclose(entries.front().second);
+      entries.erase(entries.begin());
+    }
+    const hid_t fid = H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    if (fid >= 0) {
+      entries.emplace_back(path, fid);
+    }
+    return fid;
+  }
+
+  void close_if_uncached(hid_t fid) {
+    if (!active && fid >= 0) {
+      if (H5Fclose(fid) < 0) {
+        ENZO_FAIL("Error in IO");
+      }
+    }
+  }
+
+  void close_all() {
+    for (auto &kv : entries) {
+      if (kv.second >= 0) {
+        H5Fclose(kv.second);
+      }
+    }
+    entries.clear();
+  }
+};
+
+ReadH5FileCache &read_h5_cache() noexcept {
+  static ReadH5FileCache cache;
+  return cache;
+}
+}  // namespace
+
+void BeginGroupReadH5Cache() noexcept {
+  read_h5_cache().active = true;
+}
+
+void EndGroupReadH5Cache() noexcept {
+  ReadH5FileCache &c = read_h5_cache();
+  c.close_all();
+  c.active = false;
+}
+
+}  // namespace enzo::io
+
+int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilename[], int ReadText,
+                         int ReadData, bool ReadParticlesOnly, int ReadEverything) {
+  int i, j, field, size, active_size;
+  char name[MAX_LINE_LENGTH];
+  char unused_string[MAX_LINE_LENGTH];
+  char procfilename[MAX_LINE_LENGTH];
+  procfilename[0] = '\0';
 
   int ActiveDim[MAX_DIMENSION];
 
-  FILE *log_fptr;
-
-  hid_t group_id, dset_id;
-  hid_t float_type_id, FLOAT_type_id;
-  hid_t file_type_id, FILE_type_id;
-  hid_t file_dsp_id;
-  hid_t num_type;
+  hid_t group_id = -1, dset_id = -1, old_fields = -1, attr_id = -1;
 
   hsize_t OutDims[MAX_DIMENSION];
+  hsize_t FullOutDims[MAX_DIMENSION];
   hsize_t TempIntArray[MAX_DIMENSION];
 
-  herr_t h5_status;
+  herr_t h5_status = 0;
   herr_t h5_error = -1;
-
-  int num_size;
 
   const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
                                          "particle_position_z"};
@@ -96,20 +469,17 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
                                           "typeia_fraction"};
 #endif
 
-#ifdef IO_LOG
-  int io_log = 1;
-#else
-  int io_log = 0;
-#endif
-
-#ifdef IO_64
-#define io_type double
-#else
-#define io_type float
-#endif
+  int ReadOnlyActive = TRUE;
+  if ((ReadEverything == TRUE) || (ReadGhostZones == TRUE)) {
+    ReadOnlyActive = FALSE;
+  }
 
   if (ReadText && HierarchyFileInputFormat == 1) {
     /* Read general grid class data */
+
+    if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
+      ENZO_FAIL("Error reading GridRank.");
+    }
 
     /* make sure quantities defined at least for 3d */
 
@@ -117,9 +487,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       GridDimension[dim] = 1;
       GridStartIndex[dim] = 0;
       GridEndIndex[dim] = 0;
-    }
-    if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
-      ENZO_FAIL("Error reading GridRank.");
     }
 
     if (fscanf(fptr, "GridDimension = ") != 0) {
@@ -157,6 +524,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     if (enzo::fscan_param_line(fptr, "Time", Time) != 1) {
       ENZO_FAIL("Error reading Time.");
     }
+    if (ReadEverything == TRUE && (enzo::fscan_param_line(fptr, "OldTime", OldTime) != 1)) {
+      ENZO_FAIL("Error reading OldTime.");
+    }
 
     if (enzo::fscan_param_line(fptr, "SubgridsAreStatic", SubgridsAreStatic) != 1) {
       ENZO_FAIL("Error reading SubgridsAreStatic.");
@@ -168,11 +538,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       ENZO_FAIL("Error reading NumberOfBaryonFields.");
     }
     if (NumberOfBaryonFields > 0) {
-      if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-        enzo::chem::ValidateBaryonFieldCapacity(NumberOfBaryonFields, nullptr, 0,
-                                                "grid::Group_ReadGrid");
-      }
-
       fscanf(fptr, "FieldType = ");
 
       if (ReadListOfInts(fptr, NumberOfBaryonFields, FieldType) == FAIL) {
@@ -185,10 +550,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         ENZO_FAIL("Error reading BaryonFileName.");
       }
 
-      enzo::fscan_param_line(fptr, "CourantSafetyNumber", CourantSafetyNumber);
-      enzo::fscan_param_line(fptr, "PPMFlatteningParameter", PPMFlatteningParameter);
-      enzo::fscan_param_line(fptr, "PPMDiffusionParameter", PPMDiffusionParameter);
-      enzo::fscan_param_line(fptr, "PPMSteepeningParameter", PPMSteepeningParameter);
+      // Read in hydro parameters but set to NULL since these should
+      // come from the simulation parameter file.
+      enzo::fscan_param_str(fptr, "CourantSafetyNumber", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMFlatteningParameter", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMDiffusionParameter", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMSteepeningParameter", unused_string, MAX_LINE_LENGTH);
     }
 
     /* 3) Read particle info */
@@ -197,7 +564,21 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       ENZO_FAIL("error reading NumberOfParticles.");
     }
 
-    if (NumberOfParticles > 0) {
+    /* Read in the number of active particles from the next line.  If fscanf returns 1, we have a dataset
+       from after the active particles were added and thus we have a couple of extra lines of text that
+       need to be read (but which are not currently used).  If fscanf does not return 1 this particular line
+       doesn't have any active particle information in it, and thus we have to manually set NumberOfActiveParticles
+       to zero. */
+    if (enzo::fscan_param_line(fptr, "NumberOfActiveParticles", NumberOfActiveParticles) == 1) {
+      // read but unused
+      fgets(unused_string, MAX_LINE_LENGTH, fptr);
+      fgets(unused_string, MAX_LINE_LENGTH, fptr);
+    } else {
+      // manually set number of active particles to zero (for simulations from the pre-AP era)
+      NumberOfActiveParticles = 0;
+    }
+
+    if ((NumberOfParticles > 0) || (NumberOfActiveParticles > 0)) {
       /* Read particle file name. */
 
       if (enzo::fscan_param_str(fptr, "ParticleFileName", procfilename, MAX_LINE_LENGTH) != 1) {
@@ -207,10 +588,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     /* 4) Read gravity info */
 
-    if (SelfGravity)
-      if (enzo::fscan_param_line(fptr, "GravityBoundaryType", GravityBoundaryType) != 1) {
-        ENZO_FAIL("Error reading GravityBoundaryType.");
-      }
+    if (SelfGravity) {
+      // Don't fail if not there because self-gravity may be turned on during restart. In that
+      // case, we set the gravity boundary in Group_ReadDataHierarchy().
+      enzo::fscan_param_line(fptr, "GravityBoundaryType", GravityBoundaryType);
+    }
 
     // If HierarchyFile has different Ghostzones (which should be a parameter not a macro ...)
     // (useful in a restart with different hydro/mhd solvers)
@@ -230,7 +612,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       }
     }
 
-  }  // (if (ReadText) )
+  }  // (if (ReadText && HierarchyFileInputFormat == 1) )
 
   // if HDF5 Hierarchy file, then copy DataFilename (read in
   // Grid::ReadHierarchyInformationHDF5.C) to procfilename
@@ -241,78 +623,27 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     enzo::io::SetPendingRootGridFilename(procfilename);
   }
 
-  int ii = sizeof(io_type);
+  enzo::format_to_buf(name, MAX_LINE_LENGTH - 1, "/Grid{:08d}", GridID);
 
-  switch (ii) {
-    case 4:
-      float_type_id = enzo::hdf5_mem_type<float>();
-      break;
-
-    case 8:
-      float_type_id = enzo::hdf5_mem_type<double>();
-      break;
-
-    default:
-      float_type_id = enzo::hdf5_mem_type<float>();
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+    //
+    // Set up metadata for MHD.
+    //
+    MHDCTSetupFieldLabels();
+    this->MHD_SetupDims();
   }
-
-  int jj = sizeof(FLOAT);
-
-  switch (jj) {
-    case 4:
-      FLOAT_type_id = enzo::hdf5_mem_type<float>();
-      FILE_type_id = enzo::hdf5_file_type<float>();
-      break;
-
-    case 8:
-      FLOAT_type_id = enzo::hdf5_mem_type<double>();
-      FILE_type_id = enzo::hdf5_file_type<double>();
-      break;
-
-    case 16:
-      FLOAT_type_id = enzo::hdf5_mem_type<long double>();
-      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
-      H5Tset_size(FILE_type_id, 16);
-      break;
-
-    default:
-      enzo::print("INCORRECT FLOAT DEFINITION\n");
-  }
-
-  enzo::format_to_buf(id, "{:08d}", GridID);
-
-  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
-
-  enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
-
-  enzo::copy_str(name, "/Grid");
-  enzo::append_str(name, id);
 
   if (NumberOfBaryonFields > 0 && ReadData && !ReadParticlesOnly &&
       (MyProcessorNumber == ProcessorNumber)) {
-    enzo::copy_str(logname, procfilename);
-    enzo::append_str(logname, ".in_log");
-    if (io_log)
-      log_fptr = fopen(logname, "a");
-
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-    if (io_log)
-      enzo::print(log_fptr, "H5Fopen with Name {}\n", procfilename);
-    file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if (io_log)
-      enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-    if (file_id == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
+    file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
+    if (file_id == h5_error)
+      ENZO_VFAIL("Error opening {}", procfilename)
 #endif
-
-    if (io_log)
-      enzo::print(log_fptr, "H5Gopen with Name {}\n", name);
 
     group_id = H5Gopen(file_id, name);
     if (group_id == h5_error)
-      ENZO_VFAIL("Error in IO ({})", name)
+      ENZO_VFAIL("Error opening group {}", name)
 
     /* fill in ActiveDim for dims up to 3d */
 
@@ -334,13 +665,42 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     for (int dim = 0; dim < GridRank; dim++) {
       OutDims[GridRank - dim - 1] = ActiveDim[dim];
-      if (io_log)
-        enzo::print(log_fptr, "Outdims {}\n", (int)OutDims[GridRank - dim - 1]);
+      FullOutDims[GridRank - dim - 1] = GridDimension[dim];
     }
 
-    /* allocate temporary space */
+    /* reuse temporary active-zone read buffer across grids */
 
-    io_type *temp = new io_type[active_size];
+    thread_local std::vector<Real> active_read_buf;
+    if (static_cast<std::size_t>(active_size) > active_read_buf.size()) {
+      active_read_buf.resize(static_cast<std::size_t>(active_size));
+    }
+    Real *temp = active_read_buf.data();
+
+    if (ReadEverything == TRUE) {
+      old_fields = H5Gopen(group_id, "OldFields");
+      if (old_fields == h5_error)
+        ENZO_FAIL("Error opening OldFields group");
+      FLOAT dtFixedCopy;
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "Time", &this->Time, TRUE);
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "OldTime", &this->OldTime, TRUE);
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "dtFixed", &dtFixedCopy, TRUE);
+      this->dtFixed = dtFixedCopy;
+    }
+
+    /* Read observed cost */
+
+    H5E_BEGIN_TRY {
+      attr_id = H5Aopen_name(group_id, "ObservedCost");
+    }
+    H5E_END_TRY
+    if (attr_id != h5_error) {
+      H5Aclose(attr_id);
+      readAttribute(group_id, enzo::hdf5_mem_type<Real>(), "ObservedCost", this->ObservedCost,
+                    TRUE);
+    } else {
+      for (i = 0; i < MAX_COMPUTE_TIMERS; i++)
+        this->ObservedCost[i] = FLOAT_UNDEFINED;
+    }
 
     /* loop over fields, reading each one; pre-reserve capacity for pending
        restart RT/feedback fields so RadiativeTransferInitialize avoids
@@ -351,136 +711,159 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
       cap_fields = MAX_NUMBER_OF_BARYON_FIELDS;
     }
-    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true, cap_fields);
+    auto &def_batch = deferred_read_batch();
+    const bool defer_zero_slab =
+        (def_batch.active && ReadOnlyActive == TRUE && GridRank == 3 && active_size > 0);
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, !defer_zero_slab, cap_fields);
+    bool slab_zero_pending = false;
+    std::size_t zero_slab_idx = 0;
+    if (defer_zero_slab && BaryonSlab_ != NULL && BaryonSlabBytes_ > 0) {
+      zero_slab_idx = def_batch.zero_slabs.size();
+      def_batch.zero_slabs.emplace_back(static_cast<void *>(BaryonSlab_), BaryonSlabBytes_);
+      slab_zero_pending = true;
+    }
+    if (ReadOnlyActive == FALSE) {
+      this->AllocateOldBaryonSlab(NumberOfBaryonFields, size, true);
+    }
+
+    const bool check_obsolete_rt =
+        (ReadOnlyActive == TRUE) &&
+        (RadiativeTransfer || RadiativeTransferFLD || StarParticleFeedback);
+    auto is_obsolete_rt_field = [&]([[maybe_unused]] int ft) noexcept -> bool {
+      if (!check_obsolete_rt) {
+        return false;
+      }
+#ifdef TRANSFER
+      if (ft == gammaHeI || ft == gammaHeII) {
+        return true;
+      }
+      if (RadiativeTransferHydrogenOnly == TRUE && (ft == kphHeI || ft == kphHeII)) {
+        return true;
+      }
+      if (RadiativeTransferOutputRaySegments == FALSE && ft == RaySegments) {
+        return true;
+      }
+      if (!enzo::rt::NeedsHMRadiationField() && ft == kphHM) {
+        return true;
+      }
+      if (!enzo::rt::NeedsH2IIRadiationField() && ft == kdissH2II) {
+        return true;
+      }
+#endif
+      return false;
+    };
+
+    const int nx_act = GridEndIndex[0] - GridStartIndex[0] + 1;
+    const std::size_t row_bytes = static_cast<std::size_t>(nx_act) * sizeof(Real);
+    const std::size_t dst_stride_y = static_cast<std::size_t>(GridDimension[0]);
+    const std::size_t dst_stride_z = dst_stride_y * static_cast<std::size_t>(GridDimension[1]);
+    const std::size_t src_stride_y = static_cast<std::size_t>(ActiveDim[0]);
+    const std::size_t src_stride_z = src_stride_y * static_cast<std::size_t>(ActiveDim[1]);
+    const std::size_t active_bytes = static_cast<std::size_t>(active_size) * sizeof(Real);
+
+    const bool use_deferred_bary =
+        (def_batch.active && ReadOnlyActive == TRUE && GridRank == 3 && active_bytes > 0);
+    const int def_fidx = use_deferred_bary ? def_batch.get_file_idx(procfilename) : -1;
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      /* get data into temporary array */
+      if (ReadOnlyActive == TRUE) {
+        if (is_obsolete_rt_field(FieldType[field])) {
+          if (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field])) {
+            ZeroBaryonFieldMask_ |= (std::uint64_t(1) << field);
+          }
+          continue;
+        }
+        if (use_deferred_bary) {
+          std::uint64_t dset_off = 0;
+          if (try_query_contiguous_dset(group_id, DataLabel[field], enzo::hdf5_mem_type<Real>(),
+                                        active_bytes, dset_off)) {
+            DeferredBaryonRead dr{};
+            dr.file_idx = def_fidx;
+            dr.offset = dset_off;
+            dr.active_bytes = active_bytes;
+            dr.dst_base = BaryonField[field];
+            dr.zero_mask_ptr =
+                (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field]))
+                    ? &ZeroBaryonFieldMask_
+                    : nullptr;
+            dr.field = field;
+            dr.gs0 = GridStartIndex[0];
+            dr.gs1 = GridStartIndex[1];
+            dr.gs2 = GridStartIndex[2];
+            dr.ge0 = GridEndIndex[0];
+            dr.ge1 = GridEndIndex[1];
+            dr.ge2 = GridEndIndex[2];
+            dr.row_bytes = row_bytes;
+            dr.dst_stride_y = dst_stride_y;
+            dr.dst_stride_z = dst_stride_z;
+            dr.src_stride_y = src_stride_y;
+            dr.src_stride_z = src_stride_z;
+            def_batch.baryons.push_back(dr);
+            continue;
+          }
+        }
+        if (slab_zero_pending) {
+          std::memset(BaryonSlab_, 0, BaryonSlabBytes_);
+          def_batch.zero_slabs[zero_slab_idx].first = nullptr;
+          def_batch.zero_slabs[zero_slab_idx].second = 0;
+          slab_zero_pending = false;
+        }
+        this->read_dataset(GridRank, OutDims, DataLabel[field], group_id,
+                           enzo::hdf5_mem_type<Real>(), (void *)temp, FALSE, NULL, NULL);
+        /* Fast bit-exact all-zero scan on L1-hot temp buffer: skips copying zeros into
+           already-zeroed BaryonField[field] and records field in ZeroBaryonFieldMask_ so
+           first GPU RequireOnDevice uses cuMemsetD8 instead of PCIe H2D. */
+        if (buffer_all_zero_bytes(temp, active_bytes)) {
+          if (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field])) {
+            ZeroBaryonFieldMask_ |= (std::uint64_t(1) << field);
+          }
+          continue;
+        }
+        Real *dst_base = BaryonField[field];
+        for (int kk = GridStartIndex[2]; kk <= GridEndIndex[2]; kk++) {
+          const std::size_t dst_z = static_cast<std::size_t>(kk) * dst_stride_z +
+                                    static_cast<std::size_t>(GridStartIndex[0]);
+          const std::size_t src_z = static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
+          for (int jj = GridStartIndex[1]; jj <= GridEndIndex[1]; jj++) {
+            const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * dst_stride_y;
+            const std::size_t src_off =
+                src_z + static_cast<std::size_t>(jj - GridStartIndex[1]) * src_stride_y;
+            std::memcpy(dst_base + dst_off, temp + src_off, row_bytes);
+          }
+        }
+      } else {
+        this->read_dataset(GridRank, FullOutDims, DataLabel[field], group_id,
+                           enzo::hdf5_mem_type<Real>(), BaryonField[field], FALSE, NULL, NULL);
 
-      file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
-      if (io_log)
-        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-      if (file_dsp_id == h5_error) {
-        ENZO_FAIL("Error in IO");
+        if (ReadEverything == TRUE)
+          this->read_dataset(GridRank, FullOutDims, DataLabel[field], old_fields,
+                             enzo::hdf5_mem_type<Real>(), OldBaryonField[field], FALSE, NULL, NULL);
       }
-
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen with Name = {}\n", DataLabel[field]);
-
-      dset_id = H5Dopen(group_id, DataLabel[field]);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-      //      if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
-      if (dset_id == h5_error) {
-        enzo::print(stderr, "NumberOfBaryonFields = {}", field);
-        my_exit(EXIT_FAILURE);
-      }
-
-      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Sclose(file_dsp_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dclose(dset_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      /* copy active region into whole grid */
-
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
-          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
-            BaryonField[field][i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1]] =
-                Real(temp[(i - GridStartIndex[0]) + (j - GridStartIndex[1]) * ActiveDim[0] +
-                          (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]]);
 
     }  // end: loop over fields
 
-    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-      if (MHDLabel[0] == NULL)
-        MHDLabel[0] = "BxF";
-      if (MHDLabel[1] == NULL)
-        MHDLabel[1] = "ByF";
-      if (MHDLabel[2] == NULL)
-        MHDLabel[2] = "BzF";
-
-      if (MHDUnits[0] == NULL)
-        MHDUnits[0] = "None";
-      if (MHDUnits[1] == NULL)
-        MHDUnits[1] = "None";
-      if (MHDUnits[2] == NULL)
-        MHDUnits[2] = "None";
-
-      if (MHDeLabel[0] == NULL)
-        MHDeLabel[0] = "Ex";
-      if (MHDeLabel[1] == NULL)
-        MHDeLabel[1] = "Ey";
-      if (MHDeLabel[2] == NULL)
-        MHDeLabel[2] = "Ez";
-
-      if (MHDeUnits[0] == NULL)
-        MHDeUnits[0] = "None";
-      if (MHDeUnits[1] == NULL)
-        MHDeUnits[1] = "None";
-      if (MHDeUnits[2] == NULL)
-        MHDeUnits[2] = "None";
-      //
-      // Set up metadata for MHD.
-      //
-
-      for (field = 0; field < 3; field++) {
-        MagneticSize[field] = 1;
-        ElectricSize[field] = 1;
-
-        for (int dim = 0; dim < 3; dim++) {
-          MagneticDims[field][dim] = GridDimension[dim];
-          ElectricDims[field][dim] = GridDimension[dim] + 1;
-
-          MHDStartIndex[field][dim] = GridStartIndex[dim];
-          MHDEndIndex[field][dim] = GridEndIndex[dim];
-
-          MHDeStartIndex[field][dim] = GridStartIndex[dim];
-          MHDeEndIndex[field][dim] = GridEndIndex[dim] + 1;
-
-          MHDAdd[field][dim] = 0;
-          if (field == dim) {
-            MagneticDims[field][dim]++;
-            ElectricDims[field][dim]--;
-            MHDEndIndex[field][dim]++;
-            MHDeEndIndex[field][dim]--;
-            MHDAdd[field][dim] = 1;
-          }
-
-          MagneticSize[field] *= MagneticDims[field][dim];
-          ElectricSize[field] *= ElectricDims[field][dim];
-        }
+    if (ReadEverything == TRUE) {
+      h5_status = H5Gclose(old_fields);
+      if (h5_status == h5_error) {
+        ENZO_FAIL("Error closing OldFields group");
       }
+    }
 
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       //
       // Define some local variables for MHD.
       //
       if (MyProcessorNumber == ProcessorNumber) {
         int MHDActive[3];
         hsize_t MHDOutDims[3];
-        // BiggieSize accommodates larger MHD grids: +1 in each dimension for face-centered quantities.
         int BiggieSize = (GridDimension[0] + 1) * (GridDimension[1] + 1) * (GridDimension[2] + 1);
-        io_type *MHDtmp = new io_type[BiggieSize];
+        Real *MHDtmp = new Real[BiggieSize];
+
+        this->AllocateMHDSlab(true);
 
         //
         // Read Magnetic Field.
         //
-        this->AllocateMHDSlab(true);
         for (field = 0; field < 3; field++) {
           for (int dim = 0; dim < 3; dim++)
             MHDActive[dim] = MHDEndIndex[field][dim] - MHDStartIndex[field][dim] + 1;
@@ -488,109 +871,73 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
           for (int dim = 0; dim < GridRank; dim++)
             MHDOutDims[GridRank - dim - 1] = MHDActive[dim];
 
-          file_dsp_id = H5Screate_simple((std::int32_t)GridRank, MHDOutDims, NULL);
-          if (io_log)
-            enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-
-          if (io_log)
-            enzo::print(log_fptr, "H5Dopen with Name = {}\n", MHDLabel[field]);
-
-          dset_id = H5Dopen(group_id, MHDLabel[field]);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-          if (dset_id == h5_error) {
-            delete[] MHDtmp;
-            ENZO_VFAIL("Grid_Group_ReadGrid: cannot open {}\n", MHDLabel[field]);
-          }
-
-          h5_status =
-              H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)MHDtmp);
-          if (h5_status == h5_error) {
-            H5Sclose(file_dsp_id);
-            H5Dclose(dset_id);
-            delete[] MHDtmp;
-            ENZO_VFAIL("Grid_Group_ReadGrid: cannot read {}\n", MHDLabel[field]);
-          }
-
-          h5_status = H5Sclose(file_dsp_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-
-          h5_status = H5Dclose(dset_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-
-          if (MagneticField[field] == NULL)
+          if (MagneticField[field] == NULL) {
             ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
-          for (i = 0; i < MagneticSize[field]; i++)
-            MagneticField[field][i] = 0.0;
-          for (k = MHDStartIndex[field][2]; k <= MHDEndIndex[field][2]; k++)
-            for (j = MHDStartIndex[field][1]; j <= MHDEndIndex[field][1]; j++)
-              for (i = MHDStartIndex[field][0]; i <= MHDEndIndex[field][0]; i++) {
-                MagneticField[field][i + j * MagneticDims[field][0] +
-                                     k * MagneticDims[field][0] * MagneticDims[field][1]] =
-                    Real(MHDtmp[(i - MHDStartIndex[field][0]) +
-                                (j - MHDStartIndex[field][1]) * MHDActive[0] +
-                                (k - MHDStartIndex[field][2]) * MHDActive[0] * MHDActive[1]]);
-              }
+          }
+
+          this->read_dataset(GridRank, MHDOutDims, MHDLabel[field], group_id,
+                             enzo::hdf5_mem_type<Real>(), (void *)MHDtmp, TRUE,
+                             MagneticField[field], MHDActive, MHDStartIndex[field],
+                             MHDEndIndex[field], MagneticDims[field]);
 
         }  //End Read Magnetic Field
-        delete[] MHDtmp;
+        //allocate centeredB and ElectricField
 
         if (this->CenterMagneticField() == FAIL)
-          ENZO_FAIL("error with CenterMagneticField , second call");
+          ENZO_FAIL("error with CenterMagneticField , second call.");
+
+        delete[] MHDtmp;
 
       }  //processor
     }
 
-    delete[] temp;
-
   }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&
   //      (MyProcessorNumber == ProcessorNumber)) {
 
-  if (NumberOfBaryonFields > 0 && ReadData) {
-    /* Add missing Dedner/divergence-cleaning/potential fields on ALL ranks so
-       NumberOfBaryonFields and FieldType stay synchronized across MPI. */
-    if (HydroMethod == MHD_RK) {
-      int PhiNum;
-      if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
-        if (MyProcessorNumber == ProcessorNumber) {
-          enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
-          enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
-        }
-        static char PhiName[] = "Phi";
-        PhiNum = NumberOfBaryonFields;
-        int PhiToAdd = PhiField;
-        this->AddFields(&PhiToAdd, 1);
-        DataLabel[PhiNum] = PhiName;
-      }
-      if (UsePoissonDivergenceCleaning) {
-        int Phi_pNum;
-        if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
-          if (MyProcessorNumber == ProcessorNumber) {
-            enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
-            enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
-          }
-          static char Phi_pName[] = "Phi_p";
-          Phi_pNum = NumberOfBaryonFields;
-          int Phi_pToAdd = Phi_pField;
-          this->AddFields(&Phi_pToAdd, 1);
-          DataLabel[Phi_pNum] = Phi_pName;
-        }
+  if (HydroMethod ==
+      MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
+
+    /* if we restart from a different solvers output without a Phi Field create here and set to zero */
+    int PhiNum;
+    if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
+      enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
+      enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
+      const char *PhiName = "Phi";
+      PhiNum = NumberOfBaryonFields;
+      int PhiToAdd = PhiField;
+      this->AddFields(&PhiToAdd, 1);
+      DataLabel[PhiNum] = PhiName;
+    }
+
+    /* if we restart from a different solvers output without a Phi_pField and yet want to use the divergence cleaning, create here and set to zero */
+    if (UsePoissonDivergenceCleaning) {
+      int Phi_pNum;
+      if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
+        enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
+        enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
+        const char *Phi_pName = "Phi_p";
+        Phi_pNum = NumberOfBaryonFields;
+        int Phi_pToAdd = Phi_pField;
+        this->AddFields(&Phi_pToAdd, 1);
+        DataLabel[Phi_pNum] = Phi_pName;
       }
     }
-    if (WritePotential || ComputePotential) {
-      int GravNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
-      if (GravNum < 0) {
-        static char GPotName[] = "Grav_Potential";
-        int GravToAdd = GravPotential;
-        GravNum = NumberOfBaryonFields;
-        this->AddFields(&GravToAdd, 1);
-        if (DataLabel[GravNum] == NULL) {
-          if (debug && MyProcessorNumber == ProcessorNumber)
-            enzo::print(stdout, "Adding Grav_Potential field.\n");
-          DataLabel[GravNum] = GPotName;
-        }
+  } /* if HydroMethod == MHD */
+
+  /* Check if potential field needs to be added because ComputePotential was
+     turned on in after restart */
+
+  if (WritePotential || ComputePotential) {
+    int GravNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
+    if (GravNum < 0) {
+      const char *GPotName = "Grav_Potential";
+      int GravToAdd = GravPotential;
+      GravNum = NumberOfBaryonFields;
+      this->AddFields(&GravToAdd, 1);
+      if (DataLabel[GravNum] == NULL) {
+        if (debug)
+          enzo::print(stdout, "Adding Grav_Potential field.\n");
+        DataLabel[GravNum] = GPotName;
       }
     }
   }
@@ -602,458 +949,496 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   if (NumberOfParticles > 0 && ReadData && (MyProcessorNumber == ProcessorNumber)) {
     /* Open file if not already done (note: particle name must = grid name). */
 
-    if (NumberOfBaryonFields == 0 || ReadParticlesOnly) {
-      enzo::copy_str(logname, procfilename);
-      enzo::append_str(logname, ".in_log");
-      if (io_log)
-        log_fptr = fopen(logname, "a");
-
+    if (group_id < 0) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-
-      if (io_log)
-        enzo::print(log_fptr, "H5Fopen with Name {}\n", procfilename);
-      file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (io_log)
-        enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-      if (file_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
+      file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
+      if (file_id == h5_error)
+        ENZO_VFAIL("Error opening file {}", name)
 #endif
 
-      if (io_log)
-        enzo::print(log_fptr, "H5Gopen with Name {}\n", name);
-
       group_id = H5Gopen(file_id, name);
-      if (group_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
+      if (group_id == h5_error)
+        ENZO_VFAIL("Error opening group {}", name)
 
-    }  // end: if (NumberOfBaryonFields == 0)
+    }  // end: if (group_id < 0)
 
     hid_t pmass_probe = h5_error;
     H5E_BEGIN_TRY {
       pmass_probe = H5Dopen(group_id, "particle_mass");
     }
     H5E_END_TRY
+
     if (pmass_probe == h5_error) {
+      // ParticleIOFormat == 1 dump: particle channels live in /RankParticles of procfilename.
       enzo::particles::RankParticleStore::instance().remember_grid_input_source(this, GridID,
                                                                                 procfilename);
-      if (group_id >= 0) {
-        H5Gclose(group_id);
-      }
-#ifndef SINGLE_HDF5_OPEN_ON_INPUT
-      if (file_id >= 0) {
-        H5Fclose(file_id);
-      }
-#endif
-      if (sizeof(FLOAT) == 16) {
-        H5Tclose(FILE_type_id);
-      }
-      if (MyProcessorNumber == ProcessorNumber && io_log && log_fptr != NULL) {
-        fclose(log_fptr);
-      }
-      return SUCCESS;
-    }
-    H5Dclose(pmass_probe);
-
-    /* Allocate room for particles. */
-
-    this->AllocateNewParticles(NumberOfParticles);
-
-    TempIntArray[0] = NumberOfParticles;
-
-    /* Create a temporary buffer (32 bit or twice the size for 64). */
-
-    io_type *temp = NULL;
-
-    jj = sizeof(FLOAT);
-
-    switch (jj) {
-      case 4:
-        temp = new io_type[NumberOfParticles];
-        break;
-
-      case 8:
-        temp = new io_type[NumberOfParticles * 2];
-        break;
-
-      case 16:
-        temp = new io_type[NumberOfParticles * 4];
-        break;
-
-      default:
-        enzo::print("INCORRECT FLOAT DEFINITION\n");
-    }
-
-    if (temp == NULL)
-      temp = new io_type[NumberOfParticles];
-
-    /* Read ParticlePosition (use temporary buffer). */
-
-    for (int dim = 0; dim < GridRank; dim++) {
-      file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-      if (io_log)
-        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-      if (file_dsp_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen with Name = {}\n", ParticlePositionLabel[dim]);
-
-      dset_id = H5Dopen(group_id, ParticlePositionLabel[dim]);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-      if (dset_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      num_type = H5Dget_type(dset_id);
-      const H5T_class_t num_class = H5Tget_class(num_type);
-      num_size = H5Tget_size(num_type);
-      H5Tclose(num_type);
-
-      const hid_t pos_mem_type =
-          (sizeof(FLOAT) == 16 && num_class == H5T_BITFIELD && num_size == 16) ? FILE_type_id
-                                                                               : FLOAT_type_id;
-      h5_status = H5Dread(dset_id, pos_mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                          (void *)ParticlePosition[dim]);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Sclose(file_dsp_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dclose(dset_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-    }
-
-    /* Read ParticleVelocity. */
-
-    for (int dim = 0; dim < GridRank; dim++) {
-      file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-      if (io_log)
-        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-      if (file_dsp_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen with Name = {}\n", ParticleVelocityLabel[dim]);
-
-      dset_id = H5Dopen(group_id, ParticleVelocityLabel[dim]);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-      if (dset_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Sclose(file_dsp_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dclose(dset_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleVelocity[dim][i] = Real(temp[i]);
-    }
-
-    /* Read ParticleMass into temporary buffer and Copy to ParticleMass. */
-
-    file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-    if (io_log)
-      enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-    if (file_dsp_id == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    if (io_log)
-      enzo::print(log_fptr, "H5Dopen with Name = particle_mass\n");
-
-    dset_id = H5Dopen(group_id, "particle_mass");
-    if (io_log)
-      enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-    if (dset_id == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-    if (io_log)
-      enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Sclose(file_dsp_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Dclose(dset_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    for (i = 0; i < NumberOfParticles; i++)
-      ParticleMass[i] = Real(temp[i]);
-
-    /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
-
-    PINT *tempPINT = new PINT[NumberOfParticles];
-
-    file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-    if (io_log)
-      enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-    if (file_dsp_id == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    if (io_log)
-      enzo::print(log_fptr, "H5Dopen  with Name = particle_index\n");
-
-    dset_id = H5Dopen(group_id, "particle_index");
-    if (io_log)
-      enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-    if (dset_id == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                        (void *)tempPINT);
-    if (io_log)
-      enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Sclose(file_dsp_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    h5_status = H5Dclose(dset_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
-    for (i = 0; i < NumberOfParticles; i++)
-      ParticleNumber[i] = tempPINT[i];
-
-    // Read ParticleType if present
-
-    H5E_BEGIN_TRY {
-      dset_id = H5Dopen(group_id, "particle_type");
-    }
-    H5E_END_TRY
-
-    if (ParticleTypeInFile == TRUE && dset_id != h5_error) {
-      H5Dclose(dset_id);
-
-      /* Read ParticleType into temporary buffer and Copy to ParticleType. */
-
-      int *tempint = new int[NumberOfParticles];
-
-      file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-      if (io_log)
-        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-      if (file_dsp_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen  with Name = particle_type\n");
-
-      dset_id = H5Dopen(group_id, "particle_type");
-      if (io_log)
-        enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-      if (dset_id == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                          (void *)tempint);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Sclose(file_dsp_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      h5_status = H5Dclose(dset_id);
-      if (io_log)
-        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error in IO");
-      }
-
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleType[i] = tempint[i];
-
-      int abs_type;
-      for (i = 0; i < NumberOfParticles; i++) {
-        abs_type = enzo::abs(ParticleType[i]);
-        if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
-          ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
-        }
-      }
-
-      delete[] tempint;
-
     } else {
-      /* Otherwise create the type. */
+      H5Dclose(pmass_probe);
 
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleType[i] = ReturnParticleType(i);
-    }
+      /* Allocate room for particles. */
 
-    /* Read ParticleAttributes. */
-    if (AddParticleAttributes) {
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        if (ParticleAttribute[j] == NULL)
-          ParticleAttribute[j] = new Real[NumberOfParticles];
-        for (i = 0; i < NumberOfParticles; i++)
-          ParticleAttribute[j][i] = 0;
-      }
-    } else {
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        H5E_BEGIN_TRY {
-          dset_id = H5Dopen(group_id, ParticleAttributeLabel[j]);
+      this->AllocateNewParticles(NumberOfParticles);
+
+      TempIntArray[0] = NumberOfParticles;
+
+      auto &def_pbatch = deferred_read_batch();
+      const bool use_deferred_part = def_pbatch.active;
+      const int def_pfidx = use_deferred_part ? def_pbatch.get_file_idx(procfilename) : -1;
+      auto read_or_defer_part = [&](const char *dname, hid_t mtype, void *dst,
+                                    std::size_t elem_sz) {
+        const std::size_t nbytes = static_cast<std::size_t>(NumberOfParticles) * elem_sz;
+        std::uint64_t off = 0;
+        if (use_deferred_part && try_query_contiguous_dset(group_id, dname, mtype, nbytes, off)) {
+          def_pbatch.flats.push_back(DeferredFlatRead{def_pfidx, off, nbytes, dst, 0});
+          return;
         }
-        H5E_END_TRY;
+        this->read_dataset(1, TempIntArray, dname, group_id, mtype, dst, FALSE);
+      };
 
+      /* Read ParticlePosition. */
+
+      for (int dim = 0; dim < GridRank; dim++) {
+        read_or_defer_part(ParticlePositionLabel[dim], enzo::hdf5_mem_type<Coord>(),
+                           (void *)ParticlePosition[dim], sizeof(Coord));
+      }
+
+      /* Read ParticleVelocity. */
+
+      for (int dim = 0; dim < GridRank; dim++) {
+        read_or_defer_part(ParticleVelocityLabel[dim], enzo::hdf5_mem_type<Real>(),
+                           (void *)ParticleVelocity[dim], sizeof(Real));
+      }
+
+      read_or_defer_part("particle_mass", enzo::hdf5_mem_type<Real>(), (void *)ParticleMass,
+                         sizeof(Real));
+
+      /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
+
+      read_or_defer_part("particle_index", enzo::hdf5_mem_type<PINT>(), (void *)ParticleNumber,
+                         sizeof(PINT));
+
+      // Read ParticleType if present
+
+      H5E_BEGIN_TRY {
+        dset_id = H5Dopen(group_id, "particle_type");
+      }
+      H5E_END_TRY
+
+      if (ParticleTypeInFile == TRUE && dset_id != h5_error) {
+        bool deferred_pt = false;
+        if (use_deferred_part) {
+          const std::size_t pt_bytes = static_cast<std::size_t>(NumberOfParticles) * sizeof(int);
+          const haddr_t off = H5Dget_offset(dset_id);
+          if (off != HADDR_UNDEF &&
+              H5Dget_storage_size(dset_id) == static_cast<hsize_t>(pt_bytes)) {
+            const hid_t dt = H5Dget_type(dset_id);
+            if (dt >= 0) {
+              if (H5Tequal(dt, enzo::hdf5_mem_type<int>()) > 0) {
+                def_pbatch.flats.push_back(
+                    DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), pt_bytes,
+                                     (void *)ParticleType, NumberOfParticles});
+                deferred_pt = true;
+              }
+              H5Tclose(dt);
+            }
+          }
+        }
+        if (!deferred_pt) {
+          if (H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                      (void *)ParticleType) == h5_error) {
+            ENZO_FAIL("Error reading particle_type");
+          }
+          int abs_type;
+          for (i = 0; i < NumberOfParticles; i++) {
+            abs_type = enzo::abs(ParticleType[i]);
+            if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
+              ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
+            }
+          }
+        }
+        H5Dclose(dset_id);
+
+      } else {
         if (dset_id != h5_error) {
           H5Dclose(dset_id);
+        }
+        /* Otherwise create the type. */
 
-          file_dsp_id = H5Screate_simple((std::int32_t)1, TempIntArray, NULL);
-          if (io_log)
-            enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-          if (file_dsp_id == h5_error) {
-            ENZO_FAIL("Error in IO");
-          }
+        for (i = 0; i < NumberOfParticles; i++)
+          ParticleType[i] = ReturnParticleType(i);
+      }
 
-          if (io_log)
-            enzo::print(log_fptr, "H5Dopen with Name = {}\n", ParticleAttributeLabel[j]);
-
-          dset_id = H5Dopen(group_id, ParticleAttributeLabel[j]);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-          if (dset_id == h5_error) {
-            ENZO_FAIL("Error in IO");
-          }
-
-          h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("Error in IO");
-          }
-
-          h5_status = H5Sclose(file_dsp_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("Error in IO");
-          }
-
-          h5_status = H5Dclose(dset_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("Error in IO");
-          }
-
-          for (i = 0; i < NumberOfParticles; i++)
-            ParticleAttribute[j][i] = Real(temp[i]);
-
-        }  // ENDIF dset_id != h5_error
-        else {
+      /* Read ParticleAttributes. */
+      if (AddParticleAttributes) {
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
           if (ParticleAttribute[j] == NULL)
             ParticleAttribute[j] = new Real[NumberOfParticles];
           for (i = 0; i < NumberOfParticles; i++)
             ParticleAttribute[j][i] = 0;
+        }
+      } else {
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+          H5E_BEGIN_TRY {
+            dset_id = H5Dopen(group_id, ParticleAttributeLabel[j]);
+          }
+          H5E_END_TRY;
 
-        }  // ENDELSE
-      }
-    }  // ENDELSE add particle attributes
-
-    delete[] temp;
-    delete[] tempPINT;
+          if (dset_id != h5_error) {
+            bool deferred_attr = false;
+            if (use_deferred_part) {
+              const std::size_t abytes = static_cast<std::size_t>(NumberOfParticles) * sizeof(Real);
+              const haddr_t off = H5Dget_offset(dset_id);
+              if (off != HADDR_UNDEF &&
+                  H5Dget_storage_size(dset_id) == static_cast<hsize_t>(abytes)) {
+                const hid_t dt = H5Dget_type(dset_id);
+                if (dt >= 0) {
+                  if (H5Tequal(dt, enzo::hdf5_mem_type<Real>()) > 0) {
+                    def_pbatch.flats.push_back(
+                        DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), abytes,
+                                         (void *)ParticleAttribute[j], 0});
+                    deferred_attr = true;
+                  }
+                  H5Tclose(dt);
+                }
+              }
+            }
+            if (!deferred_attr) {
+              if (H5Dread(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                          (void *)ParticleAttribute[j]) == h5_error) {
+                ENZO_VFAIL("Error reading {}", ParticleAttributeLabel[j]);
+              }
+            }
+            H5Dclose(dset_id);
+          } else {
+            if (ParticleAttribute[j] == NULL)
+              ParticleAttribute[j] = new Real[NumberOfParticles];
+            for (i = 0; i < NumberOfParticles; i++)
+              ParticleAttribute[j][i] = 0;
+          }
+        }
+      }  // ENDELSE add particle attributes
+    }
 
   }  // end: if (NumberOfParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
 
+  if (NumberOfActiveParticles > 0 && ReadData && (MyProcessorNumber == ProcessorNumber)) {
+    /* Open file if not already done (note: particle name must = grid name). */
+
+    if (group_id < 0) {
+#ifndef SINGLE_HDF5_OPEN_ON_INPUT
+      file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
+      if (file_id == h5_error)
+        ENZO_VFAIL("Error opening file {}", name)
+#endif
+
+      group_id = H5Gopen(file_id, name);
+      if (group_id == h5_error)
+        ENZO_VFAIL("Error opening group {}", name)
+    }
+
+    /* Open the active particles group */
+
+    hid_t ActiveParticleGroupID = H5Gopen(group_id, "Active Particles");
+    if (ActiveParticleGroupID == h5_error) {
+      ENZO_FAIL("Error opening Active Particles group");
+    }
+
+    /* Loop over enabled active particle types */
+
+    int offset = 0;
+
+    for (i = 0; i < EnabledActiveParticlesCount; i++) {
+      /* Instantiate an active particle helper of this type
+         This class contains the function that allows us to read from disk */
+
+      ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
+
+      ActiveParticleTypeToEvaluate->ReadParticles(this->ActiveParticles, offset,
+                                                  ActiveParticleTypeToEvaluate->particle_name,
+                                                  ActiveParticleGroupID);
+
+    }  // end: for EnabledActiveParticlesCount
+
+    h5_status = H5Gclose(ActiveParticleGroupID);
+    if (h5_status == h5_error) {
+      ENZO_FAIL("Error closing Active Particles group");
+    }
+
+    /* Assign the active particle buffer to this grid. */
+
+    Real dx = (GridRightEdge[0] - GridLeftEdge[0]) / (GridEndIndex[0] - GridStartIndex[0] + 1);
+    int level = enzo::nint(logf(TopGridDx[0] / dx) / logf(RefineBy));
+
+    for (i = 0; i < NumberOfActiveParticles; i++) {
+      this->ActiveParticles[i]->AssignCurrentGrid(this);  // this->ID not defined yet
+      this->ActiveParticles[i]->SetLevel(level);
+    }
+
+  }  // end: if (NumberOfActiveParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
+
+  if (MCTracerParams.Enabled && ReadData && !ReadParticlesOnly &&
+      (MyProcessorNumber == ProcessorNumber)) {
+    if (enzo::mctp::RankMCTracerStore::instance().read_grid_hdf5(
+            this, GridID, static_cast<std::int64_t>(group_id), procfilename, ReadData != FALSE) ==
+        FAIL) {
+      ENZO_FAIL("Error reading Monte Carlo tracer particles in grid::Group_ReadGrid.\n");
+    }
+  }
+
   /* Close file. */
 
-  if ((MyProcessorNumber == ProcessorNumber) &&
-      (NumberOfParticles > 0 || (NumberOfBaryonFields > 0 && !ReadParticlesOnly)) && ReadData) {
+  if ((MyProcessorNumber == ProcessorNumber) && ReadData && (group_id >= 0)) {
+    if (ReadEverything == TRUE)
+      this->ReadExtraFields(group_id);
     h5_status = H5Gclose(group_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Gclose: {}\n", h5_status);
     if (h5_status == h5_error) {
       ENZO_FAIL("Error in IO");
     }
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-
-    h5_status = H5Fclose(file_id);
-    if (io_log)
-      enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
+    enzo::io::read_h5_cache().close_if_uncached(file_id);
 #endif
-  }
-
-  if (sizeof(FLOAT) == 16) {
-    H5Tclose(FILE_type_id);
-  }
-
-  if (MyProcessorNumber == ProcessorNumber) {
-    if (io_log)
-      fclose(log_fptr);
   }
 
   return SUCCESS;
 }
-#endif
+
+int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dims, const char *name,
+                       hid_t group, hid_t data_type, void *read_to, int copy_back_active,
+                       Real *copy_to, int *active_dims, int *grid_start_index, int *grid_end_index,
+                       int *data_dims) {
+  hid_t dset_id;
+  herr_t h5_error = -1;
+  int j, k;
+  /* get data into temporary array */
+
+  dset_id = H5Dopen(group, name);
+  if (dset_id == h5_error)
+    ENZO_VFAIL("Error opening {}", name)
+
+  herr_t h5_status = H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)read_to);
+  if (h5_status == h5_error)
+    ENZO_VFAIL("Error reading {}", name)
+
+  h5_status = H5Dclose(dset_id);
+  if (h5_status == h5_error)
+    ENZO_VFAIL("Error closing {}", name)
+
+  if (copy_back_active == TRUE) {
+    /* copy active region into whole grid row-by-row */
+
+    if (grid_start_index == NULL) {
+      grid_start_index = GridStartIndex;
+    }
+    if (grid_end_index == NULL) {
+      grid_end_index = GridEndIndex;
+    }
+    if (data_dims == NULL) {
+      data_dims = GridDimension;
+    }
+
+    const int nx_act = grid_end_index[0] - grid_start_index[0] + 1;
+    const std::size_t row_bytes = static_cast<std::size_t>(nx_act) * sizeof(Real);
+    const std::size_t dst_stride_y = static_cast<std::size_t>(data_dims[0]);
+    const std::size_t dst_stride_z = dst_stride_y * static_cast<std::size_t>(data_dims[1]);
+    const std::size_t src_stride_y = static_cast<std::size_t>(active_dims[0]);
+    const std::size_t src_stride_z = src_stride_y * static_cast<std::size_t>(active_dims[1]);
+    const Real *src_base = static_cast<const Real *>(read_to);
+    for (k = grid_start_index[2]; k <= grid_end_index[2]; k++) {
+      const std::size_t dst_z = static_cast<std::size_t>(k) * dst_stride_z +
+                                static_cast<std::size_t>(grid_start_index[0]);
+      const std::size_t src_z = static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
+      for (j = grid_start_index[1]; j <= grid_end_index[1]; j++) {
+        std::memcpy(
+            copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
+            src_base + src_z + static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
+            row_bytes);
+      }
+    }
+  }
+  return SUCCESS;
+}
+
+int grid::ReadAllFluxes(hid_t grid_node) {
+  /* We get the attribute describing to us the number of subgrids. */
+
+  int i;
+  hid_t flux_group, subgrid_group;
+  hid_t h5_error = -1;
+  char name[255];
+
+  readAttribute(grid_node, enzo::hdf5_mem_type<int>(), "NumberOfSubgrids",
+                (void *)&this->NumberOfSubgrids, 1);
+
+  /* Now for every subgrid, we read a flux group, and all of its associated
+     baryon fields. */
+
+  //fprintf(stderr, "Received NumberOfSubgrids = %" ISYM"\n", this->NumberOfSubgrids);
+
+  this->SubgridFluxStorage = new fluxes *[this->NumberOfSubgrids];
+
+  flux_group = H5Gopen(grid_node, "Fluxes");
+  if (flux_group == h5_error)
+    ENZO_FAIL("Can't open Fluxes group");
+
+  for (i = 0; i < this->NumberOfSubgrids; i++) {
+    enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
+    subgrid_group = H5Gopen(flux_group, name);
+    if (subgrid_group == h5_error)
+      ENZO_VFAIL("IO Problem opening {}", name)
+
+    this->SubgridFluxStorage[i] = new fluxes;
+    this->ReadFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
+    H5Gclose(subgrid_group);
+  }
+  H5E_BEGIN_TRY {
+    subgrid_group = H5Gopen(flux_group, "BoundaryFluxes");
+  }
+  H5E_END_TRY
+  if (subgrid_group != h5_error) {
+    this->BoundaryFluxes = new fluxes;
+    this->ReadFluxGroup(subgrid_group, this->BoundaryFluxes);
+    H5Gclose(subgrid_group);
+  }
+  H5Gclose(flux_group);
+
+  return SUCCESS;
+}
+
+int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup) {
+  hid_t h5_error = -1;
+  hid_t axis_group = h5_error;
+  hid_t left_group, right_group;
+  int j, field, dim;
+  hsize_t size;
+
+  char name[255];
+
+  for (dim = 0; dim < GridRank; dim++) {
+    /* compute size (in floats) of flux storage */
+
+    enzo::format_to_buf(name, 254, "Axis{}", dim);
+    axis_group = H5Gopen(flux_group, name);
+    if (axis_group == h5_error)
+      ENZO_VFAIL("Can't open {}", name)
+
+    size = 1;
+
+    left_group = H5Gopen(axis_group, "Left");
+    if (left_group == h5_error) {
+      ENZO_FAIL("IO Problem with Left");
+    }
+
+    right_group = H5Gopen(axis_group, "Right");
+    if (right_group == h5_error) {
+      ENZO_FAIL("IO Problem with Right");
+    }
+
+    readAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), "StartIndex",
+                  fluxgroup->LeftFluxStartGlobalIndex[dim], TRUE);
+    readAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), "EndIndex",
+                  fluxgroup->LeftFluxEndGlobalIndex[dim], TRUE);
+
+    readAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), "StartIndex",
+                  fluxgroup->RightFluxStartGlobalIndex[dim], TRUE);
+    readAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), "EndIndex",
+                  fluxgroup->RightFluxEndGlobalIndex[dim], TRUE);
+
+    for (j = 0; j < GridRank; j++) {
+      size *= fluxgroup->LeftFluxEndGlobalIndex[dim][j] -
+              fluxgroup->LeftFluxStartGlobalIndex[dim][j] + 1;
+    }
+
+    for (field = 0; field < NumberOfBaryonFields; field++) {
+      /* For now our use case ensures these will always exist forever
+         and if they don't, we need a hard failure. */
+      /* Note also that if you pass a pre-initialized fluxgroup, this will leak
+         memory. */
+      fluxgroup->LeftFluxes[field][dim] = new Real[size];
+      fluxgroup->RightFluxes[field][dim] = new Real[size];
+
+      this->read_dataset(1, &size, DataLabel[field], left_group, enzo::hdf5_mem_type<Real>(),
+                         (void *)fluxgroup->LeftFluxes[field][dim], FALSE);
+
+      this->read_dataset(1, &size, DataLabel[field], right_group, enzo::hdf5_mem_type<Real>(),
+                         (void *)fluxgroup->RightFluxes[field][dim], FALSE);
+    }
+    for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+      fluxgroup->LeftFluxes[field][dim] = NULL;
+      fluxgroup->RightFluxes[field][dim] = NULL;
+    }
+
+    H5Gclose(left_group);
+    H5Gclose(right_group);
+    H5Gclose(axis_group);
+  }
+
+  return SUCCESS;
+}
+
+int grid::ReadExtraFields(hid_t group_id) {
+  hid_t acc_node;
+  hid_t h5_error = -1;
+  int size, dim;
+  hsize_t FullOutDims[MAX_DIMENSION];
+  hsize_t GMFOutDims[MAX_DIMENSION];
+
+  for (dim = 0; dim < GridRank; dim++) {
+    FullOutDims[GridRank - dim - 1] = GridDimension[dim];
+  }
+
+  H5E_BEGIN_TRY {
+    acc_node = H5Gopen(group_id, "Acceleration");
+  }
+  H5E_END_TRY
+  /* We just check for existence, because for SOME REASON grids don't
+     know their own level. */
+  if (acc_node != h5_error) {
+    char acc_name[255];
+    size = 1;
+    for (dim = 0; dim < GridRank; dim++)
+      size *= GridDimension[dim];
+    this->AllocateAccelSlab(size, true);
+    for (dim = 0; dim < GridRank; dim++) {
+      enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
+      this->read_dataset(GridRank, FullOutDims, acc_name, acc_node, enzo::hdf5_mem_type<Real>(),
+                         (void *)AccelerationField[dim], FALSE, NULL, NULL);
+    }
+    H5Gclose(acc_node);
+  }
+  H5E_BEGIN_TRY {
+    acc_node = H5Dopen(group_id, "GravitatingMassField");
+  }
+  H5E_END_TRY
+  if (acc_node != h5_error) {
+    H5Dclose(acc_node);
+    this->InitializeGravitatingMassField(RefineBy);
+    size = 1;
+    for (dim = 0; dim < GridRank; dim++) {
+      size *= GravitatingMassFieldDimension[dim];
+      GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
+    }
+    this->AllocateGravMassSlab(size, false);
+    this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField", group_id,
+                       enzo::hdf5_mem_type<Real>(), (void *)this->GravitatingMassField, FALSE);
+  }
+
+  H5E_BEGIN_TRY {
+    acc_node = H5Dopen(group_id, "PotentialField");
+  }
+  H5E_END_TRY
+  if (acc_node != h5_error) {
+    H5Dclose(acc_node);
+    size = 1;
+    for (dim = 0; dim < GridRank; dim++) {
+      size *= GravitatingMassFieldDimension[dim];
+      GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
+    }
+    this->AllocatePotentialSlab(size, false);
+    this->read_dataset(GridRank, GMFOutDims, "PotentialField", group_id,
+                       enzo::hdf5_mem_type<Real>(), (void *)this->PotentialField, FALSE);
+  }
+
+  this->ReadAllFluxes(group_id);
+  return SUCCESS;
+}

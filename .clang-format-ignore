@@ -3,8 +3,7 @@ src/enzo/uuid/*
 src/P-GroupFinder/nrsrc/*
 src/mpgrafic/*
 
-# Uncompiled / generated / Fortran-include files
-src/inits/OO/*
+# Generated / Fortran-include files
 src/inits/cosmo.h
 src/enzo/auto_show_*
 

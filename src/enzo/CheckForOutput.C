@@ -145,16 +145,6 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
                        ImplicitSolver,
 #endif
                        -1, FALSE, time_dump_dir);
-    // #else
-    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-    // 		        TopGrid, MetaData, Exterior
-    //#ifdef TRANSFER
-    //			, ImplicitSolver
-    //#endif
-    //		        ) == FAIL {
-    // 	ENZO_FAIL("Error in WriteAllData.\n");
-    //     }
-    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
@@ -168,23 +158,12 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.CPUTime = 0.0;
     MetaData.CycleLastDataDump += MetaData.CycleSkipDataDump;
 
-    //#ifdef USE_HDF5_GROUPS
     Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
                        ,
                        ImplicitSolver
 #endif
     );
-    // #else
-    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-    // 		        TopGrid, MetaData, Exterior
-    //#ifdef TRANSFER
-    //			, ImplicitSolver
-    //#endif
-    //                      ) == FAIL) {
-    // 	ENZO_FAIL("Error in WriteAllData.\n");
-    //     }
-    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
@@ -207,42 +186,16 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
 
           SavedCPUTime = MetaData.CPUTime;
           MetaData.CPUTime = 0.0;
-          //#ifdef USE_HDF5_GROUPS
           Group_WriteAllData(Name, Number, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
                              ,
                              ImplicitSolver
 #endif
           );
-          // #else
-          // 	  if (WriteAllData(Name, Number, TopGrid, MetaData, Exterior
-          //#ifdef TRANSFER
-          //			   , ImplicitSolver
-          //#endif
-          //                         ) == FAIL) {
-          // 	    ENZO_FAIL("Error in WriteAllData.\n");
-          // 	  }
-          // #endif
 
           MetaData.CPUTime = SavedCPUTime;
           MetaData.WroteData = TRUE;
         }
-
-#ifdef UNUSED
-  /* Check for output: when the MBH jets haven't been ejected for too long 
-                       this is currently a test - Ji-hoon Kim, Mar.2010 */
-
-  if ((MBHFeedback >= 2 && MBHFeedback <= 5) && OutputWhenJetsHaveNotEjected == TRUE) {
-    enzo::print(stdout,
-                "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData,
-                       Exterior);
-
-    OutputWhenJetsHaveNotEjected = FALSE;
-    MetaData.WroteData = TRUE;
-    my_exit(EXIT_SUCCESS);
-  }
-#endif
 
   return SUCCESS;
 }

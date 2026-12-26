@@ -243,19 +243,6 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     enzo::print("LoadBalance: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
                 GridsMoved, NumberOfGrids, tt1 - tt0);
   }
-#ifdef UNUSED
-  CommunicationSumValues(ProcessorComputeTime, NumberOfProcessors);
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
-    enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    Real norm = ProcessorComputeTime[0];
-    for (i = 1; i < NumberOfProcessors; i++)
-      norm = enzo::max(norm, ProcessorComputeTime[i]);
-    for (i = 0; i < NumberOfProcessors; i++)
-      ProcessorComputeTime[i] /= enzo::max(norm, 1.0e-10);
-    // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
-    fpcol(ProcessorComputeTime, NumberOfProcessors, 16, stdout);
-  }
-#endif
 
   delete[] NewProcessorNumber;
   delete[] ComputeTime;

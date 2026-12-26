@@ -313,33 +313,5 @@ int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, in
 
     }  // end: loop over grid
 
-#ifdef UNUSED
-
-  if (temperature[i] > 0) {
-    /* Get temperature and oxygen/Si/Fe number density. */
-
-    /* Based on density and temperature,
-	 look up relative fraction from table. */
-
-    for (j = 0; j < TableSize; j++)
-      if (LookupTable[j * 2] > temp)
-        break;
-
-    LogFraction = 20.0; /* something very small. */
-    if (j > 0 && j < TableSize) {
-      delTemp = LookupTable[j * 2] - LookupTable[j * 2 - 2];
-      LogFraction = LookupTable[j * 2 - 1] + (temp - LookupTable[j * 2 - 2]) / delTemp *
-                                                 (LookupTable[j * 2 + 1] - LookupTable[j * 2 - 1]);
-    }
-
-    /* Set density based on fraction. */
-
-    elemental_density[i] = nElement * enzo::pow(10.0, -LogFraction);
-
-  } else
-    elemental_density[i] = tiny_number;
-
-#endif /* UNUSED */
-
   return SUCCESS;
 }

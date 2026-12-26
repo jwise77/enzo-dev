@@ -173,17 +173,6 @@ c
 c     Compute (external) radiative heating terms
 c
 #ifdef RADIATION
-#ifdef UNUSED
-c
-        do i = is+1, ie+1
-          edot(i) = edot(i) + (
-c
-     .                   0._RKIND
-c
-     .       )/dom
-        enddo
-c
-#endif /* UNUSED */
 #endif /* RADIATION */
 c
 c     Set tgasold

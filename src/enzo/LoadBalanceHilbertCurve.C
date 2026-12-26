@@ -276,20 +276,6 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
     }  // ENDFOR iterations
 
-#ifdef UNUSED
-    Real *ww = new Real[NumberOfProcessors];
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-      Real norm = ProcessorWork[0];
-      for (i = 1; i < NumberOfProcessors; i++)
-        norm = enzo::max(norm, ProcessorWork[i]);
-      for (i = 0; i < NumberOfProcessors; i++)
-        ww[i] = Real(ProcessorWork[i]) / enzo::max(norm, 1.0e-10);
-      fpcol(ww, NumberOfProcessors, 16, stdout);
-    }
-    delete[] ww;
-#endif /* UNUSED */
-
     /* Intermediate cleanup */
 
     delete[] ProcessorWork;
@@ -623,21 +609,6 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewPr
       break;
 
   }  // ENDFOR iterations
-
-#ifdef UNUSED
-  Real *ww = new Real[NumberOfProcessors];
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
-    enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    Real norm = ProcessorWork[0];
-    for (i = 1; i < NumberOfProcessors; i++)
-      norm = enzo::max(norm, ProcessorWork[i]);
-    for (i = 0; i < NumberOfProcessors; i++)
-      ww[i] = Real(ProcessorWork[i]) / enzo::max(norm, 1.0e-10);
-    // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
-    fpcol(ww, NumberOfProcessors, 16, stdout);
-  }
-  delete[] ww;
-#endif /* UNUSED */
 
   /* Intermediate cleanup */
 

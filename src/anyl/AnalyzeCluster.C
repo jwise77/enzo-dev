@@ -70,8 +70,6 @@ static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], int start_col, int num_co
 }
 
 /* function prototypes */
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -137,25 +135,13 @@ int main(int argc, char *argv[]) {
 
   SetDefaultGlobalValues(MetaData);
 
-  // First expect to read in packed-HDF5
   Real dummy;
-#ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(argv[1], &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
-      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
-#endif
-    // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(argv[1], &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
-      }
-      my_exit(EXIT_FAILURE);
-    }
-#ifdef USE_HDF5_GROUPS
+    my_exit(EXIT_FAILURE);
   }
-#endif
 
   // recursively add levels
 

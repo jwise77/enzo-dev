@@ -1111,7 +1111,7 @@ def inspect_fortran(relpath):
             gfortran_bin, "-cpp", "-fsyntax-only", "-fc-prototypes-external",
             "-fno-second-underscore", "-ffixed-line-length-none", "-ffree-line-length-none",
             "-std=legacy", "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
-            "-DUSE_MPI", "-DUSE_HDF5_GROUPS", "-DTRANSFER",
+            "-DUSE_MPI", "-DTRANSFER",
             "-Isrc/enzo", "-Isrc/inits", "-I/usr/include",
             relpath,
         ],

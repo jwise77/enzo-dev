@@ -113,18 +113,6 @@ int grid::FlagCellsToBeRefinedByJeansLength() {
 
   /* Loop over grid. */
 
-#ifdef UNUSED
-  int j, k, index;
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = (j + k * GridDimension[1]) * GridDimension[0];
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
-        if ((CellWidth[0][i]) * (CellWidth[0][i]) >
-            JLSquared * temperature[index + i] / BaryonField[DensNum][index + i])
-          FlaggingField[index + i]++;
-    }
-#endif /* UNUSED */
-
   FLOAT CellWidthSquared = CellWidth[0][0] * CellWidth[0][0];
   for (i = 0; i < size; i++) {
     const Real rho_cell = BaryonField[DensNum][i];

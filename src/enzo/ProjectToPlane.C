@@ -349,17 +349,6 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int
                                      NUMBER_OF_PROJECTED_FIELDS, level, XrayUseLookupTable,
                                      XrayLowerCutoffkeV, XrayUpperCutoffkeV, XrayTableFileName);
 
-#ifdef UNUSED
-      /* Repair the damage done by zeroing and reprojecting quantities. */
-
-      Temp2 = LevelArray[level + 1];
-      if (level < ProjectLevel)
-        while (Temp2 != NULL) {
-          Temp2->GridData->ProjectSolutionToParentGrid(*Temp->GridData);
-          Temp2 = Temp2->NextGridThisLevel;
-        }
-#endif /* UNUSED */
-
       /* Next grid on this level. */
 
       Temp = Temp->NextGridThisLevel;

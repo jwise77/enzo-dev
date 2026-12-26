@@ -83,15 +83,6 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
       ParticleCenter[dim] = 0;
     }
 
-#ifdef UNUSED
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      ParticleDimension[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-
-    if (ParticleDimension[0] * ParticleDimension[1] * ParticleDimension[2] != NumberOfParticles) {
-      ENZO_FAIL("NumberOfParticles must equal active cells.\n");
-    }
-#endif /* UNUSED */
-
     /* Compute: DelParticle - the interval between particles.
                 ParticleCenter - index of the particle at the center of pert.
 		DelCenter   - the amount to shift all particles to insure

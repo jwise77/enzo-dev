@@ -670,12 +670,6 @@ Real grid::ComputeTimeStep() {
     this->ComputePressure(Time, pressure_field, 0,
                           1);  // Note: Force use of CRs to get sound speed correct
 
-#ifdef UNUSED
-    int Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
-    for (dim = 0; dim < GridRank; dim++)
-      TempInt[dim] = GridDimension[dim] - 1;
-#endif /* UNUSED */
-
     /* Call C++ host helper to compute CFL and viscous timesteps. */
 
     if (HydroMethod != MHD_Li) {

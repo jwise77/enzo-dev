@@ -249,6 +249,7 @@ enum class DeprecatedParamId : int {
   kMemoryLimit,
   kAngularVelocity,
   kVelocityGradient,
+  kExtractFieldsOnly,
   kCount
 };
 
@@ -385,6 +386,8 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
      "Renamed to ShearingBoxAngularVelocity to scope shearing-box rotation parameters explicitly."},
     {DeprecatedParamId::kVelocityGradient, "VelocityGradient",
      "Renamed to ShearingBoxVelocityGradient to scope shearing-box shear parameters explicitly."},
+    {DeprecatedParamId::kExtractFieldsOnly, "ExtractFieldsOnly",
+     "Removed alongside legacy CLI extraction mode ('enzo -x' / ExtractSection)."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {

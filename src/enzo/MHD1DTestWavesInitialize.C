@@ -27,8 +27,6 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 

@@ -8,8 +8,7 @@ src/inits/cosmo.h
 *.def
 *.inc
 
-# Uncompiled / build / scratch directories
-src/inits/OO/*
+# Build / scratch directories
 build/*
 build-*/*
 Enzo_Build/*

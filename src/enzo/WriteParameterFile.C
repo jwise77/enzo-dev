@@ -176,7 +176,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("ParallelRootGridIO", ParallelRootGridIO);
     sec.write("ParallelParticleIO", ParallelParticleIO);
     sec.write("PartitionNestedGrids", PartitionNestedGrids);
-    sec.write("ExtractFieldsOnly", ExtractFieldsOnly);
     sec.write("WriteGhostZones", WriteGhostZones);
     sec.write("ReadGhostZones", ReadGhostZones);
     sec.write("WriteBoundary", WriteBoundary);

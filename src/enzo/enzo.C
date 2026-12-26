@@ -83,8 +83,6 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
 
 int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 
@@ -97,10 +95,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd, ExternalBoundary 
 #endif
                     LevelHierarchyEntry *Array[], Real Initialdt);
 
-void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd, LevelHierarchyEntry *Array[],
-                    ExternalBoundary *Exterior, int ExtractStart[], int ExtractEnd[],
-                    FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
-                    int ExtractLevel);
 int OutputLevelInformation(FILE *fptr, TopGridData &tgd, LevelHierarchyEntry *Array[]);
 int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int ProjectStart[],
                    int ProjectEnd[], FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
@@ -118,22 +112,15 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
                          int RegionStart[], int RegionEnd[], FLOAT RegionStartCoordinates[],
                          FLOAT RegionEndCoordinates[], int RegionLevel, const char *OutputFileName);
 int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
-                         int &extract, int &InformationOutput, int &OutputAsParticleDataFlag,
-                         int &project, int &ProjectionDimension, int &ProjectionSmooth,
-                         int &velanyl, char *ParameterFile[], int RegionStart[], int RegionEnd[],
+                         int &InformationOutput, int &OutputAsParticleDataFlag, int &project,
+                         int &ProjectionDimension, int &ProjectionSmooth, int &velanyl,
+                         char *ParameterFile[], int RegionStart[], int RegionEnd[],
                          FLOAT RegionStartCoordinates[], FLOAT RegionEndCoordinates[], int &Level,
                          int &HaloFinderOnly, int &WritePotentialOnly, int &SmoothedDarkMatterOnly,
                          int &WriteCoolingTimeOnly, int &WriteDustTemperatureOnly,
                          int MyProcessorNumber);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int SetDefaultGlobalValues(TopGridData &MetaData);
-
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                 ImplicitProblemABC *ImplicitSolver,
-#endif
-                 FLOAT WriteTime = -1);
 
 int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        TopGridData &MetaData, ExternalBoundary *Exterior,
@@ -328,7 +315,6 @@ int MAIN_NAME(int argc, char *argv[]) {
       ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
   debug = FALSE;
   enzo::set_debug_all_ranks(false);
-  extract = FALSE;
   flow_trace_on = FALSE;
   char *ParameterFile = NULL;
   char *myname = argv[0];
@@ -406,7 +392,7 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // Interpret command-line arguments
 
-  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, extract, InformationOutput,
+  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, InformationOutput,
                            OutputAsParticleDataFlag, project, ProjectionDimension, ProjectionSmooth,
                            velanyl, &ParameterFile, RegionStart, RegionEnd, RegionStartCoordinates,
                            RegionEndCoordinates, RegionLevel, HaloFinderOnly, WritePotentialOnly,
@@ -421,7 +407,7 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // If we need to read the parameter file as a restart file, do it now
 
-  if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project || velanyl ||
+  if (restart || OutputAsParticleDataFlag || InformationOutput || project || velanyl ||
       WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly ||
       WriteDustTemperatureOnly) {
     SetDefaultGlobalValues(MetaData);
@@ -429,26 +415,13 @@ int MAIN_NAME(int argc, char *argv[]) {
     if (debug)
       enzo::print("Reading parameter file {}\n", ParameterFile);
 
-    // First expect to read in packed-HDF5
-
-#ifdef USE_HDF5_GROUPS
     bool ReadParticlesOnly = (HaloFinderOnly == TRUE);
     if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt,
                           ReadParticlesOnly) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
+      if (MyProcessorNumber == ROOT_PROCESSOR)
         enzo::print(stderr, "Error in Group_ReadAllData {}\n", ParameterFile);
-        enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
-      }
-#endif
-      // If not packed-HDF5, then try usual HDF5 or HDF4
-      if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt) == FAIL) {
-        if (MyProcessorNumber == ROOT_PROCESSOR)
-          enzo::print(stderr, "Error in ReadAllData {}.\n", ParameterFile);
-        my_exit(EXIT_FAILURE);
-      }
-#ifdef USE_HDF5_GROUPS
+      my_exit(EXIT_FAILURE);
     }
-#endif
 
 #ifdef NEW_PROBLEM_TYPES
     if (ProblemType == -978) {
@@ -507,13 +480,6 @@ int MAIN_NAME(int argc, char *argv[]) {
   if (InformationOutput) {
     OutputLevelInformation(stdout, MetaData, LevelArray);
     my_exit(EXIT_SUCCESS);
-  }
-
-  // Extract a grid subsection (doesn't return)
-
-  if (extract) {
-    ExtractSection(TopGrid, MetaData, LevelArray, &Exterior, RegionStart, RegionEnd,
-                   RegionStartCoordinates, RegionEndCoordinates, RegionLevel);
   }
 
   // Output fields as particle data

@@ -31,7 +31,6 @@
 #include "CommunicationUtilities.h"
 #include "communication.h"
 #include "phys_constants.h"
-#include "FofLib.h"
 #include "particles/RankActiveParticleTable.h"
 #define DEBUG 0
 /* Every how many times will the accretion rate be updated */

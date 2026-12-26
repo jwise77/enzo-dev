@@ -77,12 +77,11 @@ EXTERN int *LevelLookupTable;
 /* This is useful for loops over all grids. */
 EXTERN int TotalNumberOfGrids;
 
-/* debugging, extraction flags */
+/* debugging flags */
 
 EXTERN int debug;
 EXTERN int debug1;
 EXTERN int debug2;
-EXTERN int extract;
 
 /* Problem: 00 = None                    01 = ShockTube
             02 = WavePool                03 = ShockPool
@@ -607,7 +606,6 @@ EXTERN int Unigrid;
 EXTERN int CubeDumpEnabled;
 EXTERN int PartitionNestedGrids;
 EXTERN int StaticPartitionNestedGrids;
-EXTERN int ExtractFieldsOnly;
 EXTERN int First_Pass;
 EXTERN int UnigridTranspose;
 EXTERN int NumberOfRootGridTilesPerDimensionPerProcessor;

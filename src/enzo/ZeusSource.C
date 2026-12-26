@@ -295,21 +295,5 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
     }  // end: loop over j
   }  // end: loop over k
 
-  /*  Compute the pressure */
-
-#ifdef UNUSED
-  for (k = ksm2; k <= kep2; k++) {
-    for (j = jsm2; j <= jep2; j++) {
-      for (i = is - 2; i <= ie + 2; i++) {
-        p[IDX(i, j, k)] = enzo::max((gamma - 1.0) * d[IDX(i, j, k)] * e[IDX(i, j, k)], pmin);
-        if (e[IDX(i, j, k)] <= 0.0 || d[IDX(i, j, k)] <= 0.0) {
-          ENZO_VFAIL("zeus_source2: e,d={:g},{:g}  i,j,k={},{},{}\n", e(i, j, j), d[IDX(i, j, k)],
-                     i, j, k)
-        }
-      }
-    }
-  }
-#endif /* UNUSED */
-
   return SUCCESS;
 }

@@ -1196,30 +1196,6 @@ c       are accounted for here using data from Shull & Steenberg.
 c       Note that this is only good for ionization fractions < 1e-3 or so
 c          (now down in the solvers to cover all ionization fractions)
 c
-#ifdef UNUSED
-        if (iradtype .eq. 8) then
-c
-c        Add two terms which account for the amount of energy that
-c          goes into secondary ionizations of HI and HeI (ignore HeII)
-c          (We use piHI and piHeI which is the available energy and
-c           then divide by the ionization energy of HI).  We also need
-c           to convert from heating units (erg/s) to rate units (/s)
-c          (The 0.08 accounts for the ratio n(HI)/n(HeI) where we are
-c           assuming full neutrality)
-c
-          k24 = k24 + 0.39d0*(piHI + 0.08d0*piHeI)/(e24*everg)
-     &          * coolunit * tbase1
-          k26 = k26 + 0.055d0*(piHI/0.08d0 + piHeI)/(e26*everg)
-     &          * coolunit * tbase1
-c
-c        Now correct the photo-heating rates to reflect that much of
-c          the energy does not go into heating. (ignore HeII)
-c
-          piHI  = piHI *0.13d0
-          piHeI = piHeI*0.13d0
-c
-        endif
-#endif /* UNUSED */
 
 #define OUTPUT_COOLING_RATE_DATA
 #ifdef OUTPUT_COOLING_RATE_DATA

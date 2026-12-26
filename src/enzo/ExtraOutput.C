@@ -85,7 +85,6 @@ int ExtraOutput(int output_flag, LevelHierarchyEntry *LevelArray[], TopGridData 
     LevelHierarchyEntry *Temp2 = LevelArray[0];
     while (Temp2->NextGridThisLevel != NULL)
       Temp2 = Temp2->NextGridThisLevel; /* ugh: find last in linked list */
-    //#ifdef USE_HDF5_GROUPS
     enzo::format_to_buf(MetaData->ExtraDumpName, MAX_LINE_LENGTH, "Extra{:02d}_", output_flag);
     enzo::format_to_buf(MetaData->ExtraDumpDir, MAX_LINE_LENGTH, "ED{:02d}_", output_flag);
     if (Group_WriteAllData(MetaData->ExtraDumpName, output_number[output_flag]++,

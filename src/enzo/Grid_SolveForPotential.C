@@ -169,27 +169,11 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   /* Iterate with multigrid. */
 
   Real norm = huge_number, mean = norm;
-#ifdef UNUSED
-  int iteration = 0;
-#endif /* UNUSED */
 
   if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
                       GravitySmooth, tol_dim, MAX_ITERATION) == FAIL) {
     ENZO_FAIL("Error in MultigridDriver.\n");
   }
-
-#ifdef UNUSED
-  while (norm / mean > tol_dim) {
-    if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
-                        GravitySmooth) == FAIL) {
-      ENZO_FAIL("Error in MultigridDriver.\n");
-    }
-    enzo::print("{} {:g}\n", iteration, norm / mean);
-    if (iteration++ > MAX_ITERATION) {
-      ENZO_VFAIL("exceeding iteration count ({})\n", iteration)
-    }
-  }
-#endif /* UNUSED */
 
   /* rhs uses reusable thread_local buffer. */
 

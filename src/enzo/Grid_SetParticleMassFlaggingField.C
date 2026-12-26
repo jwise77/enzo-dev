@@ -185,20 +185,3 @@ int grid::SetParticleMassFlaggingField(int level, int ParticleMassMethod, int Mu
 
   return SUCCESS;
 }
-
-#ifdef UNUSED
-void InitializeParticleMassFlaggingFieldCommunication(void) {
-#ifdef USE_MPI
-  int i;
-  irq = 0;
-  for (i = 0; i < MAX_REQUEST_HANDLES; i++) {
-    FlagRequestHandle[i] = NULL;
-    if (FlagBuffer[i] != NULL)
-
-      delete[] FlagBuffer[i];
-    FlagBuffer[i] = NULL;
-  }
-#endif USE_MPI
-  return;
-}
-#endif

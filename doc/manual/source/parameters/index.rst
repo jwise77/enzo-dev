@@ -659,9 +659,9 @@ have a look at :ref:`controlling_data_output` for more information.
 ``BAnyl`` (external)
     Set to 1 if you want to output the divergence and vorticity of
     ``Bfield``. Works in 2D and 3D.
-``ExtractFieldsOnly`` (external)
-    Used for extractions (enzo -x ...) when only field data are needed
-    instead of field + particle data. Default is 1 (TRUE).
+``ExtractFieldsOnly`` (obsolete)
+    Retired in Enzo 4.0 alongside legacy section extraction (accepted with a
+    deprecation warning for ``VersionNumber <= 4.0`` and rejected starting in 4.1).
 ``XrayLowerCutoffkeV``, ``XrayUpperCutoffkeV``, ``XrayTableFileName`` (external)
     These parameters are used in 2D projections (``enzo -p ...``). The
     first two specify the X-ray band (observed at z=0) to be used, and

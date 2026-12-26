@@ -95,18 +95,18 @@ int CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGr
 int mt_save(char *fname);
 
 #ifdef TRANSFER
-extern char RTSuffix[];
+char RTSuffix[] = ".rtmodule";
 #endif
-extern char BCSuffix[];
-extern char GridSuffix[];
-extern char HierarchySuffix[];
-extern char hdfsuffix[];
-extern char RadiationSuffix[];
-extern char TaskMapSuffix[];
-extern char MemoryMapSuffix[];
-extern char ForcingSuffix[];  // WS
-extern char MTSuffix[];
-extern char ConfigureSuffix[];
+char BCSuffix[] = ".boundary";
+char GridSuffix[] = ".grid";
+char HierarchySuffix[] = ".hierarchy";
+char hdfsuffix[] = ".hdf";
+char RadiationSuffix[] = ".radiation";
+char TaskMapSuffix[] = ".taskmap";
+char MemoryMapSuffix[] = ".memorymap";
+char ForcingSuffix[] = ".forcing";  // WS
+char MTSuffix[] = ".mt";
+char ConfigureSuffix[] = ".configure";
 
 char CPUSuffix[] = ".cpu";
 char BHierarchySuffix[] = ".harrays";
@@ -669,15 +669,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   return SUCCESS;
 }
 
-/* 
-void DeleteGridHierarchy(HierarchyEntry *GridEntry)
-{
+void DeleteGridHierarchy(HierarchyEntry *GridEntry) {
   if (GridEntry->NextGridThisLevel != NULL)
+    DeleteGridHierarchy(GridEntry->NextGridThisLevel);
 
-     DeleteGridHierarchy(GridEntry->NextGridThisLevel);
- 
   delete GridEntry;
- 
-  return;
 }
-*/

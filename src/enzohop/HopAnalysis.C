@@ -50,8 +50,6 @@ extern "C" {
 
 /* function prototypes */
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -211,25 +209,13 @@ int main(int argc, char *argv[]) {
 
   SetDefaultGlobalValues(MetaData);
 
-  // First expect to read in packed-HDF5
   Real dummy;
-#ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
-      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
-#endif
-    // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
-      }
-      my_exit(EXIT_FAILURE);
-    }
-#ifdef USE_HDF5_GROUPS
+    my_exit(EXIT_FAILURE);
   }
-#endif
 
   AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
 
@@ -265,20 +251,9 @@ int main(int argc, char *argv[]) {
 
   enzo::print("Collecting particles...\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    /* If SelfGravity, set all the particle mass fields. */
-
-    LevelHierarchyEntry *Temp = LevelArray[level];
-#ifdef UNUSED
-    if (SelfGravity)
-      while (Temp != NULL) {
-        DepositParticleMassField(Temp->GridHierarchyEntry);
-        Temp = Temp->NextGridThisLevel;
-      }
-#endif /* UNUSED */
-
     /* Loop over all the grids. */
 
-    Temp = LevelArray[level];
+    LevelHierarchyEntry *Temp = LevelArray[level];
     while (Temp != NULL) {
       /* Allocate a new ListOfParticles for this grid. */
 
@@ -287,18 +262,6 @@ int main(int argc, char *argv[]) {
         ListOfParticlesHead[i] = new ListOfParticles;
         ListOfParticlesHead[i]->NextList = Temp;
       }
-
-      /* Set particle density. */
-
-#ifdef UNUSED
-      if (SelfGravity) {
-        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
-        if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-          Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
-              Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
-              GRAVITATING_MASS_FIELD_PARTICLES);
-      }
-#endif /* UNUSED */
 
       /* Initialize the UNDER_SUBGRID_FIELD for this grid. */
 

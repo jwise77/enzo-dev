@@ -340,7 +340,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   NumberOfRootGridTilesPerDimensionPerProcessor = 1;
   HybridParallelRootGridSplit = TRUE;
   PartitionNestedGrids = FALSE;
-  ExtractFieldsOnly = TRUE;
   for (i = 0; i < MAX_DIMENSION; i++) {
     UserDefinedRootGridLayout[i] = INT_UNDEFINED;
   }

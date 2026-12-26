@@ -94,15 +94,6 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
   if (level > 0)
     MinimumPeakDensity /= enzo::pow(Real(RefineBy), GridRank);
 
-  /* Remove old peaks (more than 30 timesteps ago). */
-
-#ifdef UNUSED
-  for (n = 0; n < MAX_PEAKS; n++)
-    if (PeakActive[level][n] == TRUE)
-      if (PeakLastUpdateTime[level][n] < Time - 30.0 * dtFixed)
-        PeakActive[level][n] = FALSE;
-#endif /* UNUSED */
-
   /* Loop over grid looking for new peaks. */
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)

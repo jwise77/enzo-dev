@@ -116,12 +116,6 @@ Real grid::ComputePhotonTimestep() {
       exit(EXIT_FAILURE);
     }
 
-#ifdef UNUSED
-    int Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
-    for (dim = 0; dim < GridRank; dim++)
-      TempInt[dim] = GridDimension[dim] - 1;
-#endif /* UNUSED */
-
     /* Call C++ host helper to compute CFL and viscous timesteps. */
 
     enzo::hydro::calc_dt_host(
@@ -182,29 +176,6 @@ Real grid::ComputePhotonTimestep() {
   dt = enzo::min(dt, dtViscous);
   dt = enzo::min(dt, dtAcceleration);
   dt = enzo::min(dt, dtExpansion);
-
-  /* 6) If star formation (Pop III for now), set a minimum timestep */
-
-#ifdef UNUSED
-  Real mindtNOstars;  // Myr
-  const int NumberOfStepsInLifetime = 5;
-  Real dtStar = huge_number;
-
-  if (STARFEED_METHOD(POP3_STAR))
-    mindtNOstars = 3;  // Myr
-  if (STARFEED_METHOD(STAR_CLUSTER))
-    mindtNOstars = 10;  // Myr
-
-  if (STARFEED_METHOD(POP3_STAR) && STARFEED_METHOD(STAR_CLUSTER)) {
-    if (G_TotalNumberOfStars > 0 && minStarLifetime < 1e6) {
-      dtStar = minStarLifetime / NumberOfStepsInLifetime;
-    } else {
-      dtStar = Myr_s * mindtNOstars / TimeUnits;
-    }
-  }
-
-  dt = enzo::min(dt, dtStar);
-#endif
 
   /* 7) If using radiation pressure, calculate minimum dt */
 
