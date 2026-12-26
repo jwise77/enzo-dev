@@ -180,6 +180,10 @@ struct LevelPipeline {
                                           const std::uint32_t *&d_bits_out,
                                           std::int64_t *per_grid_word_off_out);
   static void ReleaseDevicePMFFBitmask() noexcept;
+
+  static bool ExchangeSubgridMarkerFromParentLevel(HierarchyEntry **Grids[],
+                                                   const int *NumberOfGrids,
+                                                   const char *UpdateMask, int level);
 };
 
 }  // namespace enzo::level
