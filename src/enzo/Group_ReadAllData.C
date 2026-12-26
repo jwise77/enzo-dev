@@ -35,6 +35,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -290,6 +291,8 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (ResetLoadBalancing && LoadBalancing == 0)
     LoadBalancing = 1;
 
+  const bool rp_on = enzo_omp::profile_enabled();
+  const double tr_ilb0 = rp_on ? enzo_omp::profile_wtime() : 0.0;
   int InitialLBNumGrids = 0;
   int *InitialLBProcessors = NULL;
   InitialLoadBalanceHierarchy(fptr, Hfile_id, InitialLBNumGrids, InitialLBProcessors);
@@ -298,6 +301,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (InitialLBProcessors == NULL) {
     InitialLoadBalanceRootGrids(fptr, Hfile_id, NumberOfRootGrids, RootGridProcessors);
   }
+  const double tr_ilb = rp_on ? (enzo_omp::profile_wtime() - tr_ilb0) : 0.0;
 
   /* Read Data Hierarchy. */
 
@@ -363,6 +367,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     }
   } h5_cache_guard;
 #endif
+  const double tr_rdh0 = rp_on ? enzo_omp::profile_wtime() : 0.0;
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
@@ -375,6 +380,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
   }
+  const double tr_rdh1 = rp_on ? enzo_omp::profile_wtime() : 0.0;
 #ifdef NEW_GRID_IO
   if (FlushDeferredGroupReads() == FAIL) {
     enzo::io::ClearDiskRootGridMetadata();
@@ -387,6 +393,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 #ifdef NEW_GRID_IO
   enzo::io::EndGroupReadH5Cache();
 #endif
+  const double tr_fl1 = rp_on ? enzo_omp::profile_wtime() : 0.0;
   if (RepartitionRootGridsOnRestart == TRUE && LoadGridDataAtStart && !RandomForcing &&
       !ReadParticlesOnly && MetaData.TopGridRank == 3) {
     if (enzo::io::RepartitionRootGridsFromDiskMetadata(TopGrid, MetaData, Exterior) == FAIL) {
@@ -394,6 +401,25 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       delete[] RootGridProcessors;
       ENZO_FAIL("Error in RepartitionRootGridsFromDiskMetadata.\n");
     }
+  }
+  const double tr_rep1 = rp_on ? enzo_omp::profile_wtime() : 0.0;
+  if (rp_on) {
+    double loc_r[4] = {tr_ilb, tr_rdh1 - tr_rdh0, tr_fl1 - tr_rdh1, tr_rep1 - tr_fl1};
+#ifdef USE_MPI
+    double max_r[4] = {};
+    MPI_Reduce(loc_r, max_r, 4, MPI_DOUBLE, MPI_MAX, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print("[READ_PROF] max_rank: init_lb={:.3f}s read_hier={:.3f}s flush_def={:.3f}s "
+                  "repart_l0={:.3f}s (r0: {:.3f}/{:.3f}/{:.3f}/{:.3f}s)\n",
+                  max_r[0], max_r[1], max_r[2], max_r[3], loc_r[0], loc_r[1], loc_r[2], loc_r[3]);
+    }
+#else
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print("[READ_PROF] init_lb={:.3f}s read_hier={:.3f}s flush_def={:.3f}s "
+                  "repart_l0={:.3f}s\n",
+                  loc_r[0], loc_r[1], loc_r[2], loc_r[3]);
+    }
+#endif
   }
   if (LoadGridDataAtStart) {
     if (enzo::particles::RankParticleStore::instance().read_rank_particles_hdf5_if_present(
