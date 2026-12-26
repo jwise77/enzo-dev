@@ -133,7 +133,33 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
    - `-DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON`
    - `-DENZO_TRANSFER=OFF`
    - `-DENZO_USE_GRACKLE=ON` and `-DENZO_USE_HYPRE=ON` (when installed)
-3. **Test Suite & Documentation**:
+3. **Containerized OpenMP GPU Offload Build & Testing (`Dockerfile`, Mandatory When GPU Detected)**:
+   - Whenever `detect-gpu` (or `nvidia-smi` / `lspci`) detects a physical NVIDIA GPU on a host that lacks a native CUDA + LLVM/Clang `libomptarget` toolchain (`toolchain_found: false` / `buildable_gpu_targets_count: 0`), **do not skip GPU verification**—use the repository's `Dockerfile` (`nvidia/cuda:12.6.3-devel-ubuntu24.04` + LLVM/Clang 23 + NVPTX DeviceRTL `libomptarget-nvptx.bc` / `libompdevice.a`).
+   - Reuse the prebuilt `enzo-llvm23-cuda12:latest` (or `enzo-llvm-cuda12:latest`) image when present, or build it via `docker build -t enzo-llvm23-cuda12:latest .`.
+   - Always pass `--user 1000:1000` (so build directories remain user-owned and isolated `git worktree remove` succeeds cleanly), bind-mount the main repository root at its identical host path (`-v <repo_root>:<repo_root> -w <target_repo_or_worktree_path>` so worktree `.git` pointers resolve inside the container), set `-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=<target>/build_gpu_sm61/bin` so container binaries never overwrite host CPU binaries in `bin/`, set `-DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=sm_<XX>` matching the detected GPU (`arch_hint`, e.g., `sm_61` for GTX 1050), and cap build jobs at `--parallel 12`:
+     ```bash
+     docker run --rm --user 1000:1000 --gpus all -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       cmake -S . -B build_gpu_sm61 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+             -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/path/to/target/build_gpu_sm61/bin \
+             -DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=sm_61
+
+     docker run --rm --user 1000:1000 --gpus all -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       cmake --build build_gpu_sm61 --parallel 12 > /tmp/gpu_build_omp.log 2>&1
+
+     # Strict zero compiler warnings required across host and NVPTX device codegen
+     grep -iE "warning:" /tmp/gpu_build_omp.log   # Must produce 0 matches
+
+     # Execute GPU unit tests sequentially on hardware with OMP_TARGET_OFFLOAD=MANDATORY
+     docker run --rm --user 1000:1000 --gpus all \
+       -e OMP_TARGET_OFFLOAD=MANDATORY -e OMP_PROC_BIND=false -e OMP_NUM_THREADS=2 \
+       -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       ctest --test-dir build_gpu_sm61 --output-on-failure -j 1
+     ```
+   - Clean up temporary `build_gpu_*` directories inside the workspace before finishing (never stage or commit them).
+4. **Test Suite & Documentation**:
    - Run affected tests or the CircleCI `push` suite via `run/test_runner.py`.
    - Build Sphinx docs with warnings-as-errors (`python -m sphinx -M html doc/manual/source doc/manual/source/_build -W`) when modifying documentation.
 
