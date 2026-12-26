@@ -3,6 +3,7 @@
 > **Living Document Status**
 >
 > - **Baseline Reference:** `upstream/main` at commit `7409c9a3e`, Enzo 2.6 lineage.
+> - **Default Branch:** `enzo4` (`origin/enzo4`); historical Enzo 2.6 tip preserved on `legacy/enzo-main` (`7409c9a3e`).
 > - **Documented Commit:** `cb55cab95` on `perf/gpu-tuning`, Enzo 4.0.
 > - **Total Scope:** 340 commits across 1,944 files, with +350,134 insertions, -282,924 deletions, 247 files added, and 226 deleted.
 > - **Included Milestones:** Zero-warning Release baseline, build-time optimization in PR 0, modern precision types and fixed 32-bit `int` / 64-bit `PINT` in PR 1, C++ and Fortran formatting and linting, CPU OpenMP parallelization, Phases 0--8 codebase deduplication, portable OpenMP 5.1/5.2 GPU offloading across Phases 0--3 and PR 2, SmartStar and ParticleSplitter upgrades, six whole-codebase review rounds, MPI-3+ communication and collective cleanup across PRs 3, 8, and 9, unified single-source RK/MHD solvers in PR 4, Enzo 4.0 hydro parameter unification in PR 5, hybrid *hp* refinement across PRs 6A--6D, rank-level SoA particle/star/active-particle stores, `BoundaryFieldTarget`, and full blocking P2P MPI retirement across PRs 10A--10F, topology-aware `LoadBalancing = 5` in PR 11, sparse-domain `RTLoadBalanceOverlay` in PR 12, legacy retirements covering `ECUDA`, `FAST_SIB`, `*_PER_LOOP`, `ENZO_MAX_SUBGRIDS`, and `LoadBalancing` modes 2 and 3, and the December 2026 CPU, GPU, and I/O tuning sprints (pure OpenMP-target 3D Stockham Level-0 FFT, persistent SM-pinned Schwarz multigrid, 4x8 MiB async pinned bounce ring, active-subbox `PPM_DE`, `kSpec9Cloudy4D` cooling, `for_each_tile_offsets_batch`, and 8-thread parallel HDF5 `pread` restart I/O).
@@ -609,16 +610,21 @@ Intel GPUs compile with `-DENZO_OMP_TARGET_BACKEND=INTEL` and `-DENZO_OMP_TARGET
 
 ### Formatting, Linting, and `git blame` Configuration
 
+`enzo4` (`origin/enzo4`) is the default development branch on GitHub for Enzo 4.0, while `legacy/enzo-main` and `upstream/main` preserve the historical Enzo 2.6 lineage. For concurrent development or AI-assisted sessions, keep the primary repository checkout parked on `enzo4` and work inside isolated git worktrees under `.worktrees/<branch-slug>` (`git worktree add -b <branch> .worktrees/<slug> origin/enzo4`). Pass `--base origin/enzo4` to diff-based formatting and linting commands.
+
 ```bash
+# Refresh origin/HEAD in clones created before the default-branch switch to enzo4
+git remote set-head origin -a
+
 # Configure git blame once to ignore bulk reformatting and fixed-int32 rename commits
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 # Check or apply C/C++/CUDA and Fortran formatting relative to a base branch
-./scripts/enzo-lint.sh format-check --base origin/main
-./scripts/enzo-lint.sh format --base origin/main
+./scripts/enzo-lint.sh format-check --base origin/enzo4
+./scripts/enzo-lint.sh format --base origin/enzo4
 
 # Run static analysis (clang-tidy / cpplint + fortitude) and Fortran ABI prototype audit
-./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/main
+./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/enzo4
 ./scripts/enzo-lint.sh fortran-abi
 ```
 
@@ -700,9 +706,9 @@ For parameter files and restarts tagged `VersionNumber <= 2.6`, deprecated hydro
 
 ### Fork Rebasing Checklist for Community Developers
 
-Developers migrating a long-lived Enzo 2.6 branch onto Enzo 4.0 should work through six ordered steps:
+`enzo4` (`origin/enzo4`) is the default GitHub branch for Enzo 4.0, while the frozen Enzo 2.6 tip is archived at `legacy/enzo-main`. Developers migrating a long-lived Enzo 2.6 branch onto Enzo 4.0 should rebase onto and target pull requests to `enzo4` using six ordered steps:
 
-1. **Configure Blame Hygiene:** Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` so history lookups bypass the two bulk reformat commits and the fixed-`int32` rename commit.
+1. **Configure Branch and Blame Hygiene:** In clones created before the default-branch switch, refresh `origin/HEAD` with `git remote set-head origin -a`. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` so history lookups bypass the two bulk reformat commits and the fixed-`int32` rename commit.
 
 2. **Update Types and Formatters:** Replace `float`, `Eint`, and `long_int` assumptions with `Real`, `Coord`, `int`, and `PINT`. Migrate `fprintf` and `sscanf` `*SYM` calls to `EnzoFormat.h` and `EnzoParamIO.h`, and update Fortran routines to `integer(kind=4)` and `PINT_PREC`.
 

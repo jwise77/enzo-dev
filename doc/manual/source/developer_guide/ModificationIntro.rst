@@ -118,17 +118,23 @@ directory.
 
    $ cd enzo_dev
 
-Verify that you are on the master branch of Enzo by running:
+Verify that you are on the ``enzo4`` default branch of Enzo by running:
 
 .. code-block:: bash
 
    $ git branch
 
-If you're not on the master branch, you can get to it with:
+If you're not on the ``enzo4`` branch, you can get to it with:
 
 .. code-block:: bash
 
-   $ git checkout master
+   $ git switch enzo4
+
+.. note::
+   ``enzo4`` is the default branch for Enzo 4.0 development. The historical Enzo 2.6 lineage is
+   preserved on ``legacy/enzo-main`` and upstream ``enzo-project/enzo-dev`` ``main``. In an
+   existing clone created before the default-branch switch, run ``git remote set-head origin -a``
+   to refresh ``origin/HEAD``.
 
 You can see any past state of the code by using the git log command.
 For example, the following command would show you the last 5 revisions
@@ -237,16 +243,16 @@ the main repository.
    You can verify that it has been added by doing ``git remote -v``. This
    only needs to be done once.
 
-#. Go back to the master branch and pull the changes::
+#. Go back to the ``enzo4`` branch and pull the changes::
 
-      $ git checkout master
-      $ git pull enzo_dev master
+      $ git switch enzo4
+      $ git pull enzo_dev enzo4
 
-#. Return to your branch and rebase your changes onto the head of the master
+#. Return to your branch and rebase your changes onto the head of the ``enzo4``
    branch::
 
-      $ git checkout <branch name>
-      $ git rebase master
+      $ git switch <branch name>
+      $ git rebase enzo4
 
 This should go smoothly unless changes have been made to the same lines in
 the source, in which case you will need to fix conflicts. After rebasing,
@@ -260,7 +266,7 @@ the changes to be accepted.::
 If you envision a decent number of conflicts, instead of rebasing, it may
 be better to do::
 
-      $ git merge master
+      $ git merge enzo4
 
 commit the merge, then push the changes to your fork.
 

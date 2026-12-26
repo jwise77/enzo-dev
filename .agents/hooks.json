@@ -1,0 +1,36 @@
+{
+  "enforce-worktree-isolation": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/enforce_worktree.py",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/enforce_worktree.py",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/enforce_worktree.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
