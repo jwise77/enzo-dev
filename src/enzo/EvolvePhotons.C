@@ -472,6 +472,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     } else {
       enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
       const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+      if (rt_overlay.needs_partial_tier1_restore()) {
+        if (rt_overlay.RestorePartialTier1() == FAIL) {
+          ENZO_FAIL("Error in RTLoadBalanceOverlay::RestorePartialTier1.\n");
+        }
+        lw_retained_this_call = false;
+      }
       if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources,
                                             sources_changed_this_step, local_emitters) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::RefreshSubstepEmitters.\n");

@@ -140,9 +140,13 @@ class RTLoadBalanceOverlay {
   bool has_tier1_moves() const noexcept { return active_ && plan_.has_tier1_moves; }
   bool has_tier2_replicas() const noexcept { return active_ && plan_.has_tier2_replicas; }
   int max_tier1_moved_level() const noexcept { return max_tier1_moved_level_; }
+  bool needs_partial_tier1_restore() const noexcept {
+    return active_ && plan_.has_tier1_moves && active_tier1_max_level_ < max_tier1_moved_level_;
+  }
   const RTLoadBalancePlan &plan() const noexcept { return plan_; }
   bool MatchesHierarchy(HierarchyEntry **Grids[], const int *nGrids) const noexcept;
   int FlushPersistentOverlayIfActive(int dirty_level = 0, int reason = 0);
+  int RestorePartialTier1();
   void NotePersistentReuse() noexcept { ++prof_persistent_reuses_; }
 
   // Returns true iff `my_proc` is either `primary_proc[flat_id]` or an active Tier-2 secondary
@@ -287,7 +291,9 @@ class RTLoadBalanceOverlay {
 
   void FlattenHierarchy(HierarchyEntry **Grids[], const int *nGrids);
   int ApplyTier1Setup(const std::vector<CoalescedEmitter> &home_emitters,
-                      std::vector<CoalescedEmitter> &out_primary_emitters);
+                      std::vector<CoalescedEmitter> &out_primary_emitters,
+                      int min_level = 0);
+  int TeardownTier1FromLevel(int min_level);
   int PrepareTier2Structures();
   void ReleaseTier2Structures() noexcept;
 
@@ -295,12 +301,15 @@ class RTLoadBalanceOverlay {
   bool sm_broadcast_done_ = false;
   bool all_nodes_shared_win_ok_ = true;
   int max_tier1_moved_level_ = -1;
+  int active_tier1_max_level_ = -1;
   int total_grids_ = 0;
   int canonical_nbf_ = 0;
   std::array<int, 128> canonical_ft_{};
   std::array<int, 64> persisted_n_grids_{};
   std::array<const grid *, 64> persisted_head_grid_{};
   long long prof_persistent_reuses_ = 0;
+  long long prof_partial_flushes_ = 0;
+  long long prof_partial_restores_ = 0;
   std::array<long long, 5> prof_flush_reasons_{};
   std::vector<grid *> flat_grids_;
   std::vector<HierarchyEntry *> flat_entries_;
