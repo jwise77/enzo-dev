@@ -72,6 +72,8 @@ struct PotDestDesc {
 };
 
 struct LevelPotentialExchangePlan {
+  struct DeviceCache;
+
   int global_xrank_overlaps = 0;
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
@@ -87,6 +89,13 @@ struct LevelPotentialExchangePlan {
   std::vector<std::size_t> recv_ov_buf_off;
   int max_recv_shell = 0;
   std::size_t total_recv_elems = 0;
+  DeviceCache *dev_cache = nullptr;
+
+  LevelPotentialExchangePlan() = default;
+  ~LevelPotentialExchangePlan();
+  LevelPotentialExchangePlan(const LevelPotentialExchangePlan &) = delete;
+  LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
+  void clear();
 };
 
 struct MGRhsScaleDesc {
