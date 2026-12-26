@@ -37,6 +37,13 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Advance the implicit FLD solver for the kdissH2I Lyman-Werner field when
+// the current AMR level is the coarsest level synchronized with
+// RadiativeTransferFLDCallOnLevel (MetaData->FLDTime, dtFLD in code time).
+// Mode 1 couples FLD to ray tracing (root emissivity deposit, solve, 3-phase
+// non-blocking parent-to-child interpolation, and impulse corrections on
+// other levels); FLD-only mode evolves only the root grids. Collective over
+// all MPI ranks because HYPRE operates on MPI_COMM_WORLD.
 int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                              ImplicitProblemABC *ImplicitSolver)
 

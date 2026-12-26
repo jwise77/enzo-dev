@@ -24,6 +24,10 @@
 
 namespace {
 
+// Handles a photon position r outside the global domain [DomainLeftEdge,
+// DomainRightEdge] (code lengths). Shifts ray.source_pos by the periodic wrap
+// delta when RadiativeTransferPeriodicBoundary is active; otherwise clears
+// MoveToGrid, sets DeleteMe = TRUE, and returns false. Host-only helper.
 inline bool ApplyOutsideDomainBoundary(const FLOAT r[3], const Real *DomainWidth,
                                        PhotonRaySlot &ray, grid *&MoveToGrid, int &DeleteMe) {
   if (RadiativeTransferPeriodicBoundary) {
@@ -40,6 +44,13 @@ inline bool ApplyOutsideDomainBoundary(const FLOAT r[3], const Real *DomainWidth
 
 }  // namespace
 
+// Probes slightly beyond a photon's grid exit point along unit direction u to
+// identify the destination neighbor grid and AMR level delta. Inputs r,
+// DomainWidth, and ray coordinates are in code length units; g receives cell
+// indices, MoveToGrid receives the target patch (or NULL), DeltaLevel receives
+// the level offset (+1 subgrid, 0 sibling, -1 parent/coarser), and DeleteMe is
+// set when the ray leaves a non-periodic domain. Relies on SubgridMarker for
+// host-side neighbor lookup and wraps ray.source_pos for periodic boundaries.
 int grid::FindPhotonNewGrid(int cindex, FLOAT *r, const FLOAT *u, int *g, PhotonRaySlot &ray,
                             grid *&MoveToGrid, int &DeltaLevel, const Real *DomainWidth,
                             int &DeleteMe, grid *ParentGrid) {

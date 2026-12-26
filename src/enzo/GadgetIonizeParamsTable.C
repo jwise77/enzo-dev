@@ -37,6 +37,12 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
+// Computes Gadget-style UV background photo-ionization rates (gJH0, gJHe0, gJHep in s^-1)
+// and photo-heating rates (epsH0, epsHe0, epsHep in erg s^-1) at cosmological redshift by
+// log-log linear interpolation in log10(1 + z) over inlogz[0..nheattab-1], scaled by JAMPL.
+// Zeroes all rates and sentinel J_UV when ComovingCoordinates == 0, nheattab == 0, logz
+// exceeds inlogz[nheattab - 1], or bracketing gH0 entries are zero; otherwise sets
+// J_UV = 1.e-21. Host-only; reads/writes global Gadget UV table state with no MPI calls.
 void GadgetIonizeParamsTable(Real redshift) {
   int i, ilow;
   Real logz, dzlow, dzhi;

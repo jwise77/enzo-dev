@@ -29,10 +29,35 @@ extern "C" {
 #include "global_data.h"
 #include "RadiationSource.h"
 
+// Initialize default ray-tracing radiative transfer parameters, parse overrides
+// from the open parameter file fptr, validate physical and mode invariants,
+// and propagate coupled-solver flags to Grackle when enabled.
+//
+// Configuration rules:
+//   Defaults assume MultiSpecies chemistry (disabling optically thin H2 when
+//   MultiSpecies == 0). ENZO_LW_OPENING_ANGLE overrides both the default and
+//   file value of RadiativeTransferLWOpeningAngle. Legacy parameters
+//   RadiativeTransferPropagationDistance and RadiativeTransferPhotonEscapeRadius
+//   are accepted and ignored (with a root-rank warning for positive escape
+//   radius). FLD > 1 disables ray tracing and clears RadiationFieldType, and
+//   requires ImplicitProblem > 0.
+//
+// Algorithm:
+//   Step 1: Initialize global RT defaults and empty GlobalRadiationSources.
+//   Step 2: Read parameter lines via enzo::read_param/read_param_str and warn
+//           on unrecognized RadiativeTransfer* assignments.
+//   Step 3: Validate bounds and mutual exclusions across RT, FLD, H2 cooling,
+//           source clustering, and load-balancing options.
+//   Step 4: Mirror coupled/hydrogen-only flags to grackle_data and free dummy.
+//
+// Concurrency and residency:
+//   Host-only serial startup routine; every MPI rank reads fptr identically.
+//   No MPI collectives or GPU calls; most warnings are gated to ROOT_PROCESSOR.
 int RadiativeTransferReadParameters(FILE *fptr) {
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
 
+  // Step 1: Set global defaults for RT transport, sources, and timing.
   /* Set defaults. */
 
   RadiationPressure = FALSE;  // off
@@ -56,6 +81,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferFluxBackgroundLimit = 0.01;
   RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED;  // kpc
   RadiativeTransferRaysPerCell = 5.1;
+  // HEALPix angular resolution, source clustering, and timestep controls.
   RadiativeTransferInitialHEALPixLevel = 3;
   RadiativeTransferSourceClustering = FALSE;
   RadiativeTransferOpticallyThinSourceClustering = FALSE;
@@ -70,6 +96,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferTraceSpectrum = FALSE;
   RadiativeTransferTraceSpectrumTable = (char *)"spectrum_table.dat";
   RadiativeTransferSourceBeamAngle = 30.0;
+  // Load-balancing, ray-length, H2 shielding, and LW opening-angle defaults.
   RadiativeTransferLoadBalance = FALSE;
   RadiativeTransferLoadBalanceMaxReplicas = 0;
   RadiativeTransferLoadBalanceHysteresis = static_cast<Real>(0.10);
@@ -87,7 +114,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   if (MultiSpecies == 0)
     RadiativeTransferOpticallyThinH2 = FALSE;
 
-  /* read input from file */
+  // Step 2: Scan input file lines and parse RT parameter key/value pairs.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     int ret = 0;
@@ -106,6 +133,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
     }
     ret += enzo::read_param(line, "RadiativeTransferCoupledRateSolver",
                             RadiativeTransferCoupledRateSolver);
+    // Optically thin species switches and photon-propagation boundary options.
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2",
                             RadiativeTransferOpticallyThinH2);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinFUV",
@@ -129,6 +157,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferTimestepVelocityLevel);
     ret += enzo::read_param(line, "RadiativeTransferInitialHEALPixLevel",
                             RadiativeTransferInitialHEALPixLevel);
+    // Ignore removed PhotonEscapeRadius parameter while keeping input decks valid.
     Real legacy_escape_radius = Real(0.0);
     if (enzo::read_param(line, "RadiativeTransferPhotonEscapeRadius", legacy_escape_radius)) {
       ret++;
@@ -149,6 +178,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
         enzo::read_param(line, "RadiativeTransferFLDCallOnLevel", RadiativeTransferFLDCallOnLevel);
     ret += enzo::read_param(line, "RadiativeTransferSourceBeamAngle",
                             RadiativeTransferSourceBeamAngle);
+    // Timestepping, H2 shielding, spectrum tracing, and load-balance controls.
     ret += enzo::read_param(line, "RadiativeTransferHIIRestrictedTimestep",
                             RadiativeTransferHIIRestrictedTimestep);
     ret += enzo::read_param(line, "RadiativeTransferAdaptiveTimestep",
@@ -176,6 +206,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferRayMaximumLength);
     ret += enzo::read_param(line, "RadiativeTransferHubbleTimeFraction",
                             RadiativeTransferHubbleTimeFraction);
+    // Allow ENZO_LW_OPENING_ANGLE env var to override the file parameter value.
     if (enzo::read_param(line, "RadiativeTransferLWOpeningAngle",
                          RadiativeTransferLWOpeningAngle)) {
       ret++;
@@ -206,6 +237,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
   }
 
+  // Step 3: Validate parameter bounds and cross-module RT/FLD constraints.
   /* Error check */
 
   if (RadiativeTransfer && RadiativeTransferPropagationSpeedFraction <= 0.0) {
@@ -318,6 +350,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                 "sources.\n");
   }
 
+// Step 4: Mirror RT flags into Grackle configuration and release scratch buffer.
 #ifdef USE_GRACKLE
   // Set some radiative transfer grackle parameters.
   if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {

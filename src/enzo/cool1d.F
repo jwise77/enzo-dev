@@ -3,6 +3,14 @@
 c=======================================================================
 c////////////////////////  SUBROUTINE COOL1D  \\\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Computes specific radiative cooling minus photoelectric heating
+c  rate edot(i) [code energy per mass per time] along a 1D x-pencil
+c  (is+1:ie+1, j, k) from a single log-T cooling table coola(nratec).
+c  Active bounds is, ie are zero-based; temstart/temend are in K;
+c  utem, urho, aye convert to K and dom = urho * aye^3 / m_H [cm^-3];
+c  gammaha enters scaled by dom_inv = 1 / dom. Pure slice kernel with
+c  no MPI/OpenMP; coola absorbs m_H factors (fh is H mass fraction).
+c
       subroutine cool1d(
      &                d, e, ge, u, v, w,
      &                in, jn, kn, nratec, idual, idim, imethod,

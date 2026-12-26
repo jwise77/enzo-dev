@@ -36,6 +36,29 @@ extern int RadiationFieldRecomputeMetalRates;
 
 int RadiationFieldCalculateRates(FLOAT Time);
 
+// Purpose:
+//   Wraps Grackle's calculate_cooling_time for an arbitrary caller-supplied
+//   pencil/subarray of gas states and converts the resulting cooling time into
+//   an unsigned cooling-rate proxy in code units.
+//
+// Physics & Unit Conversions:
+//   Inputs are in Enzo code units (thrmeng is specific internal energy; dens
+//   is mass density; species arrays are code mass densities; gamma is eV/s per
+//   cell converted temporarily to erg/s via ev2erg / TimeUnits). Grackle
+//   returns t_cool in code time units, and the output stores
+//   thrmeng / (fabs(t_cool) * dens) = |Lambda/n^2| * (rho_units / m_H^2) *
+//   (TimeUnits^3 / LengthUnits^2), without guarding zero t_cool or dens.
+//
+// Algorithm Steps:
+//   Step 1: Early-return when Grackle, cooling, or owning rank is inactive.
+//   Step 2: Build unit context at grid time (a at half-step) and grid bounds.
+//   Step 3: Populate GrackleFieldBuffer wrappers and convert RT gamma to CGS.
+//   Step 4: Call calculate_cooling_time, transform output, and restore gamma.
+//
+// Residency & Invariants:
+//   Host-only routine; no-op when ProcessorNumber != MyProcessorNumber.
+//   Temporarily scales gamma in place during the Grackle call and restores it
+//   before returning; callers must ensure gamma is non-null when RT is enabled.
 int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens, Real *thrmeng,
                                 Real *velx, Real *vely, Real *velz, Real *HIdens, Real *HIIdens,
                                 Real *HeIdens, Real *HeIIdens, Real *HeIIIdens, Real *edens,
@@ -46,8 +69,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens,
 
 #ifdef USE_GRACKLE
 
-  /* Return if this doesn't concern us. */
-
+  // Step 1: Return early when Grackle, radiative cooling, or owning rank is inactive.
   if (grackle_data->use_grackle == FALSE)
     return SUCCESS;
 
@@ -64,6 +86,8 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens,
 
   /* Compute units. */
 
+  // Step 2: Evaluate CGS unit factors at grid time with expansion factor a at
+  // the half-step to match Grackle's cooling-time interface conventions.
   const auto units = this->BuildUnitContext(enzo::ctx::TimeEvalPolicy::AtGridTime,
                                             enzo::ctx::TimeEvalPolicy::AtHalfStep);
 
@@ -125,7 +149,8 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens,
   GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2, buf_rt_heat;
 #endif
 
-  /* now add in the baryon fields */
+  // Step 3: Populate GrackleFieldBuffer views for baryon, species, metal, and
+  // optional heating/RT fields (scaling gamma from eV/s to erg/s in place).
   my_fields.density = buf_dens.prepare(dens, size);
   my_fields.internal_energy = buf_te.prepare(thrmeng, size);
   my_fields.x_velocity = buf_v1.prepare(velx, size);
@@ -183,6 +208,8 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens,
   }
 #endif  // TRANSFER
 
+  // Step 4: Invoke Grackle calculate_cooling_time, convert t_cool to unsigned
+  // code cooling-rate proxy thrmeng / (|t_cool| * dens), and restore gamma.
   gr_float *cool_rate_ptr = buf_cool_rate.prepare(cool_rate, size, false);
 
   if (calculate_cooling_time(&grackle_units, &my_fields, cool_rate_ptr) == FAIL) {

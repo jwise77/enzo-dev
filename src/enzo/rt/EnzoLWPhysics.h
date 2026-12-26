@@ -55,6 +55,9 @@ inline void notify_evolve_photons_lw_completed(bool lw_populated_this_call, int 
       (lw_populated_this_call && problem_type != 50 && !has_max_depth_grids);
 }
 
+// Returns true when RestartPhotons must run the optically thin LW fallback.
+// Skips the fallback only if EvolvePhotons already populated all levels at
+// `saved_photon_time` within 4 * coord_epsilon code-time tolerance.
 inline bool should_run_restart_optically_thin_lw_fallback(int optically_thin_h2, FLOAT photon_time,
                                                           FLOAT saved_photon_time) noexcept {
   if (!optically_thin_h2) {

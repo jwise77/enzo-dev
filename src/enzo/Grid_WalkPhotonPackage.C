@@ -111,6 +111,9 @@ struct MorayTempGridDesc {
   int max_vel = 3;
 };
 
+// Determine the maximum photon rays launched per GPU wavefront batch, honoring
+// ENZO_RT_MAX_RAYS_PER_LAUNCH or budgeting ~20% of free VRAM across ~6 SoA queues
+// (~640 B/ray), clamped to [2M, 33M] rays for bounded memory on 2 GiB GPUs.
 std::size_t query_moray_max_rays_per_launch() noexcept {
   static const long long env_rays = []() noexcept -> long long {
     const char *env = std::getenv("ENZO_RT_MAX_RAYS_PER_LAUNCH");
@@ -235,6 +238,8 @@ struct ThrRTState {
   std::vector<RemotePhotonPacket> remote_out;
   int err_flag = 0;
 
+  // Reset per-thread sparse tile index maps, ray-segment counters, arenas, and
+  // ray-output vectors at the start of an RT step across all global flat grid IDs.
   void prepare_step(int ngrids) {
     if (static_cast<int>(buf_off.size()) < ngrids) {
       buf_off.assign(static_cast<std::size_t>(ngrids), kRTNoSlot);
@@ -264,6 +269,8 @@ struct ThrRTState {
     remote_out.clear();
   }
 
+  // Clear only touched sparse-tile slots and flags after end-of-step reduction,
+  // preserving arena and lookup-vector capacity for reuse on subsequent RT steps.
   void reset_slots() {
     for (int fid : touched_fids) {
       buf_off[fid] = kRTNoSlot;
@@ -286,6 +293,8 @@ struct ThrRTState {
     ifront_used = 0;
   }
 
+  // Lazily allocate a zero-initialized n_acc*sz sparse tile slice for flat grid
+  // fid in this thread's arena, returning its starting element offset.
   std::size_t ensure_buf(int fid, int sz, int n_acc) {
     std::size_t off = buf_off[fid];
     if (off != kRTNoSlot)
@@ -302,6 +311,8 @@ struct ThrRTState {
     return off;
   }
 
+  // Lazily allocate a zero-initialized byte-per-cell ionization-front mask for
+  // flat grid fid in this thread's arena and record fid for end-of-step reduction.
   uint8_t *ensure_ifront(int fid, int sz) {
     std::size_t ioff = ifront_off[fid];
     if (ioff == kRTNoSlot) {
@@ -359,6 +370,8 @@ struct RayPhysicsCache {
   Real flux_floor = Real(0.0);
 };
 
+// Populate code-length-scaled photoionization/dissociation cross sections sigma[0..H2II]
+// (cm^2 * LengthUnits) and X-ray secondary-ion yield ratios from ray type and energy (eV).
 inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Real LengthUnits,
                                      Real &nSecondaryHII, Real &nSecondaryHeII) {
   for (int i = 0; i <= H2II; i++)
@@ -385,6 +398,8 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
   }
 }
 
+// Choose the MPI destination rank for an off-rank photon, steering active rays across
+// Tier-2 secondary replicas by HEALPix base cone48 while paused rays target primary.
 inline int ResolveRemotePacketDestRank(const PhotonRaySlot &ray, int dst_fid,
                                        const RTGridCtx &dst_ctx, char paused_flag,
                                        const enzo_rt::HealpixRayTable &ray_table) {
@@ -398,6 +413,8 @@ inline int ResolveRemotePacketDestRank(const PhotonRaySlot &ray, int dst_fid,
   return dst_ctx.proc;
 }
 
+// Pack a photon ray crossing into a remote MPI hop packet and append to thr.remote_out;
+// force_primary routes Tier-2 replica carry-over rays back to the grid's owner rank.
 inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, int dst_fid,
                              const RTGridCtx &dst_ctx, char paused_flag,
                              const enzo_rt::HealpixRayTable &ray_table,
@@ -413,6 +430,8 @@ inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, int dst_
   thr.remote_out.push_back(rp);
 }
 
+// Lock-free atomic reservation into the shared next-wavefront SoA queue; any slots
+// exceeding next_cap spill into thr.spill_overflow for serial append at the barrier.
 inline void PushSlotsToNextQueue(const PhotonRaySlot *slots, std::size_t count,
                                  std::atomic<std::size_t> &next_count, std::size_t next_cap,
                                  const PhotonSoAView &next_view, ThrRTState &thr) {
@@ -442,6 +461,8 @@ inline void AddScalarField(Real *dst, int index, Real val, bool no_atomic) {
   }
 }
 
+// Accumulate H2II photodissociation rate (code time^-1) into ctx.kdissH2II using either
+// cached sigma_h2ii or temperature-dependent lookup when USE_H2II_LOOKUP is enabled.
 inline void AccumulateH2IIDissociation(const RTGridCtx &ctx, const PhotonRaySlot &cur_ray,
                                        int index, FLOAT ddr, Real convert_num_dens,
                                        FLOAT sigma_h2ii, [[maybe_unused]] Real length_units,
@@ -462,6 +483,9 @@ inline void AccumulateH2IIDissociation(const RTGridCtx &ctx, const PhotonRaySlot
   AddScalarField(ctx.kdissH2II, index, dkdiss2, no_atomic_h2ii);
 }
 
+// Advance a photon leaving the active grid domain or entering a refined child via either
+// single-root-grid periodic wrap (probed by periodic_probe_eps) or FindPhotonNewGrid,
+// updating source origin s0, radius, and destination flat ID cur_fid.
 inline bool RoutePhotonAtPatchBoundary(const RTGridCtx &ctx, int cindex, const int g_in[3],
                                        const enzo_rt::RayDirData &rd, const Real *DomainWidth,
                                        bool allow_periodic_shortcut, FLOAT periodic_probe_eps,
@@ -516,6 +540,8 @@ struct SubgridMarkerDeviceCache {
     std::vector<const std::int32_t *> d_ptr;
     std::vector<std::pair<void *, std::size_t>> slabs;
 
+    // Free every pooled SubgridMarkerFlatID device slab for this level and reset
+    // epoch/signature tracking so the next step lazily rebuilds on demand.
     void Release() noexcept {
       for (const auto &s : slabs) {
         if (s.first != nullptr) {
@@ -549,12 +575,16 @@ struct SubgridMarkerDeviceCache {
     return h;
   }
 
+  // Compute per-level topology/pointer signatures across grid_ctx and invalidate only
+  // levels whose epoch, device ID, or adjacent-level signature changed since last step.
+  // Primary local grids own SubgridMarker caching; secondary replicas are skipped.
   void PrepareForStep(const std::vector<RTGridCtx> &grid_ctx, int total_grids, const int *nGrids) {
     const int dev = enzo::target::target_device();
     total_grids_cached = total_grids;
 
     std::uint64_t lvl_hash[MAX_DEPTH_OF_HIERARCHY];
     int cursor = 0;
+    // Hash per-level grid pointers, sizes, and ownership bits to detect hierarchy changes.
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       fid_start[l] = cursor;
       const int ng = nGrids[l];
@@ -572,6 +602,7 @@ struct SubgridMarkerDeviceCache {
       cursor += ng;
     }
 
+    // Compare each level's epoch and parent/child signature against the cached state.
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       const int ng = nGrids[l];
       LevelCache &lc = levels[l];
@@ -605,6 +636,8 @@ struct SubgridMarkerDeviceCache {
     }
   }
 
+  // Read-only cache lookup for flat grid fid's SubgridMarkerFlatID device state and
+  // slab pointer; returns kSubgridMarkerAllSelf for trivial, remote, or replica grids.
   void LookupGrid(int fid, const RTGridCtx &ctx, std::uint8_t &out_all_self,
                   const std::int32_t *&out_d_ptr) const noexcept {
     if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
@@ -626,6 +659,9 @@ struct SubgridMarkerDeviceCache {
         (st == enzo_rt::kSubgridMarkerHasSlab) ? lc.d_ptr[static_cast<std::size_t>(k)] : nullptr;
   }
 
+  // Lazily scan flat grid fid's host SubgridMarker array on first photon entry; marks
+  // self-only grids without allocating VRAM, otherwise packs int32 flat IDs into a
+  // staging buffer and uploads once to a persistent device-pool slab.
   void EnsureGrid(int fid, const RTGridCtx &ctx, std::uint8_t &out_all_self,
                   const std::int32_t *&out_d_ptr) {
     if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
@@ -652,6 +688,7 @@ struct SubgridMarkerDeviceCache {
       return;
     }
 
+    // First-touch host scan: skip VRAM allocation if no cell points to a child grid.
     grid *const g = ctx.g;
     grid *const *const sm = ctx.subgrid_marker;
     bool self_only = true;
@@ -669,6 +706,7 @@ struct SubgridMarkerDeviceCache {
       return;
     }
 
+    // Pack int32 flat IDs into a pooled staging buffer and upload once to VRAM.
     const std::size_t bytes = static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
     enzo::staging::StagingPack stage;
     const auto sl = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
@@ -731,6 +769,7 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
     }
   };
 
+  // Post outgoing packets, poll arrivals, and enter NBX consensus once local queue drains.
   if (any_err == 0 && !outgoing_remote.empty()) {
     session.post_outgoing(outgoing_remote);
   }
@@ -1100,6 +1139,7 @@ struct MorayTransportPhaseAccess {
     if (total_grids == 0)
       return false;
 
+    // Configure sparse tile accumulator slot offsets and bind Tier-2 load-balance overlay.
     const int rt_max_t = enzo_omp::max_threads();
     const bool track_ifront = (RadiativeTransferHIIRestrictedTimestep != FALSE);
     const bool buf_kdiss = (MultiSpecies > 1 && RadiativeTransferOpticallyThinH2 == FALSE);
@@ -1137,6 +1177,7 @@ struct MorayTransportPhaseAccess {
     step.rt_overlay = &rt_overlay;
     step.overlay_active = overlay_active;
 
+    // Flatten hierarchy pointers to contiguous flat IDs and flag local/secondary replicas.
     std::vector<RTGridCtx> &grid_ctx = step.grid_ctx;
     grid_ctx.assign(static_cast<std::size_t>(total_grids), RTGridCtx{});
     {
@@ -1162,6 +1203,7 @@ struct MorayTransportPhaseAccess {
         }
       }
 
+      // Populate per-grid descriptors in parallel when grid count warrants OpenMP overhead.
       std::atomic<int> ctx_err(0);
 #ifdef _OPENMP
 #pragma omp parallel for if (rt_max_t > 1 && total_grids >= 32) schedule(static)
@@ -1204,6 +1246,7 @@ struct MorayTransportPhaseAccess {
           continue;
         }
 
+        // Bind Tier-2 secondary replica views on CPU; GPU binds device slabs in Phase 2.
         if (ctx.is_secondary_replica) {
           if (!enzo::target::gpu_active()) {
             enzo::rt::Tier2HostReplicaView t2v;
@@ -1239,6 +1282,7 @@ struct MorayTransportPhaseAccess {
           continue;
         }
 
+        // Resolve physical, species, and RT baryon field indices on primary local grids.
         if (g->NumberOfBaryonFields == 0) {
           continue;
         }
@@ -1258,6 +1302,7 @@ struct MorayTransportPhaseAccess {
         g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                            kphHMNum, kdissH2IINum);
 
+        // Bind read-only species pointers and rate/FUV/radiation-pressure output pointers.
         ctx.density = g->BaryonField[DensNum];
         ctx.fields[HIField] = g->BaryonField[HINum];
         ctx.fields[HeIField] = g->BaryonField[HeINum];
@@ -1292,6 +1337,7 @@ struct MorayTransportPhaseAccess {
           ctx.rpres[1] = g->BaryonField[RPresNum2];
           ctx.rpres[2] = g->BaryonField[RPresNum3];
         }
+        // Bind optional ray-segment diagnostic, H2-shielding, Compton, and H2II lookup fields.
         if (RadiativeTransferOutputRaySegments) {
           const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
           ctx.ray_segments = (rs_num >= 0) ? g->BaryonField[rs_num] : NULL;
@@ -1334,6 +1380,7 @@ struct MorayTransportPhaseAccess {
     step.outgoing_remote.clear();
     step.any_err = 0;
 
+    // Gather local PhotonPackages into flat SoA dst_q; parallelize when total >= 4096 rays.
     auto gather_local_rays = [&](PhotonPackageSoA &dst_q) {
       dst_q.clear();
       std::vector<std::pair<int, std::size_t>> src_grids;
@@ -1409,6 +1456,7 @@ struct MorayTransportPhaseAccess {
     const bool fuv_ray_active = step.fuv_ray_active;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
+    // Bind table, overlay, and staged GPU buffer references for this transport step.
     enzo_rt::HealpixRayTable &ray_table = *step.ray_table;
     const enzo_rt::SuperSourceTable &ss_table = *step.ss_table;
     const bool using_cached_ss_mgr = step.using_cached_ss_mgr;
@@ -1482,6 +1530,7 @@ struct MorayTransportPhaseAccess {
     prm.kphHeII_bg = RateData.k25;
     prm.kdissH2I_bg = RateData.k31;
     prm.kphHM_bg = RateData.k27;
+    // Pack integer physics/feature flags, GEO_CORRECTION toggle, and device HEALPix table.
     prm.total_grids = static_cast<std::int32_t>(total_grids);
     prm.MultiSpecies = static_cast<std::int32_t>(MultiSpecies);
     prm.RadiativeTransferPeriodicBoundary =
@@ -1533,6 +1582,7 @@ struct MorayTransportPhaseAccess {
         std::memcpy(hb + o_pz, ss_table.PosZ.data(), ns * sizeof(FLOAT));
         std::memcpy(hb + o_cr, ss_table.ClusteringRadius.data(), ns * sizeof(Real));
         std::memcpy(hb + o_pi, ss_table.ParentID.data(), ns * sizeof(std::int32_t));
+        // Convert node validity flags, upload the 128B-aligned slab once, and bind pointers.
         auto *hval = reinterpret_cast<std::uint8_t *>(hb + o_va);
         auto *hrl = reinterpret_cast<std::uint8_t *>(hb + o_rl);
         for (std::size_t s = 0; s < ns; s++) {
@@ -1599,6 +1649,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
+    // Allocate zeroed device I-front mask slab and optional auxiliary temperature slab.
     d_ifront_slab = nullptr;
     if (ifront_total_bytes > 0) {
       d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
@@ -1615,6 +1666,7 @@ struct MorayTransportPhaseAccess {
         const RTGridCtx &ctx = grid_ctx[fid];
         if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid)
           continue;
+        // Populate field indices and grid-epoch CGS units for on-device EOS temperature.
         if (dev_temp_off[fid] != kRTNoSlot) {
           grid *g = ctx.g;
           int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
@@ -1635,6 +1687,7 @@ struct MorayTransportPhaseAccess {
                VelocityUnitsG = 1;
           GetUnits(&DensityUnits, &LengthUnitsG, &TemperatureUnitsG, &TimeUnitsG, &VelocityUnitsG,
                    g->Time);
+          // Pack device baryon slab offset, field indices, and EOS parameters into td.
           MorayTempGridDesc td{};
           td.d_baryon_slab = g->GetDeviceBaryonSlab();
           td.d_temp_out =
@@ -1661,6 +1714,7 @@ struct MorayTransportPhaseAccess {
           td.f_h2ii = H2IINum;
           td.f_metal = MetalNum;
           td.temp_units = TemperatureUnitsG;
+          // Copy EOS/hydro flags and append batch tiles for this grid.
           td.gamma = Gamma;
           td.mu_const = Mu;
           td.min_support_coeff = Real(0);
@@ -1677,6 +1731,7 @@ struct MorayTransportPhaseAccess {
           any_host_temp = true;
         }
       }
+      // Upload temperature descriptors/tiles and launch 256-thread tiled EOS kernel.
       if (!h_ttiles.empty()) {
         enzo::staging::StagingPack tpack;
         const auto s_td = tpack.reserve(h_tdescs);
@@ -1698,6 +1753,7 @@ struct MorayTransportPhaseAccess {
                 return;
               const std::size_t st = static_cast<std::size_t>(td.field_stride);
               const std::size_t c = static_cast<std::size_t>(ci);
+              // Extract conserved hydro/MHD state and specific internal energy per cell.
               const Real rho = td.d_baryon_slab[static_cast<std::size_t>(td.f_dens) * st + c];
               const Real te = td.d_baryon_slab[static_cast<std::size_t>(td.f_te) * st + c];
               const Real ge = td.use_dual
@@ -1725,6 +1781,7 @@ struct MorayTransportPhaseAccess {
               Real pres = enzo::eos::apply_floor((td.gamma - Real(1.0)) * rho * eint, tiny_v);
               const Real min_p = td.min_support_coeff * (td.gamma - Real(1.0)) * rho * rho;
               pres = enzo::eos::apply_floor(pres, min_p);
+              // Convert pressure to K using species mu and H2 vibrational gamma (6100 K).
               if (td.multi_species == 0) {
                 td.d_temp_out[c] = enzo::eos::apply_floor(
                     td.temp_units * pres * td.mu_const / enzo::eos::apply_floor(rho, tiny_v),
@@ -1738,6 +1795,7 @@ struct MorayTransportPhaseAccess {
                     td.d_baryon_slab[static_cast<std::size_t>(td.f_hii) * st + c] +
                     td.d_baryon_slab[static_cast<std::size_t>(td.f_de) * st + c];
                 Real nd = nd_base;
+                // Fold H2 rotational/vibrational modes (6100 K) into effective gamma.
                 if (td.multi_species > 1) {
                   const Real nH2 =
                       Real(0.5) * (td.d_baryon_slab[static_cast<std::size_t>(td.f_h2i) * st + c] +
@@ -1768,6 +1826,7 @@ struct MorayTransportPhaseAccess {
               }
             });
       }
+      // Upload host-computed H2-shielding/Compton temperatures bypassing the device EOS path.
       if (any_host_temp) {
         void *h_aux = enzo::device_pool::alloc_host_slab(aux_temp_bytes);
         for (int fid = 0; fid < total_grids; fid++) {
@@ -1825,6 +1884,7 @@ struct MorayTransportPhaseAccess {
       dc.Volume_inv = ctx.Volume_inv;
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
+      // Bind periodic flag, Tier-2 replica view, baryon slab, lazy marker, and aux pointers.
       if (!ctx.is_local || !ctx.valid)
         continue;
 
@@ -1852,6 +1912,7 @@ struct MorayTransportPhaseAccess {
             reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + comp_off[fid]);
       }
 
+      // Lookup baryon, species, and RT field indices stored as compact int16 slab offsets.
       int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
       g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
       int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
@@ -1883,6 +1944,7 @@ struct MorayTransportPhaseAccess {
       dc.f_kphHM = (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
       dc.f_kdissH2II =
           (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+      // Bind optional radiation-pressure, ray-segment diagnostic, and metal/FUV field indices.
       if (RadiationPressure) {
         int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
         g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
@@ -1996,6 +2058,7 @@ struct MorayTransportPhaseAccess {
     const auto sl_kt = gpu.sl_kt;
     const auto sl_need = gpu.sl_need;
     const auto sl_ss_hist = gpu.sl_ss_hist;
+    // Bind control-pack device/pinned pointers and lazy per-grid VRAM activator lambda.
     auto *d_counters = gpu.d_counters;
     auto *d_grid_ray_seg = gpu.d_grid_ray_seg;
     auto *d_grid_touched = gpu.d_grid_touched;
@@ -2035,6 +2098,7 @@ struct MorayTransportPhaseAccess {
       return changed;
     };
 
+    // Patch only activated descriptors via batched H2D unless >= 12.5% of grids changed.
     auto sync_activated_dctx = [&]() {
       if (dirty_dctx_fids.empty()) {
         return;
@@ -2055,6 +2119,7 @@ struct MorayTransportPhaseAccess {
       dirty_dctx_fids.clear();
     };
 
+    // Service device d_need_grid flags between launches for lazily materialized slabs.
     auto service_needed_grids = [&]() -> bool {
       ctrl_pack.download_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
       bool activated_any = false;
@@ -2119,6 +2184,7 @@ struct MorayTransportPhaseAccess {
       UnpackAsyncRemotePacket(step, gp);
     };
 #endif
+    // Outer MPI-hop loop: append incoming rays to VRAM queue or sort host queue.
     for (;;) {
       std::size_t n_active = 0;
       if (d_cur_has_vram_rays) {
@@ -2150,6 +2216,7 @@ struct MorayTransportPhaseAccess {
       }
       outgoing_remote.clear();
 
+      // Pre-activate touched grids, check HI-only kernel path, and select host-backed mode.
       if (n_active > 0) {
         if (!d_cur_has_vram_rays) {
           bool pre_activated = false;
@@ -2183,6 +2250,7 @@ struct MorayTransportPhaseAccess {
           d_cur_q.upload_from_host(g_queue_a, 0, n_active);
         }
 
+        // Counter reset helpers: full reset drains aux queues; hop reset keeps them live.
         auto reset_aux_counters = [&]() {
           h_cnt_pinned[enzo_rt::kCntRemote] = 0;
           h_cnt_pinned[enzo_rt::kCntFinished] = 0;
@@ -2201,6 +2269,7 @@ struct MorayTransportPhaseAccess {
           ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
         };
 
+        // Grow device-resident d_paused_q with full-capacity SoA layout via device copy.
         auto ensure_paused_vram_capacity = [&](std::size_t extra_need) -> std::int32_t {
           if (!RadiativeTransferSourceClustering) {
             return 0;
@@ -2235,6 +2304,7 @@ struct MorayTransportPhaseAccess {
           return static_cast<std::int32_t>(d_paused_q.capacity);
         };
 
+        // Size optional remote, finished (non-adaptive step), and paused device queues.
         auto ensure_aux_capacities = [&](std::size_t aux_cap, std::int32_t &rem_cap,
                                          std::int32_t &fin_cap, std::int32_t &pau_cap) {
           rem_cap = 0;
@@ -2262,6 +2332,7 @@ struct MorayTransportPhaseAccess {
           reset_aux_counters();
         };
 
+        // Download remote outputs, taint off-rank SuperSource ancestors, and queue MPI hops.
         auto drain_gpu_step_outputs = [&](const std::int32_t *h_cnt) {
           if (h_cnt[enzo_rt::kCntRemote] > 0) {
             d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
@@ -2289,6 +2360,7 @@ struct MorayTransportPhaseAccess {
               }
             }
           }
+          // Route Tier-2 replica carry-over rays to primary_proc; store local finished rays.
           if (h_cnt[enzo_rt::kCntFinished] > 0) {
             d_finished_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]),
                                           h_tmp_q);
@@ -2335,6 +2407,7 @@ struct MorayTransportPhaseAccess {
           reset_aux_counters();
         };
 
+        // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
         while (n_active > 0) {
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
@@ -2367,6 +2440,7 @@ struct MorayTransportPhaseAccess {
               }
             }
 
+            // Launch device Amanatides-Woo wavefront kernel and read back device counters.
             const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
             enzo_rt::RunMorayWavefrontStepDevice(
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
@@ -2387,6 +2461,7 @@ struct MorayTransportPhaseAccess {
                 break;
               }
             }
+            // Record live queue counts, swap ping-pong buffers, and advance active count.
             accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
             accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
             gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
@@ -2424,6 +2499,7 @@ struct MorayTransportPhaseAccess {
                     any_untainted_ready = true;
                   }
                 }
+                // Merge ready untainted SuperSource nodes directly in VRAM with zero host copy.
                 if (any_untainted_ready) {
                   std::int32_t new_n_active = static_cast<std::int32_t>(n_active);
                   enzo::rt::MergePausedPhotonsDevice(
@@ -2451,6 +2527,7 @@ struct MorayTransportPhaseAccess {
               std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
               prepare_gpu_step_queues(4 * chunk, chunk, rem_cap, fin_cap, pau_cap);
 
+              // Launch device Amanatides-Woo wavefront kernel and read back device counters.
               const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
               enzo_rt::RunMorayWavefrontStepDevice(
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
@@ -2470,6 +2547,7 @@ struct MorayTransportPhaseAccess {
                   break;
                 }
               }
+              // Download surviving next-hop rays into g_queue_b and drain aux queues.
               gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
               if (h_cnt[enzo_rt::kCntNext] > 0) {
                 d_nxt_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]),
@@ -2493,6 +2571,7 @@ struct MorayTransportPhaseAccess {
         }
       }
 
+      // Precombine outgoing paused packets before entering async or blocking MPI exchange.
       if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
         enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
       }
@@ -2510,6 +2589,7 @@ struct MorayTransportPhaseAccess {
           break;
         }
       } else {
+        // Blocking MPI fallback: reduce error flag and exchange outgoing photon batches.
         if (NumberOfProcessors > 1) {
           int global_err = static_cast<int>(any_err);
           CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
@@ -2572,6 +2652,7 @@ struct MorayTransportPhaseAccess {
             }
           }
         } else if (gpu_paused_cnt > 0) {
+          // Flat merge fallback when no SuperSource hierarchy exists (ss_count == 0).
           std::int32_t merged_vram_cnt = 0;
           local_merges =
               enzo::rt::MergePausedPhotonsDevice(d_paused_q, gpu_paused_cnt, d_cur_q, 0,
@@ -2650,6 +2731,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
+    // Launch device I-front max reduction, sync primary counts, free slabs, and check err.
     if (track_ifront && !if_slots.empty()) {
       const std::int32_t nsl = static_cast<std::int32_t>(if_slots.size());
       enzo::staging::StagingPack sl_pack;
@@ -2730,6 +2812,7 @@ struct MorayTransportPhaseAccess {
     PhotonPackageSoA &g_queue_b = *step.queue_b;
     std::vector<ThrRTState> &g_thr_states = *step.thr_states;
 
+    // Bind CPU paused/merger state, size nxt_q (4x active + slack), and reset atomics.
     PhotonPackageSoA &g_cpu_paused_q = *cpu.paused_q;
     auto &cpu_rank_merger = cpu.rank_merger;
     auto &cpu_paused_hist = cpu.paused_hist;
@@ -2779,6 +2862,7 @@ struct MorayTransportPhaseAccess {
           if (cur_pos >= n_active)
             break;
           const std::size_t rem = n_active - cur_pos;
+          // Bulk chunks (4-32 rays) amortize atomic fetch_add; drop to 1 inside tail guard.
           const std::size_t want =
               (rem > bulk_chunk_thresh)
                   ? std::min<std::size_t>(
@@ -2844,6 +2928,7 @@ struct MorayTransportPhaseAccess {
                   }
                 }
 
+                // Refresh cached cross-sections, tau thresholds, and heating factors on change.
                 if (type != phys_cache.type || cur_ray.Energy != phys_cache.energy ||
                     cur_ray.CrossSection != phys_cache.xsec ||
                     cur_ray.EmissionTimeInterval != phys_cache.dt_emit) {
@@ -2881,6 +2966,7 @@ struct MorayTransportPhaseAccess {
                                                 (phys_cache.sigma[type] / LengthUnits))
                             : Real(1.0e30);
                   }
+                  // Compute emission_dt_inv, excess-energy factors, and background flux floor.
                   phys_cache.emission_dt_inv = FLOAT(1.0) / cur_ray.EmissionTimeInterval;
                   phys_cache.factor1 = phys_cache.emission_dt_inv;
                   for (int sp = 0; sp < 5; sp++)
@@ -2916,6 +3002,7 @@ struct MorayTransportPhaseAccess {
                   }
                 }
 
+                // Cache ray-invariant physics in local registers across patch crossings.
                 const FLOAT *const sigma = phys_cache.sigma;
                 const Real nSecondaryHII = phys_cache.nSecondaryHII;
                 const Real nSecondaryHeII = phys_cache.nSecondaryHeII;
@@ -2988,6 +3075,7 @@ struct MorayTransportPhaseAccess {
                       break;
                     }
 
+                    // Route out-of-active-zone or subgrid-covered entry cells across patches.
                     int init_cindex = gidx[0] + gidx[1] * ctx.offset[1] + gidx[2] * ctx.offset[2];
                     const bool init_out_act =
                         (gidx[0] < ctx.GridStartIndex[0] || gidx[0] > ctx.GridEndIndex[0] ||
@@ -3115,6 +3203,7 @@ struct MorayTransportPhaseAccess {
                           (nthr > 1) &&
                           (shared_cursor.load(std::memory_order_relaxed) >= tail_cutoff);
 
+                      // Keep child 0 in register outside tail to preserve L1 locality on DFS.
                       if (eff_stack_limit > 0 && !in_tail &&
                           thr.micro_stack.size() + 3 <= static_cast<std::size_t>(eff_stack_limit)) {
                         thr.micro_stack.push_back(children[3]);
@@ -3147,6 +3236,7 @@ struct MorayTransportPhaseAccess {
                     }
                     zero_step_hops = 0;
 
+                    // Clamp segment to WalkEndTime, pause at merge sphere, apply geo factor.
                     const int index = dda.cindex;
                     FLOAT ddr = enzo::min(dr, LightSpeed * (WalkEndTime - cur_ray.CurrentTime));
                     FLOAT cdt = ddr * c_inv;
@@ -3169,6 +3259,7 @@ struct MorayTransportPhaseAccess {
                     const Real slice_factor2 = Real(1.0);
 #endif
 
+                    // Attenuate HI/HeI/HeII ionizing rays; stop early past kTauThickLimit.
                     FLOAT dP = FLOAT(0.0);
                     if (type == iHI || type == iHeI || type == iHeII) {
                       FLOAT thisDensity = FLOAT(0.0);
@@ -3188,6 +3279,7 @@ struct MorayTransportPhaseAccess {
                       }
                       AddScalarField(acc_gamma, index, dgamma_sum, no_atomic);
                       cur_ray.ColumnDensity += static_cast<Real>(thisDensity * ddr * LengthUnits);
+                      // Attenuate LW rays with DB36 or WG11 H2 shielding (b5 Doppler width km/s).
                     } else if (type == LW) {
                       FLOAT dP_raw = FLOAT(0.0);
                       if (MultiSpecies >= 2 && fields[H2IField] != NULL && acc_kdiss != NULL) {
@@ -3224,6 +3316,7 @@ struct MorayTransportPhaseAccess {
                               tiny_number);
                           AddScalarField(acc_kdiss, index, dkdiss, no_atomic);
                         } else {
+                          // Thin LW attenuation, H2II dissociation, and FUV increment.
                           const double dN = static_cast<double>(thisDensity * ddr);
                           const Real tau_lw = static_cast<Real>(dN * sigma[LW]);
                           dP_raw = enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, tau_lw);
@@ -3246,6 +3339,7 @@ struct MorayTransportPhaseAccess {
                           AddScalarField(acc_fuv, index, dfuv, no_atomic);
                         }
                       }
+                      // Evaluate dust-attenuated FUV PE heating segment and IR H-/H2II rays.
                     } else if (type == FUVPEHEATING) {
                       const auto fuv_dep = enzo_rt::DeviceEvaluateFUVCellSegment(
                           density, fields[HIField], fields[HIIField], fields[HMField],
@@ -3315,6 +3409,7 @@ struct MorayTransportPhaseAccess {
                       AddScalarField(acc_gamma, index, dgamma_x_sum, no_atomic);
                       cur_ray.ColumnDensity += static_cast<Real>(last_dN * LengthUnits);
 
+                      // X-ray Compton heating via Klein-Nishina expansion (xE = E / 511 keV).
                       if (RadiationXRayComptonHeating && ctx.de_field != NULL &&
                           ctx.temp_compton != NULL) {
                         const FLOAT de_dens = ctx.de_field[index] * ConvertToProperNumberDensity;
@@ -3335,6 +3430,7 @@ struct MorayTransportPhaseAccess {
                         AddScalarField(acc_gamma, index, dcompton, no_atomic);
                         dP += dP1_c * ratioE;
                       }
+                      // Integrate broadband spectrum table increments over HI column density.
                     } else if (type == TRACINGSPECTRUM) {
                       const FLOAT thisDensity = PopulationFractions[HIField] *
                                                 fields[HIField][index] *
@@ -3362,6 +3458,7 @@ struct MorayTransportPhaseAccess {
                       break;
                     }
 
+                    // Mark I-front cells, add radiation pressure outside SourcePositionDiff.
                     if (track_ifront && (type == iHI || type == XRAYS) &&
                         cur_ray.ColumnDensity > MinTauIfront) {
                       acc_ifront[index] = 1;
@@ -3389,6 +3486,7 @@ struct MorayTransportPhaseAccess {
                     dda.s_curr = oldr + ddr;
                     cur_ray.Radius = dda.s_curr;
 
+                    // Regrid paused ray onto target SuperSource grid; remote hits primary_proc.
                     if (PauseMe) {
                       grid *MoveToGrid = NULL;
                       int DeltaLevel = 0;
@@ -3531,6 +3629,7 @@ struct MorayTransportPhaseAccess {
                   cpu_paused_hist[static_cast<std::size_t>(sid)] += 1;
                 }
               }
+              // Filter remotely tainted nodes, merge ready subtrees, and resize nxt_q.
               if (enzo::rt::ComputeEagerReadySuperSources(ss_table, cpu_active_hist.data(),
                                                           cpu_paused_hist.data(),
                                                           cpu_ready_sid_mask)) {
@@ -3542,6 +3641,7 @@ struct MorayTransportPhaseAccess {
                     any_untainted_ready = true;
                   }
                 }
+                // Merge ready untainted SuperSource nodes into cur_q via O(M) CPU hash table.
                 if (any_untainted_ready) {
                   cpu_rank_merger.MergeReadyPausedSoA(g_cpu_paused_q, *cur_q, ss_table,
                                                       cpu_ready_sid_mask.data());
@@ -3631,6 +3731,7 @@ struct MorayTransportPhaseAccess {
       }
 #endif
 
+      // Advance all active CPU rays across local wavefront hops until drained or paused.
       if (n_active > 0) {
         AdvanceCpuWavefrontHop(step, cpu);
       }
@@ -3655,6 +3756,7 @@ struct MorayTransportPhaseAccess {
         }
       }
 
+      // Precombine outgoing paused packets before entering async or blocking MPI exchange.
       if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
         enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
       }
@@ -3719,6 +3821,7 @@ struct MorayTransportPhaseAccess {
                           MPI_COMM_WORLD);
           }
 #endif
+          // Merge globally ready SuperSource frontier in O(M) and reset async session.
           if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, cpu_paused_hist.data(),
                                                          cpu_ready_sid_mask) &&
               !g_cpu_paused_q.empty()) {
@@ -3805,6 +3908,7 @@ struct MorayTransportPhaseAccess {
           grid_ctx[fid].g->kdissH2ICacheGen = 0;
         }
       }
+      // Track tile-touched grids and collect finished packages from each thread.
       for (int fid : ts.touched_fids) {
         if (grid_ctx[fid].is_secondary_replica) {
           sec_ray_touched[fid] = 1;
@@ -3840,6 +3944,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
+    // Launch OpenMP+SIMD reduction of per-thread sparse arenas into BaryonField chunks.
     const int nchunks = static_cast<int>(red_chunks.size());
     if (nchunks > 0) {
 #ifdef _OPENMP
@@ -3874,6 +3979,7 @@ struct MorayTransportPhaseAccess {
             dst_kph0[c] += src_k0[c];
             dst_gamma[c] += src_g[c];
           }
+          // Reduce optional HeI/HeII and radiation-pressure sparse accumulator slots.
           if (RadiativeTransferHydrogenOnly == FALSE && dst_kph1 != NULL && dst_kph2 != NULL) {
             const Real *src_k1 = src_base + szu;
             const Real *src_k2 = src_base + 2 * szu;
@@ -3898,6 +4004,7 @@ struct MorayTransportPhaseAccess {
               dst_rp2[c] += src_rp2[c];
             }
           }
+          // Reduce optional H2I photodissociation and ray-traced FUV accumulator slots.
           if (kdiss_slot >= 0 && dst_kdiss != NULL) {
             const Real *src_kd = src_base + static_cast<std::size_t>(kdiss_slot) * szu;
 #ifdef _OPENMP
@@ -3952,6 +4059,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
+    // Sum thread ray segments, OR secondary I-front masks, and run Tier-2 fan-in.
     std::vector<std::uint8_t> sec_ifront_tmp;
     for (int fid = 0; fid < total_grids; ++fid) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) {
@@ -4025,6 +4133,7 @@ struct MorayTransportPhaseAccess {
         }
         const int c_cnt = static_cast<int>(ifront_contrib_threads.size()) - c_begin;
         const int sz = grid_ctx[fid].size;
+        // Enqueue 2048-cell scan chunks for grids with touched I-front masks.
         for (int c0 = 0; c0 < sz; c0 += chunk_cells) {
           const int c1 = enzo::min(c0 + chunk_cells, sz);
           ifront_chunks.push_back({fid, c0, c1, c_begin, c_cnt, Real(0.0), INT_UNDEFINED});
@@ -4047,6 +4156,7 @@ struct MorayTransportPhaseAccess {
           for (int c = ic.c0; c < ic.c1; c++) {
             bool marked = (prim_mask != nullptr && prim_mask[c] != 0);
             if (!marked) {
+              // OR per-thread I-front mask bits to locate chunk-local maximum kphHI.
               for (int k = 0; k < ic.contrib_count; k++) {
                 const int t = ifront_contrib_threads[ic.contrib_begin + k];
                 const uint8_t *imask =

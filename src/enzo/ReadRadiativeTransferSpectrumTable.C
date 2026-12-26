@@ -30,6 +30,17 @@
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
 
+// Initializes RadiativeTransferSpectrumTable from RadiativeTransferTraceSpectrumTable when
+// TRANSFER is enabled. Reads the ASCII table on rank 0 and broadcasts its contents to all MPI
+// ranks via enzo::read_text_file_rank0_bcast.
+//
+// Inputs:
+//   TemperatureUnits, LengthUnits, aUnits, DensityUnits, TimeUnits - accepted for interface
+//   compatibility with sibling rate-table readers (unused; table values are read verbatim).
+// Side effects / MPI:
+//   Allocates column density, 3-species photon-fraction, and mean-energy arrays of length nbins
+//   on every rank. Only ROOT_PROCESSOR writes spectrum_table.out when OUTPUT_SPECTRUM_FOR_CHECK
+//   is defined. Returns SUCCESS or aborts on I/O or format errors.
 int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
                                        Real DensityUnits, Real TimeUnits) {
   char line[MAX_LINE_LENGTH];

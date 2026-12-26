@@ -500,6 +500,30 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 end subroutine gFLDProblem_MatrixEntries_3D
 !=======================================================================
 
+! Purpose & pipeline role:
+!   Assembles the 2D 5-point Schur-complement diffusion matrix stencil for the gray
+!   FLD linear Newton solve (gFLDProblem::lsolve), filling matentries(5, x0s:x0e,
+!   x1s:x1e) [real64] over active cells 1:Nx, 1:Ny before SetNewtonBCs_2D runs.
+!
+! Governing equations & discretization:
+!   Discretizes -dt*theta*Div(D(Eg)*Grad(Eg)) + diag(adjvec) using cell-face fluxes
+!   with inverse proper spacings dxi = a/(dx*LenUnits), dyi = a/(dy*LenUnits), and
+!   face-centered kappaE and EgOld (lagged at t^n; EgCur is kept for signature
+!   parity). LimType selects LP (0), rational LP (1), Larsen n=2 (2), un-limited
+!   1/3 (3), or Zeus (4); Models 20..29 apply the right-face Marshak correction.
+!   Local StBz = 5.6704e-5 is hardcoded rather than taken from phys_const.def.
+!
+! Algorithm steps:
+!   Step 1: Set ier = 1, zero matentries, and compute dtfac, dxi, dyi, and constants.
+!   Step 2: Loop active cells (i, j), seed diagonal with adjvec, and evaluate each
+!           lower/upper x and y face limiter Dlim (plus Marshak correction at i==Nx,
+!           j==Ny when exterior).
+!   Step 3: Accumulate off-diagonal (-dtfac*Dlim*d^2) and diagonal (+dtfac*Dlim*d^2)
+!           contributions into stencil slots 1..5 (yL, xL, center, xR, yR).
+!
+! Residency & invariants:
+!   Serial host kernel; no MPI/OpenMP. Inputs carry NG* ghost layers for neighbor
+!   face averages; adjvec is intent(inout) but read-only. Returns ier = 1 always.
 subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
                                  kappaE, adjvec, LimType, dt, a, theta, aUnits, LenUnits, EgUnits, &
                                dx, dy, x0s, x0e, x1s, x1e, Nx, Ny, NGxl, NGxr, NGyl, NGyr, xrface, &
@@ -614,7 +638,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 
 !!$  write(*,*) 'Entering gFLDProblem::MatrixEntries_2D routine'
 
-  ! initialize output flag, and set matentries to have all zero values
+  ! Step 1: initialize output flag, zero stencil, and compute metric/time shortcuts
   ier = 1
   matentries = 0.0e0_real64
 
@@ -627,7 +651,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
   pi = pi_val
   Rmin = 1.0e-20_RKIND
 
-  ! iterate over the active domain
+  ! Step 2: loop active 2D cells, seed diagonal, and evaluate face flux limiters
   do j = 1, Ny, 1
     do i = 1, Nx, 1
 
@@ -682,8 +706,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
         end if
       end if
 
-      !    set the relevant matrix entries. Note: the diffusive component
-      !    need not be rescaled, since scaling and chain rule cancel
+      ! Step 3: accumulate x-left face weight (scaling and chain rule cancel)
       !       dep. on x-left Eg
       matentries(2, i, j) = matentries(2, i, j) - dtfac*Dlim*dxi*dxi
       !       dep. on self Eg
@@ -869,6 +892,29 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 end subroutine gFLDProblem_MatrixEntries_2D
 !=======================================================================
 
+! Purpose & pipeline role:
+!   Assembles the 1D 3-point Schur-complement diffusion matrix stencil for the gray
+!   FLD linear Newton solve (gFLDProblem::lsolve), filling matentries(3, x0s:x0e)
+!   [real64] over active cells 1:Nx before SetNewtonBCs_1D applies boundary rows.
+!
+! Governing equations & discretization:
+!   Discretizes -dt*theta*d/dx(D(Eg)*dEg/dx) + diag(adjvec) using inverse proper
+!   spacing dxi = a/(dx*LenUnits) and face-centered kappaE and EgOld (lagged at
+!   t^n; EgCur is accepted for signature parity). LimType selects LP (0), rational
+!   LP (1), Larsen n=2 (2), un-limited 1/3 (3), or Zeus (4); Models 20..29 apply
+!   the right-face Marshak transport correction when i==Nx and xrface==1.
+!   Local StBz = 5.6704e-5 is hardcoded rather than taken from phys_const.def.
+!
+! Algorithm steps:
+!   Step 1: Set ier = 1, zero matentries, and compute dtfac, dxi, and constants.
+!   Step 2: Loop active cells i = 1..Nx, seed diagonal with adjvec, and evaluate
+!           lower/upper x-face flux limiters Dlim (plus Marshak correction at Nx).
+!   Step 3: Accumulate off-diagonal (-dtfac*Dlim*dxi^2) and diagonal
+!           (+dtfac*Dlim*dxi^2) weights into stencil slots 1..3 (xL, center, xR).
+!
+! Residency & invariants:
+!   Serial host kernel; no MPI/OpenMP. Inputs carry NGxl/NGxr ghosts for face
+!   averages; adjvec is intent(inout) but read-only. Returns ier = 1 always.
 subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
                                  kappaE, adjvec, LimType, dt, a, theta, aUnits, LenUnits, EgUnits, &
                                         dx, x0s, x0e, Nx, NGxl, NGxr, xrface, Model, ier)
@@ -979,7 +1025,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 
 !!$  write(*,*) 'Entering gFLDProblem::MatrixEntries_1D routine'
 
-  ! initialize output flag, and set matentries to have all zero values
+  ! Step 1: initialize output flag, zero stencil, and compute metric/time shortcuts
   ier = 1
   matentries = 0.0e0_real64
 
@@ -991,7 +1037,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
   pi = pi_val
   Rmin = 1.0e-20_RKIND
 
-  ! iterate over the active domain
+  ! Step 2: loop active 1D cells, seed diagonal, and evaluate x-face flux limiters
   do i = 1, Nx, 1
 
     ! initialize matrix entries
@@ -1045,8 +1091,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
       end if
     end if
 
-    !    set the relevant matrix entries. Note: the diffusive component
-    !    need not be rescaled, since scaling and chain rule cancel
+    ! Step 3: accumulate x-left face weight (scaling and chain rule cancel)
     !       dep. on x-left Eg
     matentries(1, i) = matentries(1, i) - dtfac*Dlim*dxi*dxi
     !       dep. on self Eg

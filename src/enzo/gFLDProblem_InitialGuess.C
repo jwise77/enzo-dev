@@ -31,6 +31,12 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Populates the starting iterate uvec (solver-scaled units, host) for the implicit
+// Newton solve over physical timestep dt [s], selected by initial_guess:
+// 0=previous state U0; 1/3=full or 0.1x forward Euler using LocRHS(tmp3, told, U0);
+// 2/4=full or 0.1x forward Euler using full rhs0; 5=AnalyticInitGuess from U0.
+// Precondition: Evolve has populated U0, rhs0, extsrc, told [s], dt [s], and unit
+// scalings. Returns SUCCESS or aborts via ENZO_FAIL.
 int gFLDProblem::InitialGuess(EnzoVector *uvec) {
   // set some pointers
 

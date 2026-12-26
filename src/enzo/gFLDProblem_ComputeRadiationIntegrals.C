@@ -12,6 +12,10 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
+// Computes frequency-integrated radiation spectrum and photoionization cross-section
+// moments (intSigE, intSigESig{HI,HeI,HeII}, intSigESig{HI,HeI,HeII}nu) via
+// enzo::fld::ComputeRadiationIntegrals with thresholds {hnu0_HI, hnu0_HeI, hnu0_HeII}.
+// Host-only setup routine; calls ENZO_FAIL if spectrum quadrature fails.
 int gFLDProblem::ComputeRadiationIntegrals() {
   if (debug) {
     enzo::print("Entering gFLDProblem::ComputeRadiationIntegrals\n");

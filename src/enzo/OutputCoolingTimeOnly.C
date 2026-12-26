@@ -33,6 +33,13 @@
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
+// Compute and write only the cooling time field for an existing snapshot dump
+// specified by `ParameterFile`, using `LevelArray`, `TopGrid`, `MetaData`,
+// `Exterior`, and (under TRANSFER) `ImplicitSolver`. Rebuilds level 0 when
+// running in parallel without ParallelRootGridIO, sets OutputCoolingTime = -1
+// so the flag does not persist into the written parameter file, and invokes
+// collective Group_WriteAllData across all MPI ranks. Returns SUCCESS (aborts
+// via ENZO_FAIL if ParameterFile cannot be parsed).
 int OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                           HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior
 #ifdef TRANSFER

@@ -68,6 +68,7 @@ bool prepare_rt_heating_for_grackle(int size, double dt_cool, Real rtunits, doub
   const double rtunits_d = static_cast<double>(rtunits);
   bool has_he_vheat = false;
 
+  // Convert Moray RT PhotoGamma from code units to erg s^-1 per HI nucleus.
   for (int idx = 0; idx < size; ++idx) {
     const double g_code = static_cast<double>(gamma_ptr[idx]);
     const double g_cgs = g_code * rtunits_d;
@@ -76,6 +77,7 @@ bool prepare_rt_heating_for_grackle(int size, double dt_cool, Real rtunits, doub
       continue;
     }
 
+    // Clamp species densities and photoionization rates non-negative before weighting.
     if (split_he && hi_ptr != nullptr && kph_hi_ptr != nullptr) {
       const double hi = std::max(static_cast<double>(hi_ptr[idx]), 0.0);
       const double k_hi = std::max(static_cast<double>(kph_hi_ptr[idx]), 0.0);
@@ -92,6 +94,7 @@ bool prepare_rt_heating_for_grackle(int size, double dt_cool, Real rtunits, doub
                                 ? std::max(static_cast<double>(kph_heii_ptr[idx]), 0.0)
                                 : 0.0;
 
+      // Factor 0.25 converts He mass density to number density relative to HI (m_He/m_H = 4).
       const double r_hi = hi * k_hi;
       const double r_hei = 0.25 * hei * k_hei;
       const double r_heii = 0.25 * heii * k_heii;
@@ -103,10 +106,12 @@ bool prepare_rt_heating_for_grackle(int size, double dt_cool, Real rtunits, doub
         const double f_he = r_he / r_tot;
         rt_heat_out[idx] = static_cast<gr_float>(f_hi * g_cgs);
 
+        // Step-averaged depletion factor (1 - exp(-k*dt)) / (k*dt) weights HeI/HeII heating.
         const double w_he = (r_hei * rt_depletion_avg(k_hei * dt_cool) +
                              r_heii * rt_depletion_avg(k_heii * dt_cool)) /
                             r_he;
         const double q_he_cgs = f_he * w_he * g_cgs * hi * n_hi_scale;
+        // Lazily allocate vheat_out (erg s^-1 cm^-3) only if a cell has positive He heating.
         if (q_he_cgs > 0.0 && std::isfinite(q_he_cgs)) {
           if (!has_he_vheat) {
             vheat_out.resize(static_cast<std::size_t>(size));
@@ -138,8 +143,42 @@ void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] int step) {
   g_grackle_rt_intermediate_step = step;
 #endif
 }
+// Solve primordial/molecular chemistry and radiative cooling for this grid via Grackle.
+//
+// Purpose & Pipeline Role:
+//   Single-grid entry point wrapping Grackle's local_solve_chemistry for either the full hydro
+//   timestep (dtFixed) or the coupled radiative-transfer chemistry sub-step (dtPhoton when
+//   thread-local g_grackle_rt_intermediate_step == TRUE).
+//
+// Governing Physics & Equations:
+//   Advances species mass densities and specific internal energy (code units, converted using
+//   code_units and a_value) with optional metal cooling (capped at 0.9 * rho), FUV photoelectric
+//   volumetric heating (erg s^-1 cm^-3), and Moray RT photoionization, H2 dissociation, and
+//   split HI vs. HeI/HeII photoheating. See Bryan et al. (2014) and Smith et al. (2017).
+//
+// Algorithm Steps:
+//   Step 1: Check guard conditions, select dt_cool, build physics context, and stage only
+//           Grackle-consumed baryon fields from device to host.
+//   Step 2: Populate Grackle code_units, resolve/cap total metals, extract specific internal
+//           energy (stripping kinetic and MHD magnetic energy if needed), and convert FUV
+//           photoelectric heating to CGS.
+//   Step 3: Bind grackle_field_data buffers and, under TRANSFER, attach RT rates and split
+//           HI vs. HeI/HeII photoheating without mutating PhotoGamma.
+//   Step 4: Call local_solve_chemistry, decomposing 3D grids into OpenMP z-slabs when inner
+//           threads are available and active_k >= 2 * inner_nt.
+//   Step 5: Copy back precision buffers, scan for NaNs in density/energy, reconstruct
+//           TotalEnergy (preserving MHD magnetic energy or dual-energy delta), and commit
+//           modified baryon fields back to the device.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   Runs only on the owning rank (ProcessorNumber == MyProcessorNumber). Dirty-subset staging
+//   and commit keep device slabs coherent without moving untouched fields. Thread-local
+//   chemistry_data, code_units, and grackle_field_data copies plus atomic error capture keep
+//   z-slab OpenMP execution thread-safe with no exceptions escaping parallel regions.
+//   BaryonField[ctx.rt.gamma] is never mutated; scratch buffers live in enzo::ScratchScope.
 int grid::GrackleWrapper() {
 #ifdef USE_GRACKLE
+  // Step 1: Skip inactive/non-local grids, select dt_cool, and stage consumed fields.
   if (grackle_data->use_grackle == FALSE)
     return SUCCESS;
 
@@ -184,6 +223,7 @@ int grid::GrackleWrapper() {
     grackle_stage_fields[n_stage++] = ctx.mhd.B2;
     grackle_stage_fields[n_stage++] = ctx.mhd.B3;
   }
+  // Queue active species subsets (6-, 9-, and 12-species networks) for staging and commit.
   if (MultiSpecies >= 1) {
     const int sp6[6] = {ctx.species.De,  ctx.species.HI,   ctx.species.HII,
                         ctx.species.HeI, ctx.species.HeII, ctx.species.HeIII};
@@ -206,6 +246,7 @@ int grid::GrackleWrapper() {
       grackle_commit_fields[n_commit++] = sf;
     }
   }
+  // Commit a single metal field directly only when ResolveTotalMetalField does not merge two.
   if (ctx.colours.Metal != -1) {
     grackle_stage_fields[n_stage++] = ctx.colours.Metal;
     if (ctx.colours.SNColour == -1)
@@ -222,6 +263,7 @@ int grid::GrackleWrapper() {
     grackle_stage_fields[n_stage++] = ctx.rt.peHeating;
   }
 #ifdef TRANSFER
+  // Stage read-only RT ionization, photoheating, and H2 dissociation rate fields.
   if (RadiativeTransfer) {
     if (ctx.rt.kphHI >= 0)
       grackle_stage_fields[n_stage++] = ctx.rt.kphHI;
@@ -248,6 +290,7 @@ int grid::GrackleWrapper() {
   Real *volumetric_heating_rate = NULL;
   Real *specific_heating_rate = NULL;
 
+  // Step 2: Populate Grackle code_units (a_value from expansion factor or UV redshift).
   /* Update units. */
 
   code_units grackle_units;
@@ -278,6 +321,7 @@ int grid::GrackleWrapper() {
     Grackle PR #121 (https://github.com/grackle-project/grackle/pull/121)
   */
   if (MetalPointer != NULL) {
+    // Record lowest offending cell index inside critical section; report after parallel loop.
     int bad_metal_cell = -1;
     Real *dens_ptr = BaryonField[ctx.hydro.Dens];
 #ifdef _OPENMP
@@ -302,6 +346,7 @@ int grid::GrackleWrapper() {
     }
   }
 
+  // Select specific internal energy source; snapshot pre-cool GasEnergy for non-MHD DE delta.
   Real *thermal_energy = NULL;
   Real *ge_pre_cool = NULL;
   const bool is_mhd = ctx.mhd.active;
@@ -342,6 +387,7 @@ int grid::GrackleWrapper() {
     }
   }
 
+  // Step 3: Populate grackle_field_data descriptors and precision-converting buffers.
   /* set up grackle fields object */
   grackle_field_data my_fields;
 
@@ -451,8 +497,8 @@ int grid::GrackleWrapper() {
   }
 #endif  // TRANSFER
 
-  /* Call the chemistry solver using thread-safe local_solve_chemistry (with
-     z-slab OpenMP decomposition on large grids when outer threads are idle). */
+  // Step 4: Configure per-call chemistry flags and call thread-safe local_solve_chemistry
+  // (using z-slab OpenMP decomposition on large 3D grids when outer threads are idle).
 
   chemistry_data my_chem = *grackle_data;
   if (want_pe_vheat) {
@@ -466,6 +512,7 @@ int grid::GrackleWrapper() {
   }
 #endif
 
+  // Partition 3D z-planes across inner_nt threads with private copies of mutable structs.
   const int active_k = (GridRank == 3) ? (GridEndIndex[2] - GridStartIndex[2] + 1) : 1;
   int grackle_rc = SUCCESS;
   if (par_inner && GridRank == 3 && active_k >= 2 * inner_nt) {
@@ -484,6 +531,7 @@ int grid::GrackleWrapper() {
       const int ke = GridStartIndex[2] +
                      static_cast<int>((static_cast<std::int64_t>(active_k) * (tid + 1)) / nthr) - 1;
       if (ks <= ke) {
+        // Assign private [ks, ke] z-slab bounds and copied structs for thread-safe Grackle call.
         int sub_start[3] = {GridStartIndex[0], GridStartIndex[1], ks};
         int sub_end[3] = {GridEndIndex[0], GridEndIndex[1], ke};
         grackle_field_data sub_fields = my_fields;
@@ -501,6 +549,7 @@ int grid::GrackleWrapper() {
       }
     }
   } else {
+    // Fallback for small grids, non-3D grids, or when outer OpenMP threads are already active.
     if (local_solve_chemistry(&my_chem, &grackle_rates, &grackle_units, &my_fields,
                               (double)dt_cool) == FAIL) {
       grackle_rc = FAIL;
@@ -512,6 +561,7 @@ int grid::GrackleWrapper() {
     return FAIL;
   }
 
+  // Step 5: Write precision-converted Grackle output buffers back into BaryonField arrays.
   buf_dens.copy_back();
   buf_te.copy_back();
   buf_v1.copy_back();
@@ -546,6 +596,7 @@ int grid::GrackleWrapper() {
     ENZO_FAIL("NaN detected in baryon fields (density or energy) after Grackle solve_chemistry!");
   }
 
+  // Reconstruct TotalEnergy from cooled internal energy (ZEUS evolves e_int directly).
   if (HydroMethod != Zeus_Hydro) {
     Real *te_ptr = BaryonField[ctx.hydro.TE];
     if (ge_pre_cool != NULL) {
@@ -557,6 +608,7 @@ int grid::GrackleWrapper() {
                                                                  thermal_energy[idx]);
       }
     } else {
+      // Re-add kinetic and MHD magnetic specific energies onto cooled thermal energy.
       Real *v1_ptr = BaryonField[ctx.hydro.Vel1];
       Real *v2_ptr = (GridRank > 1) ? BaryonField[ctx.hydro.Vel2] : NULL;
       Real *v3_ptr = (GridRank > 2) ? BaryonField[ctx.hydro.Vel3] : NULL;
@@ -586,12 +638,44 @@ int grid::GrackleWrapper() {
   return SUCCESS;
 }
 
+// Run the coupled-RT Grackle chemistry step across a batch of radiated grids in parallel.
+//
+// Purpose & Pipeline Role:
+//   Batched counterpart to GrackleWrapper invoked during the coupled RT intermediate chemistry
+//   step (dt_cool = dtPhoton, radiative_transfer_intermediate_step = TRUE). Flattens owned 3D
+//   grids into z-plane tasks so stiff ionization-front planes load-balance across OpenMP.
+//
+// Governing Physics & Equations:
+//   Performs the same primordial/molecular chemistry, metal cooling (capped at 0.9 * rho), FUV
+//   photoelectric volumetric heating (erg s^-1 cm^-3), and split HI vs. HeI/HeII photoheating
+//   as GrackleWrapper, evaluating comoving expansion factor a at g->Time + 0.5 * dtPhoton.
+//   See Bryan et al. (2014) and Smith et al. (2017).
+//
+// Algorithm Steps:
+//   Step 1: Compute total photoelectric-heating cell count across owned grids, allocate one
+//           contiguous scratch slab (batch_pe_vheat), and allocate per-grid CoupledGridCtx.
+//   Step 2: In parallel over grids, identify fields, stage Grackle-consumed subsets to host,
+//           compute midpoint units, merge/cap metals, extract specific internal energy, bind
+//           grackle_field_data, convert photoelectric heating to CGS, and split RT heating.
+//   Step 3: Report and abort on any recorded prep_error after the parallel region exits.
+//   Step 4: Flatten owned 3D grids into (gi, k, plane_cells) tasks sorted descending by area
+//           (LPT order) and invoke local_solve_chemistry dynamically across OpenMP threads.
+//   Step 5: In parallel over grids, copy back buffers, scan for NaNs, reconstruct TotalEnergy
+//           (dual-energy delta or e_int + 0.5*v^2 + 0.5*B^2/rho), commit subsets, free ctxs,
+//           and fail if any NaN was detected.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   Skips non-local grids (ProcessorNumber != MyProcessorNumber). No exceptions escape OpenMP
+//   regions; failures are stored per grid or via atomic flags. Disjoint (gi, k) z-planes write
+//   non-overlapping regions of each grid's arrays. Dirty-subset staging/commit keeps device
+//   slabs coherent, and PhotoGamma is never mutated.
 int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
                                      [[maybe_unused]] int ngrids) {
 #if defined(USE_GRACKLE) && defined(TRANSFER)
   if (grackle_data->use_grackle == FALSE || ngrids <= 0)
     return SUCCESS;
 
+  // Per-grid workspace holding Grackle descriptors, precision buffers, and deferred error state.
   struct CoupledGridCtx {
     grid *g = NULL;
     int size = 0;
@@ -621,6 +705,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     Real bad_metal_val = Real(0.0);
     Real bad_dens_val = Real(0.0);
     int bad_metal_cell = -1;
+    // Per-grid commit list and pre-cool GasEnergy snapshot; destructor frees owned heap arrays.
     int commit_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
     int n_commit = 0;
     Real *ge_pre_cool = NULL;
@@ -632,6 +717,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
   };
 
+  // Step 1: Size and allocate a single contiguous scratch slab for CGS photoelectric heating.
   enzo::ScratchScope batch_scratch;
   std::size_t total_pe_cells = 0;
   std::vector<std::size_t> pe_cell_offsets(static_cast<std::size_t>(ngrids), 0);
@@ -654,6 +740,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
   }
   Real *batch_pe_vheat = (total_pe_cells > 0) ? batch_scratch.alloc<Real>(total_pe_cells) : nullptr;
 
+  // Step 2: Prepare all local grids in parallel; record errors without throwing inside OpenMP.
   CoupledGridCtx *ctxs = new CoupledGridCtx[ngrids];
   int any_prep_err = 0;
 
@@ -676,6 +763,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
     c.size = sz;
 
+    // Flag missing hydro or species fields atomically so OpenMP exits cleanly before aborting.
     if (g->IdentifyPhysicalQuantities(c.DensNum, c.GENum, c.Vel1Num, c.Vel2Num, c.Vel3Num,
                                       c.TENum) == FAIL) {
       c.prep_error = 1;
@@ -715,6 +803,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       st_fields[n_st++] = c.Vel2Num;
     if (g->GridRank > 2)
       st_fields[n_st++] = c.Vel3Num;
+    // Stage cell-centered MHD magnetic fields when running an MHD solver.
     if (enzo::hydro::is_mhd(HydroMethod)) {
       const int mbx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
       const int mby = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
@@ -726,6 +815,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       if (mbz >= 0)
         st_fields[n_st++] = mbz;
     }
+    // Queue active species networks (6-, 9-, 12-species) and single metal field for commit.
     if (MultiSpecies >= 1) {
       const int sp6[6] = {DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum};
       for (int sf : sp6) {
@@ -747,6 +837,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         c.commit_fields[c.n_commit++] = sf;
       }
     }
+    // Commit a single metal field directly only when Metallicity and SNColour do not merge.
     {
       const int mf = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
       const int snf = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
@@ -767,6 +858,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     if (pe_num >= 0) {
       st_fields[n_st++] = pe_num;
     }
+    // Stage read-only RT rate fields and copy only the dirty baryon subset to host.
     if (RadiativeTransfer) {
       int r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii;
       g->IdentifyRadiativeTransferFields(r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii);
@@ -785,6 +877,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
     g->StageBaryonSubsetToHost(st_fields, n_st);
 
+    // Evaluate unit conversions at g->Time and comoving scale factor at step midpoint.
     FLOAT a = 1.0, dadt;
     Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
          aUnits = 1;
@@ -805,6 +898,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.grackle_units.a_units = static_cast<double>(aUnits);
     c.grackle_units.a_value = static_cast<double>(a);
 
+    // Resolve Metallicity and SNColour, summing both into TotalMetals when both exist.
     const int MetalNum = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
     const int SNColourNum = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
     if (MetalCooling && MetalNum == -1 && SNColourNum == -1) {
@@ -830,6 +924,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       MetalPointer = g->BaryonField[SNColourNum];
     }
 
+    // Cap metal density at 0.9 * rho; store first cell exceeding rho for post-loop ENZO_VFAIL.
     if (MetalPointer != NULL) {
       Real *dens_ptr = g->BaryonField[c.DensNum];
       for (int idx = 0; idx < sz; idx++) {
@@ -850,6 +945,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         continue;
     }
 
+    // Select internal energy source and strip kinetic/MHD energy when not using ZEUS or DE.
     if (enzo::hydro::is_mhd(HydroMethod)) {
       c.iBx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
       c.iBy = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
@@ -878,6 +974,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           e -= Real(0.5) * v2[idx] * v2[idx];
         if (v3 != NULL)
           e -= Real(0.5) * v3[idx] * v3[idx];
+        // Subtract magnetic energy density (0.5 * B^2 / rho) for non-dual-energy MHD solves.
         if (enzo::hydro::is_mhd(HydroMethod)) {
           const Real bx = (c.iBx >= 0) ? g->BaryonField[c.iBx][idx] : Real(0);
           const Real by = (c.iBy >= 0) ? g->BaryonField[c.iBy][idx] : Real(0);
@@ -891,6 +988,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       }
     }
 
+    // Bind grackle_field_data pointers through precision-converting GrackleFieldBuffer wrappers.
     c.my_fields.grid_rank = static_cast<std::int32_t>(g->GridRank);
     c.my_fields.grid_dimension = c.g_dim;
     c.my_fields.grid_start = c.g_start;
@@ -926,6 +1024,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.HDI_density =
         c.buf_HDI.prepare((MultiSpecies > 2) ? g->BaryonField[HDINum] : NULL, sz);
     c.my_fields.metal_density = c.buf_metal.prepare(MetalPointer, sz);
+    // Convert optional FUV photoelectric heating from code units to erg s^-1 cm^-3 in slab.
     Real *null_heat = NULL;
     Real *base_vheat = NULL;
     if (pe_num >= 0 && g->BaryonField[pe_num] != NULL && batch_pe_vheat != nullptr) {
@@ -943,6 +1042,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(base_vheat, sz);
     c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);
 
+    // Attach RT ionization/dissociation rates and split HI vs. HeI/HeII photoheating.
     int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
     g->IdentifyRadiativeTransferFields(kphHINum, c.gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
@@ -977,6 +1077,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
   }
 
+  // Step 3: Abort outside OpenMP if any grid failed preparation (first failing grid wins).
   if (any_prep_err) {
     int err_code = 0;
     Real bad_m = 0, bad_d = 0;
@@ -998,8 +1099,8 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     ENZO_FAIL("Error preparing GrackleWrapperCoupledBatch.\n");
   }
 
-  /* Build flat list of (grid_idx, z_plane) tasks so stiff I-front z-planes across
-     all radiated grids load-balance dynamically across all OpenMP threads. */
+  // Step 4: Build flat list of (grid_idx, z_plane) tasks so stiff I-front z-planes across
+  // all radiated grids load-balance dynamically across all OpenMP threads.
   struct PlaneTask {
     int gi;
     int k;
@@ -1021,6 +1122,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       planes.push_back({gi, -1, g->GetActiveSize()});
     }
   }
+  // Sort largest plane_cells first (LPT order) to minimize straggler tail imbalance.
   const int nplanes = static_cast<int>(planes.size());
   if (nplanes > 1) {
     std::sort(planes.begin(), planes.end(), [](const PlaneTask &a, const PlaneTask &b) {
@@ -1030,6 +1132,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     });
   }
 
+  // Each (gi, k) z-plane is disjoint; copy mutable Grackle structs per thread for safety.
   chemistry_data base_chem = *grackle_data;
   base_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(TRUE);
   int grackle_rc = SUCCESS;
@@ -1055,6 +1158,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       grackle_field_data sub_fields = c.my_fields;
       std::int32_t sub_start[3] = {c.g_start[0], c.g_start[1], c.g_start[2]};
       std::int32_t sub_end[3] = {c.g_end[0], c.g_end[1], c.g_end[2]};
+      // Restrict 3D descriptor bounds to this single z-plane (k >= 0).
       if (k >= 0) {
         sub_start[2] = static_cast<std::int32_t>(k);
         sub_end[2] = static_cast<std::int32_t>(k);
@@ -1071,6 +1175,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
   }
 
+  // Step 5: Abort on solver error, then copy back, validate, reconstruct TE, and commit.
   if (grackle_rc == FAIL) {
     delete[] ctxs;
     enzo::print(stderr, "Error in Grackle solve_chemistry.\n");
@@ -1086,6 +1191,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     grid *g = c.g;
     if (g == NULL)
       continue;
+    // Copy precision-converted output arrays back into g->BaryonField.
     c.buf_dens.copy_back();
     c.buf_te.copy_back();
     c.buf_v1.copy_back();
@@ -1105,6 +1211,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.buf_HDI.copy_back();
     c.buf_metal.copy_back();
 
+    // Abort batch (after loop) if density or internal energy turned NaN in any cell.
     Real *dens_chk = g->BaryonField[c.DensNum];
     const int sz = c.size;
     for (int idx = 0; idx < sz; idx++) {
@@ -1114,6 +1221,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       }
     }
 
+    // Reconstruct TotalEnergy preserving MHD magnetic energy or non-MHD dual-energy delta.
     if (HydroMethod != Zeus_Hydro) {
       Real *te_ptr = g->BaryonField[c.TENum];
       if (c.ge_pre_cool != NULL) {
@@ -1138,6 +1246,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           if (v3_ptr != NULL)
             v2 += v3_ptr[idx] * v3_ptr[idx];
           Real te = c.thermal_energy[idx] + Real(0.5) * v2;
+          // Re-add magnetic energy density (0.5 * B^2 / rho) onto total specific energy.
           if (enzo::hydro::is_mhd(HydroMethod)) {
             const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
             const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
@@ -1150,6 +1259,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       }
     }
 
+    // Push modified Grackle outputs back to device memory for this grid.
     g->CommitBaryonSubsetFromHost(c.commit_fields, c.n_commit);
   }
 

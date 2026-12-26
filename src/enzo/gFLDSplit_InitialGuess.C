@@ -25,6 +25,12 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Purpose: Populate the initial guess uvec for the implicit FLD time step according to
+//   initial_guess (0 copies previous state U0; 1-5 copy U0 then apply AnalyticInitGuess).
+// Inputs/Outputs: uvec (normalized radiation/energy/species EnzoVector, overwritten in place);
+//   modes 1-5 require extsrc to be populated by a preceding ComputeRHS call.
+// Preconditions: Host-only rank-local execution after U0 is initialized; returns SUCCESS or
+//   aborts via ENZO_FAIL on invalid initial_guess or AnalyticInitGuess failure.
 int gFLDSplit::InitialGuess(EnzoVector *uvec) {
   // set initial guess depending on user choice
   switch (initial_guess) {

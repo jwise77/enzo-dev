@@ -23,6 +23,11 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Serializes gFLDProblem configuration and restart parameters to open stream fptr.
+// Writes current dt as RadHydroInitDt when dt > 0 (otherwise initdt), model/solver
+// controls, opacity coefficients, problem-specific ionization (410-415) or Marshak
+// (20-29) parameters, and DensityUnits/LengthUnits/TimeUnits for post-processing.
+// Host-only, typically called on root rank; performs no state mutation.
 int gFLDProblem::WriteParameters(FILE *fptr) {
   //   if (debug)  printf("Entering gFLDProblem::WriteParameters routine\n");
 
@@ -43,10 +48,12 @@ int gFLDProblem::WriteParameters(FILE *fptr) {
   enzo::print(fptr, "RadHydroDtGasFac = {:22.16e}\n", dtfac[1]);
   enzo::print(fptr, "RadHydroDtChemFac = {:22.16e}\n", dtfac[2]);
 
+  // radiation-hydrodynamics variable scaling factors
   enzo::print(fptr, "RadiationScaling = {:22.16e}\n", ErScale);
   enzo::print(fptr, "EnergyCorrectionScaling = {:22.16e}\n", ecScale);
   enzo::print(fptr, "ChemistryScaling = {:22.16e}\n", NiScale);
 
+  // implicit time-centering, flux-limiter choice, and external BC types
   enzo::print(fptr, "RadHydroTheta = {:22.16e}\n", theta);
   enzo::print(fptr, "RadHydroLimiterType = {}\n", LimType);
 
@@ -58,6 +65,7 @@ int gFLDProblem::WriteParameters(FILE *fptr) {
     }
   }
 
+  // inexact-Newton and HYPRE PFMG multigrid solver parameters
   enzo::print(fptr, "RadHydroAprxJacobian = {}\n", approx_jac);
   enzo::print(fptr, "RadHydroInitialGuess = {}\n", initial_guess);
   enzo::print(fptr, "RadHydroAnalyticChem = {}\n", AnalyticChem);
@@ -72,6 +80,7 @@ int gFLDProblem::WriteParameters(FILE *fptr) {
   enzo::print(fptr, "RadHydroMGPreRelax = {}\n", sol_npre);
   enzo::print(fptr, "RadHydroMGPostRelax = {}\n", sol_npost);
 
+  // Planck- and energy-mean power-law opacity coefficients
   enzo::print(fptr, "PlanckOpacityC0 = {:22.16e}\n", PlanckOpacityC0);
   enzo::print(fptr, "PlanckOpacityC1 = {:22.16e}\n", PlanckOpacityC1);
   enzo::print(fptr, "PlanckOpacityC2 = {:22.16e}\n", PlanckOpacityC2);

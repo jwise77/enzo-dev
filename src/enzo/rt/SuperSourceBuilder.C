@@ -46,6 +46,8 @@ namespace enzo::rt {
 
 namespace {
 
+// Spreads the low 21 bits of `v` into every third bit (positions 0, 3, ..., 60) via branchless
+// mask-and-shift interleaving for 63-bit Z-order keys. Host-only pure helper.
 inline std::uint64_t expand_bits_21(std::uint32_t v) noexcept {
   std::uint64_t x = static_cast<std::uint64_t>(v) & 0x1fffffull;
   x = (x | (x << 32)) & 0x1f00000000ffffull;
@@ -56,6 +58,9 @@ inline std::uint64_t expand_bits_21(std::uint32_t v) noexcept {
   return x;
 }
 
+// Encodes code-unit `pos` inside [dom_lo, dom_lo + 1/inv_span] into a 63-bit Morton key
+// (21 bits/axis, x/y/z interleaved MSB-to-LSB); clamps out-of-range and NaN values to [0, 1].
+// Host-only pure helper.
 inline std::uint64_t morton3d_u63(const enzo::Coord pos[3], const enzo::Coord dom_lo[3],
                                   const enzo::Coord inv_span[3]) noexcept {
   constexpr double kScale = static_cast<double>((1u << 21) - 1u);
@@ -77,6 +82,9 @@ struct MortonLeafPair {
   std::int32_t leaf_idx = 0;
 };
 
+// Sorts `arr` in ascending (key, leaf_idx) order for deterministic LBVH construction. Uses
+// `std::sort` below 256 leaves to skip histogram overhead and a 4-pass 16-bit stable LSD radix
+// sort otherwise (even pass count leaves final sorted output in `arr`). Host-only, serial.
 void sort_morton_leaves(std::vector<MortonLeafPair> &arr) {
   const std::size_t n = arr.size();
   if (n <= 1) {
@@ -119,6 +127,9 @@ void sort_morton_leaves(std::vector<MortonLeafPair> &arr) {
   }
 }
 
+// Karras (2012) binary radix-tree split finder on Morton-sorted [first, last]. Returns the
+// largest index sharing a longer leading prefix with `sorted[first].key` than the full
+// range prefix; falls back to the midpoint when all keys in the range match. Host-only.
 inline int choose_morton_split(const MortonLeafPair *sorted, int first, int last) noexcept {
   const std::uint64_t k_first = sorted[first].key;
   const std::uint64_t k_last = sorted[last].key;
@@ -142,6 +153,9 @@ inline int choose_morton_split(const MortonLeafPair *sorted, int first, int last
   return split;
 }
 
+// Returns squared Euclidean distance (code length^2) from `center` to the farthest corner of
+// axis-aligned box [lo, hi], providing a conservative upper bound for branch-and-bound pruning.
+// Host-only pure helper.
 inline double max_corner_dist_sq(const double lo[3], const double hi[3],
                                  const double center[3]) noexcept {
   double d2 = 0.0;
@@ -167,6 +181,8 @@ struct SubCellCellKey {
 };
 
 struct SubCellCellKeyHash {
+  // Combines (level, grid_id, ix, iy, iz) from an FNV-1a basis with golden-ratio mixing for
+  // host-cell bucket lookup inside CoalesceSubCellSources. Host-only pure helper.
   std::size_t operator()(const SubCellCellKey &k) const noexcept {
     std::uint64_t h = 0xcbf29ce484222325ull;
     auto mix = [&](std::uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
@@ -181,6 +197,11 @@ struct SubCellCellKeyHash {
 
 }  // namespace
 
+// Returns the dimensionless instantaneous luminosity ramp factor in [0, 1] shared by
+// CoalesceSubCellSources and Shine(). All time arguments (`photon_time`, `dt_photon`,
+// `creation_time`, `ramp_time`) are in code time units; `episodic_type_code` selects periodic
+// exponential pulsing of width `ramp_time / 4`, while other ramped sources use normalized
+// exponential turn-on over `creation_time + ramp_time`. Host-only pure helper.
 double ComputeSourceRampPercent(int src_type, int episodic_type_code, enzo::Coord photon_time,
                                 enzo::Real dt_photon, enzo::Real creation_time,
                                 enzo::Real ramp_time) noexcept {
@@ -204,6 +225,10 @@ double ComputeSourceRampPercent(int src_type, int episodic_type_code, enzo::Coor
   return ramp_pct;
 }
 
+// Normalizes a legacy `RadiationSourceEntry` into a `RawEmitterInput` with consistent ramping
+// on `eff_luminosity` (photons/s) and `lw_luminosity` (Lyman-Werner photons/s). Resolves
+// `host_dx` (code length) from active cells of `host_grid` (fallback `TopGridDx[0]`) and copies
+// up to `kMaxInlineEmitterBins` energies (eV) and normalized SED weights inline. Host-only.
 RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, grid *host_grid,
                                                    enzo::Coord photon_time, enzo::Real dt_photon,
                                                    int owner_rank) {
@@ -212,6 +237,7 @@ RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, gri
     return ri;
   }
   constexpr int kLymanWernerBin = 3;
+  // Copy position and beam orientation, then apply instantaneous luminosity ramp factor.
   for (int d = 0; d < 3; ++d) {
     ri.pos[d] = rs->Position[d];
     if (rs->Orientation != nullptr) {
@@ -224,6 +250,7 @@ RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, gri
   ri.base_luminosity = rs->Luminosity;
   ri.eff_luminosity = ramp * static_cast<double>(rs->Luminosity);
 
+  // Locate Lyman-Werner band [11.2, 13.6) eV; fall back to bin 3 or ramped `LWLuminosity`.
   int lw_bin = -1;
   for (int ebin = 0; ebin < rs->EnergyBins; ++ebin) {
     if (rs->Energy[ebin] >= enzo::Real(11.2) && rs->Energy[ebin] < enzo::Real(13.6)) {
@@ -239,6 +266,7 @@ RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, gri
     ri.lw_luminosity = static_cast<enzo::Real>(ramp) * rs->LWLuminosity;
   }
 
+  // Derive host cell spacing from active zones (no ghost cells) and pack inline SED bins.
   ri.host_dx = (TopGridDx[0] > enzo::Real(0)) ? TopGridDx[0] : enzo::Real(1);
   ri.host_level = rs->GridLevel;
   ri.host_grid_id = rs->GridID;
@@ -264,6 +292,32 @@ RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, gri
   return ri;
 }
 
+// Coalesces co-located sub-cell radiation emitters before ray emission and SuperSourceTable
+// construction so crowded star-forming cells emit from fewer equivalent point sources without
+// changing total photon output or spectrum.
+//
+// Matching criteria & weighting: two sources merge only when they share `owner_rank`,
+// `host_flat_id`, integer host cell index `floor(pos / host_dx)`, inline `energy_bins`
+// (<= kMaxInlineEmitterBins = 16), and beaming flag (`src_type == beamed_type_code`), with beam
+// axes aligned to `1 - cos(theta) <= 1e-4`, bin energies (eV) matching within rel tol `1e-6`,
+// and Euclidean distance `<= 0.5 * host_dx` from the group's running centroid. Merged positions
+// and normalized SED weights use ramped `eff_luminosity` (photons/s), with an unweighted
+// geometric-mean position fallback when `sum_w == 0`; `lw_luminosity` adds linearly
+// and `host_dx` takes the minimum.
+//
+// Algorithm steps:
+//   Step 1: Fast pass-through when coalescing is disabled or at most one source exists.
+//   Step 2: Allocate per-cell hash buckets; pass unplaced, non-positive-dx, or >16-bin emitters
+//           through unmerged.
+//   Step 3: Scan candidates in the source's `(level, grid_id, ix, iy, iz)` bucket and check
+//           ownership, beaming alignment, bin-energy agreement, and `0.5 * host_dx` radius.
+//   Step 4: Seed a new `AccumGroup` or merge into the matched group, updating centroid,
+//           minimum `host_dx`, additive `lw_luminosity`, and renormalized inline SED.
+//   Step 5: Copy finalized `CoalescedEmitter` records into `out_emitters`.
+//
+// Residency & conservation: host-only, single-threaded, deterministic in input order. Never
+// merges across distinct `owner_rank` or `host_flat_id`; conserves per-bin photon luminosity
+// (`sum L_eff * SED_b`), total `lw_luminosity`, and `merged_member_count` up to FP rounding.
 void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int beamed_type_code,
                             bool enable_subcell_coalescing,
                             std::vector<CoalescedEmitter> &out_emitters) {
@@ -273,6 +327,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
   }
   out_emitters.reserve(raw_sources.size());
 
+  // Packs a single RawEmitterInput into an unmerged CoalescedEmitter, clamping inline bins.
   auto make_single_emitter = [](const RawEmitterInput &src) -> CoalescedEmitter {
     CoalescedEmitter em{};
     for (int d = 0; d < 3; ++d) {
@@ -298,6 +353,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
     return em;
   };
 
+  // Step 1: Bypass hashing when coalescing is disabled or only one source is present.
   if (!enable_subcell_coalescing || raw_sources.size() == 1) {
     for (const RawEmitterInput &src : raw_sources) {
       out_emitters.push_back(make_single_emitter(src));
@@ -305,6 +361,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
     return;
   }
 
+  // Step 2: Running luminosity-weighted accumulators keyed by host integer cell index.
   struct AccumGroup {
     CoalescedEmitter em;
     double sum_w = 0.0;
@@ -319,6 +376,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
   cell_to_groups.reserve(raw_sources.size());
 
   for (const RawEmitterInput &src : raw_sources) {
+    // Emit invalid, unplaced, or >kMaxInlineEmitterBins sources as standalone groups.
     const double dx = static_cast<double>(src.host_dx);
     if (!(dx > 0.0) || src.host_level < 0 || src.host_grid_id < 0 ||
         src.energy_bins > kMaxInlineEmitterBins) {
@@ -337,6 +395,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
       continue;
     }
 
+    // Step 3: Bucket by integer host cell coordinates and scan compatible candidate groups.
     const double inv_dx = 1.0 / dx;
     SubCellCellKey ckey{};
     ckey.level = src.host_level;
@@ -361,6 +420,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
       if (src_beamed != cg_beamed) {
         continue;
       }
+      // Require beamed axes to agree within 1 - cos(theta) <= 1e-4 (~0.81 deg).
       if (src_beamed) {
         const double ax = static_cast<double>(src.orientation[0]);
         const double ay = static_cast<double>(src.orientation[1]);
@@ -378,6 +438,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
           continue;
         }
       }
+      // Require matching bin energy grid (rel tol 1e-6) and centroid distance <= 0.5 * dx.
       bool bins_match = true;
       for (int b = 0; b < nb; ++b) {
         const double ea = static_cast<double>(src.energy[static_cast<std::size_t>(b)]);
@@ -402,6 +463,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
       }
     }
 
+    // Step 4: Create a new cell-bucket group or accumulate into the matched group.
     if (matched_gi < 0) {
       const int new_gi = static_cast<int>(groups.size());
       AccumGroup g{};
@@ -418,6 +480,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
       groups.push_back(g);
       cand_list.push_back(new_gi);
     } else {
+      // Update luminosity-weighted centroid (geometric-mean fallback if sum_w == 0) and min dx.
       AccumGroup &g = groups[static_cast<std::size_t>(matched_gi)];
       g.sum_w += src.eff_luminosity;
       g.em.eff_luminosity = g.sum_w;
@@ -434,6 +497,7 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
                                                  static_cast<double>(g.em.merged_member_count));
         }
       }
+      // Renormalize inline SED so sum(SED_b) = 1 and eff_luminosity tracks sum(bin_lum).
       double tot_bin_lum = 0.0;
       for (int b = 0; b < nb; ++b) {
         g.bin_lum[static_cast<std::size_t>(b)] +=
@@ -451,11 +515,39 @@ void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int
     }
   }
 
+  // Step 5: Emit finalized coalesced emitters in deterministic group-creation order.
   for (const AccumGroup &g : groups) {
     out_emitters.push_back(g.em);
   }
 }
 
+// Builds a flat, topologically ordered (`0 <= ParentID[sid] < sid`) LBVH `SuperSourceTable` and
+// optional contiguous `SuperSourceEntry` arena from `leaves` (code coordinates inside
+// `[domain_left, domain_right]`), writing each leaf's finest surviving `SuperSourceID` into
+// `out_leaf_super_source_id`. Replaces per-node heap trees with contiguous SoA storage.
+//
+// Geometry & merge floor: leaf positions are sorted on a 63-bit Morton curve and split with
+// Karras binary radix partitions. Each node tracks its luminosity-weighted center of light
+// (geometric mean fallback when `sum_w == 0`), AABB, minimum `host_dx`, summed `lw_luminosity`,
+// rank-locality flag, and exact `R_clust = max ||x_i - center||_2`. Effective merge radius is
+// `eff_r_merge = max(alpha * R_clust, 1.5 * min_dx)` when `enable_cell_floor` is true
+// (`alpha = merge_radius_factor`, default 3.0), enforcing `eff_r_merge[child] <= 0.9 * parent`.
+// Stored `ClusteringRadius` equals `eff_r_merge / alpha`.
+//
+// Algorithm steps:
+//   Step 1: Compute domain inverse spans and 63-bit Morton-sort leaves.
+//   Step 2: Build raw internal binary tree iteratively in index order (`parent < child`).
+//   Step 3: Bottom-up reduction of bounds, center of light, locality, and branch-and-bound
+//           `R_clust`.
+//   Step 4: Top-down cell-scale floor collapse and nested-sphere monotonicity clamping.
+//   Step 5: Compact surviving nodes, link intrusive `(FirstChild, NextSibling)` lists, and map
+//           leaves to surviving `SuperSourceID`s.
+//   Step 6: Optionally populate a contiguous `SuperSourceEntry` arena (folding degree > 2
+//           collapsed parents into binary LW helper nodes with `LeafID = INT_UNDEFINED`).
+//
+// Residency & conservation: host-only, single-threaded, deterministic for a given input order.
+// Conserves total `lw_luminosity` in both `out_table` and collapsed binary `out_entry_arena` so
+// `CalculateLWFromTree` visits every leaf despite `MAX_LEAF == 2`.
 void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leaves,
                                const enzo::Coord domain_left[3], const enzo::Coord domain_right[3],
                                enzo::Real merge_radius_factor, bool enable_cell_floor, int my_rank,
@@ -482,7 +574,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
                                                      : static_cast<enzo::Coord>(1);
   }
 
-  // 1) Compute 63-bit Morton codes and radix-sort leaves in O(N).
+  // Step 1: Compute 63-bit Morton codes and radix-sort leaves in O(N).
   std::vector<MortonLeafPair> sorted(static_cast<std::size_t>(num_leaves));
   for (int i = 0; i < num_leaves; ++i) {
     sorted[static_cast<std::size_t>(i)].key = morton3d_u63(leaves[i].pos, dom_lo, inv_span);
@@ -490,8 +582,8 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   }
   sort_morton_leaves(sorted);
 
-  // 2) Build raw topological binary internal tree (`0 <= parent < node < num_leaves - 1`) without
-  //    recursion via explicit range queue/stack.
+  // Step 2: Build raw topological binary internal tree (`0 <= parent < node < num_leaves - 1`)
+  // without recursion via explicit range queue/stack.
   struct RawNode {
     std::int32_t parent = -1;
     std::int32_t child[2] = {-1, -1};  // >= 0: raw internal node; < 0: -1 - sorted_pos (leaf)
@@ -554,8 +646,8 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   const double alpha =
       (merge_radius_factor > enzo::Real(0)) ? static_cast<double>(merge_radius_factor) : 3.0;
 
-  // 3) Bottom-up center-of-light, bounding box, min_dx, rank-locality, and exact branch-and-bound
-  //    maximum separation R_clust = max_{i in subtree} ||x_i - center_u||_2.
+  // Step 3: Bottom-up center-of-light, bounding box, min_dx, rank-locality, and exact
+  // branch-and-bound maximum separation R_clust = max_{i in subtree} ||x_i - center_u||_2.
   std::vector<std::int32_t> bnb_stack;
   bnb_stack.reserve(128);
 
@@ -566,6 +658,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
       nd.bbox_hi[d] = -1.0e300;
     }
     double sum_wx[3] = {0.0, 0.0, 0.0};
+    // Accumulate luminosity, minimum host_dx, locality bit, and AABB from both raw children.
     for (int c = 0; c < 2; ++c) {
       const std::int32_t cid = nd.child[c];
       if (cid < 0) {
@@ -587,6 +680,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
           nd.bbox_hi[d] = std::max(nd.bbox_hi[d], px);
         }
       } else {
+        // Merge pre-reduced internal child statistics and grow the enclosing AABB.
         const RawNode &ch = raw_nodes[static_cast<std::size_t>(cid)];
         nd.sum_w += ch.sum_w;
         nd.lw_lum += ch.lw_lum;
@@ -603,6 +697,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
       }
     }
 
+    // Compute center of light (geometric mean fallback if sum_w == 0) and exact subtree radius.
     const double leaf_cnt = static_cast<double>(nd.last - nd.first + 1);
     for (int d = 0; d < 3; ++d) {
       nd.center[d] = (nd.sum_w > 0.0) ? (sum_wx[d] / nd.sum_w) : (nd.sum_geom[d] / leaf_cnt);
@@ -643,6 +738,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
           continue;
         }
         if (vn.last - vn.first <= 32) {
+          // Small subtree leaf-range scan avoids pushing further stack frames.
           for (int sp = vn.first; sp <= vn.last; ++sp) {
             const SuperSourceLeafInput &lf = leaves[sorted[static_cast<std::size_t>(sp)].leaf_idx];
             double r2 = 0.0;
@@ -655,6 +751,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
             }
           }
         } else {
+          // Descend both children: test leaf children immediately and defer internal nodes.
           for (int c = 0; c < 2; ++c) {
             const std::int32_t cid = vn.child[c];
             if (cid < 0) {
@@ -677,13 +774,15 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
       }
     }
 
+    // Enforce optional cell-scale merge-sphere floor `1.5 * min_dx` over `alpha * R_clust`.
     nd.raw_cr = std::sqrt(max_r2);
     const double r_raw_merge = alpha * nd.raw_cr;
     const double r_floor = enable_cell_floor ? (1.5 * nd.min_dx) : 0.0;
     nd.eff_r_merge = std::max(r_raw_merge, r_floor);
   }
 
-  // 4) Top-down sub-cell floor collapse & nested-sphere monotonicity (`r_merge[child] <= 0.9 * r_merge[parent]`).
+  // Step 4: Top-down sub-cell floor collapse and nested-sphere monotonicity
+  // (`r_merge[child] <= 0.9 * r_merge[parent]`).
   std::vector<std::int32_t> active_rep(static_cast<std::size_t>(n_raw));
   for (int u = 0; u < n_raw; ++u) {
     active_rep[static_cast<std::size_t>(u)] = u;
@@ -709,7 +808,8 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
     }
   }
 
-  // Compact surviving internal nodes into contiguous IDs `0 .. n_keep - 1` (topological order!).
+  // Step 5: Compact surviving internal nodes into contiguous IDs `0 .. n_keep - 1`
+  // (topological order).
   std::vector<std::int32_t> raw_to_final(static_cast<std::size_t>(n_raw), -1);
   std::int32_t n_keep = 0;
   for (int u = 0; u < n_raw; ++u) {
@@ -781,12 +881,13 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
     }
   }
 
-  // Optional contiguous `SuperSourceEntry` arena for legacy `SourceClusteringTree` consumers
-  // (`CalculateLWFromTree` & `RS->SuperSource` pointer compatibility) with ZERO per-node `new`!
+  // Step 6: Optional contiguous `SuperSourceEntry` arena for legacy `SourceClusteringTree`
+  // consumers (`CalculateLWFromTree` and `RS->SuperSource`) with zero per-node `new`.
   if (out_entry_arena != nullptr) {
     if (!enable_cell_floor && static_cast<int>(nk) == n_raw) {
       // Exact uncollapsed binary tree (nk internal nodes + num_leaves terminal leaf entries).
       out_entry_arena->assign(nk + static_cast<std::size_t>(num_leaves), SuperSourceEntry{});
+      // Populate internal nodes and terminal leaf entries inside the single pre-sized arena.
       SuperSourceEntry *base = out_entry_arena->data();
       for (int u = 0; u < n_raw; ++u) {
         const std::int32_t fid = raw_to_final[static_cast<std::size_t>(u)];
@@ -832,6 +933,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
         std::int32_t idx = -1;
       };
       std::vector<std::vector<ChildRef>> children_of(nk);
+      // Gather surviving internal children and direct leaf attachments per parent node.
       for (std::size_t fsz = 1; fsz < nk; ++fsz) {
         const std::int32_t pid = out_table.ParentID[fsz];
         if (pid >= 0) {
@@ -847,6 +949,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
         }
       }
 
+      // Appends a zero-radius terminal leaf entry into the pre-reserved contiguous arena.
       auto alloc_leaf_entry = [&](const SuperSourceLeafInput &lf) -> std::size_t {
         const std::size_t idx = out_entry_arena->size();
         SuperSourceEntry le{};
@@ -861,6 +964,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
       };
 
       std::vector<std::pair<std::int32_t, std::int32_t>> child_arena_idx(nk, {-1, -1});
+      // Materialize arena child lists and fold degree > 2 parents into binary helper nodes.
       for (std::size_t fsz = 0; fsz < nk; ++fsz) {
         const auto &clist = children_of[fsz];
         std::vector<std::int32_t> cur_nodes;
@@ -893,6 +997,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
                         : (enzo::Coord(0.5) * (a.Position[d] + b.Position[d]));
               }
               mid.LeafID = INT_UNDEFINED;
+              // Bound the helper sphere via triangle inequality over both child radii.
               const double dx0 = static_cast<double>(a.Position[0] - mid.Position[0]);
               const double dy0 = static_cast<double>(a.Position[1] - mid.Position[1]);
               const double dz0 = static_cast<double>(a.Position[2] - mid.Position[2]);
@@ -922,6 +1027,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
         }
       }
 
+      // Wire final parent/child pointers once arena growth is complete (zero reallocations).
       SuperSourceEntry *base = out_entry_arena->data();
       for (std::size_t fsz = 0; fsz < nk; ++fsz) {
         SuperSourceEntry &e = base[fsz];
@@ -948,6 +1054,30 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   }
 }
 
+// Shared span-based HEALPix photon ray emitter invoked by `grid::Shine` (arbitrary bin counts)
+// and `ShineCoalescedEmitter` (inline coalesced bins with optional Tier-2 replica sharding).
+// Appends initialized ray packages directly onto `host_grid->ReturnPhotonPackages()`.
+//
+// Discretization & units: divides `eff_luminosity * sed_arr[ebin] * dtPhoton` (photons emitted
+// over code `dtPhoton` at `PhotonTime`) evenly across `base_packages = 12 * 4^min_level`
+// HEALPix rays, forcing `min_level >= 1` (48 base cones) when `num_replicas > 1` so every ray
+// maps unambiguously to one replica. Photon energies are in eV; cross-sections use
+// `FindCrossSection` for ionizing/LW bands `type < 4` (else `tiny_number`). Source radius
+// offsets shift emission sites by `RadiativeTransferSourceRadius * all_cw[d] * rd.u[d]` (code).
+//
+// Algorithm steps:
+//   Step 1: Choose HEALPix level, beam cutoff, active cell widths `all_cw`, RNG seed, and
+//           cached `HealpixRayTable`.
+//   Step 2: Classify energy bins into Moray ray types (FUV photoelectric, IR, LW, HI/HeI/HeII,
+//           X-ray, spectrum trace, or optically-thin skip) and collect positive `EmitBin`s.
+//   Step 3: Pre-filter eligible ray indices once across bins for beamed cuts and parallax-aware
+//           48-cone Tier-2 replica sharding.
+//   Step 4: Pre-resize `PhotonPackageSoA` once and populate ray slots with OpenMP parallelism
+//           across rays when ray count >= 768, then refresh the grid's total package count.
+//
+// Residency & conservation: compiled only under `#ifdef TRANSFER`. Parallel OpenMP stores write
+// disjoint SoA slots after a single allocation. Replica sharding assigns each base-48 cone to a
+// single `my_replica_slot`, conserving emitted photon count across replicas.
 int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], int src_type,
                                const enzo::Real orientation[3], double eff_luminosity,
                                int energy_bins, const enzo::Real *energy_arr,
@@ -960,6 +1090,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     return SUCCESS;
   }
 
+  // Step 1: Select initial HEALPix level, beam cosine cutoff, active widths, and ray tables.
   std::int32_t min_level = static_cast<std::int32_t>(RadiativeTransferInitialHEALPixLevel);
   // When sharding across R_g > 1 Tier-2 replicas via 48 level-1 base cones, ensure min_level >= 1
   // so every emitted ray belongs cleanly to a single base-48 sky cone with exact 1/4 flux split.
@@ -1007,8 +1138,8 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
   const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
 
-  // Source-agnostic Moray energy-band classifier: maps photon energy [eV] directly to its
-  // Moray ray package type (-2 = invalid/undefined, -1 = handled by optically-thin transport).
+  // Step 2: Source-agnostic Moray energy-band classifier: maps photon energy [eV] directly to
+  // its Moray ray package type (-2 = invalid/undefined, -1 = optically-thin transport skip).
   auto classify_moray_energy_bin = [&](Real energy) noexcept -> std::int32_t {
     if (fuv_pe_enabled && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
         energy < enzo_rt::kEnergyThresholds[LW]) {
@@ -1024,6 +1155,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     if (energy < enzo_rt::kEnergyThresholds[iHI]) {
       return ray_lw ? LW : -1;
     }
+    // Map ionizing bands above 13.6 eV to HI, HeI, HeII, or X-ray when ionizing RT is active.
     if (!ray_ion) {
       return -1;
     }
@@ -1039,6 +1171,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     return (energy >= enzo_rt::kEnergyThresholds[XRAYS]) ? XRAYS : -2;
   };
 
+  // Convert each active energy bin to photons per ray package and look up its cross-section.
   for (int ebin = 0; ebin < energy_bins; ++ebin) {
     const Real energy = energy_arr[ebin];
     if (energy <= Real(0.0)) {
@@ -1057,6 +1190,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
         static_cast<Real>(eff_luminosity * static_cast<double>(sed_arr[ebin]) *
                           static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
 
+    // Apply spectrum-tracing and hydrogen-only overrides before resolving photo-cross-section.
     if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
       this_type = TRACINGSPECTRUM;
     }
@@ -1084,8 +1218,8 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   const bool has_src_radius = (RadiativeTransferSourceRadius != Real(0.0));
   const bool shard_sectors = (num_replicas > 1 && cone_to_replica != nullptr);
 
-  // Filter eligible rays once across bins (handles both Beamed filtering and parallax-aware
-  // 48-cone Tier-2 replica sharding!).
+  // Step 3: Filter eligible rays once across bins (handles both Beamed filtering and
+  // parallax-aware 48-cone Tier-2 replica sharding).
   std::vector<std::int64_t> selected_rays;
   if (src_type == Beamed || shard_sectors) {
     selected_rays.reserve(
@@ -1101,6 +1235,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
           continue;
         }
       }
+      // Assign sharded ray by its post-parallax leaf merge-sphere base-48 cone on this replica.
       if (shard_sectors) {
         FLOAT emit_pos[3] = {src_x, src_y, src_z};
         if (has_src_radius) {
@@ -1121,6 +1256,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     }
   }
 
+  // Step 4: Pre-resize PhotonPackageSoA once and populate disjoint ray slots in parallel.
   PhotonPackageSoA &pkg_soa = host_grid->ReturnPhotonPackages();
   auto emit_ray_slot = [&](const PhotonSoAView &v, std::size_t idx, std::int64_t ray,
                            const EmitBin &eb) noexcept {
@@ -1142,6 +1278,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     slot.CurrentTime = PhotonTime;
     slot.SuperSourceID = ss_id;
     slot.GridFlatID = -1;
+    // Shift ray origin along `rd.u` when emitting from a finite cell-scaled source radius.
     if (has_src_radius) {
       enzo_rt::RayDirData rd;
       ray_table.GetRayDir(min_level, ray, rd);
@@ -1156,6 +1293,7 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     slot.store(v, idx);
   };
 
+  // Dense isotropic path emits all `base_packages` rays per bin; filtered path indexes them.
   const std::size_t nbins = active_bins.size();
   if (src_type != Beamed && !shard_sectors) {
     const std::size_t total_new = nbins * static_cast<std::size_t>(base_packages);
@@ -1195,6 +1333,9 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   return SUCCESS;
 }
 
+// Adapter emitting HEALPix rays for a `CoalescedEmitter` via `EmitPhotonRaysFromSpectrum`.
+// Validates `emitter.super_source_id` against `ss_table` when clustering is active and clamps
+// inline bins to `kMaxInlineEmitterBins`; no-op returning `SUCCESS` without `TRANSFER`.
 int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
                           const enzo_rt::SuperSourceTable *ss_table, int num_replicas,
                           int my_replica_slot, const std::uint8_t *cone_to_replica) {
@@ -1218,6 +1359,9 @@ SuperSourceManager &SuperSourceManager::instance() noexcept {
   return s_mgr;
 }
 
+// Releases cached flat tables, contiguous `SuperSourceEntry` arenas, emitter bindings, and the
+// GPU device slab, nulling global clustering tree pointers only when owned by this manager.
+// Host-only, noexcept, idempotent.
 void SuperSourceManager::Clear() noexcept {
 #ifdef TRANSFER
   if (OwnsTreePointer(SourceClusteringTree)) {
@@ -1236,6 +1380,8 @@ void SuperSourceManager::Clear() noexcept {
   valid_ = false;
 }
 
+// Returns true iff `ptr` lies inside `current_arena_` or `prev_arena_` so rotation and cleanup
+// never pass contiguous arena memory to legacy `DeleteSourceClusteringTree`. Host-only.
 bool SuperSourceManager::OwnsTreePointer(const SuperSourceEntry *ptr) const noexcept {
   if (ptr == nullptr) {
     return false;
@@ -1255,6 +1401,11 @@ bool SuperSourceManager::OwnsTreePointer(const SuperSourceEntry *ptr) const noex
   return false;
 }
 
+// Descends greedily from root `0` of `table` along closest valid children (minimum-image wrap
+// over `[domain_left, domain_right]` when `periodic_bc` is true) until the nearest child's
+// `ClusteringRadius` drops below `0.5 * radius / alpha` (`alpha = merge_radius_factor`, default
+// 3.0) or no children exist. Positions and radii are in code units. Returns `-1` if `table` is
+// empty or root invalid; host-only, bounded to 128 levels with sibling-cycle guard.
 std::int32_t SuperSourceManager::FindLeafIDInTable(const enzo_rt::SuperSourceTable &table,
                                                    const enzo::Coord pos[3], enzo::Coord radius,
                                                    enzo::Real merge_radius_factor,
@@ -1268,6 +1419,7 @@ std::int32_t SuperSourceManager::FindLeafIDInTable(const enzo_rt::SuperSourceTab
       (merge_radius_factor > enzo::Real(0)) ? static_cast<double>(merge_radius_factor) : 3.0;
   const double search_r = 0.5 * static_cast<double>(radius) / alpha;
 
+  // Squared Euclidean separation to node `sid`, wrapping periodic axes into [-w/2, w/2].
   auto dist_sq = [&](std::int32_t sid) -> double {
     double d2 = 0.0;
     const enzo::Coord sp[3] = {table.PosX[sid], table.PosY[sid], table.PosZ[sid]};
@@ -1288,6 +1440,7 @@ std::int32_t SuperSourceManager::FindLeafIDInTable(const enzo_rt::SuperSourceTab
     return d2;
   };
 
+  // Walk intrusive (FirstChild, NextSibling) lists; stop when nearest child < search_r.
   std::int32_t cur = 0;
   const std::int32_t n_nodes = table.Count();
   for (int depth = 0; depth < 128; ++depth) {
@@ -1320,6 +1473,11 @@ std::int32_t SuperSourceManager::FindLeafIDInTable(const enzo_rt::SuperSourceTab
   return cur;
 }
 
+// Rebinds `SuperSourceID` on carry-over photon packages after `current_table_` rotates from
+// `prev_table_` on non-adaptive RT steps (`RadiativeTransferAdaptiveTimestep == FALSE`). Keeps
+// `old_id` when valid and its center shifted by at most `ClusteringRadius[old_id]` (periodic
+// min-image if enabled); otherwise re-queries `FindLeafIDInTable` using ray `SourcePosition`
+// and `Radius` (code units). Host-only, OpenMP-parallel over rank-local grids; no MPI calls.
 int SuperSourceManager::ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray[]) {
 #ifdef TRANSFER
   if (LevelArray == nullptr || RadiativeTransferAdaptiveTimestep != FALSE) {
@@ -1329,6 +1487,7 @@ int SuperSourceManager::ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray
     return SUCCESS;
   }
 
+  // Collect rank-local grids holding active carry-over photon packages for parallel traversal.
   std::vector<grid *> local_with_photons;
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; ++lvl) {
     for (LevelHierarchyEntry *t = LevelArray[lvl]; t != nullptr; t = t->NextGridThisLevel) {
@@ -1343,6 +1502,7 @@ int SuperSourceManager::ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray
     return SUCCESS;
   }
 
+  // Parallel over grids: keep `old_id` if cluster center moved <= `ClusteringRadius[old_id]`.
   const int ng = static_cast<int>(local_with_photons.size());
   const bool periodic = (RadiativeTransferPeriodicBoundary != FALSE);
 #ifdef _OPENMP
@@ -1361,6 +1521,7 @@ int SuperSourceManager::ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray
         v.SuperSourceID[i] = -1;
         continue;
       }
+      // Check periodic min-image center drift; fall back to full tree search if invalidated.
       bool outside = false;
       const bool found_new = current_table_.Valid(old_id);
       if (found_new && prev_table_.Valid(old_id)) {
@@ -1396,6 +1557,33 @@ int SuperSourceManager::ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray
   return SUCCESS;
 }
 
+// Builds or reuses the substep-cached global `SuperSourceTable` and optional contiguous
+// `SuperSourceEntry` arena across substeps `1..K_sub` of `EvolvePhotons`, binds
+// `super_source_id` onto `local_emitters` (plus `RS->SuperSource` when `raw_inputs` is given),
+// rotates `current -> prev`, and invokes `ReassignCarryoverPhotons`.
+//
+// Caching & distributed tiers: reuses cached table when every rank reports matching emitter
+// count, `host_flat_id`, and position within `1e-5 * max(1e-12, host_dx)` (code units). When
+// `emitters_are_rank_partitioned`, secondary Tier-2 replica mirrors (`owner_rank != my_rank`)
+// skip gathering so physical emitters are never double-counted. Above
+// `RadiativeTransferGlobalClusterLeafThreshold` (default 16384), Tier A builds rank-local LBVH
+// subtrees in 16^3 domain macro-cells; Tier B gathers root proxies and serialized subtrees
+// via `MPI_Allgatherv`, splicing them in deterministic rank order so all ranks share one global
+// `SuperSourceID` space. At or below threshold, all leaves are gathered directly.
+//
+// Algorithm steps:
+//   Step 1: Verify substep cache consistency across ranks and rebind `super_source_id` on hit.
+//   Step 2: Rotate `current` into `prev`, collect rank-primary leaves, and gather global count.
+//   Step 3: Fast-exit when `glob_count <= 1` (no tree required).
+//   Step 4: Two-tier distributed macro-cell assembly when MPI is active above leaf threshold.
+//   Step 5: Exact global leaf gather and single `BuildFlatSuperSourceTable` call otherwise.
+//   Step 6: Fill remaining unbound emitters and `RS->SuperSource` pointers, reassign carry-over
+//           photons, snapshot bindings, and increment `generation_`.
+//
+// Residency & conservation: collective on `MPI_COMM_WORLD` when `NumberOfProcessors > 1 &&
+// emitters_are_rank_partitioned`; host-only (GPU slab is staged lazily in `EnsureDeviceView`).
+// Spliced roots clamp `ClusteringRadius <= 0.9 * parent` to preserve nested spheres, and
+// skipping replica mirrors conserves global `eff_luminosity` and `lw_luminosity`.
 int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &local_emitters,
                                               const std::vector<RawEmitterInput> *raw_inputs,
                                               const std::uint8_t *grid_is_replicated,
@@ -1403,6 +1591,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
                                               LevelHierarchyEntry *LevelArray[], bool force_rebuild,
                                               [[maybe_unused]] bool emitters_are_rank_partitioned) {
 #ifdef TRANSFER
+  // Step 1: Snapshot emitter bindings for substep cache validation across substeps 2..K_sub.
   auto save_cached_bindings = [&]() {
     cached_bindings_.resize(local_emitters.size());
     for (std::size_t k = 0; k < local_emitters.size(); ++k) {
@@ -1456,7 +1645,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     }
   }
 
-  // Rotate current -> prev for O(N_grids + N_s) ReassignCarryoverPhotons.
+  // Step 2: Rotate current -> prev for O(N_grids + N_s) ReassignCarryoverPhotons.
   if (OldSourceClusteringTree != nullptr && !OwnsTreePointer(OldSourceClusteringTree)) {
     DeleteSourceClusteringTree(OldSourceClusteringTree);
   }
@@ -1497,6 +1686,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     loc_leaves.push_back(lf);
   }
 
+  // Gather rank-primary leaf counts and prefix-sum displacements across MPI ranks.
   int glob_count = static_cast<int>(loc_leaves.size());
   std::vector<int> rank_cnts;
   std::vector<int> rank_displs;
@@ -1517,6 +1707,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
 
   const bool enable_floor = (RadiativeTransferSubCellSourceClustering != FALSE);
 
+  // Step 3: With at most one global emitter, skip tree build and only update carry-over rays.
   if (glob_count <= 1) {
     ReassignCarryoverPhotons(LevelArray);
     save_cached_bindings();
@@ -1530,12 +1721,8 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
                               ? RadiativeTransferGlobalClusterLeafThreshold
                               : 16384;
   if (need_mpi_gather && glob_count > leaf_thresh) {
-    // Two-Tier Distributed Assembly (> RadiativeTransferGlobalClusterLeafThreshold global sources):
-    //   Tier A: Build rank-local intra-halo LBVH subtrees inside 16^3 domain macro-cells.
-    //   Tier B: Allgatherv macro-cell root proxies AND compact rank-built subtree nodes across all
-    //           ranks so EVERY rank constructs the exact same global SuperSourceID table (`ss_count`
-    //           and `0 <= ParentID[sid] < sid`), eliminating cross-rank `sid` aliasing and
-    //           `MPI_Allreduce` count mismatches!
+    // Step 4 (Tier A): Bin local leaves into 16^3 domain macro-cells for rank-local LBVH
+    // subtrees; Tier B gathers and splices them so all ranks share 0 <= ParentID[sid] < sid.
     constexpr int kMacroDim = 16;
     std::unordered_map<int, std::vector<int>> macro_buckets;
     macro_buckets.reserve(256);
@@ -1571,6 +1758,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     }
     std::sort(sorted_cids.begin(), sorted_cids.end());
 
+    // Emit singleton macro-cells directly or build a rank-local LBVH subtree per bucket.
     for (int cid : sorted_cids) {
       const std::vector<int> &idxs = macro_buckets[cid];
       if (idxs.size() == 1) {
@@ -1597,6 +1785,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
         BuildFlatSuperSourceTable(sub_in.data(), static_cast<int>(sub_in.size()), DomainLeftEdge,
                                   DomainRightEdge, RadiativeTransferPhotonMergeRadius, enable_floor,
                                   MyProcessorNumber, rec.sub_tbl, rec.leaf_sub_sid, nullptr);
+        // Represent the subtree with a root proxy whose host_dx covers its merge sphere.
         SuperSourceLeafInput rt_lf{};
         rt_lf.pos[0] = rec.sub_tbl.PosX[0];
         rt_lf.pos[1] = rec.sub_tbl.PosY[0];
@@ -1617,6 +1806,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       }
     }
 
+    // Tier B: gather macro-cell root proxies across ranks and build the global top-level tree.
     const int n_loc_roots = static_cast<int>(loc_roots.size());
     std::vector<int> root_cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
     MPI_Allgather(&n_loc_roots, 1, MPI_INT, root_cnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
@@ -1643,6 +1833,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       root_top_sid.assign(static_cast<std::size_t>(std::max(0, tot_roots)), -1);
     }
 
+    // Fixed-layout POD records for contiguous MPI_Allgatherv transport of rank-local subtrees.
     struct PackedSubtreeHeaderPOD {
       std::int32_t root_global_ord = -1;
       std::int32_t owner_rank = 0;
@@ -1671,6 +1862,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       std::int32_t pad = 0;
     };
 
+    // Bind local singleton roots and export replicated-grid bindings for Tier-2 mirrors.
     const int my_root_off = root_displs[static_cast<std::size_t>(MyProcessorNumber)];
     std::vector<PackedSubtreeHeaderPOD> loc_hdrs;
     std::vector<PackedSubtreeNodePOD> loc_nodes;
@@ -1701,6 +1893,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       }
     }
 
+    // Serialize local subtree headers, SoA node rows, and replicated-leaf mirror bindings.
     for (std::size_t si = 0; si < loc_subtrees.size(); ++si) {
       const LocalSubtreeRecord &rec = loc_subtrees[si];
       const std::int32_t sc = rec.sub_tbl.Count();
@@ -1742,6 +1935,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       }
     }
 
+    // Exchange packed subtree metadata and compute per-rank receive displacements.
     int loc_meta[3] = {static_cast<int>(loc_hdrs.size()), static_cast<int>(loc_nodes.size()),
                        static_cast<int>(loc_rep_binds.size())};
     std::vector<int> all_meta(static_cast<std::size_t>(3 * NumberOfProcessors), 0);
@@ -1767,6 +1961,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       tot_reps += rep_cnts[ur];
     }
 
+    // Gather packed subtree headers, nodes, and mirror bindings across all ranks in rank order.
     std::vector<PackedSubtreeHeaderPOD> all_hdrs(static_cast<std::size_t>(std::max(0, tot_hdrs)));
     std::vector<PackedSubtreeNodePOD> all_nodes(static_cast<std::size_t>(std::max(0, tot_nodes)));
     std::vector<PackedRepBindingPOD> all_reps(static_cast<std::size_t>(std::max(0, tot_reps)));
@@ -1799,6 +1994,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       const std::int32_t base_id = current_table_.Count();
       subtree_base_id[static_cast<std::size_t>(h)] = base_id;
 
+      // Clamp spliced root radius below 0.9 * parent and prepend onto top_parent's child list.
       for (std::int32_t s = 0; s < hdr.node_count; ++s) {
         const PackedSubtreeNodePOD &nd = all_nodes[node_cursor++];
         current_table_.PosX.push_back(nd.pos[0]);
@@ -1896,7 +2092,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
   } else
 #endif  // USE_MPI
   {
-    // Exact global leaf gather (<= 16,384 global coalesced emitters -> <= 900 KiB total!).
+    // Step 5: Exact global leaf gather (<= 16,384 global coalesced emitters, <= 900 KiB).
     std::vector<SuperSourceLeafInput> all_leaves;
 #ifdef USE_MPI
     if (need_mpi_gather) {
@@ -1943,6 +2139,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     }
   }
 
+  // Step 6: Bind remaining emitters, legacy `RS->SuperSource` pointers, and carry-over photons.
   if (!current_table_.Empty()) {
     for (CoalescedEmitter &em : local_emitters) {
       if (em.super_source_id < 0) {
@@ -1979,6 +2176,10 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
   return SUCCESS;
 }
 
+// Legacy bridge called by `CreateSourceClusteringTree(0, NULL, LevelArray)`. Indexes grids by
+// level to resolve `host_dx`, filters `GlobalRadiationSources` to `CreationTime <= PhotonTime`
+// (bypassed for `ProblemType == 50`), coalesces sub-cell emitters, and forces rebuild via
+// `EnsureBuiltForSubstep`. Host-only; collective on `MPI_COMM_WORLD` when `ProblemType != 50`.
 int SuperSourceManager::BuildFromGlobalRadiationSources(LevelHierarchyEntry *LevelArray[]) {
 #ifdef TRANSFER
   if (GlobalRadiationSources == nullptr) {
@@ -2023,6 +2224,10 @@ int SuperSourceManager::BuildFromGlobalRadiationSources(LevelHierarchyEntry *Lev
 #endif
 }
 
+// Returns a cached 128B-aligned device SoA view (`SuperSourceDeviceView`) of `current_table_`
+// on `enzo::target::target_device()`, incurring zero H2D traffic on substeps 2..K_sub when
+// `generation_` and device ID match. On miss, stages all 7 arrays in a pooled host slab,
+// copies to a persistent `EnzoDevicePool` slab (`kRtFields`), and frees host staging.
 enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
   if (current_table_.Empty()) {
     return enzo_rt::SuperSourceDeviceView{};
@@ -2034,6 +2239,7 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
 
   ReleaseDeviceView();
 
+  // Compute 128B-aligned SoA offsets within one contiguous device slab.
   const std::size_t ns = static_cast<std::size_t>(current_table_.Count());
   const std::size_t o_px = 0;
   const std::size_t o_py = enzo::staging::align128(o_px + ns * sizeof(enzo::Coord));
@@ -2044,6 +2250,7 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
   const std::size_t o_rl = enzo::staging::align128(o_va + ns * sizeof(std::uint8_t));
   d_ss_bytes_ = enzo::staging::align128(o_rl + ns * sizeof(std::uint8_t));
 
+  // Stage SoA arrays on pooled host memory, deriving default validity/locality flags if absent.
   d_ss_slab_ = enzo::device_pool::alloc_device_slab(d_ss_bytes_);
   void *h_ss = enzo::device_pool::alloc_host_slab(d_ss_bytes_);
   char *hb = static_cast<char *>(h_ss);
@@ -2066,6 +2273,7 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
     std::memset(hb + o_rl, 0, ns * sizeof(std::uint8_t));
   }
 
+  // Copy packed slab H2D, release host staging, and bind non-owning device view pointers.
   enzo::device_pool::memcpy_h2d(d_ss_slab_, h_ss, d_ss_bytes_, 0,
                                 enzo::target::FieldGroupIndex::kRtFields);
   enzo::device_pool::free_host_slab(h_ss, d_ss_bytes_);
@@ -2084,6 +2292,8 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
   return d_view_;
 }
 
+// Frees the persistent `d_ss_slab_` device slab to `EnzoDevicePool` and resets cached
+// generation, device index, and `d_view_` pointers. Host-only, noexcept.
 void SuperSourceManager::ReleaseDeviceView() noexcept {
   if (d_ss_slab_ != nullptr) {
     enzo::device_pool::free_device_slab(d_ss_slab_, d_ss_bytes_);

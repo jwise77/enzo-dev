@@ -469,6 +469,45 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
 end subroutine gFLDProblem_AnalyticResid
 !=======================================================================
 
+!=======================================================================
+!
+!  PURPOSE:
+!     Computes a cell-local initial guess for the implicit gray FLD
+!     state (Er, ec, HI[, HeI, HeII]) at the end of a timestep by
+!     solving the local quasi-steady-state reaction ODEs via fixed-point
+!     iteration (with coarse undamped and fine damped fallback sweeps).
+!
+!  PHYSICS, UNITS, & DISCRETIZATION:
+!     - Supports Model 4 (isothermal H-only, Nchem >= 1; uses Hui &
+!       Gnedin 1997 Case B HII recombination because k2Tb stores Case A)
+!       and Model 1 (coupled energy + H or H+He chemistry).
+!     - Input/output arrays carry normalized solver units scaled by
+!       ErUnits [erg/cm^3], ecUnits [erg/g], and NiUnits [cm^-3]; fluid
+!       fields use DenUnits, VelUnits, LenUnits, and TimeUnits; dt is in
+!       seconds and dx, dy, dz are code cell widths (geometric mean
+!       deltax = (dx*dy*dz)^(1/3)).
+!     - CMB Compton cooling coefficient Comp1 = CompA*(1+z)^4 and
+!       temperature Comp2 = 2.73*(1+z) [K] are enabled when a*aUnits /= 1.
+!     - Fixed-point tolerance FPtol = 1e-8 uses lam = 1.0 for 50 coarse
+!       sweeps and falls back to lam2 = 0.1 for 10,000 fine sweeps.
+!
+!  ALGORITHM STEPS:
+!     Step 1: Validate Model/Nchem support and set unit and Compton
+!             shortcuts.
+!     Step 2: Set fixed-point damping and convergence parameters.
+!     Step 3: If Model == 4, evaluate the fixed isothermal temperature
+!             and H rates, then iterate gFLDProblem_AnalyticLocResid4
+!             over active cells (1..Nx, 1..Ny, 1..Nz).
+!     Step 4: If Model == 1, iterate gFLDProblem_AnalyticLocResid1 over
+!             active cells for Nchem == 1 (H) or Nchem > 1 (H+He).
+!
+!  PRECONDITIONS & INVARIANTS:
+!     - Host-resident, strictly cell-local execution with no MPI calls.
+!     - Arrays are dimensioned (1-NGxl:Nx+NGxr, 1-NGyl:Ny+NGyr,
+!       1-NGzl:Nz+NGzr); only active cells are updated. ier returns 1
+!       on success or 0 on unsupported mode or local residual NaN/error.
+!
+!=======================================================================
 subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
                                 vy, vz, rho, eh, src_Er, src_ec, src_HI, src_HeI, src_HeII, gamma, &
                                    HFrac, Model, ESpectrum, DualEnergy, a, adot, CompA, Comp_xray, &
@@ -593,6 +632,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 !=======================================================================
 
+  ! Step 1: Validate Model/Nchem support and set unit/Compton shortcuts.
   ! initialize success/fail flag to success
   ier = 1
 
@@ -641,6 +681,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   KEconst = 0.5e0_real64
   if (DualEnergy == 1) KEconst = 0.0e0_real64
 
+  ! Step 2: Set fixed-point damping and convergence parameters.
   ! set some parameters for the Gauss-Seidel iteration
   FPtol = 1.0e-8_real64
   sweeps = 50
@@ -650,6 +691,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
   ! perform method based on chemistry/model
 
+  ! Step 3: Model 4 isothermal H-only local fixed-point iteration.
   if (Model == 4) then
 
     ! first compute the fixed temperature (isothermal model)
@@ -752,6 +794,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
       end do
     end do
 
+    ! Step 4: Model 1 coupled energy/chemistry local fixed-point solve.
   else  ! model /= 4
 
     !    Hydrogen chemistry
@@ -974,6 +1017,49 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 end subroutine gFLDProblem_AnalyticInitGuess
 !=======================================================================
 
+!=======================================================================
+!
+!  PURPOSE:
+!     Evaluates cell-local quasi-steady-state ODE residuals
+!     (Er - Er_anal, ec - ec_anal, HI - HI_anal[, HeI - HeI_anal,
+!     HeII - HeII_anal]) for a single cell under Model 1 with H-only
+!     (Nchem == 1) or H+He (Nchem > 1) chemistry.
+!
+!  PHYSICS, UNITS, & DISCRETIZATION:
+!     - Time-centered inputs Xval = 0.5*(X0 + X) are scaled from solver
+!       units to CGS via ErUnits [erg/cm^3], ecUnits [erg/g], DenUnits
+!       [g/cm^3], and NiUnits [cm^-3]; dt is in seconds and eint is
+!       specific gas internal energy [erg/g] before ec.
+!     - When Nchem > 1, nHe/nHeI/nHeII/nHeIII represent He nucleon
+!       densities (4 * particle density), giving 0.25 and 0.5 weights in
+!       ne and total particle number density.
+!     - Radiation ODE dEr/dt = Q1 - P1*Er uses grey = 0 for ESpectrum
+!       == -1 (monochromatic) and grey = 1 otherwise, with exponential
+!       cutoff guards at |P1| < 1e-14 and P1*dt > 700.
+!     - Gas energy ODE dec/dt = Q2 - P2*ec has P2 = 2*(adot/a) and
+!       net photoheating minus collisional/recomb/brems/Compton cooling.
+!     - Chemistry Riccati ODEs dX/dt = aX*X^2 + bX*X + cX use linear
+!       exponential solutions when |aX*Xval^2/(cX - bX*Xval)| < 1e-8
+!       and otherwise closed-form quadratic roots (atan/tan, two real
+!       roots with +/-700 exp guards, or double root), with Hui & Gnedin
+!       (1997) Case B HII recombination rate k2 overriding k2Tb.
+!
+!  ALGORITHM STEPS:
+!     Step 1: Validate Model == 1 and Nchem > 0, and set CGS constants.
+!     Step 2: Branch on Nchem == 1 (H) vs Nchem > 1 (H+He) to compute
+!             time-centered number densities, temperature, and table
+!             reaction/cooling rates.
+!     Step 3: Solve analytical Er, ec, and chemistry Riccati ODEs.
+!     Step 4: Apply physical floors/ceilings, form residuals, and check
+!             for NaN (returning ier = 0 with diagnostics on failure).
+!
+!  PRECONDITIONS & INVARIANTS:
+!     - Pure scalar, thread-safe, host-resident kernel with no MPI.
+!     - Inputs are real64 scalars except R_PREC rate tables; outputs
+!       Erres..HeIIres are in normalized solver units. ier = 1 on
+!       success, 0 on invalid mode or NaN.
+!
+!=======================================================================
 subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
                                    HeIIres, Er, ec, HI, HeI, HeII, Er0, ec0, HI0, HeI0, HeII0, dt, &
                                   dx, rho, eint, src_Er, src_ec, src_HI, src_HeI, src_HeII, gamma, &
@@ -1093,6 +1179,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 
   !=======================================================================
 
+  ! Step 1: Validate Model/Nchem and initialize CGS constants.
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   ecres = 0.0_RKIND
@@ -1139,6 +1226,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
   lTempE = log(TempEnd)
   dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
+  ! Step 2: Compute time-centered densities, T, and ODE coefficients.
   ! decide between none vs Hydrogen vs Hydrogen+Helium chemistry
   !    Hydrogen chemistry
   if (Nchem == 1) then
@@ -1192,6 +1280,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
     bHI = -(k1 + 2.0_RKIND*k2)*nH - G_HI
     cHI = (k2*nH*nH + src_HI)/NiUnits
 
+    ! Step 3 (H-only): Solve analytical Er, ec, and HI Riccati ODEs.
     ! compute quasi-steady-state solution for Er, place in Eranal
     if (abs(P1) < 1.0e-14_RKIND) then
       Eranal = Er0 + Q1*dt
@@ -1289,6 +1378,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
       end if  ! roots
     end if  ! quadratic
 
+    ! Step 4 (H-only): Clamp bounds, form residuals, and check NaN.
     ! enforce bounds
     Eranal = max(Eranal, min_rad/ErUnits)
     T = (gamma - 1.0e0_real64)*rhoval/(nHI + nHII + ne)*(eint + ecanal*ecUnits)/kb
@@ -1431,6 +1521,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
     cHeII = ((k3*nHeI + k6*(nHe - nHeI))*(nHII + 0.5_RKIND*(nHe - nHeI)) &
              + nHeI*G_HeI + src_HeII)/NiUnits
 
+    ! Step 3 (H+He): Solve analytical Er, ec, and H/He Riccati ODEs.
     ! compute quasi-steady-state solution for Er, place in Eranal
     if (abs(P1) < 1.0e-14_RKIND) then
       Eranal = Er0 + Q1*dt
@@ -1616,6 +1707,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
       end if  ! roots
     end if  ! quadratic
 
+    ! Step 4 (H+He): Clamp bounds, form residuals, and check NaN.
     ! enforce bounds
     Eranal = max(Eranal, min_rad/ErUnits)
     T = (gamma - 1.0_RKIND)*rhoval/(0.25_RKIND*(nHeI + nHeII + nHeIII) + nHI + nHII + ne) &
@@ -1736,6 +1828,36 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 end subroutine gFLDProblem_AnalyticLocResid1
 !=======================================================================
 
+!=======================================================================
+!
+!  PURPOSE:
+!     Evaluates cell-local quasi-steady-state ODE residuals
+!     (Er - Er_anal, HI - HI_anal) for a single cell under isothermal
+!     Model 4 with H-only chemistry and precomputed rates k1, k2.
+!
+!  PHYSICS, UNITS, & DISCRETIZATION:
+!     - Time-centered inputs (Erval, HIval) are converted using
+!       DenUnits [g/cm^3], ErUnits [erg/cm^3], and NiUnits [cm^-3];
+!       dt is in seconds and k1, k2 are in [cm^3/s].
+!     - Solves dEr/dt = Q1 - P1*Er (grey = 0 for monochromatic
+!       ESpectrum == -1, else 1) with |P1| < 1e-14 and P1*dt > 700
+!       guards, and the H ionization Riccati ODE dHI/dt = aHI*HI^2 +
+!       bHI*HI + cHI using either its linear limit or exact quadratic
+!       root formulas classified by dHI/bHI^2.
+!
+!  ALGORITHM STEPS:
+!     Step 1: Initialize flags, CGS constants, and time-centered state.
+!     Step 2: Compute radiation (P1, Q1) and H chemistry (aHI, bHI, cHI)
+!             coefficients and evaluate analytical Er_anal and HI_anal.
+!     Step 3: Apply positivity/conservation bounds, compute residuals,
+!             and check for NaN (setting ier = 0 on failure).
+!
+!  PRECONDITIONS & INVARIANTS:
+!     - Pure scalar, thread-safe, host-resident kernel with no MPI.
+!     - Outputs Erres and HIres are in normalized solver units;
+!       ier returns 1 on success or 0 if NaN is detected.
+!
+!=======================================================================
 subroutine gFLDProblem_AnalyticLocResid4(Erres, HIres, Er, HI, Er0, HI0, &
                                   dt, rho, src_Er, src_HI, HFrac, ESpectrum, a, adot, IsE, IsEsHI, &
                                          IsEsHInu, k1, k2, DenUnits, ErUnits, NiUnits, ier)
@@ -1796,6 +1918,7 @@ subroutine gFLDProblem_AnalyticLocResid4(Erres, HIres, Er, HI, Er0, HI0, &
 
   !=======================================================================
 
+  ! Step 1: Initialize output, CGS constants, and time-centered state.
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   HIres = 0.0_RKIND
@@ -1821,6 +1944,7 @@ subroutine gFLDProblem_AnalyticLocResid4(Erres, HIres, Er, HI, Er0, HI0, &
   nHII = max(nH - nHI, 0.0e0_real64)
   ne = nHII
 
+  ! Step 2: Evaluate ODE coefficients and analytical Er/HI solutions.
   ! compute radiation ODE rates
   kE = HIval*NiUnits*IsEsHI/IsE
   P1 = grey*afac + c*kE
@@ -1891,7 +2015,7 @@ subroutine gFLDProblem_AnalyticLocResid4(Erres, HIres, Er, HI, Er0, HI0, &
     end if  ! roots
   end if  ! quadratic
 
-  ! enforce bounds
+  ! Step 3: Enforce positivity/conservation bounds, compute residuals, and verify finiteness.
   Eranal = max(Eranal, min_rad/ErUnits)
   HIanal = min(HIanal, nH/NiUnits)
   HIanal = max(HIanal, min_ni/NiUnits)

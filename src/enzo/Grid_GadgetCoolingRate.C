@@ -43,6 +43,13 @@
 
 void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 
+// Evaluates the Gadget equilibrium net heating-minus-cooling rate (Heat -
+// Lambda) normalized by n_H^2 [erg cm^3 s^-1] following Katz, Weinberg &
+// Hernquist (1996, ApJS 105, 19, Table 1), including H/He excitation,
+// ionization, recombination, free-free, inverse Compton (comoving runs), and UV
+// photo-heating (when J_UV != 0). Inputs: logT [log10 K], rho [g cm^-3],
+// nelec [in/out n_e / n_H], redshift. Not thread-safe: mutates global Gadget.h
+// scratch variables (nHcgs, nHp, nHep, nHepp, ne).
 Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift) {
   Real Lambda, Heat;
   Real LambdaExc, LambdaIon, LambdaRec, LambdaFF, LambdaCmptn = 0.0;

@@ -140,6 +140,9 @@ void MarkRTFieldsDirty(void) {
 int ReturnKdissH2IDirty(void) const {
   return kdissH2IDirty;
 }
+// Mark the grid's H2I photodissociation field (kdissH2I) as stale and clear
+// its cache generation token so downstream chemistry recomputes fresh rates.
+// Uses atomic writes under _OPENMP for safe concurrent flagging on host.
 void MarkKdissH2IDirty(void) {
 #ifdef _OPENMP
 #pragma omp atomic write

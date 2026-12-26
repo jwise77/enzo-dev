@@ -21,6 +21,8 @@ namespace enzo_rt {
 
 namespace {
 
+// Recursively find the largest non-negative LeafID in the SuperSourceEntry
+// clustering tree so flat table arrays can be sized once to max_id + 1.
 void ScanMaxLeafID(const SuperSourceEntry *node, std::int32_t &max_id) {
   if (node == nullptr)
     return;
@@ -33,6 +35,10 @@ void ScanMaxLeafID(const SuperSourceEntry *node, std::int32_t &max_id) {
   }
 }
 
+// Populate flat LeafID-indexed SoA arrays (positions in code length,
+// ClusteringRadius, ParentID/FirstChild/NextSibling links, LWLuminosity,
+// ValidFlag, and host LeafPtr) by traversing the SuperSourceEntry tree.
+// Host-only setup routine invoked by SuperSourceTable::Build.
 void FillSuperSourceTable(SuperSourceEntry *node, SuperSourceTable &tbl) {
   if (node == nullptr)
     return;
@@ -76,6 +82,10 @@ HealpixRayTable &HealpixRayTable::Instance() {
   return table;
 }
 
+// Lazily populate cached HEALPix NESTED ray directions, inverse components,
+// and axis sign flags for levels 0..kMaxCachedHealpixLevel, plus per-level
+// solid angles, angular widths, and split_unit_factor for rays_per_cell.
+// Host-only singleton initialization; call outside OpenMP parallel regions.
 void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
   if (!built_) {
     std::size_t off = 0;
@@ -88,6 +98,8 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
       dtheta[lvl] = std::sqrt(omega[lvl]);
     }
 
+    // Precompute cached levels in parallel when pixel count is large enough;
+    // dir[3] stays zero as 4-byte alignment padding in CachedRayDir.
     entries_.resize(off);
 
     for (std::int32_t lvl = 0; lvl <= kMaxCachedHealpixLevel; lvl++) {
@@ -111,6 +123,8 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
     built_ = true;
   }
 
+  // Recompute analytical split factor nside * sqrt(3 / (pi * rays_per_cell))
+  // whenever rays_per_cell changes, covering both cached and uncached levels.
   if (rays_per_cell > enzo::Real(0.0) && rays_per_cell != cached_rays_per_cell_) {
     const double base_factor = std::sqrt(3.0 / (pi * static_cast<double>(rays_per_cell)));
     for (std::int32_t lvl = 0; lvl <= kMaxHealpixLevel; lvl++) {
@@ -121,6 +135,9 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
   }
 }
 
+// Rebuild the pointer-free flat SuperSourceTable from the SuperSourceEntry
+// tree root (clearing prior entries first). Sets IsRankLocal to 1 in serial
+// runs and 0 under MPI until populated by distributed-source setup. Host-only.
 void SuperSourceTable::Build(SuperSourceEntry *root) {
   Clear();
   if (root == nullptr)

@@ -35,7 +35,34 @@
 /* function prototypes */
 int InitializeRateData(FLOAT Time);
 
+// Freezes every populated CoolData and RateData lookup table to a single temperature-
+// interpolated constant so isothermal or fixed-rate simulations use uniform rates across
+// [TemperatureStart, TemperatureEnd]. Temperature is sampled from the first active cell of
+// the first rank-local level-0 grid, assuming a spatially homogeneous initial state.
+//
+// Governing physics and units:
+//   - Specific internal energy eint (erg g^-1) is converted by vUnit^2 (subtracting bulk
+//     kinetic energy when DualEnergyFormalism is off).
+//   - Species densities (HI, HeI, HeII, plus residual HII and HeIII scaled by
+//     CoolData.HydrogenFractionByMass) remain in code density units; rho / num_density cancels
+//     density units when forming mean molecular weight mu, giving
+//     T = max((Gamma - 1) * mu * mh * eint / kboltz, 1 K).
+//   - Each table is linearly interpolated in ln(T) across nbins uniformly spaced log bins.
+//
+// Algorithm steps:
+//   Step 1: Ensure CoolData tables are initialized, obtain units at Time, and locate a
+//           rank-local level-0 grid with host-resident baryon data.
+//   Step 2: Locate the first active cell index idx and evaluate eint, mu, and Temp (K).
+//   Step 3: Compute the bracketing log-temperature indices [idx0, idx1] and weight Tfac.
+//   Step 4: Overwrite every non-null single- and multi-column table in CoolData and RateData
+//           (5 columns for HDcool; 7 columns for k13dd) with its interpolated constant.
+//
+// MPI / OpenMP / GPU invariants:
+//   - Host-only routine requiring RequireOnHost(kBaryons, kReadOnly) on the sampled grid.
+//   - Mutates global CoolData and RateData tables independently per MPI rank with no
+//     collective communication or internal OpenMP loops.
 int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
+  // Step 1: Ensure rate tables exist, compute unit factors at Time, and find a local grid.
   // ensure that CoolData object has been set up
   if (CoolData.ceHI == NULL)
     if (InitializeRateData(Time) == FAIL)
@@ -61,8 +88,8 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
 
   ThisGrid->GridData->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
-  // compute temperature
-  //    find the first active cell on this grid (idx)
+  // Step 2: Locate the first active cell (idx) on this grid and compute specific
+  // internal energy, mean molecular weight, and gas temperature (K).
   int rank = ThisGrid->GridData->GetGridRank();
   int ghZl = (rank > 2) ? NumberOfGhostZones : 0;
   int ghYl = (rank > 1) ? NumberOfGhostZones : 0;
@@ -116,6 +143,7 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   Real mu = rho / num_density;
   Real Temp = enzo::max((Gamma - 1.0) * mu * mh * eint / kboltz, 1.0);
 
+  // Step 3: Bracket ln(Temp) inside [lTempS, lTempE] and compute linear interpolation weight.
   // find 0-based temperature bin [idx0, idx1] in [0, nbins - 1]
   const int nbins = CoolData.NumberOfTemperatureBins;
   if (nbins < 2) {
@@ -144,6 +172,7 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
     }
   };
 
+  // Step 4: Replace all cooling and chemistry table entries with the interpolated constant.
   // update all rate tables to use fixed values for this temperature
   freeze_table(CoolData.ceHI);
   freeze_table(CoolData.ceHeI);
@@ -166,6 +195,7 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   freeze_table(CoolData.GP99HighDensityLimit);
   freeze_table(CoolData.HDlte);
   freeze_table(CoolData.HDlow);
+  // HDcool stores 5 density-dependent columns contiguous in blocks of nbins entries.
   freeze_table(CoolData.HDcool, 5);
   freeze_table(CoolData.cieco);
   freeze_table(CoolData.GAHI);
@@ -174,6 +204,8 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   freeze_table(CoolData.GAHp);
   freeze_table(CoolData.GAel);
 
+  // Freeze RateData chemistry coefficients (k1..k56); k13dd holds 7 density-dependent
+  // columns for H2 collisional dissociation.
   freeze_table(RateData.k1);
   freeze_table(RateData.k2);
   freeze_table(RateData.k3);

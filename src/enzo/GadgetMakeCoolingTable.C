@@ -40,6 +40,12 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
+// Populates the ten global Gadget-style primordial rate arrays across NCOOLTAB + 1
+// log-spaced temperature bins from Tmin to Tmax (log10 K, deriving Tmin from MINGASTEMP
+// when positive) in CGS units (erg cm^3 s^-1 for Beta* cooling, cm^3 s^-1 for Alpha*/Gamma*
+// recombination and ionization). Also initializes XH, yhelium, mhboltz, deltaT, and the
+// neutral-gas internal-energy floor ethmin (erg g^-1), guarding exp(-E/T) with E/T < 70 to
+// prevent underflow. Host-only; requires GadgetInitCoolMemory() to have run first.
 void GadgetMakeCoolingTable(void) {
   int i;
   Real Tfact;

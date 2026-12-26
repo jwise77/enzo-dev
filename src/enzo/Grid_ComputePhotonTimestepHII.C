@@ -42,6 +42,33 @@
 
 #define MAX_CHANGE 0.1
 
+// Purpose:
+//   Computes the photon timestep [code time] that limits the fractional change in HII density
+//   to MAX_CHANGE (0.1) inside ionization-front cells (0 < kphHI <= Ifront_kph), ensuring
+//   accurate I-front tracking without throttling optically thin ionized regions.
+//
+// Physics & Discretization:
+//   Evaluates comoving d(n_HII)/dt via ComputeComovingHIIdot using a3inv = a^-3 and
+//   log-temperature-interpolated collisional ionization (k1) and recombination (k2) rates
+//   normalized at a = 1. Non-I-front active cells take the Godunov CFL limit using
+//   cs_factor = 9.082e3 / VelocityUnits / Mu and expansion factor aye. Final I-front
+//   cell timesteps are averaged over a 3^3 active-cell stencil weighted by w^2, where w is
+//   {1.0, 0.5, 0.33, 0.25} by Manhattan distance across ionized (kphHI > 0) neighbors.
+//
+// Algorithm Steps:
+//   Step 1: Build RT/species context (units at Time, expansion at half-step) and choose GPU
+//           vs. host path (Grackle uses host tables).
+//   Step 2: Pre-scan active cells for 0 < kphHI <= Ifront_kph; return huge_number early if
+//           none exist so temperature evaluation is skipped.
+//   Step 3: Compute temperature and populate alldt with the I-front limit or CFL fallback
+//           (ghost zones hold -huge_number).
+//   Step 4: Apply the 3^3 inverse-Manhattan w^2 weighted average over ionized neighbors and
+//           return the minimum across I-front cells.
+//
+// Residency & Invariants:
+//   Returns huge_number on non-owning or unilluminated grids. The GPU path keeps kBaryons
+//   read-only on device with RateCoolDeviceTables and pooled device_pool slabs, issuing only
+//   4-byte reduction results D2H. Host fallback uses ScratchScope.
 Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
                                     Real aye, Real Ifront_kph) {
   /* Return if this doesn't concern us. */
@@ -55,6 +82,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   int i, j, k, index, indexn;
   Real dt = huge_number, this_dt;
 
+  // Step 1: Build RT/species context (units at Time, expansion factor at half-step).
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = true;
@@ -74,6 +102,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   const int kphHINum = ctx.rt.kphHI;
   const FLOAT a = ctx.units.a;
 
+  // Use device path for 3D native rate tables; fall back to host when Grackle is active.
   bool use_gpu_hii = enzo::target::gpu_active() && (GridRank == 3) && (RateData.k1 != nullptr) &&
                      (RateData.k2 != nullptr);
 #ifdef USE_GRACKLE
@@ -82,6 +111,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 #endif
 
   if (use_gpu_hii) {
+    // Bind device baryon slab and active-grid bounds without host migration.
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const Real *const d_bslab = this->GetDeviceBaryonSlab();
     const std::size_t fstride_sz = this->GetBaryonFieldStride();
@@ -104,7 +134,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
     constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
 
-    // 1. Fast device pre-scan (4-byte D2H): skip temperature & alldt if no cell in I-front range
+    // Step 2: Fast 4-byte D2H pre-scan skips temperature & alldt when no I-front cell exists.
     const std::int32_t nxy = nx * ny;
     const std::int32_t has_ifront = enzo::exec::parallel_reduce_sum(
         static_cast<int>(nact), std::int32_t(0), kPolicy,
@@ -120,7 +150,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     if (has_ifront == 0)
       return huge_number;
 
-    // 2. Compute device temperature using RateCoolDeviceTables (0 B baryon D2H)
+    // Step 3: Compute device temperature from RateCoolDeviceTables (zero baryon D2H).
     Real LengthU = LengthUnits, TimeU = Real(1), TempU = Real(1), VelU = VelocityUnits,
          DensU = DensityUnits;
     GetUnits(&DensU, &LengthU, &TempU, &TimeU, &VelU, Time);
@@ -128,6 +158,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     auto *d_temp = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
     auto *d_alldt = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
 
+    // Map hydro, species, and optional MHD fields for the device temperature kernel.
     enzo::cooling::RateCoolFieldIdx fidx{};
     fidx.dens = ctx.hydro.Dens;
     fidx.te = ctx.hydro.TE;
@@ -152,6 +183,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
       fidx.b2 = ctx.mhd.B2;
       fidx.b3 = ctx.mhd.B3;
     }
+    // Build RateCoolParams with a_units = 1 / (1 + InitialRedshift) for comoving runs.
     const int dims_arr[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
     const int s_arr[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
     const int e_arr[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
@@ -164,6 +196,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         Real(1), Real(1), Real(1), 0);
     enzo::cooling::run_compute_temperature_device(d_bslab, fstride_sz, d_temp, fidx, rc_prm);
 
+    // Precompute a^-3, inverse spacings, sound-speed factor, and log-T rate table bounds.
     const enzo::cooling::RateCoolTableView tv = enzo::cooling::get_table_view(true);
     const Real *const d_k1 = tv.k1;
     const Real *const d_k2 = tv.k2;
@@ -225,7 +258,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           }
         });
 
-    // 4. 3^3 weighted average + min-reduction over I-front cells
+    // Step 4: 3^3 inverse-Manhattan w^2 weighted average and min-reduction over I-front.
     const std::int32_t i1_lim = enzo::min(ge0, dim0 - 1);
     const Real dt_min = enzo::exec::parallel_reduce_min(
         static_cast<int>(nact), huge_d, kPolicy,
@@ -240,6 +273,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           const std::int32_t idx = (kk * dim1 + jj) * dim0 + ii;
           const Real kv = d_kph[idx];
           if (kv <= Ifront_kph && kv > Real(0.0)) {
+            // Clamp 3^3 smoothing stencil strictly to active indices (exclude ghost zones).
             const std::int32_t k0 = (kk - 1 > gs2) ? (kk - 1) : gs2;
             const std::int32_t k1 = (kk + 1 < ge2) ? (kk + 1) : ge2;
             const std::int32_t j0 = (jj - 1 > gs1) ? (jj - 1) : gs1;
@@ -255,6 +289,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
                 for (std::int32_t ix = i0; ix <= i1; ix++) {
                   const std::int32_t idxn = (kz * dim1 + jy) * dim0 + ix;
                   const Real adt = d_alldt[idxn];
+                  // Accumulate w^2 weights across positive ionized neighbors only.
                   if (adt > Real(0.0) && d_kph[idxn] > Real(0.0)) {
                     const std::int32_t manh = dz_a + dy_a + ((ix == ii) ? 0 : 1);
                     const Real kv_w =
@@ -273,6 +308,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           return huge_d;
         });
 
+    // Release pooled device temporaries before returning the reduced grid minimum.
     enzo::device_pool::free_device_slab(d_alldt, buf_bytes);
     enzo::device_pool::free_device_slab(d_temp, buf_bytes);
     return dt_min;

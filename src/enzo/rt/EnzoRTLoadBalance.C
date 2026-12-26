@@ -20,6 +20,8 @@ namespace enzo::rt {
 
 namespace {
 
+// Resets `plan` to an inactive pass-through placing every grid on its
+// `home_proc` with `replica_group_index = -1`.
 inline void reset_inactive_plan(const RTGridPlanInput *grids, int num_grids,
                                 RTLoadBalancePlan &plan) {
   plan = RTLoadBalancePlan{};
@@ -32,6 +34,10 @@ inline void reset_inactive_plan(const RTGridPlanInput *grids, int num_grids,
   }
 }
 
+// Estimates the peak per-rank Tier-1 overlay migration critical-path time [s]
+// under the hardware-tiered alpha-beta `comm_model`. Bills setup + return
+// bytes per moved grid and coalesced `2 * alpha` latency once per distinct
+// undirected `(home, primary)` rank pair.
 double estimate_tier1_comm_critical_path(const RTGridPlanInput *grids, int num_grids,
                                          const std::vector<int> &primary_proc,
                                          const enzo::topo::TopologyInfo &topo,
@@ -71,6 +77,11 @@ double estimate_tier1_comm_critical_path(const RTGridPlanInput *grids, int num_g
   return max_c;
 }
 
+// Estimates peak per-rank per-substep Tier-2 replication communication time [s]
+// under hierarchical node-leader exchange: one inter-node absorber + reduction
+// transfer per participating remote node, plus intra-node fan-out/reduction.
+// On CPU shared memory (`!topo.gpu_active`), absorber broadcast is zero-copy;
+// leader-side intra-node cost is weighted by 0.5 to reflect overlap.
 double estimate_tier2_comm_per_step(const RTGridPlanInput *grids,
                                     const std::vector<RTReplicaGroupPlan> &groups,
                                     const enzo::topo::TopologyInfo &topo,
@@ -144,6 +155,31 @@ double estimate_tier2_comm_per_step(const RTGridPlanInput *grids,
 
 }  // namespace
 
+// Purpose:
+//   Computes a two-tier Adaptive Thin-Proxy & Hot-Patch Replication (ATPHR)
+//   assignment and 48-cone splitting plan for sparse-domain Moray RT grids
+//   over an expected window of `cfg.expected_substeps` substeps.
+//
+// Cost Model & Gate Criteria:
+//   Combines topology-aware single-owner Tier-1 placement
+//   (`ComputeTopologyAwareAssignment`) with greedy Tier-2 cone replication for
+//   super-grids exceeding `eta_rep * (total_trans_sec / nranks)`. Respects
+//   hardware-tiered alpha-beta costs, 90% usable VRAM cap, and node-batched
+//   break-even amortization. Activates only when multi-substep savings
+//   `k_sub * t_home - (k_sub * (t_plan_comp + tau_t2) + eff_tau_t1)` clear the
+//   configured hysteresis and `min_benefit_sec` thresholds.
+//
+// Algorithm Steps:
+//   Step 1: Reset fallback, gate co-located single-GPU ranks, collect active load.
+//   Step 2: Stage 1 — build ray-flux/parent-child graph and solve Tier-1 primaries.
+//   Step 3: Stage 2 — identify super-grids and greedily select Tier-2 replicas.
+//   Step 4: Sort replicas by topology distance and assign 48 contiguous base cones.
+//   Step 5: Stage 0 — apply critical-path hysteresis gate and commit `out_plan`.
+//
+// Residency & Invariants:
+//   Pure host planner (no MPI collectives or device allocations); deterministic
+//   for identical inputs and topology. Never picks a vacated `home_proc` as a
+//   secondary replica; leaves grids on `home_proc` when inactive or gated off.
 void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                                  const RTRayFluxEdge *edges, int num_edges,
                                  const enzo::topo::TopologyInfo &topo,
@@ -151,6 +187,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                                  const double *base_rank_mem_bytes,
                                  const double *base_node_mem_bytes, const RTLoadBalanceConfig &cfg,
                                  RTLoadBalancePlan &out_plan) {
+  // Step 1: Reset inactive fallback and exit if RT load balancing is disabled.
   reset_inactive_plan(grids, num_grids, out_plan);
   const int nranks = std::max(1, topo.num_ranks);
   if (grids == nullptr || num_grids <= 0 || nranks <= 1 || cfg.mode <= 0) {
@@ -178,6 +215,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     }
   }
 
+  // Clamp substep horizon and replica threshold; gather active RT grids.
   const int k_sub = std::max(1, cfg.expected_substeps);
   const double eta_rep = std::clamp(cfg.replica_threshold_eta, 0.25, 1.0);
   const bool allow_tier2 = (cfg.mode == 1);
@@ -187,6 +225,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   std::vector<int> fid_to_act(static_cast<std::size_t>(num_grids), -1);
   std::vector<double> home_rank_load(static_cast<std::size_t>(nranks), 0.0);
 
+  // Accumulate per-grid transport + coupled times onto home ranks.
   double total_trans_sec = 0.0;
   double total_rt_sec = 0.0;
   for (int g = 0; g < num_grids; ++g) {
@@ -203,6 +242,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     }
   }
 
+  // Record baseline home critical path t_home; exit if no work or unsplit single grid.
   const int n_act = static_cast<int>(act_fids.size());
   out_plan.active_rt_grids = n_act;
   double t_home = 0.0;
@@ -226,7 +266,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                                            : std::min(nranks, kMaxTier2Replicas);
 
   // -------------------------------------------------------------------------
-  // Stage 1: Tier-1 Primary Subtree Assignment (via PR 11 ComputeTopologyAwareAssignment)
+  // Step 2: Stage 1 — Tier-1 primary subtree assignment.
   // -------------------------------------------------------------------------
   std::vector<int> cand_primary = out_plan.primary_proc;
   if (n_act >= 2) {
@@ -274,6 +314,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       }
     }
 
+    // Cap transport weights under Tier-2 so Stage 1 balances residual post-replication
+    // work rather than scattering super-grids; amortize setup/return bytes over k_sub.
     std::vector<enzo::lb::SiblingCommEdge> flat_edges;
     std::vector<enzo::lb::GridBalanceItem> items(static_cast<std::size_t>(n_act));
     for (int a = 0; a < n_act; ++a) {
@@ -334,7 +376,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   }
 
   // -------------------------------------------------------------------------
-  // Stage 2: Tier-2 Near-Field Super-Grid Replication & 48-Cone Alignment
+  // Step 3: Stage 2 — Tier-2 near-field super-grid replication and cone alignment.
   // -------------------------------------------------------------------------
   std::vector<int> super_grids;
   if (allow_tier2 && w_trans_cap > 0.0) {
@@ -477,6 +519,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           }
           const double intra_fan_bytes =
               topo.gpu_active ? t2_bytes : std::max(0.0, gi.tier2_reduce_bytes);
+          // Same-node replicas incur only intra-node fan-out/reduction bytes.
           if (node_already_present) {
             const double comp_gain = gi.t_transport_sec / static_cast<double>(cur_r) -
                                      gi.t_transport_sec / static_cast<double>(cur_r + 1);
@@ -485,6 +528,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               break;
             }
           } else {
+            // Amortize one inter-node exchange across all available ranks on q_node.
             int avail_on_q_node = 0;
             for (int r = 0; r < nranks; ++r) {
               if (taken[static_cast<std::size_t>(r)] == 0 &&
@@ -514,8 +558,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       if (actual_r <= 1) {
         rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
       } else {
-        // Order secondary replicas by hardware topology distance from `prim_p` so same-node
-        // replicas hold contiguous 48-cone sky wedges.
+        // Step 4: Order secondary replicas by hardware topology distance from
+        // `prim_p` so same-node replicas hold contiguous 48-cone sky wedges.
         std::sort(chosen.begin() + 1, chosen.end(), [&](int qa, int qb) {
           const int ta = enzo::topo::RankPairTierDistance(topo, prim_p, qa);
           const int tb = enzo::topo::RankPairTierDistance(topo, prim_p, qb);
@@ -585,7 +629,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   }
 
   // -------------------------------------------------------------------------
-  // Stage 0: Multi-Substep Critical-Path Hysteresis Gate
+  // Step 5: Stage 0 — multi-substep critical-path hysteresis gate.
   // -------------------------------------------------------------------------
   int moved_t1 = 0;
   for (int g = 0; g < num_grids; ++g) {
@@ -610,6 +654,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   }
   const double mean_plan_comp = sum_plan_comp / static_cast<double>(nranks);
 
+  // Price modeled Tier-1/Tier-2 comm and floor Tier-1 overhead at observed cost.
   const double tau_t1 = (moved_t1 > 0) ? estimate_tier1_comm_critical_path(
                                              grids, num_grids, cand_primary, topo, comm_model)
                                        : 0.0;
@@ -637,6 +682,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     return;
   }
 
+  // Commit accepted ATPHR placement, replica cone maps, and timing telemetry.
   out_plan.active = true;
   out_plan.has_tier1_moves = (moved_t1 > 0);
   out_plan.has_tier2_replicas = (sec_replicas > 0);
@@ -652,6 +698,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   out_plan.critical_path_imbalance = (mean_plan_comp > 0.0) ? (t_plan_comp / mean_plan_comp) : 1.0;
 }
 
+// Returns true to request mid-window breakout re-tiering when at least 3
+// substeps remain, mean per-rank RT step time exceeds 1e-5 s, and peak-to-mean
+// imbalance exceeds `1 + 2 * max(0.05, hysteresis)`.
 bool ShouldTriggerBreakoutRetier(const double *rank_rt_step_sec, int num_ranks,
                                  int remaining_substeps, double hysteresis) noexcept {
   if (rank_rt_step_sec == nullptr || num_ranks <= 1 || remaining_substeps < 3) {

@@ -125,6 +125,9 @@ class PhotonPackageSoA {
   void copy_into_at(const PhotonSoAView &dst, std::size_t dst_off,
                     std::int32_t grid_flat_id) const noexcept;
 
+  // Remove ray slot `idx` in O(1) time by overwriting every SoA field with
+  // the last live slot and decrementing size_. No-op if `idx >= size_`; does
+  // not preserve ray ordering or release allocated buffer capacity.
   inline void swap_remove(std::size_t idx) noexcept {
     if (idx >= size_)
       return;
@@ -172,6 +175,9 @@ class PhotonPackageSoA {
 
   void copy_payload_into(const PhotonSoAView &dst, std::size_t dst_off) const noexcept;
 
+  // Transfer ownership of all SoA buffer pointers, size_, and capacity_ from
+  // `other`, resetting `other` to an empty null state to prevent double-free.
+  // Caller must have already released any buffers owned by `*this`.
   void move_from(PhotonPackageSoA &other) noexcept {
 #define ENZO_PHOTON_MOVE_FIELD(Type, Name, Default) \
   Name = other.Name;                                \

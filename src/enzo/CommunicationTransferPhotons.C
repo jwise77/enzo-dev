@@ -36,6 +36,13 @@
 #include "mpi/EnzoMpiAsyncRT.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 
+// Exchanges off-rank GroupPhotonList packets using sparse MPI-3 NBX dynamic communication
+// (MPI_PHOTONGROUP_TAG over MPI_COMM_WORLD), avoiding O(P) MPI_Alltoall metadata arrays.
+// Grids and nGrids index hierarchy entries by [level][grid]; outgoing carries remote rays;
+// active arrivals append to recv_active_out, paused arrivals append to their target grid's
+// paused SoA (recording its flat ID in grids_with_paused_out), and global_moved_out gets
+// the global sum of sent packets. Short-circuits when NumberOfProcessors == 1 or no packets
+// are sent globally; keep_ss preserves source-clustering data when enabled.
 int CommunicationTransferPhotonsSoA(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] const std::vector<RemotePhotonPacket> &outgoing,
@@ -61,6 +68,8 @@ int CommunicationTransferPhotonsSoA(
   if (global_out == 0)
     return SUCCESS;
 
+  // NBX invokes this callback per arrived rank chunk; pre-reserve active SoA with 2x growth
+  // to amortize reallocations before unpacking into destination grid slots.
   const bool keep_ss = (RadiativeTransferSourceClustering != FALSE);
   enzo::mpi::SparseExchangeNBX<GroupPhotonList>(
       peer_sends, MPI_PHOTONGROUP_TAG, MPI_COMM_WORLD,

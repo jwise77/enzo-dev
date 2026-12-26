@@ -59,10 +59,41 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local);
 
+// Initialize the gray flux-limited diffusion (gFLD) implicit problem and its solver state.
+//
+// Purpose & Pipeline Role:
+//   Called once during problem setup prior to gFLDProblem::Evolve to bind this MPI rank's
+//   top-level grid, ingest RadHydro runtime parameters, allocate solver vectors and HYPRE
+//   Struct objects, cache CGS-rescaled chemistry/cooling tables, evaluate radiation spectrum
+//   integrals, invoke the ProblemType initializer, and register radiation boundary conditions.
+//
+// Governing Physics, Discretization & References:
+//   Couples single-group gray radiation energy density (Er), specific gas energy correction
+//   (ec), and Nchem primordial species ({HI, HeI, HeII}) via theta-method implicit stepping
+//   (theta = 1 backward Euler, 0.5 Crank-Nicolson, 0 forward Euler) with Levermore-Pomraning,
+//   Larsen, or ZEUS flux limiters (LimType 0..4). Nonlinear systems are solved by an inexact
+//   Newton-Krylov method with HYPRE Struct Schur-complement preconditioning (Reynolds et al.
+//   2009, J. Comput. Phys. 228, 6833).
+//
+// Algorithm Steps:
+//   Step 1: Locate this rank's top-level grid and set MPI layout, location, and NBors.
+//   Step 2: Initialize default physics, opacity, chemistry, and nonlinear/HYPRE parameters.
+//   Step 3: Broadcast and parse RadHydroParameterFname plus Marshak/ionization inputs.
+//   Step 4: Validate BCs/parameters and compute local/global dimensions, dx, and HYPRE indices.
+//   Step 5: Allocate EnzoVectors, workspace arrays, InexactNewtonSolver, and CGS rate tables.
+//   Step 6: Compute radiation spectrum integrals and build HYPRE Struct grid/stencil/matrix.
+//   Step 7: Dispatch ProblemType initializer, set face BCs, and log parameters on rank 0.
+//
+// Residency & Invariants:
+//   Host-only setup assuming one top-level grid per MPI rank. Parameter file reads and output
+//   logging run on ROOT_PROCESSOR only (broadcast via enzo::read_text_file_rank0_bcast).
+//   Private cgs_* vectors never mutate global RateData/CoolData tables. Initializes dt = 0 and
+//   stores initdt as the grid's initial MaxRadiationDt.
 int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   if (debug)
     enzo::print("Entering gFLDProblem::Initialize routine\n");
 
+  // Step 1: Locate the top-level grid owned by this MPI rank and cache Cartesian topology.
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
   int i, dim, face, foundgrid = 0;
@@ -102,7 +133,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: setting default parameters\n");
 
-  // set default module parameters
+  // Step 2: Initialize default module, opacity, chemistry, and nonlinear/HYPRE parameters.
   Nchem = 1;                          // hydrogen only
   Model = 1;                          // case-B HII recombination coefficient
   HFrac = 1.0;                        // all Hydrogen
@@ -156,6 +187,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: checking input file\n");
 
+  // Step 3: Read RadHydroParameterFname on rank 0, broadcast it, and override defaults.
   ////////////////////////////////
   // if input file present, over-write defaults with module inputs
   char line[MAX_LINE_LENGTH];
@@ -196,6 +228,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
             enzo::read_param_array(line, "RadiationBoundaryX2Faces", BdryType[2], 2);
           }
         }
+        // Nonlinear/inexact-Newton and HYPRE geometric-multigrid solver controls.
         enzo::read_param(line, "RadHydroAprxJacobian", approx_jac);
         enzo::read_param(line, "RadHydroInitialGuess", initial_guess);
         enzo::read_param(line, "RadHydroAnalyticChem", AnalyticChem);
@@ -209,6 +242,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         enzo::read_param(line, "RadHydroMGRelaxType", sol_rlxtype);
         enzo::read_param(line, "RadHydroMGPreRelax", sol_npre);
         enzo::read_param(line, "RadHydroMGPostRelax", sol_npost);
+        // Power-law Planck and energy-mean opacity coefficients: C0*(rho/C1)^C2*(T/C3)^C4.
         enzo::read_param(line, "PlanckOpacityC0", PlanckOpacityC0);
         enzo::read_param(line, "PlanckOpacityC1", PlanckOpacityC1);
         enzo::read_param(line, "PlanckOpacityC2", PlanckOpacityC2);
@@ -262,6 +296,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   ////////////////////////////////
 
+  // Step 4: Validate BCs/parameters and compute subdomain bounds, dx, and HYPRE indices.
   // check that these give appropriate values, otherwise set dim to periodic
   for (dim = 0; dim < rank; dim++)
     for (face = 0; face < 2; face++)
@@ -318,6 +353,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   }
 
   // LimType gives the limiter formula to use (see header)
+  // Note: warning text reports 4 (ZEUS) while the fallback assignment selects 0 (LP).
   if ((LimType < 0) || (LimType > 4)) {
     enzo::print(stderr, "gFLDProblem Initialize: illegal LimType = {}\n", LimType);
     enzo::print(stderr, "   re-setting LimType to 4 (ZEUS)\n");
@@ -513,6 +549,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
 
+  // Step 5: Allocate EnzoVectors, workspace arrays, InexactNewtonSolver, and CGS rate tables.
   // set up vector container for previous time step (empty data)
   int xghosts = NumberOfGhostZones, yghosts = 0, zghosts = 0;
   if (rank > 1) {
@@ -575,6 +612,8 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
       aUnits = 1.0 / (1.0 + InitialRedshift);
     }
+    // Compute code-to-CGS inverse factors at MetaData.Time: kunit [cm^3 s^-1] for
+    // two-body chemistry rates and coolunit [erg cm^3 s^-1] for cooling tables.
     const Real tbase1 = TimeUnits;
     const Real xbase1 = LenUnits / (a * aUnits);
     const Real dbase1 = DenUnits * a * a * a * aUnits * aUnits * aUnits;
@@ -582,6 +621,8 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     const Real coolunit = (aUnits * aUnits * aUnits * aUnits * aUnits * xbase1 * xbase1 * mh * mh) /
                           (tbase1 * tbase1 * tbase1 * dbase1);
     const std::size_t nbins = static_cast<std::size_t>(CoolData.NumberOfTemperatureBins);
+    // Map each global RateData/CoolData array to its private cgs_* vector without
+    // mutating shared globals, leaving tables invariant across subsequent steps.
     struct RateCopySpec {
       std::vector<Real> *dst;
       const Real *src;
@@ -607,6 +648,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         {&cgs_reHeIII, CoolData.reHeIII, coolunit},
         {&cgs_brem, CoolData.brem, coolunit},
     };
+    // Resize and rescale every tabulated array, plus scalar Compton/photoheating terms.
     for (const RateCopySpec &sp : specs) {
       sp.dst->resize(nbins);
       for (std::size_t bi = 0; bi < nbins; ++bi) {
@@ -621,7 +663,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: computing radiation spectrum integrals\n");
 
-  // compute Radiation Energy spectrum integrals
+  // Step 6: Compute radiation energy spectrum integrals and assemble HYPRE Struct objects.
   if (this->ComputeRadiationIntegrals() == FAIL)
     ENZO_FAIL("gFLDProblem::Initialize Error in computing radiation spectrum integrals");
 
@@ -798,6 +840,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: calling local problem initializers\n");
 
+  // Step 7: Dispatch ProblemType initializer, set face BCs, and log parameters on rank 0.
   ////////////////////////////////
   // set up the boundary conditions on the radiation field,
   // depending on the ProblemType
@@ -865,6 +908,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x0 right radiation BCs.");
       }
 
+      // Apply Dirichlet (1.0 normalized) or zero-flux Neumann BCs on transverse x1 faces.
       //   x1, left
       if (BdryType[1][0] == 1) {
         if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
@@ -883,6 +927,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x1 right radiation BCs.");
       }
 
+      // Apply identical Dirichlet/Neumann BCs on x2 faces only for 3D top grids.
       //   x2, left
       if (MetaData.TopGridRank == 3) {
         if (BdryType[2][0] == 1) {
@@ -929,6 +974,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x0 right radiation BCs.");
       }
 
+      // Apply Dirichlet (1.0 normalized) or zero-flux Neumann BCs on transverse x1 faces.
       //   x1, left
       if (BdryType[1][0] == 1) {
         if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
@@ -947,6 +993,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x1 right radiation BCs.");
       }
 
+      // Apply identical Dirichlet/Neumann BCs on x2 faces only for 3D top grids.
       //   x2, left
       if (MetaData.TopGridRank == 3) {
         if (BdryType[2][0] == 1) {
@@ -1222,6 +1269,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
                       BdryType[2][1]);
         }
       }
+      // Log nonlinear/inexact-Newton and HYPRE geometric-multigrid solver settings.
       enzo::print(outfptr, "RadHydroAprxJacobian = {}\n", approx_jac);
       enzo::print(outfptr, "RadHydroInitialGuess = {}\n", initial_guess);
       enzo::print(outfptr, "RadHydroAnalyticChem = {}\n", AnalyticChem);
@@ -1235,6 +1283,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       enzo::print(outfptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);
       enzo::print(outfptr, "RadHydroMGPreRelax = {}\n", sol_npre);
       enzo::print(outfptr, "RadHydroMGPostRelax = {}\n", sol_npost);
+      // Log power-law Planck and energy-mean opacity coefficients.
       enzo::print(outfptr, "PlanckOpacityC0 = {:g}\n", PlanckOpacityC0);
       enzo::print(outfptr, "PlanckOpacityC1 = {:g}\n", PlanckOpacityC1);
       enzo::print(outfptr, "PlanckOpacityC2 = {:g}\n", PlanckOpacityC2);

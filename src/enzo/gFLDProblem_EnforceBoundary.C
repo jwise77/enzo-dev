@@ -40,7 +40,30 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Purpose:
+//   Enforces exterior domain boundary conditions on the radiation energy component of
+//   EnzoVector u for either full state vectors (flag == 0) or Newton updates (flag != 0).
+//
+// Discretization & Units:
+//   - Dirichlet faces (BdryType == 1) fill all ghost layers along the face normal with
+//     EBdryVals / ErUnits (inhomogeneous, flag == 0) or 0 (homogeneous, flag != 0,
+//     extending one ghost cell into transverse directions to cover stencil corners).
+//   - Neumann faces (BdryType == 2, flag == 0) set the first adjacent ghost layer via a
+//     first-order outward-normal difference: u_ghost = u_inner + dxa * EBdryVals/ErUnits,
+//     where dxa = dx[dim] * LenUnits / a is the proper cell width [cm].
+//   - Fluid energy correction (ec) and chemical species receive no BCs because their
+//     implicit equations are strictly cell-local.
+//
+// Algorithm Steps:
+//   Step 1: Verify prepared flag and validate u dimensions against LocDims and 2+Nchem.
+//   Step 2: When flag == 0, apply inhomogeneous Dirichlet/Neumann BCs across active axes.
+//   Step 3: When flag != 0, zero Dirichlet ghost faces (with transverse corner cells).
+//
+// Preconditions & Invariants:
+//   Host-resident, strictly local ghost-zone write gated by OnBdry[dim][side]; performs
+//   no MPI communication. Must be called after SetupBoundary/UpdateBoundary.
 int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag) {
+  // Step 1: Verify prepared state and validate EnzoVector dimensions.
   //   if (debug)
   //     printf("Entering gFLDProblem::EnforceBoundary routine\n");
 
@@ -77,6 +100,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag) {
   int x0len = udims[0] + ugh[0][0] + ugh[0][1];
   int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
+  // Step 2: Apply inhomogeneous Dirichlet/Neumann BCs (flag == 0).
   // flag == 0: set BCs into udata
   Real *udata;
   if (flag == 0) {
@@ -256,7 +280,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag) {
       //  is purely local for this variable, so it is well-posed without any BCs]
     }
   }
-  // flag != 0: enforce zero values at Dirichlet faces
+  // Step 3: Enforce zero values at exterior Dirichlet ghost faces for updates (flag != 0).
   else {
     //////////////////////////////////////////////
     // first do the radiation energy term
@@ -318,7 +342,6 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag) {
   //   if (debug)
   //     printf("Exiting gFLDProblem::EnforceBoundary routine\n");
 
-  // return success
   return SUCCESS;
 }
 #endif

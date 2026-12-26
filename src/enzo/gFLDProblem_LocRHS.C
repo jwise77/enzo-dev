@@ -25,6 +25,13 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Evaluate the spatially local (non-diffusive) gFLD right-hand side for state u at time.
+// Inputs/outputs: locrhs receives rates for radiation energy density (slot 0), specific gas
+// energy correction (slot 1), and optional species densities HI/HeI/HeII (slots 2..4 for
+// Nchem in {0, 1, 3}); time is in code units; u must match (LocDims, ArrDims, 2 + Nchem).
+// Populates Temp, OpacityP, OpacityE, and extsrc (preserving slot 0 when EMISSIVITY and
+// StarMakerEmissivityField != 0) before calling LocalRHS. Host-only, zero-allocation hot
+// path requiring Initialize to have allocated member arrays and current expansion factor a.
 int gFLDProblem::LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::LocRHS routine\n");
 

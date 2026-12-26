@@ -44,6 +44,11 @@ int RadiationFieldLymanWernerTable(Real Redshift, Real *J21);
 
 static int RadiationFieldCalculateRatesImpl(FLOAT Time);
 
+// Public entry point that refreshes global UV/LW background photo-rates in
+// RateData and CoolData for simulation epoch Time (code time units).
+// Under OpenMP parallel regions, double-checks LastRadiationFieldTime inside
+// a critical section so only one thread updates global rate tables per epoch.
+// Pure rank-local computation with no MPI collectives or GPU offload.
 int RadiationFieldCalculateRates(FLOAT Time) {
   if (RadiationFieldType == 0)
     return SUCCESS;
@@ -73,6 +78,32 @@ int RadiationFieldCalculateRates(FLOAT Time) {
 #endif
 }
 
+// Compute redshift-dependent photoionization, photoheating, and X-ray Compton
+// rates from the configured external radiation background (RadiationFieldType
+// 1..15) and populate global RateData and CoolData structures.
+//
+// Physics and units:
+//   Uses code units from GetUnits at epoch Time to convert CGS ionization
+//   rates [s^-1] into code units (* TimeUnits) and CGS heating rates
+//   [erg s^-1] into Enzo cooling units (/ CoolingUnits), where CoolingUnits
+//   is built from comoving base units tbase1, xbase1, dbase1, and aUnits.
+//   Supports Haardt & Madau (1996, 2001, 2005, 2012) fits/tables, Madau &
+//   Efstathiou (1999) X-ray Compton heating, Lyman-Werner H2 dissociation
+//   (RadiationFieldType 8, 9, 14), and internally computed fields (10, 11).
+//
+// Algorithm:
+//   Step 1: Load code units, expansion factor a, redshift z, and CoolingUnits.
+//   Step 2: Evaluate the smooth redshift envelope Ramp in [0, 1] and Gaussian
+//           width factor beta2 for high-z HI/HeI adjustments.
+//   Step 3: Dispatch by RadiationFieldType (0..15) to populate RateData
+//           (k24..k31) and CoolData (piHI, piHeI, piHeII, comp_xray, temp_xray).
+//   Step 4: Validate RadiationFieldType/AdjustUVBackground, apply optional
+//           NO_HEII_UVB zeroing, and scale HM-family rates if requested.
+//
+// Concurrency and residency:
+//   Host-only routine mutating global RateData and CoolData; callers inside
+//   OpenMP regions must serialize via RadiationFieldCalculateRates. No MPI
+//   collectives are executed; warnings are gated to ROOT_PROCESSOR.
 static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
   /* Return if there is no radiation (rates should be all zero). */
 
@@ -106,6 +137,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
   }  
   */
 
+  // Step 1: Load code units, expansion factor a, redshift, and CoolingUnits.
   FLOAT a = 1.0, dadt;
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
        aUnits = 1;
@@ -134,6 +166,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
   double CoolingUnits =
       (enzo::pow(aUnits, 5) * xbase1 * xbase1 * mh * mh) / (enzo::pow(tbase1, 3) * dbase1);
 
+  // Step 2: Evaluate redshift turn-on/off Ramp in [0, 1] and high-z width.
   /* ------------------------------------------------------------------ */
   /* First, calculate the ramp value, a number between 0 and 1 which
      is used as an external control to the radiation. 
@@ -160,6 +193,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
 
   Real beta2 = (AdjustUVBackgroundHighRedshift && Redshift > 2.3) ? 9.0 : 1.0;
 
+  // Step 3: Populate photo-rates for the selected RadiationFieldType (1..15).
   /* ------------------------------------------------------------------ */
   /* 1) For the Haardt and Madau (1996) quasar spectrum (alpha_q = 1.5) */
 
@@ -216,6 +250,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
                    exp(-0.8260 * enzo::pow(Redshift - 1.973, 2.0) /
                        (1.0 + 0.1730 * enzo::pow(Redshift + 0.2880, 2.0))) *
                    TimeUnits * Ramp;
+    // Photoheating rates [erg s^-1 -> code cooling units via CoolingUnits].
     CoolData.piHI = 8.86e-24 * enzo::pow(1.0 + Redshift, -0.0290) *
                     exp(-0.7055 * enzo::pow(Redshift - 2.003, 2.0) /
                         (1.0 + 0.1884 * enzo::pow(Redshift + 0.2888, 2.0))) /
@@ -229,6 +264,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
                           (1.0 + 0.2124 * enzo::pow(Redshift - 0.9213, 2.0))) /
                       CoolingUnits * Ramp;
 
+    // Kirkman & Tytler (2005) amplitude boost ramping from 1.0 to 1.3 on z in [2, 3].
     Real KP_mod = 1.0;
 
     if (Redshift >= 3) {
@@ -564,6 +600,7 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
     */
   }
 
+  // Step 4: Validate selector bounds and apply optional UVB rescalings.
   /* ------------------------------------------------------------------ */
   if (RadiationFieldType < 0 || RadiationFieldType > 15) {
     ENZO_VFAIL("RadiationFieldType {} not recognized.\n", RadiationFieldType)

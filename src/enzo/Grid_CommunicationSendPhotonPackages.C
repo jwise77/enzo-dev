@@ -44,6 +44,12 @@ inline void ValidatePhotonPacketTime(int phase, int from_proc, int to_proc, int 
 
 }  // namespace
 
+// Transfers PhotonPackageSoA entries from this grid to ToGrid via contiguous PhotonBuffer
+// slabs over MPI_PHOTON_TAG. Uses non-blocking COMMUNICATION_POST_RECEIVE /
+// COMMUNICATION_SEND / COMMUNICATION_RECEIVE phases; cross-rank blocking
+// COMMUNICATION_SEND_RECEIVE is retired and fails fast. Validates packet CurrentTime in
+// [0, 1e10] [code time] on pack and unpack, preserving SuperSourceID only when
+// RadiativeTransferSourceClustering is enabled. Host-only MPI exchange.
 int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToNumber,
                                           int FromNumber) {
   if (ProcessorNumber != ToProcessor && NumberOfProcessors > 1 &&
@@ -61,6 +67,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
   if (FromNumber == 0)
     return SUCCESS;
 
+  // Reuse the exchange slab during RECEIVE; allocate a temporary PhotonBuffer otherwise.
   PhotonBuffer *buffer = NULL;
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
@@ -69,6 +76,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
 #endif /* USE_MPI */
     buffer = new PhotonBuffer[FromNumber];
 
+  // Pack contiguous SoA rows into PhotonBuffer, clear source, and reconcile packet counts.
   if (MyProcessorNumber == ProcessorNumber) {
     const PhotonSoAConstView v = PhotonPackages.const_view();
     const int n_avail = static_cast<int>(PhotonPackages.size());
@@ -89,6 +97,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
   }
 
 #ifdef USE_MPI
+  // Send packed slab or register a non-blocking MPI_Irecv callback onto ToGrid.
   if (ProcessorNumber != ToProcessor) {
     const MPI_Datatype photon_buffer_type = enzo_rt::MpiPacketType<PhotonBuffer>();
     const int Count = enzo::mpi_count(FromNumber);

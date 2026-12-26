@@ -58,11 +58,40 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local);
 
+// Purpose: Initialize the gFLDSplit implicit radiative transfer module for this MPI rank,
+//   bridging Enzo's TopGrid hierarchy with the FLD state vectors, HYPRE structured linear
+//   solver, problem-specific radiation boundary conditions, and private CGS rate tables.
+//
+// Governing Physics & Discretization:
+//   Configures single-group grey flux-limited diffusion (Reynolds et al. 2009, JCP 228, 6833)
+//   using theta-weighted implicit stepping (theta = 1 BE, 0.5 CN, 0 FE), power-law opacity
+//   C0 * (rho / C1)^C2, and grey spectral integrals over ESpectrum for HI/HeI/HeII couplings.
+//   Chemistry and cooling tables are rescaled and copied into private CGS std::vectors so
+//   subsequent radiation updates never mutate Enzo's global RateData or CoolData arrays.
+//
+// Algorithm Steps:
+//   Step 1: Locate this rank's TopGrid entry and copy MPI layout, location, and neighbors.
+//   Step 2: Assign default physics, opacity, HYPRE solver, source, and threshold parameters.
+//   Step 3: Read and broadcast RadHydroParameterFname from rank 0, then validate inputs.
+//   Step 4: Set external boundary flags, cosmology/unit scales, timesteps, and solver indices.
+//   Step 5: Allocate EnzoVector containers (U0, sol, extsrc) and cell-centered work arrays.
+//   Step 6: Ensure CoolData is initialized and compute grey radiation spectrum integrals.
+//   Step 7: Create and initialize the HYPRE StructGrid, stencil, matrix, and vectors.
+//   Step 8: Validate HYPRE Krylov and multigrid solver control parameters.
+//   Step 9: Dispatch ProblemType 400-418 initializers and configure face boundary values.
+//   Step 10: Freeze rates for Model == 4 and populate private CGS-rescaled rate tables.
+//   Step 11: Append active module parameters to outfilename on ROOT_PROCESSOR.
+//
+// MPI / OpenMP / Ownership Invariants:
+//   Host-only setup; expects one TopGrid entry per MPI rank (breaks on first match). Only
+//   rank 0 opens RadHydroParameterFname (broadcast via read_text_file_rank0_bcast) and writes
+//   outfilename. HYPRE objects span MPI_COMM_WORLD over SolvIndices; global CoolData and
+//   RateData arrays remain unmodified after private CGS copies are constructed.
 int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   if (debug)
     enzo::print("Entering gFLDSplit::Initialize routine\n");
 
-  // find the grid corresponding to this process from the Hierarcy
+  // Step 1: find the grid corresponding to this process from the Hierarchy
   HierarchyEntry *ThisGrid = &TopGrid;
   int dim, face, foundgrid = 0;
   for (; ThisGrid != NULL; ThisGrid = ThisGrid->NextGridThisLevel) {
@@ -105,9 +134,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     for (face = 0; face < 2; face++)
       NBors[dim][face] = ThisGrid->GridData->GetProcessorNeighbors(dim, face);
 
-  //   if (debug)  printf("  Initialize: setting default parameters\n");
-
-  // set default module parameters
+  // Step 2: set default module parameters
   Nchem = 1;                          // hydrogen only
   Model = 1;                          // case-B HII recombination coefficient
   ESpectrum = 1;                      // T=10^5 blackbody spectrum
@@ -154,10 +181,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   hnu0_HeI = 24.6;   // ionization energy of HeI  [eV]
   hnu0_HeII = 54.4;  // ionization energy of HeII [eV]
 
-  //   if (debug)  printf("  Initialize: checking input file\n");
-
-  ////////////////////////////////
-  // if input file present, over-write defaults with module inputs
+  // Step 3: if input file present, broadcast from rank 0 and overwrite defaults
   char line[MAX_LINE_LENGTH];
 
   // check whether input file is non-null
@@ -172,6 +196,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       enzo::MemoryLineReader reader(param_text);
       // read until out of lines
       while (reader.getline(line, MAX_LINE_LENGTH)) {
+        // Spectrum, chemistry model, and adaptive radiation/chemistry timestep controls.
         enzo::read_param(line, "RadHydroESpectrum", ESpectrum);
         enzo::read_param(line, "RadHydroChemistry", Nchem);
         enzo::read_param(line, "RadHydroHFraction", HFrac);
@@ -186,6 +211,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         enzo::read_param(line, "RadHydroDtRadFac", dtfac[0]);
         enzo::read_param(line, "RadHydroDtGasFac", dtfac[1]);
         enzo::read_param(line, "RadHydroDtChemFac", dtfac[2]);
+        // Implicit variable scaling, theta time-centering, and radiation BC face types.
         enzo::read_param(line, "RadiationScaling", ErScale);
         enzo::read_param(line, "EnergyCorrectionScaling", ecScale);
         enzo::read_param(line, "ChemistryScaling", NiScale);
@@ -198,6 +224,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
             enzo::read_param_array(line, "RadiationBoundaryX2Faces", BdryType[2], 2);
           }
         }
+        // Nonlinear/linear solver settings, power-law opacity, and ionizing source terms.
         enzo::read_param(line, "RadHydroInitialGuess", initial_guess);
         enzo::read_param(line, "RadHydroKrylovMethod", Krylov_method);
         enzo::read_param(line, "RadHydroSolTolerance", sol_tolerance);
@@ -397,7 +424,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     theta = 1.0;  // default is backwards Euler
   }
 
-  // set flags denoting if this processor is on the external boundary
+  // Step 4: set flags denoting if this processor is on the external boundary
   for (dim = 0; dim < rank; dim++) {
     if (layout[dim] == 0) {
       OnBdry[dim][0] = OnBdry[dim][1] = true;
@@ -511,7 +538,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
 
-  // set up vector container for previous time step (empty data)
+  // Step 5: set up vector container for previous time step (empty data)
   int xghosts = NumberOfGhostZones, yghosts = 0, zghosts = 0;
   if (rank > 1) {
     yghosts = NumberOfGhostZones;
@@ -545,7 +572,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   //   if (debug)  printf("  Initialize: setting up CoolData object\n");
 
-  // ensure that CoolData object has been set up, and reset Hydrogen fraction
+  // Step 6: ensure CoolData is initialized and reset Hydrogen fraction by mass
   if (CoolData.ceHI == NULL)
     if (InitializeRateData(MetaData.Time) == FAIL)
       ENZO_FAIL("Error in InitializeRateData.");
@@ -566,8 +593,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 #else
   Real stime = 0.0;
 #endif
-  // initialize HYPRE stuff
-  //    initialize the diagnostic information
+  // Step 7: initialize HYPRE structured grid, stencil, matrix, and vector diagnostics
   totIters = 0;
 
   //   if (debug)  printf("     HYPRE_StructGridCreate\n");
@@ -690,9 +716,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
 #endif
 
-  //   if (debug)  printf("  Initialize: checking MG solver parameters\n");
-
-  //   check HYPRE solver parameters
+  // Step 8: check HYPRE Krylov and multigrid solver parameters
   if (Krylov_method < 0 || Krylov_method > 2) {
     enzo::print(stderr, "Illegal RadHydroKrylovMethod = {}. Setting to 1 (BiCGStab\n",
                 Krylov_method);
@@ -728,7 +752,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   Real ONE = 1.0;
   FILE *fptr = NULL;
 
-  // set boundary conditions based on problem type
+  // Step 9: call problem-type initializers and set radiation boundary conditions
   // (default to homogeneous Dirichlet)
   switch (ProblemType) {
     // ODE test problem, set BCs based on input.
@@ -769,7 +793,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       if (RadHydroStreamTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
         ENZO_FAIL("Error in RadHydroStreamTestInitialize.");
 
-      //   x0, left
+      // Apply x0-face streaming BCs (Dirichlet 1.0 or homogeneous Neumann 0.0).
       if (BdryType[0][0] == 1) {
         if (this->SetupBoundary(0, 0, 1, &ONE) == FAIL)
           ENZO_FAIL("Error setting x0 left radiation BCs.");
@@ -787,7 +811,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x0 right radiation BCs.");
       }
 
-      //   x1, left
+      // Apply x1-face streaming BCs (Dirichlet 1.0 or homogeneous Neumann 0.0).
       if (BdryType[1][0] == 1) {
         if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
           ENZO_FAIL("Error setting x1 left radiation BCs.");
@@ -805,7 +829,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x1 right radiation BCs.");
       }
 
-      //   x2, left
+      // Apply x2-face streaming BCs for 3D runs (Dirichlet 1.0 or Neumann 0.0).
       if (MetaData.TopGridRank == 3) {
         if (BdryType[2][0] == 1) {
           if (this->SetupBoundary(2, 0, 1, &ONE) == FAIL)
@@ -833,7 +857,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       if (RadHydroPulseTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
         ENZO_FAIL("Error in RadHydroPulseTestInitialize.");
 
-      //   x0, left
+      // Apply x0-face pulse BCs (Dirichlet 1.0 or homogeneous Neumann 0.0).
       if (BdryType[0][0] == 1) {
         if (this->SetupBoundary(0, 0, 1, &ONE) == FAIL)
           ENZO_FAIL("Error setting x0 left radiation BCs.");
@@ -851,7 +875,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x0 right radiation BCs.");
       }
 
-      //   x1, left
+      // Apply x1-face pulse BCs (Dirichlet 1.0 or homogeneous Neumann 0.0).
       if (BdryType[1][0] == 1) {
         if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
           ENZO_FAIL("Error setting x1 left radiation BCs.");
@@ -869,7 +893,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
           ENZO_FAIL("Error setting x1 right radiation BCs.");
       }
 
-      //   x2, left
+      // Apply x2-face pulse BCs for 3D runs (Dirichlet 1.0 or Neumann 0.0).
       if (MetaData.TopGridRank == 3) {
         if (BdryType[2][0] == 1) {
           if (this->SetupBoundary(2, 0, 1, &ONE) == FAIL)
@@ -1087,12 +1111,13 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   }
   ////////////////////////////////
 
-  // if using an isothermal "model", freeze rate data, now that ICs exist
+  // Step 10: for isothermal Model == 4, freeze rate data now that ICs exist
   if (Model == 4)
     if (FreezeRateData(MetaData.Time, TopGrid) == FAIL)
       ENZO_FAIL("Error in FreezeRateData.");
 
-  // Copy and rescale rates into private CGS tables (never mutate global RateData/CoolData)
+  // Copy and rescale rates into private CGS tables (never mutate global RateData/CoolData).
+  // kunit converts chemistry rates to [cm^3 s^-1]; coolunit converts to [erg cm^3 s^-1].
   {
     const Real tbase1 = TimeUnits;
     const Real xbase1 = LenUnits / (a * aUnits);
@@ -1106,6 +1131,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       const Real *src;
       Real scale;
     };
+    // Map global RateData collisional rates (k1..k6) and CoolData cooling tables to members.
     const RateCopySpec specs[] = {
         {&cgs_k1, RateData.k1, kunit},
         {&cgs_k2, RateData.k2, kunit},
@@ -1113,6 +1139,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         {&cgs_k4, RateData.k4, kunit},
         {&cgs_k5, RateData.k5, kunit},
         {&cgs_k6, RateData.k6, kunit},
+        // Radiative excitation, ionization, recombination, and bremsstrahlung cooling tables.
         {&cgs_ceHI, CoolData.ceHI, coolunit},
         {&cgs_ceHeI, CoolData.ceHeI, coolunit},
         {&cgs_ceHeII, CoolData.ceHeII, coolunit},
@@ -1126,6 +1153,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         {&cgs_reHeIII, CoolData.reHeIII, coolunit},
         {&cgs_brem, CoolData.brem, coolunit},
     };
+    // Populate each private CGS table across all CoolData temperature bins, plus Compton.
     for (const RateCopySpec &sp : specs) {
       sp.dst->resize(nbins);
       for (std::size_t bi = 0; bi < nbins; ++bi) {
@@ -1138,7 +1166,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   if (debug)
     enzo::print("  Initialize: outputting parameters to log file\n");
 
-  // output RadHydro solver parameters to output log file
+  // Step 11: output RadHydro solver parameters to output log file on ROOT_PROCESSOR
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *outfptr;
     if ((outfptr = fopen(outfilename, "a")) == NULL) {

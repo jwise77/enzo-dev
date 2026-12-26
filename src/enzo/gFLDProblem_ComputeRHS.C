@@ -27,6 +27,10 @@
 #include "gFLDProblem.h"
 #include "CosmologyParameters.h"
 
+// Evaluates the coupled ODE right-hand side rhsvec = LocRHS(u, time) + DiffRHS(Er) in
+// normalized solver units at physical time [s], without allocating memory.
+// Preconditions: u and U0 hold current host-resident ghost zones matching LocDims/ArrDims;
+// LocRHS fills member arrays OpacityE and Temp immediately before DiffRHS reads them.
 int gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::ComputeRHS routine\n");
 

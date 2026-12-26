@@ -101,6 +101,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   rho = ThisGrid->GridData->AccessDensity();
   if (rho == NULL)
     ENZO_FAIL("gFLDSplit Evolve: could not obtain density");
+  // Scope-local buffer and guard reset eh before eh_scratch frees the MHD-stripped copy.
   enzo::ScratchScope eh_scratch;
   struct EhResetGuard {
     Real *&ptr;
@@ -114,6 +115,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     eh = ThisGrid->GridData->AccessTotalEnergy();
     if (eh == NULL)
       ENZO_FAIL("gFLDSplit Evolve: could not obtain fluid energy");
+    // Subtract magnetic energy (0.5*B^2/rho) so radiation/cooling only sees hydro energy.
     if (enzo::hydro::is_mhd(HydroMethod)) {
       int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
@@ -271,6 +273,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     max_red.wait();
   }
 #endif
+  // Normalize pooled L2 sums by global single-species cell count (num_species/global_size).
   const Real gnorm_scale =
       static_cast<Real>(U0->num_species()) / static_cast<Real>(U0->global_size());
   UTypVals[0] = sqrt(sum_out[0] * gnorm_scale);
@@ -285,6 +288,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   UTypVals[1] = sum_out[1] / ecScale;
 #endif
   UMaxVals[1] = max_out[1] / ecScale;
+  // Print solver-scaled and physical RMS/max diagnostics for each active state component.
   if (debug) {
     enzo::print("   current internal (physical) quantities:\n");
     enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0],

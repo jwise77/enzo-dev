@@ -22,6 +22,11 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Releases all heap and HYPRE resources owned by gFLDProblem: stencil/grid/matrix/
+// vector handles (under USE_HYPRE), InexactNewton state, EnzoVector temporaries and
+// Jacobian blocks L[0..Nchem+1], scratch/opacity buffers, MarshakParms (for Models
+// 20-29), and allocated EBdryVals faces. Host-only teardown; does not free non-owning
+// Enzo field pointers (vx, vy, vz, rho, eh), FBdryVals, or UTypVals.
 gFLDProblem::~gFLDProblem() {
   //   if (debug)  printf("Entering gFLDProblem::destructor routine\n");
 

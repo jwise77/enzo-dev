@@ -91,6 +91,8 @@ C     ------- Compute various values of T.
      &       + 0.0001119543953861_RKIND*log_T_eV**7
      &       - 2.039149852002e-6_RKIND*log_T_eV**8) / kunit
 
+c     HeI/HeII collisional ionization (k3, k5) and HeII recombination
+c     (k4: dielectronic plus radiative) polynomial fits in log(T_eV).
         IF (T_eV .GT. 0.8) THEN
           k3 = exp(-44.09864886561001_RKIND
      &         + 23.91596563469_RKIND*log_T_eV
@@ -168,6 +170,8 @@ c     set HeIII recombination rate as either case A or case B
      &         / (1._RKIND+(T/1.e6_RKIND)**0.7_RKIND) / kunit
         ENDIF
 
+c     Gas-phase H2 formation rates (cgs / kunit): H- attachment (k7),
+c     associative detachment (k8), and H2+ pathway (k9, k10).
         k7 = 6.77e-15_RKIND*T_eV**0.8779_RKIND / kunit
 
         IF (T_eV .GT. 0.1_RKIND) THEN
@@ -190,6 +194,8 @@ c     set HeIII recombination rate as either case A or case B
 
         k10 = 6.0e-10_RKIND / kunit
 
+c     H2 collisional dissociation by HI (k13) and e- (k12), plus H2 +
+c     HII charge exchange (k11: Savin+2004 or Abel+1997) above 0.3 eV.
         IF (T_eV .GT. 0.3_RKIND) THEN
           k13 = 1.0670825e-10_RKIND*T_eV**2.012_RKIND/
      &         (exp(4.463_RKIND/T_eV)*(1._RKIND+0.2472_RKIND

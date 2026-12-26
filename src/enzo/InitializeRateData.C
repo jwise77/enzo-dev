@@ -51,11 +51,42 @@ extern "C" void FORTRAN_NAME(calc_rates)(
 // character strings
 EXTERN char outfilename[];
 
+// Initialize the global CoolData and RateData lookup tables for multi-species
+// chemistry and radiative cooling at startup or restart (input `Time` in code
+// units). Allocates all rate arrays over CoolData.NumberOfTemperatureBins
+// log-spaced temperature bins and populates optional external background and
+// metal-cooling tables referenced during the cooling/chemistry subcycle.
+//
+// Physics, unit scaling, and references:
+//   Fortran `calc_rates` computes primordial cooling and reaction rates in
+//   code units from (DensityUnits, LengthUnits, TemperatureUnits, TimeUnits)
+//   and aUnits = 1 / (1 + InitialRedshift), with expansion factor `a`
+//   normalized to unity at InitialRedshift. When ThreeBodyRate == 5, legacy
+//   `calc_rates` runs with mode 4 and C++ overwrites RateData.k13 (H2
+//   dissociation) and RateData.k22 (three-body H2 formation) using Forrey
+//   (2013) fits matching Grackle's three_body_rate == 5, divided by
+//   kunit = (aUnits^3 * mh) / (dbase1 * tbase1) and
+//   kunit_3bdy = kunit * (aUnits^3 * mh) / dbase1, where
+//   dbase1 = DensityUnits * (a * aUnits)^3.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Validate H2FormationOnDust prerequisite and allocate CoolData.
+//   Step 2: Mirror temperature grid bounds into RateData and allocate arrays.
+//   Step 3: Compute unit factors and expansion factor `a`; call `calc_rates`.
+//   Step 4: Override k13 and k22 with Forrey (2013) fits if ThreeBodyRate == 5.
+//   Step 5: Initialize optional LW, HM12, Cloudy, and JHW metal tables.
+//
+// Residency and invariants:
+//   Host-only routine called outside OpenMP regions on every MPI rank;
+//   `ioutput = 1` limits diagnostic output in `calc_rates` to ROOT_PROCESSOR,
+//   while InitializeCloudyCooling performs its own rank-0 read and broadcast.
+//   Aborts via ENZO_FAIL on invalid options or table initialization errors.
 int InitializeRateData(FLOAT Time) {
   /* Declarations. */
 
   FLOAT a = 1, dadt;
 
+  // Step 1: Validate H2FormationOnDust prerequisite and allocate CoolData.
   if (H2FormationOnDust && !RadiativeCooling) {
     ENZO_FAIL("For H2FormationOnDust = 1, must have RadiativeCooling = 1 and MultiSpecies > 0.");
   }
@@ -99,11 +130,8 @@ int InitializeRateData(FLOAT Time) {
   CoolData.GAel = new Real[CoolData.NumberOfTemperatureBins];
   CoolData.gas_grain = new Real[CoolData.NumberOfTemperatureBins];
 
-  /* Set RateData parameters. */
-  // NOTE: calc_rates expects these to be the same size as CoolData
-  //   RateData.NumberOfTemperatureBins = 600;
-  //   RateData.TemperatureStart        = 1;
-  //   RateData.TemperatureEnd          = 1.0e8;
+  // Step 2: Mirror CoolData temperature grid bounds into RateData (required by
+  // calc_rates) and allocate RateData rate tables.
   RateData.NumberOfTemperatureBins = CoolData.NumberOfTemperatureBins;
   RateData.TemperatureStart = CoolData.TemperatureStart;
   RateData.TemperatureEnd = CoolData.TemperatureEnd;
@@ -147,7 +175,7 @@ int InitializeRateData(FLOAT Time) {
   RateData.n_cr_d1 = new Real[RateData.NumberOfTemperatureBins];
   RateData.n_cr_d2 = new Real[RateData.NumberOfTemperatureBins];
 
-  /* If using cosmology, compute the expansion factor and get units. */
+  // Step 3: Compute code-to-CGS unit factors and cosmology expansion factor `a`.
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
        aUnits = 1;
@@ -194,6 +222,7 @@ int InitializeRateData(FLOAT Time) {
       &RateData.DustTemperatureStart, &RateData.DustTemperatureEnd, RateData.h2dust,
       RateData.n_cr_n, RateData.n_cr_d1, RateData.n_cr_d2, &ioutput);
 
+  // Step 4: Override k13 and k22 with Forrey (2013) fits for ThreeBodyRate 5.
   if (ThreeBodyRate == 5 && CoolData.NumberOfTemperatureBins > 1) {
     /* Forrey (2013) 3-body H2 formation (k22) and detailed-balance dissociation (k13),
        matching Grackle's three_body_rate == 5 in calc_rates.F code units. */
@@ -218,6 +247,7 @@ int InitializeRateData(FLOAT Time) {
     }
   }
 
+  // Step 5: Initialize optional LW, HM12, Cloudy, and JHW metal tables.
   /* If using tabulated J21 values for Lyman-Werner, initialize. */
   if (TabulatedLWBackground) {
     if (InitializeLymanWernerTable() == FAIL) {

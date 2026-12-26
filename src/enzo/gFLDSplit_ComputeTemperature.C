@@ -33,6 +33,12 @@
 /* default constants */
 #define MIN_TEMP 1.0  // minimum temperature [K]
 
+// Populates TempArr [K] over all ArrDims cells (active + ghost) from EnzoVector u component 1
+// (scaled gas energy correction ec, units ecUnits [erg/g]) and host fluid energy eh (VelUnits^2
+// [erg/g]). For Nchem == 0 (LTE), converts internal energy to temperature (floored at MIN_TEMP
+// = 1 K) using ProblemType 405 (Lowrie-Edwards shock), 404 (mu = 0.5), or parameter Mu; for
+// Nchem > 0 (non-LTE), zeroes TempArr to disable LTE emissivity. Host-only, zero allocations,
+// no MPI; aborts via ENZO_FAIL if u dimensions or ghost widths mismatch LocDims/ArrDims.
 int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDSplit::ComputeTemperature routine\n");

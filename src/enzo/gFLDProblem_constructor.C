@@ -25,6 +25,26 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Purpose & pipeline role:
+//   Default constructor for gFLDProblem, executed before Setup/Initialize to place
+//   every scalar parameter, grid descriptor, solver handle, and array pointer into a
+//   deterministic sentinel state (prepared = false) prior to problem initialization.
+//
+// Governing defaults & units:
+//   Unit conversion factors (*Units, *Scale, a, aUnits) default to 1.0 (neutral
+//   scaling), HFrac defaults to 1.0 (pure hydrogen), Nchem defaults to 0, and
+//   timestep bounds open to [0.0, 1e20] until overridden by parameter parsing.
+//
+// Algorithm steps:
+//   Step 1: Mark prepared = false and clear solver flags, stencil dims, and offsets.
+//   Step 2: Initialize Newton controls and single-rank domain topology defaults.
+//   Step 3: Initialize time-stepping controls, unit/scaling factors, and spectral
+//           integrals to safe defaults.
+//   Step 4: Null all owned HYPRE/EnzoVector/scratch buffers and non-owning field views.
+//
+// Residency & invariants:
+//   Host-only object construction with zero heap allocation and no MPI calls.
+//   When MPI is disabled, defines a local MPI_PROC_NULL = -3 sentinel for NBors.
 gFLDProblem::gFLDProblem() {
   //   if (debug)  printf("\nEntering gFLDProblem::constructor routine\n");
   int dim, face;
@@ -32,7 +52,7 @@ gFLDProblem::gFLDProblem() {
   int MPI_PROC_NULL = -3;
 #endif
 
-  // initialize prepared flag to false
+  // Step 1: mark problem unprepared and reset linear solver state to sentinels
   prepared = false;
 
   // initialize total RT time to zero
@@ -60,7 +80,7 @@ gFLDProblem::gFLDProblem() {
     SolvOff[dim] = 0;
   }
 
-  // initialize Newton solver values to -1/NULL
+  // Step 2: reset Newton solver parameters and single-rank domain metadata
   INSolve = NULL;
   approx_jac = -1;
   initial_guess = -1;
@@ -90,7 +110,7 @@ gFLDProblem::gFLDProblem() {
     }
   }
 
-  // initialize time-stepping related data to -1/NULL
+  // Step 3: reset timestep controls, unit factors, and spectral quadrature integrals
   maxdt = 1.0e20;
   mindt = 0.0;
   initdt = 1.0e20;
@@ -142,7 +162,7 @@ gFLDProblem::gFLDProblem() {
   intSigESigHeIInu = 0.0;
   MarshakParms = NULL;
 
-  // initialize linear solver/Jacobian arrays to NULL
+  // Step 4: null owned solver/workspace buffers and non-owning Enzo field pointers
 #ifdef USE_HYPRE
   P = NULL;
   rhsvec = NULL;

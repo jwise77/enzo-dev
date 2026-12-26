@@ -40,11 +40,41 @@ extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //int LastTimestepUseHII = FALSE;
 Real LastPhotonDT[2] = {-1, -1};
 
+// Compute the global adaptive radiative-transfer timestep dtPhoton (code time
+// units) for EvolvePhotons and update the geometric-mean history LastPhotonDT.
+//
+// Physics and criteria:
+//   Combines HII ionization-fraction change limits (ComputePhotonTimestepHII)
+//   and optical-depth/I-front intensity limits (ComputePhotonTimestepTau),
+//   scaled by PhotonCourantFactor (1.0 in mode 1, 0.2 in mode 2). Upward jumps
+//   in HII-restricted steps are capped at MaxDTChange * sqrt(LastPhotonDT[0] *
+//   LastPhotonDT[1]) to damp ionization-timescale jitter. When no cell limits
+//   dtPhoton, falls back to ComputePhotonTimestep on the finest radiation (or
+//   occupied) level, bounded below by (HydroTime - PhotonTime) / 8.
+//
+// Algorithm:
+//   Step 1: Set PhotonCourantFactor, growth/decrease caps, and lowerLimit.
+//   Step 2: Find finest level with radiation cells and overlap its MPI_MAX
+//           Iallreduce with GetUnits and expansion-factor evaluation.
+//   Step 3: Sort local grids LPT by active size, evaluate HII/tau timestep
+//           limits in parallel (CPU-only OpenMP), reduce globally, and record
+//           LastPhotonDT history.
+//   Step 4: If unconstrained, fall back to finest-level ComputePhotonTimestep
+//           with the MaxStepsPerHydroStep floor.
+//   Step 5: Clamp dtPhoton to align PhotonTime with level-0 HydroTime (+dt on
+//           level 0) within coord_epsilon * HydroTime.
+//
+// Concurrency and residency:
+//   Collective across MPI ranks (AsyncReduction and CommunicationMinValue).
+//   OpenMP loops guard with !enzo::target::gpu_active() to prevent nested
+//   host-device contention. LastPhotonDT is host-static state updated once per
+//   call outside parallel regions.
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                      Real dtLevelAbove, int level) {
   if (RadiativeTransferAdaptiveTimestep == FALSE && dtPhoton != FLOAT_UNDEFINED && dtPhoton > 0.0)
     return SUCCESS;
 
+  // Step 1: Configure Courant factor and relative step-change bounds.
   const int MaxStepsPerHydroStep = 8;
   Real PhotonCourantFactor;
 
@@ -70,7 +100,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
   const Real unchangedLimit = 0.1 * PhotonCourantFactor * huge_number;
   const Real lowerLimit = MaxDTDecrease * LastPhotonDT[0];
 
-  // Search for the maximum level with radiation
+  // Step 2: Search for the finest level with radiation and overlap its MPI_MAX reduction.
   maxLevel = -1;
   for (l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; l--) {
     ncells_rad = 0;
@@ -125,7 +155,8 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
     }
   }
 
-  // Collect local grids once across levels and sort LPT by active size
+  // Step 3: Collect local grids once across levels, sort LPT by active size,
+  // and compute HII/tau timestep limits.
   std::vector<grid *> all_local_grids;
   all_local_grids.reserve(256);
   for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
@@ -197,8 +228,8 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
 
   }  // ENDIF
 
-  // if we didn't find any cells that restrict timestep or the option
-  // isn't requested, use hydro timestep on finest level
+  // Step 4: If unconstrained (no restricting cells or option disabled), fall
+  // back to ComputePhotonTimestep on the finest level.
   if (dtPhoton >= unchangedLimit) {
     std::vector<grid *> maxlev_grids;
     for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel)
@@ -223,6 +254,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
     //LastTimestepUseHII = FALSE;
   }  // ENDIF
 
+  // Step 5: Clamp dtPhoton so PhotonTime stays aligned with level-0 HydroTime.
   /* Do not go past the level-0 time (+timestep) */
 
   Real Saved_dtPhoton = dtPhoton;

@@ -428,6 +428,7 @@
      &                + REAL(igammah,RKIND)*gammaha*(HI(i,j,k)+HII(i,j,k))
      &                *dom_inv)
 
+!     Abort with species diagnostics if atomic cooling produced NaN.
             if (edot(i) .ne. edot(i)) then
               write(6,*) 'NaN in edot[1a]: ', i, j, k, edot(i),
      &             HI(i,j,k), HII(i,j,k), HeI(i,j,k), HeII(i,j,k),
@@ -449,6 +450,8 @@
 
 #define USE_GLOVER_ABEL2008
 #ifdef USE_GLOVER_ABEL2008
+!     Interpolate Glover & Abel (2008) H2 collision-partner cooling
+!     rates (HI, H2, He, H+, e-), LTE limit gphdl, and CIE table cieco.
           do i = is+1, ie+1
             if ( itmask(i) ) then
               gaHI(i) = gaHIa(indixe(i)) + tdef(i)
@@ -549,6 +552,8 @@
 
 #else /* USE_GALLI_PALLA1999 */
 
+!     Fallback H2 cooling path: interpolate vibrational (hyd01k,
+!     h2k01, vibh) and rotational (roth, rotl) tables plus cieco.
           do i = is+1, ie+1
             if ( itmask(i) ) then
               hyd01k(i) = hyd01ka(indixe(i)) + tdef(i)
@@ -567,6 +572,8 @@
           enddo
 
           do i = is+1, ie+1
+!     Combine vibrational and rotational LTE/low-density H2 cooling
+!     via harmonic bridging (8.18e-13 erg per vibrational transition).
             if ( itmask(i) ) then
               qq   = 1.2_RKIND*(HI(i,j,k)*dom)**0.77_RKIND +
      &                  (H2I(i,j,k)*dom/2._RKIND)**0.77_RKIND

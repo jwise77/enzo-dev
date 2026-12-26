@@ -125,6 +125,10 @@ int gFLDSplit::SetupSystem(double *mat, double *rhs, Real *rhsnorm, Real *E0, Re
 }
 
 /********/
+// Evaluates energy-mean opacity kappaE via Fortran kernel gfldsplit_opacity using time-centered
+// (a, DenUnits, LenUnits, NiUnits) averaged between old/new epochs and current (aUnits,
+// TimeUnits). Pulls HI/HeI/HeII from u when Nchem > 0/1, with spectral integrals intSig* and
+// EnergyOpacityC0..C2. Host-only, rank-local, no MPI; returns kernel status ier.
 int gFLDSplit::Opacity(Real *kappaE, Real *time, EnzoVector *u) {
   int ier;
   Real *n_HI = NULL;
@@ -151,6 +155,9 @@ int gFLDSplit::Opacity(Real *kappaE, Real *time, EnzoVector *u) {
 }
 
 /********/
+// Populates radiation source array Ersrc at time (code units) via Fortran kernel
+// gfldsplit_radiationsource using time-centered (a, LenUnits, ErUnits) and current (aUnits,
+// TimeUnits). Host-only, rank-local, no MPI; returns kernel status ier.
 int gFLDSplit::RadiationSource(Real *Ersrc, Real *time) {
   int ier;
   FLOAT aval = (a + a0) * 0.5;
@@ -165,6 +172,9 @@ int gFLDSplit::RadiationSource(Real *Ersrc, Real *time) {
 }
 
 /********/
+// Populates gas energy correction source array ecsrc at time (code units) via Fortran kernel
+// gfldsplit_gasenergysource using time-centered (a, LenUnits) and current (aUnits, VelUnits,
+// TimeUnits, ecUnits). Host-only, rank-local, no MPI; returns kernel status ier.
 int gFLDSplit::GasEnergySource(Real *ecsrc, Real *time) {
   int ier;
   FLOAT aval = (a + a0) * 0.5;
@@ -178,6 +188,9 @@ int gFLDSplit::GasEnergySource(Real *ecsrc, Real *time) {
 }
 
 /********/
+// Populates chemistry source arrays (HIsrc, HeIsrc, HeIIsrc) at time (code units) via Fortran
+// kernel gfldsplit_chemistrysource using time-centered (a, LenUnits, NiUnits) and current
+// (aUnits, TimeUnits). Host-only, rank-local, no MPI; returns kernel status ier.
 int gFLDSplit::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time) {
   int ier;
   FLOAT aval = (a + a0) * 0.5;
@@ -192,6 +205,11 @@ int gFLDSplit::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *t
 }
 
 /********/
+// Computes an initial guess for u (Er, ec, HI, HeI, HeII) over step deltat [code time] via
+// Fortran kernel gfldsplit_analyticinitguess using external sources extsrc, fluid state
+// (rho, eh, vx, vy, vz), current-epoch (a, adot, *Units), spectral integrals intSig*, and
+// CoolData rate tables (cgs_k*, cgs_ce*, cgs_ci*, cgs_re*, cgs_brem). Host-only, rank-local,
+// no MPI; returns kernel status ier.
 int gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat) {
   int ier;
   int dualenergy = (DualEnergyFormalism) ? 1 : 0;
@@ -227,6 +245,11 @@ int gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat) {
 }
 
 /********/
+// Advances gas energy correction ec and species (HI, HeI, HeII) in u from old state u0 and
+// source src over step deltat [code time] via Fortran kernel gfldsplit_analyticchemistry,
+// passing OpacityE, fluid state (rho, eh, vx, vy, vz), current-epoch (a, adot, *Units),
+// spectral integrals intSig*, and CoolData rate tables. Host-only, rank-local, no MPI;
+// returns kernel status ier.
 int gFLDSplit::AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src, Real deltat) {
   int ier;
   int dualenergy = (DualEnergyFormalism) ? 1 : 0;

@@ -14,6 +14,10 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
+// Estimates the next normalized radiation timestep dt_est (code time units, clamped to
+// [mindt, maxdt] and capped at 1.1*dt/TimeUnits) from component relative change norms
+// between uold and unew using tolerances dtfac and norm dtnorm.
+// Performs MPI reductions via ComputeComponentNormEstimates on host-resident vectors.
 Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int /*NewtIts*/,
                                   Real /*FStep*/, Real /*FResid*/) {
   int Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;

@@ -87,6 +87,33 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
     return SUCCESS;
   }
 
+  // Set up the 3D CollapsingCoolingCloud problem hierarchy from parameter
+  // stream `fptr`, building the top grid and optional nested subgrids inside
+  // `TopGrid` and updating `MetaData`.
+  //
+  // Physics and unit scaling:
+  //   Integrates a cored power-law cloud in hydrostatic equilibrium via
+  //   calculate_radial_profiles (returning n in cm^-3, T in K, and r in cm
+  //   for an input outer_radius in pc), then converts number density by
+  //   mu * mh / DensityUnits (mu = 1.22), temperature to specific internal
+  //   energy by kboltz / ((Gamma - 1) * mu * mh) / (LengthUnits / TimeUnits)^2,
+  //   and radius_bins by 1 / LengthUnits. Ambient top/subgrid values come from
+  //   the outermost radial bin (RADIUS_BINS - 1).
+  //
+  // Algorithm steps (matching inline Step markers):
+  //   Step 1: Verify 3D rank and assign default cloud and subgrid parameters.
+  //   Step 2: Parse problem and TestProblem chemistry parameters from `fptr`.
+  //   Step 3: Compute units, integrate radial profiles, convert to code units,
+  //           and initialize the uniform top grid with ambient values.
+  //   Step 4: Allocate and link nested refinement subgrids covering
+  //           [SubgridLeft, SubgridRight], calling InitializeGrid on the
+  //           finest level, and finalize the hierarchy.
+  //   Step 5: Register data labels and echo active parameters to `Outfptr`.
+  //
+  // Residency and invariants:
+  //   Host-only startup routine executed on all MPI ranks; unrecognized-key
+  //   warnings and Outfptr parameter echoing run only on ROOT_PROCESSOR, while
+  //   InitializeGrid executes only on each grid's owning rank.
   virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
     if (debug) {
@@ -99,6 +126,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
     char line[MAX_LINE_LENGTH];
     int i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
+    // Step 1: Verify 3D rank and assign default cloud and subgrid parameters.
     /* make sure it is 3D */
 
     if (MetaData.TopGridRank != 3) {
@@ -135,6 +163,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
     TestProblemData.MultiSpecies =
         MultiSpecies;  // set this from global data (kind of a hack, but necessary)
 
+    // Step 2: Parse problem and TestProblem chemistry parameters from `fptr`.
     /* read input from file */
 
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
@@ -183,6 +212,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
 
     }  // end input from parameter file
 
+    // Step 3: Compute units, integrate profiles, and fill uniform top grid.
     /* Set the units. */
 
     Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
@@ -226,8 +256,8 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
     this->InitializeUniformGrid(TopGrid.GridData, ExternalDensity, ExternalEnergy, ExternalEnergy,
                                 CollapsingCoolingCloudVelocity, CollapsingCoolingCloudBField);
 
-    /* Create as many subgrids as there are refinement levels
-         needed to resolve the initial explosion region upon the start-up. */
+    // Step 4: Allocate and link nested refinement subgrids to resolve the initial
+    // region upon start-up, and populate the finest level.
 
     HierarchyEntry **Subgrid;
     if (MaximumRefinementLevel > 0)
@@ -295,6 +325,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
+    // Step 5: Register field labels and echo parameters on ROOT_PROCESSOR.
     /* set up field names and units */
 
     enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
@@ -328,6 +359,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
       enzo::print(Outfptr, "CollapsingCoolingCloudFluctuationLevel       = {:f}\n",
                   CollapsingCoolingCloudFluctuationLevel);
 
+      // Echo ambient/outer multi-species initial mass fractions.
       enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
       enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
       enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
@@ -343,6 +375,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
       enzo::print(Outfptr, "TestProblemInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
       enzo::print(Outfptr, "TestProblemInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
 
+      // Echo inner cloud multi-species initial mass fractions.
       enzo::print(Outfptr, "TestProblemInitialHIFractionInner  = {:f}\n",
                   TestProblemData.HI_Fraction_Inner);
       enzo::print(Outfptr, "TestProblemInitialHIIFractionInner  = {:f}\n",
@@ -366,6 +399,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
       enzo::print(Outfptr, "TestProblemInitialHDIFractionInner  = {:f}\n",
                   TestProblemData.HDI_Fraction_Inner);
 
+      // Echo metallicity and optional multi-metal field fractions.
       enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n",
                   TestProblemData.UseMetallicityField);
       enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n",
@@ -681,6 +715,14 @@ EnzoProblemType_creator_concrete<ProblemType_CollapsingCoolingCloud> collapsing_
     "CollapsingCoolingCloud");
 }
 
+// Integrate hydrostatic radial temperature and number-density profiles for a
+// cored power-law cloud (n = n_core for r <= r_core, n0 * (r / r0)^-2.2 beyond,
+// with n0 = 1e3 cm^-3, r0 = 1 pc, r_core = r0 * (n_core / n0)^(-1/2.2), and
+// mu = 1.22) using 4th-order Runge-Kutta over RADIUS_BINS (2048) uniform steps.
+// Inputs: `central_density` (cm^-3), `central_temperature` (K), `outer_radius`
+// (pc). Outputs module globals `numdens_of_r` (cm^-3), `T_of_r` (K), and
+// `radius_bins` (cm), plus profile parameters. Host-only startup routine;
+// prints diagnostic rows directly to stdout without an MPI rank guard.
 void calculate_radial_profiles(Real central_density, Real central_temperature, FLOAT outer_radius) {
   // user sets these
   n_core = central_density;  // n_H: particles/cc

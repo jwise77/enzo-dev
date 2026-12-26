@@ -20,6 +20,10 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
+// Linearly interpolate (or extrapolate from end segments) the tabulated
+// Lyman-Werner specific intensity J21 [1e-21 erg s^-1 cm^-2 Hz^-1 sr^-1] at
+// Redshift from RadiationData.LymanWerner_{redshift,J21}, ordered in
+// descending redshift. Read-only host lookup with no MPI or GPU side effects.
 int RadiationFieldLymanWernerTable(Real Redshift, Real *J21) {
   int index;
   int midpoint, highpoint;

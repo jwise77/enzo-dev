@@ -288,6 +288,11 @@ struct PEUnitContext {
   std::uint8_t is_zeus = 0;
 };
 
+// Builds a device-copyable PEUnitContext pairing Enzo CGS unit factors (dens [g cm^-3],
+// len [cm], temp [K], time [s], vel [cm s^-1]) with photoelectric heating parameters and
+// hydro mode flags. Precomputes pe_conv [erg s^-1 cm^-3 per code rate], flux_conv
+// [erg s^-1 cm^-2 per code FUVRate], and safe reciprocals (0 if denominator <= 0).
+// Defaults h_mass_frac <= 0 to 0.76. Pure constexpr noexcept inside ENZO_DECLARE_TARGET.
 inline constexpr PEUnitContext MakePEUnitContext(
     double dens_units, double len_units, double temp_units, double time_units, double vel_units,
     double fuv_temp_cutoff, double pe_fixed_eff, double h_mass_frac, enzo::Real gamma_gas,
@@ -390,6 +395,10 @@ inline RaySegmentFUVResult EvaluateRaySegmentFUV(
   return res;
 }
 
+// Computes the code-unit FUVRate increment from the unabsorbed portion of an 11.2-13.6 eV
+// LW ray segment (max(0, ray_photons - absorbed_dp_unscaled)) for the 5.6-13.6 eV Habing
+// photoelectric band. absorbed_dp_unscaled shares ray_photons' unscaled units (pre-factor1);
+// fuv_code_factor is erg_eV / (dens_units * vel_units^2). Pure host/device noexcept helper.
 inline enzo::Real EvaluateUnabsorbedLWFUVIncrement(enzo::Real ray_photons,
                                                    enzo::Real absorbed_dp_unscaled, enzo::Coord ddr,
                                                    enzo::Real volume_inv, enzo::Real factor1,

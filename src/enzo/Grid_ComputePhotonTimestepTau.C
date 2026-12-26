@@ -34,6 +34,12 @@
 
 #define MAX_CHANGE 0.5
 
+// Computes the optical-depth-weighted photon timestep [code time] capping fractional changes
+// in radiation intensity at MAX_CHANGE (0.5) across illuminated cells (kphHI > 0):
+// dt = MAX_CHANGE * n_HI / (HIIdot * min(tau, 1)), with tau = sigma_HI * dx_cgs * n_HI_cgs
+// and comoving HIIdot from ComputeComovingHIIdot using a3inv = a^-3 and log-T-interpolated
+// k1/k2 tables (Grackle or RateData). Returns huge_number on non-owning ranks. Host-only;
+// requires kBaryons kReadOnly and uses ScratchScope for temperature.
 Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
                                     Real aye) {
   /* Return if this doesn't concern us. */

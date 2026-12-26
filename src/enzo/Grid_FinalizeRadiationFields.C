@@ -41,7 +41,11 @@
 #ifdef TRANSFER
 namespace {
 
+// OpenMP target region containing pure-value RT and FUV/PE finalization kernels.
 ENZO_BEGIN_DECLARE_TARGET
+// Divides num by denom in double precision to avoid FP32 intermediate overflow or
+// underflow, returning zero for zero numerators or non-positive denominators and
+// clamping magnitudes to 1e35 (FP32) or 1e300 (FP64). Device-callable noexcept.
 inline Real safe_rt_div(Real num, double denom) noexcept {
   if (num == Real(0) || denom <= 0.0)
     return Real(0);
@@ -54,6 +58,11 @@ inline Real safe_rt_div(Real num, double denom) noexcept {
   return static_cast<Real>(q);
 }
 
+// Finalizes accumulated Moray photo-ionization, photo-heating, and optional
+// He / H2 / H- / H2+ dissociation rates at cell index by dividing each sum by
+// d_factor * species_density (with a 0.25 factor for HeI/HeII, reflecting
+// m_He / m_H = 4 in Enzo mass-density fields). Inputs and outputs are in-place
+// device- or host-resident baryon arrays; returns hi[index] for I-front scaling.
 inline Real finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
                              bool do_kdiss, const Real *hi, Real *kphHI, Real *gamma,
                              const Real *hei, Real *kphHeI, const Real *heii, Real *kphHeII,
@@ -93,6 +102,12 @@ struct RTFinalizeFUVParams {
   std::uint8_t active = 0;
 };
 
+// Combines ray-traced FUV flux (code units) with the isotropic HM2012 FUV
+// background fp.g_bg_code at cell index and writes the resulting photoelectric
+// heating rate pe_heating[index] in code volumetric heating units
+// (DensityUnits * VelocityUnits^2 / TimeUnits). Passes dx_shield_cm = -1.0 to
+// omit local cell dust self-shielding because Moray FUV rays already apply
+// optical-depth attenuation during transport; device-callable and noexcept.
 inline void finalize_fuv_pe_cell(std::size_t index, const RTFinalizeFUVParams &fp, bool rad_present,
                                  const Real *dens, const Real *te, const Real *ge, const Real *vx,
                                  const Real *vy, const Real *vz, const Real *bx, const Real *by,
@@ -133,8 +148,13 @@ inline void finalize_fuv_pe_cell(std::size_t index, const RTFinalizeFUVParams &f
       (hm != nullptr) ? hm[index] : Real(0.0), (h2i != nullptr) ? h2i[index] : Real(0.0),
       (h2ii != nullptr) ? h2ii[index] : Real(0.0), (de != nullptr) ? de[index] : Real(0.0), met);
 }
+// End OpenMP target region; host-only setup and driver routines follow.
 ENZO_END_DECLARE_TARGET
 
+// Builds the POD FUV/PE unit-conversion context and isotropic HM2012 background
+// flux (code flux units) evaluated at PhotonTime redshift for ray-traced Moray
+// FUV mode. Returns active == 0 when FUV heating is disabled or optically thin.
+// Host-only helper reading global physics, EOS, and cosmology parameters.
 RTFinalizeFUVParams build_fuv_finalize_params(Real DensityUnits, Real LengthUnits,
                                               Real TemperatureUnits, Real TimeUnits,
                                               Real VelocityUnits) {
@@ -195,11 +215,42 @@ struct RTFinalizeGridDesc {
 }  // namespace
 #endif
 
+// Purpose:
+//   Batch finalizer converting accumulated Moray photon-segment sums on active
+//   grids into cell-averaged photo-ionization, photo-heating, dissociation, and
+//   optional ray-traced FUV photoelectric heating rates. Dispatches to the
+//   single-grid host path under OpenMP when GPU offload is inactive, or launches
+//   a single tiled GPU kernel across all eligible local grids.
+//
+// Physics & Discretization:
+//   Ray tracing deposits extensive rates weighted by species particle count
+//   n_s * V_cell. Finalization divides H, H2, and H- rates by
+//   d_factor * rho_s_code and HeI/HeII rates by 0.25 * d_factor * rho_He_code,
+//   where d_factor = (DensityUnits / m_H) * CellVolume. In ray-traced FUV mode,
+//   the unshielded Haardt & Madau (2012) 5.6-11.2 eV background G_bg(z) is added
+//   to FUVRate and converted to PeHeatingRate via Wolfire et al. (2003) grain
+//   heating without double-applying local cell dust self-shielding.
+//
+// Algorithm Steps:
+//   Step 1: Dispatch to FinalizeRadiationFields under OpenMP when GPU is off.
+//   Step 2: Compute PhotonTime CGS unit conversions and HM2012 FUV parameters.
+//   Step 3: Build per-grid POD descriptors and baryon field indices on device.
+//   Step 4: Build 256-cell tile offsets and upload descriptor/output staging.
+//   Step 5: Execute the tiled batched finalization kernel over active cells.
+//   Step 6: Download cached HI values and rescale host MaximumkphIfront rates.
+//
+// Residency & Invariants:
+//   Skips nullptr and non-local grids (MyProcessorNumber != ProcessorNumber).
+//   Marks device baryon slabs kReadWrite and calls MarkRTFieldsDirty when FUV
+//   or PE fields are updated. CPU fallback wraps exceptions via
+//   ParallelExceptionGuard and rethrows after the OpenMP loop completes.
 int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   if (ngrids <= 0)
     return SUCCESS;
 
 #ifdef TRANSFER
+  // Step 1: On CPU builds, parallelize single-grid finalization with dynamic
+  // scheduling because RadiationPresent varies across grids in a level.
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_fuv_bg_only = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv == 0 &&
                                  indiv_p.use_fuv_background != 0);
@@ -216,6 +267,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     return exc_guard.check_or_rethrow();
   }
 
+  // Step 2: Evaluate CGS conversion factors at PhotonTime so species number
+  // counts and HM2012 background redshift match the completed ray-trace step.
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                PhotonTime) == FAIL) {
@@ -233,6 +286,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   prefix.reserve(static_cast<std::size_t>(ngrids) + 1);
   prefix.push_back(0);
 
+  // Step 3: Collect local eligible grids, ensure baryon slabs reside on device
+  // for in-place read-write updates, and resolve species and RT field indices.
   for (int gi = 0; gi < ngrids; gi++) {
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
@@ -261,6 +316,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                                          kphHMNum, kdissH2IINum);
     }
 
+    // Populate the fixed-layout POD descriptor using device baryon slab stride
+    // and active-cell extents so the kernel avoids host pointers and branches.
     Real CellVolume = Real(1.0);
     for (int dim = 0; dim < g->GridRank; dim++)
       CellVolume *= g->CellWidth[dim][0];
@@ -277,6 +334,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.ny = static_cast<std::int32_t>(g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
     d.nz = static_cast<std::int32_t>(g->GridEndIndex[2] - g->GridStartIndex[2] + 1);
     d.factor = DensityConversion * CellVolume;
+    // Record species and RT field slots plus active feature flags for the kernel.
     d.f_hi = static_cast<std::int16_t>(HINum);
     d.f_hii = static_cast<std::int16_t>(HIINum);
     d.f_hei = static_cast<std::int16_t>(HeINum);
@@ -301,6 +359,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.do_ms2 = (rad_present && MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
     d.do_kdiss = (d.do_ms2 && !RadiativeTransferUseH2Shielding) ? 1 : 0;
 
+    // Resolve optional FUV, PE, hydro, MHD, and metallicity field slots; ZEUS
+    // stores internal energy in TotalEnergy (or InternalEnergy fallback).
     if (fuv_prm.active) {
       const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
       const int f_pe = FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields);
@@ -320,6 +380,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                      ? static_cast<std::int16_t>(
                            FindField(InternalEnergy, g->FieldType, g->NumberOfBaryonFields))
                      : -1;
+        // Bind velocity, optional MHD B-field, and metal slots for PE temperature and D(Z).
         d.f_vx =
             static_cast<std::int16_t>(FindField(Velocity1, g->FieldType, g->NumberOfBaryonFields));
         d.f_vy =
@@ -348,6 +409,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     prefix.push_back(prefix.back() + nact);
   }
 
+  // Step 4: Partition grids into 256-cell tiles and upload descriptors, tile
+  // offsets, and zeroed HI scratch slots for I-front maximum rescaling.
   const std::size_t ng = descs.size();
   const std::int64_t total_cells = prefix.back();
   if (ng == 0 || total_cells <= 0)
@@ -371,6 +434,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   const auto *d_toffs = pack.device_ptr(s_toffs);
   auto *d_hi_max = pack.device_ptr(s_hi_max);
 
+  // Step 5: Map each tile element back to its active 3D index and apply RT rate
+  // division followed by optional FUV/PE updates on device-resident SoA slabs.
   enzo::batch::for_each_tile_offsets_batch<kTile>(
       d_toffs, ng, h_toffs.back(),
       [d_descs, d_hi_max, fuv_prm](std::int32_t lo, std::int32_t rem) noexcept {
@@ -386,6 +451,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
         Real *const slab = d.d_slab;
         const std::int64_t fs = d.field_stride;
+        // Normalize RT rates in place and capture HI at max_kph_idx for host scaling.
         if (d.do_rt_div != 0) {
           const bool do_he = (d.do_he != 0);
           const bool do_ms2 = (d.do_ms2 != 0);
@@ -411,6 +477,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
             d_hi_max[lo] = hi_val;
           }
         }
+        // Add isotropic HM2012 FUV background and update PE heating via slab offsets.
         if (d.do_fuv != 0) {
           auto sptr = [&](std::int16_t f) -> Real * {
             return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
@@ -424,6 +491,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
         }
       });
 
+  // Step 6: Download cached HI densities only when at least one grid tracks an
+  // I-front maximum cell, then finalize MaximumkphIfront on host.
   bool any_max = false;
   for (std::size_t i = 0; i < ng; i++) {
     if (descs[i].max_kph_idx >= 0) {
@@ -446,16 +515,41 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   return SUCCESS;
 }
 
+// Purpose:
+//   Single-grid finalizer converting accumulated Moray photon-segment sums into
+//   cell-averaged photo-ionization, photo-heating, dissociation, and optional
+//   ray-traced FUV photoelectric heating rates. Delegates to
+//   FinalizeRadiationFieldsBatch when GPU offload is enabled.
+//
+// Physics & Discretization:
+//   Shares finalize_rt_cell and finalize_fuv_pe_cell with the batched GPU path
+//   so H/He/H2/H-/H2+ normalizations (d_factor = (DensityUnits/m_H)*CellVolume,
+//   with 0.25 for HeI/HeII) and unshielded HM2012 FUV background additions match
+//   identically across CPU and device executions.
+//
+// Algorithm Steps:
+//   Step 1: Delegate to FinalizeRadiationFieldsBatch when GPU offload is active.
+//   Step 2: Compute CellVolume, PhotonTime CGS units, and FUV parameters.
+//   Step 3: Resolve species indices and divide accumulated RT rate fields.
+//   Step 4: Combine ray-traced FUV with HM2012 background and update PE heating.
+//
+// Residency & Invariants:
+//   No-op on non-owning ranks (MyProcessorNumber != ProcessorNumber). Rescales
+//   MaximumkphIfront using the same d_factor * HI denominator as cell rates and
+//   calls MarkRTFieldsDirty whenever FUVRate or PeHeatingRate is modified.
 int grid::FinalizeRadiationFields(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
 #ifdef TRANSFER
+  // Step 1: Route GPU-active calls through the batched path to keep residency
+  // tracking and kernel execution unified across single- and multi-grid calls.
   if (enzo::target::gpu_active()) {
     grid *self = this;
     return grid::FinalizeRadiationFieldsBatch(&self, 1);
   }
 
+  // Step 2: Compute code CellVolume and PhotonTime unit conversions.
   int i, j, k, dim;
   Real CellVolume = 1;
 
@@ -474,6 +568,8 @@ int grid::FinalizeRadiationFields(void) {
       DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits);
   const bool rad_present = (this->RadiationPresent() == TRUE);
 
+  // Step 3: Resolve baryon species indices; clear molecular slots when
+  // MultiSpecies <= 1 so finalize_fuv_pe_cell skips absent chemistry fields.
   int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
       H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
   if (MultiSpecies >= 1 || rad_present) {
@@ -491,6 +587,8 @@ int grid::FinalizeRadiationFields(void) {
     IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                     kphHMNum, kdissH2IINum);
 
+    // Pre-hoist species pointers and feature flags outside the 3D sweep so
+    // finalize_rt_cell normalizes every accumulated RT rate cleanly in place.
     Real DensityConversion = DensityUnits / mh;
     Real factor = DensityConversion * CellVolume;
 
@@ -526,12 +624,15 @@ int grid::FinalizeRadiationFields(void) {
       }  // ENDFOR j
     }  // ENDFOR k
 
+    // Rescale tracked I-front peak ionization rate to match cell units.
     if (this->IndexOfMaximumkph >= 0)
       this->MaximumkphIfront =
           safe_rt_div(this->MaximumkphIfront,
                       d_factor * static_cast<double>(BaryonField[HINum][IndexOfMaximumkph]));
   }
 
+  // Step 4: Add isotropic HM2012 FUV background to FUVRate and evaluate
+  // PeHeatingRate when ray-traced FUV heating fields exist on this grid.
   if (fuv_prm.active) {
     const int f_fuv = FindField(FUVRate, FieldType, NumberOfBaryonFields);
     const int f_pe = FindField(PeHeatingRate, FieldType, NumberOfBaryonFields);
@@ -558,6 +659,7 @@ int grid::FinalizeRadiationFields(void) {
       const int f_metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
       const int f_snc = FindField(SNColour, FieldType, NumberOfBaryonFields);
 
+      // Sweep active cells to combine ray-traced FUV flux with HM2012 background.
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           std::size_t index = enzo::geo::grid_offset_3d(GridStartIndex[0], j, k, GridDimension[0],
@@ -580,6 +682,10 @@ int grid::FinalizeRadiationFields(void) {
 }
 
 #ifdef TRANSFER
+// Counts cells across the full allocated grid (including ghost zones) where
+// kphHI exceeds 1.0 in code rate units (1 / TimeUnits). Returns 0 on non-owning
+// ranks, when neither HasRadiation nor RTFieldsDirty is set, or if RT fields
+// cannot be identified. Runs a capped grid-stride reduction on GPU or OpenMP.
 int grid::CountRadiationCells(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
@@ -599,6 +705,8 @@ int grid::CountRadiationCells(void) {
   for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
+  // GPU/OpenMP grid-stride reduction caps active workers at 8192 (32 teams x
+  // 256 threads) to keep reduction overhead bounded on large grids.
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const Real *const d_kph =

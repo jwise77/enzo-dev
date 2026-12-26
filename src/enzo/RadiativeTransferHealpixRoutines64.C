@@ -130,6 +130,9 @@ static int xyf2nest(int nside, int ix, int iy, int face_num) {
   return (face_num * nside * nside) +
          (utab[ix & 0xff] | (utab[ix >> 8] << 16) | (utab[iy & 0xff] << 1) | (utab[iy >> 8] << 17));
 }
+// Deinterleave 32-bit HEALPix NESTED pixel index pix (nside power of 2) into
+// base-face index face_num in [0, 11] and face-local coordinates (ix, iy)
+// via the 8-bit ctab lookup table. Host-only stateless math.
 static void nest2xyf(int nside, int pix, int *ix, int *iy, int *face_num) {
   int npface_ = nside * nside, raw;
   *face_num = pix / npface_;
@@ -140,6 +143,9 @@ static void nest2xyf(int nside, int pix, int *ix, int *iy, int *face_num) {
   raw = (pix & 0x5555) | ((pix & 0x55550000) >> 15);
   *iy = ctab[raw & 0xff] | (ctab[raw >> 8] << 4);
 }
+// Convert 32-bit HEALPix face coordinates (ix, iy, face_num) at resolution
+// nside_ into the zero-based RING-scheme pixel index using north polar cap,
+// equatorial belt, and south polar cap ring offsets. Host-only stateless math.
 static int xyf2ring(int nside_, int ix, int iy, int face_num) {
   int nl4 = 4 * nside_;
   int jr = (jrll[face_num] * nside_) - ix - iy - 1, jp;
@@ -168,6 +174,10 @@ static int xyf2ring(int nside_, int ix, int iy, int face_num) {
 
   return n_before + jp - 1;
 }
+// Convert 32-bit HEALPix RING pixel index pix at resolution nside_ into
+// base-face index face_num in [0, 11] and face-local coordinates (ix, iy),
+// branching across North Polar cap, Equatorial belt, and South Polar cap.
+// Host-only stateless math reading const tables jrll and jpll.
 static void ring2xyf(int nside_, int pix, int *ix, int *iy, int *face_num) {
   int iring, iphi, kshift, nr, tmp, irt, ipt;
   int ncap_ = 2 * nside_ * (nside_ - 1);
@@ -234,6 +244,9 @@ static void ring2xyf(int nside_, int pix, int *ix, int *iy, int *face_num) {
   *iy = (-(ipt + irt)) >> 1;
 }
 
+// Map unit-sphere direction (z = cos(theta), azimuth phi in radians) to a
+// 32-bit HEALPix NESTED pixel index at resolution nside_ (power of 2) via
+// equatorial/polar cylindrical equal-area face projection. Host-only math.
 static int ang2pix_nest_z_phi(long nside_, double z, double phi) {
   double za = fabs(z);
   double tt = fmodulo(phi, twopi) * inv_halfpi; /* in [0,4) */
@@ -285,6 +298,9 @@ static int ang2pix_nest_z_phi(long nside_, double z, double phi) {
   return xyf2nest(nside_, ix, iy, face_num);
 }
 
+// Map unit-sphere direction (z = cos(theta), azimuth phi in radians) to a
+// 32-bit HEALPix RING pixel index at resolution nside_ using ascending and
+// descending edge-line indices. Host-only stateless math.
 static int ang2pix_ring_z_phi(long nside_, double z, double phi) {
   double za = fabs(z);
   double tt = fmodulo(phi, twopi) * inv_halfpi; /* in [0,4) */
@@ -323,6 +339,9 @@ static int ang2pix_ring_z_phi(long nside_, double z, double phi) {
   }
 }
 
+// Compute pixel-center coordinates z = cos(theta) and phi [rad] for a 32-bit
+// HEALPix RING pixel pix at resolution nside_, dispatching across north cap,
+// equatorial belt, and south cap. Host-only stateless math.
 static void pix2ang_ring_z_phi(int nside_, int pix, double *z, double *phi) {
   long ncap_ = nside_ * (nside_ - 1) * 2;
   long npix_ = 12 * nside_ * nside_;
@@ -357,6 +376,9 @@ static void pix2ang_ring_z_phi(int nside_, int pix, double *z, double *phi) {
   }
 }
 
+// Compute pixel-center coordinates z = cos(theta) and phi [rad] for a 32-bit
+// HEALPix NESTED pixel pix at resolution nside_ by decoding (ix, iy, face)
+// with nest2xyf and projecting onto ring index jr. Host-only stateless math.
 static void pix2ang_nest_z_phi(int nside_, int pix, double *z, double *phi) {
   int nl4 = nside_ * 4;
   int npix_ = 12 * nside_ * nside_;
@@ -439,6 +461,8 @@ void pix2ang_nest(long nside, long ipix, double *theta, double *phi) {
   pix2ang_nest_z_phi(nside, ipix, &z, phi);
   *theta = acos(z);
 }
+// Return the unit Cartesian direction vec[3] of 32-bit HEALPix RING pixel
+// ipix at resolution nside. Host-only stateless wrapper.
 void pix2vec_ring(long nside, long ipix, double *vec) {
   double z, phi, stheta;
   pix2ang_ring_z_phi(nside, ipix, &z, &phi);
@@ -447,6 +471,8 @@ void pix2vec_ring(long nside, long ipix, double *vec) {
   vec[1] = stheta * sin(phi);
   vec[2] = z;
 }
+// Return the unit Cartesian direction vec[3] of 32-bit HEALPix NESTED pixel
+// ipix at resolution nside. Host-only stateless wrapper.
 void pix2vec_nest(long nside, long ipix, double *vec) {
   double z, phi, stheta;
   pix2ang_nest_z_phi(nside, ipix, &z, &phi);
@@ -455,6 +481,8 @@ void pix2vec_nest(long nside, long ipix, double *vec) {
   vec[1] = stheta * sin(phi);
   vec[2] = z;
 }
+// Convert 32-bit HEALPix NESTED pixel ipnest to RING index *ipring for
+// power-of-two nside; stores -1 if nside is not a power of two. Host-only.
 void nest2ring(long nside, long ipnest, long *ipring) {
   int ix, iy, face_num;
   if ((nside & (nside - 1)) != 0) {
@@ -464,6 +492,8 @@ void nest2ring(long nside, long ipnest, long *ipring) {
   nest2xyf(nside, ipnest, &ix, &iy, &face_num);
   *ipring = xyf2ring(nside, ix, iy, face_num);
 }
+// Convert 32-bit HEALPix RING pixel ipring to NESTED index *ipnest for
+// power-of-two nside; stores -1 if nside is not a power of two. Host-only.
 void ring2nest(long nside, long ipring, long *ipnest) {
   int ix, iy, face_num;
   if ((nside & (nside - 1)) != 0) {
@@ -480,6 +510,8 @@ static int64_t imodulo64(int64_t v1, int64_t v2) {
   int64_t v = v1 % v2;
   return (v >= 0) ? v : v + v2;
 }
+// Return exact integer floor(sqrt(v)) for non-negative 64-bit v, correcting
+// IEEE-754 double rounding when v >= 2^50. Host-only stateless helper.
 static long isqrt64(int64_t v) {
   int64_t res = sqrt(v + 0.5);
   if (v < ((int64_t)(1) << 50))
@@ -515,6 +547,9 @@ static void nest2xyf64(int64_t nside, int64_t pix, int *ix, int *iy, int *face_n
   *iy = compress_bits64(pix >> 1);
 }
 
+// Convert 64-bit HEALPix face coordinates (ix, iy, face_num) at resolution
+// nside_ into the zero-based RING-scheme pixel index for high-Nside maps.
+// Host-only stateless math reading const tables jrll and jpll.
 static int64_t xyf2ring64(int64_t nside_, int ix, int iy, int face_num) {
   int64_t nl4 = 4 * nside_;
   int64_t jr = (jrll[face_num] * nside_) - ix - iy - 1, jp;
@@ -543,6 +578,9 @@ static int64_t xyf2ring64(int64_t nside_, int ix, int iy, int face_num) {
 
   return n_before + jp - 1;
 }
+// Convert 64-bit HEALPix RING pixel index pix at resolution nside_ into
+// base-face index face_num in [0, 11] and face-local coordinates (ix, iy)
+// across polar caps and the equatorial belt. Host-only stateless math.
 static void ring2xyf64(int64_t nside_, int64_t pix, int *ix, int *iy, int *face_num) {
   int64_t iring, iphi, kshift, nr, tmp, irt, ipt;
   int64_t ncap_ = 2 * nside_ * (nside_ - 1);
@@ -609,6 +647,10 @@ static void ring2xyf64(int64_t nside_, int64_t pix, int *ix, int *iy, int *face_
   *iy = (-(ipt + irt)) >> 1;
 }
 
+// Map unit-sphere direction (z = cos(theta), s = sin(theta) or sentinel -5,
+// azimuth phi [rad]) to a 64-bit HEALPix NESTED pixel at resolution nside_.
+// Uses s > -2 near the poles (|z| > 0.99) to avoid cancellation in
+// sqrt(1 - z^2). Host-only stateless math.
 static int64_t ang2pix_nest_z_phi64(int64_t nside_, double z, double s, double phi) {
   double za = fabs(z);
   double tt = fmodulo(phi, twopi) * inv_halfpi; /* in [0,4) */
@@ -663,6 +705,10 @@ static int64_t ang2pix_nest_z_phi64(int64_t nside_, double z, double s, double p
   return xyf2nest64(nside_, ix, iy, face_num);
 }
 
+// Map unit-sphere direction (z = cos(theta), s = sin(theta) or sentinel -5,
+// azimuth phi [rad]) to a 64-bit HEALPix RING pixel at resolution nside_.
+// Uses s > -2 near the poles to avoid cancellation in sqrt(1 - z^2).
+// Host-only stateless math.
 static int64_t ang2pix_ring_z_phi64(int64_t nside_, double z, double s, double phi) {
   double za = fabs(z);
   double tt = fmodulo(phi, twopi) * inv_halfpi; /* in [0,4) */
@@ -701,6 +747,9 @@ static int64_t ang2pix_ring_z_phi64(int64_t nside_, double z, double s, double p
   }
 }
 
+// Compute pixel-center z = cos(theta), optional polar sin(theta) *s (left
+// at sentinel -5 for |z| <= 0.99), and azimuth phi [rad] for 64-bit HEALPix
+// RING pixel pix at resolution nside_. Host-only stateless math.
 static void pix2ang_ring_z_phi64(int64_t nside_, int64_t pix, double *z, double *s, double *phi) {
   int64_t ncap_ = nside_ * (nside_ - 1) * 2;
   int64_t npix_ = 12 * nside_ * nside_;
@@ -742,6 +791,9 @@ static void pix2ang_ring_z_phi64(int64_t nside_, int64_t pix, double *z, double 
   }
 }
 
+// Compute pixel-center z = cos(theta), optional polar sin(theta) *s (left
+// at sentinel -5 for |z| <= 0.99), and azimuth phi [rad] for 64-bit HEALPix
+// NESTED pixel pix at resolution nside_. Host-only stateless math.
 static void pix2ang_nest_z_phi64(int64_t nside_, int64_t pix, double *z, double *s, double *phi) {
   int64_t nl4 = nside_ * 4;
   int64_t npix_ = 12 * nside_ * nside_;
@@ -826,6 +878,8 @@ void pix2ang_nest64(int64_t nside, int64_t ipix, double *theta, double *phi) {
   pix2ang_nest_z_phi64(nside, ipix, &z, &s, phi);
   *theta = (s < -2) ? acos(z) : atan2(s, z);
 }
+// Return unit Cartesian direction vec[3] of 64-bit HEALPix RING pixel ipix
+// at resolution nside, reusing high-precision polar sin(theta) when set.
 void pix2vec_ring64(int64_t nside, int64_t ipix, double *vec) {
   double z, phi, stheta;
   pix2ang_ring_z_phi64(nside, ipix, &z, &stheta, &phi);
@@ -835,6 +889,8 @@ void pix2vec_ring64(int64_t nside, int64_t ipix, double *vec) {
   vec[1] = stheta * sin(phi);
   vec[2] = z;
 }
+// Return unit Cartesian direction vec[3] of 64-bit HEALPix NESTED pixel
+// ipix at resolution nside, reusing high-precision polar sin(theta) when set.
 void pix2vec_nest64(int64_t nside, int64_t ipix, double *vec) {
   double z, phi, stheta;
   pix2ang_nest_z_phi64(nside, ipix, &z, &stheta, &phi);
@@ -844,6 +900,8 @@ void pix2vec_nest64(int64_t nside, int64_t ipix, double *vec) {
   vec[1] = stheta * sin(phi);
   vec[2] = z;
 }
+// Convert 64-bit HEALPix NESTED pixel ipnest to RING index *ipring for
+// power-of-two nside; stores -1 if nside is not a power of two. Host-only.
 void nest2ring64(int64_t nside, int64_t ipnest, int64_t *ipring) {
   int ix, iy, face_num;
   if ((nside & (nside - 1)) != 0) {
@@ -853,6 +911,8 @@ void nest2ring64(int64_t nside, int64_t ipnest, int64_t *ipring) {
   nest2xyf64(nside, ipnest, &ix, &iy, &face_num);
   *ipring = xyf2ring64(nside, ix, iy, face_num);
 }
+// Convert 64-bit HEALPix RING pixel ipring to NESTED index *ipnest for
+// power-of-two nside; stores -1 if nside is not a power of two. Host-only.
 void ring2nest64(int64_t nside, int64_t ipring, int64_t *ipnest) {
   int ix, iy, face_num;
   if ((nside & (nside - 1)) != 0) {
@@ -873,6 +933,8 @@ static void printerror(int status) {
   UTIL_FAIL("FITS error");
 }
 
+// Normalize FITS HEALPix COORDSYS code (G, E, C/Q) into an 8-character
+// blank-padded string in coordsys9, defaulting unrecognized codes to "C".
 static void setCoordSysHP(char coordsys, char *coordsys9) {
   enzo::copy_str(coordsys9, "C       ");
   if (coordsys == 'G')
@@ -886,6 +948,9 @@ static void setCoordSysHP(char coordsys, char *coordsys9) {
                 __FILE__, __LINE__);
 }
 
+// Read a single-column float HEALPix map and metadata (nside, coordsys,
+// ordering) from binary-table HDU 2 of FITS file infile. Caller owns the
+// RALLOC-allocated return buffer; host serial I/O, exits on CFITSIO error.
 float *read_healpix_map(const char *infile, long *nside, char *coordsys, char *ordering) {
   /* Local Declarations */
   long naxes, *naxis, npix;
@@ -938,6 +1003,8 @@ float *read_healpix_map(const char *infile, long *nside, char *coordsys, char *o
   return map;
 }
 
+// Query HDU 2 of a FITS HEALPix file for ORDERING, NSIDE, and OBS_NPIX
+// (defaulting to 12 * nside^2 if OBS_NPIX is absent). Host serial I/O.
 long get_fits_size(const char *filename, long *nside, char *ordering) {
   fitsfile *fptr; /* pointer to the FITS file, defined in fitsio.h */
   int status = 0, hdutype;
@@ -960,6 +1027,9 @@ long get_fits_size(const char *filename, long *nside, char *ordering) {
   return obs_npix;
 }
 
+// Write a 12 * nside^2 float SIGNAL array to a new FITS HEALPix binary table
+// at filename with ORDERING set by nest (NESTED vs RING) and COORDSYS from
+// coordsys[0]. Host serial I/O; aborts via UTIL_FAIL on CFITSIO error.
 void write_healpix_map(const float *signal, long nside, const char *filename, char nest,
                        const char *coordsys) {
   fitsfile *fptr; /* pointer to the FITS file, defined in fitsio.h */

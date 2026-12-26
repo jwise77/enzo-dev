@@ -98,7 +98,43 @@ extern bool MorayCanComputeTempOnDevice() noexcept;
 #define END_PERF(A) ;
 #endif
 
-/* EvolvePhotons function */
+// Main radiative-transfer and coupled photo-chemistry driver for Enzo's adaptive
+// ray-tracing pipeline. Called at the finest active AMR level after hydro (or from
+// RadiativeTransferPrepare), it advances PhotonTime up to GridTime in dtPhoton substeps
+// until the RT clock catches up to the hydro clock.
+//
+// Governing physics and discretization:
+//   - Adaptive or fixed dtPhoton subcycling with optional background updates evaluated at
+//     the substep midpoint PhotonTime + 0.5 * dtPhoton.
+//   - Sub-cell coalesced HEALPix ray emission with optional binary/Morton source clustering,
+//     transported across AMR levels by the SoA Amanatides-Woo 3D DDA engine.
+//   - Optically thin 1/r^2 H2 Lyman-Werner (and optional FUV/IR) fields plus coupled
+//     photo-ionization and photo-heating chemistry (Grackle or Enzo native solver).
+//
+// Algorithm steps:
+//   Step 1: Check RT entry guards, lazily rebuild SubgridMarker, update background rates,
+//           and map each radiation source to its finest rank-local host grid via AABB index.
+//   Step 2: Run the PhotonTime < GridTime substep loop, recomputing dtPhoton, pruning
+//           expired sources, and handling the zero-source cleanup/background branch.
+//   Step 3: Collect rank-local emitters, establish or refresh the Two-Tier ATPHR load-
+//           balancing overlay, and initialize RT and optional temperature work fields.
+//   Step 4: Broadcast Tier-2 read-only absorbers, build/reuse the Morton/LBVH super-source
+//           table, emit HEALPix rays, and march them via grid::EvolvePhotonsSoADDA.
+//   Step 5: Retire finished packages, advance PhotonTime, and overlap non-blocking photon
+//           count and MaximumkphIfront reductions with rate finalization, optically thin
+//           LW/FUV/IR evaluation, coupled chemistry, and temperature-field cleanup.
+//   Step 6: Complete overlapped reductions, update the RLS/Kalman cost predictor (with
+//           optional breakout re-tiering), tear down the overlay, prune expired sources,
+//           and free temporary grid lists.
+//
+// MPI / OpenMP / GPU invariants:
+//   - Collectives cover source-count/bin-count allreduces and symmetric DistributedSourceLET
+//     construction (empty ranks still participate).
+//   - Host OpenMP grid loops guard exceptions via ParallelExceptionGuard; heavy vs. light
+//     coupled-chemistry grids adjust nested thread budgets via ScopedNestedGuard.
+//   - Device-offload paths invoke batched grid entry points when DeviceOffloadActive() holds.
+//   - Tier-1 thin-proxy primary ownership stays active through FinalizeRadiationFields,
+//     AddH2Dissociation, and coupled chemistry before the one-shot overlay teardown.
 int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
                   int level, int LoopTime) {
   struct ThinGridList {
@@ -146,8 +182,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   TIMER_START("EvolvePhotons");
   enzo_omp::ScopedProfile prof_rt_total(enzo_omp::PROF_RT_TOTAL, level);
 
-  /* Lazily materialize SubgridMarker only when EvolvePhotons actually executes
-     (coalesces dozens of intermediate RebuildHierarchy invalidations into one pass). */
+  // Step 1: Lazily materialize SubgridMarker only when EvolvePhotons executes (coalescing
+  // dozens of intermediate RebuildHierarchy invalidations into one pass), then update
+  // background rates at the substep midpoint.
   if (EnsureSubgridMarkerValid(*MetaData, LevelArray) == FAIL) {
     ENZO_FAIL("Error in EnsureSubgridMarkerValid.\n");
   }
@@ -268,6 +305,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
   }
 
+  // RAII fallback guaranteeing the ATPHR load-balance overlay tears down on exception exit.
   struct RTOverlayScopeGuard {
     ~RTOverlayScopeGuard() noexcept {
       enzo::rt::RTLoadBalanceOverlay::instance().TeardownIfActive();
@@ -283,6 +321,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   std::vector<enzo::rt::CoalescedEmitter> local_emitters;
   std::vector<std::uint8_t> grid_replicated_mask;
 
+  // Pack rank-local active emitters for the current substep and flag wide-SED sources
+  // (EnergyBins > kMaxInlineEmitterBins) that bypass the fixed-bin ATPHR overlay path.
   auto collect_local_raw_sources = [&](bool &out_has_many_bins) {
     local_raw_sources.clear();
     out_has_many_bins = false;
@@ -310,6 +350,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   int NumberOfSources = 0;
   bool DeleteSources = FALSE;
 
+  // Step 2: Advance the RT clock in dtPhoton substeps until it reaches GridTime.
   while (GridTime > PhotonTime) {
     /* Recalculate timestep if this isn't the first loop.  We already
        did this in RadiativeTransferPrepare */
@@ -492,10 +533,10 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       continue;
     }
 
-    /* Collect rank-local raw emitters (with instantaneous source ramping) and set up or refresh
-       the hoisted Two-Tier ATPHR load-balancing overlay (keeping parked home BaryonSlabs intact,
-       preserving persistent MPI neighborhood plans, and retaining optically thin LW across
-       substeps 2+!). */
+    // Step 3: Collect rank-local raw emitters (with instantaneous source ramping), set up
+    // or refresh the hoisted Two-Tier ATPHR overlay (keeping parked home BaryonSlabs intact
+    // and preserving persistent MPI neighborhood plans), and initialize RT/temperature
+    // fields while retaining optically thin 1/r^2 LW across unchanged substeps 2+.
     bool local_many_bins = false;
     collect_local_raw_sources(local_many_bins);
     int global_many_bins = local_many_bins ? 1 : 0;
@@ -648,7 +689,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
 #endif
 
-    /* Broadcast thin read-only interior absorbers to any active Tier-2 secondary replicas */
+    // Step 4: Broadcast thin read-only interior absorbers to any active Tier-2 secondary
+    // replicas before building the super-source clustering tree and emitting rays.
     if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
       enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_BCAST, level);
       if (rt_overlay.BroadcastTier2AbsorbersForSubstep(Grids, nGrids) == FAIL) {
@@ -761,9 +803,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(11);
 
-    /* Keep Tier-1 thin-proxy ownership active across FinalizeRadiationFields, AddH2Dissociation
-       (preserving lw_retained_this_call across substeps!), and coupled photo-chemistry so stiff
-       H II rate/energy solves execute on balanced primary_proc[g] ranks! */
+    // Step 5: Keep Tier-1 thin-proxy ownership active across FinalizeRadiationFields,
+    // AddH2Dissociation (preserving lw_retained_this_call across substeps), and coupled
+    // photo-chemistry so stiff H II rate/energy solves run on balanced primary_proc[g] ranks.
 
     /************************************************************************/
     /********************* Coupled rate & energy solver *********************/
@@ -854,6 +896,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(10);
 
+    // Coupled photo-ionization/heating solve restricted to grids with RadiationPresent()
+    // == TRUE; total_rad_active guides heavy-vs-light grid OpenMP thread partitioning below.
     START_PERF();
     const double t_cpl_start = ReturnWallTime();
     if (RadiativeTransferCoupledRateSolver) {
@@ -878,6 +922,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       } else
 #endif  // USE_GRACKLE
       {
+        // Split large grids (>= 16384 active cells) when they dominate total work or under-fill
+        // cpl_max_t so heavy grids receive inner OpenMP threads (1, cpl_max_t) while smaller
+        // grids run concurrently across outer threads (cpl_max_t, 1).
         const int cpl_max_t = enzo_omp::max_threads();
         std::vector<grid *> heavy_rad;
         std::vector<grid *> light_rad;
@@ -892,6 +939,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
             light_rad.push_back(g);
           }
         }
+        // Capture intermediate chemistry failures atomically so OpenMP regions never throw.
         auto run_coupled = [&](grid *g) -> int {
           if (cpl_status == FAIL)
             return FAIL;
@@ -905,6 +953,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
           }
           return SUCCESS;
         };
+        // Prefer batched device offload when active; otherwise run heavy grids serially with
+        // full inner parallelism followed by concurrently scheduled light grids.
         if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
           if (nrad > 0) {
             if (EnzoSolveRateAndCoolEquationsBatch(rad_grids.data(), nrad, TRUE) == FAIL)
@@ -962,6 +1012,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
       }
     }
+    // Release temporary H2-shielding temperature buffers allocated before ray tracing.
     if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard fin_h2s_exc;
@@ -983,6 +1034,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       }
     }
 #if USE_H2II_LOOKUP
+    // Release temporary H2II cross-section temperature buffers allocated before ray tracing.
     if (enzo::rt::NeedsH2IIRadiationField()) {
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard fin_h2ii_exc;
@@ -1007,7 +1059,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     debug = debug_store;
     enzo::set_debug_all_ranks(debug_all_store);
 
-    /* Complete overlapped photon count sync & HII restricted timestep max kph reduction. */
+    // Step 6: Complete overlapped photon-count sync and HII-restricted MaximumkphIfront
+    // reductions, then update the RT cost predictor and check mid-loop breakout re-tiering.
 
     if (photon_sync_handle != nullptr) {
       CommunicationFinishSyncNumberOfPhotons(photon_sync_handle, LevelArray);

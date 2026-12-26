@@ -24,9 +24,13 @@
 
 /* function prototypes */
 
+// Serialize all ray-tracing radiative transfer parameters and dtPhoton (code
+// time units) to the open output parameter file fptr using EnzoParamIO
+// ParamSection formatting. Host-only write invoked from WriteParameterFile.
 int RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::ParamSection sec(fptr, "Radiative Transfer (Ray Tracing)");
   sec.write_full("dtPhoton", dtPhoton);
+  // Load-balancing, sub-cell clustering, pressure, and optically thin options.
   sec.write("RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
   sec.write("RadiativeTransferLoadBalanceMaxReplicas", RadiativeTransferLoadBalanceMaxReplicas);
   sec.write("RadiativeTransferLoadBalanceHysteresis", RadiativeTransferLoadBalanceHysteresis);
@@ -49,6 +53,7 @@ int RadiativeTransferWriteParameters(FILE *fptr) {
                  RadiativeTransferOpticallyThinH2CharLength);
   sec.write("RadiativeTransferNoIonisingRadiation", RadiativeTransferNoIonisingRadiation);
   sec.write("RadiativeTransferFLDCallOnLevel", RadiativeTransferFLDCallOnLevel);
+  // Geometry, ray-splitting, HEALPix level, and source-clustering parameters.
   sec.write("RadiativeTransferPeriodicBoundary", RadiativeTransferPeriodicBoundary);
   sec.write("RadiativeTransferSplitPhotonRadius", RadiativeTransferSplitPhotonRadius);
   sec.write("RadiativeTransferFluxBackgroundLimit", RadiativeTransferFluxBackgroundLimit);
@@ -63,6 +68,7 @@ int RadiativeTransferWriteParameters(FILE *fptr) {
             RadiativeTransferOpticallyThinSourceClustering);
   sec.write("RadiativeTransferPhotonMergeRadius", RadiativeTransferPhotonMergeRadius);
   sec.write("RadiativeTransferSourceBeamAngle", RadiativeTransferSourceBeamAngle);
+  // Timestepping, chemistry/H2 shielding, and spectrum-table path.
   sec.write("RadiativeTransferHIIRestrictedTimestep", RadiativeTransferHIIRestrictedTimestep);
   sec.write("RadiativeTransferAdaptiveTimestep", RadiativeTransferAdaptiveTimestep);
   sec.write("RadiativeTransferHydrogenOnly", RadiativeTransferHydrogenOnly);

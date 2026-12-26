@@ -76,8 +76,40 @@ extern "C" void FORTRAN_NAME(solve_cool)(Real *d, Real *e, Real *ge, Real *u, Re
                                          Real *uxyz, Real *urho, Real *utim, Real *eta1, Real *eta2,
                                          Real *gamma, Real *coola, Real *gammaha, Real *mu);
 
+// Dispatch radiative cooling and chemical/thermal rate integration for this local grid.
+//
+// Purpose & Pipeline Role:
+//   Selects among four cooling backends over dtFixed (code time): single-source C++/GPU
+//   run_multi_cool or legacy Fortran multi_cool (MultiSpecies > 0), Gadget equilibrium cooling
+//   (GadgetEquilibriumCooling == 1), and single-source C++/GPU run_solve_cool or legacy Fortran
+//   solve_cool (equilibrium cooling models).
+//
+// Governing Physics & Equations:
+//   Updates specific internal energy and optional species mass fractions using radiation-field
+//   rates evaluated at midpoint Time + 0.5 * dtFixed and self-shielding optical-depth factors
+//   sigma_i * LengthUnits * CellWidth[0][0] (cm^2 * cm = cm^3 per unit number density).
+//   Single-source backends handle MHD magnetic energy directly via RateCoolFieldIdx; legacy
+//   Fortran and Gadget paths strip 0.5 * B^2 / rho before cooling and restore it afterward.
+//
+// Algorithm Steps:
+//   Step 1: Skip non-local, empty, or cooling-disabled grids; build cooling PhysicsContext,
+//           disable MetalCooling if no metal field exists, refresh radiation-field rates
+//           (except Gadget mode), and compute HI/HeI/HeII self-shielding factors.
+//   Step 2: MultiSpecies branch: prefer run_multi_cool (unless legacy Fortran is forced or
+//           CEN_METAL_COOLING is selected); else stage host, strip MHD energy, resolve total
+//           metals, call Fortran multi_cool, and restore MHD energy.
+//   Step 3: Gadget branch: stage host, strip MHD energy, run GadgetCalculateCooling, and
+//           restore MHD energy.
+//   Step 4: Generic equilibrium branch: prefer run_solve_cool for models 1 or 3; else stage
+//           host, strip MHD energy, call Fortran solve_cool, and restore MHD energy.
+//
+// MPI / OpenMP / GPU Residency & Conservation Invariants:
+//   Runs on owning rank only (ProcessorNumber == MyProcessorNumber). Single-source kernels
+//   request host or device residency matching enzo::target::gpu_active() and operate on
+//   BaryonSlab_ with stride BaryonFieldStride_. Legacy Fortran/Gadget paths force host
+//   residency and preserve magnetic energy in TotalEnergy. Scratch allocations use ScratchScope.
 int grid::SolveRadiativeCooling() {
-  /* Return if this doesn't concern us. */
+  // Step 1: Skip non-local, baryon-free, or cooling-disabled grids before rate/context setup.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -132,7 +164,7 @@ int grid::SolveRadiativeCooling() {
   /* Call the appropriate routine to solve cooling equations. */
 
   if (MultiSpecies) {
-    // Multispecies cooling
+    // Step 2: Multispecies cooling via single-source slab kernel or legacy Fortran multi_cool.
     int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     const bool want_ss_cool =
         !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
@@ -146,6 +178,7 @@ int grid::SolveRadiativeCooling() {
     }
     const bool use_ss_cool = want_ss_cool && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
     if (use_ss_cool) {
+      // Populate field-index bundle for the contiguous BaryonSlab_ multi_cool kernel.
       enzo::cooling::RateCoolFieldIdx fidx{};
       fidx.dens = ctx.hydro.Dens;
       fidx.te = ctx.hydro.TE;
@@ -176,6 +209,7 @@ int grid::SolveRadiativeCooling() {
       fidx.pe_heating =
           (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
+      // Pack scalar physics/unit parameters and dispatch on host or device slab.
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
@@ -189,6 +223,7 @@ int grid::SolveRadiativeCooling() {
                                            rcp, on_dev);
     }
 
+    // Fallback path: stage to host and strip MHD magnetic energy before Fortran multi_cool.
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *density = BaryonField[ctx.hydro.Dens];
     Real *totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);
@@ -224,6 +259,7 @@ int grid::SolveRadiativeCooling() {
         &CoolData.NumberOfElectronFracBins, &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd,
         RadiationData.Spectrum[0], &RadiationFieldType, &RadiationData.NumberOfFrequencyBins,
         &RadiationFieldRecomputeMetalRates, &RadiationData.RadiationShield, &HIShieldFactor,
+        // RT photoheating, H2 optical-depth, CIE cooling, and Cloudy table arguments.
         &HeIShieldFactor, &HeIIShieldFactor, &addRT, BaryonField[ctx.rt.gamma],
         &H2OpticalDepthApproximation, &CIECooling, CoolData.cieco,
         &CloudyCoolingData.CMBTemperatureFloor, &CloudyCoolingData.IncludeCloudyHeating,
@@ -238,7 +274,7 @@ int grid::SolveRadiativeCooling() {
 
     this->RestoreMHDTotalEnergyAfterCooling(size, ctx.hydro, ctx.mhd, totalenergy);
   } else if (GadgetEquilibriumCooling == 1) {
-    // Gadget cooling
+    // Step 3: Gadget equilibrium cooling (host residency with MHD energy strip/restore).
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *density = BaryonField[ctx.hydro.Dens];
     Real *totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);
@@ -261,7 +297,7 @@ int grid::SolveRadiativeCooling() {
 
     this->RestoreMHDTotalEnergyAfterCooling(size, ctx.hydro, ctx.mhd, totalenergy);
   } else {
-    // Generic cooling
+    // Step 4: Generic equilibrium cooling via single-source kernel or legacy Fortran solve_cool.
     const bool want_ss_eq = !enzo::cooling::ForceLegacyFortranCooling() &&
                             (RadiativeCoolingModel == 1 || RadiativeCoolingModel == 3);
     const bool on_dev = enzo::target::gpu_active();
@@ -274,6 +310,7 @@ int grid::SolveRadiativeCooling() {
     }
     const bool use_ss_eq = want_ss_eq && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
     if (use_ss_eq) {
+      // Populate field-index bundle for the contiguous BaryonSlab_ solve_cool kernel.
       enzo::cooling::RateCoolFieldIdx fidx{};
       fidx.dens = ctx.hydro.Dens;
       fidx.te = ctx.hydro.TE;
@@ -287,6 +324,7 @@ int grid::SolveRadiativeCooling() {
       fidx.pe_heating =
           (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
+      // Pack scalar physics/unit parameters and dispatch on host or device slab.
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
@@ -299,6 +337,7 @@ int grid::SolveRadiativeCooling() {
                                            rcp, on_dev);
     }
 
+    // Fallback path: stage to host and strip MHD magnetic energy before Fortran solve_cool.
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *density = BaryonField[ctx.hydro.Dens];
     Real *totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);

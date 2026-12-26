@@ -40,6 +40,13 @@
 #include "gFLDProblem.h"
 #include "phys_constants.h"
 
+// Updates external radiation boundary arrays EBdryVals for time-dependent models
+// (currently Marshak tests 20 <= Model <= 29). Inputs: solution vector u (checked
+// against LocDims and 2+Nchem), physical time [code units, converted with clight*kap],
+// and flag (0 = step-start time-dependent BCs; nonzero = nonlinear residual call).
+// Evaluates the Su & Olson x=0 analytical boundary value via asymptotic expansion
+// (tau < 1e-5) or 19-level Romberg quadrature, writing bval/ErUnits on the local x0-left
+// face. Host-only per-rank update; requires prepared == true and constant OpacityE.
 int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag) {
   //   if (debug)
   //     printf("Entering gFLDProblem::UpdateBoundary routine\n");

@@ -12,6 +12,11 @@
 #include "gFLDSplit.h"
 #include "EnzoFLDCommon.h"
 
+// Evaluates and stores the seven grey FLD photoionization/photoheating spectral integrals
+// (intSigE, intSigESig*, intSigESig*nu) over [nu0, inf) via enzo::fld::ComputeRadiationIntegrals
+// using RadiationSpectrum and CrossSections with thresholds (hnu0_HI, hnu0_HeI, hnu0_HeII) [eV].
+// Enables extra monochromatic spectra (ESpectrum == -2, -3, -10) in addition to -1.
+// Host-only setup with no MPI calls; aborts via ENZO_FAIL if spectrum or cross section fails.
 int gFLDSplit::ComputeRadiationIntegrals() {
   if (debug) {
     enzo::print("Entering gFLDSplit::ComputeRadiationIntegrals\n");

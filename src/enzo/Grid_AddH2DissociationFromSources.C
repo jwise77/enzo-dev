@@ -56,6 +56,7 @@
 
 namespace {
 
+// GPU-offloadable inverse-square LW attenuation and periodic distance helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline Real lw_inv_r2_contrib(double kdr2_d, double r2, double dil_r2_d) noexcept {
@@ -63,6 +64,9 @@ inline Real lw_inv_r2_contrib(double kdr2_d, double r2, double dil_r2_d) noexcep
   return static_cast<Real>(kdr2_d / r2c);
 }
 
+// Computes squared minimum-image separation between cell center (cx, cy, cz) and source
+// (px, py, pz) in code length^2, wrapping along axes where p{0,1,2} is true using domain
+// widths dw{0,1,2}. Accumulates in double to preserve dynamic range near 1 AU dilution radii.
 inline double periodic_dist_sq_3d(FLOAT cx, FLOAT cy, FLOAT cz, FLOAT px, FLOAT py, FLOAT pz,
                                   FLOAT dw0, FLOAT dw1, FLOAT dw2, bool p0, bool p1,
                                   bool p2) noexcept {
@@ -81,8 +85,13 @@ inline double periodic_dist_sq_3d(FLOAT cx, FLOAT cy, FLOAT cz, FLOAT px, FLOAT 
   return dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
 }
 
+// End GPU-offloadable optically thin LW inverse-square helpers.
 ENZO_END_DECLARE_TARGET
 
+// Accumulates (or overwrites when Overwrite=true) one source's softened 1/r^2 LW dissociation
+// rate onto kdiss_field [TimeUnits^-1] from separable squared axis distances ddr2_{x,y,z}
+// [code length^2], prefactor kdr2_d = L * sigma / (4*pi) [code length^2 / TimeUnits], and
+// squared dilution radius dil_r2_d [code length^2]. Host-only; OpenMP k-parallel with SIMD i.
 template <bool Overwrite>
 inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, const FLOAT *ddr2_y,
                                     const FLOAT *ddr2_z, int nx_act, int ny_act, int nz_act,
@@ -113,6 +122,35 @@ inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, cons
 }
 
 }  // namespace
+// Purpose:
+//   Populates per-cell optically thin H2 Lyman-Werner (kdissH2I, 11.2-13.6 eV) and, when
+//   enabled, H- photodetachment (kphHM) and H2+ dissociation (kdissH2II) rates [TimeUnits^-1]
+//   on a 3D grid from GlobalRadiationSources (ProblemType == 50) or DistributedSourceLET.
+//   Delegates multi-band FUV or non-RT optically thin updates to
+//   EvaluateOpticallyThinRadiationBatch.
+//
+// Physics & Discretization:
+//   Each source contributes kdr2 / max(r^2, r_dil^2) with kdr2 = L * sigma / (4*pi) in code
+//   units, sigma pre-scaled by TimeUnits / LengthUnits^2, and r_dil = 1 AU in code length.
+//   When RadiativeTransferH2ShieldType > 0, each source/bin LW increment is attenuated by the
+//   Draine & Bertoldi (1996) shielding function using N_H2 = n_H2 * l_char and Doppler width
+//   b_5 = sqrt(2 k_B T / (2 m_p)) / 1e5 km/s, with threshold 5e14 cm^-2 and exponent 1.1.
+//
+// Algorithm Steps:
+//   Step 1: Build RT/species context at PhotonTime, dispatch multi-band FUV/IR batches, and
+//           ensure DistributedSourceLET is constructed (serial lazy init only).
+//   Step 2: Convert sigmaH2I_LW, 1 AU dilution radius, and LConv into code RT units and
+//           prepare lazy scratch arrays for separable squared axis offsets.
+//   Step 3: For ProblemType == 50, accumulate GlobalRadiationSources IR/LW bins directly.
+//   Step 4: For multi-band IR/H2II or shielded active particles, sum per-proxy LET rates.
+//   Step 5: For unshielded pure LW, clear stale fields, evaluate 8x8x8 L1-resident bricks
+//           against box-pruned LET proxies (theta_LW > 0), or run exact ordered summation
+//           via apply_lw_star_field_cpu (theta_LW == 0).
+//
+// Residency & Invariants:
+//   Host-only path requiring kBaryons kReadWrite on the owning rank of a 3D grid. Under MPI,
+//   DistributedSourceLET::ensure_built must be called collectively before entry. The bricked
+//   loop uses thread-local proxy vectors and writes kdiss_field once per 8x8x8 tile.
 int grid::AddH2DissociationFromSources(void) {
   FLOAT DomainWidth[MAX_DIMENSION];
   FLOAT *ddr2[MAX_DIMENSION] = {NULL};
@@ -129,6 +167,7 @@ int grid::AddH2DissociationFromSources(void) {
 
   this->DebugCheck((char *)"Grid_AddH2Dissociation");
 
+  // Step 1: Build RT/species physics context at PhotonTime and check active bands.
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = true;
@@ -140,6 +179,7 @@ int grid::AddH2DissociationFromSources(void) {
   opts.custom_time = PhotonTime;
   const auto ctx = this->BuildPhysicsContext(opts);
 
+  // Route FUV or non-RT optically thin bands to the unified multi-band batch evaluator.
   auto &let = enzo::rt::DistributedSourceLET::instance();
   const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
   const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive();
@@ -151,6 +191,7 @@ int grid::AddH2DissociationFromSources(void) {
     const FLOAT eval_t = RadiativeTransfer ? PhotonTime : (Time + Real(0.5) * dtFixed);
     return grid::EvaluateOpticallyThinRadiationBatch(&self_ptr, 1, eval_t, 0);
   }
+  // MPI requires collective LET construction; serialize lazy init only on a single rank.
   if (ProblemType != 50 && let.generation() == 0) {
     if (NumberOfProcessors > 1) {
       ENZO_FAIL(
@@ -169,6 +210,7 @@ int grid::AddH2DissociationFromSources(void) {
       EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
+  // Step 2: Unpack field slots and convert LW cross-section and dilution to code units.
   const int DensNum = ctx.hydro.Dens;
   const int H2INum = ctx.species.H2I;
   const int kdissH2INum = ctx.rt.kdissH2I;
@@ -210,6 +252,7 @@ int grid::AddH2DissociationFromSources(void) {
 
   /* Loop over radiation sources or star particles in the grid */
 
+  // Step 3: Accumulate GlobalRadiationSources IR (<11.2 eV) and LW (11.2-13.6 eV) bins.
   auto add_global_radiation_sources = [&]() {
     RadiationSourceEntry *RS;
     const Real phot_t_real = static_cast<Real>(PhotonTime);
@@ -313,6 +356,7 @@ int grid::AddH2DissociationFromSources(void) {
     }  // ENDFOR sources
   };
 
+  // Zero IR/H2II accumulators when no ray-traced radiation field feeds them this step.
   auto prepare_ir_accum_fields = [&]() {
     if (!RadiativeTransfer || this->RadiationPresent() == FALSE) {
       const int gsz = this->GetGridSize();
@@ -333,6 +377,7 @@ int grid::AddH2DissociationFromSources(void) {
     ensure_ddr2();
     add_global_radiation_sources();
   } else {
+    // Step 4: Multi-band IR/H2II or shielded active-particle path over grid LET proxies.
     const bool has_multi_band_or_shield =
         (want_ot_ir && MultiSpecies > 1) || let.has_ir_or_h2ii() ||
         (EnabledActiveParticlesCount > 0 && RadiativeTransferH2ShieldType > 0);
@@ -348,6 +393,7 @@ int grid::AddH2DissociationFromSources(void) {
       }
       const double H2mass = mh * 2.0;
       const double alpha = 1.1;
+      // Precompute separable minimum-image squared axis distances for each source proxy.
       for (const auto &prx : lw_proxies) {
         const FLOAT ppos[3] = {prx.px, prx.py, prx.pz};
         for (dim = 0; dim < GridRank; dim++) {
@@ -359,6 +405,7 @@ int grid::AddH2DissociationFromSources(void) {
             ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
           }
         }
+        // Accumulate softened 1/r^2 LW, H2II, and H- rates per cell.
         for (k = 0; k < ActiveDims[2]; k++) {
           for (j = 0; j < ActiveDims[1]; j++) {
             const double radius2_yz = ddr2[1][j] + ddr2[2][k];
@@ -373,6 +420,7 @@ int grid::AddH2DissociationFromSources(void) {
               if (kphHMNum >= 0 && prx.kdr2_hm > 0.0) {
                 BaryonField[kphHMNum][index] += static_cast<Real>(prx.kdr2_hm / eff_r2);
               }
+              // Attenuate incremental LW using Draine & Bertoldi (1996); b5 is in km/s.
               if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0) && H2INum >= 0) {
 #if JEANS_LENGTH
                 l_char = enzo::subgrid::ComputeJeansLengthCGS(BaryonField[TemperatureField][index],
@@ -403,6 +451,7 @@ int grid::AddH2DissociationFromSources(void) {
         kdissH2IActiveNonZero = TRUE;
       }
     } else {
+      // Step 5: Unshielded pure-LW fast path with inner-thread OpenMP gating.
       const int lw_inner_nt = enzo_omp::inner_threads();
       const int active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
       [[maybe_unused]] const bool par_k =
@@ -418,9 +467,11 @@ int grid::AddH2DissociationFromSources(void) {
       const int gs1 = GridStartIndex[1];
       const int gs2 = GridStartIndex[2];
 
+      // Overwrite safely only when no ray-traced LW or active-particle contribution exists.
       const bool can_overwrite_first =
           (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
            EnabledActiveParticlesCount == 0 && kdissH2IDirty == FALSE);
+      // Zero stale kdissH2I values once when the global source list becomes empty.
       if (let.global_source_count() == 0) {
         if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
 #ifdef _OPENMP
@@ -462,6 +513,7 @@ int grid::AddH2DissociationFromSources(void) {
         const FLOAT *cle2 = CellLeftEdge[2];
         [[maybe_unused]] const bool par_bricks = (lw_inner_nt > 1 && total_bricks >= 4);
 
+        // Map flat brick index bi to active-region box bounds and prune the LET.
         auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
           const int bz = bi / (nbx * nby);
           const int rem = bi - bz * (nbx * nby);
@@ -482,6 +534,7 @@ int grid::AddH2DissociationFromSources(void) {
           tile_proxies.clear();
           let.collect_for_box(bleft, bright, tile_proxies);
 
+          // Initialize L1-resident <=512-cell stack accumulator (zeroed or existing values).
           Real tile_acc[kTile * kTile * kTile];
           const int bcells = bnx * bny * bnz;
           if (can_overwrite_first) {
@@ -501,6 +554,7 @@ int grid::AddH2DissociationFromSources(void) {
             }
           }
 
+          // Cache brick cell-center coordinates on stack before looping over LET proxies.
           FLOAT cx[kTile], cy[kTile], cz[kTile];
           for (int ii = 0; ii < bnx; ++ii) {
             cx[ii] = cle0[gs0 + i0 + ii] + FLOAT(0.5) * cw0;
@@ -512,6 +566,7 @@ int grid::AddH2DissociationFromSources(void) {
             cz[kk] = cle2[gs2 + k0 + kk] + FLOAT(0.5) * cw2;
           }
 
+          // Precompute separable double-precision squared periodic distances per proxy.
           double ddr2_x[kTile], ddr2_y[kTile], ddr2_z[kTile];
           for (const auto &st : tile_proxies) {
             for (int ii = 0; ii < bnx; ++ii) {
@@ -535,6 +590,7 @@ int grid::AddH2DissociationFromSources(void) {
               const double d_d = static_cast<double>(dr);
               ddr2_z[kk] = d_d * d_d;
             }
+            // Accumulate softened 1/r^2 LW flux across the brick with inner SIMD.
             const double kdr2_d = st.kdr2_lw;
             for (int kk = 0; kk < bnz; ++kk) {
               const double z2 = ddr2_z[kk];
@@ -551,6 +607,7 @@ int grid::AddH2DissociationFromSources(void) {
             }
           }
 
+          // Store completed brick once to avoid repeated read-modify-write traffic.
           for (int kk = 0; kk < bnz; ++kk) {
             for (int jj = 0; jj < bny; ++jj) {
               const std::size_t base =
@@ -563,6 +620,7 @@ int grid::AddH2DissociationFromSources(void) {
           }
         };
 
+        // Parallelize across bricks with lock-free thread-local proxy scratch buffers.
         if (par_bricks) {
 #ifdef _OPENMP
 #pragma omp parallel
@@ -679,12 +737,17 @@ struct LWHostJob {
   int star_count;
 };
 
+// Recursively flattens SourceClusteringTree nodes intersecting the grid AABB [gleft, gright]
+// into LWStarDesc proxies with kdr2 = LWLuminosity * factor_lw [code length^2 / TimeUnits].
+// Wraps distances along periodic axes using domain widths dw and opens nodes when
+// ClusteringRadius^2 > (angle * min_dist)^2. Host-only tree traversal.
 inline void collect_lw_tree_for_grid(const SuperSourceEntry *leaf, const FLOAT gleft[3],
                                      const FLOAT gright[3], const FLOAT dw[3], const bool per[3],
                                      Real angle, std::vector<LWStarDesc> &out, double factor_lw) {
   if (leaf == nullptr) {
     return;
   }
+  // Compute periodic minimum-image squared distance from node position to the grid AABB.
   double min_r2 = 0.0;
   for (int d = 0; d < 3; ++d) {
     FLOAT dist = FLOAT(0.0);
@@ -703,6 +766,7 @@ inline void collect_lw_tree_for_grid(const SuperSourceEntry *leaf, const FLOAT g
     }
     min_r2 += static_cast<double>(dist) * static_cast<double>(dist);
   }
+  // Open node when ClusteringRadius exceeds angle * min_dist; otherwise emit monopole proxy.
   const double cr = static_cast<double>(leaf->ClusteringRadius);
   const double ang = static_cast<double>(angle);
   const bool open = (leaf->ChildSource[0] != nullptr || leaf->ChildSource[1] != nullptr) &&
@@ -724,6 +788,7 @@ inline void collect_lw_tree_for_grid(const SuperSourceEntry *leaf, const FLOAT g
 
 namespace {
 
+// GPU-offloadable multi-band optically thin descriptors and single-cell evaluator.
 ENZO_BEGIN_DECLARE_TARGET
 
 struct OTMultiBandGridDesc {
@@ -788,6 +853,11 @@ struct OTMultiBandStepParams {
   int p2;
 };
 
+// Evaluates optically thin LW, H-, H2II, and 5.6-11.2 eV FUV/PE heating rates for a single
+// cell (cx, cy, cz) [code length] by summing CSR LETSourceProxyPOD entries in registers
+// (maxLOCAL = 0 style, zero heap allocation). LW/IR/H2II soften at sp.dil_r2_lw (1 AU);
+// FUV softens at gd.dil_r2_fuv (0.25 * dx), adds sp.g_bg_cgs [erg s^-1 cm^-2], converts
+// to code FUVRate, and updates PeHeatingRate with local dust self-shielding dx_shield_cm.
 inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiBandStepParams &sp,
                                    const enzo::rt::LETSourceProxyPOD *proxies, std::size_t cell,
                                    FLOAT cx, FLOAT cy, FLOAT cz) noexcept {
@@ -797,6 +867,7 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
   double acc_h2ii = 0.0;
   double acc_fuv_cgs = sp.g_bg_cgs;
 
+  // Sum softened 1/r^2 contributions across all CSR proxies assigned to this grid.
   const int p_end = gd.proxy_offset + gd.proxy_count;
   const bool p0 = (sp.p0 != 0);
   const bool p1 = (sp.p1 != 0);
@@ -821,6 +892,7 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
     }
   }
 
+  // Write or additively accumulate LW, H-, and H2II code photo-rates [TimeUnits^-1].
   if (sp.do_lw != 0 && gd.kdiss_h2i != nullptr) {
     gd.kdiss_h2i[cell] = static_cast<Real>(acc_lw);
   }
@@ -838,6 +910,7 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
       gd.kdiss_h2ii[cell] += static_cast<Real>(acc_h2ii);
     }
   }
+  // Convert CGS FUV flux to code FUVRate and evaluate shielded PE heating rate.
   if (sp.do_fuv != 0) {
     if (gd.fuv_rate != nullptr) {
       gd.fuv_rate[cell] = static_cast<Real>(acc_fuv_cgs * sp.pe_ctx.inv_flux_conv);
@@ -874,16 +947,43 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
   }
 }
 
+// End GPU-offloadable multi-band optically thin descriptors and cell evaluator.
 ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
+// Purpose:
+//   Batched CPU/GPU evaluation of optically thin LW (kdissH2I), IR/H- (kphHM), H2+
+//   (kdissH2II), and 5.6-11.2 eV FUV / photoelectric heating (FUVRate, PeHeatingRate) across
+//   an array of 3D grids at EvalTime [code time].
+//
+// Physics & Discretization:
+//   Sums per-grid DistributedSourceLET CSR proxies via eval_ot_multiband_cell with 1 AU
+//   softening for LW/IR/H2II and 0.25 * dx softening for FUV. Adds the Haardt & Madau (2012)
+//   5.6-11.2 eV background G_bg(z) [erg s^-1 cm^-2] evaluated at physical redshift
+//   z = 1 / (a * a_units) - 1 (or RadiationFieldRedshift when non-comoving) and applies local
+//   dust self-shielding over dx_shield_cm = dx * LengthUnits (Emerick et al. 2019).
+//
+// Algorithm Steps:
+//   Step 1: Ensure DistributedSourceLET is built (serial lazy init only) and assemble CGS
+//           unit conversions, redshift, PEUnitContext, and periodicity flags.
+//   Step 2: Filter local 3D grids, collect flattened CSR proxies, resolve field slots, and
+//           partition device-valid baryon slabs vs. host-resident grids.
+//   Step 3: Stage descriptors, 256-cell tile offsets, and CSR proxies through StagingPack and
+//           launch a single batched GPU kernel via for_each_tile_offsets_batch<256>.
+//   Step 4: Evaluate host-resident grids with OpenMP across grids (or k-planes for 1 grid).
+//
+// Residency & Invariants:
+//   Under MPI, DistributedSourceLET::ensure_built must be called collectively prior to entry.
+//   Device-valid kBaryons slabs remain on device via RequireOnDevice (zero D2H bounce);
+//   CSR proxy indices are checked against INT_MAX.
 int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, FLOAT EvalTime,
                                               [[maybe_unused]] int NumberOfSources) {
   if (NumberOfGrids <= 0 || Grids == NULL) {
     return SUCCESS;
   }
 
+  // Step 1: Ensure LET is ready (collective pre-build required under MPI) and get units.
   auto &let = enzo::rt::DistributedSourceLET::instance();
   if (ProblemType != 50 && let.generation() == 0) {
     if (NumberOfProcessors > 1) {
@@ -897,6 +997,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, EvalTime);
 
+  // Convert expansion factor to physical redshift using a_units = 1 / (1 + InitialRedshift).
   double redshift =
       (RadiationFieldRedshift >= Real(0.0)) ? static_cast<double>(RadiationFieldRedshift) : 0.0;
   if (ComovingCoordinates) {
@@ -908,6 +1009,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     }
   }
 
+  // Build shared step parameters including PEUnitContext and HM2012 FUV background G_bg(z).
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
   const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive();
@@ -939,6 +1041,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   sp.p1 = (periodic_ot && IsDomainPeriodicAxis(1)) ? 1 : 0;
   sp.p2 = (periodic_ot && IsDomainPeriodicAxis(2)) ? 1 : 0;
 
+  // Step 2: Partition local 3D grids into device and host lists with flattened CSR proxies.
   const bool any_sources = (let.global_source_count() > 0);
   std::vector<enzo::rt::LETSourceProxyPOD> csr_proxies;
   if (any_sources) {
@@ -969,6 +1072,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       continue;
     }
 
+    // Check which optically thin output fields are present and update dirty/cache metadata.
     const int f_kdiss_h2i =
         (MultiSpecies > 1) ? FindField(kdissH2I, g->FieldType, g->NumberOfBaryonFields) : -1;
     const int f_kph_hm =
@@ -1000,6 +1104,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       g->kdissH2ICacheGen = 0;
     }
 
+    // Collect per-grid LET proxies into the contiguous CSR buffer (bounded by INT_MAX).
     const int gs0 = g->GridStartIndex[0];
     const int gs1 = g->GridStartIndex[1];
     const int gs2 = g->GridStartIndex[2];
@@ -1025,6 +1130,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       p_cnt = static_cast<int>(csr_proxies.size() - off_sz);
     }
 
+    // Resolve hydro, MHD, species, and metallicity fields needed for PE heating evaluation.
     int f_dens = FindField(Density, g->FieldType, g->NumberOfBaryonFields);
     int f_te = FindField(TotalEnergy, g->FieldType, g->NumberOfBaryonFields);
     int f_ge =
@@ -1050,6 +1156,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     const int f_metal = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
     const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
 
+    // Populate grid geometry, quarter-cell FUV softening, and cell shielding length [cm].
     const FLOAT cw0 = g->CellWidth[0][0];
     const FLOAT cw1 = g->CellWidth[1][0];
     const FLOAT cw2 = g->CellWidth[2][0];
@@ -1077,6 +1184,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     gd.proxy_offset = p_off;
     gd.proxy_count = p_cnt;
 
+    // Bind device slab pointers when kBaryons is already valid on GPU to avoid D2H copies.
     const bool run_on_dev =
         enzo::target::gpu_active() &&
         g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons);
@@ -1110,6 +1218,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       gd.h2ii = dptr(f_h2ii);
       gd.metal = dptr(f_metal);
       gd.sn_colour = dptr(f_snc);
+      // Bind optically thin output slots (kdiss_h2i gated on active LW target).
       gd.kdiss_h2i = has_lw_target ? dptr(f_kdiss_h2i) : nullptr;
       gd.kph_hm = dptr(f_kph_hm);
       gd.kdiss_h2ii = dptr(f_kdiss_h2ii);
@@ -1119,6 +1228,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       dev_grids.push_back(gd);
       enzo::batch::append_tile_offset(dev_toffs, static_cast<std::int64_t>(nact), 256);
     } else {
+      // Host-resident fallback binds BaryonField pointers directly.
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       auto hptr = [&](int fi) -> Real * { return (fi >= 0) ? g->BaryonField[fi] : nullptr; };
       gd.dens = hptr(f_dens);
@@ -1151,6 +1261,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     }
   }
 
+  // Step 3: Stage descriptors and CSR proxies via StagingPack for one 256-cell tiled launch.
   const std::size_t n_prx = csr_proxies.size();
   if (!dev_grids.empty() && dev_toffs.back() > 0) {
     enzo::staging::StagingPack pack;
@@ -1173,6 +1284,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     const enzo::rt::LETSourceProxyPOD *d_proxies = pack.device_ptr(s_proxies);
     const OTMultiBandStepParams step_prm = sp;
 
+    // Unflatten tile-local active index to (ii, jj, kk) and evaluate multi-band cell rates.
     enzo::batch::for_each_tile_offsets_batch<256>(
         d_toffs, dev_grids.size(), dev_toffs.back(),
         [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
@@ -1192,6 +1304,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
         });
   }
 
+  // Step 4: Evaluate host-resident grids in parallel across grids (or k-planes for 1 grid).
   const int n_host = static_cast<int>(host_grids.size());
   if (n_host > 0) {
     const enzo::rt::LETSourceProxyPOD *h_proxies =
@@ -1218,6 +1331,7 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
         }
       }
     } else {
+      // Single host grid: parallelize k-planes once active cell count reaches 4096.
       const OTMultiBandGridDesc &gd = host_grids[0];
       [[maybe_unused]] const bool par_k = (inner_nt > 1 && gd.nx * gd.ny * gd.nz >= 4096);
 #ifdef _OPENMP
@@ -1242,10 +1356,35 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   return SUCCESS;
 }
 
+// Purpose:
+//   Batched GPU/CPU pure-LW (kdissH2I) evaluation across an array of grids, dispatching
+//   multi-band FUV/IR work to EvaluateOpticallyThinRadiationBatch and ProblemType == 50,
+//   non-GPU, active-particle, or H2II-field cases to per-grid AddH2Dissociation.
+//
+// Physics & Discretization:
+//   Evaluates softened 1/r^2 LW flux [TimeUnits^-1] from either SourceClusteringTree CSR
+//   proxies (10 pc dilution, opening angle 0.2 * RadiativeTransferPhotonMergeRadius) or
+//   DistributedSourceLET CSR proxies (1 AU dilution). Reuses cached kdissH2I when
+//   kdissH2ICacheGen matches the current LET generation and overwrite is safe.
+//
+// Algorithm Steps:
+//   Step 1: Choose SourceClusteringTree vs. DistributedSourceLET CSR mode, ensure LET is
+//           built (serial lazy init only), and dispatch fallbacks when required.
+//   Step 2: Convert sigmaH2I_LW, active dilution radius, and tree prefactor into code units.
+//   Step 3: Filter local grids, skip valid cached generations, append per-grid CSR stars,
+//           and partition device-valid slabs vs. host-resident jobs.
+//   Step 4: Stage CSR buffers via StagingPack for a 256-cell tiled GPU launch and run any
+//           remaining host jobs under OpenMP.
+//
+// Residency & Invariants:
+//   Collective DistributedSourceLET::ensure_built is required under MPI. Device-valid
+//   kBaryons slabs remain on device via RequireOnDevice; host fallbacks mark only kdissH2I
+//   for host write via PrepareHostBaryonFieldWrite.
 int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources) {
   if (NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
+  // Step 1: Select SourceClusteringTree vs. LET CSR mode and handle multi-band fallbacks.
   auto &let = enzo::rt::DistributedSourceLET::instance();
   const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
   const bool want_ot_ir = enzo::rt::IsOpticallyThinIRActive() && (MultiSpecies > 1);
@@ -1294,6 +1433,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     }
   }
 
+  // Step 2: Convert sigmaH2I_LW, active softening radius, and tree prefactor to code units.
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
@@ -1309,6 +1449,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
   const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
 
+  // Tree mode softens at 10 pc and scales opening angle by PhotonMergeRadius.
   const bool any_luminous_sources =
       use_gpu_tree_csr ? (NumberOfSources > 0) : (let.global_source_count() > 0);
   const Real tree_dil_r = Real(10.0) * pc_cm / static_cast<double>(LengthUnits);
@@ -1322,6 +1463,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const FLOAT dw_arr[3] = {dw0, dw1, dw2};
   const bool per_arr[3] = {p0, p1, p2};
 
+  // Step 3: Filter eligible local grids, honor kdissH2ICacheGen, and build CSR star arrays.
   std::vector<LWStarDesc> csr_stars;
   if (any_luminous_sources) {
     csr_stars.reserve(static_cast<std::size_t>(NumberOfGrids) * 16u);
@@ -1350,6 +1492,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     if (kdissH2INum < 0)
       continue;
 
+    // Skip unchanged overwrite grids whose cached kdissH2ICacheGen matches LET generation.
     const bool can_overwrite =
         (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
     if (!any_luminous_sources) {
@@ -1376,6 +1519,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     if (nact <= 0)
       continue;
 
+    // Compute cell-center origin and append this grid's pruned tree or LET LW proxies.
     const FLOAT cw0 = g->CellWidth[0][0];
     const FLOAT cw1 = g->CellWidth[1][0];
     const FLOAT cw2 = g->CellWidth[2][0];
@@ -1409,6 +1553,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       g_star_cnt = static_cast<int>(cnt_sz);
     }
 
+    // Queue device-valid baryon slabs for the GPU batch; mark host-only writes to kdissH2I.
     if (g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
       g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       Real *d_slab = g->GetDeviceBaryonSlab();
@@ -1448,6 +1593,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     }
   }
 
+  // Step 4: Stage descriptors and CSR stars via StagingPack for a 256-cell tiled GPU launch.
   const std::vector<LWStarDesc> &active_stars = csr_stars;
   const int nstars = static_cast<int>(active_stars.size());
 
@@ -1471,6 +1617,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
     const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
+    // Unflatten tile-local index and accumulate softened 1/r^2 LW flux per active cell.
     enzo::batch::for_each_tile_offsets_batch<256>(
         d_toffs, h_grids.size(), h_toffs.back(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
           const LWGridDesc gd = d_grids[grid_idx];
@@ -1503,6 +1650,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         });
   }
 
+  // Evaluate host-resident LW jobs in parallel across grids when multiple jobs exist.
   const int n_host = static_cast<int>(host_jobs.size());
   if (n_host > 0) {
     const LWStarDesc *star_ptr = active_stars.data();
@@ -1520,6 +1668,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               enzo::geo::grid_offset_3d(hj.gs0, jj + hj.gs1, kk + hj.gs2, hj.gd0, hj.gd1);
           for (int ii = 0; ii < hj.nx; ++ii) {
             const std::size_t cell = row + static_cast<std::size_t>(ii);
+            // Skip star loop for zero-source grids; otherwise sum softened 1/r^2 LW flux.
             if (hj.star_count == 0) {
               if (hj.overwrite) {
                 hj.kdiss_field[cell] = Real(0.0);

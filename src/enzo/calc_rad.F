@@ -3,6 +3,37 @@
 c=======================================================================
 c/////////////////////  SUBROUTINE CALC_RAD  \\\\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Purpose & Pipeline Role:
+c    Advances the spatially homogeneous, frequency-binned background
+c    radiation field over one cosmological step from expansion factor
+c    AAA to ANEW (duration DT1 in code units, DTST = DT1 * UTIM in s),
+c    as used by the Cen & Ostriker-style background radiation solver.
+c
+c  Governing Physics & Units:
+c    Gas emissivity JNU combines thermal free-free emission (UFF times
+c    DENSQ = <n_e sum Z_i n_i>) and H I / He I / He II free-bound
+c    recombination (UFB times DSH2, DSHE2, DSHE3 at thresholds 13.6,
+c    24.6, and 54.4 eV), with exponents clamped at -50 to prevent
+c    underflow. UFF and UFB include c_light so intensities are tracked
+c    in 10^-21 erg cm^-2 s^-1 Hz^-1 sr^-1 scale factors matching
+c    coef.src. Stellar (COEFUV1, EUVSTAR) and quasar (COEFUV2,
+c    EUVQUASAR with Gaussian cutoff above z = 2) UV emissivities scale
+c    with OMEGA0 * H^2 * (1 + z)^3 * JUSTBURN. Redshift dilution applies
+c    DELTAOA^3 = (AAA / ANEW)^3 along log10-spaced frequency bins of
+c    width FREQDEL (eV), followed by implicit bound-free attenuation
+c    1 / (1 + c_light * FKAPA * DTST).
+c
+c  Algorithm Steps:
+c    Step 1: Initialize physical/UV coefficients (UFF, UFB, COEFUV1/2).
+c    Step 2: Integrate gas emissivity JNU(1..NFREQ) over T bins 2..NFREQT.
+c    Step 3: Redshift, attenuate, and update total and component INU/JNU.
+c
+c  Thread/MPI Notes & Caveats:
+c    Pure local Fortran routine with no MPI or OpenMP state; callers must
+c    pass identical global mean densities and SFR integrals on all ranks.
+c    Note: the legacy header inside the body repeats n_e*n_HII wording
+c    for DSHE2/DSHE3 and lists unused iradshield; trust the signature.
+c
       subroutine calc_rad(NFREQ, FREQDEL,
      &                    AAA, ANEW, OMEGA0, H, DT1, UTIM,
      &                    NFREQT, FREQTDEL, TMIN,
@@ -99,6 +130,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 c=======================================================================
 c
+c     Step 1: Initialize constants, timestep in seconds, and UV source factors.
 c     FIRST, DEFINE SOME CONSTANTS
 c
         PI        = pi_val
@@ -137,8 +169,7 @@ C     NOTE THAT /hz IS HANDLED IN coef.src
         ENDIF
 c
 c-----------------------------------------------------------------
-c     Calculate emissivity
-c
+c     Step 2: Calculate gas emissivity (free-free plus H I/He I/He II free-bound).
         DO N11=1,NFREQ
 c
 c        Set emissivity to zero and compute frequency of this bin, in eV
@@ -216,6 +247,7 @@ C
         ENDDO
 c
 c-----------------------------------------------------------------
+c     Step 3: Redshift prior spectrum, add sources, and apply implicit opacity.
 c     Compute new radiation field
 c
         DELTAOA = AAA/ANEW

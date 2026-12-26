@@ -44,6 +44,13 @@ function gFLD_limiter(E1, E2, k1, k2, nUn, lUn, dxi) result(Dlim)
 end function gFLD_limiter
 !=======================================================================
 
+! Purpose: Rank-dispatch wrapper that forwards grey FLD linear system assembly to the 1D, 2D,
+!   or 3D stencil builder for the theta-weighted correction equation.
+! Inputs: E0/E [normalized by rUn0/rUn], Temp/Temp0 [K], kappa [scaled by nUn/nUn0], src
+!   [erg cm^-3 s^-1], dt [s], dx/dy/dz [scaled by lUn/lUn0], BC* (0 periodic, 1 Dirichlet,
+!   2 Neumann), index extents x*s:x*e, ghost widths NG*l/NG*r, and outer face flags.
+! Outputs: matentries/rhsentries [real64], local sum-of-squares rhsnorm, ier (1 ok, 0 fail).
+! Preconditions: Rank-local call with ghost zones populated; no MPI or OpenMP inside.
 subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
                                  E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
                                  theta, aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0, rank, dx, dy, dz, &
@@ -173,6 +180,31 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
 end subroutine gFLDSplit_SetupSystem
 !=======================================================================
 
+! Purpose: Assemble the 7-point structured linear matrix and residual RHS for the 3D scaled
+!   grey FLD Newton correction step on active indices (1:Nx, 1:Ny, 1:Nz).
+!
+! Governing Equations & Discretization:
+!   Discretizes d_t E - Div(D(E) Grad(E)) = -(adot/a) E - c*kappa*E + eta + src with a
+!   theta-weighted implicit scheme (dtfac = dt*theta, dtfac0 = dt*(1-theta)). Face diffusion
+!   coefficients D come from gFLD_limiter using harmonic-mean opacity and Levermore-Pomraning
+!   scaling; Planck emission is eta = 4*kappa*sigma_SB*T^4 (StBz = 5.6704e-5 CGS). Expansion
+!   terms afac/afac0 vanish for monochromatic ESpectrum == -1. Variables use current/lagged
+!   unit scales (lUn/nUn/rUn and lUn0/nUn0/rUn0); diffusive scaling cancels via chain rule.
+!
+! Algorithm Steps:
+!   Step 1: Zero outputs and precompute theta-weighted time, inverse-length, and expansion
+!           factors (dtfac, dxi/dyi/dzi, dxfac/dyfac/dzfac, afac, and *0 lagged values).
+!   Step 2: Loop over active cells to compute face differences and flux-limited diffusion
+!           coefficients D0_* and D_* across all six faces via gFLD_limiter.
+!   Step 3: Compute cell opacity, blackbody source eta/eta0, 7-point stencil entries,
+!           nonlinear residual RHS, and accumulate local squared norm rhsnorm.
+!   Step 4: Modify stencil rows on owned outer boundaries (Dirichlet zeros off-diagonal;
+!           Neumann folds off-diagonal into the diagonal and zeros the off-diagonal).
+!
+! MPI / OpenMP / Precision Invariants:
+!   Rank-local loop requiring pre-filled ghost zones (1-NG*l:N*+NG*r); no MPI or OpenMP
+!   inside. matentries/rhsentries are real64 to match HYPRE; rhsnorm stores the unreduced
+!   local sum of squares (caller reduces across ranks and takes sqrt). aUn is unused here.
 subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
                                    E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
                                    theta, aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0, dx, dy, dz, BCXl, &
@@ -219,7 +251,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
 
 !=======================================================================
 
-  ! initialize outputs to zero, flag to success
+  ! Step 1: initialize outputs to zero, flag to success
   matentries = 0.0_RKIND
   rhsentries = 0.0_RKIND
   rhsnorm = 0.0_RKIND
@@ -249,7 +281,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
   dzfac0 = dtfac0*dzi0*dzi0
   StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
 
-  ! iterate over the active domain
+  ! Step 2: iterate over active cells to compute face limiters and assemble system
   do k = 1, Nz, 1
     do j = 1, Ny, 1
       do i = 1, Nx, 1
@@ -314,7 +346,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         D_zr = gFLD_limiter(E(i, j, k), E(i, j, k + 1), kappa(i, j, k), &
                             kappa(i, j, k + 1), nUn, lUn, dzi)
 
-        ! opacity values in this cell
+        ! Step 3: opacity, blackbody emission, 7-point stencil, residual RHS, and norm
         kap = kappa(i, j, k)*nUn
         kap0 = kappa(i, j, k)*nUn0
 
@@ -351,7 +383,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
     end do
   end do
 
-  ! update matrix/rhs based on boundary conditions/location
+  ! Step 4: update matrix/rhs based on boundary conditions/location
   !    z-left face
   if (zlface == 1) then
     ! Dirichlet
@@ -487,6 +519,30 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
 end subroutine gFLDSplit_SetupSystem3D
 !=======================================================================
 
+! Purpose: Assemble the 5-point structured linear matrix and residual RHS for the 2D scaled
+!   grey FLD Newton correction step on active indices (1:Nx, 1:Ny).
+!
+! Governing Equations & Discretization:
+!   Discretizes the 2D theta-weighted equation d_t E - Div(D(E) Grad(E)) = -(adot/a) E
+!   - c*kappa*E + eta + src with dtfac = dt*theta and dtfac0 = dt*(1-theta). Face diffusion
+!   coefficients D are evaluated by gFLD_limiter using harmonic-mean opacity; Planck emission
+!   is eta = 4*kappa*sigma_SB*T^4 (StBz = 5.6704e-5 CGS). Expansion terms vanish when
+!   ESpectrum == -1. Current/lagged scales (lUn/nUn/rUn, *0) map normalized fields to CGS.
+!
+! Algorithm Steps:
+!   Step 1: Zero outputs and precompute theta-weighted time, inverse-length, and expansion
+!           coefficients (dtfac, dxi/dyi, dxfac/dyfac, afac, and *0 lagged values).
+!   Step 2: Loop over active cells to compute face differences and flux-limited diffusion
+!           coefficients D0_* and D_* on all four faces via gFLD_limiter.
+!   Step 3: Compute cell opacity, blackbody emission eta/eta0, 5-point stencil entries,
+!           nonlinear residual RHS, and accumulate local squared norm rhsnorm.
+!   Step 4: Modify stencil rows on owned outer boundaries (Dirichlet zeros off-diagonal;
+!           Neumann folds off-diagonal into the diagonal and zeros the off-diagonal).
+!
+! MPI / OpenMP / Precision Invariants:
+!   Rank-local loop requiring pre-filled ghost zones (1-NG*l:N*+NG*r); no MPI or OpenMP
+!   inside. matentries/rhsentries are real64 to match HYPRE; rhsnorm stores the unreduced
+!   local sum of squares (caller reduces across ranks and takes sqrt). aUn is unused here.
 subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
                                    E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
                                   theta, aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0, dx, dy, BCXl, BCXr, &
@@ -530,7 +586,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
 
 !=======================================================================
 
-  ! initialize outputs to zero, flag to success
+  ! Step 1: initialize outputs to zero, flag to success
   matentries = 0.0_RKIND
   rhsentries = 0.0_RKIND
   rhsnorm = 0.0_RKIND
@@ -556,7 +612,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
   dyfac0 = dtfac0*dyi0*dyi0
   StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
 
-  ! iterate over the active domain
+  ! Step 2: iterate over active cells to compute face limiters and assemble system
   do j = 1, Ny, 1
     do i = 1, Nx, 1
 
@@ -600,7 +656,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       D_yr = gFLD_limiter(E(i, j), E(i, j + 1), kappa(i, j), &
                           kappa(i, j + 1), nUn, lUn, dyi)
 
-      ! opacity values in this cell
+      ! Step 3: opacity, blackbody emission, 5-point stencil, residual RHS, and norm
       kap = kappa(i, j)*nUn
       kap0 = kappa(i, j)*nUn0
 
@@ -631,7 +687,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
     end do
   end do
 
-  ! update matrix/rhs based on boundary conditions/location
+  ! Step 4: update matrix/rhs based on boundary conditions/location
   !    y-left face
   if (ylface == 1) then
     ! Dirichlet
@@ -707,6 +763,13 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
 end subroutine gFLDSplit_SetupSystem2D
 !=======================================================================
 
+! Purpose: Assemble the 3-point structured linear matrix and residual RHS for the 1D scaled
+!   grey FLD Newton correction step on active indices (1:Nx).
+! Inputs/Outputs: E0/E [normalized by rUn0/rUn], Temp/Temp0 [K], kappa [scaled by nUn/nUn0],
+!   src [erg cm^-3 s^-1], dx [scaled by lUn/lUn0], dt [s]; outputs real64 matentries (x-left,
+!   self, x-right), rhsentries, unreduced local sum-of-squares rhsnorm, and ier = 1.
+! Preconditions: Rank-local call with ghost zones populated; applies outer Dirichlet/Neumann
+!   BC stencil edits on x0s/x0e. Expansion terms vanish for ESpectrum == -1; aUn is unused.
 subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
                                    E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
                                  theta, aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0, dx, BCXl, BCXr, x0s, &

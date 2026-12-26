@@ -189,11 +189,18 @@ extern "C" void FORTRAN_NAME(gfldproblem_analyticresid)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
+// Populates the 7/5/3-point (3D/2D/1D) Schur-complement stencil matrix matentries
+// for the implicit gray FLD diffusion operator using flux limiter LimType, physical
+// timestep dt [s], expansion factor a, and implicitness theta. Inputs Er, Er0
+// [ErUnits], Temperature [K], sigA (OpacityE) [cm^-1], and diagonal Schur adjustment
+// adjvec reside on the host ghosted subdomain; returns Fortran status (1=SUCCESS,
+// 0=FAIL).
 int gFLDProblem::MatrixEntries(double *matentries, Real *Er, Real *Er0, Real *Temperature,
                                Real *sigA, Real *adjvec) {
   int xrface = (OnBdry[0][1]) ? 1 : 0;
   int yrface = (OnBdry[1][1]) ? 1 : 0;
   int zrface = (OnBdry[2][1]) ? 1 : 0;
+  // Expand 1-based Fortran solver bounds onto Dirichlet faces (BdryType == 1) for HYPRE.
   int x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
   x0s -= (OnBdry[0][0] && (BdryType[0][0] == 1)) ? 1 : 0;
   x0e += (OnBdry[0][1] && (BdryType[0][1] == 1)) ? 1 : 0;
@@ -225,6 +232,11 @@ int gFLDProblem::MatrixEntries(double *matentries, Real *Er, Real *Er0, Real *Te
 }
 
 /********/
+// Applies external domain boundary conditions (periodic=0, Dirichlet=1, Neumann=2)
+// to the assembled Schur-complement stencil matentries and ghosted radiation RHS
+// rhsentries, dispatched by problem rank (1D/2D/3D). Uses dx [code], LenUnits,
+// ErUnits, aUnits, and expansion factor a on host arrays; returns ier (1=SUCCESS,
+// 0=FAIL).
 int gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
   int xlface = (OnBdry[0][0]) ? 1 : 0;
   int xrface = (OnBdry[0][1]) ? 1 : 0;
@@ -232,6 +244,7 @@ int gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
   int yrface = (OnBdry[1][1]) ? 1 : 0;
   int zlface = (OnBdry[2][0]) ? 1 : 0;
   int zrface = (OnBdry[2][1]) ? 1 : 0;
+  // Expand 1-based Fortran solver bounds onto Dirichlet faces (BdryType == 1) for HYPRE.
   int x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
   x0s -= (OnBdry[0][0] && (BdryType[0][0] == 1)) ? 1 : 0;
   x0e += (OnBdry[0][1] && (BdryType[0][1] == 1)) ? 1 : 0;
@@ -264,6 +277,11 @@ int gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
 }
 
 /********/
+// Evaluates the spatially diffusive radiation RHS -a^-2 * Div(D(Eg)*Grad(Eg)) into
+// drhs (same ghosted layout as Er) for rank 1, 2, or 3 using flux limiter LimType.
+// Inputs Er, Er0 [ErUnits], Temperature [K], and sigA (OpacityE) [cm^-1] must have
+// updated ghost zones on host; external face flags enable boundary transport
+// corrections. Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::DiffRHS(Real *drhs, Real *Er, Real *Er0, Real *Temperature, Real *sigA) {
   int xlface = (OnBdry[0][0]) ? 1 : 0;
   int xrface = (OnBdry[0][1]) ? 1 : 0;
@@ -294,6 +312,12 @@ int gFLDProblem::DiffRHS(Real *drhs, Real *Er, Real *Er0, Real *Temperature, Rea
 }
 
 /********/
+// Computes cell-local reaction, emission/absorption, Compton, and expansion RHS
+// terms for radiation, gas-energy correction, and Nchem in {0, 1, 3} species via
+// gfldproblem_localrhs. Inputs/outputs use solver-scaled units (ErUnits, ecUnits,
+// NiUnits), Temperature [K], CGS time [s], and adot [s^-1] on host arrays, passing
+// private CGS-rescaled cgs_* rate tables so CoolData/RateData globals stay
+// unmodified. Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_HeI, Real *rhs_HeII,
                           Real *src_Er, Real *src_ec, Real *src_HI, Real *src_HeI, Real *src_HeII,
                           Real *time, Real *ec, Real *Er, Real *Temperature, Real *kappaP,
@@ -316,6 +340,11 @@ int gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_He
 }
 
 /********/
+// Computes cell-local analytic Jacobian blocks (*jac_*, solver-scaled units) for the
+// coupled radiation, gas-energy correction, and active chemical species system via
+// gfldproblem_localjac. Passes DualEnergyFormalism as an integer flag, power-law
+// opacity coefficients, and private CGS-rescaled cgs_* rate tables on host arrays
+// (time [s], adot [s^-1]). Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::LocalJac(Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real *Erjac_HeI,
                           Real *Erjac_HeII, Real *ecjac_Er, Real *ecjac_ec, Real *ecjac_HI,
                           Real *ecjac_HeI, Real *ecjac_HeII, Real *HIjac_Er, Real *HIjac_ec,
@@ -354,6 +383,10 @@ int gFLDProblem::BlockSolve(Real *Amat, Real *xvec, Real *bvec, int *N, int *M) 
 }
 
 /********/
+// Evaluates Planck-mean (kappaP) and energy-mean (kappaE) opacities [cm^-1] on the
+// host ghosted subdomain from photoionization cross-section ratios (default) or
+// power-law density/temperature fits (Model 10, 20-29); Models 0 and 3 zero kappaE.
+// Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::Opacity(Real *kappaP, Real *kappaE, Real *time, Real *n_HI, Real *n_HeI,
                          Real *n_HeII, Real *Temperature) {
   int ier;
@@ -370,6 +403,10 @@ int gFLDProblem::Opacity(Real *kappaP, Real *kappaE, Real *time, Real *n_HI, Rea
 }
 
 /********/
+// Fills external radiation emissivity source Ersrc on the host ghosted subdomain
+// via gfldproblem_radiationsource, unpacking IonizationParms[0..4] (NGammaDot,
+// EtaRadius, and comoving EtaCenter[0..2]) and comoving subdomain EdgeVals.
+// Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::RadiationSource(Real *Ersrc, Real *time, Real *Er, Real *ec, Real *n_HI,
                                  Real *n_HeI, Real *n_HeII, Real *Temperature) {
   int ier;
@@ -385,6 +422,9 @@ int gFLDProblem::RadiationSource(Real *Ersrc, Real *time, Real *Er, Real *ec, Re
 }
 
 /********/
+// Fills external gas-energy correction source ecsrc on the host ghosted subdomain
+// via gfldproblem_gasenergysource (zero unless ProblemType == 416), passing
+// comoving subdomain EdgeVals and unit factors. Returns ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::GasEnergySource(Real *ecsrc, Real *time, Real *Er, Real *ec, Real *n_HI,
                                  Real *n_HeI, Real *n_HeII, Real *Temperature) {
   int ier;
@@ -398,6 +438,10 @@ int gFLDProblem::GasEnergySource(Real *ecsrc, Real *time, Real *Er, Real *ec, Re
 }
 
 /********/
+// Fills external chemical species source arrays (HIsrc, HeIsrc, HeIIsrc) on the
+// host ghosted subdomain via gfldproblem_chemistrysource (zeroed for active
+// Nchem in {1, 3}), passing comoving EdgeVals and unit factors. Returns ier
+// (1=SUCCESS, 0=FAIL).
 int gFLDProblem::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, Real *Er,
                                  Real *ec, Real *n_HI, Real *n_HeI, Real *n_HeII,
                                  Real *Temperature) {
@@ -412,6 +456,11 @@ int gFLDProblem::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real 
 }
 
 /********/
+// Updates u in place on host with a cell-local Gauss-Seidel initial guess for the
+// quasi-steady-state reaction system over physical timestep deltat [s] via
+// gfldproblem_analyticinitguess. Requires extsrc to be populated by a prior
+// ComputeRHS call; uses solver-scaled u/extsrc arrays and private CGS-rescaled
+// cgs_* rate tables. Returns Fortran status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
   int ier;
   int dualenergy = (DualEnergyFormalism) ? 1 : 0;
@@ -441,6 +490,12 @@ int gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
 }
 
 /********/
+// Evaluates cell-local analytical reaction residuals fu = u - u_analytical for
+// gas-energy correction and active chemistry components (indices 1..4; leaves
+// radiation component 0 untouched) over physical timestep deltat [s] via
+// gfldproblem_analyticresid. Inputs u0, u, extsrc, and output fu are host arrays
+// in solver-scaled units; uses private CGS-rescaled cgs_* tables. Returns Fortran
+// status ier (1=SUCCESS, 0=FAIL).
 int gFLDProblem::AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real deltat) {
   int ier;
   int dualenergy = (DualEnergyFormalism) ? 1 : 0;

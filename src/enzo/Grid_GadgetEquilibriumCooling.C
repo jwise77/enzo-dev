@@ -47,6 +47,14 @@
 
 Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
 
+// Integrates Gadget equilibrium cooling (Katz, Weinberg & Hernquist 1996, ApJS
+// 105, 19) over timestep dt via implicit backward-Euler bisection on
+// u - u_old - (n_H^2 / rho) * LambdaNet(u) * dt = 0 to relative bracket width
+// 1e-6 (up to MAXITER = 200). Inputs u_old (specific internal energy, code
+// velocity^2), rho, dt, and ne_guess [n_e / n_H] are in code units; utem, uxyz,
+// uaye, urho, utim supply Enzo unit conversions. Returns updated specific
+// internal energy in code units, or -1.0 on failure to converge. Not
+// thread-safe: writes global Gadget.h diagnostics and nHcgs.
 Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, Real *ne_guess, Real *utem,
                                      Real *uxyz, Real *uaye, Real *urho, Real *utim,
                                      Real redshift) {

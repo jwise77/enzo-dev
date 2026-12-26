@@ -43,11 +43,15 @@ struct SuperSourceEntry;
 
 namespace enzo::rt {
 
+// Target-region helper mapping 3D ray directions to base-48 HEALPix nest cone indices.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline constexpr int kHealpixBaseCones = 48;
 inline constexpr int kMaxInlineEmitterBins = 16;
 
+// Maps ray direction (vx, vy, vz) (arbitrary positive length; non-positive returns 0) to its
+// level-1 HEALPix NEST cone index in [0, kHealpixBaseCones - 1]. Pure host/device inline helper
+// with no heap allocations.
 inline int HealpixBaseCone48(double vx, double vy, double vz) noexcept {
   const double len2 = vx * vx + vy * vy + vz * vz;
   if (!(len2 > 0.0)) {

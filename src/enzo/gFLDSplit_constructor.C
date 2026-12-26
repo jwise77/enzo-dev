@@ -23,6 +23,27 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Purpose: Default-construct a gFLDSplit solver instance in an uninitialized sentinel state
+//   prior to calling Initialize().
+//
+// Defaults & Conventions:
+//   Zeros profiling timers; initializes solver parameters, stencil/grid dimensions, boundary
+//   types, edge coordinates, and timestep/model flags to negative sentinels (-1) or safe
+//   non-limiting defaults (Krylov_method = 1 BiCGStab, autoScale = true, HFrac = 1.0,
+//   dtgrowth = 1.1, single-rank layout = 1 / location = 0, unit and expansion factors = 1.0).
+//   All owned heap pointers, HYPRE handles, and borrowed Enzo field pointers start as NULL.
+//
+// Algorithm Steps:
+//   Step 1: Zero accumulated wall-clock timers for RT, HYPRE, and chemistry solves.
+//   Step 2: Initialize HYPRE solver settings, stencil metadata, and global index bounds.
+//   Step 3: Reset grid decomposition, dimensions, boundary flags, and neighbor ranks.
+//   Step 4: Initialize timestep controls, implicitness parameter, and EnzoVector pointers.
+//   Step 5: Reset cosmology, unit conversions, chemistry/opacity defaults, and SED integrals.
+//   Step 6: Null out linear solver arrays, HYPRE handles, Enzo field views, and work arrays.
+//
+// MPI / Ownership Invariants:
+//   Performs zero heap allocations and zero MPI/HYPRE calls; safe before MPI_Init and when
+//   USE_HYPRE is undefined. Borrowed Enzo pointers (vx, vy, vz, rho, eh) are non-owning.
 gFLDSplit::gFLDSplit() {
   //   if (debug)  printf("\nEntering gFLDSplit::constructor routine\n");
   int dim, face;
@@ -30,12 +51,12 @@ gFLDSplit::gFLDSplit() {
   int MPI_PROC_NULL = -3;
 #endif
 
-  // initialize total RT time to zero
+  // Step 1: initialize total RT time to zero
   RTtime = 0.0;
   HYPREtime = 0.0;
   ChemTime = 0.0;
 
-  // initialize HYPRE values to -1/NULL
+  // Step 2: initialize HYPRE values to -1/NULL
   mattype = -1;
   stSize = -1;
 #ifdef USE_HYPRE
@@ -60,7 +81,7 @@ gFLDSplit::gFLDSplit() {
   // initialize solver values to -1
   initial_guess = -1;
 
-  // initialize problem grid information to -1/NULL
+  // Step 3: initialize problem grid information to -1/NULL
   rank = -1;
   for (dim = 0; dim < 3; dim++) {
     layout[dim] = 1;    // initialize for single-processor run
@@ -78,7 +99,7 @@ gFLDSplit::gFLDSplit() {
     }
   }
 
-  // initialize time-stepping related data to -1/NULL
+  // Step 4: initialize time-stepping related data to -1/NULL
   maxdt = 1.0e20;
   mindt = 0.0;
   initdt = 1.0e20;
@@ -99,7 +120,7 @@ gFLDSplit::gFLDSplit() {
   U0 = NULL;
   extsrc = NULL;
 
-  // initialize problem defining data
+  // Step 5: initialize problem defining data
   a = 1.0;
   a0 = 1.0;
   adot = 0.0;
@@ -133,7 +154,7 @@ gFLDSplit::gFLDSplit() {
   intSigESigHeInu = 0.0;
   intSigESigHeIInu = 0.0;
 
-  // initialize linear solver/Jacobian arrays to NULL
+  // Step 6: initialize linear solver/Jacobian arrays to NULL
   matentries = NULL;
   rhsentries = NULL;
   HYPREbuff = NULL;

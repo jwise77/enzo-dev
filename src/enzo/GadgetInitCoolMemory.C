@@ -38,6 +38,9 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
+// Allocates the ten global Gadget-style primordial cooling, recombination, and ionization
+// table arrays of length (NCOOLTAB + 1) on the host heap. Called once per MPI rank before
+// GadgetMakeCoolingTable(); arrays remain allocated for the lifetime of the simulation.
 void GadgetInitCoolMemory(void) {
   if (debug)
     enzo::print("in GadgetInitCoolMemory\n");

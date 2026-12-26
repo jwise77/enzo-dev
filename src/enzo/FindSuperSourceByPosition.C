@@ -184,6 +184,12 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG) 
   return SUCCESS;
 }
 
+// Recursively accumulates the optically thin 1/r^2 Lyman-Werner luminosity proxy
+// (LWLuminosity / max(min_radius, r^2)) at position pos (code coords) from the binary
+// SuperSourceEntry tree rooted at Leaf. Applies periodic minimum-image shifts on axes where
+// RadiativeTransferPeriodicBoundary and IsDomainPeriodicAxis(dim) hold. Note that min_radius
+// is a squared-distance floor compared directly against radius2. Opens internal nodes whenever
+// angle <= 0 or ClusteringRadius^2 > angle^2 * r2_clamped. Host-only read-only traversal.
 Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
                          const Real min_radius, Real result0) {
   if (Leaf == NULL)

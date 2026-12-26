@@ -41,6 +41,11 @@
 #include "EnzoTableBroadcast.h"
 #include "Gadget.h"
 
+// Reads up to TABLESIZE seven-column UV background rows (log10(1+z), gH0, gHe, gHep, eH0,
+// eHe, eHep) from ASCII file fname into the global Gadget ionization arrays and records the
+// count of leading non-zero gH0 rows in nheattab. Reads fname on ROOT_PROCESSOR only and
+// broadcasts the file text via enzo::read_text_file_rank0_bcast; root echoes the table to
+// stdout. Host-only; collective across MPI ranks when USE_MPI is enabled.
 void GadgetReadIonizeParams(const char *fname) {
   int i;
   std::string table_text;

@@ -21,6 +21,11 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Purpose: Release all heap memory and HYPRE structured solver objects owned by gFLDSplit
+//   (EnzoVectors sol/U0/extsrc, linear solver buffers, auxiliary arrays, and BdryVals).
+// Preconditions: Destroys HYPRE stencil/grid/matrix/vectors only under USE_HYPRE when non-null;
+//   non-owning Enzo field pointers (vx, vy, vz, rho, eh) are untouched, and private cgs_*
+//   std::vector tables release automatically.
 gFLDSplit::~gFLDSplit() {
   //   if (debug)  printf("Entering gFLDSplit::destructor routine\n");
 

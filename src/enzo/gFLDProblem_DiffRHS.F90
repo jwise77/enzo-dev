@@ -23,15 +23,18 @@ function gFLDProblem_DiffCoeff(Eg1, Eg2, T1, T2, k1, k2, dgi, LimType, &
   R_PREC :: c, StBz, Rmin, tiny_v, AGradEg, Egf, sigT, Tf, omega, R, x
   R_PREC :: coth_x, Dlim
 
+  ! Physical constants (speed of light, Stefan-Boltzmann) and zero guards.
   c = c_light
   StBz = 5.6704e-5_RKIND
   Rmin = 1.0e-20_RKIND
   tiny_v = 1.0e-30_RKIND
 
+  ! Face-averaged radiation energy, total extinction [1/cm], and |grad Eg|.
   AGradEg = abs(Eg2 - Eg1)*dgi
   Egf = max((Eg1 + Eg2)*0.5_RKIND, tiny_v)
   sigT = max((k1 + k2)*0.5_RKIND, tiny_v)
 
+  ! Coupling factor omega = B/E (unity for Larsen/Zeus limiters) and R.
   if ((LimType == 4) .or. (LimType == 2)) then
     omega = 1.0_RKIND
     R = max(AGradEg/Egf, Rmin)
@@ -41,6 +44,7 @@ function gFLDProblem_DiffCoeff(Eg1, Eg2, T1, T2, k1, k2, dgi, LimType, &
     R = max(AGradEg/Egf/omega, Rmin)
   end if
 
+  ! Select flux limiter: 1=rational LP, 2=Larsen n=2, 3=none, 4=Zeus.
   if (LimType == 1) then
     Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
   else if (LimType == 2) then
@@ -50,6 +54,7 @@ function gFLDProblem_DiffCoeff(Eg1, Eg2, T1, T2, k1, k2, dgi, LimType, &
   else if (LimType == 4) then
     Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
   else
+    ! Standard Levermore-Pomraning with Taylor (x<1e-4) and exp (x>20) guards.
     x = R/sigT
     if (x < 1.0e-4_RKIND) then
       Dlim = c/omega*(1.0_RKIND/3.0_RKIND - x*x/45.0_RKIND)/sigT
@@ -65,6 +70,12 @@ function gFLDProblem_DiffCoeff(Eg1, Eg2, T1, T2, k1, k2, dgi, LimType, &
 end function gFLDProblem_DiffCoeff
 !=======================================================================
 
+! Computes the 3D discrete flux-limited diffusion operator div(D(EgOld)*grad(EgCur))
+! [1/s] using proper inverse cell widths a/(dx*LenUnits) and face coefficients from
+! gFLDProblem_DiffCoeff. Applies Marshak exterior boundary transport correction on right
+! domain faces (20 <= Model < 30). Inputs EgCur/EgOld are normalized by EgUnits
+! [erg/cm^3], Temp is [K], kappaE is [1/cm]. Host-resident; active cells (1..Nx,Ny,Nz)
+! require populated 1-cell ghost zones. ier returns 1 on success.
 subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
                                   LimType, a, aUnits, LenUnits, EgUnits, dx, dy, dz, Nx, Ny, Nz, &
                                   NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, xlface, xrface, ylface, &
@@ -256,6 +267,12 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
 end subroutine gFLDProblem_DiffRHS_3D
 !=======================================================================
 
+! Computes the 2D discrete flux-limited diffusion operator div(D(EgOld)*grad(EgCur))
+! [1/s] using proper inverse cell widths a/(dx*LenUnits) and face coefficients from
+! gFLDProblem_DiffCoeff. Applies Marshak exterior boundary transport correction on right
+! domain faces (20 <= Model < 30). Inputs EgCur/EgOld are normalized by EgUnits
+! [erg/cm^3], Temp is [K], kappaE is [1/cm]. Host-resident; active cells (1..Nx,Ny)
+! require populated 1-cell ghost zones. ier returns 1 on success.
 subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
                                 LimType, a, aUnits, LenUnits, EgUnits, dx, dy, Nx, Ny, NGxl, NGxr, &
                                   NGyl, NGyr, xlface, xrface, ylface, yrface, Model, ier)
@@ -418,6 +435,12 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
 end subroutine gFLDProblem_DiffRHS_2D
 !=======================================================================
 
+! Computes the 1D discrete flux-limited diffusion operator div(D(EgOld)*grad(EgCur))
+! [1/s] using proper inverse cell width a/(dx*LenUnits) and face coefficients from
+! gFLDProblem_DiffCoeff. Applies Marshak exterior boundary transport correction on the
+! right domain face (20 <= Model < 30). Inputs EgCur/EgOld are normalized by EgUnits
+! [erg/cm^3], Temp is [K], kappaE is [1/cm]. Host-resident; active cells (1..Nx)
+! require populated 1-cell ghost zones. ier returns 1 on success.
 subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
                                   LimType, a, aUnits, LenUnits, EgUnits, dx, Nx, NGxl, NGxr, &
                                   xlface, xrface, Model, ier)

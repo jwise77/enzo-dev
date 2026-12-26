@@ -27,6 +27,11 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
 int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level);
 int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
+// Prepare the ray-tracing radiative transfer module before EvolvePhotons:
+// on the finest level advancing past PhotonTime, recompute dtPhoton (code
+// time), refresh global star counts/lifetimes, and emit star photon packages
+// (except ProblemType 50). On the first step after restart, call
+// RestartPhotons and refresh dtPhoton. Collective across MPI ranks on level.
 int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                              Real dtLevelAbove) {
   if (!RadiativeTransfer) {
