@@ -697,13 +697,14 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
     if (enable_cell_floor) {
       const double parent_floor = 1.5 * pn.min_dx;
       const double child_floor = 1.5 * nd.min_dx;
-      // Collapse sub-resolution child splits AND near-degenerate binary Morton splits
-      // (`eff_r_merge >= 0.65 * parent.eff_r_merge`) directly into their enclosing parent so
-      // skewed binary chains flatten to compact octree-like depth (fewer global MPI consensus
-      // rounds) while keeping the radiation field strictly more accurate (slightly later merge).
+      // Collapse sub-resolution child splits AND skewed intermediate binary Morton chains into
+      // compact multi-way octree nodes (dramatically cutting serial global MPI consensus rounds)
+      // while keeping the top-level root cluster conservative (`0.82`) so Step-1 RestartPhotons
+      // does not delay merging across the full domain!
+      const double collapse_ratio = (rep_p > 0) ? 0.45 : 0.78;
       if (alpha * pn.raw_cr <= parent_floor * 1.05 ||
           (alpha * nd.raw_cr <= child_floor && nd.eff_r_merge >= 0.92 * pn.eff_r_merge) ||
-          nd.eff_r_merge >= 0.88 * pn.eff_r_merge) {
+          nd.eff_r_merge >= collapse_ratio * pn.eff_r_merge) {
         active_rep[static_cast<std::size_t>(u)] = rep_p;
         continue;
       }

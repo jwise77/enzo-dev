@@ -96,6 +96,8 @@ int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[
                                         const int *target_procs, int move_particles,
                                         int fine_level);
 
+void PrintRebuildLBProfileSummary();
+
 // Pure testable metadata & solver for InitialLoadBalanceHierarchy (RT-4).
 struct InitialHierarchyGridMeta {
   int raw_task = 0;

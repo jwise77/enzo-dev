@@ -152,7 +152,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   }
 #ifdef TRANSFER
   // StarParticleAddFeedback only queries and modifies grids at `[level .. MAX_DEPTH-1]`.
-  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level) == FAIL) {
+  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level, 3) == FAIL) {
     ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in StarParticleAddFeedback.\n");
   }
 #endif

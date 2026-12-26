@@ -63,7 +63,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
     }
 #endif
     if (glb_need_flush != 0) {
-      if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+      if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0, 4) == FAIL) {
         ENZO_FAIL(
             "Error flushing persistent RTLoadBalanceOverlay in StarParticleSubtractAccretedMass.\n");
       }

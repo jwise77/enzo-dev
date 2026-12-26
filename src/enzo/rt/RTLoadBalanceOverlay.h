@@ -142,7 +142,7 @@ class RTLoadBalanceOverlay {
   int max_tier1_moved_level() const noexcept { return max_tier1_moved_level_; }
   const RTLoadBalancePlan &plan() const noexcept { return plan_; }
   bool MatchesHierarchy(HierarchyEntry **Grids[], const int *nGrids) const noexcept;
-  int FlushPersistentOverlayIfActive(int dirty_level = 0);
+  int FlushPersistentOverlayIfActive(int dirty_level = 0, int reason = 0);
   void NotePersistentReuse() noexcept { ++prof_persistent_reuses_; }
 
   // Returns true iff `my_proc` is either `primary_proc[flat_id]` or an active Tier-2 secondary
@@ -301,6 +301,7 @@ class RTLoadBalanceOverlay {
   std::array<int, 64> persisted_n_grids_{};
   std::array<const grid *, 64> persisted_head_grid_{};
   long long prof_persistent_reuses_ = 0;
+  std::array<long long, 5> prof_flush_reasons_{};
   std::vector<grid *> flat_grids_;
   std::vector<HierarchyEntry *> flat_entries_;
   std::vector<int> flat_levels_;

@@ -13,6 +13,9 @@ extern "C" {
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "rt/RTLoadBalanceOverlay.h"
 #include "EnzoOpenMP.h"
@@ -270,9 +273,10 @@ void pack_interior_3d(const enzo::Real *padded_src, const int dims[3], const int
   const int ny = act_dims[1];
   const int nz = act_dims[2];
   const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(enzo::Real);
-  std::size_t dst_off = 0;
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   for (int k = 0; k < nz; ++k) {
     const int gk = start_idx[2] + k;
+    std::size_t dst_off = static_cast<std::size_t>(k) * plane_elems;
     for (int j = 0; j < ny; ++j) {
       const int gj = start_idx[1] + j;
       const std::size_t src_off =
@@ -292,9 +296,10 @@ void unpack_interior_3d(const enzo::Real *tight_src, const int dims[3], const in
   const int ny = act_dims[1];
   const int nz = act_dims[2];
   const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(enzo::Real);
-  std::size_t src_off = 0;
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   for (int k = 0; k < nz; ++k) {
     const int gk = start_idx[2] + k;
+    std::size_t src_off = static_cast<std::size_t>(k) * plane_elems;
     for (int j = 0; j < ny; ++j) {
       const int gj = start_idx[1] + j;
       const std::size_t dst_off =
@@ -313,9 +318,10 @@ void add_interior_3d(const enzo::Real *tight_src, const int dims[3], const int s
   const int nx = act_dims[0];
   const int ny = act_dims[1];
   const int nz = act_dims[2];
-  std::size_t src_off = 0;
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   for (int k = 0; k < nz; ++k) {
     const int gk = start_idx[2] + k;
+    std::size_t src_off = static_cast<std::size_t>(k) * plane_elems;
     for (int j = 0; j < ny; ++j) {
       const int gj = start_idx[1] + j;
       const std::size_t dst_off =
@@ -949,7 +955,7 @@ bool RTLoadBalanceOverlay::MatchesHierarchy(HierarchyEntry **Grids[],
   return true;
 }
 
-int RTLoadBalanceOverlay::FlushPersistentOverlayIfActive(int dirty_level) {
+int RTLoadBalanceOverlay::FlushPersistentOverlayIfActive(int dirty_level, int reason) {
 #ifdef TRANSFER
   if (!active_) {
     return SUCCESS;
@@ -957,6 +963,8 @@ int RTLoadBalanceOverlay::FlushPersistentOverlayIfActive(int dirty_level) {
   if (dirty_level > 0 && dirty_level > max_tier1_moved_level_) {
     return SUCCESS;
   }
+  const int ridx = std::clamp(reason, 0, 4);
+  ++prof_flush_reasons_[static_cast<std::size_t>(ridx)];
   return Teardown(nullptr, nullptr);
 #else
   return SUCCESS;
@@ -3215,12 +3223,17 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
               agg.tight_acc = nxt.tight_acc;
               agg.tight_ifront = nxt.tight_ifront;
             } else {
-              for (std::size_t u = 0; u < n_reals && u < nxt.tight_acc.size(); ++u) {
+              const std::size_t n_sum = std::min(n_reals, nxt.tight_acc.size());
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+              for (std::size_t u = 0; u < n_sum; ++u) {
                 agg.tight_acc[u] += nxt.tight_acc[u];
               }
               if (track_ifront) {
-                for (std::size_t u = 0; u < agg.tight_ifront.size() && u < nxt.tight_ifront.size();
-                     ++u) {
+                const std::size_t n_if =
+                    std::min(agg.tight_ifront.size(), nxt.tight_ifront.size());
+                for (std::size_t u = 0; u < n_if; ++u) {
                   agg.tight_ifront[u] |= nxt.tight_ifront[u];
                 }
               }
@@ -3849,10 +3862,13 @@ void RTLoadBalanceOverlay::PrintProfileSummary() const {
   const double inv_act =
       (prof_active_calls_ > 0) ? (1.0 / static_cast<double>(prof_active_calls_)) : 0.0;
   std::printf(
-      "[RT_OV_SUM] calls=%lld active=%lld persist_reuses=%lld plan_reused=%lld shm=%d "
-      "avg_nact=%.1f avg_t1_moved=%.1f avg_t2_reps=%.1f edge_lvl_hits=%lld edge_lvl_misses=%lld\n",
-      prof_setup_calls_, prof_active_calls_, prof_persistent_reuses_, prof_plan_reused_,
-      all_nodes_shared_win_ok_ ? 1 : 0, static_cast<double>(prof_sum_nact_) * inv_calls,
+      "[RT_OV_SUM] calls=%lld active=%lld persist_reuses=%lld flush(oth/rh/el/fb/sub)=%lld/%lld/"
+      "%lld/%lld/%lld plan_reused=%lld shm=%d avg_nact=%.1f avg_t1_moved=%.1f avg_t2_reps=%.1f "
+      "edge_lvl_hits=%lld edge_lvl_misses=%lld\n",
+      prof_setup_calls_, prof_active_calls_, prof_persistent_reuses_, prof_flush_reasons_[0],
+      prof_flush_reasons_[1], prof_flush_reasons_[2], prof_flush_reasons_[3],
+      prof_flush_reasons_[4], prof_plan_reused_, all_nodes_shared_win_ok_ ? 1 : 0,
+      static_cast<double>(prof_sum_nact_) * inv_calls,
       static_cast<double>(prof_sum_t1_moved_) * inv_act,
       static_cast<double>(prof_sum_t2_reps_) * inv_act, prof_edge_lvl_hits_, prof_edge_lvl_misses_);
   std::fflush(stdout);

@@ -376,6 +376,10 @@ class PhotonAsyncSession {
         if (recv_counts_[3] != 0) {
           return ConsensusStatus::kError;
         }
+        // Mattern (1987) double-snapshot count termination: two consecutive snapshots with
+        // `sum(sent) == sum(recvd)` and identical `sum(sent)` (no messages sent in between)
+        // AND zero local work at snapshot launch (`recv_counts_[2] == 0`) guarantee global
+        // quiescence in 2 Iallreduce rounds instead of 3!
         const bool clean = (recv_counts_[0] == recv_counts_[1]) && (recv_counts_[2] == 0);
         if (clean && prev_clean_ && recv_counts_[0] == prev_clean_sent_) {
           prev_clean_ = false;
@@ -414,13 +418,13 @@ class PhotonAsyncSession {
     }
     // Brief local idle backoff before launching Snapshot #1 so active waves don't spam
     // premature Iallreduce rounds while neighbor hops are in flight (zero delay on Snapshot #2).
-    if (!prev_clean_ && ++idle_polls_ < 16u) {
+    if (!prev_clean_ && ++idle_polls_ < 8u) {
       return ConsensusStatus::kContinue;
     }
     idle_polls_ = 0;
     send_counts_[0] = sent_msgs_;
     send_counts_[1] = recvd_msgs_;
-    send_counts_[2] = work_since_snap_ ? 1ll : 0ll;
+    send_counts_[2] = 0ll;  // local_has_work == false && recvd == 0 guaranteed by `if (busy)` above
     send_counts_[3] = (local_err != 0) ? 1ll : 0ll;
     work_since_snap_ = false;
     recv_counts_[0] = 0;

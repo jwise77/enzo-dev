@@ -45,6 +45,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "lb/EnzoRebuildLoadBalance.h"
 #ifdef TRANSFER
 #include "rt/RTLoadBalanceOverlay.h"
 #include "mpi/EnzoMpiAsyncRT.h"
@@ -759,6 +760,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
   }
   enzo_omp::profile_report();
+  if (enzo_omp::profile_enabled()) {
+    enzo::lb::PrintRebuildLBProfileSummary();
+  }
 #ifdef TRANSFER
   if (enzo_omp::profile_enabled()) {
     enzo::rt::RTLoadBalanceOverlay::instance().PrintProfileSummary();

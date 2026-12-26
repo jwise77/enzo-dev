@@ -520,7 +520,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   if (CheckpointRestart == FALSE) {
 #ifdef TRANSFER
     if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(
-            (level > 0) ? (level - 1) : 0) == FAIL) {
+            (level > 0) ? (level - 1) : 0, 2) == FAIL) {
       ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay before entry SBC.\n");
     }
 #endif
@@ -671,7 +671,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
       EvolvePhotons(MetaData, LevelArray, GridTime, level);
       if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(
-              (level > 0) ? (level - 1) : 0) == FAIL) {
+              (level > 0) ? (level - 1) : 0, 2) == FAIL) {
         ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay after EvolvePhotons.\n");
       }
       TIMER_START(level_name);
@@ -1262,7 +1262,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      */
 
 #ifdef TRANSFER
-    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level) == FAIL) {
+    if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(level, 2) ==
+        FAIL) {
       ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay before UFG.\n");
     }
 #endif

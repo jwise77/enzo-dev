@@ -129,7 +129,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
   /* This call rebuilds level and all finer levels; reset their step counters. */
 #ifdef TRANSFER
-  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(0) == FAIL) {
+  // If no finer level exists (`LevelArray[level + 1] == NULL`, e.g. MaximumRefinementLevel),
+  // RebuildHierarchy only rebins particles on `level` without modifying any grids on `0..level-1`.
+  const int rh_flush_lvl = (LevelArray[level + 1] == NULL) ? level : 0;
+  if (enzo::rt::RTLoadBalanceOverlay::instance().FlushPersistentOverlayIfActive(rh_flush_lvl, 1) ==
+      FAIL) {
     ENZO_FAIL("Error flushing persistent RTLoadBalanceOverlay in RebuildHierarchy.\n");
   }
 #endif

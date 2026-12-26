@@ -67,6 +67,28 @@ namespace enzo::lb {
 
 namespace {
 
+struct RebuildLBProfileStats {
+  long long bisect_calls = 0;
+  long long bisect_passes = 0;
+  long long bisect_splits = 0;
+  long long bisect_reclass_calls = 0;
+  double t_bis_mem = 0.0;
+  double t_bis_count = 0.0;
+  double t_bis_allred = 0.0;
+  double t_bis_split = 0.0;
+  double t_bis_reclass = 0.0;
+  long long solve_calls = 0;
+  double t_sol_kalman = 0.0;
+  double t_sol_dyn = 0.0;
+  double t_sol_graph = 0.0;
+  double t_sol_solve = 0.0;
+  double t_sol_bcast = 0.0;
+};
+RebuildLBProfileStats &rb_prof() noexcept {
+  static RebuildLBProfileStats s{};
+  return s;
+}
+
 struct BroadcastDecisionPOD {
   int proc = 0;
   float eta = kDefaultStiffnessEta;
@@ -766,10 +788,12 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
   const int min_fine_edge = std::max<int>(MinimumSubgridEdge, gpu_on ? 16 : 8);
-
+  ++rb_prof().bisect_calls;
+  const double tb_mem0 = ReturnWallTime();
   std::vector<double> base_rank_mem;
   std::vector<double> base_node_mem;
   AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  rb_prof().t_bis_mem += std::max(0.0, ReturnWallTime() - tb_mem0);
   const double sum_base_mem = std::accumulate(base_rank_mem.begin(), base_rank_mem.end(), 0.0);
 
   const int rank_ndim_bisect =
@@ -780,6 +804,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   constexpr int kMaxBisectPasses = 3;
 
   for (int pass = 0; pass < kMaxBisectPasses; ++pass) {
+    ++rb_prof().bisect_passes;
     std::vector<LevelHierarchyEntry *> lhes;
     for (LevelHierarchyEntry *t = LevelArray[fine_level]; t != nullptr; t = t->NextGridThisLevel) {
       lhes.push_back(t);
@@ -807,9 +832,11 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         bis_re[base + static_cast<std::size_t>(d)] = re[d];
       }
     }
+    const double tb_cnt0 = ReturnWallTime();
     std::vector<std::int64_t> loc_stars, loc_aps;
     CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
                                    nullptr, loc_stars, loc_aps);
+    rb_prof().t_bis_count += std::max(0.0, ReturnWallTime() - tb_cnt0);
 
     std::vector<std::int64_t> part_counts(4u * static_cast<std::size_t>(n_sub), 0);
     for (int sg = 0; sg < n_sub; ++sg) {
@@ -826,8 +853,10 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       part_counts[4u * sgu + 3u] = loc_aps[sgu];
     }
 #ifdef USE_MPI
+    const double tb_ar0 = ReturnWallTime();
     MPI_Allreduce(MPI_IN_PLACE, part_counts.data(), 4 * n_sub, MPI_INT64_T, MPI_SUM,
                   MPI_COMM_WORLD);
+    rb_prof().t_bis_allred += std::max(0.0, ReturnWallTime() - tb_ar0);
 #endif
 
     const int eff_cm = EffectiveLoadBalanceCostModel(cfg);
@@ -967,23 +996,32 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     // Build 1D parent-cell particle histograms across all pending splits in ONE collective so
     // off-center particle clusters split at their exact RefineBy-aligned work median!
+    const double tb_sp0 = ReturnWallTime();
     std::vector<int> hist_offsets(to_split.size() + 1u, 0);
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       hist_offsets[k + 1u] = hist_offsets[k] + to_split[k].n_parent_cells;
     }
     std::vector<double> hist_bins(static_cast<std::size_t>(hist_offsets.back()), 0.0);
-    std::unordered_map<int, std::size_t> sg_to_split_idx;
-    sg_to_split_idx.reserve(to_split.size());
+    std::vector<int> sg_to_split(static_cast<std::size_t>(n_sub), -1);
+    std::vector<int> split_sgs_with_stars;
+    std::vector<int> split_sgs_with_aps;
     for (std::size_t k = 0; k < to_split.size(); ++k) {
-      sg_to_split_idx.emplace(to_split[k].sg, k);
+      const int sg = to_split[k].sg;
+      sg_to_split[static_cast<std::size_t>(sg)] = static_cast<int>(k);
+      if (loc_stars[static_cast<std::size_t>(sg)] > 0) {
+        split_sgs_with_stars.push_back(static_cast<int>(k));
+      }
+      if (loc_aps[static_cast<std::size_t>(sg)] > 0) {
+        split_sgs_with_aps.push_back(static_cast<int>(k));
+      }
     }
 
     auto bin_coord_into_split = [&](std::size_t k, Coord x, double weight) {
       const PendingSplit &ps = to_split[k];
-      grid *g = lhes[static_cast<std::size_t>(ps.sg)]->GridData;
       const int d = ps.best_dim;
-      const FLOAT gle = g->GetGridLeftEdge(d);
-      const FLOAT gre = g->GetGridRightEdge(d);
+      const std::size_t base = static_cast<std::size_t>(ps.sg) * MAX_DIMENSION;
+      const FLOAT gle = bis_le[base + static_cast<std::size_t>(d)];
+      const FLOAT gre = bis_re[base + static_cast<std::size_t>(d)];
       const FLOAT width = gre - gle;
       if (width <= static_cast<FLOAT>(0)) {
         return;
@@ -1002,13 +1040,15 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const int sub_loc_base = classify_state.level_grid_begin[fine_level];
 
       for (int rel = 0; rel < classify_state.suffix_count; ++rel) {
-        const int loc = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)];
-        const int sg = loc - sub_loc_base;
-        auto it = sg_to_split_idx.find(sg);
-        if (it == sg_to_split_idx.end()) {
+        const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+        if (sg < 0 || sg >= n_sub) {
           continue;
         }
-        const std::size_t k = it->second;
+        const int ki = sg_to_split[static_cast<std::size_t>(sg)];
+        if (ki < 0) {
+          continue;
+        }
+        const std::size_t k = static_cast<std::size_t>(ki);
         const int slot = classify_state.suffix_begin + rel;
         const Coord x = h_view.pos[to_split[k].best_dim][slot];
         bin_coord_into_split(k, x, cfg.particle_weight);
@@ -1020,7 +1060,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     // `fine_level` so dense active-source clusters bisect at their true work median!
     const bool is_finest_lvl = (fine_level >= MaximumRefinementLevel);
     const double extra_star_w = std::max(0.0, cfg.active_particle_weight - cfg.particle_weight);
-    if (extra_star_w > 0.0) {
+    if (extra_star_w > 0.0 && !split_sgs_with_stars.empty()) {
       const auto &store = enzo::particles::RankParticleStore::instance();
       for (const auto &rec : enzo::particles::RankStarTable::instance().records()) {
         int pre_lvl = rec.level;
@@ -1033,8 +1073,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         if (!is_finest_lvl && pre_lvl > fine_level) {
           continue;
         }
-        for (const auto &kv : sg_to_split_idx) {
-          const std::size_t base = static_cast<std::size_t>(kv.first) * MAX_DIMENSION;
+        for (int ki : split_sgs_with_stars) {
+          const std::size_t k = static_cast<std::size_t>(ki);
+          const std::size_t base = static_cast<std::size_t>(to_split[k].sg) * MAX_DIMENSION;
           bool in_box = true;
           for (int d = 0; d < rank_ndim_bisect; ++d) {
             if (rec.pos[d] < bis_le[base + static_cast<std::size_t>(d)] ||
@@ -1044,13 +1085,14 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
             }
           }
           if (in_box) {
-            bin_coord_into_split(kv.second, rec.pos[to_split[kv.second].best_dim], extra_star_w);
+            bin_coord_into_split(k, rec.pos[to_split[k].best_dim], extra_star_w);
             break;
           }
         }
       }
     }
-    if (EnabledActiveParticlesCount > 0 && cfg.active_particle_weight > 0.0) {
+    if (EnabledActiveParticlesCount > 0 && cfg.active_particle_weight > 0.0 &&
+        !split_sgs_with_aps.empty()) {
       const auto &ap_tbl = enzo::particles::RankActiveParticleTable::instance();
       for (int t = 0; t < EnabledActiveParticlesCount && t < MAX_ACTIVE_PARTICLE_TYPES; ++t) {
         for (ActiveParticleType *ap : ap_tbl.entries(t)) {
@@ -1066,8 +1108,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
           if (p == nullptr) {
             continue;
           }
-          for (const auto &kv : sg_to_split_idx) {
-            const std::size_t base = static_cast<std::size_t>(kv.first) * MAX_DIMENSION;
+          for (int ki : split_sgs_with_aps) {
+            const std::size_t k = static_cast<std::size_t>(ki);
+            const std::size_t base = static_cast<std::size_t>(to_split[k].sg) * MAX_DIMENSION;
             bool in_box = true;
             for (int d = 0; d < rank_ndim_bisect; ++d) {
               if (p[d] < bis_le[base + static_cast<std::size_t>(d)] ||
@@ -1077,8 +1120,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
               }
             }
             if (in_box) {
-              bin_coord_into_split(kv.second, p[to_split[kv.second].best_dim],
-                                   cfg.active_particle_weight);
+              bin_coord_into_split(k, p[to_split[k].best_dim], cfg.active_particle_weight);
               break;
             }
           }
@@ -1091,6 +1133,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                     MPI_SUM, MPI_COMM_WORLD);
     }
 #endif
+    rb_prof().t_bis_split += std::max(0.0, ReturnWallTime() - tb_sp0);
 
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       const PendingSplit &ps = to_split[k];
@@ -1219,13 +1262,17 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     }
 
     classify_dirty = true;
+    rb_prof().bisect_splits += static_cast<long long>(to_split.size());
     if (pass + 1 < kMaxBisectPasses && any_needs_followup_pass) {
       if (need_subgrid_rebin) {
+        const double tb_rc0 = ReturnWallTime();
+        ++rb_prof().bisect_reclass_calls;
         if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
                                                       classify_state, -1,
                                                       static_flush_min_level) == FAIL) {
           ENZO_FAIL("BisectOversizedProxySubgrids: error re-running ClassifySubgridParticles.\n");
         }
+        rb_prof().t_bis_reclass += std::max(0.0, ReturnWallTime() - tb_rc0);
         classify_dirty = false;
       }
     } else {
@@ -1234,11 +1281,14 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   }
 
   if (classify_dirty && need_subgrid_rebin) {
+    const double tb_rc0 = ReturnWallTime();
+    ++rb_prof().bisect_reclass_calls;
     if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
                                                   classify_state, -1,
                                                   static_flush_min_level) == FAIL) {
       ENZO_FAIL("BisectOversizedProxySubgrids: error re-running ClassifySubgridParticles.\n");
     }
+    rb_prof().t_bis_reclass += std::max(0.0, ReturnWallTime() - tb_rc0);
   }
 
   return total_splits;
@@ -1268,6 +1318,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
   const int rank_ndim = std::clamp(MetaData->TopGridRank, 1, MAX_DIMENSION);
+  ++rb_prof().solve_calls;
+  const double ts_k0 = ReturnWallTime();
 
   // 1. Update Scale-1 centered LevelCostKalman symmetrically across all ranks + local staging rate
   //    on ROOT_PROCESSOR when CostModel == 1 so BisectOversizedProxySubgrids & ROOT_PROCESSOR
@@ -1353,6 +1405,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   std::vector<double> base_node_mem;
   AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
                               /*reuse_if_same=*/true);
+  const double ts_k1 = ReturnWallTime();
+  rb_prof().t_sol_kalman += std::max(0.0, ts_k1 - ts_k0);
 
   // 2. Build local SubgridDynamicReducePOD array:
   //    - leaf & deep-transit CIC particle counts from ClassifySubgridParticles
@@ -1460,10 +1514,13 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   ReduceSubgridDynamicMetadata(local_dyn.data(),
                                (MyProcessorNumber == ROOT_PROCESSOR) ? root_dyn.data() : nullptr,
                                num_subgrids, /*all_ranks=*/false);
+  const double ts_d1 = ReturnWallTime();
+  rb_prof().t_sol_dyn += std::max(0.0, ts_d1 - ts_k1);
 
   // 3. Authoritative ROOT_PROCESSOR graph extraction + topology-aware assignment solve.
   std::vector<BroadcastDecisionPOD> decisions(static_cast<std::size_t>(num_subgrids));
   if (MyProcessorNumber == ROOT_PROCESSOR) {
+    const double ts_g0 = ReturnWallTime();
     int max_static_level = -1;
     for (int r = 0; r < MAX_STATIC_REGIONS; ++r) {
       max_static_level = std::max(max_static_level, StaticRefineRegionLevel[r]);
@@ -1700,15 +1757,18 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     const double *debt_ptr = nullptr;
     AssignmentTelemetry telemetry{};
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
+    const double ts_s0 = ReturnWallTime();
+    rb_prof().t_sol_graph += std::max(0.0, ts_s0 - ts_g0);
     const double t_solve0 =
-        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? ReturnWallTime() : 0.0;
+        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? ts_s0 : 0.0;
     ComputeTopologyAwareAssignment(
         items.data(), num_subgrids, sib_edges.data(), static_cast<int>(sib_edges.size()),
         sib_msg_phases, topo, comm_model, base_rank_mem.data(), base_node_mem.data(),
         debt_ptr, expected_subcycles, cfg, solved_proc.data(), &telemetry);
+    const double ts_s1 = ReturnWallTime();
+    rb_prof().t_sol_solve += std::max(0.0, ts_s1 - ts_s0);
     const double solve_ms =
-        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? (ReturnWallTime() - t_solve0) * 1.0e3
-                                                         : 0.0;
+        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? (ts_s1 - t_solve0) * 1.0e3 : 0.0;
 
     if (enzo::lb5diag::enabled()) {
       const int call_idx = enzo::lb5diag::next_rebalance_call_idx(fine_level);
@@ -2562,6 +2622,23 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
   }
 
   return true;
+}
+
+void PrintRebuildLBProfileSummary() {
+  const auto &p = rb_prof();
+  if (p.solve_calls <= 0 && p.bisect_calls <= 0) {
+    return;
+  }
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    std::printf(
+        "[RH_LB_SUM] bisect(calls=%lld passes=%lld splits=%lld reclass=%lld): mem=%.3fs "
+        "cnt=%.3fs allred=%.3fs hist=%.3fs reclass=%.3fs | solve(calls=%lld): kalman=%.3fs "
+        "dyn=%.3fs graph=%.3fs solve=%.3fs\n",
+        p.bisect_calls, p.bisect_passes, p.bisect_splits, p.bisect_reclass_calls, p.t_bis_mem,
+        p.t_bis_count, p.t_bis_allred, p.t_bis_split, p.t_bis_reclass, p.solve_calls,
+        p.t_sol_kalman, p.t_sol_dyn, p.t_sol_graph, p.t_sol_solve);
+    std::fflush(stdout);
+  }
 }
 
 }  // namespace enzo::lb

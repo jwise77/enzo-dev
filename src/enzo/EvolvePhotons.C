@@ -292,7 +292,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   }
   const int persist_max_t1_lvl =
       (RadiativeTransferAdaptiveTimestep != FALSE && level >= 4 && NumberOfProcessors > 1)
-          ? std::min(7, level - 2)
+          ? std::min(6, level - 2)
           : -1;
   bool last_global_many_bins = false;
   bool force_ss_rebuild_next_substep = false;
