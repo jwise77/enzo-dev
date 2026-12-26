@@ -149,7 +149,23 @@ resolve_jobs() {
     if [ -z "${requested}" ]; then
         local cpus=4
         if command -v nproc >/dev/null 2>&1; then
-            cpus="$(nproc)"
+            cpus="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)"
+        fi
+        local cg_quota="" cg_period="" cg_cores=""
+        if [ -r /sys/fs/cgroup/cpu.max ]; then
+            read -r cg_quota cg_period < /sys/fs/cgroup/cpu.max || true
+            if [ "${cg_quota:-max}" != "max" ] && [ "${cg_period:-0}" -gt 0 ] 2>/dev/null; then
+                cg_cores=$(( (cg_quota + cg_period - 1) / cg_period ))
+            fi
+        elif [ -r /sys/fs/cgroup/cpu/cpu.cfs_quota_us ] && [ -r /sys/fs/cgroup/cpu/cpu.cfs_period_us ]; then
+            cg_quota="$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null || echo -1)"
+            cg_period="$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us 2>/dev/null || echo 0)"
+            if [ "${cg_quota:--1}" -gt 0 ] && [ "${cg_period:-0}" -gt 0 ] 2>/dev/null; then
+                cg_cores=$(( (cg_quota + cg_period - 1) / cg_period ))
+            fi
+        fi
+        if [ -n "${cg_cores}" ] && [ "${cg_cores}" -ge 1 ] && [ "${cg_cores}" -lt "${cpus}" ]; then
+            cpus="${cg_cores}"
         fi
         if [ "${cpus}" -gt 8 ]; then
             requested=8
@@ -940,8 +956,10 @@ import concurrent.futures
 import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 gfortran_bin = sys.argv[1]
 repo_root = sys.argv[2]
@@ -988,7 +1006,7 @@ cpp_files.sort()
 
 # Extract external procedure definitions defined inside each Fortran file
 def_re = re.compile(r"^\s*(?:subroutine|function|(?:integer|real|logical|complex|double\s+precision|character|R_PREC|P_PREC|PINT_PREC)[^!\n]*\bfunction)\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", re.IGNORECASE | re.MULTILINE)
-proto_re = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_\s\*]*?)\s+([a-zA-Z_][a-zA-Z0-9_]*)_\s*\(([^)]*)\)\s*;", re.MULTILINE)
+proto_re = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_\s\*]*?)\s+([a-zA-Z_][a-zA-Z0-9_]*)_\s*\(([^;\n]*)\)\s*;", re.MULTILINE)
 
 def norm_type(tok):
     s = tok.strip()
@@ -1105,46 +1123,135 @@ def split_args(arg_str):
         args.append("".join(cur).strip())
     return args
 
-def inspect_fortran(relpath):
-    res = subprocess.run(
-        [
-            gfortran_bin, "-cpp", "-fsyntax-only", "-fc-prototypes-external",
-            "-fno-second-underscore", "-ffixed-line-length-none", "-ffree-line-length-none",
-            "-std=legacy", "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
-            "-DUSE_MPI", "-DTRANSFER",
-            "-Isrc/enzo", "-Isrc/inits", "-I/usr/include",
-            relpath,
-        ],
-        cwd=repo_root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if res.returncode != 0:
-        return relpath, {}, f"gfortran -fc-prototypes-external failed: {res.stderr.strip()}"
-    protos = {}
-    for m in proto_re.finditer(res.stdout):
-        ret_raw, sym, args_raw = m.group(1), m.group(2).lower(), m.group(3)
-        ret = norm_type(ret_raw)
-        args = [norm_type(a) for a in split_args(args_raw)]
-        protos[sym] = (ret, args, relpath)
-    return relpath, protos, ""
+def detect_mpi_inc_flags():
+    flags = []
+    seen = set()
+    def add_flag(fl):
+        if fl not in seen:
+            seen.add(fl)
+            flags.append(fl)
+    for cmd, mode in (
+        (["mpifort", "--showme:incdirs"], "dirs"),
+        (["mpifort", "-show"], "flags"),
+        (["mpif90", "-show"], "flags"),
+        (["mpicc", "--showme:incdirs"], "dirs"),
+        (["pkg-config", "--cflags-only-I", "ompi-fort"], "flags"),
+        (["pkg-config", "--cflags-only-I", "mpi-fort"], "flags"),
+    ):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except OSError:
+            continue
+        if r.returncode != 0 or not r.stdout.strip():
+            continue
+        if mode == "dirs":
+            for p in r.stdout.split():
+                if p:
+                    add_flag(f"-I{p}")
+        else:
+            toks = r.stdout.split()
+            for idx, tok in enumerate(toks):
+                if tok.startswith("-I") and len(tok) > 2:
+                    add_flag(tok)
+                elif tok == "-I" and idx + 1 < len(toks):
+                    add_flag(f"-I{toks[idx + 1]}")
+    return flags
+
+mpi_inc_flags = detect_mpi_inc_flags()
+mod_def_re = re.compile(r"^\s*module\s+(?!procedure\b)[a-zA-Z_]\w*", re.IGNORECASE | re.MULTILINE)
+gcc13_unknown_err_re = re.compile(r"^Error:\s+Cannot convert ['\u2018]UNKNOWN['\u2019] to interoperable type\b")
+gcc13_stub_re = re.compile(r"[^\n;]*?/\*\s*Cannot convert ['\u2018]UNKNOWN['\u2019] to interoperable type\s*\*/\s*")
 
 fort_protos_by_dir = {"src/enzo": {}, "src/inits": {}, "tests/unit": {}}
 fort_protos = {}
 fort_errors = []
-with concurrent.futures.ThreadPoolExecutor(max_workers=njobs) as pool:
-    for relpath, protos, err in pool.map(inspect_fortran, fort_files):
-        if err:
-            fort_errors.append((relpath, err))
+
+with tempfile.TemporaryDirectory(prefix="enzo_fortran_abi_") as mod_tmp:
+    mod_dirs = {}
+    for top in ("src/enzo", "src/inits", "tests/unit"):
+        d = os.path.join(mod_tmp, top.replace("/", "_"))
+        os.makedirs(d, exist_ok=True)
+        mod_dirs[top] = d
+
+    def inspect_fortran(relpath):
         top = "/".join(relpath.split("/")[:2])
-        bucket = fort_protos_by_dir.setdefault(top, {})
-        for sym, info in protos.items():
-            # Keep first definition; skip external helper duplicates like f_error
-            if sym not in bucket:
-                bucket[sym] = info
-            if sym not in fort_protos:
-                fort_protos[sym] = info
+        mod_dir = mod_dirs.setdefault(top, mod_tmp)
+        base_cmd = [
+            gfortran_bin, "-cpp", "-fsyntax-only",
+            "-fno-second-underscore", "-ffixed-line-length-none", "-ffree-line-length-none",
+            "-std=legacy", "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
+            "-DUSE_MPI", "-DTRANSFER",
+            f"-J{mod_dir}",
+            "-Isrc/enzo", "-Isrc/inits", "-I/usr/include",
+            *mpi_inc_flags,
+            relpath,
+        ]
+        res = subprocess.run(
+            [*base_cmd[:3], "-fc-prototypes-external", *base_cmd[3:]],
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        stdout_text = res.stdout
+        if res.returncode != 0:
+            err_lines = [
+                ln.strip() for ln in res.stderr.splitlines()
+                if re.match(r"^\s*(?:Fatal\s+)?Error:", ln)
+            ]
+            # GCC <= 13 -fc-prototypes-external bug (PR fortran/110626): dummy
+            # subroutine arguments fail with "Cannot convert 'UNKNOWN' to
+            # interoperable type". Verify syntax cleanly without the dump flag
+            # and keep any valid sibling prototypes emitted in the same file.
+            if err_lines and all(gcc13_unknown_err_re.match(ln) for ln in err_lines):
+                syn = subprocess.run(
+                    base_cmd,
+                    cwd=repo_root,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if syn.returncode != 0:
+                    return relpath, {}, f"gfortran -fsyntax-only failed: {syn.stderr.strip()}"
+                stdout_text = gcc13_stub_re.sub("\n", stdout_text)
+            else:
+                return relpath, {}, f"gfortran -fc-prototypes-external failed: {res.stderr.strip()}"
+        protos = {}
+        for m in proto_re.finditer(stdout_text):
+            ret_raw, sym, args_raw = m.group(1), m.group(2).lower(), m.group(3)
+            ret = norm_type(ret_raw)
+            args = [norm_type(a) for a in split_args(args_raw)]
+            protos[sym] = (ret, args, relpath)
+        return relpath, protos, ""
+
+    mod_providers = []
+    mod_consumers = []
+    for rel in fort_files:
+        try:
+            with open(os.path.join(repo_root, rel), "r", encoding="utf-8", errors="replace") as fh:
+                fsrc = fh.read()
+        except OSError:
+            fsrc = ""
+        if mod_def_re.search(fsrc):
+            mod_providers.append(rel)
+        else:
+            mod_consumers.append(rel)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=njobs) as pool:
+        for phase_files in (mod_providers, mod_consumers):
+            for relpath, protos, err in pool.map(inspect_fortran, phase_files):
+                if err:
+                    fort_errors.append((relpath, err))
+                top = "/".join(relpath.split("/")[:2])
+                bucket = fort_protos_by_dir.setdefault(top, {})
+                for sym, info in protos.items():
+                    # Keep first definition; skip external helper duplicates like f_error
+                    if sym not in bucket:
+                        bucket[sym] = info
+                    if sym not in fort_protos:
+                        fort_protos[sym] = info
 
 if fort_errors:
     print(f"Fortran ABI check failed to parse {len(fort_errors)} Fortran file(s):", file=sys.stderr)

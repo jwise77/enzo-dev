@@ -56,7 +56,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL(" ");
   }
 #endif
-#ifndef MPI_INT
+#if !defined(MPI_INT) && defined(USE_HYPRE)
   int MPI_COMM_WORLD = 0;
 #endif
 

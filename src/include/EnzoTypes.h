@@ -39,6 +39,10 @@ inline constexpr int coord_print_digits = 21;
     "EnzoTypes.h: Must define exactly one of CONFIG_PFLOAT_4, CONFIG_PFLOAT_8, or CONFIG_PFLOAT_16."
 #endif
 
+#if defined(CONFIG_BFLOAT_8) && defined(CONFIG_PFLOAT_4)
+#error "Invalid precision: ENZO_PARTICLES (32) must be >= ENZO_PRECISION (64)."
+#endif
+
 // --- Fixed 32-bit simulation & Fortran integer ABI ---
 static_assert(sizeof(int) == 4, "Enzo requires 32-bit int");
 static_assert(sizeof(unsigned int) == 4, "Enzo requires 32-bit unsigned int");

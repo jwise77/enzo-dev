@@ -911,8 +911,9 @@ void test_merge_clustered_candidates_spatial_hash() {
 //         and PopIIISupernovaMustRefine DeprecationTracker Gate
 // ---------------------------------------------------------------------
 void test_rank_star_table_lifecycle_and_pisn_deletion() {
-  check(sizeof(enzo::particles::StarRecordPOD) <= 256,
-        "StarRecordPOD fits compactly under 256 bytes (vs 1,736 B legacy StarBuffer)");
+  constexpr std::size_t kMaxStarRecordBytes = (sizeof(Coord) > 8) ? 304 : 256;
+  check(sizeof(enzo::particles::StarRecordPOD) <= kMaxStarRecordBytes,
+        "StarRecordPOD fits compactly within precision budget (vs 1,736 B legacy StarBuffer)");
 
   // 6A: DeprecationTracker version gating for retired PopIIISupernovaMustRefine:
   {

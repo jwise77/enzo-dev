@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 #ifdef SP2
 
@@ -480,7 +481,7 @@ c     Dummy 1D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
         CMPLX_PREC x(n1)
 
         write(0,'("Dummy IBM 1D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
@@ -495,7 +496,7 @@ c     Dummy 2D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
         CMPLX_PREC x(n1,n2)
 
         write(0,'("Dummy IBM 2D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end
@@ -510,7 +511,7 @@ c     Dummy 3D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
         CMPLX_PREC x(n1,n2,n3)
 
         write(0,'("Dummy IBM 3D FFT - error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end

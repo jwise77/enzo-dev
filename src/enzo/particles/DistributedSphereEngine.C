@@ -1878,13 +1878,12 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
 
       const int use_thr = std::min(nthr, nwork);
       const std::size_t nq = eval_queries.size();
-      std::vector<std::vector<RadialShellHistogram>> thr_hists(static_cast<std::size_t>(use_thr));
-      std::vector<std::vector<std::uint8_t>> thr_touched(static_cast<std::size_t>(use_thr));
       // Allocate per-thread histograms and touched flags before entering the OpenMP region.
-      for (int t = 0; t < use_thr; ++t) {
-        thr_hists[static_cast<std::size_t>(t)].resize(nq, RadialShellHistogram{});
-        thr_touched[static_cast<std::size_t>(t)].assign(nq, 0U);
-      }
+      std::vector<std::vector<RadialShellHistogram>> thr_hists(
+          static_cast<std::size_t>(use_thr),
+          std::vector<RadialShellHistogram>(nq, RadialShellHistogram{}));
+      std::vector<std::vector<std::uint8_t>> thr_touched(static_cast<std::size_t>(use_thr),
+                                                         std::vector<std::uint8_t>(nq, 0U));
 
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP

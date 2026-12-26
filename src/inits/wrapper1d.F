@@ -1,9 +1,10 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 ! Purpose: Validate 1D grid dimensions and invoke stride-1 1D FFT kernel `method` on `x`.
 ! Inputs/Outputs: `x(n1)` (inout complex buffer), `rank` (must be 1), `n1`/`n2`/`n3`
 !   (with `n2=n3=1` enforced), `dir` (transform direction sign), `method` (external 1D FFT).
-! Preconditions: Serial CPU routine; calls `stop_all_cpus` on rank or extent mismatch.
+! Preconditions: Serial CPU routine; aborts via ERROR_MESSAGE on rank or extent mismatch.
       subroutine wrapper1d(x, rank, n1, n2, n3, dir, method)
 
         implicit none
@@ -17,17 +18,17 @@
 
         if( rank /= 1 ) then
           write(0,*) '1D wrapper rank != 1'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         if( n2 /= 1 ) then
           write(0,*) '1D wrapper dim2 > 1'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         if( n3 /= 1 ) then
           write(0,*) '1D wrapper dim3 > 1'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
         n(1) = n1
