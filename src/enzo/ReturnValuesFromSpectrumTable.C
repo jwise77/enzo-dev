@@ -38,6 +38,12 @@
 
 FLOAT FindCrossSection(int type, Real energy);
 
+// Evaluates the preloaded broadband radiative-transfer spectrum table
+// (RadiativeTransferSpectrumTable) over its log-spaced HI column-density grid.
+// Inputs: ColumnDensity (incoming N_HI in cm^-2), dColumnDensity (cell increment
+// in cm^-2), mode (0/1/2 = absorbed photon fraction for HI/HeI/HeII; 3 = mean photon
+// energy in eV). Uses an effective local cross section for small optical depths
+// (tau <= 1e-4) to avoid floating-point cancellation; read-only on global table.
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode) {
   if (mode < 0 || mode > 3) {
     ENZO_FAIL("ReturnValuesFromSpectrumTable: mode unrecognized\n");

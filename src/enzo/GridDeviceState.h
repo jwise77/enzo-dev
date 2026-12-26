@@ -64,6 +64,8 @@ class GridDeviceState {
     return d_bytes_[slot(idx)];
   }
 
+  // Record initial host slab allocation for field group idx; under unified
+  // memory, alias d_ptr_ to h_slab and mark both sides valid.
   void mark_host_allocated(target::FieldGroupIndex idx, void *h_slab = nullptr,
                            std::size_t bytes = 0) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
@@ -77,6 +79,8 @@ class GridDeviceState {
     }
   }
 
+  // Invalidate any discrete device mirror after a host-side write to idx
+  // (no-op if kUnallocated; keeps kBothValid under unified memory).
   void mark_host_dirty(target::FieldGroupIndex idx) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
@@ -86,6 +90,8 @@ class GridDeviceState {
     }
   }
 
+  // Invalidate host coherence after a device-side write to idx (no-op if
+  // kUnallocated; keeps kBothValid under unified memory).
   void mark_device_dirty(target::FieldGroupIndex idx) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
@@ -95,6 +101,8 @@ class GridDeviceState {
     }
   }
 
+  // Replace group idx's pooled device slab with an externally allocated
+  // buffer new_d_ptr of size new_bytes and set residency to new_state.
   void adopt_device_slab(target::FieldGroupIndex idx, void *new_d_ptr, std::size_t new_bytes,
                          target::Residency new_state) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
@@ -108,6 +116,8 @@ class GridDeviceState {
                      target::unified_memory_compiled() ? target::Residency::kBothValid : new_state);
   }
 
+  // Return any discrete device slab for field group idx to EnzoDevicePool
+  // and reset its residency to kUnallocated.
   void release_group(target::FieldGroupIndex idx) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
@@ -119,6 +129,8 @@ class GridDeviceState {
     set_state_locked(s, target::Residency::kUnallocated);
   }
 
+  // Free all pooled discrete device slabs across every field group and reset
+  // all residency states to kUnallocated.
   void release_all() noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     for (std::size_t s = 0; s < target::kNumFieldGroups; ++s) {
@@ -131,6 +143,10 @@ class GridDeviceState {
     }
   }
 
+  // Ensure active_bytes of field group idx are resident and coherent on the
+  // GPU for the requested AccessMode, returning the device slab pointer (or
+  // h_slab under USM, or nullptr when GPU offload is inactive). Thread-safe
+  // via mtx_; preserves existing device bytes when growing a live slab.
   void *require_on_device(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
                           std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {
@@ -181,6 +197,7 @@ class GridDeviceState {
       }
     }
 
+    // Synchronize host->device contents if needed and update residency state.
     if (mode == target::AccessMode::kWriteOverwrite) {
       set_state_locked(s, target::Residency::kDeviceValid);
       return d_ptr_[s];
@@ -238,6 +255,8 @@ class GridDeviceState {
       d_bytes_[s] = active_bytes;
     }
 
+    // Suppress cuMemsetD8 splitting for short zero runs (<16 KiB at slab edges,
+    // <64 KiB interior) when host memory is already zeroed, favoring one H2D.
     std::uint64_t eff_zero_mask = zero_field_mask;
     if (!host_has_uninit_zeros && eff_zero_mask != 0) {
       int rf = 0;
@@ -263,6 +282,7 @@ class GridDeviceState {
       }
     }
 
+    // Upload non-zero spans via H2D and zero remaining masked spans on GPU.
     if (eff_zero_mask == 0) {
       device_pool::memcpy_h2d(d_ptr_[s], h_slab, active_bytes, level, idx);
     } else {
@@ -297,6 +317,9 @@ class GridDeviceState {
     return d_ptr_[s];
   }
 
+  // Ensure active_bytes of field group idx are coherent in host slab h_slab
+  // for the requested AccessMode, issuing a D2H copy when device data is
+  // newer than host. Thread-safe via mtx_; updates residency state.
   void require_on_host(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
                        std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {
@@ -313,6 +336,7 @@ class GridDeviceState {
       return;
     }
 
+    // Synchronize device->host contents if needed and update residency state.
     if (mode == target::AccessMode::kWriteOverwrite) {
       set_state_locked(s, target::Residency::kHostValid);
       return;
@@ -331,6 +355,9 @@ class GridDeviceState {
     }
   }
 
+  // Free the discrete device slab for field group idx and return freed bytes,
+  // first copying device data back to h_slab via D2H unless discard_device is
+  // true or the host copy is already valid. Thread-safe via mtx_.
   std::size_t evict_to_host(target::FieldGroupIndex idx, void *h_slab, std::size_t active_bytes,
                             int level = 0, bool discard_device = false) {
     std::lock_guard<std::mutex> lock(mtx_);

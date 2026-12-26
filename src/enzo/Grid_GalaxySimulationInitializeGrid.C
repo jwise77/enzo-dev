@@ -48,6 +48,8 @@ double gauss_mass(FLOAT r, FLOAT z, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT in
                   double DiskDensity, double ScaleHeightR, double ScaleHeightz, FLOAT cellwidth);
 void rot_to_disk(FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT &xrot, FLOAT &yrot, FLOAT &zrot,
                  FLOAT inv[3][3]);
+// Bilinearly interpolate a tabulated function at (x, y) from the four corners of rectangle
+// [x1, x2] x [y1, y2] with values f_x1y1..f_x2y2. Caller must ensure x2 != x1 and y2 != y1.
 double bilinear_interp(double x, double y, double x1, double x2, double y1, double y2,
                        double f_x1y1, double f_x1y2, double f_x2y1, double f_x2y2);
 
@@ -61,6 +63,8 @@ struct CGMdata {
   int nbins;
   double R_inner, R_outer, dr;
 
+  // Allocates n_bins profile arrays initialized to -1; leaves press unallocated.
+  // Callers populate radial CGS profiles via halo_init.
   CGMdata(int n_bins) {
     nbins = n_bins;
 
@@ -72,6 +76,7 @@ struct CGMdata {
       n_rad[i] = T_rad[i] = rad[i] = -1.0;
   }
 
+  // Frees the n_rad, T_rad, and rad profile arrays; press is not owned here.
   ~CGMdata() {
     if (n_rad)
       delete[] n_rad;
@@ -131,6 +136,46 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop = -1, int GasHa
 
 static FLOAT rcyl;
 
+// ---------------------------------------------------------------------------------------------
+// grid::GalaxySimulationInitializeGrid
+//
+// Purpose:
+//   Initialize an isolated galaxy disk embedded in a uniform or radially stratified CGM halo,
+//   registering baryon, optional metallicity, multispecies, cosmic-ray, and chemical tracer
+//   fields on a single grid during problem setup.
+//
+// Governing Physics, Units & Discretization:
+//   - Disk density follows an exponential-sech^2 profile (PointSourceGravity > 0) or a
+//     truncated/cosine-smoothed sech(r/a)*sech(z/b) profile (DiskGravity > 0), integrated over
+//     each cell via 5-point Gauss-Legendre quadrature (gauss_mass).
+//   - Rotational velocity uses NFW + optional gas circular speed (gasvel), static halo + disk
+//     + bulge gravity (DiskGravityCircularVelocity), or Tonnesen & Bryan (2009) thermal
+//     pressure balance (DiskForceBalance). PointSourceGravity and DiskGravity are exclusive.
+//   - Inputs: DiskRadius and DiskPosition in code length; GalaxyMass and GasMass in Msun;
+//     ScaleHeightz, ScaleHeightR, GalaxyTruncationRadius, and GasHaloScaleRadius in Mpc;
+//     DiskDensityCap and UniformVelocity in code units; UniformDensity in code density (auto-
+//     converted from g cm^-3 if < 1e-10); GasHaloDensity in g cm^-3; temperatures in K;
+//     GasHaloMetallicity in Zsun; RotationScaleVelocity in km s^-1 and RotationScaleRadius in
+//     kpc (converted to code units here); AngularMomentum as a unit vector;
+//     GalaxySimulationInflowTime scaled by 1e9 / TimeUnits; GalaxySimulationCR as specific CR
+//     energy ratio.
+//
+// Algorithm Steps:
+//   Step 1: Cache file-scope disk/halo globals, register fields via BuildGalaxySimulation-
+//           FieldSchema, and return early on non-owning MPI ranks.
+//   Step 2: Compute unit conversions, normalize CGS UniformDensity, configure optional inflow
+//           TimeAction*, and convert halo rotation scales to code units.
+//   Step 3: Tabulate the 8192-bin radial CGM profile out to the box corner and allocate grids.
+//   Step 4: Sweep all cells (and Zeus face-staggered velocity locations) to evaluate CGM,
+//           optional halo rotation, disk cell mass, rotation velocity, and disk enrichment.
+//   Step 5: Write density, metals, velocity, thermal/total energy, multispecies chemistry,
+//           cosmic rays, and chemical tracer fields.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   CPU-only. Field schema registration runs on all ranks; allocation and cell initialization
+//   run only when ProcessorNumber == MyProcessorNumber. Writes file-scope globals
+//   (gScaleHeightR, rcyl, GalaxySimulation*), so concurrent calls are not thread-safe.
+// ---------------------------------------------------------------------------------------------
 int grid::GalaxySimulationInitializeGrid(
     double DiskRadius, double GalaxyMass, double GasMass, FLOAT DiskPosition[MAX_DIMENSION],
     double ScaleHeightz, double ScaleHeightR, double GalaxyTruncationRadius, double DiskDensityCap,
@@ -152,7 +197,8 @@ int grid::GalaxySimulationInitializeGrid(
   double DiskDensity = 0.0, DiskVelocityMag = 0.0;
   int CRNum = 0, DensNum = 0;
 
-  /* global-scope variables for disk potential functions (would be better if not global) */
+  // Step 1: Cache disk/halo parameters in file-scope globals for helper routines and
+  // register baryon fields (schema registration must run on all MPI ranks).
 
   gScaleHeightR = ScaleHeightR;
   gScaleHeightz = ScaleHeightz;
@@ -211,7 +257,7 @@ int grid::GalaxySimulationInitializeGrid(
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Set various units. */
+  // Step 2: Compute CGS-to-code unit conversions (cosmological or non-cosmological).
 
   FLOAT a, dadt, ExpansionFactor = 1;
   if (ComovingCoordinates) {
@@ -253,10 +299,8 @@ int grid::GalaxySimulationInitializeGrid(
   RotationScaleRadius *= CM_PER_KPC;                 // kpc to cm
   RotationScaleRadius /= LengthUnits;                // cm to code length
 
-  /*  initializes halo radius, density, temperature profiles 
-      for circumgalactic medium if needed (i.e., for CGM profiles that
-      require integration to get quantities we care about. 
-      Assumes disk is located at the center of the domain. */
+  // Step 3: Build radial CGM density/temperature profiles (assuming the disk sits at the
+  // domain center) out to the farthest box corner and allocate grid arrays.
 
   FLOAT far_left, far_right, largest_rad;
 
@@ -291,7 +335,7 @@ int grid::GalaxySimulationInitializeGrid(
   //    for (i = 0; i < size; i++)
   //      BaryonField[MetalNum][i] = 1.0e-10;
 
-  /* Loop over the mesh. */
+  // Step 4: Sweep the mesh to assign CGM defaults, optional halo rotation, and disk overrides.
   double density, disk_dens;
   double halo_vmag, disk_vel[MAX_DIMENSION], Velocity[MAX_DIMENSION];
   double temperature, disk_temp, init_temp, initial_metallicity = 0.0;
@@ -520,7 +564,7 @@ int grid::GalaxySimulationInitializeGrid(
 
         }  // end: loop over dims
 
-        /* Set density. */
+        // Step 5: Write cell density, metallicity, velocity, energies, species, and CR fields.
 
         BaryonField[0][n] = density;
 
@@ -802,6 +846,8 @@ double DiskGravityBulgeAccel(FLOAT rsph) {  // cgs arguments
   return accelsph;
 }
 
+// Compute circular velocity sqrt(a_R * rcyl) in cm s^-1 from optional DM halo (NFW/B95),
+// Miyamoto-Nagai stellar disk, and bulge accelerations. Arguments rsph, rcyl, z are in cm.
 double DiskGravityCircularVelocity(FLOAT rsph, FLOAT rcyl, FLOAT z) {
   double acc = 0, velmag;
 
@@ -846,18 +892,11 @@ Real DiskPotentialGasDensity(FLOAT r, FLOAT z) {
   return density;
 }  // end DiskPotentialGasDensity
 
+// Find the height zicm (code length) above the disk plane where DiskPotentialGasDensity
+// matches HaloGasDensity at cylindrical radius r (code length) using bisection up to
+// z_hi = 0.01 Mpc with sub-pc tolerance X_TOL and at most 50 iterations. Returns 0 if the
+// midplane is already below halo density; calls ENZO_FAIL if under-pressurized or divergent.
 double findZicm(FLOAT r, struct CGMdata &CGM_data) {
-  /*  
-   *  Finds the height above the disk plane where the disk gas density
-   *  matches the halo's gas density (using bisection)
-   *
-   *  Parameters:
-   *  -----------
-   *    r - cylindrical radius (code units)
-   *
-   *  Returns: zicm, edge of disk, (code units)
-   */
-
   static const double X_TOL = 1e-7 * Mpc_cm / LengthUnits;  // sub pc resolution
   static const int MAX_ITERS = 50;
   int iters = 0;
@@ -895,17 +934,39 @@ double findZicm(FLOAT r, struct CGMdata &CGM_data) {
   return -1.0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// DiskForceBalance
+//
+// Purpose:
+//   Compute pressure-supported disk gas temperature and circular rotation speed for the
+//   Tonnesen & Bryan (2009) disk-in-CGM setup (typically paired with a Burkert 1995 DM halo).
+//
+// Governing Physics, Units & Discretization:
+//   - Solves vertical hydrostatic equilibrium P(r, z) = P_icm(r, z_icm) + integral of
+//     rho_gas * F_z dz' from the disk-halo interface z_icm down to |z| using Romberg
+//     quadrature (qromb) over bulge, Miyamoto-Nagai stellar disk, and DM halo forces.
+//     Between SmoothRadius and TruncRadius, disk overpressure is cosine-tapered.
+//   - Computes T = mu * m_H * (P_icm + P) / (k_B * denuse) and balances radial gravity
+//     F_tot,R against the finite-difference radial pressure gradient F_dPdR to obtain v_rot.
+//   - Inputs: cellwidth (code length), z (cm), density (code density), CGM_data (CGS halo
+//     tables), and file-scope rcyl (code length). Outputs: temperature (K), rotvel (code vel).
+//
+// Algorithm Steps:
+//   Step 1: Compute CGS radii (r2, rsph), locate zicm at rcyl and r2, and integrate vertical
+//           overpressure from zicm to |z| (with cosine tapering in the smoothing zone).
+//   Step 2: Zero disk overpressure and revert to halo density outside TruncRadius, above
+//           zicm, or whenever integrated pressure is non-positive.
+//   Step 3: Evaluate boundary Picm, ideal-gas temperature, finite-difference FdPdR, and
+//           total radial gravity FtotR (DM halo + Miyamoto-Nagai disk + bulge).
+//   Step 4: Guard against negative temperature or net outward force and solve centrifugal
+//           balance for rotvel (code units).
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   CPU-only. Not thread-safe: reads file-scope rcyl, updates file-scope r2 and Picm, and
+//   calls qromb/trapzd/polint which hold static state.
+// ---------------------------------------------------------------------------------------------
 void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &CGM_data,
                       double &temperature, double &rotvel) {
-  /* 
-   *  DISK POTENTIAL CIRCULAR VELOCITY
-   *
-   *      Sets disk temperature & circular velocity (in code units) given height z
-   *      and rcyl (radius in plane) in disk. Velocity includes the effect of
-   *      thermal pressure and so is not just the sqrt(G M/rcyl).
-   *      Note that for historical reasons rcyl is an external. *
-   */
-
   extern FLOAT rcyl;                  // will be in code units
   double PbulgeComp1(double zint);    // (density times Stellar bulge force)
   double PbulgeComp2(double zint);    // same but for r2 (3D distance)
@@ -917,7 +978,8 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &
   double Pressure = 0.0, Pressure2 = 0.0, zicm = 0.0, zicm2 = 0.0, zicmf = 0.0, zsmall = 0.0, FdPdR,
          FtotR, denuse, rsph, vrot, bulgeComp, rsph_icm;
 
-  /* Distances in cgs */
+  // Step 1: Compute CGS radii (r2 = rcyl + 0.01 * cellwidth for dP/dR) and integrate vertical
+  // hydrostatic overpressure from zicm to |z| at both rcyl and r2.
   r2 = (rcyl + 0.01 * cellwidth) * LengthUnits;                     // in plane radius
   rsph = sqrt(enzo::pow(rcyl * LengthUnits, 2) + enzo::pow(z, 2));  // 3D radius
 
@@ -970,6 +1032,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &
 
   }  // end r_cyl < SmoothRadius if/else
 
+  // Step 2: Clamp disk overpressure outside TruncRadius or zicm and revert to halo density.
   denuse = density * DensityUnits;
 
   if (Pressure < 0.0 && fabs(rcyl) * LengthUnits / Mpc_cm <= TruncRadius && fabs(z) <= fabs(zicm)) {
@@ -995,6 +1058,8 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &
     enzo::print(stderr, "denuse small:  {:f}\n", denuse);
   }
 
+  // Step 3: Evaluate boundary ICM pressure (erg cm^-3), temperature (K), radial pressure
+  // gradient acceleration (note: divides by code density as written), and radial gravity.
   rsph_icm = sqrt(rcyl * rcyl + enzo::pow(zicm / LengthUnits, 2));  // code units
   Picm = HaloGasDensity(rsph_icm, CGM_data) * kboltz * HaloGasTemperature(rsph_icm, CGM_data) /
          (mu * mh);
@@ -1011,6 +1076,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &
           (-2.0 * atan(rsph / DiskGravityDarkMatterR / Mpc_cm) +
            2.0 * log(1.0 + rsph / DiskGravityDarkMatterR / Mpc_cm) +
            log(1.0 + enzo::pow(rsph / DiskGravityDarkMatterR / Mpc_cm, 2)));
+  // Note: the preceding Burkert expression is intentionally shadowed by halo_g_of_r below.
   FtotR = -1 * halo_g_of_r(rsph) / rsph * rcyl * LengthUnits;
   FtotR += -GravConst * DiskGravityStellarDiskMass * SolarMass * rcyl * LengthUnits /
            sqrt(enzo::pow(
@@ -1026,7 +1092,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &
                      2) *
            rcyl * LengthUnits / sqrt(enzo::pow(z, 2) + enzo::pow(rcyl * LengthUnits, 2));
 
-  /* Some error checking. */
+  // Step 4: Validate sign of temperature and net inward force, then compute rotvel (code).
 
   if (temperature < 0.0)
     enzo::print(stderr,
@@ -1116,16 +1182,9 @@ double PstellarComp2(double zint) {
   return PstellarComp_general(r2, zint);
 }
 
+// Compute dark-matter vertical pressure integrand rho_gas * F_z,DM (g cm^-2 s^-2) at
+// cylindrical radius rvalue (cm) and height zint (cm) using halo_g_of_r; integrated by qromb.
 double PDMComp_general(double rvalue, double zint) {
-  /* --------------------------------------------------------
- * PDMComp_general
- * --------------------------------------------------------
- * General function for computing the DM contribution to
- * local (vertical) pressure on the gas in the galaxy's disk.
- * This returns the gas density at a given position
- * times the force on the gas due to the dark matter
- * --------------------------------------------------------- */
-
   Real gas_density;
   Real F;     // dark matter force
   Real rsph;  // 3D, spherical radius
@@ -1159,6 +1218,9 @@ double PDMComp2(double zint) {
 
 #define FUNC(x) ((*func)(x))
 
+// Extended trapezoidal quadrature refinement (Numerical Recipes) for integrating func over
+// [a, b] at refinement stage n (n = 1 uses endpoints; n > 1 adds 2^(n-2) interior points).
+// Uses static state s and it across successive calls, so it is not re-entrant or thread-safe.
 double trapzd(double (*func)(double), double a, double b, int n) {
   static double s;
   static int it;
@@ -1304,6 +1366,8 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
       interpolate = false;
 
     if (interpolate) {
+      // EquilibriumTable stores row-major [temp_indx * dim_size + dens_indx] mass fractions;
+      // multiply bilinearly interpolated fractions by cell density (code units).
       HIdest =
           density *
           bilinear_interp(
@@ -1326,6 +1390,7 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
               EquilibriumTable.HII[EquilibriumTable.dim_size * temp_indx + dens_indx + 1],
               EquilibriumTable.HII[EquilibriumTable.dim_size * (temp_indx + 1) + dens_indx + 1]);
 
+      // Interpolate neutral, singly ionized, and doubly ionized helium mass fractions.
       HeIdest =
           density *
           bilinear_interp(
@@ -1359,6 +1424,7 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
               EquilibriumTable.HeIII[EquilibriumTable.dim_size * temp_indx + dens_indx + 1],
               EquilibriumTable.HeIII[EquilibriumTable.dim_size * (temp_indx + 1) + dens_indx + 1]);
 
+      // Electron density in Enzo units carries the proton-to-electron mass scaling factor.
       DEdest =
           density *
           bilinear_interp(
@@ -1370,6 +1436,7 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
               EquilibriumTable.de[EquilibriumTable.dim_size * temp_indx + dens_indx + 1],
               EquilibriumTable.de[EquilibriumTable.dim_size * (temp_indx + 1) + dens_indx + 1]);
 
+      // Populate 9-species molecular hydrogen states (H-, H2, H2+) when enabled.
       if (MultiSpecies > 1) {
         HMdest =
             density *
@@ -1404,6 +1471,7 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
                 EquilibriumTable.H2II[EquilibriumTable.dim_size * temp_indx + dens_indx + 1],
                 EquilibriumTable.H2II[EquilibriumTable.dim_size * (temp_indx + 1) + dens_indx + 1]);
       }
+      // Populate 12-species deuterium states (DI, DII, HD) when enabled.
       if (MultiSpecies > 2) {
         DIdest =
             density *
@@ -1439,19 +1507,22 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
                 EquilibriumTable.HDI[EquilibriumTable.dim_size * (temp_indx + 1) + dens_indx + 1]);
       }
     }  // end interpolate
-    else {  // don't interpolate; density and/or temp at edge of table
+    else {  // Edge of table: clamp directly to nearest table entry (unscaled by density).
       HIdest = EquilibriumTable.HI[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
       HIIdest = EquilibriumTable.HII[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
+      // Interpolate neutral, singly ionized, and doubly ionized helium mass fractions.
       HeIdest = EquilibriumTable.HeI[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
       HeIIdest = EquilibriumTable.HeII[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
       HeIIIdest = EquilibriumTable.HeIII[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
+      // Electron density in Enzo units carries the proton-to-electron mass scaling factor.
       DEdest = EquilibriumTable.de[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
+      // Populate 9-species molecular hydrogen states (H-, H2, H2+) when enabled.
       if (MultiSpecies > 1) {
         HMdest = EquilibriumTable.HM[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
@@ -1459,6 +1530,7 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
 
         H2IIdest = EquilibriumTable.H2II[EquilibriumTable.dim_size * temp_indx + dens_indx];
       }
+      // Populate 12-species deuterium states (DI, DII, HD) when enabled.
       if (MultiSpecies > 2) {
         DIdest = EquilibriumTable.DI[EquilibriumTable.dim_size * temp_indx + dens_indx];
 
@@ -1516,6 +1588,8 @@ void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, R
 
   }  // end not equilibrate
 }
+// Bilinearly interpolate a tabulated function at (x, y) from the four corners of rectangle
+// [x1, x2] x [y1, y2] with values f_x1y1..f_x2y2. Caller must ensure x2 != x1 and y2 != y1.
 double bilinear_interp(double x, double y, double x1, double x2, double y1, double y2,
                        double f_x1y1, double f_x1y2, double f_x2y1, double f_x2y2) {
   double interp;

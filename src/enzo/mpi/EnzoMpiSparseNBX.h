@@ -42,6 +42,9 @@ inline int &nbx_epoch_keyval() noexcept {
   return kv;
 }
 
+// Finalize callback registered via register_finalize_callback to delete the NBX
+// tag-epoch attribute on MPI_COMM_WORLD and free nbx_epoch_keyval(). Guarded by
+// MPI_Finalized and resets the keyval to MPI_KEYVAL_INVALID for idempotent teardown.
 inline void cleanup_nbx_world_epoch_attr() noexcept {
   int &kv = nbx_epoch_keyval();
   if (kv == MPI_KEYVAL_INVALID) {
@@ -92,9 +95,22 @@ inline int next_nbx_epoch_tag(MPI_Comm comm, int base_tag) {
 
 }  // namespace detail
 
-// Exchanges sparse per-peer vectors of trivially-copyable T.
-// on_receive_chunk(int src_rank, const T *data, std::size_t count) is called
-// for each arrived message chunk.
+// Purpose: Sparse dynamic exchange of per-peer vectors of trivially copyable T,
+// replacing O(P) MPI_Alltoall metadata exchanges with Hoefler-Siebert-Lumsdaine
+// NBX (or classic Alltoall + chunked P2P when ENZO_MPI_SPARSE_MODE=alltoall or
+// force_mode == 0).
+//
+// Algorithm (NBX path):
+//   Step 1: Post chunked synchronous non-blocking sends (MPI_Issend) to non-empty
+//     remote peers on an epoch-alternating duplicate communicator and rotated tag.
+//   Step 2: Poll incoming chunks with MPI_Improbe / MPI_Mrecv while awaiting
+//     MPI_Testsome completion on all local sends to avoid buffer deadlock.
+//   Step 3: Enter non-blocking MPI_Ibarrier while continuing to drain arrivals until
+//     global termination proves no further epoch-e messages remain in flight.
+//
+// Invariants: Self-rank entries (dst == rank) are ignored. Chunks are capped at
+// `chunk_limit` (default kLargeChunkLimit). `on_receive_chunk(src_rank, data, count)`
+// fires in arbitrary MPI_ANY_SOURCE order; callers needing determinism must sort.
 template <typename T, typename RecvFn>
 void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, int tag,
                        MPI_Comm comm, RecvFn &&on_receive_chunk,
@@ -151,10 +167,9 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     return;
   }
 
-  // Hoefler-Siebert-Lumsdaine NBX: Issend + Improbe/Mrecv + Ibarrier.
-  // Alternate between two dedicated duplicate communicators per `comm` so an
-  // early finisher entering epoch (e + 1) cannot have its Issends stolen by a
-  // peer still polling Improbe while waiting for epoch e's Ibarrier.
+  // Step 1: Alternate between two dedicated duplicate communicators per `comm` so an
+  // early finisher entering epoch (e + 1) cannot have its Issends stolen by a peer
+  // still polling Improbe while waiting for epoch e's Ibarrier.
   const MPI_Comm nbx_comm = next_nbx_epoch_comm(comm);
   std::vector<MPI_Request> send_reqs;
   for (const auto &kv : peer_send_buffers) {
@@ -177,6 +192,8 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     }
   }
 
+  // Step 2: Drain incoming chunks via MPI_Improbe/MPI_Mrecv while awaiting Issend
+  // completion so rendezvous/eager sends cannot deadlock on full MPI buffers.
   std::vector<T> recv_tmp;
   auto poll_incoming = [&]() {
     poll_improbe_mrecv<T>(MPI_ANY_SOURCE, tag, nbx_comm, dtype, recv_tmp, on_receive_chunk);
@@ -197,6 +214,8 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     }
   }
 
+  // Step 3: Enter MPI_Ibarrier while continuing to drain arrivals; completion proves
+  // every rank posted all Issends and no epoch-e messages remain in flight.
   MPI_Request barrier_req = MPI_REQUEST_NULL;
   if (MPI_Ibarrier(nbx_comm, &barrier_req) != MPI_SUCCESS) {
     ENZO_FAIL("SparseExchangeNBX: MPI_Ibarrier failed.\n");
@@ -210,6 +229,9 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
   }
 }
 
+// Convenience wrapper around SparseExchangeNBX that appends all received chunks
+// into `recv_out`. Because MPI_ANY_SOURCE delivery order is non-deterministic,
+// callers requiring reproducible ordering must sort `recv_out` afterward.
 template <typename T>
 inline void SparseExchangeNBXCollect(const std::map<int, std::vector<T>> &peer_send_buffers,
                                      int tag, MPI_Comm comm, std::vector<T> &recv_out,

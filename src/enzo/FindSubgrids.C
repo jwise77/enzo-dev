@@ -29,6 +29,13 @@
 
 int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids);
 
+/*
+ * Identify newly refined child grids for `Grid` at AMR `level` during `RebuildHierarchy`,
+ * accumulating `TotalFlaggedCells` and `FlaggedGrids` and linking new child `HierarchyEntry`
+ * nodes onto `Grid->NextGridNextLevel` via `ProtoSubgrid` signature splitting.
+ * Executes only on the owning MPI rank (`MyProcessorNumber`) for `level < MaximumRefinementLevel`
+ * and allocates/frees `CurrentGrid`'s temporary flagging field within this call.
+ */
 int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
                  int &FlaggedGrids) {
   /* declarations */
@@ -155,20 +162,6 @@ int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCell
           SubgridList[i]->ReturnGridLeftEdge(), SubgridList[i]->ReturnGridRightEdge(), 0);
 
       ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
-
-#ifdef UNUSED
-      /* Create a new LevelHierarchyEntry and fill it in. */
-
-      LevelHierarchyEntry *Temp2 = new LevelHierarchyEntry;
-      if (*ListOfNewGrids != NULL)
-
-        Temp2->NextGridThisLevel = (*ListOfNewGrids)->NextGridThisLevel;
-      else
-        Temp2->NextGridThisLevel = NULL;
-      Temp2->GridData = ThisGrid->GridData;
-      Temp2->GridHierarchyEntry = ThisGrid;
-      *ListOfNewGrids = Temp2;
-#endif /* UNUSED */
 
       /* Go on to the next subgrid */
 

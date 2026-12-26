@@ -23,10 +23,15 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Diagnostic dump invoked on solver failure: when debug is nonzero, prints timestep/unit
+// metadata and component RMS/inf norms to stderr and writes parameters to RTdump.params.
+// Unconditionally writes global component vectors U0 and ucur to u0_<ns>.vec and u_<ns>.vec
+// for ns = 0..Nchem+1 via EnzoVector::writeall (collective MPI I/O when USE_MPI is enabled).
 int gFLDSplit::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "\n\nDumping gFLDSplit:\n");
 
+  // Print solver clocks, subcycle limits, model flags, and unit/scaling factors.
   if (debug) {
     enzo::print(stderr, "  told = {:g}\n", told);
     enzo::print(stderr, "  tnew = {:g}\n", tnew);
@@ -52,6 +57,7 @@ int gFLDSplit::Dump(EnzoVector *ucur) {
     enzo::print(stderr, "  VelUnits = {:g}\n", VelUnits);
   }
 
+  // Write full FLD parameter configuration to RTdump.params.
   if (debug) {
     enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
@@ -61,6 +67,7 @@ int gFLDSplit::Dump(EnzoVector *ucur) {
     }
   }
 
+  // Report global RMS and Linf norms for old (U0) and current (ucur) scaled state vectors.
   Real rmstmp, inftmp;
   for (int ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
@@ -74,6 +81,7 @@ int gFLDSplit::Dump(EnzoVector *ucur) {
       enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
   }
 
+  // Serialize every state component (0: Er, 1: ec, 2..Nchem+1: species) to disk.
   char ofile[64];
   char tmp_str[64];
   for (int ns = 0; ns <= Nchem + 1; ns++) {

@@ -30,6 +30,10 @@ struct Riemann2DParameters {
     return upper ? (right ? 0 : 1) : (right ? 3 : 2);
   }
 
+  // Validates 2D four-quadrant Riemann setup (ProblemType = 15) before grid init.
+  // Checks top_grid_rank in {2, 3}, adiabatic gamma > 1, strict interior placement
+  // of center within [dom_left, dom_right] (code length units), and positive density
+  // and pressure across all 4 quadrants. Sets err_out to a static message or nullptr.
   bool validate(int top_grid_rank, Real gamma, const FLOAT dom_left[], const FLOAT dom_right[],
                 const char *&err_out) const noexcept {
     if (top_grid_rank < 2 || top_grid_rank > 3) {

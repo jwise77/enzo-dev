@@ -52,6 +52,9 @@ namespace cosmo_init {
 
 namespace {
 
+// Tags cells for must-refine particle creation when enabled; an all-zero
+// MustRefineParticlesRightEdge selects list-based flagging rather than
+// region-based flagging. Host-only, called per initialized grid.
 void FlagMustRefineParticlesOnGrid(grid *GridData) {
   if (MustRefineParticlesCreateParticles == 1 && MustRefineParticlesRefineToLevel != -1) {
     if (MustRefineParticlesRightEdge[0] != 0.0 || MustRefineParticlesRightEdge[1] != 0.0 ||
@@ -65,9 +68,15 @@ void FlagMustRefineParticlesOnGrid(grid *GridData) {
   }
 }
 
+// Dispatches initial field/particle loading for grid index gridnum to either
+// NestedCosmologySimulationInitializeGrid or CosmologySimulationInitializeGrid.
+// Inputs use code units except InitialTemperature [K]; ParticleCount is
+// updated in place. Runs on the host; aborts via ENZO_FAIL on error.
 int InvokeGridInitializer(bool is_nested, grid *GridData, int gridnum,
                           const CosmologySimulationConfig &cfg, const CosmologyGridFileNames &files,
                           int SubgridsAreStatic, int TotalRefinement, PINT &ParticleCount) {
+  // Nested variant passes explicit subgrid edges and omits per-axis position
+  // filenames and FLD radiation energy.
   if (is_nested) {
     if (GridData->NestedCosmologySimulationInitializeGrid(
             gridnum, cfg.OmegaBaryonNow, cfg.OmegaCDMNow, cfg.InitialTemperature, files.DensityName,
@@ -86,6 +95,8 @@ int InvokeGridInitializer(bool is_nested, grid *GridData, int gridnum,
             const_cast<Real *>(cfg.InitialUniformBField)) == FAIL) {
       ENZO_FAIL("Error in grid->NestedCosmologySimulationInitializeGrid.\n");
     }
+    // Uniform variant accepts per-axis ParticlePositionNames and optional
+    // RadiativeTransferFLD initial radiation energy.
   } else {
     if (GridData->CosmologySimulationInitializeGrid(
             gridnum, cfg.OmegaBaryonNow, cfg.OmegaCDMNow, cfg.InitialTemperature, files.DensityName,
@@ -110,6 +121,10 @@ int InvokeGridInitializer(bool is_nested, grid *GridData, int gridnum,
   return SUCCESS;
 }
 
+// Serializes resolved CosmologySimulation* parameters to Outfptr (called on
+// ROOT_PROCESSOR only). Converts cfg.InitialUniformBField from code units back
+// to proper Gauss via MagneticUnits. Note: nested mode writes VelocityNames
+// onto the ParticleVelocity{1,2,3}Name keys for historical format compatibility.
 void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
                                  const CosmologySimulationConfig &cfg, const TopGridData &MetaData,
                                  Real MagneticUnits) {
@@ -136,6 +151,8 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
     enzo::print(Outfptr, "CosmologySimulationParticleDisplacementName = {}\n",
                 cfg.ParticleDisplacementName);
 
+  // Emit mode-specific particle mass/type and per-axis IC filename keys;
+  // nested mode intentionally aliases VelocityNames onto ParticleVelocity*.
   if (is_nested) {
     if (cfg.ParticleMassName)
       enzo::print(Outfptr, "CosmologySimulationParticleMassName     = {}\n", cfg.ParticleMassName);
@@ -153,6 +170,7 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
       enzo::print(Outfptr, "CosmologySimulationParticleDisplacement3Name = {}\n",
                   cfg.ParticleDisplacementNames[2]);
     }
+    // Uniform mode writes per-axis position, velocity, and displacement files.
   } else {
     if (cfg.ParticleMassName)
       enzo::print(Outfptr, "CosmologySimulationParticleMassName     = {}\n\n",
@@ -177,6 +195,7 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
                 cfg.ParticleDisplacementNames[2]);
   }
 
+  // Write hierarchy counts and bounding geometry for initial subgrids 1..N-1.
   enzo::print(Outfptr, "CosmologySimulationNumberOfInitialGrids = {}\n",
               CosmologySimulationNumberOfInitialGrids);
   enzo::print(Outfptr, "CosmologySimulationSubgridsAreStatic    = {}\n", cfg.SubgridsAreStatic);
@@ -194,6 +213,7 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
   }
   enzo::print(Outfptr, "\n");
 
+  // Write primordial/metal mass fractions and restore B-field to proper Gauss.
   enzo::print(Outfptr, "CosmologySimulationInitialFractionHII   = {:g}\n", cfg.InitialFractionHII);
   enzo::print(Outfptr, "CosmologySimulationInitialFractionHeII  = {:g}\n", cfg.InitialFractionHeII);
   enzo::print(Outfptr, "CosmologySimulationInitialFractionHeIII = {:g}\n",
@@ -214,6 +234,10 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
   WriteListOfFloats(Outfptr, 3, CSBField);
 }
 
+// Rebuilds ParentGrid, NextGridNextLevel, and NextGridThisLevel pointers for
+// levels >= 1 after ParallelRootGridIO nested re-initialization by enclosing
+// each child grid's geometric center in a level-(l-1) parent box. Host-only;
+// assumes LevelArray covers the full local/replicated hierarchy metadata.
 void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
   int Rank, TempDims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
@@ -225,6 +249,7 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
     LevelArray[level] = NULL;
   AddLevel(LevelArray, TopGrid, 0);
 
+  // Clear child/parent links while keeping level-0 sibling list from AddLevel.
   for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     for (LevelHierarchyEntry *CArray = LevelArray[level]; CArray;
          CArray = CArray->NextGridThisLevel) {
@@ -235,6 +260,8 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
     }
   }
 
+  // Match each finer-level grid center against level-(l-1) parent edges
+  // and prepend matched children onto Parent->NextGridNextLevel (LIFO).
   for (int level = 1; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     for (LevelHierarchyEntry *CArray = LevelArray[level]; CArray;
          CArray = CArray->NextGridThisLevel) {
@@ -265,6 +292,32 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
 
 }  // namespace
 
+// Shared initialization driver for CosmologySimulationInitialize (is_nested =
+// false) and NestedCosmologySimulationInitialize (is_nested = true). Reads IC
+// metadata from fptr, validates solver/grid invariants, constructs initial
+// subgrid hierarchy entries, loads grid data (or defers to ReInitialize when
+// ParallelRootGridIO is active), registers the field schema, and writes
+// resolved parameters to Outfptr.
+//
+// Physics and units: requires ComovingCoordinates = TRUE and forces Mu = 0.6.
+// If unset, InitialTemperature defaults to 550 * ((1 + z_i) / 201)^2 [K], the
+// adiabatic post-recombination scaling. InitialUniformBField enters in proper
+// Gauss and is divided by MagneticUnits = sqrt(4*pi*PressureUnits) evaluated at
+// InitialTimeInCodeUnits (requires MHD HydroMethod 4 or 6 when nonzero).
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Parse CosmologySimulation* (and optional FLD) parameters from fptr.
+//   Step 2: Validate required IC files, grid counts, and physics defaults.
+//   Step 3: Convert InitialUniformBField from proper Gauss to code units.
+//   Step 4: Build initial subgrid HierarchyEntry objects and static regions.
+//   Step 5: Load ICs onto each grid and optionally flag must-refine particles.
+//   Step 6: Finalize refinement mass, field schema, and ROOT parameter output.
+//
+// MPI and memory invariants: executes identically on all ranks; ROOT_PROCESSOR
+// prints progress diagnostics and calls WriteCosmologySimParameters. Each
+// parsed string allocates a fresh MAX_LINE_LENGTH buffer so raw pointers in
+// cfg outlive subsequent fgets calls (only the trailing unused dummy buffer is
+// deleted here).
 int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
                                       FILE *Outfptr, HierarchyEntry &TopGrid,
                                       TopGridData &MetaData) {
@@ -290,7 +343,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
   if (!SelfGravity)
     enzo::print(stderr, "CosmologySimulation: gravity is off!?!\n");
 
-  /* Read cosmology simulation parameters from file. */
+  // Step 1: Read cosmology simulation parameters from file.
 
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
@@ -316,6 +369,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
       cfg.VelocityNames[1] = dummy;
     if (enzo::read_param_str(line, "CosmologySimulationVelocity3Name", dummy, MAX_LINE_LENGTH) == 1)
       cfg.VelocityNames[2] = dummy;
+    // Legacy single-file particle ICs (position, velocity, displacement, mass,
+    // and optional type fields).
     if (enzo::read_param_str(line, "CosmologySimulationParticlePositionName", dummy,
                              MAX_LINE_LENGTH) == 1)
       cfg.ParticlePositionName = dummy;
@@ -331,6 +386,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     if (enzo::read_param_str(line, "CosmologySimulationParticleTypeName", dummy, MAX_LINE_LENGTH) ==
         1)
       cfg.ParticleTypeName = dummy;
+    // Per-axis particle IC filenames; position components are uniform-only.
     if (!is_nested) {
       if (enzo::read_param_str(line, "CosmologySimulationParticlePosition1Name", dummy,
                                MAX_LINE_LENGTH) == 1)
@@ -361,6 +417,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
                              MAX_LINE_LENGTH) == 1)
       cfg.ParticleDisplacementNames[2] = dummy;
 
+    // Subgrid hierarchy count and indexed bounding/resolution arrays.
     ret += enzo::read_param(line, "CosmologySimulationNumberOfInitialGrids",
                             CosmologySimulationNumberOfInitialGrids);
     ret += enzo::read_param(line, "CosmologySimulationSubgridsAreStatic", cfg.SubgridsAreStatic);
@@ -373,6 +430,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
         enzo::read_param_indexed_array(line, "CosmologySimulationGridDimension", cfg.GridDimension);
     ret += enzo::read_param_indexed(line, "CosmologySimulationGridLevel", cfg.GridLevel);
 
+    // Primordial/metal fractions, DM mass ratio override, and B-field [G].
     ret += enzo::read_param(line, "CosmologySimulationInitialFractionHII", cfg.InitialFractionHII);
     ret +=
         enzo::read_param(line, "CosmologySimulationInitialFractionHeII", cfg.InitialFractionHeII);
@@ -399,6 +457,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     ret += enzo::read_param_array(line, "CosmologySimulationInitialUniformBField",
                                   cfg.InitialUniformBField, 3);
 
+    // Rotate dummy buffer after a string hit so prior cfg pointers stay valid;
+    // uniform mode stops after the second Python-style """ comment delimiter.
     if (dummy[0] != 0) {
       dummy = new char[MAX_LINE_LENGTH];
       dummy[0] = 0;
@@ -414,6 +474,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     }
   }
 
+  // Uniform FLD runs read initial radiation energy and ensure chemistry rate
+  // tables are initialized before grid setup.
 #ifdef TRANSFER
   if (!is_nested && RadiativeTransferFLD > 1) {
     if (MetaData.RadHydroParameterFname != NULL) {
@@ -438,7 +500,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
   }
 #endif
 
-  /* Parameter validation. */
+  // Step 2: Parameter validation.
 
   if (cfg.DensityName == NULL &&
       (cfg.ParticlePositionName == NULL && cfg.ParticlePositionNames[0] == NULL &&
@@ -475,6 +537,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
         "position files.\n");
   }
 
+  // Enforce mu = 0.6 assumed by ICs and apply adiabatic temperature fallback
+  // 550 * ((1 + z_i) / 201)^2 [K] when InitialTemperature is unspecified.
   if (Mu != Real(0.6)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
@@ -489,7 +553,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     cfg.InitialTemperature = 550.0 * enzo::pow((1.0 + InitialRedshift) / (1.0 + 200), 2);
   }
 
-  /* Convert uniform B-field from proper Gauss to code units. */
+  // Step 3: Convert uniform B-field from proper Gauss to code units.
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1,
        PressureUnits = 1., MagneticUnits = 1.;
@@ -509,7 +573,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
                   cfg.InitialUniformBField[dim]);
   }
 
-  /* Generate the initial grids and set up the hierarchy. */
+  // Step 4: Generate the initial grids and set up the hierarchy.
 
   HierarchyEntry *GridsList[kMaxCosmologyInitialGrids];
   GridsList[0] = &TopGrid;
@@ -545,6 +609,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     Subgrid->ParentGrid = GridsList[ParentGrid];
     GridsList[ParentGrid]->NextGridNextLevel = Subgrid;
 
+    // Verify subgrid cell count matches domain refinement and pad dimensions
+    // temporarily by 2*NumberOfGhostZones before PrepareGrid.
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       FLOAT SubgridCellSize =
           (DomainRightEdge[dim] - DomainLeftEdge[dim]) /
@@ -570,6 +636,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
         ENZO_FAIL("Subgrid Inconsistency!");
       }
 
+      // Subgrid left/right edges must align with parent cell boundaries.
       if (enzo::nint((cfg.GridLeftEdge[gridnum][dim] - cfg.GridLeftEdge[ParentGrid][dim]) /
                      SubgridCellSize) %
                   RefineBy !=
@@ -586,6 +653,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
       cfg.GridDimension[gridnum][dim] += 2 * NumberOfGhostZones;
     }
 
+    // Instantiate subgrid, register static refinement box if requested, and
+    // strip ghost padding back off cfg.GridDimension for IC file readers.
     Subgrid->GridData = new grid;
     Subgrid->GridData->InheritProperties(Subgrid->ParentGrid->GridData);
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, cfg.GridDimension[gridnum],
@@ -615,7 +684,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
       cfg.GridDimension[gridnum][dim] -= 2 * NumberOfGhostZones;
   }
 
-  /* Initialize the previously-generated grids. */
+  // Step 5: Initialize the previously-generated grids.
 
   if (ParallelRootGridIO != TRUE && MustRefineParticlesCreateParticles == 1 &&
       MustRefineParticlesRefineToLevel != -1 && MustRefineParticlesRightEdge[0] == 0.0 &&
@@ -658,6 +727,8 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
   if (is_nested && MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("End of loop over initial grids\n");
 
+  // Step 6: Set default refinement mass, register active field schema, and
+  // emit resolved parameters from ROOT_PROCESSOR only.
   enzo::init::SetDefaultCosmoMinMassForRefinement(MetaData, cfg.OmegaBaryonNow, cfg.OmegaCDMNow,
                                                   OmegaMatterNow);
 
@@ -679,6 +750,12 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
   return SUCCESS;
 }
 
+// Second initialization pass for ParallelRootGridIO after domain decomposition.
+// Uniform mode reloads level 0 only; nested mode walks each initial level with
+// CommunicationBarrier synchronization. Optionally creates tracer particles,
+// all-reduces per-grid particle counts via MPI_SUM, assigns contiguous global
+// PINT particle IDs (or sets MustCollectParticlesToLevelZero when nested runs
+// lack ParallelParticleIO/CalculatePositions), and rebuilds parent links.
 int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
                                         HierarchyEntry *TopGrid, TopGridData &MetaData) {
   const bool multi_grid_suffix = (CosmologySimulationNumberOfInitialGrids > 1);
@@ -693,6 +770,8 @@ int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulatio
   HierarchyEntry *CurrentGrid = TopGrid;
   PINT ParticleCount = 0;
 
+  // Walk level 0 (uniform) or each initial nested level in order, invoking
+  // the grid initializer across all local tiles before synchronizing levels.
   for (int gridnum = 0; gridnum < num_reinit_grids; gridnum++) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       if (is_nested)
@@ -796,6 +875,10 @@ int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulatio
   return SUCCESS;
 }
 
+// Depth-first pre-order traversal assigning contiguous global PINT particle
+// IDs via AddToParticleNumber(Count). When broadcast_count is true (nested
+// ParallelParticleIO or CalculatePositions runs), broadcasts *Count from
+// ROOT_PROCESSOR after each subtree so ranks stay globally synchronized.
 void RecursivelySetCosmologyParticleCount(HierarchyEntry *GridPoint, PINT *Count,
                                           bool broadcast_count) {
   GridPoint->GridData->AddToParticleNumber(Count);

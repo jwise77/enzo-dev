@@ -97,6 +97,9 @@ struct LogTempBin {
   int idx;
 };
 
+/* Map temperature [K] onto the clamped natural-log rate table interval [logtem0, logtem9].
+   Returns bin index in [0, nbins - 2], bin edges t1/t2, and fractional offset tdef; when
+   exact_span is true, tdef divides by (t2 - t1) to match cool1d_multi.F rounding. */
 inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem, int nbins,
                                   bool exact_span = false) noexcept {
   const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
@@ -120,6 +123,9 @@ inline Real interp_log_temp_rate(const TabT *tab, Real temp, Real logtem0, Real 
   return rc_interp1d(tab, bin.idx, bin.tdef);
 }
 
+/* Piecewise dust grain Planck opacity kappa_gr [cm^2 g^-1] as a function of grain
+   temperature td [K]: quadratic below 200 K, flat plateau up to sublimation t_subl
+   (1500 K), and (td / 1500)^(-12) sublimation cutoff floored at tiny_v above t_subl. */
 inline double rc_kappa_gr(double td, double t_subl, double tiny_v) noexcept {
   if (td < 200.0) {
     return 4.0e-4 * td * td;
@@ -135,6 +141,15 @@ inline double rc_kappa_gr(double td, double t_subl, double tiny_v) noexcept {
   return (val > tiny_v) ? val : tiny_v;
 }
 
+/* Solve radiative/collisional grain energy balance for equilibrium dust temperature tdust [K].
+   Inputs: gas temperature tgas_r [K], proper hydrogen number density nh_r [cm^-3], scaled
+   gas-grain transfer coefficient gasgr_tdust_r [erg s^-1 g^-1 K^-1 cm^3], radiation floor
+   trad_r [K], and tiny_r floor. Returns trad_r when trad_r >= tgas_r.
+   Equation: 4*sigma_sb*kappa_gr(Td)*(Trad^4 - Td^4) + gasgr*nH*(Tgas - Td) = 0 (FP64).
+   ENZO_NOINLINE isolates FP64 Newton/bisection locals from caller GPU registers (maxLOCAL).
+   Steps:
+     Step 1: Up to 50 finite-difference Newton iterations when Tgas <= t_subl (1500 K).
+     Step 2: Up to 30 bisection steps on [trad, tgas] if Newton fails or Tgas > t_subl. */
 ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
                                         Real tiny_r) noexcept {
   const double radf = 4.0 * sigma_sb;
@@ -156,6 +171,7 @@ ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust
   double tdustnow = 0.5 * (trad + tgas);
   bool converged = false;
 
+  /* Step 1: Newton-Raphson with adaptive relative step pert; abort if step drops below trad. */
   if (tgas <= t_subl) {
     double pert = 1.0e-3;
     for (int it = 0; it < 50; ++it) {
@@ -184,6 +200,7 @@ ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust
     }
   }
 
+  /* Step 2: Guaranteed-bracket bisection fallback; clamp first midpoint to t_subl plateau. */
   if (!converged) {
     tdustnow = trad;
     double t_high = tgas;
@@ -291,6 +308,8 @@ inline Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data, s
   }
 }
 
+/* Flatten C-order multi-dimensional Cloudy corner index idx[0..kRank-1] against tv.cl_dim
+   and dispatch recursive compile-time-ranked multilinear interpolation over data. */
 template <int kRank>
 inline Real rc_cloudy_eval_ranked(const RateCoolTableView &tv, const Real *data,
                                   const int (&idx)[kRank], const Real (&w)[kRank]) noexcept {
@@ -319,6 +338,10 @@ struct CloudyCellCache {
   bool valid = false;
 };
 
+/* Populate per-cell Cloudy axis cache c before subcycling at fixed density d and metal
+   density metal (same proper-scaled code units). Precomputes solar-normalized metallicity
+   metal / (d * z_solar), CMB floor log10(T_CMB [K]), metallicity axis (rank > 2), and
+   non-uniform redshift bisection axis (rank >= 5). Leaves c.valid false if imcool != 3. */
 inline void rc_init_cloudy_cell_cache(const RateCoolTableView &tv, const RateCoolParams &p, Real d,
                                       Real metal, CloudyCellCache &c) noexcept {
   c.metallicity = (p.imetal == 1) ? (metal / d / p.z_solar) : Real(0.0);
@@ -366,6 +389,7 @@ inline Real rc_cloudy_edot_ranked(const RateCoolTableView &tv, const RateCoolPar
         e_frac * (Real(1.0) + (Real(2.0) * p.clEleFra * met_safe * fh_c) / (Real(1.0) + fh_c));
   }
 
+  /* Cacheable axes: temperature is evaluated every call; nH depends only on rhoH * dom. */
   int idx[kRank]{};
   Real w[kRank]{};
   constexpr int kTempAx = kRank - 1;
@@ -395,6 +419,7 @@ inline Real rc_cloudy_edot_ranked(const RateCoolTableView &tv, const RateCoolPar
       rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], idx[1], w[1]);
     }
   }
+  /* Rank 4+ adds electron fraction log10(e_frac) and rank 5 adds redshift z via bisection. */
   if constexpr (kRank >= 4) {
     rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], idx[2], w[2]);
   }
@@ -407,6 +432,8 @@ inline Real rc_cloudy_edot_ranked(const RateCoolTableView &tv, const RateCoolPar
     }
   }
 
+  /* Net Cloudy rate = heating - cooling; add CMB floor cooling when T < 100 * T_CMB.
+     Rank 4+ rescales by cl_e_frac; return volumetric rate multiplied by rhoH * d. */
   Real edot_met = -rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, idx, w));
   if (p.iClHeat == 1 && tv.cl_heating != nullptr) {
     edot_met += rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_heating, idx, w));
@@ -432,6 +459,8 @@ inline Real rc_cloudy_edot_ranked(const RateCoolTableView &tv, const RateCoolPar
   return edot_met * rhoH * d;
 }
 
+/* Runtime-rank dispatcher to rc_cloudy_edot_ranked<1..5> for the general (non-specialized)
+   cooling path. ENZO_NOINLINE keeps the 5-way switch out of caller GPU register frames. */
 ENZO_NOINLINE inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
                                          Real d, Real de, Real rhoH, Real metallicity, Real logtem,
                                          CloudyCellCache *cache = nullptr) noexcept {
@@ -494,6 +523,7 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
     const double k_hei = (kphHeI_v > Real(0.0)) ? static_cast<double>(kphHeI_v) : 0.0;
     const double heii = (heii_0 > Real(0.0)) ? static_cast<double>(heii_0) : 0.0;
     const double k_heii = (kphHeII_v > Real(0.0)) ? static_cast<double>(kphHeII_v) : 0.0;
+    /* Weight HeI/HeII ionization rates by 0.25 (He mass) and average depletion over p.dt. */
     const double r_hi = hi * k_hi;
     const double r_hei = 0.25 * hei * k_hei;
     const double r_heii = 0.25 * heii * k_heii;
@@ -532,6 +562,11 @@ ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const 
          (edot - static_cast<double>(H2I) * static_cast<double>(d) * cieco);
 }
 
+/* Compute the 3-body H2 equilibrium timestep limit for dense heating cells (nH > 1e8 cm^-3,
+   edot > 0) matching solve_rate_cool.F90. Evaluates analytic equilibrium H abundance
+   heq(T) = (-k13 + sqrt(8*k13*k22*fh*d + k13^2)) / (4*k22) at log(T) +/- 0.1*dlogtem to
+   estimate |dheq/dt| and caps dtit at 0.1 * heq / |dheq/dt|.
+   ENZO_NOINLINE isolates FP64 sqrt/exp locals from the GPU fast-path register budget. */
 ENZO_NOINLINE inline Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
                                               Real d, Real tgas, Real p2d, Real k13, Real k22,
                                               int r_idx, Real r_t1, Real r_t2, double edot,
@@ -561,6 +596,7 @@ ENZO_NOINLINE inline Real rc_three_body_eq_dt(const RateCoolTableView &tv, const
                         (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
                                                  static_cast<double>(d) +
                                              eqk131 * eqk131));
+    /* Finite-difference |dheq/dT| * dT/dt from cooling rate edot and pressure p2d. */
     const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
                         (static_cast<double>(tgas) / static_cast<double>(p2d)) * edot;
     if (dheq > static_cast<double>(Real(0.0))) {
@@ -610,6 +646,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   const Real p2d = kCloudy9Species ? ((p.gamma - Real(1.0)) * d * ge)
                                    : rc_compute_gas_pressure(p, d, e, ge, ke_spec);
 
+  // Accumulate total number density n_tot (for ideal-gas T) and total hydrogen density rhoH.
   Real n_tot = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
   Real rhoH = HI + HII;
   if (kCloudy9Species || p.ispecies > 1) {
@@ -624,6 +661,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   Real tgas = (n_tot > Real(0.0)) ? enzo::max(p2d * p.utem / n_tot, p.temstart) : p.temstart;
   const Real nh = rhoH * p.dom;
 
+  // Adjust T for H2 internal degrees of freedom (gamma_eff) and map midpoint T to rate bin.
   if (kCloudy9Species || p.ispecies > 1) {
     const Real nH2 = Real(0.5) * (H2I + H2II);
     const Real nother = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
@@ -765,6 +803,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
               d_dom_inv;
         }
       } else {
+        // Apply self-shielding attenuation exp(-sigma * n_species * dx) to UV background heating.
         edot += (static_cast<double>(p.piHI) * d_HI *
                      static_cast<double>(enzo::exp(-p.avgsighp * HI * p.dom)) +
                  static_cast<double>(p.piHeI) * d_HeI * 0.25 *
@@ -801,6 +840,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const Real xe1 = p.logxe0 + static_cast<Real>(xe_idx) * p.dlogxea;
     const Real dlogT = tdef;
     const Real dlogxe = (log_xe - xe1) / p.dlogxea;
+    // Bilinearly interpolate JHW 2D metal cooling at T and T_CMB (row stride = nratec).
     const std::size_t nr = static_cast<std::size_t>(p.nratec);
     const std::size_t c0 = static_cast<std::size_t>(xe_idx) * nr;
     const std::size_t c1 = static_cast<std::size_t>(xe_idx + 1) * nr;
@@ -835,6 +875,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   return out;
 }
 
+/* Read raw comoving code density at (x, y, z) from flat 3D slab d_arr and divide by a^3
+   (p.inv_a3) to match the proper-scaled cell density st.d used inside cooling kernels. */
 inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x, int y,
                               int z) noexcept {
   const std::size_t c = (static_cast<std::size_t>(z) * static_cast<std::size_t>(p.dims[1]) +
@@ -844,6 +886,10 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
   return d_arr[c] * p.inv_a3;
 }
 
+/* Sum strictly negative proper-scaled density differences across the 6 axis-aligned
+   face neighbors of (ix, iy, iz) within p.dims, initialized to p.tiny_val. Approximates
+   the contracting density gradient used for the local Sobolev H2 shielding length;
+   ENZO_NOINLINE keeps the 6 neighbor fetches out of the hot-path register footprint. */
 ENZO_NOINLINE inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
                                             int iy, int iz, Real d_center) noexcept {
   const int nx = p.dims[0];
@@ -860,6 +906,7 @@ ENZO_NOINLINE inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolPar
     if (dr < Real(0.0))
       divrho += dr;
   }
+  /* Accumulate y- and z-axis contracting neighbor differences (clamped at zero). */
   if (iy + 1 < ny) {
     const Real dr = rc_fetch_proper_d(d_arr, p, ix, iy + 1, iz) - d_center;
     if (dr < Real(0.0))
@@ -895,6 +942,9 @@ inline Real rc_eval_k13dd_value(Real d1, Real d2, Real d3, Real d4, Real d5, Rea
   return enzo::max(rc_pow10(lg), tiny_val);
 }
 
+/* Interpolate the 7 column-major coefficients of the density-dependent H2 collisional
+   dissociation table tv.k13dd at (r_idx, r_tdef) and evaluate the rate for tgas [K] in
+   [500, 1e6) K; returns p.tiny_val outside that temperature window. */
 inline Real rc_eval_k13dd(const RateCoolTableView &tv, const RateCoolParams &p, int r_idx,
                           Real r_tdef, Real tgas, Real hi_density) noexcept {
   if (!(tgas >= Real(500.0) && tgas < Real(1.0e6))) {
@@ -908,6 +958,10 @@ inline Real rc_eval_k13dd(const RateCoolTableView &tv, const RateCoolParams &p, 
       rc_interp1d(tv.k13dd + 6 * nr, r_idx, r_tdef), tgas, hi_density, p.dom, p.tiny_val);
 }
 
+/* Compute the Sobolev-length H2 photodissociation self-shielding factor f_sh in (0, 1].
+   Uses proper Sobolev length l_sob = min(dx_cgs * d / (2 * |divrho_sobolev|), xbase1)
+   [cm] to form column density N_H2 [cm^-2] and thermal Doppler parameter b_dop [km s^-1].
+   iradshield == 2 uses fixed alpha = 1.1; iradshield == 3 fits alpha(nH, Tgas [K]). */
 inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I, Real divrho_sobolev,
                                          Real xbase1, Real dom, Real tgas,
                                          int iradshield) noexcept {
@@ -927,6 +981,11 @@ inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I, Real div
          Real(0.035) * enzo::exp(-Real(8.5e-4) * sq1x) / sq1x;
 }
 
+/* Net H2 formation heating minus collisional dissociation cooling (4.48 eV per H2 in code
+   density^2 / time units; caller multiplies by p.chunit to obtain edot). Applies the
+   critical-density factor h2heatfac using ncrn, ncrd1, ncrd2, and dom to positive 3-body
+   heating. When include_dust is true, adds grain-surface H2 formation heating via
+   h2dust_v * HI * rhoH * (0.2 + 4.2 * h2heatfac). */
 inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real k13, Real dom, Real ncrn,
                                       Real ncrd1, Real ncrd2, Real h2dust_v, Real rhoH,
                                       bool include_dust) noexcept {
@@ -1009,6 +1068,11 @@ struct RateCached9Species {
   ENZO_RC_ALWAYS_INLINE Real k22() const noexcept { return k22_v; }
 };
 
+/* Compute instantaneous HI and electron number-density-scaled derivatives (HIdot, dedot)
+   for the 9-species primordial network using templated rate accessor r (streaming on GPU
+   or cached scalars). Includes photoionization rates k24s/k25s/k26s and adds H2
+   photodissociation k31s * H2I to HIdot only when include_k31_hidot is true (rate+cool
+   includes it, rate-only solve_rate.F omits it). */
 template <typename RateAcc>
 ENZO_RC_ALWAYS_INLINE void rc_eval_9sp_derivs(const RateAcc &r, const StiffCellWorkItem &st,
                                               Real k24s, Real k25s, Real k26s, Real k31s,
@@ -1030,6 +1094,9 @@ ENZO_RC_ALWAYS_INLINE void rc_eval_9sp_derivs(const RateAcc &r, const StiffCellW
           (k24s * st.HI + Real(0.25) * k25s * st.HeII + Real(0.25) * k26s * st.HeI);
 }
 
+/* Linearly implicit Gauss-Seidel BDF sweep over HeI -> HeII -> HeIII over substep dtit
+   (code time). Feeds updated HeIp into HeIIp and HeIIp into HeIIIp with photoionization
+   rates k25s/k26s and Moray RT rates rt_kphHeI/rt_kphHeII (0.0 when RT is off). */
 template <typename RateAcc>
 ENZO_RC_ALWAYS_INLINE void rc_step_he_bdf(const RateAcc &r, const StiffCellWorkItem &st, Real dtit,
                                           Real k25s, Real k26s, Real rt_kphHeI, Real rt_kphHeII,
@@ -1047,6 +1114,11 @@ ENZO_RC_ALWAYS_INLINE void rc_step_he_bdf(const RateAcc &r, const StiffCellWorkI
   HeIIIp = (sc_heiii * dtit + st.HeIII) / (Real(1.0) + r.k6() * st.de * dtit);
 }
 
+/* Linearly implicit Gauss-Seidel BDF sweep for the 9-species H/He/e-/H2/H-/H2+ network
+   over substep dtit (code time), using pre-updated HeIp/HeIIp/HeIIIp from rc_step_he_bdf.
+   Advances HI, HII, de, and H2I implicitly (sc / (1 + ac * dtit)), then computes
+   quasi-steady-state equilibrium abundances for HM and H2II from the updated species.
+   h2dust_hi_term is 2 * h2dust * rhoH when grain catalysis is active (0 otherwise). */
 template <typename RateAcc>
 ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParams &p,
                                            const StiffCellWorkItem &st, Real dtit, Real k24s,
@@ -1071,6 +1143,7 @@ ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParam
                       r.k16() * st.HM + r.k17() * st.HM;
   HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
 
+  /* Electron implicit step uses updated HIp/HeIp/HeIIp in source; H2I uses old HI/HM/H2II. */
   const Real sc_e = r.k8() * st.HM * st.HI + r.k15() * st.HM * st.HI + r.k17() * st.HM * st.HII +
                     k24s * HIp + Real(0.25) * k25s * HeIIp + Real(0.25) * k26s * HeIp +
                     rt_kphHI * HIp + Real(0.25) * rt_kphHeI * HeIp +
@@ -1088,6 +1161,7 @@ ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParam
   const Real ac_h2 = r.k13() * st.HI + r.k11() * st.HII + r.k12() * st.de + p.k29 + k31s;
   H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
 
+  /* HM and H2II are short-lived intermediates updated in algebraic steady state. */
   HMp = (r.k7() * HIp * dep) /
         ((r.k8() + r.k15()) * HIp + (r.k16() + r.k17()) * HIIp + r.k14() * dep + p.k27);
 
@@ -1132,6 +1206,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const Real r_t2 = r_bin.t2;
     const Real r_tdef = r_bin.tdef;
 
+    // Evaluate UV photoionization rates (k24..k26) with optional self-shielding and X-ray
+    // secondary ionizations, plus Sobolev-shielded H2 photodissociation rate k31s.
     Real k24s = p.k24;
     Real k25s = p.k25;
     Real k26s = p.k26;
@@ -1167,6 +1243,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const Real rt_kphHeII =
         (kCloudy9Species || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeII_v : Real(0.0);
 
+    // Evaluate 6/9-species dHI/dt, d(de)/dt, and Omukai H2 formation heating for subcycle dt.
     auto run_step = [&](const auto &rates, Real k50, Real k51, Real k52, Real k53, Real k54,
                         Real k55, Real k56, Real ncrn, Real ncrd1, Real ncrd2,
                         Real h2dust_v) noexcept -> bool {
@@ -1282,6 +1359,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
                         h2dust_hi_term, HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
       }
 
+      // Advance 12-species deuterium network (DI, DII, HDI) via linearly implicit BDF sweep.
       Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
       if constexpr (!kCloudy9Species) {
         if (p.ispecies > 2) {
@@ -1304,6 +1382,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         }
       }
 
+      // Floor updated species, enforce charge neutrality on de, and track dHI/dt, d(de)/dt.
       const Real inv_dtit = Real(1.0) / enzo::max(dtit, p.tiny_val);
       st.HIdot_prev = enzo::abs(st.HI - HIp) * inv_dtit;
       st.HI = enzo::max(HIp, p.tiny_val);
@@ -1355,6 +1434,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         break;
       }
     } else {
+      // General path: cache 6/9/12-species interpolated reaction rates and optional H2 dust rate.
       RateCached9Species rates{};
       rates.k1_v = rc_interp1d(tv.k1, r_idx, r_tdef);
       rates.k2_v = rc_interp1d(tv.k2, r_idx, r_tdef);
@@ -1385,6 +1465,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           rates.k13_v = rc_eval_k13dd(tv, p, r_idx, r_tdef, cs.tgas, st.HI);
         }
       }
+      // Interpolate 12-species deuterium reaction rates (k50..k56) and 2D dust H2 formation rate.
       Real k50 = Real(0.0), k51 = Real(0.0), k52 = Real(0.0), k53 = Real(0.0), k54 = Real(0.0),
            k55 = Real(0.0), k56 = Real(0.0);
       if (p.ispecies > 2) {
@@ -1449,6 +1530,7 @@ inline void rc_make_consistent(const RateCoolParams &p, StiffCellWorkItem &st) n
     st.H2II *= correctH;
     st.H2I *= correctH;
   }
+  /* Enforce D/H ratio (D is 2/3 of HDI mass) and recompute charge-neutral electron de. */
   if (p.ispecies > 2) {
     st.DI = enzo::abs(st.DI);
     st.DII = enzo::abs(st.DII);
@@ -1493,6 +1575,7 @@ inline void rc_make_consistent_rate(const RateCoolParams &p, StiffCellWorkItem &
     st.H2II *= correctH;
     st.H2I *= correctH;
   }
+  /* Normalize D species to fh * dtoh * (H + He + D) and rebuild charge-neutral electron de. */
   if (p.ispecies > 2) {
     st.DI = enzo::abs(st.DI);
     st.DII = enzo::abs(st.DII);
@@ -1535,6 +1618,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
     if (enzo::abs(edot) < static_cast<double>(p.tiny_val)) {
       edot = static_cast<double>(p.tiny_val);
     }
+    /* Cap substep at 10% thermal energy change and 0.5*p.dt; species stay fixed. */
     const Real energy = enzo::max(cs.p2d / (p.gamma - Real(1.0)), p.tiny_val);
     const Real dtit =
         enzo::min(static_cast<Real>(enzo::abs(0.1 * static_cast<double>(energy) / edot)),
@@ -1582,6 +1666,7 @@ inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCo
     const Real tgasold = (iter == 1) ? tgas : st.tgasold;
     st.tgasold = tgas;
 
+    /* Method 1: tabulated equilibrium cooling; method 3: Koyama analytic heating/cooling. */
     Real edot = Real(0.0);
     if (p.cool_method == 1) {
       const Real cool_v = interp_log_temp_rate(tv.eq_cool, Real(0.5) * (tgas + tgasold), p.logtem0,
@@ -1606,6 +1691,7 @@ inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCo
       edot += edot_pe_v / st.d;
     }
 
+    /* Floor edot at temstart, cap substep at 10% of thermal energy change, update e/ge. */
     if (tgas <= p.temstart && edot < Real(0.0)) {
       edot = p.tiny_val;
     }
@@ -1628,7 +1714,17 @@ inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCo
   return converged;
 }
 
-/* Single-cell rate-only BDF advance in-place at fixed temperature (solve_rate.F) */
+/* Advance a single cell's rate-only primordial chemistry network at fixed temperature
+   tgas_fixed [K] matching solve_rate.F. Passes StiffCellWorkItem by value/ref with no heap
+   allocation so the same kernel runs on host CPU threads and GPU SIMT lanes.
+   Governing ODEs: dn_i/dt = S_i - L_i * n_i integrated via linearly implicit Gauss-Seidel
+   backward Euler (BDF): n_i^(n+1) = (S_i * dtit + n_i^n) / (1 + L_i * dtit), conserving
+   charge neutrality on de after each substep.
+   Steps:
+     Step 1: Interpolate 6/9/12-species and 7-coefficient k13dd tables at tgas_fixed.
+     Step 2: Apply UV self-shielding and X-ray secondary ionization rates (k24s..k26s).
+     Step 3: Compute species derivatives and 10% fractional substep limit on de and HI.
+     Step 4: Execute Gauss-Seidel BDF sweep for H/He/H2/de and deuterium species (DI/DII/HDI). */
 ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &tv,
                                                       const RateCoolParams &p,
                                                       StiffCellWorkItem &st, Real tgas_fixed,
@@ -1653,6 +1749,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   rates.k5_v = rc_interp1d(tv.k5, r_idx, r_tdef);
   rates.k6_v = rc_interp1d(tv.k6, r_idx, r_tdef);
 
+  /* Step 1: Pre-interpolate 9/12-species and 7-coeff k13dd tables at fixed temperature. */
   Real k13d1 = Real(0.0), k13d2 = Real(0.0), k13d3 = Real(0.0), k13d4 = Real(0.0),
        k13d5 = Real(1.0), k13d6 = Real(1.0), k13d7 = Real(1.0);
   if (p.ispecies > 1) {
@@ -1681,6 +1778,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
       k13d7 = rc_interp1d(tv.k13dd + 6 * nr, r_idx, r_tdef);
     }
   }
+  /* Cache 12-species deuterium reaction rates (k50..k56) at the same fixed temperature. */
   Real k50 = Real(0.0), k51 = Real(0.0), k52 = Real(0.0), k53 = Real(0.0), k54 = Real(0.0),
        k55 = Real(0.0), k56 = Real(0.0);
   if (p.ispecies > 2) {
@@ -1693,6 +1791,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
     k56 = rc_interp1d(tv.k56, r_idx, r_tdef);
   }
 
+  /* Step 2: Attenuate UV photo-rates by local shielding and add secondary ionization. */
   Real k24s = p.k24;
   Real k25s = p.k25;
   Real k26s = p.k26;
@@ -1735,6 +1834,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
     HIdot -= rt_kphHI * st.HI;
     dedot += rt_kphHI * st.HI + Real(0.25) * rt_kphHeI * st.HeI + Real(0.25) * rt_kphHeII * st.HeII;
 
+    /* Step 3: Limit substep to 10% change in de/HI; ignore stiff k1/k2 cancellation. */
     if (enzo::abs(dedot) < p.tiny_val) {
       dedot = p.tiny_val;
     }
@@ -1752,6 +1852,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
         enzo::min(p.dt - st.ttot, Real(0.5) * p.dt));
     st.dtit = dtit;
 
+    /* Step 4: Linearly implicit Gauss-Seidel BDF sweep for 6/9/12-species at fixed T. */
     Real HIp = st.HI, HIIp = st.HII, dep = st.de;
     if (p.ispecies == 1) {
       const Real sc_hi = rates.k2_v * st.HII * st.de;
@@ -1777,6 +1878,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
                       Real(0.0), HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
     }
 
+    /* Linearly implicit BDF step for deuterium trio (DI, DII, HDI) using lagged H/H2/HM. */
     Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
     if (p.ispecies > 2) {
       const Real sc_di = rates.k2_v * st.DII * st.de + k51 * st.DII * st.HI +

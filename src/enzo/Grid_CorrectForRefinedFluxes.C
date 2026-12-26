@@ -230,10 +230,34 @@ struct UfgPairEntry {
   bool is_subling = false;
 };
 
-// Applies batched GPU boundary-flux replacement and race-free wave-coalesced
-// baryon flux corrections for local or pre-downsampled remote child fluxes.
-// Expects all touched parent grids and `init_flux`/`bf_flux` slabs to reside
-// on the calling rank.
+// Purpose & pipeline role:
+//   Shared GPU execution engine for level-batched conservative AMR refluxing,
+//   invoked both for rank-local pairs (UpdateFromFinerGridsFluxLevelDevice) and
+//   pre-downsampled cross-rank pairs (UpdateFromFinerGridsFluxLevelDeviceAllRanks).
+//
+// Physics & Discretization (Berger & Colella 1989):
+//   Projects local child BoundaryFluxes on the fly via ufg_project_flux (or reads
+//   pre-downsampled remote_flux_dev slabs with rx=ry=rz=1, dArea=1) and applies
+//   sgn * (init_v - ref_v), with sgn = +1 when (side == 0) != is_subling and
+//   ref_side swapped (1 - side) for SUBlings. Matches single-grid field ordering,
+//   conservative rho0/rho1 scaling, FluxCorrection == 1 mass-fraction scaling,
+//   min_color flooring, 0..fi positivity rollback, and DualEnergyFormalism restore.
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Ensure device residency for touched parents and flux slabs.
+//   Step 2: Build one shared FluxCorrectMeta table from EnzoChemicalRegistry.
+//   Step 3: Construct UfgBfTask boundary-flux tasks and 12 bucketed UfgCellTask
+//           lists ((is_subling ? 6 : 0) + dim * 2 + side) with 3D target boxes.
+//   Step 4: Coalesce disjoint per-parent boxes into minimal race-free GPU waves
+//           (or keep O(N) 12-bucket order when max_ct_per_parent > 128) and build
+//           kUfgTile = 64 tile prefix offsets.
+//   Step 5: Upload via StagingPack, run boundary-flux replacement and wave-ordered
+//           cell refluxing kernels, and mark RT/H2I fields dirty under TRANSFER.
+//
+// Residency & invariants:
+//   All touched parent grids and init_flux/bf_flux slabs reside on the calling
+//   rank (no MPI collectives). Overlapping parent target boxes are placed in
+//   strictly increasing waves matching canonical bucket order 0..11.
 bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
                                    const std::vector<grid *> &touched_parents, int ref_rank,
                                    int ref_nbf, const int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS],
@@ -290,6 +314,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       }
     }
   }
+  // Append remaining advected hydro/MHD fields after Density, uncooled energy,
+  // and FluxCorrection == 2 species, then populate device-friendly bitmasks.
   for (int f = 0; f < ref_nbf; ++f) {
     if (FieldTypeNoInterpolate(ref_ft[f]) == FALSE && ref_ft[f] != Density &&
         ref_ft[f] != TotalEnergy && ref_ft[f] != InternalEnergy && ref_ft[f] < ElectronDensity &&
@@ -338,6 +364,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     h_buckets[b].reserve(pairs.size());
   }
 
+  // Convert each parent-child or parent-SUBling pair into axis-aligned GPU tasks.
   for (const UfgPairEntry &pe : pairs) {
     grid *parent = pe.parent;
     grid *child = pe.child;
@@ -362,6 +389,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       compute_child_flux_global_indices(child, ref_rank, g_lstart, g_lend, g_rstart, g_rend);
     }
 
+    // For each active axis, map child flux bounds to parent resolution and validate.
     for (int dim = 0; dim < ref_rank; ++dim) {
       if (parent->GetGridDimension(dim) <= 1 || child->GetGridDimension(dim) <= 1) {
         continue;
@@ -400,6 +428,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       int ref_off[3] = {0, 0, 0};
       int init_off[3] = {0, 0, 0};
 
+      // For external SUBlings, shift refined faces across the interface (with
+      // periodic wrap-around) to determine which parent faces abut this neighbor.
       if (is_subling) {
         const std::int64_t GlobalDim = enzo::nint<std::int64_t>(
             (DomainRightEdge[dim] - DomainLeftEdge[dim]) / parent->GetCellWidth(dim, 0));
@@ -432,6 +462,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         continue;
       }
 
+      // Convert global overlap indices into parent-local Start/End/Offset bounds
+      // and route faces lying on the parent grid boundary to BoundaryFluxesThisTimeStep.
       int Start[3] = {0, 0, 0};
       int End[3] = {0, 0, 0};
       for (int i = 0; i < ref_rank; ++i) {
@@ -466,6 +498,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         }
       }
 
+      // Redirect corrections falling on the parent's outer active boundary into
+      // BoundaryFluxesThisTimeStep instead of mutating ghost cells.
       bool corr_left_bf = false;
       bool corr_right_bf = false;
       if (Start[dim] == parent->GetGridStartIndex(dim) - 1) {
@@ -484,6 +518,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         continue;
       }
 
+      // Determine child-flux projection strides (1 for pre-downsampled remote slabs)
+      // and emit BoundaryFluxesThisTimeStep replacement tasks for parent-boundary faces.
       const int rx = is_remote ? 1 : ((dim == 0) ? 1 : rf[0]);
       const int ry = is_remote ? 1 : ((dim == 1) ? 1 : rf[1]);
       const int rz = is_remote ? 1 : ((dim == 2) ? 1 : rf[2]);
@@ -517,6 +553,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           bt.src_nf = src_nf;
           bt.d0 = src_dims[0];
           bt.d1 = src_dims[1];
+          // Pack projection strides, face extents, and parent boundary-slab offsets.
           bt.rx = rx;
           bt.ry = ry;
           bt.rz = rz;
@@ -543,6 +580,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         }
       }
 
+      // Emit interior cell-refluxing tasks with inclusive 3D target boxes into 12
+      // canonical buckets ((is_subling ? 6 : 0) + dim * 2 + side) for wave coalescing.
       if (corr_left_b || corr_right_b) {
         int cell_offset = Offset;
         for (int i = 0; i < dim; ++i) {
@@ -571,6 +610,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           ct.nz = nz;
           ct.dim0 = Dim[0];
           ct.dim1 = Dim[1];
+          // Pack initial/refined face offsets, child projection strides, and
+          // compute the inclusive 3D parent cell box for race-free wave scheduling.
           ct.ioff0 = init_off[0];
           ct.ioff1 = init_off[1];
           ct.ioff2 = init_off[2];
@@ -618,6 +659,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       }
     }
   }
+  // Coalesce disjoint per-parent 3D boxes into minimal order-preserving waves when
+  // per-parent task counts are modest (<= 128); otherwise keep O(N) 12-bucket order.
   std::vector<std::vector<UfgCellTask>> h_waves;
   if (max_ct_per_parent <= 128u) {
     std::vector<std::vector<std::pair<int, UfgBox3D>>> parent_placed(n_touched_parents);
@@ -658,6 +701,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
   }
 
+  // Flatten wave tasks into contiguous buffers and build kUfgTile = 64 prefix offsets.
   constexpr std::int32_t kUfgTile = 64;
   const std::size_t n_waves = h_waves.size();
   std::vector<UfgCellTask> h_cell_tasks;
@@ -727,6 +771,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   const UfgCellTask *d_ct = pack.device_ptr(s_ct);
   const std::int32_t *d_co = pack.device_ptr(s_co);
 
+  // Pass 0: Replace parent BoundaryFluxesThisTimeStep on coincident parent boundaries.
   if (total_bf_tiles > 0) {
     enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
         d_bfo, h_bf_tasks.size(), total_bf_tiles, [=](std::int32_t ti, std::int32_t fpos) {
@@ -755,6 +800,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         });
   }
 
+  // Scalarize hydro/MHD/EOS indices and passive-scalar floor before wave launches.
   const bool dual_e = (DualEnergyFormalism == TRUE);
   const bool use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
   const int rank = ref_rank;
@@ -770,6 +816,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   const Real tiny_v = static_cast<Real>(tiny_number);
   const Real min_col = enzo::chem::passive_scalar_floor(tiny_v);
 
+  // Execute each race-free wave sequentially via kUfgTile = 64 tiled batch dispatch.
   for (std::size_t w = 0; w < n_waves; ++w) {
     const std::int32_t ntiles = wave_tiles[w];
     if (ntiles <= 0) {
@@ -807,6 +854,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
           const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
 
+          // Pre-scale conserved fields by rho0 and FluxCorrection == 1 passive
+          // scalars to mass fractions before applying Berger-Colella flux deltas.
           Real *d_slab = t.d_slab;
           const std::size_t fstride = t.fstride;
           const int nf_tot = d_meta->nfields;
@@ -823,6 +872,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             }
           }
 
+          // Apply flux deltas sgn * (init_v - ref_v), floor color densities to
+          // min_col, and roll back fields 0..fi if gas density/energy goes <= 0.
           bool undo = false;
           for (int fi = 0; fi < nlist; ++fi) {
             if (undo) {
@@ -856,6 +907,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             }
           }
 
+          // Divide conserved fields by updated density rho1, restore DEF TotalEnergy
+          // via enzo::eos::restore_total_energy, and rescale FluxCorrection == 1 species.
           const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
           for (int f = 0; f < nf_tot; ++f) {
             if (d_meta->is_cons_scale[f]) {
@@ -903,10 +956,44 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
 
 }  // namespace
 
+// Purpose: Enforce conservative AMR refluxing on this grid using the difference between
+// coarse-grid InitialFluxes and child/neighbor RefinedFluxes, replacing parent
+// BoundaryFluxesThisTimeStep on faces that coincide with this grid's active boundary.
+// Called from UpdateFromFinerGrids after finer grids finish advancing.
+//
+// Physics & Discretization (Berger & Colella 1989):
+//   Across each active axis dim, left exterior cells add +(F_init - F_ref) and right cells
+//   add -(F_init - F_ref). When SUBlingGrid == TRUE, InitialFluxes belongs to this grid and
+//   RefinedFluxes belongs to the adjacent sibling, so signs reverse and left/right refined
+//   faces swap. In cylindrical coordinates, radial faces (dim = 0) scale by r_face / r_c,
+//   axial faces (dim = 1) stay unweighted, and azimuthal faces (dim = 2) scale by r_c.
+//   Non-ZEUS primitive fields (excluding energy when RadiativeCooling != 0) are multiplied
+//   by pre-correction density rho0 to reflux in conserved form and divided by post-correction
+//   rho1 afterward. With FluxCorrection == 1, passive mass scalars divide by rho0 beforehand
+//   and multiply by rho1 afterward to preserve mass fractions; FluxCorrection == 2 refluxes
+//   species directly. Fluxes are area- and timestep-integrated in code units.
+//
+// Algorithm:
+//   Step 1: Skip non-local or non-hydro grids, establish device/host residency, and locate
+//           conserved, velocity, and MHD field indices.
+//   Step 2: Loop over active axes, validate face bounds, wrap SUBling periodic indices, and
+//           route parent-boundary faces to BoundaryFluxesThisTimeStep.
+//   Step 3: Order Density, uncooled TotalEnergy/InternalEnergy, and optional species ahead
+//           of remaining advected fields so positivity rollbacks stay order-independent.
+//   Step 4: Apply pre-scaling, flux deltas, min_color flooring, positivity rollbacks,
+//           inverse scaling, DualEnergyFormalism consistency, and species rescaling via
+//           either the Cartesian GPU kernel or the CPU Cartesian/cylindrical loops.
+//   Step 5: Free legacy non-slab RefinedFluxes arrays and mark RT/H2I fields dirty.
+//
+// Residency & Invariants:
+//   Executes strictly on the owning rank (ProcessorNumber == MyProcessorNumber) with no MPI
+//   collectives. GPU execution requires gpu_active() and Cartesian geometry; non-Cartesian
+//   GPU builds stage baryons back to host. On the GPU path, rollback restores cell values
+//   without mutating the read-only RefinedFluxes device slab.
 int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                                   fluxes *BoundaryFluxesThisTimeStep, int SUBlingGrid,
                                   TopGridData *MetaData) {
-  // Return if this doesn't concern us.
+  // Step 1: Return early for non-local/non-hydro grids; prepare residency and field IDs below.
 
   if (ProcessorNumber != MyProcessorNumber || !enzo::hydro::is_active(HydroMethod))
     return SUCCESS;
@@ -979,7 +1066,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
     //        ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
     //      }
 
-    /* Main loop over all faces. */
+    // Step 2: Loop over active axes, validate face extents, wrap SUBling indices, and
+    // route parent-boundary faces to BoundaryFluxesThisTimeStep.
 
     for (dim = 0; dim < GridRank; dim++) {
       if (GridDimension[dim] > 1) {
@@ -1206,8 +1294,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
           for (i = 0; i < dim; i++)
             Offset *= GridDimension[i];
 
-          // Create an ordered list to store the fields in the order we wish to
-          // process them.
+          // Step 3: Build an ordered field list for applying flux corrections.
           std::vector<int> fieldNumberList;
 
           // Add density, total energy, then internal energy to the field list
@@ -1240,6 +1327,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             }
           }
 
+          // Step 4 (GPU path): Append remaining advected fields, excluding non-interpolated,
+          // conserved, passive-scalar, chemistry (>= ElectronDensity), and diagnostic fields.
           if (use_gpu_flux) {
             for (field = 0; field < NumberOfBaryonFields; field++) {
               if (FieldTypeNoInterpolate(FieldType[field]) == FALSE &&
@@ -1253,6 +1342,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               }
             }
 
+            // Pack flat integer masks into FluxCorrectMeta so the target kernel avoids
+            // host field-type helpers and pointer indirections.
             FluxCorrectMeta h_meta{};
             h_meta.nfields = NumberOfBaryonFields;
             h_meta.nlist = static_cast<int>(fieldNumberList.size());
@@ -1283,6 +1374,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       : 0;
             }
 
+            // Compute flattened face counts and stage FluxCorrectMeta onto the device pool
+            // when unified memory is disabled.
             const int nx = End[0] - Start[0] + 1;
             const int ny = End[1] - Start[1] + 1;
             const int nz = End[2] - Start[2] + 1;
@@ -1309,6 +1402,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             const std::size_t ref_face = static_cast<std::size_t>(RefinedFluxes->FluxFaceSize[dim]);
             const int ref_nf = RefinedFluxes->FluxNumFields;
 
+            // Scalarize slab strides and offsets before launch to avoid capturing host
+            // arrays or `this` inside the GPU target lambda.
             const int dim0 = Dim[0];
             const int dim1 = Dim[1];
             const int rdim0 = RefinedDim[0];
@@ -1346,6 +1441,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const bool do_rbf = (CorrectRightBoundaryFlux != 0);
               const int nlist = h_meta.nlist;
               const int nbf_work = nlist * nface;
+              // Map tid -> (fi, kk, jj, ii) between refined slab (ioff/dim) and parent
+              // boundary slab (gfs/gfd) using linear face indexing.
               enzo::exec::parallel_for_1d(nbf_work, pol, [=](int tid) {
                 const int fi = tid / nface;
                 const int fpos = tid - fi * nface;
@@ -1369,6 +1466,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               });
             }
 
+            // Scalarize grid metadata and field indices so the cell kernel captures only
+            // device slab pointers and POD values.
             if ((CorrectLeftBaryonField || CorrectRightBaryonField) && d_init != nullptr &&
                 d_ref != nullptr && nface > 0) {
               Real *d_slab = this->GetDeviceBaryonSlab();
@@ -1396,6 +1495,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const Real tiny_v = static_cast<Real>(tiny_number);
               const Real min_col = min_color;
 
+              // Assign one thread per left/right face cell pair (idx_l, idx_r) so distinct
+              // threads never race on the same BaryonField cell.
               enzo::exec::parallel_for_1d(nface, pol, [=](int fpos) {
                 const int kk = fpos / nplane;
                 const int rem = fpos - kk * nplane;
@@ -1415,6 +1516,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                                      ((kk + roff2) * rdim1 + (jj + roff1)) * rdim0 + (ii + roff0))
                                : fidx;
 
+                // Snapshot pre-correction densities; scale conserved fields by rho0 and
+                // FluxCorrection == 1 passive scalars to mass fractions before refluxing.
                 const int nf_tot = d_meta->nfields;
                 const int nlist = d_meta->nlist;
                 const Real rho_l0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_l];
@@ -1436,6 +1539,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
+                // Apply flux deltas: SUBling flips sign and swaps ref_l/ref_r because
+                // InitialFluxes belongs to this grid rather than the neighbor.
                 bool undo_left = false;
                 bool undo_right = false;
                 for (int fi = 0; fi < nlist; ++fi) {
@@ -1454,6 +1559,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   const Real dl = !is_subling ? (init_l - ref_l) : -(init_l - ref_r);
                   const Real dr = !is_subling ? -(init_r - ref_r) : (init_r - ref_l);
 
+                  // Floor color densities individually to min_col; on non-positive gas density
+                  // or energy, roll back applied fields 0..fi and latch undo_left.
                   if (do_left && !undo_left) {
                     fp[idx_l] += dl;
                     if (d_meta->is_color_density[fi] && fp[idx_l] <= Real(0.0)) {
@@ -1474,6 +1581,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       undo_left = true;
                     }
                   }
+                  // Mirror update and 0..fi rollback on idx_r using init_r and u_dr.
                   if (do_right && !undo_right) {
                     fp[idx_r] += dr;
                     if (d_meta->is_color_density[fi] && fp[idx_r] <= Real(0.0)) {
@@ -1497,6 +1605,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
+                // Convert conserved fields back from density-weighted form using updated
+                // densities rho_l1/rho_r1 (unchanged for rolled-back cell sides).
                 const Real rho_l1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_l];
                 const Real rho_r1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_r];
 
@@ -1510,6 +1620,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
+                // Enforce GasEnergy >= tiny_v and reconstruct TotalEnergy from internal,
+                // kinetic, and optional MHD magnetic energy for dual-energy consistency.
                 if (dual_e) {
                   for (int side = 0; side < 2; ++side) {
                     if ((side == 0 && !do_left) || (side == 1 && !do_right)) {
@@ -1544,6 +1656,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
+                // Rescale FluxCorrection == 1 passive scalars back to partial densities.
                 for (int f = 0; f < nf_tot; ++f) {
                   if (d_meta->is_species_scale[f]) {
                     Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
@@ -1559,6 +1672,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             if (!enzo::target::unified_memory_compiled()) {
               enzo::device_pool::free_device_slab(d_meta, sizeof(FluxCorrectMeta));
             }
+            // Step 4 (CPU path): Pre-scale, reflux Cartesian/cylindrical faces, and restore
+            // conservative, dual-energy, and species fields.
           } else {
             for (field = 0; field < NumberOfBaryonFields; field++) {
               // Multiply faces by density to get conserved quantities
@@ -2016,8 +2131,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
         }  // if( CorrectLeftBaryonField || CorrectRightBaryonField)
 
       }  // end: if GridDimension[dim] > 1
-      /* delete Refined fluxes as they're not needed anymore (legacy non-slab allocations only;
-         slab-backed fluxes are reused across subgrids and freed via DeleteFluxes). */
+      // Step 5: Delete RefinedFluxes buffers for legacy non-slab allocations only;
+      // slab-backed fluxes are reused across subgrids and freed via DeleteFluxes.
 
       if (RefinedFluxes->FluxHostSlab == nullptr && RefinedFluxes->FluxDeviceSlab == nullptr) {
         for (field = 0; field < NumberOfBaryonFields; field++) {
@@ -2038,8 +2153,22 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
   return SUCCESS;
 }
 
-// Runs batched GPU flux correction for rank-local parent/child and SUBling pairs
-// in `local_flux_grids`. Returns false if the GPU batch preconditions are not met.
+// Purpose: Level-batched GPU driver for rank-local conservative AMR refluxing
+// called from UpdateFromFinerGrids (and as the local-overlap pass of
+// UpdateFromFinerGridsFluxLevelDeviceAllRanks).
+//
+// Algorithm:
+//   Step 1: Check GPU/hydro/Cartesian preconditions and verify uniform
+//           (GridRank, NumberOfBaryonFields, FieldType) across local parents.
+//   Step 2: Gather rank-local proper subgrid and external SUBling UfgPairEntry
+//           descriptors, requiring device-valid child BoundaryFluxes slabs.
+//   Step 3: Delegate wave-coalesced GPU boundary-flux replacement and cell
+//           refluxing to execute_ufg_flux_pairs_device.
+//
+// Residency & Invariants:
+//   Processes only rank-local pairs (ProcessorNumber == MyProcessorNumber) with
+//   zero MPI collectives. Returns false on any precondition failure so the caller
+//   falls back cleanly to per-grid host refluxing.
 bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     HierarchyEntry *Grids[], const int *local_flux_grids, int nloc_flux, int NumberOfSubgrids[],
     fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData) {
@@ -2062,6 +2191,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
 
+  // Step 1: Validate uniform (rank, nbf, FieldType) across local parents and
+  // identify physical field indices once for the level batch.
   for (int idx = 0; idx < nloc_flux; ++idx) {
     const int g1 = local_flux_grids[idx];
     grid *parent = Grids[g1]->GridData;
@@ -2097,6 +2228,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     const int cur_parent_idx = static_cast<int>(touched_parents.size());
     bool parent_has_pair = false;
 
+    // Step 2a: Collect rank-local proper subgrids referencing SubgridFluxesEstimate[g1][loc_sub].
     HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
     int loc_sub = 0;
     while (LocNextGrid != NULL) {
@@ -2133,6 +2265,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       loc_sub++;
     }
 
+    // Step 2b: Collect rank-local external SUBlings referencing the parent boundary slot bf_flux.
     LevelHierarchyEntry *LocNextEntry = SUBlingList[g1];
     while (LocNextEntry != NULL) {
       if (LocNextEntry->GridHierarchyEntry->ParentGrid != Grids[g1]) {
@@ -2173,15 +2306,36 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     }
   }
 
+  // Step 3: Execute batched GPU boundary-flux replacement and wave-ordered cell refluxing.
   return execute_ufg_flux_pairs_device(pairs, touched_parents, ref_rank, ref_nbf, ref_ft, DensNum,
                                        GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num,
                                        MetaData, 0);
 }
 
-// Coalesces cross-rank child/SUBling boundary-flux downsampling and wave-ordered
-// GPU flux correction across all MPI ranks using Tag::kUfgFlux, pre-posted
-// irecv_large, and overlapping rank-local correction. Performs a collective
-// MPI_Allreduce(MPI_LAND) eligibility check so all ranks agree on fallback.
+// Purpose & pipeline role:
+//   All-ranks GPU-resident coalesced conservative refluxing called from
+//   UpdateFromFinerGrids. Downsamples outbound child/SUBling boundary fluxes on
+//   GPU into one coalesced peer send slab (Tag::kUfgFlux), overlaps rank-local
+//   GPU refluxing while MPI transfers are in flight, and applies received fluxes
+//   via execute_ufg_flux_pairs_device.
+//
+// Algorithm steps (matching inline markers):
+//   Pre-flight: Classify all proper subgrids and external SUBlings into rank-local
+//               vs peer-grouped send/recv RemoteFluxItem lists, validate uniform
+//               local parent schema and device-valid child flux slabs, and agree
+//               globally on eligibility via MPI_Allreduce(MPI_LAND).
+//   Step 1: Sort peers deterministically, compute contiguous peer slab spans,
+//           allocate device-backed SendRecvSlabPair buffers, and pre-post irecv_large.
+//   Step 2: Downsample outbound cross-rank child fluxes on GPU (ufg_project_flux
+//           into packed send_slab via 256-cell tiles), D2H once, and issue isend_large.
+//   Step 3: Overlap rank-local UpdateFromFinerGridsFluxLevelDevice while MPI runs.
+//   Step 4: MPI_Waitall, sync recv_slab H2D once, wrap received slices as remote
+//           UfgPairEntry items, and apply execute_ufg_flux_pairs_device.
+//
+// Collective & residency invariants:
+//   Disabled under BITWISE_IDENTICALITY or FORCE_MSG_PROGRESS. Eligibility is
+//   strictly rank-symmetric via MPI_Allreduce(MPI_LAND), and sorted peer spans
+//   guarantee identical send/receive buffer ordering across ranks.
 bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     [[maybe_unused]] int level, [[maybe_unused]] HierarchyEntry *Grids[],
     [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[],
@@ -2212,6 +2366,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     std::size_t total_elems = 0;
   };
 
+  // Compute parent-resolution downsampled face dimensions and packed offsets per axis.
   auto compute_flux_geom = [&](grid *parent, grid *child, RemoteFluxItem &it) -> bool {
     const int nbf = (child->ProcessorNumber == MyProcessorNumber) ? child->NumberOfBaryonFields
                                                                   : parent->NumberOfBaryonFields;
@@ -2255,6 +2410,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     return elems > 0;
   };
 
+  // Scan all level grids to validate uniform local parent field schemas and classify
+  // proper subgrid and external SUBling pairs into local, outbound, and inbound sets.
   const int nranks = std::max(1, NumberOfProcessors);
   std::vector<int> local_flux_grids;
   local_flux_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
@@ -2274,6 +2431,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *parent = Grids[g1]->GridData;
     const int p_proc = parent->ProcessorNumber;
+    // Verify every local parent shares one (GridRank, NumberOfBaryonFields, FieldType) schema.
     if (p_proc == MyProcessorNumber) {
       local_flux_grids.push_back(g1);
       if (parent->NumberOfBaryonFields > 0) {
@@ -2305,6 +2463,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     const int cur_parent_idx = static_cast<int>(recv_touched_parents.size());
     bool parent_has_recv = false;
 
+    // Classify proper child subgrids (local validation, outbound sends, or inbound recvs).
     HierarchyEntry *NextGrid = Grids[g1]->NextGridNextLevel;
     int sub_idx = 0;
     while (NextGrid != nullptr) {
@@ -2325,6 +2484,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
           }
         }
       } else if (c_proc != p_proc) {
+        // Cross-rank proper subgrid: queue outbound send on child or inbound recv on parent.
         if (c_proc == MyProcessorNumber) {
           RemoteFluxItem it{};
           if (compute_flux_geom(parent, child, it)) {
@@ -2366,6 +2526,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
       sub_idx++;
     }
 
+    // Classify external SUBling neighbors (excluding proper subgrids handled above).
     LevelHierarchyEntry *NextEntry = SUBlingList[g1];
     while (NextEntry != nullptr) {
       if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[g1]) {
@@ -2385,6 +2546,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
             }
           }
         } else if (c_proc != p_proc) {
+          // Cross-rank SUBling: enqueue outbound send on child owner or inbound recv on parent.
           if (c_proc == MyProcessorNumber) {
             RemoteFluxItem it{};
             if (compute_flux_geom(parent, child, it)) {
@@ -2430,6 +2592,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     }
   }
 
+  // Rank-symmetric eligibility gate: fall back to host 3-phase MPI if any rank fails.
   if (!recv_peers.empty() && ref_nbf <= 0) {
     loc_ok = 0;
   }
@@ -2446,6 +2609,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   }
 #endif
 
+  // Fast path when this rank has zero cross-rank flux peers: run local GPU batch directly.
   if (send_peers.empty() && recv_peers.empty()) {
     if (!local_flux_grids.empty()) {
       return UpdateFromFinerGridsFluxLevelDevice(
@@ -2456,6 +2620,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   }
 
 #ifdef USE_MPI
+  // Sort send/recv peers in ascending rank order and build contiguous peer slab spans.
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
 
@@ -2515,6 +2680,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     h_ptoffs.push_back(0);
     Real *d_send_base = send_slab.device_ptr();
 
+    // Build one UfgFluxPackTask per active child face targeting packed send_slab slices.
     for (const RemoteFluxItem &it : flat_sends) {
       grid *child = it.child;
       RequireFluxesOnDevice(child->BoundaryFluxes, child->GridRank, it.nbf,
@@ -2550,6 +2716,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
       }
     }
 
+    // Stage pack tasks via StagingPack and downsample all outbound faces on GPU.
     if (h_ptoffs.back() > 0) {
       enzo::staging::StagingPack pack;
       const auto s_pt = pack.reserve<UfgFluxPackTask>(h_ptasks);
@@ -2608,6 +2775,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
   }
 
+  // Upload received remote flux slab once, wrap slices as UfgPairEntry items with
+  // remote_flux_dev set, and run wave-coalesced GPU refluxing.
   if (!flat_recvs.empty()) {
     recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kFluxes);
     const Real *d_recv_base = recv_slab.device_ptr();

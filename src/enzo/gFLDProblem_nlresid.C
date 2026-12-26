@@ -25,6 +25,12 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Evaluates the implicit theta-scheme nonlinear residual fu = (u - U0) - dt*(1 - theta)*rhs0
+// - dt*theta*rhs for the coupled grey FLD radiation, gas energy correction, and chemistry state
+// u in scaled solver units (component 0: Er/ErScale, 1: ec/ecScale, 2..Nchem+1: n_i/NiScale).
+// When AnalyticChem == 1, replaces components 1..Nchem+1 with AnalyticResid(U0, u, fu, dt).
+// Precondition: prepared == true; host-resident EnzoVectors trigger MPI halo exchanges on u
+// via exchange_start/exchange_end and enforce Dirichlet faces on fu.
 int gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDProblem::nlresid routine\n");

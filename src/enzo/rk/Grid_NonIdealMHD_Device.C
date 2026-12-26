@@ -33,6 +33,11 @@
 
 namespace {
 
+// Builds the POD parameter bundle for non-ideal MHD and viscosity kernels at
+// simulation `time` (code units). Precomputes CGS-to-code unit prefactors in
+// double precision to prevent FP32 overflow on high-resolution zoom grids.
+// Host-only; reads global physics/unit parameters and calls ENZO_FAIL if
+// UseViscosity == 2 is paired with an unsupported ExternalGravity mode.
 enzo::rk::NonIdealMHDParams build_nonideal_params(FLOAT time) {
   enzo::rk::NonIdealMHDParams np{};
   np.eos_p = enzo::eos::make_params_at_time(EOSType, time);
@@ -65,6 +70,10 @@ enzo::rk::NonIdealMHDParams build_nonideal_params(FLOAT time) {
   return np;
 }
 
+// Populates a flat POD grid descriptor (`gd`) for non-ideal MHD/viscosity
+// kernels and ensures `g`'s SoA baryon slab is coherent on the target space
+// selected by `on_device`. Returns false when the grid has no baryon fields,
+// fails field identification, or lacks a valid slab pointer. Host-only.
 bool populate_nonideal_desc(grid *g, bool on_device, enzo::rk::NonIdealGridDesc &gd) {
   gd = enzo::rk::NonIdealGridDesc{};
   if (g->ReturnNumberOfBaryonFields() == 0) {
@@ -90,6 +99,8 @@ bool populate_nonideal_desc(grid *g, bool on_device, enzo::rk::NonIdealGridDesc 
   gd.rank = g->GetGridRank();
   gd.active_size = 1;
   gd.total_size = 1;
+  // Cache uniform cell spacings, inverse squared metrics, and active/total
+  // cell counts (code length) so device kernels never query grid objects.
   for (int d = 0; d < 3; ++d) {
     gd.dims[d] = g->GetGridDimension(d);
     gd.start[d] = g->GetGridStartIndex(d);
@@ -121,8 +132,29 @@ bool populate_nonideal_desc(grid *g, bool on_device, enzo::rk::NonIdealGridDesc 
   return (gd.baryon_slab != nullptr);
 }
 
+// PURPOSE:
+//   Advances explicit Ohmic resistive diffusion and Joule heating across one
+//   grid over `gd.dt_fixed` (code time) on either CPU host or OpenMP GPU.
+//
+// GOVERNING EQUATIONS:
+//   dB/dt = eta * laplacian(B),  de_tot/dt = d(B^2/2)/dt / rho + eta*|J|^2/rho,
+//   with explicit parabolic stability limit dt_res <= 0.3 * dx_min^2 / eta
+//   and Ohmic resistivity eta (code units) evaluated once before subcycling.
+//
+// ALGORITHM:
+//   Step 1: Allocate pooled 11-slab double workspace (`eta`, 9 d^2B/dx^2, J^2).
+//   Step 2: Compute cellwise eta and min-reduce explicit substep `dt_res`.
+//   Step 3: Subcycle two-pass stencil + update kernels until `dt_fixed` elapses,
+//           validating finite positive progress and clamping the final substep.
+//   Step 4: Return pooled device slab (host scratch releases via ScratchScope).
+//
+// RESIDENCY & INVARIANTS:
+//   Caller guarantees `gd.baryon_slab` is valid on the space matching
+//   `on_device`. Dual-energy `ge` receives only the Joule term `eta*|J|^2/rho`.
 int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
                         bool on_device) {
+  // Step 1: Allocate 11 active-grid double slabs from EnzoDevicePool (GPU) or
+  // thread-local RAII ScratchScope (host) to hold eta, d2B, and |J|^2.
   const int n_act = gd.active_size;
   const int ax = gd.active[0];
   const int ay = gd.active[1];
@@ -151,6 +183,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
   double *d2bz2 = ws + std::size_t(9) * n_act;
   double *j2_buf = ws + std::size_t(10) * n_act;
 
+  // Step 2: Evaluate eta (code units) on active cells and reduce the explicit
+  // diffusive timestep bound `0.3 * dx_min^2 / eta` (GPU path).
   const FLOAT dt_fixed = gd.dt_fixed;
   double dt_res = static_cast<double>(dt_fixed);
 
@@ -179,6 +213,7 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
   } else
 #endif
   {
+    // Host mirror of Step 2 resistivity evaluation and dt_res reduction.
     for (int n = 0; n < n_act; ++n) {
       const int ak = n / (ax * ay);
       const int rem = n - ak * ax * ay;
@@ -198,6 +233,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
     }
   }
 
+  // Step 3: Subcycle explicit two-pass updates; guard against non-finite or
+  // precision-stalled `step_dt` before launching each stencil/update pair.
   const std::size_t fs = gd.baryon_stride;
   Real *slab = gd.baryon_slab;
   FLOAT dt_total = 0;
@@ -231,6 +268,7 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
     } else
 #endif
     {
+      // Host mirror: stencil pass completes across all cells before update.
       for (int n = 0; n < n_act; ++n) {
         enzo::rk::resistivity_stencil_cell(gd, n, ax, ay, d0, plane, slab, fs, d2bx0, d2bx1, d2bx2,
                                            d2by0, d2by1, d2by2, d2bz0, d2bz1, d2bz2, j2_buf);
@@ -247,14 +285,38 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
     }
   }
 
+  // Step 4: Return pooled device slab; host scratch frees automatically.
   if (on_device) {
     enzo::device_pool::free_device_slab(ws, ws_bytes);
   }
   return SUCCESS;
 }
 
+// PURPOSE:
+//   Advances explicit ambipolar diffusion and ion-neutral frictional heating
+//   across one grid over `gd.dt_fixed` (code time) on CPU or OpenMP GPU.
+//
+// GOVERNING EQUATIONS:
+//   dB/dt = curl(D),  D = A * rho^{-3/2} * ((J x B) x B),
+//   de_int/dt = A * rho^{-5/2} * |J x B|^2,
+//   with `A = np.ad_pref` (code units) and explicit diffusive stability bound
+//   dt_ad <= 0.3 * dx_min^2 * rho^{3/2} / (A * B^2).
+//
+// ALGORITHM:
+//   Step 1: Allocate pooled 4-slab full-grid double workspace (`D0..D2`,
+//           `|J x B|^2`) so curls of `D` read valid 1-cell halo values.
+//   Step 2: Min-reduce `dt_ad` over the 1-cell haloed box for B^2 > tiny_val.
+//   Step 3: Subcycle two-pass `ambipolar_D_cell` (on `n_ext`) and
+//           `ambipolar_update_cell` (on `n_act`) until `dt_fixed` elapses.
+//   Step 4: Return pooled device slab (host scratch releases via ScratchScope).
+//
+// RESIDENCY & INVARIANTS:
+//   Caller guarantees `gd.baryon_slab` is valid on the target space matching
+//   `on_device`. Dual-energy `ge` receives only the frictional heating term.
 int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
                       bool on_device) {
+  // Step 1: Allocate 4 full-grid double slabs (`D0..D2`, `jcb2`) sized to
+  // `n_all` so `ambipolar_update_cell` can index `ig +/- {1, d0, plane}`.
   const int n_all = gd.total_size;
   const int n_act = gd.active_size;
   const int d0 = gd.dims[0];
@@ -282,6 +344,8 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
   double *D2 = ws + std::size_t(2) * n_all;
   double *jcb2 = ws + std::size_t(3) * n_all;
 
+  // Step 2: Min-reduce explicit AD stability limit over the 1-cell haloed box
+  // (`n_ext`), dropping inactive axes via `jmp`/`kmp` (GPU path).
   const std::size_t fs = gd.baryon_stride;
   Real *slab = gd.baryon_slab;
   const double A = np.ad_pref;
@@ -317,6 +381,7 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
   } else
 #endif
   {
+    // Host mirror of Step 2 ambipolar timestep reduction.
     for (int m = 0; m < n_ext; ++m) {
       const int ek = m / (ex * ey);
       const int rem = m - ek * ex * ey;
@@ -343,6 +408,8 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     enzo::print("AD time step = {}\n", enzo::full_prec(static_cast<FLOAT>(dt_ad)));
   }
 
+  // Step 3: Subcycle explicit AD drift `D` (haloed `n_ext`) and curl update
+  // (`n_act`), aborting cleanly if `step_dt` stalls or becomes non-finite.
   FLOAT dt_total = 0;
   FLOAT step_dt = static_cast<FLOAT>(dt_ad);
   while (dt_total < dt_fixed) {
@@ -372,6 +439,7 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     } else
 #endif
     {
+      // Host mirror: compute D over the 1-cell halo before updating active cells.
       for (int m = 0; m < n_ext; ++m) {
         enzo::rk::ambipolar_D_cell(gd, m, ex, ey, jmp, kmp, d0, plane, A, slab, fs, D0, D1, D2,
                                    jcb2);
@@ -387,14 +455,39 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     }
   }
 
+  // Step 4: Return pooled device slab; host scratch frees automatically.
   if (on_device) {
     enzo::device_pool::free_device_slab(ws, ws_bytes);
   }
   return SUCCESS;
 }
 
+// PURPOSE:
+//   Advances explicit kinematic shear/bulk viscosity and viscous dissipation
+//   heating across one grid over `gd.dt_fixed` (code time) on CPU or GPU.
+//
+// GOVERNING EQUATIONS:
+//   dv/dt = nu * (laplacian(v) + (1/3) * grad(div v)),
+//   de_tot/dt = v.dv/dt + 0.5*|dv/dt|^2 + nu * Phi,
+//   where `Phi` is the compressible viscous dissipation function and
+//   dt_vis <= 0.1 * dx_min^2 / nu is the explicit stability limit (code units).
+//
+// ALGORITHM:
+//   Step 1: Allocate pooled 17-slab active-grid double workspace (`visc_buf`,
+//           `phi_buf`, and 5 derivative slabs each for `d2vx`, `d2vy`, `d2vz`).
+//   Step 2: Evaluate cellwise `nu` (constant or alpha-disk) and min-reduce
+//           `dt_vis`.
+//   Step 3: Subcycle two-pass stencil + update kernels until `dt_fixed` elapses,
+//           validating finite positive progress and clamping the final substep.
+//   Step 4: Return pooled device slab (host scratch releases via ScratchScope).
+//
+// RESIDENCY & INVARIANTS:
+//   Caller guarantees `gd.baryon_slab` is valid on the space matching
+//   `on_device`. Dual-energy `ge` receives only the dissipation term `nu*Phi`.
 int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
                       bool on_device) {
+  // Step 1: Allocate 17 active-grid double slabs: `nu`, `Phi`, and 5 slabs per
+  // velocity component (3 pure second derivatives + 2 mixed cross-derivatives).
   const int n_act = gd.active_size;
   const int ax = gd.active[0];
   const int ay = gd.active[1];
@@ -416,6 +509,8 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
   double *d2vy = ws + std::size_t(7) * n_act;
   double *d2vz = ws + std::size_t(12) * n_act;
 
+  // Step 2: Compute cellwise kinematic viscosity `nu` (code units) and reduce
+  // explicit viscous limit `0.1 * dx_min^2 / nu` (GPU path).
   const FLOAT dt_fixed = gd.dt_fixed;
   double dt_vis = static_cast<double>(dt_fixed);
 
@@ -447,6 +542,7 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
   } else
 #endif
   {
+    // Host mirror of Step 2 viscosity evaluation and dt_vis reduction.
     for (int n = 0; n < n_act; ++n) {
       const int ak = n / (ax * ay);
       const int rem = n - ak * ax * ay;
@@ -469,6 +565,8 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     }
   }
 
+  // Step 3: Subcycle explicit stencil and update passes; abort cleanly on
+  // non-finite or precision-stalled `step_dt`.
   const std::size_t fs = gd.baryon_stride;
   Real *slab = gd.baryon_slab;
   FLOAT dt_total = 0;
@@ -500,6 +598,7 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     } else
 #endif
     {
+      // Host mirror: evaluate all velocity derivatives before updating state.
       for (int n = 0; n < n_act; ++n) {
         enzo::rk::viscosity_stencil_cell(gd, n, n_act, ax, ay, d0, plane, slab, fs, phi_buf, d2vx,
                                          d2vy, d2vz);
@@ -515,6 +614,7 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
     }
   }
 
+  // Step 4: Return pooled device slab; host scratch frees automatically.
   if (on_device) {
     enzo::device_pool::free_device_slab(ws, ws_bytes);
   }
@@ -523,6 +623,8 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
 
 }  // namespace
 
+// Fills packed active-grid `resistivity` (code units, compact i-j-k order) on
+// the owning MPI rank. Host-only; pulls baryon slab to host when needed.
 int grid::ComputeResistivity(Real *resistivity, int /*DensNum*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
@@ -545,6 +647,8 @@ int grid::ComputeResistivity(Real *resistivity, int /*DensNum*/) {
   return SUCCESS;
 }
 
+// Fills packed active-grid kinematic `viscosity` (code units, compact i-j-k
+// order) on the owning MPI rank. Host-only; pulls baryon slab to host if needed.
 int grid::ComputeViscosity(Real *viscosity, int /*DensNum*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
@@ -567,6 +671,8 @@ int grid::ComputeViscosity(Real *viscosity, int /*DensNum*/) {
   return SUCCESS;
 }
 
+// Applies explicit Ohmic resistivity and Joule heating to this grid over its
+// current timestep `TimeStep` on host or OpenMP GPU (no-op on remote ranks).
 int grid::AddResistivity() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
@@ -580,6 +686,8 @@ int grid::AddResistivity() {
   return run_resistivity_one(gd, np, on_dev);
 }
 
+// Applies explicit ambipolar diffusion and frictional heating to this grid over
+// `TimeStep` on host or OpenMP GPU (no-op on remote ranks or empty grids).
 int grid::AddAmbipolarDiffusion() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
@@ -593,6 +701,8 @@ int grid::AddAmbipolarDiffusion() {
   return run_ambipolar_one(gd, np, on_dev);
 }
 
+// Applies explicit kinematic viscosity and viscous heating to this grid over
+// `TimeStep` on host or OpenMP GPU (no-op on remote ranks or empty grids).
 int grid::AddViscosity() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
@@ -606,6 +716,8 @@ int grid::AddViscosity() {
   return run_viscosity_one(gd, np, on_dev);
 }
 
+// Runs grid::AddResistivity sequentially across non-null grids in `grids`,
+// returning FAIL on the first failing grid.
 int grid::AddResistivityBatch(grid *const grids[], int num_grids) {
   for (int i = 0; i < num_grids; ++i) {
     if (grids[i] != nullptr && grids[i]->AddResistivity() == FAIL) {
@@ -615,6 +727,8 @@ int grid::AddResistivityBatch(grid *const grids[], int num_grids) {
   return SUCCESS;
 }
 
+// Runs grid::AddAmbipolarDiffusion sequentially across non-null grids in
+// `grids`, returning FAIL on the first failing grid.
 int grid::AddAmbipolarDiffusionBatch(grid *const grids[], int num_grids) {
   for (int i = 0; i < num_grids; ++i) {
     if (grids[i] != nullptr && grids[i]->AddAmbipolarDiffusion() == FAIL) {
@@ -624,6 +738,8 @@ int grid::AddAmbipolarDiffusionBatch(grid *const grids[], int num_grids) {
   return SUCCESS;
 }
 
+// Runs grid::AddViscosity sequentially across non-null grids in `grids`,
+// returning FAIL on the first failing grid.
 int grid::AddViscosityBatch(grid *const grids[], int num_grids) {
   for (int i = 0; i < num_grids; ++i) {
     if (grids[i] != nullptr && grids[i]->AddViscosity() == FAIL) {

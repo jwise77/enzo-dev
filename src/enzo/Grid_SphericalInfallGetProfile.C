@@ -26,9 +26,26 @@
 #include "Grid.h"
 #include "SphericalInfall.h"
 
+// Computes summary kinematics and optional 1D x-axis radial profiles for the spherical
+// infall test on the grid-owning processor, writing to SphericalInfallReport (ReportLevel == 1)
+// or per-step SphericalInfallProfile.L<level>.<seq> files (ReportLevel > 1, level > 0).
+//
+// Evaluates cosmological expansion factor a (1 if non-comoving), angular momentum
+// L around SphericalInfallCenter, maximum central-difference velocity divergence
+// |div v| / (2 a dx) and CFL ratio dtFixed * MaxDivVel over interior cells, velocity/density
+// extrema, and minimum entropy proxy e_gas / rho^(Gamma - 1) in code units.
+//
+// Algorithm steps:
+//   Step 1: Check ownership, sync kBaryons to host (kReadOnly), and filter ReportLevel/level.
+//   Step 2: Identify baryon field indices and compute expansion factor a.
+//   Step 3: Compute angular momentum L, interior max |div v|, and field extrema.
+//   Step 4: Advance static profile counter, open report/profile file, and write header line.
+//   Step 5: Locate SphericalInfallCenter cell, emit x-axis profile if > 1, and close.
+//
+// Host-only read-only diagnostic; not multi-processor safe (uses file-static sequence
+// counters assuming serial or single-rank grid ownership).
 int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
-  /* Return if this grid is not on this processor
-      (this routine is not multi-processor safe). */
+  // Step 1: Return if not on owning rank, sync baryon fields to host, and gate ReportLevel.
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -54,7 +71,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
   char ProfileName[MAX_LINE_LENGTH];
   FILE *fptr;
 
-  /* Find fields: density, total energy, velocity1-3. */
+  // Step 2: Identify density, energy, and velocity field slots.
 
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
@@ -68,7 +85,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
 
-  /* Compute angular momentum. */
+  // Step 3: Compute angular momentum L around SphericalInfallCenter.
 
   Real AngularMomentum[MAX_DIMENSION], MeanVelocity[MAX_DIMENSION], DMVelocity[MAX_DIMENSION];
   FLOAT CenterOfMass[MAX_DIMENSION], DMCofM[MAX_DIMENSION];
@@ -115,7 +132,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
                            BaryonField[GENum][i] / enzo::pow(BaryonField[DensNum][i], Gamma - 1));
   }
 
-  /* Open output file. */
+  // Step 4: Advance static sequence counter, open report/profile file, and print header line.
 
   enzo::format_to_buf(ProfileName, "{}.L{:01d}.{:04d}", "SphericalInfallProfile", level,
                       SphericalInfallGetProfileNumber);
@@ -145,7 +162,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
               MaxDens, MinEntropy, MaxDensVel, MaxDivVel, MaxDivVel * dtFixed);
   //	  MaxVel[0], MaxVel[1], MaxVel[2], MinVel[0], MinVel[1], MinVel[2]);
 
-  /* Find center index. */
+  // Step 5: Locate SphericalInfallCenter index, write 1D x-axis profile if > 1, and close.
 
   for (dim = 0; dim < GridRank; dim++) {
     Index[dim] = int((SphericalInfallCenter[dim] - *CellLeftEdge[dim]) / *CellWidth[dim]);

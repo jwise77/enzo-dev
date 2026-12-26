@@ -29,6 +29,12 @@
 //define global variable here
 extern Real ClusterSMBHColdGasMass;
 
+// Accumulate cold gas mass within the cubic SMBH accretion disk (half-width
+// ClusterSMBHDiskRadius in kpc, centered on PointSourceGravityPosition) into global
+// ClusterSMBHColdGasMass (code mass) for MaximumRefinementLevel grids on MyProcessorNumber.
+// Brings kBaryons to host, computes temperature (K) to select cells below 3.0e4 K (or
+// 3.0e8 K in Bondi mode 4), and sets ClusterSMBHAccretionTime = dtFixed * TimeUnits (s)
+// when ClusterSMBHCalculateGasMass == 4.
 int grid::ClusterSMBHEachGridGasMass(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

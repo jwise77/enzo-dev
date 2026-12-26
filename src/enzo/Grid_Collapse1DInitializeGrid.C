@@ -14,6 +14,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EnzoEOS.h"
 
+// Initializes a 1D spherical collapse grid in code units (sphere radius r_sphere,
+// density rho_sphere, pressure p_sphere, sound speed cs_sphere, spin omega_sphere)
+// embedded in an ambient medium (rho_medium, p_medium). Supports uniform (1),
+// rotating (2), and tabulated Bonnor-Ebert (3, reading be.dat) profiles on owner.
 int grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
                                    Real cs_sphere, Real omega_sphere, int sphere_type,
                                    Real rho_medium, Real p_medium) {

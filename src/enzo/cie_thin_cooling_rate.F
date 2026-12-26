@@ -1,5 +1,27 @@
 #include "fortran.def"
 #include "phys_const.def"
+c
+c  PURPOSE:
+c    Evaluates the optically thin H2-H2 and H2-He collision-induced
+c    emission (CIE) cooling coefficient by temperature lookup.
+c
+c  PHYSICS & REFERENCES:
+c    Interpolates the 288-point Ripamonti & Abel (2003) table spanning
+c    400 K to 6955 K (~1% logarithmic spacing), valid when H2 mass
+c    fraction exceeds 0.5. Output `value` is in erg s^-1 cm^3 g^-1
+c    g_H2^-1; multiply by rho * rho_H2 [g^2 cm^-6] to obtain the
+c    volumetric cooling rate [erg s^-1 cm^-3]. Outside table bounds,
+c    extrapolates as T^4 below 400 K and T^3 above 6955 K.
+c
+c  ALGORITHM:
+c    Step 1: Initialize static t_cie [K] and cie_table DATA arrays.
+c    Step 2: Apply power-law extrapolation outside [400, 6955] K.
+c    Step 3: Binary-search t_cie and linearly interpolate cie_table.
+c
+c  CONCURRENCY:
+c    Read-only DATA tables with local scalars only (thread-safe, no
+c    MPI or GPU residency requirements).
+c
       subroutine cie_thin_cooling_rate(temp, value)
 c     written by Tom Abel    8/2003
 c     compute optically thin cooling rate due to CIE cooling
@@ -20,6 +42,8 @@ C     becomes mostly dissociated.
         REAL*8 value
         REAL*8 cie_table(288)
         REAL*8 t_cie(288)
+c     Step 1: 288-point temperature grid t_cie [K] (400 to 6955 K,
+c     ~1% logarithmic spacing) for Ripamonti & Abel (2003) CIE.
         data t_cie/4.000d+02,4.040d+02,4.080d+02,4.121d+02,4.162d+02,
      $       4.204d+02,4.246d+02,4.289d+02,4.331d+02,4.375d+02,4.418d+02,
      $       4.463d+02,4.507d+02,4.552d+02,4.598d+02,4.644d+02,4.690d+02,
@@ -44,6 +68,7 @@ C     becomes mostly dissociated.
      $       1.387d+03,1.401d+03,1.415d+03,1.430d+03,1.444d+03,1.458d+03,
      $       1.473d+03,1.488d+03,1.502d+03,1.517d+03,1.533d+03,1.548d+03,
      $       1.563d+03,1.579d+03,1.595d+03,1.611d+03,1.627d+03,1.643d+03,
+c     Continuation of t_cie [K] upper half through 6955 K.
      $       1.660d+03,1.676d+03,1.693d+03,1.710d+03,1.727d+03,1.744d+03,
      $       1.762d+03,1.779d+03,1.797d+03,1.815d+03,1.833d+03,1.852d+03,
      $       1.870d+03,1.889d+03,1.908d+03,1.927d+03,1.946d+03,1.966d+03,
@@ -69,6 +94,8 @@ C     becomes mostly dissociated.
      $       6.172d+03,6.234d+03,6.296d+03,6.359d+03,6.423d+03,6.487d+03,
      $       6.552d+03,6.617d+03,6.684d+03,6.750d+03,6.818d+03,6.886d+03,
      $       6.955d+03/
+c     Tabulated H2-H2 and H2-He CIE emissivity cie_table
+c     [erg s^-1 cm^3 g^-1 g_H2^-1] matched to t_cie(1:288).
         data cie_table/1.435d-15,1.488d-15,1.544d-15,1.601d-15,1.661d-15,
      $       1.722d-15,1.786d-15,1.853d-15,1.922d-15,1.993d-15,2.067d-15,
      $       2.143d-15,2.223d-15,2.305d-15,2.390d-15,2.479d-15,2.570d-15,
@@ -95,6 +122,7 @@ C     becomes mostly dissociated.
      $       7.967d-13,8.337d-13,8.721d-13,9.121d-13,9.535d-13,9.966d-13,
      $       1.041d-12,1.088d-12,1.136d-12,1.185d-12,1.237d-12,1.290d-12,
      $       1.346d-12,1.403d-12,1.462d-12,1.524d-12,1.587d-12,1.653d-12,
+c     Continuation of cie_table upper half through 1.719e-10.
      $       1.721d-12,1.791d-12,1.864d-12,1.939d-12,2.016d-12,2.096d-12,
      $       2.179d-12,2.268d-12,2.374d-12,2.483d-12,2.597d-12,2.714d-12,
      $       2.836d-12,2.961d-12,3.091d-12,3.226d-12,3.365d-12,3.508d-12,
@@ -121,7 +149,7 @@ C     becomes mostly dissociated.
         integer(kind=4) i, j, jmin, jmax
         REAL*8 mh
         mh = mass_h
-c     rough low temperature extrapolation
+c     Step 2: Apply rough low- and high-temperature power-law tails.
         if (temp .le. t_cie(1)) then
           value = cie_table(1)*(temp/t_cie(1))**4
 c            print*, value
@@ -136,6 +164,7 @@ c            print*, value
 c         write(6,*), "inside_cie: ", temp, value
           return
         endif
+c     Step 3: Binary-search t_cie and linearly interpolate cie_table.
         jmin = 1
         jmax = 288
         do i=0,200

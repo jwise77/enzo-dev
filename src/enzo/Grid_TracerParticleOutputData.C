@@ -40,6 +40,11 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedVa
                             Real CellSize, int Dimension[MAX_DIMENSION], int Rank, Real *Fields[],
                             int NumberOfFieldsToInterpolate, int FillMode);
 
+/* Output interpolated density, temperature [K], position, and optional velocity
+   (code units) plus particle IDs for all PARTICLE_TYPE_TRACER particles owned by
+   this grid as raw binary records to fptr. Assumes uniform cubic cells starting
+   at CellLeftEdge; WriteOutTime is unused. Requires host particle and baryon
+   residency on the owning MPI rank. */
 int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kBaryons,

@@ -2,38 +2,17 @@
 #include "error.def"
 
 c=======================================================================
-c/////////////////////////  SUBROUTINE INT_SPLINE \\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE INT_SPLINE (written by Greg Bryan, January 1998)
 c
+c  Purpose: Tensor-product 1D/2D/3D natural cubic spline prolongation
+c    from coarse field source(sdim1..3) to refined dest(ddim1..3) starting
+c    at destination index start1..3 with refinement factors refine1..3.
+c    Uses temp1, temp2 for dimensional sweeps; expects 1 coarse ghost
+c    cell per face around the prolonged region and serial CPU execution.
+c=======================================================================
       subroutine int_spline(source, dest, ndim, sdim1, sdim2, sdim3,
      &                   ddim1, ddim2, ddim3, start1, start2, start3,
      &                   refine1, refine2, refine3, temp1, temp2)
-c
-c  SPLINE INTERPOLATE FROM SOURCE TO DEST
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source       - source field
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     ndim         - rank of fields
-c     start1-3     - dest start index in destination cells
-c     refine1-3    - refinement factors
-c     temp1,2      - temporary space
-c
-c  OUTPUT ARGUMENTS:
-c     dest         - prolonged field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
 c
@@ -151,6 +130,9 @@ c
 
 
 
+c     Evaluate natural cubic spline on (n-2)*refine fine cell centers
+c     (uniform step 1/refine, offset 0.5*step) using second derivatives
+c     y2 computed by spline_make.
       subroutine spline_eval(y, n, y2, refine, result)
 c
         implicit none
@@ -178,18 +160,17 @@ c
 
 
 
+c     Compute natural cubic spline second derivatives y2 (zero second
+c     derivative at endpoints 1 and n) via tridiagonal Thomas sweep,
+c     assuming uniform coarse spacing dx = 1; work is scratch of size n.
       subroutine spline_make(y, n, y2, work)
-c
-c     This routine assumes that all y points are deltax=1 apart
-c
+
         implicit none
 #include "fortran_types.def"
-c
+
         integer(kind=4) i, n
         R_PREC y(n), y2(n), work(n), p
-c
-c     hardwire for natural derivatives (zero 2nd deriv at ends)
-c
+
         y2(1) = 0._RKIND
         work(1) = 0._RKIND
 c

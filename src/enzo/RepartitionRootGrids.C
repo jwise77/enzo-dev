@@ -87,6 +87,9 @@ class FileHandleCache {
     }
   }
 
+  // Return a cached read-only HDF5 file handle for `path`, evicting the oldest entry
+  // once kMaxOpen handles are open (FIFO). Failed opens return a negative hid_t and
+  // are not cached.
   hid_t get(const std::string &path) {
     for (const auto &kv : entries_) {
       if (kv.first == path) {
@@ -110,6 +113,8 @@ class FileHandleCache {
   std::vector<std::pair<std::string, hid_t>> entries_;
 };
 
+// Return exact divisors d of n preserving n / d >= min_tile cells per tile,
+// falling back to {1} when n <= 0 or no divisor meets min_tile.
 std::vector<int> ExactDivisors(int n, int min_tile) {
   std::vector<int> divs;
   if (n <= 0) {
@@ -127,6 +132,9 @@ std::vector<int> ExactDivisors(int n, int min_tile) {
   return divs;
 }
 
+// Return true iff cached on-disk Level-0 metadata already matches the uniform
+// `layout` tile grid in count, active cell dimensions, and box widths (1e-5 tol).
+// Inputs `domain_left`/`domain_right` are code-unit domain bounds; pure read-only.
 bool LayoutMatchesDisk(const std::vector<DiskRootGridMeta> &disk_meta, const int layout[3],
                        const int top_dims[3], const FLOAT domain_left[3],
                        const FLOAT domain_right[3]) {
@@ -160,6 +168,12 @@ bool LayoutMatchesDisk(const std::vector<DiskRootGridMeta> &disk_meta, const int
   return true;
 }
 
+// Read one 3D baryon hyperslab from `/Grid{:08d}/<dset_name>` into `dst_buf`.
+// Index inputs (`src_full_dims`, `src_act_dims`, `src_ghost_start`, `rel_start`,
+// `count`, `dst_dims`, `dst_start`) are in Enzo (x, y, z) order and transposed to
+// HDF5 (z, y, x) C-order; `rel_start` is relative to the source active region.
+// Accepts active-only or ghost-padded datasets via `fcache` (host-only, no MPI).
+// Returns false with a stderr diagnostic on open, extent, selection, or read error.
 bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, int grid_id,
                          const char *dset_name, const int src_full_dims[3],
                          const int src_act_dims[3], const int src_ghost_start[3],
@@ -205,6 +219,7 @@ bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, i
   hsize_t m_off[3] = {static_cast<hsize_t>(dst_start[2]), static_cast<hsize_t>(dst_start[1]),
                       static_cast<hsize_t>(dst_start[0])};
 
+  // Match on-disk extents against active-only or full ghost-padded 3D dimensions.
   hid_t fspace = H5Dget_space(dset_id);
   hid_t mspace = H5Screate_simple(3, m_dims, nullptr);
   bool ok = false;
@@ -217,6 +232,7 @@ bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, i
       const bool is_full = (actual_dims[0] == f_full[0] && actual_dims[1] == f_full[1] &&
                             actual_dims[2] == f_full[2]);
       if (is_act || is_full) {
+        // Offset file coordinates by src_ghost_start only when the dataset is padded.
         hsize_t f_off[3] = {
             static_cast<hsize_t>(rel_start[2] + (is_full ? src_ghost_start[2] : 0)),
             static_cast<hsize_t>(rel_start[1] + (is_full ? src_ghost_start[1] : 0)),
@@ -254,6 +270,11 @@ bool ReadBaryonHyperslab(FileHandleCache &fcache, const std::string &filename, i
   return ok;
 }
 
+// Read a 1D particle dataset of length `npart` from open HDF5 group `grp_id`
+// into `out`, pre-zeroing `out` to length `npart`. Optional datasets (`required`
+// false) suppress HDF5 error stacks on missing names and report presence through
+// `found_out` when non-null. Returns true if `npart <= 0`, absent-and-optional, or
+// read successfully (host-only, no MPI).
 template <typename T>
 bool ReadParticleDataset(hid_t grp_id, const char *dset_name, int npart, std::vector<T> &out,
                          bool required = true, bool *found_out = nullptr) {
@@ -292,6 +313,11 @@ struct LoadedGridParticles {
   std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 };
 
+// Load all particle positions (code FLOAT), velocities, masses, 64-bit IDs, types,
+// and up to NumberOfParticleAttributes attributes for on-disk grid `dm` into `out`
+// using cached handle `fcache`. Aborts via ENZO_VFAIL if the file or `/Grid{:08d}`
+// group cannot be opened; returns false if any required dataset read fails.
+// Falls back to star vs dark-matter typing when `particle_type` is absent on disk.
 bool LoadGridParticlesFromDisk(FileHandleCache &fcache, const DiskRootGridMeta &dm,
                                LoadedGridParticles &out) {
   hid_t fid = fcache.get(dm.data_filename);
@@ -385,6 +411,7 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
     src->ReturnFieldType(src_ftypes);
   }
 
+  // Step 1: Allocate one clipped half with subgrid isolated gravity and field types.
   auto make_half = [&](int lo_act, int hi_act, FLOAT h_left, FLOAT h_right) -> HierarchyEntry * {
     HierarchyEntry *h = new HierarchyEntry;
     h->NextGridThisLevel = nullptr;
@@ -439,6 +466,7 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
     const PINT *pid = src->GetParticleNumberHost();
     const int *ptype = src->GetParticleTypeHost();
 
+    // Route particles into [left, cut_pos) and [cut_pos, right) to avoid duplication.
     std::vector<RoutedParticle> left_parts;
     std::vector<RoutedParticle> right_parts;
     left_parts.reserve(static_cast<std::size_t>(src_np));
@@ -467,6 +495,7 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
       }
     }
 
+    // Materialize particle arrays on each half; empty halves stay unallocated.
     auto assign_half_particles = [](grid *dst_g, const std::vector<RoutedParticle> &plist) {
       const int np = static_cast<int>(plist.size());
       dst_g->SetNumberOfParticles(np);
@@ -499,6 +528,11 @@ bool SplitSingleGridAlongAxis(HierarchyEntry *entry, int axis, FLOAT cut_pos, in
   return true;
 }
 
+// Attach Level-1 entry `l1` to its unique overlapping parent in `new_l0`, or
+// recursively split `l1` along new L0 face planes (code units) that do not cut
+// any L2 child within `1e-4 * dx`. On a successful split, deletes `l1` and its
+// grid, increments `n_split`, and recurses on both halves; otherwise increments
+// `n_attached`. All MPI ranks execute identically so L1 topology stays consistent.
 void AttachOrSplitL1(HierarchyEntry *l1, const std::vector<HierarchyEntry *> &new_l0,
                      const TopGridData &MetaData, int &n_attached, int &n_split) {
   grid *g = l1->GridData;
@@ -531,6 +565,7 @@ void AttachOrSplitL1(HierarchyEntry *l1, const std::vector<HierarchyEntry *> &ne
     return;
   }
 
+  // Search overlapping L0 face planes strictly inside l1 along each axis.
   for (int d = 0; d < 3; ++d) {
     const FLOAT g_l = g->GetGridLeftEdge(d);
     const FLOAT g_r = g->GetGridRightEdge(d);
@@ -548,6 +583,7 @@ void AttachOrSplitL1(HierarchyEntry *l1, const std::vector<HierarchyEntry *> &ne
           const int cut_idx =
               enzo::nint<int>(static_cast<double>(cut_pos - g_l) / static_cast<double>(dx));
           if (cut_idx > 0 && cut_idx < nact) {
+            // Skip cuts straddling any L2 child (1e-4*dx tolerance) to keep nesting valid.
             const FLOAT tol = FLOAT(1.0e-4) * dx;
             bool l2_straddles = false;
             for (HierarchyEntry *c2 = l1->NextGridNextLevel; c2 != nullptr;
@@ -588,6 +624,10 @@ struct Box3D {
   FLOAT hi[3];
 };
 
+// Pure geometric dry-run matching AttachOrSplitL1: returns true iff the 3D box
+// `[b_lo, b_hi]` (with active dimensions `nact` and L2 child boxes `l2_boxes`)
+// can be recursively split along cell-aligned `l0_boxes` face planes (1e-4*dx tol)
+// without cutting any L2 child, active-particle grid, or MHD-CT grid.
 bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], const FLOAT b_hi[3],
                           int n_active_particles, const std::vector<Box3D> &l0_boxes,
                           const std::vector<Box3D> &l2_boxes) {
@@ -608,6 +648,7 @@ bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], cons
     if (nact[d] <= 1) {
       continue;
     }
+    // Test each overlapping L0 face plane strictly inside this box for cell alignment.
     const FLOAT dx = (b_hi[d] - b_lo[d]) / static_cast<FLOAT>(nact[d]);
     for (const Box3D *r : overlaps) {
       const FLOAT cand[2] = {r->lo[d], r->hi[d]};
@@ -651,6 +692,10 @@ bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], cons
   return false;
 }
 
+// Fast-path fallback that loads deferred Level-0 baryon fields and particles
+// directly from disk into the existing `TopGrid` hierarchy (owning ranks only)
+// when the on-disk layout matches the target or an L1 grid cannot split cleanly.
+// Clears the cached disk metadata before returning `SUCCESS`.
 int LoadDeferredDiskLayoutDirectly(HierarchyEntry *TopGrid,
                                    const std::vector<DiskRootGridMeta> &disk_meta) {
   FileHandleCache fcache_match;
@@ -684,6 +729,7 @@ int LoadDeferredDiskLayoutDirectly(HierarchyEntry *TopGrid,
       }
     }
     if (dm.npart > 0) {
+      // Load particle datasets and populate this rank's deferred root grid directly.
       LoadedGridParticles lp;
       if (!LoadGridParticlesFromDisk(fcache_match, dm, lp)) {
         ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
@@ -737,6 +783,9 @@ void SetPendingRootGridFilename(const char *filename) {
   }
 }
 
+// Append one on-disk Level-0 root grid's geometry, field types, particle count,
+// and HDF5 data path (consuming any pending filename override) into the static
+// restart metadata cache for deferred loading or repartitioning.
 void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *data_filename) {
   if (g == nullptr) {
     return;
@@ -816,6 +865,7 @@ std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootGridMeta> &dis
         const int g_i0 = kx * act_dims[0];
         const int g_j0 = ky * act_dims[1];
         const int g_k0 = kz * act_dims[2];
+        // Accumulate integer cell overlap volume per on-disk owner rank.
         for (const auto &dm : disk_meta) {
           if (dm.old_task < 0 || dm.old_task >= nprocs) {
             continue;
@@ -853,6 +903,8 @@ std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootGridMeta> &dis
       }
     }
   }
+  // Sort candidate bricks by descending (top1 - top2) overlap margin so bricks
+  // with strong single-rank affinity claim capacity before contested boundary bricks.
   std::vector<int> order(static_cast<std::size_t>(n_new));
   for (int i = 0; i < n_new; ++i) {
     order[static_cast<std::size_t>(i)] = i;
@@ -868,6 +920,7 @@ std::vector<int> AssignBalancedL0Owners(const std::vector<DiskRootGridMeta> &dis
   for (int p = 0; p < extra_cap; ++p) {
     cap[static_cast<std::size_t>(p)] += 1;
   }
+  // Greedily assign each brick to its highest-overlap rank with remaining quota.
   std::vector<int> assigned(static_cast<std::size_t>(nprocs), 0);
   for (int gi : order) {
     const auto &gp = prefs[static_cast<std::size_t>(gi)];
@@ -943,6 +996,8 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
   };
   std::vector<BrickOv> ovs;
 
+  // Step 1: Discover overlaps between on-disk L0 grids and locally owned target
+  // bricks, and collect contiguous native HDF5 byte offsets for parallel pread.
   for (const auto &dm : disk_meta) {
     const int d_i0 =
         enzo::nint<int>(static_cast<double>(dm.left[0] - DomainLeftEdge[0]) / dx_root[0]);
@@ -955,6 +1010,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
     const int d_nk = dm.end[2] - dm.start[2] + 1;
     const int d_act[3] = {d_ni, d_nj, d_nk};
 
+    // Intersect this on-disk grid's active region with each locally owned brick.
     ovs.clear();
     for (int bi = 0; bi < n_new; ++bi) {
       const BrickMeta &bm = brick_meta[static_cast<std::size_t>(bi)];
@@ -987,6 +1043,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
       continue;
     }
 
+    // Open the source grid group and inspect each baryon dataset layout.
     const hid_t file_id = fcache.get(dm.data_filename);
     if (file_id < 0) {
       ENZO_VFAIL("RepartitionRootGrids: H5Fopen failed for '{}' (grid {})\n", dm.data_filename,
@@ -1005,6 +1062,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
                                static_cast<hsize_t>(dm.dims[0])};
     const hid_t mem_real_t = enzo::hdf5_mem_type<Real>();
 
+    // Inspect each baryon dataset; queue contiguous native slabs for pread or fall back.
     for (int f = 0; f < ref_nbf; ++f) {
       const char *label = DataLabel[f];
       if (label == nullptr) {
@@ -1036,6 +1094,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
             const std::size_t tot_bytes = n_elems * sizeof(Real);
             if ((is_act || is_full) &&
                 H5Dget_storage_size(dset_id) == static_cast<hsize_t>(tot_bytes)) {
+              // Queue contiguous native-precision dataset for parallel POSIX pread.
               PreadBaryonJob job{};
               job.file_idx = intern_pread_path(dm.data_filename);
               job.offset = static_cast<std::uint64_t>(off);
@@ -1071,6 +1130,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
         H5Dclose(dset_id);
       }
 
+      // Fallback to HDF5 hyperslab reads for chunked, compressed, or converted datasets.
       if (!queued_pread) {
         for (const BrickOv &bo : ovs) {
           Real *dst = new_l0[static_cast<std::size_t>(bo.bidx)]->GridData->AccessBaryonField(f);
@@ -1086,6 +1146,8 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
     H5Gclose(grp_id);
   }
 
+  // Step 2: Sort pread jobs by (file_idx, offset) for sequential disk access and
+  // execute in bounded file-descriptor windows (<= 256 FDs) across OpenMP threads.
   if (baryon_jobs.empty()) {
     return;
   }
@@ -1108,6 +1170,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
       continue;
     }
 
+    // Open POSIX descriptors for files touched by this baryon window.
     std::vector<int> fds(f_end - f_beg, -1);
     for (std::size_t ji = job_beg; ji < job_end; ++ji) {
       const std::size_t rel = static_cast<std::size_t>(baryon_jobs[ji].file_idx) - f_beg;
@@ -1126,6 +1189,8 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
       }
     }
 
+    // Read each contiguous field into a thread-private buffer and scatter x-rows
+    // into all overlapping local destination bricks (disjoint slices per field).
     const int nwin = static_cast<int>(job_end - job_beg);
 #ifdef _OPENMP
 #pragma omp parallel if (nwin > 1)
@@ -1152,6 +1217,7 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
           io_err = 1;
           continue;
         }
+        // Scatter contiguous x-rows into each overlapping local brick's baryon array.
         const std::size_t sx = static_cast<std::size_t>(job.src_dims[0]);
         const std::size_t sy = static_cast<std::size_t>(job.src_dims[1]);
         const std::size_t dx = static_cast<std::size_t>(g_dims[0]);
@@ -1235,6 +1301,8 @@ void RouteAndAssignL0ParticlesParallelPread(
     path_to_fidx.emplace(path, fi);
     return fi;
   };
+  // Wrap periodic particle positions into [DomainLeftEdge, DomainRightEdge) and
+  // map each particle to its flat target brick index.
   auto wrap_and_tile = [&](FLOAT ppos[3]) noexcept -> int {
     for (int d = 0; d < 3; ++d) {
       if (per_axis[d] && dom_width[d] > FLOAT(0)) {
@@ -1269,6 +1337,8 @@ void RouteAndAssignL0ParticlesParallelPread(
     std::uint64_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {};
   };
 
+  // Step 1: Filter on-disk grids whose +/-1-padded tile stencil touches a local
+  // brick, queueing contiguous particle datasets for pread or reading via H5Dread.
   std::vector<PreadPartJob> part_jobs;
   std::vector<std::vector<std::vector<RoutedParticle>>> routed_by_dm;
   std::int64_t total_l0_parts = 0;
@@ -1331,6 +1401,7 @@ void RouteAndAssignL0ParticlesParallelPread(
       ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
     }
 
+    // Probe HDF5 storage layout for all required and optional particle arrays.
     PreadPartJob pj{};
     pj.dm_order = dm_order;
     pj.npart = dm.npart;
@@ -1393,6 +1464,8 @@ void RouteAndAssignL0ParticlesParallelPread(
     }
   }
 
+  // Step 2: Execute queued particle pread jobs sorted by (file_idx, offset) in
+  // bounded FD windows, binning locally owned particles per source disk grid.
   if (!part_jobs.empty()) {
     std::sort(part_jobs.begin(), part_jobs.end(), [](const PreadPartJob &a, const PreadPartJob &b) {
       return (a.file_idx != b.file_idx) ? (a.file_idx < b.file_idx) : (a.pos_off[0] < b.pos_off[0]);
@@ -1412,6 +1485,7 @@ void RouteAndAssignL0ParticlesParallelPread(
         continue;
       }
 
+      // Open POSIX descriptors for files active in this particle window.
       std::vector<int> fds(f_end - f_beg, -1);
       for (std::size_t ji = job_beg; ji < job_end; ++ji) {
         const std::size_t rel = static_cast<std::size_t>(part_jobs[ji].file_idx) - f_beg;
@@ -1430,6 +1504,8 @@ void RouteAndAssignL0ParticlesParallelPread(
         }
       }
 
+      // Read contiguous particle arrays per thread and route locally owned particles
+      // into per-source-grid bins to preserve deterministic concatenation order.
       const int nwin = static_cast<int>(job_end - job_beg);
 #ifdef _OPENMP
 #pragma omp parallel if (nwin > 1)
@@ -1459,6 +1535,7 @@ void RouteAndAssignL0ParticlesParallelPread(
           pm.resize(n);
           pid.resize(n);
           ptype.assign(n, 0);
+          // Read positions, velocities, mass, ID, type, and optional attributes via pread_all.
           bool ok =
               enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
               enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
@@ -1484,6 +1561,7 @@ void RouteAndAssignL0ParticlesParallelPread(
             io_err = 1;
             continue;
           }
+          // Wrap positions and retain particles landing in locally owned bricks.
           auto &dst_bins = routed_by_dm[static_cast<std::size_t>(pj.dm_order)];
           for (std::size_t si = 0; si < n; ++si) {
             FLOAT ppos[3] = {px[si], py[si], pz[si]};
@@ -1520,6 +1598,8 @@ void RouteAndAssignL0ParticlesParallelPread(
     }
   }
 
+  // Step 3: Verify global L0 particle conservation via MPI_Allreduce and broadcast
+  // per-brick particle counts so non-owning ranks stay synchronized.
   const int n_dm_routed = static_cast<int>(routed_by_dm.size());
   std::vector<int> l0_part_counts(static_cast<std::size_t>(n_new), 0);
   for (int i = 0; i < n_new; ++i) {
@@ -1549,6 +1629,8 @@ void RouteAndAssignL0ParticlesParallelPread(
         global_routed_l0_parts, total_l0_parts);
   }
 
+  // Step 4: Allocate particle arrays on owning ranks and copy routed buckets at
+  // deterministic prefix offsets in parallel across source disk grids.
   total_l0_parts_out = total_l0_parts;
   for (int i = 0; i < n_new; ++i) {
     grid *g = new_l0[static_cast<std::size_t>(i)]->GridData;
@@ -1581,6 +1663,11 @@ void RouteAndAssignL0ParticlesParallelPread(
   }
 }
 
+// Choose an isotropic (nx, ny, nz) factorization of `top_dims[0..2]` with tile
+// edges >= kMinRootEdgeCells (16) when possible, minimizing
+// `|log(nx*ny*nz / target_n)| + 0.5 * log(smax / smin)`.
+// Uses `units = max(1, nprocs)` in GPU mode or `max(nprocs, max(1, ncores / 8))`
+// in CPU mode, with `target_n = units * grids_per_unit`. Deterministic, no MPI.
 void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int nprocs, int ncores,
                                   int optimal_per_unit, int out_layout[3]) noexcept {
   const int grids_per_unit = (optimal_per_unit > 0) ? optimal_per_unit
@@ -1622,6 +1709,36 @@ void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int npro
   }
 }
 
+// Repartition Level-0 root grids during restart from cached on-disk metadata.
+//
+// Role: Called after hierarchy metadata is read with ReadData = FALSE (leaving L0
+// baryon/particle reads deferred) and L1+ grids are loaded. Either fast-paths to
+// direct loading when the on-disk layout matches or no safe cut exists, or rebuilds
+// the L0 chain in place with parallel pread/hyperslab I/O, particle routing, and
+// L1 splits.
+//
+// Layout & Ownership Rules:
+//   - Target layout minimizes |log(n_new / target_n)| + 0.5 * log(smax / smin)
+//     via ComputeOptimalRootGridLayout; outer edges snap to DomainRightEdge.
+//   - Balanced rank quotas (floor/ceil(n_new / nprocs)) are assigned via
+//     AssignBalancedL0Owners in descending overlap-margin order.
+//   - L1 cut safety requires cell-aligned faces within 1e-4 * dx with no straddled L2.
+//
+// Algorithm Steps:
+//   Step 1: Validate config, pick optimal layout, and fast-path exact disk matches.
+//   Step 2: Globally verify all straddling L1 grids can split cleanly; else fall back.
+//   Step 3: Detach existing L1 child chains from old L0 grids.
+//   Step 4: Build new L0 grids, assign balanced owners, and read baryon slabs via
+//           ReadL0BaryonsParallelPread.
+//   Step 5: Route L0 particles via RouteAndAssignL0ParticlesParallelPread.
+//   Step 6: Re-attach or split L1 grids, sync L1 counts, and verify conservation.
+//   Step 7: Replace TopGrid with new_l0[0], fix L1 parents, free old L0, clear cache.
+//
+// MPI / Residency / Conservation Invariants:
+//   All MPI ranks execute topology steps together; collective MPI_Allreduce gates
+//   enforce unanimous L1-split fallback and exact global L0/L1 particle conservation.
+//   HDF5/POSIX I/O and particle routing run host-only on owning ranks; TopGrid is
+//   replaced in place so external pointers to the root HierarchyEntry remain valid.
 int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &MetaData,
                                          ExternalBoundary * /*Exterior*/) {
   ValidateRepartitionRootGridsConfig(TopGrid != nullptr ? TopGrid->GridData : nullptr);
@@ -1674,6 +1791,7 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       static_cast<double>(DomainRightEdge[2] - DomainLeftEdge[2]) /
           static_cast<double>(MetaData.TopGridDims[2]),
   };
+  // Build candidate L0 boxes in code units; snap outer faces to DomainRightEdge.
   std::vector<Box3D> candidate_l0_boxes;
   candidate_l0_boxes.reserve(static_cast<std::size_t>(n_new));
   for (int kz = 0; kz < layout[2]; ++kz) {
@@ -1699,6 +1817,7 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       }
     }
   }
+  // Check every locally visible L1 grid against all candidate L0 cut planes.
   int can_split_all_l1 = 1;
   for (HierarchyEntry *r = TopGrid; r != nullptr && can_split_all_l1 != 0;
        r = r->NextGridThisLevel) {
@@ -1736,6 +1855,7 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
       }
     }
   }
+  // Require unanimous agreement across MPI ranks before mutating the hierarchy.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     MPI_Allreduce(MPI_IN_PLACE, &can_split_all_l1, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -1812,6 +1932,7 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
                 ? DomainRightEdge[2]
                 : DomainLeftEdge[2] + static_cast<FLOAT>((kz + 1) * act_dims[2] * dx_root[2]),
         };
+        // Prepare each new brick with balanced rank ownership and matching metadata.
         int dims_arr[MAX_DIMENSION] = {g_dims[0], g_dims[1], g_dims[2]};
         entry->GridData->PrepareGrid(3, dims_arr, left, right, 0);
         entry->GridData->SetTime(MetaData.Time);
@@ -1878,6 +1999,7 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
     AttachOrSplitL1(l1, new_l0, MetaData, n_attached, n_split);
   }
 
+  // Collect post-split L1 grids and reduce owner particle counts across all ranks.
   std::vector<grid *> final_l1_grids;
   for (int i = 0; i < n_new; ++i) {
     for (HierarchyEntry *c = new_l0[static_cast<std::size_t>(i)]->NextGridNextLevel; c != nullptr;

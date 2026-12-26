@@ -27,6 +27,10 @@ int CommunicationBufferedSendCancel(int Tag) {
   return enzo::mpi::ExchangeContext::global().cancel_sends_by_tag(Tag);
 }
 
+/* Post a non-blocking MPI send via ExchangeContext::global(). When BufferSize
+   is not BUFFER_IN_PLACE, copies BufferSize bytes into an arena-owned host
+   SendRecvSlab; for BUFFER_IN_PLACE, transfers ownership of buffer using the
+   caller-supplied deleter (or default char array deletion when null). */
 int CommunicationBufferedSendWithDeleter(void *buffer, int size, MPI_Datatype Type, int Target,
                                          int Tag, MPI_Comm CommWorld, int BufferSize,
                                          void (*deleter)(void *)) {

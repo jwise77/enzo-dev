@@ -40,6 +40,12 @@ inline double launch_equiv_cells(bool gpu_active) noexcept {
   return gpu_active ? 2048.0 : 64.0;
 }
 
+// Applies a 1D scalar Kalman update to a per-entity cost rate `theta` (s/entity) and variance
+// `p_var` ((s/entity)^2) given `count` entities and measured `obs_time_sec` (s). When
+// `huber_clamp` is true, observations are clamped to [0.33, 3.0] * pred_time to suppress
+// outliers. Joseph-stabilized variance keeps `p_var` positive within [min_theta, max_theta].
+// Host-only, noexcept, no MPI; `pred_out` accumulates across calls while `innov_out`/`k_out`
+// store the most recent update.
 void update_scalar_kalman(double &theta, double &p_var, double count, double obs_time_sec,
                           double min_theta, double max_theta, bool huber_clamp,
                           double *pred_out = nullptr, double *innov_out = nullptr,
@@ -102,6 +108,8 @@ std::array<LevelCostKalman, kMaxTrackedLevels> &level_kalman_table() noexcept {
 
 }  // namespace
 
+// Returns padded cell count (active + ghost zones) across active dimensions, floored at 1.0.
+// Returns 1.0 when `g` is null.
 double ComputeGridPaddedCells(grid *g) noexcept {
   if (g == nullptr) {
     return 1.0;
@@ -140,6 +148,10 @@ void LevelCostKalman::Reset(bool gpu_active, double particle_weight,
   warm_started_ = false;
 }
 
+// Initializes Scale-1 Kalman parameters from warm-start priors: `theta_0` (s/grid),
+// `theta_cell` (s/padded cell), `theta_part` (s/DM particle), `theta_ap` (s/active star or AP),
+// `f_cool` (clamped to [0.05, 0.85]), and `mean_cells` (padded cells/grid). Ignores non-finite
+// or invalid `theta_cell`/`theta_0` without altering state. Host-only, noexcept, no MPI.
 void LevelCostKalman::WarmStart(double theta_0, double theta_cell, double theta_part,
                                 double theta_ap, double f_cool, double mean_cells) noexcept {
   if (!std::isfinite(theta_cell) || !(theta_cell > 0.0) || !std::isfinite(theta_0) ||
@@ -170,6 +182,31 @@ void LevelCostKalman::WarmStart(double theta_0, double theta_cell, double theta_
   warm_started_ = true;
 }
 
+// Purpose: Updates this level's Scale-1 online cost model from gathered per-rank subcycle phase
+// samples (one averaged `RankPhaseSample` per MPI rank) during LoadBalancing = 5 rebuilds.
+//
+// Governing Model & Discretization:
+//   - Mesh state is mean-centered as x = [theta_bar, theta_cell]^T where
+//     theta_bar = theta_0 + n_bar * theta_cell, shifted from `last_mean_cells_` via Jacobian
+//     F = [[1, dn], [0, 1]] and updated in Joseph stabilized form
+//     P = (I - k h) P (I - k h)^T + k R k^T with Huber clamping ([0.33, 3.0] * pred) after
+//     update 0.
+//   - A Tikhonov ratio prior (theta_0 - N_launch * theta_cell ~= 0) preserves observability at
+//     low rank counts or uniform patch sizes; KKT projection enforces physical bounds with x0
+//     invariant so total predicted mesh time suffers zero clipping bias.
+//   - Independent 1D scalar Kalman filters estimate `theta_part` and `theta_ap`, while
+//     `f_cool_` tracks measured CPU host physics share relative to mesh wall time.
+//
+// Algorithm Steps:
+//   - Step 1: Snapshot pre-update trace and aggregate valid per-rank mesh samples.
+//   - Step 2: Anchor first-measurement scale (cold-start or >2.5x warm-start rescaling).
+//   - Step 3: Re-center [theta_bar, theta_cell]^T, add process noise, and run Joseph updates.
+//   - Step 4: Apply Tikhonov ratio prior, KKT projection, and unpack [theta_0_, theta_cell_].
+//   - Step 5: Smooth cooling fraction `f_cool_` from measured CPU host physics share.
+//   - Step 6: Update 1D scalar Kalman filters for leaf particles and active stars/APs.
+//
+// Preconditions & Invariants: Host-only, noexcept, deterministic for a given `samples` array;
+// performs no MPI or locking (caller holds exclusive access to this level's filter).
 void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int num_ranks,
                                             bool gpu_active, double particle_weight,
                                             double active_particle_weight,
@@ -195,6 +232,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     trace_out->p_ap_before = P_ap_;
   }
 
+  // Step 1: Aggregate valid per-rank mesh grid counts, weighted cells, and wall seconds.
   double tot_grids = 0.0;
   double tot_eff_cells = 0.0;
   double tot_mesh_time = 0.0;
@@ -225,11 +263,10 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       trace_out->n_bar = n_bar;
     }
 
-    // Cold-start anchor on very first real measurement so initial scale matches hardware speed
-    // immediately on subcycle 1 rather than crawling from arbitrary nominal priors.
-    // When warm-started from the database, preserve learned overhead fraction alpha_0, particle
-    // ratios, and f_cool, and only apply multiplicative hardware-speed rescaling if observed
-    // timing diverges by > 2.5x (e.g. migrating across CPU microarchitectures).
+    // Step 2: Anchor scale on the first real measurement so initial predictions match hardware
+    // speed on subcycle 1 rather than crawling from nominal priors. When warm-started, keep the
+    // learned overhead fraction, particle ratios, and `f_cool_`, rescaling multiplicatively
+    // only when observed timing diverges by > 2.5x across differing CPU/GPU microarchitectures.
     if (updates_ == 0 && tot_mesh_time > 0.0) {
       if (warm_started_) {
         const double pred_tot = tot_grids * theta_0_ + tot_eff_cells * theta_cell_;
@@ -250,6 +287,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
           }
         }
       } else {
+        // Cold-start derives per-cell cost directly and seeds particle/AP priors from weights.
         const double obs_cell =
             std::max(kMinThetaCellSec, tot_mesh_time / (tot_eff_cells + tot_grids * n_launch));
         theta_cell_ = obs_cell;
@@ -271,7 +309,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       }
     }
 
-    // Re-center state x = [theta_bar, theta_cell]^T at the current level mean grid size n_bar
+    // Step 3: Re-center x = [theta_bar, theta_cell]^T at level mean grid size `n_bar`
     // via exact linear Jacobian F = [[1, n_bar - last_mean_cells_], [0, 1]].
     const double dn = n_bar - last_mean_cells_;
     double x0 = theta_0_ + n_bar * theta_cell_;
@@ -341,9 +379,9 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       joseph_update_2d(h0, h1, z_obs, r_var, true);
     }
 
-    // Tikhonov ratio prior: theta_0 - N_launch * theta_cell ~= 0
-    // <=> x0 - (n_bar + N_launch) * x1 ~= 0.
-    // Keeps 2x2 system 100% observable even when all patches have identical size (h1 == 0).
+    // Step 4: Tikhonov ratio prior theta_0 - N_launch * theta_cell ~= 0
+    // (equivalently x0 - (n_bar + N_launch) * x1 ~= 0) keeps the 2x2 system observable even
+    // when all patches have identical size (h1 == 0), before KKT projection below.
     const double r_prior =
         std::max(1.0e-16, (1.50 * std::max(x0, 1.0e-8)) * (1.50 * std::max(x0, 1.0e-8)));
     joseph_update_2d(1.0, -(n_bar + n_launch), 0.0, r_prior, false);
@@ -371,7 +409,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     P01_ = p01;
     P11_ = p11;
 
-    // Update cooling share f_cool_ from measured host physics time vs mesh time on CPU.
+    // Step 5: Update cooling share `f_cool_` from measured host physics vs mesh time on CPU.
     double tot_host_phys = 0.0;
     for (int p = 0; p < num_ranks; ++p) {
       if (samples[p].sum_host_phys_sec > 0.0 && std::isfinite(samples[p].sum_host_phys_sec)) {
@@ -387,8 +425,8 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     ++updates_;
   }
 
-  // Update independent 1D scalar Kalman filters for leaf particles and active stars/APs,
-  // gated on level-wide minimum sample counts on CPU so sparse fine levels never blow up.
+  // Step 6: Update independent 1D scalar Kalman filters for leaf particles and active
+  // stars/APs, gated on level-wide minimum sample counts on CPU so sparse levels stay bounded.
   std::int64_t tot_part_leaf = 0;
   std::int64_t tot_ap_leaf = 0;
   for (int p = 0; p < num_ranks; ++p) {
@@ -406,6 +444,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       gpu_active ? 1.0e-1 : std::min(1.0e-1, std::max(kMinThetaCellSec, 15.0 * theta_cell_));
   const double max_theta_ap =
       gpu_active ? 1.0 : std::min(1.0, std::max(kMinThetaCellSec, 200.0 * theta_cell_));
+  // `updates_` was already incremented for the mesh step, so enable Huber clamping from step 2.
   const bool huber_scalar = (updates_ > 1);
 
   for (int p = 0; p < num_ranks; ++p) {
@@ -434,6 +473,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     }
   }
 
+  // Capture post-update state and covariance snapshot for optional LB=5 diagnostic traces.
   if (trace_out != nullptr) {
     trace_out->theta_0_after = theta_0_;
     trace_out->theta_cell_after = theta_cell_;
@@ -448,6 +488,9 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
   }
 }
 
+// Predicts single-grid compute time (s) using effective stiffness scaling
+// `(1 - f_cool_) + f_cool_ * clamp(eta_g)` on `n_cell_eff` padded cells plus leaf particle,
+// active-star/AP, and CIC particle terms. Negative counts are floored at 0 (`n_cell_eff >= 1`).
 double LevelCostKalman::PredictGridComputeSec(double eta_g, double n_cell_eff, PINT n_part_leaf,
                                               int n_ap_leaf, PINT n_part_cic) const noexcept {
   const double clamped_eta = std::clamp(eta_g, static_cast<double>(kMinStiffnessEta),
@@ -462,6 +505,9 @@ double LevelCostKalman::PredictGridComputeSec(double eta_g, double n_cell_eff, P
          theta_cic() * np_cic;
 }
 
+// Computes deterministic CostModel-0 compute proxy in nominal reference seconds using
+// hardware baseline cell times and `cfg` structural weights so compute and analytical CRUX
+// communication costs share consistent units without wall-clock input. Host-only, noexcept.
 double PredictDeterministicStructuralSec(double n_cell_eff, PINT n_part_leaf, int n_ap_leaf,
                                          PINT n_part_cic, bool gpu_active,
                                          const LoadBalanceConfig &cfg) noexcept {
@@ -515,6 +561,10 @@ void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool 
   p_var = static_cast<float>(pv);
 }
 
+// Computes volume-overlap-weighted inherited stiffness `out_eta` and inverse-variance pooled
+// variance `out_var` from overlapping old same-level grids. Falls back to `parent_eta` and
+// `parent_var + 0.5` when no valid overlap exists, clamping outputs to GPU/CPU stiffness bounds
+// and variance [0.01, 4.0]. Host-only, noexcept, no MPI.
 void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double sum_vol_inv_P,
                                float parent_eta, float parent_var, float &out_eta, float &out_var,
                                bool gpu_active) noexcept {
@@ -537,6 +587,8 @@ void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double 
   out_var = static_cast<float>(std::clamp(pv + 0.5, 0.01, 4.0));
 }
 
+// Adds positive finite `dt_sec` (s) to the per-level `DepositParticleMass` accumulator excluded
+// from `t_part` measurements. Thread-safe via `pend.mtx`; ignores out-of-range levels.
 void RecordSubcycleDepPartSec(int level, double dt_sec) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels || !(dt_sec > 0.0) || !std::isfinite(dt_sec)) {
     return;
@@ -546,6 +598,8 @@ void RecordSubcycleDepPartSec(int level, double dt_sec) noexcept {
   pend.dep_part_sec[static_cast<std::size_t>(level)] += dt_sec;
 }
 
+// Reads and resets the per-level `DepositParticleMass` elapsed accumulator (s).
+// Thread-safe via `pend.mtx`; returns 0.0 for out-of-range levels.
 double ConsumeSubcycleDepPartSec(int level) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels) {
     return 0.0;
@@ -557,6 +611,8 @@ double ConsumeSubcycleDepPartSec(int level) noexcept {
   return out;
 }
 
+// Adds positive finite `dt_sec` (s) to the per-level star-formation `MPI_Allreduce` barrier
+// accumulator excluded from `t_ap` measurements. Thread-safe via `pend.mtx`.
 void RecordSubcycleStarBarrierSec(int level, double dt_sec) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels || !(dt_sec > 0.0) || !std::isfinite(dt_sec)) {
     return;
@@ -566,6 +622,8 @@ void RecordSubcycleStarBarrierSec(int level, double dt_sec) noexcept {
   pend.star_barrier_sec[static_cast<std::size_t>(level)] += dt_sec;
 }
 
+// Reads and resets the per-level star-formation barrier wait accumulator (s).
+// Thread-safe via `pend.mtx`; returns 0.0 for out-of-range levels.
 double ConsumeSubcycleStarBarrierSec(int level) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels) {
     return 0.0;
@@ -577,6 +635,26 @@ double ConsumeSubcycleStarBarrierSec(int level) noexcept {
   return out;
 }
 
+// Purpose: End-of-subcycle hook ingesting per-grid GPU warp-max ODE substeps, host-fallback
+// physics timers, and DistributedSphereEngine sub-brick cell proxies on `my_proc`, updating
+// Scale-2 per-grid stiffness (eta_g, P_g) and enqueueing a `RankPhaseSample` for Scale-1.
+//
+// Governing Model & Normalization:
+//   - Warp count is ceil(active_cells / 32) on GPU (active_cells on CPU); sphere sub-bricks add
+//     0.5 * sph_cells / active_cells. On CPU, denominators are regularized by +512 cells so
+//     fixed call overhead on small boxes (108-400 active cells) does not spike stiffness.
+//   - Multi-rank runs normalize against the cached level-wide global baseline rather than the
+//     rank-local mean so isolating a stiff patch onto one GPU (nloc == 1) never self-normalizes
+//     eta_g toward 1.0. Active warp and host terms share weights 0.5/0.5 (1.0 if sole source).
+//
+// Algorithm Steps:
+//   - Step 1: Collect local metrics, reset per-grid counters, and compute warp/host proxies.
+//   - Step 2: Select local or global baseline and update Scale-2 stiffness filters.
+//   - Step 3: Build `RankPhaseSample` with `HPParams` weighting and de-duplicated star counts.
+//   - Step 4: Append the sample to the mutex-guarded per-level pending accumulator.
+//
+// Preconditions & Invariants: Host-only after subcycle kernels complete (no MPI calls); resets
+// grid subcycle metrics unconditionally even when CostModel = 0. Mutex-guarded state updates.
 void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[], int NumberOfGrids,
                                                   int level, int my_proc, bool gpu_active,
                                                   double t_mesh_sec, double t_part_sec,
@@ -603,6 +681,7 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
   bool any_warp_obs = false;
   bool any_host_obs = false;
 
+  // Step 1: Gather local grid sizes and raw stiffness proxies, then reset per-grid counters.
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = (Grids[gi] != nullptr) ? Grids[gi]->GridData : nullptr;
     if (g == nullptr || g->ReturnProcessorNumber() != my_proc) {
@@ -648,6 +727,7 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
     return;
   }
 
+  // Step 2: Compute rank-local active-cell-weighted baselines and read cached global baselines.
   const double local_mean_wm = (any_warp_obs && tot_act_cells > 0.0)
                                    ? std::max(1.0e-6, tot_warp_weighted / tot_act_cells)
                                    : 1.0;
@@ -694,7 +774,7 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
     }
   }
 
-  // Record rank-local phase sample for Scale-1 centered Kalman & level-wide stiffness baseline.
+  // Step 3: Record rank-local phase sample for Scale-1 Kalman and global stiffness baseline.
   RankPhaseSample sample{};
   sample.t_mesh_sec = std::max(0.0, t_mesh_sec);
   sample.t_part_sec = std::max(0.0, t_part_sec);
@@ -730,6 +810,7 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
   const auto store_backed_stars = static_cast<std::int64_t>(n_live_stars_lvl);
   sample.num_part_leaf = std::max<std::int64_t>(0, sample.num_part_leaf - store_backed_stars);
 
+  // Step 4: Append into mutex-guarded pending buffer for averaging at next LB=5 rebuild.
   AccumulateLocalRankPhaseSample(level, sample);
 }
 
@@ -738,6 +819,9 @@ LevelCostKalman &GetLevelCostKalman(int level) noexcept {
   return level_kalman_table()[static_cast<std::size_t>(lv)];
 }
 
+// Resets every level's `LevelCostKalman` using `enzo::target::gpu_active()` and
+// `GlobalLoadBalanceConfig()`, and clears all pending phase accumulators, stiffness baselines
+// (to 1.0 warp / 0.0 host), and excluded timer buckets under `pend.mtx`. Host-only, noexcept.
 void ResetAllLevelCostModels() noexcept {
   const bool gpu_on = enzo::target::gpu_active();
   const LoadBalanceConfig &cfg = GlobalLoadBalanceConfig();
@@ -757,6 +841,9 @@ void ResetAllLevelCostModels() noexcept {
   }
 }
 
+// Sums one subcycle's rank-local `RankPhaseSample` fields (wall seconds, weighted cells, grid
+// and particle/AP counts) into `PendingRankPhaseState::acc[level]` and increments `subcycles`.
+// Thread-safe via `pend.mtx`; ignores out-of-range levels. Host-only, noexcept, no MPI.
 void AccumulateLocalRankPhaseSample(int level, const RankPhaseSample &sample) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels) {
     return;
@@ -778,6 +865,9 @@ void AccumulateLocalRankPhaseSample(int level, const RankPhaseSample &sample) no
   ++pend.subcycles[lv];
 }
 
+// Pops and zeroes `PendingRankPhaseState::acc[level]` and `subcycles[level]` under `pend.mtx`,
+// dividing accumulated totals by `nsub` when `nsub > 1` to yield a per-subcycle mean sample.
+// Floors positive `num_grids` at 1 after rounding; returns zeroed sample for invalid levels.
 RankPhaseSample ConsumeLocalRankPhaseSample(int level) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels) {
     return {};
@@ -810,6 +900,9 @@ RankPhaseSample ConsumeLocalRankPhaseSample(int level) noexcept {
   return out;
 }
 
+// Updates cached level-wide active-cell-weighted warp multiplier (>= 1.0) and host physics
+// sec/cell baselines from `all_samples[0..num_ranks-1]` produced by LB=5's `MPI_Allgather`.
+// Leaves either baseline unchanged if no rank provides finite positive samples. Thread-safe.
 void UpdateLevelGlobalStiffnessBaseline(int level, const RankPhaseSample *all_samples,
                                         int num_ranks) noexcept {
   if (level < 0 || level >= kMaxTrackedLevels || all_samples == nullptr || num_ranks <= 0) {
@@ -867,6 +960,9 @@ void StragglerDebtTracker::ClearLevelsAbove(int max_live_level) noexcept {
   }
 }
 
+// Stores signed per-rank excess load `subcycle_weight * (rank_load_sec[p] - mean_load)` in
+// root-step-weighted seconds for `level`, resetting storage if `num_ranks` changes. Positive
+// entries denote overloaded stragglers; negative entries credit underloaded ranks. Host-only.
 void StragglerDebtTracker::SetLevelExcessLoad(int level, const double *rank_load_sec, int num_ranks,
                                               int subcycle_weight) noexcept {
   if (level < 0 || level >= kMaxLevels || rank_load_sec == nullptr || num_ranks <= 0) {
@@ -891,6 +987,9 @@ void StragglerDebtTracker::SetLevelExcessLoad(int level, const double *rank_load
   }
 }
 
+// Sums root-step-weighted excess loads over levels 0..`max_coarse_level`, dividing by
+// `target_subcycle_weight` to express cumulative coarse straggler debt in per-subcycle seconds
+// of the target fine level. Zero-fills `out_debt_sec` on rank-count mismatch or invalid level.
 void StragglerDebtTracker::ComputeCumulativeDebtBelow(int max_coarse_level, int num_ranks,
                                                       std::vector<double> &out_debt_sec,
                                                       int target_subcycle_weight) const {

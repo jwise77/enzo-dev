@@ -99,7 +99,39 @@ subroutine gFLDSplit_AnalyticChemistry(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
 end subroutine gFLDSplit_AnalyticChemistry
 !=======================================================================
-
+! Purpose & pipeline role:
+!   Solves the implicit local ODE reaction system for the gas energy
+!   correction (ec) and chemical species (HI, HeI, HeII) in Model 1
+!   given updated and old radiation energy arrays (Er, Er0). Called from
+!   gFLDSplit_AnalyticChemistry during the operator-split chemistry step.
+!
+! Governing physics, discretization & references:
+!   Applies a quasi-steady-state analytical ODE solution evaluated via
+!   gFLDProblem_AnalyticLocResid1 with Case B HII recombination and
+!   tabulated cooling/chemistry rates (k1Tb..k6Tb, ce*Tb, ci*Tb, re*Tb,
+!   bremTb). For a*aUnits /= 1, cosmological Compton coefficients use
+!   Comp1 = CompA*(1+z)^4 and Comp2 = 2.73*(1+z) with z = 1/(a*aUnits)-1.
+!   Input/output arrays are in scaled solver units (*Units): Er, ec, HI,
+!   HeI, HeII, with dt in code time and eh in VelUnits^2 [erg/g].
+!   Internal kinetic energy is subtracted using KEconst = 0.5 when
+!   DualEnergy == 0 (0.0 otherwise).
+!
+! Algorithm steps (matching inline Step markers):
+!   Step 1: Validate Model == 1 with Nchem > 0, promote scalars to
+!           real64, and compute Compton redshift terms and KEconst.
+!   Step 2: Sweep active cells (1..Nx, 1..Ny, 1..Nz) in the Nchem == 1
+!           or H+He branch (Nchem == 0 branch is unreachable after Step 1).
+!   Step 3: Perform coarse fixed-point updates (lam = 1.0, sweeps = 50)
+!           on gFLDProblem_AnalyticLocResid1 until max(|res|) < 1e-8.
+!   Step 4: If unconverged, retry with fine damping (lam2 = 0.1,
+!           sweeps2 = 10000), then store updated values to output arrays.
+!
+! Residency & invariants:
+!   Host-resident Fortran arrays with no MPI calls; writes only active
+!   cells (1..Nx, 1..Ny, 1..Nz) and leaves ghost zones untouched.
+!   Uses real64 locals for iteration accuracy and aborts early with
+!   ier /= 1 on residual failure.
+!=======================================================================
 subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                                HI0, HeI0, HeII0, dt, vx, vy, vz, rho, eh, src_ec, src_HI, src_HeI, &
                                         src_HeII, gamma, HFrac, Model, DualEnergy, a, adot, CompA, &
@@ -218,6 +250,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   ! initialize success/fail flag to success
   ier = 1
 
+  ! Step 1: validate Model/Nchem and compute real64 Compton shortcuts.
   ! we only have this enabled for Model 1 (case B HII recomb rate),
   ! with chemistry
   if ((Nchem == 0) .or. (Model /= 1)) then
@@ -270,6 +303,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   lam = 1.0e0_real64
   lam2 = 0.1e0_real64
 
+  ! Step 2: sweep active cells by chemistry branch (Nchem == 0 unreachable).
   ! perform iteration based on chemistry
 
   !    no chemistry
@@ -377,7 +411,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
           eint = vUn*vUn*(eh(i, j, k) &
                           - KEconst*(vx(i, j, k)**2 + vy(i, j, k)**2 + vz(i, j, k)**2))
 
-          ! perform coarse fixed-point iteration to find analytical solution
+          ! Step 3: coarse fixed-point iteration (lam = 1.0, <= 50 sweeps) for ODE solution
           do l = 0, sweeps
 
             ! call the local residual routine
@@ -405,6 +439,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
           end do
 
+          ! Step 4: retry with fine damping (lam2 = 0.1) if unconverged, then store.
           ! if the coarse iteration unsuccessful, repeat with a finer update
           if (change >= FPtol) then
 
@@ -473,7 +508,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
           eint = vUn*vUn*(eh(i, j, k) &
                           - KEconst*(vx(i, j, k)**2 + vy(i, j, k)**2 + vz(i, j, k)**2))
 
-          ! perform coarse fixed-point iteration to find analytical solution
+          ! Step 3: coarse fixed-point iteration (lam = 1.0, <= 50 sweeps) for ODE solution
           do l = 0, sweeps
 
             ! call the local residual routine
@@ -506,6 +541,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
           end do
 
+          ! Step 4: retry with fine damping (lam2 = 0.1) if unconverged, then store.
           ! if the coarse iteration unsuccessful, repeat with a finer update
           if (change >= FPtol) then
 
@@ -560,7 +596,14 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
 end subroutine gFLDSplit_AnalyticChemistry1
 !=======================================================================
-
+! Updates HI number density in place for isothermal Model 4 (Nchem == 1)
+! at fixed temperature T = ecScale [K]. Interpolates k1 from log-spaced
+! k1Tb, computes the Hui & Gnedin (1997) Case B HII recombination rate k2
+! [cm^3/s] analytically (since k2Tb stores Case A), and applies a single
+! residual step HI = HI - res_HI from gFLDProblem_AnalyticLocResid4 in
+! scaled solver units (DenUnits, ErUnits, NiUnits; dt in code time).
+! Host-only, no MPI; writes active cells (1..Nx, 1..Ny, 1..Nz) only.
+!=======================================================================
 subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
                                    rho, eh, src_HI, gamma, HFrac, Model, DualEnergy, a, adot, IsE, &
                                   IsEsHI, IsEsHInu, NTempBins, TempStart, TempEnd, k1Tb, DenUnits, &
@@ -739,7 +782,13 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 
 end subroutine gFLDSplit_AnalyticChemistry4
 !=======================================================================
-
+! Updates the gas energy correction ec for LTE Model 10 via a single
+! residual step ec = ec - res_ec from gFLDProblem_AnalyticLTEResid.
+! Computes internal energy eint = VelUnits^2*(eh - KEconst*|v|^2)
+! [erg/g] (KEconst = 0 when DualEnergy == 1, else 0.5) with opacity
+! kappa and solver scalings (*Units; dt in code time).
+! Host-only, no MPI; writes active cells (1..Nx, 1..Ny, 1..Nz) only.
+!=======================================================================
 subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
                                    vz, rho, eh, src_ec, kappa, gamma, Model, PType, DualEnergy, a, &
                                    adot, aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, ErUnits, &
@@ -869,7 +918,36 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 
 end subroutine gFLDSplit_AnalyticChemistry10
 !=======================================================================
-
+! Purpose & pipeline role:
+!   Computes an initial guess for the coupled radiation, gas energy
+!   correction, and chemistry state (Er, ec, HI, HeI, HeII) over step dt
+!   by solving the local ODE reaction system per cell prior to the full
+!   operator-split FLD solve.
+!
+! Governing physics, discretization & references:
+!   Supports Model 1 (Case B HII recomb via gFLDProblem_AnalyticLocResid1
+!   with tabulated rates and Compton terms Comp1 = CompA*(1+z)^4,
+!   Comp2 = 2.73*(1+z) for a*aUnits /= 1) and isothermal Model 4 (fixed
+!   T = ecScale [K], log-linear k1 from k1Tb, Hui & Gnedin 1997 Case B
+!   k2 [cm^3/s], via gFLDProblem_AnalyticLocResid4). Uses effective cell
+!   width deltax = (dx*dy*dz)^(1/3) and solver-scaled units (*Units);
+!   dt is in code time and eh is in VelUnits^2 [erg/g].
+!
+! Algorithm steps (matching inline Step markers):
+!   Step 1: Validate Model in {1, 4} with Nchem > 0, promote scalars to
+!           real64, and compute deltax, Compton terms, and KEconst.
+!           (Note: Nchem == 0 branch is unreachable; *res arrays unused.)
+!   Step 2: For Model 4, evaluate isothermal rates k1 and Case B k2.
+!   Step 3: Sweep active cells (1..Nx, 1..Ny, 1..Nz) and run coarse
+!           fixed-point updates (lam = 1.0, sweeps = 50) to tol 1e-8.
+!   Step 4: If unconverged, retry with fine damping (lam2 = 0.1,
+!           sweeps2 = 10000), then store updated guesses in place.
+!
+! Residency & invariants:
+!   Host-resident Fortran arrays with no MPI calls; updates active cells
+!   only and leaves ghost zones untouched. Uses real64 intermediates and
+!   returns early if any local residual call reports ier /= 1.
+!=======================================================================
 subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
                                 vy, vz, rho, eh, src_Er, src_ec, src_HI, src_HeI, src_HeII, gamma, &
                                     HFrac, Model, ESpectrum, DualEnergy, a, adot, CompA, CompXray, &
@@ -994,6 +1072,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   ! initialize success/fail flag to success
   ier = 1
 
+  ! Step 1: validate Model/Nchem and compute real64 geometry/Compton terms.
   ! we only have this enabled for Models 1 & 4 (case B HII recomb rate),
   ! with chemistry
   if ((Nchem == 0) .or. ((Model /= 1) .and. (Model /= 4))) then
@@ -1050,7 +1129,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
   if (Model == 4) then
 
-    ! first compute the fixed temperature (isothermal model)
+    ! Step 2: evaluate fixed isothermal Model 4 temperature T = ecScale [K] and rates
     T = ecScale
 
     ! now compute the Hydrogen reaction rates
@@ -1086,7 +1165,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
           Ersrc = src_Er(i, j, k)
           HIsrc = src_HI(i, j, k)
 
-          ! perform coarse fixed-point iteration
+          ! Step 3: coarse fixed-point iteration (lam = 1.0, up to 50 sweeps)
           do l = 0, sweeps
 
             ! call the local residual routine
@@ -1108,6 +1187,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
           end do  ! coarse fixed-point iteration
 
+          ! Step 4: retry with fine damping (lam2 = 0.1) if unconverged, then store.
           ! if the coarse iteration unsuccessful, repeat with a finer update
           if (change >= FPtol) then
 
@@ -1261,7 +1341,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
             l = 0
             l2 = 0
 
-            ! perform coarse fixed-point iteration
+            ! Step 3: coarse fixed-point iteration (lam = 1.0, up to 50 sweeps)
             do l = 0, sweeps
 
               ! call the local residual routine
@@ -1292,6 +1372,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
             end do  ! coarse fixed-point iteration
 
+            ! Step 4: retry with fine damping (lam2 = 0.1) if unconverged, then store.
             ! if the coarse iteration unsuccessful, repeat with a finer update
             if (change >= FPtol) then
 
@@ -1369,7 +1450,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
             l = 0
             l2 = 0
 
-            ! perform coarse fixed-point iteration
+            ! Step 3: coarse fixed-point iteration (lam = 1.0, up to 50 sweeps)
             do l = 0, sweeps
 
               ! call the local residual routine
@@ -1404,6 +1485,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
             end do  ! coarse fixed-point iteration
 
+            ! Step 4: retry with fine damping (lam2 = 0.1) if unconverged, then store.
             ! if the coarse iteration unsuccessful, repeat with a finer update
             if (change >= FPtol) then
 
@@ -1462,7 +1544,16 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 end subroutine gFLDSplit_AnalyticInitGuess
 !=======================================================================
-
+! Computes local LTE residuals (Erres = Er - Eranal, ecres = ec - ecanal)
+! using time-centered Erval/ecval and an exponential quasi-steady-state
+! integrator for d(Er)/dt = Q1 - P1*Er and d(ec)/dt = Q2 - P2*ec.
+! Evaluates T [K] (floored at 1 K) from eint + ecval [erg/g] for PType
+! 405 (Lowrie-Edwards), 404 (mu = 0.5), or default (mu = 0.6), and Planck
+! emissivity eta = 4*kappa*NiUnits*StBz*T^4 [erg/(s cm^3)]; grey = 0 when
+! ESpectrum == -1. Uses linear limit for |P*dt| -> 0, asymptotic Q/P when
+! P*dt > 700, floors Eranal >= 0 and ecanal >= -eint/ecUnits, and checks
+! for NaNs. Host-only real64 scalar kernel; no MPI calls.
+!=======================================================================
 subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
                              dt, rho, eint, src_Er, src_ec, kappa, gamma, Model, PType, ESpectrum, &
                                  a, adot, aUnits, DenUnits, LenUnits, TimeUnits, ErUnits, ecUnits, &

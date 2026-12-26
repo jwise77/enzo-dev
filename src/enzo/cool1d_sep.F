@@ -3,6 +3,39 @@
 c=======================================================================
 c//////////////////////  SUBROUTINE COOL1D_SEP  \\\\\\\\\\\\\\\\\\\\\\
 c
+c  PURPOSE:
+c    Diagnostic sibling of cool1d_multi that decomposes radiative
+c    cooling and heating along an x-pencil (is+1:ie+1, j, k) into
+c    separate component channels in edot(in, nedot) [code specific
+c    energy per time] rather than summing into one scalar rate.
+c
+c  PHYSICS & CHANNEL LAYOUT:
+c    Applies primordial H/He/H2/HD rate tables (Galli & Palla 1999 H2
+c    with OPTICAL_DEPTH_FUDGE enabled locally; CIE_COOLING disabled
+c    locally) plus optional metals (imcool = 1 bilinear log T, log x_e
+c    table with T_CMB subtraction; imcool = 2 Cen table under
+c    CEN_METALS, capped at 3 * ZSOLAR with ZSOLAR = 0.02041).
+c    edot channels: 1-3 ce (HI, HeI, HeII), 4-7 ci (HI, HeI, HeII,
+c    HeIS), 8-11 re (HII, reHeII1, reHeII2, HeIII), 12 CMB Compton,
+c    13 X-ray Compton, 14 Bremsstrahlung, 15 H2, 16 CIE (zeroed),
+c    17 HD, 18 metals (heating - cooling for imcool = 2).
+c
+c  ALGORITHM:
+c    Step 1: Set log-T grid, dom = urho * aye^3 / m_H, coolunit, and
+c            Compton coefficients comp1, comp2 at redshift zr.
+c    Step 2: Compute pressure p2d and temperature tgas with H2 gamma2.
+c    Step 3: Interpolate H/He tables in log(T) and fill edot(:,1:14).
+c    Step 4: Fill H2 (15), CIE (16), and HD (17) cooling channels.
+c    Step 5: Fill metal channel (18) if imcool = 1 or 2; save tgasold.
+c
+c  UNITS & CONCURRENCY:
+c    is, ie are zero-based active bounds (Fortran is+1:ie+1); itmask
+c    gates active cells (except edot(:,16) and fallback edot(:,17)
+c    zeroing). Fields are code mass densities, temstart/temend are K,
+c    and aye * uaye is physical expansion factor. Under CEN_METALS,
+c    /cen_metal_com/ is omp threadprivate; callers must zero unused
+c    edot channels.
+c
       subroutine cool1d_sep(
      &                d, e, ge, u, v, w, de, HI, HII, HeI, HeII, HeIII,
      &                in, jn, kn, nratec, idual, imethod,
@@ -139,6 +172,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 c=======================================================================
 c
+c     Step 1: Set log-T bounds, dom, coolunit, and Compton terms.
 c     Set log values of start and end of lookup tables
 c
         logtem0 = log(temstart)
@@ -166,8 +200,7 @@ c
           comp2 = tiny
         endif
 c
-c     Compute Pressure
-c
+c     Step 2: Compute cell pressure p2d and H2-corrected tgas.
         if (imethod .eq. 2) then
 c
 c        Zeus - e() is really gas energy
@@ -268,6 +301,7 @@ c
           enddo
         endif
 c
+c     Step 3: Interpolate primordial H/He tables and fill edot(:,1:14).
 c     --- 6 species cooling ---
 c
         do i = is+1, ie+1
@@ -360,6 +394,7 @@ c
           endif
         enddo
 c
+c     Step 4: Fill H2 (15), CIE (16), and HD (17) cooling channels.
 c     --- H2 cooling ---
 c
         if (ispecies .gt. 1) then
@@ -498,6 +533,7 @@ c
           enddo
         endif
 c
+c     Step 5: Fill metal channel (18) for imcool = 1 or 2 and update.
 c     --- Cooling/heating due to metals ---
 c
 
@@ -557,23 +593,6 @@ c
               xi = min(3._RKIND, metal(i,j,k)/(d(i,j,k)*ZSOLAR))
               edot(i,18) = -metalc(i) * d(i,j,k) * d(i,j,k) *
      $             (xi/JHW_METALS_NORMZ)
-#ifdef UNUSED
-              if (xi .gt. 1e-06) then
-                write(6,777) i,j,k, exp(log_xe), exp(logtem(i)),
-     $               exp(logTcmb), indixe(i), tcmb_idx
-                write(6,778) d(i,j,k), xi, dlogxe, dlogT
-                write(6,779) xe_idx, metala(indixe(i), xe_idx),
-     $               metalc(i), metalc_cmb
-                write(6,780) edot(i,18),
-     $               metalc(i)*d(i,j,k)*(xi/JHW_METALS_NORMZ)/dom,
-     $               coolunit
-                write(6,*) ''
-              endif
-  777         format('a0: ', 3(i5), 5x, 3(es14.3), 2(i5))
-  778         format('a1: ', 4(es14.3))
-  779         format('a2: ', i5, 3(es14.3))
-  780         format('a3: ', 3(es14.3))
-#endif
 
             endif
           enddo

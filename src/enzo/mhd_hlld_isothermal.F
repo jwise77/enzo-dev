@@ -1,8 +1,27 @@
 
+c***********************************************************************
+c     Purpose:
+c       Compute 1D isothermal MHD interface flux F(7) and resolved
+c       interface conserved state U(7) for the Riemann problem (UL, UR).
 c
-c     HLLD method for isotermal case (Mignone 2007, JCP, also LANL preprint)
+c     Governing Equations & Reference:
+c       Five-wave isothermal HLLD Riemann solver of Mignone (2007), JCP
+c       225, 1427, resolving two fast magnetosonic waves (SL, SR) and two
+c       rotational Alfven waves (SL_rot, SR_rot) around u_ast = Fhll(1)/Uhll(1)
+c       with isothermal sound speed a1 (p = a1^2 * rho; a1 == -12 sentinel
+c       copies UR to F). test_flag is an unused legacy argument.
 c
-
+c     Algorithm Steps:
+c       Step 1: Compute left/right fast speeds and outer bounds SL, SR.
+c       Step 2: Return supersonic upwind flux/state if SL >= 0 or SR <= 0.
+c       Step 3: Build HLL average state Uhll, flux Fhll, and Alfven speeds.
+c       Step 4: Compute outer star states UL_ast, UR_ast and test sectors.
+c       Step 5: Resolve central rotational sector (SL_rot <= 0 <= SR_rot).
+c
+c     Invariants:
+c       Pure local serial kernel; continuous normal Bx = 0.5*(UL(5)+UR(5))
+c       with F(5) = 0 in 1D.
+c***********************************************************************
       Subroutine HLLD_iso(UL,UR,F,U,a1,test_flag) !SL and SR from min/max
 
 c     --- dcc
@@ -41,6 +60,8 @@ c     --- /dcc
           return
         endif
 
+c     Step 1a: Compute left normal/transverse velocities, averaged Bx,
+c     left fast magnetosonic speed cf, and total pressure ptL.
         u_L=UL(2)/UL(1)
         v_L=UL(3)/UL(1)
         w_L=UL(4)/UL(1)
@@ -65,6 +86,7 @@ c     --- /dcc
         S1L=u_L-cf
         S1R=u_L+cf
 
+c     Step 1b: Compute right fast speed, ptR, and outer wave bounds SL, SR.
         By=UR(6)
         Bz=UR(7)
 
@@ -83,6 +105,7 @@ c     --- /dcc
         SL=min(S1L,S2L)
         SR=max(S1R,S2R)
 
+c     Step 2: Return supersonic upwind flux and state if SL >= 0 or SR <= 0.
         if (SL.ge.0.) then
           F(1)=UL(2)
           F(2)=UL(2)*u_L+ptL -Ul(5)*Ul(5)
@@ -123,6 +146,8 @@ c     --- /dcc
           goto 8888
         endif
 
+c     Step 3: Form physical fluxes Fl, Fr, HLL state Uhll and flux Fhll,
+c     and rotational Alfven speeds SL_rot, SR_rot around u_ast.
         Fl(1)=UL(2)
         Fl(2)=UL(2)*u_L+ptL-Ul(5)*Ul(5)
         Fl(3)=UL(3)*u_L-Ul(5)*Ul(6)
@@ -150,6 +175,8 @@ c     --- /dcc
         SL_rot=u_ast-ca
         SR_rot=u_ast+ca
 
+c     Step 4a: Compute left outer-star state UL_ast (guarding f3 = 0) and
+c     return its flux if SL < 0 <= SL_rot.
         UL_ast(1)=Uhll(1)
         UL_ast(2)=Uhll(2)
 
@@ -177,6 +204,8 @@ c     --- /dcc
           goto 8888
         endif
 
+c     Step 4b: Compute right outer-star state UR_ast (guarding f3 = 0) and
+c     return its flux if SR_rot < 0 <= SR.
         UR_ast(1)=Uhll(1)
         UR_ast(2)=Uhll(2)
 
@@ -205,6 +234,8 @@ c     --- /dcc
           goto 8888
         endif
 
+c     Step 5: Resolve central sector across rotational waves (Mignone 2007)
+c     and assemble interface flux F and state U.
         X=sqrt(Uhll(1))*sign(1._RKIND,Bx)
 
         g3=(UL_ast(3)+UR_ast(3)+X*(UR_ast(6)-UL_ast(6)))/2.

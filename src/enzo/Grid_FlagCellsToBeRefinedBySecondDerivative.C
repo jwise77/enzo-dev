@@ -26,9 +26,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Flags active cells via Lohner's normalized second-derivative error indicator across
+// BaryonField[0] (default) or the fields listed in SecondDerivativeFlaggingFields. Sums
+// squared mixed/unmixed second differences normalized by averaged first variations plus
+// SecondDerivativeEpsilon-scaled field magnitudes, and flags cells above
+// MinimumSecondDerivativeForRefinement. Host-only execution; returns total flagged cells or -1.
 int grid::FlagCellsToBeRefinedBySecondDerivative() {
-  /* declarations */
-
   int i, j, k, index, dim;
   int Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
@@ -37,8 +40,7 @@ int grid::FlagCellsToBeRefinedBySecondDerivative() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons,
-                      enzo::target::AccessMode::kReadWrite); /* error check */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
@@ -71,11 +73,8 @@ int grid::FlagCellsToBeRefinedBySecondDerivative() {
   Real *TopBuffer = new Real[size];
   Real *BottomBuffer = new Real[size];
 
-  /* some problems do not need to check all the fields, in particular
-     the velocity components */
-
-  /* Force the user to specify fields if they want to use this on more than 
-     one field */
+  /* By default evaluate only field 0; otherwise test all fields matching
+     SecondDerivativeFlaggingFields. */
   int NumberOfFields = 1;
   if (SecondDerivativeFlaggingFields[0] != INT_UNDEFINED) {
     NumberOfFields = NumberOfBaryonFields;

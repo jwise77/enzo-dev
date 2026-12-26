@@ -22,6 +22,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Splits Signature[dim] at zero-valued gaps (Berger-Rigoutsos hole search)
+// and appends each contiguous nonzero run as {start, end} in parent-grid
+// index coordinates (StartIndex..EndIndex) to GridEnds, setting
+// NumberOfNewGrids. Requires Signature[dim] to be precomputed. Serial CPU-only.
 int ProtoSubgrid::FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
                                            std::vector<std::array<int, 2>> &GridEnds) {
   /* Error check */

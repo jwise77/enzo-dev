@@ -1,50 +1,25 @@
 #include "fortran.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE INTVAR  \\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE INTVAR (written by Greg Bryan, March 1996)
 c
+c  Purpose: Computes left and right Eulerian PPM interface states
+c    (qla, qra) and Lagrangian face states (ql0, qr0) for a single 1D
+c    hydro variable qslice(idim) over active indices [i1, i2] (Colella
+c    & Woodward 1984, JCP 54, 174, Sec. 3, with Athena van Leer slopes
+c    and CHECK_LR bounds).
+c
+c  Inputs/Outputs:
+c    qslice(idim)    - 1D primitive/advected variable (needs >= 2 ghosts)
+c    c1..c6          - precomputed non-uniform grid weights
+c    char1, char2    - +/- characteristic wave distances; c0 - face dist
+c    steepen/isteep  - density contact steepening weights & flag (1=on)
+c    flatten/iflatten- shock flattening weights & flag (1=on)
+c    dq, ql, qr, q6  - 1D scratch arrays; qla/qra, ql0/qr0 - outputs
+c    Serial 1D CPU routine.
+c=======================================================================
       subroutine intvar(qslice, idim, i1, i2, isteep, steepen, iflatten,
      &                  flatten, c1, c2, c3, c4, c5, c6, char1, char2,
      &                  c0, dq, ql, qr, q6, qla, qra, ql0, qr0)
-c
-c  COMPUTES LEFT AND RIGHT EULERIAN INTERFACE VALUES FOR RIEMANN SOLVER
-c
-c  written by: Greg Bryan
-c  date:       March, 1996
-c  modified1:
-c
-c  PURPOSE:  Uses piecewise parabolic interpolation to compute left-
-c    and right interface values to be fed into Riemann solver during a
-c    one dimensional sweeps.  This version computes the Eulerian corrections
-c    to the left and right states described in section three of Colella &
-c    Woodward (1984), JCP.  The routine works on a single variable in
-c    one dimension.
-c
-c  INPUT:
-c    qslice   - one dimensional field of quantity q (one of d,e,u,v...)
-c    idim     - declared dimension of 1D fields
-c    i1, i2   - start and end indexes of active region
-c    isteep   - steepening flag (1 = on, 0 = off); only apply to density!
-c    steepen    - steepening coefficients
-c    iflatten - flattening flag (1 = on, 0 = off)
-c    flatten  - flattening coefficients
-c    c1-6     - precomputed grid coefficients
-c    char1,2  - characteristic distances for +/- waves (for average)
-c    c0       - characteristic distance (for lagrangean cell face)
-c    dq, ql, qr, q6 - 1D field temporaries
-c
-c  OUTPUT:
-c    qla, qra - left and right state values (from char1,2)
-c    ql0, qr0 - left and right state values (from c0)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c  PARAMETERS:
-c    ft     - a constant used in eq. 1.124 (=2*2/3)
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
 c

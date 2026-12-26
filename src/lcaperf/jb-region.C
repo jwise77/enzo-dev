@@ -17,6 +17,13 @@
 
 #include "jb.h"
 
+//----------------------------------------------------------------------
+// Purpose: Filter a jbPerf stream on `stdin` to retain only records whose
+//   primary region name matches one of the names in `argv[1..argc-1]`.
+// Inputs: `argv[1..argc-1]` region names to keep; jbPerf data on `stdin`.
+// Outputs: Unmodified globals/header and matching records written to `stdout`.
+// Residency: Serial CLI filter; single-pass stream processing.
+//----------------------------------------------------------------------
 int main(int argc, char **argv)
 
 {

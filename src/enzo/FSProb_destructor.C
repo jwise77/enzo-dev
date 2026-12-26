@@ -6,24 +6,21 @@
  * in the accompanying LICENSE file.                                         *
  *                                                                           *
  *****************************************************************************/
-/***********************************************************************
-/
+/*
 /  Free-streaming Radiation Implicit Problem Class
 /  Destructor routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2009
-/  modified:   
-/
-/  PURPOSE: Frees all memory allocated for the implicit FS problem.
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/* Frees all host-CPU resources owned by FSProb: HYPRE struct grid/stencil/matrix/vectors (under
+   USE_HYPRE), EnzoVector fields (U0, extsrc, sol, kappa), solver scratch buffers (matentries,
+   rhsentries, HYPREbuff), and allocated BdryVals[3][2] face arrays. */
 FSProb::~FSProb() {
-  //   if (debug)  printf("Entering FSProb::destructor routine\n");
-
   // delete HYPRE objects
 #ifdef USE_HYPRE
   if (stencil != NULL)

@@ -24,6 +24,10 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+// Recursively traverse sibling grids on the current level (`NextGridThisLevel`) and
+// write per-grid task memory records via `grid::WriteMemoryMap`, incrementing `GridID`
+// for each sibling. Output is written only on `ROOT_PROCESSOR`; `WriteTime` (code
+// time units) is unused. Intended only when grids map 1:1 to MPI ranks.
 int WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, int &GridID,
                    FLOAT WriteTime) {
   int NextGridThisLevelID;

@@ -10,9 +10,6 @@
 /
 ************************************************************************/
 
-//
-//  Grid destructor
-//
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -35,19 +32,15 @@
 void DeleteFluxes(fluxes *Fluxes);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+// Releases all owned heap arrays, contiguous SoA baryon/particle/gravity/MHD slabs, boundary
+// fluxes, photon packages, and optional SGS LES workspaces upon grid destruction. Invalidates
+// HierarchyAABBIndex and detaches from RankMCTracerStore to prevent dangling grid references;
+// unconditionally frees MHD-CT slabs and prolongation buffers even if UseMHDCT was toggled off.
+// Host-side teardown (Release*Slab() also releases any associated device allocations).
 grid::~grid() {
   int i, j;
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
-
-  /* Error check. */
-
-#ifdef UNUSED
-  if (NumberOfParticles > 0) {
-    enzo::print(stderr, "warning: destroying live particles ({}).\n", NumberOfParticles);
-    /* exit(EXIT_FAILURE); */
-  }
-#endif /* UNUSED */
 
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete[] CellLeftEdge[i];
@@ -64,6 +57,7 @@ grid::~grid() {
   if (PhaseFctInitOdd != NULL)
     delete[] PhaseFctInitOdd;
 
+  // Release SGS Jacobian, filtered-field, and mixed-moment buffers when LES was enabled.
   if (UseSGSModel == 1) {
     for (i = 0; i < MAX_DIMENSION; i++) {
       for (j = 0; j < MAX_DIMENSION; j++) {
@@ -102,6 +96,7 @@ grid::~grid() {
     }
   }
 
+  // Release particle, acceleration, baryon, gravity, and flagging SoA slabs plus tracer hooks.
   this->ReleaseParticleSlab();
   this->ReleaseParticleAccelSlab();
   this->ReleaseAccelSlab();

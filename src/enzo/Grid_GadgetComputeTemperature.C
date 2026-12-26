@@ -28,6 +28,12 @@
 #include "EnzoGridContext.h"
 #include "EnzoEOS.h"
 
+// Computes cell gas temperatures [K] (floored at 1 K) across the full grid under
+// Gadget equilibrium cooling, linearly interpolating baryon fields between OldTime
+// and Time when time != Time (requires OldTime <= time <= Time). Converts specific
+// internal energy [code velocity^2] and density to CGS for Gadgetconvert_u_to_temp,
+// warm-starting the electron-fraction guess from 0.01 across cells. Host-only
+// (RequireOnHost kBaryons | kOldBaryons on the owning rank).
 int grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,

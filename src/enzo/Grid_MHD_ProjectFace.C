@@ -28,6 +28,26 @@
 #include "fortran.def"
 #include "mpi/EnzoMpiExchange.h"
 
+// Project staggered MHD-CT face MagneticField or edge AvgElectricField from a single
+// periodic image `shift[3]` of this subgrid onto its abutting face/edge on ParentGrid.
+//
+// Discretization & Weighting:
+//   Edge electric fields (MHD_ProjectE) average fine samples along the tangential overlap
+//   with weight 1 / Refinement[field]. Face magnetic fields (MHD_ProjectB) average over
+//   the transverse face area with weight RelativeVolume * Refinement[field]. Three-face
+//   corners (and multi-face B projections) are skipped to avoid duplicate updates.
+//
+// Algorithm Steps:
+//   Step 1: Shift subgrid by `shift[3]`, map overlap to parent/child indices, skip
+//           non-overlapping images, and detect abutting boundary faces within 0.1*min(dx).
+//   Step 2: Filter invalid corner/multi-face/empty slabs, select SendField, and register
+//           the deferred MPI receive (tag 26) during COMMUNICATION_POST_RECEIVE.
+//   Step 3: Average subgrid AvgElectricField edges onto ParentGrid.ElectricField.
+//   Step 4: Average subgrid MagneticField faces onto ParentGrid.MagneticField.
+//   Step 5: Transfer cross-rank buffer, clear MHD_ProjectThisFace, and free temp slots.
+//
+// Residency & MPI:
+//   Caller (MHD_ProjectFace) enforces host residency of kMhdCt fields on local grids.
 int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   int i, j, k, dim, field, skipi, skipj, skipk;
   int SkipShift = FALSE, ThisIsAFaceProjection = FALSE;
@@ -57,6 +77,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   }
   Some *= 0.1;
 
+  // Step 1: Shift subgrid box by periodic image and compute parent/child overlap indices.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     MovedSubRight[dim] = 0;
     MovedSubLeft[dim] = 0;
@@ -68,6 +89,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
         GridLeftEdge[dim] + shift[dim] * (DomainRightEdge[dim] - DomainLeftEdge[dim]);
   }
 
+  // Map overlap into child and parent indices; cross-rank sends pack the parent buffer at 0.
   for (dim = 0; dim < GridRank; dim++) {
     ParentDim[dim] = ParentGrid.GridDimension[dim];
     MHD_ProjectThisFace[dim] = FALSE;
@@ -101,6 +123,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   }
   ThisIsAFaceProjection = FALSE;
 
+  // Skip periodic images separated from ParentGrid by more than tolerance Some (0.1*dx).
   for (dim = 0; dim < GridRank; dim++) {
     if (MovedSubRight[dim] < ParentGrid.GridLeftEdge[dim] - Some ||
         MovedSubLeft[dim] > ParentGrid.GridRightEdge[dim] + Some) {
@@ -112,6 +135,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
     return SUCCESS;
   }
 
+  // Detect abutting boundary faces along each axis and collapse projection slab to 1 cell.
   for (dim = 0; dim < GridRank; dim++) {
     if (fabs(MovedSubLeft[dim] - ParentGrid.GridRightEdge[dim]) < Some) {
       MHD_ProjectThisFace[dim] = TRUE;
@@ -139,6 +163,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
     }
   }
 
+  // Step 2: Reject 3-face corners, multi-face B projections, and empty slabs; pick field.
   auto clear_face_flags = []() noexcept {
     for (int d = 0; d < 3; ++d) {
       MHD_ProjectThisFace[d] = FALSE;
@@ -171,6 +196,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
     }
   }
 
+  // Select staggered field type for cross-rank region sizing and transfer.
   if (MHD_ProjectE == TRUE)
     SendField = ELECTRIC_FIELD;
   if (MHD_ProjectB == TRUE)
@@ -184,6 +210,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
     ParentRegionDim[dim] = ParentEndIndex[dim] - ParentStartIndex[dim] + 1;
   }
 
+  // On POST_RECEIVE, stage deferred callback on tag 26 and post parent receive buffer.
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
     if (ProcessorNumber != ParentGrid.ProcessorNumber &&
         MyProcessorNumber == ParentGrid.ProcessorNumber) {
@@ -214,6 +241,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   if (ProcessorNumber == MyProcessorNumber &&
       (CommunicationDirection == COMMUNICATION_SEND ||
        CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
+    // Step 3: Average subgrid AvgElectricField edges onto ParentGrid.ElectricField.
     if (MHD_ProjectE == TRUE) {
       int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
       int MHDeParentEndIndex[3][3];
@@ -252,6 +280,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
             }
       }
 
+      // Accumulate with weight 1/Refinement[field]; stride by 1 along edge, r across it.
       for (field = 0; field < 3; field++) {
         if (MHD_ProjectThisFace[field] == TRUE)
           continue;
@@ -275,6 +304,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
       }
     }
 
+    // Step 4: Average subgrid face MagneticField onto coincident ParentGrid face.
     if (MHD_ProjectB == TRUE) {
       int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1}, MHDParentEndIndex[3][3];
 
@@ -305,6 +335,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
               ParentGrid.MagneticField[field][pindex] = 0.0;
             }
 
+        // Stride by Refinement[field] along normal axis; weight = transverse area inverse.
         skipi = (field == 0) ? Refinement[0] : 1;
         skipj = (field == 1) ? Refinement[1] : 1;
         skipk = (field == 2) ? Refinement[2] : 1;
@@ -329,6 +360,7 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
     }
   }
 
+  // Step 5: Send/receive cross-rank buffer, clear face flags, and free third-party slots.
   if (ProcessorNumber != ParentGrid.ProcessorNumber) {
     ParentGrid.CommunicationReceiveRegion(&ParentGrid, ProcessorNumber, SendField, NEW_ONLY,
                                           ParentStartIndex, ParentRegionDim, TRUE);
@@ -347,6 +379,11 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   return SUCCESS;
 }
 
+// Project staggered MHD-CT face MagneticField or edge AvgElectricField from this subgrid
+// onto ParentGrid across all periodic boundary images allowed by LeftFaceBoundaryCondition.
+// Filters non-MHD-CT grids and MPI phase/rank ownership, ensures kMhdCt fields are
+// host-resident on local grids outside POST_RECEIVE, calls MHD_ProjectFaceShift() for
+// each valid shift, and runs DebugCheck afterwards.
 int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondition[],
                           boundary_type RightFaceBoundaryCondition[]) {
   if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE || NumberOfBaryonFields == 0)
@@ -371,6 +408,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondit
     }
   }
 
+  // Ensure host residency of local subgrid and parent MHD-CT arrays before projection.
   if (MyProcessorNumber == ProcessorNumber &&
       CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
@@ -380,6 +418,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondit
     ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
 
+  // Sweep all 27 periodic shifts, skipping non-zero offsets on non-periodic/inactive axes.
   int shift[3];
   for (shift[2] = -1; shift[2] <= 1; shift[2]++) {
     for (shift[1] = -1; shift[1] <= 1; shift[1]++) {

@@ -24,6 +24,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Initialize a single unit-mass dark-matter test particle at the domain center
+   with x-velocity InitialVelocity (code units) for the gravity motion test.
+   Executes only on the MPI rank owning this grid; returns SUCCESS. */
 int grid::TestGravityMotionInitializeGrid(Real InitialVelocity) {
   /* Return if this doesn't concern us. */
 

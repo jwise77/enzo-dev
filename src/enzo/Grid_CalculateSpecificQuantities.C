@@ -26,6 +26,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 #define N 8
+// Subsample a single grid cell into an N x N x N (N = 8) lattice to count how many
+// sub-points are gravitationally bound (espec <= 0) to a sink particle of code mass msink
+// with minimum orbital radius rmin <= CellWidth[0][0] / 4 (code length). Inputs
+// SinkParticlePos, CLEdge, vgas, and vsink are in code units; updates *numpoints on the
+// host grid (no-op if ProcessorNumber != MyProcessorNumber).
 int grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Real *vgas, Real msink,
                                       Real *vsink, int *numpoints) {
   /* Return if this doesn't concern us. */

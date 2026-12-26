@@ -6,66 +6,23 @@
  * in the accompanying LICENSE file.                                         *
  *                                                                           *
  *****************************************************************************/
-/***********************************************************************
-/
+/*
 /  Free-streaming Radiation Implicit Problem Class
 /  SetupBoundary Routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2009
-/  modified:   
-/
-/  PURPOSE: This routine is used to set values at boundary faces 
-/           to be used within enforcing boundary conditions on the 
-/           radiation energy field on any dimension {0,1,2}, and 
-/           for either low or high face {0,1}.
-/
-/           For setting the face values, either scalar or array-valued 
-/           arguments may be given to set the values on that face, 
-/           depending on the value of BdryConst (zero implies 
-/           array-valued, nonzero implies constant).
-/
-/           If a scalar is desired, it will be taken as the value 
-/           referenced by the pointer BdryValue (pass the constant 
-/           by reference).
-/
-/           If array input is chosen, the BdryValue array will 
-/           be copied in column-major (Fortran-style) ordering:
-/
-/                   dim  |  fast index  |  slow index
-/                 -------------------------------------
-/                    0   |      x1      |      x2
-/                    1   |      x2      |      x0
-/                    2   |      x0      |      x1
-/                 -------------------------------------
-/
-/           These boundary values should be given over the full extent 
-/           of the domain boundary.
-/
-/           For Dirichlet conditions, i.e.
-/               u(x) = g(x)  on boundary,
-/           the value of g(x) must be supplied on cell exterior to the face.
-/
-/           For Neumann conditions, i.e.
-/               n*grad(u(x)) = g(x)  on boundary, 
-/           the flux value g(x) must be supplied on the face.
-/
-/           For Mixed conditions, i.e.
-/               u(x) + a(x)(n*grad(u(x))) = g(x)  on boundary, 
-/           the value of g(x) must be supplied on the face.  The 
-/           value of a(x) will be problem-specific, and is 
-/           separately handled in the EnforceBoundary routine.
-/
-/  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/* Allocates and populates BdryVals[Dim][Face] (code radiation units) on the host CPU from either
+   a scalar (*BdryData when BdryConst != 0) or a column-major 2D face array (fast index: x1 for
+   Dim=0, x2 for Dim=1, x0 for Dim=2). For Dirichlet BCs BdryData holds exterior ghost values; for
+   Neumann/Mixed BCs it holds face flux/RHS values (Mixed coefficients are applied in
+   EnforceBoundary). Returns SUCCESS or FAIL. */
 int FSProb::SetupBoundary(int Dim, int Face, int BdryConst, Real *BdryData) {
-  //   if (debug)
-  //     printf("Entering FSProb::SetupBoundary routine\n");
-
   // local variables
   int size, facesize, index, i;
 

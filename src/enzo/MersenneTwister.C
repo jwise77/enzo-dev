@@ -35,6 +35,8 @@ void mt_init(unsigned int seed) {
   mt_index = 0;
 }
 
+// Writes mt_index and all MT_LEN 64-bit entries of mt_buffer as text to fname
+// for checkpointing. Aborts with ENZO_VFAIL if fname cannot be opened.
 int mt_save(char *fname) {
   FILE *fptr;
 
@@ -51,6 +53,8 @@ int mt_save(char *fname) {
   return SUCCESS;
 }
 
+// Restores mt_index and all MT_LEN 64-bit words of mt_buffer from a checkpoint
+// file written by mt_save. Aborts with ENZO_VFAIL if fname cannot be opened.
 int mt_read(char *fname) {
   FILE *fptr;
 
@@ -80,6 +84,9 @@ int mt_read(char *fname) {
 #define TWIST(b, i, j) ((b)[i] & UPPER_MASK) | ((b)[j] & LOWER_MASK)
 #define MAGIC(s) (((s) & 1) * MATRIX_A)
 
+// Returns the next 64-bit pseudorandom word from mt_buffer, twisting the
+// MT_LEN=624 state array in place whenever byte offset mt_index reaches its end.
+// Tempering shifts are omitted per the trailing note to avoid ~25% overhead.
 std::uint64_t mt_random() {
   std::uint64_t *b = mt_buffer;
   int idx = mt_index;

@@ -90,10 +90,38 @@ void LevelPotentialExchangePlan::clear() {
   total_recv_elems = 0;
 }
 
-// Discovers rank-local and cross-rank potential boundary shell overlaps in
-// parallel without hash maps. Cross-rank overlaps are sliced into up to six
-// disjoint 1-cell-thick face slices to avoid edge double-averaging and cut
-// PCIe/MPI traffic. Function-local bins preserve deterministic peer ordering.
+/*
+ * BuildLevelPotentialExchangePlan
+ *
+ * Purpose:
+ *   Constructs a reusable per-level communication and shell-copy plan for
+ *   exchanging overlapping gravitational potential boundary zones across
+ *   periodic domain images, rank-local siblings, and remote MPI peers.
+ *
+ * Geometry & Plan Layout:
+ *   Enumerates 3D periodic image shifts (enumerate_periodic_images_3d) for each
+ *   destination grid and its FastSiblingLocator siblings (plus self), extracting
+ *   boundary-shell intersections (only_boundary = true). Cross-rank overlaps are
+ *   split into up to six strictly disjoint 1-cell-thick face slices (Z faces,
+ *   trimmed Y strips, trimmed X strips) to eliminate edge double-averaging and
+ *   minimize PCIe/MPI traffic. Encodes a 6-bit face-touch mask in
+ *   PotOverlapDesc::do_avg (bits 1..6) for fast per-shell-cell filtering.
+ *
+ * Algorithm Steps:
+ *   Step 1: Enumerate periodic sibling/self boundary overlaps in parallel into
+ *           thread-local peer bins (for nranks <= 64) or peer maps, classifying
+ *           local vs. outbound/inbound cross-rank face slices.
+ *   Step 2: Reduce global cross-rank overlap count (GPU MPI) and finalize local
+ *           destination descriptors via finalize_pot_dests.
+ *   Step 3: Pack outbound remote faces into deterministic peer-ordered spans.
+ *   Step 4: Group inbound remote faces per destination grid via flat g1 slot
+ *           indexing and finalize inbound descriptors and buffer offsets.
+ *
+ * MPI / OpenMP / GPU Preconditions:
+ *   `use_gpu` selects device vs. host potential pointers. When `use_gpu &&
+ *   NumberOfProcessors > 1`, MPI_Allreduce on `global_xrank_overlaps` is
+ *   collective across MPI_COMM_WORLD. Operates on 3D runs only.
+ */
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu) {
@@ -135,6 +163,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                          std::vector<std::vector<RawRemoteFace>>(static_cast<std::size_t>(nranks)));
   }
 
+  // Step 1: Enumerate periodic sibling/self boundary overlaps into thread-local peer bins.
   int local_recv_xrank_overlaps = 0;
 #ifdef _OPENMP
   const bool run_par = (fast_peer_bins && nthr > 1);
@@ -212,6 +241,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                   }
                 }
               };
+              // Slice Z faces first, then Y/X strips trimmed to interior k/j to prevent overlap.
               if (Start[2] == 0) {
                 emit_face_slice(Start[0], Start[1], 0, Dim[0], Dim[1], 1);
               }
@@ -241,11 +271,13 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                 }
               }
             } else if (dst_local) {
+              // Rank-local overlap: record 6-bit face-touch mask in bits 1..6 of do_avg.
               Real *d_src = get_pot_ptr(src);
               if (d_src == nullptr || d_dst == nullptr) {
                 return;
               }
               int fmask = 0;
+              // Slice Z faces first, then Y/X strips trimmed to interior k/j to prevent overlap.
               if (Start[2] == 0) {
                 fmask |= 1;
               }
@@ -267,6 +299,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               if (fmask == 0) {
                 return;
               }
+              // Pack overlap box and face mask for batched local boundary-shell application.
               PotOverlapDesc ov{};
               ov.d_src = d_src;
               ov.s0 = Start[0];
@@ -292,6 +325,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     process_src(dst);
   }
 
+  // Step 2: Reduce global cross-rank overlap count and finalize local shell batch.
 #ifdef USE_MPI
   if (use_gpu && NumberOfProcessors > 1) {
     MPI_Allreduce(&local_recv_xrank_overlaps, &plan.global_xrank_overlaps, 1, enzo::mpi_type<int>(),
@@ -331,6 +365,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   finalize_pot_dests(loc_dests_raw, loc_ovs_raw, plan.local_dests, plan.local_overlaps,
                      plan.max_local_shell);
 
+  // Step 3: Build peer-ordered outbound face descriptors and contiguous send spans.
   auto append_send_face = [&](const RawRemoteFace &rf) {
     PotFacePackDesc fd{};
     fd.d_src = get_pot_ptr(rf.src);
@@ -370,7 +405,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
-  // Group inbound overlaps per local destination grid via flat g1 slot table.
+  // Step 4: Group inbound overlaps per local destination grid via flat g1 slot table.
   std::vector<int> recv_slot_by_g1(static_cast<std::size_t>(NumberOfGrids), -1);
   std::vector<PotDestDesc> recv_dests_raw;
   std::vector<std::vector<PotOverlapDesc>> recv_ovs_raw;
@@ -411,6 +446,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     if (rf.s0 + rf.d0 == rdd.gdim0) {
       fmask |= 32;
     }
+    // Encode face-touch mask (bits 1..6) and map inbound face slice to flat recv offset.
     PotOverlapDesc ov{};
     ov.d_src = nullptr;
     ov.s0 = rf.s0;
@@ -430,6 +466,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     plan.total_recv_elems += rf.elems;
   };
 
+  // Concatenate per-peer receive bins in deterministic (peer, thread) order.
   if (fast_peer_bins) {
     for (int p = 0; p < nranks; ++p) {
       const std::size_t peer_off = plan.total_recv_elems;
@@ -453,6 +490,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
+  // Flatten per-destination recv buffer offsets and compact final inbound descriptors.
   std::vector<std::size_t> flat_recv_offs;
   for (const auto &v : recv_offs_by_dest) {
     flat_recv_offs.insert(flat_recv_offs.end(), v.begin(), v.end());
@@ -461,10 +499,30 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
 }
 
-// Executes one Schwarz iteration's cross-rank and rank-local potential shell
-// exchange on GPU using a lazily cached StagingPack attached to `plan`.
-// Uses pre-posted direct P2P (irecv_large/isend_large) for <= 4 ranks and
-// MPI-3 neighborhood collectives otherwise.
+/*
+ * ExchangeAndApplyPotentialFacesDevice
+ *
+ * Purpose:
+ *   Executes one Schwarz iteration's cross-rank and rank-local gravitational
+ *   potential boundary-shell exchange on the GPU using a lazily cached
+ *   StagingPack attached to `plan`.
+ *
+ * Algorithm Steps:
+ *   Step 0: Lazily build and upload tile-offset and descriptor tables once per
+ *           plan (or when bound `d_recv` changes).
+ *   Step 1: Pack outbound boundary faces into `d_send` via tile-offset batch
+ *           dispatch and issue one D2H sync (with pre-posted Irecv for <= 4 ranks).
+ *   Step 2: Launch direct P2P (irecv_large/isend_large for <= 4 ranks) or
+ *           MPI-3 neighborhood collective exchange otherwise.
+ *   Step 3: Overlap rank-local outer-shell updates on GPU while MPI is in flight.
+ *   Step 4: Complete MPI transfers via MPI_Waitall.
+ *   Step 5: Sync inbound `h_recv -> d_recv` and scatter/average cross-rank faces
+ *           onto local destination grids, marking modified grids device-dirty.
+ *
+ * MPI / GPU Residency:
+ *   Borrowing `SendRecvSlabPair` avoids per-iteration pool churn; expects all
+ *   local `PotentialField` slabs to reside on device.
+ */
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg,
                                          [[maybe_unused]] int level, [[maybe_unused]] Real *h_send,
                                          [[maybe_unused]] Real *d_send,
@@ -500,6 +558,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       c.send_tiles = h_send_toffs.empty() ? 0 : h_send_toffs.back();
     }
 
+    // Build tile offsets for rank-local boundary-shell destinations.
     std::vector<std::int32_t> h_local_toffs;
     if (!plan.local_dests.empty() && !plan.local_overlaps.empty() && plan.max_local_shell > 0) {
       c.n_local_dests = plan.local_dests.size();
@@ -510,6 +569,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       c.local_tiles = h_local_toffs.empty() ? 0 : h_local_toffs.back();
     }
 
+    // Build tile offsets for inbound remote faces and bind d_src into recv_slab.
     std::vector<std::int32_t> h_recv_toffs;
     std::vector<PotOverlapDesc> bound_recv_ovs;
     if (!plan.recv_dests.empty() && !plan.recv_overlaps.empty() && plan.total_recv_elems > 0 &&
@@ -526,6 +586,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       }
     }
 
+    // Reserve aligned StagingPack slots for send, local, and recv descriptor tables.
     const auto s_sf =
         c.pack.reserve<PotFacePackDesc>(c.send_tiles > 0 ? plan.send_faces.size() : 0);
     const auto s_st = c.pack.reserve<std::int32_t>(c.send_tiles > 0 ? h_send_toffs.size() : 0);
@@ -537,6 +598,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const auto s_ro = c.pack.reserve<PotOverlapDesc>(c.recv_tiles > 0 ? bound_recv_ovs.size() : 0);
     const auto s_rt = c.pack.reserve<std::int32_t>(c.recv_tiles > 0 ? h_recv_toffs.size() : 0);
 
+    // Populate host staging buffers, upload once to device, and cache device pointers.
     if (c.send_tiles > 0 || c.local_tiles > 0 || c.recv_tiles > 0) {
       c.pack.allocate();
       if (c.send_tiles > 0) {
@@ -680,6 +742,12 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
 namespace {
 
+// Host CPU potential boundary-shell scatter/averaging kernel. Iterates over
+// destination grids in parallel (ndest >= 2) and applies each overlap from
+// either a local source pointer (o.d_src) or unpacked MPI receive buffer
+// (in_buf + (*ov_buf_offs)[oi]). Updates only the 6 boundary faces of each
+// GravitatingMassField (full SIMD rows on j/k outer planes, x-endpoints only
+// on interior rows), averaging (0.5*(dst+src)) if do_avg or overwriting.
 void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
                           const std::vector<PotOverlapDesc> &overlaps, bool do_avg,
                           const Real *in_buf = nullptr,
@@ -699,6 +767,7 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
     const int g2 = dd.gdim2;
     const int ov_end = dd.ov_off + dd.ov_cnt;
     for (int oi = dd.ov_off; oi < ov_end; ++oi) {
+      // Resolve source pointer (unpacked MPI staging buffer vs. rank-local grid).
       const PotOverlapDesc &o = overlaps[static_cast<std::size_t>(oi)];
       enzo::RestrictPtr<const Real> src =
           (in_buf != nullptr && ov_buf_offs != nullptr)
@@ -734,6 +803,7 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
               (src_k + static_cast<std::size_t>(j + so1)) * static_cast<std::size_t>(odim0) +
               static_cast<std::size_t>(so0);
           if (!on_jk) {
+            // Interior (j, k) row: only update x = 0 or x = g0 - 1 shell endpoints.
             if (do_avg) {
               if (touch_x0) {
                 dst[tidx] = Real(0.5) * (dst[tidx] + src[oidx]);
@@ -750,6 +820,7 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
               }
             }
           } else if (do_avg) {
+            // Outer j/k boundary plane: SIMD-vectorized average over full d0 row.
             enzo::RestrictPtr<Real> drow = dst + tidx;
             enzo::RestrictPtr<const Real> srow = src + oidx;
 #ifdef _OPENMP
@@ -769,6 +840,11 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
 
 }  // namespace
 
+// Executes the host CPU potential halo exchange for `plan`: pre-posts
+// irecv_large receives, OpenMP-packs outbound faces into `h_send` and posts
+// isend_large sends, overlaps rank-local apply_pot_dests_host updates while
+// MPI P2P transfers complete (MPI_Waitall), and scatters/averages (`do_avg`)
+// received `h_recv` overlaps into destination grids.
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg,
                                        [[maybe_unused]] int level,
                                        [[maybe_unused]] std::vector<Real> &h_send,

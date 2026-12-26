@@ -23,6 +23,10 @@
 #include "GridList.h"
 #include "Grid.h"
 
+// Detect whether a photoionization front is present on this grid by scanning ionized
+// active cells (kphHI > 0) for adjacent energy jumps exceeding 5000 K (TOLERANCE /
+// TemperatureUnits in code specific-energy units), excluding the right-most active boundary
+// to avoid stale ghost zones. Host-stages kBaryons kReadOnly on the owning rank.
 int grid::DetectIonizationFrontApprox(Real TemperatureUnits) {
   if (MyProcessorNumber != ProcessorNumber)
     return FALSE;

@@ -46,6 +46,8 @@ inline bool is_in_range(const T *ptr, const T *begin, const T *end) noexcept {
   return ptr != NULL && begin != NULL && ptr >= begin && ptr < end;
 }
 
+// Frees a single-field slab: deletes field only if it is a legacy non-slab allocation,
+// returns the pooled host slab, clears metadata, and releases the device residency group.
 template <typename T>
 void release_single_slab(SingleArraySlabRef<T> ref, enzo::GridDeviceState &dev_state) noexcept {
   if (ref.field != NULL && !is_in_range(ref.field, ref.slab, ref.slab_end)) {
@@ -62,6 +64,10 @@ void release_single_slab(SingleArraySlabRef<T> ref, enzo::GridDeviceState &dev_s
   dev_state.release_group(ref.group);
 }
 
+// Allocates a 128B-padded single-field host slab and binds ref.field to its base pointer.
+// Inputs: ref (slab descriptor), size (active element count; <= 0 leaves empty), zero_init
+// (NUMA-first-touch zero active padded elements). Updates dev_state to host-allocated;
+// caller must invoke on the owning MPI rank outside concurrent readers.
 template <typename T>
 void allocate_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
                           enzo::GridDeviceState &dev_state) {
@@ -83,6 +89,8 @@ void allocate_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
   dev_state.mark_host_allocated(ref.group, ref.slab, bytes);
 }
 
+// Reuses an existing single-field slab when field aliases slab and capacity >= size;
+// optionally zeroes active elements and marks host-dirty. Reallocates otherwise.
 template <typename T>
 void ensure_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
                         enzo::GridDeviceState &dev_state) {
@@ -99,6 +107,8 @@ void ensure_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
   allocate_single_slab(ref, size, zero_init, dev_state);
 }
 
+// Migrates a legacy new[] single-field array into a 128B-padded pooled host slab by copying
+// prod(dims[0..rank-1]) elements and deleting the old heap array. No-op if already owned.
 template <typename T>
 void adopt_legacy_single_slab(SingleArraySlabRef<T> ref, const int dims[], int rank,
                               enzo::GridDeviceState &dev_state) {
@@ -119,6 +129,8 @@ void adopt_legacy_single_slab(SingleArraySlabRef<T> ref, const int dims[], int r
   delete[] old_ptr;
 }
 
+// Deletes fields[slot] unless skip_delete(ptr) marks it slab-owned or externally aliased,
+// then nulls the slot pointer. Out-of-range slot indices are ignored.
 template <typename PredFn>
 inline void free_slot_ptr(Real *fields[], int slot, int max_slots, PredFn skip_delete) noexcept {
   if (slot < 0 || slot >= max_slots) {
@@ -144,6 +156,8 @@ struct MultiFieldSlabRef {
   enzo::target::FieldGroupIndex group;
 };
 
+// Releases all slots of a multi-field slab (deleting only entries rejected by skip_delete),
+// frees the pooled host slab, clears stride/capacity metadata, and drops the device group.
 template <typename SkipDeleteFn>
 void release_multi_slab(MultiFieldSlabRef ref, enzo::GridDeviceState &dev_state,
                         SkipDeleteFn skip_delete) noexcept {
@@ -163,6 +177,10 @@ void release_multi_slab(MultiFieldSlabRef ref, enzo::GridDeviceState &dev_state,
   dev_state.release_group(ref.group);
 }
 
+// Allocates a contiguous multi-field host slab with 128B-padded per-field stride.
+// Inputs: num_fields (active slots to bind), grid_size (active cells per field), zero_init
+// (NUMA-zero active fields only), clear_tail_slots (null [num_fields, max_slots)), and
+// optional capacity_fields >= num_fields. Marks dev_state host-allocated for ref.group.
 void allocate_uniform_multi_slab(MultiFieldSlabRef ref, int num_fields, int grid_size,
                                  bool zero_init, bool clear_tail_slots,
                                  enzo::GridDeviceState &dev_state, int capacity_fields = 0) {
@@ -200,6 +218,10 @@ void allocate_uniform_multi_slab(MultiFieldSlabRef ref, int num_fields, int grid
   dev_state.mark_host_allocated(ref.group, ref.slab, bytes);
 }
 
+// Ensures a fixed-rank acceleration slab matches the 128B-padded stride for grid_size
+// with contiguous per-dimension pointers in ref.fields[0..rank-1].
+// On reuse with zero_init, NUMA-zeroes rank*stride elements and marks the group host-dirty;
+// otherwise delegates reallocation to alloc_fn. No-op when grid_size or rank <= 0.
 template <typename AllocateFn>
 void ensure_accel_slab_impl(MultiFieldSlabRef ref, int rank, int grid_size, bool zero_init,
                             enzo::GridDeviceState &dev_state, AllocateFn alloc_fn) {
@@ -229,6 +251,8 @@ void ensure_accel_slab_impl(MultiFieldSlabRef ref, int rank, int grid_size, bool
   alloc_fn();
 }
 
+// Returns true if any slot in [0, num_active) is non-null and either the backing slab is
+// absent/invalid or at least one active pointer fails the is_owned slab-range check.
 template <typename IsOwnedFn>
 bool needs_legacy_multi_slab_adopt(const MultiFieldSlabRef &ref, int num_active, int gsize,
                                    IsOwnedFn is_owned) noexcept {
@@ -248,6 +272,11 @@ bool needs_legacy_multi_slab_adopt(const MultiFieldSlabRef &ref, int num_active,
   return any_nonnull && needs_adopt;
 }
 
+// Adopts legacy non-slab pointers in ref.fields[0..num_active) into a 128B-padded slab.
+// When sync_existing_to_host is true, pulls valid device data D2H before detaching the old
+// slab. Preserves non-owned auxiliary slots >= num_active (such as ZeroSolutionUnderSubgrid
+// covering masks) across alloc_fn(gsize), copies gsize Reals per active slot, deletes
+// replaced legacy active arrays, and frees the previous pooled host slab.
 template <typename IsOwnedFn, typename AllocateFn>
 void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
                              bool sync_existing_to_host, enzo::GridDeviceState &dev_state,
@@ -309,6 +338,9 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
   }
 }
 
+// Populates typed SoA host particle pointers and byte-offset arrays from a precomputed
+// ParticleSlabLayout over slab. Unused dimensions [rank, MAX_DIMENSION) and attributes
+// [nattr, MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) are nulled with zero byte offsets.
 void bind_particle_pointers_from_layout(
     std::uint8_t *slab, const enzo::slab::ParticleSlabLayout &lay, int rank, int nattr,
     FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION], Real *&mass, PINT *&number, int *&type,
@@ -333,6 +365,8 @@ void bind_particle_pointers_from_layout(
   }
 }
 
+// Clears particle slab metadata and nulls all typed SoA pointers without freeing memory.
+// Callers must free or transfer ownership of the underlying slab or legacy arrays first.
 void detach_particle_pointers(std::uint8_t *&slab, std::uint8_t *&slab_end, std::size_t &slab_bytes,
                               int &slab_cap, FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION],
                               Real *&mass, PINT *&number, int *&type,
@@ -353,6 +387,8 @@ void detach_particle_pointers(std::uint8_t *&slab, std::uint8_t *&slab_end, std:
   }
 }
 
+// Dispatches a non-empty host slab residency transition to require_on_device or
+// require_on_host for grp using the supplied access mode and grid_level cache hint.
 inline void sync_group_residency(enzo::GridDeviceState &dev_state, bool to_device,
                                  enzo::target::FieldGroupIndex grp, enzo::target::AccessMode mode,
                                  void *host_slab, std::size_t bytes, int grid_level) {
@@ -376,6 +412,10 @@ int grid::ComputePaddedFieldStride(int grid_size) noexcept {
       enzo::target::align_up_elements(static_cast<std::size_t>(grid_size), sizeof(Real)));
 }
 
+// Releases any existing baryon slab and allocates a contiguous 128B-padded slab sized for
+// max(capacity_fields, num_fields) fields of grid_size cells, binding [0, num_fields).
+// Throws via ENZO_VFAIL if capacity exceeds MAX_NUMBER_OF_BARYON_FIELDS; optional zero_init
+// NUMA-zeroes active fields only. Host allocation only; call on the owning MPI rank.
 void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init, int capacity_fields) {
   this->ReleaseBaryonSlab();
   if (num_fields <= 0 || grid_size <= 0) {
@@ -399,6 +439,9 @@ void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init, int
                               cap_fields);
 }
 
+// Releases any prior OldBaryonField slab and allocates a fresh 128B-padded slab for
+// num_fields of grid_size cells. Fails via ENZO_VFAIL if num_fields exceeds
+// MAX_NUMBER_OF_BARYON_FIELDS; zero_init controls NUMA-first-touch zeroing on host.
 void grid::AllocateOldBaryonSlab(int num_fields, int grid_size, bool zero_init) {
   this->ReleaseOldBaryonSlab();
   if (num_fields <= 0 || grid_size <= 0) {
@@ -420,6 +463,9 @@ void grid::AllocateOldBaryonSlab(int num_fields, int grid_size, bool zero_init) 
   allocate_uniform_multi_slab(ref, num_fields, grid_size, zero_init, false, DeviceState_);
 }
 
+// Ensures OldBaryonField[0..num_fields) point contiguously into a 128B-padded slab for
+// grid_size cells. Binds any null slots inside a matching slab without reallocating;
+// otherwise calls AllocateOldBaryonSlab(num_fields, grid_size, false) (uninitialized).
 void grid::EnsureOldBaryonSlab(int num_fields, int grid_size) {
   if (num_fields <= 0 || grid_size <= 0) {
     return;
@@ -445,8 +491,38 @@ void grid::EnsureOldBaryonSlab(int num_fields, int grid_size) {
   this->AllocateOldBaryonSlab(num_fields, grid_size, false);
 }
 
+// =========================================================================
+// EnsureBaryonSlabCapacity
+//
+// Purpose:
+//   Guarantees BaryonField[0..required_fields) occupy a contiguous
+//   128B-padded slab sized for grid_size cells while preserving the first
+//   active_fields_to_preserve fields (or NumberOfBaryonFields when < 0).
+//
+// Invariants & Memory Layout:
+//   All field slots are spaced by ComputePaddedFieldStride(grid_size).
+//   Random-forcing alias pointers are never deleted on replacement. Lazy
+//   host zeroes tracked by ZeroBaryonFieldHostPendingMask_ (64-bit mask)
+//   are flushed before repacking or exposing newly preserved host slots.
+//
+// Algorithm Steps:
+//   Step 1: Validate bounds and compute preserve/copy counts and stride.
+//   Step 2: Reuse the existing slab if stride, capacity, and active slot
+//           alignment already match; materialize pending zeroes and
+//           allocate/zero newly opened slots on device or host.
+//   Step 3: If growing a contiguous device-valid slab on a discrete GPU,
+//           grow directly via D2D copy to avoid a D2H/H2D round trip.
+//   Step 4: Otherwise sync D2H if needed, allocate and NUMA-zero a new
+//           host slab, copy preserved fields, free old storage, and bind
+//           the new host slab in DeviceState_.
+//
+// Residency & Concurrency:
+//   Call on the owning MPI rank outside OpenMP parallel regions mutating
+//   BaryonField pointers. Non-unified GPU growth preserves kDeviceValid.
+// =========================================================================
 void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
                                     int active_fields_to_preserve, bool zero_new_fields) {
+  // Step 1: Validate capacity bound and resolve preserved count and padded stride.
   if (required_fields <= 0 || grid_size <= 0) {
     return;
   }
@@ -463,6 +539,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
   const int stride = ComputePaddedFieldStride(grid_size);
   const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
 
+  // Step 2: Reuse current slab if stride, capacity, and active slot offsets match.
   if (BaryonSlab_ != NULL && BaryonFieldStride_ == stride &&
       BaryonSlabCapacityFields_ >= required_fields) {
     bool layout_matches = true;
@@ -474,6 +551,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
       }
     }
     if (layout_matches) {
+      // Flush deferred host zeroes before exposing preserved fields on a host-only slab.
       if (ZeroBaryonFieldHostPendingMask_ != 0 &&
           !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
         const int pend_lim = (copy_count < 64) ? copy_count : 64;
@@ -487,6 +565,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
           }
         }
       }
+      // Check whether any requested slot still needs binding into the reused slab.
       bool any_new = false;
       for (int f = 0; f < required_fields; ++f) {
         if (BaryonField[f] == NULL) {
@@ -504,6 +583,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
         void *d_slab = on_gpu ? DeviceState_.device_ptr(kBaryons) : nullptr;
         const bool d_fits =
             on_gpu && d_slab != nullptr && DeviceState_.device_bytes(kBaryons) >= req_bytes;
+        // Zero new slots directly on device when device capacity already fits req_bytes.
         if (d_fits) {
           const bool h_valid = DeviceState_.is_host_valid(kBaryons);
           Real *d_base = static_cast<Real *>(d_slab);
@@ -523,6 +603,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
             DeviceState_.mark_device_dirty(kBaryons);
           }
         } else {
+          // Device capacity is insufficient or inactive; pull D2H and bind slots on host.
           if (DeviceState_.is_device_valid(kBaryons)) {
             this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
           }
@@ -546,8 +627,8 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
       static_cast<std::size_t>(required_fields) * static_cast<std::size_t>(stride);
   const std::size_t new_bytes = total_elems * sizeof(Real);
 
-  // Fast path: if the old slab is contiguous and currently valid on device, grow directly
-  // on the GPU via D2D copy instead of pulling all fields D2H and later re-uploading H2D.
+  // Step 3: Discrete-GPU D2D growth fast path: if the old slab is contiguous and valid on
+  // device, grow directly on GPU via D2D copy instead of pulling D2H and re-uploading H2D.
   bool old_contiguous_on_slab =
       (BaryonSlab_ != NULL && BaryonFieldStride_ == stride && ZeroBaryonFieldHostPendingMask_ == 0);
   if (old_contiguous_on_slab) {
@@ -577,6 +658,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
         enzo::device_pool::zero_device_slab(static_cast<char *>(new_d_slab) + copy_slab_bytes,
                                             new_bytes - copy_slab_bytes);
       }
+      // Rebind host slot pointers to the new slab and retire non-slab legacy tail arrays.
       Real *new_slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(new_bytes));
       for (int f = 0; f < required_fields; ++f) {
         if (f >= copy_count && BaryonField[f] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[f]) &&
@@ -602,7 +684,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
     }
   }
 
-  // Bring device data back to host before repacking if active fields live on device.
+  // Step 4: Host repack/growth fallback; sync device-valid data D2H before copying.
   if (BaryonSlab_ != NULL && DeviceState_.is_device_valid(kBaryons)) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -629,6 +711,7 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
     }
     BaryonField[f] = dst;
   }
+  // Clear pending-zero bits for replaced slots and unlink orphaned slab-owned tail slots.
   for (int f = copy_count; f < required_fields; ++f) {
     if (f < 64) {
       ZeroBaryonFieldHostPendingMask_ &= ~(std::uint64_t(1) << f);
@@ -661,6 +744,9 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, BaryonSlab_, new_bytes);
 }
 
+// Compacts BaryonField to active_fields slots of grid_size cells, or releases the slab if
+// either argument is <= 0. Flushes deferred host zeroes when data is not device-valid
+// before delegating to EnsureBaryonSlabCapacity.
 void grid::RepackBaryonSlab(int active_fields, int grid_size) {
   if (active_fields <= 0 || grid_size <= 0) {
     this->ReleaseBaryonSlab();
@@ -683,6 +769,9 @@ void grid::RepackBaryonSlab(int active_fields, int grid_size) {
   this->EnsureBaryonSlabCapacity(active_fields, grid_size, active_fields);
 }
 
+// Allocates a single contiguous 128B-padded slab covering MagneticField[0..2],
+// ElectricField[0..2], and AvgElectricField[0..2] sized from MagneticSize/ElectricSize.
+// Releases any prior MHDCT slab first; optional zero_init NUMA-zeroes the entire slab.
 void grid::AllocateMHDSlab(bool zero_init) {
   this->ReleaseMHDSlab();
 
@@ -728,7 +817,12 @@ void grid::AllocateMHDSlab(bool zero_init) {
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kMhdCt, MHDFieldSlab_, bytes);
 }
 
+// Migrates any non-slab-owned MagneticField, ElectricField, or AvgElectricField arrays
+// into a single contiguous 128B-padded MHDCT slab. Infers missing MagneticSize/ElectricSize
+// from face/edge dimensions, syncs existing device data D2H before detaching, copies active
+// arrays into the reallocated slab, and deletes replaced legacy heap pointers.
 void grid::EnsureMHDSlabAdopted() {
+  // Check whether any MHDCT slot holds a pointer outside MHDFieldSlab_.
   bool any_nonnull = false;
   bool needs_adopt = (MHDFieldSlab_ == NULL);
   auto check_slot = [&](const Real *p) noexcept {
@@ -748,6 +842,7 @@ void grid::EnsureMHDSlabAdopted() {
     return;
   }
 
+  // Backfill missing face/edge element counts from dims before slab layout computation.
   for (int f = 0; f < 3; ++f) {
     if (MagneticField[f] != NULL && MagneticSize[f] <= 0) {
       int sz = 1;
@@ -765,6 +860,7 @@ void grid::EnsureMHDSlabAdopted() {
     }
   }
 
+  // Pull valid device MHDCT data to host before replacing pointers and releasing group.
   if (MHDFieldSlab_ != NULL && MHDFieldSlabBytes_ > 0) {
     DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kMhdCt,
                                  enzo::target::AccessMode::kReadWrite, MHDFieldSlab_,
@@ -798,6 +894,7 @@ void grid::EnsureMHDSlabAdopted() {
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kMhdCt);
 
+  // Allocate the unified slab, copy preserved fields, and free legacy and old buffers.
   this->AllocateMHDSlab(true);
   for (int f = 0; f < 3; ++f) {
     if (saved_b[f] != NULL && MagneticField[f] != NULL && MagneticSize[f] > 0) {
@@ -827,7 +924,11 @@ void grid::EnsureMHDSlabAdopted() {
   }
 }
 
+// Ensures OldMagneticField[0..2] reside contiguously inside a 128B-padded slab sized from
+// MagneticSize[0..2]. Reuses and repairs null slots when total bytes match; otherwise
+// releases the old slab and allocates a fresh uninitialized host slab.
 void grid::EnsureOldMHDSlab() {
+  // Compute 128B-padded cumulative offsets for the three staggered face-centered B fields.
   std::size_t total_elems = 0;
   std::size_t offsets[3] = {0, 0, 0};
   for (int f = 0; f < 3; ++f) {
@@ -857,6 +958,7 @@ void grid::EnsureOldMHDSlab() {
     }
   }
 
+  // Reallocate on size/pointer mismatch and register the new host slab in DeviceState_.
   this->ReleaseOldMHDSlab();
   OldMHDFieldSlab_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
   OldMHDFieldSlabEnd_ = OldMHDFieldSlab_ + total_elems;
@@ -869,7 +971,12 @@ void grid::EnsureOldMHDSlab() {
                                    bytes);
 }
 
+// Migrates any non-slab-owned OldMagneticField[0..2] arrays into a contiguous 128B-padded
+// slab. Backfills missing MagneticSize entries from MagneticDims, pulls valid device data
+// D2H before detaching, allocates and NUMA-zeroes the new slab, copies field contents, and
+// frees replaced legacy heap allocations and the previous pooled slab.
 void grid::EnsureOldMHDSlabAdopted() {
+  // Detect whether any active OldMagneticField slot points outside OldMHDFieldSlab_.
   bool any_nonnull = false;
   bool needs_adopt = (OldMHDFieldSlab_ == NULL);
   for (int f = 0; f < 3; ++f) {
@@ -884,6 +991,7 @@ void grid::EnsureOldMHDSlabAdopted() {
     return;
   }
 
+  // Backfill missing face/edge element counts from dims before slab layout computation.
   for (int f = 0; f < 3; ++f) {
     if (OldMagneticField[f] != NULL && MagneticSize[f] <= 0) {
       int sz = 1;
@@ -894,6 +1002,7 @@ void grid::EnsureOldMHDSlabAdopted() {
     }
   }
 
+  // Sync valid device data to host, snapshot pointers, and release old slab metadata.
   if (OldMHDFieldSlab_ != NULL && OldMHDFieldSlabBytes_ > 0) {
     DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kOldMhdCt,
                                  enzo::target::AccessMode::kReadWrite, OldMHDFieldSlab_,
@@ -917,6 +1026,7 @@ void grid::EnsureOldMHDSlabAdopted() {
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldMhdCt);
 
+  // Allocate, NUMA-zero, copy saved face-centered fields, and release old buffers.
   this->EnsureOldMHDSlab();
   if (OldMHDFieldSlab_ != NULL) {
     enzo::device_pool::zero_host_slab_numa(OldMHDFieldSlab_, OldMHDFieldSlabBytes_ / sizeof(Real));
@@ -966,6 +1076,9 @@ void grid::FreeAvgElectricFieldSlot(int slot) noexcept {
                 [this](const Real *p) noexcept { return IsSlabOwnedMHDPtr(p); });
 }
 
+// Flushes deferred host-side zeroing for slab-owned BaryonField slots matching both
+// ZeroBaryonFieldHostPendingMask_ and field_mask (zeroing full BaryonFieldStride_ bytes),
+// then clears those bits from ZeroBaryonFieldHostPendingMask_.
 void grid::MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept {
   const std::uint64_t pending = ZeroBaryonFieldHostPendingMask_ & field_mask;
   if (pending == 0 || BaryonSlab_ == NULL || BaryonFieldStride_ <= 0) {
@@ -983,6 +1096,9 @@ void grid::MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept
   ZeroBaryonFieldHostPendingMask_ &= ~field_mask;
 }
 
+// Prepares a baryon field for host mutation on the owning rank: pulls kBaryons D2H if
+// device-valid, otherwise flushes deferred host zeroing and clears ZeroBaryonFieldMask_
+// for field_index (or all 64 mask bits if field_index is outside [0, 63]).
 void grid::PrepareHostBaryonFieldWrite(int field_index) {
   if (ProcessorNumber != MyProcessorNumber) {
     return;
@@ -1001,6 +1117,8 @@ void grid::PrepareHostBaryonFieldWrite(int field_index) {
   }
 }
 
+// Clears lazy-zero masks, deletes non-slab/non-alias BaryonField slots, frees
+// BaryonSlab_ to the host pool, and releases the kBaryons residency group.
 void grid::ReleaseBaryonSlab() noexcept {
   ZeroBaryonFieldMask_ = 0;
   ZeroBaryonFieldHostPendingMask_ = 0;
@@ -1017,6 +1135,8 @@ void grid::ReleaseBaryonSlab() noexcept {
   });
 }
 
+// Deletes non-slab-owned OldBaryonField slots, returns OldBaryonSlab_ to the host pool,
+// and releases the kOldBaryons residency group.
 void grid::ReleaseOldBaryonSlab() noexcept {
   MultiFieldSlabRef ref{OldBaryonField,
                         MAX_NUMBER_OF_BARYON_FIELDS,
@@ -1030,6 +1150,8 @@ void grid::ReleaseOldBaryonSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedOldBaryonPtr(p); });
 }
 
+// Frees MagneticField, ElectricField, and AvgElectricField slots (skipping slab-owned
+// pointers), returns MHDFieldSlab_ to the host pool, zeroes offsets, and drops kMhdCt.
 void grid::ReleaseMHDSlab() noexcept {
   for (int i = 0; i < 3; ++i) {
     this->FreeMagneticFieldSlot(i);
@@ -1048,6 +1170,8 @@ void grid::ReleaseMHDSlab() noexcept {
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kMhdCt);
 }
 
+// Frees non-slab OldMagneticField and heap OldElectricField slots, returns OldMHDFieldSlab_
+// to the host pool, zeroes offsets, and releases the kOldMhdCt residency group.
 void grid::ReleaseOldMHDSlab() noexcept {
   for (int i = 0; i < 3; ++i) {
     this->FreeOldMagneticFieldSlot(i);
@@ -1112,6 +1236,7 @@ void grid::ReleaseGravMassSlab() noexcept {
       DeviceState_);
 }
 
+// Allocates a 128B-padded host slab for GravitatingMassFieldParticles (size elements).
 void grid::AllocateGravMassParticlesSlab(int size, bool zero_init) {
   allocate_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassFieldParticles, GravMassParticlesSlab_,
@@ -1121,6 +1246,7 @@ void grid::AllocateGravMassParticlesSlab(int size, bool zero_init) {
       size, zero_init, DeviceState_);
 }
 
+// Reuses GravitatingMassFieldParticles slab if it fits size, reallocating otherwise.
 void grid::EnsureGravMassParticlesSlab(int size, bool zero_init) {
   ensure_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassFieldParticles, GravMassParticlesSlab_,
@@ -1130,6 +1256,7 @@ void grid::EnsureGravMassParticlesSlab(int size, bool zero_init) {
       size, zero_init, DeviceState_);
 }
 
+// Releases GravitatingMassFieldParticles slab and its kGravMassParticles device state.
 void grid::ReleaseGravMassParticlesSlab() noexcept {
   release_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassFieldParticles, GravMassParticlesSlab_,
@@ -1139,6 +1266,7 @@ void grid::ReleaseGravMassParticlesSlab() noexcept {
       DeviceState_);
 }
 
+// Allocates a contiguous 128B-padded slab for AccelerationField[0..rank-1] and nulls tail.
 void grid::AllocateAccelSlab(int grid_size, bool zero_init) {
   this->ReleaseAccelSlab();
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
@@ -1148,6 +1276,7 @@ void grid::AllocateAccelSlab(int grid_size, bool zero_init) {
   allocate_uniform_multi_slab(ref, rank, grid_size, zero_init, true, DeviceState_);
 }
 
+// Reuses AccelerationField slab when stride and dimension offsets match grid_size.
 void grid::EnsureAccelSlab(int grid_size, bool zero_init) {
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{
@@ -1171,6 +1300,7 @@ void grid::ReleaseAccelSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); });
 }
 
+// Allocates a contiguous 128B-padded slab for OldAccelerationField[0..rank-1].
 void grid::AllocateOldAccelSlab(int grid_size, bool zero_init) {
   this->ReleaseOldAccelSlab();
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
@@ -1185,6 +1315,7 @@ void grid::AllocateOldAccelSlab(int grid_size, bool zero_init) {
   allocate_uniform_multi_slab(ref, rank, grid_size, zero_init, true, DeviceState_);
 }
 
+// Reuses OldAccelerationField slab when stride and dimension offsets match grid_size.
 void grid::EnsureOldAccelSlab(int grid_size, bool zero_init) {
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{OldAccelerationField,
@@ -1205,6 +1336,7 @@ void grid::FreeOldAccelerationFieldSlot(int dim) noexcept {
                 [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); });
 }
 
+// Releases OldAccelerationField slots, pooled host slab, and kOldAccel residency state.
 void grid::ReleaseOldAccelSlab() noexcept {
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
@@ -1218,6 +1350,10 @@ void grid::ReleaseOldAccelSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); });
 }
 
+// Binds this grid to a non-owning contiguous slice inside RankParticleStore.
+// Inputs: local_grid_idx, slice_begin/slice_count, rank, nattr, and host SoA pointers.
+// Clears standalone slab pointers/byte offsets because RankParticleStore owns residency;
+// releases any prior store-backed particle acceleration view.
 void grid::BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice_count, int rank,
                                   int nattr, FLOAT *pos[], Real *vel[], Real *mass, PINT *number,
                                   int *type, Real *attr[]) noexcept {
@@ -1251,6 +1387,8 @@ void grid::BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice
   }
 }
 
+// Detaches non-owning RankParticleStore particle and acceleration slice pointers without
+// freeing store-owned memory, resetting slice index/count metadata to detached state.
 void grid::UnbindParticleStoreSlice() noexcept {
   if (ParticleAccelIsStoreSlice_) {
     this->ReleaseParticleAccelSlab();
@@ -1337,6 +1475,8 @@ int *grid::GetStoreDeviceParticleType() const noexcept {
   return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
 }
 
+// Returns the device pointer for particle attribute attr offset to this grid's store slice,
+// or NULL when detached, empty, or out of [0, ParticleSlabNumAttributes_).
 Real *grid::GetStoreDeviceParticleAttribute(int attr) const noexcept {
   if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 || attr < 0 ||
       attr >= ParticleSlabNumAttributes_) {
@@ -1346,6 +1486,8 @@ Real *grid::GetStoreDeviceParticleAttribute(int attr) const noexcept {
   return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
 }
 
+// Returns the device pointer for particle acceleration component dim offset to this grid's
+// store slice, or NULL if unbound or dim is outside [0, ParticleAccelNumComponents_).
 Real *grid::GetStoreDeviceParticleAcceleration(int dim) const noexcept {
   if (!ParticleAccelIsStoreSlice_ || !IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 ||
       dim < 0 || dim >= ParticleAccelNumComponents_) {
@@ -1355,6 +1497,8 @@ Real *grid::GetStoreDeviceParticleAcceleration(int dim) const noexcept {
   return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
 }
 
+// Binds non-owning ParticleAcceleration[0..ncomp-1] views into RankParticleStore's
+// acceleration buffer, clearing standalone slab pointers and marking store-backed mode.
 void grid::BindStoreParticleAccelSlice(int ncomp, Real *acc_ptrs[]) noexcept {
   ParticleAccelIsStoreSlice_ = true;
   ParticleAccelSlab_ = NULL;
@@ -1367,6 +1511,9 @@ void grid::BindStoreParticleAccelSlice(int ncomp, Real *acc_ptrs[]) noexcept {
   }
 }
 
+// Detaches any RankParticleStore slice, frees any prior standalone slab, and allocates a
+// fresh 128B-padded SoA host particle slab sized for capacity particles using
+// ParticleSlabLayout. Marks kParticles host-allocated and flags star-scan caches dirty.
 void grid::AllocateParticleSlab(int capacity) {
   if (IsStoreBackedParticleSlice()) {
     this->DetachFromParticleStoreForStandaloneRebind();
@@ -1396,6 +1543,9 @@ void grid::AllocateParticleSlab(int capacity) {
   StarParticlesDirty = true;
 }
 
+// Computes byte offsets and total_bytes for a 128B-padded SoA particle slab of capacity
+// particles, rank dimensions, and nattr attributes via ParticleSlabLayout::compute.
+// Outputs populate pos_off, vel_off, mass_off, num_off, type_off, attr_off, and total_bytes.
 void grid::ComputeParticleSlabLayout(int capacity, int rank, int nattr,
                                      std::size_t pos_off[MAX_DIMENSION],
                                      std::size_t vel_off[MAX_DIMENSION], std::size_t &mass_off,
@@ -1417,6 +1567,8 @@ void grid::ComputeParticleSlabLayout(int capacity, int rank, int nattr,
   total_bytes = lay.total_bytes;
 }
 
+// Allocates a host slab for count particles and adopts d_slab (bytes) as kParticles
+// device storage (copying immediately under unified memory and freeing d_slab).
 void grid::AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes) {
   if (count <= 0) {
     this->ReleaseParticleSlab();
@@ -1434,6 +1586,9 @@ void grid::AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes
   NumberOfParticles = count;
 }
 
+// Allocates a standalone host slab for count particles, copies d_slab (bytes) into host
+// memory (memcpy under unified memory, D2H otherwise), frees d_slab, marks kParticles
+// host-allocated, and sets NumberOfParticles = count (releasing all if count <= 0).
 void grid::AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size_t bytes) {
   if (count <= 0) {
     this->ReleaseParticleSlab();
@@ -1455,7 +1610,12 @@ void grid::AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size
   NumberOfParticles = count;
 }
 
+// Consolidates standalone particle arrays into a single 128B-padded SoA host slab when
+// NumberOfParticles > 0 and any active array is non-slab-owned, undersized, or mismatched
+// in attribute count. No-op for RankParticleStore-backed slices. Preserves particle data,
+// deletes replaced legacy new[] arrays, and frees any prior standalone slab.
 void grid::EnsureParticleSlab() {
+  // Store-backed slices are already contiguous in RankParticleStore.
   if (IsStoreBackedParticleSlice()) {
     return;
   }
@@ -1489,6 +1649,7 @@ void grid::EnsureParticleSlab() {
     return;
   }
 
+  // Snapshot existing pointers and detach metadata before allocating the replacement slab.
   FLOAT *old_pos[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *old_vel[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *old_mass = ParticleMass;
@@ -1515,6 +1676,7 @@ void grid::EnsureParticleSlab() {
                            ParticleNumber, ParticleType, ParticleAttribute);
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
 
+  // Allocate the consolidated SoA slab and copy every active particle array into it.
   this->AllocateParticleSlab(NumberOfParticles);
 
   const std::size_t np = static_cast<std::size_t>(NumberOfParticles);
@@ -1535,6 +1697,7 @@ void grid::EnsureParticleSlab() {
       std::memcpy(ParticleAttribute[a], old_attr[a], np * sizeof(Real));
   }
 
+  // Delete non-slab legacy heap arrays and return any previous pooled slab.
   if (old_mass != NULL && !is_old_slab(old_mass))
     delete[] old_mass;
   if (old_num != NULL && !is_old_slab(old_num))
@@ -1556,10 +1719,35 @@ void grid::EnsureParticleSlab() {
   }
 }
 
+// =========================================================================
+// EnsureParticleSlabCapacity
+//
+// Purpose:
+//   Ensures this grid can hold at least min_capacity particles in a single
+//   128B-padded SoA slab, growing geometrically (2x, minimum 256) when
+//   reallocation is required.
+//
+// Algorithm Steps:
+//   Step 1: For RankParticleStore-backed slices smaller than min_capacity,
+//           stage data through ScratchScope, detach, and materialize a
+//           standalone host slab (legacy direct-growth fallback).
+//   Step 2: Reuse a matching standalone slab or compute new_cap.
+//   Step 3: If keep_on_device on a discrete GPU with a valid matching
+//           device slab, allocate new host/device slabs and grow via
+//           per-column D2D copies to preserve kDeviceValid residency.
+//   Step 4: Otherwise sync D2H if resident, consolidate legacy arrays via
+//           EnsureParticleSlab(), allocate new_cap, copy SoA columns by
+//           saved byte offsets, and free the old host slab.
+//
+// Residency & Concurrency:
+//   Do not invoke inside OpenMP parallel regions mutating particle slabs.
+//   ScratchScope holds temporary staging buffers during store detachment.
+// =========================================================================
 void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
   if (min_capacity <= 0) {
     return;
   }
+  // Step 1: Legacy growth fallback for undersized RankParticleStore-backed slices.
   if (IsStoreBackedParticleSlice()) {
     if (ParticleSliceCount_ >= min_capacity) {
       return;
@@ -1589,6 +1777,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
       std::memcpy(sm, ParticleMass, nsz * sizeof(Real));
       std::memcpy(sn, ParticleNumber, nsz * sizeof(PINT));
       std::memcpy(st, ParticleType, nsz * sizeof(int));
+      // Copy optional attributes, zeroing any unbound attribute columns.
       for (int a = 0; a < nattr; ++a) {
         sa[a] = scratch.alloc<Real>(nsz);
         if (ParticleAttribute[a] != NULL) {
@@ -1598,6 +1787,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
         }
       }
     }
+    // Detach from RankParticleStore, allocate standalone capacity, and restore particles.
     this->DetachFromParticleStoreForStandaloneRebind();
     this->AllocateParticleSlab(min_capacity);
     NumberOfParticles = saved_np;
@@ -1615,6 +1805,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
     }
     return;
   }
+  // Step 2: Reuse matching standalone slab or pick 2x geometric growth (min 256).
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   const int nattr = NumberOfParticleAttributes;
   if (ParticleSlab_ != NULL && ParticleSlabCapacity_ >= min_capacity &&
@@ -1627,6 +1818,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
     new_cap = min_capacity;
   }
 
+  // Step 3: Discrete-GPU D2D column-wise growth preserving kDeviceValid residency.
   if (keep_on_device && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
       DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kParticles) &&
       ParticleSlab_ != NULL && ParticleSlabNumAttributes_ == nattr) {
@@ -1657,6 +1849,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
       }
     }
 
+    // Swap host slab pointers/offsets and adopt the newly populated device slab.
     enzo::device_pool::free_host_slab(ParticleSlab_, ParticleSlabBytes_);
     ParticleSlab_ = new_h;
     ParticleSlabEnd_ = new_h + new_lay.total_bytes;
@@ -1673,7 +1866,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
     return;
   }
 
-  // Host growth path.
+  // Step 4: Host growth fallback; sync D2H and consolidate legacy arrays first.
   if (NumberOfParticles > 0 && ParticleSlab_ != NULL) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
@@ -1702,6 +1895,7 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
                            ParticleNumber, ParticleType, ParticleAttribute);
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
 
+  // Allocate new_cap slab, copy active SoA columns by saved byte offsets, and free old.
   this->AllocateParticleSlab(new_cap);
   if (old_slab != NULL && saved_np > 0) {
     const std::size_t np = static_cast<std::size_t>(saved_np);
@@ -1721,7 +1915,11 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
   }
 }
 
+// Releases particle storage: detaches from RankParticleStore if store-backed, or deletes
+// non-slab legacy arrays, frees ParticleSlab_ to the host pool, clears byte offsets and
+// metadata, and releases the kParticles device residency group.
 void grid::ReleaseParticleSlab() noexcept {
+  // Store-backed grids release by detaching rather than freeing shared store buffers.
   if (IsStoreBackedParticleSlice()) {
     this->DetachFromParticleStoreForStandaloneRebind();
     return;
@@ -1745,6 +1943,7 @@ void grid::ReleaseParticleSlab() noexcept {
     ParticlePosOffsetBytes_[d] = 0;
     ParticleVelOffsetBytes_[d] = 0;
   }
+  // Free any legacy heap attribute arrays and return the pooled standalone SoA slab.
   for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     if (ParticleAttribute[a] != NULL && !IsSlabOwnedParticlePtr(ParticleAttribute[a])) {
       delete[] ParticleAttribute[a];
@@ -1764,6 +1963,9 @@ void grid::ReleaseParticleSlab() noexcept {
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
 }
 
+// Allocates ParticleAcceleration for count particles with GridRank (+1 if include_pot)
+// components. Delegates to RankParticleStore when store-backed with matching count;
+// otherwise allocates a standalone 128B-padded multi-field host slab.
 void grid::AllocateParticleAccelSlab(int count, bool include_pot, bool zero_init) {
   this->ReleaseParticleAccelSlab();
   const int ncomp = ((GridRank > 0) ? GridRank : MAX_DIMENSION) + (include_pot ? 1 : 0);
@@ -1783,6 +1985,8 @@ void grid::AllocateParticleAccelSlab(int count, bool include_pot, bool zero_init
   allocate_uniform_multi_slab(ref, ncomp, count, zero_init, true, DeviceState_);
 }
 
+// Releases ParticleAcceleration: detaches non-owning store slice views cleanly, or frees
+// standalone non-slab slots, pooled host slab, and the kParticleAccel residency group.
 void grid::ReleaseParticleAccelSlab() noexcept {
   if (ParticleAccelIsStoreSlice_) {
     ParticleAccelIsStoreSlice_ = false;
@@ -1816,7 +2020,31 @@ void grid::ReleaseFlaggingSlab() noexcept {
       DeviceState_);
 }
 
+// =========================================================================
+// RequireOnDevice
+//
+// Purpose:
+//   Ensures every field group selected by group_mask is resident and valid
+//   on the device under the requested AccessMode (kReadOnly, kReadWrite, or
+//   kWriteOverwrite), adopting any legacy non-slab host arrays first.
+//
+// Algorithm Steps:
+//   Step 1: On remote ranks, forward only store-backed particle levels;
+//           exit for grid-owned slabs.
+//   Step 2: Adopt and upload kBaryons (preserving lazy-zero masks to skip
+//           zero-field H2D copies) and kOldBaryons active byte ranges.
+//   Step 3: Adopt and upload kMhdCt, kOldMhdCt, kPotential, kAccel,
+//           kOldAccel, kGravMass, and kGravMassParticles.
+//   Step 4: Sync kParticles and kParticleAccel (via RankParticleStore or
+//           standalone slab) and kFlagging.
+//
+// Residency & Concurrency:
+//   For RankParticleStore-backed levels, kWriteOverwrite is downgraded to
+//   kReadWrite because one grid covers only a slice of the level store.
+//   Call outside OpenMP parallel regions that read adopted host pointers.
+// =========================================================================
 void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode) {
+  // Step 1: Remote rank shortcut; only shared store-backed particle levels need sync.
   if (ProcessorNumber != MyProcessorNumber) {
     if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
       const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
@@ -1829,6 +2057,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
   }
   const int gsize = this->GetGridSize();
 
+  // Step 2: Adopt/upload kBaryons, honoring lazy-zero field masks to avoid H2D traffic.
   if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0) {
     MultiFieldSlabRef ref{BaryonField,
                           MAX_NUMBER_OF_BARYON_FIELDS,
@@ -1858,6 +2087,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
           [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
       ZeroBaryonFieldMask_ = preserved_zero_mask;
     }
+    // Upload active baryon fields using masked zero-fill when ZeroBaryonFieldMask_ is set.
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const std::size_t field_bytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) * field_bytes;
@@ -1880,6 +2110,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
       ZeroBaryonFieldHostPendingMask_ = 0;
     }
   }
+  // Adopt and upload kOldBaryons covering only active NumberOfBaryonFields slots.
   if ((group_mask & enzo::target::kOldBaryons) != 0 && NumberOfBaryonFields > 0) {
     MultiFieldSlabRef ref{OldBaryonField,
                           MAX_NUMBER_OF_BARYON_FIELDS,
@@ -1901,6 +2132,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                            OldBaryonSlab_, active_bytes, GridLevel);
     }
   }
+  // Step 3: Adopt and upload MHDCT face/edge slabs and potential field.
   if ((group_mask & enzo::target::kMhdCt) != 0) {
     this->EnsureMHDSlabAdopted();
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kMhdCt, mode,
@@ -1920,6 +2152,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kPotential, mode,
                          PotentialSlab_, PotentialSlabBytes_, GridLevel);
   }
+  // Adopt and upload current and old acceleration slabs.
   if ((group_mask & enzo::target::kAccel) != 0) {
     MultiFieldSlabRef ref{
         AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
@@ -1947,6 +2180,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kOldAccel, mode,
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
   }
+  // Adopt and upload gravitating mass fields (gas+total and particle-only).
   if ((group_mask & enzo::target::kGravMass) != 0 && GravitatingMassField != NULL) {
     adopt_legacy_single_slab(
         SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
@@ -1967,6 +2201,9 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kGravMassParticles,
                          mode, GravMassParticlesSlab_, GravMassParticlesSlabBytes_, GridLevel);
   }
+  // Step 4: Sync particle positions/attrs, particle accelerations, and flagging slab.
+  // Downgrade kWriteOverwrite to kReadWrite on shared level stores so sibling
+  // slices remain valid.
   if ((group_mask & enzo::target::kParticles) != 0 && NumberOfParticles > 0) {
     if (IsStoreBackedParticleSlice()) {
       const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
@@ -1983,6 +2220,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                            ParticleSlab_, ParticleSlabBytes_, GridLevel);
     }
   }
+  // Sync particle acceleration view (level store or standalone slab) and flagging array.
   if ((group_mask & enzo::target::kParticleAccel) != 0) {
     if (ParticleAccelIsStoreSlice_ && IsStoreBackedParticleSlice()) {
       const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
@@ -2001,7 +2239,28 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
   }
 }
 
+// =========================================================================
+// RequireOnHost
+//
+// Purpose:
+//   Ensures every field group selected by group_mask is valid on the host
+//   under the requested AccessMode, synchronizing D2H when device-valid
+//   and adopting legacy non-slab arrays when safe.
+//
+// Algorithm Steps:
+//   Step 1: On remote ranks, sync only store-backed particle levels; gate
+//           legacy adoption off for read-only calls inside OpenMP regions.
+//   Step 2: Adopt/sync kBaryons and update or flush lazy-zero masks.
+//   Step 3: Sync kOldBaryons, kAccel, and kOldAccel (adopting if allowed).
+//   Step 4: Sync store-backed particle/accel levels (downgrading
+//           kWriteOverwrite to kReadWrite) and remaining plain slab groups.
+//
+// Residency & Concurrency:
+//   Disabling legacy adoption during parallel kReadOnly access prevents
+//   concurrent pointer reallocation across OpenMP worker threads.
+// =========================================================================
 void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode) {
+  // Step 1: Remote rank shortcut and parallel-safe adoption gate.
   if (ProcessorNumber != MyProcessorNumber) {
     if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
       const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
@@ -2016,6 +2275,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       !(mode == enzo::target::AccessMode::kReadOnly && enzo_omp::in_parallel());
   const int gsize = allow_adopt ? this->GetGridSize() : 0;
 
+  // Step 2: Adopt legacy baryon arrays when allowed and synchronize lazy-zero masks.
   if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0) {
     if (allow_adopt) {
       MultiFieldSlabRef ref{BaryonField,
@@ -2047,6 +2307,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
         ZeroBaryonFieldMask_ = preserved_zero_mask;
       }
     }
+    // Clear or materialize lazy-zero masks according to device validity and access mode.
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const bool dev_valid = DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons);
       if (!dev_valid) {
@@ -2069,6 +2330,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
                            BaryonSlab_, active_bytes, GridLevel);
     }
   }
+  // Step 3: Sync kOldBaryons and adopt/sync kAccel and kOldAccel slabs.
   if ((group_mask & enzo::target::kOldBaryons) != 0 && OldBaryonSlab_ != NULL &&
       NumberOfBaryonFields > 0 && OldBaryonFieldStride_ > 0) {
     const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
@@ -2108,6 +2370,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
   }
 
+  // Step 4: Sync store-backed particle/accel level stores (no whole-level overwrite).
   if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
     const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
                               ? enzo::target::AccessMode::kReadWrite
@@ -2124,6 +2387,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
                                                                                eff_mode);
   }
 
+  // Dispatch remaining grid-owned slabs (skipping store-backed particle/accel entries).
   struct PlainHostGroup {
     std::uint32_t bit;
     enzo::target::FieldGroupIndex idx;
@@ -2155,7 +2419,11 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
 }
 
+// Evicts device copies of selected groups (kOldBaryons, kOldAccel, kBaryons, kPotential,
+// kGravMass) back to host, or discards them when discard_device is true, returning freed
+// device bytes. No-op (returns 0) on remote ranks, inactive GPU, or unified memory.
 std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device) {
+  // Skip eviction on remote ranks or builds without discrete device allocations.
   if (ProcessorNumber != MyProcessorNumber || !enzo::target::gpu_active() ||
       enzo::target::unified_memory_compiled()) {
     return 0;
@@ -2179,6 +2447,7 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
     freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldAccel, OldAccelSlab_,
                                         active_bytes, GridLevel, discard_device);
   }
+  // Evict active baryon bytes and single-field gravity slabs from device memory.
   if ((group_mask & enzo::target::kBaryons) != 0) {
     const std::size_t active_bytes =
         (BaryonSlab_ != NULL && NumberOfBaryonFields > 0 && BaryonFieldStride_ > 0)
@@ -2201,6 +2470,9 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
 
 namespace {
 
+// Copies a deduplicated subset of active BaryonField slots between host and device
+// (to_host selects D2H vs H2D) when kBaryons is device-valid and host-invalid, avoiding
+// full-slab transfers. On host-valid commits (!to_host), marks kBaryons host-dirty.
 void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], int num_baryon_fields,
                              Real *baryon_slab, Real *d_slab, int stride_in,
                              const int *field_indices, int count, int grid_level,
@@ -2237,6 +2509,8 @@ void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], int num_
 
 }  // namespace
 
+// Stages the listed BaryonField slots D2H (flushing pending lazy zeroes if device is not
+// valid) so host-only code can read/update a sparse field subset without full-slab D2H.
 void grid::StageBaryonSubsetToHost(const int *field_indices, int count) {
   if (!DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
     this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
@@ -2246,6 +2520,8 @@ void grid::StageBaryonSubsetToHost(const int *field_indices, int count) {
                           GridLevel, DeviceState_);
 }
 
+// Commits host modifications for the listed BaryonField slots back to device (or marks
+// kBaryons host-dirty if host-valid) after clearing pending lazy-zero masks on host-only slabs.
 void grid::CommitBaryonSubsetFromHost(const int *field_indices, int count) {
   if (!DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
     this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));

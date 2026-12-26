@@ -25,6 +25,11 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 
+/* Damp inward-directed velocities exceeding Vmax (5 km/s = 5e5 cm/s converted
+ * via VelocityUnits at epoch Time to code units) by WindReduceFactor (10) in
+ * external domain boundary ghost zones across all three axes.
+ * Host-only execution on ProcessorNumber == MyProcessorNumber via
+ * RequireOnHost; no-op on non-owning ranks. */
 int grid::ReduceWindBoundary() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

@@ -57,6 +57,30 @@ void hop_main(KD kd);
 void regroup_main(float dens_outer);
 int kdInit(KD *pkd, int nBucket);
 
+// Standalone HDF5 Enzo HOP halo-finder driver (Eisenstein & Hut 1998,
+// astro-ph/9712200). Reads particle datasets directly from the `.hierarchy`
+// and HDF5 grid files, runs HOP + regroup, and writes particle and halo tables.
+//
+// Governing Physics & Normalization:
+//   - MassConv = (OmegaMatterNow / Hubble) * boxsize^3 * 2.76e11 [M_sun]
+//     equals the total box matter mass (boxsize in Mpc/h), converting unit-
+//     normalized particle masses back to solar masses in HopAnalysis.out.
+//   - Passes fMass = particle_mass / totalmass into HOP so mean density in
+//     the unit box is 1 and HopDensityThreshold (default 80) is overdensity.
+//   - When nostars == 1 (default), retains only particles with sentinel
+//     metallicity_fraction < 0 (dark matter).
+//
+// Algorithm Steps:
+//   Step 1: Parse CLI options, read cosmology params, and scan grid counts.
+//   Step 2: Allocate particle and grid metadata arrays with -1 sentinels.
+//   Step 3: Load hierarchy metadata and HDF5 particles; filter DM if nostars.
+//   Step 4: Normalize masses to unit sum and populate the KD particle array.
+//   Step 5: Run hop_main and regroup_main.
+//   Step 6: Read zregroup.tag (incl. realID) and output_hop.den; write
+//           Part-Final.txt and HopAnalysis.out (mass, peak, bounding box).
+//
+// Execution:
+//   Serial host executable; reads packed (/Grid{:08d}) or per-grid HDF5 files.
 int main(int argc, char *argv[]) {
   char *myname = argv[0];
   int i, j;
@@ -67,7 +91,7 @@ int main(int argc, char *argv[]) {
                        &HopDensityThreshold);
   //fprintf(stdout,"HopDensityThreshold = %f\n",HopDensityThreshold);
 
-  /* get the cosmology stuff */
+  // Step 1: Read cosmology parameters and hierarchy grid/particle counts.
   int inlen = (int)strlen(inputfilename);
   const std::size_t file_cap = static_cast<std::size_t>(inlen) + 13;
   char *file = new char[file_cap];
@@ -92,6 +116,7 @@ int main(int argc, char *argv[]) {
 
   enzo::print(stderr, "**starting**\n");
 
+  // Step 2: Allocate global particle arrays (and DM-only copies if nostars).
   xpositions = new float[total_number_particles];
   ypositions = new float[total_number_particles];
   zpositions = new float[total_number_particles];
@@ -152,6 +177,7 @@ int main(int argc, char *argv[]) {
     gridfilenames[i] = new char[MAX_LINE_LENGTH];
   }
 
+  // Step 3: Load grid metadata and HDF5 particle datasets, then filter DM.
   GetGridInfo(total_number_grids, hierfile);
 
   for (i = 0; i < total_number_grids; i++)
@@ -216,7 +242,7 @@ int main(int argc, char *argv[]) {
     
   fclose(outputfile); */
 
-  /* initialize the kd hop structure */
+  // Step 4: Initialize KD context and load normalized particle masses/IDs.
 
   KD kd;
   int nBucket = 16;
@@ -254,8 +280,7 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  /* --------------------------------------------------------------- */
-  /* Call hop. */
+  // Step 5: Execute HOP density/hill-climbing and regroup stages.
 
   enzo::print(stderr, "Calling hop...\n");
   hop_main(kd);
@@ -263,8 +288,8 @@ int main(int argc, char *argv[]) {
   enzo::print(stderr, "Calling regroup...\n");
   regroup_main(HopDensityThreshold);
 
-  /* --------------------------------------------------------------- */
-  /* Read the group membership and compute group properties. */
+  // Step 6: Read zregroup.tag (GroupID + realID) and output_hop.den, write
+  // Part-Final.txt, and output halo masses and bounding boxes.
 
   FILE *fptr;
   if ((fptr = fopen("zregroup.tag", "r")) == NULL) {
@@ -446,9 +471,8 @@ int main(int argc, char *argv[]) {
 
 /*------------------------- CosmologyParameters(char) --------------- 
  *
- *   Reads the hierarchy file and counts the number of grids.
- *   This will be used shortly thereafter to get all of the 
- *   grid info.
+ *   Reads CosmologyHubbleConstantNow, CosmologyOmegaMatterNow, and
+ *   CosmologyComovingBoxSize from the Enzo parameter file. Returns 1.
  *
  *-------------------------------------------------------------*/
 int CosmologyParameters(char *filename, float *Hubble, float *OmegaMatterNow, float *boxsize) {
@@ -664,7 +688,11 @@ int GetGridInfo(int numberofgrids, char *hierfilename) {
 
 /*----------------- AddParticlesToArrays(int) ------------------------
  *
- *   Adds the particles to arrays 
+ *   Opens the grid HDF5 file (or /Grid{:08d} group when nopacked == 0),
+ *   reads 64-bit positions, long particle_index, 32-bit particle_mass
+ *   (scaled by grid cellvolume to convert density to mass), and optional
+ *   star attributes (filled with -1.0f if absent), and appends them into
+ *   the global particle arrays after asserting the particle count.
  *
  *---------------------------------------------------------------- */
 

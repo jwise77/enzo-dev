@@ -51,6 +51,9 @@ inline void set_epoch_validation_enabled(bool enabled) noexcept {
 }
 
 #ifdef USE_MPI
+// Broadcasts the ENZO_MPI_EPOCH_VALIDATE toggle (default off) from rank 0 across
+// `comm` when MPI is initialized and stores it with release semantics so all ranks
+// agree on whether lookup-time MPI_Allreduce epoch checks run.
 inline void init_epoch_validation(MPI_Comm comm = MPI_COMM_WORLD) noexcept {
   int val = 0;
   int initialized = 0;
@@ -97,6 +100,8 @@ inline void reset_neighborhood_collective_checks() noexcept {
 
 inline constexpr int kMaxNeighborhoodLevels = 64;
 
+// Function-local static table holding the monotonic topology epoch counter
+// (initialized to 1) for each AMR level in [0, kMaxNeighborhoodLevels).
 inline std::array<std::uint64_t, kMaxNeighborhoodLevels> &level_topology_epochs() noexcept {
   static std::array<std::uint64_t, kMaxNeighborhoodLevels> epochs = []() noexcept {
     std::array<std::uint64_t, kMaxNeighborhoodLevels> a{};
@@ -121,6 +126,8 @@ inline void bump_level_topology_epoch(int min_level) noexcept {
 }
 
 #ifdef USE_MPI
+// Returns true iff every element count and displacement fits within kLargeChunkLimit
+// (INT_MAX / 2), permitting safe narrowing to 32-bit MPI int arguments.
 inline bool spans_fit_i32(const std::vector<std::size_t> &counts,
                           const std::vector<std::size_t> &displs) noexcept {
   for (std::size_t i = 0; i < counts.size(); ++i) {
@@ -131,6 +138,10 @@ inline bool spans_fit_i32(const std::vector<std::size_t> &counts,
   return true;
 }
 
+// Posts non-blocking chunked P2P receives (first) and sends (second) across parallel
+// peer arrays via irecv_large / isend_large. `send_displs` and `recv_displs` are
+// element offsets scaled by type_extent_bytes(mpi_type); zero-count entries are
+// skipped. Caller retains buffer ownership until all handles in `reqs_out` complete.
 inline void post_peer_spans_p2p_async(const void *send_ptr, const std::vector<int> &dst_peers,
                                       const std::vector<std::size_t> &send_counts,
                                       const std::vector<std::size_t> &send_displs, void *recv_ptr,
@@ -156,6 +167,9 @@ inline void post_peer_spans_p2p_async(const void *send_ptr, const std::vector<in
   }
 }
 
+// Converts AoS SpanT descriptors (with `.peer`, `.count`, and element `.offset`)
+// into parallel SoA vectors (`peers`, `counts`, `displs`), clearing prior contents
+// while preserving input ordering.
 template <typename SpanT>
 inline void unpack_peer_spans(const std::vector<SpanT> &spans, std::vector<int> &peers,
                               std::vector<std::size_t> &counts, std::vector<std::size_t> &displs) {
@@ -172,6 +186,8 @@ inline void unpack_peer_spans(const std::vector<SpanT> &spans, std::vector<int> 
   }
 }
 
+// Unpacks `send_spans` and `recv_spans` (element offsets) into parallel peer arrays
+// and delegates to the chunked non-blocking P2P overload; appends handles to `reqs_out`.
 template <typename SpanT>
 inline void post_peer_spans_p2p_async(const void *send_ptr, const std::vector<SpanT> &send_spans,
                                       void *recv_ptr, const std::vector<SpanT> &recv_spans,
@@ -194,6 +210,9 @@ class NeighborhoodGraphPlan {
   NeighborhoodGraphPlan(const NeighborhoodGraphPlan &) = delete;
   NeighborhoodGraphPlan &operator=(const NeighborhoodGraphPlan &) = delete;
 
+  // Move-constructs a plan, transferring ownership of peer lists, `graph_comm_`, and
+  // any bound MPI persistent requests while resetting `other` to an empty, invalid
+  // state with MPI_COMM_NULL handles so its destructor is a safe no-op.
   NeighborhoodGraphPlan(NeighborhoodGraphPlan &&other) noexcept
       : src_peers_(std::move(other.src_peers_)),
         dst_peers_(std::move(other.dst_peers_)),
@@ -220,6 +239,9 @@ class NeighborhoodGraphPlan {
   {
   }
 
+  // Move-assigns a plan after self-assignment guard and reset() of currently owned
+  // persistent requests and `graph_comm_`. Transfers all topology, epoch, hit-count,
+  // and persistent metadata while leaving `other` invalidated with MPI_COMM_NULL.
   NeighborhoodGraphPlan &operator=(NeighborhoodGraphPlan &&other) noexcept {
     if (this != &other) {
       reset();
@@ -248,6 +270,9 @@ class NeighborhoodGraphPlan {
     return *this;
   }
 
+  // Frees cached persistent MPI_Request handles (guarded by MPI_Finalized for safe
+  // teardown after MPI_Finalize) and clears bound buffer pointers, counts,
+  // displacements, datatype, and tag. Idempotent and safe with no active handles.
   void release_persistent() noexcept {
 #ifdef USE_MPI
     if (!persistent_reqs_.empty()) {
@@ -273,6 +298,9 @@ class NeighborhoodGraphPlan {
 #endif
   }
 
+  // Releases persistent requests, frees `graph_comm_` if non-null and MPI is still
+  // active, clears peer lists and `base_comm_`, and resets validity, edge, geometric,
+  // slot, epoch, and hit-count state. Safe before build() or during destruction.
   void reset() noexcept {
     release_persistent();
 #ifdef USE_MPI
@@ -313,7 +341,10 @@ class NeighborhoodGraphPlan {
   const std::vector<int> &dst_peers() const noexcept { return dst_peers_; }
 
 #ifdef USE_MPI
-  // Must be called collectively on base_comm. Deduplicates and sorts peers.
+  // Collectively builds an adjacent distributed-graph communicator on `base_comm`
+  // over deduplicated, sorted `src_peers` and `dst_peers`. Performs a global
+  // MPI_Allreduce(MPI_MAX) to record whether any rank holds an edge; must be called
+  // symmetrically by all ranks in `base_comm`.
   void build(const std::vector<int> &src_peers, const std::vector<int> &dst_peers,
              MPI_Comm base_comm = MPI_COMM_WORLD, std::uint64_t epoch = 0,
              bool geometric_counts = false, int slot_id = -1) {
@@ -342,6 +373,8 @@ class NeighborhoodGraphPlan {
     MPI_Allreduce(&loc_has_edge, &glob_has_edge, 1, MPI_INT, MPI_MAX, base_comm);
     has_any_edge_ = (glob_has_edge != 0);
 
+    // MPI_Dist_graph_create_adjacent may reject null pointers even at degree 0, so
+    // pass stack dummies; reorder=0 keeps neighbor order aligned with sorted peers.
     int dummy_src = 0;
     int dummy_dst = 0;
     const int indeg = static_cast<int>(src_peers_.size());
@@ -362,12 +395,24 @@ class NeighborhoodGraphPlan {
     return valid_ && src_peers_ == src_peers && dst_peers_ == dst_peers;
   }
 
-  // Starts non-blocking homogeneous neighborhood exchange.
-  // For geometry-determined slots (geometric_counts_ == true), avoids any per-exchange
-  // MPI_Allreduce: uses MPI_Ineighbor_alltoallv_c when ENZO_HAVE_MPI_LARGE_COUNT is
-  // detected at CMake time, or MPI_Ineighbor_alltoallv with a loud ENZO_VFAIL if a
-  // local span exceeds INT_MAX / 2. For variable-count plans, keeps a collective
-  // 1-int MPI_LAND before choosing between MPI_Ineighbor_alltoallv and chunked P2P.
+  // Purpose: Launches a non-blocking homogeneous neighborhood exchange across the
+  // cached adjacent-graph communicator, or falls back to chunked P2P.
+  //
+  // Inputs/Outputs: `send_counts`/`send_displs` and `recv_counts`/`recv_displs` are
+  // element counts and offsets aligned with sorted `dst_peers_`/`src_peers_`. Newly
+  // posted handles are appended to `reqs_out`; caller owns buffers until completion.
+  //
+  // Algorithm:
+  //   Step 1: Geometric-count fast path omits any per-exchange MPI_Allreduce, using
+  //     MPI_Ineighbor_alltoallv_c when ENZO_HAVE_MPI_LARGE_COUNT is defined or
+  //     failing loudly with ENZO_VFAIL if a local span exceeds kLargeChunkLimit.
+  //   Step 2: Variable-count path runs a collective 1-int MPI_Allreduce(MPI_LAND) so
+  //     all ranks agree between 32-bit MPI_Ineighbor_alltoallv and chunked P2P.
+  //   Step 3: Posts chunked non-blocking P2P sends/receives when graph collectives
+  //     are disabled or any rank exceeds kLargeChunkLimit.
+  //
+  // Preconditions: Must be called collectively on `base_comm_` whenever has_any_edge_
+  // is true; rank-symmetric choice avoids collective/P2P mismatch deadlocks.
   void exchange_async(const void *send_ptr, const std::vector<std::size_t> &send_counts,
                       const std::vector<std::size_t> &send_displs, void *recv_ptr,
                       const std::vector<std::size_t> &recv_counts,
@@ -382,11 +427,13 @@ class NeighborhoodGraphPlan {
     const bool use_nb_coll = (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled());
 
     if (use_nb_coll && geometric_counts_) {
+      // Step 1: Geometric-count fast path with zero per-exchange MPI_Allreduce.
       char dummy_byte = 0;
       const void *sp = (send_ptr != nullptr) ? send_ptr : &dummy_byte;
       void *rp = (recv_ptr != nullptr) ? recv_ptr : &dummy_byte;
       MPI_Request req = MPI_REQUEST_NULL;
 #if defined(ENZO_HAVE_MPI_LARGE_COUNT)
+      // Size count/displacement vectors to >= 1 so .data() stays non-null at degree 0.
       std::vector<MPI_Count> sc(n_dst > 0 ? n_dst : 1, 0);
       std::vector<MPI_Aint> sd(n_dst > 0 ? n_dst : 1, 0);
       std::vector<MPI_Count> rc(n_src > 0 ? n_src : 1, 0);
@@ -405,6 +452,8 @@ class NeighborhoodGraphPlan {
         ENZO_FAIL("NeighborhoodGraphPlan::exchange_async: MPI_Ineighbor_alltoallv_c failed.\n");
       }
 #else
+      // Without large-count MPI, abort loudly on > INT_MAX/2 spans because omitting
+      // the collective width check precludes a rank-symmetric P2P fallback.
       const bool counts_fit_i32 =
           spans_fit_i32(send_counts, send_displs) && spans_fit_i32(recv_counts, recv_displs);
       if (!counts_fit_i32) {
@@ -436,6 +485,8 @@ class NeighborhoodGraphPlan {
       return;
     }
 
+    // Step 2: Variable-count path checks global 32-bit fit with a 1-int MPI_LAND
+    // so every rank chooses MPI_Ineighbor_alltoallv or chunked P2P symmetrically.
     const bool counts_fit_i32 =
         spans_fit_i32(send_counts, send_displs) && spans_fit_i32(recv_counts, recv_displs);
     int all_fit_i32 = counts_fit_i32 ? 1 : 0;
@@ -445,6 +496,7 @@ class NeighborhoodGraphPlan {
     }
 
     if (use_nb_coll && all_fit_i32 != 0) {
+      // Allocate length >= 1 and substitute dummy pointers for zero-degree ranks.
       std::vector<int> sc(n_dst > 0 ? n_dst : 1, 0);
       std::vector<int> sd(n_dst > 0 ? n_dst : 1, 0);
       std::vector<int> rc(n_src > 0 ? n_src : 1, 0);
@@ -470,13 +522,22 @@ class NeighborhoodGraphPlan {
       return;
     }
 
+    // Step 3: Fallback to chunked non-blocking P2P for disabled or > INT_MAX/2 spans.
     post_peer_spans_p2p_async(send_ptr, dst_peers_, send_counts, send_displs, recv_ptr, src_peers_,
                               recv_counts, recv_displs, mpi_type, tag, base_comm_, reqs_out);
   }
 
-  // Selective persistent exchange (MPI-4 Neighbor_alltoallv_init when available,
-  // else persistent P2P MPI_Send_init / MPI_Recv_init). Caller retains ownership
-  // of send_ptr / recv_ptr until release_persistent() or plan invalidation.
+  // Purpose: Lazily binds and starts a persistent homogeneous exchange using MPI-4
+  // MPI_Neighbor_alltoallv_init when available, else persistent P2P MPI_Recv_init /
+  // MPI_Send_init. Returns false if disabled, oversized (> INT_MAX/2), or init fails.
+  //
+  // Algorithm:
+  //   Step 1: Rebind persistent requests if the cached pointer/count/displ/type/tag
+  //     signature changed (releasing any partial handles on init failure).
+  //   Step 2: Launch all bound persistent requests via MPI_Startall.
+  //
+  // Ownership: Caller retains `send_ptr` / `recv_ptr` until release_persistent() or
+  // plan invalidation. Displacements are element offsets scaled by type_extent_bytes.
   bool start_persistent(const void *send_ptr, const std::vector<std::size_t> &send_counts,
                         const std::vector<std::size_t> &send_displs, void *recv_ptr,
                         const std::vector<std::size_t> &recv_counts,
@@ -491,6 +552,8 @@ class NeighborhoodGraphPlan {
          persistent_send_displs_ == send_displs && persistent_recv_counts_ == recv_counts &&
          persistent_recv_displs_ == recv_displs && persistent_type_ == mpi_type &&
          persistent_tag_ == tag);
+    // Step 1: Rebuild persistent request bindings when the buffer/layout signature
+    // changes; decline persistence cleanly if any span exceeds 32-bit MPI limits.
     if (!matches_sig) {
       const_cast<NeighborhoodGraphPlan *>(this)->release_persistent();
       const std::size_t n_src = src_peers_.size();
@@ -502,6 +565,8 @@ class NeighborhoodGraphPlan {
       }
 #if defined(MPI_VERSION) && (MPI_VERSION >= 4)
       if (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled()) {
+        // Static dummy byte stays valid across subsequent MPI_Startall calls when a
+        // buffer pointer is null on zero-degree ranks.
         std::vector<int> sc(n_dst > 0 ? n_dst : 1, 0);
         std::vector<int> sd(n_dst > 0 ? n_dst : 1, 0);
         std::vector<int> rc(n_src > 0 ? n_src : 1, 0);
@@ -528,6 +593,8 @@ class NeighborhoodGraphPlan {
       } else
 #endif
       {
+        // Persistent P2P fallback: bind receives before sends using byte-scaled
+        // element offsets and release partial handles on any MPI init failure.
         const std::size_t elem_bytes = type_extent_bytes(mpi_type);
         auto *rbase = static_cast<std::uint8_t *>(recv_ptr);
         const auto *sbase = static_cast<const std::uint8_t *>(send_ptr);
@@ -558,6 +625,7 @@ class NeighborhoodGraphPlan {
           }
         }
       }
+      // Record the bound signature only after every persistent request succeeded.
       persistent_send_ptr_ = send_ptr;
       persistent_recv_ptr_ = recv_ptr;
       persistent_send_counts_ = send_counts;
@@ -567,6 +635,7 @@ class NeighborhoodGraphPlan {
       persistent_type_ = mpi_type;
       persistent_tag_ = tag;
     }
+    // Step 2: Launch all bound persistent requests as one batch.
     if (!persistent_reqs_.empty()) {
       const int err =
           MPI_Startall(static_cast<int>(persistent_reqs_.size()), persistent_reqs_.data());
@@ -584,7 +653,11 @@ class NeighborhoodGraphPlan {
     }
   }
 
-  // Starts non-blocking heterogeneous neighborhood exchange (MPI_Ineighbor_alltoallw).
+  // Starts a non-blocking heterogeneous neighborhood exchange via
+  // MPI_Ineighbor_alltoallw (or direct P2P fallback). Unlike exchange_async,
+  // `send_byte_displs` and `recv_byte_displs` are raw byte offsets, and `send_types` /
+  // `recv_types` align with sorted `dst_peers_` / `src_peers_`. Caller retains buffer
+  // ownership until all handles appended to `reqs_out` complete.
   void exchange_w_async(const void *send_ptr, const std::vector<int> &send_counts,
                         const std::vector<MPI_Aint> &send_byte_displs,
                         const std::vector<MPI_Datatype> &send_types, void *recv_ptr,
@@ -617,6 +690,8 @@ class NeighborhoodGraphPlan {
       reqs_out.push_back(req);
       return;
     }
+    // P2P fallback when the graph communicator is absent or disabled: post receives
+    // before sends using raw byte displacements relative to `recv_ptr` / `send_ptr`.
     auto *rbase = static_cast<std::uint8_t *>(recv_ptr);
     const auto *sbase = static_cast<const std::uint8_t *>(send_ptr);
     for (std::size_t i = 0; i < n_src; ++i) {
@@ -670,6 +745,8 @@ enum class NeighborhoodSlot : int {
   kSiblingHaloAccel = 3,
 };
 
+// Returns true for slots whose per-peer message counts are fixed by grid geometry,
+// allowing exchange_async to skip the per-exchange MPI_Allreduce(MPI_LAND) check.
 inline constexpr bool slot_has_geometric_counts(NeighborhoodSlot slot) noexcept {
   switch (slot) {
     case NeighborhoodSlot::kSiblingHaloBaryon:
@@ -688,6 +765,8 @@ struct NeighborhoodPlanKey {
   int ghost_zones = 0;
   int scope = 0;
 
+  // Strict weak ordering over (kind, level, nfields, ghost_zones, scope) so plans
+  // cached in neighborhood_plan_registry() with distinct stencils never collide.
   bool operator<(const NeighborhoodPlanKey &o) const noexcept {
     if (kind != o.kind)
       return static_cast<int>(kind) < static_cast<int>(o.kind);
@@ -755,6 +834,8 @@ inline const NeighborhoodGraphPlan *get_or_build_collective_plan(const Neighborh
     ptr->record_hit();
     return ptr.get();
   }
+  // Slow path: rank-symmetric 1-int MPI_Allreduce(MPI_MAX) decides whether any rank
+  // must rebuild the plan (or triggers the ENZO_MPI_EPOCH_VALIDATE drift abort).
   const int loc_chg = (!ptr || !ptr->matches(src_peers, dst_peers)) ? 1 : 0;
   int any_chg = loc_chg;
   int size = 1;
@@ -824,6 +905,9 @@ inline void exchange_peer_spans_collective_async(
                             recv_counts, recv_displs, mpi_type, tag, plan, reqs_out, comm);
 }
 
+// Legacy integer-slot overload unpacking `slot` as (kind = slot / 1000,
+// level = slot % 1000) with zeroed nfields/ghost_zones/scope and forwarding to the
+// NeighborhoodPlanKey overload.
 template <typename SpanT>
 inline void exchange_peer_spans_collective_async(int slot, const void *send_ptr,
                                                  const std::vector<SpanT> &send_spans,

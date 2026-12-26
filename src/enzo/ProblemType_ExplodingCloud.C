@@ -67,6 +67,22 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
     return SUCCESS;
   }
 
+  // Purpose: Configures the ExplodingCloud Sedov-like dense-cloud explosion problem, sets unit
+  // conversions, builds nested static subgrids, and initializes the cloud and energy dump.
+  //
+  // Physics & Units: Default cloud (radius 0.045, density 2.47e9, T=18 K) sits inside ambient
+  // medium (density 8.83e6, T=6000 K) with total injected energy ExplodingCloudTotalInputEnergy
+  // [erg]; TempToEnergyConversion = kboltz / ((Gamma - 1) * Mu * mh) / EnergyUnits maps K to
+  // code specific internal energy.
+  //
+  // Algorithm Steps:
+  //   Step 1: Set default cloud/ambient parameters and parse ExplodingCloud* inputs from fptr.
+  //   Step 2: Compute code-to-CGS units and TempToEnergyConversion, then seed the uniform grid.
+  //   Step 3: Construct nested subgrids up to MaximumRefinementLevel and initialize finest grid.
+  //   Step 4: Register field labels and echo ExplodingCloud* parameters to Outfptr on rank 0.
+  //
+  // Residency & Invariants: Collective hierarchy setup across MPI ranks; Outfptr logging runs
+  // on ROOT_PROCESSOR only. If NumberOfSubgridZones[0] == 0, stays a uniform ambient grid.
   virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
     if (debug) {
@@ -96,8 +112,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
     this->ExplodingCloudSubgridLeft = 0.0;
     this->ExplodingCloudSubgridRight = 0.0;
 
-    /* read input from file */
-
+    // Step 1: Read ExplodingCloud* problem parameters from fptr.
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret = 0;
 
@@ -128,8 +143,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
     }  // end input from parameter file
 
-    /* Set the units. */
-
+    // Step 2: Compute CGS unit factors, K-to-code energy scale, and ambient root grid.
     FLOAT Time = 0.0;
     if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                  &MassUnits, Time) == FAIL) {
@@ -147,9 +161,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
     this->InitializeUniformGrid(TopGrid.GridData, ExplodingCloudExternalDensity, ExternalEnergy,
                                 ExternalEnergy, ExternalVelocity, ExternalBField);
 
-    /* Create as many subgrids as there are refinement levels
-         needed to resolve the initial explosion region upon the start-up. */
-
+    // Step 3: Allocate nested subgrids to resolve the initial cloud and explosion center.
     HierarchyEntry **Subgrid;
     if (MaximumRefinementLevel > 0)
       Subgrid = new HierarchyEntry *[MaximumRefinementLevel];
@@ -216,9 +228,8 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
+    // Step 4: Register field labels and write active parameters to Outfptr on rank 0.
     enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
-
-    /* Write parameters to parameter output file */
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(Outfptr, "ExplodingCloudInnerDensity         = {:f}\n",

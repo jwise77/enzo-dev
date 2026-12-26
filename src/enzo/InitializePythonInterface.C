@@ -40,6 +40,9 @@ void ExposeGridHierarchy(int NumberOfGrids);
 
 static PyObject *_parameterFindingError = NULL;
 
+/* Python C-API callback for enzo.get_parameter(name): look up a global Enzo
+   parameter via InitializePythonInterface_finderfunctions.inc and return its
+   Python value, or Py_None if unmatched. */
 static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args) {
   const char *parameter_name;
 
@@ -63,10 +66,15 @@ int enzo_import_numpy() {
   return SUCCESS;
 }
 
+/* Initialize the embedded Python interpreter, NumPy C-API, and the in-memory
+   `enzo` module (exposing grid, hierarchy, parameter, and conversion dicts),
+   then import `user_script` once per MPI process (all ranks; returns SUCCESS
+   or calls ENZO_FAIL on initialization error). */
 int InitializePythonInterface(int argc, char *argv[]) {
 #undef int
   static int PythonInterpreterInitialized = 0;
   if (PythonInterpreterInitialized == 0) {
+    /* Initialize Python interpreter once without installing signal handlers. */
 #if PY_VERSION_HEX >= 0x03080000
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
@@ -92,6 +100,7 @@ int InitializePythonInterface(int argc, char *argv[]) {
     }
     if (!Py_IsInitialized())
       ENZO_FAIL("Couldn't initialize Python!");
+    /* Forward CLI arguments to sys.argv on legacy Python < 3.8 builds. */
     if (argc > 0 && argv != NULL) {
       wchar_t **wargv = new wchar_t *[argc];
       for (int i = 0; i < argc; i++) {
@@ -106,6 +115,7 @@ int InitializePythonInterface(int argc, char *argv[]) {
       delete[] wargv;
     }
 #endif
+    /* Import NumPy C-API and prepend '.' to sys.path for inline user scripts. */
     int rv = enzo_import_numpy();
     if (rv == FAIL) {
       _import_array();
@@ -116,6 +126,7 @@ int InitializePythonInterface(int argc, char *argv[]) {
     PyRun_SimpleString("import gc\n");
     PythonInterpreterInitialized = 1;
   }
+  /* Create and populate the embedded enzo Python module and import user_script. */
   static int PythonEnzoModuleInitialized = 0;
   if (PythonEnzoModuleInitialized == 0) {
     PyObject *enzo_module, *enzo_module_dict;
@@ -163,9 +174,31 @@ int FinalizePythonInterface() {
   Py_XDECREF(temp_string); \
   temp_string = PyUnicode_FromString(A);
 
+/*
+ * Export simulation metadata, cosmological state, and CGS unit conversion
+ * factors into the embedded Python `enzo.yt_parameter_file` and
+ * `enzo.conversion_factors` dictionaries prior to inline analysis.
+ *
+ * Units and Cosmology:
+ *   Code-to-CGS conversions (DensityUnits, LengthUnits, TemperatureUnits,
+ *   TimeUnits, VelocityUnits) are evaluated at CurrentTime via GetUnits().
+ *   When ComovingCoordinates is enabled, redshifts follow z = (1 + z_init)/a - 1
+ *   from CosmologyComputeExpansionFactor(). Scalar times (CurrentTime,
+ *   OldTime, dtFixed, StopTime) are exported in code units.
+ *
+ * Algorithm Steps:
+ *   // Step 1: Compute CGS unit factors at CurrentTime and initialize PyObjects.
+ *   // Step 2: Export comoving cosmology parameters and CurrentRedshift.
+ *   // Step 3: Populate scalar hydro, runtime counter, and output parameters.
+ *   // Step 4: Pack 3D domain edge, top-grid, and boundary tuples.
+ *   // Step 5: Map active baryon field labels to CGS conversion factors.
+ *
+ * Concurrency & Ownership:
+ *   Called collectively on each MPI rank owning a Python interpreter; temporary
+ *   PyObject references are owned locally and released via Py_XDECREF.
+ */
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed) {
-  /* We need: */
-
+  // Step 1: Compute CGS unit factors at CurrentTime and initialize PyObjects.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, CurrentTime);
@@ -174,6 +207,7 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   PyObject *temp_float = NULL;
   PyObject *temp_string = NULL;
 
+  // Step 2: Export comoving cosmology parameters and CurrentRedshift.
   if (ComovingCoordinates) {
     FLOAT a, dadt, FinalRedshift, CurrentRedshift;
     CosmologyComputeExpansionFactor(MetaData->StopTime, &a, &dadt);
@@ -204,6 +238,7 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
     PyDict_SetItemString(yt_parameter_file, "CosmologyInitialRedshift", temp_float);
   }
 
+  // Step 3: Populate scalar hydro, runtime counter, and output parameters.
   TEMP_PYFLOAT(DensityUnits);
   PyDict_SetItemString(yt_parameter_file, "DensityUnits", temp_float);
 
@@ -243,6 +278,7 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   TEMP_PYINT(MultiSpecies);
   PyDict_SetItemString(yt_parameter_file, "MultiSpecies", temp_int);
 
+  /* Export AMR hierarchy metadata, Python call counters, and dump cadence. */
   TEMP_PYINT(MetaData->TopGridRank);
   PyDict_SetItemString(yt_parameter_file, "TopGridRank", temp_int);
 
@@ -276,9 +312,9 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   TEMP_PYINT(MetaData->WroteData);
   PyDict_SetItemString(yt_parameter_file, "WroteData", temp_int);
 
+  // Step 4: Pack 3D domain edge, top-grid, and boundary tuples.
   PyObject *tgd_tuple, *tgd0, *tgd1, *tgd2;
 
-  /* Construct a tuple */
   tgd0 = PyFloat_FromDouble((double)DomainLeftEdge[0]);
   tgd1 = PyFloat_FromDouble((double)DomainLeftEdge[1]);
   tgd2 = PyFloat_FromDouble((double)DomainLeftEdge[2]);
@@ -319,10 +355,11 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   Py_XDECREF(tgd1);
   Py_XDECREF(tgd2);
 
-  /* Do the conversion factors */
+  // Step 5: Map active baryon field labels to CGS conversion factors.
   for (int dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (DataLabel[dim]) {
       if (strstr(DataLabel[dim], "Density") != NULL) {
+        // Step 3: Populate scalar hydro, runtime counter, and output parameters.
         TEMP_PYFLOAT(DensityUnits);
         PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
       }

@@ -30,6 +30,10 @@
 
 std::uint64_t mt_random(void);
 
+/* Sample a Pop III stellar FinalMass [Msun] via binary search of the tabulated cumulative
+   IMFData array across [PopIIILowerMassCutoff, PopIIIUpperMassCutoff] and set LifeTime
+   [code time] from the Schaerer (2002) main-sequence fit using TimeUnits [s/code_time].
+   Host-only creation helper; increments global PopIIIInitialMassFunctionCalls. */
 int Star::AssignFinalMassFromIMF(Real TimeUnits) {
   std::uint64_t random_int = mt_random();
   const int max_random = (1 << 16);

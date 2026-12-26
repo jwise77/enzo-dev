@@ -20,6 +20,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Computes per-grid memory footprint (bytes for baryon slabs and particles),
+// dimensionless domain volume fraction, active/total cell counts, maximum-to-minimum
+// active-axis aspect ratio, and particle count for load-balancing diagnostics.
+// Safe to call on any MPI rank from grid metadata without field/particle residency.
 int grid::CollectGridInformation(int &GridMemory, Real &GridVolume, int &CellsActive,
                                  Real &AxialRatio, int &CellsTotal, int &Particles) {
   GridMemory = NumberOfBaryonFields * sizeof(Real);

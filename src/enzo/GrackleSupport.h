@@ -18,6 +18,8 @@
 
 namespace enzo::grackle {
 
+// Terminates execution on a Grackle header/library ABI mismatch, calling std::abort()
+// when CONFIG_THROW_ABORT is defined or throwing EnzoFatalException with file, line, and msg.
 [[noreturn]] inline void FailGrackleConsistency([[maybe_unused]] const char *file,
                                                 [[maybe_unused]] int line,
                                                 [[maybe_unused]] const std::string &msg) {
@@ -61,6 +63,10 @@ struct GrackleFieldBuffer {
 
   GrackleFieldBuffer() : ptr(NULL), orig_ptr(NULL), size(0), allocated(false), copy_back_fn(NULL) {}
 
+  // Returns a gr_float pointer to n elements backed by src (NULL if src is NULL). Aliases
+  // src directly with zero copy when sizeof(gr_float) == sizeof(T); otherwise allocates a
+  // temporary new gr_float[n] buffer, casts input elements when copy_in is true, and stores
+  // a type-erased callback used by copy_back(). Host-only; freed by ~GrackleFieldBuffer().
   template <typename T>
   gr_float *prepare(T *src, int n, bool copy_in = true) {
     orig_ptr = (void *)src;
@@ -103,6 +109,12 @@ struct GrackleFieldBuffer {
 
 namespace enzo::grackle {
 
+// Checks runtime floating-point ABI compatibility between <grackle.h> (sizeof(gr_float))
+// and the linked libgrackle binary, first via gr_check_consistency() when available and
+// then via a 1-cell calculate_pressure probe into two 16-byte sentinel buffers (0xA5/0x5A).
+// Calls FailGrackleConsistency on a header/library mismatch; warns from is_root_proc only
+// when Enzo Real and Grackle gr_float differ (handled dynamically by GrackleFieldBuffer).
+// Host-only; requires valid grackle_data and grackle_units pointers on CPU.
 inline void VerifyPrecisionConsistency(code_units *grackle_units, bool is_root_proc) {
 #ifdef ENZO_HAVE_GR_CHECK_CONSISTENCY
   if (gr_check_consistency() == 0) {
@@ -142,6 +154,8 @@ inline void VerifyPrecisionConsistency(code_units *grackle_units, bool is_root_p
     std::memset(probe_a5, 0xA5, sizeof(probe_a5));
     std::memset(probe_5a, 0x5A, sizeof(probe_5a));
 
+    // Temporarily force primordial_chemistry = 0 so calculate_pressure uses the minimal
+    // ideal-gas path without species buffers, then compare bytes overwritten in both probes.
     const auto saved_prim = grackle_data->primordial_chemistry;
     grackle_data->primordial_chemistry = 0;
     const int rc1 =
@@ -163,6 +177,8 @@ inline void VerifyPrecisionConsistency(code_units *grackle_units, bool is_root_p
     }
   }
 
+  // Enzo Real vs. Grackle gr_float mismatches are supported via GrackleFieldBuffer casts;
+  // emit a single warning from the root rank rather than aborting.
   if (sizeof(gr_float) != sizeof(Real)) {
     if (is_root_proc) {
       enzo::print(

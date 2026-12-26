@@ -12,6 +12,28 @@
 #include "allvars.h"
 #include "proto.h"
 
+// Orchestrates distributed Subfind substructure identification across all FOF halos and writes
+// final binary, ASCII, and HDF5 halo/subhalo catalogues.
+//
+// Pipeline role & batching:
+//   Iterates over GroupDatAll in descending particle-count order in batches of up to NTask
+//   halos (at most one halo per rank). Each active rank gathers its halo via get_particles,
+//   shifts coordinates periodically around Pbuf[0].Pos, calls do_subfind_in_group, wraps
+//   positions back into [0, BoxSize], and streams results to rank 0 via
+//   gather_subfind_batch_root in deterministic descending-group-size order.
+//
+// Algorithm steps:
+//   Step 1: Format temporary per-field shard filenames and shell cat concatenation commands.
+//   Step 2: Rank 0 opens FOF catalogue/property files and writes ASCII and HDF5 headers.
+//   Step 3: Rank 0 opens binary particle, subhalo topology, and subhalo property files.
+//   Step 4: Gather each batch of halos, recenter periodically, and run do_subfind_in_group.
+//   Step 5: Stream each batch to rank 0, compute properties, and write binary/ASCII/HDF5 data.
+//   Step 6: Rank 0 closes handles, writes NSubGroupsAll, concatenates shards, and unlinks them.
+//
+// MPI invariants:
+//   All ranks participate in get_particles and gather_subfind_batch_root for every batch;
+//   all file I/O runs exclusively on rank 0. Active ranks allocate Pbuf, sublen, and suboffset
+//   (sized max(1, len / DesLinkNgb)) per batch and release them before the next batch.
 void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
              char *parttypes_fname, char *partids_fname, char *subprop_fname, char *prop_fname,
              char *sparticles_fname5, char *scataloguetxt) {
@@ -43,6 +65,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
   hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
+  // Step 1: Build temporary per-field shard paths and cat commands for final assembly.
   enzo::format_to_buf(buflen, "{}.len", subhalo_fname);
   enzo::format_to_buf(bufoffset, "{}.offset", subhalo_fname);
   enzo::format_to_buf(bufparent, "{}.parent", subhalo_fname);
@@ -69,6 +92,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
   enzo::format_to_buf(commandprop, sizeof(commandprop), "cat {} {} {} {} {} {} > {}", bufcenter,
                       bufmtot, bufmgas, bufmstars, bufsfr, bufmcloud, prop_fname);
 
+  // Step 2: Open FOF catalogue/property files on rank 0 and write ASCII and HDF5 headers.
   if (ThisTask == 0) {
     enzo::print("writing group catalogue...\n");
 
@@ -88,6 +112,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
       offset += GroupDatAll[gr].Len;
     }
 
+    // Open separate temporary shard files for parent halo properties (concatenated later).
     if (!(fdcenter = fopen(bufcenter, "w"))) {
       enzo::print("can't open file `{}`\n", bufcenter);
       MPI_Abort(MPI_COMM_WORLD, 1);
@@ -162,6 +187,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     enzo::print(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
     enzo::print(fdtxt, "# Column 17. Spin parameter\n");
     enzo::print(fdtxt, "#\n");
+    // Emit Partiview datavar metadata matching the ASCII subhalo catalog columns.
     enzo::print(fdtxt,
                 "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
     enzo::print(fdtxt, "#\n");
@@ -190,6 +216,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
 
   }  // ENDIF TASK 0
 
+  // Step 3: Open binary particle lists and subhalo topology/property shard files on rank 0.
   if (ThisTask == 0) {
     enzo::print("finding subhaloes...\n");
 
@@ -218,6 +245,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     fwrite(&ntot, sizeof(int), 1, fdtypes);
     fwrite(&ntot, sizeof(int), 1, fdids);
 
+    // Open temporary subhalo length, particle-offset, and parent-ID topology shards.
     if (!(fdlen = fopen(buflen, "w"))) {
       enzo::print("can't open file `{}`\n", buflen);
       MPI_Abort(MPI_COMM_WORLD, 1);
@@ -242,6 +270,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
       exit(1);
     }
 
+    // Open temporary subhalo mass, gas, star, SFR, and cold-cloud property shards.
     if (!(fdsubmtot = fopen(bufsubmtot, "w"))) {
       enzo::print("can't open file `{}`\n", bufsubmtot);
       MPI_Abort(MPI_COMM_WORLD, 1);
@@ -273,6 +302,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     }
   }
 
+  // Step 4: Process FOF halos in batches of min(NTask, gr + 1), one halo per active rank.
   for (gr = NgroupsAll - 1; gr >= 0;) {
     const int batch_tasks = std::min(NTask, gr + 1);
     std::vector<int> batch_lens(static_cast<std::size_t>(batch_tasks), 0);
@@ -307,6 +337,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           Pbuf[i].Pos[k] = periodic_wrap(Pbuf[i].Pos[k] + corner[k]);
     }
 
+    // Step 5: Stream batch results to rank 0 in descending halo-size order and emit records.
     enzo::mpi::fof::gather_subfind_batch_root(
         batch_tasks, ThisTask, nsubs, sublen, suboffset, Pbuf, batch_lens.data(),
         [&](int task_idx, int grp_nsubs, int *grp_sublen, int *grp_suboffset,
@@ -315,6 +346,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           std::vector<int> global_suboffset(static_cast<std::size_t>(std::max(0, grp_nsubs)), 0);
           std::vector<float> grp_msub(static_cast<std::size_t>(std::max(0, grp_nsubs)), 0.0f);
 
+          // Write binary subhalo lengths and global cumulative offsets across parent halos.
           if (grp_nsubs > 0) {
             for (i = 0; i < grp_nsubs; i++) {
               local_fsuboffset[static_cast<std::size_t>(i)] = grp_suboffset[i];
@@ -339,6 +371,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
 
           fwrite(&grp_nsubs, sizeof(int), 1, fd);
 
+          // Compute and write per-subhalo properties (subgroup flag 1) and ASCII rows.
           const int txt_parent = NgroupsAll - (gr - task_idx) - 1;
           for (i = 0; i < grp_nsubs; i++) {
             get_properties(grp_pbuf + local_fsuboffset[static_cast<std::size_t>(i)], grp_sublen[i],
@@ -369,6 +402,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           fwrite(&sfr, sizeof(float), 1, fdsfr);
           fwrite(&mcloud, sizeof(float), 1, fdmcloud);
 
+          // Repack particle positions (normalized to BoxSize) and IDs for HDF5 output.
           temp = static_cast<double *>(malloc(3 * grp_len * sizeof(double)));
           TempPINT = static_cast<PINT *>(malloc(grp_len * sizeof(PINT)));
           _idx = 0;
@@ -389,6 +423,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
           writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
 
+          // Write 1D subhalo mass, size, and halo-local offset datasets when subhalos exist.
           if (grp_nsubs > 0) {
             hdims[0] = static_cast<hsize_t>(grp_nsubs);
             hdims[1] = 1;
@@ -414,6 +449,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
             H5Dclose(dset_id);
           }
 
+          // Write 2D (3 x grp_len) positions and 1D (grp_len) IDs, then release scratch.
           hdims[0] = 3;
           hdims[1] = static_cast<hsize_t>(grp_len);
           dspace_id = H5Screate_simple(2, hdims, NULL);
@@ -455,6 +491,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     gr -= batch_tasks;
   }
 
+  // Step 6: Close all handles on rank 0, record NSubGroupsAll, concatenate, and unlink shards.
   if (ThisTask == 0) {
     H5Fclose(file_id);
     fclose(fdtxt);
@@ -487,6 +524,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
     enzo::print("NSubGroupsAll= {}\n", NSubGroupsAll);
     fclose(fd);
 
+    // Merge per-field shards into final .subcat, .subprop, and .fofprop files and clean up.
     system(command);
     system(commandsubprop);
     system(commandprop);
@@ -514,6 +552,24 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
   }
 }
 
+// Identifies gravitationally bound subhalos within a single periodically recentered FOF halo
+// (Springel et al. 2001, MNRAS, 328, 726) and packs surviving subgroups contiguously in pbuf.
+//
+// Algorithm steps:
+//   Step 1: Save global FOF pointers, adopt a 1-based view P = pbuf - 1, and allocate subgroup
+//           workspaces plus GroupTree (MaxNodes = NumInGroup / 10).
+//   Step 2: When NumInGroup >= 2 * DesLinkNgb and > DesDensityNgb, build the neighbor tree,
+//           compute SPH densities, and detect saddle-point candidate splits in GroupTree.
+//   Step 3: Hierarchically unbind candidates (walk_tree_and_unbind) and count surviving
+//           non-background (Head != 1) subgroups.
+//   Step 4: Sort surviving subgroups by size, order each subgroup's particles by ascending
+//           specific binding energy (order_subgroups_by_potential), record sublen/suboffset
+//           (0-based), assign contiguous MinID ranks, and qsort pbuf in place.
+//   Step 5: Release temporary subgroup buffers and restore saved global FOF array pointers.
+//
+// Residency & invariants:
+//   Strictly rank-local (no MPI communication; only rank 0 prints subgroup counts). Preserves
+//   total particle count grlen in pbuf; discarded/unbound particles follow retained slices.
 int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int *suboffset) {
   int *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
   struct particle_data *P_bak;
@@ -521,6 +577,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
   int saved;
   PINT offset, count, id;
 
+  // Step 1: Back up global FOF pointers, set 1-based P view, and allocate subgroup workspaces.
   Len_bak = Len;
   Head_bak = Head;
   Tail_bak = Len;
@@ -553,6 +610,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
     Node[i] = 0;
   }
 
+  // Step 2: Build neighbor tree, evaluate SPH densities, and populate candidate GroupTree.
   if (NumInGroup >= 2 * DesLinkNgb && NumInGroup > DesDensityNgb) {
     ngb_treeallocate(NumInGroup, 2.0 * NumInGroup + 200);
     ngb_treebuild(NumInGroup);
@@ -565,6 +623,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
   } else
     AnzNodes = 0;
 
+  // Step 3: Unbind candidate hierarchy and count surviving subgroups (Head != 1).
   walk_tree_and_unbind();
 
   iindexx(NumInGroup, Head, (unsigned int *)Index);
@@ -580,6 +639,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
   if (ThisTask == 0)
     enzo::print("---  {} subgroups found. ----\n", NSubGroups);
 
+  // Step 4: Tabulate surviving subgroup slices, sort by size, order by energy, and pack pbuf.
   if (NSubGroups > 0) {
     /* determine sizes and tags of subgroups */
 
@@ -633,6 +693,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
     NSubGroups = saved;
   }
 
+  // Step 5: Free temporary subgroup workspaces and restore global FOF array pointers.
   free(GroupTree);
   free_ivector(SortId, 1, NumInGroup);
   free_ivector(Node, 1, NumInGroup);

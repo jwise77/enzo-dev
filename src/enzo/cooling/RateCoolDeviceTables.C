@@ -78,6 +78,10 @@ struct TableFingerprint {
   }
 };
 
+// Snapshots table dimensions, base pointers, and midpoint sentinel values from
+// global RateData, CoolData, and CloudyCoolingData so get_table_view() can
+// detect host reallocations or updates without hashing full tables.
+// Host-only; reads global cooling structs under caller synchronization.
 TableFingerprint capture_fingerprint() noexcept {
   TableFingerprint fp{};
   const int nr = (CoolData.NumberOfTemperatureBins > 0) ? CoolData.NumberOfTemperatureBins
@@ -127,6 +131,10 @@ DeviceTableCache &table_cache() noexcept {
   return c;
 }
 
+// Builds a non-owning host RateCoolTableView aliasing global RateData,
+// CoolData, and CloudyCoolingData arrays and precomputing uniform grid
+// spacings (cl_dpar) for 1D-5D Cloudy lookup axes.
+// Host-only; returned pointers stay valid only while global tables persist.
 RateCoolTableView build_host_view() noexcept {
   RateCoolTableView tv{};
   tv.k1 = RateData.k1;
@@ -153,6 +161,7 @@ RateCoolTableView build_host_view() noexcept {
   tv.ncrn = RateData.n_cr_n;
   tv.ncrd1 = RateData.n_cr_d1;
   tv.ncrd2 = RateData.n_cr_d2;
+  // 12-species deuterium reaction rates and dust-catalyzed H2 formation.
   tv.k50 = RateData.k50;
   tv.k51 = RateData.k51;
   tv.k52 = RateData.k52;
@@ -162,6 +171,7 @@ RateCoolTableView build_host_view() noexcept {
   tv.k56 = RateData.k56;
   tv.h2dust = RateData.h2dust;
 
+  // Radiative cooling, photo-heating, H2/CIE/HD, dust, and metal tables.
   tv.ceHI = CoolData.ceHI;
   tv.ceHeI = CoolData.ceHeI;
   tv.ceHeII = CoolData.ceHeII;
@@ -187,6 +197,7 @@ RateCoolTableView build_host_view() noexcept {
   tv.eq_cool = CoolData.EquilibriumRate;
   tv.metals = CoolData.metals;
 
+  // Unified N-D Cloudy tables (up to 5 axes); cl_dpar is uniform axis spacing.
   tv.cl_rank = CloudyCoolingData.CloudyCoolingGridRank;
   tv.cl_data_size = CloudyCoolingData.CloudyDataSize;
   tv.cl_cooling = CloudyCoolingData.CloudyCooling;
@@ -218,6 +229,9 @@ inline Real rc_load_field(const Real *bslab, std::size_t fstride, int fidx,
   return (fidx >= 0) ? bslab[static_cast<std::size_t>(fidx) * fstride + cell] : Real(0.0);
 }
 
+// Computes specific kinetic energy 0.5 * |v|^2 in code units along the
+// active problem rank, treating missing velocity indices as zero.
+// Device/host pure read of the SoA baryon slab bslab (stride fstride).
 inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
                                int rank, std::size_t cell) noexcept {
   const Real vx = rc_load_field(bslab, fstride, fidx.vel1, cell);
@@ -233,6 +247,9 @@ inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const Rat
   return Real(0.5) * v2;
 }
 
+// Computes specific magnetic energy 0.5 * |B|^2 / d_raw in code units when
+// MHD is enabled and density is positive; returns 0 otherwise.
+// Device/host pure read of the SoA baryon slab bslab (stride fstride).
 inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
                                 const RateCoolFieldIdx &fidx, int use_mhd, Real d_raw,
                                 std::size_t cell) noexcept {
@@ -245,6 +262,12 @@ inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
   return Real(0.5) * (bx * bx + by * by + bz * bz) / d_raw;
 }
 
+// Loads one cell's state from the SoA baryon slab bslab (stride fstride) into
+// StiffCellWorkItem for device/host kernels. Scales density, metals, and
+// species by inv_a3 (aye^-3) and strips specific magnetic energy from total
+// energy te so kernels evolve hydrodynamic energy only. Sums metal and
+// sn_colour when imetal == 1; when apply_ceiling is true, floors species at
+// tiny_val (HeIII at 1e-5 * tiny_val) and caps metal at 0.9 * d.
 inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
                                const RateCoolParams &p, std::size_t cell, int ix, int iy, int iz,
                                bool apply_ceiling, StiffCellWorkItem &st) noexcept {
@@ -272,6 +295,7 @@ inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const Rat
       st.metal = enzo::min(enzo::max(st.metal, p.tiny_val), Real(0.9) * st.d);
     }
   }
+  // Six-species H/He densities scaled by inv_a3 with optional tiny_val floor.
   if (p.ispecies >= 1) {
     st.de = rc_load_field(bslab, fstride, fidx.de, cell) * p.inv_a3;
     st.HI = rc_load_field(bslab, fstride, fidx.hi, cell) * p.inv_a3;
@@ -288,6 +312,7 @@ inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const Rat
       st.HeIII = enzo::max(st.HeIII, Real(1.0e-5) * p.tiny_val);
     }
   }
+  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
   if (p.ispecies > 1) {
     st.HM = rc_load_field(bslab, fstride, fidx.hm, cell) * p.inv_a3;
     st.H2I = rc_load_field(bslab, fstride, fidx.h2i, cell) * p.inv_a3;
@@ -310,6 +335,11 @@ inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const Rat
   }
 }
 
+// Writes evolved species densities from StiffCellWorkItem back to the SoA
+// baryon slab bslab (stride fstride). Multiplies by a3 (aye^3) when
+// scale_by_a3 is true (solve_rate_cool path); writes unscaled values when
+// false (solve_rate pre-scales in rc_finalize_solve_rate_cell).
+// Device/host callable; requires valid indices for the active ispecies tier.
 inline void rc_store_species_fields(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
                                     const RateCoolParams &p, const StiffCellWorkItem &st,
                                     bool scale_by_a3) noexcept {
@@ -323,6 +353,7 @@ inline void rc_store_species_fields(Real *bslab, std::size_t fstride, const Rate
       scale_by_a3 ? (st.HeII * s) : st.HeII;
   bslab[static_cast<std::size_t>(fidx.heiii) * fstride + cell] =
       scale_by_a3 ? (st.HeIII * s) : st.HeIII;
+  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
   if (p.ispecies > 1) {
     bslab[static_cast<std::size_t>(fidx.hm) * fstride + cell] = scale_by_a3 ? (st.HM * s) : st.HM;
     bslab[static_cast<std::size_t>(fidx.h2i) * fstride + cell] =
@@ -339,6 +370,9 @@ inline void rc_store_species_fields(Real *bslab, std::size_t fstride, const Rate
   }
 }
 
+// Writes updated energy back to bslab (stride fstride), re-adding specific
+// magnetic energy to te. Under MHD with dual-energy (idual == 1), rebuilds
+// te from ge + ke_spec + mag_e; writes ge when idual == 1 and ge >= 0.
 inline void rc_store_energy_only(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
                                  const RateCoolParams &p, const StiffCellWorkItem &st) noexcept {
   const std::size_t cell = st.cell;
@@ -367,6 +401,8 @@ inline void rc_store_species_only(Real *bslab, std::size_t fstride, const RateCo
   rc_store_species_fields(bslab, fstride, fidx, p, st, false);
 }
 
+// Computes inclusive active grid extents (ax, ay, az) from params.start/end
+// and returns total active cell count, or 0 if any extent is non-positive.
 inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int &ay, int &az) noexcept {
   ax = p.end[0] - p.start[0] + 1;
   ay = p.end[1] - p.start[1] + 1;
@@ -377,6 +413,9 @@ inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int &ay, int
   return static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) * static_cast<std::size_t>(az);
 }
 
+// Maps linear active-region index aidx into full-grid coordinates (ix, iy, iz)
+// using active extents (ax, ay) and returns the flattened SoA cell offset
+// within params.dims. Device/host pure integer arithmetic.
 inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, int ax, int ay,
                                          int &ix, int &iy, int &iz) noexcept {
   const std::size_t uax = static_cast<std::size_t>(ax);
@@ -402,6 +441,8 @@ struct RcCellRTInput {
   bool skip = false;
 };
 
+// Loads positive photoelectric heating rate from bslab (stride fstride) and
+// scales by inv_a3 into double precision; returns 0 when absent or <= 0.
 inline double rc_load_pe_edot(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
                               const RateCoolParams &p, std::size_t cell) noexcept {
   if (fidx.pe_heating < 0) {
@@ -411,6 +452,14 @@ inline double rc_load_pe_edot(const Real *bslab, std::size_t fstride, const Rate
   return (pe_raw > Real(0.0)) ? (static_cast<double>(pe_raw) * static_cast<double>(p.inv_a3)) : 0.0;
 }
 
+// Loads per-cell radiative-transfer photo-ionization, H2 dissociation, and
+// optional heating rates from bslab (stride fstride). When iradtrans != 1,
+// reads only kdissH2I and photoelectric heating. Under coupled RT
+// (iradcoupled == 1) with heating, sets rt.skip so iradstep == 1 runs only
+// illuminated cells (kphHI > 0) and iradstep == 0 runs only dark cells.
+// When ipiht != 0, delegates photogamma partitioning to
+// rc_split_rt_photoheating using inv_a3-scaled HI/HeI/HeII densities.
+// Device/host callable; pure read with zero heap allocation.
 inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
                                       const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                       std::size_t cell, bool with_heating) noexcept {
@@ -432,6 +481,7 @@ inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
       return rt;
     }
   }
+  // He photo-ionization, H2 dissociation, and photogamma/PE heating split.
   if (p.irt_honly == 0) {
     rt.kphHeI = (fidx.kphHeI >= 0) ? rc_load_field(bslab, fstride, fidx.kphHeI, cell) : Real(0.0);
     rt.kphHeII =
@@ -462,6 +512,10 @@ inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
   return rt;
 }
 
+// Finalizes one cell of the rate-only solver: multiplies evolved species
+// densities in st by a3 (aye^3), enforces species consistency via
+// rc_make_consistent_rate, and stores species fields back into bslab
+// (stride fstride) without rescaling a second time. Device/host callable.
 inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
                                         const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                         StiffCellWorkItem &st) noexcept {
@@ -471,6 +525,7 @@ inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
   st.HeI *= p.a3;
   st.HeII *= p.a3;
   st.HeIII *= p.a3;
+  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
   if (p.ispecies > 1) {
     st.HM *= p.a3;
     st.H2I *= p.a3;
@@ -485,6 +540,11 @@ inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
   rc_store_species_only(bslab, fstride, fidx, p, st);
 }
 
+// Advances one cell of solve_rate_cool across subcycles [iter_start, iter_end].
+// Specializes kSpecCloudyRank in {0, 3, 4, 5}: nonzero ranks enable the
+// Cloudy 9-species path (Sobolev divrho enabled, ke_spec skipped under idual).
+// Loads initial state from bslab only when load_initial is true (Regime 1 /
+// CPU); writes consistent energy and species back on convergence or final cap.
 template <int kSpecCloudyRank = 0>
 inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                   const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
@@ -517,6 +577,10 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
   return conv;
 }
 
+// Advances one cell of multi_cool (fixed species, energy-only update) over
+// subcycles [iter_start, iter_end], loading optional RT photogamma and PE
+// heating from bslab (stride fstride). Stores energy only on convergence or
+// when iter_end reaches kMaxSubcycleIters. Device/host callable.
 inline bool rc_run_multi_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                    StiffCellWorkItem &st, bool load_initial, int iter_start,
@@ -537,6 +601,9 @@ inline bool rc_run_multi_cool_cell(const RateCoolTableView &tv, const RateCoolPa
   return conv;
 }
 
+// Advances one cell of equilibrium solve_cool over subcycles
+// [iter_start, iter_end] using photoelectric heating from bslab (stride
+// fstride). Stores energy only on convergence or at kMaxSubcycleIters.
 inline bool rc_run_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                    StiffCellWorkItem &st, bool load_initial, int iter_start,
@@ -553,6 +620,9 @@ inline bool rc_run_solve_cool_cell(const RateCoolTableView &tv, const RateCoolPa
   return conv;
 }
 
+// Advances one cell of fixed-temperature solve_rate over subcycles
+// [iter_start, iter_end] using host/device tgas_field and RT photo-rates
+// (no heating). Finalizes and writes species at convergence or cap.
 inline bool rc_run_solve_rate_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                    const Real *tgas_field, StiffCellWorkItem &st, bool load_initial,
@@ -585,6 +655,9 @@ std::uint64_t table_upload_count() noexcept {
   return table_cache().uploads.load(std::memory_order_relaxed);
 }
 
+// Releases the cached persistent device table slab and resets cache validity
+// under DeviceTableCache::mtx. Host-only; caller ensures no device kernel is
+// still reading pointers returned by prior get_table_view(true) calls.
 void free_device_tables() noexcept {
   DeviceTableCache &c = table_cache();
   std::lock_guard<std::mutex> lk(c.mtx);
@@ -597,7 +670,31 @@ void free_device_tables() noexcept {
   c.d_view = RateCoolTableView{};
 }
 
+// Returns a RateCoolTableView pointing to host global tables when for_device
+// is false, or to a cached persistent 128B-aligned device slab when true.
+//
+// Packing preserves column-major table layouts: k13dd has (nratec, 7) entries,
+// h2dust has (nratec, ndratec), metals has (nratec, n_xe), and each Cloudy axis
+// parameter array has cl_dim[d] entries alongside cl_data_size cooling/heating
+// values. Every segment is padded with align_up_elements for 128B alignment so
+// steady-state timesteps incur 0 B of table H2D traffic when fingerprints match.
+//
+// Algorithm steps:
+//   Step 1: Build host view; return immediately if !for_device, or lock cache
+//           and return cached view when TableFingerprint matches.
+//   Step 2: Register all non-null rate, cooling, and Cloudy segments with
+//           128B-aligned element offsets.
+//   Step 3: Pack segments into one host buffer, reallocate the persistent
+//           device slab, upload via memcpy_h2d, and increment upload counter.
+//   Step 4: Bind device pointers for 6/9/12-species rate tables.
+//   Step 5: Bind cooling and Cloudy device pointers, copy Cloudy axis metadata,
+//           and publish the updated DeviceTableCache entry.
+//
+// Thread-safety / residency: serializes cache rebuilds with c.mtx; returned
+// device pointers remain valid until free_device_tables() or a fingerprint
+// change replaces c.d_slab.
 RateCoolTableView get_table_view(bool for_device) {
+  // Step 1: Build host view or return cached device view when fingerprint matches.
   const RateCoolTableView hv = build_host_view();
   if (!for_device) {
     return hv;
@@ -630,6 +727,7 @@ RateCoolTableView get_table_view(bool for_device) {
     return aligned;
   };
 
+  // Step 2: Register rate-table segments (k13dd is nratec x 7, h2dust x ndr).
   const std::size_t nr = static_cast<std::size_t>(cur_fp.nratec);
   const std::size_t ndr = static_cast<std::size_t>(cur_fp.ndratec);
   const std::size_t nxe = static_cast<std::size_t>(cur_fp.n_xe);
@@ -667,6 +765,7 @@ RateCoolTableView get_table_view(bool for_device) {
   const std::size_t o_k56 = register_table(hv.k56, nr);
   const std::size_t o_h2dust = register_table(hv.h2dust, nr * ndr);
 
+  // Register cooling, H2/CIE/HD, dust, equilibrium, and 2D metal tables.
   const std::size_t o_ceHI = register_table(hv.ceHI, nr);
   const std::size_t o_ceHeI = register_table(hv.ceHeI, nr);
   const std::size_t o_ceHeII = register_table(hv.ceHeII, nr);
@@ -692,6 +791,7 @@ RateCoolTableView get_table_view(bool for_device) {
   const std::size_t o_eq = register_table(hv.eq_cool, nr);
   const std::size_t o_metals = register_table(hv.metals, nr * nxe);
 
+  // Register Cloudy axis coordinates and N-D cooling/heating tables.
   std::size_t o_clpar[5] = {static_cast<std::size_t>(-1), static_cast<std::size_t>(-1),
                             static_cast<std::size_t>(-1), static_cast<std::size_t>(-1),
                             static_cast<std::size_t>(-1)};
@@ -703,6 +803,7 @@ RateCoolTableView get_table_view(bool for_device) {
   const std::size_t o_clheat =
       register_table(hv.cl_heating, static_cast<std::size_t>(hv.cl_data_size));
 
+  // Step 3: Pack host segments, replace persistent device slab, and upload H2D.
   const std::size_t bytes = enzo::max<std::size_t>(total_elems, 1) * sizeof(Real);
   std::vector<Real> h_packed(enzo::max<std::size_t>(total_elems, 1), Real(0.0));
   for (const CopySeg &sg : segs) {
@@ -724,6 +825,7 @@ RateCoolTableView get_table_view(bool for_device) {
     return (off == static_cast<std::size_t>(-1)) ? nullptr : (c.d_slab + off);
   };
 
+  // Step 4: Bind device pointers for 6/9/12-species rate and dust tables.
   RateCoolTableView dv{};
   dv.k1 = ptr_at(o_k1);
   dv.k2 = ptr_at(o_k2);
@@ -757,6 +859,7 @@ RateCoolTableView get_table_view(bool for_device) {
   dv.k55 = ptr_at(o_k55);
   dv.k56 = ptr_at(o_k56);
   dv.h2dust = ptr_at(o_h2dust);
+  // Step 5: Bind device pointers for radiative cooling and metal tables.
   dv.ceHI = ptr_at(o_ceHI);
   dv.ceHeI = ptr_at(o_ceHeI);
   dv.ceHeII = ptr_at(o_ceHeII);
@@ -781,6 +884,7 @@ RateCoolTableView get_table_view(bool for_device) {
   dv.gasgr = ptr_at(o_gasgr);
   dv.eq_cool = ptr_at(o_eq);
   dv.metals = ptr_at(o_metals);
+  // Copy Cloudy axis metadata, bind device pointers, and publish cache entry.
   dv.cl_rank = hv.cl_rank;
   dv.cl_data_size = hv.cl_data_size;
   dv.cl_cooling = ptr_at(o_clcool);
@@ -805,6 +909,8 @@ struct TwoRegimeDeviceBuffers {
   std::int32_t *d_stiff_cnt = nullptr;
   std::size_t q_bytes = 0;
 
+  // Allocates pooled device slabs for args, stiff-cell queue (n_active slots),
+  // and zero-initialized atomic counter; uploads h_args and counter via H2D.
   void alloc(const RateCoolTableView &tv, const RateCoolParams &params,
              const RateCoolFieldIdx &fidx, std::size_t n_active) {
     const RateCoolDeviceArgs h_args{tv, params, fidx};
@@ -821,6 +927,8 @@ struct TwoRegimeDeviceBuffers {
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
+  // Downloads the Regime 1 stiff-cell count from device into host memory and
+  // optionally stores it in *stiff_count_out.
   std::int32_t download_stiff_count(int *stiff_count_out) const {
     std::int32_t n_stiff = 0;
     enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
@@ -853,6 +961,8 @@ inline int select_cloudy_9species_rank(const RateCoolTableView &tv,
   return is_cloudy_9species_eligible_params(cp) ? tv.cl_rank : 0;
 }
 
+// Returns Cloudy rank (3, 4, or 5) only when the table is valid and every
+// item in the batch satisfies is_cloudy_9species_eligible_params; else 0.
 inline int select_cloudy_9species_rank_batch(const RateCoolTableView &tv,
                                              const RateCoolBatchItem *items,
                                              std::size_t n_items) noexcept {
@@ -867,6 +977,11 @@ inline int select_cloudy_9species_rank_batch(const RateCoolTableView &tv,
   return tv.cl_rank;
 }
 
+// Executes solve_rate_cool on CPU across all active cells partitioned into
+// 64-cell segments with OpenMP dynamic(1) scheduling when not nested inside an
+// outer parallel region. Specializes kSpecCloudyRank in {0, 3, 4, 5}, runs up
+// to kMaxSubcycleIters per cell, and returns the count of cells exceeding
+// kFastMaxIters (reduced cleanly across threads).
 template <int kSpecCloudyRank>
 int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std::size_t fstride,
                                    const RateCoolFieldIdx &fidx, const RateCoolParams &params,
@@ -899,6 +1014,14 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
 
 }  // namespace
 
+// Drives non-equilibrium chemistry and radiative cooling (solve_rate_cool)
+// over params.start..end in the SoA baryon slab bslab (stride fstride).
+// Forwards device calls without stiff_count_out to the batched launcher so
+// tile-offset kernels handle single grids too; otherwise executes either the
+// Cloudy-rank-specialized CPU OpenMP path or the two-regime GPU SPMD path
+// (Regime 1 up to kFastMaxIters = 16 with atomic queue compaction, followed by
+// Regime 2 over [0, n_stiff) only when n_stiff > 0). Writes stiff cell count
+// to *stiff_count_out if non-null. Returns SUCCESS.
 int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
                         RateCoolParams params, bool on_device, int *stiff_count_out) {
   int ax = 0, ay = 0, az = 0;
@@ -916,6 +1039,7 @@ int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
 
   const RateCoolTableView tv = get_table_view(on_device);
 
+  // CPU path: dispatch specialized Cloudy 9-species rank (3/4/5) or general 0.
   if (!on_device) {
     const int cloudy_9species_rank = select_cloudy_9species_rank(tv, params);
     int stiff_total = 0;
@@ -985,6 +1109,12 @@ int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
   return SUCCESS;
 }
 
+// Drives fixed-species cooling (multi_cool) over params.start..end in the SoA
+// baryon slab bslab (stride fstride), updating energy fields only. On CPU,
+// uses OpenMP dynamic(1) over 64-cell segments up to kMaxSubcycleIters; on
+// GPU, executes Regime 1 (<= kFastMaxIters = 16) with atomic compaction into
+// TwoRegimeDeviceBuffers and Regime 2 over [0, n_stiff) when needed. Writes
+// stiff cell count to *stiff_count_out if non-null. Returns SUCCESS.
 int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
                    bool on_device, int *stiff_count_out) {
   int ax = 0, ay = 0, az = 0;
@@ -997,6 +1127,7 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
 
   const RateCoolTableView tv = get_table_view(on_device);
 
+  // CPU path: dynamic(1) OpenMP over 64-cell segments with stiff reduction.
   if (!on_device) {
 #ifdef _OPENMP
     const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::inner_threads();
@@ -1024,6 +1155,7 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
     return SUCCESS;
   }
 
+  // GPU Regime 1: run up to kFastMaxIters = 16 and compact unconverged cells.
   TwoRegimeDeviceBuffers dev;
   dev.alloc(tv, params, fidx, n_active);
   RateCoolDeviceArgs *d_args = dev.d_args;
@@ -1048,6 +1180,7 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
 
   const std::int32_t n_stiff = dev.download_stiff_count(stiff_count_out);
 
+  // GPU Regime 2: finish only stiff cells queued in [0, n_stiff).
   if (n_stiff > 0) {
     const std::size_t ns = static_cast<std::size_t>(n_stiff);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1064,7 +1197,14 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
   return SUCCESS;
 }
 
+// Begin target-offload region for the per-cell multi_cool cooling-time kernel.
 ENZO_BEGIN_DECLARE_TARGET
+// Evaluates cooling time for one linear active cell index aidx into out_ct
+// (code time units) using rc_eval_cool_multi_cell and internal energy
+// max(p2d / (gamma - 1), tiny_val). Outputs 0 for non-positive density; when
+// cool_only == 1 returns -energy / edot for net cooling (edot < 0) or huge_val
+// otherwise, else |energy / edot| with tiny_val zero-denominator guard.
+// Device/host callable; pure read of bslab with disjoint write to out_ct[cell].
 inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                          const RateCoolFieldIdx &fidx, const Real *bslab,
                                          std::size_t fstride, Real *out_ct, int ax, int ay,
@@ -1094,8 +1234,16 @@ inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const Rate
     out_ct[cell] = static_cast<Real>(enzo::abs(static_cast<double>(energy) / denom));
   }
 }
+// End target-offload region for the per-cell multi_cool cooling-time kernel.
 ENZO_END_DECLARE_TARGET
 
+// Computes multi-species cooling time over params.start..end from device or
+// host SoA baryon slab bslab (stride fstride) into host array
+// cooling_time_host (code time units, full grid dims[0]*dims[1]*dims[2]).
+// On CPU, runs OpenMP static schedule when n_active >= 256. On GPU, allocates
+// pooled device output and args buffers via RAII guard, runs offload kernel
+// with thread_limit(128), and copies cooling_time_host back via D2H.
+// Returns SUCCESS (no-op when active count is 0 or pointers are null).
 int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_time_host,
                         RateCoolFieldIdx fidx, RateCoolParams params, int cool_only,
                         bool on_device) {
@@ -1120,6 +1268,7 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
     return SUCCESS;
   }
 
+  // GPU path: RAII guard ensures pooled device slabs are freed on exit.
   struct CoolTimeDevGuard {
     Real *d_ct = nullptr;
     RateCoolDeviceArgs *d_args = nullptr;
@@ -1148,6 +1297,7 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
   enzo::device_pool::memcpy_h2d(guard.d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
                                 enzo::target::FieldGroupIndex::kCount);
 
+  // Launch cooling-time kernel over active cells and copy full grid back D2H.
   Real *d_ct = guard.d_ct;
   RateCoolDeviceArgs *d_args = guard.d_args;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1164,6 +1314,12 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
   return SUCCESS;
 }
 
+// Drives equilibrium radiative cooling (solve_cool) over params.start..end
+// in the SoA baryon slab bslab (stride fstride), updating energy fields only.
+// On CPU, uses OpenMP dynamic(1) over 64-cell segments up to kMaxSubcycleIters;
+// on GPU, runs Regime 1 (<= kFastMaxIters = 16) with atomic stiff compaction
+// followed by Regime 2 over [0, n_stiff) when needed. Writes stiff count to
+// *stiff_count_out if non-null. Returns SUCCESS.
 int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
                    bool on_device, int *stiff_count_out) {
   int ax = 0, ay = 0, az = 0;
@@ -1176,6 +1332,7 @@ int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
 
   const RateCoolTableView tv = get_table_view(on_device);
 
+  // CPU path: dynamic(1) OpenMP over 64-cell segments with stiff reduction.
   if (!on_device) {
 #ifdef _OPENMP
     const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::inner_threads();
@@ -1203,6 +1360,7 @@ int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
     return SUCCESS;
   }
 
+  // GPU Regime 1: run up to kFastMaxIters = 16 and compact unconverged cells.
   TwoRegimeDeviceBuffers dev;
   dev.alloc(tv, params, fidx, n_active);
   RateCoolDeviceArgs *d_args = dev.d_args;
@@ -1227,6 +1385,7 @@ int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
 
   const std::int32_t n_stiff = dev.download_stiff_count(stiff_count_out);
 
+  // GPU Regime 2: finish only stiff cells queued in [0, n_stiff).
   if (n_stiff > 0) {
     const std::size_t ns = static_cast<std::size_t>(n_stiff);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1243,6 +1402,13 @@ int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
   return SUCCESS;
 }
 
+// Drives fixed-temperature chemistry rate integration (solve_rate) over
+// params.start..end using tgas_field (K) and SoA baryon slab bslab (stride
+// fstride), updating species densities only. On CPU, uses OpenMP dynamic(1)
+// over 64-cell segments up to kMaxSubcycleIters; on GPU, runs Regime 1
+// (<= kFastMaxIters = 16) with atomic compaction and Regime 2 over
+// [0, n_stiff) when needed. Writes stiff count to *stiff_count_out if
+// non-null. Returns SUCCESS.
 int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, RateCoolFieldIdx fidx,
                    RateCoolParams params, bool on_device, int *stiff_count_out) {
   int ax = 0, ay = 0, az = 0;
@@ -1255,6 +1421,7 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
 
   const RateCoolTableView tv = get_table_view(on_device);
 
+  // CPU path: dynamic(1) OpenMP over 64-cell segments with stiff reduction.
   if (!on_device) {
 #ifdef _OPENMP
     const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::inner_threads();
@@ -1283,6 +1450,7 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
     return SUCCESS;
   }
 
+  // GPU Regime 1: run up to kFastMaxIters = 16 and compact unconverged cells.
   TwoRegimeDeviceBuffers dev;
   dev.alloc(tv, params, fidx, n_active);
   RateCoolDeviceArgs *d_args = dev.d_args;
@@ -1308,6 +1476,7 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
 
   const std::int32_t n_stiff = dev.download_stiff_count(stiff_count_out);
 
+  // GPU Regime 2: finish only stiff cells queued in [0, n_stiff).
   if (n_stiff > 0) {
     const std::size_t ns = static_cast<std::size_t>(n_stiff);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1324,6 +1493,31 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
   return SUCCESS;
 }
 
+// Assembles the POD RateCoolParams bundle consumed by CPU and GPU cooling and
+// chemistry kernels from grid geometry, CGS/code unit factors at the current
+// epoch, and global CoolData/RateData/CloudyCoolingData settings.
+//
+// Double-precision unit math prevents FP32 underflow of mh^2 (~2.8e-48 g^2):
+//   a = aye * a_units,  zr = 1 / a - 1,  a3 = aye^3
+//   dom = dens_units * a3 / mh  [cm^-3 per aye^-3-scaled code density]
+//   xbase1 = len_units / a [cm],  dbase1 = dens_units * a^3 [g cm^-3]
+//   coolunit = (a_units^5 * xbase1^2 * mh^2) / (time_units^3 * dbase1)
+//   chunit = erg_eV / (2 * uvel^2 * mh),  rtunits = erg_eV / (time_units *
+//            coolunit * dom)
+//   comp1 = CoolData.comp * (1 + z)^4,  comp2 = 2.73 * (1 + z) [K]
+//
+// Algorithm steps:
+//   Step 1: Populate grid geometry, solver mode flags, abundances, and
+//           precision-dependent convergence tolerance (1e-5 FP32, 1e-10 FP64).
+//   Step 2: Compute CGS/code unit ratios in double precision and assign Real
+//           fields including Koyama and ionization-energy scaling factors.
+//   Step 3: Configure Compton cooling coefficient and CMB temperature floor
+//           from ComovingCoordinates or RadiationFieldRedshift.
+//   Step 4: Precompute log-space grid spacings for temperature, dust-T, and
+//           electron-fraction lookups plus clamped CMB interpolation bin.
+//   Step 5: Snapshot dynamic UV, X-ray Compton, and self-shielding scalars.
+//
+// Host-only; snapshots globals once per call so kernels remain pure POD reads.
 RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], const int end[3],
                                       int rank, Real dt, Real dx_code, Real aye, Real a_units,
                                       Real dens_units, Real len_units, Real temp_units,
@@ -1331,6 +1525,8 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
                                       int idust, int idual, int imethod, int use_mhd, int add_rt,
                                       int rt_coupled, int rt_step, Real hi_shield, Real hei_shield,
                                       Real heii_shield, int cool_method) {
+  // Step 1: Copy active geometry and solver/radiation mode flags.
+  // Disables legacy PhotoelectricHeating when individual-star FUV is active.
   RateCoolParams p{};
   for (int d = 0; d < 3; ++d) {
     p.dims[d] = (d < rank) ? dims[d] : 1;
@@ -1366,6 +1562,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.ndratec = RateData.NumberOfDustTemperatureBins;
   p.n_xe = CoolData.NumberOfElectronFracBins;
 
+  // Step 1b: Copy timestep, abundances, table bounds, and FP32/FP64 tol.
   p.dt = dt;
   p.gamma = Gamma;
   p.fh = CoolData.HydrogenFractionByMass;
@@ -1381,7 +1578,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.tiny_val = tiny_number;
   p.tolerance = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-10);
 
-  /* Compute all CGS unit ratios in double precision on host to avoid FP32 mh^2 underflow. */
+  // Step 2: Compute CGS unit ratios in double precision on host to avoid FP32 mh^2 underflow.
   const double d_aye = static_cast<double>(aye);
   const double d_uaye = static_cast<double>(a_units);
   const double d_urho = static_cast<double>(dens_units);
@@ -1401,6 +1598,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   const double d_rtunits = static_cast<double>(erg_eV) / d_utim / d_coolunit / d_dom;
   const double d_zr = 1.0 / (d_aye * d_uaye) - 1.0;
 
+  // Store aye, dom, cooling/heating/RT conversions, and Koyama scale factors.
   p.aye = aye;
   p.a3 = static_cast<Real>(d_a3);
   p.inv_a3 = static_cast<Real>(1.0 / d_a3);
@@ -1419,6 +1617,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.koyama_scale =
       static_cast<Real>(d_utim / (d_utem * static_cast<double>(kboltz)) * static_cast<double>(mh));
 
+  // Step 3: Set Compton cooling rate and CMB temperature floor (K).
   if (ComovingCoordinates == 1) {
     p.comp1 = static_cast<Real>(static_cast<double>(CoolData.comp) * std::pow(1.0 + d_zr, 4.0));
     p.comp2 = static_cast<Real>(2.73 * (1.0 + d_zr));
@@ -1431,6 +1630,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
     p.comp2 = tiny_number;
   }
 
+  // Step 4: Precompute log-grid bounds, bin widths, and CMB lookup bin.
   p.logtem0 = enzo::log(p.temstart);
   p.logtem9 = enzo::log(p.temend);
   p.dlogtem =
@@ -1456,6 +1656,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
     p.dlogTcmb = (p.logtcmb - (p.logtem0 + static_cast<Real>(tidx) * p.dlogtem)) / p.dlogtem;
   }
 
+  // Step 5: Snapshot dynamic UV/X-ray radiation and shielding scalars.
   p.k24 = RateData.k24;
   p.k25 = RateData.k25;
   p.k26 = RateData.k26;
@@ -1476,6 +1677,14 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   return p;
 }
 
+// Computes gas temperature (K) directly on the GPU over the entire grid
+// p.dims[0]*p.dims[1]*p.dims[2] from device-resident SoA baryon slab bslab
+// (stride fstride) into device buffer d_tgas. Strips specific magnetic energy
+// before pressure evaluation (and skips ke_spec for Zeus_Hydro or idual).
+// For ispecies >= 1, constructs species number density proxy nd (weights 0.25
+// He, 0.5 H2, 1/16 metals+sn_colour) and rescales pressure by H2 effective
+// gamma_eff when ispecies > 1; for ispecies == 0 uses mean molecular weight
+// mu. Floors output temperature at 1.0 K. Device-only; frees temp args slab.
 void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real *d_tgas,
                                     RateCoolFieldIdx fidx, RateCoolParams p) {
   const std::size_t total = static_cast<std::size_t>(p.dims[0]) *
@@ -1491,6 +1700,7 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
     is_device_ptr(bslab, d_tgas, d_args)
 #endif
   for (std::size_t cell = 0; cell < total; ++cell) {
+    // Extract MHD-adjusted internal/total energy and gas pressure (code units).
     const RateCoolParams &dp = d_args->params;
     const RateCoolFieldIdx &df = d_args->fidx;
     const Real d_raw = bslab[static_cast<std::size_t>(df.dens) * fstride + cell];
@@ -1503,6 +1713,7 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
                              ? Real(0.0)
                              : rc_compute_ke_spec(bslab, fstride, df, dp.rank, cell);
     Real pres = rc_compute_gas_pressure(dp, d_raw, e_val, ge_val, ke_spec);
+    // Convert pressure to K using species proxy nd and H2 gamma_eff if active.
     if (dp.ispecies >= 1) {
       const Real nother = Real(0.25) * (rc_load_field(bslab, fstride, df.hei, cell) +
                                         rc_load_field(bslab, fstride, df.heii, cell) +
@@ -1523,6 +1734,7 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
         }
         nd += rc_load_field(bslab, fstride, df.hm, cell) + nH2;
       }
+      // Add metal proxy (mean mass ~16 mH) and clamp gas temperature >= 1 K.
       if (dp.imetal == 1) {
         Real m_raw = Real(0.0);
         if (df.metal >= 0)
@@ -1547,6 +1759,14 @@ struct StiffBatchWorkItem {
   StiffCellWorkItem st;
 };
 
+// Launches the batched two-regime GPU solve_rate_cool kernels for one VRAM
+// chunk of grids using 128-cell tiles (kTile = 128) and Cloudy specialization
+// kSpecCloudyRank in {0, 3, 4, 5}. Regime 1 runs up to kFastMaxIters = 16
+// subcycles across all tiled active cells, atomically compacts unconverged
+// items into d_queue, and records warp-max Regime 1 iterations in d_wsub.
+// After downloading n_stiff, Regime 2 launches only when n_stiff > 0 with
+// 32-thread warp padding (ns_padded) to finish subcycles [17, kMaxSubcycleIters]
+// and accumulate warp-max excess iterations into d_wsub.
 template <int kSpecCloudyRank>
 void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
                                       const RateCoolBatchItem *d_items, const std::int32_t *d_toffs,
@@ -1613,6 +1833,26 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
 
 }  // namespace
 
+// Batches solve_rate_cool across n_items grids for CPU or GPU execution.
+// On CPU, loops sequentially over run_solve_rate_cool(on_device = false); on
+// GPU, processes grids in VRAM-bounded chunks so each chunk's pooled
+// StiffBatchWorkItem queue stays within 1/8 of free VRAM (or 1/10 of total
+// VRAM when free_vram == 0), clamped to [65536, 4194304] active cells.
+//
+// Algorithm steps:
+//   Step 1: Compute VRAM-bounded max_chunk_active and greedily pack grids
+//           into the current chunk [start_item, end_item).
+//   Step 2: Build 128-cell tile-offset table (h_toffs) over chunk grids.
+//   Step 3: Stage view, batch descriptors, tile offsets, atomic counter, and
+//           warp substep array in one StagingPack H2D upload; allocate d_queue.
+//   Step 4: Select shared Cloudy 9-species rank (0 if heterogeneous) and
+//           invoke dispatch_rate_cool_batch_regimes<rank>.
+//   Step 5: Download optional warp_substeps_out slice and free d_queue.
+//
+// Residency / invariants: all item bslab pointers must be device-resident
+// when on_device is true. Optionally populates warp_substeps_out (zeroed on
+// entry) with per-grid warp-max substep telemetry. Returns SUCCESS on GPU or
+// propagates FAIL from CPU fallback.
 int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device,
                               std::uint32_t *warp_substeps_out) {
   if (n_items == 0 || items == nullptr)
@@ -1634,10 +1874,10 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
 
   const RateCoolTableView tv = get_table_view(true);
 
-  /* Process in chunks dynamically bounded by active VRAM (at most 1/8 of free
-     VRAM, or 1/10 of total VRAM when free_bytes == 0, clamped to [65536, 4194304]
-     active cells) so the pooled stiff-cell queue stays safe on small-VRAM GPUs
-     while still batching hundreds of AMR grids per launch pair. */
+  // Step 1: Bound chunk active-cell budget from VRAM (at most 1/8 free or 1/10
+  // total when free_vram == 0, clamped to [65536, 4194304] cells) so the pooled
+  // stiff-cell queue stays safe on small-VRAM GPUs while batching hundreds of
+  // AMR grids per launch pair.
   constexpr std::size_t kMinChunkActive = 65536;
   constexpr std::size_t kMaxChunkActiveCap = 4194304;
   std::size_t max_chunk_active = kMaxChunkActiveCap;
@@ -1651,6 +1891,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
   }
   constexpr std::int32_t kTile = 128;
 
+  // Greedily pack consecutive grids until adding one exceeds max_chunk_active.
   std::size_t start_item = 0;
   while (start_item < n_items) {
     std::size_t end_item = start_item;
@@ -1676,6 +1917,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
       continue;
     }
 
+    // Step 2: Build 128-cell tile-offset map for uniform GPU tile dispatch.
     const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
         chunk_n,
         [&](std::size_t li) -> std::int32_t {
@@ -1696,6 +1938,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
       continue;
     }
 
+    // Step 3: Upload chunk metadata via one StagingPack and allocate queue.
     enzo::staging::StagingPack meta_pack;
     const auto sl_tv = meta_pack.reserve<RateCoolTableView>(1);
     const auto sl_items = meta_pack.reserve<RateCoolBatchItem>(chunk_n);
@@ -1721,6 +1964,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
+    // Step 4: Specialize Cloudy 9-species rank only when all chunk items match.
     const int cloudy_9species_rank =
         select_cloudy_9species_rank_batch(tv, items + start_item, chunk_n);
 
@@ -1743,6 +1987,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
         break;
     }
 
+    // Step 5: Download optional per-grid warp-max substeps and free queue.
     if (warp_substeps_out != nullptr) {
       meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
                               enzo::target::FieldGroupIndex::kCount);

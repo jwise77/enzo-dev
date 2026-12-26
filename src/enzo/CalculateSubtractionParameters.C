@@ -27,6 +27,12 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
+// Batch-compute MBH mass-subtraction radii, enclosed gas masses, and fractional
+// density subtraction factors via `GatherMultiGridRadialShells` for `ids`.
+// Inputs: `root_cell_width` and `pos_xyz` (code length), `dt_for_star` (code
+// time), `masses_msun` (Msun), `last_accr_rates` (Msun/s).
+// Outputs: `radii_out` (code length), `subtractions_out` (dimensionless),
+// `accreted_masses_out` (Msun). Collective over MPI ranks in `GatherMultiGridRadialShells`.
 int CalculateSubtractionParametersBatch(
     LevelHierarchyEntry *LevelArray[], int level, Real root_cell_width, Real dt_for_star,
     const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz,
@@ -42,6 +48,7 @@ int CalculateSubtractionParametersBatch(
     return SUCCESS;
   }
 
+  // Query CGS unit conversions, ensure AABB index is built, and compute fixed-T sound speed.
   const FLOAT Time = LevelArray[level]->GridData->ReturnTime();
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
@@ -54,6 +61,8 @@ int CalculateSubtractionParametersBatch(
       static_cast<int>(std::sqrt(Gamma * kboltz * MBHAccretionFixedTemperature / (Mu * mh)));
   const double cs_sq = static_cast<double>(cs_int) * static_cast<double>(cs_int);
 
+  // Assemble radial shell requests: positive `MBHAccretionRadius` is in pc,
+  // negative encodes a safety multiplier on the Bondi radius, clamped to [4, 100] dx.
   std::vector<enzo::particles::RadialShellRequest> reqs;
   reqs.reserve(n);
   for (std::size_t i = 0; i < n; ++i) {
@@ -89,6 +98,7 @@ int CalculateSubtractionParametersBatch(
     reqs.push_back(q);
   }
 
+  // Perform collective multi-grid radial shell mass gather and convert to subtraction fractions.
   std::vector<enzo::particles::RadialShellHistogram> hists;
   if (enzo::particles::GatherMultiGridRadialShells(LevelArray, 0, reqs, hists) == FAIL) {
     return FAIL;

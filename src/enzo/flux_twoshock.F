@@ -108,20 +108,6 @@ c             geb(i) = gers(i,j)
 c          write(24,*) i, u0(i), uls(i,j), urs(i,j), c0(i)
           enddo
 c
-c      Repeat for colour variables (now moved below)
-c
-#ifdef UNUSED
-          do n=1,ncolor
-            do i=i1, i2+1
-              if (sn(i) .lt. 0._RKIND) then
-                colb(i,n) = colls(i,j,n)
-              else
-                colb(i,n) = colrs(i,j,n)
-              endif
-            enddo
-          enddo
-#endif
-c
 c  Compute equivalent bar (inside shock & rarefaction) values for density
 c    and sound speed
 c
@@ -455,36 +441,6 @@ c     &        write (6,*) grslice(i-1,j), grslice(i,j), grslice(i+1,j)
               endif
             endif
           enddo
-c
-c     Now check for negative colors (Warning only)
-c
-#ifdef UNUSED
-          do n=1, ncolor
-            do i=i1, i2
-              if (colslice(i,j,n) +
-     $             (colf(i,j,n)-colf(i+1,j,n))/dx(i) .lt. 0._RKIND) then
-                write(6,*) 'flux_twoshock: negative color',i,j,n
-                write(6,*) 'a', dx(i), colf(i-1,j,n),colf(i,j,n),
-     $               colf(i+1,j,n)
-                write(6,*) 'b', colslice(i,j,n)+(colf(i,j,n)-
-     $               colf(i+1,j,n))/dx(i),
-     $               colslice(i,j,n),
-     $               (colf(i,j,n)-colf(i+1,j,n))/dx(i)
-                write(6,*) 'c', colslice(i-1,j,n),colslice(i,j,n),
-     $               colslice(i+1,j,n)
-                write(6,*) 'd', colb(i-1,n),colb(i,n),colb(i+1,n)
-                write(6,*) 'e', colls(i-1,j,n),colls(i,j,n),
-     $               colls(i+1,j,n)
-                write(6,*) 'f', colrs(i-1,j,n),colrs(i,j,n),
-     $               colrs(i+1,j,n)
-                write(6,*) 'g', ub(i-1),ub(i),ub(i+1)
-                write(6,*) 'h', u0(i-1),u0(i),u0(i+1)
-                write(6,*) 'i', ubar(i-1,j),ubar(i,j),ubar(i+1,j)
-                WARNING_MESSAGE
-              endif
-            enddo
-          enddo
-#endif
 
         enddo                     ! j
 

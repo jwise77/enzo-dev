@@ -27,8 +27,11 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-// function prototypes
-
+// Initializes a uniform cosmological ionization/radiative-transfer test grid
+// from CGS input constants (velocities, internal energy, radiation energy
+// density, and H/He ionization fractions) scaled to code units via GetUnits.
+// Requires TRANSFER enabled; skips allocation on non-owning ranks or non-local
+// ParallelRootGridIO grids.
 int grid::CosmoIonizationInitializeGrid(int NumChemicals, Real VxConstant, Real VyConstant,
                                         Real VzConstant, Real IEConstant, Real EgConstant,
                                         Real HydrogenMassFraction, Real InitialFractionHII,
@@ -171,6 +174,7 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals, Real VxConstant, Real 
         enzo::print("         nHeIII = {:g}\n", HeIIIConstant);
       }
 
+      // Echo the corresponding code-unit values and stored He fields for verification.
       enzo::print("Corresponding scaled values:\n");
       enzo::print("        density = {:g}\n", rhoConstant / DensityUnits);
       enzo::print("   total energy = {:g}\n", TEConstant / eUnits);

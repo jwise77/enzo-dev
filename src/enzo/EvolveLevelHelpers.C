@@ -24,6 +24,10 @@
 void RunEventHooks(const char *, HierarchyEntry *[], TopGridData &) {}
 #endif
 
+// Dispatches a single hydro/MHD update stage on `this_grid` for the current
+// `HydroMethod`: single-stage `SolveHydroEquations` for non-RK methods, or
+// 1st/2nd step for `HD_RK`/`MHD_RK`. On RK stage > 0, also applies non-ideal
+// MHD terms (ambipolar diffusion, resistivity) and viscosity when enabled.
 void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes *subgrid_fluxes[],
                            int num_subgrids, int level, ExternalBoundary *Exterior) {
   if (!enzo::hydro::is_active(HydroMethod)) {
@@ -57,6 +61,22 @@ void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes 
   }
 }
 
+// Reclaims device VRAM held by inactive `OldBaryonField`/`OldAccel` slabs (and
+// `GravMass` when `discard_device` is true) on `target_level`.
+//
+// Policy is controlled by `ENZO_EVICT_INACTIVE_OLD_FIELDS` (0=spillover off,
+// auto/1=VRAM-pressure gated, other=always evict) and `ENZO_EVICT_LOW_WATER_MB`.
+// When the watermark env var is unset, auto mode sizes it to the estimated
+// baryon-slab demand of finer levels (`>= target_level + 2`).
+//
+// Algorithm steps:
+//   Step 1: Parse cached eviction mode and low-watermark environment settings.
+//   Step 2: Sum rank-local resident bytes for the target field-group mask.
+//   Step 3: If spilling live data, trim free caches and test pressure policy.
+//   Step 4: Evict/discard matching slabs on local grids and record stats.
+//
+// Residency invariants: no-op when GPU offload is inactive, under unified
+// memory, or when `target_level` holds zero resident bytes in the mask.
 void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_level,
                                  bool discard_device, std::size_t min_level_bytes) {
   if (target_level < 0 || target_level >= MAX_DEPTH_OF_HIERARCHY ||
@@ -64,6 +84,7 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
       enzo::target::unified_memory_compiled()) {
     return;
   }
+  // Step 1: Parse and cache eviction mode and optional low-watermark env vars.
   static const int evict_mode = []() noexcept -> int {
     const char *env = std::getenv("ENZO_EVICT_INACTIVE_OLD_FIELDS");
     if (env == nullptr || env[0] == '\0' || std::strcmp(env, "auto") == 0) {
@@ -88,6 +109,8 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   if (!discard_device && evict_mode == 0) {
     return;
   }
+  // Step 2: Build the target field-group mask (`kGravMass` only on dead
+  // discard) and tally rank-local resident device bytes on `target_level`.
   const std::uint32_t mask =
       discard_device
           ? (enzo::target::kOldBaryons | enzo::target::kOldAccel | enzo::target::kGravMass)
@@ -107,6 +130,8 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   if (resident_bytes == 0) {
     return;
   }
+  // Step 3: For lossless D2H spillover, compute finer-level watermark, trim
+  // idle cached device slabs first, and re-check VRAM pressure before evicting.
   if (!discard_device) {
     static bool s_pressure_evict_active = false;
     std::size_t free_bytes = 0, total_bytes = 0;
@@ -155,6 +180,8 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
       return;
     }
   }
+  // Step 4: Evict or discard selected device slabs on local grids and update
+  // device-pool eviction accounting after lossless spillover.
   std::size_t freed_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -168,6 +195,9 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   }
 }
 
+// Returns true if any coarser ancestor `a` in `[0, level - 1]` will execute
+// `RebuildHierarchy` on return from `level` (`StepsSinceRebuildHierarchy[a] + 1
+// >= skip`). Stops early if an intermediate ancestor still has subcycles left.
 bool AncestorWillRebuildHierarchy(int level) noexcept {
   for (int a = level - 1; a >= 0; a--) {
     const int skip = (RebuildHierarchyCycleSkip[a] > 1) ? RebuildHierarchyCycleSkip[a] : 1;

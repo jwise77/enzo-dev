@@ -24,6 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Create AddressParticleTypeXX HDF5 dataset region-reference datasets under
+   parent_group indexing contiguous ParticleType runs in ptype_dset/ptype_dspace
+   within file_id. Requires particles sorted by type and staged read-only on
+   host (kParticles); returns SUCCESS or calls ENZO_FAIL on HDF5 error. */
 int grid::CreateParticleTypeGrouping(hid_t ptype_dset, hid_t ptype_dspace, hid_t parent_group,
                                      hid_t file_id) {
   if (NumberOfParticles <= 0)

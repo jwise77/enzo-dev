@@ -33,6 +33,12 @@
 
 #define READFILE ReadFile
 
+// Initialize a fuzzy dark matter (FDM) halo collapse grid from external code-unit
+// wavefunction files (GridRePsi, GridImPsi, and optional absorbing GridDensity) and
+// optionally seed 10,000 test dark matter particles of mass ParticleMeanDensity within
+// a 1 kpc central box. Reads fields on entry; particle allocation and setup run only on
+// the owning rank (MyProcessorNumber == ProcessorNumber), while non-owning ranks set
+// NumberOfParticles from the active cell count.
 int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,

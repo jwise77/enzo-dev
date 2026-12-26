@@ -24,6 +24,12 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
+/*
+ * Searches ActiveParticles on the owning rank for the entry matching ID,
+ * erases it from the list, and decrements NumberOfActiveParticles.
+ * NewProcessorNumber is unused; returns TRUE (1) if removed, FALSE (0) if
+ * absent or non-local. Host-only operation on CPU ActiveParticles storage.
+ */
 int grid::RemoveActiveParticle(PINT ID, int NewProcessorNumber) {
   int i, found = FALSE;
 

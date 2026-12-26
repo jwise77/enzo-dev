@@ -27,6 +27,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Test whether this grid and OtherGrid have overlapping GravitatingMassField bounding
+// boxes directly or across any valid periodic or shearing-box image shift EdgeOffset (code
+// length). Returns TRUE for self (this == OtherGrid) or any overlapping image, and FALSE
+// otherwise. Computes ShearingOffset mod Ly along ShearingVelocityDirection when active.
 int grid::CheckForPossibleOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
                                   boundary_type RightFaceBoundaryCondition[]) {
   /* declarations */
@@ -152,6 +156,10 @@ int grid::CheckForPossibleOverlap(grid *OtherGrid, boundary_type LeftFaceBoundar
   return FALSE;
 }
 
+// Check axis-aligned overlap between this grid (shifted by EdgeOffset, code length) and
+// OtherGrid using GravitatingMassField bounds, lazily initializing GravitatingMassField
+// geometry via InitializeGravitatingMassField(RefineBy) if undefined. Returns TRUE when
+// overlap exceeds 0.5 * GravitatingMassFieldCellSize on all active axes, else FAIL.
 int grid::CheckForPossibleOverlapHelper(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* declarations */
 

@@ -36,6 +36,27 @@
 #define DEFINE_STORAGE
 #undef DEFINE_STORAGE
 
+// Purpose: Initialize the 3D rotating protostellar core collapse test across
+//   the root grid and optional nested static AMR subgrids during simulation
+//   startup.
+//
+// Physics & Discretization: Initializes an isothermal dense spherical core
+//   (ProtostellarCollapseCoreDensity, default 2000; Gamma = 1.001 inside
+//   ProtostellarCollapseCoreRadius) in solid-body rotation with angular
+//   velocity ProtostellarCollapseAngularVelocity, embedded in a low-density
+//   static ambient medium in code units (Bate 1998, ApJL 508, L95-L98).
+//
+// Algorithm:
+//   Step 1: Validate 3D rank and parse core/ambient/subgrid parameters from fptr.
+//   Step 2: Configure periodic BCs and initialize the uniform ambient top grid.
+//   Step 3: Snap nested subgrid bounds to root cells, build the subgrid
+//           hierarchy, and populate the core on the finest level.
+//   Step 4: Project subgrid solutions upward to coarser levels, register field
+//           labels, and write parameter values to Outfptr on rank 0.
+//
+// Residency & Invariants: All MPI ranks construct identical hierarchy metadata
+//   and execute grid initialization on their owned grids; no OpenMP/GPU regions.
+//   Subgrid edges snap to top-grid cell boundaries to preserve flux alignment.
 int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
   /* parameter declarations */
@@ -49,7 +70,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
   Real TopCell[MAX_DIMENSION];
 
-  /* make sure it is 3D */
+  // Step 1: Validate 3D rank and parse collapse parameters from fptr.
 
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("Cannot do ProtostellarCollapse in {} dimension(s)\n", MetaData.TopGridRank)
@@ -108,7 +129,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
 
   }  // end input from parameter file
 
-  /* set the periodic boundaries */
+  // Step 2: Configure periodic BCs and initialize the uniform ambient top grid.
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
     MetaData.LeftFaceBoundaryCondition[dim] = periodic;
@@ -124,13 +145,9 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     ENZO_FAIL("Error in InitializeUniformGrid.");
   }
 
-  /* Create as many subgrids as there are refinement levels 
-     needed to resolve the initial core upon the start-up. 
-
-     Synchronize Left and Right edges of the refined region to match 
-     cell boundaries on the top level and the number of procs. 
-     XYZ symmetry is assumed nearly everywhere.
-  */
+  // Step 3: Snap nested subgrid edges to top-grid cell boundaries (assuming XYZ
+  // symmetry for processor alignment), allocate refinement levels, and seed
+  // the rotating dense core on the finest subgrid.
 
   int startWithSubgrids = FALSE;
   if (ProtostellarCollapseSubgridRight > ProtostellarCollapseSubgridLeft) {
@@ -221,7 +238,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
       enzo::print("ProtostellarCollapse: single grid start-up.\n");
   }
 
-  /* set up subgrids from level 1 to max refinement level -1 */
+  // Step 4: Project subgrid solutions upward, register field labels, and log.
 
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
     if (Subgrid[lev]->GridData->ProjectSolutionToParentGrid(*(Subgrid[lev - 1]->GridData)) ==

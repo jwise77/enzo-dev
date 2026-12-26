@@ -84,15 +84,6 @@ int grid::ComputeEnergy(Real EnergySum[]) {
               enzo::eos::extract_internal_energy(BaryonField[TENum][index], ge_field, rho, vx, vy,
                                                  vz, bx, by, bz, use_dual, is_mhd, is_zeus);
           EnergySum[1] += enzo::eos::apply_floor(ge * mass, Real(0));
-
-        /* Gravitational potential energy (the if statement is to
-	     elliminate regions covered by other grids). */
-
-#ifdef UNUSED
-          if (SelfGravity && ComputePotential)
-            //	    if (BaryonField[NumberOfBaryonFields][index] == 0)
-            EnergySum[3] += mass * AccelerationField[GridRank][index];
-#endif /* UNUSED */
         }
       }
 
@@ -106,12 +97,6 @@ int grid::ComputeEnergy(Real EnergySum[]) {
           0.5 * ParticleVelocity[dim][n] * ParticleVelocity[dim][n] * ParticleMass[n] * CellVolume;
 
   /* 4) Particle gravitational potential energy. */
-
-#ifdef UNUSED
-  int FieldPosition[MAX_DIMENSION];
-  if (SelfGravity && ComputePotential) {
-  }
-#endif /* UNUSED */
 
   // BUG?? PotentialSum never defined??
   if (ComputePotential)

@@ -135,19 +135,40 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
 end subroutine FSProb_SetupSystem
 !=======================================================================
-
+!
+!  3D free-streaming radiation linear system assembly (written by Daniel R. Reynolds, Jan 2010).
+!
+!  Purpose & pipeline role:
+!    Assembles the 7-point structured linear system mat * dE = rhs for the correction dE to the
+!    current free-streaming radiation iterate E, and returns the local squared residual norm
+!    rhsnorm for the implicit solver driver FSProb::SetupSystem.
+!
+!  Governing physics & discretization:
+!    Discretizes the theta-method free-streaming radiation equation
+!      dE/dt - Div(c*E*sign(grad(E))) + (adot/a + kappa)*E = eta
+!    in scaled comoving code units (E_phys = E*rUn, physical inverse cell widths dxi = a/(dx*lUn),
+!    dyi = a/(dy*lUn), dzi = a/(dz*lUn), old-time dxi0/dyi0/dzi0, and kap0 = kap*(nUn0/nUn)).
+!    The propagation unit vector Edir is formed from central differences of E0 normalized by
+!    max(|E0|, 1e-30), floored per axis at eps*Emax (eps = 1e-12) so multigrid smoothers retain
+!    coupling in all directions, and normalized. First-order upwind advection along Edir is
+!    stabilized with artificial diffusion mu = 1e-2 / (dxi + dyi + dzi), scaled by the
+!    speed of light.
+!    Stencil weights mat(1..7, i, j, k) follow (-z, -y, -x, center, +x, +y, +z) order.
+!
+!  Algorithm steps:
+!    Step 1: Zero mat/rhs, set ier = 1, and precompute theta, expansion, and metric factors.
+!    Step 2: Sweep active cells (1:Nx, 1:Ny, 1:Nz) to fill the 7-point stencil and rhs.
+!    Step 3: Apply Dirichlet (identity row, zero rhs) and Neumann (face fold) BCs on faces.
+!    Step 4: Compute local unreduced sum-of-squares rhsnorm = sum(rhs*rhs).
+!
+!  MPI / OpenMP / GPU residency & invariants:
+!    Runs serially on the host CPU over the rank-local subdomain with pre-filled ghost zones;
+!    performs no MPI calls (caller reduces rhsnorm and takes sqrt). Sets ier = 1 on completion.
 subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                                kappa, kappa_c, eta, dt, a, a0, adot, adot0, theta, lUn, lUn0, rUn, &
                                 rUn0, nUn, nUn0, dx, dy, dz, BCXl, BCXr, BCYl, BCYr, BCZl, BCZr, &
                                 x0s, x0e, x1s, x1e, x2s, x2e, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, &
                                 NGzl, NGzr, xlface, xrface, ylface, yrface, zlface, zrface, ier)
-!=======================================================================
-!  written by: Daniel R. Reynolds
-!  date:       January 2010
-!  modified:
-!
-!  PURPOSE: 3D version of the routine
-!=======================================================================
   use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
@@ -179,12 +200,11 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
 !=======================================================================
 
-  ! initialize outputs to zero, flag to success
+  ! Step 1: Zero mat/rhs, set ier = 1, and precompute theta, expansion, and metric factors.
   mat = 0.0e0_real64
   rhs = 0.0e0_real64
   ier = 1
 
-  ! set shortcut values
   dtfac = dt*theta  ! time step conversion factor
   dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
   afac = adot/a  ! expansion factor (new time)
@@ -200,7 +220,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   mu = 1.0e-2_real64/(dxi + dyi + dzi)  ! artificial viscosity (multiplied by c)
   delta_nU = nUn0/nUn
 
-  ! iterate over the active domain
+  ! Step 2: Sweep active cells (1:Nx, 1:Ny, 1:Nz) to fill the 7-point stencil and rhs.
   do k = 1, Nz, 1
     do j = 1, Ny, 1
       do i = 1, Nx, 1
@@ -300,7 +320,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     end do
   end do
 
-  ! update matrix/rhs based on boundary conditions/location
+  ! Step 3: Apply Dirichlet (identity row, zero rhs) and Neumann (face fold) BCs on faces.
   !    z-left face
   if (zlface == 1) then
     ! Dirichlet
@@ -445,22 +465,42 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     end if
   end if
 
+  ! Step 4: Compute local unreduced sum-of-squares rhsnorm = sum(rhs*rhs).
   rhsnorm = sum(rhs*rhs)
 
 end subroutine FSProb_SetupSystem3D
 !=======================================================================
-
+!
+!  2D free-streaming radiation linear system assembly (written by Daniel R. Reynolds, Jan 2010).
+!
+!  Purpose & pipeline role:
+!    Assembles the 5-point structured linear system mat * dE = rhs for the correction dE to the
+!    current free-streaming radiation iterate E, and returns the local squared residual norm
+!    rhsnorm for the implicit solver driver FSProb::SetupSystem.
+!
+!  Governing physics & discretization:
+!    Discretizes the 2D theta-method free-streaming radiation equation in scaled comoving code
+!    units (E_phys = E*rUn, physical inverse cell widths dxi = a/(dx*lUn), dyi = a/(dy*lUn),
+!    old-time dxi0/dyi0, and kap0 = kap*(nUn0/nUn)). The propagation unit vector Edir uses
+!    dxi/dyi-scaled central differences of E0 normalized by max(|E0|, 1e-30), floored per axis
+!    at eps*Emax (eps = 1e-12) for multigrid coupling, and normalized. Upwind advection along
+!    Edir is stabilized with artificial diffusion mu = 1e-2 / (dxi + dyi), scaled by the
+!    speed of light.
+!    Stencil weights mat(1..5, i, j) follow (-y, -x, center, +x, +y) order.
+!
+!  Algorithm steps:
+!    Step 1: Zero mat/rhs, set ier = 1, and precompute theta, expansion, and metric factors.
+!    Step 2: Sweep active cells (1:Nx, 1:Ny) to fill the 5-point stencil and rhs.
+!    Step 3: Apply Dirichlet (identity row, zero rhs) and Neumann (face fold) BCs on faces.
+!    Step 4: Compute local unreduced sum-of-squares rhsnorm = sum(rhs*rhs).
+!
+!  MPI / OpenMP / GPU residency & invariants:
+!    Runs serially on the host CPU over the rank-local 2D subdomain with pre-filled ghost zones;
+!    performs no MPI calls (caller reduces rhsnorm and takes sqrt). Sets ier = 1 on completion.
 subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                                kappa, kappa_c, eta, dt, a, a0, adot, adot0, theta, lUn, lUn0, rUn, &
                                 rUn0, nUn, nUn0, dx, dy, BCXl, BCXr, BCYl, BCYr, x0s, x0e, x1s, &
                            x1e, Nx, Ny, NGxl, NGxr, NGyl, NGyr, xlface, xrface, ylface, yrface, ier)
-!=======================================================================
-!  written by: Daniel R. Reynolds
-!  date:       January 2010
-!  modified:
-!
-!  PURPOSE: 2D version of the routine
-!=======================================================================
   use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
@@ -490,12 +530,11 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
 !=======================================================================
 
-  ! initialize outputs to zero, flag to success
+  ! Step 1: Zero mat/rhs, set ier = 1, and precompute theta, expansion, and metric factors.
   mat = 0.0e0_real64
   rhs = 0.0e0_real64
   ier = 1
 
-  ! set shortcut values
   dtfac = dt*theta  ! time step conversion factor
   dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
   afac = adot/a  ! expansion factor (new time)
@@ -509,7 +548,7 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   mu = 1.0e-2_real64/(dxi + dyi)  ! artificial viscosity (multiplied by c)
   delta_nU = nUn0/nUn
 
-  ! iterate over the active domain
+  ! Step 2: Sweep active cells (1:Nx, 1:Ny) to fill the 5-point stencil and rhs.
   do j = 1, Ny, 1
     do i = 1, Nx, 1
 
@@ -584,7 +623,7 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     end do
   end do
 
-  ! update matrix/rhs based on boundary conditions/location
+  ! Step 3: Apply Dirichlet (identity row, zero rhs) and Neumann (face fold) BCs on faces.
   !    y-left face
   if (ylface == 1) then
     ! Dirichlet
@@ -665,22 +704,22 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     end if
   end if
 
+  ! Step 4: Compute local unreduced sum-of-squares rhsnorm = sum(rhs*rhs).
   rhsnorm = sum(rhs*rhs)
 
 end subroutine FSProb_SetupSystem2D
 !=======================================================================
-
+!
+!  1D free-streaming radiation linear system assembly (written by Daniel R. Reynolds, Jan 2010).
+!  Assembles the 3-point tridiagonal system mat(3, x0s:x0e) * dE = rhs(x0s:x0e) (stencil order
+!  -x, center, +x) and local squared RHS norm rhsnorm = sum(rhs*rhs) for the theta-method
+!  free-streaming radiation correction solve in scaled code units (rUn, lUn, nUn, dxi = a/(dx*lUn),
+!  artificial diffusion mu = 1e-2/dxi, Edir = +/-1 from central E0 gradient). Applies Dirichlet
+!  (BCX* == 1) and Neumann (BCX* == 2) BCs when x*face == 1; runs serially on host CPU.
 subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                                kappa, kappa_c, eta, dt, a, a0, adot, adot0, theta, lUn, lUn0, rUn, &
                                 rUn0, nUn, nUn0, dx, BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, &
                                 xrface, ier)
-!=======================================================================
-!  written by: Daniel R. Reynolds
-!  date:       January 2010
-!  modified:
-!
-!  PURPOSE: 1D version of the routine
-!=======================================================================
   use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
@@ -708,12 +747,11 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
 !=======================================================================
 
-  ! initialize outputs to zero, flag to success
+  ! Zero system arrays and precompute theta, expansion, and metric factors.
   mat = 0.0e0_real64
   rhs = 0.0e0_real64
   ier = 1
 
-  ! set shortcut values
   dtfac = dt*theta  ! time step conversion factor
   dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
   afac = adot/a  ! expansion factor (new time)

@@ -24,9 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Flags active 3D cells whose centers lie inside the [MustRefineRegionLeftEdge,
+// MustRefineRegionRightEdge] code-length box when level < MustRefineRegionMinRefinementLevel.
+// Operates directly on host FlaggingField and returns the count of flagged cells (0 if
+// non-local, above the target level, or disjoint from the region; -1 on invalid inputs).
 int grid::FlagCellsToBeRefinedByMustRefineRegion(int level) {
-  /* declarations */
-
   int i, j, k, index, dim, size = 1, NumberOfFlaggedCells = 0;
 
   int Start[MAX_DIMENSION], End[MAX_DIMENSION];
@@ -74,13 +76,11 @@ int grid::FlagCellsToBeRefinedByMustRefineRegion(int level) {
       return SUCCESS;
   }
 
-  /* now we know this grid is at least partially within the refinement region.  
-     So we go though each cell, calculate its center, and if it is within the
-     refinement region, we flag it! */
+  /* Now we know this grid overlaps the must-refine region: iterate over active cells
+     and flag those whose cell centers fall inside the target bounding box. */
 
   CellSize = FLOAT(CellWidth[0][0]);
 
-  /* compute slope */
   for (k = Start[2]; k <= End[2]; k++)
     for (j = Start[1]; j <= End[1]; j++)
       for (i = Start[0]; i <= End[0]; i++) {

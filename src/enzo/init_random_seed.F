@@ -1,17 +1,10 @@
 #include "fortran.def"
 
 c=======================================================================
-c/////////////////////  SUBROUTINE F_ERROR  \\\\\\\\\\\\\\\\\\\\\\\\\\\\
-c
-      subroutine init_random_seed(in_seed)
-c
-c     Initialize FORTRAN RNG stream
-c
-c
-c     INPUTS:
-c
-c     in_seed    - Integer seed for the RNG.
+c  Initialize the Fortran intrinsic RNG stream from integer seed
+c  in_seed (broadcast across all seed words via random_seed).
 c=======================================================================
+      subroutine init_random_seed(in_seed)
 
         implicit none
 #include "fortran_types.def"

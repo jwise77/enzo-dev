@@ -34,6 +34,10 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedVa
                             Real CellSize, int Dimension[MAX_DIMENSION], int Rank, Real *Fields[],
                             int NumberOfFieldsToInterpolate, int FillMode);
 
+/* Interpolate baryon gas velocities (code units) onto all PARTICLE_TYPE_TRACER
+   particles owned by this grid, overwriting ParticleVelocity in place. Assumes
+   uniform cubic cells anchored at CellLeftEdge; requires host baryon and particle
+   residency on the owning MPI rank. */
 int grid::TracerParticleSetVelocity() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,

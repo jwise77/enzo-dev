@@ -28,6 +28,11 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
+// Initializes a ChainingMeshStructure (Mesh) for AMR sibling-grid lookup in Rank
+// dimensions (clamped to [0, MAX_DIMENSION]). Sets per-axis resolution to
+// min(max(1, TopGridDims[dim] / 4), 128) spanning either the periodic domain
+// (FastSiblingLocatorEntireDomain) or the non-periodic RefineRegion, computes CellSize
+// and MeshSize, and defers HeadOfChain allocation until FastSiblingLocatorAddGrid().
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]) {
   /* Fill out structure. */
 

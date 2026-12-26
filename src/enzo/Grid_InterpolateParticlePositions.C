@@ -25,6 +25,13 @@
 
 #define APDEBUG 0
 
+/*
+ * Interpolate gravitational accelerations (and potential when ComputePotential is set)
+ * from FromGrid onto this grid's regular and active particles (code acceleration units),
+ * applying a -0.5 * FromGrid->CellWidth[dim][0] offset for DIFFERENCE_TYPE_STAGGERED
+ * spatial dimensions. Resets active particle accelerations per type via
+ * ActiveParticleResetAccelerations. Operates locally on host with no MPI transfer.
+ */
 int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType,
                                        bool allow_replicated_source) {
   if (MyProcessorNumber == ProcessorNumber) {

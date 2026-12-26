@@ -5,6 +5,31 @@
 c=======================================================================
 c//////////////////////  SUBROUTINE CHTABLE  \\\\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  PURPOSE:
+c    Generates log-spaced HI, HeI, and HeII photoionization cross-
+c    sections, normalized massive-star and quasar ionizing spectra, and
+c    (under USE_CEN_RATES) primordial H/He/Li rate and cooling tables.
+c
+c  PHYSICS & REFERENCES:
+c    HI (13.6 eV) and HeII (54.4 eV) use hydrogenic bound-free cross-
+c    sections with Gaunt-factor exponential corrections; HeI (24.59 eV)
+c    uses the Verner et al. (1996) analytic fit. SPSTAR1 interpolates a
+c    9-point stellar SED template via IN_EXTP below 50.12 eV with a
+c    log-linear tail above; SPSTAR2 combines a 3e4 K blackbody UV bump
+c    with a broken power law (ALA = -1.3, breaks at 1e3 and 1e5 eV).
+c    Both spectra integrate to 1 erg above 13.6 eV over frequency [Hz].
+c
+c  ALGORITHM:
+c    Step 1: Evaluate SIGH, SIGHE, and SIGHE2 [cm^2] on NFREQ bins.
+c    Step 2: Build, normalize, and write SPSTAR1 to STAR.sp.
+c    Step 3: Build, normalize, and write SPSTAR2 to QUASAR.sp.
+c    Step 4: Under USE_CEN_RATES, tabulate CHTERMS vs. temperature.
+c
+c  UNITS & CONCURRENCY:
+c    FREQDEL is bin width in log10(eV); cross-sections are in cm^2.
+c    Writes Fortran unit 15 to STAR.sp and QUASAR.sp in the working
+c    directory, so concurrent calls sharing one cwd are not safe.
+c
       subroutine chtable(NFREQ, FREQDEL, SIGH, SIGHE, SIGHE2,
      &                   SPSTAR1, SPSTAR2)
 
@@ -70,8 +95,8 @@ c
         EV2HZ     = 2.415e14_RKIND
 C
 c-----------------------------------------------------------------------
-C     CREATE THE CROSS SECTIONS
-C
+c     Step 1: Compute HI/HeII hydrogenic and HeI (Verner+1996)
+c     bound-free photoionization cross-sections on log-spaced eV bins.
         E0 = 13.61_RKIND
         sigma0 = 9.492e-16_RKIND
         ya = 1.469_RKIND
@@ -130,6 +155,8 @@ C
 c-----------------------------------------------------------------------
 C     GENERATE PHOTOIONIZATION SPECTRUM FOR MASSIVE STARS
 C
+c     Step 2: Seed the 9-node stellar SED table (energy in eV) for
+c     interpolation below 50.12 eV.
         FNUITP(1)= 10._RKIND
         SPITP(1) = 0.291_RKIND
 
@@ -157,6 +184,8 @@ C
         FNUITP(9)= 60._RKIND
         SPITP(9) = 0.01_RKIND
 C
+c     Evaluate SPSTAR1 on log-spaced eV bins via IN_EXTP below 50.12 eV
+c     and a log-linear decline between 50.12 eV and 60 eV above that.
         DO N=1,NFREQ
           FNU = 10._RKIND**((N-1._RKIND)*FREQDEL)
           IF(FNU.LT.50.12_RKIND) THEN
@@ -170,6 +199,8 @@ C
           ENDIF
         ENDDO
 C
+c     Integrate SPSTAR1(nu)*d(nu) above 13.6 eV (EV2HZ converts eV to
+c     Hz) so the normalized spectrum integrates to 1 erg.
         SUM = 0._RKIND
         DO N=1,NFREQ
           FNU = 10._RKIND**((N-1._RKIND)*FREQDEL)
@@ -196,9 +227,9 @@ C
   505   FORMAT(I4,6(1X,E12.4))
 C
 c-----------------------------------------------------------------------
-C     GENERATE PHOTOIONIZATION SPECTRUM FOR QUASAR
-C
-C     BLACK BODY TEMPERATURE IN KELVIN
+c     Step 3: Generate the quasar photoionization spectrum (3e4 K
+c     blackbody with TBB in K plus broken power law), normalized to
+c     1 erg above 13.6 eV.
 c     TBB     = 2.6e4_RKIND
         TBB     = 3.0e4_RKIND
 C     BLACK BODY TEMPERATURE IN eV
@@ -234,6 +265,8 @@ c
           ENDIF
         ENDDO
 C
+c     Integrate SPSTAR2(nu)*d(nu) above 13.6 eV (EV2HZ converts eV to
+c     Hz) so the normalized spectrum integrates to 1 erg.
         SUM = 0._RKIND
         DO N=1,NFREQ
           FNU = 10._RKIND**((N-1._RKIND)*FREQDEL)
@@ -265,6 +298,8 @@ C     FOR A PLASMA OF HYDROGEN AND HELIUM WITH PRIMORDIAL COMPOSITION
 C
 #ifdef USE_CEN_RATES
 C
+c     Step 4: Tabulate primordial H/He ionization/recombination rates
+c     and H/He/Li cooling terms (1e-30 erg cm^3 s^-1) in CHTERMS.
         DO NTI=1,NT
           TEMP    = 10._RKIND**(TMIN+(NTI-1._RKIND)*TDEL)
           TLIM    = 1._RKIND/(1._RKIND+SQRT(TEMP*1.e-5_RKIND))
@@ -446,6 +481,9 @@ C
         DIMENSION XNTMP(10),YNTMP(10)
 C
 C
+c     Use cubic spline interpolation (SPLINE/SPLINT) inside the
+c     interior bracket [XN(2), XN(N-1)], and rational extrapolation
+c     (RATINT) on up to 10 boundary nodes outside that range.
         IF(X.GE.XN(2) .AND. X.LE.XN(N-1)) THEN
           DIRV1 = (YN(2)-YN(1))/(XN(2)-XN(1))
           DIRVN = (YN(N)-YN(N-1))/(XN(N)-XN(N-1))
@@ -464,6 +502,8 @@ C
             ENDDO
             CALL RATINT(XNTMP,YNTMP,NPOLY,X,Y,DY)
           ELSE
+c       Upper-edge extrapolation: copy the last min(N, 10) nodes into
+c       fixed 10-element buffers matching RATINT's NMAX limit.
             IF(N.GE.10) THEN
               NPOLY  = 10
               NSHIFT = N - 10
@@ -487,6 +527,11 @@ c
       END
 C
 C
+c  Bulirsch-Stoer rational function interpolation/extrapolation through
+c  N tabulated points (XA, YA) evaluated at X (Numerical Recipes).
+c  Returns value Y and last-step error estimate DY in caller units.
+c  Preconditions: N <= NMAX (10) and distinct nodes in XA; aborts via
+c  ERROR_MESSAGE if denominator DD vanishes.
       SUBROUTINE RATINT(XA,YA,N,X,Y,DY)
         implicit none
 #include "fortran_types.def"
@@ -494,6 +539,8 @@ C
         R_PREC    XA, YA, X, Y, DY, TINY, C, D, HH, H, W, T, DD
         PARAMETER (NMAX=10,TINY=1.E-25)
         DIMENSION XA(N),YA(N),C(NMAX),D(NMAX)
+c     Find nearest node NS to X and seed the C/D tableaux; TINY avoids
+c     a degenerate zero denominator in the rational update step.
         NS=1
         HH=ABS(X-XA(1))
         DO 11 I=1,N
@@ -511,6 +558,8 @@ C
    11   CONTINUE
         Y=YA(NS)
         NS=NS-1
+c     Build higher-order diagonal rational approximations, picking the
+c     C or D correction to keep the tableau centered on query point X.
         DO 13 M=1,N-1
           DO 12 I=1,N-M
             W=C(I+1)-D(I)

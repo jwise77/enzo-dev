@@ -36,6 +36,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Determine whether this grid and OtherGrid share an external face (or edge/corner under
+// MHD-CT) directly or across periodic or shearing-box image shifts EdgeOffset (code length).
+// Returns TRUE for self (this == OtherGrid) or any touching boundary image, and FALSE
+// otherwise, precomputing BoundaryCheck flags and ShearingOffset mod Ly when active.
 int grid::CheckForSharedFace(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
                              boundary_type RightFaceBoundaryCondition[]) {
   /* declarations */
@@ -178,6 +182,10 @@ int grid::CheckForSharedFace(grid *OtherGrid, boundary_type LeftFaceBoundaryCond
   return FALSE;
 }
 
+// Test whether this grid (shifted by EdgeOffset, code length) and OtherGrid touch along a
+// shared face within CellEpsilon = min(0.5 * dx_this, 0.5 * dx_other) while overlapping on
+// all other axes. Rejects edge/corner-only contacts unless MHD-CT is active (corners are
+// required for CT electric-field projection). Returns TRUE if a valid face is shared.
 int grid::CheckForSharedFaceHelper(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* declarations */
 

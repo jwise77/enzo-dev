@@ -85,6 +85,35 @@ int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn
             Real dx[], Real dy[], Real dz[], int gravity, Real *gr_xacc, Real *gr_yacc,
             Real *gr_zacc, Real minsupecoef, Real lapcoef);
 
+// Purpose: Execute one operator-split ZEUS hydrodynamics step on this grid
+//   over dtFixed, optionally coupling cosmic rays (CRModel) or fuzzy dark
+//   matter quantum pressure (QuantumPressure), and recording subgrid fluxes.
+//
+// Physics & discretization: Follows Stone & Norman (1992) operator splitting:
+//   source update (ZeusFDM with lapcoef = 0.5 * (hbar / m)^2 converted from
+//   cgs using FDMMass in 10^-22 eV and expansion factor a at Time + 0.5*dtFixed,
+//   or ZeusSource with linear/quadratic artificial viscosity and gravity)
+//   followed by cyclically permuted directional advection sweeps starting along
+//   axis nhy % GridRank.
+//
+// Inputs/outputs:
+//   gamma, igamfield     - adiabatic index field (or scalar) and field flag.
+//   nhy                  - hydro cycle index controlling sweep permutation.
+//   dx, dy, dz           - cell widths in code length units.
+//   gravity, bottom      - gravity toggle and finest-level flag.
+//   NumberOfSubgrids, GridGlobalStart, SubgridFluxes - AMR flux correction state.
+//   NumberOfColours, colnum - passive color count and field indices.
+//   minsupecoef          - minimum pressure-support coefficient.
+//   Returns SUCCESS (aborts via ENZO_FAIL on CFL violation or solver failure).
+//
+// Algorithm steps:
+//   Step 1: Validate dims, allocate pooled scratch, bind fields, check pre-CFL.
+//   Step 2: Advance source terms (FDM or hydro/CR), check post-CFL and CR floors.
+//   Step 3: Perform cyclic x/y/z transport sweeps and accumulate subgrid fluxes.
+//
+// Residency/MPI: Rank-local on ProcessorNumber; pulls kBaryons (kReadWrite) and
+//   kAccel (kReadOnly) to host. Pressure and zeroed 1D/2D velocities live in
+//   enzo::ScratchScope and do not escape this function.
 int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, Real dx[], Real dy[], Real dz[],
                      int gravity, int NumberOfSubgrids, std::int64_t GridGlobalStart[],
                      fluxes *SubgridFluxes[], int NumberOfColours, int colnum[], int bottom,
@@ -100,7 +129,7 @@ int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, Real dx[], Real dy[], 
   Real pmin;
   Real *d = NULL, *e = NULL, *u = NULL, *v = NULL, *w = NULL, *cr = NULL;
 
-  /* Error Check */
+  // Step 1: Validate dims, bind fields, widen stencil if needed, check pre-CFL.
 
   for (i = 0; i < GridRank; i++)
     if (GridDimension[i] > MAX_ANY_SINGLE_DIRECTION) {
@@ -185,9 +214,7 @@ int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, Real dx[], Real dy[], 
     }
   }
 
-  /*   1) Add source terms */
-
-  /* FDM: if FDM is used */
+  // Step 2: Advance source terms (FDM quantum pressure, or hydro/CR/gravity).
 
   if (QuantumPressure) {
     Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
@@ -269,7 +296,7 @@ int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, Real dx[], Real dy[], 
     }  // end cr model if
   }  // end i for
 
-  /*  2) Transport step */
+  // Step 3: Run directionally split transport sweeps starting at nhy % GridRank.
 
   ixyz = nhy % GridRank;
   for (n = ixyz; n <= ixyz + GridRank - 1; n++) {

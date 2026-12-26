@@ -4,6 +4,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     1D in-place single-precision complex FFT via IBM ESSL scft (SP2).
+c     x(n1) is transformed in place; rank, n2, n3 match the generic ABI.
+c     Negates idir to ESSL jdir (jdir == 1 unscaled; else scales by 1/n1).
+c     Serial host wrapper running ESSL init (i1=1) then execute (i0=0).
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -32,7 +36,7 @@
         i0 = 0
         i1 = 1
 
-! SCFT
+c     Size ESSL scft aux1/aux2 buffers using SP2 threshold (n1 <= 8192).
 
         if( n1 <= 8192 ) then
           naux1 = 20000
@@ -49,6 +53,7 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Scale inverse pass (jdir /= 1) by 1/n1; then run init and exec calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -74,6 +79,10 @@
 
 
 
+c     2D in-place single-precision complex FFT via IBM ESSL scft2 (SP2).
+c     x(n1, n2) is transformed in place (stride n1); rank, n3 match ABI.
+c     Negates idir to ESSL jdir (1 unscaled; else scales by 1/(n1*n2)).
+c     Serial host wrapper running ESSL init (i1=1) then execute (i0=0).
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -101,7 +110,7 @@
         i0 = 0
         i1 = 1
 
-! SCFT2
+c     Size ESSL scft2 aux1/aux2 buffers using SP2 dimension thresholds.
 
         if( max(n1,n2) <= 8192 ) then
           naux1 = 40000
@@ -115,6 +124,7 @@
           naux2 = 20000+(max(n1,n2)+256)*(min(64,n1,n2)+1.14_RKIND)
         end if
 
+c     Scale inverse pass (jdir /= 1) by 1/(n1*n2) and run init+exec scft2.
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND))
 
         if( jdir == 1 ) then
@@ -140,6 +150,10 @@
 
 
 
+c     3D in-place single-precision complex FFT via IBM ESSL scft3 (SP2).
+c     x(n1, n2, n3) is transformed in place (strides n1, n1*n2); rank is
+c     retained for ABI parity. Negates idir to jdir (1 unscaled; else
+c     1/(n1*n2*n3)). Serial host single-call ESSL wrapper; prints naux.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none
@@ -164,7 +178,7 @@
         i0 = 0
         i1 = 1
 
-! SCFT3
+c     Size ESSL scft3 aux workspace across (n1, n2, n3) SP2 thresholds.
 
         if( max(n2,n3) < 252 ) then
           if( n1 <= 8192 ) then
@@ -198,6 +212,7 @@
 
         end if
 
+c     Log workspace size, set normalization, and invoke single-call scft3.
         write(*,*) naux
 
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND)*REAL(n3,RKIND))
@@ -223,6 +238,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     1D in-place double-precision complex FFT via IBM ESSL dcft (SP2).
+c     x(n1) is transformed in place; rank, n2, n3 match the generic ABI.
+c     Negates idir to ESSL jdir (jdir == 1 unscaled; else scales by 1/n1).
+c     Serial host wrapper running ESSL init (i1=1) then execute (i0=0).
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -251,7 +270,7 @@
         i0 = 0
         i1 = 1
 
-! DCFT
+c     Size ESSL dcft aux1/aux2 buffers using SP2 threshold (n1 <= 2048).
 
         if( n1 <= 2048 ) then
           naux1 = 20000
@@ -268,6 +287,7 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Scale inverse pass (jdir /= 1) by 1/n1; then run init and exec calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -290,6 +310,10 @@
 
 
 
+c     2D in-place double-precision complex FFT via IBM ESSL dcft2 (SP2).
+c     x(n1, n2) is transformed in place (stride n1); rank, n3 match ABI.
+c     Negates idir to ESSL jdir (1 unscaled; else scales by 1/(n1*n2)).
+c     Serial host wrapper running ESSL init (i1=1) then execute (i0=0).
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -317,7 +341,7 @@
         i0 = 0
         i1 = 1
 
-! DCFT2
+c     Size ESSL dcft2 aux1/aux2 buffers using SP2 dimension thresholds.
 
         if( max(n1,n2) <= 2048 ) then
           naux1 = 40000
@@ -331,6 +355,7 @@
           naux2 = 20000+(2*max(n1,n2)+256)*(min(64,n1,n2)+2.28_RKIND)
         end if
 
+c     Scale inverse pass (jdir /= 1) by 1/(n1*n2) and run init+exec dcft2.
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND))
 
         if( jdir == 1 ) then
@@ -356,6 +381,10 @@
 
 
 
+c     3D in-place double-precision complex FFT via IBM ESSL dcft3 (SP2).
+c     x(n1, n2, n3) is transformed in place (strides n1, n1*n2); rank is
+c     retained for ABI parity. Negates idir to jdir (1 unscaled; else
+c     1/(n1*n2*n3)). Serial host single-call ESSL wrapper; prints naux.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none
@@ -380,7 +409,7 @@
         i0 = 0
         i1 = 1
 
-! DCFT3
+c     Size ESSL dcft3 aux workspace across (n1, n2, n3) SP2 thresholds.
 
         if( max(n2,n3) < 252 ) then
           if( n1 <= 2048 ) then
@@ -399,6 +428,7 @@
           end if
         end if
 
+c     Remaining (n2, n3) cases; legacy code uses 2.28*n1 in the n3>=252 branch.
         if(( n2 < 252 ) .and. ( n3 >= 252 )) then
           if( n1 <= 2048 ) then
             naux = 60000+(2*n3+256)*(min(64,n1*n2)+4.56_RKIND)
@@ -417,6 +447,7 @@
 
         end if
 
+c     Log workspace size, set normalization, and invoke single-call dcft3.
         write(*,*) naux
 
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND)*REAL(n3,RKIND))
@@ -439,6 +470,7 @@
 
 #else
 
+c     Dummy 1D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
       subroutine ibm_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -453,6 +485,7 @@
         return
       end
 
+c     Dummy 2D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
       subroutine ibm_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -467,6 +500,7 @@
         return
       end
 
+c     Dummy 3D IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
       subroutine ibm_3d( x, rank, n1, n2, n3, idir )
 
         implicit none

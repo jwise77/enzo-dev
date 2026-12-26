@@ -31,6 +31,10 @@
 #include "DebugTools.h"
 #include "phys_constants.h"
 
+// Classify cell (i, j, k) (evaluated at cell center (i+0.5, j+0.5, k+0.5) in grid-index
+// coordinates) as ambient state (0), perturbed/blast state (1), or invalid (-1).
+// BlastCenterLocal and Radius are in grid-index units relative to CellLeftEdge[d][0].
+// Pure stateless helper aside from stderr reporting on unsupported InitStyle values.
 Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Real Radius) {
   int which;
   Real iF, jF, kF;
@@ -38,6 +42,7 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
   jF = (Real)j + 0.5;
   kF = (Real)k + 0.5;
   switch (InitStyle) {
+    // 3D sphere centered at BlastCenterLocal with radius Radius.
     case 0:
 
       if ((iF - BlastCenterLocal[0]) * (iF - BlastCenterLocal[0]) +
@@ -52,6 +57,7 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
 
       break;
 
+    // Planar slabs normal to x (1), y (2), or z (3) of half-width Radius.
     case 1:
 
       if (fabs(iF - BlastCenterLocal[0]) >= Radius) {
@@ -79,6 +85,7 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
       }
       break;
 
+    // Circular cylinders aligned with x (40), y (41), or z (42).
     case 40:
 
       if ((kF - BlastCenterLocal[2]) * (kF - BlastCenterLocal[2]) +
@@ -112,8 +119,8 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
       }
       break;
 
+    // Half-spaces split at BlastCenterLocal along x (9), y (10), or z (11).
     case 9:
-      //A region below Center in x
       if (iF < BlastCenterLocal[0]) {
         which = 0;
       } else {
@@ -121,7 +128,6 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
       }
       break;
     case 10:
-      //A region below Center in x
       if (jF < BlastCenterLocal[1]) {
         which = 0;
       } else {
@@ -129,7 +135,6 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
       }
       break;
     case 11:
-      //A region below Center in x
       if (kF < BlastCenterLocal[2]) {
         which = 0;
       } else {
@@ -147,11 +152,33 @@ Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Re
   return which;
 }  //blaststyle
 
-void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real eng, Real right[][7])
-//, float Speeds[])
-{
-  //Eigen vectors taken from Ryu & Jones, ApJ 442:228-258, 1995
-  //Normalization starting on p. 231.
+// ---------------------------------------------------------------------------------------------
+// eigen
+//
+// Purpose:
+//   Compute the 7 right eigenvectors right[field][wave] of the 1D ideal MHD system for linear
+//   characteristic-wave advection tests, following Ryu & Jones (1995, ApJ 442, 228-258, p. 231).
+//
+// Governing Physics, Units & Discretization:
+//   - Input primitive/magnetic state (d, vx, vy, vz, bx, by, bz) and total energy density eng
+//     are in code units, oriented with wave propagation along x.
+//   - Row order is {rho, E, vx, vy, vz, By, Bz}; column order is {fast-, Alfven-, slow-,
+//     entropy, slow+, Alfven+, fast+}.
+//   - Uses isothermal sound speed when HydroMethod == MHD_Li && EOSType == 3 (omitting energy
+//     perturbation terms in the magnetosonic/Alfven columns); note the entropy column matches
+//     the current branch condition as written.
+//
+// Algorithm Steps:
+//   Step 1: Compute gas pressure and characteristic speeds (acoustic, slow, Alfven, fast).
+//   Step 2: Compute transverse field cosines (betay, betaz) and Ryu & Jones weights
+//           (alph_f, alph_s) with the By = Bz = 0 degeneracy fallback.
+//   Step 3: Populate all 7 right eigenvector columns in right[7][7].
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Pure host-only stateless computation.
+// ---------------------------------------------------------------------------------------------
+void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real eng,
+           Real right[][7]) {
   Real p;
   Real bp = 0.5 * (bx * bx + by * by + bz * bz);
   Real sqrt2 = sqrt(2.0);
@@ -168,7 +195,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
     p = IsothermalSoundSpeed * IsothermalSoundSpeed * d;
   }
 
-  //compute wave speeds
+  // Step 1: Compute acoustic (aa), slow (cs), Alfven (ca), and fast (cf) wave speeds.
   Real aa;
   if (!(HydroMethod == MHD_Li && EOSType == 3)) {
     aa = sqrt(Gamma * p / d);
@@ -181,9 +208,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
   Real cf = sqrt(0.5 * (aa * aa + 2 * bp / d +
                         sqrt(pow((aa * aa + 2 * bp / d), 2) - 4 * aa * aa * bx * bx / d)));
 
-  //compute ancilary values
-  //The normalization of alph_f may change. This normalization uses Ryu
-  //& Jones, but Balsara may be more robust.
+  // Step 2: Compute ancillary normalization values (Ryu & Jones; Balsara may be more robust).
   Real betay, betaz, alph_f, alph_s, bt;
 
   if ((by == 0.0) && (bz == 0.0)) {
@@ -199,7 +224,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
     alph_s = sqrt((cf * cf - aa * aa) / (cf * cf - cs * cs));
   }
 
-  //the vectors
+  // Step 3: Populate the 7 right eigenvector columns (rows: rho, E, vx, vy, vz, By, Bz).
 
   //fast, left
   right[0][0] = alph_f;
@@ -292,6 +317,39 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
   right[6][6] = alph_s * betaz * cf * sqrtDi;
 }
 
+// ---------------------------------------------------------------------------------------------
+// grid::MHDBlastInitializeGrid
+//
+// Purpose:
+//   Initialize ambient/blast MHD states, coordinate-index debug patterns, velocity or linear
+//   characteristic-wave perturbations, staggered CT face magnetic fields, and curl-based CT
+//   electric fields for MHD blast and wave-advection problems.
+//
+// Governing Physics, Units & Discretization:
+//   - Converts MHDBlastCenter and Radius from code length to grid-index units relative to
+//     CellLeftEdge[d][0]. InitStyle selects blaststyle geometry (0-3, 9-11, 40-42) or index
+//     debug patterns (5-8).
+//   - PerturbMethod 1-9 add random, plane-symmetric (optionally energy-preserving), sine, or
+//     Rayleigh-Taylor velocity perturbations. Methods 70-76 (sine) and 80-86 (step) add linear
+//     MHD eigenmode waves from eigen() using cyclic axis permutation Map. Method 100 seeds a
+//     random periodic ElectricField whose discrete curl populates CT MagneticField.
+//   - Under DualEnergyFormalism, GasEnergy is recovered by subtracting kinetic and magnetic
+//     energy densities (0.5 * B^2 / rho) from TotalEnergy.
+//
+// Algorithm Steps:
+//   Step 1: Seed PRNG (method 100), register fields on all ranks, return if non-owning,
+//           allocate grids and optional RandomForcingField, and convert center/radius units.
+//   Step 2: Identify field indices and, for eigenmode tests (70-90), map cyclic axis
+//           permutations and evaluate right eigenvectors via eigen().
+//   Step 3: Initialize cell-centered BaryonField (and offset metals) and apply perturbations.
+//   Step 4: For CT MHD, initialize staggered face-centered MagneticField and eigenmode B.
+//   Step 5: For method 100 CT MHD, initialize periodic ElectricField, take MHD_Curl and
+//           CenterMagneticField, diagnose div(B), and reconstruct DualEnergy GasEnergy.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   CPU-only. Schema registration runs on all ranks; allocation and initialization run only
+//   when ProcessorNumber == MyProcessorNumber. Uses process-global srand/rand.
+// ---------------------------------------------------------------------------------------------
 int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Real EnergyB,
                                  Real VelocityA[], Real VelocityB[], Real BA[], Real BB[],
                                  Real MetalDensityA, Real MetalDensityB, int UseMetal,
@@ -300,8 +358,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
                                  Real PerturbWavelength[], int InitStyle)
 
 {
-  //Every processor needs to know this for every grid,
-  //WHETHER OR NOT IT HAS THE DATA.
+  // Step 1: Seed PRNG (method 100) and register schema on every rank regardless of ownership.
 
   Real zscale;
 
@@ -364,7 +421,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
   enzo::print(stderr, "Center {:f} {:f} {:f}, Radius, {:f}\n", BlastCenterLocal[0],
               BlastCenterLocal[1], BlastCenterLocal[2], Radius);
 
-  //Variable names.
+  // Step 2: Identify field indices and compute eigenmodes if PerturbMethod is in [70, 90].
   int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
   int max_velocity_index = 3;  //( (UseMHD || UseMHDCT ) ) ? 3 : GridRank;
   this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng, BxNum, ByNum, BzNum);
@@ -464,10 +521,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
     enzo::print(stderr, "EigenVector: B2 {} B3 {} \n", B2num, B3num);
   }
 
-  //
-  //Set up BaryonField and Centered Magnetic fields.
-  //Add perturbation if necessary.
-  //
+  // Step 3: Populate cell-centered BaryonField and apply requested perturbations.
 
   for (k = InitStartIndex[2]; k <= InitEndIndex[2]; k++)
     for (j = InitStartIndex[1]; j <= InitEndIndex[1]; j++)
@@ -735,9 +789,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
 
       }  //end baryonfield initialize
 
-  //
-  // MagneticField Initialize.
-  //
+  // Step 4: Initialize staggered face-centered MagneticField for CT MHD schemes.
 
   if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE)
     for (field = 0; field < 3; field++) {
@@ -857,6 +909,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
           }  //i,j,k
     }  //field
 
+  // Step 5: Populate periodic edge-centered ElectricField for PerturbMethod 100 CT runs.
   int index_periodic, k1, j1, i1, do_periodic;
   if (enzo::hydro::is_mhd_ct(HydroMethod))
     for (field = 0; field < 3; field++)
@@ -872,6 +925,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
                 j1 = j;
                 i1 = i;
 
+                // Wrap tangential electric edges periodically so discrete curl matches.
                 if (k >= GridEndIndex[2] && field != 2) {
                   k1 = k - (GridEndIndex[2] - GridStartIndex[2]);
                   do_periodic = TRUE;
@@ -900,6 +954,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
   Real *DivB = NULL;
   MHD_Diagnose("Post Initialize Grid", DivB);
 
+  // Reconstruct specific internal energy after subtracting kinetic and magnetic energies.
   if (DualEnergyFormalism)
     for (index = 0; index < size; index++)
       BaryonField[Egas][index] = BaryonField[Eeng][index] -

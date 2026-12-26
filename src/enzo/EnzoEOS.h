@@ -127,6 +127,8 @@ constexpr Real kinetic_specific(Real vx, Real vy = static_cast<Real>(0),
   return static_cast<Real>(0.5) * (vx * vx + vy * vy + vz * vz);
 }
 
+// Specific kinetic energy 0.5 * |v|^2 over max_vel_idx dimensions (0 for ZEUS hydro,
+// where TotalEnergy directly stores internal energy).
 constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, int max_vel_idx,
                                    bool zeus_hydro) noexcept {
   if (zeus_hydro) {
@@ -147,6 +149,8 @@ constexpr Real magnetic_specific(Real rho, Real bx, Real by, Real bz, bool is_mh
                 : static_cast<Real>(0);
 }
 
+// Extracts specific internal energy e (code velocity^2) from total_or_gas_energy and
+// gas_energy_field, accounting for ZEUS, DualEnergyFormalism, and 0.5*B^2/rho subtraction.
 constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy_field, Real rho,
                                        Real vx, Real vy, Real vz, Real bx, Real by, Real bz,
                                        bool dual_energy, bool is_mhd,
@@ -161,6 +165,8 @@ constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy
          magnetic_specific(rho, bx, by, bz, is_mhd);
 }
 
+// Composes specific total energy e + 0.5*v^2 + (0.5*B^2/rho if is_mhd) in code velocity^2,
+// returning internal_energy directly for ZEUS hydro.
 constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Real vy, Real vz,
                                     Real bx, Real by, Real bz, bool is_mhd,
                                     bool is_zeus = false) noexcept {
@@ -180,6 +186,8 @@ constexpr Real apply_dual_energy_cooling_delta(Real total_energy_old, Real gas_e
   return total_energy_old + (gas_energy_new - gas_energy_old);
 }
 
+// Reconstructs specific total energy from ge by adding rank-dimensional specific kinetic
+// energy and optional specific MHD magnetic energy.
 inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx, Real by,
                                  Real bz, int rank, bool include_mhd) noexcept {
   Real etot = ge + static_cast<Real>(0.5) * vx * vx;
@@ -215,6 +223,9 @@ inline Real barotropic_internal_energy(Real poverrho, Real gamma_eff) noexcept {
                                                                          : poverrho;
 }
 
+// Computes code-unit Jeans minimum-pressure-support energy coefficient
+// G/(4*pi^2 * gamma*(gamma-1)) * (support_param / a) * dx^2 (0 when gamma == 1), where
+// cell_width matches the coordinate frame of grav_const_code.
 inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real cosmo_a,
                                          Real support_param, Coord cell_width) noexcept {
   const Real gm1 = gamma - static_cast<Real>(1.0);
@@ -253,11 +264,25 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
   return static_cast<Real>(1.0) + (n_h2 + num_dens) / (n_h2 * gamma_h2_inv + num_dens * gamma_inv);
 }
 
+// Evaluates Enzo's ideal-gas and barotropic equations of state (EOSType 0..7) in code
+// units for pressure p, specific internal energy e, enthalpy h, sound speed cs, and
+// derivatives dpdrho, dpde. Invoked by EOS() wrappers and Riemann/hydro solvers.
+//
+// Physics: Ideal gamma-law (0), Machacek/Abel/Li polytropes (1, 2), isothermal (3),
+// two-phase ISM and Bonnor-Ebert curves (4, 5), ideal gas with a 10^4 K rho^2 floor (6),
+// and piecewise collapse polytrope (7).
+//
+// Step 1: Evaluate ideal gamma-law (eostype == 0) in FromPressureRho or energy mode.
+// Step 2: Dispatch barotropic and floor-augmented eostype 1..7 curves using params.units.
+// Step 3: Zero-initialize outputs for unrecognized eostype values.
+//
+// Target-offloadable pure-value kernel (ENZO_BEGIN_DECLARE_TARGET); reads no globals.
 inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde, Mode mode,
                  const Params &params) noexcept {
   Real poverrho = static_cast<Real>(0.0);
   const int eostype = params.eos_type;
 
+  // Step 1: Ideal gamma-law EOS (eostype == 0).
   if (eostype == 0) {
     if (mode == Mode::FromPressureRho) {
       poverrho = p / rho;
@@ -274,6 +299,8 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Step 2: Polytropic, isothermal, and pressure-floor EOS variants (eostype 1..7).
+  // Type 1: Machacek et al. (2001) stiffened polytrope above critical density rho_cr.
   if (eostype == 1) {
     const double c_s = params.eos_cs;
     const double rho_cr = params.eos_critical_density / params.units.density_units;
@@ -290,6 +317,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 2: Piecewise barotropic polytrope (softened index -0.125 below rho_cr, 0.05 above).
   if (eostype == 2) {
     const double c_s = params.eos_cs;
     const double rho_cr = params.eos_critical_density / params.units.density_units;
@@ -306,6 +334,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 3: Purely isothermal EOS with constant sound speed eos_cs.
   if (eostype == 3) {
     cs = static_cast<Real>(params.eos_cs);
     p = rho * cs * cs;
@@ -317,6 +346,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 4: Density-softened Bonnor-Ebert / ISM sound-speed curve.
   if (eostype == 4) {
     const double rho_d = static_cast<double>(rho);
     cs = static_cast<Real>(params.eos_cs * enzo::sqrt(params.eos_critical_density +
@@ -330,6 +360,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 5: Clamped power-law sound-speed drop above unit density.
   if (eostype == 5) {
     const double c_s = params.eos_cs;
     const double rho_d = static_cast<double>(rho);
@@ -346,6 +377,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 6: Ideal gamma-law plus a 10^4 K (rho/rho_cr)^2 pressure floor (gamma_eff = 2).
   if (eostype == 6) {
     const double rho_cr = params.eos_critical_density / params.units.density_units;
     const double velu = params.units.velocity_units;
@@ -368,6 +400,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
+  // Type 7: Three-segment collapse polytrope around 1e-15 g/cm^3 critical density.
   if (eostype == 7) {
     const double rho_cr = 1.0e-15 / params.units.density_units;
     const double c_s = params.eos_cs;
@@ -392,7 +425,7 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     return;
   }
 
-  // Fallback for unrecognized eostype: ensure all output parameters are defined.
+  // Step 3: Fallback for unrecognized eostype: ensure all output parameters are defined.
   if (mode == Mode::FromPressureRho) {
     e = static_cast<Real>(0.0);
   } else {
@@ -404,6 +437,9 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
   dpde = static_cast<Real>(0.0);
 }
 
+// Evaluates code-unit pressure and sound speed from (rho, eint) for RK hydro/MHD solvers
+// across eos_type 0..7 using pre-normalized EOSParams (eos_rho_cr, eos_pmin_coeff).
+// Target-offloadable pure kernel (ENZO_BEGIN_DECLARE_TARGET); reads no globals.
 inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexcept {
   RKEOSResult res{static_cast<Real>(0.0), static_cast<Real>(0.0)};
   const Real gm1 = enzo::max(p.gamma - static_cast<Real>(1.0), p.tiny_val);
@@ -413,6 +449,7 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     res.cs = enzo::sqrt(p.gamma * poverrho);
     return res;
   }
+  // Barotropic polytropes (types 1..2) and constant-cs isothermal curve (type 3).
   if (p.eos_type == 1) {
     const Real ratio = enzo::max(rho / p.eos_rho_cr, p.tiny_val);
     const Real term = enzo::pow(ratio, p.eos_gamma - static_cast<Real>(1.0));
@@ -432,6 +469,7 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     res.pressure = rho * res.cs * res.cs;
     return res;
   }
+  // Density-softened ISM/collapse barotropic curves (types 4..5).
   if (p.eos_type == 4) {
     res.cs = p.eos_cs * enzo::sqrt(p.eos_rho_cr +
                                    static_cast<Real>(1.0) /
@@ -448,6 +486,7 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     res.pressure = rho * res.cs * res.cs;
     return res;
   }
+  // Ideal gas with 10^4 K rho^2 floor (type 6) and piecewise collapse polytrope (type 7).
   if (p.eos_type == 6) {
     const double ratio_d = static_cast<double>(rho) / static_cast<double>(p.eos_rho_cr);
     const double pmin_d = p.eos_pmin_coeff * ratio_d * ratio_d;
@@ -480,6 +519,8 @@ inline void eval_rk_eos_mode2(Real rho, Real eint, const EOSParams &p, Real &pre
 }
 
 #ifndef ENZO_EOS_PURE_CORE
+// Extracts specific internal energy from (etot, ge) using EOSParams flags (dual_energy,
+// Zeus_Hydro, and MHD magnetic energy subtraction). Target-offloadable pure kernel.
 inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, Real vz, Real bx,
                                Real by, Real bz, EOSParams p) noexcept {
   if (p.dual_energy != 0) {
@@ -493,6 +534,9 @@ inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, R
   return eint;
 }
 
+// Computes total cell pressure in code units from conservative state and EOSParams,
+// handling isothermal EOS, barotropic eos_type, Jeans minimum support, MultiSpecies > 1
+// H2 rotational-vibrational gamma1, and cosmic-ray pressure. Target-offloadable kernel.
 inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy, Real vz, Real bx,
                                   Real by, Real bz, Real cr_dens, Real num_dens, Real n_h2,
                                   EOSParams p) noexcept {
@@ -557,8 +601,11 @@ ENZO_END_DECLARE_TARGET
 
 namespace enzo::mhd {
 
+// Target-offloadable MHD fast magnetosonic wave-speed helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
+// Squared fast magnetosonic speed c_f^2 from squared directional Alfven speed va_comp2,
+// total (v_A^2 + c_s^2), and squared adiabatic sound speed cs2.
 inline Real fast_magnetosonic_speed2_from_va2(Real va_comp2, Real total_va2_plus_cs2,
                                               Real cs2) noexcept {
   const Real disc =
@@ -591,6 +638,8 @@ inline bool is_zeus_hydro() noexcept {
   return HydroMethod == Zeus_Hydro;
 }
 
+// Builds a UnitScale (code-to-CGS density and velocity conversion factors) at code time
+// for comoving coordinates or from global static units otherwise. Host-only.
 inline UnitScale make_unit_scale(FLOAT time) {
   UnitScale u{};
   if (ComovingCoordinates) {
@@ -608,6 +657,8 @@ inline UnitScale make_unit_scale(FLOAT time) {
   return u;
 }
 
+// Populates Params from global EOS parameters (Gamma, EOSGamma, IsothermalSoundSpeed,
+// EOSCriticalDensity) and precomputed CGS unit factors. Host-only.
 inline Params make_params(int eos_type, const UnitScale &units) noexcept {
   Params params{};
   params.eos_type = eos_type;
@@ -627,6 +678,9 @@ inline Params make_params_at_time(int eos_type, FLOAT time) {
   return make_params(eos_type, units);
 }
 
+// Constructs an EOSParams POD bundle on host from global hydro/MHD/CR/species settings and
+// precomputed CGS unit scales (denu, velu), normalizing eos_rho_cr and eos_pmin_coeff into
+// code units for CPU/GPU cell kernels.
 inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, double velu,
                                                  Real temp_units = static_cast<Real>(1.0),
                                                  Real min_support_coeff = static_cast<Real>(0.0),
@@ -652,6 +706,7 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
   ep.iso_cs = IsothermalSoundSpeed;
   ep.eos_cs = IsothermalSoundSpeed;
   ep.eos_gamma = EOSGamma;
+  // Normalize critical density and type-6 10^4 K pressure-floor coefficient into code units.
   if (EOSType == 4) {
     ep.eos_rho_cr = EOSCriticalDensity;
   } else if (EOSType == 7) {
@@ -670,6 +725,8 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
   return ep;
 }
 
+// Host convenience builder that computes UnitScale at time when needs_units(EOSType) is
+// true and delegates to make_cell_eos_params_with_units.
 inline EOSParams make_cell_eos_params(int grid_rank, Real temp_units = static_cast<Real>(1.0),
                                       Real min_support_coeff = static_cast<Real>(0.0),
                                       int include_crs = -1, FLOAT time = static_cast<FLOAT>(1.0)) {

@@ -84,10 +84,6 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
         } else {
           this->DeleteAllButParticles();
         }
-#ifdef UNUSED
-        if (MoveSubgridMarker == TRUE)
-          delete[] SubgridMarker;
-#endif
       } else {
         this->DeleteBaryonFields();
       }

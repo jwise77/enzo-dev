@@ -1,12 +1,11 @@
 #include "../enzo/fortran.def"
+!-----------------------------------------------------------------------
+!  Out-of-place cache-blocked 3D cyclic axis permutation
+!  y(j, k, i) = x(i, j, k) mapping x(n1, n2, n3) to y(n2, n3, n1) so
+!  wrapper3d executes consecutive 1D FFTs at unit stride.
+!  Written by: Robert Harkness (November, 2003); pure local kernel.
+!-----------------------------------------------------------------------
       subroutine rotate3d(x,n1,n2,n3,y)
-
-!     Simple blocked 3D rotation
-!     Block size may be too small for some systems
-!     Not worth worrying about unless the grids are large
-
-!     Written by: Robert Harkness
-!     Date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"

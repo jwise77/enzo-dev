@@ -24,10 +24,44 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EnzoEOS.h"
 
+// ---------------------------------------------------------------------------------------------
+// grid::MHD3DTestInitializeGrid
+//
+// Purpose:
+//   Initialize 3D hydro/MHD verification test setups using the HydroRK/MHD field schema:
+//   planar MHD shock (0), shear flow (1), Rayleigh-Taylor instability (2, 3), and magnetic
+//   explosion (4), together with optional MultiSpecies equilibrium fractions.
+//
+// Governing Physics, Units & Discretization:
+//   - All input states (rhol/u, vxl/u, vyl/u, pl/u, Bxl/u, Byl/u) are in code units. Total
+//     specific energy is e_tot = e_int + 0.5 * |v|^2 + 0.5 * |B|^2 / rho (MHD terms omitted
+//     in hydro Rayleigh-Taylor cases). EOS() maps pressure and density to e_int.
+//   - Type 0: 1D discontinuity at x = 0.1 with zero vz, Bz, and Dedner PhiField.
+//   - Type 1: uniform rho = 1, unit sound speed (p = rho / Gamma), vx = 0.5 cos(2*pi*y).
+//   - Types 2/3: hydrostatic pressure with steep z ramp (delz = 5e-10) and single-mode (2) or
+//     seeded random multi-mode (3) vz perturbation; rejects MHD_RK.
+//   - Type 4: divergence-free B = Bxl * curl(A) from Gaussian vector potential A = (-y, x, 0)
+//     * f * dL on interior cells (1..N-2) with isothermal pressure p = c_s^2 * rho.
+//   - MultiSpecies splits neutral vs. ionized H/He fractions at e_tot > 1e4 / TemperatureUnits
+//     / (Gamma - 1) and scales deuterium by CoolData.DeuteriumToHydrogenRatio.
+//
+// Algorithm Steps:
+//   Step 1: Compute neutral/ionized species fractions, units, field schema, allocation, and
+//           left/right total specific energies.
+//   Step 2: Problem type 0: populate planar MHD shock separated at x = 0.1.
+//   Step 3: Problem type 1: populate uniform-density shear flow.
+//   Step 4: Problem types 2/3: populate single- or multi-mode Rayleigh-Taylor instability.
+//   Step 5: Problem type 4: populate divergence-free magnetic explosion via curl(A).
+//   Step 6: Populate MultiSpecies (levels 1-3) fields across the grid.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   CPU-only. Schema registration runs on all ranks; allocation and initialization run only
+//   when ProcessorNumber == MyProcessorNumber. Vector-potential buffers are freed locally.
+// ---------------------------------------------------------------------------------------------
 int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Real vxl, Real vxu,
                                   Real vyl, Real vyu, Real pl, Real pu, Real Bxl, Real Bxu,
                                   Real Byl, Real Byu) {
-  // Neutral
+  // Step 1: Precompute neutral and ionized primordial species fractions, units, and fields.
   const Real HIIFraction = 1.2e-5;
   const Real HeIIFraction = 1.0e-14;
   const Real HeIIIFraction = 1.0e-17;
@@ -113,7 +147,8 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
 
   int igrid;
   FLOAT x, y, z;
-  if (MHD3DProblemType == 0) {  // Planar shock
+  // Step 2: Problem type 0 — planar MHD shock with left state at x <= 0.1.
+  if (MHD3DProblemType == 0) {
     for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
         for (int i = 0; i < GridDimension[0]; i++) {
@@ -140,6 +175,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           } else {
+            // Right (post-shock) state for x > 0.1 with zero vz, Bz, and Dedner PhiField.
             if (k == 2) {
               enzo::print("rhor={:g}, vxr={:g}, pr={:g}\n", rhou, vxu, pu);
             }
@@ -161,7 +197,8 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
     }
   }
 
-  if (MHD3DProblemType == 1) {  // Uniform Density with a Shear
+  // Step 3: Problem type 1 — uniform density (rho = 1, c_s = 1) with x-velocity shear.
+  if (MHD3DProblemType == 1) {
     Real pres, eintl, h, cs, dpdrho, dpde;
     for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
@@ -201,8 +238,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
     }
   }
 
-  /* Rayleigh-Taylor problem with a single-mode (2) or multiple modes
-     (3) */
+  // Step 4: Problem types 2 (single-mode) and 3 (multi-mode) Rayleigh-Taylor setup.
 
   int i, j, k, index, seed;
   Real pres, rho, ramp, dpdrho, dpde, h, cs, vz, eintl = 0.0, eintu = 0.0;
@@ -281,8 +317,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
     }  // ENDFOR k
   }  // ENDIF type == 2||3
 
-  /* Magnetic explosion */
-  /* Tom Abel May 2011 */
+  // Step 5: Problem type 4 — magnetic explosion via curl(A) (Tom Abel, May 2011).
 
   if (MHD3DProblemType == 4) {
     Real pres, eintl, h, cs, dpdrho, dpde, bx, by, bz;
@@ -363,7 +398,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
 
   }  // if MHD3DProblemType == 4
 
-  /* Set uniform species fractions */
+  // Step 6: Set uniform MultiSpecies fractions using total energy as an ionization proxy.
 
   if (MultiSpecies > 0) {
     for (k = 0, index = 0; k < GridDimension[2]; k++)
@@ -389,6 +424,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
         }
   }
 
+  // Populate 9-species molecular hydrogen mass fractions (H-, H2, H2+).
   if (MultiSpecies > 1) {
     for (k = 0, index = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)
@@ -399,6 +435,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
         }
   }
 
+  // Scale deuterium species by CoolData.DeuteriumToHydrogenRatio from H counterparts.
   if (MultiSpecies > 2) {
     for (k = 0, index = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)

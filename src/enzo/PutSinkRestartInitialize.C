@@ -41,12 +41,16 @@
 /* function prototypes */
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
+// Re-initialize a restarted simulation by inserting sink particles on level 0.
+// Reads the checkpoint named PutSinkRestartName from fptr, resolves CGS unit
+// conversions via GetUnits at the restart time, calls each grid's
+// PutSinkRestartInitialize across all hierarchy levels, and projects finer-level
+// states upward to parent grids. Runs collectively across MPI ranks; rank 0
+// records PutSinkRestartName to Outfptr.
 int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData, ExternalBoundary &Exterior) {
   enzo::print("       PutSinkRestart STARTED\n");
@@ -109,21 +113,9 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (debug)
     enzo::print("reading restart parameter file {}\n", PutSinkRestartName);
 
-#ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "Error in Group_ReadAllData {}\n", PutSinkRestartName);
-      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
-    }
-#endif
-    // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-        ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
-    }
-#ifdef USE_HDF5_GROUPS
+    ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
   }
-#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stderr, "Successfully read restart file {}.\n", PutSinkRestartName);

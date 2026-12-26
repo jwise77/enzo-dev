@@ -23,6 +23,10 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
+// Construct an InexactNewtonSolver with scratch vectors (tmp1, dx, fvec) cloned from x's
+// distributed grid layout and default damped Newton parameters (DampNewt = 1, Nmax_it = 20,
+// NtolNorm = 0 RMS norm, Ntol = 1e-7, constant forcing IN1 = 0.1, LSmin = 1e-9).
+// Preconditions: x is a valid non-null EnzoVector; host-only constructor.
 InexactNewtonSolver::InexactNewtonSolver(EnzoVector *x) {
   //   if (debug)
   //     printf("Entering InexactNewtonSolver::constructor routine\n");

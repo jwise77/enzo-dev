@@ -17,6 +17,12 @@
 
 #include "jb.h"
 
+// Purpose: CLI utility (`stdin` -> `stdout`) that either queries a single global value
+//   (`argc == 2`) or defines/updates/undefines global key-value pairs before streaming.
+// Inputs/Outputs: Reads globals from `stdin`; if `argc == 2`, prints `Globals[argv[1]]`
+//   if found and stops; otherwise applies `(key, value)` pairs (`"*"` erases a key) and
+//   forwards globals, header, and all records to `stdout`.
+// Preconditions: Serial single-process tool; returns 1 on an incomplete `(key, value)` pair.
 int main(int argc, char **argv)
 
 {

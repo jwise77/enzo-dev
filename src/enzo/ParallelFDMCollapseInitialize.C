@@ -58,6 +58,12 @@ static int FDMUseParticles = FALSE;
 static Real FDMParticleMeanDensity = FLOAT_UNDEFINED;
 #define MAX_INITIAL_GRIDS 10
 
+/*
+ * Initialize the fuzzy dark matter (FDM) collapse test problem from parameter inputs.
+ * Parses wavefunction/absorbing-boundary filenames and particle settings from fptr into
+ * file-static state, initializes TopGrid via ParallelFDMCollapseInitializeGrid with
+ * TotalRefinement = 1, registers the FDM collapse schema, and logs filenames on rank 0.
+ */
 int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                   TopGridData &MetaData) {
   /* declarations */
@@ -153,6 +159,12 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   return SUCCESS;
 }
 
+/*
+ * Re-initialize FDM collapse grids after hierarchy setup using saved file-static names.
+ * Walks the TopGrid level list and invokes ParallelFDMCollapseInitializeGrid with
+ * TotalRefinement = -1 to trigger external field loading across all distributed grids.
+ * Collective across all MPI ranks.
+ */
 int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   int gridnum = 0;
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;

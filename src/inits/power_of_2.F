@@ -1,10 +1,10 @@
 #include "../enzo/fortran.def"
+!     Check whether a 1D FFT dimension is a power of 2 (for NR fourn and mkl_st1).
+!     Input: in (integer(kind=4) grid length).
+!     Returns: 0 if in is a power of 2 (1, 2, 4, ...), 1 if in > 2 is not,
+!     and -1 if in < 1. Pure serial helper.
+!     Written by: Robert Harkness (November 2003).
       function power_of_2(in)
-
-!     Check for power-of-2 dimension for NR FFT
-
-!     Written by: Robert Harkness
-!     Date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"

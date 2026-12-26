@@ -33,6 +33,8 @@ inline char *ResolveCosmologyGridFileName(char *base_name, int gridnum, bool mul
   return buf;
 }
 
+// Const-qualified overload of ResolveCosmologyGridFileName; returns base_name unchanged or
+// formats "<base_name>.<gridnum>" into stack buffer buf when multi_grid_suffix is true.
 inline const char *ResolveCosmologyGridFileName(const char *base_name, int gridnum,
                                                 bool multi_grid_suffix,
                                                 char (&buf)[MAX_LINE_LENGTH]) {
@@ -74,6 +76,10 @@ struct CosmologyGridFileNames {
   char particle_vel_comp_buf[MAX_DIMENSION][MAX_LINE_LENGTH] = {};
   char particle_disp_comp_buf[MAX_DIMENSION][MAX_LINE_LENGTH] = {};
 
+  // Resolve all baryon and particle IC filenames from cfg into this struct's stack buffers for
+  // grid index gridnum (appending ".<gridnum>" when multi_grid_suffix is true). Populates
+  // vector component arrays for dim < rank and clears unused dimensions to NULL; zero heap
+  // allocations.
   template <typename ConfigT>
   void resolve(const ConfigT &cfg, int gridnum, bool multi_grid_suffix, int rank) {
     DensityName =

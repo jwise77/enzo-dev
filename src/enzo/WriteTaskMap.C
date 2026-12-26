@@ -24,6 +24,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+// Recursively traverse the grid hierarchy depth-first along siblings
+// (`NextGridThisLevel`) and child levels (`NextGridNextLevel`), emitting each grid's
+// owning MPI rank via `grid::WriteTaskMap`. `GridID` increments per visited grid;
+// `base_name` and `WriteTime` (code time units) are forwarded/unused. Intended only
+// for 1:1 grid-to-processor mappings; each rank writes its own owned grids.
 int WriteTaskMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, int &GridID, FLOAT WriteTime) {
   int NextGridThisLevelID, NextGridNextLevelID;
 

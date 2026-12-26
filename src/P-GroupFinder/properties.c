@@ -8,6 +8,34 @@
 #include "allvars.h"
 #include "proto.h"
 
+/*
+ * Computes integrated physical properties for a dark-matter or subfind halo.
+ *
+ * Purpose:
+ *   Summarizes center of mass, bulk velocity, component masses, virial radius
+ *   and mass (R_200, M_200), velocity dispersion, specific angular momentum,
+ *   and dimensionless spin parameter for a particle group in P-GroupFinder.
+ *
+ * Units & Physics:
+ *   Input particle positions are comoving kpc/h, velocities are km/s, and
+ *   masses are 1e10 Msun/h (or 1e10 Msun). For parent groups (subgroup == 0),
+ *   R_200 is found outside-in where enclosed density exceeds 200*RhoCritical0
+ *   (Msun/kpc^3). Output pmtot, pmvir, and pmstars are scaled to Msun(/h);
+ *   pmgas, pmcold, and pmsfr retain input particle_data units; prvir is proper
+ *   kpc/h (rvir * Time, where Time = a); pcm is normalized to [0, 1) domain
+ *   coordinates; pL is specific angular momentum in Mpc * km/s.
+ *
+ * Algorithm:
+ *   Step 1: Accumulate periodic COM position, velocity, and phase-mass totals.
+ *   Step 2: Normalize COM position (periodic-wrapped) and velocity.
+ *   Step 3: For parent groups, sort by radius outside-in for R_200 and M_vir.
+ *   Step 4: Accumulate velocity dispersion vrms and angular momentum L.
+ *   Step 5: Normalize L and vrms, rescale outputs, and compute spin parameter.
+ *
+ * Residency:
+ *   Operates locally on the caller-supplied contiguous particle array p[0..len-1]
+ *   with no internal MPI communication.
+ */
 void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, float *pmgas,
                     float *pmstars, float *pmsfr, float *pmcold, int subgroup, float *pcmv,
                     float *pmvir, float *prvir, float *pL, float *pvrms, float *pspin) {
@@ -28,6 +56,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
   sfr = 0;
   vrms = 0;
 
+  // Step 1: Accumulate periodic COM position, velocity, and phase-mass totals.
   for (i = 0; i < len; i++) {
     for (k = 0; k < 3; k++) {
       s[k] += p[i].Mass * periodic(p[i].Pos[k] - p[0].Pos[k]);
@@ -50,6 +79,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
     }
   }
 
+  // Step 2: Normalize COM position (periodic-wrapped) and velocity.
   for (k = 0; k < 3; k++) {
     s[k] = s[k] / mtot;
     s[k] = periodic_wrap(s[k] + p[0].Pos[k]);
@@ -61,11 +91,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
     pcmv[k] = sv[k];
   }
 
-  /* For groups, find the virial radius (r200) and calculate virial mass */
-
-  // Sort by radius and search for an enclosed density of 200 times
-  // the critical density.  Search outside-in.
-
+  // Step 3: For parent groups, sort by radius outside-in to find R_200 and M_vir.
   pindex = (int *)malloc((len + 1) * sizeof(int));
 
   if (subgroup == 0) {
@@ -120,9 +146,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
 
   }  // ENDELSE !subgroup
 
-  /* Calculate other quantities :: RMS velocity, angular momentum (Mpc * km/s),
-     spin parameter */
-
+  // Step 4: Accumulate velocity dispersion vrms and angular momentum L inside irvir.
   for (i = 0; i <= irvir; i++) {
     k = pindex[i];
     for (dim = 0; dim < 3; dim++) {
@@ -137,8 +161,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
 
   }  // ENDFOR particles
 
-  /* Divide out weight (m_vir) */
-  // 1e3 to convert from kpc to Mpc, comoving -> proper
+  // Step 5: Normalize L (to Mpc * km/s) and vrms, rescale outputs, and compute spin.
   for (dim = 0; dim < 3; dim++)
     L[dim] /= mvir * 1e3 / Time;
   vrms /= mvir;

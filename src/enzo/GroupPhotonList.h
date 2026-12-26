@@ -28,6 +28,9 @@ struct PhotonBuffer {
   enzo::Real SourcePositionDiff;
   std::int32_t SuperSourceID;
 
+  // Flatten an AoS PhotonRaySlot into this MPI-serializable PhotonBuffer,
+  // converting Type to int and packing SourcePosition[3]. Transient
+  // GridFlatID is intentionally omitted because grid indices are rank-local.
   inline void pack_from(const PhotonRaySlot &ray) noexcept {
     Photons = ray.Photons;
     Type = static_cast<int>(ray.Type);
@@ -53,6 +56,10 @@ struct PhotonBuffer {
     pack_from(ray);
   }
 
+  // Restore a PhotonRaySlot from this PhotonBuffer after reception or queue
+  // transfer. Clears SuperSourceID to -1 when keep_supersource is false
+  // (e.g., cross-rank transfers where super-source leaf IDs are rank-local)
+  // and assigns the destination grid_flat_id (default -1). Host-only helper.
   inline void unpack_to(PhotonRaySlot &slot, bool keep_supersource,
                         std::int32_t grid_flat_id = -1) const noexcept {
     slot.Photons = Photons;

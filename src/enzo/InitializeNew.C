@@ -221,6 +221,49 @@ void PrintMemoryUsage(const char *str);
 
 char outfilename[] = "amr.out";
 
+// Purpose:
+//   Top-level cold-start simulation driver invoked before time stepping.
+//   Reads the parameter file, builds the root grid and ExternalBoundary,
+//   dispatches the ProblemType initializer, partitions the hierarchy across
+//   MPI ranks, runs second-pass ParallelRootGridIO/split-grid initializers,
+//   and opens optional streaming movie outputs.
+//
+// Key Invariants & Conventions:
+//   - Restart-style problems (ProblemType 40 and 51) construct their own
+//     TopGrid, so rank checks, ghost-zone padding, and PrepareGrid are
+//     skipped for those IDs. MetaData.TopGridDims is temporarily padded by
+//     2 * NumberOfGhostZones (when > 1) for PrepareGrid and restored after.
+//   - EnsureParticleAttributeCountForStarMethods runs after parameter
+//     parsing and before problem initialization so allocated star attribute
+//     slots match active star-formation/feedback methods.
+//   - StopCycle without StopTime sets StopTime = huge_number.
+//     MinimumMassForRefinement[i] defaults to MinimumOverDensityForRefinement
+//     multiplied by the root-grid cell volume.
+//   - Legacy Zeus_Hydro setups convert TotalEnergy to internal energy
+//     except for listed ProblemType values that already store internal energy.
+//   - Second-pass initializers (ProblemType 30, 50, 59, 60, 106, 192, 201,
+//     202, 203, 210) execute after CommunicationPartitionGrid so each rank
+//     populates only its local subgrids.
+//
+// Algorithm Steps:
+//   Step 1: Open parameter/output files, apply defaults, parse parameters,
+//           and finalize star attribute count and refine-region bounds.
+//   Step 2: Validate and construct TopGrid (skipped for ProblemType 40/51).
+//   Step 3: Dispatch the ProblemType initializer and validate stop criteria
+//           and baryon-field capacity (MAX_NUMBER_OF_BARYON_FIELDS).
+//   Step 4: Prepare ExternalBoundary, fill undefined dump/libyt timestamps,
+//           convert Zeus energy, set MinimumMassForRefinement, create tracer
+//           particles, and write amr.out.
+//   Step 5: Partition initial grid(s) across MPI ranks and run second-pass
+//           ParallelRootGridIO or split-grid re-initializers.
+//   Step 6: Synchronize ranks, close files, broadcast root particle count,
+//           clear FirstTimestepAfterRestart, and initialize movie files.
+//
+// MPI / OpenMP / GPU & Preconditions:
+//   Host-only collective routine called by all MPI ranks. Every rank reads
+//   filename, while OutputLog truncation and amr.out I/O execute strictly
+//   on ROOT_PROCESSOR. CommunicationBarrier and CommunicationBroadcastValue
+//   synchronize state and MetaData.NumberOfParticles before exit.
 int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData,
                   ExternalBoundary &Exterior, Real *Initialdt) {
   // Declarations
@@ -228,7 +271,8 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   FILE *fptr = NULL, *BCfptr = NULL, *Outfptr = NULL;
   int dim, i;
 
-  // Open parameter file
+  // Step 1: Open parameter/output files, load defaults, parse parameters,
+  // and finalize star attribute count and refine-region bounds.
 
   if ((fptr = fopen(filename, "r")) == NULL) {
     ENZO_FAIL("Error opening parameter file.");
@@ -271,7 +315,8 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
       RefineRegionRightEdge[dim] = DomainRightEdge[dim];
   }
 
-  // If the problem reads in a restart dump, then skip over the following
+  // Step 2: Validate and construct TopGrid (restart problems 40 and 51
+  // construct their own TopGrid and skip this block).
 
   if (ProblemType != 40 && ProblemType != 51) {
     // Error check the rank
@@ -316,7 +361,8 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   }  // end: if (ProblemType != 40 && ProblemType !=51)
 
-  // Call problem initializer
+  // Step 3: Dispatch ProblemType initializer, then validate stop criteria
+  // and baryon-field capacity before preparing ExternalBoundary.
 
   PrintMemoryUsage("Call problem init");
 
@@ -734,7 +780,9 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   if (debug)
     enzo::print("Initialize Exterior\n");
 
-  // Initialize the exterior (unless it was set in the problem initializer)
+  // Step 4: Initialize ExternalBoundary (unless already prepared by the
+  // problem initializer), timestamps, Zeus energy, refinement masses,
+  // tracer particles, and amr.out.
 
   if (Exterior.AmIPrepared() == FALSE) {
     Exterior.Prepare(TopGrid.GridData);  // set rank and dims
@@ -861,7 +909,8 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   if (debug)
     enzo::print("InitializeNew: Initial grid hierarchy set\n");
 
-  // Walk the grids
+  // Step 5: Walk and partition initial grid(s) across MPI ranks, then run
+  // second-pass ParallelRootGridIO or split-grid re-initializers.
 
   HierarchyEntry *CurrentGrid;
   int gridcounter = 0;
@@ -968,7 +1017,8 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   CommunicationBarrier();
 
-  // Close parameter files
+  // Step 6: Close parameter files after barrier, broadcast root particle
+  // count, clear FirstTimestepAfterRestart, and initialize movie files.
 
   fclose(fptr);
 

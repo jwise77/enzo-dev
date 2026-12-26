@@ -88,6 +88,8 @@ class BrickBatch {
                             BrickShape shape = {}, bool allow_gpu = true,
                             bool include_ghosts = false);
 
+  // Returns a non-owning `BrickView` exposing host/device brick and error-latch pointers,
+  // valid until the next `build_from_*()` or `release()` call on this batch.
   enzo::exec::BrickView view() const noexcept {
     enzo::exec::BrickView v;
     v.h_bricks = h_bricks_;
@@ -113,6 +115,10 @@ class BrickBatch {
   std::int32_t fetch_error() const;
   void clear_error();
 
+  // Computes the minimum of `kernel(brick_desc, patch_desc)` across all bricks starting
+  // from `identity_val`, dispatching to GPU when `on_device_ && policy.allow_gpu` else CPU
+  // OpenMP. `BrickReduceKernelT` must be `TriviallyCopyable` for offload capture; returns
+  // `identity_val` when the batch is empty.
   template <typename ScalarT, typename BrickReduceKernelT>
   ScalarT reduce_bricks_min(ScalarT identity_val, enzo::exec::ExecPolicy policy,
                             BrickReduceKernelT kernel) const {
@@ -124,6 +130,7 @@ class BrickBatch {
       return acc;
     }
 
+// GPU path caps active workers at 8192 with register-local minima before `reduction(min)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
       const int dev = enzo::target::target_device();
@@ -152,6 +159,7 @@ class BrickBatch {
     }
 #endif
 
+    // CPU OpenMP fallback avoids nested parallelism when invoked inside an active region.
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
     const int nb = num_bricks_;
@@ -171,6 +179,10 @@ class BrickBatch {
     return acc;
   }
 
+  // Computes the sum of `kernel(brick_desc, patch_desc)` across all bricks starting from
+  // `identity_zero`, dispatching to GPU when `on_device_ && policy.allow_gpu` else CPU
+  // OpenMP. `BrickReduceKernelT` must be `TriviallyCopyable` for offload capture; returns
+  // `identity_zero` when the batch is empty.
   template <typename ScalarT, typename BrickReduceKernelT>
   ScalarT reduce_bricks_sum(ScalarT identity_zero, enzo::exec::ExecPolicy policy,
                             BrickReduceKernelT kernel) const {
@@ -182,6 +194,7 @@ class BrickBatch {
       return acc;
     }
 
+// GPU path caps active workers at 8192 with register-local sums before `reduction(+)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
       const int dev = enzo::target::target_device();
@@ -205,6 +218,7 @@ class BrickBatch {
     }
 #endif
 
+    // CPU OpenMP fallback avoids nested parallelism when invoked inside an active region.
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
     const int nb = num_bricks_;
@@ -221,6 +235,10 @@ class BrickBatch {
     return acc;
   }
 
+  // Computes the minimum of `kernel(patch_desc, i, j, k)` over every active cell inside all
+  // bricks starting from `identity_val`, on GPU when `on_device_ && policy.allow_gpu` else
+  // CPU OpenMP. `CellReduceKernelT` must be `TriviallyCopyable`; returns `identity_val` if
+  // the batch is empty or `max_brick_cells_ == 0`.
   template <typename ScalarT, typename CellReduceKernelT>
   ScalarT reduce_cells_min(ScalarT identity_val, enzo::exec::ExecPolicy policy,
                            CellReduceKernelT kernel) const {
@@ -232,6 +250,7 @@ class BrickBatch {
       return acc;
     }
 
+// GPU path flattens `nb * max_brick_cells_` workers (capped at 65536) for uniform launch.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
       const int max_bc = max_brick_cells_;
@@ -259,6 +278,7 @@ class BrickBatch {
           const int ni = bd.ni;
           const int plane = ni * bd.nj;
           const int ncells = plane * bd.nk;
+          // Skip padding slots on edge bricks and decode `(ii, jj, kk)` in brick coordinates.
           if (t < ncells) {
             const int kk = t / plane;
             const int rem = t - kk * plane;
@@ -278,6 +298,7 @@ class BrickBatch {
     }
 #endif
 
+    // CPU OpenMP path keeps cache-friendly `(k, j, i)` traversal inside each brick.
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
     const int nb = num_bricks_;

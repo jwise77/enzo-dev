@@ -45,6 +45,39 @@ int WritePhotonSources(FILE *fptr, FLOAT CurrentTime);
 #endif /* TRANSFER */
 int GrackleWriteParameters(FILE *fptr);
 
+/***********************************************************************
+/
+/  PURPOSE:
+/    Serialize simulation metadata and global parameters to fptr across
+/    21 subsystem-grouped enzo::ParamSection blocks plus delegated
+/    writers (cosmology/units, Grackle, hp-refinement, chemistry/stars,
+/    and radiative transfer) for restart and diagnostic round-tripping.
+/
+/  UNITS & SCALING INVARIANTS:
+/    Calls GetUnits at MetaData.Time for CGS conversion factors. Temporarily
+/    scales MustRefineParticlesMinimumMass by mrp_mass_scale (refined
+/    top-grid cell volume fraction) and, when UsePhysicalUnit is enabled,
+/    converts selected code-unit globals to physical units before writing,
+/    restoring them before return so live evolution stays in code units.
+/    MinimumMassForRefinement is copied into a local array instead of
+/    mutating the global array to preserve FLOAT_UNDEFINED sentinels.
+/
+/  ALGORITHM STEPS:
+/    Step 1: Compute CGS unit factors at MetaData.Time and temporarily
+/            rescale selected parameters into output units.
+/    Step 2: Emit ParamSection blocks 1-21 and call subsystem writers.
+/            CellFlaggingMethod (Sec. 7) must precede
+/            AppendActiveParticleType (Sec. 16) for restart parsing.
+/    Step 3: Restore temporarily scaled globals back to code units.
+/
+/  MPI / OPENMP / GPU & OUTPUT INVARIANTS:
+/    Host-only serialization invoked without MPI collectives or device
+/    accesses (typically on ROOT_PROCESSOR). Emits #-prefixed unit
+/    comments and clamps negative CLI-flagged toggles (OutputCoolingTime,
+/    OutputDustTemperature, OutputSmoothedDarkMatter) to 0 so one-shot
+/    flags do not persist across restarts.
+/
+************************************************************************/
 int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL) {
   const Real mrp_mass_scale =
       enzo::pow(1 / (Real(MetaData.TopGridDims[0]) *
@@ -55,7 +88,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
   int dim;
   const auto rank = static_cast<std::size_t>(MetaData.TopGridRank);
 
-  /* Compute Units. */
+  /* Step 1: Compute CGS unit conversions at MetaData.Time. */
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1;
@@ -80,6 +113,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
   }
 
   /* ==========================================================================
+     Step 2: Emit Subsystem Parameter Sections (1-21) & Delegated Writers
      1. Simulation State, Time, & Stopping Control
      ========================================================================== */
   {
@@ -155,6 +189,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("OutputOnDensity", OutputOnDensity);
     sec.write("CurrentDensityOutput", CurrentDensityOutput);
     sec.write("IncrementDensityOutput", IncrementDensityOutput);
+    // Output routing, hierarchy format, dump counters, and parallel/ghost I/O flags.
     sec.write("FileDirectedOutput", FileDirectedOutput);
     sec.write("HierarchyFileInputFormat", HierarchyFileInputFormat);
     sec.write("HierarchyFileOutputFormat", HierarchyFileOutputFormat);
@@ -176,7 +211,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("ParallelRootGridIO", ParallelRootGridIO);
     sec.write("ParallelParticleIO", ParallelParticleIO);
     sec.write("PartitionNestedGrids", PartitionNestedGrids);
-    sec.write("ExtractFieldsOnly", ExtractFieldsOnly);
     sec.write("WriteGhostZones", WriteGhostZones);
     sec.write("ReadGhostZones", ReadGhostZones);
     sec.write("WriteBoundary", WriteBoundary);
@@ -188,7 +222,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("OutputSmoothedDarkMatter",
               (OutputSmoothedDarkMatter < 0) ? 0 : OutputSmoothedDarkMatter);
     sec.write("SmoothedDarkMatterNeighbors", SmoothedDarkMatterNeighbors);
-    sec.write("OutputGriddedStarParticle", OutputGriddedStarParticle);
     sec.write("VelAnyl", VelAnyl);
     sec.write("BAnyl", BAnyl);
     sec.write("CubeDumpEnabled", CubeDumpEnabled);
@@ -300,6 +333,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
         sec.write_indexed("RebuildHierarchyCycleSkip", dim, RebuildHierarchyCycleSkip[dim]);
       }
     }
+    // Flagging thresholds; scale MinimumMassForRefinement copy to keep FLOAT_UNDEFINED intact.
     sec.write_array("SlopeFlaggingFields", SlopeFlaggingFields,
                     static_cast<std::size_t>(MAX_FLAGGING_METHODS));
     sec.write_array("MinimumSlopeForRefinement", MinimumSlopeForRefinement,
@@ -321,6 +355,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     }
     sec.write_array("MinimumMassForRefinementLevelExponent", MinimumMassForRefinementLevelExponent,
                     static_cast<std::size_t>(MAX_FLAGGING_METHODS));
+    // Shear, shock, Jeans/resistive-length, and metallicity refinement criteria.
     sec.write("MinimumShearForRefinement", MinimumShearForRefinement);
     sec.write("OldShearMethod", OldShearMethod);
     sec.write("MinimumPressureJumpForRefinement", MinimumPressureJumpForRefinement);
@@ -334,6 +369,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("MetallicityRefinementMinLevel", MetallicityRefinementMinLevel);
     sec.write("MetallicityRefinementMinMetallicity", MetallicityRefinementMinMetallicity);
     sec.write("MetallicityRefinementMinDensity", MetallicityRefinementMinDensity);
+    // Dynamic, must-refine, and cooling regions; MRP min mass already carries mrp_mass_scale.
     sec.write("RefineRegionAutoAdjust", RefineRegionAutoAdjust);
     sec.write_array("RefineRegionLeftEdge", RefineRegionLeftEdge, rank);
     sec.write_array("RefineRegionRightEdge", RefineRegionRightEdge, rank);
@@ -356,6 +392,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write_array("CoolingRefineRegionRightEdge", CoolingRefineRegionRightEdge, rank);
     sec.write("CoolingRefineRegionTimeType", CoolingRefineRegionTimeType);
     sec.write_if_set("CoolingRefineRegionFile", CoolingRefineRegionFile);
+    // Emit active avoid-refine slots (INT_UNDEFINED marks unused entries).
     for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++) {
       if (AvoidRefineRegionLevel[ireg] != INT_UNDEFINED) {
         sec.write_indexed("AvoidRefineRegionLevel", ireg, AvoidRefineRegionLevel[ireg]);
@@ -368,6 +405,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     }
     sec.write("MultiRefineRegionMaximumOuterLevel", MultiRefineRegionMaximumOuterLevel);
     sec.write("MultiRefineRegionMinimumOuterLevel", MultiRefineRegionMinimumOuterLevel);
+    // Emit active multi-refine (geometry >= 0) and static-refine (!= INT_UNDEFINED) slots.
     for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++) {
       if (MultiRefineRegionGeometry[ireg] >= 0) {
         sec.write_indexed("MultiRefineRegionMaximumLevel", ireg,
@@ -448,6 +486,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("ConservativeReconstruction", ConservativeReconstruction);
     sec.write("TimeStepping", TimeStepping);
     sec.write("Theta_Limiter", Theta_Limiter);
+    // Coordinate, EOS, and floors; omit unset MHD-CT floor defaults to avoid locking them in.
     sec.write("Coordinate", Coordinate);
     sec.write("EOSType", EOSType);
     sec.write("IsothermalSoundSpeed", IsothermalSoundSpeed);
@@ -475,6 +514,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("UseResistivity", UseResistivity);
     sec.write("UseGasDrag", UseGasDrag);
     sec.write("GasDragCoefficient", GasDragCoefficient);
+    // Divergence cleaning controls and constrained-transport (MHD-CT) options.
     sec.write("DivBDampingLength", DivBDampingLength);
     sec.write("UsePoissonDivergenceCleaning", UsePoissonDivergenceCleaning);
     sec.write("PoissonDivergenceCleaningBoundaryBuffer", PoissonDivergenceCleaningBoundaryBuffer);
@@ -520,6 +560,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write_array("PointSourceGravityPosition", PointSourceGravityPosition, rank);
     sec.write("PointSourceGravityConstant", PointSourceGravityConstant);
     sec.write("PointSourceGravityCoreRadius", PointSourceGravityCoreRadius);
+    // Analytic disk/bulge/DM halo potential (NFW or B95 profile) and generic external gravity.
     sec.write("DiskGravity", DiskGravity);
     sec.write_array("DiskGravityPosition", DiskGravityPosition, rank);
     sec.write_array("DiskGravityAngularMomentum", DiskGravityAngularMomentum, rank);
@@ -564,6 +605,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("IncludeCloudyHeating", CloudyCoolingData.IncludeCloudyHeating);
     sec.write("CMBTemperatureFloor", CloudyCoolingData.CMBTemperatureFloor);
     sec.write("CloudyElectronFractionFactor", CloudyCoolingData.CloudyElectronFractionFactor);
+    // CoolData/RateData species fractions, table bin bounds, X-ray/H2 toggles, and PE heating.
     sec.write("HydrogenFractionByMass", CoolData.HydrogenFractionByMass);
     sec.write("DeuteriumToHydrogenRatio", CoolData.DeuteriumToHydrogenRatio);
     sec.write("SolarMetalFractionByMass", CoolData.SolarMetalFractionByMass);
@@ -612,6 +654,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
       sec.write("MonteCarloTracerRecordHistory", MCTracerParams.RecordHistory);
       sec.write("NumberOfMonteCarloTracerParticleAttributes",
                 MCTracerParams.effective_num_attributes());
+      // Hardcode FALSE so restart loads do not re-seed duplicate Monte Carlo tracer packets.
       sec.write("MonteCarloTracerParticlesAddToRestart", FALSE);
       sec.write("MonteCarloTracerIOFormat", MCTracerParams.IOFormat);
       sec.write("MonteCarloTracerRandomSeed", MCTracerParams.RandomSeed);
@@ -663,6 +706,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("StarMakerExplosionDelayTime", StarMakerExplosionDelayTime);
     sec.write("StarFeedbackDistRadius", StarFeedbackDistRadius);
     sec.write("StarFeedbackDistCellStep", StarFeedbackDistCellStep);
+    // Eligibility criteria, metal/PN yields, and time-ramped mass/thermal-efficiency controls.
     sec.write("StarMakerUseJeansMass", StarMakerUseJeansMass);
     sec.write("StarMakerVelDivCrit", StarMakerVelDivCrit);
     sec.write("StarMakerSelfBoundCrit", StarMakerSelfBoundCrit);
@@ -685,6 +729,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("StarFeedbackThermalEfficiencyRampEndTime", StarFeedbackThermalEfficiencyRampEndTime);
     sec.write("StarFeedbackThermalEfficiencyRampEndValue",
               StarFeedbackThermalEfficiencyRampEndValue);
+    // H2-regulated star formation, sink merging/accretion, stellar winds, and magnetic SNe.
     sec.write("H2StarMakerEfficiency", H2StarMakerEfficiency);
     sec.write("H2StarMakerNumberDensityThreshold", H2StarMakerNumberDensityThreshold);
     sec.write("H2StarMakerMinimumMass", H2StarMakerMinimumMass);
@@ -717,6 +762,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("MagneticSupernovaRadius", MagneticSupernovaRadius);
     sec.write("MagneticSupernovaEnergy", MagneticSupernovaEnergy);
     sec.write("MagneticSupernovaDuration", MagneticSupernovaDuration);
+    // Unresolved star cluster feedback, Pop III IMF/SN/BH physics, and old-star/SNIa yields.
     sec.write("StarClusterUseMetalField", StarClusterUseMetalField);
     sec.write("StarClusterUnresolvedModel", StarClusterUnresolvedModel);
     sec.write("StarClusterMinDynamicalTime", StarClusterMinDynamicalTime);
@@ -780,6 +826,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("MBHParticleIO", MBHParticleIO);
     sec.write_if_set("MBHParticleIOFilename", MBHParticleIOFilename);
     sec.write_if_set("MBHInsertLocationFilename", MBHInsertLocationFilename);
+    // Cluster-scale SMBH jet launching, cold-gas accretion trigger, and galaxy profile params.
     sec.write("ClusterSMBHFeedback", ClusterSMBHFeedback);
     sec.write("ClusterSMBHJetMdot", ClusterSMBHJetMdot);
     sec.write("ClusterSMBHJetRadius", ClusterSMBHJetRadius);
@@ -848,6 +895,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("RadiationRedshiftOff", CoolData.RadiationRedshiftOff);
     sec.write("RadiationRedshiftFullOn", CoolData.RadiationRedshiftFullOn);
     sec.write("RadiationRedshiftDropOff", CoolData.RadiationRedshiftDropOff);
+    // Discrete radiative transfer, X-ray ionization/heating, and FLD/emissivity hooks.
     sec.write("RadiativeTransfer", RadiativeTransfer);
     sec.write("RadiationXRaySecondaryIon", RadiationXRaySecondaryIon);
     sec.write("RadiationXRayComptonHeating", RadiationXRayComptonHeating);
@@ -902,6 +950,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("ShockTemperatureFloor", ShockTemperatureFloor);
     sec.write("StorePreShockFields", StorePreShockFields);
     sec.write("FindShocksOnlyOnOutput", FindShocksOnlyOnOutput);
+    // Subgrid-scale (SGS) turbulence filter/closure coefficients and fuzzy dark matter params.
     sec.write("UseSGSModel", UseSGSModel);
     sec.write("SGSFilterWidth", SGSFilterWidth);
     sec.write("SGSFilterStencil", SGSFilterStencil);
@@ -1016,7 +1065,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("VersionNumber", VERSION);
   }
 
-  /* Restore parameters temporarily converted to physical units. */
+  /* Step 3: Restore parameters temporarily converted to output/physical units. */
 
   if (UsePhysicalUnit) {
     StarMakerOverDensityThreshold /= rhou;

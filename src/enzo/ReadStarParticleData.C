@@ -27,6 +27,9 @@
 int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
 int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, PINT &Attribute, FILE *log_fptr);
 
+/* Read global star, active-particle, and other-particle counts plus NextParticleID
+   and NextActiveParticleID from the root HDF5 hierarchy group or ASCII stream on
+   restart; resets counts when AddParticleAttributes is active. */
 int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr) {
   if (!AddParticleAttributes && HierarchyFileInputFormat % 2 == 0 && Hfile_id >= 0) {
     if (H5Aexists(Hfile_id, "NextParticleID") > 0) {

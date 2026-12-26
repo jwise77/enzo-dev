@@ -40,13 +40,37 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
+/*
+ * Purpose:
+ *   Deposits standard and active particles owned by this grid onto one of its
+ *   own mass or flagging fields at DepositTime.
+ *
+ * Units & Discretization:
+ *   Converts code particle mass density (ParticleMass) into cell mass via
+ *   MassFactor = prod(CellWidth) for MASS_FLAGGING_FIELD and
+ *   PARTICLE_MASS_FLAGGING_FIELD, optionally clamping to the threadprivate
+ *   DepositParticleMaximumParticleMass. Drifts particles by DepositTime - Time
+ *   before calling DepositPositions and restores -TimeDifference afterward.
+ *   When BothFlags is true, zeroes deposited cells where FlaggingField == 0.
+ *
+ * Algorithm Steps:
+ *   Step 1: Stage slabs on host and scale/clamp particle masses if flagging.
+ *   Step 2: Gather active-particle masses and positions on host.
+ *   Step 3: Drift particles to DepositTime and deposit onto DepositField.
+ *   Step 4: Apply BothFlags mask if requested, free scratch, and drift back.
+ *
+ * Residency & Invariants:
+ *   Stages kParticles, kGravMass, and kGravMassParticles read-write on host when
+ *   local; reuses thread_local dppl_mass_buf with OpenMP scaling; leaves
+ *   particle positions restored to Time.
+ */
 int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, bool BothFlags) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(
         enzo::target::kParticles | enzo::target::kGravMass | enzo::target::kGravMassParticles,
         enzo::target::AccessMode::kReadWrite);
   }
-  /* Declarations. */
+  /* Step 1: Compute flagging MassFactor and scale/clamp standard masses. */
 
   int dim, i, size;
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
@@ -94,7 +118,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, boo
     ParticleMassPointer = ParticleMass;
   }
 
-  /* Allocate and fill ActiveParticle arrays only when active particles exist. */
+  /* Step 2: Allocate and fill ActiveParticle arrays only when active particles exist. */
 
   Real *ActiveParticleMassPointer = NULL;
   FLOAT **ActiveParticlePosition = NULL;
@@ -112,7 +136,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, boo
     }
   }
 
-  /* Compute difference between current time and DepositTime. */
+  /* Step 3: Drift particles to DepositTime and deposit standard/active sets. */
 
   Real TimeDifference = DepositTime - Time;
 
@@ -137,7 +161,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, boo
     }
   }
 
-  /* If requested, only consider cells that have already been flagged. */
+  /* Step 4: Mask unflagged cells if BothFlags is set, clean up, and restore Time. */
 
   if (BothFlags) {
     Real *DepositFieldPointer = NULL;

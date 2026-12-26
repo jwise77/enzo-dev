@@ -26,6 +26,27 @@
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
 
+/* Initialize a single star or SmartStar test particle with optional isothermal sphere.
+
+   Purpose: Configures either a standard star particle or an active SmartStar particle
+   at TestStarParticleStarPosition with optional r^-2 density profile shaping for
+   stellar feedback and accretion unit tests.
+
+   Physics & Units: When TestStarParticleIsothermalSphere is enabled, density fields
+   within radius box_w/2 (floored at 0.5*dx) are scaled by max_r2 / r^2 while updating
+   thermal and total energy at fixed magnetic field via enzo::eos helpers. Star mass is
+   converted from M_sun into code particle density units (M_sun / dx^3 / DensityUnits),
+   and velocity is converted from km/s via 1e5 * TimeUnits / LengthUnits.
+
+   Algorithm Steps:
+     Step 1: Enforce NumberOfParticleAttributes >= 4 on all ranks and fetch code units.
+     Step 2: Apply optional truncated r^-2 isothermal sphere scaling on active cells.
+     Step 3: Convert central particle mass into code density units.
+     Step 4: Allocate standard PARTICLE_TYPE_STAR or ActiveParticleType_SmartStar.
+
+   MPI/Residency Invariants: Particle attribute count is synchronized across all MPI
+   ranks before early exit on non-owning ranks; baryon fields are explicitly brought
+   to host read-write residency before in-place profile modification. */
 int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
                                          FLOAT TestStarParticleStarVelocity[],
                                          FLOAT TestStarParticleStarPosition[],
@@ -37,17 +58,13 @@ int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *In
   Real CentralMass = 1.0;
   int i, dim;
 
-  /* Keep NumberOfParticleAttributes consistent across all MPI ranks. */
+  // Step 1: Ensure consistent particle attribute count across ranks and fetch units.
 
   if (NumberOfParticleAttributes < 4)
     NumberOfParticleAttributes = 4;
 
-  /* Return if this doesn't concern us. */
-
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
-
-  /* Get Units. */
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   double MassUnits = 1;
@@ -57,7 +74,7 @@ int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *In
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  /* Set isothermal sphere density profile. Default diameter equals the box size. */
+  // Step 2: Superimpose truncated r^-2 isothermal sphere profile on host baryon fields.
   if (TestStarParticleIsothermalSphere) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const bool is_mhd = enzo::eos::is_mhd_active();
@@ -88,6 +105,7 @@ int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *In
               TestStarParticleStarPosition[0] - (CellLeftEdge[0][ii] + 0.5 * CellWidth[0][ii]);
           const FLOAT dr2 = enzo::max(dr2_0 + dx * dx, min_r2);
           if (dr2 < max_r2) {
+            // Scale density species by (R_max/r)^2 and preserve B-field thermal energy under MHD.
             const Real factor = static_cast<Real>(max_r2 / dr2);
             Real old_ge = 0.0;
             Real vx = 0.0, vy = 0.0, vz = 0.0, bx = 0.0, by = 0.0, bz = 0.0;
@@ -120,14 +138,14 @@ int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *In
     }
   }
 
-  /* Set Central Mass in simulation units */
+  // Step 3: Convert star mass from M_sun into code particle density units.
 
   CentralMass = TestStarParticleStarMass * SolarMass * pow(LengthUnits * CellWidth[0][0], -3.0) /
                 DensityUnits;
 
   enzo::print("Central Mass: {:f} \n", CentralMass);
 
-  /* Set number of particles for this grid and allocate space. */
+  // Step 4: Create either a standard star particle or an active SmartStar particle.
 
   if (TestStarParticleUseSmartStar == 0) {
     NumberOfParticles = 1;

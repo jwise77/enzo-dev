@@ -50,6 +50,30 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *
 #define TOLERANCE 2.0e-6
 #define MAX_ITERATION 20
 
+/*
+ * Purpose:
+ *   Solves the discrete Poisson equation for the gravitational potential field on a single
+ *   grid from its GravitatingMassField using multigrid relaxation on the host or GPU.
+ *
+ * Physics, Units, & Equations:
+ *   Evaluates Poisson's equation with RHS = GravitationalConstant * InverseVolumeElement *
+ *   (GravitatingMassFieldCellSize^2 / a) * GravitatingMassField, where GravitationalConstant
+ *   includes 4*pi*G in Enzo code units and the expansion factor a(t) is centered at
+ *   PotentialTime (defaulting to Time + 0.5*dtFixed when PotentialTime < 0). Convergence
+ *   tolerance scales as max(sqrt(size)*1e-6, TOLERANCE * 0.1^(3 - GridRank)).
+ *
+ * Algorithm Steps:
+ *   Step 1: Compute time-centered cosmology factor a(t), grid volume scaling, and tolerance.
+ *   Step 2: When OpenMP GPU offload is active in 3D, allocate a device RHS slab and invoke
+ *           either persistent teams multigrid (fused scaling) or MultigridSolverBatchDevice.
+ *   Step 3: Otherwise ensure host residency and scale GravitatingMassField into a reusable
+ *           thread-local RHS buffer in parallel.
+ *   Step 4: Run host MultigridSolver up to MAX_ITERATION V-cycles into PotentialField.
+ *
+ * Residency & Invariants:
+ *   Executes only on MyProcessorNumber == ProcessorNumber when GravitatingMassField != NULL.
+ *   GPU path requires 3D grids without GRAVITY_4S/GRAVITY_6S stencils.
+ */
 int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   /* Return if this grid is not on this processor. */
 
@@ -62,7 +86,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   LCAPERF_START("grid_SolveForPotential");
   START_GRID_TIMER;
 
-  /* declarations */
+  // Step 1: Compute time-centered expansion factor a(t), RHS scaling, and tolerance.
 
   int dim, size = 1, i;
   Real tol_dim = TOLERANCE * enzo::pow(0.1, 3 - GridRank);
@@ -94,6 +118,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   }
   Real *rhs = pot_rhs_buf.data();
 
+  // Step 2: Dispatch 3D GPU multigrid solve using device-pool RHS slab when offload is active.
   Real Constant =
       GravitationalConstant * InverseVolumeElement * enzo::pow(GravitatingMassFieldCellSize, 2) / a;
 
@@ -115,6 +140,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
     Real tol_arr[1] = {tol_dim};
     Real mg_norm = huge_number, mg_mean = huge_number;
     int ret = SUCCESS;
+    // Persistent teams kernel fuses RHS scaling into multigrid; fallback scales via kernel.
     if (enzo::grav::QueryPersistentMultigridTeams() > 0) {
       const enzo::grav::MGRhsScaleDesc scale_desc = {d_gmf, d_rhs, Constant, size};
       ret = enzo::grav::MultigridSolverPersistentDevice(1, rhs_arr, sol_arr, dims_arr, tol_arr,
@@ -137,6 +163,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   }
 #endif
 
+  // Step 3: Ensure host residency and compute scaled Poisson RHS in parallel.
   if (enzo::target::gpu_active()) {
     this->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
     this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
@@ -161,35 +188,17 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
 
 #endif /* SMOOTH_SOURCE */
 
-  /* Restrict fields to lower resolution if desired. */
+  // Step 4: Run host MultigridSolver on PotentialField (GravitySmooth forced to 0).
 
   int GravitySmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
   GravitySmooth = 0;
 
-  /* Iterate with multigrid. */
-
   Real norm = huge_number, mean = norm;
-#ifdef UNUSED
-  int iteration = 0;
-#endif /* UNUSED */
 
   if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
                       GravitySmooth, tol_dim, MAX_ITERATION) == FAIL) {
     ENZO_FAIL("Error in MultigridDriver.\n");
   }
-
-#ifdef UNUSED
-  while (norm / mean > tol_dim) {
-    if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
-                        GravitySmooth) == FAIL) {
-      ENZO_FAIL("Error in MultigridDriver.\n");
-    }
-    enzo::print("{} {:g}\n", iteration, norm / mean);
-    if (iteration++ > MAX_ITERATION) {
-      ENZO_VFAIL("exceeding iteration count ({})\n", iteration)
-    }
-  }
-#endif /* UNUSED */
 
   /* rhs uses reusable thread_local buffer. */
 
@@ -220,6 +229,28 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   return SUCCESS;
 }
 
+/*
+ * Purpose:
+ *   Solves Poisson's equation across a batch of Grids[] on the GPU, optionally iterating
+ *   boundary exchanges inside MultigridSolverPersistentDevice using pot_dests/pot_overlaps.
+ *
+ * Physics & Discretization:
+ *   Computes the same time-centered comoving RHS scaling and sqrt(size)*1e-6 tolerance floor
+ *   as grid::SolveForPotential for each local 3D grid with non-null GravitatingMassField.
+ *
+ * Algorithm Steps:
+ *   Step 1: Collect local 3D grids, compute per-grid RHS constants, tolerances, and aligned
+ *           device-slab offsets; fall back to SolveForPotential if any grid is non-3D.
+ *   Step 2: Allocate one aligned device-pool slab for all RHS fields (and MGRhsScaleDesc
+ *           slots when non-persistent) and ensure input/output GPU residency.
+ *   Step 3: Execute MultigridSolverPersistentDevice (fused scaling + iterative boundary
+ *           exchange) or launch a batched 1D scaling kernel + MultigridSolverBatchDevice.
+ *   Step 4: Release the temporary device slab and fall back to SolveForPotentialBatch on CPU.
+ *
+ * Residency & Invariants:
+ *   Uses thread_local host staging buffers and packed device slabs to avoid per-grid device
+ *   allocations. Requires 3D grids and OpenMP GPU offload without GRAVITY_4S/GRAVITY_6S.
+ */
 int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,
                                           FLOAT PotentialTime, [[maybe_unused]] int NumIterations,
                                           [[maybe_unused]] const void *pot_dests,
@@ -228,6 +259,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
                                           [[maybe_unused]] int num_pot_overlaps,
                                           [[maybe_unused]] int max_pot_shell) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  // Step 1: Collect local 3D grids and stage per-grid RHS constants and aligned offsets.
   if (enzo::target::gpu_active() && NumberOfGrids >= 1 && NumIterations >= 1) {
     thread_local std::vector<grid *> active_grids;
     thread_local std::vector<int> sizes;
@@ -245,6 +277,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
     tols.reserve(static_cast<std::size_t>(NumberOfGrids));
     dims_vec.reserve(static_cast<std::size_t>(NumberOfGrids));
 
+    // Compute time-centered a(t) and Poisson RHS scaling for each local 3D patch.
     std::size_t total_rhs_elems = 0;
     for (int g = 0; g < NumberOfGrids; g++) {
       grid *cur = Grids[g];
@@ -282,6 +315,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
           enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
+    // Step 2: Allocate one aligned device slab for all RHS arrays and scale descriptors.
     const int nb = static_cast<int>(active_grids.size());
     if (nb == 0)
       return SUCCESS;
@@ -308,6 +342,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
     std::size_t off = 0;
     int max_sz = 0;
 
+    // Ensure device slabs and populate per-grid RHS/solution pointers and descriptors.
     for (int b = 0; b < nb; ++b) {
       grid *cur = active_grids[static_cast<std::size_t>(b)];
       const int sz = sizes[static_cast<std::size_t>(b)];
@@ -328,6 +363,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
       off += enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
+    // Step 3: Run persistent multigrid with fused scaling or non-persistent batch solve.
     int ret = SUCCESS;
     if (use_persistent) {
       ret = enzo::grav::MultigridSolverPersistentDevice(
@@ -364,6 +400,7 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
           reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
           MAX_ITERATION);
     }
+    // Step 4: Free temporary device RHS slab and verify batch solver status.
     enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
     if (ret == FAIL) {
       ENZO_FAIL("Error in MultigridSolverBatchDevice.\n");
@@ -376,15 +413,36 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
 
 namespace enzo::grav {
 
-// Runs all `NumIterations` Schwarz multigrid iterations on GPU with dynamic
-// work-stealing light patches, invoking `between_iters_cb` between iterations
-// to exchange cross-rank and local potential boundary shells.
+/*
+ * Purpose:
+ *   Runs all NumIterations Schwarz multigrid iterations on the GPU via
+ *   MultigridSolverPersistentDevice, invoking between_iters_cb between iterations
+ *   to perform cross-rank and local potential boundary shell exchanges.
+ *
+ * Physics & Discretization:
+ *   Computes time-centered comoving expansion factor a(t), Poisson RHS scaling
+ *   GravitationalConstant * InverseVolumeElement * dx^2 / a, and per-patch
+ *   tolerance max(sqrt(sz)*1e-6, TOLERANCE) across local 3D grids.
+ *
+ * Algorithm Steps:
+ *   Step 1: Collect local 3D grids, compute RHS scaling/tolerances, and record
+ *           per-patch overlap flags (h_patch_has_overlap) to skip redundant solves.
+ *   Step 2: If this rank owns zero local patches, still invoke between_iters_cb
+ *           for all NumIterations to preserve MPI collective symmetry.
+ *   Step 3: Allocate one aligned device RHS slab, ensure kGravMass/kPotential
+ *           GPU residency, and execute MultigridSolverPersistentDevice.
+ *
+ * MPI / GPU Residency:
+ *   Requires OpenMP GPU offload with persistent teams enabled and 3D grids;
+ *   returns FAIL to trigger caller fallback when preconditions are not met.
+ */
 int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
                                                 FLOAT PotentialTime, int NumIterations,
                                                 int (*between_iters_cb)(void *, int),
                                                 void *between_iters_ctx,
                                                 const std::uint8_t *h_patch_has_overlap) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  // Step 1: Collect local 3D grids and compute per-patch RHS scaling and overlap masks.
   if (enzo::target::gpu_active() && NumberOfGrids >= 0 && NumIterations >= 1 &&
       QueryPersistentMultigridTeams() > 0) {
     std::vector<grid *> active_grids;
@@ -400,6 +458,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
     dims_vec.reserve(static_cast<std::size_t>(NumberOfGrids));
     active_ov.reserve(static_cast<std::size_t>(NumberOfGrids));
 
+    // Compute time-centered a(t), aligned RHS sizes, and per-patch overlap indicators.
     std::size_t total_rhs_elems = 0;
     for (int g = 0; g < NumberOfGrids; ++g) {
       grid *cur = Grids[g];
@@ -438,6 +497,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
           enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
+    // Step 2: Preserve collective exchange symmetry even when this rank has zero local patches.
     const int nb = static_cast<int>(active_grids.size());
     if (nb == 0) {
       if (between_iters_cb != nullptr) {
@@ -450,6 +510,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
       return SUCCESS;
     }
 
+    // Step 3: Allocate aligned device RHS slab, ensure residency, and run persistent multigrid.
     const std::size_t rhs_data_bytes = enzo::target::align_up_bytes(total_rhs_elems * sizeof(Real));
     auto *d_slab_raw =
         static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(rhs_data_bytes));
@@ -493,6 +554,27 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
 
 }  // namespace enzo::grav
 
+/*
+ * Purpose:
+ *   Solves Poisson's equation for a batch of up to kMaxBatch (32) grids using
+ *   MultigridSolverBatch on the host, or delegates to SolveForPotentialIterativeBatch on GPU.
+ *
+ * Physics & Discretization:
+ *   Applies the same time-centered comoving factor a(t), Poisson RHS scaling, and
+ *   max(sqrt(size)*1e-6, TOLERANCE) convergence tolerance per grid as SolveForPotential.
+ *
+ * Algorithm Steps:
+ *   Step 1: Delegate to GPU iterative batch when active; otherwise fall back to per-grid
+ *           SolveForPotential when NumberOfGrids is outside [2, kMaxBatch].
+ *   Step 2: Filter local 3D grids, compute RHS constants/tolerances, and stage contiguous
+ *           slices in static host buffer batch_rhs_buf.
+ *   Step 3: Scale GravitatingMassField into rhs_ptrs in parallel across patches via OpenMP.
+ *   Step 4: Solve all patches together with MultigridSolverBatch.
+ *
+ * Residency & Invariants:
+ *   Syncs GravitatingMassField and PotentialField back to host via RequireOnHost when GPU
+ *   target is compiled/active but bypassed (e.g., non-3D or unsupported stencil).
+ */
 int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && NumberOfGrids >= 1) {
@@ -501,6 +583,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   }
 #endif
 
+  // Step 1: Fall back to per-grid solve when batch size is outside [2, kMaxBatch].
   static constexpr int kMaxBatch = 32;
   if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
     for (int g = 0; g < NumberOfGrids; g++) {
@@ -518,6 +601,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   int dims[kMaxBatch][MAX_DIMENSION];
   std::size_t total_rhs = 0;
 
+  // Step 2: Gather local 3D grids and compute per-grid RHS constants and tolerances.
   for (int g = 0; g < NumberOfGrids; g++) {
     grid *cur = Grids[g];
     if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
@@ -557,6 +641,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   if (nb == 1)
     return active_grids[0]->SolveForPotential(level, PotentialTime);
 
+  // Stage contiguous RHS buffer and ensure host residency for each active patch.
   static std::vector<Real> batch_rhs_buf;
   if (batch_rhs_buf.size() < total_rhs)
     batch_rhs_buf.resize(total_rhs);
@@ -565,6 +650,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   Real *sol_ptrs[kMaxBatch];
   std::size_t off = 0;
   for (int b = 0; b < nb; b++) {
+    // Step 3: Ensure host residency and compute scaled Poisson RHS in parallel.
     if (enzo::target::gpu_active()) {
       active_grids[b]->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       active_grids[b]->RequireOnHost(enzo::target::kPotential,
@@ -575,6 +661,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
     off += static_cast<std::size_t>(sizes[b]);
   }
 
+  // Step 3: Scale GravitatingMassField into batched RHS buffers using OpenMP nowait loops.
   [[maybe_unused]] const int max_t = enzo_omp::max_threads();
 #ifdef _OPENMP
 #pragma omp parallel if (max_t > 1 && total_rhs >= 4096)
@@ -593,6 +680,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
     }
   }
 
+  // Step 4: Solve all active patches simultaneously via MultigridSolverBatch.
   if (MultigridSolverBatch(nb, rhs_ptrs, sol_ptrs, dims, tols, MAX_ITERATION) == FAIL) {
     ENZO_FAIL("Error in MultigridSolverBatch.\n");
   }

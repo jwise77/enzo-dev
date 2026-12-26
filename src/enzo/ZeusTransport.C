@@ -34,6 +34,8 @@ int vanlr3_fc(Real *q, int idim, int jdim, int kdim, int ks, int ke, int i, int 
 
 namespace {
 
+// Dispatch 1D zone-centered Van Leer MUSCL reconstruction along compile-time
+// `Axis` (0 = x, 1 = y, 2 = z) to `vanlr{1,2,3}_zc` for pencil `(c1, c2)`.
 template <int Axis>
 inline void CallVanLeerZC(Real *q, int in, int jn, int kn, int s_start, int s_end, int c1, int c2,
                           Real ds[], Real dt, Real vel[], Real qstar[]) {
@@ -46,6 +48,8 @@ inline void CallVanLeerZC(Real *q, int in, int jn, int kn, int s_start, int s_en
   }
 }
 
+// Dispatch 1D face-centered Van Leer MUSCL reconstruction along compile-time
+// `Axis` (0 = x, 1 = y, 2 = z) to `vanlr{1,2,3}_fc` for pencil `(c1, c2)`.
 template <int Axis>
 inline void CallVanLeerFC(Real *q, int in, int jn, int kn, int s_start, int s_end, int c1, int c2,
                           Real ds[], Real dt, Real vel[], Real qstar[]) {
@@ -58,6 +62,39 @@ inline void CallVanLeerFC(Real *q, int in, int jn, int kn, int s_start, int s_en
   }
 }
 
+// Purpose: Perform one directional advection sweep (`Axis` = 0: x, 1: y, 2: z) of
+//   the Stone & Norman (1992, ApJS 80, 753) Cartesian ZEUS transport step, updating
+//   mass, internal energy, staggered momenta, passive color species, and AMR fluxes.
+//
+// Physics & discretization: Reconstructs zone-centered scalars (`d`, `e`, transverse
+//   velocities, and `ncolor` color fields) and staggered longitudinal velocity
+//   (`vel_s`) onto advection interfaces using 2nd-order monotonic Van Leer MUSCL
+//   interpolation (`CallVanLeerZC` / `CallVanLeerFC`). Transverse indices sweep in
+//   reverse (`n2-1..0`, `n1-1..0`) so `c - 1` retains pre-update density and velocity
+//   when computing transverse momentum fluxes and converting momenta back to
+//   staggered velocities. Records time-normalized fluxes into `SubgridFluxes`.
+//
+// Inputs/outputs:
+//   d, e                 - density and specific thermal energy fields (code units).
+//   u, v, w              - staggered face-centered velocity components (code units).
+//   in, jn, kn, rank     - padded grid dimensions and dimensionality (1..3).
+//   is..ke               - active zone bounds (0-based).
+//   dt, ds               - hydro timestep and cell widths along `Axis` (code units).
+//   f1                   - scratch field buffer receiving mass flux along `Axis`.
+//   nsubgrids, GridGlobalStart, SubgridFluxes - AMR coarse-fine flux storage.
+//   DensNum, TENum       - baryon field indices for density and total energy flux slots.
+//   BaryonField, ncolor, colnum - passive color fields advected as density-like.
+//   bottom, Vel1..3Num   - unused; retained for caller interface symmetry.
+//   Returns SUCCESS (aborts via ENZO_FAIL/ENZO_VFAIL on CFL violation or d/e <= 0).
+//
+// Algorithm steps:
+//   Step 1: Reconstruct density and compute longitudinal mass flux `f1` across all pencils.
+//   Step 2: Reverse-sweep pencils to advect color, energy, and momentum, update
+//     density/energy, restore longitudinal velocity, and store subgrid fluxes.
+//   Step 3: Convert updated transverse momenta back to face velocities across all pencils.
+//
+// Residency/MPI: Rank-local serial execution on host memory; allocates 13 pencil
+//   scratch vectors and optional `ncolor` color buffers inside `enzo::ScratchScope`.
 template <int Axis>
 int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn, int kn,
                            int rank, int is, int ie, int js, int je, int ks, int ke, Real dt,
@@ -91,6 +128,9 @@ int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, 
     return enzo::axis::cell_index_3d(coord[0], coord[1], coord[2], in, jn);
   };
 
+  // Partition a single pooled allocation into 13 pencil-length vectors for fluxes,
+  // Van Leer interface states, and face-averaged advection velocities, plus optional
+  // per-species color flux scratch rows when `ncolor > 0`.
   enzo::ScratchScope scratch;
   const std::size_t stride_n = static_cast<std::size_t>(n0);
   Real *line_buf = scratch.alloc<Real>(13 * stride_n);
@@ -117,7 +157,7 @@ int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, 
     colstar[ic] = colstar_buf + static_cast<std::size_t>(ic) * static_cast<std::size_t>(n0);
   }
 
-  // 1) Compute mass flux f1 over the entire field
+  // Step 1: Compute longitudinal mass flux `f1` over the entire field.
 
   for (int c2 = 0; c2 < n2; ++c2) {
     for (int c1 = 0; c1 < n1; ++c1) {
@@ -147,7 +187,8 @@ int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, 
     }
   }
 
-  // 2) Update quantities (loop backwards on transverse indices so c-1 holds old values)
+  // Step 2: Reverse-sweep transverse indices so `c-1` still holds old values during
+  // flux and momentum updates, then update d/e, longitudinal velocity, and fluxes.
 
   const bool update_transverse = (Axis != 0 || rank > 1);
   const bool interp_t1 = (idim == 0 || rank > idim);
@@ -316,7 +357,7 @@ int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, 
     }
   }
 
-  // 3) Convert transverse momenta back to velocities
+  // Step 3: Convert updated transverse momenta back to staggered face velocities.
 
   if (update_transverse) {
     for (int c2 = 0; c2 < n2; ++c2) {
@@ -360,6 +401,7 @@ int ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, int in, 
 
 }  // namespace
 
+// External x-direction ZEUS transport entry point forwarding to Axis = 0.
 int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn, int kn, int rank,
                     int is, int ie, int js, int je, int ks, int ke, Real dt, Real dx[], Real *f1,
                     int bottom, int nsubgrids, std::int64_t GridGlobalStart[],
@@ -370,6 +412,7 @@ int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn,
                                    TENum, Vel1Num, Vel2Num, Vel3Num, BaryonField, ncolor, colnum);
 }
 
+// External y-direction ZEUS transport entry point forwarding to Axis = 1.
 int Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn, int kn, int rank,
                     int is, int ie, int js, int je, int ks, int ke, Real dt, Real dy[], Real *f1,
                     int bottom, int nsubgrids, std::int64_t GridGlobalStart[],
@@ -380,6 +423,7 @@ int Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn,
                                    TENum, Vel1Num, Vel2Num, Vel3Num, BaryonField, ncolor, colnum);
 }
 
+// External z-direction ZEUS transport entry point forwarding to Axis = 2.
 int Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, int in, int jn, int kn, int rank,
                     int is, int ie, int js, int je, int ks, int ke, Real dt, Real dz[], Real *f1,
                     int bottom, int nsubgrids, std::int64_t GridGlobalStart[],

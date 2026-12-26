@@ -1,3 +1,38 @@
+c     Purpose:
+c       Perform one 1D directional sweep of the Li / Collins MHDCT
+c       solver, advancing conserved state u(ndx,9) and colour scalars
+c       uc(ndx,numberofcolours) across active cells nxb:nxe with grid
+c       spacing dx and timestep dt. Called along permuted axes by
+c       Grid::SolveMHD_Li.
+c
+c     Governing Equations & Discretization:
+c       Solves 1D ideal compressible adiabatic (EquationOfState == 0)
+c       or isothermal (EquationOfState == 1) MHD in code units. Slots
+c       u(:,1:9) hold (rho, rho*v_n, rho*v_t1, rho*v_t2, B_n, B_t1,
+c       B_t2, E_tot, S), where S = p/rho^(gamma-1) is the entropy
+c       variable on entry/exit. Supports PLM (0), Hancock (6), and
+c       piecewise-constant (7) reconstruction, component or
+c       characteristic slope limiting (MHDCTSlopeLimiter = 3,4), HLLD
+c       (RiemannSolver = 6 via hllds/hlld_iso) or calc_fluxai_mhd
+c       fluxes, optional artificial viscosity (idiffusion = 1), Powell
+c       8-wave div(B) source (MHDCTPowellSource = 1), and dual-energy
+c       modes (0: floor, 1: Ryu entropy switch, 2: internal energy).
+c
+c     Algorithm Steps:
+c       Step 1: Convert to primitives w, save u0, apply expansion and
+c               half-step gravity predictor via scale factor a(0:3).
+c       Step 2: Build diffusion, dual-energy prep, limited slopes ux,
+c               and reconstructed interface states ul, ur.
+c       Step 3: Solve interface Riemann fluxes, upwind colours, and
+c               optional dual-energy fluxes fluxE.
+c       Step 4: Apply conservative flux updates to uc and u.
+c       Step 5: Apply full-step gravity and Powell div(B) sources.
+c       Step 6: Enforce dual-energy / density floors into u0.
+c       Step 7: Apply Ryu shock/entropy switch (mode 1) and copy to u.
+c
+c     Concurrency & Preconditions:
+c       Thread-safe inside Grid::SolveMHD_Li; common /printff/ is
+c       threadprivate under OpenMP. Expects at least 2 ghost zones.
       subroutine pde1dsolver_mhd_new(
      $    u,uc,ndx,nu,nxb,nxe,numberofcolours,dx,dt,fluxB,
      $    fluxph,
@@ -13,6 +48,8 @@
      $    a, EquationOfState,SoundSpeed)
         implicit none
 #include "fortran_types.def"
+c     Array layouts: u(ndx,9) conserved, u0(nu,ndx) backup, w(ndx,8)
+c     primitives, acc(ndx) gravity accel, a(0:3) scale factor & adot.
         integer(kind=4) ndx,nu,nxb,nxe,I1,I2,ie
         integer(kind=4) npu, numberofcolours
         parameter (npu=8)
@@ -27,12 +64,10 @@
         R_PREC acc(ndx)
         P_PREC a(0:3)
 
-c----------------------------------------------------------
-c
+c     OpenMP thread diagnostic state and solver-control parameters.
         integer(kind=4) omp_get_thread_num,ncyc
         R_PREC rgam1(ndx), rt(ndx), shock(ndx), tdum0
      $       , dp, dv
-c-----------------------------------------------------------
         R_PREC gamma,gm1, prelow,rhomin,csmin
         integer(kind=4) MHDCTDualEnergyMethod, MHDCTSlopeLimiter, RiemannSolver
         integer(kind=4) idiffusion,ReconstructionMethod,MHDCTPowellSource
@@ -67,10 +102,9 @@ c     if (idiffusion.eq.0) theta = 1.1_RKIND
         dtdx = dt/dx
         nxbe(2) = nxb
         nxbe(3) = nxe
+c     Step 1: Convert conserved u to primitive w (rho, v, B, p) and
+c     snapshot pre-sweep state into u0 (code units).
         do ix = nxb-2, nxe+2
-c-----------------------------------------------------------------------
-c  rho(i), ux(i), uy(i), uz(i), p(i)
-c-----------------------------------------------------------------------
           w(ix,1) = u(ix,1)                   ! rho
           w(ix,2) = u(ix,2)/u(ix,1)           ! vx
           w(ix,3) = u(ix,3)/u(ix,1)           ! vy
@@ -100,7 +134,8 @@ c
 
         enddo
 
-c xh preprossor
+c     Half-step cosmological expansion (a(1)/a(0)) and gravity
+c     predictor on velocities, pressure, and entropy.
         do ix= nxb-2,nxe+2
           w(ix,2)= w(ix,2)- dt*a(1)*w(ix,2)/(2.0_RKIND*a(0))
           if(gravityon .eq. 1) w(ix,2)=w(ix,2)+dt*acc(ix)/2.0_RKIND
@@ -118,6 +153,8 @@ c xh preprossor
         iun = isweep + 1
         ibn = iun + 3
 
+c     Step 2: Optional pressure-jump artificial viscosity, dual-energy
+c     staging, slope limiting, and interface reconstruction.
         if (idiffusion.eq.1) then
           do ix = nxb-1,nxe
             ixp1 = ix + 1
@@ -199,10 +236,7 @@ c
 
 
 
-c
-c..   MUSCL step-----------------------------------------------
-c
-c...  calculate the flux at interface in x-direction
+c     Step 3: MUSCL interface Riemann fluxes along sweep direction x.
         em_x = 1e-15
         do ix = nxb-1, nxe
           ixp1 = ix + 1
@@ -221,6 +255,8 @@ c...  calculate the flux at interface in x-direction
             fluxc(iu) = 0._RKIND
           enddo
 
+c     Adiabatic EOS: hllds returns colour fluxes internally; other
+c     Riemann solvers upwind colours using mass flux flux(1).
           if( EquationOfState .eq. 0 ) then
             if ( RiemannSolver .eq. 6 ) then
               call hllds(we,ww,flux,gamma
@@ -237,6 +273,8 @@ c...  calculate the flux at interface in x-direction
                 endif
               enddo
             endif
+c     Isothermal EOS: hlld_iso expects momentum density in slots 2:4,
+c     so scale velocities by rho across the call and recompute cmax.
           else
             if( RiemannSolver .eq. 6 ) then
               do extraCounter = 2,4
@@ -314,6 +352,8 @@ c
 c
 
 
+c     Step 4: Conservative flux updates for colours, density, momenta,
+c     magnetic field, and (for adiabatic EOS) total energy.
         do ix = nxb, nxe
           do iu = 1, numberofcolours
             flux1 = fluxColour(ix,iu) - fluxColour(ix-1,iu)
@@ -352,9 +392,7 @@ c...  normal velocity and total energy
           end do
         endif
 
-c
-c...  Gravity source is added here---------------------------
-c
+c     Step 5: Full-step gravity source (preserving internal energy).
         if(gravityon .eq. 1) then
           do ix =nxb,nxe
             if( EquationOfState .eq. 0 ) then
@@ -389,7 +427,8 @@ c...  added div(B) source terms to the induction equation -- Powell 8-wave
           end do
         end if
 
-c     dcc All further changes are modifications to the energy equation.
+c     Step 6: Update dual-energy/entropy variables and apply density
+c     floor into u0 (isothermal EOS returns before energy updates).
         if( EquationOfState .eq. 1 ) then
           return
         endif
@@ -469,8 +508,8 @@ c...  transform the pressure to entropy variables
 c         return
         end if
 
-c----------------------------------------------------------------------
-c...D. Ryu's switch detection
+c     Step 7: D. Ryu's entropy/shock switch detection (mode 1) and
+c     copy-back of updated conserved state and entropy into u.
         if (MHDCTDualEnergyMethod.eq.1) then
           do ix= nxb, nxe
             rgam1(ix) = u0(1,ix)**gm1

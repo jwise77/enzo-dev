@@ -1,12 +1,7 @@
 c=======================================================================
-c/////////////////////  SUBROUTINE MG_PROLONG / 2  \\\\\\\\\\\\\\\\\\\\\
-c
-c  MULTIGRID: PROLONG FROM SOURCE TO DEST (VERTEX- AND CELL-CENTERED)
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:  Unified mg_prolong and mg_prolong2 into mg_prolong_common
-c
+c  Wrapper for vertex-centered (ivertex = 1) multigrid prolongation from
+c  coarse source(sdim1,sdim2,sdim3) to fine dest(ddim1,ddim2,ddim3) in ndim
+c  dimensions. Serial in 1D/2D; delegates to mg_prolong_common.
 c-----------------------------------------------------------------------
 
       subroutine mg_prolong(source, dest, ndim, sdim1, sdim2, sdim3,
@@ -23,6 +18,10 @@ c-----------------------------------------------------------------------
       end
 
 c=======================================================================
+c  Wrapper for cell-centered (ivertex = 0) multigrid prolongation from
+c  coarse source(sdim1,sdim2,sdim3) to fine dest(ddim1,ddim2,ddim3) in ndim
+c  dimensions. Serial in 1D/2D; delegates to mg_prolong_common.
+c-----------------------------------------------------------------------
 
       subroutine mg_prolong2(source, dest, ndim, sdim1, sdim2, sdim3,
      &                       ddim1, ddim2, ddim3)
@@ -38,6 +37,32 @@ c=======================================================================
       end
 
 c=======================================================================
+c  SUBROUTINE MG_PROLONG_COMMON
+c
+c  Purpose: Prolongate a coarse multigrid field (source) onto a finer grid
+c    (dest) in 1D, 2D, or 3D for the Enzo multigrid Poisson solver
+c    (originally written by Greg Bryan, Jan 1998; unified vertex/cell
+c    implementation).
+c
+c  Discretization: Maps each fine index onto continuous 1-based coarse
+c    coordinates clamped to [half, sdim - half] so stencil indices
+c    (i1, i1 + 1) stay within [1, sdim], then applies linear/bilinear/
+c    trilinear interpolation. Vertex-centered mode (ivertex = 1) uses
+c    endpoint-aligned scaling (sdim - 1)/(ddim - 1) with half = 0.5001;
+c    cell-centered mode (ivertex = 0) uses sdim/ddim with half = 0.50001.
+c
+c  Algorithm Steps:
+c    Step 1: Determine 3D OpenMP thread count and precompute axis scaling
+c            factors (fact1..3) and upper stencil clamp bounds (edge1..3).
+c    Step 2: Apply 1D linear prolongation to dest(1:ddim1, 1, 1).
+c    Step 3: Apply 2D bilinear prolongation to dest(1:ddim1, 1:ddim2, 1).
+c    Step 4: Apply 3D OpenMP-parallel trilinear prolongation to dest.
+c
+c  Residency & Invariants: Operates on caller-owned shared-memory Fortran
+c    arrays (dimensionless / code units). In 3D, OpenMP parallelizes the
+c    outer k loop when ddim1*ddim2*ddim3 >= 32768 and nthreads > 1; each
+c    destination element is written independently with no race conditions.
+c-----------------------------------------------------------------------
 
       subroutine mg_prolong_common(source, dest, ndim, sdim1, sdim2,
      &                             sdim3, ddim1, ddim2, ddim3, ivertex)
@@ -63,7 +88,7 @@ c
 !$        nthreads = enzo_omp_inner_threads()
         endif
 c
-c     Precompute scaling factors and domain clamp bounds
+c     Step 1: Precompute coarse-to-fine axis scales and clamp bounds
 c
         fact2 = 0._RKIND
         fact3 = 0._RKIND
@@ -84,7 +109,7 @@ c
         edge2 = REAL(sdim2,RKIND) - half
         edge3 = REAL(sdim3,RKIND) - half
 c
-c     a) 1D
+c     Step 2: Apply 1D linear prolongation from coarse source to fine dest
 c
         if (ndim .eq. 1) then
           do i=1, ddim1
@@ -102,7 +127,7 @@ c
           enddo
         endif
 c
-c     b) 2D
+c     Step 3: Apply 2D bilinear prolongation across fine (i, j) plane
 c
         if (ndim .eq. 2) then
           do j=1, ddim2
@@ -133,7 +158,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Step 4: Apply 3D OpenMP-parallel trilinear prolongation across volume
 c
         if (ndim .eq. 3) then
 !$omp parallel do if (nthreads .gt. 1 .and.
@@ -170,6 +195,7 @@ c
                 endif
                 i1 = int(x + 0.5_RKIND,4)
                 dx = REAL(i1,RKIND) + 0.5_RKIND - x
+c     Blend the 8 surrounding coarse nodes using trilinear weights
                 dest(i,j,k) =
      &               source(i1  ,j1  ,k1  )
      &                  *     dx *     dy *     dz  +

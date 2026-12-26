@@ -27,6 +27,14 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+/*
+ * Evaluates gravitational force accuracy for the TestGravity problem on grids owned by
+ * MyProcessorNumber. Compares each test particle's velocity-inferred acceleration
+ * (ParticleVelocity / max(dtFixed, TopGrid->dtFixed)) against the analytic 1D/2D/3D point-mass
+ * force around the domain center (with periodic minimum-image wrapping unless
+ * TopGridIsolated), sorted deterministically by ParticleNumber (excluding central particle 0),
+ * and writes (r / TopGridCellWidth, tangential, -radial, analytic) rows to fptr.
+ */
 int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

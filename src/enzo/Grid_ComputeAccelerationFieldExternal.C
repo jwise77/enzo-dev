@@ -502,6 +502,8 @@ int grid::ComputeAccelerationFieldExternal() {
 
             accelsph += (GravConst)*MBulge / enzo::pow(radius + rBulge, 2);
 
+            // Miyamoto-Nagai stellar disk radial (R) and vertical (z) accelerations in CGS,
+            // converted to code units (AccelUnits) and normalized by rcyl and |zheight|.
             accelcylR = GravConst * MSDisk * rcyl /
                         sqrt(enzo::pow(
                             enzo::pow(rcyl, 2) +
@@ -646,6 +648,8 @@ int grid::ComputeAccelerationFieldExternal() {
       FLOAT x, y, z, xpos, ypos, zpos, r;
       int n = 0;
       double x1, M, g;
+      // Truncated NFW halo acceleration centered at (0.5, 0.5, 0.5) on grid cells;
+      // radius is floored at CellWidth[0][0] and enclosed mass saturates beyond rvir.
       for (dim = 0; dim < GridRank; dim++) {
         n = 0;
         for (int k = 0; k < GridDimension[2]; k++) {
@@ -678,6 +682,7 @@ int grid::ComputeAccelerationFieldExternal() {
               r = sqrt(xpos * xpos + ypos * ypos + zpos * zpos);
               r = enzo::max(r, CellWidth[0][0]);
 
+              // Enclosed NFW mass inside rvir (saturated at Mvir outside) in code units.
               if (r < rvir / LengthUnits) {
                 x1 = r * LengthUnits / rs;
                 M = 4.0 * pi * rhoc * enzo::pow(rs, 3) * (log(1.0 + x1) - x1 / (1.0 + x1));
@@ -700,6 +705,7 @@ int grid::ComputeAccelerationFieldExternal() {
         }
       }
 
+      // Apply the same truncated NFW halo acceleration to particles at current positions.
       if (ParticleAcceleration[0] != NULL) {
         for (int i = 0; i < NumberOfParticles; i++) {
           x = ParticlePosition[0][i];

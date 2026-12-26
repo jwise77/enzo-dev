@@ -34,6 +34,26 @@
 /* normalisation factor for FT */
 #define FT_NORM 1.4142135623730951
 
+// Compute one spatial component (FieldDim in [0, GridRank)) of the stochastic turbulence
+// acceleration field in BaryonField[DrivingField1 + FieldDim] across all cells (including
+// ghost zones) by inverse Fourier transforming the global forcing spectrum.
+//
+// Expresses exp(i * k . x) as separable per-axis products of cosine (even) and sine (odd)
+// recurrence factors stepped from PhaseFctInit* by PhaseFctMult*, scaled by FT_NORM =
+// sqrt(2) for real physical forcing. Avoids FFTW overhead when active mode count <=
+// MAX_FORCING_MODES.
+//
+// Algorithm steps:
+//   Step 1: Verify active mode count <= MAX_FORCING_MODES and locate DrivingField1 +
+//           FieldDim in BaryonField.
+//   Step 2: Copy odd/even mode spectra from Forcing and tally grid zones vs. phase slots.
+//   Step 3: Evaluate the inverse FT via precomputed 1D phase tables (2D/3D when
+//           numberOfPhases < numberOfGridZones) or streaming per-cell recurrence, then
+//           free temporary phase arrays.
+//
+// Preconditions: grid::Phases() has initialized PhaseFctInit* and PhaseFctMult* on this
+// grid; executes on the owning rank (MyProcessorNumber == ProcessorNumber) with host-
+// resident baryon fields via RequireOnHost.
 int grid::FTStochasticForcing(int FieldDim) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -42,9 +62,9 @@ int grid::FTStochasticForcing(int FieldDim) {
   int size = Forcing.get_NumNonZeroModes();
   int numberOfGridZones = 1;
   int numberOfPhases = 0;
-  /* WARNING: for broad spectra with a large number of modes, 
-       the present implementation of the FT will not work efficiently */
 
+  // Step 1: Validate mode count (algorithm is inefficient for broad spectra) and locate
+  // the target stochastic acceleration field.
   if (size > MAX_FORCING_MODES) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print("Number of forcing modes exceeds MAX_FORCING_MODES = {}\n", MAX_FORCING_MODES);
@@ -67,7 +87,7 @@ int grid::FTStochasticForcing(int FieldDim) {
     Real *PhaseFctEven[MAX_DIMENSION];
     Real *PhaseFctOdd[MAX_DIMENSION];
 
-    /* copy modes from Forcing object */
+    // Step 2: Copy odd/even mode spectra from Forcing and tally zones vs. phase slots.
 
     Forcing.copy_SpectrumOdd(FieldDim, ModeOdd);
     Forcing.copy_SpectrumEven(FieldDim, ModeEven);
@@ -80,7 +100,8 @@ int grid::FTStochasticForcing(int FieldDim) {
     if (debug)
       enzo::print("Grid patch: #zones = {}, #phases = {}\n", numberOfGridZones, numberOfPhases);
 
-    /* check if memory is allocated */
+    // Step 3: Evaluate the inverse FT using precomputed per-axis phase tables when memory-
+    // favorable (2D/3D), or streaming recurrence otherwise, then free temporary buffers.
 
     if ((GridRank > 1) && (numberOfPhases < numberOfGridZones)) {
       for (dim = 0; dim < GridRank; dim++) {

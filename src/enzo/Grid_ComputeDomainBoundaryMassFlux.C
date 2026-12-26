@@ -28,6 +28,11 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
+// Accumulates outflowing mass (in solar masses) crossing external domain boundaries for
+// total density and passive mass-carrying fields listed in BoundaryMassFluxFieldNumbers.
+// Converts code BoundaryFluxes via CellWidth^3 * MassUnits / SolarMass on outflow faces
+// specified by MetaData into grid_BoundaryMassFluxContainer and adds to
+// allgrid_BoundaryMassFluxContainer. Requires host BoundaryFluxes RO on owning rank.
 int grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
                                         TopGridData *MetaData) {
   /* Return if this doesn't concern us */

@@ -23,6 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Populate staggered MHD-CT array dimensions, start/end index bounds, flat element counts,
+// and normal-axis offsets (MHDAdd) for face-centered MagneticField and edge-centered
+// ElectricField from GridDimension, GridStartIndex, and GridEndIndex.
+// No-op when HydroMethod is not an MHD-CT solver.
 void grid::MHD_SetupDims(void) {
   if (!enzo::hydro::is_mhd_ct(HydroMethod))
     return;

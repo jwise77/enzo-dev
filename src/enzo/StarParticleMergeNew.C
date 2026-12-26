@@ -44,6 +44,40 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
+/*
+ * StarParticleMergeNew
+ *
+ * Purpose & pipeline role:
+ *   Merges clustered pre-birth star candidates, suppresses close Pop III
+ *   binaries during protostellar ramping, assigns deterministic IMF masses,
+ *   and initializes Pop III binary companions in RankStarTable.
+ *
+ * Governing physics & invariants:
+ *   Converts StarClusterCombineRadius [pc] to code length (r_combine =
+ *   StarClusterCombineRadius * pc_cm / LengthUnits) and merges matching
+ *   negative-type candidates within max(r_combine, dx_level) via
+ *   DistributedSphereEngine. Suppresses unborn -PopIII candidates within
+ *   max(r_combine, dx) of ramping Pop III stars (age < 10 kyr). Pop III IMF
+ *   sampling runs in ascending PINT order across all ranks so mt_random()
+ *   remains synchronized; binary companions are drawn statelessly per PINT.
+ *
+ * Algorithm steps:
+ *   Step 1: Cluster and merge unborn negative-type candidates (excluding
+ *     individual-star family and NSBinary) and remove merged losers.
+ *   Step 2: Suppress unborn -PopIII binary candidates near ramping Pop III
+ *     protostars.
+ *   Step 3: Re-bin RankParticleStore across the AMR hierarchy if any merged
+ *     survivor COM moved across grid boundaries.
+ *   Step 4: Gather unborn -PopIII IDs globally, sort ascending by PINT, and
+ *     assign IMF final_mass_msun (Msun) and lifetime (code time).
+ *   Step 5: Statelessly assign Pop III binary companions and PopIIIBinaryStage
+ *     metadata when GlobalPopIIINSMParams().enabled != 0.
+ *
+ * MPI / residency invariants:
+ *   Collective across all MPI ranks (MergeClusteredCandidates,
+ *   apply_removals_collective, MPI_Allgatherv for IMF IDs, and
+ *   RebinAndMigrateRankParticles); invalidates local star cache on mutation.
+ */
 int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   auto &table = enzo::particles::RankStarTable::instance();
 
@@ -64,7 +98,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   bool any_modified = false;
   bool any_winner_moved = false;
 
-  // 1. Merge unborn negative-type candidates of matching type within max(r_combine, dx_level).
+  // Step 1: Merge unborn negative-type candidates of matching type within max(r_combine, dx_level).
   {
     std::vector<enzo::particles::MergeCandidatePOD> cands;
     for (const auto &r : table.records()) {
@@ -94,6 +128,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       cands.push_back(c);
     }
 
+    // Cluster same-type unborn candidates via distributed spatial-hash Union-Find.
     enzo::particles::MergeRuleParams mparams{};
     mparams.kind = enzo::particles::MergeRuleKind::kUnbornSameType;
     mparams.base_merge_radius = r_combine;
@@ -108,6 +143,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       return FAIL;
     }
 
+    // Apply merged COM position, velocity, mass, and metallicity updates to winners.
     for (const auto &upd : survivors) {
       const int idx = table.find_index_by_id(upd.winner_id);
       if (idx >= 0) {
@@ -133,6 +169,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       table.mirror_dirty_to_particle_store();
     }
 
+    // Mark merged pre-birth losers for collective true deletion in RankParticleStore.
     std::vector<enzo::particles::StarRemovalAction> removals;
     removals.reserve(losers.size());
     for (const auto &l : losers) {
@@ -156,8 +193,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
     }
   }
 
-  // 2. NO_POP3_BINARIES: Suppress unborn -PopIII candidates within max(r_combine, dx) of a
-  //    ramping Pop III protostar (age < 10 kyr).
+  // Step 2: NO_POP3_BINARIES: Suppress unborn -PopIII candidates within max(r_combine, dx)
+  //         of a ramping Pop III protostar (age < 10 kyr).
   {
     const Real pop3_ramp_time = static_cast<Real>(0.01) * static_cast<Real>(Myr_s) / TimeUnits;
     std::vector<enzo::particles::MergeCandidatePOD> pop3_cands;
@@ -187,6 +224,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       pop3_cands.push_back(c);
     }
 
+    // Identify suppressed -PopIII candidates via distributed binary-suppression clustering.
     enzo::particles::MergeRuleParams bparams{};
     bparams.kind = enzo::particles::MergeRuleKind::kPop3BinarySuppression;
     bparams.base_merge_radius = r_combine;
@@ -201,6 +239,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       return FAIL;
     }
 
+    // Delete suppressed -PopIII binary candidates collectively across all ranks.
     std::vector<enzo::particles::StarRemovalAction> removals;
     removals.reserve(suppressed.size());
     for (const auto &l : suppressed) {
@@ -224,8 +263,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
     }
   }
 
-  // If a merged COM shifted across grid boundaries, re-bin once so winner particle & record
-  // stay on their exact covering grid.
+  // Step 3: If a merged COM shifted across grid boundaries, re-bin once so winner particle
+  //         and record stay on their exact covering grid.
   int local_moved = any_winner_moved ? 1 : 0;
   int global_moved = local_moved;
 #ifdef USE_MPI
@@ -256,8 +295,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
     enzo::particles::RebinAndMigrateRankParticles(LevelArray, &tmp_meta, 0, ropts);
   }
 
-  // 3. Pop III IMF mass assignment in deterministic ascending-PINT order across all MPI ranks
-  //    (keeping mt_random() state and PopIIIInitialMassFunctionCalls synchronized on all ranks).
+  // Step 4: Pop III IMF mass assignment in deterministic ascending-PINT order across all
+  //         ranks (keeping mt_random() state and PopIIIInitialMassFunctionCalls synced).
   if (PopIIIInitialMassFunction == TRUE) {
     std::vector<PINT> local_imf_ids;
     const auto &chem_tbl_imf = enzo::particles::RankStarChemicalTable::instance();
@@ -269,6 +308,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
         local_imf_ids.push_back(r.id);
       }
     }
+    // Gather unborn -PopIII IDs globally across MPI ranks so all ranks draw in identical order.
     std::vector<PINT> all_imf_ids;
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
@@ -294,6 +334,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       all_imf_ids = std::move(local_imf_ids);
     }
 
+    // Sort IDs ascending and draw IMF final mass (Msun) and lifetime (code time) uniformly.
     if (!all_imf_ids.empty()) {
       std::sort(all_imf_ids.begin(), all_imf_ids.end());
       for (PINT pid : all_imf_ids) {
@@ -312,8 +353,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
     }
   }
 
-  // 3b. Stateless Pop III binary companion assignment for unborn classic -PopIII stars
-  //     (works for both PopIIIInitialMassFunction == TRUE and FALSE; idempotent across restarts).
+  // Step 5: Stateless Pop III binary companion assignment for unborn classic -PopIII stars
+  //         (works for both PopIIIInitialMassFunction == TRUE and FALSE; restart-idempotent).
   const auto &nsm_params = enzo::star::GlobalPopIIINSMParams();
   if (nsm_params.enabled != 0) {
     auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();

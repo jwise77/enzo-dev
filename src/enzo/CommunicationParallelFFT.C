@@ -35,6 +35,10 @@ void PrintMemoryUsage(const char *str);
 
 namespace {
 
+// Transforms each LastIndex-normal slice of `local_strip` between real and packed
+// complex layout using FastFourierTransform (REAL_TO_COMPLEX). TempInts[0] strips
+// the two padded real slots along dim 0. OpenMP is disabled for XT3/MKL builds;
+// failures latch into `fft_failed` and throw via ENZO_FAIL after the parallel loop.
 inline int RunSliceRealToComplexFFT(region &local_strip, int Rank, int LastIndex, int direction) {
   int TempInts[] = {1, 1, 1};
   int slice_size = 1;
@@ -67,6 +71,10 @@ inline int RunSliceRealToComplexFFT(region &local_strip, int Rank, int LastIndex
   return SUCCESS;
 }
 
+// Executes 1D in-place complex-to-complex FFTs along `LastIndex` on `local_strip`.
+// `nffts` halves the transverse cell product because packed complex values occupy
+// two consecutive Real slots. OpenMP is guarded off for XT3/MKL, and errors latch
+// atomically so ENZO_FAIL never escapes the parallel region.
 inline int RunPencilComplexFFT(region &local_strip, int Rank, int LastIndex, int direction) {
   int nffts = 1;
   int fft_size = local_strip.RegionDim[LastIndex];
@@ -99,6 +107,16 @@ inline int RunPencilComplexFFT(region &local_strip, int Rank, int LastIndex, int
 
 }  // namespace
 
+// Computes a distributed real-to-complex (FFT_FORWARD) or complex-to-real
+// (FFT_INVERSE) FFT of `InRegion[0..NumberOfInRegions-1]` over a periodic domain
+// of size `DomainDim[0..Rank-1]`.
+//
+// Uses two slab decompositions: `strip1` (partitioned along `LastIndex`) for
+// slice real-to-complex transforms and `strip0` (partitioned along dim 0 with
+// even widths for packed complex storage) for pencil transforms along `LastIndex`
+// when `Rank > 1`. If `TransposeOnCompletion` is false, forward output remains in
+// `*OutRegion` (owned by the caller) and must be passed back unchanged to the
+// matching inverse call, which restores `InRegion` and frees temporary strips.
 int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions, region **OutRegion,
                              int *NumberOfOutRegions, int DomainDim[], int Rank, int direction,
                              int TransposeOnCompletion) {

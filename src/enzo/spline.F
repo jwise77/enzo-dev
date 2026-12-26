@@ -59,6 +59,13 @@ c=======================================================================
       end
 
 
+c=======================================================================
+c  PURPOSE: Evaluates cubic spline interpolant `y` at coordinate `x`
+c           from tabulated nodes `xa(1:n)`, values `ya(1:n)`, and
+c           second derivatives `y2a(1:n)` computed by `spline`.
+c  PRECONDITIONS: `xa` must be strictly increasing (aborts with stop 1
+c           if h == 0); pure serial Fortran routine, no MPI/OpenMP.
+c-----------------------------------------------------------------------
       subroutine splint(xa,ya,y2a,n,x,y)
 
         implicit none

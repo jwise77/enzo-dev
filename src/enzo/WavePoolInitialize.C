@@ -36,6 +36,12 @@
 #include "WavePoolGlobalData.h"
 #undef DEFINE_STORAGE
 
+// Initializes the 1D inflow wave-pool test problem on the host CPU in code units.
+// Parses wave and uniform background parameters from fptr (defining storage for
+// WavePoolGlobalData.h), enforces inflow boundaries on all left faces of MetaData,
+// initializes TopGrid (and an optional refined subgrid spanning
+// [WavePoolSubgridLeft, WavePoolSubgridRight]), registers uniform-grid field
+// labels, and writes parameters to Outfptr on ROOT_PROCESSOR.
 int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 

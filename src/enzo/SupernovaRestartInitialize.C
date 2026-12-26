@@ -40,10 +40,26 @@
 /* function prototypes */
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
+// Problem initializer that restarts from a checkpoint snapshot (SupernovaRestartName),
+// injects a uniform spherical supernova remnant at SupernovaRestartEjectaCenter, and
+// projects the updated solution up the AMR hierarchy.
+//
+// Physics & unit conversion: Converts SupernovaRestartEjectaMass (M_sun if comoving),
+// SupernovaRestartEjectaRadius (pc if comoving), and SupernovaRestartEjectaEnergy (10^51 erg
+// if comoving) into code density M / ((4/3) pi R^3) and specific internal energy E / M using
+// GetUnits() at the snapshot Time (otherwise inputs are already in code units).
+//
+// Algorithm steps:
+//   Step 1: Set default ejecta parameters and parse SupernovaRestart* inputs from fptr.
+//   Step 2: Read restart snapshot, build LevelArray, and convert ejecta to code units.
+//   Step 3: Inject ejecta across all AMR levels, project to parents, and log on root.
+//
+// MPI / OpenMP / GPU: Collective across all MPI ranks (Group_ReadAllData and
+// ProjectHierarchyToParents); only ROOT_PROCESSOR echoes status/parameters. CPU-only setup.
 int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData, ExternalBoundary &Exterior) {
   /* declarations */
@@ -51,7 +67,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   char line[MAX_LINE_LENGTH];
   int dim, level, ret;
   Real dummyf;
-  /* Set default supernova parameters. */
+  // Step 1: Set default ejecta parameters and parse SupernovaRestart* inputs from fptr.
 
   Real SupernovaRestartEjectaMass = 1.0;    // in solar masses
   Real SupernovaRestartEjectaRadius = 1.0;  // in pc
@@ -106,14 +122,12 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     ENZO_FAIL("Missing restart file name.\n");
   }
 
-  /* -------------------------------------------------------------------- */
-  /* Read the restart file. */
+  // Step 2: Read restart snapshot, build LevelArray, and convert ejecta to code units.
 
   if (debug)
     enzo::print("reading restart parameter file {}\n", SupernovaRestartName);
-  if (ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile {}.\n", SupernovaRestartName)
+  if (Group_ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
+    ENZO_VFAIL("Error in ParameterFile {}.\n", SupernovaRestartName)
   }
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stderr, "Successfully read restart file {}.\n", SupernovaRestartName);
@@ -161,9 +175,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     enzo::print("SupernovaRestart: density (code units) = {:g}\n", EjectaDensity);
   }
 
-  /* -------------------------------------------------------------------- */
-  /* Loop over all the grids and call the initializer to modify them
-     if necessary. */
+  // Step 3: Inject ejecta across all hierarchy levels, project to parents, and log.
 
   LevelHierarchyEntry *Temp, *Temp2;
   int NumberOfCellsSet = 0;

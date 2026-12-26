@@ -344,6 +344,8 @@ c
           k55a(i) = tiny
           k56a(i) = tiny
 c
+c       Floor density-dependent H2 dissociation fits, dust-grid rates,
+c       and critical-density lookup tables to tiny across all T bins.
           do j = 1, 7
             k13dda(i,j) = tiny
           enddo
@@ -356,6 +358,8 @@ c
           ncrd1a(i) = tiny
           ncrd2a(i) = tiny
 c
+c       Floor atomic excitation, ionization, recombination, brem, and
+c       molecular/grain cooling tables; compa is a scalar constant.
           ceHIa(i)    = tiny
           ceHeIa(i)   = tiny
           ceHeIIa(i)  = tiny
@@ -528,6 +532,8 @@ c
 c
           k10a(i) = 6.0d-10 / kunit
 c
+c       H2 charge exchange (k11) and dissociation by e- (k12) and HI
+c       (k13) above 0.3 eV; k13 stores the low-density limit / kunit.
           if (tev .gt. 0.3d0) then
             k13a(i) = 1.0670825d-10*tev**2.012d0
      &            / (exp(4.463d0/tev)
@@ -551,6 +557,8 @@ c
             k12a(i) = tiny
           endif
 c
+c       H- electron detachment (k14) and H- + HI associative detachment
+c       (k15) polynomial fits in log(T_eV), normalized by kunit.
           if (tev .gt. 0.04d0) then
             k14a(i) = exp(-18.01849334273d0
      &              + 2.360852208681d0*logtev
@@ -580,6 +588,8 @@ c
             k15a(i) = 2.56d-9*tev**1.78186d0 / kunit
           endif
 c
+c       H- + HII mutual neutralization (k16), H2II formation (k17),
+c       H2II + e dissociative recombination (k18), and H2II + HM (k19).
           k16a(i) = 6.5d-9/sqrt(tev) / kunit
 c
           k17a(i) = 1.0d-8*ttt**(-0.4d0) / kunit
@@ -1196,30 +1206,6 @@ c       are accounted for here using data from Shull & Steenberg.
 c       Note that this is only good for ionization fractions < 1e-3 or so
 c          (now down in the solvers to cover all ionization fractions)
 c
-#ifdef UNUSED
-        if (iradtype .eq. 8) then
-c
-c        Add two terms which account for the amount of energy that
-c          goes into secondary ionizations of HI and HeI (ignore HeII)
-c          (We use piHI and piHeI which is the available energy and
-c           then divide by the ionization energy of HI).  We also need
-c           to convert from heating units (erg/s) to rate units (/s)
-c          (The 0.08 accounts for the ratio n(HI)/n(HeI) where we are
-c           assuming full neutrality)
-c
-          k24 = k24 + 0.39d0*(piHI + 0.08d0*piHeI)/(e24*everg)
-     &          * coolunit * tbase1
-          k26 = k26 + 0.055d0*(piHI/0.08d0 + piHeI)/(e26*everg)
-     &          * coolunit * tbase1
-c
-c        Now correct the photo-heating rates to reflect that much of
-c          the energy does not go into heating. (ignore HeII)
-c
-          piHI  = piHI *0.13d0
-          piHeI = piHeI*0.13d0
-c
-        endif
-#endif /* UNUSED */
 
 #define OUTPUT_COOLING_RATE_DATA
 #ifdef OUTPUT_COOLING_RATE_DATA

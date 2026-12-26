@@ -25,6 +25,11 @@
 
 void EnzoSetGrackleRTIntermediateStep(int step);
 
+// Dispatches chemistry and radiative cooling for this grid when MultiSpecies or
+// RadiativeCooling is enabled and GadgetEquilibriumCooling is off. Routes to
+// GrackleWrapper (USE_GRACKLE with grackle_data->use_grackle), coupled
+// SolveRateAndCoolEquations, or split SolveRateEquations / SolveRadiativeCooling,
+// then resets energies for ProblemType == 62. Ownership/residency checks occur in callees.
 int grid::MultiSpeciesHandler() {
   if ((!MultiSpecies) && (!RadiativeCooling))
     return SUCCESS;

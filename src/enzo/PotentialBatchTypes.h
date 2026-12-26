@@ -111,6 +111,9 @@ ENZO_BEGIN_DECLARE_TARGET
 using enzo::device::load_coherent;
 using enzo::device::store_coherent;
 
+// Decodes 1-cell-thick hollow boundary shell index `idx_in` of destination grid `dd` and
+// copies or averages overlapping sibling/parent potential values from `d_overlaps` in code
+// units. Uses L2-coherent loads/stores when `CoherentL2` is true (persistent GPU kernels).
 template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
 [[gnu::always_inline]]
@@ -133,6 +136,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
       static_cast<std::size_t>(i);
   Real val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
   bool touched = false;
+  // Walk all overlapping source boxes in order, overwriting or averaging matching shell cells.
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
   for (int ov = static_cast<int>(dd.ov_off); ov < ov_end; ++ov) {
     const PotOverlapDesc &o = d_overlaps[ov];

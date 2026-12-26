@@ -65,6 +65,8 @@ class ReceiveCallback {
     return *this;
   }
 
+  // Constructs an inline SBO-stored receive callback from any callable fitting in
+  // kStorageSize (96 B) with nothrow move semantics, wiring type-erased vtable thunks.
   template <typename Fn,
             typename = std::enable_if_t<!std::is_same_v<std::decay_t<Fn>, ReceiveCallback>>>
   ReceiveCallback(Fn &&fn) noexcept {  // NOLINT(google-explicit-constructor)
@@ -92,6 +94,8 @@ class ReceiveCallback {
     return invoke_(static_cast<void *>(storage_), sfe, ns, md);
   }
 
+  // Destroys any stored inline callable in storage_ and clears all three
+  // dispatch pointers without heap deallocation.
   void reset() noexcept {
     if (destroy_ != nullptr) {
       destroy_(static_cast<void *>(storage_));
@@ -102,6 +106,8 @@ class ReceiveCallback {
   }
 
  private:
+  // Placement-moves the inline SBO callable from other into storage_ and nulls
+  // other's dispatch pointers. Precondition: *this is empty or already reset.
   void move_from(ReceiveCallback &other) noexcept {
     if (other.invoke_ != nullptr) {
       other.move_(static_cast<void *>(storage_), static_cast<void *>(other.storage_));
@@ -198,6 +204,10 @@ class ExchangeContext {
 #endif
   }
 
+  // Chains depends_on links in post order across receives_[start_slot..end) so
+  // callbacks execute sequentially. When per_grid_one is true, each slot
+  // depends only on the latest prior slot sharing its grid_one pointer,
+  // preserving per-grid ordering while allowing cross-grid parallelism.
   void chain_receives_in_post_order([[maybe_unused]] int start_slot = 0,
                                     [[maybe_unused]] bool per_grid_one = false) noexcept {
 #ifdef USE_MPI
@@ -278,6 +288,8 @@ class ExchangeContext {
 };
 
 #ifdef USE_MPI
+// Builds ReceiveMeta stamped with CommunicationReceiveCurrentDependsOn and
+// stages it on ExchangeContext::global() for a later commit_staged_receive call.
 inline void stage_grid_receive(const void *g1, const void *g2, int call_type, bool parallel_safe,
                                bool g2_readonly, ReceiveCallback cb, int user_arg = 0) {
   ReceiveMeta meta;
@@ -292,6 +304,9 @@ inline void stage_grid_receive(const void *g1, const void *g2, int call_type, bo
   ExchangeContext::global().stage_receive_meta(std::move(meta));
 }
 
+// Captures edge_offset[0..grid_rank-1] by value (zero-padding higher axes) and
+// stages a ReceiveCallback invoking fn(self, other, eo), freeing callers from
+// keeping edge_offset alive until MPI wait completion.
 template <typename GridT, typename Fn>
 inline void stage_grid_edge_offset_receive(GridT *self, GridT *other, const FLOAT edge_offset[3],
                                            int grid_rank, int call_type, bool parallel_safe,
@@ -309,6 +324,9 @@ inline void stage_grid_edge_offset_receive(GridT *self, GridT *other, const FLOA
       user_arg);
 }
 
+// Stages a parallel-safe self-to-self call_type=16 region copy (ALL_FIELDS,
+// NEW_ONLY) covering [0, grid_dim) via CommunicationSendRegion, capturing
+// grid_dim by value.
 template <typename GridT>
 inline void stage_move_grid_region(GridT *self, const int grid_dim[3]) {
   const int d0 = grid_dim[0];
@@ -324,6 +342,9 @@ inline void stage_move_grid_region(GridT *self, const int grid_dim[3]) {
       });
 }
 
+// Registers an already-posted MPI_Request and owning SendRecvSlab in one step
+// with CommunicationReceiveCurrentDependsOn on ExchangeContext::global(),
+// returning the assigned receive slot index.
 inline int post_grid_receive(MPI_Request req, SendRecvSlab slab, const void *g1, const void *g2,
                              int call_type, bool parallel_safe, ReceiveCallback cb,
                              int user_arg = 0) {

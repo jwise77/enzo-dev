@@ -116,9 +116,9 @@ const field_map field_map_list[] = {{Density, "Density", 0},
                                     {gFlaggingField, "FlaggingField", 3},
                                     {gVelocity, "Velocity", 0}};
 
+// Map a string field name in field_map_list to its field_type enum identifier,
+// or return -1 if field_name is NULL or not found.
 field_type get_field_id(const char *field_name) {
-  // loops over list above
-  // if the field isn't found, returns -1
   if (field_name == NULL) {
     return -1;
   }
@@ -133,7 +133,6 @@ field_type get_field_id(const char *field_name) {
     }
   }
 
-  // not found gets a null pointer
   return field_id;
 }
 
@@ -161,7 +160,23 @@ EnzoArray<bool> *grid::CreateFieldArrayBool(const char *field_name) {
   return this->CreateFieldArrayBool(field_id);
 }
 
+// Construct a non-owning EnzoArray<Real> view over a Real-valued baryon field, gravity
+// field, or particle attribute/vector pseudo-field (caller owns the returned wrapper).
+//
+// Role: Unified grid/particle array descriptor used by analysis and Python/yt hooks; baryon
+// fields use GridDimension/GridStartIndex..GridEndIndex, gravity fields use
+// GravitatingMassFieldDimension offset by GRAVITY_BUFFER_SIZE, and particles use 1D/2D views.
+//
+// Steps:
+//   1. Host-stage baryon, gravity, and particle target groups on the owning rank.
+//   2. Look up regular baryon fields (0 <= field <= Acceleration2) via FindField.
+//   3. Dispatch pseudo-fields (gParticle*, gPotentialField, gAccelerationField,
+//      gGravitatingMassField, gVelocity), returning NULL if absent.
+//
+// Preconditions: Stages host residency kReadWrite on owning rank so exposed pointers are
+// coherent with any GPU device slabs.
 EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
+  // Step 1: Host-stage grid/particle storage and capture active cell widths.
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kPotential |
                             enzo::target::kGravMass | enzo::target::kGravMassParticles |
@@ -177,8 +192,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
     cell_width[i] = this->CellWidth[i][0];
   }
 
-  // default case, accessing a baryon field
-  // Acceleration2 is the highest of the baryon fields
+  // Step 2: Regular baryon field lookup (Acceleration2 is the highest baryon field_type).
   if ((0 <= field) && (field <= Acceleration2)) {
     field_index = FindField(field, this->FieldType, this->NumberOfBaryonFields);
 
@@ -189,7 +203,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
       array->Array = BaryonField[field_index];
     }
   } else {
-    // accessing one of the pseudo-fields
+    // Step 3: Pseudo-field dispatch for particles, gravity fields, and velocity vectors.
     switch (field) {
       case gParticleVelocity:
         if (this->NumberOfParticles > 0) {
@@ -218,6 +232,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
         }
         break;
 
+      // Particle acceleration vector and per-particle attribute arrays.
       case gParticleAcceleration:
         if (this->NumberOfParticles > 0) {
           dims[0] = this->GridRank;
@@ -250,6 +265,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
         }
         break;
 
+      // Gravity potential and acceleration vector field views.
       case gPotentialField:
         if (this->PotentialField) {
           for (i = 0; i < this->GridRank; i++) {
@@ -275,6 +291,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
         }
         break;
 
+      // Gravitating mass field uses GravitatingMassFieldDimension + GRAVITY_BUFFER_SIZE.
       case gGravitatingMassField:
         if (this->GravitatingMassField) {
           for (i = 0; i < this->GridRank; i++) {
@@ -320,6 +337,9 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
   return array;
 }
 
+// Construct a non-owning EnzoArray<FLOAT> view over ParticlePosition (GridRank x
+// NumberOfParticles in code length units) when field == gParticlePosition and particles
+// exist; returns NULL otherwise. Host-stages kParticles kReadWrite on owning rank.
 EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
@@ -353,6 +373,9 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
   return array;
 }
 
+// Construct a non-owning EnzoArray<int> view over ParticleType (1D) or FlaggingField
+// (GridRank-D AMR refinement flags); returns NULL if requested array is absent.
+// Host-stages kParticles | kFlagging kReadWrite on owning rank.
 EnzoArray<int> *grid::CreateFieldArrayInt(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kFlagging,
@@ -391,6 +414,8 @@ EnzoArray<int> *grid::CreateFieldArrayInt(field_type field) {
   return array;
 }
 
+// Construct a non-owning EnzoArray<PINT> view over 64-bit ParticleNumber IDs when
+// field == gParticleNumber and particles exist. Host-stages kParticles kReadWrite on owner.
 EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);

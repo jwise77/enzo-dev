@@ -26,6 +26,9 @@
 
 #include "ActiveParticle.h"
 
+// Appends active particles in `[start, end)` from `NewParticles` into this grid's
+// `ActiveParticles` list on host, assigning `GridID` and `CurrentGrid` and incrementing
+// `NumberOfActiveParticles` by `end - start`. No-op if `NewParticles` is empty.
 int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, int start,
                              int end) {
   if (NewParticles.size() == 0)
@@ -38,6 +41,7 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
     this->ActiveParticles.copy_and_insert(*NewParticles[i]);
   }
 
+// Optional debug-only check verifying particle containment within grid edges and mass total.
 #define NO_DEBUG_APs
 #ifdef DEBUG_APs
   int dim, inside;

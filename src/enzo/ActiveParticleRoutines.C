@@ -67,6 +67,8 @@ ActiveParticleType::ActiveParticleType(void) {
   Identifier = INT_UNDEFINED;
 }
 
+// Copies all base kinematic, mass, age, metallicity, ID, grid/level, type, and deletion-flag
+// fields from `part`, sharing the same non-owning CurrentGrid pointer.
 ActiveParticleType::ActiveParticleType(ActiveParticleType *part) {
   int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -85,6 +87,9 @@ ActiveParticleType::ActiveParticleType(ActiveParticleType *part) {
   WillDelete = part->WillDelete;
 }
 
+// Constructs a newly formed particle bound to `_grid` using `level` and `GridID` from `data`,
+// zeroed kinematics/mass/times, WillDelete = false, and Identifier = INT_UNDEFINED until
+// assigned by CommunicationUpdateActiveParticleCount in ActiveParticleFinalize.
 ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData &data) {
   int dim;
   CurrentGrid = _grid;
@@ -154,6 +159,8 @@ active_particle_class *ActiveParticleType::copy(void) {
   return a;
 }
 
+// Converts `this->Mass` in place from code density (mass per CurrentGrid cell volume) to
+// solar masses using units at CurrentGrid->Time and cell width dx = LengthUnits * CellWidth.
 void ActiveParticleType::ConvertMassToSolar(void) {
   double dx;
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, MassConversion;
@@ -186,6 +193,7 @@ void ActiveParticleType::SetPosition(FLOAT NewPosition[]) {
   return;
 }
 
+// Wraps code-unit coordinates pos[0..2] modulo period[0..2] into [0, period[i]).
 void ActiveParticleType::SetPositionPeriod(FLOAT period[]) {
   int i;
   for (i = 0; i < 3; i++) {
@@ -294,13 +302,6 @@ bool ActiveParticleType::Mergable(ActiveParticleType *a) {
   return type == a->type && type < 0;
 }
 
-#ifdef UNUSED
-bool ActiveParticleType::MergableMBH(ActiveParticleType *a) {
-  // Merge MBH particle with another
-  return type == a->type && type == MBH;
-}
-#endif
-
 /*
  * Return the square of the separation between two active 
  * particles
@@ -323,6 +324,7 @@ Real ActiveParticleType::Separation(ActiveParticleType *a) {
   return static_cast<Real>(enzo::geo::euclidean_dist(pos, a->pos));
 }
 
+// Returns squared Euclidean relative velocity |vel - a->vel|^2 in code velocity units.
 Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {
   int dim;
   Real dv, result = 0;
@@ -333,6 +335,9 @@ Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {
   return result;
 }
 
+// Refreshes code-unit `pos` and `vel` from CurrentGrid for active locally owned particles
+// (CurrentGrid != NULL && type >= 0). Reads directly from RankParticleStore on store-backed
+// slices; otherwise brings kParticles to host and locates Identifier by linear scan.
 void ActiveParticleType::UpdatePositionVelocity(void) {
   int i, dim;
   int _id = -1;
@@ -358,6 +363,8 @@ void ActiveParticleType::UpdatePositionVelocity(void) {
   return;
 }
 
+// Copies code-unit `pos` and `vel` from `_grid` particle index `_id` and updates CurrentGrid,
+// level, and GridID while leaving double-precision Mass and subclass fields intact. Host-only.
 void ActiveParticleType::CopyFromParticle(grid *_grid, int _id, int _level) {
   int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -380,6 +387,8 @@ void ActiveParticleType::CopyFromParticle(grid *_grid, int _id, int _level) {
   return;
 }
 
+// Prints rank, Identifier, code-unit pos/vel, BirthTime, DynamicalTime, Metallicity, Mass,
+// type, GridID, and level via enzo::print for diagnostics. Host-only.
 void ActiveParticleType::PrintInfo(void) {
   enzo::print("[P{}] ActiveParticle {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n",
               MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
@@ -394,6 +403,9 @@ bool ActiveParticleType::ShouldDelete(void) {
 }
 
 #ifdef TRANSFER
+// Allocates a RadiationSourceEntry linked at the head of GlobalRadiationSources with particle
+// grid/level/type/creation metadata and periodically wrapped code-unit Position. Callers must
+// populate LifeTime, Luminosity, EnergyBins, Energy, and SED. Host-only.
 RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
   /* The active particle routine that calls this helper function needs to also define
      1. Lifetime
@@ -523,6 +535,10 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   return SUCCESS;
 }
 
+// Samples a Pop III stellar mass (Msun) from the cumulative log-spaced IMFData table over
+// [PopIIILowerMassCutoff, PopIIIUpperMassCutoff] using 16-bit resolution from mt_random() and
+// binary search over IMF_TABLE_ENTRIES bins. Sets RadiationLifetime (code time units) via the
+// Schaerer (2002) fit clamped to [5, 500] Msun. Host-only.
 void ActiveParticleType_SmartStar::AssignMassFromIMF() {
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,

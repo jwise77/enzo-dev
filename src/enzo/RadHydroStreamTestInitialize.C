@@ -33,6 +33,12 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initializes the radiation-hydrodynamics streaming test problem (requires TRANSFER).
+// Reads optional overrides from MetaData.RadHydroParameterFname via rank-0 broadcast
+// (RadHydroDensity and RadHydroRadEnergy in code units; RadStreamDim in {0, 1, 2};
+// RadStreamDir in {0: +dir, 1: -dir}), enforces Mu = 0.6, initializes CoolData if needed,
+// populates top-level grids (allocated only when local != 0 under ParallelRootGridIO),
+// and registers the FLD field schema collectively across all MPI ranks.
 int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                  TopGridData &MetaData, int local) {
 #ifdef TRANSFER

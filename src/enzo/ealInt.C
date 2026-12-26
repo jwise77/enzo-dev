@@ -29,6 +29,7 @@ ealInt::~ealInt() {
   delete[] Array;
 }
 
+// Print all Size elements to stream (stdout if NULL) using fmt or {:6d}.
 void ealInt::Print(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
@@ -40,6 +41,7 @@ void ealInt::Print(const char *fmt, FILE *stream) {
   }
 }
 
+// Print (index, value) pairs to stream (stdout if NULL) using fmt or default.
 void ealInt::PrintWithIndex(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
@@ -83,6 +85,7 @@ int ealInt::Max() {
   return max_element;
 }
 
+// Element-wise MPI_Allreduce sum over MPI_COMM_WORLD into Array in-place.
 void ealInt::ReduceSum() {
 #ifdef USE_MPI
   int *RecvBuffer = new int[Size];
@@ -102,6 +105,7 @@ void ealInt::ReduceSum() {
 #endif
 }
 
+// Element-wise MPI_Allreduce minimum over MPI_COMM_WORLD into Array in-place.
 void ealInt::ReduceMin() {
 #ifdef USE_MPI
   int *RecvBuffer = new int[Size];
@@ -121,6 +125,7 @@ void ealInt::ReduceMin() {
 #endif
 }
 
+// Element-wise MPI_Allreduce maximum over MPI_COMM_WORLD into Array in-place.
 void ealInt::ReduceMax() {
 #ifdef USE_MPI
   int *RecvBuffer = new int[Size];
@@ -140,6 +145,7 @@ void ealInt::ReduceMax() {
 #endif
 }
 
+// Return global sum across all elements and MPI ranks without modifying *this.
 int ealInt::GlobalSum() {
 #ifdef USE_MPI
   ealInt temp(*this);
@@ -150,6 +156,7 @@ int ealInt::GlobalSum() {
 #endif
 }
 
+// Return global minimum across all elements and MPI ranks without modifying *this.
 int ealInt::GlobalMin() {
 #ifdef USE_MPI
   ealInt temp(*this);
@@ -160,6 +167,7 @@ int ealInt::GlobalMin() {
 #endif
 }
 
+// Return global maximum across all elements and MPI ranks without modifying *this.
 int ealInt::GlobalMax() {
 #ifdef USE_MPI
   ealInt temp(*this);
@@ -170,6 +178,7 @@ int ealInt::GlobalMax() {
 #endif
 }
 
+// Broadcast all Size int elements from rank FromProcessor over MPI_COMM_WORLD.
 void ealInt::Bcast(int FromProcessor) {
 #ifdef USE_MPI
   std::int32_t array_size = (std::int32_t)Size;
@@ -200,6 +209,7 @@ int ealInt::operator[](int subscript) const {
   return Array[subscript];
 }
 
+// Assign from matching-size ealInt or broadcast scalar ealInt (Size == 1).
 const ealInt &ealInt::operator=(const ealInt &right) {
   if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealInt::assignment Size {} != right.Size {}.\n", Size, right.Size);

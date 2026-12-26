@@ -159,6 +159,7 @@ inline int clamp_int(int v, int lo, int hi) noexcept {
   return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
+// Binary-search upper-bound index i in [0, layout_n) such that starts[i] <= val.
 inline int lower_bound_starts(const int *starts, int val, int layout_n) noexcept {
   if (layout_n <= 1) {
     return 0;
@@ -176,6 +177,7 @@ inline int lower_bound_starts(const int *starts, int val, int layout_n) noexcept
   return lo;
 }
 
+// Compute a 30-bit XYZ LSB-interleaved Morton key inside grid g (code coordinates).
 inline std::uint32_t compute_grid_morton30(const Coord pos[3], const LocatorGridPOD &g,
                                            int ndim) noexcept {
   std::uint32_t ic[3] = {0u, 0u, 0u};
@@ -194,6 +196,8 @@ inline std::uint32_t compute_grid_morton30(const Coord pos[3], const LocatorGrid
   return enzo::particles::encode_morton30_xyz_lsb(ic[0], ic[1], ic[2]);
 }
 
+// Test whether code-coordinate position pos lies inside grid g's half-open bounding box
+// (closed on the upper domain boundary dom_right).
 inline bool point_in_grid_box(const Coord pos[3], const LocatorGridPOD &g, const Coord dom_right[3],
                               int ndim) noexcept {
   for (int d = 0; d < 3 && d < ndim; ++d) {
@@ -207,17 +211,23 @@ inline bool point_in_grid_box(const Coord pos[3], const LocatorGridPOD &g, const
   return true;
 }
 
+// Locate the child grid index covering pos (code coordinates) inside parent grid par.
+// Uses the optional uniform spatial child-bin CSR acceleration grid when present; otherwise
+// scans child_boxes in reverse order to match legacy Enzo last-match semantics. Returns -1
+// when no child grid covers pos. Callable on both host and GPU target offload regions.
 inline int find_covering_child(const Coord pos[3], const LocatorGridPOD &par,
                                const LocatorChildBoxPOD *child_boxes, const int *child_bin_offsets,
                                const int *child_bin_indices, int ndim) noexcept {
   if (par.child_end <= par.child_begin) {
     return -1;
   }
+  // Map continuous code position to clamped parent integer cell coordinates.
   int cell_idx[3] = {0, 0, 0};
   for (int d = 0; d < 3 && d < ndim; ++d) {
     const int raw = static_cast<int>((pos[d] - par.cell_left0[d]) * par.inv_cw[d]);
     cell_idx[d] = clamp_int(raw, par.start_index[d], par.end_index[d]);
   }
+  // Fast path: probe the spatial child-bin CSR bucket covering cell_idx.
   if (par.child_bin_off >= 0 && child_bin_offsets != nullptr && child_bin_indices != nullptr) {
     int bc[3] = {0, 0, 0};
     for (int d = 0; d < 3 && d < ndim; ++d) {
@@ -243,6 +253,7 @@ inline int find_covering_child(const Coord pos[3], const LocatorGridPOD &par,
     }
     return -1;
   }
+  // Fallback for parents without child bins: reverse linear scan over child boxes.
   for (int bi = par.child_end - 1; bi >= par.child_begin; --bi) {
     const LocatorChildBoxPOD &cb = child_boxes[bi];
     bool inside = true;
@@ -259,9 +270,31 @@ inline int find_covering_child(const Coord pos[3], const LocatorGridPOD &par,
   return -1;
 }
 
-// Classifies one particle in `[suffix_begin, suffix_begin + suffix_count)`,
-// applies periodic wraps when inside the destination hierarchy box, computes
-// level-crossing mass scaling, and optionally emits a 30-bit Morton key.
+// ============================================================================
+// classify_single_particle_scalar
+//
+// Purpose:
+//   Single-source host/device particle locator classifying suffix particle
+//   `p = suffix_begin + s` into its finest covering locator grid, wrapping
+//   periodic code coordinates when inside the destination hierarchy box,
+//   computing the exact AMR level-crossing mass-density ratio, and optionally
+//   emitting a 30-bit grid-local Morton key.
+//
+// Algorithm Steps:
+//   Step 1: Load code-unit coordinates and apply periodic domain wrapping.
+//   Step 2: Look up prior grid and min_level ancestor via `old_map`.
+//   Step 3: Fast-path exact-grid stay check and recursive child CSR descent.
+//   Step 4: Base-level lookup via ancestor, L0 grid map, spatial chain, or
+//           nearest base-grid center fallback, followed by child descent.
+//   Step 5: Commit wrapped coordinates when resolved inside a grid.
+//   Step 6: Emit destination locator index, level-jump mass scale, and
+//           optional 30-bit Morton key; returns 1 if particle stayed in grid.
+//
+// Residency & Register Invariant:
+//   Executed identically in host OpenMP loops and GPU `ENZO_BEGIN_DECLARE_TARGET`
+//   kernels using scalar outputs (`dst_loc_out`, `mscale_out`) to avoid
+//   intermediate global writes during zero-permute in-place collapse.
+// ============================================================================
 inline int classify_single_particle_scalar(
     int s, int suffix_begin, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *grids,
     const LocatorChildBoxPOD *child_boxes, const int *child_bin_offsets,
@@ -273,6 +306,7 @@ inline int classify_single_particle_scalar(
   const int p = suffix_begin + s;
   const int ndim = hdr.ndim;
 
+  // Step 1: Load code-coordinate position and apply periodic wrapping along active axes.
   Coord raw_pos[3] = {px[p], (ndim > 1 && py != nullptr) ? py[p] : Coord(0),
                       (ndim > 2 && pz != nullptr) ? pz[p] : Coord(0)};
   Coord pos[3] = {raw_pos[0], raw_pos[1], raw_pos[2]};
@@ -301,6 +335,7 @@ inline int classify_single_particle_scalar(
     }
   }
 
+  // Step 2: Resolve prior locator grid and min_level ancestor from old_map.
   const int old_gidx = old_gidx_arr[p];
   const int rel_old = old_gidx - hdr.old_first_grid;
   int exact_cur = -1;
@@ -314,6 +349,7 @@ inline int classify_single_particle_scalar(
     }
   }
 
+  // Step 3: Fast path when particle remains inside its prior exact grid (stay or descend).
   int dst_loc = -1;
   std::uint8_t stayed = 0;
   bool commit_wrapped_pos = (hdr.min_level == 0);
@@ -342,6 +378,7 @@ inline int classify_single_particle_scalar(
     }
   }
 
+  // Step 4: Cross-grid lookup at min_level (ancestor -> L0 map -> spatial chain -> nearest).
   if (dst_loc < 0) {
     int base_loc = -1;
     bool in_base_box = false;
@@ -365,6 +402,7 @@ inline int classify_single_particle_scalar(
       in_base_box = (base_loc >= 0 && base_loc < hdr.num_grids) &&
                     point_in_grid_box(pos, grids[base_loc], hdr.dom_right, ndim);
     } else {
+      // Probe uniform spatial hash buckets over base-level grids.
       int bc[3] = {0, 0, 0};
       for (int d = 0; d < 3 && d < ndim; ++d) {
         const int cd = hdr.chain_dims[d];
@@ -382,6 +420,7 @@ inline int classify_single_particle_scalar(
           break;
         }
       }
+      // Out-of-box fallback: retain min_level ancestor or pick nearest base-grid center.
       if (base_loc < 0) {
         if (anc_min_loc >= hdr.base_level_begin && anc_min_loc < hdr.base_level_end) {
           base_loc = anc_min_loc;
@@ -405,6 +444,7 @@ inline int classify_single_particle_scalar(
       }
     }
 
+    // Descend CSR child boxes when the position lies inside the chosen base grid box.
     int cur = base_loc;
     if (in_base_box) {
       commit_wrapped_pos = true;
@@ -423,6 +463,7 @@ inline int classify_single_particle_scalar(
     }
   }
 
+  // Step 5: Commit wrapped coordinates when resolved inside a grid, keeping raw_pos otherwise.
   const Coord *eff_pos = raw_pos;
   if (did_wrap && commit_wrapped_pos) {
     px[p] = pos[0];
@@ -437,6 +478,7 @@ inline int classify_single_particle_scalar(
     eff_pos = pos;
   }
 
+  // Step 6: Output destination grid, exact level-jump mass ratio, and optional Morton key.
   dst_loc_out = dst_loc;
   const int new_lvl = (dst_loc >= 0 && dst_loc < hdr.num_grids) ? grids[dst_loc].level : old_lvl;
   Real mscale = Real(1.0);
@@ -453,6 +495,8 @@ inline int classify_single_particle_scalar(
   return static_cast<int>(stayed);
 }
 
+// Array-writing wrapper around classify_single_particle_scalar that stores dst_loc,
+// level-jump mass scale, optional 30-bit Morton key, and optional stay flag for slot s.
 inline int classify_single_particle_kernel(
     int s, int suffix_begin, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *grids,
     const LocatorChildBoxPOD *child_boxes, const int *child_bin_offsets,

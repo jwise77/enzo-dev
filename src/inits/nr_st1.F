@@ -1,3 +1,6 @@
+!     1D stride-1 complex-to-complex power-of-2 FFT adapter calling Numerical
+!     Recipes fourn. Aliases x(n1) (CMPLX_PREC) as 2*n1 R_PREC values via
+!     c_loc, passes dir = idir, and scales x by 1/n1 when idir == 1.
       subroutine nr_st1(x, n1, idir)
 
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer

@@ -30,6 +30,25 @@
 
 StochasticForcing Forcing;
 
+// Initializes a 3D driven hydrodynamic or MHD turbulence simulation using stochastic
+// spectral forcing (global Forcing object).
+//
+// Governing Physics & Units:
+//   Computes adiabatic SoundSpeed = sqrt(Gamma * P / rho) or isothermal
+//   IsothermalSoundSpeed (MHD_Li with EOSType == 3) in code units, sets characteristic
+//   forcing velocities DrivenFlowVelocity = DrivenFlowMach * SoundSpeed, and converts
+//   input DrivenFlowMagField to internal magnetic units by dividing by sqrt(4 * pi).
+//
+// Algorithm Steps:
+//   Step 1: Parse DrivenFlow* forcing and thermodynamic parameters from fptr.
+//   Step 2: Validate solver/physics preconditions and derive velocity and B-field units.
+//   Step 3: Populate all level-0 grids with uniform density, pressure, and B-field.
+//   Step 4: Initialize global Forcing, register field schema, and log to Outfptr.
+//
+// Residency & Preconditions:
+//   Executed across all MPI ranks (Outfptr output gated on ROOT_PROCESSOR). Requires
+//   TopGridRank == 3, MultiSpecies == 0, SelfGravity == 0, and HydroMethod in
+//   {MHD_RK, HD_RK, MHD_Li}.
 int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                          int SetBaryonFields) {
   /* declarations */
@@ -59,7 +78,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   Real DrivenFlowVelocity[3];
   Real SoundSpeed;
 
-  /* read input from file */
+  // Step 1: Parse DrivenFlow* forcing and thermodynamic parameters from fptr.
   if (debug)
     enzo::print("DrivenFlowInitialize: reading problem-specific parameters.\n");
 
@@ -91,7 +110,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
   }
 
-  /* thermodynamic initial values */
+  // Step 2: Validate solver/physics preconditions and derive velocity and B-field units.
 
   if (MultiSpecies == 0) {
     if (!(HydroMethod == MHD_Li && EOSType == 3))
@@ -134,7 +153,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
                   DrivenFlowDomainLength[dim]);
   }
 
-  /* Begin grid initialization */
+  // Step 3: Populate all level-0 grids with uniform density, pressure, and B-field.
 
   HierarchyEntry *CurrentGrid;  // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
@@ -148,16 +167,12 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   }
 
   if (SetBaryonFields) {
-    /* create a stochasitc forcing object with the specified parameters */
+    // Step 4: Initialize global Forcing, register field schema, and log to Outfptr.
     Forcing.Init(MetaData.TopGridRank, DrivenFlowProfile, DrivenFlowAlpha, DrivenFlowDomainLength,
                  DrivenFlowBandWidth, DrivenFlowVelocity, DrivenFlowAutoCorrl, DrivenFlowWeight,
                  DrivenFlowSeed);
 
-    /* set up field names and units */
-
     enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildDrivenFlowFieldSchema());
-
-    /* Write parameters to parameter output file */
 
     if (debug)
       enzo::print("DrivenFlowInitialize: writing parameters to output file.\n");

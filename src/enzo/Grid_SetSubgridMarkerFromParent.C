@@ -353,6 +353,8 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
     std::size_t buf_off = 0;
   };
 
+  // Precompute parent-to-child cell alignment and the six compressed parent
+  // ghost-shell face boxes for a single parent/child pair.
   auto compute_item = [](grid *child, grid *parent, MarkerXferItem &it) {
     it.child = child;
     it.parent = parent;
@@ -377,6 +379,7 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
             fb.gz_start[d] = (d == dim) ? (child->GridEndIndex[d] + 1) : 0;
             fb.gz_end[d] = child->GridDimension[d] - 1;
           }
+          // Map child ghost-face bounds onto inclusive parent cell ranges.
           if (fb.gz_start[d] > fb.gz_end[d]) {
             fb.p_lo[d] = 0;
             fb.pn[d] = 0;
@@ -403,6 +406,8 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
   std::vector<int> send_peers;
   std::vector<int> recv_peers;
 
+  // Partition active level grids into same-rank local updates, outbound parent
+  // faces, and inbound child faces grouped by peer rank.
   for (int g1 = 0; g1 < nlev; ++g1) {
     if (!UpdateMask[g1]) {
       continue;
@@ -440,6 +445,8 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
     }
   }
 
+  // Sort peer lists deterministically and lay out contiguous per-peer send and
+  // receive spans in flat staging buffers before posting non-blocking receives.
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
 
@@ -514,6 +521,7 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
           const int pj = fb.p_lo[1] + jj;
           const int pbase = pdim0 * (pj + pk * pdim1) + fb.p_lo[0];
           for (int ii = 0; ii < pn0; ++ii, ++out_idx) {
+            // Pack GridID and its hierarchy level (in upper bits) for wire transfer.
             grid *marker = pmarker[pbase + ii];
             if (marker != NULL) {
               std::int32_t packed = marker->GetGridID();
@@ -585,6 +593,7 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
           const int in_row = (pk_rel * pn1 + pj_rel) * pn0;
           int cidx = (k * cdim1 + j) * cdim0 + fb.gz_start[0];
           for (int i = fb.gz_start[0]; i <= fb.gz_end[0]; ++i, ++cidx) {
+            // Decode packed (level, grid_id) back into a live hierarchy `grid *`.
             const int pi_rel =
                 it.parent_start[0] + (i + it.cell_offset[0]) / it.ref[0] - fb.p_lo[0];
             const std::int32_t packed = in[in_row + pi_rel];

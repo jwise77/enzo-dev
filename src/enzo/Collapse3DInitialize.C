@@ -19,14 +19,31 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose: Initializes a 3D multi-sphere gravitational-collapse problem (e.g.,
+ * turbulent/rotating Bonnor-Ebert cores) on TopGrid and optional AMR subgrids.
+ *
+ * Physics & Units: When UsePhysicalUnit is set, converts CGS densities, pressures,
+ * sound speeds, and angular velocities to code units via GetUnits(). For Bonnor-Ebert
+ * spheres (SphereType[0] == 3), computes central density rhoc = xi_e^2 * f * cs^2 /
+ * (4*pi*G*r_e^2) with xi_e = 6.451 and f = 1.14405, setting MediumDensity = rhoc/140
+ * and MediumPressure = rhoc * cs^2 / 14.
+ *
+ * Algorithm Steps:
+ *   Step 1: Initialize default sphere/medium parameters and parse fptr inputs.
+ *   Step 2: Resolve physical units and Bonnor-Ebert profile parameters if SphereType == 3.
+ *   Step 3: Populate TopGrid, set refinement mass defaults, and refine if requested.
+ *   Step 4: Register Hydro-RK + species + RT field schema and echo parameters to Outfptr.
+ *
+ * Residency & Invariants: CPU-only initialization across all MPI ranks; Outfptr
+ * parameter output runs on ROOT_PROCESSOR only.
+ */
 int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
-  /* declarations */
-
   char line[MAX_LINE_LENGTH];
   int dim, sphere;
 
-  /* set default parameters */
+  // Step 1: Initialize default sphere/medium parameters and parse input file.
 
   int n_sphere = 1;
   int RefineAtStart = TRUE;
@@ -61,11 +78,8 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     UniformVelocity[dim] = 0;
 
-  /* read input from file */
-
+  // Read sphere collapse and turbulence parameters from parameter file.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    /* read parameters */
-
     enzo::read_param(line, "NumberOfSpheres", n_sphere);
     enzo::read_param(line, "RefineAtStart", RefineAtStart);
     enzo::read_param(line, "UseParticles", UseParticles);
@@ -93,6 +107,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   //printf("InitialFractionHII=%" FSYM"\n", InitialFractionHII);
   //printf("1Frac = %" FSYM", Temp = %" FSYM"\n", FracKeplarianRot[sphere], SphereTemperature[sphere]);
 
+  // Step 2: Resolve CGS-to-code unit factors and Bonnor-Ebert density/pressure.
   Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, MetaData.Time);
@@ -134,6 +149,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   enzo::print("rhoc={:g}, rhom={:g}, pm={:g}\n", SphereDensity[0], MediumDensity, MediumPressure);
 
+  // Step 3: Populate TopGrid, apply refinement mass defaults, and refine AMR levels.
   if (TopGrid.GridData->Collapse3DInitializeGrid(n_sphere, SphereRadius, SphereCoreRadius,
                                                  SphereDensity, SpherePressure, SphereSoundVelocity,
                                                  SpherePosition, SphereAngVel, SphereType,
@@ -147,8 +163,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
-  /* If requested, refine the grid to the desired level. */
-
+  // Refine AMR hierarchy around collapsing spheres when RefineAtStart is enabled.
   if (RefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
           if (g->Collapse3DInitializeGrid(n_sphere, SphereRadius, SphereCoreRadius, SphereDensity,
@@ -164,8 +179,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }  // end: if (RefineAtStart)
 
-  /* set up field names and units */
-
+  // Step 4: Register Hydro-RK + species + RT field schema and write Outfptr summary.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_species = true;
   schema_opts.include_rt = true;

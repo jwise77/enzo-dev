@@ -25,6 +25,7 @@ namespace enzo::rt {
 
 namespace {
 
+// Device-callable 64-bit hash and exact key-equality helpers for GPU offload kernels.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline std::uint64_t splitmix64_hash(std::uint64_t x) noexcept {
@@ -34,6 +35,10 @@ inline std::uint64_t splitmix64_hash(std::uint64_t x) noexcept {
   return x ^ (x >> 31);
 }
 
+// Computes a 64-bit hash over the paused-ray merge key (ipix, sid, lvl, type, fid, energy).
+// Packs sid (32b), fid (22b), lvl (5b), and type (5b) into 64 bits and folds IEEE-754 energy
+// bits (XOR-folding 64-bit doubles to 32 bits) via splitmix64. Collisions and truncated bits
+// are resolved by paused_ray_keys_match. Pure, noexcept, host/device target-callable.
 inline std::uint64_t hash_paused_ray_key(std::int64_t ipix, std::int32_t sid, std::int32_t lvl,
                                          std::int32_t type, std::int32_t fid,
                                          enzo::Real energy) noexcept {
@@ -63,8 +68,11 @@ inline bool paused_ray_keys_match(const PhotonSoAConstView &v, std::int32_t a, s
          v.Type[a] == type_b && v.GridFlatID[a] == fid_b && v.Energy[a] == energy_b;
 }
 
+// End device-callable hash and key-matching region.
 ENZO_END_DECLARE_TARGET
 
+// Returns the smallest power of two >= max(256, min_val) for open-addressing hash tables
+// so slot wraparound reduces to bitwise masking (& (cap - 1)). Host-only helper.
 inline std::size_t next_pow2_at_least(std::size_t min_val) noexcept {
   std::size_t p = 256;
   while (p < min_val) {
@@ -99,6 +107,9 @@ struct PersistentDeviceMergeWorkspace {
   // Intentionally no static-destructor device_pool free at process exit (matches MorayDeviceKernels).
   ~PersistentDeviceMergeWorkspace() = default;
 
+  // Frees the persistent pooled device or host-backed slab, resets view pointers and capacity
+  // metadata to empty defaults, and releases unready_tmp_q. Invoked explicitly (not from the
+  // static destructor) before device-pool teardown.
   void Release() noexcept {
     if (d_slab != nullptr) {
       if (host_backed_slab) {
@@ -123,6 +134,10 @@ struct PersistentDeviceMergeWorkspace {
     unready_tmp_q.release();
   }
 
+  // Ensures the pooled hash workspace holds at least max(4096, needed_hash_cap) slots and a
+  // ready-mask of max(256, needed_ss_mask) bytes on the active backend (GPU or host slab).
+  // Reallocates only on backend, device-ID, or capacity changes, aligning sub-arrays to 128 B
+  // for coalesced GPU access and initializing d_head_ray to -1 once per allocation.
   void Ensure(std::int32_t needed_hash_cap, std::size_t needed_ss_mask) {
     const bool use_dev = enzo::target::gpu_active();
     const int dev = use_dev ? enzo::target::target_device() : -1;
@@ -134,6 +149,7 @@ struct PersistentDeviceMergeWorkspace {
     }
     Release();
 
+    // Partition one contiguous 128 B-aligned slab across hash, accumulator, and mask arrays.
     const std::size_t hc = static_cast<std::size_t>(hcap);
     const std::size_t o_head = 0;
     const std::size_t o_touch = enzo::staging::align128(o_head + hc * sizeof(std::int32_t));
@@ -144,6 +160,7 @@ struct PersistentDeviceMergeWorkspace {
     const std::size_t o_mask = enzo::staging::align128(o_cnt + 4 * sizeof(std::int32_t));
     slab_bytes = enzo::staging::align128(o_mask + mcap * sizeof(std::uint8_t));
 
+    // Zero-initialize accumulators and counters once; d_head_ray is set to -1 below.
     if (use_dev) {
       d_slab = enzo::device_pool::alloc_device_slab(slab_bytes);
       enzo::device_pool::zero_device_slab(d_slab, slab_bytes);
@@ -205,7 +222,11 @@ PersistentDeviceMergeWorkspace &device_merge_ws() noexcept {
 }
 
 #ifndef BITWISE_IDENTICALITY
-// Kernel 1: Wait-free 32-bit head-index CAS + double accumulation over chunk [chunk_beg, chunk_end).
+// Kernel 1: Wait-free 32-bit head-index CAS insertion and double-precision weighted
+// accumulation over paused rays [chunk_beg, chunk_beg + chunk_len). Unready rays (when
+// d_ready_mask is non-null) are copied into unready_v and skipped from hashing; d_counts[0]
+// tracks unique slots touched and d_counts[1] tracks unready rays. Runs on GPU offload target
+// when ENZO_OMP_OFFLOAD is enabled, or host OpenMP threads otherwise.
 void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t chunk_beg,
                                       std::int32_t chunk_len, std::int32_t hash_mask,
                                       std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
@@ -227,6 +248,8 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
   for (std::int32_t k = 0; k < chunk_len; ++k) {
     const std::int32_t ri = chunk_beg + k;
     const std::int32_t sid = paused_cv.SuperSourceID[ri];
+    // Route unready super-source rays into the carryover queue before touching the hash table.
+    // Out-of-range sid defaults to ready; writes past unready_cap still increment d_counts[1].
     if (d_ready_mask != nullptr) {
       const bool is_ready = (sid >= 0 && sid < ss_count) ? (d_ready_mask[sid] != 0) : true;
       if (!is_ready) {
@@ -256,6 +279,8 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
         static_cast<std::int32_t>(hash_paused_ray_key(ipix, sid, lvl, typ, fid, energy) &
                                   static_cast<std::uint64_t>(hash_mask));
 
+    // Linear-probe with relaxed CAS claiming the first ray index as the slot representative.
+    // Only the winning thread appends slot to d_touched_slots so Kernel 2 clears it once.
     for (std::int32_t probe = 0; probe <= hash_mask; ++probe) {
       std::int32_t cur = __atomic_load_n(&d_head_ray[slot], __ATOMIC_RELAXED);
       if (cur == -1) {
@@ -277,6 +302,8 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
         }
       }
 
+      // Accumulate photons and photon-weighted emission interval and column density in double
+      // precision to limit rounding drift across many merged rays sharing the same key.
       if (cur == ri || paused_ray_keys_match(paused_cv, cur, ipix, sid, lvl, typ, fid, energy)) {
         const double w = static_cast<double>(paused_cv.Photons[ri]);
         const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
@@ -358,6 +385,9 @@ void LaunchCompactAndClearMergedKernel(PhotonSoAConstView paused_cv, PhotonSoAVi
   }
 }
 
+// Copies count photon SoA slots element-wise from src_v into dst_v over [0, count), running
+// on GPU offload teams when ENZO_OMP_OFFLOAD is active or host OpenMP threads otherwise.
+// Caller must ensure non-overlapping views sized >= count.
 void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
                                  std::int32_t count) {
   if (count <= 0) {
@@ -378,6 +408,11 @@ void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
 
 }  // namespace
 
+// Maps a ray starting at src_pos along unit direction dir_vec to a base HEALPix cone id in
+// [0, 47] for replica sharding. When ss_id is valid and merge_radius_factor > 0, intersects
+// the ray with the sphere of radius merge_radius_factor * ClusteringRadius[ss_id] around the
+// super-source center for parallax; falls back to dir_vec if it misses or has no positive hit.
+// All positions and radii share code units.
 int ComputeInitialRayReplicaCone48(const enzo::Coord src_pos[3], const double dir_vec[3],
                                    std::int32_t ss_id, const enzo_rt::SuperSourceTable *ss_tbl,
                                    enzo::Real merge_radius_factor) noexcept {
@@ -410,6 +445,11 @@ int ComputeInitialRayReplicaCone48(const enzo::Coord src_pos[3], const double di
   return HealpixBaseCone48(dir_vec[0], dir_vec[1], dir_vec[2]);
 }
 
+// Marks rank-local super-sources ready for eager merging: IsRankLocal[sid] != 0, at least one
+// paused ray waiting (paused_at_sid[sid] > 0), zero active rays at sid, and zero active or
+// paused rays in any descendant. Writes 0/1 flags to out_ready_sid (resized to ss_tbl.Count())
+// and returns true if any node is ready. Host-only, O(N_ss) when ParentID[sid] < sid, with a
+// bounded ancestor-walk fallback.
 bool ComputeEagerReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
                                    const std::int32_t *active_at_sid,
                                    const std::int32_t *paused_at_sid,
@@ -432,6 +472,7 @@ bool ComputeEagerReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
     }
   }
 
+  // Fast path: reverse sweep accumulates self plus descendant pending counts in one pass.
   if (topological) {
     for (std::int32_t sid = n_ss - 1; sid >= 0; --sid) {
       if (!ss_tbl.Valid(sid)) {
@@ -447,6 +488,7 @@ bool ComputeEagerReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
       }
     }
   } else {
+    // Non-topological fallback: walk ancestor chains with step guard <= n_ss against cycles.
     for (std::int32_t sid = 0; sid < n_ss; ++sid) {
       if (!ss_tbl.Valid(sid)) {
         continue;
@@ -465,6 +507,7 @@ bool ComputeEagerReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
     }
   }
 
+  // Flag only rank-local nodes whose own active count and full descendant subtree are empty.
   bool any_ready = false;
   for (std::int32_t sid = 0; sid < n_ss; ++sid) {
     if (!ss_tbl.Valid(sid)) {
@@ -479,6 +522,10 @@ bool ComputeEagerReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
   return any_ready;
 }
 
+// Marks valid super-sources on the paused-ray frontier: paused_at_sid[sid] > 0 and zero
+// paused rays waiting in any descendant subtree (ignoring active rays and rank locality).
+// Writes 0/1 flags to out_ready_sid (resized to ss_tbl.Count()) and returns true if any node
+// is marked. Host-only; guards ancestor walks to n_ss steps against cyclic ParentID links.
 bool ComputeFrontierReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
                                       const std::int32_t *paused_at_sid,
                                       std::vector<std::uint8_t> &out_ready_sid) {
@@ -501,6 +548,7 @@ bool ComputeFrontierReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
     }
   }
 
+  // Flag valid frontier nodes with paused rays and no paused rays in any descendant subtree.
   bool any_ready = false;
   for (std::int32_t sid = 0; sid < n_ss; ++sid) {
     if (ss_tbl.Valid(sid) && paused_at_sid[sid] > 0 &&
@@ -512,6 +560,9 @@ bool ComputeFrontierReadySuperSources(const enzo_rt::SuperSourceTable &ss_tbl,
   return any_ready;
 }
 
+// Grows reusable host open-addressing arrays to the next power of two >= max(256, 2*num_rays)
+// so load factor stays <= 0.50, reserves touched_slots_, and clears prior touched entries
+// without re-zeroing the full table.
 void FlatMergeHashTable::EnsureCapacity(std::size_t num_rays) {
   const std::size_t hcap = next_pow2_at_least(std::max<std::size_t>(256, 2 * num_rays));
   if (head_ray_.size() < hcap) {
@@ -526,6 +577,24 @@ void FlatMergeHashTable::EnsureCapacity(std::size_t num_rays) {
   touched_slots_.clear();
 }
 
+// Merges ready paused rays sharing an identical merge key into active_out and retains any
+// unready rays in paused_io.
+//
+// Role & Conservation: Host PhotonPackageSoA merger for super-source tree reduction. Sums
+// Photons in double precision, sets EmissionTimeInterval and ColumnDensity to photon-weighted
+// averages, resets SourcePositionDiff to 0, and advances SuperSourceID to ss_tbl.ParentID[sid]
+// (or -1 when invalid). Exact equality matches (ipix, SuperSourceID, level, Type, GridFlatID,
+// Energy).
+//
+// Algorithm (BITWISE_IDENTICALITY runs canonical sort-reduce; default uses O(M) open-addressing
+// hash with load <= 0.50 and O(n_unique) sparse slot clearing):
+//   Step 1: Partition paused rays by ready_sid_mask (null treats all rays as ready).
+//   Step 2: Group matching ready rays via PhotonOrderLess sort or linear-probing hash table.
+//   Step 3: Accumulate double-precision weighted sums, emit merged rays into active_out, and
+//           sparsely reset touched hash slots back to empty sentinels.
+//   Step 4: Compact retained unready rays in paused_io (or clear it) and return merged count.
+//
+// Residency: Host-only; caller owns thread-local FlatMergeHashTable (no atomics or MPI).
 int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
                                             PhotonPackageSoA &active_out,
                                             const enzo_rt::SuperSourceTable &ss_tbl,
@@ -544,6 +613,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
   std::size_t keep_unready = 0;
   const PhotonSoAConstView pv_init = paused_io.const_view();
   PhotonPackageSoA unready_soa;
+  // Step 1: Filter paused rays by ready_sid_mask, preserving unready slots for retention.
   if (ready_sid_mask != nullptr) {
     for (std::size_t i = 0; i < nphotons; ++i) {
       const std::int32_t sid = pv_init.SuperSourceID[i];
@@ -562,6 +632,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
   if (ready_indices.empty()) {
     return 0;
   }
+  // Step 2: Sort ready indices in canonical PhotonOrderLess order (tie-breaking on index).
   std::sort(ready_indices.begin(), ready_indices.end(), [&](std::int32_t a, std::int32_t b) {
     if (!enzo_rt::PhotonOrderLess(pv_init, a, b) && !enzo_rt::PhotonOrderLess(pv_init, b, a)) {
       return a < b;
@@ -569,6 +640,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
     return enzo_rt::PhotonOrderLess(pv_init, a, b);
   });
 
+  // Step 3: Run-length reduce equal-key groups in double precision and advance SuperSourceID.
   int merges = 0;
   std::size_t pos = 0;
   while (pos < ready_indices.size()) {
@@ -603,6 +675,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
     active_out.append(cur);
     ++merges;
   }
+  // Step 4: Retain only unready paused rays or clear paused_io when all rays merged.
   if (ready_sid_mask != nullptr && keep_unready > 0) {
     paused_io.swap(unready_soa);
   } else {
@@ -610,6 +683,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
   }
   return merges;
 #else
+  // Step 1: Size hash table (load <= 0.50) and reserve space for deferred unready indices.
   EnsureCapacity(nphotons);
   const std::size_t mask = head_ray_.size() - 1u;
   const PhotonSoAConstView pv = paused_io.const_view();
@@ -630,6 +704,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
       }
     }
 
+    // Step 2: Linear-probe on the full merge key; first arrival anchors the slot index.
     const std::int64_t ipix = pv.ipix[i];
     const std::int32_t lvl = pv.level[i];
     const std::int32_t typ = pv.Type[i];
@@ -660,6 +735,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
     }
   }
 
+  // Step 3: Emit merged rays with weighted averages and sparsely reset touched hash slots.
   const std::size_t n_unique = touched_slots_.size();
   if (n_unique > 0) {
     const std::size_t dst_off = active_out.size();
@@ -694,6 +770,7 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
     touched_slots_.clear();
   }
 
+  // Step 4: Compact unready paused rays in place or clear paused_io when none remain.
   if (unready_indices.empty()) {
     paused_io.clear();
   } else if (unready_indices.size() < nphotons) {
@@ -713,6 +790,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
 #endif
 }
 
+// Unconditionally merges all rays in paused_in into merged_out (ready_sid_mask = nullptr)
+// and clears paused_in. When clear_grid_flat_id is true, resets GridFlatID to -1 on the newly
+// appended range so downstream routing re-binds rays to target grids. Host-only.
 int FlatMergeHashTable::MergePausedSoA(PhotonPackageSoA &paused_in, PhotonPackageSoA &merged_out,
                                        const enzo_rt::SuperSourceTable &ss_tbl,
                                        bool clear_grid_flat_id) {
@@ -724,6 +804,11 @@ int FlatMergeHashTable::MergePausedSoA(PhotonPackageSoA &paused_in, PhotonPackag
   return n_merged;
 }
 
+// Combines duplicate paused remote photon packets in outgoing prior to MPI send. Groups paused
+// entries by (ToProcessor, ToLevel, ToGrid, SuperSourceID, level, ipix, Type, Energy), sums
+// Photons and photon-weighted EmissionTimeInterval and ColumnDensity in double precision,
+// compacts outgoing in place, and returns the count of eliminated packets. Non-paused packets
+// are preserved untouched. Host-only, single-threaded per outgoing buffer.
 std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &outgoing) {
   if (outgoing.size() <= 1) {
     return 0;
@@ -740,6 +825,7 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
     return 0;
   }
 
+  // Allocate an ephemeral power-of-two table with load <= 0.50 for paused packets only.
   const std::size_t hcap = next_pow2_at_least(std::max<std::size_t>(64, 2 * n_paused));
   const std::size_t mask = hcap - 1u;
   std::vector<std::int32_t> head_out_idx(hcap, -1);
@@ -752,6 +838,7 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
   const std::size_t orig_sz = outgoing.size();
   std::size_t write_idx = 0;
 
+  // Compact non-paused packets forward and hash paused packets into destination-keyed buckets.
   for (std::size_t i = 0; i < orig_sz; ++i) {
     const RemotePhotonPacket &rp = outgoing[i];
     if (rp.pkt.PausedPhoton == 0) {
@@ -762,6 +849,8 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
       continue;
     }
 
+    // Pack (ToProcessor:10b, ToLevel:6b, ToGrid:16b) into dst_key for hashing; exact fields
+    // are compared below so processor/level/grid ID overflow still merges correctly.
     const PhotonBuffer &b = rp.pkt.buffer;
     const std::int32_t dst_key =
         static_cast<std::int32_t>((rp.ToProcessor & 0x3FF) | ((rp.pkt.ToLevel & 0x3F) << 10) |
@@ -785,6 +874,7 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
         ++write_idx;
         break;
       }
+      // On hash hit, verify full destination and ray key before accumulating weighted totals.
       const RemotePhotonPacket &crp = outgoing[static_cast<std::size_t>(cur_out)];
       const PhotonBuffer &cb = crp.pkt.buffer;
       if (crp.ToProcessor == rp.ToProcessor && crp.pkt.ToLevel == rp.pkt.ToLevel &&
@@ -800,6 +890,7 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
     }
   }
 
+  // Finalize summed photon counts and photon-weighted averages, then trim compacted tail.
   for (std::size_t slot : touched) {
     RemotePhotonPacket &dst = outgoing[static_cast<std::size_t>(head_out_idx[slot])];
     const double sp = sum_p[slot];
@@ -815,6 +906,27 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
   return orig_sz - write_idx;
 }
 
+// Merges ready paused rays on the active GPU offload (or host-backed slab) queue into
+// d_active_out_q starting at active_out_offset, retaining unready rays in d_paused_q.
+//
+// Role & Conservation: Device counterpart to FlatMergeHashTable::MergeReadyPausedSoA for
+// super-source tree reduction. Bounds pooled hash scratch by processing at most
+// kMaxGpuMergeChunkRays (256k) rays per launch at load <= 0.50 in d_head_ray
+// (kMaxGpuHashSlots = 512k). Sums Photons, Photons * EmissionTimeInterval, and Photons *
+// ColumnDensity in double precision, sets SourcePositionDiff = 0, and advances SuperSourceID
+// to ParentID[sid] (or -1 when invalid).
+//
+// Algorithm:
+//   Step 1: Ensure d_active_out_q uses full-capacity layout for active_out_offset + n_paused.
+//   Step 2: Ensure persistent hash slab, upload h_ready_sid_mask, and size unready_tmp_q.
+//   Step 3: Loop over <= 256k-ray chunks running Kernel 1 (CAS hash) and Kernel 2 (compact).
+//   Step 4: If multi-chunk (> 256k rays), defer ParentID advance and run a final dedup pass
+//           on device (<= 256k unique) or via host FlatMergeHashTable (> 256k unique).
+//   Step 5: Swap unready carryover rays into d_paused_q and update n_paused_io / n_active_out.
+//           Returns the total count of emitted merged rays.
+//
+// Residency: GPU offload via OpenMP target when active (host-slab fallback otherwise). Under
+// BITWISE_IDENTICALITY, downloads queues and delegates to host canonical sort-reduce.
 int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_t &n_paused_io,
                              enzo_rt::DevicePhotonQueue &d_active_out_q,
                              std::int32_t active_out_offset, std::int32_t &n_active_out,
@@ -852,8 +964,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   }
   return n_merged;
 #else
-  // Ensure `d_active_out_q` can hold `active_out_offset + n_paused` worst-case unique rays
-  // with full-capacity layout strides before appending merged outputs.
+  // Step 1: Ensure `d_active_out_q` can hold `active_out_offset + n_paused` worst-case unique
+  // rays with full-capacity layout strides before appending merged outputs.
   const std::size_t need_out_cap =
       static_cast<std::size_t>(active_out_offset) + static_cast<std::size_t>(n_paused);
   const bool layout_is_full =
@@ -881,6 +993,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     d_active_out_q.rebind_full_capacity();
   }
 
+  // Step 2: Ensure persistent hash slab (load <= 0.50), upload ready mask, size unready queue.
   const std::int32_t max_chunk = std::min<std::int32_t>(n_paused, kMaxGpuMergeChunkRays);
   const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
       kMaxGpuHashSlots, next_pow2_at_least(std::max<std::size_t>(4096, 2u * max_chunk))));
@@ -898,6 +1011,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     ws.unready_tmp_q.rebind_full_capacity();
   }
 
+  // Step 3: Process paused rays in <= 256k-ray chunks via Kernel 1 (hash) and Kernel 2 (emit).
   const bool multi_chunk = (n_paused > kMaxGpuMergeChunkRays);
   std::int32_t total_merged = 0;
   std::int32_t total_unready = 0;
@@ -936,6 +1050,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   // When `multi_chunk == true` (>256k simultaneous paused rays), per-chunk passes preserved `sid`
   // so one final dedup pass merges cross-chunk duplicates and advances `sid -> ParentID[sid]`.
   if (multi_chunk && total_merged > 0) {
+    // Step 4: Dedup cross-chunk buckets and advance SuperSourceID once.
     if (total_merged <= kMaxGpuMergeChunkRays) {
       const std::int32_t zero_cnts[2] = {0, 0};
       ws.CopyH2D(ws.d_counts, zero_cnts, sizeof(zero_cnts));
@@ -956,6 +1071,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
                                         /*advance_parent_sid=*/true);
       total_merged = dedup_u;
       cur_out_off = active_out_offset + dedup_u;
+      // Copy deduplicated rays back into d_active_out_q[active_out_offset..cur_out_off).
       [[maybe_unused]] const std::int32_t n_teams_cp = (dedup_u + 255) / 256;
       PhotonSoAView dst_av = d_active_out_q.d_view;
       PhotonSoAConstView src_dv = enzo_rt::make_const_view(dedup_q.d_view);
@@ -994,6 +1110,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     }
   }
 
+  // Step 5: Swap unready carryover rays into d_paused_q (if any) and publish updated counts.
   if (d_mask_ptr != nullptr && total_unready > 0) {
     d_paused_q.swap_with(ws.unready_tmp_q);
     d_paused_q.rebind_full_capacity();

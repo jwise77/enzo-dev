@@ -27,6 +27,34 @@
 #include "StarTypeDescriptors.h"
 #include "star/PopIIINSMPhysics.h"
 
+/* Purpose & Pipeline Role:
+   Computes spherical feedback parameters (Radius, EjectaDensity, EjectaThermalEnergy,
+   EjectaMetalDensity, and SphereCheck) for a Star particle according to FeedbackFlag
+   immediately prior to grid deposition in the star-feedback pipeline.
+
+   Governing Physics & Discretization:
+   - SUPERNOVA: Analytic Pop III CCSN/hypernova/PISN yield & energy via
+     ComputeClassicPopIIISNAnalytic inside uniform sphere R = max(PopIIISupernovaRadius,
+     3.5*dx), preserving full stellar Mass in EjectaDensity.
+   - STROEMGREN: Whalen et al. (2004) ionized birth H II region (R = max(50 pc, 1.5*dx),
+     n = 1 cm^-3, T = 20000 K, mu = 0.6).
+   - CONT_SUPERNOVA: Pop II cluster SNe over 16 Myr (or gamma-like (t/t_dyn)*exp(-t/t_dyn)
+     over 5*t_dyn when StarClusterUnresolvedModel is active) within R = max(StarClusterSNRadius,
+     2*dx); sets SphereCheck = false when clamped to 2*dx.
+   - MBH_THERMAL / MBH_JETS: Continuous AGN feedback from last_accretion_rate [Msun/s]
+     with radiative efficiency and coupling factors inside R = max(MBHFeedbackThermalRadius,
+     2*dx). Note: MBH_THERMAL outputs energy density (code units, recalibrated later)
+     unless CONSTANT_SPECIFIC is defined, whereas MBH_JETS outputs specific energy.
+
+   Algorithm Steps:
+   - Step 1: Initialize output parameters and compute StarLevelCellWidth [code length].
+   - Step 2: Dispatch on FeedbackFlag to compute physical ejecta volume V = (4/3)*pi*R^3,
+     code ejecta/metal densities, and code thermal energy (or energy density).
+   - Step 3: Guard MBH thermal energy against NaN when accretion rate or density vanishes.
+
+   Residency & Invariants:
+   Host-only scalar calculation; inputs RootCellWidth, SNe_dt, dtForThisStar, Time, and
+   unit factors are in code/CGS units without mutating grid baryon fields. */
 void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SNe_dt,
                                        double &EjectaDensity, double &EjectaThermalEnergy,
                                        double &EjectaMetalDensity, Real DensityUnits,
@@ -42,6 +70,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
   double EjectaVolume = 0.0, SNEnergy = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
   Real mdot;
 
+  // Step 1: Initialize outputs and evaluate local grid cell width at star AMR level.
   SphereCheck = true;
   Radius = 0.0;
   EjectaDensity = 0.0;
@@ -49,6 +78,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
   EjectaMetalDensity = 0.0;
   StarLevelCellWidth = RootCellWidth / powf(Real(RefineBy), Real(this->level));
 
+  // Step 2: Dispatch on FeedbackFlag to compute sphere radius and ejecta quantities.
   switch (this->FeedbackFlag) {
     case SUPERNOVA:  // Single thermal bubble of SN feedback
       Radius = PopIIISupernovaRadius * pc_cm / LengthUnits;
@@ -169,6 +199,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
                             (VelocityUnits * VelocityUnits);
 #endif
 
+      // Step 3: Guard against NaN energy when accretion rate vanishes.
       if (isnan(EjectaThermalEnergy))
         EjectaThermalEnergy = 0.0;
 
@@ -198,6 +229,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
                             SolarMass * clight * clight * dtForThisStar * TimeUnits /
                             (EjectaDensity * DensityUnits) / EjectaVolume /
                             (VelocityUnits * VelocityUnits);
+      // Step 3: Guard against NaN specific energy when mdot or EjectaDensity vanishes.
       if (isnan(EjectaThermalEnergy))
         EjectaThermalEnergy = 0.0;
 

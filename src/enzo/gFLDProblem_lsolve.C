@@ -70,10 +70,35 @@
 #include "gFLDProblem.h"
 #include "mpi/EnzoMpiCollectives.h"
 
+// Purpose & pipeline role:
+//   Solves the linear Newton correction system J(u)*s = b inside the inexact-Newton
+//   driver using the local Jacobian blocks L[0..Nchem+1] prepared by lsetup and the
+//   nonlocal radiation diffusion stencil assembled via MatrixEntries/SetNewtonBCs.
+//
+// Governing equations & discretization:
+//   Partitions J = [M, U; L, L_EE + D_EE] between local matter variables m = (e_c, n_i)
+//   and radiation energy E_g. Eliminating s_m yields the scalar Schur complement
+//   P = D_EE + diag(L_EE - L * M^{-1} * U), solved for s_E with HYPRE StructPCG
+//   (PFMG-preconditioned for rank > 1; unpreconditioned with 500x maxit for rank == 1).
+//
+// Algorithm steps:
+//   Step 1: Validate readiness and b layout; enforce BCs on b and zero yvec = tmp1.
+//   Step 2: Solve cell-local M*[c_m, y_m] = [b_m, U] (analytic 1x1/2x2 or BlockSolve),
+//           storing c_m in b_m and y_m in yvec(1..1+Nchem).
+//   Step 3: Form diagonal Schur update y_E = L_EE - L*y_m and reduced RHS
+//           b_E = b_E - L*c_m, then ghost-exchange y_E.
+//   Step 4: Assemble P and b_E with MatrixEntries/SetNewtonBCs while overlapping the
+//           global bnorm MPI_Iallreduce; solve P*s_E = b_E via HYPRE StructPCG.
+//   Step 5: Back-substitute s_m = c_m - y_m*s_E in each active cell.
+//
+// Residency & invariants:
+//   Host-only execution; requires USE_HYPRE for Step 4 and valid Temp/OpacityE from
+//   the preceding nlresid call. Overwrites b_m with c_m and reuses tmp1 as yvec.
+//   Scales stopping tolerance delta by 1/bnorm and caps at 1e-6.
 int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta) {
   //   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
 
-  // check that the gFLDProblem has been set up
+  // Step 1: validate readiness, enforce BCs on b, and verify vector dimensions
   if (!prepared)
     ENZO_FAIL("lsolve error: gFLDProblem not yet prepared");
 
@@ -116,10 +141,8 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
 
   //   if (debug)  printf("gFLDProblem::lsolve -- performing steps 1-2\n");
 
-  //////////////////////////////////////////////////////////////
-  // steps (1) and (2): local solves
-  //          c_m = Mi*b_m   (store c_m in b_m)
-  //          y_m = Mi*U
+  // Step 2: Cell-local Schur elimination solves M*[c_m, y_m] = [b_m, U]
+  // (Schur stages 1-2): c_m = M^{-1}*b_m (stored in b_m) and y_m = M^{-1}*U.
   int ix, iy, iz, idx, irow, icol, size = Nchem + 1, two = 2;
   Real *Lblock, *tmp;
   Real *M = new Real[size * size];
@@ -190,6 +213,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
   //   if (debug)  printf("gFLDProblem::lsolve -- performing steps 3-4\n");
 
   //////////////////////////////////////////////////////////////
+  // Step 3: form diagonal Schur correction y_E and reduced radiation RHS b_E
   // steps (3) and (4): Construct local update for P and adjust rhs b_E
   //     (3) construct:  y_E = L_EE - L*y_m
   //     (4) update:     b_E = b_E - L*c_m  (note: c_m stored in b_m)
@@ -228,6 +252,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
   //   if (debug)  printf("gFLDProblem::lsolve -- performing step 5\n");
 
   //////////////////////////////////////////////////////////////
+  // Step 4: assemble Schur operator P and solve P*s_E = b_E (nonlocal HYPRE PCG)
   // step (5): Construct (locally) the Schur complement matrix
   //    P = D-L*Mi*U.  In the code, this corresponds to the
   //    matrix  P = D_EE + I*y_E;  we then scale the system
@@ -406,6 +431,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
   //   if (debug)  printf("gFLDProblem::lsolve -- performing step 7\n");
 
   //////////////////////////////////////////////////////////////
+  // Step 5: back-substitute local matter corrections s_m = c_m - y_m * s_E
   // step (7) Set s_m = c_m - y_m*s_E  (Note: c_m stored in b_m)
   Real *s_m;
   for (iz = ghZl; iz < ghZl + vsz[2]; iz++) {

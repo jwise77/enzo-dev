@@ -40,6 +40,29 @@
 
 int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
+// Purpose:
+//   Computes the explicit radiative-transfer grid timestep limit [code time] from all hydro,
+//   particle, expansion, gravity, and radiation-pressure constraints, bounded below by the
+//   RT safety-velocity floor (leaving the main hydro timestep unaffected).
+//
+// Physics & Discretization:
+//   Takes the minimum of baryon CFL/viscous, particle velocity (comoving cell width a * dx),
+//   cosmological expansion, gravitational acceleration (0.5 * sqrt(dx / |a_g|)), and
+//   radiation-pressure acceleration limits. Applies TimestepSafetyVelocity as a ceiling and
+//   RadiativeTransferTimestepVelocityLimit (both parameters in km/s, scaled via
+//   1e5 / VelocityUnits) as a floor scaled up to RadiativeTransferTimestepVelocityLevel.
+//
+// Algorithm Steps:
+//   Step 1: Evaluate unit context and take GPU fast path via ComputeTimeStep() when hydro is
+//           active and RadiationPressure is disabled.
+//   Step 2: On host, acquire kReadOnly guards and compute baryon CFL/viscous limits.
+//   Step 3: Combine particle, expansion, and self-gravity acceleration constraints.
+//   Step 4: Include radiation-pressure acceleration when active.
+//   Step 5: Apply TimestepSafetyVelocity ceiling and RT velocity-limit floor.
+//
+// Residency & Invariants:
+//   Returns huge_number on non-owning ranks. GPU fast path avoids D2H copies; host fallback
+//   uses ScratchScope for pressure and leaves baryon, particle, and acceleration data intact.
 Real grid::ComputePhotonTimestep() {
   /* Return if this doesn't concern us. */
 
@@ -68,8 +91,7 @@ Real grid::ComputePhotonTimestep() {
   const int size = this->GetGridSize();
   enzo::ScratchScope scratch;
 
-  /* GPU-resident fast path: reuse GPU ComputeTimeStep() when hydro is active
-     and RadiationPressure is off, then apply the RT velocity-limit floor. */
+  // Step 1: GPU-resident fast path reuses ComputeTimeStep() when RadiationPressure is off.
   if (enzo::target::gpu_active() && HydroMethod >= 0 && !(RadiationPressure && RadiativeTransfer)) {
     dt = this->ComputeTimeStep();
     Real dtPhotonSafety = tiny_number;
@@ -86,7 +108,7 @@ Real grid::ComputePhotonTimestep() {
     return enzo::max(dt, CourantSafetyNumber * dtPhotonSafety);
   }
 
-  /* Host fallback residency guards */
+  // Step 2: Host fallback residency guards and baryon CFL/viscous timestep.
   if (NumberOfBaryonFields > 0)
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfParticles > 0)
@@ -116,12 +138,6 @@ Real grid::ComputePhotonTimestep() {
       exit(EXIT_FAILURE);
     }
 
-#ifdef UNUSED
-    int Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
-    for (dim = 0; dim < GridRank; dim++)
-      TempInt[dim] = GridDimension[dim] - 1;
-#endif /* UNUSED */
-
     /* Call C++ host helper to compute CFL and viscous timesteps. */
 
     enzo::hydro::calc_dt_host(
@@ -137,8 +153,7 @@ Real grid::ComputePhotonTimestep() {
     dtBaryons *= CourantSafetyNumber;
   }
 
-  /* 2) Calculate dt from particles. */
-
+  // Step 3: Particle CFL, expansion, and self-gravity acceleration constraints.
   if (NumberOfParticles > 0) {
     /* Compute dt constraint from particle velocities. */
 
@@ -183,31 +198,7 @@ Real grid::ComputePhotonTimestep() {
   dt = enzo::min(dt, dtAcceleration);
   dt = enzo::min(dt, dtExpansion);
 
-  /* 6) If star formation (Pop III for now), set a minimum timestep */
-
-#ifdef UNUSED
-  Real mindtNOstars;  // Myr
-  const int NumberOfStepsInLifetime = 5;
-  Real dtStar = huge_number;
-
-  if (STARFEED_METHOD(POP3_STAR))
-    mindtNOstars = 3;  // Myr
-  if (STARFEED_METHOD(STAR_CLUSTER))
-    mindtNOstars = 10;  // Myr
-
-  if (STARFEED_METHOD(POP3_STAR) && STARFEED_METHOD(STAR_CLUSTER)) {
-    if (G_TotalNumberOfStars > 0 && minStarLifetime < 1e6) {
-      dtStar = minStarLifetime / NumberOfStepsInLifetime;
-    } else {
-      dtStar = Myr_s * mindtNOstars / TimeUnits;
-    }
-  }
-
-  dt = enzo::min(dt, dtStar);
-#endif
-
-  /* 7) If using radiation pressure, calculate minimum dt */
-
+  // Step 4: Radiation-pressure acceleration timestep limit (0.5 * sqrt(dx / |a_rad|)).
   Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
@@ -234,8 +225,7 @@ Real grid::ComputePhotonTimestep() {
 
   } /* ENDIF RadiationPressure */
 
-  /* 8) Safety Velocity to limit timesteps */
-
+  // Step 5: Apply safety-velocity ceiling and RT velocity-limit floor (km/s -> code).
   Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
     dtSafetyVelocity =

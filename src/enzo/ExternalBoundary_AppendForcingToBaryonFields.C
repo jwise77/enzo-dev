@@ -24,9 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Temporarily appends `Velocity1..BoundaryRank` slots to `BoundaryFieldType`
+// as placeholders for `RandomForcingFields` during boundary/partition exchanges,
+// advancing `NumberOfBaryonFields` by `BoundaryRank`. Pair with
+// `DetachForcingFromBaryonFields()`.
 int ExternalBoundary::AppendForcingToBaryonFields() {
-  /* BaryonFields. */
-
   BoundaryFieldType[NumberOfBaryonFields++] = Velocity1;
   if (BoundaryRank > 1)
     BoundaryFieldType[NumberOfBaryonFields++] = Velocity2;

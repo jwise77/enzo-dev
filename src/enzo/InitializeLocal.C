@@ -38,6 +38,10 @@ int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaD
 int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
                                     TopGridData &MetaData);  //FDM collapse, ParallelIo
 
+/* Dispatch rank-local post-partitioning re-initialization when starting from
+   scratch (restart == 0) with ParallelRootGridIO enabled, reading distributed
+   initial conditions onto TopGrid subgrids (ProblemType 30, 60, and 192;
+   executed collectively across MPI ranks). */
 int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // Call local problem initializer
   if (debug)

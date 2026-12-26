@@ -46,6 +46,25 @@ double ReturnWallTime(void);
 #define LOAD_BALANCE_RATIO 1.05
 #define NO_SYNC_TIMING
 
+/*
+ * CommunicationLoadBalanceGrids
+ *
+ * Purpose: Redistribute grids on a hierarchy level across MPI ranks to balance
+ * computational work (cell count weighted by optional HP grid work factor)
+ * whenever the max-to-min rank work ratio exceeds LOAD_BALANCE_RATIO (1.05).
+ *
+ * Algorithm Steps:
+ *   Step 1: Compute per-grid work estimates and accumulate per-rank totals.
+ *   Step 2: Greedily reassign grids from the highest-load rank to the
+ *           lowest-load rank while max/min > LOAD_BALANCE_RATIO.
+ *   Step 3: Stage non-blocking grid moves (appending RandomForcing fields when
+ *           active), complete receives, and migrate particle slices.
+ *   Step 4: Commit updated processor ownership, strip temporary forcing fields,
+ *           and invalidate cached MPI neighborhood plans if any grid moved.
+ *
+ * MPI / Memory Residency: Collective across all ranks owning grids in
+ * GridHierarchyPointer[0..NumberOfGrids-1]; requires LoadBalancing == 1.
+ */
 int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                                   int MoveParticles, int level) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -75,7 +94,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   for (i = 0; i < NumberOfProcessors; i++)
     ProcessorComputeTime[i] = 0;
 
-  /* Compute work for each grid. */
+  /* Step 1: Compute work for each grid and accumulate rank totals. */
 
   for (i = 0; i < NumberOfGrids; i++) {
     proc = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
@@ -96,7 +115,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
                LoadBalancing);
   }
 
-  /* Transfer grids from heavily-loaded processors. */
+  /* Step 2: Greedily transfer grids from highest- to lowest-loaded rank. */
 
   int Done = FALSE, MinProc = 0, MaxProc = 0;
   while (!Done) {
@@ -173,9 +192,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   moving_pct += Real(GridsMoved) / NumberOfGrids;
 #endif /* MPI_INSTRUMENTATION */
 
-  /* Now we know where the grids are going, transfer them. */
-
-  /* Post receives */
+  /* Step 3: Post receives, send moved grids, and migrate particle slices. */
 
   std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids), 0);
   if (RandomForcing) {  //AK
@@ -227,7 +244,8 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     }
   }
 
-  /* Update processor numbers */
+  /* Step 4: Update processor ownership, remove temporary forcing, and
+     invalidate stale level neighborhood plans when any grid moved. */
 
   for (i = 0; i < NumberOfGrids; i++) {
     GridHierarchyPointer[i]->GridData->SetProcessorNumber(NewProcessorNumber[i]);
@@ -243,19 +261,6 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     enzo::print("LoadBalance: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
                 GridsMoved, NumberOfGrids, tt1 - tt0);
   }
-#ifdef UNUSED
-  CommunicationSumValues(ProcessorComputeTime, NumberOfProcessors);
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
-    enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    Real norm = ProcessorComputeTime[0];
-    for (i = 1; i < NumberOfProcessors; i++)
-      norm = enzo::max(norm, ProcessorComputeTime[i]);
-    for (i = 0; i < NumberOfProcessors; i++)
-      ProcessorComputeTime[i] /= enzo::max(norm, 1.0e-10);
-    // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
-    fpcol(ProcessorComputeTime, NumberOfProcessors, 16, stdout);
-  }
-#endif
 
   delete[] NewProcessorNumber;
   delete[] ComputeTime;

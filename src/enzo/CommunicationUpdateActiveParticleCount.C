@@ -45,6 +45,12 @@
 
 #define NO_DEBUG
 
+/*
+ * Globally synchronize newly formed active particle counts and per-type active particle
+ * counts across all MPI ranks via one MPI_SUM all-reduce. Inputs: Grids[0..NumberOfGrids-1],
+ * MetaData, NumberOfNewActiveParticles (per-grid counts); updates global
+ * NumberOfActiveParticles, NextActiveParticleID, NextParticleID, and grid IDs/type counts.
+ */
 int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                            int NumberOfGrids, int NumberOfNewActiveParticles[]) {
   LCAPERF_START("UpdateActiveParticleCount");

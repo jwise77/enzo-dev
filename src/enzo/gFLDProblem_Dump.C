@@ -24,7 +24,30 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
+// Purpose:
+//   Diagnostic dump routine invoked on solver failure (or manual debugging) to print
+//   gFLDProblem configuration, norms, and field/Jacobian/residual vector dumps.
+//
+// Diagnostics & Units:
+//   Prints solver times (told, tnew, dt) and scaling factors (ErUnits, ecUnits, NiUnits,
+//   and base Enzo units), plus RMS and infinity norms of state vectors (U0, ucur), RHS
+//   vectors (rhs0, rhs), block Jacobian entries L[ns], opacities (OpacityP, OpacityE),
+//   and the nonlinear residual f(ucur) = nlresid(tmp3, ucur).
+//
+// Algorithm Steps:
+//   Step 1: Print scalar solver parameters and unit scalings to stderr when debug is set.
+//   Step 2: Write module parameters to RTdump.params when debug is set.
+//   Step 3: Report RMS and max norms for U0, ucur, rhs0, rhs, and L[ns] blocks.
+//   Step 4: Dump U0, ucur, rhs0, rhs, and L[ns] components to *.vec files via writeall.
+//   Step 5: Wrap OpacityP/OpacityE in a non-owning EnzoVector to log norms and dump files.
+//   Step 6: Compute nlresid(tmp3, ucur), report component norms, and dump fu_*.vec files.
+//
+// Preconditions & Invariants:
+//   Host-resident distributed EnzoVectors; rmsnorm_component, infnorm_component, and
+//   writeall perform collective MPI operations, so all ranks must invoke Dump together.
+//   Uses member workspace tmp3 without mutating U0 or ucur.
 int gFLDProblem::Dump(EnzoVector *ucur) {
+  // Step 1: Print scalar solver configuration and unit scaling factors.
   if (debug)
     enzo::print(stderr, "\n\nDumping gFLDProblem:\n");
 
@@ -54,6 +77,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
     enzo::print(stderr, "  MassUnits = {:g}\n", MassUnits);
   }
 
+  // Step 2: Serialize FLD module parameters to RTdump.params.
   if (debug) {
     enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
@@ -63,6 +87,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
     }
   }
 
+  // Step 3: Compute and log RMS/max norms for state, RHS, and Jacobian blocks.
   Real rmstmp, inftmp;
   for (int ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
@@ -93,6 +118,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
     }
   }
 
+  // Step 4: Dump state, RHS, and Jacobian block vectors to *.vec files.
   char ofile[160];
   char tmp_str[64];
   char tmp_str2[64];
@@ -119,6 +145,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile, ns);
 
+    // Dump Jacobian block coupling row ns to column ns2.
     for (int ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       enzo::format_to_buf(tmp_str2, "{}", ns2);
       enzo::copy_str(ofile, "Lblock_");
@@ -131,6 +158,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
     }
   }
 
+  // Step 5: Wrap OpacityP/OpacityE in a non-owning vector and dump them.
   // output opacities (create temporary vector to do output)
   int empty = 1;
   EnzoVector Opacities =
@@ -159,6 +187,7 @@ int gFLDProblem::Dump(EnzoVector *ucur) {
     enzo::print(stderr, "  writing Energy mean opacity to {}\n", ofile);
   Opacities.writeall(ofile, 1);
 
+  // Step 6: Evaluate nonlinear residual nlresid(tmp3, ucur) and dump it.
   // output current residual (store in tmp3)
   this->nlresid(tmp3, ucur);
   for (int ns = 0; ns <= Nchem + 1; ns++) {

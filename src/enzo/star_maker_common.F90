@@ -32,6 +32,10 @@ end subroutine sm_vel_div
 
 !-----------------------------------------------------------------------
 
+! Computes Hopkins et al. (2013) virial self-binding parameter alpha from
+! velocity-gradient components and cell baryon density rho_cell (code units).
+! imethod == 2 selects ZEUS face-staggered differences (step dx) over centered
+! differences (step 2*dx); d1, x1, v1 convert code units to CGS.
 subroutine sm_hopkins_selfbound(dvx, dvy, dvz, div, rho_cell, d1, x1, v1, dx, imethod, alpha)
   use, intrinsic :: iso_fortran_env, only: real64
   implicit none
@@ -57,6 +61,9 @@ end subroutine sm_hopkins_selfbound
 
 !-----------------------------------------------------------------------
 
+! Computes local free-fall dynamical time tdyn (code units) from combined
+! baryon and dark-matter density, cell baryon mass bmass (Msun), and isothermal
+! Jeans mass jeanmass (Msun) at temp_cell (K), using code-to-CGS d1, x1, t1.
 subroutine sm_tdyn_and_jeans(rho_b, rho_dm, temp_cell, dx, d1, x1, t1, tdyn, bmass, jeanmass)
   use, intrinsic :: iso_fortran_env, only: real64
   implicit none
@@ -78,6 +85,11 @@ end subroutine sm_tdyn_and_jeans
 
 !-----------------------------------------------------------------------
 
+! Decides whether a candidate cell forms a star particle against minimum mass
+! smthresh (Msun). When starfraction * bmass < smthresh and use_stochastic == 1,
+! unresolved mass accumulates in caller-maintained sformsum (Msun) until it
+! reaches smthresh, capping starfraction at 0.5 and decrementing sformsum.
+! Pure scalar helper; caller manages thread-locality of sformsum.
 subroutine sm_star_fraction_threshold(bmass, smthresh, use_stochastic, &
                                       starfraction, sformsum, make_star)
   implicit none
@@ -106,6 +118,12 @@ end subroutine sm_star_fraction_threshold
 
 !-----------------------------------------------------------------------
 
+! Populates a new star particle at cell center (i, j, k) from origin
+! (xstart, ystart, zstart) and zone width dx (code units), and depletes cell
+! density d(i, j, k) by starfraction. Sets particle mass to
+! starfraction * mass_scale * d(i, j, k), creation time t (narrowed to RKIND),
+! dynamical time tdyn, face-averaged velocity for ZEUS (imethod == 2) or
+! cell-centered velocity otherwise, and metallicity when imetal == 1.
 subroutine sm_populate_new_star(nx, ny, nz, d, u, v, w, metal, i, j, k, &
                                 imetal, imethod, dx, t, xstart, ystart, zstart, &
                                 starfraction, mass_scale, tdyn, &
@@ -147,6 +165,11 @@ end subroutine sm_populate_new_star
 
 !-----------------------------------------------------------------------
 
+! Computes the density-weighted average velocity (up_out, vp_out, wp_out) in
+! code units over host cell (i, j, k) and its six face-adjacent neighbors.
+! For ZEUS (imethod == 2), averages bracketing staggered faces per neighbor,
+! accessing up to i+2, j+2, and k+2 (caller must guarantee stencil bounds).
+! Read-only helper with no shared-state mutation.
 subroutine sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w, i, j, k, imethod, &
                                up_out, vp_out, wp_out)
   implicit none
@@ -162,6 +185,8 @@ subroutine sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w, i, j, k, imethod, &
          d(i, j - 1, k) + d(i, j + 1, k) + &
          d(i, j, k - 1) + d(i, j, k + 1)
 
+  ! ZEUS (imethod == 2) stores face-staggered velocities; average bracketing
+  ! faces for each cell in the 7-cell density-weighted stencil.
   if (imethod .eq. 2) then
     up_out = (0.5_RKIND*(u(i, j, k) + u(i + 1, j, k))*d(i, j, k) + &
               0.5_RKIND*(u(i - 1, j, k) + u(i, j, k))*d(i - 1, j, k) + &
@@ -186,6 +211,8 @@ subroutine sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w, i, j, k, imethod, &
               0.5_RKIND*(w(i, j - 1, k) + w(i, j - 1, k + 1))*d(i, j - 1, k) + &
               0.5_RKIND*(w(i, j, k + 1) + w(i, j, k + 2))*d(i, j, k + 1) + &
               0.5_RKIND*(w(i, j, k - 1) + w(i, j, k))*d(i, j, k - 1))/dsum
+    ! Collocated hydro schemes store cell-centered velocities directly on the
+    ! 7-cell stencil.
   else
     up_out = (u(i, j, k)*d(i, j, k) + &
               u(i - 1, j, k)*d(i - 1, j, k) + u(i + 1, j, k)*d(i + 1, j, k) + &
@@ -206,6 +233,12 @@ end subroutine sm_avg_neighbor_vel
 
 !-----------------------------------------------------------------------
 
+! Evaluates the Cen & Ostriker (1992) exponential-delay feedback mass formed
+! over timestep dt (code units) for a star particle of mass mp_val (code
+! density), creation time tcp_val, and dynamical time tdp_val with total ejecta
+! fraction m_eject. Exits with active = 0 when (t - tcp_val)/tdp_val > 12;
+! otherwise recovers minitial and caps mform at mp_val (floored at 0 if
+! clamp_zero == 1). Pure scalar helper.
 subroutine sf_cen_ostriker_mform(t, dt, tcp_val, tdp_val, mp_val, m_eject, &
                                  clamp_zero, minitial, mform, active)
   implicit none
@@ -241,6 +274,9 @@ end subroutine sf_cen_ostriker_mform
 
 !-----------------------------------------------------------------------
 
+! Maps star position (xp_val, yp_val, zp_val) in code units to 1-based Fortran
+! host cell indices (i, j, k) given grid origin (xstart, ystart, zstart) and
+! zone width dx. Sets in_bounds = 1 inside [1..nx, 1..ny, 1..nz], else 0.
 subroutine sf_locate_host_cell(xp_val, yp_val, zp_val, xstart, ystart, zstart, &
                                dx, nx, ny, nz, i, j, k, in_bounds)
   implicit none
@@ -265,6 +301,9 @@ end subroutine sf_locate_host_cell
 
 !-----------------------------------------------------------------------
 
+! Clamps distributed-feedback stencil center (i, j, k) inward when
+! distrad > 0 so the cube of half-width distrad fits inside the non-buffer
+! active domain [1 + ibuff + distrad, n - ibuff - distrad].
 subroutine sf_clamp_dist_center(i, j, k, nx, ny, nz, ibuff, distrad)
   implicit none
 #include "fortran_types.def"
@@ -281,6 +320,10 @@ end subroutine sf_clamp_dist_center
 
 !-----------------------------------------------------------------------
 
+! Deposits ejecta mass density dm_cell and momentum dm_cell * (up, vp, wp)
+! into one cell (code units) and updates cell-centered velocity. For non-ZEUS
+! dual-energy runs (imethod /= 2, idual == 1), resets te_cell from kinetic
+! energy plus ge_cell (hydro-only; MHD callers must preserve 0.5*B^2/rho).
 subroutine sf_deposit_momentum_and_te(d_cell, u_cell, v_cell, w_cell, te_cell, ge_cell, &
                                       dm_cell, up_val, vp_val, wp_val, idual, imethod)
   implicit none
@@ -306,6 +349,11 @@ end subroutine sf_deposit_momentum_and_te
 
 !-----------------------------------------------------------------------
 
+! Deposits mass density dm_cell, specific energy energy_spec, metal density
+! delta_metal (if imetal == 1), and momentum at (up_val, vp_val, wp_val) into
+! one cell (code units). Existing te_cell/ge_cell dilute by
+! d_cell / (d_cell + dm_cell) before adding energy_spec; momentum and
+! dual-energy te_cell consistency delegate to sf_deposit_momentum_and_te.
 subroutine sf_deposit_cell_feedback(d_cell, u_cell, v_cell, w_cell, te_cell, ge_cell, &
                                     metal_cell, dm_cell, energy_spec, delta_metal, &
                                     up_val, vp_val, wp_val, idual, imetal, imethod)
@@ -332,6 +380,12 @@ end subroutine sf_deposit_cell_feedback
 
 !-----------------------------------------------------------------------
 
+! Deposits distributed feedback mass density distmass, energy density energy,
+! metal densities delta_metal / delta_metal_snia, and momentum into one stencil
+! cell (code units). If crmodel > 0, routes fraction crfeedback of energy to
+! cosmic-ray energy density cr_cell (undiluted) and the rest to thermal/total
+! specific energy. Mirrors metal_cell to z1_cell/z2_cell when imulti_metals == 1,
+! then calls sf_deposit_momentum_and_te.
 subroutine sf_deposit_dist_cell(d_cell, te_cell, ge_cell, u_cell, v_cell, w_cell, &
                                 metal_cell, z1_cell, z2_cell, snia_cell, cr_cell, &
                                 distmass, energy, delta_metal, delta_metal_snia, &
@@ -377,6 +431,11 @@ end subroutine sf_deposit_dist_cell
 
 !-----------------------------------------------------------------------
 
+! Applies sf_deposit_dist_cell over the 3D diamond stencil centered at
+! (i, j, k) with cubic half-width distrad and Manhattan radius <= diststep.
+! Deposits identical per-cell quantities (distmass, energy, delta_metal,
+! delta_metal_snia, code units) and particle velocity (up_val, vp_val, wp_val).
+! Caller must clamp (i, j, k) via sf_clamp_dist_center before invocation.
 subroutine sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge, u, v, w, &
                                            metal, zfield1, zfield2, metalSNIa, cr, &
                                            i, j, k, distrad, diststep, &

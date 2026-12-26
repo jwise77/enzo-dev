@@ -33,6 +33,13 @@ extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, Real *dest2,
                                          int *start2, int *start3, Real *delx, Real *dely,
                                          Real *delz);
 
+/*
+ * Compute gravitational accelerations from an external `ExternalPotential` array (defined on
+ * `GravitatingMassFieldDimension`) and store into `Field` for grids (`GRIDS`/`ZEUS_GRIDS`)
+ * or particles (`PARTICLES`). Uses staggered face-centered differencing (`DiffFlag = 0`) for
+ * `PARTICLES`/`ZEUS_GRIDS`, symmetric differencing (`DiffFlag = 1`) for `GRIDS`, and `a(t+0.5*dt)`.
+ * For `PARTICLES`, drifts `+0.5*dtFixed`, runs host CIC interpolation, and restores `-0.5*dtFixed`.
+ */
 int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType, Real *ExternalPotential,
                                                     Real *Field[]) {
   /* Return if this grid is not on this processor. */

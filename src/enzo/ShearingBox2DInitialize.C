@@ -34,6 +34,11 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Initializes the 2D MHD shearing-box simulation (shear along y, radial along x).
+// Parses ThermalMagneticRatio (plasma beta), FluctuationAmplitudeFraction,
+// ShearingGeometry (code length), InitialMagneticFieldConfiguration, and
+// ShearingBoxRefineAtStart from fptr, populates TopGrid and optional AMR subgrids
+// without parent projection, and registers the 2D shearing-box schema across all ranks.
 int ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData)
 

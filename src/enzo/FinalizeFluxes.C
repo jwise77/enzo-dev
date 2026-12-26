@@ -24,6 +24,11 @@
 #include "CommunicationUtilities.h"
 
 void DeleteFluxes(fluxes *Fluxes);
+/* Accumulates subgrid boundary flux estimates into each local grid's BoundaryFluxes when
+   FluxCorrection is active (preferring the batched GPU device path AddToBoundaryFluxesLevelDevice
+   with OpenMP cleanup when available, else host Grid::AddToBoundaryFluxes), frees local subgrid
+   fluxes via DeleteFluxes, and releases SubgridFluxesEstimate via ReleaseLevelFluxArena or
+   manual per-grid deletion. Returns SUCCESS. */
 int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
                    int NumberOfSubgrids[]) {
   int grid1, subgrid;
@@ -59,6 +64,7 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
     }
   }
 
+  // Return pooled flux arena when active, otherwise free per-grid flux arrays
   if (ReleaseLevelFluxArena(SubgridFluxesEstimate)) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       SubgridFluxesEstimate[grid1] = NULL;

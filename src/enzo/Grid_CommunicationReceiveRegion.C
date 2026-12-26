@@ -43,6 +43,33 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
+// Transfers a subregion of baryon, interpolated, or MHD-CT face-centered
+// magnetic and edge-centered electric fields from FromGrid (FromProcessor)
+// into this grid (ProcessorNumber). Supports direct same-rank copies and the
+// nonblocking COMMUNICATION_POST_RECEIVE / COMMUNICATION_SEND /
+// COMMUNICATION_RECEIVE protocol.
+//
+// Inputs: SendField selects a single baryon field index (>= 0) or a sentinel
+// (ALL_FIELDS, JUST_BARYONS, BARYONS_MAGNETIC, BARYONS_ELECTRIC,
+// ELECTRIC_FIELD, MAGNETIC_FIELD, INTERPOLATED_FIELDS); NewOrOld selects
+// NEW_ONLY, OLD_ONLY, or NEW_AND_OLD; RegionStart[3] gives the destination
+// offset in this grid; RegionDim[3] is the cell extent to copy;
+// IncludeBoundary keeps ghost zones on FromGrid when true (otherwise
+// FromOffset skips NumberOfGhostZones along active axes).
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Reject retired cross-rank blocking mode, exit on unrelated ranks,
+//           and compute TransferSize including staggered MHD-CT extents.
+//   Step 2: Obtain buffer and pack FromGrid slices via copy3d after host sync.
+//   Step 3: Send via CommunicationBufferedSend or stage MPI_Irecv on MPI_COMM_WORLD.
+//   Step 4: Ensure destination slabs on host, unpack via copy3d, and clean up.
+//
+// MPI and GPU residency invariants: uses MPI_COMM_WORLD tag 0 with
+// enzo::mpi_type<Real>(). Cross-rank blocking COMMUNICATION_SEND_RECEIVE fails
+// loudly via ENZO_VFAIL. Calls FromGrid->RequireOnHost(kReadOnly) before
+// packing and this->RequireOnHost(kReadWrite) before unpacking. Temporary
+// buffer is freed here except in COMMUNICATION_RECEIVE mode, where
+// ExchangeContext retains ownership.
 int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int SendField, int NewOrOld,
                                      int RegionStart[], int RegionDim[], int IncludeBoundary) {
 #ifdef USE_MPI
@@ -66,7 +93,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
   //      MyProcessorNumber != FromProcessor)
   //    return SUCCESS;
 
-  // Compute size of region to transfer
+  // Step 1: Reject retired cross-rank blocking mode, exit early on unrelated
+  // ranks, and compute buffer TransferSize across requested fields.
   int NumberOfFields, RegionSize, TransferSize;
 
   int SendAllBaryonFields = FALSE;
@@ -153,6 +181,9 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
         }
         break;
 
+      // JUST_BARYONS omits staggered fields; ELECTRIC_FIELD/MAGNETIC_FIELD
+      // restrict transfers to faces flagged by MHD_ProjectThisFace, setting
+      // MHD_BoundaryOnly to suppress normal/transverse stencil expansion.
       case JUST_BARYONS:
         for (dim = 0; dim < 3; dim++) {
           MHD_SendBFlag[dim] = FALSE;
@@ -236,7 +267,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 
   }  //UseMHDCT
 
-  // Allocate buffer
+  // Step 2: Acquire staging buffer (reusing ExchangeContext storage during
+  // COMMUNICATION_RECEIVE) and pack FromGrid fields on FromProcessor.
 
   Real *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
@@ -262,6 +294,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
       FromGrid->RequireOnHost(from_mask, enzo::target::AccessMode::kReadOnly);
     }
 
+    // Pack new, old, and interpolated baryon slabs contiguously, using
+    // FromOffset to skip FromGrid ghost zones when IncludeBoundary is FALSE.
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
@@ -327,9 +361,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 
   }  // ENDIF FromProcessor
 
-  /* Send buffer */
-
-  // Only send if processor numbers are not identical
+  // Step 3: Exchange buffer across distinct MPI ranks (buffered send on
+  // FromProcessor, staged MPI_Irecv on ProcessorNumber).
 
   if (ProcessorNumber != FromProcessor) {
 #ifdef MPI_INSTRUMENTATION
@@ -371,7 +404,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 
   }  // ENDIF different processors
 
-  /* If this is the to processor, unpack fields */
+  // Step 4: On ProcessorNumber during unpack phases, ensure destination slabs
+  // exist on host, copy fields out of buffer, and free temporary storage.
 
   int GridSize = GridDimension[0] * GridDimension[1] * GridDimension[2];
   int ActiveDims[MAX_DIMENSION] = {1, 1, 1}, ActiveSize = 1;
@@ -401,6 +435,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
       this->RequireOnHost(to_mask, enzo::target::AccessMode::kReadWrite);
     }
 
+    // Lazily allocate missing new baryon slabs and unpack requested fields;
+    // projection transfers skip FieldTypeNoInterpolate (except RaySegments).
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
@@ -432,6 +468,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
         }
     }
 
+    // Lazily allocate and zero-fill missing OldBaryonField slots before
+    // unpacking so untouched regions do not hold uninitialized memory.
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
       bool any_null_old = false;
       bool was_null_old[MAX_NUMBER_OF_BARYON_FIELDS] = {false};
@@ -463,6 +501,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
         }
     }
 
+    // Allocate ActiveSize arrays (no ghost zones) for smoothed DM output.
     if (SendField == INTERPOLATED_FIELDS)
       for (field = 0; field < NumberOfFields; field++) {
         if (InterpolatedField[field] == NULL) {
@@ -500,6 +539,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
           }
         }
       }
+      // Adopt legacy MHD pointers into contiguous slabs (or allocate and zero
+      // OldMagneticField) before unpacking staggered face-B and edge-E data.
       if (need_mhd_slab) {
         this->EnsureMHDSlabAdopted();
         if (MHDFieldSlab_ == NULL) {

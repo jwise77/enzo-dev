@@ -12,6 +12,9 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
+// Evaluates the photoionization cross-section [cm^2] at frequency nu [Hz] for species
+// using thresholds {hnu0_HI, hnu0_HeI, hnu0_HeII}; prints diagnostics to stderr and
+// returns a negative sentinel if species is unknown or nu lies below threshold.
 Real gFLDProblem::CrossSections(Real nu, int species) {
   const enzo::fld::IonizationThresholds thr{hnu0_HI, hnu0_HeI, hnu0_HeII};
   const Real sigma = enzo::fld::EvalCrossSection(nu, species, thr);

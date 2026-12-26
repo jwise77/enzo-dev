@@ -24,6 +24,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Clears FlaggingField (sets to 0) wherever ForbiddenRefinement colour density exceeds 0.125 *
+// Density (both in code mass density units). Host-only (RequireOnHost kBaryons, read-only);
+// requires FlaggingField, ForbiddenRefinement, and Density to exist or calls ENZO_FAIL.
 int grid::FlagCellsToAvoidRefinement() {
   /* Return if this grid is not on this processor. */
 

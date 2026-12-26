@@ -61,6 +61,30 @@ FLOAT AllLeftEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
 bool FirstTimeCalled = true;
 #endif
 
+// Partitions a root or static hierarchy `Grid` across `NumberOfCores` MPI ranks
+// (times `NumberOfRootGridTilesPerDimensionPerProcessor`) and distributes the new
+// tiles across processors.
+//
+// Decomposition honors `UserDefinedRootGridLayout` when specified, otherwise
+// factors `NumberOfCores` via `Enzo_Dims_create` with the smallest factor along
+// dim 0. Interior tile widths along dim 0 are rounded to even counts for real-to-
+// complex FFT compatibility; optional `CONTAINED_WITHIN_PARENT` aligns splits with
+// parent tile boundaries. On a single rank with auto layout, grids whose minimum
+// tile edge would fall below 32 cells are left unsplit to avoid ghost inflation.
+//
+// Algorithm steps:
+//   Step 1: Synchronize ranks, attach RandomForcing slots, and pick layout.
+//   Step 2: Compute tile dimensions and start indices (optionally nested).
+//   Step 3: Allocate child grids and record 1-based IDs in under-subgrid field.
+//   Step 4: Scatter particles, active particles, and MC tracers onto local tiles,
+//           optionally computing Hilbert-curve (LB4/LB5) target ranks.
+//   Step 5: Move grid data and rank-local particle/tracer tables via 3-phase
+//           non-blocking CommunicationMoveGrid and assign processor ownership.
+//   Step 6: Free OldGrid/temporaries, invalidate MPI neighborhood plans, barrier.
+//
+// MPI & conservation invariants: particle masses scale by `prod(ref_factors)`
+// (unity for same-level tiles), RandomForcing slots are detached on exit, and
+// collectives/barriers assume every rank enters with matching `Grid` metadata.
 int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   if (NumberOfCores * NumberOfRootGridTilesPerDimensionPerProcessor == 1)
     return SUCCESS;
@@ -76,12 +100,10 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   if (debug)
     enzo::print("Enter CommunicationPartitionGrid.\n");
 
-  /* Initialize storage for grid left edges */
+  // Step 1: Synchronize ranks, temporarily attach RandomForcing slots to
+  // BaryonFields for partitioning, and determine the processor tile layout.
 
   CommunicationBarrier();
-
-  /* Attach RandomForcingFields as BaryonFields (for the duration
-     of partitioning only). */
 
   if (RandomForcing == 1 && ParallelRootGridIO != 1)
     Grid->GridData->AppendForcingToBaryonFields();  //AK
@@ -149,7 +171,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
     enzo::print(stderr, "ENZO_layout {} x {} x {}\n", Layout[0], Layout[1], Layout[2]);
   }
 
-  /* Generate arrays of grid dimensions and start positions. */
+  // Step 2: Compute per-axis tile widths and start indices; keep interior dim-0
+  // widths even for FFT compatibility and optionally align with parent slabs.
 
   int NumberOfNewGrids = 1;
   int DisplacementCount;
@@ -394,7 +417,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   }
 */
 
-  /* Initialize the under subgrid field for particle movement. */
+  // Step 3: Zero OldGrid's under-subgrid field, instantiate the new child grid
+  // linked list, and stamp 1-based tile indices for subsequent particle routing.
 
   if (!ParallelRootGridIO) {
     if (debug)
@@ -481,10 +505,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   if (debug)
     enzo::print("Re-set Unigrid = 0\n");
 
-  /* Move Particles (while still on same processor). */
-
-  /* Move Particles (while still on same processor) and sync number of
-     particles. */
+  // Step 4: Scatter particles, active particles, and MC tracers to local tiles
+  // (while still owned by OldGrid's rank) and synchronize particle counts.
 
   if (!ParallelRootGridIO) {
     const int old_np = OldGrid->ReturnNumberOfParticles();
@@ -496,6 +518,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
         mass_inc *= ref_factors[d];
       }
     }
+    // Route regular particles on the owning rank via OldGrid's 1-based
+    // under-subgrid field (`sub_field`), then pre-count per-tile allocations.
     if (old_np > 0 && gridcounter > 0) {
       if (MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
         OldGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
@@ -529,6 +553,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
             ++sub_cnt[static_cast<std::size_t>(sg)];
           }
         }
+        // Allocate exact per-tile particle arrays and scatter particle state,
+        // multiplying masses by `mass_inc`, before discarding OldGrid's arrays.
         for (int sg = 0; sg < gridcounter; ++sg) {
           if (sub_cnt[static_cast<std::size_t>(sg)] > 0) {
             SubGrids[sg]->AllocateNewParticles(sub_cnt[static_cast<std::size_t>(sg)]);
@@ -558,6 +584,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
         OldGrid->SetNumberOfParticles(0);
       }
     }
+    // Clone each active particle into its containing tile with mass scaled by
+    // `mass_inc`, then clear OldGrid's active-particle list.
     if (EnabledActiveParticlesCount > 0 && gridcounter > 0 &&
         MyProcessorNumber == OldGrid->ReturnProcessorNumber() &&
         OldGrid->ReturnNumberOfActiveParticles() > 0) {
@@ -585,6 +613,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
       OldGrid->DeleteActiveParticles();
     }
+    // Partition Monte Carlo tracers across the new tiles, release the temporary
+    // under-subgrid baryon slot, and sync global tile particle counts.
     if (MCTracerParams.Enabled && gridcounter > 0) {
       if (enzo::mctp::RankMCTracerStore::instance().partition_grid_to_subgrids(
               OldGrid, SubGrids, gridcounter) == FAIL) {
@@ -597,6 +627,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
     CommunicationSyncNumberOfParticles(SubGrids, gridcounter);
   }
 
+  // Optional Hilbert-curve rank assignment (LB4/LB5); LB5 remaps logical curve
+  // partitions onto physical topology order via `hw_topo.topo_to_mpi_rank`.
   int *PartitionProcessorNumbers = NULL;
   if (LoadBalancing == 4 || LoadBalancing == 5) {
     LoadBalanceHilbertCurve(SubGrids, gridcounter, PartitionProcessorNumbers);
@@ -615,15 +647,16 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
     }
   }
 
-  /* Distribute new grids among processors via 3-phase non-blocking CommunicationMoveGrid.
-     Note: SubGrids[0..gridcounter-1] is retained so SubGrids[m] aligns with
-     PartitionProcessorNumbers[m] while cyclic assignment preserves ThisGrid traversal order. */
+  // Step 5: Distribute tiles across ranks via 3-phase non-blocking
+  // CommunicationMoveGrid. `SubGrids[m]` stays aligned with
+  // `PartitionProcessorNumbers[m]`; fallback cyclic order follows `ThisGrid`.
 
   CommunicationBarrier();
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Grid distribution\n");
 
+  // Build target rank table from Hilbert assignment or cyclic linked-list order.
   std::vector<int> TargetProcs(static_cast<std::size_t>(gridcounter), ROOT_PROCESSOR);
   if (PartitionProcessorNumbers != NULL) {
     for (int m = 0; m < gridcounter; ++m) {
@@ -642,6 +675,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
     }
   }
 
+  // In-core path: copy OldGrid zones into each tile on the root rank and post
+  // all receives before sends so CommunicationMoveGrid executes non-blockingly.
   if (ParallelRootGridIO == FALSE) {
     FLOAT Zero[] = {0, 0, 0};
     for (int m = 0; m < gridcounter; ++m) {
@@ -656,6 +691,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
     }
 
+    // Post all MPI receives before issuing matching sends for tile migration.
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
@@ -673,6 +709,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
     }
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+    // Migrate rank-local active-particle and MC tracer table entries for the
+    // relocated tiles, then commit new processor IDs and drop forcing slots.
     if (EnabledActiveParticlesCount > 0 && NumberOfProcessors > 1) {
       if (enzo::particles::RankActiveParticleTable::instance().migrate_standalone_grids(
               SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
@@ -693,13 +731,14 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
     }
   } else {
+    // ParallelRootGridIO path: refresh tile extents before optional migration.
     for (int m = 0; m < gridcounter; ++m) {
       if (SubGrids[m]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
         ENZO_FAIL("Error in grid->ReturnGridInfo.");
       }
     }
 #ifdef USE_NEW_CPU_DISTRIBUTION
-    // Non-blocking 3-phase move across all partitioned tiles when USE_NEW_CPU_DISTRIBUTION is enabled.
+    // Post all MPI receives before sends for 3-phase non-blocking tile migration.
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
@@ -714,6 +753,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
     }
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    // Migrate rank-local active-particle and MC tracer table entries for moved tiles.
     if (EnabledActiveParticlesCount > 0 && NumberOfProcessors > 1) {
       if (enzo::particles::RankActiveParticleTable::instance().migrate_standalone_grids(
               SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
@@ -727,11 +767,13 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
     }
 #endif
+    // Commit final processor ownership for each tile after optional migration.
     for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->SetProcessorNumber(TargetProcs[static_cast<std::size_t>(m)]);
     }
   }
 
+  // Optional debug1 root dump of tile geometry and assigned MPI ranks.
   if (MyProcessorNumber == ROOT_PROCESSOR && debug1) {
     int gc = 0;
     for (k = 0; k < Layout[2]; k++) {
@@ -753,7 +795,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
 
   CommunicationBarrier();
 
-  /* Clean up. */
+  // Step 6: Detach RandomForcing from OldGrid, release OldGrid and temporary
+  // decomposition buffers, invalidate cached MPI neighborhood plans, and sync.
 
   if (RandomForcing == 1 && ParallelRootGridIO != 1)
     OldGrid->RemoveForcingFromBaryonFields();

@@ -22,6 +22,10 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
+// Releases or clears all three photon SoA containers on this grid and resets
+// NumberOfPhotonPackages to zero. When DeleteHeadPointer is nonzero, backing
+// arrays are freed via free_arrays(); otherwise lengths are reset while keeping
+// allocated capacity for reuse. Host-only mutator; call only on the owning rank.
 int grid::DeletePhotonPackages(int DeleteHeadPointer) {
   if (DeleteHeadPointer) {
     PhotonPackages.free_arrays();

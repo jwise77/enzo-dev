@@ -34,6 +34,10 @@
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
+/* Standalone post-processing driver: parse ParameterFile for dump path/number,
+   rebuild the root hierarchy in parallel when !ParallelRootGridIO, enable
+   OutputSmoothedDarkMatter = -2 for this dump only if disabled, and invoke
+   Group_WriteAllData to output the smoothed dark-matter density field. */
 int OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                                  HierarchyEntry *TopGrid, TopGridData &MetaData,
                                  ExternalBoundary &Exterior

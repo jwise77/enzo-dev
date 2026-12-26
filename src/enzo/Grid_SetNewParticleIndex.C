@@ -28,6 +28,11 @@
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarChemicalTable.h"
 
+/*
+ * Counts local unindexed particles (ParticleNumber == INT_UNDEFINED, skipping
+ * kDeletedParticleType tombstones) into NewStarCount (star-counter types) and
+ * NewOtherCount. Stages standalone kParticles read-only on host.
+ */
 void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   NewStarCount = 0;
   NewOtherCount = 0;
@@ -49,6 +54,13 @@ void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   }
 }
 
+/*
+ * Assigns global particle IDs starting at NextID to all unindexed non-deleted
+ * local particles, accumulating star-counter vs. other counts into
+ * NumberCount1/NumberCount2 and clearing HasNewParticlesForIndex. Registers
+ * special IDs and syncs IDs to device for store-backed slices, and claims
+ * pending FIFO RankStarChemicalTable birth records for individual stars.
+ */
 void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &NextID) {
   if (MyProcessorNumber != ProcessorNumber)
     return;
@@ -65,6 +77,8 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
   const bool check_pending_chem = chem_tbl.has_pending_grid_births(this);
   int first_assigned = -1;
   int last_assigned = -1;
+
+  // Assign contiguous IDs to unindexed live particles and enroll special/chemical entries.
   for (int n = 0; n < NumberOfParticles; n++) {
     if (ParticleType[n] == enzo::particles::kDeletedParticleType) {
       continue;
@@ -84,6 +98,7 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
         enzo::particles::RankParticleStore::instance().register_special_slot(
             assigned_id, slice_begin + n, ParticleType[n]);
       }
+      // Match individual-star births with staged FIFO chemical abundance records.
       if (check_pending_chem && enzo::star::IsIndividualStarFamilyType(ParticleType[n])) {
         const Real attr_bmass = (NumberOfParticleAttributes > 3 && ParticleAttribute[3] != NULL)
                                     ? ParticleAttribute[3][n]
@@ -102,6 +117,7 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
   if (check_pending_chem) {
     chem_tbl.clear_pending_grid_births(this);
   }
+  // Push only the contiguous [first_assigned, last_assigned] ID span to the device store.
   if (store_backed && first_assigned >= 0) {
     enzo::particles::RankParticleStore::instance().sync_assigned_ids_to_device(
         ParticleStoreLevel_, slice_begin + first_assigned, last_assigned - first_assigned + 1);
@@ -111,6 +127,11 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
 
 #define NO_DEBUG
 
+/*
+ * Assigns sequential global identifiers starting at next_id to all active
+ * particles on this grid whose Identifier is INT_UNDEFINED. Host-only update
+ * of ActiveParticles CPU objects.
+ */
 void grid::SetNewActiveParticleIndex(PINT &next_id) {
   int n;
 

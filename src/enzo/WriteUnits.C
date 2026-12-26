@@ -19,6 +19,9 @@
 #include "EnzoParamIO.h"
 #include "units.h"
 
+// Write global code-to-CGS unit conversion factors (`GlobalMassUnits` [g],
+// `GlobalDensityUnits` [g/cm^3], `GlobalTimeUnits` [s], `GlobalLengthUnits` [cm])
+// into the `[Physical Units]` section of parameter file stream `fptr`.
 int WriteUnits(FILE *fptr) {
   /* write output to file */
 

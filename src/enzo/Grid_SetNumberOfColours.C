@@ -23,6 +23,11 @@
 
 int FindField(int f, int farray[], int n);
 
+// Collects BaryonField slot indices into colnum[0..num_colours_out-1] (capacity max_col,
+// typically MAX_COLOR) for all passive/advected scalars required by PPM, Zeus, and MHD-CT.
+// Includes RadiationFreq0 for FLD (ImplicitProblem < 4), verifies ElectronDensity when
+// MultiSpecies > 0 (non-FLD), appends is_passive_mass_scalar fields, and adds CR/shock fields.
+// Host-only metadata read; aborts via ENZO_FAIL/ENZO_VFAIL on missing fields or overflow.
 int grid::CollectAdvectedColourFields(int colnum[], int max_col, int &num_colours_out) const {
   num_colours_out = 0;
   if (NumberOfBaryonFields <= 0) {
@@ -52,6 +57,7 @@ int grid::CollectAdvectedColourFields(int colnum[], int max_col, int &num_colour
     ftypes[f] = FieldType[f];
   }
 
+  // Include FLD radiation energy (ImplicitProblem < 4) or verify ElectronDensity consistency.
   const bool is_fld_prop = (RadiativeTransferFLD == 2);
   if (is_fld_prop && ImplicitProblem < 4) {
     const int rad_slot = FindField(RadiationFreq0, ftypes, NumberOfBaryonFields);
@@ -77,6 +83,7 @@ int grid::CollectAdvectedColourFields(int colnum[], int max_col, int &num_colour
     }
   }
 
+  // Append optional cosmic-ray energy density and shock-finder Mach/pre-shock scalar fields.
   if (CRModel) {
     const int cr_slot = FindField(CRDensity, ftypes, NumberOfBaryonFields);
     if (cr_slot < 0) {
@@ -105,6 +112,11 @@ int grid::CollectAdvectedColourFields(int colnum[], int max_col, int &num_colour
   return SUCCESS;
 }
 
+// Partitions BaryonField slots for Runge-Kutta (hydro_rk) solvers into renormalized primordial
+// H/He/D species (nspecies_out) followed by non-renormalized passive mass scalars (ncolor_out).
+// Writes slot indices into bf_slots_out[0..nspecies_out+ncolor_out-1] when non-null (checking
+// max_slots), or counts only when bf_slots_out == nullptr; excludes ElectronDensity.
+// Host-only metadata read; aborts via ENZO_VFAIL on missing species or capacity overflow.
 int grid::CollectRKPassiveScalarFields(int &nspecies_out, int &ncolor_out, int *bf_slots_out,
                                        int max_slots) const {
   nspecies_out = 0;
@@ -182,6 +194,9 @@ int grid::CollectRKPassiveScalarFields(int &nspecies_out, int &ncolor_out, int *
   return SUCCESS;
 }
 
+// Lazily caches grid NSpecies (renormalized primordial H/He/D species) and NColor
+// (non-renormalized passive mass scalars) via CollectRKPassiveScalarFields when unset.
+// Host-only metadata setup; no-op once NColor != INT_UNDEFINED or when no baryon fields exist.
 int grid::SetNumberOfColours(void) {
   if (NColor != INT_UNDEFINED) {
     return SUCCESS;

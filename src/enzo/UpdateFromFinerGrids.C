@@ -55,6 +55,30 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Synchronize grids on `level` with finer child subgrids and SUBlingList
+// neighbors at the end of an EvolveLevel subcycle via conservative boundary
+// flux correction and subgrid-to-parent solution projection.
+//
+// Applies Berger-Oliger conservative refluxing (CorrectForRefinedFluxes using
+// SubgridFluxesEstimate minus projected subgrid boundary fluxes) and volume/area
+// restriction (ProjectSolutionToParentGrid, plus MHD_ProjectFace for staggered
+// constrained-transport magnetic fields) across coarse-fine AMR boundaries.
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Flux correction: try the rank-symmetric all-ranks GPU offload path
+//           (UpdateFromFinerGridsFluxLevelDeviceAllRanks); otherwise run the
+//           3-phase non-blocking MPI + OpenMP/local-GPU refluxing pipeline and
+//           complete pending receives in CommunicationReceiveHandler().
+//   Step 2: Solution projection: try the rank-symmetric all-ranks GPU offload
+//           path (ExchangeAndProjectSolutionToParentDevice); otherwise run the
+//           3-phase non-blocking MPI + batched GPU/OpenMP projection pipeline
+//           (flattened disjoint pairs for non-CT hydro; per-parent for MHD-CT).
+//   Step 3: Staggered MHD-CT face projection across SUBlingList (3-phase MPI
+//           when is_mhd_ct(HydroMethod)), restoring COMMUNICATION_SEND_RECEIVE.
+//
+// Preconditions: Collective across all MPI ranks via rank-symmetric GPU fast-
+// path predicates, CommunicationDirection transitions, and ExchangeContext
+// staged flux args; OpenMP loops yield whenever GPU offload handles the batch.
 int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
                          int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
                          LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData)
@@ -74,20 +98,25 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   InitializeFluxes(&SubgridFluxesRefined);
 
   /* For each grid,
-     (a)  project the proper and neighboring subgrids' solutions into 
+     (a)  project the proper and neighboring subgrids' solutions into
           this grid (step #18)
      (b)  correct for the difference between this grid's fluxes and the
-          subgrid's fluxes. (step #19) */
+          subgrid's fluxes. (step #19)*/
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
+  /* Step 1: Conservative flux correction across proper subgrids and SUBlings
+     (all-ranks GPU fast path, or 3-phase non-blocking MPI overlapped with
+     local GPU/OpenMP refluxing). */
   TIME_MSG("UpdateFromFinerGrids");
   LCAPERF_START("GetProjectedBoundaryFluxes");
   {
     enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_FLUX, level);
 
+    // Rank-symmetric all-ranks GPU fast path combines cross-rank NBX flux
+    // exchange with batched device refluxing when offload is active.
     const bool used_allranks_gpu_flux =
         FluxCorrection && enzo::level::LevelPipeline::DeviceOffloadActive() &&
         enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
@@ -195,6 +224,9 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
               SUBlingList, MetaData);
         }
         if (!gpu_ufg_done) {
+          // Host fallback: reflux local proper subgrids (comparing against each
+          // subgrid's own SubgridFluxesEstimate) and then external SUBlings
+          // (comparing against the parent's boundary flux slot at index N-1).
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_flux > 1 && !use_gpu_ufg) schedule(dynamic, 1)
 #endif
@@ -215,6 +247,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
               LocNextGrid = LocNextGrid->NextGridThisLevel;
               loc_sub++;
             }
+            // Reflux external SUBlings (proper subgrids were handled above).
             LevelHierarchyEntry *LocNextEntry = SUBlingList[g1];
             while (LocNextEntry != NULL) {
               if (LocNextEntry->GridHierarchyEntry->ParentGrid != Grids[g1] &&
@@ -242,14 +275,19 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
 
   /************************************************************************
     (b) correct for the difference between this grid's fluxes and the
-        subgrid's fluxes. (step #19) 
+        subgrid's fluxes. (step #19)
   ************************************************************************/
+
+  /* Step 2: Project fine-grid cell-centered solutions back to parent grids
+     (all-ranks GPU fast path, or 3-phase non-blocking MPI + local batch). */
 
   TIME_MSG("Projecting solution to parent");
   LCAPERF_START("ProjectSolutionToParentGrid");
   {
     enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_PROJ, level);
 
+    // Rank-symmetric all-ranks GPU fast path pairs NBX child-to-parent slab
+    // exchange with batched device restriction.
     const bool used_allranks_gpu_proj =
         enzo::level::LevelPipeline::DeviceOffloadActive() &&
         grid::ExchangeAndProjectSolutionToParentDevice(level, Grids, NumberOfGrids);
@@ -317,6 +355,8 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
           const int npairs = static_cast<int>(local_proj_pairs.size());
           const bool use_gpu_proj = enzo::level::LevelPipeline::DeviceOffloadActive();
           if (use_gpu_proj && npairs > 0) {
+            // Pack flattened (parent, subgrid) pointers for single-launch GPU
+            // batched restriction across all local disjoint subgrid boxes.
             std::vector<grid *> proj_parents(static_cast<std::size_t>(npairs));
             std::vector<grid *> proj_subs(static_cast<std::size_t>(npairs));
             for (int idx = 0; idx < npairs; ++idx) {
@@ -330,6 +370,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
               ENZO_FAIL("Error in grid::ProjectSolutionToParentGridBatch.");
             }
           } else {
+            // Sort pairs largest-subgrid-first (LPT) to avoid OpenMP tail stragglers.
             if (npairs > 1) {
               std::sort(local_proj_pairs.begin(), local_proj_pairs.end(),
                         [](const std::pair<int, grid *> &a, const std::pair<int, grid *> &b) {
@@ -346,6 +387,8 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
             }
           }
         } else {
+          // MHD-CT updates shared parent face fields, so parallelize over
+          // parent grids rather than flattening sibling subgrid pairs.
           const int nloc_proj = static_cast<int>(local_proj_grids.size());
           [[maybe_unused]] const bool use_gpu_proj =
               enzo::level::LevelPipeline::DeviceOffloadActive();
@@ -373,7 +416,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   }
   LCAPERF_STOP("ProjectSolutionToParentGrid");
 
-  /* -------------- 3-Phase Non-Blocking MHD-CT Face Projection ----------------- */
+  /* Step 3: 3-Phase Non-Blocking MHD-CT Face Projection */
 
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;

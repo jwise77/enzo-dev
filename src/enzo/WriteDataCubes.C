@@ -28,6 +28,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+// Write unigrid baryon cubes and 1D particle datasets across one hierarchy level.
+// Inputs: `Grid` is the head of the level linked list, `TGdims[3]` sets the 3D global
+// HDF5 cube dimensions, `base_name` is the output path prefix, `GridID` increments
+// across sibling grids, and `WriteTime` (code time units) selects direct output (< 0)
+// or temporal interpolation (>= 0). Collective over MPI_COMM_WORLD for particle counts.
 int WriteDataCubes(HierarchyEntry *Grid, int TGdims[], char *base_name, int &GridID,
                    FLOAT WriteTime) {
   if (Grid == NULL) {

@@ -49,7 +49,13 @@ c-----------------------------------------------------------------------
       end
 
 c=======================================================================
-
+c
+c  HLLC Riemann solver wrapper for a single 2D slice sweep (code units).
+c  Delegates to flux_hll_common with ihllc = 1 to resolve the contact
+c  wave (cp, cw, sm) across interfaces [i1:i2+1, j1:j2] in slice
+c  (idim, jdim). Host-only and thread-safe on disjoint slices except for
+c  the omp critical guard around negative-color warning output.
+c
       subroutine flux_hllc(
      &     dslice, eslice, geslice, uslice, vslice, wslice, dx,diffcoef,
      &     idim, jdim, i1, i2, j1, j2, dt, gamma,
@@ -88,7 +94,46 @@ c=======================================================================
       end
 
 c=======================================================================
-
+c
+c  Unified HLL (ihllc = 0) and HLLC (ihllc = 1) approximate Riemann
+c  solver for one 2D hydro slice sweep (j1:j2) inside the PPM/Euler
+c  integration pipeline.
+c
+c  Governing physics & discretization: solves the 1D ideal-gas Euler
+c  equations (adiabatic index gamma, p = (gamma - 1) * d * e) along each
+c  row using Roe-averaged enthalpy H = (E + p) / d and Einfeldt/Toro
+c  wave-speed bounds bm = min(uL - cL, vRoe - cRoe, 0) and
+c  bp = max(uR + cR, vRoe + cRoe, 0) (Einfeldt 1988; Toro 1999, ch. 10).
+c  When ihllc /= 0, the intermediate contact speed cw and star pressure
+c  cp follow Toro, Spruce & Speares (1994). Optional artificial diffusion
+c  is added when idiff /= 0. Specific gas energy (idual = 1) and color
+c  densities (1:ncolor) are advected upwind across each interface.
+c  All state inputs and zone widths dx are in code units; returned
+c  hydrodynamic fluxes (df, uf, vf, wf, ef, gef) include the factor
+c  dt / dx(i), color fluxes (colf) include dt only, and ges stores the
+c  cell-centered dual-energy p * div(v) source term.
+c
+c  Algorithm steps (matched to inline Step markers below):
+c    Step 1: Compute Roe-averaged states, sound speeds, and bm/bp bounds.
+c    Step 2: Compute region weights sl, sr (plus HLLC cw, cp, sm).
+c    Step 3: Evaluate optional artificial diffusion fluxes (idiff /= 0).
+c    Step 4: Form left/right fluxes and combine into interface fluxes
+c            (adding the HLLC contact wave contribution to uf and ef).
+c    Step 5: Compute dual-energy source ges and scale fluxes by dt/dx
+c            (or dt for advected colors).
+c    Step 6: Check positivity of dslice + df(i) - df(i+1) with optional
+c            recursive single-cell HLLC-to-HLL fallback, then emit
+c            warnings for negative updated color densities.
+c
+c  Residency & invariants: host CPU routine declared recursive solely so
+c  HLLC positivity fallback can retry a single cell (i, i, j, j) via
+c  flux_hll without clobbering caller slice indices. Work arrays are
+c  stack-sized by ijkn = MAX_ANY_SINGLE_DIRECTION. Thread-safe across
+c  disjoint slices, with negative-color warnings serialized by an omp
+c  critical block; unrecoverable negative density/energy invokes
+c  ERROR_MESSAGE. Exact HLL vs. HLLC dfl/dfr factoring is preserved for
+c  0-ULP parity.
+c
       recursive subroutine flux_hll_common(
      &     dslice, eslice, geslice, uslice, vslice, wslice, dx,diffcoef,
      &     idim, jdim, i1, i2, j1, j2, dt, gamma,
@@ -147,7 +192,8 @@ c  Loop through this slice, doing 1 sweep at a time
 c
         do j = j1,j2
 c
-c     Compute the Roe-averaged data from the left and right states
+c     Step 1: Compute Roe-averaged states from left/right data, sound
+c     speeds, and bm/bp wave-speed bounds
 c
           do i = i1,i2+1
             sqrtdl = sqrt(dls(i,j))
@@ -191,7 +237,7 @@ c
             bp0(i) = urs(i,j) - bp(i)
           enddo
 c
-c     Weights for different (left, right, star) regions in the cell
+c     Step 2: Cell region weights for left, right, and HLLC star states
 c
           if (ihllc .eq. 0) then
             do i = i1,i2+1
@@ -220,6 +266,8 @@ c
               cp(i) = max(cp(i), 0._RKIND)
             enddo
           endif
+c
+c     Step 3: Optional artificial diffusion fluxes (idiff /= 0)
 c
 c     Compute diffusion terms
 c
@@ -253,7 +301,7 @@ c
             enddo
           endif
 c
-c     Compute the left and right fluxes along the characteristics.
+c     Step 4: Left/right characteristic fluxes and weighted interface sum.
 c     Preserve exact HLL vs HLLC density flux factoring for 0-ULP parity.
 c
           do i = i1,i2+1
@@ -333,7 +381,8 @@ c
             enddo
           endif
 c
-c     Calculate source term for gas energy
+c     Step 5: Dual-energy p*dv gas-energy source term and dt/dx (or dt)
+c     flux scaling
 c
           if (idual .eq. 1) then
             do i=i1, i2+1
@@ -373,6 +422,8 @@ c
             enddo
           enddo
 c
+c     Step 6: Positivity checks and optional single-cell HLL fallback
+c
 c     Check here for negative densities and energies
 c
           do i=i1, i2
@@ -394,6 +445,9 @@ c
                   write (6,*) 'flux_hllc: dnu <= 0:', i, j
                 endif
               endif
+c
+c     Dump wave bounds, solver weights, and interface fluxes for cell i
+c
               write (6,*) 'a', dslice(i,j) + df(i,j)-df(i+1,j),
      $             df(i,j)-df(i+1,j), dslice(i,j), dt/dx(i), dt
               write (6,*) 'b', csl(i-1), csl(i), csl(i+1)
@@ -416,6 +470,9 @@ c
               write (6,*) 'l', wf(i-1,j), wf(i,j), wf(i+1,j)
               write (6,*) 'm', ef(i-1,j), ef(i,j), ef(i+1,j)
               write (6,*) 'n', gef(i-1,j), gef(i,j), gef(i+1,j)
+c
+c     Dump reconstructed left/right and zone-centered states around i
+c
               write (6,*) 'o', dls(i-1,j), dls(i,j), dls(i+1,j)
               write (6,*) 'p', drs(i-1,j), drs(i,j), drs(i+1,j)
               write (6,*) 'q', uls(i-1,j), uls(i,j), uls(i+1,j)
@@ -432,6 +489,11 @@ c
      &               geslice(i  ,j)*dslice(i  ,j)*(gamma-1.0),
      &               geslice(i+1,j)*dslice(i+1,j)*(gamma-1.0)
               endif
+c
+c     Abort in HLL (or HLLC with ifallback = 0); otherwise recursively
+c     recompute cell (i, i, j, j) fluxes using the more diffusive HLL
+c     solver so df..ges at i and i+1 are overwritten in place.
+c
               if (ihllc .eq. 0) then
                 if (ifallback .eq. 1)
      $               write(0,*) 'Cannot fallback anymore.  Already in HLL.'

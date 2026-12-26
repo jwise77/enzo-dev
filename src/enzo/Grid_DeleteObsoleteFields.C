@@ -27,6 +27,12 @@
 
 bool FirstTime = true;
 
+// Strip obsolete field_type entries in ObsoleteFields[0..NumberOfObsoleteFields-1] from
+// FieldType, BaryonField, ZeroBaryonField* masks, and (on first call) DataLabel/DataUnits,
+// decrementing NumberOfBaryonFields and compacting BaryonSlab_.
+//
+// Preconditions: Exits early without touching device state if no field matches. When matches
+// exist on the owning rank and device baryons are valid, host-stages kBaryons kReadWrite.
 int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) {
   int i, j, field, NumberOfDeletions = 0;
   bool any_match = false;
@@ -93,6 +99,7 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
 
       }  // ENDIF matching field
 
+  // Verify whether surviving BaryonField pointers remain monotonically ordered on BaryonSlab_.
   NumberOfBaryonFields -= NumberOfDeletions;
   if (MyProcessorNumber == ProcessorNumber && NumberOfDeletions > 0 && BaryonSlab_ != NULL) {
     bool monotone_on_slab = (BaryonFieldStride_ > 0);
@@ -108,6 +115,7 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
         prev_ptr = BaryonField[i];
       }
     }
+    // Compact surviving slab slots in place on host (clearing zero masks), or full repack.
     if (monotone_on_slab &&
         !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
       const int gsize = this->GetGridSize();

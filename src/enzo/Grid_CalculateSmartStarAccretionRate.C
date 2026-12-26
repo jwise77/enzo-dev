@@ -35,6 +35,29 @@
 #define ACCRETION_LIMIT 1e-1
 #define C_VISC 2.1e6
 
+/*
+ * Purpose:
+ *   Computes the subgrid mass accretion rate (code mass/time) onto a SmartStar active
+ *   particle and returns the smoothing *KernelRadius (code length) and mass-weighted
+ *   *KernelNormalization (1 / code mass) used for cell-wise accretion feedback.
+ *
+ * Physics & Prescriptions:
+ *   Evaluates the Bondi-Hoyle radius r_BH = G M / (c_inf^2 + v_inf^2) and dispatches
+ *   across SmartStarAccretion models: spherical Bondi-Hoyle (Krumholz et al. 2004, with
+ *   optional vorticity suppression), viscous angular momentum transport (DeBuhr et al.
+ *   2010), alpha-disk model (Cen 2012), angular-momentum-limited Bondi (Rosas-Guevara et
+ *   al. 2013), and converging mass flux (surface or Gauss divergence, capped at
+ *   0.5 * M_sphere / dtFixed).
+ *
+ * Algorithm Steps:
+ *   Step 1: Extract particle state, compute scratch temperature, resolve fields and units.
+ *   Step 2: Evaluate Bondi-Hoyle radius, kernel radius, and Gaussian-weighted sphere stats.
+ *   Step 3: Dispatch SmartStarAccretion prescription to compute AccretionRate in code units.
+ *
+ * Residency & Invariants:
+ *   Returns 0 on non-owning ranks; calls RequireOnHost(kBaryons, kReadOnly) on the owning
+ *   rank. Updates SS->mass_in_accretion_sphere (stored as TotalGasMass / CellVolume).
+ */
 Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                            FLOAT *KernelRadius, FLOAT *KernelNormalization) {
   /* Return if this doesn't concern us. */
@@ -42,7 +65,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
   if (ProcessorNumber != MyProcessorNumber)
     return Real(0.0);
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-  /* Find particle properties */
+  /* Step 1: Extract particle state, compute scratch temperature, resolve fields and units. */
   FLOAT xparticle[3] = {ThisParticle->ReturnPosition()[0], ThisParticle->ReturnPosition()[1],
                         ThisParticle->ReturnPosition()[2]};
   Real vparticle[3] = {ThisParticle->ReturnVelocity()[0], ThisParticle->ReturnVelocity()[1],
@@ -86,7 +109,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
 #ifdef DEBUG_AP
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
 #endif
-  /* Estimate the relative velocity */
+  /* Step 2: Estimate relative velocity, Bondi-Hoyle radius, and sphere averages. */
   Real vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex], 2) +
                         pow(vparticle[1] - BaryonField[Vel2Num][cgindex], 2) +
                         pow(vparticle[2] - BaryonField[Vel3Num][cgindex], 2));
@@ -138,7 +161,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
   enzo::print("AverageDensity = {:g}\n", AverageDensity);
   enzo::print("AverageTemp    = {:g}\n", AverageT);
 #endif
-  /* Calculate the accretion rate based on prescription specified */
+  /* Step 3: Dispatch SmartStarAccretion prescription to compute AccretionRate (code units). */
   Real AccretionRate = 0.0;
   SS->mass_in_accretion_sphere = TotalGasMass / CellVolume;  //convert to density for consistency
 
@@ -275,6 +298,9 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
   return AccretionRate;
 }
 
+// Compute 3D gas vorticity curl(v) (code inverse-time units) by centered finite
+// differences at the cell containing pos (clamped to active grid bounds). Requires
+// GridRank == 3 and host-resident BaryonField velocities with >= 1 ghost cell.
 int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity) {
   if (GridRank != 3)
     ENZO_FAIL("Devised only for three dimension.");
@@ -469,6 +495,7 @@ Real grid::ConvergentMassFlowSurface(int DensNum, int Vel1Num, FLOAT AccretionRa
   Real *gasvelx = BaryonField[Vel1Local];
   Real *gasvely = BaryonField[Vel2Local];
   Real *gasvelz = BaryonField[Vel3Local];
+  // Accumulate inward radial mass flux (v_rel . r_hat < 0) across cells in [rinner, router].
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       int index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
@@ -549,6 +576,7 @@ Real grid::ConvergentMassFlowGauss(int DensNum, int Vel1Num, FLOAT AccretionRadi
   const int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
   const bool is_zeus = (HydroMethod == Zeus_Hydro);
 
+  // Integrate -div(rho * (v_gas - v_star)) over active cells inside AccretionRadius.
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     const FLOAT relz = pos[2] - (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]);
     const FLOAT relz2 = relz * relz;
@@ -561,6 +589,7 @@ Real grid::ConvergentMassFlowGauss(int DensNum, int Vel1Num, FLOAT AccretionRadi
         const FLOAT radius2 = relx * relx + relyz2;
         if (radius2 < raccr2) {
           Real divrhov = 0.0;
+          // Use face-centered mass fluxes for staggered Zeus_Hydro, else centered differences.
           for (int dim = 0; dim < GridRank; dim++) {
             const Real *vfield = BaryonField[vel_fields[dim]];
             if (is_zeus) {
@@ -644,6 +673,10 @@ Real grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius, FLOAT
   return totalvortmag * AccretionRadius;
 }
 
+// Compute the Bondi-Hoyle radius G*M/(c_inf^2 + v_inf^2) in code length units from
+// particle mass mparticle (code mass), velocity vparticle (code velocity), and
+// CellTemperature (K, overridden by JeansRefinementColdTemperature if positive),
+// using the grid center cell velocity for v_inf. Requires host-resident BaryonField.
 FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real CellTemperature) {
   const int cindex0 = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
   const int cindex1 = (GridEndIndex[1] - GridStartIndex[1]) / 2 + GridStartIndex[1];

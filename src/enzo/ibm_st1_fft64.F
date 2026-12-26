@@ -5,6 +5,9 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     Perform an in-place stride-1 1D single-precision complex FFT via
+c     IBM ESSL scft on x(n1). Negates idir (jdir = -idir) and scales
+c     inverse transforms (jdir /= 1) by 1/n1. Requires SP2.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none
@@ -31,8 +34,8 @@
         i0 = 0
         i1 = 1
 
-! SCFT
-
+c     Size ESSL scft workspace arrays (minimum 20000 words, plus
+c     1.14*n1 above n1 = 8192) and allocate double-precision buffers.
         if( n1 <= 8192 ) then
           naux1 = 20000
         else
@@ -48,6 +51,8 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Normalize inverse transforms by 1/n1, then run ESSL two-stage
+c     init (i1=1) and execute (i0=0) scft calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -74,6 +79,9 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     Perform an in-place stride-1 1D double-precision complex FFT via
+c     IBM ESSL dcft on x(n1). Negates idir (jdir = -idir) and scales
+c     inverse transforms (jdir /= 1) by 1/n1. Requires SP2.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none
@@ -100,8 +108,8 @@
         i0 = 0
         i1 = 1
 
-! DCFT
-
+c     Size ESSL dcft workspace arrays (minimum 20000 words, plus
+c     2.28*n1 above n1 = 2048) and allocate double-precision buffers.
         if( n1 <= 2048 ) then
           naux1 = 20000
         else
@@ -117,6 +125,8 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Normalize inverse transforms by 1/n1, then run ESSL two-stage
+c     init (i1=1) and execute (i0=0) dcft calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -140,6 +150,8 @@
 
 #else
 
+c     Fallback stub for stride-1 1D IBM ESSL FFT when SP2 is not
+c     defined; aborts via ERROR_MESSAGE.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none

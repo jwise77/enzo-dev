@@ -89,8 +89,8 @@ void *MemoryPool::GetMemory(const size_t &MemorySize) {
   return ((void *)Chunk->Data);
 }
 
-/**********************************************************************/
-
+// Resolves the MemoryChunk owning sMemoryBlock, frees its contiguous chunk run,
+// and decrements ObjectCount. Asserts valid pool membership and non-zero count.
 void MemoryPool::FreeMemory(void *sMemoryBlock) {
   MemoryChunk *Chunk = FindChunkHoldingPointer(sMemoryBlock);
   if (Chunk != NULL)
@@ -101,8 +101,9 @@ void MemoryPool::FreeMemory(void *sMemoryBlock) {
   ObjectCount--;
 }
 
-/**********************************************************************/
-
+// Allocates a single OS block via malloc holding chunk-aligned user data
+// (BestMemBlockSize bytes) plus NeededChunks trailing MemoryChunk descriptors,
+// updates pool counters, optionally fills bytes, and links chunks into the list.
 bool MemoryPool::AllocateMemory(const size_t &MemorySize) {
   size_t NeededChunks = CalculateNeededChunks(MemorySize);
   size_t BestMemBlockSize = CalculateBestMemoryBlockSize(MemorySize);
@@ -148,8 +149,8 @@ size_t MemoryPool::CalculateBestMemoryBlockSize(const size_t &RequestedMemoryBlo
   return ((size_t)(NeededChunks * MemoryChunkSize));
 }
 
-/**********************************************************************/
-
+// Marks the contiguous run of chunks starting at Chunk as free (UsedSize = 0),
+// updates pool usage counters, and optionally paints freed bytes with FREED_MEMORY.
 void MemoryPool::FreeChunks(MemoryChunk *Chunk) {
   MemoryChunk *CurrentChunk = Chunk;
   size_t ChunkCount = CalculateNeededChunks(CurrentChunk->UsedSize);
@@ -169,8 +170,9 @@ void MemoryPool::FreeChunks(MemoryChunk *Chunk) {
     }  // ENDIF CurrentChunk
 }
 
-/**********************************************************************/
-
+// Searches the circular chunk list from CursorChunk for a contiguous run of free
+// chunks (UsedSize == 0) with DataSize >= MemorySize. Updates CursorChunk and
+// returns the first chunk of the run, or NULL if no sufficiently large run fits.
 MemoryChunk *MemoryPool::FindChunkSuitableToHoldMemory(const size_t &MemorySize) {
   size_t i, j, NeededChunks, ChunksToSkip = 0;
   bool EverythingFree = true;
@@ -205,8 +207,8 @@ MemoryChunk *MemoryPool::FindChunkSuitableToHoldMemory(const size_t &MemorySize)
   return NULL;
 }
 
-/**********************************************************************/
-
+// Advances ChunksToSkip steps along the chunk list from StartChunk, wrapping
+// from the tail (Next == NULL) back to FirstChunk.
 MemoryChunk *MemoryPool::SkipChunks(MemoryChunk *StartChunk, size_t ChunksToSkip) {
   size_t i;
   MemoryChunk *CurrentChunk = StartChunk;
@@ -233,8 +235,9 @@ void MemoryPool::SetMemoryChunkValues(MemoryChunk *Chunk, const size_t &MemBlock
     assert(false && "SetMemoryChunkValues: ERROR.  NULL pointer?");
 }
 
-/**********************************************************************/
-
+// Appends ChunkCount descriptors from NewChunks to the pool list, assigns each
+// chunk's Data slice in NewMemBlock, flags the first as IsAllocationChunk (owning
+// the malloc base pointer for later free), and computes per-chunk DataSize bounds.
 bool MemoryPool::LinkChunksToData(MemoryChunk *NewChunks, size_t ChunkCount, TByte *NewMemBlock) {
   MemoryChunk *NewChunk = NULL;
   size_t i, MemOffset = 0;
@@ -253,10 +256,6 @@ bool MemoryPool::LinkChunksToData(MemoryChunk *NewChunks, size_t ChunkCount, TBy
     MemOffset = i * ((size_t)MemoryChunkSize);
     LastChunk->Data = &(NewMemBlock[MemOffset]);
 
-    /* The first chunk assigned to the new memory block will be an
-	 "allocation chunk".  Meaning that this chunk stores the
-	 original pointer to the MemBlock and is responsible for
-	 freeing the memory later. */
     if (!AllocationChunkAssigned) {
       LastChunk->IsAllocationChunk = true;
       AllocationChunkAssigned = true;
@@ -266,8 +265,8 @@ bool MemoryPool::LinkChunksToData(MemoryChunk *NewChunks, size_t ChunkCount, TBy
   return RecalcChunkMemorySize(NewChunks, ChunkCount);
 }
 
-/**********************************************************************/
-
+// Sets DataSize on ChunkCount consecutive chunks from Chunk to the remaining
+// contiguous byte capacity from each chunk to the end of its allocation block.
 bool MemoryPool::RecalcChunkMemorySize(MemoryChunk *Chunk, size_t ChunkCount) {
   size_t i, MemOffset = 0;
   size_t TotalChunkMemory = ChunkCount * ((size_t)MemoryChunkSize);
@@ -283,8 +282,7 @@ bool MemoryPool::RecalcChunkMemorySize(MemoryChunk *Chunk, size_t ChunkCount) {
   return true;
 }
 
-/**********************************************************************/
-
+// Resets a MemoryChunk descriptor's pointers, sizes, and flags to defaults.
 MemoryChunk *MemoryPool::SetChunkDefaults(MemoryChunk *Chunk) {
   if (Chunk) {
     Chunk->Data = NULL;
@@ -296,12 +294,11 @@ MemoryChunk *MemoryPool::SetChunkDefaults(MemoryChunk *Chunk) {
   return Chunk;
 }
 
-/**********************************************************************/
-
+// Maps a user data pointer sMemoryBlock back to its owning MemoryChunk in
+// O(allocations) time. Walks OS allocation blocks (each holding data followed
+// contiguously by its MemoryChunk descriptors) until sMemoryBlock falls within
+// [mFirstBlock, mLastBlock), then indexes the chunk by pointer arithmetic.
 inline MemoryChunk *MemoryPool::FindChunkHoldingPointer(void *sMemoryBlock) {
-  /* Memory blocks and chunks were allocated together, so we can do
-       some pointer arithemtic to find the chunk. */
-
   size_t nChunks, ChunkNumber;
   TByte *mFirstBlock, *mLastBlock, *mem;
   MemoryChunk *FirstChunkInAlloc, *LastChunkInAlloc;
@@ -347,8 +344,8 @@ inline MemoryChunk *MemoryPool::FindChunkHoldingPointer(void *sMemoryBlock) {
   return TempChunk;
 }
 
-/**********************************************************************/
-
+// Walks the chunk list and frees each OS allocation block via its
+// IsAllocationChunk base Data pointer (which also releases colocated chunks).
 void MemoryPool::FreeAllAllocatedMemory(void) {
   MemoryChunk *Chunk = FirstChunk;
   void *DataToDelete = NULL;
@@ -364,8 +361,8 @@ void MemoryPool::FreeAllAllocatedMemory(void) {
     free(DataToDelete);
 }
 
-/**********************************************************************/
-
+// Legacy cleanup routine that frees each IsAllocationChunk pointer directly;
+// unused when chunks are colocated inside the data block from AllocateMemory.
 void MemoryPool::DeallocateAllChunks(void) {
   MemoryChunk *Chunk = FirstChunk;
   MemoryChunk *ChunkToDelete = NULL;
@@ -381,8 +378,7 @@ void MemoryPool::DeallocateAllChunks(void) {
     free((void *)ChunkToDelete);
 }
 
-/**********************************************************************/
-
+// Returns true if Pointer equals the Data address of any chunk in the pool.
 bool MemoryPool::IsValidPointer(void *Pointer) {
   MemoryChunk *Chunk = FirstChunk;
   while (Chunk) {

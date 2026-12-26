@@ -37,8 +37,36 @@ bool g_enzo_atomic_deposit_baryons = false;
 
 int DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT Time);
 
+/*
+ * DepositBaryons
+ *
+ * Purpose & pipeline role:
+ *   Deposits baryon mass from `Grid` and its entire descendant subgrid subtree
+ *   into `Grid->GridData`'s `GravitatingMassField` (GMF) at fractional timestep
+ *   offset `When` (e.g., `When = 0.5` for midpoint gravity during `EvolveLevel`).
+ *
+ * Refinement masking & hybrid parallelization:
+ *   Marks coarse cells covered by child grids using `ZeroSolutionUnderSubgrid`
+ *   before depositing so refined zones are replaced by subgrid contributions.
+ *   When `Grid` is local, `CommunicationDirection` is `SEND` or `SEND_RECEIVE`,
+ *   outer OpenMP is inactive, and `inner_threads() > 1`, descendant grids are
+ *   flattened via DFS so local descendants deposit concurrently via OpenMP with
+ *   atomic GMF accumulation (`g_enzo_atomic_deposit_baryons`).
+ *
+ * Algorithm steps:
+ *   Step 1: Compute target epoch `TimeMidStep = Time + When * dt` (code time)
+ *           and mask coarse cells covered by direct children.
+ *   Step 2: Deposit `Grid`'s own baryon mass into its GMF.
+ *   Step 3: Deposit descendant subgrids via flattened local-parallel /
+ *           remote-serial passes or recursive `DepositBaryonsChildren`.
+ *
+ * MPI & OpenMP invariants:
+ *   Cross-rank descendants execute serially on the master thread prior to the
+ *   OpenMP region; `g_enzo_atomic_deposit_baryons` is active only across the
+ *   `ndesc >= 4` parallel loop.
+ */
 int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
-  /* Get the time and dt for this grid.  Compute time+1/2 dt. */
+  // Step 1: Compute target epoch (Time + When * dt) and mask direct children.
 
   FLOAT TimeMidStep = Grid->GridData->ReturnTime() + When * Grid->GridData->ReturnTimeStep();
 
@@ -55,16 +83,14 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
 
   }  // end: (CommunicationDirection != SEND || SEND_RECEIVE)
 
-  /* Deposit baryons to GravitatingMassField in this grid. */
+  // Step 2: Deposit this grid's own baryon mass into its GravitatingMassField.
 
   if (Grid->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
     ENZO_FAIL("Error in grid->DepositBaryons.\n");
   }
 
-  /* Recursively deposit baryons in children (at TimeMidStep).
-     When outer OpenMP is inactive and inner threads are available, flatten local
-     descendant grids and deposit them in parallel with atomic GMF updates
-     (sending any cross-rank descendants serially on the master thread first). */
+  // Step 3: Deposit descendant subgrids at TimeMidStep, flattening local
+  // descendants for atomic OpenMP GMF accumulation when inner threads exist.
 
   if (Grid->NextGridNextLevel != NULL) {
     const bool can_parallel_desc = (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
@@ -72,6 +98,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
                                      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
                                     enzo_omp::inner_threads() > 1 && !enzo_omp::in_parallel());
     if (can_parallel_desc) {
+      // Partition descendants via DFS into local (OpenMP) and remote (MPI) lists.
       std::vector<HierarchyEntry *> local_desc;
       std::vector<HierarchyEntry *> remote_desc;
       local_desc.reserve(128);
@@ -90,6 +117,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
         if (cur->NextGridNextLevel != NULL)
           stack.push_back(cur->NextGridNextLevel);
       }
+      // Deposit cross-rank descendants serially on master before OpenMP work.
       for (HierarchyEntry *cur : remote_desc) {
         if (CommunicationDirection == COMMUNICATION_SEND ||
             CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
@@ -104,6 +132,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
           ENZO_FAIL("Error in remote DepositBaryonsChildren.\n");
         }
       }
+      // Use atomic GMF updates in parallel when >= 4 local descendants exist.
       const int ndesc = static_cast<int>(local_desc.size());
       if (ndesc >= 4) {
         g_enzo_atomic_deposit_baryons = true;
@@ -137,6 +166,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
           ENZO_FAIL("Error in parallel DepositBaryonsChildren.\n");
         }
       } else {
+        // Serial fallback when fewer than 4 local descendants are present.
         for (HierarchyEntry *cur : local_desc) {
           cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
           for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
@@ -150,6 +180,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
         }
       }
     } else {
+      // Recursive fallback for receive phase, single-thread, or nested OpenMP.
       if (DepositBaryonsChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
         ENZO_FAIL("Error in DepositBaryonsChildren.\n");
       }
@@ -159,6 +190,9 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
   return SUCCESS;
 }
 
+// Recursively traverses sibling and child grids starting at `Grid`, masking
+// refined cells under subgrids and depositing baryon mass into `DepositGrid`'s
+// GravitatingMassField at `DepositTime` (code time units).
 int DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT DepositTime) {
   /* Set the field indicating if a cell is refined or not. */
 

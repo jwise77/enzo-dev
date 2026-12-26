@@ -48,6 +48,9 @@ double profile_wtime() {
 #endif
 }
 
+// Atomically accumulates elapsed wall seconds dt and call count for profiling section sec at
+// level (clamped to [0, kProfMaxLevels - 1]), and forwards selected communication/solver
+// buckets to enzo::lb5diag when load-balance diagnostics are enabled.
 void profile_add(ProfSection sec, int level, double dt) {
   int lv =
       (level < 0) ? 0 : (level >= kProfMaxLevels ? kProfMaxLevels - 1 : static_cast<int>(level));
@@ -59,6 +62,7 @@ void profile_add(ProfSection sec, int level, double dt) {
 #pragma omp atomic
 #endif
   g_prof_calls[sec][lv] += 1;
+  // Mirror selected sections into LB5 communication/solver diagnostics when active.
   if (enzo::lb5diag::enabled()) {
     switch (sec) {
       case PROF_EL_SBC_PARENT:
@@ -91,6 +95,7 @@ void profile_add(ProfSection sec, int level, double dt) {
   }
 }
 
+// Atomically adds transferred or allocated byte count bytes to section sec (no-op if invalid).
 void profile_add_bytes(ProfSection sec, std::size_t bytes) {
   if (sec < 0 || sec >= PROF_COUNT) {
     return;
@@ -108,6 +113,8 @@ std::size_t profile_bytes(ProfSection sec) {
   return static_cast<std::size_t>(g_prof_bytes[sec]);
 }
 
+// Prints per-section, per-level (L0..L5 and L6+) wall-time summaries, optional device transfer
+// byte totals, and device_pool::print_transfer_report to stdout when ENZO_OMP_PROFILE is set.
 void profile_report() {
   if (!profile_enabled()) {
     return;
@@ -116,6 +123,7 @@ void profile_report() {
               "L1", "L2", "L3", "L4", "L5", "L6+", "Calls");
   double grand_tot = 0.0;
   double lvl_tot[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  // Aggregate time and calls per section, folding levels >= 6 into the L6+ column.
   for (int s = 0; s < PROF_COUNT; s++) {
     double tot = 0.0;
     double l6plus = 0.0;
@@ -142,6 +150,7 @@ void profile_report() {
   std::printf("[OMP_PROF] %-14s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f\n", "SUM_SECTIONS",
               grand_tot, lvl_tot[0], lvl_tot[1], lvl_tot[2], lvl_tot[3], lvl_tot[4], lvl_tot[5],
               lvl_tot[6]);
+  // Emit device H2D/D2H/allocation byte totals only if at least one transfer call ran.
   long long h2d_calls = 0, d2h_calls = 0, alloc_calls = 0;
   for (int lv = 0; lv < kProfMaxLevels; lv++) {
     h2d_calls += g_prof_calls[PROF_DEV_H2D][lv];

@@ -1,39 +1,17 @@
 c=======================================================================
-c/////////////////////////  SUBROUTINE PROLONG  \\\\\\\\\\\\\\\\\\\\\\\
+c  Prolongate coarse field source(sdim1..3) onto fine subgrid
+c  dest(ddim1..3) in ndim dimensions using cell-centered multilinear
+c  interpolation (Greg Bryan, Jan 1998). Fine indices offset by start1..3
+c  map to coarse coordinates via 1/refine1..3, clamped to [0.5001,
+c  sdim - 0.5001] so 2^ndim interpolation stencils stay in bounds. Serial.
+c-----------------------------------------------------------------------
 c
       subroutine prolong(source, dest, ndim, sdim1, sdim2, sdim3,
      &                   ddim1, ddim2, ddim3, start1, start2, start3,
      &                   refine1, refine2, refine3)
 c
-c  MULTIGRID: PROLONG FROM SOURCE TO DEST
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source       - source field
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     ndim         - rank of fields
-c     start1-3     - dest start index in destination cells
-c     refine1-3    - refinement factors
-c
-c  OUTPUT ARGUMENTS:
-c     dest         - prolonged field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
@@ -52,7 +30,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
 c
-c     Precompute some things
+c     Compute inverse refinement step sizes and coarse-grid clamp bounds
 c
 c      fact1 = REAL(sdim1,RKIND)/REAL(ddim1,RKIND)
 c      fact2 = REAL(sdim2,RKIND)/REAL(ddim2,RKIND)
@@ -64,7 +42,7 @@ c      fact3 = REAL(sdim3,RKIND)/REAL(ddim3,RKIND)
         edge2 = REAL(sdim2,RKIND) - half
         edge3 = REAL(sdim3,RKIND) - half
 c
-c     a) 1D
+c     Perform 1D linear prolongation from coarse source to fine dest
 c
         if (ndim .eq. 1) then
           do i=1, ddim1
@@ -77,7 +55,7 @@ c
           enddo
         endif
 c
-c     b) 2D
+c     Perform 2D bilinear prolongation across fine (i, j) cells
 c
         if (ndim .eq. 2) then
           do j=1, ddim2
@@ -98,7 +76,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Perform 3D trilinear prolongation across fine (i, j, k) cells
 c
         if (ndim .eq. 3) then
           do k=1, ddim3
@@ -116,6 +94,7 @@ c
      &                      half), edge1)
                 i1 = int(x + 0.5_RKIND,4)
                 dx = REAL(i1,RKIND) + 0.5_RKIND - x
+c     Blend 8 surrounding coarse nodes using trilinear weights
                 dest(i,j,k) =
      &               source(i1  ,j1  ,k1  )
      &                   *     dx *     dy *     dz   +

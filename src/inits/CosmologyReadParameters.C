@@ -22,6 +22,12 @@
 
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
+/* Initialize global cosmology parameters (CosmologyParameters.h) to WMAP-era
+ * defaults (h = 0.701, Omega_m = 0.279, Omega_Lambda = 0.721, Omega_b = 0.0462,
+ * ComovingBoxSize = 64 h^-1 Mpc, InitialRedshift = 20) and override them from
+ * open parameter stream fptr via enzo::read_param. Warns to stderr for any
+ * unrecognized non-comment line containing "Cosmology" and "=". Serial; leaves
+ * fptr at EOF and returns SUCCESS. */
 int CosmologyReadParameters(FILE *fptr) {
   char line[MAX_LINE_LENGTH];
 

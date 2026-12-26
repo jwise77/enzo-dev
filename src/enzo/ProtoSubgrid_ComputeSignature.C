@@ -25,6 +25,9 @@
 extern "C" void FORTRAN_NAME(project)(int *rank, int *i1, int *i2, int *i3, int *iline, int *pdim,
                                       int *field, int *line);
 
+// Lazily projects GridFlaggingField onto 1D axis dim (0..GridDimension[dim]-1),
+// caching counts of nonzero flagged cells in Signature[dim]. Serial CPU-only;
+// no-op if Signature[dim] is already populated.
 int ProtoSubgrid::ComputeSignature(int dim) {
   /* Error check. */
 

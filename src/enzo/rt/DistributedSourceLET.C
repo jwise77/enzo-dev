@@ -60,6 +60,9 @@ double calc_ir_sigma_cgs(Real energy_ev) noexcept {
   return (x > 1.0) ? (3.486e-16 * std::pow(x - 1.0, 1.5) / std::pow(x, 3.11)) : 0.0;
 }
 
+// Wraps `x` into the half-open periodic interval `[left, right)` of span
+// `width` (code coordinates); returns `x` unchanged when non-periodic.
+// Guards against fmod rounding onto `right` by snapping back to `left`.
 Coord wrap_domain_coord(Coord x, Coord left, Coord right, Coord width, bool periodic) noexcept {
   if (!periodic || width <= static_cast<Coord>(0)) {
     return x;
@@ -78,6 +81,8 @@ Coord wrap_domain_coord(Coord x, Coord left, Coord right, Coord width, bool peri
   return out;
 }
 
+// Shifts `x` by at most one periodic domain `width` (code coordinates) so it
+// lies within `[-width/2, +width/2]` of `anchor` for wrap-safe COM averaging.
 Coord unwrap_near_anchor(Coord x, Coord anchor, Coord width, bool periodic) noexcept {
   if (!periodic || width <= static_cast<Coord>(0)) {
     return x;
@@ -93,6 +98,10 @@ Coord unwrap_near_anchor(Coord x, Coord anchor, Coord width, bool periodic) noex
   return x;
 }
 
+// Computes the squared minimum Euclidean distance (code length^2) from point
+// `pt` to axis-aligned box `[bmin, bmax]`, applying single-image periodic
+// wrapping along axes where `per[d]` is true and domain width `dw[d] > 0`.
+// Axes with inverted bounds (`bmin[d] > bmax[d]`) are skipped as empty.
 double min_periodic_dist_sq_point_box(const Coord pt[3], const Coord bmin[3], const Coord bmax[3],
                                       const Coord dw[3], const bool per[3]) noexcept {
   double r2 = 0.0;
@@ -120,6 +129,11 @@ double min_periodic_dist_sq_point_box(const Coord pt[3], const Coord bmin[3], co
   return r2;
 }
 
+// Evaluates the Barnes-Hut opening criterion against box `[bmin, bmax]` across
+// all active spectral bands: opens when `eff_size^2 > theta^2 * min_d2`, where
+// `min_d2` is the minimum periodic squared distance from any active band COM
+// (falling back to overall `com`). Zero-extent single points never open, and
+// `theta <= 0` always opens multi-source nodes for exact summation.
 bool should_open_multipole_bands(const LETBandMomentsPOD &m, const Coord bmin[3],
                                  const Coord bmax[3], const Coord dw[3], const bool per[3],
                                  Real theta) noexcept {
@@ -148,6 +162,8 @@ bool should_open_multipole_bands(const LETBandMomentsPOD &m, const Coord bmin[3]
   return (s * s) > (th * th * min_d2);
 }
 
+// Builds a zero-extent point-source moment bundle (`eff_size = 0`) at `pos`
+// (code coordinates) with identical COM across all `kNumLETBands` bands.
 inline LETBandMomentsPOD make_point_moments(const Coord pos[3],
                                             const double band_r2[kNumLETBands]) noexcept {
   LETBandMomentsPOD m{};
@@ -250,6 +266,9 @@ int build_local_target_boxes(grid *const *grids, int ngrids, Box3D out_boxes[4])
 }
 
 #ifdef USE_MPI
+// Returns true if multipole moments `m` must be opened for any of the `nboxes`
+// rank-local target AABBs in `boxes` under periodic domain widths `dw`.
+// Host-only helper used during MPI summary walking and NBX subtree serving.
 bool should_open_for_box_set(const LETBandMomentsPOD &m, const Box3D *boxes, int nboxes,
                              const Coord dw[3], const bool per[3], Real theta) noexcept {
   if (m.eff_size <= static_cast<Real>(0)) {
@@ -277,6 +296,8 @@ DistributedSourceLET &DistributedSourceLET::instance() noexcept {
   return inst;
 }
 
+// Invalidates cached LET state and clears local, remote, and combined source
+// buffers. Preserves `generation_` and `hierarchical_summary_min_ranks_`.
 void DistributedSourceLET::clear() noexcept {
   valid_ = false;
   global_source_count_ = 0;
@@ -293,9 +314,36 @@ void DistributedSourceLET::clear() noexcept {
   combined_nodes_.clear();
 }
 
+// Purpose:
+//   Collects rank-local optically thin LW, H-, H2+, and FUV luminous sources
+//   at `eval_photon_time` into `local_leaves_`, feeding both the local octree
+//   and the distributed LET exchange inside `ensure_built`.
+//
+// Physics & Units:
+//   Converts per-bin photon emission rates `q_s` [s^-1] at `eval_photon_time`
+//   via `GetUnits` into `k * r^2` proxies at unit code radius: photo-rates
+//   LW/H-/H2+ carry units [code_time^-1 * code_length^2] via `time_u / len_u^2`,
+//   while FUV carries [erg s^-1 cm^-2 * code_length^2] via `erg_eV / (4*pi*len_u^2)`.
+//   Bins are routed strictly by photon energy (< 5.6 eV IR, [5.6, 11.2) eV FUV,
+//   [11.2, 13.6) eV LW), with legacy slot `lum[3]` added to LW when `nbins <= 3`.
+//   `GlobalRadiationSources->Luminosity` is converted via `lconv = time_u / len_u^3`.
+//
+// Algorithm Steps:
+//   Step 1: Compute unit conversion factors and active band-routing flags.
+//   Step 2: Define band-accumulation and periodic-wrapping leaf emitters.
+//   Step 3: Gather rank-local shining stars from `RankStarTable` (skip NSBinary).
+//   Step 4: Gather active-particle entries from `GlobalRadiationSources`.
+//   Step 5: Sort leaves canonically by `(sort_id, local_ord)` and re-index.
+//
+// Residency & Invariants:
+//   Host-only mutation of `local_leaves_` with no MPI calls. Source positions
+//   are wrapped into `[DomainLeftEdge, DomainRightEdge)` along periodic axes.
+//   High-bit `sort_id` tags keep active particles ordered after regular stars
+//   for deterministic summation order when `theta_lw == 0`.
 void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time) {
   local_leaves_.clear();
 
+  // Step 1: Resolve unit conversion factors at eval_photon_time and band flags.
   Real dens_u = 1, len_u = 1, temp_u = 1, time_u = 1, vel_u = 1;
   GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, eval_photon_time);
 
@@ -315,9 +363,10 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
                        RadiativeTransferOpticallyThinH2));
   const bool do_h2ii = (MultiSpecies > 1 && RadiativeTransferH2IIDiss == TRUE);
 
-  // Unified source-agnostic energy-band accumulator shared across RankStarTable stars and
-  // ActiveParticle RadiationSourceEntry sources. Bins are classified strictly by photon energy
-  // (< 5.6 eV IR, [5.6, 11.2) eV FUV, [11.2, 13.6) eV LW) with no per-star-type special cases.
+  // Step 2: Unified source-agnostic energy-band accumulator shared across
+  // RankStarTable stars and ActiveParticle RadiationSourceEntry sources.
+  // Bins are classified strictly by photon energy (< 5.6 eV IR, [5.6, 11.2) eV
+  // FUV, [11.2, 13.6) eV LW) with no per-star-type special cases.
   auto accumulate_ot_spectrum_bands = [&](int n_bins, const Real *e_arr, const double *q_phot_s,
                                           double legacy_out_of_band_lw_q_s, bool allow_lw_h2ii,
                                           double band_out[kNumLETBands]) {
@@ -331,6 +380,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
           e_ev >= static_cast<Real>(HI_ionizing_energy_eV)) {
         continue;
       }
+      // Route sub-13.6 eV bins into LW, FUV, or IR photo-rate/flux moments.
       if (e_ev >= static_cast<Real>(LW_threshold_energy_eV)) {
         if (want_ot_lw) {
           band_out[kLETBandLW] += q_s * h2i_sigma * inv_4pi;
@@ -356,11 +406,13 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
         }
       }
     }
+    // Include legacy out-of-band LW slot populated when nbins <= 3.
     if (want_ot_lw && legacy_out_of_band_lw_q_s > 0.0) {
       band_out[kLETBandLW] += legacy_out_of_band_lw_q_s * h2i_sigma * inv_4pi;
     }
   };
 
+  // Emit a wrapped point leaf only if at least one active band is non-zero.
   auto emit_leaf_if_nonzero = [&](const Coord src_pos[3], const double band_r2[kNumLETBands],
                                   PINT sort_id) {
     if (!(band_r2[kLETBandLW] > 0.0 || band_r2[kLETBandHM] > 0.0 || band_r2[kLETBandH2II] > 0.0 ||
@@ -380,7 +432,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
     local_leaves_.push_back(lf);
   };
 
-  // 1. Rank-local shining stars from RankStarTable.
+  // Step 3: Rank-local shining stars from RankStarTable.
   auto &star_tbl = enzo::particles::RankStarTable::instance();
   const int nstars = star_tbl.num_local_stars();
   double lum[MAX_ENERGY_BINS];
@@ -411,7 +463,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
     emit_leaf_if_nonzero(rec.pos, band_r2, rec.id);
   }
 
-  // 2. Rank-local active-particle radiation sources (SmartStar / RadiationParticle / Accreting).
+  // Step 4: Rank-local active-particle radiation sources.
   if (ProblemType != 50 && GlobalRadiationSources != NULL && lconv > 0.0) {
     std::int64_t ap_seq = 0;
     std::vector<double> ap_q_s;
@@ -442,6 +494,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
     }
   }
 
+  // Step 5: Canonical sort by (sort_id, local_ord) for deterministic traversal.
   if (local_leaves_.size() > 1) {
     std::sort(local_leaves_.begin(), local_leaves_.end(),
               [](const LocalPointLeaf &a, const LocalPointLeaf &b) {
@@ -456,10 +509,33 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   }
 }
 
+// Purpose:
+//   Recursively builds the rank-local flat Barnes-Hut octree in `local_nodes_`
+//   over index slice `indices[begin..end)` inside cube `[box_c - box_h, box_c + box_h]`.
+//
+// Multipole Equations & Error Bound:
+//   Unwraps leaf coordinates relative to `indices[begin]` for periodic-safe
+//   band-weighted centroids `band_com[b]`. Forms the overall centroid `com` via
+//   dimensionless normalized band shares `sum_b r2_i,b / r2_tot,b` so code
+//   photo-rates and CGS FUV energy flux are never summed directly. Sets
+//   `eff_size = kMultipoleErrorScale * max_{c,i} d_per(x_i, com_c)` (4.5 * R_max),
+//   bounding quadrupole error below 1% at opening angle `theta_lw = 0.25`.
+//
+// Algorithm Steps:
+//   Step 1: Reserve node slot and accumulate periodic-unwrapped band moments.
+//   Step 2: Compute overall COM, wrap centroids, and evaluate `eff_size`.
+//   Step 3: Terminate as leaf on `kMaxLeafSources`, `kMaxOctreeDepth`, or `eff_size == 0`.
+//   Step 4: Histogram octants around `box_c` and stop degenerate chains at depth >= 14.
+//   Step 5: Partition via `scratch` and recurse into non-empty child octants.
+//
+// Residency & Invariants:
+//   Host-only builder. Child indices are written via `my_idx` after recursion
+//   returns so `local_nodes_` reallocation never invalidates references.
 std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indices,
                                                           std::vector<int> &scratch, int begin,
                                                           int end, const Coord box_c[3],
                                                           const Coord box_h[3], int depth) {
+  // Step 1: Reserve node slot and initialize bounding cube and leaf range.
   const std::int32_t my_idx = static_cast<std::int32_t>(local_nodes_.size());
   local_nodes_.emplace_back();
 
@@ -489,8 +565,8 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
       }
     }
   }
-  // Dimensionless normalized band-share weight for overall node COM (never mixes code photo-rates
-  // with CGS FUV energy flux!).
+  // Step 2: Dimensionless normalized band-share weight for overall node COM
+  // (never mixes code photo-rates with CGS FUV energy flux!).
   double w_tot = 0.0;
   double wx[3] = {0.0, 0.0, 0.0};
   for (int i = begin; i < end; ++i) {
@@ -508,6 +584,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
       wx[d] += w_dimless * up;
     }
   }
+  // Wrap overall and per-band centroids back into the periodic domain box.
   for (int d = 0; d < 3; ++d) {
     const Coord raw_c = (w_tot > 0.0) ? static_cast<Coord>(wx[d] / w_tot) : anchor[d];
     node.moments.com[d] =
@@ -521,6 +598,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     }
   }
 
+  // Evaluate minimum-image maximum radius across overall and per-band COMs.
   auto periodic_dist_sq = [&](const Coord a[3], const Coord b[3]) noexcept -> double {
     double r2 = 0.0;
     for (int d = 0; d < 3; ++d) {
@@ -547,6 +625,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
                               ? static_cast<Real>(0.0)
                               : static_cast<Real>(kMultipoleErrorScale * std::sqrt(max_r2));
 
+  // Step 3: Terminate as a leaf at capacity, depth limit, or zero extent.
   if ((end - begin) <= kMaxLeafSources || depth >= kMaxOctreeDepth ||
       node.moments.eff_size <= static_cast<Real>(0.0)) {
     node.is_leaf = true;
@@ -554,6 +633,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     return my_idx;
   }
 
+  // Step 4: Count leaves per octant around box_c before prefix partitioning.
   node.is_leaf = false;
   int oct_cnt[8] = {};
   for (int i = begin; i < end; ++i) {
@@ -569,6 +649,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     ++oct_cnt[oct];
   }
 
+  // Compute contiguous per-octant output ranges within [begin, end).
   int oct_beg[8] = {};
   int oct_end[8] = {};
   int oct_cur[8] = {};
@@ -592,6 +673,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     return my_idx;
   }
 
+  // Step 5: Scatter indices into octant buckets via scratch and recurse.
   for (int i = begin; i < end; ++i) {
     const int li = indices[static_cast<std::size_t>(i)];
     const auto &lf = local_leaves_[static_cast<std::size_t>(li)];
@@ -627,9 +709,32 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
   return my_idx;
 }
 
+// Purpose:
+//   Recursively builds the unified local + remote Barnes-Hut octree in
+//   `combined_nodes_` over `combined_items_` once per `ensure_built` when
+//   `theta_lw > 0`, enabling O(log N_src) pruning in `collect_for_box`.
+//
+// Multipole Equations & Error Bound:
+//   Aggregates child `LETBandMomentsPOD` moments using periodic-unwrapped
+//   band-weighted COMs and dimensionless overall COM shares. Bounds `eff_size`
+//   via the triangle inequality: `max_r = max_i(d_per(com_i, com_node) +
+//   eff_size_i / kMultipoleErrorScale)`, keeping a strict upper bound on all
+//   underlying point-source radii across remote multipole subtrees.
+//
+// Algorithm Steps:
+//   Step 1: Reserve node slot; single-item slices copy moments verbatim as leaves.
+//   Step 2: Unwrap child centroids near the slice anchor and accumulate moments.
+//   Step 3: Wrap centroids and compute the triangle-inequality `eff_size` bound.
+//   Step 4: Terminate as leaf on `kMaxLeafSources`, `kMaxOctreeDepth`, or `eff_size == 0`.
+//   Step 5: Partition by `com` octant via `scratch` and recurse into children.
+//
+// Residency & Invariants:
+//   Host-only builder. Parent child links are written via `my_idx` after each
+//   recursive call returns so vector reallocation cannot dangle references.
 std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     std::vector<int> &indices, std::vector<int> &scratch, int begin, int end, const Coord box_c[3],
     const Coord box_h[3], int depth) {
+  // Step 1: Reserve node slot and initialize cube geometry and index range.
   const std::int32_t my_idx = static_cast<std::int32_t>(combined_nodes_.size());
   combined_nodes_.emplace_back();
 
@@ -642,6 +747,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
   node.leaf_count = end - begin;
   node.depth = depth;
 
+  // Single-item leaf fast path preserves exact point or remote-node moments.
   if (end - begin == 1) {
     const auto &it = combined_items_[static_cast<std::size_t>(indices[begin])];
     node.moments = it.moments;
@@ -650,6 +756,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     return my_idx;
   }
 
+  // Step 2: Anchor periodic unwrapping at the first item's centroids.
   const auto &first_it = combined_items_[static_cast<std::size_t>(indices[begin])];
   const Coord anchor[3] = {first_it.moments.com[0], first_it.moments.com[1],
                            first_it.moments.com[2]};
@@ -675,6 +782,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
       }
     }
   }
+  // Combine dimensionless band-share weights so photo-rates and FUV never mix.
   double w_tot = 0.0;
   double wx[3] = {0.0, 0.0, 0.0};
   for (int i = begin; i < end; ++i) {
@@ -692,6 +800,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
                                                                   dom_w_[d], per_[d]));
     }
   }
+  // Wrap overall and per-band centroids back into the periodic domain box.
   for (int d = 0; d < 3; ++d) {
     const Coord raw_c = (w_tot > 0.0) ? static_cast<Coord>(wx[d] / w_tot) : anchor[d];
     node.moments.com[d] =
@@ -705,6 +814,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     }
   }
 
+  // Step 3: Minimum-image distance squared for triangle-inequality radius bound.
   auto periodic_dist_sq = [&](const Coord a[3], const Coord b[3]) noexcept -> double {
     double r2 = 0.0;
     for (int d = 0; d < 3; ++d) {
@@ -739,6 +849,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
   node.moments.eff_size =
       (max_r <= 0.0) ? static_cast<Real>(0.0) : static_cast<Real>(kMultipoleErrorScale * max_r);
 
+  // Step 4: Terminate as a leaf at capacity, depth limit, or zero extent.
   if ((end - begin) <= kMaxLeafSources || depth >= kMaxOctreeDepth ||
       node.moments.eff_size <= static_cast<Real>(0.0)) {
     node.is_leaf = true;
@@ -746,6 +857,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     return my_idx;
   }
 
+  // Step 5: Histogram child items into octants around box_c.
   node.is_leaf = false;
   int oct_cnt[8] = {};
   for (int i = begin; i < end; ++i) {
@@ -761,6 +873,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     ++oct_cnt[oct];
   }
 
+  // Compute contiguous per-octant output ranges within [begin, end).
   int oct_beg[8] = {};
   int oct_end[8] = {};
   int oct_cur[8] = {};
@@ -776,12 +889,14 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     }
   }
 
+  // Keep degenerate deep single-octant clusters as leaves to cap tree depth.
   if (non_empty_octs <= 1 && depth >= 14) {
     node.is_leaf = true;
     combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
     return my_idx;
   }
 
+  // Scatter item indices into octant buckets using scratch buffer.
   for (int i = begin; i < end; ++i) {
     const int li = indices[static_cast<std::size_t>(i)];
     const auto &it = combined_items_[static_cast<std::size_t>(li)];
@@ -798,6 +913,7 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     indices[static_cast<std::size_t>(i)] = scratch[static_cast<std::size_t>(i)];
   }
 
+  // Commit parent slot and recurse into each non-empty child octant.
   combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
   for (int oct = 0; oct < 8; ++oct) {
     if (oct_end[oct] <= oct_beg[oct]) {
@@ -817,6 +933,9 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
   return my_idx;
 }
 
+// Convenience collective builder that gathers all rank-local grids from
+// `LevelArray` and forwards them to `ensure_built` with
+// `collective_exchange = true`. Must be called on all MPI ranks together.
 int DistributedSourceLET::ensure_built_for_hierarchy(LevelHierarchyEntry *LevelArray[],
                                                      FLOAT eval_photon_time,
                                                      Real theta_lw_override) {
@@ -836,9 +955,38 @@ int DistributedSourceLET::ensure_built_for_hierarchy(LevelHierarchyEntry *LevelA
                       /*collective_exchange=*/true);
 }
 
+// Purpose:
+//   Builds or reuses this rank's Locally Essential Tree (LET) and unified
+//   local + remote query structure for `local_eval_grids`, `eval_photon_time`,
+//   and opening angle `theta_lw_override` (code-length / distance threshold).
+//
+// Exchange & Multipole Design:
+//   Uses a global `MPI_MIN` cache check across target AABBs, star/AP epochs,
+//   optically thin mode signature, `PhotonTime`, and `theta_lw`. When active
+//   sources total <= 32, ranks perform one direct `MPI_Allgatherv` leaf
+//   exchange; otherwise ranks exchange depth <= 2 top-tree summaries (<= 73
+//   nodes/rank, switching to hierarchical node-leader gather + intra-node
+//   `MPI_Bcast` at `>= hierarchical_summary_min_ranks_`) and resolve opened
+//   remote subtrees via one-round `SparseExchangeNBX` request/reply messaging.
+//
+// Algorithm Steps:
+//   Step 1: Resolve `req_theta`, cluster target boxes, and check global cache.
+//   Step 2: Refresh periodicity flags, gather local leaves, build `local_nodes_`.
+//   Step 3: Reduce global source count and active-band flags across ranks.
+//   Step 4: Exchange remote essential nodes (direct-leaf or summary + NBX).
+//   Step 5: Build `combined_items_` (canonically sorted if theta == 0) or tree.
+//   Step 6: Commit cache metadata and increment `generation_`.
+//
+// Residency & Invariants:
+//   Collective on `MPI_COMM_WORLD` when `collective_exchange == true` and
+//   `NumberOfProcessors > 1`. Host-only construction; queries (`collect_for_box`
+//   and `collect_for_grid`) are thread-safe read-only after return. Canonical
+//   `(sort_id, src_rank, src_ord)` sorting guarantees rank-count-invariant
+//   exact summation when `theta_lw == 0`.
 int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_local_eval_grids,
                                        FLOAT eval_photon_time, Real theta_lw_override,
                                        bool collective_exchange) {
+  // Step 1: Resolve effective opening angle and cluster local grid AABBs.
   Real req_theta = (theta_lw_override >= static_cast<Real>(0.0))
                        ? theta_lw_override
                        : ResolveLWOpeningAngleFromEnv(RadiativeTransferLWOpeningAngle);
@@ -862,6 +1010,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
     }
   }
 
+  // Compare cache epochs and target AABBs globally so all ranks agree.
   const std::uint64_t star_ep = enzo::stars::StarCacheEpoch();
   const std::uint64_t ap_ep = enzo::particles::RankActiveParticleTable::instance().epoch();
   const std::uint64_t ot_mode_sig = enzo::rt::OpticallyThinTransportModeSignature();
@@ -882,6 +1031,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
     return SUCCESS;
   }
 
+  // Step 2: Refresh domain periodicity and gather rank-local source leaves.
   for (int d = 0; d < 3; ++d) {
     dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
     per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
@@ -889,6 +1039,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
   gather_local_luminous_sources(eval_photon_time);
 
+  // Enclose local leaves in a slightly padded root cube for local octree build.
   local_nodes_.clear();
   leaf_perm_.resize(local_leaves_.size());
   for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
@@ -920,6 +1071,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                            root_h, 0);
   }
 
+  // Scan local leaves to flag presence of IR/H2+ and FUV bands.
   remote_essential_nodes_.clear();
   int local_has_ir = 0;
   int local_has_fuv = 0;
@@ -932,6 +1084,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
     }
   }
 
+  // Step 3: Reduce global source count and active-band flags across ranks.
   std::int64_t loc_meta[3] = {static_cast<std::int64_t>(local_leaves_.size()),
                               static_cast<std::int64_t>(local_has_ir),
                               static_cast<std::int64_t>(local_has_fuv)};
@@ -946,6 +1099,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   global_has_fuv_ = (glb_meta[2] > 0);
 
 #ifdef USE_MPI
+  // Step 4: Exchange remote essential leaves/nodes across MPI ranks.
   if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
       global_source_count_ <= 32) {
     // Fast direct-leaf path for small global source counts: avoid building/exchanging
@@ -965,6 +1119,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       w.is_terminal_in_full_tree = 1U;
       my_wire[static_cast<std::size_t>(i)] = w;
     }
+    // Gather wire-packed leaves from every rank and keep non-local entries.
     const MPI_Datatype sum_dt = enzo::mpi::contiguous_type<TopTreeSummaryWirePOD>();
     std::vector<int> icnts(static_cast<std::size_t>(NumberOfProcessors), 0);
     MPI_Allgather(&my_cnt, 1, MPI_INT, icnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
@@ -1099,6 +1254,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
             rank_sum_offset[static_cast<std::size_t>(r)] +
             per_rank_cnt[static_cast<std::size_t>(r)];
       }
+      // Reorder gathered summaries by owner_rank for slice indexing.
       std::vector<int> cursor = rank_sum_offset;
       std::vector<TopTreeSummaryWirePOD> ordered(
           static_cast<std::size_t>(rank_sum_offset[static_cast<std::size_t>(NumberOfProcessors)]));
@@ -1110,12 +1266,14 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       }
       all_summaries.swap(ordered);
     } else {
+      // Flat AsyncAllgather + Allgatherv summary exchange for smaller rank counts.
       const std::int32_t my_cnt = static_cast<std::int32_t>(my_summary.size());
       std::vector<std::int32_t> cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
       enzo::mpi::AsyncAllgather<std::int32_t> ag;
       ag.start(&my_cnt, 1, cnts.data(), MPI_COMM_WORLD);
       ag.wait();
 
+      // Build per-rank displacement offsets and gather summary payloads.
       std::vector<int> icnts(static_cast<std::size_t>(NumberOfProcessors), 0);
       std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
       int glb_tot = 0;
@@ -1148,6 +1306,8 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
           continue;
         }
 
+        // Accept closed summary nodes directly; enqueue deeper subtree requests
+        // carrying up to 4 target AABBs when an open node has no summary child.
         auto walk_remote_summary = [&](auto &&self, int rel_idx) -> void {
           const auto &sw = all_summaries[static_cast<std::size_t>(base + rel_idx)];
           const bool need_open =
@@ -1163,6 +1323,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
             return;
           }
 
+          // Traverse summary children if present, otherwise request remote subtree.
           bool has_summary_child = false;
           for (int c = 0; c < 8; ++c) {
             if (sw.children[c] >= 0) {
@@ -1208,6 +1369,8 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
               }
             }
 
+            // Prune requested subtree against requester AABBs; emit closed nodes
+            // or individual point leaves when an open node reaches a leaf octant.
             auto serve_subtree = [&](auto &&self, std::int32_t nidx) -> void {
               const auto &nd = local_nodes_[static_cast<std::size_t>(nidx)];
               const bool open_it =
@@ -1227,6 +1390,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                 out_vec.push_back(rp);
                 return;
               }
+              // Expand open leaf octants into individual exact point-source replies.
               if (nd.is_leaf) {
                 for (int i = nd.leaf_begin; i < nd.leaf_begin + nd.leaf_count; ++i) {
                   const auto &lf = local_leaves_[static_cast<std::size_t>(
@@ -1250,6 +1414,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
           }
         });
 
+    // Collect NBX replies and append them to remote_essential_nodes_.
     std::vector<SubtreeReplyWirePOD> arrived_replies;
     enzo::mpi::SparseExchangeNBXCollect<SubtreeReplyWirePOD>(
         rep_sends, enzo::mpi::Tag::kLwLetReplyNbx, MPI_COMM_WORLD, arrived_replies);
@@ -1266,9 +1431,10 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   }
 #endif
 
-  // Build unified local + remote Barnes-Hut octree (when theta > 0) or pre-sorted canonical list
-  // (when theta == 0) ONCE per ensure_built so every per-grid / per-brick query prunes BOTH local
-  // AND remote sources in O(log N_src) without per-grid sorting or flat O(N_remote) scans!
+  // Step 5: Build unified local + remote Barnes-Hut octree (when theta > 0) or
+  // pre-sorted canonical list (when theta == 0) ONCE per ensure_built so every
+  // per-grid / per-brick query prunes BOTH local AND remote sources in
+  // O(log N_src) without per-grid sorting or flat O(N_remote) scans!
   combined_items_.clear();
   combined_perm_.clear();
   combined_nodes_.clear();
@@ -1304,6 +1470,8 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                 });
     }
   } else if (!combined_items_.empty()) {
+    // Enclose combined centroids in a padded root cube (0.500001 margin) and
+    // build the unified query octree.
     combined_perm_.resize(combined_items_.size());
     for (std::size_t i = 0; i < combined_items_.size(); ++i) {
       combined_perm_[i] = static_cast<int>(i);
@@ -1335,6 +1503,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                                     static_cast<int>(combined_items_.size()), root_c, root_h, 0);
   }
 
+  // Step 6: Commit cache keys, target AABBs, and advance generation_.
   valid_ = true;
   cached_star_epoch_ = star_ep;
   cached_ap_epoch_ = ap_ep;
@@ -1354,6 +1523,9 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
 namespace {
 
+// Converts a node's 4-band `LETBandMomentsPOD` into 1-4 `LETSourceProxyPOD`
+// entries in `out_proxies`. Single points emit one proxy; multi-source nodes
+// merge bands that share identical coordinates to reduce per-cell 1/r^2 work.
 inline void emit_4band_node_proxies(bool single_point, const LETBandMomentsPOD &m,
                                     std::vector<LETSourceProxyPOD> &out_proxies) {
   auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
@@ -1363,6 +1535,7 @@ inline void emit_4band_node_proxies(bool single_point, const LETBandMomentsPOD &
   const double hm = m.band_r2[kLETBandHM];
   const double h2ii = m.band_r2[kLETBandH2II];
   const double fuv = m.band_r2[kLETBandFUV];
+  // Fast path for a single point source: emit one proxy at dominant centroid.
   if (single_point) {
     const Coord *c =
         (lw > 0.0) ? m.band_com[kLETBandLW] : ((fuv > 0.0) ? m.band_com[kLETBandFUV] : m.com);
@@ -1387,6 +1560,7 @@ inline void emit_4band_node_proxies(bool single_point, const LETBandMomentsPOD &
     out_proxies.push_back(LETSourceProxyPOD{primary[0], primary[1], primary[2], lw, hm, h2ii, fuv});
     return;
   }
+  // Merge active bands sharing exact centroids into at most kNumLETBands proxies.
   struct BandItem {
     const Coord *c;
     double r2[kNumLETBands];
@@ -1430,6 +1604,11 @@ void DistributedSourceLET::emit_octree_node_proxies(
   emit_4band_node_proxies(nd.leaf_count <= 1, nd.moments, out_proxies);
 }
 
+// Appends pruned `LETSourceProxyPOD` entries covering AABB `[bleft, bright]`
+// (code coordinates) to `out_proxies` and returns the count appended. Uses a
+// linear scan of canonically sorted `combined_items_` when `theta_lw_ <= 0`,
+// otherwise traverses `combined_nodes_` iteratively. Thread-safe read-only
+// once `ensure_built` returns.
 int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord bright[3],
                                           std::vector<LETSourceProxyPOD> &out_proxies) const {
   if (global_source_count_ <= 0 || combined_items_.empty()) {
@@ -1445,6 +1624,8 @@ int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord brig
     return static_cast<int>(out_proxies.size() - before);
   }
 
+  // Iterative DFS with a fixed 256-entry stack; push children in reverse
+  // octant order (7..0) for deterministic pop sequence without heap allocation.
   std::int32_t stk[256];
   int sp = 0;
   stk[sp++] = 0;
@@ -1477,6 +1658,8 @@ int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord brig
   return static_cast<int>(out_proxies.size() - before);
 }
 
+// Extracts `target_grid`'s left/right code-coordinate bounding box and
+// forwards to `collect_for_box`. Returns 0 if null or no global sources exist.
 int DistributedSourceLET::collect_for_grid(grid *target_grid,
                                            std::vector<LETSourceProxyPOD> &out_proxies) const {
   if (target_grid == nullptr || global_source_count_ <= 0) {

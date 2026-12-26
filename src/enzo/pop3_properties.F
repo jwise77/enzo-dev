@@ -29,7 +29,10 @@ c------------------------------------------------------------------------
 
         R_PREC lumtable(996), lifetable(996)
 
+c     Tabulated Pop III ZAMS bolometric luminosity [L_sun] over 996 integer-mass bins
+c     (5 to 1000 Msun in 1 Msun steps, 4 entries per row). RKIND matches R_PREC.
         data lumtable
+c     lumtable [L_sun]: entries 1-120, stellar mass 5-124 Msun
      $      /7.413e2_RKIND,1.257e3_RKIND,2.094e3_RKIND,3.364e3_RKIND,
      $       5.117e3_RKIND,7.274e3_RKIND,9.725e3_RKIND,1.237e4_RKIND,
      $       1.513e4_RKIND,1.801e4_RKIND,2.109e4_RKIND,2.452e4_RKIND,
@@ -60,6 +63,7 @@ c------------------------------------------------------------------------
      $       1.600e6_RKIND,1.621e6_RKIND,1.643e6_RKIND,1.664e6_RKIND,
      $       1.685e6_RKIND,1.707e6_RKIND,1.728e6_RKIND,1.750e6_RKIND,
      $       1.772e6_RKIND,1.793e6_RKIND,1.815e6_RKIND,1.837e6_RKIND,
+c     lumtable [L_sun]: entries 121-240, stellar mass 125-244 Msun
      $       1.860e6_RKIND,1.882e6_RKIND,1.904e6_RKIND,1.927e6_RKIND,
      $       1.949e6_RKIND,1.972e6_RKIND,1.995e6_RKIND,2.018e6_RKIND,
      $       2.041e6_RKIND,2.064e6_RKIND,2.087e6_RKIND,2.111e6_RKIND,
@@ -90,6 +94,7 @@ c------------------------------------------------------------------------
      $       4.667e6_RKIND,4.696e6_RKIND,4.724e6_RKIND,4.752e6_RKIND,
      $       4.781e6_RKIND,4.809e6_RKIND,4.837e6_RKIND,4.865e6_RKIND,
      $       4.894e6_RKIND,4.922e6_RKIND,4.951e6_RKIND,4.979e6_RKIND,
+c     lumtable [L_sun]: entries 241-360, stellar mass 245-364 Msun
      $       5.007e6_RKIND,5.036e6_RKIND,5.064e6_RKIND,5.093e6_RKIND,
      $       5.121e6_RKIND,5.150e6_RKIND,5.178e6_RKIND,5.207e6_RKIND,
      $       5.235e6_RKIND,5.264e6_RKIND,5.292e6_RKIND,5.321e6_RKIND,
@@ -120,6 +125,7 @@ c------------------------------------------------------------------------
      $       8.186e6_RKIND,8.217e6_RKIND,8.247e6_RKIND,8.278e6_RKIND,
      $       8.309e6_RKIND,8.339e6_RKIND,8.370e6_RKIND,8.401e6_RKIND,
      $       8.432e6_RKIND,8.462e6_RKIND,8.493e6_RKIND,8.524e6_RKIND,
+c     lumtable [L_sun]: entries 361-480, stellar mass 365-484 Msun
      $       8.555e6_RKIND,8.585e6_RKIND,8.616e6_RKIND,8.647e6_RKIND,
      $       8.678e6_RKIND,8.709e6_RKIND,8.740e6_RKIND,8.771e6_RKIND,
      $       8.801e6_RKIND,8.832e6_RKIND,8.863e6_RKIND,8.894e6_RKIND,
@@ -150,6 +156,7 @@ c------------------------------------------------------------------------
      $       1.192e7_RKIND,1.195e7_RKIND,1.198e7_RKIND,1.201e7_RKIND,
      $       1.204e7_RKIND,1.207e7_RKIND,1.211e7_RKIND,1.214e7_RKIND,
      $       1.217e7_RKIND,1.220e7_RKIND,1.223e7_RKIND,1.226e7_RKIND,
+c     lumtable [L_sun]: entries 481-600, stellar mass 485-604 Msun
      $       1.229e7_RKIND,1.232e7_RKIND,1.236e7_RKIND,1.239e7_RKIND,
      $       1.242e7_RKIND,1.245e7_RKIND,1.248e7_RKIND,1.251e7_RKIND,
      $       1.254e7_RKIND,1.258e7_RKIND,1.261e7_RKIND,1.264e7_RKIND,
@@ -180,6 +187,7 @@ c------------------------------------------------------------------------
      $       1.570e7_RKIND,1.573e7_RKIND,1.576e7_RKIND,1.580e7_RKIND,
      $       1.583e7_RKIND,1.586e7_RKIND,1.589e7_RKIND,1.592e7_RKIND,
      $       1.595e7_RKIND,1.598e7_RKIND,1.602e7_RKIND,1.605e7_RKIND,
+c     lumtable [L_sun]: entries 601-720, stellar mass 605-724 Msun
      $       1.608e7_RKIND,1.611e7_RKIND,1.614e7_RKIND,1.617e7_RKIND,
      $       1.620e7_RKIND,1.624e7_RKIND,1.627e7_RKIND,1.630e7_RKIND,
      $       1.633e7_RKIND,1.636e7_RKIND,1.639e7_RKIND,1.642e7_RKIND,
@@ -210,6 +218,7 @@ c------------------------------------------------------------------------
      $       1.941e7_RKIND,1.944e7_RKIND,1.947e7_RKIND,1.950e7_RKIND,
      $       1.953e7_RKIND,1.956e7_RKIND,1.959e7_RKIND,1.962e7_RKIND,
      $       1.965e7_RKIND,1.968e7_RKIND,1.971e7_RKIND,1.974e7_RKIND,
+c     lumtable [L_sun]: entries 721-840, stellar mass 725-844 Msun
      $       1.977e7_RKIND,1.980e7_RKIND,1.983e7_RKIND,1.986e7_RKIND,
      $       1.989e7_RKIND,1.992e7_RKIND,1.995e7_RKIND,1.998e7_RKIND,
      $       2.000e7_RKIND,2.003e7_RKIND,2.006e7_RKIND,2.009e7_RKIND,
@@ -240,6 +249,7 @@ c------------------------------------------------------------------------
      $       2.293e7_RKIND,2.296e7_RKIND,2.299e7_RKIND,2.301e7_RKIND,
      $       2.304e7_RKIND,2.307e7_RKIND,2.310e7_RKIND,2.313e7_RKIND,
      $       2.316e7_RKIND,2.319e7_RKIND,2.322e7_RKIND,2.324e7_RKIND,
+c     lumtable [L_sun]: entries 841-960, stellar mass 845-964 Msun
      $       2.327e7_RKIND,2.330e7_RKIND,2.333e7_RKIND,2.336e7_RKIND,
      $       2.339e7_RKIND,2.342e7_RKIND,2.344e7_RKIND,2.347e7_RKIND,
      $       2.350e7_RKIND,2.353e7_RKIND,2.356e7_RKIND,2.359e7_RKIND,
@@ -270,6 +280,7 @@ c------------------------------------------------------------------------
      $       2.639e7_RKIND,2.642e7_RKIND,2.645e7_RKIND,2.648e7_RKIND,
      $       2.651e7_RKIND,2.654e7_RKIND,2.657e7_RKIND,2.659e7_RKIND,
      $       2.662e7_RKIND,2.665e7_RKIND,2.668e7_RKIND,2.671e7_RKIND,
+c     lumtable [L_sun]: entries 961-996, stellar mass 965-1000 Msun
      $       2.674e7_RKIND,2.677e7_RKIND,2.680e7_RKIND,2.683e7_RKIND,
      $       2.686e7_RKIND,2.689e7_RKIND,2.692e7_RKIND,2.695e7_RKIND,
      $       2.698e7_RKIND,2.701e7_RKIND,2.704e7_RKIND,2.707e7_RKIND,
@@ -280,7 +291,10 @@ c------------------------------------------------------------------------
      $       2.758e7_RKIND,2.761e7_RKIND,2.764e7_RKIND,2.767e7_RKIND,
      $       2.771e7_RKIND,2.774e7_RKIND,2.777e7_RKIND,2.780e7_RKIND/
 
+c     Tabulated Pop III main-sequence lifetime [yr] over 996 integer-mass bins
+c     (5 to 1000 Msun in 1 Msun steps, 4 entries per row). RKIND matches R_PREC.
         data lifetable
+c     lifetable [yr]: entries 1-120, stellar mass 5-124 Msun
      $      /6.190e7_RKIND,4.536e7_RKIND,3.366e7_RKIND,2.560e7_RKIND,
      $       2.022e7_RKIND,1.673e7_RKIND,1.443e7_RKIND,1.288e7_RKIND,
      $       1.181e7_RKIND,1.102e7_RKIND,1.040e7_RKIND,9.853e6_RKIND,
@@ -311,6 +325,7 @@ c------------------------------------------------------------------------
      $       2.566e6_RKIND,2.559e6_RKIND,2.552e6_RKIND,2.546e6_RKIND,
      $       2.539e6_RKIND,2.533e6_RKIND,2.527e6_RKIND,2.521e6_RKIND,
      $       2.515e6_RKIND,2.509e6_RKIND,2.503e6_RKIND,2.498e6_RKIND,
+c     lifetable [yr]: entries 121-240, stellar mass 125-244 Msun
      $       2.492e6_RKIND,2.486e6_RKIND,2.481e6_RKIND,2.475e6_RKIND,
      $       2.470e6_RKIND,2.464e6_RKIND,2.459e6_RKIND,2.454e6_RKIND,
      $       2.448e6_RKIND,2.443e6_RKIND,2.438e6_RKIND,2.433e6_RKIND,
@@ -341,6 +356,7 @@ c------------------------------------------------------------------------
      $       2.134e6_RKIND,2.132e6_RKIND,2.130e6_RKIND,2.128e6_RKIND,
      $       2.127e6_RKIND,2.125e6_RKIND,2.123e6_RKIND,2.122e6_RKIND,
      $       2.120e6_RKIND,2.118e6_RKIND,2.117e6_RKIND,2.115e6_RKIND,
+c     lifetable [yr]: entries 241-360, stellar mass 245-364 Msun
      $       2.113e6_RKIND,2.112e6_RKIND,2.110e6_RKIND,2.109e6_RKIND,
      $       2.107e6_RKIND,2.106e6_RKIND,2.104e6_RKIND,2.103e6_RKIND,
      $       2.101e6_RKIND,2.100e6_RKIND,2.098e6_RKIND,2.097e6_RKIND,
@@ -371,6 +387,7 @@ c------------------------------------------------------------------------
      $       2.005e6_RKIND,2.004e6_RKIND,2.004e6_RKIND,2.003e6_RKIND,
      $       2.002e6_RKIND,2.002e6_RKIND,2.001e6_RKIND,2.001e6_RKIND,
      $       2.000e6_RKIND,1.999e6_RKIND,1.999e6_RKIND,1.998e6_RKIND,
+c     lifetable [yr]: entries 361-480, stellar mass 365-484 Msun
      $       1.997e6_RKIND,1.997e6_RKIND,1.996e6_RKIND,1.995e6_RKIND,
      $       1.995e6_RKIND,1.994e6_RKIND,1.993e6_RKIND,1.993e6_RKIND,
      $       1.992e6_RKIND,1.991e6_RKIND,1.991e6_RKIND,1.990e6_RKIND,
@@ -401,6 +418,7 @@ c------------------------------------------------------------------------
      $       1.919e6_RKIND,1.918e6_RKIND,1.917e6_RKIND,1.916e6_RKIND,
      $       1.916e6_RKIND,1.915e6_RKIND,1.914e6_RKIND,1.913e6_RKIND,
      $       1.913e6_RKIND,1.912e6_RKIND,1.911e6_RKIND,1.910e6_RKIND,
+c     lifetable [yr]: entries 481-600, stellar mass 485-604 Msun
      $       1.910e6_RKIND,1.909e6_RKIND,1.908e6_RKIND,1.908e6_RKIND,
      $       1.907e6_RKIND,1.906e6_RKIND,1.905e6_RKIND,1.905e6_RKIND,
      $       1.904e6_RKIND,1.903e6_RKIND,1.903e6_RKIND,1.902e6_RKIND,
@@ -431,6 +449,7 @@ c------------------------------------------------------------------------
      $       1.847e6_RKIND,1.847e6_RKIND,1.846e6_RKIND,1.846e6_RKIND,
      $       1.845e6_RKIND,1.845e6_RKIND,1.845e6_RKIND,1.844e6_RKIND,
      $       1.844e6_RKIND,1.843e6_RKIND,1.843e6_RKIND,1.843e6_RKIND,
+c     lifetable [yr]: entries 601-720, stellar mass 605-724 Msun
      $       1.842e6_RKIND,1.842e6_RKIND,1.841e6_RKIND,1.841e6_RKIND,
      $       1.841e6_RKIND,1.840e6_RKIND,1.840e6_RKIND,1.839e6_RKIND,
      $       1.839e6_RKIND,1.839e6_RKIND,1.838e6_RKIND,1.838e6_RKIND,
@@ -461,6 +480,7 @@ c------------------------------------------------------------------------
      $       1.811e6_RKIND,1.810e6_RKIND,1.810e6_RKIND,1.810e6_RKIND,
      $       1.810e6_RKIND,1.810e6_RKIND,1.810e6_RKIND,1.809e6_RKIND,
      $       1.809e6_RKIND,1.809e6_RKIND,1.809e6_RKIND,1.809e6_RKIND,
+c     lifetable [yr]: entries 721-840, stellar mass 725-844 Msun
      $       1.808e6_RKIND,1.808e6_RKIND,1.808e6_RKIND,1.808e6_RKIND,
      $       1.808e6_RKIND,1.808e6_RKIND,1.807e6_RKIND,1.807e6_RKIND,
      $       1.807e6_RKIND,1.807e6_RKIND,1.807e6_RKIND,1.807e6_RKIND,
@@ -490,6 +510,7 @@ c------------------------------------------------------------------------
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.797e6_RKIND,
+c     lifetable [yr]: entries 841-960, stellar mass 845-964 Msun
      $       1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,
      $       1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,
      $       1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,1.797e6_RKIND,
@@ -520,6 +541,7 @@ c------------------------------------------------------------------------
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,
      $       1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,1.798e6_RKIND,
+c     lifetable [yr]: entries 961-996, stellar mass 965-1000 Msun
      $       1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,
      $       1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,
      $       1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,1.799e6_RKIND,
@@ -531,6 +553,8 @@ c------------------------------------------------------------------------
      $       1.800e6_RKIND,1.800e6_RKIND,1.800e6_RKIND,1.800e6_RKIND,
      $       1.800e6_RKIND,1.800e6_RKIND,1.800e6_RKIND,1.800e6_RKIND/
 
+c     Nearest-integer lookup on [minmass, maxmass] with endpoint clamping. The upper
+c     clamp uses index 995 (999 Msun), leaving the final table slot (996) unused.
         if (mass .lt. minmass) then
           luminosity = lumtable(1)
           lifetime = lifetable(1)

@@ -196,6 +196,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
     }
   }
 
+  // Remap [nu0, inf) -> x = nu0/nu in [Llimit, Ulimit] with step FreqH = 1e-4 for Simpson's rule.
   const Real FreqH = static_cast<Real>(1e-4);
   const Real Llimit = std::pow(epsilon, static_cast<Real>(0.35));
   const Real Ulimit = static_cast<Real>(1.0) - std::pow(epsilon, static_cast<Real>(0.47));
@@ -236,6 +237,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
         return false;
       }
 
+      // Accumulate composite Simpson weights with Jacobian d(nu) = (nu0 / x^2) dx.
       const Real weight = nu0 * (xr - xl) / static_cast<Real>(6.0);
       if (sigE_acc != nullptr) {
         const Real fl = fl_E / xl / xl;
@@ -265,6 +267,7 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
     return true;
   };
 
+  // Integrate each photoionization band starting from its respective threshold frequency nu0.
   if (!integrate_band(nu0_HI, 0, &out.intSigE, out.intSigESigHI, out.intSigESigHInu)) {
     return false;
   }
@@ -280,6 +283,12 @@ inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochro
 
 #if !defined(ENZO_FLD_COMMON_PURE_CORE) && defined(TRANSFER)
 
+// Validates (Dim, Face) against rank and allocates/populates the face boundary buffer
+// BdryVals[Dim][Face] (size = prod(LocDims[0..rank-1]) / LocDims[Dim]) for gFLDProblem and
+// gFLDSplit SetupBoundary callers. Frees any prior allocation at BdryVals[Dim][Face], fills
+// uniformly with *BdryData when BdryConst != 0 or copies elementwise otherwise, and calls
+// ENZO_VFAIL attributing caller on invalid Dim/Face. Host-side setup; caller owns the
+// allocated buffer in the solver's scaled boundary units.
 inline int SetupBoundaryFace(int rank, const int LocDims[], Real *BdryVals[3][2], int Dim, int Face,
                              int BdryConst, const Real *BdryData, const char *caller) {
   if ((Dim < 0) || (Dim >= rank)) {
@@ -314,6 +323,10 @@ inline int SetupBoundaryFace(int rank, const int LocDims[], Real *BdryVals[3][2]
   return SUCCESS;
 }
 
+// Queries unew for active local dimensions (Nx, Ny, Nz), component count (Nvar), and ghost
+// widths (ghXl..ghZr), then verifies exact matches against LocDims, the expected 2 + Nchem
+// variable layout (radiation energy, gas energy correction, Nchem species), and ArrDims.
+// Aborts via ENZO_FAIL on any mismatch before time-step norm loops index into uold/unew.
 inline void ValidateTimeStepVectorDims(EnzoVector *unew, const int LocDims[3], const int ArrDims[3],
                                        int Nchem, int &Nx, int &Ny, int &Nz, int &Nvar, int &ghXl,
                                        int &ghXr, int &ghYl, int &ghYr, int &ghZl, int &ghZr) {
@@ -341,8 +354,12 @@ inline void ValidateTimeStepVectorDims(EnzoVector *unew, const int LocDims[3], c
   }
 }
 
-// Computes global normalized relative-change error norms glob_est[0..Nvar-1] for
-// radiation energy (0), gas energy correction (1), and chemistry species (2..Nchem+1).
+// Starts global normalized relative-change error norms glob_est[0..Nvar-1] for radiation
+// energy (0), gas energy correction (1), and chemistry species (2..Nchem+1). Each component
+// is weighted by dtfactor[c] (huge_number disables component c) and floor atol; dtnorm > 0
+// accumulates an Lp sum (normalized in FinishComponentNormEstimatesAsync), while
+// dtnorm <= 0 computes an Linf max. Decomposed domains (GlobDims product > local active
+// cell count) launch a non-blocking MPI_Iallreduce on red_handle.
 inline void StartComponentNormEstimatesAsync(
     EnzoVector *uold, EnzoVector *unew, const Real *eh, Real ecScale, const Real *dtfactor,
     Real atol, Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl, int ghXr, int ghYl,
@@ -352,6 +369,8 @@ inline void StartComponentNormEstimatesAsync(
   const int x1len = Ny + ghYl + ghYr;
   std::vector<Real> loc_est(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
 
+  // Accumulate per-component error weighted by dtf * (sqrt(|new * old|) + atol); a
+  // dtf == huge_number sentinel disables that component's timestep constraint.
   auto accum_rel_pair = [&](int comp, Real dtf) {
     if (dtf == huge_number) {
       return;
@@ -376,6 +395,9 @@ inline void StartComponentNormEstimatesAsync(
     loc_est[static_cast<std::size_t>(comp)] = acc;
   };
 
+  // Radiation energy (0) and species (2..Nvar-1) compare unew against uold; the gas energy
+  // correction ec (1) scales fluid energy eh (total or internal per DualEnergyFormalism)
+  // by 1/ecScale so both denominator terms share ec's scaled units.
   accum_rel_pair(0, dtfactor[0]);
   if (dtfactor[1] != huge_number) {
     const Real *ec = unew->GetData(1);
@@ -400,6 +422,8 @@ inline void StartComponentNormEstimatesAsync(
     accum_rel_pair(l, dtfactor[l]);
   }
 
+  // Single-grid domains copy loc_est directly without MPI; multi-rank domains start a
+  // non-blocking MPI_Iallreduce (SUM for Lp, MAX for Linf) finished by the caller.
   glob_est.assign(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
 #ifdef USE_MPI
   const int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
@@ -415,6 +439,9 @@ inline void StartComponentNormEstimatesAsync(
 #endif
 }
 
+// Waits for the MPI_Iallreduce launched on red_handle. For Lp norms (dtnorm > 0), divides
+// each component sum by the global active cell count (product of GlobDims) and takes the
+// (1/dtnorm) root; Linf max norms (dtnorm <= 0) require no rescaling.
 inline void FinishComponentNormEstimatesAsync(std::vector<Real> &glob_est, int Nvar, Real dtnorm,
                                               const int GlobDims[3],
                                               enzo::mpi::AsyncReduction<Real> &red_handle) {
@@ -429,6 +456,9 @@ inline void FinishComponentNormEstimatesAsync(std::vector<Real> &glob_est, int N
   }
 }
 
+// Synchronous convenience wrapper around StartComponentNormEstimatesAsync and
+// FinishComponentNormEstimatesAsync using a local AsyncReduction<Real> handle.
+// Populates glob_est[0..Nvar-1] in place before returning.
 inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, const Real *eh,
                                           Real ecScale, const Real *dtfactor, Real atol,
                                           Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl,

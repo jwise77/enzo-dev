@@ -117,6 +117,8 @@ namespace enzo::lb5diag {
 // an aggregate stage bucket (e.g., COMM_EL_STARIF_COMM alongside MPI stats).
 class ScopedCommTimer {
  public:
+  // Starts timing when telemetry is active; `level < 0` defers lookup to `current_level()` at
+  // scope exit, and `secondary_cat >= 0` mirrors elapsed seconds to an aggregate bucket.
   ScopedCommTimer(int cat, int level = -1, std::uint64_t bytes = 0, std::uint64_t count = 1,
                   int secondary_cat = -1) noexcept
       : timer_(enabled()),
@@ -129,6 +131,8 @@ class ScopedCommTimer {
   ScopedCommTimer(const ScopedCommTimer &) = delete;
   ScopedCommTimer &operator=(const ScopedCommTimer &) = delete;
 
+  // No-op when inactive; records elapsed seconds once via `add_comm_stat` for `cat_` (with
+  // `bytes_` and `count_`) and optionally credits `secondary_cat_` with the same duration.
   ~ScopedCommTimer() noexcept {
     if (!timer_.active()) {
       return;

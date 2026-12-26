@@ -28,6 +28,11 @@ void my_exit(int status);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+// Serializes grid hierarchy metadata (dimensions, edges, full-precision Time, baryon field
+// types/filenames, PPM parameters, particle count/filename, and GravityBoundaryType) to the
+// open hierarchy file fptr. Pads GridDimension/Start/End for inactive axes [GridRank..2] on
+// all ranks; only ROOT_PROCESSOR writes text output (using this->name; base_name and grid_id
+// are unused signature parameters).
 int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id) {
   int dim;
 

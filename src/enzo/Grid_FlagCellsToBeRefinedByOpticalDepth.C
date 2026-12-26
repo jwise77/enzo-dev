@@ -31,15 +31,15 @@
 
 #define MAX_TAU 1
 
+// Flags active cells that are both photoionized (kphHI > tiny_number) and optically thick to
+// H I ionizing radiation (tau = n_HI * dx * sigmaHI > MAX_TAU). Converts code density to proper
+// H I number density (cm^-3) and cell width to proper cm via PhysicsContext units; requires
+// baryon fields on host when local and returns total flagged cells across the grid.
 int grid::FlagCellsToBeRefinedByOpticalDepth() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  /* declarations */
-
   int i, j, k;
-
-  /* error check */
 
   if (FlaggingField == NULL) {
     ENZO_FAIL("Flagging Field is undefined.\n");

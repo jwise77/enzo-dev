@@ -27,6 +27,10 @@
 
 #include "ActiveParticle.h"
 
+/*
+ * Deposit AMR refinement flags onto level for every enabled active particle type via
+ * SetFlaggingField when LevelArray[level] is non-empty and level < MaximumRefinementLevel.
+ */
 int DepositActiveParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
                                            int TopGridDims[]) {
   /* Check if there are any grids on this level, and if we're already

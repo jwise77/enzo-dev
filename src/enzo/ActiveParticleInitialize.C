@@ -37,6 +37,11 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void DeleteGlobalRadiationSources(void);
 #endif
 
+// Pre-level active-particle driver executed before the EvolveLevel grid loop on ThisLevel.
+// Recomputes global particle counts, syncs RankActiveParticleTable, advances global particle
+// ID counters past existing counts to avoid collisions, resets GlobalRadiationSources and sets
+// CallEvolvePhotons under TRANSFER when RadiativeTransfer is enabled, and invokes every
+// enabled plugin's BeforeEvolveLevel hook. Host-only; collective count query.
 int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                              LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   int i;

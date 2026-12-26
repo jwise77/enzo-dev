@@ -1,8 +1,42 @@
 #include "fortran.def"
 #include "error.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE INTERP3D  \\\\\\\\\\\\\\\\\\\\\\\\\
+c  PERFORMS A 3D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
 c
+c     written by: Greg Bryan (July, 1995)
+c
+c  PURPOSE: Prolongates a 3D coarse field (parent) onto a refined AMR
+c     subgrid (grid) for SecondOrderA interpolation in interpolate.F
+c     (code field units).
+c
+c  DISCRETIZATION: Forms trilinear corner averages in work, evaluates the
+c     four diagonal differences (delf0..delf3) across each coarse cell,
+c     and rescales slopes via sprime, chi1..chi3, and adjustment fraction
+c     frac so the reconstructed linear profile stays bounded by corner
+c     values while preserving the coarse cell average fbar.
+c
+c  ALGORITHM STEPS:
+c     Step 1: Validate refinement factors (<= MAX_REFINE = 32) and
+c       compute coarse block extents pdim* and 0-based starts pstart*.
+c     Step 2: Average 8 surrounding cell centers to coarse corners in
+c       work, checking for NaNs and counting non-positive cells (nneg).
+c     Step 3: Loop over coarse cells to compute limited diagonal slopes,
+c       check positivity and finite s, and store linear gradients fx/y/z.
+c     Step 4: Prolongate slopes onto the refined subgrid cells in grid.
+c
+c  INVARIANTS: Host-only; requires [start*, end*] aligned to whole
+c     parent cells (1-based) and pdim1 <= MAX_ANY_SINGLE_DIRECTION (ijkn).
+c     Sets ierror = 1 on NaN or unexpected non-positive reconstruction.
+c
+c  INPUTS / OUTPUTS:
+c     parent(dim1,dim2,dim3)   - input coarse field
+c     work(wdim1,wdim2,wdim3)  - scratch array for corner averages
+c     start1..3, end1..3       - 1-based refined-grid index bounds
+c     refine1..3               - integer(kind=4) refinement factors
+c     gdim1..3, gstart1..3     - output grid dimensions and 1-based offset
+c     grid(gdim1,gdim2,gdim3)  - output refined field
+c     ierror                   - error flag (1 on failure)
+c=======================================================================
       subroutine interp3d(parent, work, dim1, dim2, dim3,
      &                    start1, start2, start3,
      &                    end1, end2, end3,
@@ -10,39 +44,6 @@ c
      &                    gdim1, gdim2, gdim3,
      &                    gstart1, gstart2, gstart3,
      &                    wdim1, wdim2, wdim3, ierror)
-c
-c  PERFORMS A 3D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
-c
-c     written by: Greg Bryan
-c     date:       July, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a linear, monotonic, conservative interpolation technique.
-c
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     parent      - parent field
-c     dim1,2,3    - declared dimension of parent
-c     start1,2,3  - starting index in parent in units of grid (one based)
-c     end1,2,3    - ending index in parent in units of grid (one based)
-c     refine1,2,3 - integer refinement factors
-c     gdim1,2,3   - declared dimension of grid
-c     gstart1,2,3 - starting offset of refined region in grid (one based)
-c     wdim1,2,3   - work dimensions
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c     temp        - temporary work field of size max(gdim#/refine#)
-c     fraction    - a work array of size max(gdim#/refine#)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
@@ -76,7 +77,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
 c
-c     Error check
+c     Step 1: Validate refinement factors and compute block bounds
 c
         if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE .or.
      &      refine2 .gt. MAX_REFINE) then
@@ -96,7 +97,7 @@ c
         pstart2 = (start2-1)/refine2
         pstart3 = (start3-1)/refine3
 c
-c     Interpolate values from cell centers to cell corners
+c     Step 2: Interpolate coarse cell centers to corners and check NaNs
 c
         nneg = 0
         do k = 1, pdim3+1
@@ -135,7 +136,7 @@ c
         enddo
 c      write(6,*) 'nneg =', nneg
 c
-c     Loop over coarse cells and compute the interpolation coefficients.
+c     Step 3: Loop over coarse cells and compute monotonic linear slopes
 c
         do k = 1, pdim3
           do j = 1, pdim2
@@ -243,6 +244,7 @@ c     &             (s .lt. -1.0e-3 .and. s .gt. -1000.0) )
 c     &             write(6,*) delf0,sprime,chi1,chi2,chi3,
 c     &               delf1,delf2,delf3,fbar,delf1new+delf2new+delf3new,
 c     &               delf1new,delf2new,delf3new,s
+c              Verify positivity (when input block > 0) and finite s
               s = delf1new+delf2new+delf3new
               if (nneg .eq. 0 .and.
      &            (fbar+s .le. 0.0 .or. fbar-s .le. 0.0)) then
@@ -276,6 +278,7 @@ c     &               delf1new,delf2new,delf3new,s
                 ierror = 1
                 return
               endif
+c              Abort if the limited slope sum s is NaN
               if (s .ne. s) then
                 write(6,*) 'int2',delf0,sprime,chi1,chi2,chi3,
      &            delf1,delf2,delf3,fbar,delf1new+delf2new+delf3new,
@@ -295,7 +298,7 @@ c
 c
             enddo
 c
-c              And interpolate to the subgrid.
+c     Step 4: Prolongate limited slopes onto the refined subgrid cells
 c
             do k1 = 0, refine3-1
               do j1 = 0, refine2-1

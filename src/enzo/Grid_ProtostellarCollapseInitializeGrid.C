@@ -23,6 +23,11 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the spherical rotating core region (r < CoreRadius around the
+// domain center) for the protostellar collapse test using code-unit density,
+// specific internal energy, and solid-body angular velocity Omega around the
+// z-axis (vx = Omega*dy, vy = -Omega*dx, vz = 0). Runs only on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber) on CPU after grid allocation.
 int grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensity,
                                              Real ProtostellarCollapseCoreEnergy,
                                              Real ProtostellarCollapseCoreRadius,

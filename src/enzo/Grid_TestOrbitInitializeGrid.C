@@ -25,6 +25,10 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+/* Initialize a two-body circular orbit test with a central particle and one test
+   particle separated by TestRadius (code length units) in the x-y plane (or x-z
+   plane when MustRefineParticlesRefineToLevel > 0). Converts CGS Keplerian
+   circular velocity to code units via GetUnits; runs only on the owning MPI rank. */
 int grid::TestOrbitInitializeGrid(int NumberOfTestParticles, FLOAT TestRadius, Real CentralMass,
                                   Real TestMass, int UseBaryons) {
   /* declarations */

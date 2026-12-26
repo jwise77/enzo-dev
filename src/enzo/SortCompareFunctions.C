@@ -14,6 +14,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
+// qsort comparator ordering particle_data entries by ascending owning grid index.
 std::int32_t compare_grid(const void *a, const void *b) {
   struct particle_data *ia = (struct particle_data *)a;
   struct particle_data *ib = (struct particle_data *)b;
@@ -24,8 +25,7 @@ std::int32_t compare_grid(const void *a, const void *b) {
   return 0;
 }
 
-/***********************************************************************/
-
+// qsort comparator ordering particle_data entries by ascending owning MPI rank.
 std::int32_t compare_proc(const void *a, const void *b) {
   struct particle_data *ia = (struct particle_data *)a;
   struct particle_data *ib = (struct particle_data *)b;
@@ -46,8 +46,8 @@ std::int32_t compare_flt(const void *a, const void *b) {
   return 0;
 }
 
-/***********************************************************************/
-
+// qsort comparator ordering hilbert_data lexicographically by (hkey_u64, hkey,
+// grid_num) for deterministic space-filling-curve grid load balancing.
 std::int32_t compare_hkey(const void *a, const void *b) {
   const struct hilbert_data *ia = static_cast<const struct hilbert_data *>(a);
   const struct hilbert_data *ib = static_cast<const struct hilbert_data *>(b);

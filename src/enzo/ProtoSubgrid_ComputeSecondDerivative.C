@@ -23,6 +23,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Locates the strongest Berger-Rigoutsos inflection point (zero crossing of
+// d2q/dx2) in Signature[CheckDim], breaking ties toward the center. Outputs
+// ZeroCrossStrength and split bounds GridEnds[2][2] in parent-grid indices
+// (StartIndex..EndIndex); bisects at the midpoint if GridDimension < 4.
+// Serial CPU-only; computes Signature[CheckDim] on demand if null.
 int ProtoSubgrid::ComputeSecondDerivative(int CheckDim, int &ZeroCrossStrength,
                                           int GridEnds[2][2]) {
   /* Initialize. */

@@ -13,9 +13,6 @@
 /
 ************************************************************************/
 
-// This routine intializes a new simulation based on the parameter file.
-//
-
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -48,15 +45,62 @@ char DefaultRedshiftDir[] = "RD";
 char DefaultExtraName[] = "ExtraDumpXX";
 char DefaultExtraDir[] = "ED00";
 
+/***********************************************************************
+ * Purpose:
+ *   Populate every global simulation parameter, TopGridData MetaData
+ *   field, and modular parameter struct with baseline defaults before
+ *   ReadParameterFile overrides them from the parameter file and
+ *   command-line or problem-initializer setup runs.
+ *
+ * Units, Sentinels, & Conventions:
+ *   Sentinel values (INT_UNDEFINED, FLOAT_UNDEFINED, negative flags)
+ *   mark parameters whose effective defaults are resolved later by the
+ *   selected solver or problem initializer (for example, PPM flattening
+ *   and steepening differ between PPM_DE and RK-PPM). Physical defaults
+ *   carry mixed legacy units noted inline (e.g., Msun, pc, Mpc, yr,
+ *   Myr, K, Gauss, or CGS densities/energies) alongside dimensionless
+ *   fractions and code-unit box coordinates [0, 1].
+ *
+ * Algorithm Steps:
+ *   Step 1: Scalar sentinels, MetaData output/dump schedules, UUIDs,
+ *           load-balance config, boundary conditions, and PPM defaults.
+ *   Step 2: Core hydro/AMR controls, subgrid sizing, flagging arrays,
+ *           domain and refinement-region bounds, and parallel I/O.
+ *   Step 3: Gravity models, RPS wind, dual-energy, turbulence forcing,
+ *           and SGS filter/model coefficients.
+ *   Step 4: Radiative cooling/transfer, chemistry, cosmic rays, shocks,
+ *           UV/X-ray background, CoolData, RateData, and Cloudy tables.
+ *   Step 5: Artificial viscosity, pressure support, specialized
+ *           refinement criteria, and comoving-coordinate flag.
+ *   Step 6: Star/feedback, conduction, SMBH/Pop III/MBH, H2 star maker,
+ *           ramps, movies, sinks, and Stanford hydro / RK-MHD defaults.
+ *   Step 7: TestProblemData primordial, inner-region, metal, and Glover
+ *           chemistry defaults plus cooling bounds.
+ *   Step 8: Inline Python/libyt state, EvolveLevel counters, shearing
+ *           box, MHDCT, particle splitter, and B-field resetter.
+ *   Step 9: Active particle registries, RT load balancing/clustering,
+ *           env-overridable star/sort flags, SmartStar, drag, magnetic
+ *           SNe, rotating Pop III, and modular default reset hooks.
+ *
+ * MPI / OpenMP / GPU Residency & Determinism:
+ *   Host-only, single-threaded initialization run independently on each
+ *   MPI rank with no collectives, OpenMP regions, or GPU allocations.
+ *   MyProcessorNumber is read only inside #ifdef USE_PYTHON. Process
+ *   environment overrides (ENZO_STAR_TRUE_DELETION,
+ *   ENZO_STAR_LEGACY_OVERLAP, ENZO_PARTICLE_MORTON_SORT, and
+ *   ResolveLWOpeningAngleFromEnv under TRANSFER) should match across
+ *   ranks to preserve identical runtime configuration.
+ *   Returns SUCCESS unconditionally.
+ **********************************************************************/
 int SetDefaultGlobalValues(TopGridData &MetaData) {
   /* declarations */
 
   int dim, i, j;
 
+  // Step 1: Scalar sentinels, MetaData dump/UUID state, load balance,
+  // hierarchy I/O, boundaries, Courant factor, and PPM defaults.
   huge_number = 1.0e+20;
   tiny_number = 1.0e-20;
-
-  /* set the default MetaData values. */
 
   MetaData.CycleNumber = 0;
   MetaData.SubcycleNumber = 0;
@@ -179,7 +223,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   MetaData.FirstTimestepAfterRestart = TRUE;
 
-  /* set the default global data. */
+  // Step 2: Core hydro/AMR controls, subgrid sizing, flagging arrays,
+  // refinement regions, parallel/unigrid I/O, and tracer defaults.
   CheckpointRestart = 0;
 
   // Debug flag set in main
@@ -235,6 +280,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   }
   SecondDerivativeEpsilon = 1.0e-2;
 
+  // Initialize unit-box [0, 1] domain edges, labels/units, and default
+  // sub-region/source coordinates; orient disk spin on the last axis.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     DomainLeftEdge[dim] = 0.0;
     DomainRightEdge[dim] = 1.0;
@@ -262,6 +309,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   if (MAX_DIMENSION > 0)
     DiskGravityAngularMomentum[MAX_DIMENSION - 1] = 1.0;
 
+  // Sentinel defaults for multi-shape, static, and avoided refinement
+  // regions across MAX_STATIC_REGIONS slots until parameter input.
   MultiRefineRegionMaximumOuterLevel = INT_UNDEFINED;
   MultiRefineRegionMinimumOuterLevel = INT_UNDEFINED;
   for (i = 0; i < MAX_STATIC_REGIONS; i++) {
@@ -340,7 +389,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   NumberOfRootGridTilesPerDimensionPerProcessor = 1;
   HybridParallelRootGridSplit = TRUE;
   PartitionNestedGrids = FALSE;
-  ExtractFieldsOnly = TRUE;
   for (i = 0; i < MAX_DIMENSION; i++) {
     UserDefinedRootGridLayout[i] = INT_UNDEFINED;
   }
@@ -369,6 +417,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   First_Pass = 0;
 
+  // Step 3: Gravity models, galaxy RPS wind, dual-energy parameters,
+  // Courant limits, random/driven forcing, and SGS turbulence model.
   ExternalGravity = FALSE;  // off
   ExternalGravityDensity = 0.0;
   ExternalGravityRadius = 0.0;
@@ -456,6 +506,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   SGScoeffSSb = 0.0;
   SGScoeffSSemf = 0.0;
 
+  // Step 4: Radiative cooling/transfer, chemistry, cosmic rays, shocks,
+  // UV/X-ray background, CoolData, RateData, Cloudy, and Grackle flags.
   RadiativeCooling = FALSE;          // off
   RadiativeCoolingModel = 1;         //1=cool_rates.in table lookup
                                      //3=Koyama&Inutsuka 2002
@@ -557,8 +609,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   OutputSmoothedDarkMatter = FALSE;
   SmoothedDarkMatterNeighbors = 32;
 
-  OutputGriddedStarParticle = FALSE;
-
+  // Step 5: ZEUS artificial viscosity, minimum pressure support,
+  // specialized refinement criteria, and comoving-coordinate flag.
   ZEUSLinearArtificialViscosity = 0.0;
   ZEUSQuadraticArtificialViscosity = 2.0;
   UseMinimumPressureSupport = FALSE;
@@ -580,6 +632,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MustRefineParticlesRefineToLevelAutoAdjust = FALSE;
   MustRefineParticlesMinimumMass = 0.0;
   ComovingCoordinates = FALSE;  // No comoving coordinates
+  // Step 6: Star formation/feedback, conduction, SMBH/Pop III/MBH, H2
+  // star maker, ramps, movies, sinks, and Stanford hydro/RK-MHD params.
   StarParticleCreation = FALSE;
   StarParticleFeedback = FALSE;
   StarParticleRadiativeFeedback = FALSE;
@@ -626,6 +680,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   WriteGhostZones = FALSE;
   OutputParticleTypeGrouping = FALSE;
 
+  // Isotropic/anisotropic Spitzer thermal conduction and light-speed dt limit.
   IsotropicConduction = FALSE;
   AnisotropicConduction = FALSE;
   IsotropicConductionSpitzerFraction = 0.0;
@@ -633,6 +688,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ConductionCourantSafetyNumber = 0.5;
   SpeedOfLightTimeStepLimit = FALSE;
 
+  // Cluster SMBH accretion, jet geometry, precession, and cold-gas trigger.
   ClusterSMBHFeedback = FALSE;
   ClusterSMBHJetMdot = 3.0;
   ClusterSMBHJetRadius = 6.0;
@@ -737,12 +793,14 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MBHFeedbackThermalRadius = 50;          // pc
   MBHFeedbackJetsThresholdMass = 10;      // Msun
 
-  /* Star Class MBH Paricle IO (PARTICLE_TYPE_MBH) */
+  /* Star Class MBH Particle IO (PARTICLE_TYPE_MBH) */
   MBHParticleIO = FALSE;
   MBHParticleIOFilename = (char *)"mbh_particle_io.dat";
   MBHInsertLocationFilename = (char *)"mbh_insert_location.in";
   OutputWhenJetsHaveNotEjected = FALSE;
 
+  // H2-regulated star formation defaults; H2DissociationFlux_MW is
+  // normalized to the Milky Way interstellar radiation field.
   H2StarMakerEfficiency = 0.01;
   H2StarMakerNumberDensityThreshold = 0.0;
   H2StarMakerMinimumMass = 0.0;
@@ -755,6 +813,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   H2StarMakerH2FloorInColdGas = 0.0;
   H2StarMakerColdGasTemperature = 1e4;
 
+  // Optional piecewise time ramps for minimum star mass and feedback
+  // thermal efficiency, plus particle attribute count defaults.
   StarMakerMinimumMassRamp = 0;
   StarMakerMinimumMassRampStartTime = FLOAT_UNDEFINED;
   StarMakerMinimumMassRampStartMass = FLOAT_UNDEFINED;
@@ -771,6 +831,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   AddParticleAttributes = FALSE;
   LastSupernovaTime = FLOAT_UNDEFINED;
 
+  // Movie output fields/flags, PRNG initialization flags, sink merging,
+  // and stellar-wind turn-on mass thresholds.
   for (i = 0; i < MAX_MOVIE_FIELDS; i++)
     MovieDataField[i] = INT_UNDEFINED;
   MovieSkipTimestep = INT_UNDEFINED;
@@ -791,6 +853,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   StellarWindTurnOnMass = 0.1;
   MSStellarWindTurnOnMass = 10.0;
 
+  // Stanford hydro / RK-MHD solver defaults (closed below): geometry,
+  // limiters, floors, EOS, SSP-RK2, HPRefinementParams, non-ideal MHD,
+  // and divergence cleaning.
   Coordinate = Cartesian;
   NSpecies = INT_UNDEFINED;
   NColor = INT_UNDEFINED;
@@ -830,7 +895,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   /* End of Stanford Hydro additions */
 
-  /* test problem values */
+  // Step 7: TestProblemData defaults (primordial neutral gas, inner
+  // blast region, metals, Glover chemistry, and cooling table bounds).
   TestProblemData.HydrogenFractionByMass = 0.76;
 
   /* The DToHRatio is by mass in the code, so multiply by 2. */
@@ -932,6 +998,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetalCooling = FALSE;
   MetalCoolingTable = (char *)"metal_cool.dat";
 
+// Step 8: Optional Python/libyt state, EvolveLevel timers/counters,
+// shearing box, MHDCT, particle splitter, and B-field resetter.
 #ifdef USE_PYTHON
   NumberOfPythonCalls = 0;
   NumberOfPythonTopGridCalls = 0;
@@ -1027,6 +1095,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   BAnyl = 0;
   WriteExternalAccel = 0;
 
+  // Step 9: Active particle registries, ID counters, and unfulfilled
+  // star-formation mass accumulator.
   for (i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     EnabledActiveParticles[i] = NULL;
   EnabledActiveParticlesCount = 0;
@@ -1037,6 +1107,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   NumberOfOtherParticles = 0;
   NumberOfDeletedParticles = 0;
   NumberOfActiveParticles = 0;
+  // Radiative-transfer load balancing, sub-cell clustering, and env-
+  // resolved LW opening angle (defaults to 0.25 if env var is unset).
 #ifdef TRANSFER
   RadiativeTransferLoadBalance = FALSE;
   RadiativeTransferLoadBalanceMaxReplicas = 0;
@@ -1047,6 +1119,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   RadiativeTransferOutputRaySegments = FALSE;
   RadiativeTransferLWOpeningAngle = enzo::rt::ResolveLWOpeningAngleFromEnv(static_cast<Real>(0.25));
 #endif
+  // Star deletion/overlap and Morton-sort toggles overridable via
+  // ENZO_* environment variables (match across MPI ranks).
+  // BITWISE_IDENTICALITY disables ParticleMortonSort unless overridden.
   StarParticleTrueDeletion = TRUE;
   if (const char *env_del = std::getenv("ENZO_STAR_TRUE_DELETION")) {
     StarParticleTrueDeletion = (std::atoi(env_del) != 0) ? TRUE : FALSE;

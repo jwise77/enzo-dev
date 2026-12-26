@@ -27,6 +27,10 @@
 
 #define NO_DEBUG
 
+// Prototype/stub GalaxyParticle feedback routine on host: checks ownership and bounding-box
+// overlap against `Radius`, then sets `MetalNum` to `0.1 * Density` for cells whose centers
+// lie within `Radius + dx` of `(*ThisParticle)->ReturnPosition()` (without periodic wrapping).
+// Host-only (`RequireOnHost(kParticles | kBaryons, kReadWrite)`).
 int grid::ApplyGalaxyParticleFeedback(ActiveParticleType **ThisParticle) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)

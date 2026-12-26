@@ -66,10 +66,6 @@ int grid::InterpolateAccelerations(grid *FromGrid) {
 
   for (dim = 0; dim < GridRank; dim++) {
     GridOffset[dim] = (CellLeftEdge[dim][0] - FromGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0];
-#ifdef UNUSED
-    GridStart[dim] = enzo::nint(GridOffset[dim] / Refinement[dim]) - 1;
-    GridEnd[dim] = enzo::nint((GridStart[dim] + GridDim[dim]) / Refinement[dim]) + 2;
-#endif /* UNUSED */
     GridStart[dim] = 0;
     GridEnd[dim] = FromGrid->GridDimension[dim] - 1;
     GridActiveDim[dim] = GridEnd[dim] - GridStart[dim] + 1;
@@ -103,15 +99,6 @@ int grid::InterpolateAccelerations(grid *FromGrid) {
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
         CommunicationDirection == COMMUNICATION_SEND)
       return SUCCESS;
-#ifdef UNUSED
-    for (dim = 0; dim < GridRank; dim++) {
-      GridOffset[dim] =
-          (CellLeftEdge[dim][GridStart[dim]] - FromGrid->GravitatingMassFieldLeftEdge[dim]) /
-          CellWidth[dim][0];
-      GridStart[dim] = 0;
-      GridEnd[dim] = GridDim[dim] - 1;
-    }
-#endif /* UNUSED */
   }
 
   /* Return if this is not our concern. */

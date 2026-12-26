@@ -239,6 +239,12 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 end subroutine gFLDProblem_SetNewtonBCs_3D
 !=======================================================================
 
+! Applies external 2D boundary conditions to the 5-point Schur-complement matrix
+! stencil matentries(5, x0s:x0e, x1s:x1e) [real64] and rhsentries (active 1:Nx, 1:Ny
+! with NG* ghosts) for the gray FLD diffusion solve. Dirichlet faces (BC==1) zero
+! the boundary row, set its diagonal to the neighbor row's L1 norm, and zero RHS;
+! Neumann faces (BC==2) fold the exterior off-diagonal into the cell diagonal.
+! Pure local host kernel; modifies only faces with *face == 1 and sets ier = 1.
 subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
                                     aUnits, LenUnits, ErUnits, dx, dy, x0s, x0e, x1s, x1e, Nx, Ny, &
                                    NGxl, NGxr, NGyl, NGyr, BCxL, BCxR, BCyL, BCyR, xlface, xrface, &
@@ -401,6 +407,12 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
 end subroutine gFLDProblem_SetNewtonBCs_2D
 !=======================================================================
 
+! Applies external 1D boundary conditions to the 3-point Schur-complement matrix
+! stencil matentries(3, x0s:x0e) [real64] and rhsentries (active 1:Nx with NGx*
+! ghosts) for the gray FLD diffusion solve. Dirichlet faces (BC==1) zero the
+! boundary row, set its diagonal to the neighbor row's L1 norm, and zero RHS;
+! Neumann faces (BC==2) fold the exterior off-diagonal into the cell diagonal.
+! Pure local host kernel; modifies only faces with *face == 1 and sets ier = 1.
 subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
                                     aUnits, LenUnits, ErUnits, dx, x0s, x0e, Nx, NGxl, NGxr, BCxL, &
                                        BCxR, xlface, xrface, ier)

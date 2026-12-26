@@ -34,6 +34,7 @@ namespace enzo::star {
 
 namespace {
 
+// Returns true if path is non-empty and readable on the local filesystem.
 bool FileIsReadable(const std::string &path) noexcept {
   if (path.empty()) {
     return false;
@@ -46,6 +47,7 @@ bool FileIsReadable(const std::string &path) noexcept {
   return false;
 }
 
+// Joins dir and file with one '/' separator (omitted when dir is empty or ends in '/').
 std::string JoinPath(const std::string &dir, const std::string &file) {
   if (dir.empty()) {
     return file;
@@ -56,6 +58,8 @@ std::string JoinPath(const std::string &dir, const std::string &file) {
   return dir + "/" + file;
 }
 
+// Returns the lower bracket index in [0, n - 2] enclosing val on a sorted ascending axis,
+// clamping out-of-range queries to the boundary interval (0 when n <= 2).
 int FindLowerBracket(const std::vector<double> &grid, double val) noexcept {
   const int n = static_cast<int>(grid.size());
   if (n <= 2) {
@@ -72,6 +76,10 @@ int FindLowerBracket(const std::vector<double> &grid, double val) noexcept {
   return std::max(0, std::min(n - 2, idx));
 }
 
+// Evaluates the one-sided Bose-Einstein energy integral over [x, inf) of u^3 / (e^u - 1) du
+// (dimensionless). For x < 0.08, subtracts a Bernoulli expansion on [0, x] from pi^4 / 15 to
+// avoid cancellation; for larger x, sums the geometric series up to 512 terms to 1e-13
+// relative tolerance. Pure host helper with no shared state.
 double EvalOneSidedBlackBodyEnergySeries(double x) noexcept {
   // Integral_x^\infty u^3 / (e^u - 1) du; exact at x = 0 is pi^4 / 15.
   if (!(x > 0.0)) {
@@ -111,6 +119,10 @@ double EvalOneSidedBlackBodyEnergySeries(double x) noexcept {
   return sum;
 }
 
+// Evaluates the one-sided Bose-Einstein photon-number integral from x to infinity of
+// u^2 / (e^u - 1) du (dimensionless). Subtracts a Bernoulli-number series on [0, x] from
+// 2 * zeta(3) for x < 0.08 and switches to the exponential series above 0.08 to preserve full
+// double precision. Pure host helper with no shared state.
 double EvalOneSidedBlackBodyPhotonSeries(double x) noexcept {
   // Integral_x^\infty u^2 / (e^u - 1) du; exact at x = 0 is 2 * zeta(3).
   constexpr double kTwoZeta3 = 2.4041138063191885708;
@@ -150,6 +162,10 @@ double EvalOneSidedBlackBodyPhotonSeries(double x) noexcept {
 
 }  // namespace
 
+// Resolves a stellar data table filename against the current working directory, preferred_dir
+// (falling back to GlobalIndividualStarParams().table_directory), input/,
+// input/individual_stars/, and optional ENZO_DEFAULT_INPUT_DIR paths. Aborts via ENZO_VFAIL if
+// no candidate is readable; callers normally invoke this on ROOT_PROCESSOR before MPI_Bcast.
 std::string ResolveIndividualStarTablePath(const std::string &filename,
                                            const std::string &preferred_dir) {
   std::vector<std::string> candidates;
@@ -230,6 +246,7 @@ ParsecZamsTable &ParsecZamsTable::instance() noexcept {
   return tbl;
 }
 
+// Resets the loaded flag, grid dimensions, and all cached PARSEC axis and payload vectors.
 void ParsecZamsTable::clear() noexcept {
   loaded_ = false;
   nm_ = 0;
@@ -243,7 +260,32 @@ void ParsecZamsTable::clear() noexcept {
   agb_start_s_.clear();
 }
 
+// Loads and broadcasts the PARSEC zero-age main-sequence (ZAMS) stellar evolution grid.
+//
+// Purpose & pipeline role:
+//   Lazily initializes the process-wide ParsecZamsTable singleton from `parsec_zams.in` so star
+//   formation, stellar evolution, wind, and radiation modules share one consistent (M, Z)
+//   lookup table without redundant disk reads.
+//
+// Table schema & storage layout:
+//   Each non-comment ASCII row stores (M [Msun], Z [mass fraction], log10(L / Lsun),
+//   log10(Teff / K), log10(R / cm), lifetime [s], agb_start [s]). Logarithmic quantities are
+//   converted to linear values on load and stored row-major as `arr[im * nz_ + iz]`.
+//
+// Algorithm steps:
+//   Step 1: Return immediately if the singleton is already loaded.
+//   Step 2: On ROOT_PROCESSOR, open `parsec_zams.in`, parse rows, and collect sorted unique M
+//           and Z grid axes.
+//   Step 3: Validate the rectangular nm_ * nz_ grid and populate flat linear payload arrays.
+//   Step 4: Broadcast status header, dimensions, axes, and flat payload arrays over
+//           MPI_COMM_WORLD when NumberOfProcessors > 1.
+//   Step 5: Fail uniformly across all ranks on any I/O or validation error; else mark loaded.
+//
+// MPI / OpenMP residency & invariants:
+//   Must be called collectively across MPI ranks on first use (rank-0 performs all disk I/O).
+//   After returning SUCCESS, arrays are immutable and safe for concurrent host OpenMP reads.
 int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
+  // Step 1: Skip work once the singleton holds validated table data.
   if (loaded_) {
     return SUCCESS;
   }
@@ -251,6 +293,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
   int root_ok = 1;
   std::string err_msg;
 
+  // Step 2: Parse raw ASCII rows and extract unique sorted (M, Z) coordinates on rank 0.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     const std::string path = ResolveIndividualStarTablePath("parsec_zams.in", preferred_dir);
     std::FILE *fp = std::fopen(path.c_str(), "r");
@@ -279,6 +322,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
       }
       std::fclose(fp);
 
+      // Deduplicate M within 1e-9 Msun and Z within 1e-11 mass fraction before sorting.
       for (const RawRow &r : rows) {
         if (m_grid_.empty() || std::abs(r.m - m_grid_.back()) > 1.0e-9) {
           if (std::find_if(m_grid_.begin(), m_grid_.end(), [&](double x) {
@@ -297,6 +341,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
       nm_ = static_cast<int>(m_grid_.size());
       nz_ = static_cast<int>(z_grid_.size());
 
+      // Step 3: Verify complete rectangular grid and scatter rows into flat linear arrays.
       if (nm_ < 2 || nz_ < 2 || static_cast<int>(rows.size()) != nm_ * nz_) {
         root_ok = 0;
         err_msg = "Malformed parsec_zams.in grid dimensions";
@@ -328,6 +373,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
             err_msg = "Unmatched (M, Z) entry in parsec_zams.in";
             break;
           }
+          // Convert base-10 log columns to linear physical units in row-major (M, Z) order.
           const std::size_t flat = static_cast<std::size_t>(im * nz_ + iz);
           lum_lsun_[flat] = std::pow(10.0, r.log_l);
           teff_k_[flat] = std::pow(10.0, r.log_teff);
@@ -339,6 +385,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
     }
   }
 
+  // Step 4: Broadcast load status, grid dimensions, axes, and flat payload buffers from rank 0.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     int hdr[3] = {root_ok, nm_, nz_};
@@ -372,6 +419,7 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
   }
 #endif
 
+  // Step 5: Abort uniformly across all ranks on failure; otherwise publish loaded state.
   if (root_ok == 0) {
     ENZO_VFAIL("ParsecZamsTable::ensure_loaded failed: {}\n", err_msg.c_str());
   }
@@ -379,6 +427,10 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
   return SUCCESS;
 }
 
+// Bilinearly interpolates ZAMS stellar properties at (mass_msun [Msun], metallicity [mass
+// fraction]). Metallicity is clamped to table bounds; mass outside table bounds aborts unless
+// allow_extrapolation is true, applying smooth main-sequence/Eddington scalings. Returns
+// ParsecStellarPoint (Lsun, K, cm, s, cm/s^2). Read-only and thread-safe after load.
 ParsecStellarPoint ParsecZamsTable::interpolate(double mass_msun, double metallicity,
                                                 bool allow_extrapolation) const {
   if (!loaded_ || nm_ < 2 || nz_ < 2) {
@@ -452,6 +504,7 @@ Ostar2002Table &Ostar2002Table::instance() noexcept {
   return tbl;
 }
 
+// Resets the loaded flag, grid dimensions, axis vectors, and all six OSTAR2002 band arrays.
 void Ostar2002Table::clear() noexcept {
   loaded_ = false;
   nt_ = 0;
@@ -465,7 +518,31 @@ void Ostar2002Table::clear() noexcept {
   }
 }
 
+// Loads and broadcasts the six un-logged April-2020 OSTAR2002 stellar atmosphere flux tables.
+//
+// Purpose & pipeline role:
+//   Populates the process-wide Ostar2002Table singleton with ionizing photon-flux bands
+//   (q0, q1, q2) and non-ionizing energy-flux bands (LW, FUV, IR) used by radiative transfer
+//   and FUV photoelectric heating routines.
+//
+// Table schema & storage layout:
+//   Each ASCII file maps (Teff [K], log10(g [cm/s^2])) across ten fixed metallicity columns
+//   expressed in Z / Zsun_OSTAR2002. Surface gravities are converted to linear cgs units and
+//   stored in row-major order as `band_flux_[b][(it * ng_ + ig) * nz_ + iz]`.
+//
+// Algorithm steps:
+//   Step 1: Return immediately if already loaded.
+//   Step 2: On ROOT_PROCESSOR, init the 10-point metallicity axis and parse each band file.
+//   Step 3: Build sorted unique (Teff, linear g) grids from band 0 (q0_photon_rates).
+//   Step 4: Validate nt_ * ng_ rows and scatter the 10 metallicity columns into flat 3D arrays.
+//   Step 5: Broadcast status header, dimensions, axes, and all six band arrays via MPI_Bcast.
+//   Step 6: Abort uniformly across all ranks on any I/O or format error; else mark loaded.
+//
+// MPI / OpenMP residency & invariants:
+//   Collective initialization across MPI ranks (rank 0 performs all disk reads). Read-only
+//   and safe for concurrent host OpenMP queries once SUCCESS is returned.
 int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
+  // Step 1: Skip initialization once all six band tables are resident.
   if (loaded_) {
     return SUCCESS;
   }
@@ -480,6 +557,7 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
   int root_ok = 1;
   std::string err_msg;
 
+  // Step 2: Load each band file sequentially on ROOT_PROCESSOR across the fixed 10-Z grid.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     z_solar_grid_.assign(kDefaultZGrid, kDefaultZGrid + 10);
     nz_ = 10;
@@ -519,6 +597,7 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
       }
       std::fclose(fp);
 
+      // Step 3: Derive sorted unique Teff and linear surface-gravity axes from band 0.
       if (b == 0) {
         for (const Row &r : rows) {
           if (std::find_if(teff_grid_.begin(), teff_grid_.end(), [&](double x) {
@@ -539,6 +618,7 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
         ng_ = static_cast<int>(g_grid_.size());
       }
 
+      // Step 4: Verify rectangular (Teff, g) coverage and populate flattened band buffer.
       if (nt_ < 2 || ng_ < 2 || static_cast<int>(rows.size()) != nt_ * ng_) {
         root_ok = 0;
         err_msg = std::string("Malformed OSTAR2002 grid dimensions in ") + path;
@@ -574,6 +654,7 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
     }
   }
 
+  // Step 5: Broadcast status, dimensions, axes, and contiguous band buffers across all ranks.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     int hdr[4] = {root_ok, nt_, ng_, nz_};
@@ -603,6 +684,7 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
   }
 #endif
 
+  // Step 6: Fail collectively if rank-0 load failed; otherwise mark singleton loaded.
   if (root_ok == 0) {
     ENZO_VFAIL("Ostar2002Table::ensure_loaded failed: {}\n", err_msg.c_str());
   }
@@ -610,6 +692,10 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
   return SUCCESS;
 }
 
+// Attempts trilinear interpolation of surface flux for `band` at (teff_k [K], g_cgs [cm/s^2],
+// metallicity [mass fraction], clamped in Z / Zsun_OSTAR2002). Returns false if unloaded,
+// outside (Teff, g) table bounds, or bordering an unpopulated zero Eddington-limit corner so
+// callers fall back to Planck blackbody rates. Read-only and thread-safe on host after load.
 bool Ostar2002Table::try_interpolate_surface_flux(OstarBand band, double teff_k, double g_cgs,
                                                   double metallicity,
                                                   double &flux_out) const noexcept {
@@ -666,6 +752,8 @@ bool Ostar2002Table::try_interpolate_surface_flux(OstarBand band, double teff_k,
   return true;
 }
 
+// Returns the Planck photon surface flux above e_min_ev [eV] at teff_k [K] scaled by 1/pi to
+// match the OSTAR2002 q0..q2 table normalization (scaled by 4 * pi * R^2 in evaluate_bands).
 double BlackBodyPhotonSurfaceFlux(double teff_k, double e_min_ev) noexcept {
   if (!(teff_k > 0.0)) {
     return 0.0;
@@ -679,6 +767,8 @@ double BlackBodyPhotonSurfaceFlux(double teff_k, double e_min_ev) noexcept {
   return pref * EvalOneSidedBlackBodyPhotonSeries(x);
 }
 
+// Returns the mean photon energy [eV] of a Planck blackbody at teff_k [K] above e_min_ev [eV],
+// switching to the asymptotic Wien limit E_min + kT when x = E_min / kT > 200.
 double BlackBodyAveragePhotonEnergyEv(double teff_k, double e_min_ev) noexcept {
   if (!(teff_k > 0.0)) {
     return e_min_ev;
@@ -697,6 +787,8 @@ double BlackBodyAveragePhotonEnergyEv(double teff_k, double e_min_ev) noexcept {
   return (u_sum / n_sum) * kt * eV_erg;
 }
 
+// Returns Planck energy surface flux integrated over [e_min_ev, e_max_ev] [eV] at teff_k [K],
+// normalized by 1/pi to match OSTAR2002 energy-band tables (units: erg cm^-2 s^-1).
 double BlackBodyBandSurfaceFlux(double teff_k, double e_min_ev, double e_max_ev) noexcept {
   if (!(teff_k > 0.0) || !(e_max_ev > e_min_ev)) {
     return 0.0;
@@ -711,6 +803,11 @@ double BlackBodyBandSurfaceFlux(double teff_k, double e_min_ev, double e_max_ev)
   return pref * diff;
 }
 
+// Evaluates six radiative emission bands for a star given (teff_k [K], radius_cm [cm],
+// g_cgs [cm/s^2], metallicity [mass fraction]). Uses OSTAR2002 trilinear interpolation when
+// enabled and populated, falling back to Planck blackbody fluxes scaled by params.bb_*_factors
+// (indexed below vs at/above min_teff_k()). Returns HI/HeI/HeII photon rates [s^-1] & mean
+// energies [eV], plus disjoint LW/FUV/IR luminosities [erg/s] and photon rates [s^-1].
 MultiBandStarRates Ostar2002Table::evaluate_bands(double teff_k, double radius_cm, double g_cgs,
                                                   double metallicity,
                                                   const IndividualStarParams &params) const {
@@ -783,6 +880,11 @@ MultiBandStarRates Ostar2002Table::evaluate_bands(double teff_k, double radius_c
   return out;
 }
 
+// Evaluates lifetime-averaged radiative emission rates for metal-free Pop III stars from the
+// Heger & Woosley (2010) piecewise log-cubic fits (10-100 Msun, split at 35 Msun, linear mass
+// extrapolation above 100 Msun). Divides total emitted photons by lifetime_s [s] to produce
+// HI/HeI/HeII/LW/FUV/IR photon rates [s^-1], band luminosities [erg/s], and mean ionizing
+// photon energies [eV]. Pure stateless host function.
 MultiBandStarRates ComputePopIIIHegerWoosley2010Rates(double birth_mass_msun,
                                                       double lifetime_s) noexcept {
   MultiBandStarRates out{};
@@ -794,6 +896,8 @@ MultiBandStarRates ComputePopIIIHegerWoosley2010Rates(double birth_mass_msun,
   const double x2 = x * x;
   const double x3 = x2 * x;
 
+  // Log-cubic fits to lifetime-integrated photon yields in bands: HI(0), HeI(1), HeII(2),
+  // LW(3), IR(4), and FUV(7), split at 35 Msun.
   double q_tot[8] = {};
   if (m_fit < 35.0) {
     q_tot[0] = std::pow(10.0, -1.2618 * x3 + 4.8613 * x2 - 4.4976 * x + 63.507);
@@ -811,6 +915,7 @@ MultiBandStarRates ComputePopIIIHegerWoosley2010Rates(double birth_mass_msun,
     q_tot[7] = std::pow(10.0, -1.3126 * x3 + 6.2667 * x2 - 8.4472 * x + 66.389);
   }
 
+  // Scale photon yields linearly with mass above the 100 Msun fit ceiling, then time-average.
   if (birth_mass_msun > 100.0) {
     const double scale = birth_mass_msun / 100.0;
     for (double &v : q_tot) {
@@ -825,6 +930,7 @@ MultiBandStarRates ComputePopIIIHegerWoosley2010Rates(double birth_mass_msun,
   out.q_ir_photons_s = q_tot[4] * inv_life;
   out.q_fuv_photons_s = q_tot[7] * inv_life;
 
+  // Compute mean ionizing photon energies [eV] and non-ionizing band luminosities [erg/s].
   out.e_hi_ev = std::pow(10.0, 7.1694e-4 * x3 - 5.2935e-2 * x2 + 2.5684e-1 * x + 1.0847);
   out.e_hei_ev = std::pow(10.0, -6.5004e-3 * x3 + 5.8389e-3 * x2 + 9.5175e-2 * x + 1.3787);
   out.e_heii_ev = std::pow(10.0, -9.2050e-4 * x3 - 5.7004e-3 * x2 + 5.5792e-2 * x + 1.7217);
@@ -843,6 +949,10 @@ void ImfLookupTable::clear() noexcept {
   cdf_.clear();
 }
 
+// Evaluates unnormalized dN / d(log10 M) at m_msun [Msun] for the selected IMF type:
+// 0 = Salpeter (1955), 1 = Chabrier (2003) single-star lognormal + power law,
+// 2 = Kroupa (2001) continuous three-segment power law, and 3 = Pop III Larson power law with
+// exponential low-mass cutoff. Pure stateless host helper.
 double ImfLookupTable::evaluate_dn_dlog10m(int imf_type, double m_msun,
                                            const IndividualStarParams &params,
                                            double pop3_char_mass_msun, double pop3_slope) noexcept {
@@ -891,6 +1001,9 @@ double ImfLookupTable::evaluate_dn_dlog10m(int imf_type, double m_msun,
          std::exp(-std::pow(pop3_char_mass_msun / m_msun, kCutoffExp));
 }
 
+// Builds a normalized cumulative distribution function (CDF) over kNumEntries uniformly spaced
+// log10(M / Msun) knots on [lower_mass_msun, upper_mass_msun] via composite Simpson quadrature.
+// Aborts on invalid bounds or zero integral; must run before concurrent sample_mass_msun calls.
 void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upper_mass_msun,
                                 const IndividualStarParams &params, double pop3_char_mass_msun,
                                 double pop3_slope) {
@@ -904,6 +1017,7 @@ void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upp
   const double log10_m_max = std::log10(upper_mass_msun);
   d_log10_m_ = (log10_m_max - log10_m_min_) / static_cast<double>(kNumEntries - 1);
 
+  // Integrate dN / d(log10 M) across each log-mass interval using Simpson's rule.
   cdf_.assign(static_cast<std::size_t>(kNumEntries), 0.0);
   double f_a =
       evaluate_dn_dlog10m(imf_type, lower_mass_msun, params, pop3_char_mass_msun, pop3_slope);
@@ -921,6 +1035,7 @@ void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upp
     f_a = f_b;
   }
 
+  // Normalize CDF to exact [0, 1] endpoints so boundary draws clamp cleanly.
   if (!(accum > 0.0)) {
     ENZO_FAIL("ImfLookupTable::initialize: zero total IMF integral.\n");
   }
@@ -933,6 +1048,9 @@ void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upp
   initialized_ = true;
 }
 
+// Inverts the precomputed log-spaced IMF CDF at uniform deviate u01 in [0, 1] using binary
+// search and linear interpolation in log10(M / Msun), clamped to [m_min_, m_max_] [Msun].
+// Read-only and thread-safe after initialize().
 double ImfLookupTable::sample_mass_msun(double u01) const noexcept {
   if (!initialized_ || cdf_.size() < 2) {
     return m_min_;
@@ -998,6 +1116,8 @@ bool IsAbovePopIIIChiakiThreshold(double c_mass_frac, double fe_mass_frac,
   return sum_criterion >= threshold;
 }
 
+// Evaluates the Cummings et al. (2019, ApJ 871, L18) MIST piecewise-linear initial-final mass
+// relation mapping progenitor birth mass [Msun] to white dwarf remnant mass [Msun].
 double ComputeCummings2019WDMassMsun(double birth_mass_msun) noexcept {
   // Cummings et al. (2019, ApJ 871, L18) MIST initial-final mass relation
   // (continuous across the M = 3.60 Msun piecewise knot).
@@ -1010,6 +1130,9 @@ double ComputeCummings2019WDMassMsun(double birth_mass_msun) noexcept {
   return 0.107 * birth_mass_msun + 0.471;
 }
 
+// Computes the Leitherer, Robert & Drissen (1992) stellar wind terminal velocity [km/s] from
+// birth mass [Msun], luminosity [Lsun], effective temperature [K], and metallicity fraction
+// (clamped below at 1e-6 * Zsun_Legacy).
 double ComputeLeitherer1992WindVelocityKms(double birth_mass_msun, double lum_lsun, double teff_k,
                                            double metallicity) noexcept {
   if (!(birth_mass_msun > 0.0) || !(lum_lsun > 0.0) || !(teff_k > 0.0)) {
@@ -1021,6 +1144,9 @@ double ComputeLeitherer1992WindVelocityKms(double birth_mass_msun, double lum_ls
   return std::pow(10.0, log_v);
 }
 
+// Computes the Leitherer, Robert & Drissen (1992) radiation-driven wind mass-loss rate [Msun/s]
+// from birth mass [Msun], luminosity [Lsun], effective temperature [K], and metallicity mass
+// fraction (clamped below at 1e-6 * Zsun_Legacy).
 double ComputeLeitherer1992WindMassLossMsunPerSec(double birth_mass_msun, double lum_lsun,
                                                   double teff_k, double metallicity) noexcept {
   if (!(birth_mass_msun > 0.0) || !(lum_lsun > 0.0) || !(teff_k > 0.0)) {
@@ -1033,12 +1159,16 @@ double ComputeLeitherer1992WindMassLossMsunPerSec(double birth_mass_msun, double
   return std::pow(10.0, log_mdot) / yr_s;
 }
 
+// Evaluates the Ruiter et al. (2011) Type Ia supernova delay-time distribution [yr^-1 Msun^-1]
+// at age_yr [yr] via log10-linear interpolation over 45 monotonic knots spanning [0, 14] Gyr
+// (channel: 0=Total, 1=DDS, 2=sCh, 3=SDS, 4=HeRS). Extrapolates log-linearly past 14 Gyr;
+// returns 0 for invalid channel or negative age. Pure thread-safe host function.
 double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
   if (channel < 0 || channel >= 5) {
     return 0.0;
   }
   // Strictly monotonic 45-knot time grid [Gyr] for Ruiter et al. (2011) SNIa delay-time channels:
-  // that could divide 0/0 -> NaN).
+  // avoids duplicate knots that could divide 0/0 -> NaN.
   static constexpr int kNumKnots = 45;
   static constexpr double kTimesGyr[kNumKnots] = {
       0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6,  0.7,  0.8,  0.9,  1.0,  1.1,  1.2,  1.3,  1.4,
@@ -1046,31 +1176,31 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
       7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0};
 
   static constexpr double kLogRates[5][kNumKnots] = {
-      // 0: Total
+      // Channel 0: total SN Ia delay-time rate (log10 [yr^-1 Msun^-1])
       {-12.823, -12.647, -12.309, -12.213, -12.377, -12.551, -12.637, -12.558, -12.393,
        -12.349, -12.375, -12.456, -12.536, -12.614, -12.687, -12.735, -12.779, -12.822,
        -12.864, -12.902, -12.942, -13.098, -13.201, -13.336, -13.436, -13.498, -13.615,
        -13.645, -13.705, -13.757, -13.821, -13.879, -13.950, -14.019, -14.068, -14.150,
        -14.217, -14.204, -14.212, -14.276, -14.384, -14.385, -14.487, -14.727, -14.946},
-      // 1: DDS
+      // Channel 1: double-degenerate scenario (DDS) delay-time rate
       {-12.946, -12.946, -12.571, -12.366, -12.485, -12.605, -12.724, -12.844, -12.924,
        -12.982, -13.040, -13.097, -13.155, -13.206, -13.243, -13.279, -13.316, -13.353,
        -13.389, -13.411, -13.429, -13.515, -13.602, -13.688, -13.725, -13.783, -13.934,
        -13.957, -13.971, -14.024, -14.099, -14.162, -14.226, -14.265, -14.301, -14.413,
        -14.465, -14.449, -14.447, -14.478, -14.530, -14.570, -14.634, -14.817, -15.000},
-      // 2: sCh
+      // Channel 2: sub-Chandrasekhar double-detonation (sCh) delay-time rate
       {-13.449, -12.956, -12.656, -12.762, -13.145, -14.330, -13.701, -12.934, -12.566,
        -12.479, -12.494, -12.581, -12.668, -12.755, -12.842, -12.894, -12.941, -12.988,
        -13.035, -13.082, -13.129, -13.328, -13.440, -13.620, -13.775, -13.862, -13.923,
        -13.988, -14.085, -14.147, -14.176, -14.226, -14.342, -14.425, -14.497, -14.578,
        -14.642, -14.642, -14.657, -14.783, -15.026, -14.908, -15.111, -15.555, -16.000},
-      // 3: SDS
+      // Channel 3: single-degenerate scenario (SDS) delay-time rate
       {-15.392, -15.392, -15.392, -15.392, -15.129, -14.801, -14.635, -14.594, -14.663,
        -14.732, -14.783, -14.820, -14.857, -14.881, -14.881, -14.881, -14.887, -14.938,
        -14.990, -15.023, -15.036, -14.651, -14.788, -14.779, -15.000, -14.817, -15.160,
        -14.870, -15.080, -15.043, -15.327, -15.415, -15.148, -15.425, -15.427, -15.244,
        -15.451, -15.376, -15.452, -15.485, -15.637, -15.704, -15.788, -16.144, -16.500},
-      // 4: HeRS
+      // Channel 4: helium-rich donor (HeRS) delay-time rate
       {-14.949, -14.949, -14.949, -14.076, -13.690, -13.574, -13.709, -13.844, -13.945,
        -14.027, -14.110, -14.195, -14.305, -14.415, -14.528, -14.653, -14.704, -14.649,
        -14.594, -14.575, -14.731, -16.086, -17.560, -19.035, -20.509, -21.984, -23.459,
@@ -1078,6 +1208,7 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
        -38.204, -39.678, -41.153, -42.627, -44.102, -45.576, -47.051, -48.525, -50.000},
   };
 
+  // Convert age to Gyr and interpolate in log10(rate), extrapolating past the 14 Gyr knot.
   const double t_gyr = age_yr * 1.0e-9;
   if (t_gyr < kTimesGyr[0]) {
     return 0.0;
@@ -1097,10 +1228,35 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
   return std::pow(10.0, log_rate);
 }
 
+// Samples whether a newly formed white dwarf explodes as a Type Ia supernova, its explosion
+// lifetime measured from main-sequence birth (code time units), and its progenitor channel.
+//
+// Purpose & pipeline role:
+//   Called when a star particle enters the white dwarf track so non-exploding remnants can be
+//   passively demoted out of the active stellar feedback table while SN Ia progenitors receive
+//   deterministic explosion times and channels.
+//
+// Governing physics & equations:
+//   Model 1 follows Maoz et al. (2012) power-law DTD dP/dt ~ t^-beta over [t_WD_form, t_Hubble]
+//   with analytic inverse-CDF sampling (log-uniform when beta == 1). Model 2 integrates the
+//   Ruiter et al. (2011) total DTD over [t_WD_form, 14 Gyr] via 512-bin log-spaced composite
+//   Simpson quadrature and selects {DDS, sCh, SDS, HeRS} from channel rate ratios at t_yr.
+//
+// Algorithm steps:
+//   Step 1: Compute Hubble-time horizon (code units) and enforce the progenitor mass window.
+//   Step 2: Apply deterministic fixed-delay override if wd_fixed_lifetime_myr > 0.
+//   Step 3: Draw explosion probability on SplitMix64 stream 0 and rescale to u_time.
+//   Step 4: Sample explosion age and channel for Maoz+2012 (model 1) or Ruiter+2011 (model 2).
+//   Step 5: Convert explosion time to code units from BirthTime with a 1.5 * dt safety floor.
+//
+// MPI / OpenMP residency & invariants:
+//   Stateless SplitMix64 draws keyed by `star_id` guarantee identical fates across MPI rank
+//   counts and OpenMP schedules. Enzo LifeTime is measured from BirthTime, never epoch + delay.
 WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun,
                                             double current_age_code, double dt_code,
                                             double time_units_s, int snia_model,
                                             const IndividualStarParams &params) {
+  // Step 1: Set Hubble-time fallback horizon and reject stars outside the SN Ia mass window.
   WhiteDwarfSNIaDraw draw{};
   const double h_param = (ComovingCoordinates && HubbleConstantNow > static_cast<Real>(0))
                              ? static_cast<double>(HubbleConstantNow)
@@ -1117,7 +1273,7 @@ WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun
     return draw;
   }
 
-  // Deterministic testing override: fixed post-WD delay in Myr.
+  // Step 2: Deterministic testing override using a fixed post-WD delay in Myr.
   if (params.wd_fixed_lifetime_myr > static_cast<Real>(0)) {
     draw.will_explode = true;
     const double delay_code = std::max(
@@ -1148,6 +1304,7 @@ WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun
     return draw;
   }
 
+  // Step 3: Draw explosion eligibility from stream 0 and condition u_time onto [0, 1).
   const double u_prob = SplitMix64Uniform01(params.effective_imf_seed(), star_id, 0x51A0, 0, 0U);
   const double f_snia = static_cast<double>(params.snia_fraction);
   if (u_prob >= f_snia) {
@@ -1158,6 +1315,7 @@ WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun
   const double min_age_s = std::max(1.0e6 * yr_s, std::max(0.0, current_age_code) * time_units_s);
   const double max_age_s = std::max(min_age_s * 1.01, hubble_time_s);
 
+  // Step 4: Sample explosion age and channel according to the configured DTD model.
   double t_explode_s = min_age_s;
   if (snia_model == 1) {
     // Maoz et al. (2012) power-law DTD: dP/dt ~ t^-beta over [t_WD_form, t_Hubble] from MS birth!
@@ -1224,17 +1382,21 @@ WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun
     ENZO_VFAIL("SampleWhiteDwarfSNIaFate: unsupported IndividualStarSNIaModel = {}.\n", snia_model);
   }
 
+  // Step 5: Store lifetime relative to BirthTime (never add BirthTime onto LifeTime).
   draw.will_explode = true;
-  // LifeTime in Enzo is ALWAYS measured from BirthTime (NEVER add BirthTime onto LifeTime!).
   draw.total_lifetime_code =
       std::max(std::max(0.0, current_age_code) + 1.5 * dt_code, t_explode_s / time_units_s);
   return draw;
 }
 
+// Lazily initializes primary/Pop III IMF lookup tables, PARSEC ZAMS tracks, and (when
+// need_radiation_tables is true and blackbody_only == 0) OSTAR2002 atmosphere tables.
+// Must be invoked collectively across all MPI ranks because table loaders perform MPI_Bcast.
 int EnsureIndividualStarTablesInitialized(bool need_radiation_tables) {
   const auto &params = GlobalIndividualStarParams();
   const auto &chem_cfg = enzo::chem::GlobalConfig();
 
+  // Initialize IMF CDF tables and PARSEC ZAMS tracks when individual-star physics is active.
   if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) {
     if (!PrimaryImfTable().is_initialized()) {
       PrimaryImfTable().initialize(params.imf_type,
@@ -1257,6 +1419,7 @@ int EnsureIndividualStarTablesInitialized(bool need_radiation_tables) {
     }
   }
 
+  // Load PARSEC tracks for FUV heating and OSTAR2002 spectra for non-blackbody rates.
   if (need_radiation_tables) {
     if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR) ||
          params.fuv_heating != 0) &&

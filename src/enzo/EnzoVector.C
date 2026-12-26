@@ -758,7 +758,7 @@ Real EnzoVector::wl2norm(EnzoVector *w) const {
   return (sqrt(gsum));
 }
 
-//  Vector L-1 norm
+// Compute global MPI-reduced L-1 norm across all interior cells and species.
 Real EnzoVector::l1norm() const {
   Real sum = 0.0, gsum;
   int x0len = Nx0 + Ng0l + Ng0r;
@@ -800,7 +800,9 @@ Real EnzoVector::local_max_abs() const {
   return max;
 }
 
-//  Vector infnorm
+// Computes the global L_infinity (maximum absolute) norm across all active cells
+// and species components, skipping MPI_Allreduce when the vector spans a single
+// rank. Collective over MPI_COMM_WORLD when multi-rank.
 Real EnzoVector::infnorm() const {
   Real max = local_max_abs(), gmax;
 #ifdef USE_MPI

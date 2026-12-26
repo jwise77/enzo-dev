@@ -25,6 +25,11 @@
 #include "Star.h"
 #include "phys_constants.h"
 
+// Adds a causally limited 1/r^2 radiation impulse from point source pos [code length] into
+// baryon field `field` across all cells (including ghost zones) inside the light cone
+// r <= c * (PhotonTime - BirthTime) at PhotonTime. Converts sigma to code length^2 /
+// TimeUnits and softens r at 10 pc in code units. Host-only; requires kBaryons kReadWrite
+// on the owning rank.
 int grid::AddRadiationImpulse(int field, double Luminosity, double sigma, FLOAT BirthTime,
                               FLOAT *pos) {
   int i, j, k, index, dim, FieldNum;

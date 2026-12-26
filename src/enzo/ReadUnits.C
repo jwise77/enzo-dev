@@ -24,6 +24,10 @@
 #include "units.h"
 #include "phys_constants.h"
 
+// Parses CGS-to-code scale factors (MassUnits, DensityUnits, LengthUnits, TimeUnits) from
+// fptr into Global*Units. Enforces GlobalMassUnits = GlobalDensityUnits * GlobalLengthUnits^3
+// (preferring MassUnits if both are set) and sets GlobalTimeUnits = 1/sqrt(G * DensityUnits)
+// when SelfGravity is active and TimeUnits was omitted; rank 0 emits diagnostics.
 int ReadUnits(FILE *fptr) {
   char line[MAX_LINE_LENGTH];
 

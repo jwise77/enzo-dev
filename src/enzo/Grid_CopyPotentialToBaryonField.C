@@ -28,6 +28,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Copies PotentialField (defined on the larger GravitatingMassField, code specific energy units)
+// into the GravPotential BaryonField slot when CopyGravPotential is enabled, shifting indices by
+// half the dimension difference along each active axis. Runs on GPU via parallel_for_1d when
+// gpu_active() (requiring kPotential read-only and kBaryons read-write on device) or on host.
 int grid::CopyPotentialToBaryonField() {
   if (CopyGravPotential == FALSE)
     return SUCCESS;
@@ -68,6 +72,7 @@ int grid::CopyPotentialToBaryonField() {
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
   }
 
+  // Dispatch centered PotentialField -> GravPotential slab copy on GPU when active.
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -95,6 +100,7 @@ int grid::CopyPotentialToBaryonField() {
     return SUCCESS;
   }
 
+  // Host fallback copies centered PotentialField values into BaryonField[field].
   int i, j, k;
   int index;
   int jj = 0;

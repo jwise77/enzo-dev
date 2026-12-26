@@ -25,6 +25,10 @@
 
 #include "ActiveParticle.h"
 
+/*
+ * Copy positions (code length units) of all ActiveParticles on this grid into the
+ * caller-allocated 2D SoA array ActiveParticlePosition[0..GridRank-1][0..N-1] on host.
+ */
 void grid::GetActiveParticlePosition(FLOAT *ActiveParticlePosition[]) {
   int i, dim;
 

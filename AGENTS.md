@@ -146,7 +146,33 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
    - `-DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON`
    - `-DENZO_TRANSFER=OFF`
    - `-DENZO_USE_GRACKLE=ON` and `-DENZO_USE_HYPRE=ON` (when installed)
-3. **Test Suite & Documentation**:
+3. **Containerized OpenMP GPU Offload Build & Testing (`Dockerfile`, Mandatory When GPU Detected)**:
+   - Whenever `detect-gpu` (or `nvidia-smi` / `lspci`) detects a physical NVIDIA GPU on a host that lacks a native CUDA + LLVM/Clang `libomptarget` toolchain (`toolchain_found: false` / `buildable_gpu_targets_count: 0`), **do not skip GPU verification**—use the repository's `Dockerfile` (`nvidia/cuda:12.6.3-devel-ubuntu24.04` + LLVM/Clang 23 + NVPTX DeviceRTL `libomptarget-nvptx.bc` / `libompdevice.a`).
+   - Reuse the prebuilt `enzo-llvm23-cuda12:latest` (or `enzo-llvm-cuda12:latest`) image when present, or build it via `docker build -t enzo-llvm23-cuda12:latest .`.
+   - Always pass `--user 1000:1000` (so build directories remain user-owned and isolated `git worktree remove` succeeds cleanly), bind-mount the main repository root at its identical host path (`-v <repo_root>:<repo_root> -w <target_repo_or_worktree_path>` so worktree `.git` pointers resolve inside the container), set `-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=<target>/build_gpu_sm61/bin` so container binaries never overwrite host CPU binaries in `bin/`, set `-DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=sm_<XX>` matching the detected GPU (`arch_hint`, e.g., `sm_61` for GTX 1050), and cap build jobs at `--parallel 12`:
+     ```bash
+     docker run --rm --user 1000:1000 --gpus all -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       cmake -S . -B build_gpu_sm61 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+             -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/path/to/target/build_gpu_sm61/bin \
+             -DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=sm_61
+
+     docker run --rm --user 1000:1000 --gpus all -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       cmake --build build_gpu_sm61 --parallel 12 > /tmp/gpu_build_omp.log 2>&1
+
+     # Strict zero compiler warnings required across host and NVPTX device codegen
+     grep -iE "warning:" /tmp/gpu_build_omp.log   # Must produce 0 matches
+
+     # Execute GPU unit tests sequentially on hardware with OMP_TARGET_OFFLOAD=MANDATORY
+     docker run --rm --user 1000:1000 --gpus all \
+       -e OMP_TARGET_OFFLOAD=MANDATORY -e OMP_PROC_BIND=false -e OMP_NUM_THREADS=2 \
+       -v /path/to/enzo-dev:/path/to/enzo-dev -w /path/to/target \
+       enzo-llvm23-cuda12:latest \
+       ctest --test-dir build_gpu_sm61 --output-on-failure -j 1
+     ```
+   - Clean up temporary `build_gpu_*` directories inside the workspace before finishing (never stage or commit them).
+4. **Test Suite & Documentation**:
    - Run affected tests or the CircleCI `push` suite via `run/test_runner.py`.
    - Build Sphinx docs with warnings-as-errors (`python -m sphinx -M html doc/manual/source doc/manual/source/_build -W`) when modifying documentation.
 
@@ -217,3 +243,27 @@ Enzo's GPU offload and performance work (`refactor/gpu-cleanup`, its multi-round
 ### Collective MPI Symmetry, Cache Invalidation, & Verification Discipline
 - Every MPI collective and any fast-path or pre-flight guard preceding a collective must depend strictly on **globally rank-symmetric predicates** (never skip or enter a collective based on rank-local grid/pair counts or node-local `node_size()`).
 - Wrap throwing host OpenMP grid loops in `enzo_omp::ParallelExceptionGuard` and nested outer loops in `enzo_omp::ScopedNestedGuard`; include hierarchy entry pointers and `grid::~grid()` invalidation in spatial cache fingerprints to prevent allocator ABA bugs; and ensure unit tests invoke production helpers directly rather than testing copied re-implementations.
+
+---
+
+## 7. Inline Commenting, Routine Documentation, & Maximum Routine Length Policy
+
+### Maximum Routine Length (`<= 1,000` Non-Comment Code Lines)
+- **No routine across C/C++/CUDA or Fortran may exceed 1,000 non-comment, non-blank code lines.**
+- Decompose multi-stage orchestration drivers, restarts/parameter parsers, and grid-level coordinators into cohesive, single-purpose phase helpers (`<= 5` parameters via lightweight file-local POD/reference context structs) at **cold step-, level-, or grid-level boundaries only**—never introduce non-inlined function calls inside per-cell, per-face, per-particle, or per-ray inner loops or disturb `ENZO_BEGIN_DECLARE_TARGET` register-only (`maxLOCAL = 0`) GPU kernels.
+
+### Three-Tier Routine Header Comments (Above Every Non-Trivial Signature)
+- **Trivial 1–5 line accessors/setters:** Omit boilerplate unless units, coordinate frames, or memory ownership are subtle.
+- **Standard routines (20–100 code lines, plus subtle helpers `< 20` lines):** Place a concise 2–6 line header block immediately above the routine signature stating purpose, inputs/outputs with explicit physical/comoving/code units, and MPI/OpenMP/GPU residency preconditions.
+- **Involved routines (`> 100` code lines or non-trivial math, physics, or systems algorithms):** Place a structured multi-paragraph header block immediately above the signature covering:
+  1. **Purpose** and role in the timestep/hierarchy pipeline.
+  2. **Governing (Astro)physics, Discretization Equations, & Literature References.**
+  3. **Numbered Algorithm Steps** matching inline `// Step k:` markers inside the body.
+  4. **MPI / OpenMP / GPU Residency & Conservation Invariants.**
+
+### Two-Tier Inline Comments (Zero Opaque `> 40`–45 Line Code Runs)
+- Break up any contiguous uncommented code block exceeding ~35–40 code lines (15–25 lines in dense mathematical or low-level kernels) using two concise technical voices:
+  - **Enzo Developer Tier:** Explain non-obvious physics and numerical discretizations, exact comoving/proper/code unit conversion factors and evaluation epochs, subtle coupling/masking invariants (`SubgridMarker`, magnetic-energy-preserving mass updates, conservative flux corrections), and opaque legacy identifiers (`aye`, `dom`, `tdef`, `coola`, `k13dd`, `b5`). **Omit tutorial/User's Guide basics** (such as `GridStartIndex..GridEndIndex` vs. ghost zones, general AMR concepts, standard `DualEnergyFormalism` basics, or 0-based C++ vs. 1-based Fortran indexing).
+  - **Low-Level Optimization Tier:** Document hardware, compiler, and concurrency invariants explicitly—including `maxLOCAL = 0` scalarization for GPU register SROA, 128-byte SoA slab alignment, persistent `EnzoDevicePool` buffers, lock-free thread-local sparse tiles, 30-bit Morton / 63-bit Hilbert keys, and ascending `src_rank` bucket flattening after `MPI_ANY_SOURCE` NBX exchanges for bitwise MPI determinism.
+- Wrap all C/C++/CUDA and `.F90` comments manually to `<= 100` columns (`ReflowComments: false`), and keep fixed-form `.F` comments tab-free (`-Wtabs`) and `<= 100` columns.
+- Never add new `#ifdef UNUSED` dead-code blocks; delete dead code outright and rely on Git history. Verify routine lengths, header coverage, and comment-only diffs with `scripts/audit_comments_and_lengths.py` and `scripts/verify_comment_only_diff.py`.

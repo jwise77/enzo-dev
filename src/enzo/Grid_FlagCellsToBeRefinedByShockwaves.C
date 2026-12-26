@@ -26,17 +26,19 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+// Flags cells hosting supersonic shocks when level < ShockwaveRefinementMaxLevel,
+// Mach >= ShockwaveRefinementMinMach, and Mach * Csound >= ShockwaveRefinementMinVelocity.
+// Computes CGS sound speed (cm/s) from ComputeTemperatureField (K) and compares against
+// ShockwaveRefinementMinVelocity (cm/s). Host-only using ScratchScope; fails if
+// FindShocksOnlyOnOutput == 1 and returns normalized flagged cell count or -1 on error.
 int grid::FlagCellsToBeRefinedByShockwaves(int level) {
-  /* declarations */
-
   int i, dim, NumberOfFlaggedCells = 0;
 
   /* Return if this grid is not on this processor. */
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons,
-                      enzo::target::AccessMode::kReadWrite); /* error check */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;

@@ -34,6 +34,13 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Initializes the star-particle test problem in a uniform background medium on the
+// host CPU. Parses TestStarParticle* parameters from fptr (converting positive
+// TestStarParticleTemperature from K to code specific energy via GetUnits at t = 0),
+// enables the SmartStar active particle type when requested, sets up the uniform
+// grid and initial star/active particle via TestStarParticleInitializeGrid (possibly
+// updating Initialdt), registers uniform-grid field labels, and logs parameters on
+// ROOT_PROCESSOR. All MPI ranks execute the read and grid setup.
 int TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData, Real *Initialdt) {
   /* declarations */

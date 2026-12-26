@@ -27,6 +27,11 @@
 
 #define DEFAULT_MU 0.6
 
+// For cooling test ProblemType == 62 with TestProblemData.ResetEnergies and MultiSpecies >= 1,
+// recomputes specific total energy [code VelocityUnits^2] along a log-spaced temperature ramp
+// over axis k from evolving species densities via e = T(k) / (TemperatureUnits * mu *
+// (Gamma - 1)). Mirrors GasEnergy when DualEnergyFormalism is enabled. Host-only; requires
+// kBaryons kReadWrite on the owning rank.
 int grid::CoolingTestResetEnergies() {
   /* Return if this doesn't concern us. */
 

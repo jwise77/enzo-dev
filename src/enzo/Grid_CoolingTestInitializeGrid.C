@@ -28,6 +28,30 @@
 
 #define DEFAULT_MU 0.6
 
+/*
+ * Purpose:
+ *   Initializes a 3D logarithmic parameter-space grid spanning hydrogen number
+ *   density, metallicity, and temperature for radiative cooling and chemistry
+ *   testing (CoolingTestInitialize).
+ *
+ * Physics & Discretization:
+ *   Requires GridRank >= 3. Grid axes map logarithmically in active cells to:
+ *     - i: H number density [MinimumHNumberDensity, MaximumHNumberDensity] cm^-3,
+ *       converted to code mass density via mh / (HydrogenFractionByMass * DensityUnits).
+ *     - j: metallicity [MinimumMetallicity, MaximumMetallicity] * SolarMetalFractionByMass.
+ *     - k: temperature [MinimumTemperature, MaximumTemperature] K, converted to
+ *       specific internal energy T / (TemperatureUnits * mu * (Gamma - 1)) using
+ *       cell-local mu from MultiSpecies densities (or DEFAULT_MU = 0.6).
+ *
+ * Algorithm Steps:
+ *   Step 1: Register cooling-test field schema, check GridRank, and allocate.
+ *   Step 2: Populate 3D log-spaced density and metallicity and zero velocities.
+ *   Step 3: Set charge-conserving MultiSpecies fractions and internal energy.
+ *
+ * Residency & Invariants:
+ *   Non-owning MPI ranks return after field schema setup. Returns FAIL if
+ *   GridRank < 3 or GetUnits fails.
+ */
 int grid::CoolingTestInitializeGrid() {
   /* declarations */
 
@@ -39,7 +63,7 @@ int grid::CoolingTestInitializeGrid() {
   Real HNumberDensitySlope, metallicitySlope, temperatureSlope;
   Real mu;
 
-  /* create fields */
+  // Step 1: Register cooling-test field schema, check GridRank, and allocate.
 
   const enzo::init::FieldSchema schema = enzo::init::BuildCoolingTestFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
@@ -88,8 +112,8 @@ int grid::CoolingTestInitializeGrid() {
 
   this->AllocateGrids();
 
-  // Set up a 3d grid that varies over density, metallicity, and temperature.
-  // Do density and metallicity first, and temperature later when species fractions are set.
+  // Step 2: Populate 3D log-spaced density/metallicity axes (internal energy is
+  // deferred until species fractions determine local mean molecular weight mu).
 
   HNumberDensitySlope =
       log10(TestProblemData.MaximumHNumberDensity / TestProblemData.MinimumHNumberDensity) /
@@ -125,9 +149,8 @@ int grid::CoolingTestInitializeGrid() {
     for (i = 0; i < size; i++)
       BaryonField[vel + dim][i] = 0.0;
 
-  /* set density of color fields to user-specified values (if user doesn't specify, 
-     the defaults are set in SetDefaultGlobalValues.  Do some minimal amount of error
-     checking to try to ensure charge conservation when appropriate */
+  // Step 3: Set user-specified MultiSpecies fractions with charge conservation
+  // (adapted from CosmologySimulationInitializeGrid), then compute mu and energy.
   for (i = 0; i < size; i++) {
     // Set multispecies fields!
     // this attempts to set them such that species conservation is maintained,

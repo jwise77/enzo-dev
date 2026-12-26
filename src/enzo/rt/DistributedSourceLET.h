@@ -39,6 +39,9 @@ struct LevelHierarchyEntry;
 
 namespace enzo::rt {
 
+// Reads ENZO_LW_OPENING_ANGLE from the environment as the Barnes-Hut opening
+// angle theta_LW (dimensionless, >= 0). Returns `fallback` when unset, empty,
+// non-finite, or negative.
 inline Real ResolveLWOpeningAngleFromEnv(Real fallback) noexcept {
   const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE");
   if (env_lw == nullptr || env_lw[0] == '\0') {

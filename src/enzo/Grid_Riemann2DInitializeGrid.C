@@ -23,6 +23,11 @@
 #include "EnzoProblemInitHelpers.h"
 #include "Riemann2DParameters.h"
 
+// Initializes a 2D or 3D four-quadrant Riemann problem in code units from
+// Riemann2DParameters. Applies the shock-tube field schema on all ranks, then
+// allocates grids and populates quadrant states (plus optional shock-tracking
+// fields when ShockMethod != 0) on CPU on the owning MPI rank
+// (ProcessorNumber == MyProcessorNumber).
 int grid::Riemann2DInitializeGrid(const enzo::init::Riemann2DParameters &params) {
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
@@ -31,6 +36,7 @@ int grid::Riemann2DInitializeGrid(const enzo::init::Riemann2DParameters &params)
     return SUCCESS;
   }
 
+  // Allocate baryon arrays and look up hydro/MHD and optional shock-tracking fields.
   this->AllocateGrids();
 
   enzo::init::GridHydroMHDFieldIndices hf;
@@ -41,11 +47,13 @@ int grid::Riemann2DInitializeGrid(const enzo::init::Riemann2DParameters &params)
   const int PSTempNum = schema.find(PreShockTemperature);
   const int PSDenNum = schema.find(PreShockDensity);
 
+  // Precompute ideal-gas specific internal energy for each of the four quadrants.
   Real eint[4];
   for (int q = 0; q < 4; ++q) {
     eint[q] = params.pressure[q] / ((Gamma - Real(1.0)) * params.density[q]);
   }
 
+  // Assign each cell (including ghost zones) to its quadrant around params.center.
   for (int k = 0; k < GridDimension[2]; ++k) {
     for (int j = 0; j < GridDimension[1]; ++j) {
       const FLOAT y = CellLeftEdge[1][j] + FLOAT(0.5) * CellWidth[1][j];
@@ -57,6 +65,7 @@ int grid::Riemann2DInitializeGrid(const enzo::init::Riemann2DParameters &params)
         enzo::init::WriteCellHydroMHDState(*this, hf, index, params.density[q], eint[q],
                                            params.vel_x[q], params.vel_y[q], Real(0));
 
+        // Seed shock-detection and pre-shock fields with tiny_number when enabled.
         if (ShockMethod != 0) {
           if (MachNum >= 0) {
             BaryonField[MachNum][index] = tiny_number;

@@ -316,6 +316,32 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 end subroutine gFLDProblem_LocalJac
 !=======================================================================
 
+! Purpose & pipeline role:
+!   Computes the cell-local analytic Jacobian blocks dF_loc/du for gray FLD Model 1
+!   (cosmological Case-B recombination, zero emissivity), called from
+!   gFLDProblem_LocalJac during gFLDProblem::lsetup before scaling by -dt*theta.
+!
+! Governing equations & discretization:
+!   Differentiates radiation energy Er, gas energy correction ec, and chemistry
+!   (HI for Nchem=1; HI/HeI/HeII for Nchem=3) using proper densities (*Units),
+!   log-T linearly interpolated rate/cooling tables (k1..k6, ce*, ci*, re*, brem),
+!   and the analytic Hui & Gnedin (1997) Case-B HII recombination rate k2(lamT) and
+!   dk2_dT. Case-B emissivity eta is identically zero. Legacy note: Nchem=1 assumes
+!   pure-H mean molecular weight, and Nchem=3 uses /4 He scaling, whole-array
+!   assignments for HIjac_HeI/HIjac_HeII, and a 4x factor on HeIIjac_Er.
+!
+! Algorithm steps:
+!   Step 1: Zero active Jacobian blocks, compute physical/redshift/Compton/table
+!           constants and spectral heating weights, and check Model == 1.
+!   Step 2: For Nchem == 1, evaluate pure-H state, table + Case-B k2 derivatives,
+!           heating/cooling/opacity partials, and fill the 3x3 Jacobian blocks.
+!   Step 3: For Nchem == 3, evaluate H+He state, table + Case-B k2 derivatives,
+!           heating/cooling/opacity partials, and fill the 5x5 Jacobian blocks.
+!
+! Residency & invariants:
+!   Serial host kernel; no MPI/OpenMP. All input/output arrays span 1-NG*l:N*+NG*r
+!   and only active cells 1:Nx, 1:Ny, 1:Nz are written (after full-array zeroing).
+!   Outputs are scaled to Enzo equation units via ErUnits, ecUnits, and NiUnits.
 subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                  Erjac_HeII, ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
                                  HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, HeIjac_Er, &
@@ -442,7 +468,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     HeIIjac_Er, HeIIjac_ec, HeIIjac_HI, HeIIjac_HeI, HeIIjac_HeII
 
   !--------------
-  ! locals
+  ! local workspace for table interpolation, thermodynamic state, and derivatives
   integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, Tfac2
   R_PREC :: k1, k2, k3, k4, k5, k6
@@ -470,7 +496,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !=======================================================================
 
-  ! set flag to success
+  ! Step 1: set success flag and zero Jacobian blocks active for this Nchem
   ier = 1
 
   ! initialize outputs to have all zero values
@@ -558,7 +584,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     return
   end if
 
-  ! Hydrogen only case
+  ! Step 2: Hydrogen-only (Nchem == 1) analytic 3x3 Jacobian loop
   if (Nchem == 1) then
     ! iterate over the domain
     do k = 1, Nz, 1
@@ -686,7 +712,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
       end do
     end do
 
-    ! Hydrogen + Helium case
+    ! Step 3: Hydrogen + Helium (Nchem == 3) analytic 5x5 Jacobian loop
   else if (Nchem == 3) then
 
     ! iterate over the domain
@@ -755,6 +781,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           dk5_dT = (k5Tb(Tidxp) - k5Tb(Tidx))*Tfac2
           k6 = k6Tb(Tidx) + (k6Tb(Tidxp) - k6Tb(Tidx))*Tfac
           dk6_dT = (k6Tb(Tidxp) - k6Tb(Tidx))*Tfac2
+          ! interpolate collisional excitation/ionization, recomb., and brem. rates
           ceHI = ceHITb(Tidx) + (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac
           dceHI_dT = (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac2
           ceHeI = ceHeITb(Tidx) + (ceHeITb(Tidxp) - ceHeITb(Tidx))*Tfac
@@ -826,6 +853,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                           + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
                                        + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                        + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))
+          ! cooling derivative with respect to HI (direct + dT/dHI + dne/dHI)
           dLambda_dHI = ne/rho*( &
                         (ceHI + ciHI)*dnHI_dHI + (reHII + brem)*dnHII_dHI + &
                         dT_dHI*(dceHI_dT*nHI + dciHI_dT*nHI &
@@ -840,6 +868,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                      + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                      + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                      + brem*(nHII + nHeIII))
+          ! cooling derivative with respect to HeI (direct + dT/dHeI + dne/dHeI)
           dLambda_dHeI = ne/rho*( &
                          +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4.0_RKIND &
                          + brem*dnHeIII_dHeI + &
@@ -855,6 +884,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                        + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                        + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                        + brem*(nHII + nHeIII))
+          ! cooling derivative with respect to HeII (direct + dT/dHeII + dne/dHeII)
           dLambda_dHeII = ne/rho*( &
                           +(ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
                             + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4.0_RKIND &
@@ -963,6 +993,32 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 end subroutine gFLDProblem_LocalJac1
 !=======================================================================
 
+! Purpose & pipeline role:
+!   Computes the cell-local analytic Jacobian blocks dF_loc/du for gray FLD Model 2
+!   (cosmological Case-A recombination with power-law emissivity for Nchem=1), called
+!   from gFLDProblem_LocalJac.
+!
+! Governing equations & discretization:
+!   Differentiates radiation energy Er, gas energy correction ec, and chemistry
+!   (HI for Nchem=1; HI/HeI/HeII for Nchem=3) using proper densities (*Units) and
+!   log-T linearly interpolated rate/cooling tables (k1Tb..k6Tb, ce*, ci*, re*, brem).
+!   For Nchem=1, includes emissivity eta = nHII*ne*beta*T**alpha (alpha=-0.4910454,
+!   beta=2.17748887e-24); for Nchem=3, eta is set to zero. Legacy note: Nchem=1
+!   assumes pure-H mean molecular weight, and Nchem=3 uses /4 He scaling and
+!   whole-array assignments for HIjac_HeI/HIjac_HeII.
+!
+! Algorithm steps:
+!   Step 1: Zero active Jacobian blocks, compute physical/redshift/Compton/table
+!           constants and emissivity fit parameters, and check Model == 2.
+!   Step 2: For Nchem == 1, evaluate pure-H state, tabulated Case-A rates, cooling,
+!           heating, power-law emissivity partials, and fill the 3x3 Jacobian blocks.
+!   Step 3: For Nchem == 3, evaluate H+He state, tabulated Case-A rates, cooling,
+!           heating, opacity partials, and fill the 5x5 Jacobian blocks.
+!
+! Residency & invariants:
+!   Serial host kernel; no MPI/OpenMP. Arrays span 1-NG*l:N*+NG*r and active cells
+!   1:Nx, 1:Ny, 1:Nz are updated after full-array zeroing. Outputs are scaled to
+!   Enzo equation units via ErUnits, ecUnits, and NiUnits.
 subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                  Erjac_HeII, ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
                                  HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, HeIjac_Er, &
@@ -1089,7 +1145,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     HeIIjac_Er, HeIIjac_ec, HeIIjac_HI, HeIIjac_HeI, HeIIjac_HeII
 
   !--------------
-  ! locals
+  ! local workspace for table interpolation, thermodynamic state, and derivatives
   integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, Tfac2
   R_PREC :: k1, k2, k3, k4, k5, k6
@@ -1116,7 +1172,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !=======================================================================
 
-  ! set flag to success
+  ! Step 1: set success flag and zero Jacobian blocks active for this Nchem
   ier = 1
 
   ! initialize outputs to have all zero values
@@ -1205,7 +1261,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     write (error_unit, *) "gFLDProblem_LocalJac2: incorrect Model =", Model
   end if
 
-  ! Hydrogen only case
+  ! Step 2: Hydrogen-only (Nchem == 1) Case-A analytic 3x3 Jacobian loop
   if (Nchem == 1) then
     ! iterate over the domain
     do k = 1, Nz, 1
@@ -1322,7 +1378,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
       end do
     end do
 
-    ! Hydrogen + Helium case
+    ! Step 3: Hydrogen + Helium (Nchem == 3) analytic 5x5 Jacobian loop
   else if (Nchem == 3) then
 
     ! iterate over the domain
@@ -1389,6 +1445,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           dk5_dT = (k5Tb(Tidxp) - k5Tb(Tidx))*Tfac2
           k6 = k6Tb(Tidx) + (k6Tb(Tidxp) - k6Tb(Tidx))*Tfac
           dk6_dT = (k6Tb(Tidxp) - k6Tb(Tidx))*Tfac2
+          ! interpolate collisional excitation/ionization, recomb., and brem. rates
           ceHI = ceHITb(Tidx) + (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac
           dceHI_dT = (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac2
           ceHeI = ceHeITb(Tidx) + (ceHeITb(Tidxp) - ceHeITb(Tidx))*Tfac
@@ -1449,6 +1506,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                           + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
                                        + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                        + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))
+          ! cooling derivative with respect to HI (direct + dT/dHI + dne/dHI)
           dLambda_dHI = ne/rho*( &
                         (ceHI + ciHI)*dnHI_dHI + (reHII + brem)*dnHII_dHI + &
                         dT_dHI*(dceHI_dT*nHI + dciHI_dT*nHI &
@@ -1463,6 +1521,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                      + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                      + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                      + brem*(nHII + nHeIII))
+          ! cooling derivative with respect to HeI (direct + dT/dHeI + dne/dHeI)
           dLambda_dHeI = ne/rho*( &
                          +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4.0_RKIND &
                          + brem*dnHeIII_dHeI + &
@@ -1478,6 +1537,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                        + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                        + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                        + brem*(nHII + nHeIII))
+          ! cooling derivative with respect to HeII (direct + dT/dHeII + dne/dHeII)
           dLambda_dHeII = ne/rho*( &
                           +(ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
                             + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4.0_RKIND &
@@ -1582,6 +1642,26 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 end subroutine gFLDProblem_LocalJac2
 !=======================================================================
 
+! Purpose & pipeline role:
+!   Computes the cell-local analytic Jacobian blocks dF_loc/du for gray FLD Model 4
+!   (isothermal Case-B hydrogen-only recombination), called from gFLDProblem_LocalJac
+!   during gFLDProblem::lsetup.
+!
+! Governing equations & discretization:
+!   Evaluates Er and HI chemistry partial derivatives with gas energy ec decoupled
+!   (all ecjac_* and *_ec blocks remain zero). Uses tabulated k1Tb(T) for collisional
+!   ionization and the Hui & Gnedin (1997) Case-B HII recombination formula k2(lamT).
+!   When adot /= 0 (cosmology), fixed temperature T is read from ecScale [K];
+!   otherwise T is derived from fluid internal energy with mol_weight = 0.6.
+!
+! Algorithm steps:
+!   Step 1: Verify Model == 4 and Nchem == 1, zero output blocks, and set constants.
+!   Step 2: For each active cell, compute proper densities, T, k1Tb, and Case-B k2.
+!   Step 3: Fill Erjac_Er, Erjac_HI, HIjac_Er, and HIjac_HI in Enzo equation units.
+!
+! Residency & invariants:
+!   Serial host kernel; no MPI/OpenMP. Arrays span 1-NG*l:N*+NG*r; updates active
+!   cells 1:Nx, 1:Ny, 1:Nz. Note: lsetup adds 1.0 to L[1](1) under AnalyticChem.
 subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
                                  ecjac_ec, ecjac_HI, HIjac_Er, HIjac_ec, HIjac_HI, time, Era, eca, &
                                  n_HIa, eha, rhoa, vx, vy, vz, Nchem, HFrac, Model, ESpectrum, &
@@ -1672,7 +1752,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
     HIjac_Er, HIjac_ec, HIjac_HI
 
   !--------------
-  ! locals
+  ! local workspace for table interpolation, thermodynamic state, and derivatives
   integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, k1, k2
   R_PREC :: afac, grey, T, min_temp, lamT
@@ -1683,7 +1763,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   !=======================================================================
 
-  ! set flag to success
+  ! Step 1: validate Model/Nchem, zero outputs, and initialize physical constants
   ier = 1
 
   if (Model /= 4) then
@@ -1731,6 +1811,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   lTempE = log(TempEnd)
   dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
+  ! Step 2: compute proper densities, isothermal T, and k1Tb/Case-B k2 rates
   do k = 1, Nz, 1
     do j = 1, Ny, 1
       do i = 1, Nx, 1
@@ -1782,7 +1863,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
         G_HI = c*Er/hp*IsEsHInu/IsE
         dGHI_dEr = c/hp*IsEsHInu/IsE*ErUnits
 
-        ! put it all together
+        ! Step 3: populate coupled Er/HI Jacobian blocks (ec derivatives stay zero)
         !   rhs_Er = -(afac*grey + c*kappaE)*Er/ErUnits
         Erjac_Er(i, j, k) = -afac*grey - c*kappaE
         Erjac_ec(i, j, k) = 0.0_RKIND
@@ -1805,6 +1886,12 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 end subroutine gFLDProblem_LocalJac4
 !=======================================================================
 
+! Computes cell-local analytic Jacobian blocks for gray FLD Model 5 (isothermal
+! pure-hydrogen point-source emissivity, Nchem == 1). Only the radiation diagonal
+! Erjac_Er = -adot/a*grey - c*kappaE [s^-1] is nonzero (kappaE = nHI*IsEsHI/IsE
+! with nHI = n_HIa*NiUnits); all chemistry and gas-energy blocks are zeroed.
+! Serial host kernel on 1-NG*l:N*+NG*r arrays; updates active cells 1:Nx, 1:Ny, 1:Nz
+! and returns ier = 1 after checking Nchem == 1 (logs if Model /= 5).
 subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
                               ecjac_ec, ecjac_HI, HIjac_Er, HIjac_ec, HIjac_HI, Era, n_HIa, Nchem, &
                                  Model, ESpectrum, IsE, IsEsHI, a, adot, ErUnits, NiUnits, Nx, Ny, &
@@ -1945,6 +2032,12 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 end subroutine gFLDProblem_LocalJac5
 !=======================================================================
 
+! Computes cell-local analytic 2x2 Jacobian blocks (Er, ec) for gray FLD Model 10
+! (Zeus-like model, Nchem == 0). Computes T [K] (Cv for ProbType 405; mol_weight
+! 0.5/0.6 for 404/default), power-law kappaP/kappaE (PmC0-4, EmC0-4), and LTE
+! emissivity eta = kappaP*StBz/pi*T^4, scaled by ErUnits and ecUnits (local StBz
+! hardcoded to 5.6704e-5). Serial host kernel updating active 1:Nx, 1:Ny, 1:Nz
+! cells on 1-NG*l:N*+NG*r arrays.
 subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
                                   time, Era, eca, eha, rhoa, vx, vy, vz, Nchem, Model, ESpectrum, &
                                 ProbType, DualEnergy, a, adot, PmC0, PmC1, PmC2, PmC3, PmC4, EmC0, &

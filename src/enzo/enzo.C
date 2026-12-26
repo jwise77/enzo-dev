@@ -83,8 +83,6 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
 
 int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 
@@ -97,10 +95,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd, ExternalBoundary 
 #endif
                     LevelHierarchyEntry *Array[], Real Initialdt);
 
-void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd, LevelHierarchyEntry *Array[],
-                    ExternalBoundary *Exterior, int ExtractStart[], int ExtractEnd[],
-                    FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
-                    int ExtractLevel);
 int OutputLevelInformation(FILE *fptr, TopGridData &tgd, LevelHierarchyEntry *Array[]);
 int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int ProjectStart[],
                    int ProjectEnd[], FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
@@ -118,22 +112,15 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
                          int RegionStart[], int RegionEnd[], FLOAT RegionStartCoordinates[],
                          FLOAT RegionEndCoordinates[], int RegionLevel, const char *OutputFileName);
 int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
-                         int &extract, int &InformationOutput, int &OutputAsParticleDataFlag,
-                         int &project, int &ProjectionDimension, int &ProjectionSmooth,
-                         int &velanyl, char *ParameterFile[], int RegionStart[], int RegionEnd[],
+                         int &InformationOutput, int &OutputAsParticleDataFlag, int &project,
+                         int &ProjectionDimension, int &ProjectionSmooth, int &velanyl,
+                         char *ParameterFile[], int RegionStart[], int RegionEnd[],
                          FLOAT RegionStartCoordinates[], FLOAT RegionEndCoordinates[], int &Level,
                          int &HaloFinderOnly, int &WritePotentialOnly, int &SmoothedDarkMatterOnly,
                          int &WriteCoolingTimeOnly, int &WriteDustTemperatureOnly,
                          int MyProcessorNumber);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int SetDefaultGlobalValues(TopGridData &MetaData);
-
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior,
-#ifdef TRANSFER
-                 ImplicitProblemABC *ImplicitSolver,
-#endif
-                 FLOAT WriteTime = -1);
 
 int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        TopGridData &MetaData, ExternalBoundary *Exterior,
@@ -216,18 +203,55 @@ void lcaperfInitialize(int max_level);
 void my_exit(int status);
 void PrintMemoryUsage(const char *str);
 
-//  ENZO Main Program
-
 #ifdef SHARED_LIBRARY
 #define MAIN_NAME enzo_main
 #else
 #define MAIN_NAME main
 #endif
 
+/***********************************************************************
+/
+/  PURPOSE:
+/    Top-level Enzo entry point (main, or enzo_main under SHARED_LIBRARY).
+/    Coordinates runtime initialization, CLI dispatch, restart or fresh
+/    problem setup, optional one-shot analysis/export modes, radiative
+/    transfer, topology-aware load-balancing calibration, EvolveHierarchy,
+/    and instrumentation teardown.
+/
+/  RUNTIME & MEMORY INVARIANTS:
+/    Disables dynamic OpenMP team resizing (omp_set_dynamic(0)) and tunes
+/    glibc mallopt (M_MMAP_THRESHOLD = 64 MiB, M_TRIM_THRESHOLD = -1) so
+/    temporary AMR allocations stay in user-space arenas rather than
+/    triggering mmap/munmap page faults and cross-core TLB shootdowns.
+/    Syncs domain boundary conditions and populates RankParticleStore
+/    before any analysis, tracer, or evolution step runs.
+/
+/  ALGORITHM STEPS:
+/    Step 1: Initialize MPI/communications, OpenMP/mallopt settings, default
+/            timers, task-memory tracking, and build metadata file.
+/    Step 2: Parse CLI arguments; load restart/analysis hierarchies via
+/            Group_ReadAllData (partitioning a single unsplit top grid on
+/            restart) and handle one-shot diagnostic/export flags.
+/    Step 3: For fresh runs, call InitializeNew, ingest particles/tracers/
+/            star-chemical tables, initialize radiative transfer, attach
+/            Python/libyt hooks, and toggle MHD-CT energy mode.
+/    Step 4: Discover hardware topology, reset/warm-start level cost
+/            models, and calibrate multi-tier MPI latencies when
+/            LoadBalancing == 5 and CostModel == 1.
+/    Step 5: Advance the hierarchy via EvolveHierarchy inside the
+/            EnzoFatalException guard, closing movie files on failure.
+/    Step 6: Flush optional MPI/memory/flow trace logs and call my_exit.
+/
+/  MPI / OPENMP / GPU & EXIT INVARIANTS:
+/    Executes collectively across all ranks; ROOT_PROCESSOR writes build
+/    info and status banners. Escaping EnzoFatalException triggers
+/    CommunicationAbort across all ranks; normal completion calls my_exit.
+/
+************************************************************************/
 int MAIN_NAME(int argc, char *argv[]) {
   int i;
 
-  // Initialize Communications
+  // Step 1: Initialize communications, OpenMP/mallopt state, timers, and task map.
 
   CommunicationInitialize(&argc, &argv);
 
@@ -328,7 +352,6 @@ int MAIN_NAME(int argc, char *argv[]) {
       ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
   debug = FALSE;
   enzo::set_debug_all_ranks(false);
-  extract = FALSE;
   flow_trace_on = FALSE;
   char *ParameterFile = NULL;
   char *myname = argv[0];
@@ -356,6 +379,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   ImplicitProblemABC *ImplicitSolver = NULL;
 #endif
 
+  // Reset per-rank MPI instrumentation counters and build rank-tagged perf/trace filenames.
 #ifdef MPI_INSTRUMENTATION
   char perfname[MAX_NAME_LENGTH];
 
@@ -404,9 +428,9 @@ int MAIN_NAME(int argc, char *argv[]) {
     LevelArray[level] = NULL;
   }
 
-  // Interpret command-line arguments
+  // Step 2: Parse CLI arguments, load restart/analysis data, and dispatch one-shot modes.
 
-  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, extract, InformationOutput,
+  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, InformationOutput,
                            OutputAsParticleDataFlag, project, ProjectionDimension, ProjectionSmooth,
                            velanyl, &ParameterFile, RegionStart, RegionEnd, RegionStartCoordinates,
                            RegionEndCoordinates, RegionLevel, HaloFinderOnly, WritePotentialOnly,
@@ -421,7 +445,7 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // If we need to read the parameter file as a restart file, do it now
 
-  if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project || velanyl ||
+  if (restart || OutputAsParticleDataFlag || InformationOutput || project || velanyl ||
       WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly ||
       WriteDustTemperatureOnly) {
     SetDefaultGlobalValues(MetaData);
@@ -429,26 +453,13 @@ int MAIN_NAME(int argc, char *argv[]) {
     if (debug)
       enzo::print("Reading parameter file {}\n", ParameterFile);
 
-    // First expect to read in packed-HDF5
-
-#ifdef USE_HDF5_GROUPS
     bool ReadParticlesOnly = (HaloFinderOnly == TRUE);
     if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt,
                           ReadParticlesOnly) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
+      if (MyProcessorNumber == ROOT_PROCESSOR)
         enzo::print(stderr, "Error in Group_ReadAllData {}\n", ParameterFile);
-        enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
-      }
-#endif
-      // If not packed-HDF5, then try usual HDF5 or HDF4
-      if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt) == FAIL) {
-        if (MyProcessorNumber == ROOT_PROCESSOR)
-          enzo::print(stderr, "Error in ReadAllData {}.\n", ParameterFile);
-        my_exit(EXIT_FAILURE);
-      }
-#ifdef USE_HDF5_GROUPS
+      my_exit(EXIT_FAILURE);
     }
-#endif
 
 #ifdef NEW_PROBLEM_TYPES
     if (ProblemType == -978) {
@@ -509,13 +520,6 @@ int MAIN_NAME(int argc, char *argv[]) {
     my_exit(EXIT_SUCCESS);
   }
 
-  // Extract a grid subsection (doesn't return)
-
-  if (extract) {
-    ExtractSection(TopGrid, MetaData, LevelArray, &Exterior, RegionStart, RegionEnd,
-                   RegionStartCoordinates, RegionEndCoordinates, RegionLevel);
-  }
-
   // Output fields as particle data
 
   if (OutputAsParticleDataFlag) {
@@ -567,6 +571,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     my_exit(EXIT_SUCCESS);
   }
 
+  // Single-shot derived-field outputs; each writes its product and exits without evolving.
   if (WritePotentialOnly) {
     OutputPotentialFieldOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
@@ -666,7 +671,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     //     my_exit(EXIT_SUCCESS);
   }
 
-  // Normal start: Open and read parameter file
+  // Step 3: Initialize a fresh run, radiative transfer, script hooks, and MHD-CT energy mode.
 
   PrintMemoryUsage("Call initialize");
   if (restart && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
@@ -744,8 +749,9 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
 
-  // Initialize hardware topology, clean cold-start Kalman/straggler state, and run the gated
-  // < 5 ms concurrent multi-tier communication calibration when LoadBalancing == 5 & CostModel == 1.
+  // Step 4: Initialize hardware topology, clean cold-start Kalman/straggler state, and run the
+  // gated < 5 ms concurrent multi-tier communication calibration when LoadBalancing == 5 and
+  // CostModel == 1.
   {
     const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
     const auto &hw_topo = enzo::topo::DiscoverHardwareTopology(
@@ -777,7 +783,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     }
   }
 
-  // Call the main evolution routine
+  // Step 5: Advance the hierarchy in EvolveHierarchy under the fatal-exception abort guard.
   if (enzo_omp::profile_enabled()) {
     enzo_omp::profile_add(enzo_omp::PROF_INIT_TOTAL, 0,
                           enzo_omp::profile_wtime() - omp_prof_init_t0);
@@ -813,7 +819,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   if (flow_trace_on)
     flow_trace2("ENZO");
 
-  // Terminate
+  // Step 6: Flush optional MPI/memory/flow instrumentation logs and exit cleanly.
 
 #ifdef MPI_INSTRUMENTATION
 
@@ -845,6 +851,7 @@ int MAIN_NAME(int argc, char *argv[]) {
               timer[11]);
 
   enzo::print(filePtr, "\n\n");
+  // Rebuild/LB stats: timer[3]=LB ratio, timer[6,8,10]=transfer sizes, timer[5,7,9]=durations.
   enzo::print(filePtr, "RebuildHierarchy          ({:8d} times) {:12.6e}\n", counter[1], timer[1]);
   enzo::print(filePtr, "RebuildHierarchy interval ({:8d} times) {:12.6e}\n", counter[0], timer[0]);
   enzo::print(filePtr, "Load balancing            ({:8d} times) {:12.6e}\n", counter[2], timer[2]);
@@ -890,8 +897,11 @@ int MAIN_NAME(int argc, char *argv[]) {
   my_exit(EXIT_SUCCESS);
 }
 
+// Finalize optional Python/libyt hooks and terminate with status. On EXIT_SUCCESS,
+// rank 0 logs exit, shuts down RankParticleStore, calls CommunicationFinalize(),
+// and exits cleanly; EXIT_FAILURE or unknown status logs to stderr, raises
+// ENZO_FAIL, and aborts all MPI ranks via CommunicationAbort(status).
 void my_exit(int status) {
-  // Exit gracefully if successful; abort on error
 #ifdef USE_PYTHON
   FinalizePythonInterface();
 #endif

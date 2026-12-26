@@ -26,9 +26,12 @@
 #include "EnzoGridContext.h"
 #include "EnzoScratchPool.h"
 
+// Flags active hydro cells containing compressive shocks along each active axis
+// (GridDimension[dim] > 1). A cell is flagged when the centered pressure jump
+// |p(i+1) - p(i-1)| / min(p(i+1), p(i-1)) > MinimumPressureJumpForRefinement, velocity is
+// converging (u(i-1) - u(i+1) > 0), and e_th / max(E_tot(i-1..i+1)) >
+// MinimumEnergyRatioForRefinement (code units). Host-only via ScratchScope; returns count or -1.
 int grid::FlagCellsToBeRefinedByShocks() {
-  /* declarations */
-
   int i, j, k, index, dim;
   Real DelPressure, DelVelocity;
   Real EnergyThisCell, EnergyRatio, Energy1, Energy2, Energy3;
@@ -38,8 +41,7 @@ int grid::FlagCellsToBeRefinedByShocks() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons,
-                      enzo::target::AccessMode::kReadOnly); /* error check */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");

@@ -59,7 +59,12 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 
 namespace {
 
-// Read one component from a 2D pre-sorted Ring HDF5 dataset [n_components, num_particles].
+// Read one component slab [component, 0..num_particles-1] from a 2D pre-sorted Ring HDF5
+// dataset shaped [n_components, num_particles] into caller-allocated out_buf (length >=
+// num_particles). Inputs fname, component, n_components, and num_particles are in dataset
+// element units; when num_particles == 0, a 1-element dummy dataspace keeps HDF5 hyperslab
+// calls valid while skipping H5Dread. Host-only serial HDF5 read per owning rank; logs when
+// io_log != 0.
 template <typename FileBufT>
 void ReadRingParticleSlab(const char *fname, int component, int n_components, int num_particles,
                           FileBufT *out_buf, FILE *log_fptr, int io_log, bool log_open_stderr) {
@@ -87,6 +92,7 @@ void ReadRingParticleSlab(const char *fname, int component, int n_components, in
     ENZO_FAIL("IO Problem");
   }
 
+  // Map the target 2D file row [component, 0..count-1] onto a contiguous 1D memory buffer.
   hid_t file_dsp_id = H5Screate_simple((std::int32_t)2, Slab_Dims, NULL);
   if (io_log)
     enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
@@ -102,6 +108,7 @@ void ReadRingParticleSlab(const char *fname, int component, int n_components, in
     ENZO_FAIL("IO Problem");
   }
 
+  // Open the rank-local Ring file read-only, read the slab if non-empty, and release handles.
   hid_t file_id = H5Fopen(fname, H5F_ACC_RDONLY, H5P_DEFAULT);
   if (log_open_stderr)
     enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", fname, MyProcessorNumber, file_id);
@@ -134,8 +141,10 @@ void ReadRingParticleSlab(const char *fname, int component, int n_components, in
   }
 }
 
-// Read a contiguous slice [offset, offset + count) of component `part` from an unsorted
-// 1D-particle Inits HDF5 dataset [Component_Rank, Dimensions[0]].
+// Read a contiguous slice [offset, offset + count) of component `part` from an unsorted 1D
+// Inits HDF5 particle dataset shaped [Component_Rank, Dimensions[0]] into out_buf. Reads Rank,
+// Dimensions, Component_Rank, and Component_Size metadata on each call. Host-only read-only
+// HDF5 access called independently per owning rank; logs to log_fptr when io_log != 0.
 template <typename FileBufT>
 void ReadUnsortedParticleSlice(const char *fname, int part, int offset, int count,
                                FileBufT *out_buf, FILE *log_fptr, int io_log) {
@@ -165,6 +174,7 @@ void ReadUnsortedParticleSlice(const char *fname, int part, int offset, int coun
   ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
   ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
 
+  // Select 1D memory buffer and 2D file slice [part, offset..offset+count-1] for read.
   hsize_t xfer_size = (hsize_t)count;
   hsize_t Slab_Dims[2] = {(hsize_t)component_rank_attr, (hsize_t)field_dims_attr[0]};
   hsize_t slab_offset[2] = {(hsize_t)part, (hsize_t)offset};
@@ -192,6 +202,7 @@ void ReadUnsortedParticleSlice(const char *fname, int part, int offset, int coun
     ENZO_FAIL("IO Problem");
   }
 
+  // Transfer slice using FileBufT's HDF5 memory type and close all HDF5 identifiers.
   if (H5Dread(dset_id, enzo::hdf5_mem_type<FileBufT>(), mem_dsp_id, file_dsp_id, H5P_DEFAULT,
               (void *)out_buf) == h5_error) {
     ENZO_FAIL("IO Problem");
@@ -205,6 +216,44 @@ void ReadUnsortedParticleSlice(const char *fname, int part, int offset, int coun
 
 }  // namespace
 
+// Purpose:
+//   Unified initializer for standard and partitioned nested cosmology grids
+//   (CosmologySimulationInitializeGrid and NestedCosmologySimulationInitializeGrid). Registers
+//   baryon field schemas, optionally reads Inits HDF5 baryon fields and initial conditions on
+//   the owning MPI rank, initializes multi-species chemistry, metals, MHD fields, and energy,
+//   and loads or generates dark-matter/baryon initial-condition particles.
+//
+// Physics, Units, & Conventions:
+//   Baryon densities, velocities, energies, and B-fields use Enzo code units evaluated at
+//   InitialTimeInCodeUnits, with temperatures in K converted via GetUnits(). Read baryon
+//   density is floored at DENSITY_FLOOR (0.01 code units). Initial HII/H2I species follow
+//   legacy freeze-out scalings in sqrt(OmegaMatterNow) / (OmegaBaryonNow * HubbleConstantNow)
+//   (plus OmegaMatterNow^1.5 and 301^5.1 normalization for H2I, and HDI factor 1.0 nested vs
+//   0.75 standard); HeII/HeIII carry the factor of 4 atomic-mass convention, and electron
+//   density enforces charge neutrality. StringKick is in km/s (scaled by 1e5 / VelocityUnits).
+//   Without a total-energy file, thermal energy uses DEFAULT_MU = 0.6 and Gamma, adding
+//   0.5*v^2 and MHD 0.5*B^2/rho for non-Zeus solvers; when total energy is given without gas
+//   energy under DualEnergyFormalism, those terms are subtracted to recover internal energy.
+//   Uniform particle mass defaults to OmegaCDMNow / OmegaMatterNow, scaled by 8 or 1/8 on
+//   non-nested grids at 1:8 or 8:1 particle-to-cell ratios unless manually overridden.
+//
+// Algorithm Steps:
+//   Step 1: Decide ReadData deferral, warn on serial >64-rank I/O, and compute grid Offset
+//           (nested grids broadcast TopGrid/Dimensions metadata from MPI root).
+//   Step 2: Build and apply standard or nested baryon field schema and bind slot indices.
+//   Step 3: On the owning rank, allocate grids, read baryon fields, and set radiation,
+//           chemistry, metals, tracers, string kick, MHD, energy, and shock-history fields.
+//   Step 4: Load or initialize particles via Ring I/O (4a), unsorted BitMask chunk filtering
+//           (4b), 3D/calculated-position helpers (4c), or serial/even-slice 1D reads (4d).
+//   Step 5: Validate velocities and finalize uniform masses, attributes, types, and IDs.
+//   Step 6: Broadcast NumberOfParticles on non-nested serial runs and synchronize OldTime.
+//
+// MPI / OpenMP / GPU Residency & Invariants:
+//   Host-only routine (no OpenMP regions or GPU offloads). Field and particle reads run only
+//   when ProcessorNumber == MyProcessorNumber and ReadData == TRUE; nested metadata attributes
+//   are read solely on ROOT_PROCESSOR and broadcast via enzo::bcast_array. Ring layout
+//   reverses Enzo_Dims_create axes to match Enzo [x,y,z] indexing. CurrentParticleNumber is
+//   updated in place to keep ParticleNumber IDs unique across grids for each I/O mode.
 int grid::CosmologySimulationInitializeGridImpl(
     bool is_nested, int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
@@ -243,6 +292,7 @@ int grid::CosmologySimulationInitializeGridImpl(
   [[maybe_unused]] int iden = 0, iBx = 0, iBy = 0, iBz = 0, iPhi = 0;
   int RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
+  // Scratch pointers, HDF5 error sentinel, Inits segment metadata, and IO_LOG handle.
   Real *tempbuffer = NULL;
   int *int_tempbuffer = NULL;
 
@@ -283,7 +333,7 @@ int grid::CosmologySimulationInitializeGridImpl(
     enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
   }
 
-  /* Determine whether to read data now and compute buffer offsets. */
+  // Step 1: Decide ReadData deferral, warn on serial >64-rank I/O, and compute grid Offset.
 
   int ReadData = TRUE;
   int Offset[MAX_DIMENSION] = {0, 0, 0};
@@ -323,6 +373,7 @@ int grid::CosmologySimulationInitializeGridImpl(
     int TopGridEnd[3] = {0, 0, 0};
     int TopGridDims[3] = {0, 0, 0};
 
+    // Read nested metadata attributes once on MPI root, then broadcast to all ranks.
     int meta_attrs[12] = {0};
     if (enzo::is_mpi_root()) {
       hid_t file_id = H5Fopen(meta_fname, H5F_ACC_RDONLY, H5P_DEFAULT);
@@ -365,6 +416,7 @@ int grid::CosmologySimulationInitializeGridImpl(
       TopGridDims[dim] = meta_attrs[9 + dim];
     }
 
+    // Normalize undefined TopGrid bounds (shrink upper index when computing positions).
     for (dim = 0; dim < GridRank; dim++) {
       if (TopGridStart[dim] == INT_UNDEFINED)
         TopGridStart[dim] = 0;
@@ -386,7 +438,7 @@ int grid::CosmologySimulationInitializeGridImpl(
 
   level = (InitialGridNumber > 0) ? StaticRefineRegionLevel[InitialGridNumber - 1] + 1 : 0;
 
-  /* Set up baryon field schema. */
+  // Step 2: Build and apply standard or nested baryon field schema and bind slot indices.
 
   NumberOfBaryonFields = 0;
   if (CosmologySimulationDensityName != NULL && STARMAKE_METHOD(COLORED_POP3_STAR)) {
@@ -420,6 +472,7 @@ int grid::CosmologySimulationInitializeGridImpl(
       HDINum = schema.find_or_zero(HDIDensity);
       MetalNum = schema.find_or_zero(Metallicity);
       MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
+      // Bind tracer, color-refinement, and shock slots; FDM fields follow outside density.
       ExtraField[0] = schema.find_or_zero(ExtraType0);
       ExtraField[1] = schema.find_or_zero(ExtraType1);
       ForbidNum = schema.find_or_zero(ForbiddenRefinement);
@@ -432,6 +485,7 @@ int grid::CosmologySimulationInitializeGridImpl(
       ImPsiNum = schema.find_or_zero(ImPsi);
       FDMDensNum = schema.find_or_zero(FDMDensity);
     }
+    // Standard (non-nested) field schema, including CR and optional FLD/emissivity slots.
   } else if (CosmologySimulationDensityName != NULL) {
     const enzo::init::FieldSchema schema =
         enzo::init::BuildCosmologySimulationFieldSchema(UseMetallicityField != 0);
@@ -448,6 +502,7 @@ int grid::CosmologySimulationInitializeGridImpl(
 #ifdef TRANSFER
     EgNum = schema.find_or_zero(RadiationFreq0);
 #endif
+    // Bind multi-species chemistry, metallicity, tracer, emissivity, and shock-tracking slots.
     DeNum = schema.find_or_zero(ElectronDensity);
     HINum = schema.find_or_zero(HIDensity);
     HIINum = schema.find_or_zero(HIIDensity);
@@ -475,7 +530,7 @@ int grid::CosmologySimulationInitializeGridImpl(
 
   SubgridsAreStatic = CosmologySimulationSubgridsAreStatic;
 
-  /* Populate baryon fields and particles on the owning processor. */
+  // Step 3: On the owning rank, allocate grids, read baryon fields, and set derived physics.
 
   if (ProcessorNumber == MyProcessorNumber) {
     if (NumberOfBaryonFields > 0) {
@@ -502,6 +557,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         this->AllocateGrids();
       }
 
+      // Read density (floored at DENSITY_FLOOR code units) and optional nested FDM fields.
       if (CosmologySimulationDensityName != NULL && ReadData) {
         if (ReadFile(CosmologySimulationDensityName, GridRank, GridDimension, GridStartIndex,
                      GridEndIndex, Offset, BaryonField[0], &tempbuffer, 0, 1) == FAIL) {
@@ -527,6 +583,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         enzo::print(stderr, "Successfully Read Wave Function.\n");
       }
 
+      // Read optional total energy, uniform cosmic-ray energy, and DualEnergy gas energy.
       if (CosmologySimulationTotalEnergyName != NULL && ReadData) {
         if (ReadFile(CosmologySimulationTotalEnergyName, GridRank, GridDimension, GridStartIndex,
                      GridEndIndex, Offset, BaryonField[iTE], &tempbuffer, 0, 1) == FAIL) {
@@ -546,6 +603,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         }
       }
 
+      // Read velocity components (1 component/file vs. shared 3-component file via strstr).
       if (CosmologySimulationVelocityNames[0] != NULL && ReadData) {
         if (GridRank > 1) {
           OneComponentPerFile = (strstr(CosmologySimulationVelocityNames[0],
@@ -572,6 +630,7 @@ int grid::CosmologySimulationInitializeGridImpl(
       }
 #endif
 
+      // Initialize chemistry species with cosmology freeze-out scalings in code units.
       if (MultiSpecies && ReadData) {
         const Real hdi_factor = is_nested ? Real(1.0) : Real(0.75);
         for (i = 0; i < size; i++) {
@@ -599,6 +658,7 @@ int grid::CosmologySimulationInitializeGridImpl(
                                      CosmologySimulationOmegaBaryonNow / HubbleConstantNow * 2.0;
           }
 
+          // Close neutral HI by mass balance, De by charge neutrality, and D/HD species.
           BaryonField[HINum][i] =
               CoolData.HydrogenFractionByMass * BaryonField[0][i] - BaryonField[HIINum][i];
           if (MultiSpecies > 1)
@@ -619,6 +679,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         }
       }
 
+      // Initialize metals, SN Ia metals, MultiMetals extras, Pop III flag, and tracers.
       if (UseMetallicityField && ReadData) {
         for (i = 0; i < size; i++)
           BaryonField[MetalNum][i] = CosmologySimulationInitialFractionMetal * BaryonField[0][i];
@@ -654,6 +715,7 @@ int grid::CosmologySimulationInitializeGridImpl(
 #endif
 
       if (CosmologySimulationDensityName != NULL && ReadData) {
+        // StringKick is in km/s; 1e5 converts km/s to cm/s before code-unit scaling.
         if (StringKick > 0.) {
           enzo::print("adding string kick {:f} {:f}\n", StringKick,
                       StringKick / VelocityUnits * 1e5);
@@ -668,6 +730,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
+        // Initialize uniform cell-centered B (MHD_RK zeros Phi) and face-centered MHDCT.
         const bool init_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
         if (init_mhd) {
           for (i = 0; i < size; i++) {
@@ -690,6 +753,7 @@ int grid::CosmologySimulationInitializeGridImpl(
                 }
         }
 
+        // Thermal energy uses DEFAULT_MU = 0.6; non-Zeus solvers add KE and B^2/(2*rho).
         if (CosmologySimulationTotalEnergyName == NULL) {
           for (i = 0; i < size; i++) {
             BaryonField[iTE][i] = CosmologySimulationInitialTemperature / TemperatureUnits /
@@ -715,6 +779,7 @@ int grid::CosmologySimulationInitializeGridImpl(
               }
             }
           }
+          // With total energy given, subtract KE and MHD magnetic energy to recover gas energy.
         } else if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism) {
           if (HydroMethod == Zeus_Hydro) {
             for (i = 0; i < size; i++) {
@@ -750,7 +815,7 @@ int grid::CosmologySimulationInitializeGridImpl(
       }
     }  // end: if (NumberOfBaryonFields > 0)
 
-    /* Read particle fields if specified. */
+    // Step 4: Load or initialize particles via Ring, BitMask, 3D/displacement, or 1D readers.
 
     const bool has_3d_pos_files = !is_nested && CosmologySimulationParticlePositionNames != NULL &&
                                   CosmologySimulationParticlePositionNames[0] != NULL;
@@ -780,7 +845,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           !ParallelParticleIO && !CosmologySimulationCalculatePositions && !has_3d_pos_files;
 
       if (use_ring_io) {
-        /* Pre-sorted Ring particle I/O (shared by standard and nested cosmology runs). */
+        // Step 4a: Pre-sorted Ring particle I/O (standard and nested cosmology runs).
         int mpi_size = 1;
 #ifdef USE_MPI
         MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -801,6 +866,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         const int B = enzo_layout[1];
         const int C = enzo_layout[2];
         int II, JJ, KK;
+        // Map grid left edge to Ring tile indices (II, JJ, KK) and flattened file index MM.
         if (is_nested) {
           II = enzo::nint((GridLeftEdge[0] - SubDomainLeftEdge[0]) /
                           ((SubDomainRightEdge[0] - SubDomainLeftEdge[0]) / ((Real)A)));
@@ -836,6 +902,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PVel);
         }
 
+        // Open rank-tile PPos file to read local particle count and check total count.
         int NumSortedParticles = 0;
         int TotParticleCount = 0;
 
@@ -867,6 +934,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         if (debug)
           enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
 
+        // Stream Ring slabs into temporary buffers (nested runs log HDF5 opens to stderr).
         Real *RingTemp = new Real[NumberOfParticles];
         int *IntRingTemp = new int[NumberOfParticles];
 
@@ -906,7 +974,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         delete[] IntRingTemp;
 
       } else if (use_unsorted_bitmask_io) {
-        /* Unsorted ParallelRootGridIO: BitMask spatial filter across 1024-particle chunks. */
+        // Step 4b: Unsorted ParallelRootGridIO with BitMask filter in 1024-particle chunks.
         enzo::print("UnsortedParticles - ParallelRootGridIO\n");
 
         const unsigned int BitsPerInt = 8 * sizeof(unsigned int);
@@ -934,7 +1002,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           return (BitMask[WordAddr] & BitArray[BitAddr]) != 0;
         };
 
-        /* Pass 1: build BitMask by scanning particle positions along each dimension. */
+        // Pass 1: clear MSB-first BitMask entries outside [GridLeftEdge, GridRightEdge].
         int n = 0;
         for (dim = 0; dim < GridRank; dim++) {
           n = 0;
@@ -959,7 +1027,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         NumberOfParticles = n;
         this->AllocateNewParticles(NumberOfParticles);
 
-        /* Pass 2: gather masked positions, velocities, optional mass, and optional types. */
+        // Pass 2: gather masked positions, velocities, optional mass, and optional types.
         for (dim = 0; dim < GridRank; dim++) {
           n = 0;
           for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
@@ -990,6 +1058,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
+        // Gather optional particle masses and integer types using the same chunked BitMask.
         if (CosmologySimulationParticleMassName != NULL) {
           n = 0;
           for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
@@ -1023,6 +1092,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         delete[] BitMask;
         delete[] BitArray;
 
+        // Step 4c: Delegate 3D position-file or displacement-based particle initialization.
       } else if (has_3d_pos_files && CosmologySimulationParticleVelocityNames[0] != NULL) {
         if (CosmologyReadParticles3D(
                 CosmologySimulationParticleVelocityName, CosmologySimulationParticleMassName,
@@ -1041,7 +1111,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           ENZO_FAIL("Error in grid::CosmologyInitializePositions.");
         }
       } else {
-        /* Standard serial 1D particle I/O, or nested processor-even 1D particle slice. */
+        // Step 4d: Standard serial 1D particle I/O, or nested processor-even 1D slice.
         int PartOffset[MAX_DIMENSION] = {0, 0, 0};
         if (is_nested) {
           enzo::print("Standard Parallel or Serial I/O\n");
@@ -1074,6 +1144,7 @@ int grid::CosmologySimulationInitializeGridImpl(
 
         this->AllocateNewParticles(NumberOfParticles);
 
+        // Read 1D position (cast via tempbuffer to FLOAT), velocity, mass, and type arrays.
         for (dim = 0; dim < GridRank; dim++) {
           if (ReadFile(CosmologySimulationParticlePositionName, 1, Dim, Start, End, PartOffset,
                        NULL, &tempbuffer, dim, 3) == FAIL) {
@@ -1109,7 +1180,7 @@ int grid::CosmologySimulationInitializeGridImpl(
         }
       }
 
-      /* Validate particle velocities and finalize uniform mass / attributes / types / IDs. */
+      // Step 5: Validate velocities and finalize uniform mass, attributes, types, and IDs.
 
       if (NumberOfParticles > 0 && (CosmologySimulationParticleVelocityName == NULL &&
                                     CosmologySimulationParticleVelocityNames[0] == NULL)) {
@@ -1143,6 +1214,7 @@ int grid::CosmologySimulationInitializeGridImpl(
                         UniformParticleMass);
             enzo::print(stderr, "\n*********************************************\n\n\n");
           }
+          // Apply manual mass-ratio override to OmegaCDMNow / OmegaMatterNow.
         } else {
           UniformParticleMass *= CosmologySimulationManualParticleMassRatio;
           if (!is_nested || debug) {
@@ -1160,6 +1232,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           ParticleMass[i] = UniformParticleMass;
       }
 
+      // Reset particle attributes, default unspecified types to dark matter, and assign IDs.
       for (j = 0; j < NumberOfParticleAttributes; j++)
         for (i = 0; i < NumberOfParticles; i++)
           ParticleAttribute[j][i] = FLOAT_UNDEFINED;
@@ -1197,6 +1270,7 @@ int grid::CosmologySimulationInitializeGridImpl(
     }  // end: if particle file specified
   }  // end: if (ProcessorNumber == MyProcessorNumber)
 
+  // Step 6: Broadcast particle count for non-nested serial runs and synchronize OldTime.
   if (!is_nested && ParallelRootGridIO != TRUE && ReadData == TRUE) {
     CommunicationBroadcastValue(&NumberOfParticles, ProcessorNumber);
   }
@@ -1209,6 +1283,11 @@ int grid::CosmologySimulationInitializeGridImpl(
   return SUCCESS;
 }
 
+// Standard (non-nested) cosmology grid initializer wrapper forwarding to
+// CosmologySimulationInitializeGridImpl with is_nested = false and NULL subdomain edges.
+// Accepts Inits field/particle filenames, cosmology parameters, initial species fractions,
+// particle mass-ratio settings, and uniform B-field (code units; temperature in K;
+// CurrentParticleNumber updated in place). Host-only; reads occur on the owning MPI rank.
 int grid::CosmologySimulationInitializeGrid(
     int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
@@ -1231,6 +1310,7 @@ int grid::CosmologySimulationInitializeGrid(
     int CosmologySimulationManuallySetParticleMassRatio,
     Real CosmologySimulationManualParticleMassRatio, int CosmologySimulationCalculatePositions,
     Real CosmologySimulationInitialUniformBField[]) {
+  // Forward standard cosmology parameters with NULL nested subdomain bounds.
   return this->CosmologySimulationInitializeGridImpl(
       false, InitialGridNumber, CosmologySimulationOmegaBaryonNow, CosmologySimulationOmegaCDMNow,
       CosmologySimulationInitialTemperature, CosmologySimulationDensityName,

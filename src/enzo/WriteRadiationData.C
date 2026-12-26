@@ -20,6 +20,9 @@
 #include "typedefs.h"
 #include "global_data.h"
 
+// Writes RadiationData.TimeFieldLastUpdated at full precision and, when RadiationFieldType is
+// 10 or 11, outputs the four RadiationData.Spectrum columns across NumberOfFrequencyBins bins
+// to fptr. Companion writer to ReadRadiationData; returns SUCCESS.
 int WriteRadiationData(FILE *fptr) {
   int i;
 

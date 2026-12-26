@@ -20,6 +20,8 @@
 
 #include "SuperNova.h"
 
+// Default-initialize all supernova position, axis, scale, and energy fields to
+// zero so an unconfigured instance injects zero magnetic/energy feedback.
 SuperNova::SuperNova() {
   // Set zero values (which result in no supernova feedback) in case SuperNova
 
@@ -40,6 +42,9 @@ SuperNova::SuperNova() {
   totalEnergy = Real();
 }
 
+// Configure supernova axis orientation (phi_x, phi_y, phi_z), center (x, y, z)
+// and Gaussian scale (radius / 3) in code length units, start time and e-folding
+// timescale (duration / 5) in code time units, and totalEnergy in code units.
 void SuperNova::setValues(FLOAT phi_x, FLOAT phi_y, FLOAT phi_z, FLOAT x, FLOAT y, FLOAT z,
                           FLOAT radius, FLOAT time_started, FLOAT duration, Real energy) {
   zHat[0] = phi_x;
@@ -65,10 +70,10 @@ static FLOAT Magnitude(FLOAT x[3]) {
   return sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
 }
 
+// Rotate 3-vector v_to_rotate in place from direction v_z to direction v_sn
+// using Rodrigues' rotation formula (inputs need not be unit length; collinear
+// inputs avoid division by zero via a unit cross-norm fallback).
 static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
-  /* Rotates vector v_to_rotate (actually changes that vector, so be careful!)
-	 FROM the direction of v_z TO the direction of v_sn */
-
   Real v_z_norm[3], v_sn_norm[3], u[3], cross[3];
   FLOAT copy[3];
   Real R[3][3];
@@ -121,18 +126,13 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
   v_to_rotate[2] = R[2][0] * copy[0] + R[2][1] * copy[1] + R[2][2] * copy[2];
 }
 
+// Evaluate magnetic and energy source terms at displacement (dx, dy, dz) from
+// the supernova center (code length units) and simulation time enzoTime (code
+// time units). Returns zero rates outside 0 <= t_s <= 5 * characteristicTime;
+// otherwise rotates displacement into the zHat frame, builds a toroidal seed
+// B-field scaled by (r_cyl / L) * exp(-r_s^2 / L^2) and (1 - exp(-t_s / tau)),
+// and returns dB/dt, B, dUb = B . dB/dt, and dUtot in the grid frame.
 snsf_source_terms SuperNova::getSourceTerms(double dx, double dy, double dz, double enzoTime) {
-  // ------------------------------------------------------------------- //
-  // Inputs: (1) distances to current cell, dx, dy, dz                   //
-  //         (2) current time of the simulation                          //
-  //                                                                     //
-  // Output: (1) A struct of source terms corresponding to the given     //
-  //             supernova					       //
-  //          (i)   x,y,z components of time derivative of B-field       //
-  //          (ii)  time derivative of magnetic energy density	       //
-  //    (iii) time derivative of total energy density		       //
-  // ------------------------------------------------------------------- //
-
   FLOAT phi[3], zhat_cell[3];
   FLOAT rotated_coords[3];
 

@@ -33,6 +33,11 @@
 
 namespace {
 
+/*
+ * Pack per-grid particle, star, active-particle, and per-type active-particle counts into
+ * buffer (stride entries per grid) for locally owned grids, zero-filling remote grids so a
+ * subsequent MPI_SUM reduction broadcasts owned counts to every rank.
+ */
 void PackGridParticleCounts(HierarchyEntry *const GridHierarchyPointer[], int NumberOfGrids,
                             int stride, int *buffer) {
   for (int i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride) {
@@ -56,6 +61,10 @@ void PackGridParticleCounts(HierarchyEntry *const GridHierarchyPointer[], int Nu
   }
 }
 
+/*
+ * Unpack globally reduced particle, star, active-particle, and per-type active-particle
+ * counts from buffer into each GridData entry across all MPI ranks.
+ */
 void UnpackGridParticleCounts(HierarchyEntry *const GridHierarchyPointer[], int NumberOfGrids,
                               int stride, const int *buffer) {
   for (int i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride) {
@@ -70,6 +79,11 @@ void UnpackGridParticleCounts(HierarchyEntry *const GridHierarchyPointer[], int 
 
 }  // namespace
 
+/*
+ * Synchronize per-grid particle, star, active-particle, and per-type active-particle counts
+ * across all MPI ranks for up to two HierarchyEntry arrays via one MPI_SUM all-reduce.
+ * Inputs: GridHierarchyPointer1/2 and grid counts; updates GridData count fields on all ranks.
+ */
 int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer1[], int NumberOfGrids1,
                                        HierarchyEntry *GridHierarchyPointer2[],
                                        int NumberOfGrids2) {
@@ -110,6 +124,10 @@ int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], i
 
 /************************************************************************/
 
+/*
+ * Synchronize total particle and star counts across all MPI ranks for a raw grid* array via
+ * an MPI_SUM all-reduce, updating NumberOfParticles and NumberOfStars on every rank.
+ */
 int CommunicationSyncNumberOfParticles(grid *GridPointer[], int NumberOfGrids) {
   int i, idx;
   int *buffer = new int[2 * NumberOfGrids];

@@ -60,13 +60,36 @@
 #include "global_data.h"
 #include "mpi/EnzoMpiCollectives.h"
 
+// Purpose: Solve the nonlinear system f(x) = 0 with a damped inexact Newton
+//   method: solve J(x) * dx = f(x) (with forcing INforce) and update
+//   x <- x - LSsize * dx until the NtolNorm-selected residual measure falls
+//   below Ntol or Nmax_it iterations are reached.
+//
+// Discretization & scaling: Supports norms 0-7 (absolute, initial-relative,
+//   solution-relative, and previous-solution-relative RMS or infinity norms;
+//   see file header). Residual/solution units follow prob's EnzoVector scaling.
+//   If normscale < 1e-16, it resets to 1.0 to avoid dividing by zero.
+//
+// Inputs/outputs:
+//   prob - NonlinearProblemABC supplying nlresid, lsetup, and lsolve callbacks.
+//   x    - initial guess on entry, updated solution vector on exit.
+//   Returns SUCCESS (or FAIL on nlresid, INforce, lsetup, lsolve, or vector error).
+//
+// Algorithm steps:
+//   Step 1: Evaluate initial residual, coalesce RMS/max norms, set normscale.
+//   Step 2: Run Newton loop (INforce, lsetup, lsolve, damped linesearch or axpy).
+//   Step 3: Coalesce post-step norms, update fnormtest, exit when < Ntol.
+//
+// Residency/MPI: Host-orchestrated across MPI_COMM_WORLD. Skips MPI collectives
+//   when is_single_rank_domain() is true; otherwise overlaps up to two
+//   non-blocking AsyncReduction calls (sum and max) per pass to hide latency.
 int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
   //   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
 
   // local variable (for convergence test)
   Real normscale = 1.0, fnormtest = 0.0;
 
-  // get initial nonlinear residual and norm
+  // Step 1: Evaluate initial residual and coalesce scaling norms via AsyncReduction.
   if (prob->nlresid(fvec, x) != SUCCESS) {
     enzo::print(stderr, "Error in problem nlresid routine.\n");
     return FAIL;
@@ -137,7 +160,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
   else
     fnormtest = fnorm;
 
-  // begin Newton iterations (if needed)
+  // Step 2: Run Newton iterations while the scaled residual exceeds Ntol.
   Niters = 0;
   if (fnormtest >= Ntol) {
     for (Niters = 0; Niters < Nmax_it; Niters++) {
@@ -194,7 +217,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
         }
       }
 
-      // Coalesce iteration residual and solution norms into concurrent non-blocking reductions.
+      // Step 3: Coalesce post-update residual/solution norms into async reductions.
       Real iter_sum_in[2] = {Real(0), Real(0)};
       Real iter_max_in[2] = {Real(0), Real(0)};
       int iter_n_sum = 0, iter_n_max = 0;
@@ -213,6 +236,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
       }
       Real iter_sum_out[2] = {iter_sum_in[0], iter_sum_in[1]};
       Real iter_max_out[2] = {iter_max_in[0], iter_max_in[1]};
+      // Dispatch sum and max reductions concurrently across non-singleton MPI domains.
 #ifdef USE_MPI
       if (!fvec->is_single_rank_domain() && (iter_n_sum > 0 || iter_n_max > 0)) {
         enzo::mpi::AsyncReduction<Real> isum_red;

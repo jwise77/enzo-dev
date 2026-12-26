@@ -70,6 +70,28 @@ extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *clEleFra, int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3,
     Real *clPar4, Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating);
 
+// Purpose: Advances multi-species chemical abundances and radiative
+// heating/cooling for one grid, selecting the single-source C++/GPU solver
+// (run_solve_rate_cool) or the legacy Fortran solve_rate_cool fallback.
+//
+// Units & Epochs: Uses dtCool = dtPhoton when TRANSFER is defined and
+// RTCoupledSolverIntermediateStep == TRUE, else dtFixed. Evaluates units
+// at grid Time, expansion factor a and RadiationFieldCalculateRates at
+// Time + 0.5 * dtCool (unless GadgetEquilibriumCooling), and computes
+// self-shielding column factors sigma * LengthUnits * CellWidth[0][0].
+// Globally disables MetalCooling if no metal field is present.
+//
+// Algorithm Steps:
+//   Step 1: Choose dtCool, build cooling context, check metals, refresh
+//           radiation rates, and compute self-shielding factors.
+//   Step 2: Execute single-source C++/GPU solver when enabled and backed
+//           by a contiguous BaryonSlab_.
+//   Step 3: Otherwise run host Fortran solve_rate_cool with MHD-stripped
+//           total energy and merged metal field, then restore MHD energy.
+//
+// Residency & Invariants: Single-source path requests kBaryons read-write
+// on device when gpu_active() (else host) for zero steady-state transfers.
+// Fortran fallback (forced or CEN_METAL_COOLING) runs strictly on host.
 int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   /* Return if this doesn't concern us. */
   if (!(MultiSpecies && RadiativeCooling))
@@ -85,6 +107,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
 
   this->DebugCheck("SolveRadiativeCooling");
 
+  // Step 1: Select dtCool, build cooling context, and check metal fields.
   Real dtCool = dtFixed;
 #ifdef TRANSFER
   dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
@@ -140,7 +163,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
 
   Real dx_val = static_cast<Real>(CellWidth[0][0]);
 
-  /* Single-source C++ / Two-Regime GPU rate & cooling solver (0 B steady-state transfers) */
+  // Step 2: Single-source C++/GPU rate & cooling solver (0 B steady-state).
   const bool want_ss_cool =
       !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
   const bool on_dev = enzo::target::gpu_active();
@@ -177,6 +200,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
     fidx.hdi = (MultiSpecies > 2) ? ctx.species.HDI : -1;
     fidx.metal = ctx.colours.Metal;
     fidx.sn_colour = ctx.colours.SNColour;
+    // Populate RT rates; fall back to optically thin LW kdissH2I if no RT.
     fidx.kphHI = addRT ? ctx.rt.kphHI : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeI : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeII : -1;
@@ -188,6 +212,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
     fidx.photogamma = addRT ? ctx.rt.gamma : -1;
     fidx.pe_heating = (indiv_p.fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
+    // Assemble scalar cooling/EOS/RT parameters and launch solver on slab.
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat,
         ctx.units.aUnits, ctx.units.DensityUnits, ctx.units.LengthUnits, ctx.units.TemperatureUnits,
@@ -201,9 +226,8 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
                                               fidx, rcp, on_dev);
   }
 
+  // Step 3: Legacy host Fortran fallback; strip magnetic energy from TE.
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-
-  /* Get easy to handle pointers for each variable on host. */
 
   Real *density = BaryonField[ctx.hydro.Dens];
   Real *totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);
@@ -213,6 +237,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   Real *velocity3 = BaryonField[ctx.hydro.Vel3];
   Real *MetalPointer = this->ResolveTotalMetalField(size, ctx.colours, scratch, MetalFieldPresent);
 
+  // Invoke Fortran solve_rate_cool with full rate/cooling/Cloudy tables.
   FORTRAN_NAME(solve_rate_cool)(
       density, totalenergy, gasenergy, velocity1, velocity2, velocity3, BaryonField[ctx.species.De],
       BaryonField[ctx.species.HI], BaryonField[ctx.species.HII], BaryonField[ctx.species.HeI],
@@ -236,6 +261,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
       RateData.n_cr_n, RateData.n_cr_d1, RateData.n_cr_d2, CoolData.ceHI, CoolData.ceHeI,
       CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII,
       CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem,
+      // Photoheating, molecular/metal cooling, RT, and Cloudy lookup tables.
       &CoolData.comp, &CoolData.gammah, &CoolData.comp_xray, &CoolData.temp_xray, &CoolData.piHI,
       &CoolData.piHeI, &CoolData.piHeII, BaryonField[ctx.species.HM], BaryonField[ctx.species.H2I],
       BaryonField[ctx.species.H2II], BaryonField[ctx.species.DI], BaryonField[ctx.species.DII],
@@ -259,6 +285,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
       CloudyCoolingData.CloudyCoolingGridParameters[4], &CloudyCoolingData.CloudyDataSize,
       CloudyCoolingData.CloudyCooling, CloudyCoolingData.CloudyHeating);
 
+  // Abort with grid bounds on solver error; restore MHD magnetic energy.
   if (ierr) {
     enzo::print(stdout, "GridLeftEdge = {:f} {:f} {:f}\n", GridLeftEdge[0], GridLeftEdge[1],
                 GridLeftEdge[2]);
@@ -274,11 +301,33 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   return SUCCESS;
 }
 
+// Purpose: Batches device-resident grids into one multi-grid GPU launch
+// (enzo::cooling::run_solve_rate_cool_batch) to amortize kernel-launch
+// overhead while falling back per grid for non-slab or CPU/legacy modes.
+//
+// Units & Caching: Caches expansion factor a, aUnits, CGS units, and
+// RadiationFieldCalculateRates(gtime + 0.5 * dtCool) across grids sharing
+// identical (gtime, dtCool). Derives dx_val from active extent
+// (right[0] - left[0]) / (end_idx[0] - start_idx[0] + 1).
+//
+// Algorithm Steps:
+//   Step 1: Fall back sequentially to SolveRateAndCoolEquations when
+//           single-source cooling or GPU execution is unavailable.
+//   Step 2: Ensure owned grids are on device (deferring non-slab grids to
+//           fallback_grids) and refresh cached time/unit/radiation state.
+//   Step 3: Identify hydro/species/RT/colour indices, disable MetalCooling
+//           if metals are missing, and build RateCoolBatchItem descriptors.
+//   Step 4: Launch run_solve_rate_cool_batch (recording warp substeps when
+//           LoadBalancing == 5) and run deferred fallback grids sequentially.
+//
+// Residency & Invariants: Requests kBaryons read-write on device for every
+// owned non-empty grid added to batch_items.
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep) {
   if (!(MultiSpecies && RadiativeCooling) || NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
+  // Step 1: Delegate sequentially when single-source GPU path is inactive.
   const bool want_ss_cool =
       !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
   const bool on_dev = enzo::target::gpu_active();
@@ -310,6 +359,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   Real aUnits = Real(1.0);
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
+  // Step 2: Gather device-resident batch descriptors and cache epoch state.
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber ||
@@ -345,6 +395,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     const Real dx_val =
         static_cast<Real>((right[0] - left[0]) / FLOAT(end_idx[0] - start_idx[0] + 1));
 
+    // Recompute cosmology, CGS units, and radiation rates on epoch change.
     const FLOAT gtime = g->ReturnTime();
     const Real gdt = g->ReturnTimeStep();
     Real dtCool = gdt;
@@ -375,6 +426,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       have_time_cache = true;
     }
 
+    // Step 3: Identify hydro, species, RT, and colour indices for grid g.
     int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
     int B1Num = 0, B2Num = 0, B3Num = 0;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
@@ -408,6 +460,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       colours.Metal = -1;
     }
 
+    // Pack device slab pointer, field map, and shielding/EOS parameters.
     const Real HIShieldFactor =
         RadiationData.HIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
     const Real HeIShieldFactor =
@@ -442,6 +495,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.kphHI = addRT ? kphHINum : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
+    // Scan FieldType only when optically thin LW or FUV heating is active.
     const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
     const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
     int g_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
@@ -472,6 +526,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     batch_grids.push_back(g);
   }
 
+  // Step 4: Launch multi-grid GPU batch and collect warp substep telemetry.
   if (!batch_items.empty()) {
     const bool collect_warp_stats = (LoadBalancing == 5);
     std::vector<std::uint32_t> warp_substeps;

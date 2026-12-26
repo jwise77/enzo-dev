@@ -28,6 +28,13 @@
 #define GINDEX(i1, i2, i3) \
   (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
+/*
+ * Evaluate analytic external gravitational potential on `GravitatingMassFieldDimension`
+ * and overwrite `potential` in code units `(LengthUnits / TimeUnits)^2`.
+ * Supports Binney & Tremaine logarithmic halo/disk (`ExternalGravity == 10`, `q = 0.7`)
+ * and softened point-mass (`ExternalGravity == 20`) profiles centered on
+ * `ExternalGravityPosition`. CPU-only loop on the owning MPI rank (`ProcessorNumber`).
+ */
 int grid::AddExternalPotentialField(Real *potential) {
   /* Return if this grid is not on this processor. */
 

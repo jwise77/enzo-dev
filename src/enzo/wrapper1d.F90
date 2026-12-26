@@ -1,6 +1,10 @@
 #include "error.def"
 #include "fortran.def"
 
+! Purpose: Stride-1 1D in-place complex FFT wrapper called by select_fft.
+! Validates rank == 1 and n2 == n3 == 1, then dispatches CMPLX_PREC
+! array `x(n1)` to external 1D FFT callback `method` (`dir = -1` forward,
+! `+1` inverse). Serial host execution.
       subroutine wrapper1d(x, rank, n1, n2, n3, dir, method)
 
         use, intrinsic :: iso_fortran_env, only: error_unit
@@ -36,6 +40,7 @@
 
       end subroutine wrapper1d
 
+! Thin assumed-size adapter invoking 1D FFT callback `method(a, n(1), dir)`.
       subroutine fftwrap1d(a, n, dir, method)
 
         implicit none

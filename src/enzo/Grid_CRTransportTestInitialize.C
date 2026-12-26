@@ -13,8 +13,35 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
+/*
+ * Purpose:
+ *   Initializes 1D–3D cosmic-ray diffusion and streaming verification tests
+ *   in code units on the local grid.
+ *
+ * Physics & Discretization:
+ *   Registers the CR test field schema (hydro, CRDensity, optional MHD_RK
+ *   magnetic and divergence-cleaning fields) and populates four configurations:
+ *     - test_type 0: Isotropic Gaussian CR pulse (D = 0.05) in uniform B.
+ *     - test_type 1: Anisotropic diffusion wedge (0.5 < r < 0.7, |phi| < pi/12)
+ *       embedded in a circular azimuthal magnetic field.
+ *     - test_type 2: 1D linear CR ramp max(2 - |x|, 0) for CR streaming.
+ *     - test_type 3: Jiang & Oh (2018) 1D streaming bottleneck with a tanh gas
+ *       density cloud centered at x = 200 and left-ghost CR floor Ecr = 3.0.
+ *   Note that TotalEnergy and InternalEnergy are seeded directly with pg in
+ *   code units, plus 0.5 * B^2 / Rho when HydroMethod == MHD_RK.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register CR test field schema and allocate baryon slab on owner.
+ *   Step 2: Compute cell coordinates and select test_type density/B/CR state.
+ *   Step 3: Write hydro, CR, dual-energy, and MHD fields into BaryonField.
+ *
+ * Residency & Invariants:
+ *   Non-owning MPI ranks exit after applying the field schema. Requires
+ *   CRModel != 0 to populate CRDensity.
+ */
 int grid::CRTransportTestInitializeGrid(int test_type, Real center, Real rho, Real vx, Real vy,
                                         Real vz, Real pg, Real ecr, Real bx, Real by, Real bz) {
+  // Step 1: Register CR test field schema and allocate baryon slab on owner.
   const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
   this->ApplyFieldSchema(schema);
   [[maybe_unused]] const int iden = schema.find_or_zero(Density);
@@ -48,6 +75,7 @@ int grid::CRTransportTestInitializeGrid(int test_type, Real center, Real rho, Re
   Real etot, Ecr, Bx, By, Bz, B2, r2, r, phi, Rho;
   etot = pg;  // / ((Gamma-1.0)*rho) + 0.5*v2;
 
+  // Step 2: Evaluate cell positions and assign test_type gas, B, and CR state.
   FLOAT x, y, z;
   Real D = 0.05;
   int igrid;
@@ -121,6 +149,7 @@ int grid::CRTransportTestInitializeGrid(int test_type, Real center, Real rho, Re
             Ecr = 3.0;
         }
 
+        // Step 3: Store hydro, CR, dual-energy, and MHD fields into BaryonField.
         BaryonField[iden][igrid] = Rho;
         BaryonField[ivx][igrid] = vx;
         BaryonField[ivy][igrid] = vy;

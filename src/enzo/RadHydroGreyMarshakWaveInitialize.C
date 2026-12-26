@@ -33,6 +33,11 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initialize the Grey Su-Olson Marshak wave radiation-hydrodynamics test
+// (TRANSFER required). Broadcasts CGS density (g/cm^3), gas energy (erg/g),
+// radiation energy (erg/cm^3), and wave coordinate GreyMarshDir {0,1,2} from
+// RadHydroParameterFname across MPI ranks, initializes CoolData, populates
+// owned level-0 grids (gated by local), and registers the FLD field schema.
 int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                       TopGridData &MetaData, int local) {
 #ifdef TRANSFER

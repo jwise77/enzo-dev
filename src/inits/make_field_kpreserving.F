@@ -167,8 +167,14 @@
       end
 
 
-c===================================================================
-
+!===================================================================
+!     Sample one k-space mode (i, j, k) from the tabulated power spectrum
+!     PSTable (log-k grid starting at PSMin with spacing PSStep) and apply a
+!     sharp high-k cutoff kcutoffsq (dk^2 units). Inputs: integer wavevector
+!     (i,j,k), fundamental wavenumber dk=2*pi/box, box size, RNG selector
+!     irangen (0=drand48, 1=ran1), and itype (0=density; 1..3=Zel'dovich
+!     displacement converted to box fraction via i*k_dir/(k^2*box)).
+!     Output: complex mode amplitude z (CMPLX_PREC).
       subroutine processk(i, j, k, dk, PSMin, PSStep, PSTable,
      &                    itype, z, kcutoffsq, box, irangen)
 

@@ -280,6 +280,7 @@ int InitializeCloudyCooling(FLOAT Time) {
       // Read in grid parameters.
       for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
         if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
+          // Grackle stores axis names as attributes without a leading slash.
           if (grackle_layout) {
             enzo::format_to_buf(parameter_name, "Parameter{}", (q + 1));
           } else {
@@ -295,6 +296,8 @@ int InitializeCloudyCooling(FLOAT Time) {
 
         temp_data = new double[CloudyCoolingData.CloudyCoolingGridDimension[q]];
 
+        // Grackle HDF5 stores axis grids as attributes on the cooling dataset;
+        // legacy Enzo stores them as root-level datasets with a leading slash.
         if (grackle_layout) {
           attr_id = H5Aopen_name(cooling_dset_id, parameter_name);
           if (attr_id == h5_error) {
@@ -316,6 +319,7 @@ int InitializeCloudyCooling(FLOAT Time) {
             return false;
           }
         } else {
+          // Legacy Enzo layout: read axis grid from a separate dataset and close it.
           dset_id = H5Dopen(file_id, parameter_name);
           if (dset_id == h5_error) {
             enzo::print(stderr, "Can't open {} in {}.\n", parameter_name,
@@ -368,6 +372,7 @@ int InitializeCloudyCooling(FLOAT Time) {
               CloudyCoolingData.CloudyCoolingGridDimension[q]);
       }
 
+      // Close the cooling dataset handle before closing the HDF5 file on rank 0.
       if (cooling_dset_id >= 0) {
         status = H5Dclose(cooling_dset_id);
         cooling_dset_id = -1;
@@ -385,6 +390,9 @@ int InitializeCloudyCooling(FLOAT Time) {
     read_ok = read_root_hdf5() ? 1 : 0;
   }
 
+  // Broadcast rank-0 I/O status first so every rank aborts cleanly on failure,
+  // then distribute table metadata and log10 code-unit arrays (scaled by
+  // -log10(CoolUnit) and floored at SMALL_LOG_VALUE; final axis is log10(T/K)).
   enzo::bcast_value(read_ok);
   if (read_ok == 0) {
     return FAIL;

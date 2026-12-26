@@ -4,43 +4,44 @@
 c=======================================================================
 c///////////////////////  SUBROUTINE TSCINT2D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  PURPOSE:
+c     Prolongates a 2D coarse `parent(dim1,dim2)` field onto a refined
+c     child `grid(gdim1,gdim2)` over whole parent-cell blocks using a
+c     conservative, monotonic 2D Triangular-Shaped-Cloud (TSC) stencil,
+c     invoked by `interpolate.F`.
+c
+c  DISCRETIZATION & CONSTRAINTS:
+c     Evaluates the 9-point tensor-product cubic TSC kernel
+c     (`coefm, coef0, coefp` along each axis, normalized by subcell
+c     volume `dV = 1/(refine1*refine2)`), restores exact parent-cell
+c     volume integrals via additive block residuals, and enforces
+c     monotonicity over `num_iter = 2` alternating i/j sweeps by
+c     blending subcell profiles toward line averages (`temp`) when
+c     end subcells overshoot neighbors. Assumes refine1 = refine2 <= 32.
+c
+c  INPUTS / OUTPUTS:
+c     parent(dim1,dim2) - coarse parent field (input, code units)
+c     start1..end2      - 1-based child-cell bounds (parent-aligned)
+c     refine1, refine2  - integer(kind=4) refinement factors (<= 32)
+c     grid(gdim1,gdim2) - refined child field (output)
+c     gstart1, gstart2  - 1-based starting offsets in `grid`
+c
+c  ALGORITHM STEPS:
+c     Step 1: Validate refinement factors and compute 1D TSC weights.
+c     Step 2: Apply 9-point tensor-product TSC interpolation to `grid`.
+c     Step 3: Apply per-parent-cell additive conservation correction.
+c     Step 4: Run `num_iter` alternating i- and j-monotonicity sweeps.
+c     Step 5: Rescale by `refine1 * refine2` to undo subcell volume factor.
+c
+c  RESIDENCY & INVARIANTS:
+c     Pure serial Fortran kernel with no MPI or OpenMP calls. Uses 1D
+c     work arrays `temp` and `fraction` sized to MAX_ANY_SINGLE_DIRECTION.
+c-----------------------------------------------------------------------
+c
       subroutine tscint2d(parent, dim1, dim2, start1, start2,
      &                    end1, end2, refine1, refine2, grid,
      &                    gdim1, gdim2, gstart1, gstart2)
 c
-c  PERFORMS A 2D TSC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       February, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a varient of the third-order triangular-shaped-cloud interpolation
-c     scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c     We also assume refine1 = refine2.  This is relatively easy to left,
-c     but so far has not been required.
-c
-c  INPUTS:
-c     parent    - parent field
-c     dim1,2    - declared dimension of parent
-c     start1,2  - starting index in parent in units of grid (one based)
-c     end1,2    - ending index in parent in units of grid (one based)
-c     refine1,2 - integer(kind=4) refinement factors
-c     gdim1,2   - declared dimension of grid
-c     gstart1,2 - starting offset of refined region in grid (one based)
-c
-c  OUTPUTS:
-c     grid      - grid with refined region
-c
-c  LOCALS:
-c     fraction  - a work array of size gdim1/refine1
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c
@@ -68,7 +69,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
 c
-c  error check
+c  Step 1: Validate refinement factors and compute 1D TSC weights.
 c
         if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE) then
           write (6,*) "tscint2d: Error: refine1 or 2 > MAX_REFINE"
@@ -93,7 +94,7 @@ c
           coef02(i+1) = 1._RKIND/refine2 - coefm2(i+1) - coefp2(i+1)
         enddo
 c
-c  Loop over area to be refined and interpolate
+c  Step 2: Apply 9-point tensor-product TSC interpolation to grid.
 c
         do j = start2, end2
           jparent = (j-1)/refine2 + 1
@@ -114,7 +115,7 @@ c
           enddo
         enddo
 c
-c  Correct to make sure the interpolation is conservative
+c  Step 3: Apply per-parent-cell additive conservation correction.
 c
         do j = start2, end2, refine2
           do i = start1, end1, refine1
@@ -141,11 +142,7 @@ c     &             (sum + tiny)
           enddo
         enddo
 c
-c  Correct to ensure monotonicity.  This is done by comparing the ends
-c    to their neighbour and if they are local minima or maxima (relative
-c    to the neighbour and the average value), then decrease the entire
-c    profile as needed, but do it in such a way as to keep the average value
-c    the same.
+c  Step 4: Run num_iter alternating i- and j-monotonicity sweeps.
 c
         dV = 1.0/REAL(refine1*refine2,RKIND)
         do iter = 1, num_iter
@@ -288,7 +285,7 @@ c     Next iteration
 c
         enddo
 c
-c     Remove the irritating division by the refinement volume
+c  Step 5: Rescale by refine1 * refine2 to undo subcell volume factor.
 c
         do j = gstart2, gstart2 + end2-start2
           do i = gstart1, gstart1 + end1-start1

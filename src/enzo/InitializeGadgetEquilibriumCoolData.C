@@ -39,6 +39,11 @@ void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);
 void GadgetIonizeParamsTable(Real redshift);
 
+// Initialize Gadget-style equilibrium cooling tables and UV background data at
+// code time `Time`. Under ComovingCoordinates, computes redshift from Enzo's
+// normalized expansion factor `a = (1 + InitialRedshift) / (1 + z)`, reads
+// TREECOOL from the working directory on each rank, and returns SUCCESS (or
+// aborts via ENZO_FAIL if expansion-factor computation fails).
 int InitializeGadgetEquilibriumCoolData(FLOAT Time) {
   if (debug)
     enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");

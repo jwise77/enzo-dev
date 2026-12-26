@@ -41,10 +41,49 @@ constexpr double kInvSqrt3 = 0.57735026918962576451;
 
 }  // namespace
 
+// Runs stateless individual Pop I/II, Pop III, and unresolved-pool star formation on grid g.
+//
+// Purpose & Pipeline Role:
+//   Single-grid star-formation driver invoked on the MPI rank owning g. Appends newly formed
+//   particles into temp_particle_grid (updating num_new_particles_inout), stages chemical birth
+//   tags in RankStarChemicalTable, and drains gas mass from the local creation stencil.
+//
+// Governing Physics & Discretization:
+//   - Multi-species mean molecular weight mu_cell includes H, He, e-, optional H-/H2/H2+, and
+//     metal weight 1/16; checks T <= temperature_threshold and rho > overdensity threshold.
+//   - Free-fall time tdyn = sqrt(3*pi / (32*G*(rho + rho_dm)*d1)) / TimeUnits, Jeans mass
+//     M_J = (pi / 6) * rho_cgs^(-1/2) * (pi*c_s^2 / G)^(3/2) / Msun, and optional div v < 0
+//     (forward differences on ZEUS, centered 2-cell differences on collocated solvers).
+//   - Stencil metallicity (or Chiaki et al. 2017 C/Fe when PopIIIMetalCriticalFraction < 0)
+//     selects Pop III vs Pop I/II; formation probability is f_* * (dt / tdyn) * M_gas /
+//     M_thresh sampled via deterministic SplitMix64Uniform01.
+//   - Pop III optionally draws binary companions for NSM evolution; Pop I/II pools draws below
+//     effective_mass_floor_msun into a single unresolved particle.
+//   - Birth velocity equals 7-point density-weighted gas velocity plus isotropic Gaussian kick
+//     velocity_dispersion_kms / sqrt(3).
+//
+// Algorithm Steps:
+//   Step 1: Verify rank ownership, initialized IMF/PARSEC tables, and chemical schema.
+//   Step 2: Resolve baryon/species/metal field indices and pre-map chemical tag fields.
+//   Step 3: Load unit conversions, stencil bounds, RNG keys, and fraction reader lambdas.
+//   Step 4: Screen each active non-subgrid cell (rho, T, mu, tdyn, Jeans, velocity divergence).
+//   Step 5: Accumulate stencil gas/metal/H2 mass, classify Pop III, and test stochastic pstar.
+//   Step 6: Draw stellar masses (Pop III binaries or Pop I/II + unresolved pool) <= 0.95*bmass.
+//   Step 7: Compute 7-point density-weighted velocity and sample birth chemical fractions once.
+//   Step 8: Emit particles with density-code mass and stage pending RankStarChemicalTable tags.
+//   Step 9: Drain stencil gas by retain_factor = 1 - clamp(sum_mass / bmass, 0, 0.99).
+//
+// MPI / OpenMP / Conservation & Determinism Invariants:
+//   Runs only on g.ReturnProcessorNumber() == MyProcessorNumber. RankStarChemicalTable schema
+//   must be initialized serially before any OpenMP grid loop. RNG uses stateless SplitMix64
+//   keyed on (rng_seed, level|grid_id, cell_index, level_cycle, stream) for reproducibility.
+//   ParticleMass is stored in density-equivalent code units (M_code / dx*dy*dz); pools
+//   use positive +PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED so RankStarTable skips enrollment.
 int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *temperature,
                                  Real time_step_code, int max_new_particles,
                                  int &num_new_particles_inout, grid &temp_particle_grid,
                                  bool color_fields_are_fractions, int level) {
+  // Step 1: Guard rank ownership, valid inputs, collective tables, and serial chemical schema.
   if (g.ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -75,6 +114,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
     chem_tbl.ensure_schema(chem_cfg);
   }
 
+  // Step 2: Identify baryon, species, metal, and C/Fe indices required by SF criteria.
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   int B1Num = -1, B2Num = -1, B3Num = -1;
   if (g.IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
@@ -133,6 +173,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
     }
   }
 
+  // Step 3: Cache unit conversions, grid dimensions, stencil half-width, and RNG seed/key.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                g.ReturnTime()) == FAIL) {
@@ -160,6 +201,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
   const int yo = nx;
   const int zo = nx * ny;
 
+  // Precompute constant overdensity thresholds when MultiSpecies == 0 (fixed Mu).
   const Real sec_overdens_param = (params.secondary_overdensity_threshold >= static_cast<Real>(0))
                                       ? params.secondary_overdensity_threshold
                                       : StarMakerOverDensityThreshold;
@@ -177,6 +219,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                                                ? static_cast<double>(params.imf_mass_floor)
                                                : static_cast<double>(params.imf_lower_mass_cutoff);
 
+  // Pack clamped AMR level (high bits) and grid ID (low 40 bits) into a deterministic RNG key.
   const std::uint64_t rng_seed = params.effective_imf_seed();
   const int clamped_lvl = std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1);
   const std::int64_t grid_id_key = (static_cast<std::int64_t>(clamped_lvl) << 40) |
@@ -189,6 +232,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                                km_cm * static_cast<double>(TimeUnits) /
                                static_cast<double>(LengthUnits);
 
+  // Helpers normalize tracer fields to mass fractions regardless of caller storage convention.
   auto read_fraction_at = [&](int field_idx, int cell_idx) -> double {
     if (field_idx < 0 || bf[field_idx] == nullptr) {
       return 0.0;
@@ -223,6 +267,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                     (1.0 - static_cast<double>(CoolData.HydrogenFractionByMass)) * (1.0 - z_frac));
   };
 
+  // Step 4: Iterate active interior cells and initialize per-grid summary diagnostics.
   std::vector<Real> cell_tag_fractions(static_cast<std::size_t>(num_tags), static_cast<Real>(0));
   int ii = num_new_particles_inout;
   int created_resolved = 0;
@@ -254,6 +299,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           continue;
         }
 
+        // Compute local mean molecular weight (metals with A=16) and density thresholds.
         double mu_cell = (static_cast<double>(Mu) > 0.0) ? static_cast<double>(Mu) : 0.6;
         double od_thresh = fixed_od_thresh;
         double sec_od_thresh = fixed_sec_od_thresh;
@@ -282,6 +328,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           continue;
         }
 
+        // Compute dynamical time, optional Jeans mass threshold, and converging velocity check.
         const double center_mass_msun = rho_center * code_dens_to_msun;
         const double dm_here = (dmfield != nullptr) ? static_cast<double>(dmfield[index]) : 0.0;
         const double dtot_cgs =
@@ -330,6 +377,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         const int kstart = std::min(k - gs2, stencil_half);
         const int kend = std::min(ge2 - k, stencil_half);
 
+        // Step 5: Accumulate stencil gas/metal/H2 mass, classify Pop III, and test pstar.
         // Fix donor Bug #1: reset stencil accumulators cleanly before the 3^3 loop!
         double bmass_msun = 0.0;
         double metal_mass_msun = 0.0;
@@ -363,6 +411,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
+        // Classify Pop III by critical Z or Chiaki et al. (2017) C/Fe when Z_crit < 0.
         const double z_stencil = (bmass_msun > 0.0) ? (metal_mass_msun / bmass_msun) : 0.0;
         bool form_pop3 = false;
         if (chem_cfg.pop3_formation != 0) {
@@ -414,8 +463,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
-        // Draw stellar masses from the IMF up to the stencil's convertible gas budget so a single
-        // draw loop can never drain >= 95% of the stencil mass.
+        // Step 6: Draw stellar masses from the IMF up to 95% of the stencil gas budget.
         struct PendingStarDraw {
           double total_mass_msun;
           double birth_mass_msun;
@@ -442,6 +490,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             if (sum_mass_msun + m_draw > 0.95 * bmass_msun) {
               break;
             }
+            // Optionally draw a Pop III binary companion if both masses fit under 0.95*bmass.
             double m_sec = 0.0;
             bool is_bin = false;
             if (nsm_params.enabled != 0) {
@@ -463,6 +512,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             mass_counter_msun -= m_tot;
             ++created_pop3;
           }
+          // Pop I/II: emit resolved stars >= floor and pool lighter draws into one particle.
         } else {
           const auto &imf = PrimaryImfTable();
           double unresolved_pool_msun = 0.0;
@@ -504,7 +554,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
               sum_mass_msun, bmass_msun);
         }
 
-        // Local 7-point density-weighted gas mean velocity.
+        // Step 7: Local 7-point density-weighted gas mean velocity (ZEUS face-averaged).
         const double rho7 = static_cast<double>(bf[DensNum][index] + bf[DensNum][index - xo] +
                                                 bf[DensNum][index + xo] + bf[DensNum][index - yo] +
                                                 bf[DensNum][index + yo] + bf[DensNum][index - zo] +
@@ -538,6 +588,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             umean = zeus_avg(Vel1Num, xo);
             vmean = zeus_avg(Vel2Num, yo);
             wmean = zeus_avg(Vel3Num, zo);
+            // Collocated solvers weight cell-centered velocities directly by neighbor density.
           } else {
             auto cell_avg = [&](int vnum) -> double {
               return static_cast<double>(bf[vnum][index] * bf[DensNum][index] +
@@ -573,6 +624,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
+        // Step 8: Emit particles with uniform sub-cell positions and Gaussian velocity kicks.
         const FLOAT x_left = g.GetCellLeftEdge(0, i);
         const FLOAT y_left = g.GetCellLeftEdge(1, j);
         const FLOAT z_left = g.GetCellLeftEdge(2, k);
@@ -646,6 +698,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         total_mass_sf_msun += sum_mass_msun;
 
+        // Step 9: Drain stencil gas density in matching Msun units (standalone scales scalars).
         // Fix donor Bug #4: both sum_mass_msun and bmass_msun are in Msun
         // (never mix code mass & Msun!).
         const double drain_frac = std::clamp(sum_mass_msun / bmass_msun, 0.0, 0.99);
@@ -676,6 +729,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
     }
   }
 
+  // Update caller particle count and emit optional per-grid creation summary when debug is set.
   const int total_created_here = ii - num_new_particles_inout;
   if (debug && total_created_here > 0) {
     enzo::print(

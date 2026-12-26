@@ -268,6 +268,9 @@ c      if( (face .eq. -1 .or. face .eq. -2) .and. 1.eq.0) then
 
               DBxFlag(i,j,k) = DBxFlag(i,j,k) + 1
 
+c     Map the rf(2) x rf(3) fine-grid face patch on otherbx to parent-
+c     cell mixed (DyzBx) and transverse (DyBx, DzBx) slopes.
+
               DyzBx(i,j,k) = (
      +              otherbx(oi,oj+1,ok+1)
      +             - otherbx(oi,oj  ,ok+1)
@@ -337,6 +340,9 @@ c
         enddo
 
 
+c     Prolong By derivatives from the -y or +y face of the overlapping
+c     fine grid otherby; increment DByFlag so parent slopes are skipped.
+
         if( face .eq. -3 .or. face .eq. -4 ) then
 
           i1 = pstart(1)
@@ -362,6 +368,9 @@ c
               ok = rf(3)*(k-k1) + otherstart(3) + 1
 
               DByFlag(i,j,k) = DByFlag(i,j,k) + 1
+
+c     Map the rf(1) x rf(3) fine-grid patch on otherby to parent-face
+c     mixed (DxzBy) and transverse (DxBy, DzBy) slopes.
 
               DxzBy(i,j,k) = (
      +             otherby(oi+1, oj, ok+1)
@@ -426,6 +435,9 @@ c
           enddo
         enddo
 
+c     Prolong Bz derivatives from the -z or +z face of the overlapping
+c     fine grid otherbz; increment DBzFlag so parent slopes are skipped.
+
         if( face .eq. -5 .or. face .eq. -6 ) then
 
           i1 = pstart(1)
@@ -449,6 +461,9 @@ c
               oj = rf(2)*(j-j1) + otherstart(2) + 1
 
               DBzFlag(i,j,k) = DBzFlag(i,j,k) + 1
+
+c     Map the rf(1) x rf(2) fine-grid patch on otherbz to parent-face
+c     mixed (DxyBz) and transverse (DxBz, DyBz) slopes.
 
               DxyBz(i,j,k) = (
      +              otherbz(oi+1,oj+1,ok)
@@ -574,6 +589,10 @@ c     So there's a linear offset between the two.
      +             -c(5,i,j,k)*dz*dz*quarter
 
 
+c     Higher-order mixed-derivative terms (8..11) from Balsara (2001)
+c     with dx^2/4, dy^2/4, dz^2/4 corrections to linear slopes so the
+c     reconstructed polynomial remains identically divergence-free.
+
               a(8,i,j,k) = (DyzBx(i+1,j,k) + DyzBx(i,j,k))*half
               a(9,i,j,k) = (DyzBx(i+1,j,k) - DyzBx(i,j,k))*dxi
 
@@ -661,6 +680,9 @@ c     we can incorporate the shift into s, but I don't know if that will be any 
               endif
 
 
+c     Evaluate Balsara (2001) divergence-free polynomial at staggered
+c     x-face offsets (Lx on parent/subcell faces, Ly/Lz at centers).
+
               if( TestX .eq. 0 ) then
                 childx(i,j,k) = a(1,Pi,Pj,Pk)       +
      +               a(2,Pi,Pj,Pk)*Lx    +
@@ -716,6 +738,9 @@ c     note the change in roles of Pi, Pj, Pk!
               Pi = (i-1+offset2(1))/rf(1) + 1
               Li = mod(i-1+offset2(1),rf(1) )
               Lx = dx*(one*Li/rf(1) -half +one/(rf(1)*two) )
+
+c     Evaluate Balsara (2001) divergence-free polynomial at staggered
+c     y-face offsets (Ly on faces, Lx/Lz at subcell centers).
 
               if(TestY .eq. 0) then
                 childy(i,j,k) = b(1,Pi,Pj,Pk)       +
@@ -815,6 +840,9 @@ c     if this is a prolongation, update
       end
 
 
+c     Standard TVD minmod slope limiter returning 0 when a and b have
+c     opposite signs or either vanishes, else the argument of smaller
+c     magnitude (sentinel -666.123 is always overwritten below).
       function minmod(a,b)
 
         implicit none

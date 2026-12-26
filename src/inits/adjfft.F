@@ -1,21 +1,21 @@
 #include "../enzo/fortran.def"
 !=======================================================================
-!////////////////////////  SUBROUTINE ADJFFT  \\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Enforce Hermitian conjugate symmetry on a 3D half-complex packed FFT
+! array so an inverse real-to-complex transform yields a real field.
+!
+! written by: Greg Bryan (January 1993); modified: Robert Harkness (Nov 2003)
+!
+! INPUTS:
+!   array(in, jn, *) - 3D half-complex array (real/imag pairs along axis 1:
+!                      indices 1,2 at kx=0 and nxz+1,nxz+2 at kx=nxz/2)
+!   nxz, nyz, nzz    - active even grid dimensions inside array
+!   in, jn           - declared leading dimensions (in >= nxz+2, jn >= nyz)
+!
+! OUTPUTS:
+!   array(in, jn, *) - modified in place on serial host memory (corners
+!                      made real; kx=0 and Nyquist planes conjugated)
+!=======================================================================
       subroutine adjfft(array, nxz, nyz, nzz, in, jn)
-
-!  ADJUSTS A COMPLEX ARRAY TO SATISFY THE CONJUGATE RELATIONS FOR REAL ARRAYS
-!
-!  written by: Greg Bryan
-!  date:       January, 1993
-!  modified:   Robert Harkness
-!  date:       November, 2003
-!
-!  INPUTS: array(in,jn,*) - 3d array to be adjusted
-!          in,jn        - first and second declared dimension of array
-!          nxz,nyz,nzz  - size (within array) of appropriate 3d array
-!
-!  OUTPUTS: array(in,jn,*)
 
         implicit NONE
 #include "../enzo/fortran_types.def"
@@ -30,9 +30,6 @@
         integer(kind=4) :: j, k
 
 !-----------------------------------------------------------------------
-
-!  Adjust the array to satisfy the complex conjugation relations for real
-!  arrays.
 
 !  1) adjust corners
 

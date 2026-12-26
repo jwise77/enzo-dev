@@ -34,6 +34,36 @@
 
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 
+/*
+ * StarParticleRadTransfer
+ *
+ * Purpose & pipeline role:
+ *   Rebuilds rank-local star entries in GlobalRadiationSources directly from
+ *   active shining stars in RankStarTable prior to radiative transfer
+ *   (EvolvePhotons), without any global star gather.
+ *
+ * Governing physics & units:
+ *   Evaluates multi-group stellar photon rates Q[0..nbins-1] [photons/s] via
+ *   Star::ComputePhotonRates, converts total luminosity into code photon
+ *   density rate using LConv = TimeUnits / LengthUnits^3, normalizes the SED
+ *   weights, and sets source ramp times in code time (yr_s / TimeUnits) for
+ *   PopII, PopIII (10 kyr), and SimpleSource (SimpleRampTime Myr). When
+ *   RadiativeTransferOpticallyThinH2 is enabled, stores Lyman-Werner Q[3] *
+ *   LConv in LWLuminosity.
+ *
+ * Algorithm steps:
+ *   Step 1: Initialize GlobalRadiationSources sentinel or purge non-AP star
+ *     sources while preserving rank-local ActiveParticle radiation entries.
+ *   Step 2: Fetch unit conversions at PhotonTime and iterate over local
+ *     shining stars in RankStarTable.
+ *   Step 3: Compute and normalize multi-bin photon rates, compute ramp time,
+ *     and prepend the RadiationSourceEntry to GlobalRadiationSources.
+ *
+ * MPI / residency invariants:
+ *   Purely rank-local (zero MPI communication); skips modification when
+ *   ProblemType == 50. Sets GridID and GridLevel to INT_UNDEFINED so
+ *   EvolvePhotons resolves exact local grid indices.
+ */
 int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
                             [[maybe_unused]] int level) {
   /* If photon test simulation, don't change the static radiation sources. */
@@ -41,6 +71,7 @@ int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
   }
 
+  // Step 1: Initialize list sentinel or purge stale star entries, preserving AP sources.
   if (GlobalRadiationSources == NULL) {
     GlobalRadiationSources = new RadiationSourceEntry;
     GlobalRadiationSources->NextSource = NULL;
@@ -58,6 +89,7 @@ int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Step 2: Fetch CGS-to-code unit factors at PhotonTime and scan local RankStarTable stars.
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();
   if (nloc <= 0) {
@@ -90,6 +122,7 @@ int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
       ENZO_FAIL("Error in ComputePhotonRates.\n");
     }
 
+    // Step 3: Normalize SED, compute luminosity (code units) and ramp time, and prepend source.
     const double raw_q_lw = Q[3];
     double QTotal = 0.0;
     for (int j = 0; j < nbins; ++j) {

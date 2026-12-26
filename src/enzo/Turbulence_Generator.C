@@ -19,18 +19,25 @@ extern int NumberOfGhostZones;
 
 double Gaussian(double cs);
 
+// Generate a solenoidal (divergence-free, v = Re(i k x A_k)) 3D turbulent
+// velocity field on a grid patch by inverse Fourier transform over wavevectors
+// kmin <= |k| <= kmax with step dk (box-normalized wavenumbers in 2*pi/L_box).
+//
+// Parameters:
+//   vel[3][dim0*dim1*dim2] - output velocity field (code velocity units)
+//   dim0, dim1, dim2       - active grid dimensions along each axis
+//   ind                    - power-law index for v_k^2 ~ k^{-ind} (11/3 for
+//                            Kolmogorov, 4 for Larson; modes drawn as
+//                            Gaussian((2*pi*|k|)^(-ind/2 - 1)))
+//   LeftEdge, CellWidth    - grid geometry arrays (indexed past ghost zones)
+//   seed                   - deterministic srand() PRNG seed
+//   normalize              - divide by analytic Parseval RMS so adjacent
+//                            AMR/MPI grids share the exact same normalization
+//
+// Host-only; must be called with identical seed and spectral bounds across all
+// MPI ranks and grids to keep multi-grid velocity fields continuous.
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
-                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed, bool normalize)
-/* 
-      vel[3][ActiveSize]
-      size: the grid dimension
-      ind: index of the velocity power spectrum v_k^2 ~ k^{-n}, 
-           n = 11/3 for Kolmogorov turbulence,
-	   n = 4 for Larson relation
-      kmin: the lower wave number cutoff
-      kmax: the upper wave number cutoff 
-   */
-{
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed, bool normalize) {
   int igrid, i, j, k;
   igrid = 0;
   for (k = 0; k < dim2; k++) {

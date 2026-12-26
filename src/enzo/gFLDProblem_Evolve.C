@@ -29,7 +29,39 @@
 /* function prototypes */
 int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
+// Purpose:
+//   Advances the coupled gray flux-limited diffusion radiation, gas internal energy
+//   correction, and H/He chemical kinetics system across one hydro step deltat [code
+//   time] using an implicit theta-method and damped inexact Newton solver (INSolve).
+//
+// Physics, Units, & Conservation Invariants:
+//   - When MHD is active without DualEnergyFormalism, subtracts specific magnetic energy
+//     0.5*B^2/rho from TotalEnergy into a scratch-pool buffer (eh_scratch, cleared by
+//     EhResetGuard) so only hydrodynamic internal energy feeds temperature/cooling.
+//   - Rescales advected H/He species conservatively to match rho*HFrac and rho*(1-HFrac),
+//     preventing advection drift and negative densities before solving.
+//   - Non-dimensionalizes solver state by (ErScale, ecScale, NiScale), evaluates rhs0
+//     at told with told-epoch units and (a, adot), then updates units and (a, adot) to
+//     tnew before solving. Internal dt/told/tnew are physical [s] during RHS/solve calls.
+//   - Enforces positivity floors on Er and species (and HI <= rho*HFrac/NiScale), adds
+//     FluidEnergyCorrection back to TotalEnergy (and GasEnergy if DualEnergyFormalism)
+//     at fixed B field, and reconstructs dependent densities nHII, nHeIII, and ne.
+//
+// Algorithm Steps:
+//   Step 1: Check grid ownership, stage baryons to host, verify MPI rank, start timer.
+//   Step 2: Bind field pointers, zero ec, and strip MHD magnetic energy if needed.
+//   Step 3: Copy optional emissivity source and rescale H/He species to match rho.
+//   Step 4: Load told units/(a,adot), scale U0, start halo exchange, log norms.
+//   Step 5: Finish exchange, apply BCs, compute rhs0 at told, switch units to tnew.
+//   Step 6: Build InitialGuess, configure INSolve, and solve verifying FRes <= newt_tol.
+//   Step 7: Update RadDt, enforce floors, rescale/copy back, update energy and ions.
+//   Step 8: Restore code-time normalization, accumulate RTtime, and return SUCCESS.
+//
+// Preconditions & Invariants:
+//   Host-resident baryon fields (RequireOnHost kReadWrite); collective MPI calls occur
+//   inside U0 exchange, debug reductions, INSolve, Dump, and ComputeTimeStep.
 int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
+  // Step 1: Check ownership, stage baryons on host, check MPI ID, start timer.
   //   if (debug)  printf("Entering gFLDProblem::Evolve routine\n");
 
   // Only continue if we own this grid
@@ -59,8 +91,8 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   ////////////////////////////////////
   // Problem Setup Phase
 
-  // Set pointers to each variable (zero out fluid energy correction
-  // since that is not internal to Enzo)
+  // Step 2: Bind field pointers and zero FluidEnergyCorrection (not internal
+  // to Enzo), then prepare the hydro energy pointer.
   Real *RadiationEnergy = NULL;
   int i;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
@@ -77,6 +109,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   rho = ThisGrid->GridData->AccessDensity();
   if (rho == NULL)
     ENZO_FAIL("gFLDProblem Evolve: could not obtain density");
+  // Reset member eh on scope exit so it never dangles past eh_scratch lifetime.
   enzo::ScratchScope eh_scratch;
   struct EhResetGuard {
     Real *&ptr;
@@ -90,6 +123,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     eh = ThisGrid->GridData->AccessTotalEnergy();
     if (eh == NULL)
       ENZO_FAIL("gFLDProblem Evolve: could not obtain fluid energy");
+    // Strip specific magnetic energy 0.5*B^2/rho for MHD temperature accuracy.
     if (enzo::hydro::is_mhd(HydroMethod)) {
       int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
@@ -145,6 +179,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   told = ThisGrid->GridData->ReturnTime();
   tnew = told + dt;
 
+  // Step 3: Load optional emissivity source and rescale species to rho.
   // initialize external sources to 0
   extsrc->constant(0.0);
 
@@ -217,6 +252,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     }
   }
 
+  // Step 4: Load told units/(a,adot), scale U0, start exchange, log norms.
   // get internal Enzo units (old time step)
   DenUnits = LenUnits = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
   Real RadUnits;
@@ -311,6 +347,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   // set prepared flag to true
   prepared = true;
 
+  // Step 5: Finish exchange, enforce BCs, compute rhs0, switch to tnew units.
   // rescale dt, told, tnew, adot to physical values
   dt *= TimeUnits;
   told *= TimeUnits;
@@ -361,6 +398,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   tnew *= TimeUnits;
   adot /= TimeUnits;
 
+  // Step 6: Build InitialGuess, configure INSolve, and solve nonlinear system.
   ////////////////////////////////////
   // Problem Solve Phase
 
@@ -393,6 +431,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("ERROR: non-convergent Newton method!");
   }
 
+  // Step 7: Update RadDt, floor/rescale solution, update energies and ions.
   ////////////////////////////////////
   // Problem Cleanup and Preparation for Next Call Phase
 
@@ -462,6 +501,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     }
   }
 
+  // Step 8: Restore code-time normalization and record cumulative wall time.
   // rescale dt, told, tnew, adot to normalized values
   dt /= TimeUnits;
   told /= TimeUnits;

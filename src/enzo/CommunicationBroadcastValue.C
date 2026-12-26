@@ -33,6 +33,9 @@
 #include "LevelHierarchy.h"
 void my_exit(int status);
 
+/* Broadcast a single scalar value of type T from BroadcastProcessor to all
+   MPI ranks on MPI_COMM_WORLD. No-op when NumberOfProcessors == 1 or built
+   without MPI. */
 template <typename T>
 int CommunicationBroadcastValue(T *Value, int BroadcastProcessor) {
   if (NumberOfProcessors == 1)
@@ -63,6 +66,9 @@ int CommunicationBroadcastValue(T *Value, int BroadcastProcessor) {
   return SUCCESS;
 }
 
+/* Broadcast an array of Number values of type T from BroadcastProcessor to
+   all MPI ranks on MPI_COMM_WORLD. No-op when NumberOfProcessors == 1 or
+   built without MPI. */
 template <typename T>
 int CommunicationBroadcastValues(T *Values, int Number, int BroadcastProcessor) {
   if (NumberOfProcessors == 1)

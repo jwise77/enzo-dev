@@ -31,6 +31,11 @@ Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceE
                          const Real min_radius, Real result0);
 int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG);
 
+// Overwrites kdissH2I [TimeUnits^-1] on active cells by traversing SourceClusteringTree via
+// CalculateLWFromTree with a 10 pc softening radius in code length, sigmaH2I_LW scaled by
+// TimeUnits / LengthUnits^2, and opening angle MIN_OPENING_ANGLE *
+// RadiativeTransferPhotonMergeRadius. Units are evaluated at PhotonTime. Host-only method
+// requiring kBaryons kReadWrite on the owning processor; no-op when tree is null.
 int grid::AddH2DissociationFromTree(void) {
   int i, j, k, index;
   FLOAT pos[MAX_DIMENSION];

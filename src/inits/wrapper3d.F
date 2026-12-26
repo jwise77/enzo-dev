@@ -1,10 +1,13 @@
 #include "../enzo/fortran.def"
 
+! Purpose: Compute an in-place 3D complex FFT using cache-friendly stride-1 1D transforms
+!   interleaved with cyclic `rotate3d` axis permutations across all three dimensions.
+!   (Original author: Robert Harkness, November 2003.)
+! Inputs/Outputs: `x(n1,n2,n3)` (inout complex grid), `rank` (must be 3), `n1`/`n2`/`n3`
+!   (grid extents), `dir` (transform direction sign), `method` (external 1D FFT).
+! Preconditions: Serial CPU routine; allocates at most one rotated scratch array (`y` or `z`)
+!   at a time and calls `stop_all_cpus` if `rank /= 3`.
       subroutine wrapper3d(x, rank, n1, n2, n3, dir, method)
-
-!     All stride-1, cache-friendly permuted wrapper
-!     Written by: Robert Harkness
-!     Date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -26,6 +29,7 @@
           call stop_all_cpus
         end if
 
+!     Pass 1: stride-1 1D FFTs along axis 1 of `x(n1,n2,n3)`
         n(1) = n1
         n(2) = 1
         n(3) = 1
@@ -36,6 +40,7 @@
           end do
         end do
 
+!     Pass 2: permute (n1,n2,n3) -> (n2,n3,n1) so axis 2 is stride-1
         allocate( y(n2,n3,n1) )
 
         call rotate3d(x,n1,n2,n3,y)
@@ -47,6 +52,7 @@
           end do
         end do
 
+!     Pass 3: permute (n2,n3,n1) -> (n3,n1,n2) for axis-3 FFTs, then restore layout
         allocate( z(n3,n1,n2) )
 
         call rotate3d(y,n2,n3,n1,z)
@@ -69,6 +75,8 @@
       end
 
 
+! Purpose: Forward stride-1 1D slice `a` of length `n(1)` and direction `dir` to `method`,
+!   dropping unused 2nd/3rd extents from `n(3)`.
       subroutine fftwrap3d( a, n, dir, method )
 
         implicit none

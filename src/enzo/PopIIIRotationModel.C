@@ -41,6 +41,8 @@ namespace {
 const int nentries = 9;
 const Real mass_list[] = {9.0, 12.0, 15.0, 20.0, 30.0, 40.0, 60.0, 85.0, 120.0};
 
+// Linearly scans array[0..n-1] for an exact match to element, returning its
+// 0-based index or -1 if absent.
 int find_element(Real element, const Real array[], int n) {
   for (int j = 0; j < n; j++) {
     if (array[j] == element) {
@@ -50,6 +52,9 @@ int find_element(Real element, const Real array[], int n) {
   return -1;
 }
 
+// Evaluates the quadratic fit log10(Q) = a*age^2 + b*age + c at normalized
+// lifetime fraction age (valid <= 0.8), interpolating linearly in Mass (Msun)
+// between bracketing mass_list bins when Mass is not an exact table entry.
 double InterpolateQ(Real Mass, Real age, const Real *parameters_a, const Real *parameters_b,
                     const Real *parameters_c) {
   const Real age2 = age * age;
@@ -67,6 +72,10 @@ double InterpolateQ(Real Mass, Real age, const Real *parameters_a, const Real *p
 
 }  // namespace
 
+// Computes log10 ionizing photon rate Q (photons/s) for a rotating Pop III
+// star of Mass in [9, 120] Msun at fractional lifetime age (<= 0.8) and
+// species (0: HI, 1: HeI, 2: HeII) using Murphy et al. (2021) polynomial fits.
+// Returns 0.0 for unsupported species indices.
 Real CalculateRotationalPhotonRates(Real Mass, Real age, int species) {
   double Q = 0.0;
   if (species == 0) {
@@ -106,6 +115,10 @@ Real CalculateRotationalPhotonRates(Real Mass, Real age, int species) {
   return static_cast<Real>(Q);
 }
 
+// Computes log10 ionizing photon rate Q (photons/s) for a non-rotating Pop III
+// star of Mass in [9, 120] Msun at fractional lifetime age (<= 0.8) and
+// species (0: HI, 1: HeI, 2: HeII) using Murphy et al. (2021) polynomial fits.
+// Returns 0.0 for unsupported species indices.
 Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species) {
   double Q = 0.0;
   if (species == 0) {

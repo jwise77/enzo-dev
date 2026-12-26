@@ -1,36 +1,41 @@
 c=======================================================================
-c//////////////////////////  SUBROUTINE MG_RELAX  \\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE MG_RELAX
+c
+c  Purpose: Perform one red-black Gauss-Seidel relaxation sweep for the
+c    discretized Poisson operator on a uniform 1D/2D/3D grid in Enzo's
+c    multigrid solver (Greg Bryan, Jan 1998; 4th/6th-order extensions by
+c    Oliver Hahn, Feb 2010).
+c
+c  Inputs/Outputs:
+c    solution(dim1,dim2,dim3) - in/out potential field in code units
+c    rhs(dim1,dim2,dim3)      - in source/residual field in code units
+c    ndim, dim1..3            - grid rank and dimensions
+c
+c  Discretization:
+c    Selects compile-time Laplacian stencil and diagonal weight coef_d:
+c      - GRAVITY_4S: 4th-order 13-pt (3D) stencil, 2-cell boundary margin
+c      - GRAVITY_6S: 6th-order 19-pt (3D) stencil, 3-cell boundary margin
+c      - Default:    2nd-order  7-pt (3D) stencil, 1-cell boundary margin
+c    Scales rhs by grid-spacing factors h1..h3 = 1/prod(dim_k - 1).
+c
+c  Algorithm Steps:
+c    Step 1: Determine 3D inner OpenMP thread count for 2nd-order mode.
+c    Step 2: Precompute h1..h3 and diagonal relaxation weights coef1..3,
+c            then run 1D, 2D, or 3D red-black relaxation for the active
+c            stencil order (4th, 6th, or 2nd).
+c    Step 3: For serial 3D 2nd-order (CACHE_AWARE), fuse slab k red and
+c            slab k-1 black updates into a single cache-resident sweep.
+c
+c  Residency & Invariants: Operates in-place on caller-owned shared
+c    arrays leaving boundary margins untouched. In 2nd-order 3D with
+c    nthreads > 1 and dim1*dim2*dim3 >= 32768, red and black passes are
+c    barrier-synchronized via OpenMP parallel do loops.
+c-----------------------------------------------------------------------
 c
       subroutine mg_relax(solution, rhs, ndim, dim1, dim2, dim3)
 c
-c  MULTIGRID: RELAX SOLUTION WITH DIFFERENCED POISSON OPERATOR
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:  Oliver Hahn,
-c  date:       February, 2010
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     solution     - solution field
-c     rhs          - right hand side
-c     dim1-3       - dimensions
-c     ndim         - rank of fields
-c
-c  OUTPUT ARGUMENTS:
-c     solution     - solution field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
@@ -45,6 +50,7 @@ c
 !$      external enzo_omp_inner_threads
         R_PREC    h1, h2, h3, coef1, coef2, coef3
 
+c     Step 1: Select inner OpenMP thread count for large 3D 2nd-order grids
         nthreads = 1
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
         if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768) then
@@ -59,7 +65,7 @@ c     -- standard 4th order 13-point Laplacian --
 c
 
 c
-c     Precompute some things
+c     Step 2: Precompute spacing factors h1..h3 and 4th-order weights
 c
         h1 = 1._RKIND/REAL(dim1-1,RKIND)
         if (ndim .ge. 2) h2 = h1/REAL(dim2-1,RKIND)
@@ -68,7 +74,7 @@ c
         coef2 = 12._RKIND/60._RKIND
         coef3 = 12._RKIND/90._RKIND
 c
-c     a) 1D
+c     Step 2a: 4th-order 1D red-black sweep (5-pt stencil, 2-cell margin)
 c
         if (ndim .eq. 1) then
           do ipass=1, 2
@@ -83,7 +89,7 @@ c
           enddo
         endif
 c
-c     b) 2D
+c     Step 2b: 4th-order 2D red-black sweep (9-pt stencil, 2-cell margin)
 c
         if (ndim .eq. 2) then
           jstart = 1
@@ -108,7 +114,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Step 2c: 4th-order 3D red-black sweep (13-pt stencil, 2-cell margin)
 c
         if (ndim .eq. 3) then
           kstart = 1
@@ -149,7 +155,7 @@ c     -- standard 6th order 19-point Laplacian --
 c
 
 c
-c     Precompute some things
+c     Step 2: Precompute spacing factors h1..h3 and 6th-order weights
 c
         h1 = 1._RKIND/REAL(dim1-1,RKIND)
         if (ndim .ge. 2) h2 = h1/REAL(dim2-1,RKIND)
@@ -158,7 +164,7 @@ c
         coef2 = 1080._RKIND/5440._RKIND
         coef3 = 1080._RKIND/8160._RKIND
 c
-c     a) 1D
+c     Step 2a: 6th-order 1D red-black sweep (7-pt stencil, 3-cell margin)
 c
         if (ndim .eq. 1) then
           do ipass=1, 2
@@ -175,7 +181,7 @@ c
           enddo
         endif
 c
-c     b) 2D
+c     Step 2b: 6th-order 2D red-black sweep (13-pt stencil, 3-cell margin)
 c
         if (ndim .eq. 2) then
           jstart = 1
@@ -204,7 +210,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Step 2c: 6th-order 3D red-black sweep (19-pt stencil, 3-cell margin)
 c
         if (ndim .eq. 3) then
           kstart = 1
@@ -251,7 +257,7 @@ c     -- standard 2nd order 7-point Laplacian --
 c
 
 c
-c     Precompute some things
+c     Step 2: Precompute spacing factors h1..h3 and 2nd-order weights
 c
         h1 = 1._RKIND/REAL(dim1-1,RKIND)
         if (ndim .ge. 2) h2 = h1/REAL(dim2-1,RKIND)
@@ -261,7 +267,7 @@ c
         coef3 = 1._RKIND/6._RKIND
 
 c
-c     a) 1D
+c     Step 2a: 2nd-order 1D red-black sweep (3-pt stencil, 1-cell margin)
 c
         if (ndim .eq. 1) then
           do ipass=1, 2
@@ -273,7 +279,7 @@ c
           enddo
         endif
 c
-c     b) 2D
+c     Step 2b: 2nd-order 2D red-black sweep (5-pt stencil, 1-cell margin)
 c
         if (ndim .eq. 2) then
           jstart = 1
@@ -292,7 +298,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Step 2c: 2nd-order 3D red-black sweep (7-pt stencil, 1-cell margin)
 c
         if (ndim .eq. 3) then
           if (nthreads .gt. 1 .and.
@@ -321,7 +327,7 @@ c
             kstart = 1
 #define CACHE_AWARE
 #ifdef CACHE_AWARE
-! Cache aware Gauss-Seidel method: Data is passed through cache only once.
+! Step 3: Cache-aware Gauss-Seidel sweep passing slab data once via cache.
             ! Red cells (even-even, odd-odd) on the first slab
             jstart = kstart
             istart = jstart

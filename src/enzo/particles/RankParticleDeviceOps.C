@@ -18,9 +18,12 @@
 
 namespace enzo::particles {
 
+// Begin declare-target region for device-callable mirror-patch helper.
 ENZO_BEGIN_DECLARE_TARGET
 namespace {
 
+// Writes one PendingMirrorPatchPOD into device- or host-resident SoA particle channels for active
+// dimensions (ndim) and attributes (nattr), ignoring negative slots and null channel pointers.
 inline void apply_single_mirror_patch(const PendingMirrorPatchPOD &p, int ndim, int nattr,
                                       Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy,
                                       Real *d_vz, Real *d_mass, int *d_type, Real *d_a0, Real *d_a1,
@@ -65,8 +68,13 @@ inline void apply_single_mirror_patch(const PendingMirrorPatchPOD &p, int ndim, 
 }
 
 }  // namespace
+// End declare-target region for device-callable mirror-patch helper.
 ENZO_END_DECLARE_TARGET
 
+// Applies h_patches[0..num_patches-1] to device-resident RankParticleStore SoA channels without
+// bouncing full particle slabs back to host memory. Uses direct target reads under unified memory,
+// a single ScopedStagingBuffer upload under discrete GPU offload, or a serial host loop when
+// offload is inactive. Null channel pointers and negative patch slots are ignored.
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,
                                      int ndim, int nattr, Coord *d_px, Coord *d_py, Coord *d_pz,
                                      Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, int *d_type,
@@ -110,6 +118,11 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
   }
 }
 
+// Gathers SoA state for particle slots h_slots[0..num_slots-1] at `level` into h_out.
+// Under discrete-memory GPU offload, packs 64B-aligned slot indices and output structs into one
+// ScopedStagingBuffer, uploads indices once, runs the gather kernel on device, and downloads
+// h_out. Under unified memory or host fallback, reads the supplied d_* channel pointers directly.
+// Clamps gathered attributes to 3 (matching SpecialStarStatePOD::attr).
 void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level, int ndim,
                                    int nattr, const Coord *d_px, const Coord *d_py,
                                    const Coord *d_pz, const Real *d_vx, const Real *d_vy,
@@ -121,6 +134,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
   const int na = (nattr < 3) ? nattr : 3;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    // Pack 64B-aligned slot indices and output records into a single staging buffer for upload.
     const auto grp = enzo::target::FieldGroupIndex::kParticles;
     const std::size_t idx_bytes = static_cast<std::size_t>(num_slots) * sizeof(int);
     const std::size_t idx_aligned = (idx_bytes + 63u) & ~static_cast<std::size_t>(63u);
@@ -133,6 +147,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     std::memcpy(h_s, h_slots, idx_bytes);
     stg.upload_slice(0, idx_bytes, level, grp);
 
+    // Pre-null inactive dim/attr pointers before offload so kernel iterations avoid scalar checks.
     const Coord *px = (ndim > 0) ? d_px : nullptr;
     const Coord *py = (ndim > 1) ? d_py : nullptr;
     const Coord *pz = (ndim > 2) ? d_pz : nullptr;
@@ -167,6 +182,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     return;
   }
 #endif
+  // Unified-memory or host fallback gathering directly from d_* pointers.
   for (int k = 0; k < num_slots; ++k) {
     const int s = h_slots[k];
     SpecialStarStatePOD r{};
@@ -188,6 +204,9 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
 
 namespace {
 
+// Copies retained post-prefix slices from d_src into scratch buffer d_tmp using range offsets
+// shifted by prefix_particles (dst = rg.new_begin - prefix_particles).
+// Pointers must match the active execution space (device under discrete offload, else host).
 template <typename T>
 void copy_old_grid_channel_slices_device(T *d_tmp, const T *d_src,
                                          [[maybe_unused]] const DeviceSpliceGridRangePOD *d_ranges,
@@ -218,6 +237,7 @@ void copy_old_grid_channel_slices_device(T *d_tmp, const T *d_src,
   }
 }
 
+// Begin declare-target region for device-side append record extractors.
 ENZO_BEGIN_DECLARE_TARGET
 
 struct ExtractAppendPos {
@@ -247,8 +267,13 @@ struct ExtractAppendAttr {
   Real operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.attr[attr]; }
 };
 
+// End declare-target region for device-side append record extractors.
 ENZO_END_DECLARE_TARGET
 
+// Splices new-particle values extracted via `extract` into channel d_chan's post-prefix suffix
+// using scratch buffer d_tmp_raw, then commits n_new_sz elements via memcpy_d2d.
+// Discrete-memory offload reads d_ranges/d_apps; unified-memory and host paths read
+// h_ranges/h_ordered_appends. No-op when d_chan is null.
 template <typename ElemT, typename ExtractFn>
 void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGridRangePOD *h_ranges,
                            const DeviceSpliceGridRangePOD *d_ranges, int num_ranges,
@@ -259,9 +284,11 @@ void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGri
   if (d_chan == nullptr) {
     return;
   }
+  // Copy existing post-prefix particles into scratch at their shifted grid offsets.
   auto *d_tmp = static_cast<ElemT *>(d_tmp_raw);
   copy_old_grid_channel_slices_device<ElemT>(d_tmp, d_chan, d_ranges, num_ranges, prefix_particles,
                                              old_suffix_count);
+  // Write each grid's appended records immediately after its retained old_count slice.
   if (num_appends > 0) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
@@ -285,6 +312,7 @@ void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGri
       }
     }
   }
+  // Commit the spliced suffix back into d_chan in one device-to-device transfer.
   enzo::device_pool::memcpy_d2d(d_chan + prefix_particles, d_tmp, n_new_sz * sizeof(ElemT));
 }
 
@@ -294,6 +322,11 @@ inline constexpr std::size_t align256_dev_ops(std::size_t off) noexcept {
 
 }  // namespace
 
+// Inserts h_ordered_appends[0..num_appends-1] into every RankParticleStore SoA channel suffix
+// starting at prefix_particles according to h_ranges[0..num_ranges-1].
+// Allocates one persistent-pool scratch slab sized for the widest channel element type and one
+// 256B-aligned ScopedStagingBuffer uploaded once, then splices each channel sequentially via
+// splice_channel_device before releasing the scratch slab. No-op if suffix/range counts <= 0.
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
                                   int num_ranges, const DeviceAppendRecordPOD *h_ordered_appends,
@@ -304,6 +337,7 @@ void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, in
     return;
   }
 
+  // Allocate one temporary device slab sized for the widest SoA element type (Coord/Real/PINT).
   const std::size_t n_new_sz = static_cast<std::size_t>(new_suffix_count);
   const std::size_t max_elem =
       (sizeof(Coord) > sizeof(Real) ? sizeof(Coord) : sizeof(Real)) > sizeof(PINT)
@@ -312,6 +346,7 @@ void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, in
   const std::size_t tmp_bytes = n_new_sz * max_elem;
   void *d_tmp_raw = enzo::device_pool::alloc_device_slab(tmp_bytes);
 
+  // Pack range descriptors and ordered append records into a 256B-aligned staging upload.
   const std::size_t rg_bytes =
       static_cast<std::size_t>(num_ranges) * sizeof(DeviceSpliceGridRangePOD);
   const std::size_t app_cnt_sz = static_cast<std::size_t>(num_appends > 0 ? num_appends : 1);
@@ -332,6 +367,7 @@ void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, in
   const auto *d_ranges = reinterpret_cast<const DeviceSpliceGridRangePOD *>(dp + off_rg);
   const auto *d_apps = reinterpret_cast<const DeviceAppendRecordPOD *>(dp + off_ap);
 
+  // Splice position, velocity, scalar, and attribute channels sequentially reusing d_tmp_raw.
   Coord *pos_ch[3] = {d_px, d_py, d_pz};
   Real *vel_ch[3] = {d_vx, d_vy, d_vz};
   for (int dim = 0; dim < ndim && dim < 3; ++dim) {

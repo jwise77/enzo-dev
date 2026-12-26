@@ -26,6 +26,10 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
+// Compute the inexact Newton linear forcing tolerance INforce = IN1 * fnorm used by the
+// inner linear solve ||J(x)*dx - f(x)|| <= INforce. Cases 1 and 2 currently fall through to
+// the constant IN1 scaling (default); reads INChoice, IN1, fnorm and updates INforce.
+// Host-only solver method returning SUCCESS.
 int InexactNewtonSolver::InexactNewtonForce() {
   //   if (debug)
   //     printf("Entering InexactNewtonSolver::InexactNewtonForce routine\n");

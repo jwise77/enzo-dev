@@ -158,6 +158,10 @@ inline bool is_special_indexed_particle_type(int ptype) noexcept {
          ptype != PARTICLE_TYPE_TRACER;
 }
 
+// Returns true when ptype is counted in the per-grid star counter (ordinary stars and types
+// >= PARTICLE_TYPE_MUST_REFINE, excluding MBHs). Tombstones are rejected before negation to
+// avoid signed INT_MIN overflow on kDeletedParticleType; negative non-tombstone types fold
+// to their positive magnitude.
 inline bool is_star_counter_particle_type(int ptype) noexcept {
   if (ptype == kDeletedParticleType) {
     return false;

@@ -41,6 +41,10 @@ extern "C" void FORTRAN_NAME(calc_tdust_3d)(Real *d, Real *de, Real *HI, Real *H
                                             Real *uxyz, Real *uaye, Real *urho, Real *utim,
                                             Real *gas_temp, Real *dust_temp);
 
+// Computes cell-centered dust temperature (dust_temperature, in K) over the active grid
+// region from gas temperature (in K), density, and primordial MultiSpecies fields via
+// Fortran kernel calc_tdust_3d using CoolData.gas_grain tables, unit scales at Time, and
+// expansion factor afloat at Time + 0.5*dtFixed. Requires host kBaryons RO and MultiSpecies.
 int grid::ComputeDustTemperatureField(Real *temperature, Real *dust_temperature) {
   /* Return if this doesn't concern us. */
 

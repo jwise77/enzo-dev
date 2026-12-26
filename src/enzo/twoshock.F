@@ -1,7 +1,35 @@
 #include "fortran.def"
 c=======================================================================
 c///////////////////////  SUBROUTINE TWOSHOCK  \\\\\\\\\\\\\\\\\\\\\\\\\
-
+c
+c  Purpose:
+c    Slicewise approximate two-shock Riemann solver used by Enzo's PPM
+c    hydrodynamic integrator to resolve left/right zone-edge states
+c    (dls/drs, pls/prs, uls/urs) into interface pressure pbar and
+c    normal velocity ubar across slice (i1:i2, j1:j2) in code units.
+c
+c  Governing Physics & Discretization:
+c    Approximates the star-region pressure p* from left/right acoustic
+c    impedances cl = sqrt(gamma*pls*dls), cr = sqrt(gamma*prs*drs)
+c    using the linearized acoustic seed (van Leer 1979, JCP 32, 101,
+c    Eq. 60), then applies Newton-Raphson iterations on the two-shock
+c    nonlinear wave curves z_{l,r} = c_{l,r}*sqrt(1 + qa*(p*/p_{l,r}-1))
+c    with qa = (gamma+1)/(2*gamma) (Colella & Woodward 1984, JCP 54,
+c    174; Woodward & Colella 1984) until |delta_ps/ps| < tolerance or
+c    numiter (= 8) iterations complete.
+c
+c  Algorithm Steps:
+c    Step 1: Set pressure-free interface averages when ipresfree == 1.
+c    Step 2: Compute acoustic impedances and linearized p* initial guess.
+c    Step 3: Perform masked Newton-Raphson iterations to tolerance.
+c    Step 4: Floor ps at min(pls, prs) and finalize pbar and ubar.
+c
+c  Residency & Invariants:
+c    Pure Fortran slice kernel (no MPI/GPU calls). Workspace arrays are
+c    stack/local-sized to MAX_ANY_SINGLE_DIRECTION and indexed by
+c    interface position i (distinct from zone-centered indexing).
+c    Tolerance matches R_PREC (1e-7 single, 1e-14 double).
+c
       subroutine twoshock(
      &           dls, drs, pls, prs, uls, urs,
      &           idim, jdim, i1, i2, j1, j2, dt, gamma, pmin, ipresfree,
@@ -121,6 +149,7 @@ c
 c  If pressfree conditions are needed, set pbar to zero and ubar to the
 c     average of left and right velocity states.
 c
+c     Step 1: Handle pressure-free limit (ipresfree == 1).
           if (ipresfree .eq. 1) then
             do i=i1, i2
               pbar(i,j) = pmin
@@ -137,6 +166,7 @@ c  First guess at pbar and left- and right-ubar
 c     (or is it a plus? :    &     + cr(i)*cl(i)*(uls(i,j)-urs(i,j))
 c  it is a plus: see van Leer 1979, JCP 32, 101 (eq. 60 on page 109).
 c
+c     Step 2: Compute acoustic impedances and linearized p* seed.
 c       if (gravity .eq. 1) then
             if (gravity .eq. 99) then
               do i=i1,i2
@@ -170,11 +200,9 @@ c     &         ps(i) = min(pls(i,j), prs(i,j))
               enddo
             endif
 c
-c  Newton iterations to compute succesive guesses for pbar, l and r ubar
-c    (there are some gravity changes in here but they have not really
-c     been worked out yet).
-c
-
+c     Step 3: Masked Newton-Raphson iterations on the two-shock curves
+c     for successive pbar, ubl, and ubr guesses (gravity terms here are
+c     incomplete / not yet worked out).
             do i=i1,i2
               old_ps(i) = ps(i)
               delta_ps(i) = ps(i)
@@ -243,9 +271,7 @@ c            if (ps(i) .lt. pmin) ps(i) = min(pls(i,j),prs(i,j))
 !         write(0,'((8(1x,i4,1pe11.3)))') (jfail(i), fails(i), i=1,jjj)
 !       end if
 
-c
-c  Compute final values of resolved state
-c
+c     Step 4: Apply final pressure floor and compute resolved pbar, ubar.
             do i=i1,i2
               if (ps(i) .lt. pmin) ps(i) = min(pls(i,j),prs(i,j))
               pbar(i,j) = ps(i)

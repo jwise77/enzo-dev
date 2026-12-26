@@ -15,8 +15,7 @@ each for each datadump.  For more information on the format of Enzo output, see
       options are:
       -d(ebug)
       -r(estart)
-      -x(extract)
-         -l(evel_of_extract) level
+      -l(evel_of_region) level
       -p(roject_to_plane) dimension
       -P(roject_to_plane version 2) dimension
          -m(smooth projection)

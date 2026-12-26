@@ -31,6 +31,11 @@
 
 void my_exit(int status);
 
+// Updates global StarEnergyToThermalFeedback (dimensionless fraction of m_star c^2)
+// at code time when StarFeedbackThermalEfficiencyRamp is 1..5. Modes 1/3/5 evolve in
+// code time (linear, log10-exponential, or stretched tanh across [-3, +3]); modes 2/4
+// convert comoving time to redshift via CosmologyComputeExpansionFactor and evolve
+// linearly or exponentially in z, clamping outside [StartTime, EndTime].
 int SetStellarFeedbackEfficiency(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   FLOAT fb_avg, tdiff;  // for option 5 to make the code more legible
@@ -63,13 +68,10 @@ int SetStellarFeedbackEfficiency(FLOAT time) {
       late_fbeff = log10(StarFeedbackThermalEfficiencyRampEndValue);
     }
 
-    /* set current stellar feedback efficiency */
-    if (float_time <=
-        StarFeedbackThermalEfficiencyRampStartTime) {  // if time is before ramp start time, use early mass
+    // Clamp outside [StartTime, EndTime] or interpolate in code time.
+    if (float_time <= StarFeedbackThermalEfficiencyRampStartTime) {
       current_fbeff = early_fbeff;
-    } else if (
-        float_time >=
-        StarFeedbackThermalEfficiencyRampEndTime) {  // if time is after ramp end time, use late mass
+    } else if (float_time >= StarFeedbackThermalEfficiencyRampEndTime) {
       current_fbeff = late_fbeff;
     } else if (StarFeedbackThermalEfficiencyRamp <
                5) {  // linearly interpolate between start and end
@@ -98,21 +100,18 @@ int SetStellarFeedbackEfficiency(FLOAT time) {
              StarFeedbackThermalEfficiencyRamp == 4) {  // interpolation in redshift
 
     /* set early and late efficiencies in linear or log */
-    if (StarFeedbackThermalEfficiencyRamp == 2) {  // mass evolution linear in redshift
+    if (StarFeedbackThermalEfficiencyRamp == 2) {  // linear in redshift
       early_fbeff = StarFeedbackThermalEfficiencyRampStartValue;
       late_fbeff = StarFeedbackThermalEfficiencyRampEndValue;
-    } else {  // efficiency evolution exponential in time
+    } else {  // exponential in redshift
       early_fbeff = log10(StarFeedbackThermalEfficiencyRampStartValue);
       late_fbeff = log10(StarFeedbackThermalEfficiencyRampEndValue);
     }
 
-    /* set current stellar feedback efficiency */
-    if (float_redshift >=
-        StarFeedbackThermalEfficiencyRampStartTime) {  // if redshift is prior to ramp start redshift, use early mass
+    // Clamp outside [StartTime, EndTime] or interpolate in descending redshift.
+    if (float_redshift >= StarFeedbackThermalEfficiencyRampStartTime) {
       current_fbeff = early_fbeff;
-    } else if (
-        float_redshift <=
-        StarFeedbackThermalEfficiencyRampEndTime) {  // if redshift is after ramp end redshift, use late mass
+    } else if (float_redshift <= StarFeedbackThermalEfficiencyRampEndTime) {
       current_fbeff = late_fbeff;
     } else {  // otherwise, linearly interpolate between start and end
       current_fbeff = early_fbeff + (float_redshift - StarFeedbackThermalEfficiencyRampStartTime) *

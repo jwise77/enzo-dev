@@ -86,6 +86,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   const int p_begin = hv.level_offsets[level];
   const int p_end = hv.level_offsets[level + 1];
 
+  // Gather sink-capable particles on MaximumRefinementLevel into MergeCandidatePOD entries.
   std::vector<enzo::particles::MergeCandidatePOD> cands;
   std::unordered_map<PINT, int> id_to_slot;
   for (int slot = p_begin; slot < p_end; ++slot) {
@@ -112,6 +113,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
     id_to_slot[c.id] = slot;
   }
 
+  // Cluster nearby sinks via distributed spatial-hash FOF and small-to-big merge rules.
   enzo::particles::MergeRuleParams mparams{};
   mparams.kind = enzo::particles::MergeRuleKind::kSinkSmallToBigAndFof;
   mparams.base_merge_radius = SinkMergeDistance;
@@ -131,6 +133,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   if (!survivors.empty() || !losers.empty()) {
     store.require_level_on_host(level, enzo::target::AccessMode::kReadWrite);
   }
+  // Write merged center-of-mass kinematics, total mass, and metallicity back to survivors.
   for (const auto &upd : survivors) {
     const auto it = id_to_slot.find(upd.winner_id);
     if (it != id_to_slot.end()) {
@@ -212,6 +215,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
     MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
   }
 #endif
+  // Sum deleted-particle counters globally and migrate COM-shifted winners across grids.
   if (glb_any != 0) {
     std::int64_t glb_del[3] = {loc_del[0], loc_del[1], loc_del[2]};
 #ifdef USE_MPI
@@ -228,6 +232,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
 
     // Also remove any merged losers from RankStarTable if enrolled, and re-bin COM-shifted winners.
     auto &table = enzo::particles::RankStarTable::instance();
+    // Write merged center-of-mass kinematics, total mass, and metallicity back to survivors.
     for (const auto &upd : survivors) {
       const int idx = table.find_index_by_id(upd.winner_id);
       if (idx >= 0) {
@@ -254,6 +259,38 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
 
 }  // namespace
 
+/*
+ * StarParticleFinalize
+ *
+ * Purpose & pipeline role:
+ *   Top-level end-of-timestep star-particle coordinator invoked per AMR level
+ *   after hydro and star formation, keeping RankParticleStore, RankStarTable,
+ *   stellar feedback, accretion, endpoints, and sink merges synchronized.
+ *
+ * Governing physics & invariants:
+ *   Coordinates birth ID assignment, local active-star discovery, spherical
+ *   feedback deposition, Bondi/prescribed accretion paired with mesh mass
+ *   subtraction, endpoint demotion/deletion, new-star activation, and sink
+ *   merging. TimeNow and Timestep are in code time; stellar masses in
+ *   RankStarTable are in Msun while RankParticleStore uses density-equivalent
+ *   code mass. Mutating RankStarTable entries invalidates the local star cache
+ *   epoch for DistributedSourceLET.
+ *
+ * Algorithm steps:
+ *   Step 1: Flush deferred RankParticleStore mutations, synchronize global
+ *     star counts and monotonic 64-bit particle IDs, and refresh RankStarTable.
+ *   Step 2: Apply multi-grid spherical feedback and formation shell checks.
+ *   Step 3: Compute local and Bondi-calibrated accretion rates and angular
+ *     momentum.
+ *   Step 4: Subtract accreted gas mass from cells and multi-grid MBH spheres.
+ *   Step 5: Retire expired stars/remnants and truly delete PISN/SNIa endpoints.
+ *   Step 6: Activate newborn/auto-activating stars, reset accretion deltas,
+ *     mirror dirty records, and merge sinks on MaximumRefinementLevel.
+ *
+ * MPI / residency invariants:
+ *   Collective across all MPI ranks at `level`; flushes host/GPU device mirrors
+ *   and reduces OutputNow and BigStarFormationDone globally.
+ */
 int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                          LevelHierarchyEntry *LevelArray[], int level,
                          int TotalStarParticleCountPrevious[], int &OutputNow) {
@@ -273,8 +310,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   LCAPERF_START("StarParticleFinalize");
 
-  /* Flush any deferred host or GPU-native particle births/tombstones on this level
-     before counting and assigning monotonic 64-bit particle IDs. */
+  // Step 1: Flush deferred host/GPU-native births and tombstones on this level before
+  // counting, assigning monotonic 64-bit particle IDs, and refreshing RankStarTable.
   store.flush_mutations(level, LevelArray);
 
   const PINT prev_nsp = NumberOfStarParticles;
@@ -317,13 +354,13 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     return SUCCESS;
   }
 
-  /* 1. Multi-grid spherical feedback & formation shell calibration */
+  // Step 2: Multi-grid spherical feedback & formation shell calibration.
   std::vector<std::uint8_t> local_added_feedback;
   if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
     return FAIL;
   }
 
-  /* 2. Local accretion rates, numerical Bondi calibration, and angular momentum accretion */
+  // Step 3: Local accretion rates, numerical Bondi calibration, and angular momentum accretion.
   if (StarParticleAccretion(MetaData, LevelArray, level) == FAIL) {
     return FAIL;
   }
@@ -347,17 +384,18 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     }
   }
 
-  /* 3. Subtract accreted gas mass from cells / multi-grid MBH spheres */
+  // Step 4: Subtract accreted gas mass from cells / multi-grid MBH spheres.
   if (StarParticleSubtractAccretedMass(MetaData, LevelArray, level) == FAIL) {
     return FAIL;
   }
 
-  /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
+  // Step 5: Retire expired remnants (passive demotion) & truly delete PISN/SNIa endpoints.
   if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, &OutputNow) == FAIL) {
     return FAIL;
   }
 
-  /* 5. Activate newly formed stars that reached threshold mass & mirror dirty records in O(1) */
+  // Step 6: Activate newly formed stars that reached threshold mass, mirror dirty records
+  // in O(1), and merge sinks on MaximumRefinementLevel.
   const int nloc_surv = table.num_local_stars();
   bool local_changed = false;
   for (int i = 0; i < nloc_surv; ++i) {

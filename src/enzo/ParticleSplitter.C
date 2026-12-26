@@ -50,6 +50,11 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]);
 
+/* Top-level particle-splitting driver: rebuilds the AMR hierarchy, broadcasts any
+   HDF5 must-refine particle IDs from MPI root, iterates across all levels for
+   ParticleSplitterIterations cycles (capped at MAX_SPLIT_ITERATIONS) updating
+   star-particle IDs/counts after each level, and clears ParticleSplitterIterations
+   so subsequent restarts do not re-split particles. */
 int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData) {
   int level, i, grid1;
   HierarchyEntry **Grids;

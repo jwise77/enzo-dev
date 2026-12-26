@@ -12,6 +12,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
+// Initializes a 1D (or quasi-1D along x) two-state Riemann shock-tube problem split at
+// x0 into left (rhol, [vxl,vyl,vzl], pl) and right (rhor, [vxr,vyr,vzr], pr) states in
+// dimensionless code units, plus optional shock-finder fields. Applies the field schema
+// on all ranks and allocates/populates BaryonField on the owning MPI rank (host CPU).
 int grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
                                         Real vyr, Real vzl, Real vzr, Real pl, Real pr) {
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
@@ -49,6 +53,8 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl,
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         index = GRIDINDEX_NOGHOST(i, j, k);
 
+        // Assign piecewise-constant left (x <= x0) and right (x > x0) Riemann states,
+        // subtracting specific kinetic energy when DualEnergyFormalism stores InternalEnergy.
         if (x <= x0) {
           BaryonField[DensNum][index] = rhol;
           BaryonField[Vel1Num][index] = vxl;
@@ -77,7 +83,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl,
           }
         }
 
-        //Shock
+        // Seed shock-finder Mach and optional pre-shock fields with tiny_number floors.
         if (ShockMethod) {
           BaryonField[MachNum][index] = tiny_number;
           if (StorePreShockFields) {
@@ -92,8 +98,11 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl,
   return SUCCESS;
 }
 
-/* Version to specify three regions */
-
+// Three-region overload initializing left (x <= x0), central (x0 < x <= x1), and right
+// (x > x1) Riemann shock-tube states with densities (rhol, rhoc, rhor), velocities
+// (v*[l,c,r]), and pressures (pl, pc, pr) in code units, plus optional shock-finder
+// fields. Registers schema on all ranks; allocates and populates on the owning rank
+// (host CPU).
 int grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc, Real vxl,
                                         Real vxr, Real vxc, Real vyl, Real vyr, Real vyc, Real vzl,
                                         Real vzr, Real vzc, Real pl, Real pr, Real pc) {
@@ -135,6 +144,8 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, 
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         index = GRIDINDEX_NOGHOST(i, j, k);
 
+        // Assign piecewise-constant left (x <= x0), center (x0 < x <= x1), and right
+        // (x > x1) states, computing specific InternalEnergy under DualEnergyFormalism.
         if (x <= x0) {
           BaryonField[DensNum][index] = rhol;
           BaryonField[Vel1Num][index] = vxl;
@@ -149,6 +160,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, 
             BaryonField[IENum][index] = etotl - 0.5 * (vxl * vxl + vyl * vyl + vzl * vzl);
           }
         } else if (x <= x1) {
+          // Populate central (x0 < x <= x1) Riemann state.
           BaryonField[DensNum][index] = rhoc;
           BaryonField[Vel1Num][index] = vxc;
           if (Vel2Num > -1) {
@@ -176,7 +188,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, 
           }
         }
 
-        //Shock
+        // Seed shock-finder Mach and optional pre-shock fields with tiny_number floors.
         if (ShockMethod) {
           BaryonField[MachNum][index] = tiny_number;
           if (StorePreShockFields) {

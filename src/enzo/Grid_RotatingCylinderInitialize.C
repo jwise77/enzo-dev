@@ -26,6 +26,18 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+/*
+ * Imprints an overdense, rigidly rotating gas cylinder onto an initialized
+ * background grid for the rotating cylinder collapse test.
+ *
+ * Inputs: RotatingCylinderRadius and RotatingCylinderCenterPosition in code
+ * length; dimensionless spin parameter RotatingCylinderLambda and density
+ * contrast RotatingCylinderOverdensity. Angular velocity omega (1/code_time)
+ * scales as lambda * sqrt(G / (4*pi) * overdensity * rho_0) / 0.146, and
+ * internal energy is scaled inversely with overdensity for pressure balance.
+ * Residency: Host-only; returns early when ProcessorNumber != MyProcessorNumber
+ * and reads cell 0 of pre-allocated baryon fields for background state.
+ */
 int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
                                          FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
                                          Real RotatingCylinderLambda,

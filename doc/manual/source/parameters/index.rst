@@ -618,13 +618,9 @@ have a look at :ref:`controlling_data_output` for more information.
 ``SmoothedDarkMatterNeighbors`` (external)
     Number of nearest neighbors to smooth dark matter quantities over.
     Default: 32.
-``OutputGriddedStarParticle`` (external)
-    Set to 1 or 2 to write out star particle data gridded onto mesh.
-    This will be useful e.g. if you have lots of star particles in a
-    galactic scale simulation. 1 will output just
-    ``star_particle_density``; and 2 will dump
-    ``actively_forming_stellar_mass_density``, ``SFR_density``, etc.
-    Default: 0.
+``OutputGriddedStarParticle`` (obsolete)
+    Retired in Enzo 4.0 alongside legacy unpacked Grid write paths
+    (accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``PopIIIOutputOnFeedback`` (external)
     Writes an interpolated output when a Pop III is formed or goes
     supernova.  Default: 0
@@ -659,9 +655,9 @@ have a look at :ref:`controlling_data_output` for more information.
 ``BAnyl`` (external)
     Set to 1 if you want to output the divergence and vorticity of
     ``Bfield``. Works in 2D and 3D.
-``ExtractFieldsOnly`` (external)
-    Used for extractions (enzo -x ...) when only field data are needed
-    instead of field + particle data. Default is 1 (TRUE).
+``ExtractFieldsOnly`` (obsolete)
+    Retired in Enzo 4.0 alongside legacy section extraction (accepted with a
+    deprecation warning for ``VersionNumber <= 4.0`` and rejected starting in 4.1).
 ``XrayLowerCutoffkeV``, ``XrayUpperCutoffkeV``, ``XrayTableFileName`` (external)
     These parameters are used in 2D projections (``enzo -p ...``). The
     first two specify the X-ray band (observed at z=0) to be used, and

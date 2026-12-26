@@ -26,6 +26,15 @@
 
 #include "FOF_allvars.h"
 
+/*
+ * Transfer regular particles between this grid and the flat FOF_particle_data array P.
+ * In COPY_OUT, converts code positions [0, 1] to comoving kpc (AllVars.BoxSize), velocities
+ * (VelocityUnits) to AllVars.UnitVelocity_in_cm_per_s, and masses (MassUnits / 8^level) to
+ * AllVars.UnitMass_in_g, assigns each particle's x-slab, appends into P starting at Index,
+ * and deletes the grid's particle arrays. In COPY_IN, filters out remote-slab and shadow
+ * particles (PartID < 0), reallocates grid particle arrays, restores code units, and marks
+ * kParticles host-dirty. Runs only on MyProcessorNumber == ProcessorNumber.
+ */
 int grid::MoveParticlesFOF(int level, FOF_particle_data *&P, int &Index, FOFData AllVars,
                            Real VelocityUnits, double MassUnits, int CopyDirection) {
   if (MyProcessorNumber != ProcessorNumber)

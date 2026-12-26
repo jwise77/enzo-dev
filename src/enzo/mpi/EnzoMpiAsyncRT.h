@@ -51,6 +51,8 @@ inline bool rt_async_mpi_enabled() noexcept {
   return env_flag_enabled("ENZO_RT_ASYNC_MPI", true);
 }
 
+// Groups outgoing remote photon packets by destination MPI rank in ascending
+// rank order, discarding invalid ranks and self-sends (dst == my_rank).
 inline std::map<int, std::vector<GroupPhotonList>> bucket_remote_photons_by_peer(
     const std::vector<RemotePhotonPacket> &outgoing, int my_rank, int nranks) {
   std::map<int, std::vector<GroupPhotonList>> by_peer;
@@ -63,6 +65,11 @@ inline std::map<int, std::vector<GroupPhotonList>> bucket_remote_photons_by_peer
   return by_peer;
 }
 
+// Unpacks one received GroupPhotonList into active_out (for active rays,
+// stamping the destination RT flat grid ID) or into the destination grid's
+// paused PhotonPackageSoA (invoking on_paused_grid on empty-to-non-empty
+// transition). keep_ss preserves super-source state; non-paused rays may also
+// target local overlay-transport replicas on non-owner ranks.
 template <typename HierarchyT, typename OnPausedFn>
 inline void unpack_remote_photon_packet(const GroupPhotonList &gp, HierarchyT *Grids[],
                                         const int *nGrids, int my_proc, bool keep_ss,
@@ -79,6 +86,8 @@ inline void unpack_remote_photon_packet(const GroupPhotonList &gp, HierarchyT *G
     }
     return;
   }
+  // Reject packets targeting unowned grids, except active rays allowed on
+  // local overlay-transport replicas.
   auto *dst = Grids[lvl][gi]->GridData;
   const bool allow_sec_replica =
       (gp.PausedPhoton == FALSE) && enzo::rt::IsOverlayLocalTransportGridPtr(dst, my_proc);
@@ -92,6 +101,8 @@ inline void unpack_remote_photon_packet(const GroupPhotonList &gp, HierarchyT *G
     return;
   }
 
+  // Active rays receive the destination flat grid ID; paused rays store -1
+  // until re-activated on their owning grid.
   PhotonRaySlot slot;
   if (gp.PausedPhoton == FALSE) {
     gp.buffer.unpack_to(slot, keep_ss, static_cast<std::int32_t>(dst->GetRTGridFlatID()));
@@ -140,6 +151,9 @@ class PhotonAsyncSession {
     work_since_ibarrier_ = false;
   }
 
+  // Polls in-flight MPI_Issend ray chunks with non-blocking MPI_Testsome,
+  // returning completed send vectors to free_send_bufs_ (capped at 256 buffers;
+  // larger excess buffers shrink_to_fit) and compacting active_sends_ in place.
   void reap_sends() {
     if (active_sends_.empty()) {
       return;
@@ -180,6 +194,10 @@ class PhotonAsyncSession {
     }
   }
 
+  // Buckets outgoing remote photon packets by peer rank and transmits each peer
+  // via non-blocking MPI_Issend in chunks of at most kMaxPacketsPerSend (100k
+  // packets), recycling buffers from free_send_bufs_ and setting
+  // work_since_ibarrier_. Safe on single-rank or empty input (reaps sends only).
   void post_outgoing(const std::vector<RemotePhotonPacket> &outgoing) {
     if (nranks_ <= 1 || outgoing.empty()) {
       reap_sends();
@@ -196,6 +214,8 @@ class PhotonAsyncSession {
         bkt.push_back(rp.pkt);
       }
     }
+    // Recycle cleared send vectors from the pool to avoid allocator churn
+    // across high-frequency ray bursts.
     auto pop_send_buf = [&]() -> std::vector<GroupPhotonList> {
       if (!free_send_bufs_.empty()) {
         std::vector<GroupPhotonList> b = std::move(free_send_bufs_.back());
@@ -219,6 +239,8 @@ class PhotonAsyncSession {
         active_sends_.push_back({std::move(send_buf), req});
         work_since_ibarrier_ = true;
       } else {
+        // Split oversized peer queues into kMaxPacketsPerSend chunks to stay
+        // within 32-bit MPI counts and keep per-message latency bounded.
         std::size_t off = 0;
         while (off < vec.size()) {
           const std::size_t chunk =
@@ -243,6 +265,9 @@ class PhotonAsyncSession {
     reap_sends();
   }
 
+  // Drains all currently queued incoming photon chunks via non-blocking
+  // MPI_Improbe + MPI_Mrecv from MPI_ANY_SOURCE, invoking on_packet per packet
+  // and flagging work_since_ibarrier_ if any arrived. Returns packet count.
   template <typename PacketFn>
   std::size_t poll_incoming(PacketFn &&on_packet) {
     if (nranks_ <= 1) {
@@ -261,6 +286,12 @@ class PhotonAsyncSession {
     return total_recvd;
   }
 
+  // Advances the non-blocking 3-phase termination consensus without any
+  // blocking MPI_Wait:
+  //   kIdle -> kIbarrier (entered once locally idle)
+  //         -> kIallreduce(MPI_MAX of [work_or_inflight, local_err]) after
+  //            post-barrier receive draining so in-transit sends are not missed
+  //         -> kIdle, returning kDone/kError solely from globally agreed flags.
   template <typename PacketFn>
   ConsensusStatus step_consensus(bool local_has_work, int local_err, PacketFn &&on_packet) {
     if (nranks_ <= 1) {
@@ -333,6 +364,9 @@ class PhotonAsyncSession {
     return ConsensusStatus::kContinue;
   }
 
+  // Waits out any remaining active_sends_, barrier_req_, and reduce_req_,
+  // recycling send buffers up to the 256-slot cap and resetting phase_ to
+  // kIdle. Skips MPI calls cleanly if MPI_Finalized is already true.
   void finalize_pending() noexcept {
     int finalized = 0;
     MPI_Finalized(&finalized);

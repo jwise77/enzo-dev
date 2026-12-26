@@ -1,3 +1,8 @@
+c     1D in-place complex FFT wrapper around ffte_zfft1d (ffte4X.F).
+c     x(n1) is transformed in place; n1 must be factored by 2, 3, and 5.
+c     idir == -1 runs unscaled forward; idir == 1 runs 1/n1-scaled inverse.
+c     Calls iopt=0 first to populate ffte_zfft1d's saved twiddle tables
+c     (not thread-safe across varying n1; zfft1d0 uses OpenMP internally).
       subroutine ffte_st1(x, n1, idir)
 
         implicit none

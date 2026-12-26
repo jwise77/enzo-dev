@@ -85,6 +85,8 @@ int grid::SGSUtil_FilterFields() {
         FilteredFields[m][o] = 0.;
     }
 
+  // Clamp half-stencil width to remaining cell margin so ghost-zone stencils stay in bounds;
+  // accumulate separable 1D discrete filter weights and unnormalized moments over [-N, N]^3.
   int N[MAX_DIMENSION] = {0, 0, 0};
   const int req_half = SGSFilterStencil / 2;
   for (int dim = 0; dim < GridRank; dim++) {
@@ -294,6 +296,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
     }
   }
 
+  // Clamp filter half-stencil to available ghost margin for the 1-ghost-zone mixed-moment box.
   int N[MAX_DIMENSION] = {0, 0, 0};
   const int req_half = SGSFilterStencil / 2;
   for (int dim = 0; dim < GridRank; dim++) {
@@ -302,8 +305,6 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
   }
   int igrid, ifilter;
   Real totalWeight;
-
-  /* this is !highly! inefficient, just making sure it's working */
   for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
     for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
       for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
@@ -331,6 +332,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
               totalWeight = SGSFilterWeights[enzo::abs(l)] * wy * wz;
               weightSum += totalWeight;
 
+              // Accumulate unnormalized symmetric Reynolds-stress product rho u_i u_j.
               FltrhoUU[SGSXX][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
                                         BaryonField[Vel1Num][ifilter] *
                                         BaryonField[Vel1Num][ifilter];
@@ -350,6 +352,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
                                         BaryonField[Vel1Num][ifilter] *
                                         BaryonField[Vel3Num][ifilter];
 
+              // For MHD runs, accumulate symmetric Maxwell product B_i B_j and EMF u x B.
               if (!enzo::hydro::is_mhd(HydroMethod))
                 continue;
 

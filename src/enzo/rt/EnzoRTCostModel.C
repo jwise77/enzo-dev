@@ -35,6 +35,9 @@ namespace enzo::rt {
 
 namespace {
 
+// Computes minimum Euclidean distance (code length) from point `p` to AABB
+// `[lo, hi]`. When `periodic_bc` is true and `dom_w != nullptr`, applies
+// minimum-image periodic wrapping per axis using `dom_w[d]`.
 inline double min_dist_point_to_box_3d(const enzo::Coord p[3], const enzo::Coord lo[3],
                                        const enzo::Coord hi[3], const enzo::Real dom_w[3],
                                        bool periodic_bc) noexcept {
@@ -60,6 +63,10 @@ inline double min_dist_point_to_box_3d(const enzo::Coord p[3], const enzo::Coord
   return std::sqrt(d2);
 }
 
+// Updates a 1D zero-intercept Kalman slope `theta` [s/unit] and variance `var`
+// from rank-aggregated regression moments `(sum_xy, sum_xx)`. Uses forgetting
+// factor 0.85, clamps to `[min_theta, max_theta]`, and widens prediction
+// variance on large innovations (`innov^2 > 6.25 * (p_pred + r_meas)`).
 inline void update_1d_kalman_slope(double &theta, double &var, double sum_xy, double sum_xx,
                                    double min_theta, double max_theta,
                                    bool &initialized_io) noexcept {
@@ -94,6 +101,28 @@ bool IsDeterministicRTLB() noexcept {
   return (env != nullptr && env[0] != '\0' && env[0] != '0');
 }
 
+// Purpose:
+//   Predicts per-grid Moray ray-segment counts for the upcoming RT step as
+//   work weights for ATPHR Tier-1/Tier-2 load balancing, blending observed
+//   history with analytical birth and surrounding-shell priors.
+//
+// Analytical Model:
+//   Starts from `n_rays0 = 12 * 4^l0` base HEALPix rays and split radius
+//   `m_split0 = sqrt(n_rays0 / (4*pi*rpc))` [cells]. Inside `m_in =
+//   min(half_chord_cells, r_merge_cells)`, near-field host work integrates
+//   `n_rays0 * m0 + (4*pi/3) * rpc * (m_in^3 - m0^3)`. Outside a cluster's
+//   merge sphere (`dist >= r_merge`), solid-angle merging caps each cluster to
+//   one merged fan (`<= rpc * N_cells`), scaling up to 8x inside overlap zones.
+//
+// Algorithm Steps:
+//   Step 1: Check for prior history and seed `out_pred_segments`.
+//   Step 2: Add per-source near-field host floors and cluster by `cluster_id`.
+//   Step 3: Normalize luminosity-weighted cluster centers of mass.
+//   Step 4: On cold start only, add distance-bounded surrounding-shell estimates.
+//
+// Residency & Invariants:
+//   Pure host routine (no MPI, OpenMP, or GPU calls). Deterministic for given
+//   inputs. Uses `max` against observed prior counts to avoid double counting.
 void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
                                   const std::uint64_t *prior_ray_segments,
                                   const std::uint8_t *prior_has_radiation,
@@ -112,7 +141,7 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
   const double r_horizon =
       (max_ray_radius > static_cast<enzo::Coord>(0)) ? static_cast<double>(max_ray_radius) : 0.25;
 
-  // Check whether any active grid already has observed ray segments from the previous RT step.
+  // Step 1: Check whether any active grid already has observed ray segments.
   bool any_prior_history = false;
   if (prior_ray_segments != nullptr) {
     for (int g = 0; g < num_grids; ++g) {
@@ -148,8 +177,8 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
   std::unordered_map<int, int> cid_to_idx;
   clusters.reserve(static_cast<std::size_t>(num_sources));
 
-  // 1) Near-field host-grid analytical floor (always active so newly ignited star clusters on a
-  //    grid with prior_ray_segments == 0 are immediately visible to Tier 1 + Tier 2!).
+  // Step 2: Near-field host-grid analytical floor (always active so newly
+  // ignited star clusters with prior_ray_segments == 0 are visible to ATPHR).
   const double m_split0 = std::sqrt(n_rays0 / (4.0 * pi * rpc));
   for (int s = 0; s < num_sources; ++s) {
     const RTSourcePriorPOD &src = sources[s];
@@ -179,6 +208,7 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
       }
     }
 
+    // Group sources sharing cluster_id; unclustered entries get unique negative keys.
     const int cid = (src.cluster_id >= 0) ? src.cluster_id : (-1 - s);
     auto it = cid_to_idx.find(cid);
     int cidx = -1;
@@ -204,6 +234,7 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
     cs.member_count += 1;
   }
 
+  // Step 3: Normalize luminosity-weighted cluster centers of mass.
   for (ClusterSummary &cs : clusters) {
     if (cs.tot_lum > 0.0) {
       const double inv_w = 1.0 / cs.tot_lum;
@@ -213,9 +244,9 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
     }
   }
 
-  // 2) Cold-start surrounding-shell estimate when no prior history exists (step 1 or restart).
-  //    Outside each cluster's merge sphere (dist >= r_merge), solid-angle merging caps the entire
-  //    cluster's contribution to <= rpc * N_cells(g) regardless of member_count!
+  // Step 4: Cold-start surrounding-shell estimate when no prior history exists.
+  // Outside each cluster's merge sphere (dist >= r_merge), solid-angle merging
+  // caps the cluster's contribution to <= rpc * N_cells(g).
   if (!any_prior_history) {
     for (int g = 0; g < num_grids; ++g) {
       const RTGridGeomPOD &gg = grids[g];
@@ -263,6 +294,8 @@ void EstimatePredictedRaySegments(const RTGridGeomPOD *grids, int num_grids,
   }
 }
 
+// Resets Kalman cost slopes (`theta_seg_` [s/seg], `theta_cpl_` [s/cell]) and
+// variances (50% relative std dev) to compiled CPU or GPU default priors.
 void RTCostKalman::Reset(bool gpu_active) noexcept {
   theta_seg_ = gpu_active ? kDefaultThetaSegGpuSec : kDefaultThetaSegCpuSec;
   theta_cpl_ = gpu_active ? kDefaultThetaCplGpuSec : kDefaultThetaCplCpuSec;
@@ -273,6 +306,9 @@ void RTCostKalman::Reset(bool gpu_active) noexcept {
   last_gpu_active_ = gpu_active;
 }
 
+// Aggregates valid, finite rank timing samples into zero-intercept regression
+// moments and updates `theta_seg_` [s/ray-segment] and `theta_cpl_`
+// [s/coupled-cell]. Automatically calls `Reset` if `gpu_active` changes.
 void RTCostKalman::UpdateFromRankSamples(const RTRankTimingSample *samples, int num_ranks,
                                          bool gpu_active) noexcept {
   if (samples == nullptr || num_ranks <= 0) {
@@ -313,6 +349,9 @@ void RTCostKalman::UpdateFromRankSamples(const RTRankTimingSample *samples, int 
   }
 }
 
+// Predicts Moray ray-transport wall time [s] for `pred_ray_segments`. Uses
+// fixed default slopes when `deterministic` is true or `gpu_active` differs
+// from the backend observed during the last Kalman update.
 double RTCostKalman::PredictTransportSec(double pred_ray_segments, bool deterministic,
                                          bool gpu_active) const noexcept {
   if (!(pred_ray_segments > 0.0)) {
@@ -326,6 +365,9 @@ double RTCostKalman::PredictTransportSec(double pred_ray_segments, bool determin
   return rate * pred_ray_segments;
 }
 
+// Predicts coupled chemistry/heating wall time [s] for `active_cells` when both
+// `coupled_enabled` and `has_radiation` are true. Uses fixed default slopes in
+// deterministic mode or when `gpu_active` differs from `last_gpu_active_`.
 double RTCostKalman::PredictCoupledSec(double active_cells, bool has_radiation,
                                        bool coupled_enabled, bool deterministic,
                                        bool gpu_active) const noexcept {
@@ -345,6 +387,28 @@ RTCostKalman &GlobalRTCostKalman() noexcept {
   return s_kalman;
 }
 
+// Purpose:
+//   Transfers per-grid `RTRaySegmentsLastStep` counts from `old_grids` onto
+//   newly rebuilt `new_subgrids` during AMR regridding so RT load balancing
+//   preserves ray-work history across hierarchy changes.
+//
+// Discretization & Rationale:
+//   Computes volume-weighted overlap projection `sum_o segs_o * Vol(o & n) /
+//   Vol(o)` rounded to nearest integer (threshold >= 0.5). Uses a
+//   rank-independent 16^3 uniform spatial bin grid instead of
+//   `FastSiblingLocator`, which skips remote-remote pairs and would break
+//   rank-identical history when `RadiativeTransferLoadBalance > 0`.
+//
+// Algorithm Steps:
+//   Step 1: Gather local old-grid segment counts; `MPI_Allreduce(MPI_MAX)` if LB active.
+//   Step 2: Materialize positive-volume `OldPatchBox` entries with non-zero segments.
+//   Step 3: Bin active old patches into the 16^3 uniform domain index.
+//   Step 4: Accumulate stamp-deduplicated overlap fractions onto each new subgrid.
+//
+// Residency & Invariants:
+//   Collective on `MPI_COMM_WORLD` when `USE_MPI`, `NumberOfProcessors > 1`,
+//   and `RadiativeTransferLoadBalance > 0`. No-op without `TRANSFER` or when
+//   `!RadiativeTransfer`. Produces identical inherited counts across all ranks.
 void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
                                    HierarchyEntry *const *new_subgrids, int num_subgrids,
                                    TopGridData *meta_data,
@@ -362,6 +426,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     unsigned long long segs = 0ull;
   };
 
+  // Step 1: Collect old-level grid pointers on this hierarchy level.
   const int ndim = std::clamp(meta_data->TopGridRank, 1, 3);
   std::vector<grid *> old_list;
   for (LevelHierarchyEntry *t = old_grids; t != nullptr; t = t->NextGridThisLevel) {
@@ -374,6 +439,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     return;
   }
 
+  // Read rank-local RTRaySegmentsLastStep values before optional reduction.
   std::vector<unsigned long long> loc_segs(static_cast<std::size_t>(n_old), 0ull);
   unsigned long long any_loc = 0ull;
   for (int i = 0; i < n_old; ++i) {
@@ -385,6 +451,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     }
   }
 
+  // Reduce global counts across ranks with MAX when RT load balancing is enabled.
   std::vector<unsigned long long> glb_segs;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -407,6 +474,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     glb_segs.swap(loc_segs);
   }
 
+  // Step 2: Retain only old patches with non-zero ray segments and volume.
   std::vector<OldPatchBox> active_old;
   active_old.reserve(static_cast<std::size_t>(n_old));
   for (int i = 0; i < n_old; ++i) {
@@ -435,10 +503,9 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     return;
   }
 
-  // Note: `grid::FastSiblingLocatorFindSiblings` intentionally skips pairs where neither grid is
-  // owned by `MyProcessorNumber`. Use a rank-independent 16^3 uniform spatial grid index over
-  // `active_old` so every MPI rank computes identical inherited `RTRaySegmentsLastStep` across all
-  // local and remote `new_subgrids` in O(N_old + N_new)!
+  // Step 3: Build rank-independent 16^3 uniform spatial grid index over
+  // active_old (FastSiblingLocator intentionally skips remote-remote pairs),
+  // yielding identical inherited counts across all ranks in O(N_old + N_new).
   constexpr int kBins = 16;
   constexpr int kTotalBins = kBins * kBins * kBins;
   double dom_lo[3] = {0.0, 0.0, 0.0};
@@ -452,6 +519,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     return std::clamp(static_cast<int>(std::floor((x - lo) * scale)), 0, kBins - 1);
   };
 
+  // Insert each active patch into all touched bins (-1e-12 avoids right-edge spill).
   std::vector<std::vector<int>> bin_old(kTotalBins);
   for (int oi = 0; oi < static_cast<int>(active_old.size()); ++oi) {
     const OldPatchBox &ob = active_old[static_cast<std::size_t>(oi)];
@@ -470,6 +538,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     }
   }
 
+  // Step 4: Project old-patch segment counts onto each new subgrid by overlap fraction.
   std::vector<int> seen_stamp(active_old.size(), -1);
   for (int sg = 0; sg < num_subgrids; ++sg) {
     grid *ng = new_subgrids[sg]->GridData;
@@ -489,6 +558,7 @@ void InheritRTRaySegmentsOnRebuild(LevelHierarchyEntry *old_grids,
     const int b1z =
         (ndim > 2) ? clamp_bin(static_cast<double>(nre[2]) - 1.0e-12, dom_lo[2], inv_dom[2]) : 0;
 
+    // Deduplicate patches spanning multiple bins via seen_stamp == sg.
     double accum = 0.0;
     for (int bz = b0z; bz <= b1z; ++bz) {
       for (int by = b0y; by <= b1y; ++by) {

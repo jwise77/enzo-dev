@@ -55,6 +55,8 @@ inline std::size_t align256_bytes(std::size_t n) noexcept {
   return (n + 255ULL) & ~255ULL;
 }
 
+// Resolves overlap aggregation mode: explicit override >= 0 takes precedence over
+// ENZO_STAR_LEGACY_OVERLAP, then global StarOverlapMode (0 = commutative, 1 = sequential).
 inline int resolve_star_overlap_mode(int override_mode) noexcept {
   if (override_mode >= 0) {
     return override_mode;
@@ -76,6 +78,10 @@ class ScopedUnderSubgridFields {
   ScopedUnderSubgridFields(const ScopedUnderSubgridFields &) = delete;
   ScopedUnderSubgridFields &operator=(const ScopedUnderSubgridFields &) = delete;
 
+  // Allocates and populates the temporary ZERO_UNDER_SUBGRID_FIELD mask slot on each local
+  // non-leaf grid in `entries` (leaving leaf grids unallocated so f_under == nullptr).
+  // Slot allocation runs serially on the host thread, then subgrid marking runs under OpenMP
+  // with ownership tracked in `populated_grids_` for exception-safe release.
   void populate_for_local_grids(const std::vector<LevelHierarchyEntry *> &entries) {
     std::vector<LevelHierarchyEntry *> to_populate;
     to_populate.reserve(entries.size());
@@ -126,6 +132,8 @@ class ScopedUnderSubgridFields {
     exc_guard.check_or_rethrow();
   }
 
+  // Frees every temporary under-subgrid slot acquired by populate_for_local_grids and clears
+  // tracking maps; noexcept so destructor cleanup never throws.
   void release() noexcept {
     for (grid *g : populated_grids_) {
       if (g != nullptr) {
@@ -151,6 +159,7 @@ class ScopedUnderSubgridFields {
 #define ENZO_DSE_FORCEINLINE inline
 #endif
 
+// Begin OpenMP target device-callable pure-math and multi-source cell kernels (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_DSE_FORCEINLINE Real dse_load_field(const Real *bslab, std::int64_t fs, std::int16_t fidx,
@@ -158,6 +167,9 @@ ENZO_DSE_FORCEINLINE Real dse_load_field(const Real *bslab, std::int64_t fs, std
   return (fidx >= 0) ? bslab[static_cast<std::int64_t>(fidx) * fs + idx] : static_cast<Real>(0);
 }
 
+// Scales active primordial MultiSpecies density fields (levels 1/2/3: H/He/e-, H-/H2/H2+,
+// and D/D+/HD) at cell `idx` in SoA slab `bslab` (stride `fs`) by dimensionless `scale`.
+// Callers enforce mass and charge-neutrality invariants after calling this kernel.
 ENZO_DSE_FORCEINLINE void dse_scale_multispecies_cell(Real *bslab, std::int64_t fs,
                                                       std::int64_t idx,
                                                       const SourceGridDescriptorPOD &gd,
@@ -199,6 +211,9 @@ ENZO_DSE_FORCEINLINE Real dse_spherical_ramp(Real r_over_r0) noexcept {
   return static_cast<Real>(enzo::subgrid::FeedbackSphereRampDouble(static_cast<double>(r_over_r0)));
 }
 
+// Decomposes signed minimum-image displacement (cell_coord - src_coord) in code coordinates
+// into non-negative distance `abs_d_out` and sign `sign_out` in {-1, 0, +1}, wrapping across
+// `dom_w` when `periodic` is true.
 ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord, Coord dom_w,
                                                bool periodic, Coord &abs_d_out,
                                                int &sign_out) noexcept {
@@ -241,6 +256,7 @@ ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz
     dse_signed_min_image(cz, prx.pos[2], dw2, per2, ad2, s2);
   }
 
+  // Store signed radial unit vector toward cell center (tol_r avoids 0/0 at source position).
   const double c0 = static_cast<double>(s0) * static_cast<double>(ad0);
   const double c1 = (ndim > 1) ? (static_cast<double>(s1) * static_cast<double>(ad1)) : 0.0;
   const double c2 = (ndim > 2) ? (static_cast<double>(s2) * static_cast<double>(ad2)) : 0.0;
@@ -256,6 +272,7 @@ ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz
     uz_out = c2 * inv_rc;
   }
 
+  // Exact box-sphere distance bounds give O(1) exterior (0.0) and interior (1.0) fast paths.
   const double h0 = 0.5 * dx0;
   const double h1 = 0.5 * dx1;
   const double h2 = 0.5 * dx2;
@@ -273,6 +290,7 @@ ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz
     return 1.0;
   }
 
+  // Clamp sub-cell quadrature resolution to [1, 32] (default 16) and evaluate x/y midpoints.
   const int ns =
       (prx.overlap_nsample > 1) ? ((prx.overlap_nsample <= 32) ? prx.overlap_nsample : 32) : 16;
   const int ny_s = (ndim > 1) ? ns : 1;
@@ -347,6 +365,8 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
       continue;
     }
     double ux_raw = 0.0, uy_raw = 0.0, uz_raw = 0.0;
+    // Weight ejecta by sub-cell overlap / uncovered volume and shift unit vectors by mean_u
+    // with inv_rms_u scaling to suppress net dipole momentum drift across AMR boundaries.
     const double f_ov = dse_sphere_cell_overlap(cx, cy, cz, gd.dx, prx, ndim, dw0, dw1, dw2, per0,
                                                 per1, per2, ux_raw, uy_raw, uz_raw);
     if (!(f_ov > 0.0)) {
@@ -374,6 +394,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
     sum_dhe += prx.ejecta_he_mass * w;
   }
 
+  // Skip all baryon slab loads/stores when no individual-star proxy intersects this cell.
   if (hit_count == 0) {
     return;
   }
@@ -384,6 +405,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
   const bool is_zeus = (gd.is_zeus != 0);
   const bool use_dual = (gd.dual_energy != 0 && gd.f_ge >= 0);
 
+  // Load cell state and extract specific internal energy via shared EOS helper (dual/MHD/Zeus).
   const Real old_rho_r = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
   const Real vx_old_r = dse_load_field(bslab, fs, gd.f_vx, idx);
   const Real vy_old_r = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
@@ -403,6 +425,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
   const double vz_old = static_cast<double>(vz_old_r);
   const double old_ge = static_cast<double>(old_ge_r);
 
+  // Accumulate conserved mass, momentum, and hydrodynamic energy in FP64 (fixed B^2).
   const double new_rho_d = std::max(static_cast<double>(gd.tiny_val), old_rho + sum_drho);
   const double mx_new = old_rho * vx_old + sum_dmx;
   const double my_new = old_rho * vy_old + sum_dmy;
@@ -434,6 +457,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
     bslab[static_cast<std::int64_t>(gd.f_vz) * fs + idx] = vz_new;
   }
 
+  // Co-update TotalEnergy (and GasEnergy under DualEnergyFormalism) preserving 0.5 * B^2.
   Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
   if (gd.f_te >= 0) {
     enzo::eos::update_mass_and_thermal_at_fixed_B(
@@ -477,6 +501,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
       }
     }
 
+    // Rescale helium species proportionally, falling back to HeI if local He density is zero.
     double rho_he_old = 0.0;
     if (gd.f_hei >= 0)
       rho_he_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx]);
@@ -498,6 +523,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
       }
     }
 
+    // Recompute electron mass-equivalent density from charge-weighted ions for neutrality.
     if (gd.f_de >= 0) {
       double de_new = 0.0;
       if (gd.f_hii >= 0)
@@ -534,6 +560,8 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
       if (f_idx < 0) {
         continue;
       }
+      // Scan proxies per yield channel to keep maxLOCAL = 0 without a per-cell yield array;
+      // proxies with yield_offset < 0 defer to the f_metal fallback loop below.
       double sum_dy = 0.0;
       for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
         const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
@@ -567,6 +595,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
     any_fallback_metal = true;
   }
 
+  // Fallback deposit of ejecta_metal_density into f_metal for proxies lacking yield tables.
   if (any_fallback_metal && gd.metallicity_field != 0 && gd.f_metal >= 0) {
     const bool only_untracked_proxies = (proxy_yields != nullptr && gd.num_yield_fields > 0);
     double sum_dm = 0.0;
@@ -593,6 +622,36 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
   }
 }
 
+// Applies one spherical source proxy `prx` to cell `idx` in SoA baryon slab `gd.baryon_slab`
+// (stride `fs`), handling all non-individual-star DistributedSourceMode variants. Called by
+// dse_eval_tile_cell for single-proxy cells, non-additive state-setting modes, and legacy
+// sequential replay (StarOverlapMode == 1).
+//
+// Physics and equations (code units unless noted):
+//   - kSupernova / kMbhThermal: injects mass and ramped thermal energy over r <= 1.2 * R using
+//     dse_spherical_ramp(r/R) and LBVH dilution scales (`mass_volume_scale`,
+//     `energy_volume_scale`), capping specific internal energy at `gd.max_ge`. Optional
+//     compile-time MBH modes apply 1/r^2 capped at 1/(4*dx^2) or constant specific energy.
+//     Primordial species scale by the non-metal density ratio so injected metals are not
+//     double-counted.
+//   - kStroemgren: Whalen-profile ionized cavity with linear ramp from 1.0 (0.8 R) to 0.01
+//     (1.2 R) and radial outflow speed proportional to (r1^2 + 2*r1)*ramp, scaled to
+//     `whalen_max_vel` km/s (1e5 * whalen_max_vel / velocity_units).
+//   - kFormation: imposes ionized birth state (ion_f = 0.999 for H/He/D, molecular tiny floor)
+//     using homogenized or cell-local metallicity z_cell and rescales passive colour fields.
+//   - kColorField / kThermalSpecific / kThermalOverwrite: stamps ForbiddenRefinement = rho,
+//     adds ramped specific internal energy, or overwrites internal energy for HII parity.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Compute periodic minimum-image radius and apply mode-specific outer cutoff.
+//   Step 2: Apply kSupernova / kMbhThermal mass, energy, metal, and species updates.
+//   Step 3: Apply kStroemgren cavity density, radial outflow, and thermal energy overwrite.
+//   Step 4: Apply kFormation birth chemistry, metallicity, and passive colour updates.
+//   Step 5: Apply kColorField mark or thermal-only energy injection/overwrite.
+//
+// Residency and invariants:
+//   Device-callable pure kernel (maxLOCAL = 0) operating on host or GPU SoA slabs; preserves
+//   0.5 * B^2 across all mass and thermal updates via update_mass_and_thermal_at_fixed_B.
 ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescriptorPOD &gd,
                                                          const SphereSourceProxyPOD &prx,
                                                          std::int64_t idx, Coord cx, Coord cy,
@@ -616,6 +675,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
   if (ndim > 2) {
     dse_signed_min_image(cz, prx.pos[2], dw2, per2, adz, sz);
   }
+  // Step 1: Apply mode-specific cutoff (1.2 R inclusive for ramped/HII modes, 1.0 R else).
   const Coord r2_c = adx * adx + ady * ady + adz * adz;
   const auto mode = static_cast<DistributedSourceMode>(prx.mode);
 
@@ -641,6 +701,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
   const bool is_zeus = (gd.is_zeus != 0);
   const bool use_dual = (gd.dual_energy != 0 && gd.f_ge >= 0);
 
+  // Step 2: Supernova / MBH thermal injection with ramped dilution and fixed-B energy update.
   if (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal) {
     const bool is_mbh = (mode == DistributedSourceMode::kMbhThermal);
     const Real r1 = static_cast<Real>(std::sqrt(static_cast<double>(r2_c))) / prx.radius;
@@ -668,6 +729,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     const Real new_rho = old_rho + drho;
     bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
 
+    // Apply compile-time MBH weighting: 1/r^2 capped at 1/(4*dx^2) or constant specific energy.
     double d_rho_eint = is_mbh
                             ? (static_cast<double>(ramp) * energy_scale * prx.ejecta_thermal_energy)
                             : (static_cast<double>(ramp) * energy_scale * prx.ejecta_density *
@@ -699,6 +761,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
           bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
     }
 
+    // Scale primordial species by non-metal density ratio to avoid double-counting metals.
     const std::int16_t target_metal_f = static_cast<std::int16_t>(
         enzo::subgrid::ResolveStarMetalField(gd.f_metal, gd.f_sn_colour, prx.star_type));
     const Real added_metals = (gd.metallicity_field != 0 && target_metal_f >= 0)
@@ -715,6 +778,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     if (is_mbh && gd.f_mbh_col >= 0 && gd.f_mbh_col != gd.f_dens) {
       bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += drho;
     }
+    // Step 3: Stroemgren/Whalen cavity overwrite with quadratic outflow and ramp floor 0.01.
   } else if (mode == DistributedSourceMode::kStroemgren) {
     const Real rad = static_cast<Real>(std::sqrt(static_cast<double>(r2_c)));
     const Real r1 = rad / prx.radius;
@@ -744,6 +808,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     if (ndim > 2 && gd.f_vz >= 0)
       bslab[static_cast<std::int64_t>(gd.f_vz) * fs + idx] = vz;
 
+    // Reconstruct TotalEnergy (and GasEnergy) for overwritten state at fixed magnetic field.
     const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
     const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
     const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
@@ -754,6 +819,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
           new_rho, vx, vy, vz, bx, by, bz, new_ge,
           bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
     }
+    // Step 4: Star-formation birth state using cell-local or homogenized metallicity fraction.
   } else if (mode == DistributedSourceMode::kFormation) {
     const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
     const Real new_rho = static_cast<Real>(prx.ejecta_density);
@@ -789,6 +855,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
         z_cell = static_cast<Real>(1);
       }
     }
+    // Compute post-metal H/He mass fractions and preserve 0.5 * B^2 when replacing density.
     const Real fhz = gd.fh * (static_cast<Real>(1) - z_cell);
     const Real fhez = (static_cast<Real>(1) - gd.fh) * (static_cast<Real>(1) - z_cell);
     const Real rho_change = (old_rho > static_cast<Real>(0)) ? (new_rho / old_rho) : Real(0);
@@ -811,6 +878,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
           bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
     }
 
+    // Impose ionized birth chemistry (99.9% H/He/D ionized, molecular species at tiny floor).
     const Real ion_f = static_cast<Real>(0.999);
     if (gd.multi_species > 0) {
       const Real hi = new_rho * (static_cast<Real>(1) - ion_f) * fhz;
@@ -837,6 +905,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
       bslab[static_cast<std::int64_t>(gd.f_dii) * fs + idx] = new_rho * gd.fh * gd.d_to_h * ion_f;
       bslab[static_cast<std::int64_t>(gd.f_hdi) * fs + idx] = gd.tiny_val * new_rho;
     }
+    // Rescale passive colours by density ratio, then stamp homogenized legacy channels if set.
     for (int nc = 0; nc < gd.num_color_fields; ++nc) {
       const std::int16_t cf = gd.color_fields[nc];
       if (cf >= 0 && cf != gd.f_dens) {
@@ -855,6 +924,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
         }
       }
     }
+    // Step 5: Refinement-forbid colour mark or thermal-only energy injection/overwrite.
   } else if (mode == DistributedSourceMode::kColorField && gd.f_color_forbid >= 0) {
     bslab[static_cast<std::int64_t>(gd.f_color_forbid) * fs + idx] =
         bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
@@ -928,6 +998,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   const int ii =
       tile.i0 + static_cast<int>(rem - static_cast<std::int64_t>(jj - tile.j0) * tile.nx);
 
+  // Recover (i, j, k) grid indices and cell-center code coordinates from flattened tile tid.
   const SourceGridDescriptorPOD &gd = grids[tile.grid_desc_idx];
   const std::int64_t idx = (static_cast<std::int64_t>(kk) * gd.dims[1] + jj) * gd.dims[0] + ii;
 
@@ -942,6 +1013,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
                           (static_cast<Coord>(kk - gd.gs[2]) + static_cast<Coord>(0.5)) * gd.dx[2])
                        : static_cast<Coord>(0);
 
+  // Partition CSR proxy range into individual-star vs. standard/legacy spherical modes.
   bool has_indiv_star_fb = false;
   bool has_other_fb = false;
   for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
@@ -961,6 +1033,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
     return;
   }
 
+  // Legacy replay (mode 1) or single-proxy fast path evaluates proxies in ascending PINT order.
   if (overlap_mode != 0 || (gd.proxy_end - gd.proxy_begin) == 1) {
     for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
       if (static_cast<DistributedSourceMode>(proxies[csr_indices[p]].mode) !=
@@ -1002,6 +1075,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
     }
   }
 
+  // Accumulate conserved increments across overlapping additive proxies in FP64.
   double sum_drho = 0.0;
   double sum_drho_eint = 0.0;
   double sum_dmetal = 0.0;
@@ -1028,6 +1102,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
       dse_signed_min_image(cy, prx.pos[1], dw1, per1, ady, sy);
     if (ndim > 2)
       dse_signed_min_image(cz, prx.pos[2], dw2, per2, adz, sz);
+    // Check 1.2 * R outer cutoff and apply dse_spherical_ramp with volume-normalization scales.
     const double r2 = static_cast<double>(adx * adx + ady * ady + adz * adz);
     const double outer_r = 1.2 * static_cast<double>(prx.radius);
     if (r2 > outer_r * outer_r) {
@@ -1047,6 +1122,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
 
     const double drho = is_spec ? 0.0 : (mass_scale * prx.ejecta_density);
     sum_drho += drho;
+    // Compute mode-specific energy density increment (specific, MBH volumetric/1/r^2, or SN).
     double d_eint_cur = 0.0;
     if (is_spec) {
       const Real cell_rho_now =
@@ -1070,6 +1146,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
       d_eint_cur = static_cast<double>(cell_rho_now) * prx.ejecta_thermal_energy;
 #endif
     }
+    // Route injected metals to f_sn_colour or f_metal and track MBH colour tracer separately.
     sum_drho_eint += d_eint_cur;
     if (gd.metallicity_field != 0) {
       const double dm_z = mass_scale * prx.ejecta_metal_density;
@@ -1094,6 +1171,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
     return;
   }
 
+  // Single-pass cell update: apply summed mass/energy, cap max_ge, and preserve 0.5 * B^2.
   Real *bslab = gd.baryon_slab;
   const std::int64_t fs = gd.field_stride;
   const bool is_mhd = (gd.use_mhd != 0 && gd.f_bx >= 0 && gd.f_by >= 0 && gd.f_bz >= 0);
@@ -1121,6 +1199,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   if (new_ge > gd.max_ge) {
     new_ge = gd.max_ge;
   }
+  // Co-update TotalEnergy (and GasEnergy under DualEnergyFormalism) preserving 0.5 * B^2.
   Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
   if (gd.f_te >= 0) {
     enzo::eos::update_mass_and_thermal_at_fixed_B(
@@ -1128,6 +1207,7 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
         bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
   }
 
+  // Scale primordial species excluding total injected metals; apply deferred individual stars.
   const double total_added_metals = sum_dmetal + sum_dsn_colour;
   const double increase = std::max(
       (static_cast<double>(new_rho) - total_added_metals) / static_cast<double>(old_rho), 0.0);
@@ -1150,8 +1230,13 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   }
 }
 
+// End OpenMP target device-callable multi-source cell kernels.
 ENZO_END_DECLARE_TARGET
 
+// Dispatches `total_cells` flattened sub-brick tile evaluations on the OpenMP offload target
+// using pre-staged device pointers (`is_device_ptr`, thread_limit 256), or falls back to a
+// static OpenMP host loop when ENZO_OMP_OFFLOAD is disabled. Periodic metadata (`dw*`, `p*`)
+// is passed by value in code coordinates.
 void LaunchSourceSubBricksDevice(const SourceSubBrickTilePOD *d_tiles, int num_tiles,
                                  const SourceGridDescriptorPOD *d_grids,
                                  const std::int32_t *d_csr_indices,
@@ -1171,6 +1256,9 @@ void LaunchSourceSubBricksDevice(const SourceSubBrickTilePOD *d_tiles, int num_t
   }
 }
 
+// Dispatches `total_cells` flattened sub-brick tile evaluations on host CPU (enabling static
+// OpenMP parallelism when total_cells >= 512), unpacking code-unit domain width and periodic
+// flags for dse_eval_tile_cell.
 void LaunchSourceSubBricksHost(const SourceSubBrickTilePOD *tiles, int num_tiles,
                                const SourceGridDescriptorPOD *grids,
                                const std::int32_t *csr_indices, const SphereSourceProxyPOD *proxies,
@@ -1258,6 +1346,26 @@ struct RadialReplyWirePOD {
   RadialShellHistogram hist;
 };
 
+// Evaluates all radial shell queries mapped to local grid `g` and accumulates uncovered
+// active-cell histograms into `accum_out` (indexed by query slot `qi`).
+//
+// Physics and units:
+//   Converts code cell mass to solar masses via `mass_conv = dV_code * len_u^3 * dens_u /
+//   SolarMass` at `g->ReturnTime()`. Cold-gas threshold is 1e3 K (MultiSpecies > 1) or 1e4 K
+//   otherwise, converted to code specific internal energy using ionized mu = 0.6 when
+//   DualEnergyFormalism supplies InternalEnergy (avoiding full-grid ComputeTemperatureField).
+//   Optional 1/r^2 sums are softened at 1 / (4 * dx0^2).
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Check contiguous slab layout and discrete-GPU point-pull eligibility.
+//   Step 2: Clamp query bounding boxes to active indices and trim GPU D2H z-slab bounds.
+//   Step 3: Compute unit conversion factors and cold-gas threshold at grid time.
+//   Step 4: Stage required fields via D2H z-slab point-pull (offset `pull_off`) or host read.
+//   Step 5: Bin uncovered cells by squared periodic distance into `accum_out[qi]`.
+//
+// Residency and concurrency:
+//   Uses thread-local ScratchScope for temporary point-pull or temperature buffers. Callers
+//   isolate `accum_out` per OpenMP thread when executing multiple grids in parallel.
 void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf, int ndim,
                                        const Coord dom_w[3], const bool per[3],
                                        const std::vector<RadialQueryWirePOD> &queries,
@@ -1284,6 +1392,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     grid_size *= leaf.dims[d];
   }
 
+  // Step 1: Check contiguous slab layout and eligibility for discrete-GPU z-slab point-pull.
   bool all_cols_in_slab = true;
   for (int c = 0; c < kNumColourChannels; ++c) {
     if (col_idx[c] >= nbf) {
@@ -1322,6 +1431,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     if (q.num_bins <= 0) {
       continue;
     }
+    // Step 2: Clamp each query reach to active grid indices and store squared bin edges.
     QueryBox qb{};
     qb.qi = qi;
     qb.nb = std::min<int>(q.num_bins, kMaxRadialBins);
@@ -1387,6 +1497,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
       qb.ilo[2] = first_k;
       qb.ihi[2] = last_k;
     }
+    // Track union z-slab [u_klo, u_khi] across surviving queries for a single D2H transfer.
     if (qb.ilo[2] < u_klo) {
       u_klo = qb.ilo[2];
     }
@@ -1399,6 +1510,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     return;
   }
 
+  // Step 3: Compute code-to-Msun mass conversion at grid time and cold-gas cutoff.
   Real dens_u = static_cast<Real>(1.0);
   Real len_u = static_cast<Real>(1.0);
   Real temp_u = static_cast<Real>(1.0);
@@ -1426,6 +1538,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   std::size_t pull_off = 0;
   enzo::ScratchScope temp_scratch;
 
+  // Step 4: Stage required fields via D2H z-slab pull (offset by pull_off) or host access.
   if (use_point_pull) {
     const std::size_t plane_elems =
         static_cast<std::size_t>(leaf.dims[1]) * static_cast<std::size_t>(leaf.dims[0]);
@@ -1452,9 +1565,11 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     for (int c = 0; c < kNumColourChannels; ++c) {
       f_col[c] = pull_field(col_idx[c]);
     }
+    // Host fallback reads full slabs; compute temperature explicitly only without dual energy.
   } else {
     g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     if (DualEnergyFormalism != 0 && ge_num >= 0) {
+      // Convert cold-gas cutoff to code internal energy assuming ionized mu = 0.6.
       constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
       cold_thresh = cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
       thresh_field = g->AccessBaryonField(ge_num);
@@ -1472,6 +1587,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
     }
   }
 
+  // Step 5: Accumulate uncovered cells per query box using 1/(4*dx0^2) cap for 1/r^2 sums.
   const Coord cw0_sq4 = static_cast<Coord>(4.0) * leaf.dx[0] * leaf.dx[0];
   const double inv_r2_cap = 1.0 / std::max(static_cast<double>(cw0_sq4), 1.0e-60);
   const Coord x_origin = leaf.left_edge[0] + static_cast<Coord>(0.5) * leaf.dx[0];
@@ -1504,6 +1620,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
         continue;
       }
 
+      // Prune whole y-rows and z-planes outside rmax_sq before entering the inner i-loop.
       for (int j = ilo[1]; j <= ihi[1]; ++j) {
         Coord dy = static_cast<Coord>(0);
         if (ndim > 1) {
@@ -1523,6 +1640,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
         int index = (k * leaf.dims[1] + j) * leaf.dims[0] + ilo[0];
         Coord cx = x_origin + static_cast<Coord>(ilo[0] - leaf.start_index[0]) * dx0;
         for (int i = ilo[0]; i <= ihi[0]; ++i, ++index, cx += dx0) {
+          // Skip subgrid-covered cells and reject cells outside [rmin_sq, rmax_sq).
           if (f_under != nullptr && f_under[index] != static_cast<Real>(0)) {
             continue;
           }
@@ -1551,6 +1669,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
             b = lo;
           }
 
+          // Fold mass, cold mass, momentum, colour channels (0=Z3, 1=Z2), and capped 1/r^2.
           const std::size_t fidx = static_cast<std::size_t>(index) - pull_off;
           const double gmass = static_cast<double>(f_dens[fidx]) * mass_conv;
           hist.vol_code[b] += cell_vol_code;
@@ -1615,6 +1734,7 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
   std::vector<int> leaves_buf;
   std::vector<int> remote_ranks;
 
+  // Build wire queries and deduplicate remote owner ranks across [min_level, max_level].
   for (std::size_t idx = 0; idx < local_requests.size(); ++idx) {
     const RadialShellRequest &req = local_requests[idx];
     const int nb = std::min<int>(std::max<int>(0, req.num_bins), kMaxRadialBins);
@@ -1731,6 +1851,7 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
       }
     }
 
+    // Populate temporary ZERO_UNDER_SUBGRID_FIELD masks once before the OpenMP grid loop.
     ScopedUnderSubgridFields under_guard;
     under_guard.populate_for_local_grids(under_subgrid_entries);
 
@@ -1759,6 +1880,7 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
       const std::size_t nq = eval_queries.size();
       std::vector<std::vector<RadialShellHistogram>> thr_hists(static_cast<std::size_t>(use_thr));
       std::vector<std::vector<std::uint8_t>> thr_touched(static_cast<std::size_t>(use_thr));
+      // Allocate per-thread histograms and touched flags before entering the OpenMP region.
       for (int t = 0; t < use_thr; ++t) {
         thr_hists[static_cast<std::size_t>(t)].resize(nq, RadialShellHistogram{});
         thr_touched[static_cast<std::size_t>(t)].assign(nq, 0U);
@@ -1774,6 +1896,7 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
 #else
         const int tid = 0;
 #endif
+        // Accumulate into thread-private histograms and touched flags for lock-free updates.
         auto &my_hists = thr_hists[static_cast<std::size_t>(tid)];
         auto &my_touched = thr_touched[static_cast<std::size_t>(tid)];
 #ifdef _OPENMP
@@ -1795,6 +1918,7 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
       }
       exc_guard.check_or_rethrow();
 
+      // Reduce thread-local histograms in ascending thread-id order for deterministic sums.
       for (int t = 0; t < use_thr; ++t) {
         const auto &src_h = thr_hists[static_cast<std::size_t>(t)];
         const auto &src_t = thr_touched[static_cast<std::size_t>(t)];
@@ -1925,6 +2049,32 @@ struct SinkReplyWirePOD {
 
 }  // namespace
 
+// Protocol 1B distributed multi-grid spherical mass-drain engine. Collects overlapping sink
+// claims via sparse NBX, drains gas on owning local grids, and returns drained mass,
+// momentum, and metal totals (Msun and Msun * code_vel) to each claim's `home_rank`.
+//
+// Physics and overlap semantics:
+//   Supports uniform density delta, Gaussian mass- or volume-weighted kernels, and
+//   fractional-of-cell-mass drains, each bounded by `max_cell_fraction` and `rho_floor`.
+//   In conserved commutative mode (StarOverlapMode == 0), overlapping claims scale jointly by
+//   `w_c = min(1, avail / sum_req)` so results are independent of sink order; legacy mode (1)
+//   replays claims sequentially in ascending `sink_id`. Updates TotalEnergy (and GasEnergy)
+//   at fixed B^2, rescales primordial species and passive colours by rho_new / rho_old, and
+//   supports legacy MBH bubble/(27*dx^3) dilution plus zero-momentum velocity boost (v / inc).
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Package local sink claims with floor/level clamps and route to overlapping ranks.
+//   Step 2: Exchange remote claims via NBX and sort by ascending `sink_id`.
+//   Step 3: Invert claims into per-grid local work items and populate under-subgrid masks.
+//   Step 4: Evaluate unit conversions, field indices, and per-cell claim intersections.
+//   Step 5: Apply legacy sequential or commutative fractional drain at fixed B^2.
+//   Step 6: Exchange non-empty replies via NBX and sum in sorted deterministic order.
+//
+// MPI / OpenMP / residency invariants:
+//   Host-only baryon access (RequireOnHost read-write); OpenMP parallelizes across distinct
+//   local grids under ParallelExceptionGuard. `ScopedUnderSubgridFields` masks covered cells
+//   only for accounting (`skip_under_subgrid_for_accounting`). Replies sort by
+//   (request_slot, src_rank, global_grid_id) so reductions remain invariant across rank counts.
 int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                           const std::vector<SphereSinkRequest> &local_requests,
                           std::vector<SphereSinkResult> &local_results_out,
@@ -1955,6 +2105,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
   std::vector<int> leaves_buf;
   std::vector<int> remote_ranks;
 
+  // Step 1: Package local sink claims with floor/level clamps and route to overlapping ranks.
   for (std::size_t idx = 0; idx < local_requests.size(); ++idx) {
     const SphereSinkRequest &req = local_requests[idx];
     if (req.radius <= static_cast<Real>(0) || max_pop < req.min_level) {
@@ -1983,6 +2134,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     wire.profile = static_cast<std::uint8_t>(req.profile);
     wire.kinematics = static_cast<std::uint8_t>(req.kinematics);
 
+    // Deduplicate remote owner ranks across [min_level, max_level] before single NBX collect.
     bool hits_local = false;
     remote_ranks.clear();
     for (int l = wire.min_level; l <= wire.max_level; ++l) {
@@ -2010,6 +2162,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     }
   }
 
+// Step 2: Gather remote claims via NBX; sort by ascending sink_id for rank-invariant replay.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<SinkClaimWirePOD>(
@@ -2045,6 +2198,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     std::vector<GridSinkWork> work_items;
     std::vector<LevelHierarchyEntry *> under_entries;
 
+    // Step 3: Invert claims into per-grid work items and record non-leaf subgrid mask needs.
     for (int l = min_c_lvl; l <= max_c_lvl; ++l) {
       const auto &lvl_leaves = aabb.level_leaves(l);
       if (lvl_leaves.empty()) {
@@ -2078,6 +2232,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
       }
     }
 
+    // Populate temporary ZERO_UNDER_SUBGRID_FIELD masks once before the OpenMP grid loop.
     ScopedUnderSubgridFields under_guard;
     under_guard.populate_for_local_grids(under_entries);
 
@@ -2099,6 +2254,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
         }
         g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
+        // Step 4: Compute code-to-Msun conversion and identify EOS/MHD/species/colour slots.
         Real dens_u = static_cast<Real>(1.0);
         Real len_u = static_cast<Real>(1.0);
         Real temp_u = static_cast<Real>(1.0);
@@ -2128,6 +2284,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
         const bool is_mhd = enzo::eos::is_mhd_active() && b1_num >= 0 && b2_num >= 0 && b3_num >= 0;
         const bool use_dual = (ge_num >= 0 && DualEnergyFormalism != 0);
 
+        // Cache primordial species and passive non-species colour slots for proportional drain.
         enzo::subgrid::SpeciesIndices sp;
         if (MultiSpecies) {
           if (g->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm,
@@ -2157,6 +2314,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
           }
         }
 
+        // Precompute legacy MBH bubble/(27*dx^3) dilution and union index box across claims.
         const Real box27_vol = static_cast<Real>(27.0) * static_cast<Real>(lf.dx[0]) *
                                static_cast<Real>(lf.dx[0]) * static_cast<Real>(lf.dx[0]);
         const int nclaims = static_cast<int>(w.claim_indices.size());
@@ -2183,6 +2341,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
             if (compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
                                        c.pos[d], static_cast<Coord>(c.radius), DomainLeftEdge[d],
                                        DomainRightEdge[d], dom_w[d], per[d], slo, shi)) {
+              // Clamp per-claim span to active indices unless ghost-zone draining is requested.
               if (c.include_ghost_zones == 0U) {
                 slo = std::max(slo, lf.start_index[d]);
                 shi = std::min(shi, lf.end_index[d]);
@@ -2217,6 +2376,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
           r.global_grid_id = lf.global_grid_id;
         }
 
+        // Initialize per-claim reply accumulators and scratch lists outside the cell loop.
         Real *const *bf = g->AccessBaryonFieldArray();
         const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
         auto cell_total_metal_dens = [&](int idx) noexcept -> double {
@@ -2251,6 +2411,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                                                           lf.dx[1])
                                  : static_cast<Coord>(0);
             int index = (k * lf.dims[1] + j) * lf.dims[0] + box_lo[0];
+            // Collect claims intersecting this cell via periodic minimum-image distance <= R.
             for (int i = box_lo[0]; i <= box_hi[0]; ++i, ++index) {
               const bool is_active_cell =
                   active_j && (i >= lf.start_index[0] && i <= lf.end_index[0]);
@@ -2287,6 +2448,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                 continue;
               }
 
+              // Compute requested density decrement under claim profile and max_cell_fraction.
               auto compute_claim_req_drho = [&](const SinkClaimWirePOD &c, int lc, double r2_d,
                                                 Real rho_cur) -> double {
                 const auto prof = static_cast<SinkDrainProfile>(c.profile);
@@ -2302,6 +2464,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                       cell_vol_code <= 0.0) {
                     return 0.0;
                   }
+                  // Drop negligible mass-weighted Gaussian tails (< 1e-6) for legacy parity.
                   const double g_exp = std::exp(-r2_d / (rk * rk));
                   const double w_k =
                       (prof == SinkDrainProfile::kGaussianKernelMass)
@@ -2347,6 +2510,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                       bf[te_num][index], ge_f, rho_old, vx_old, vy_old, vz_old, bx, by, bz,
                       use_dual, is_mhd, is_zeus);
 
+                  // Keep velocity unless legacy MBH boost scales v by rho_old / rho_new.
                   Real vx_new = vx_old;
                   Real vy_new = vy_old;
                   Real vz_new = vz_old;
@@ -2361,6 +2525,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                   }
                   const double old_metal_dens = cell_total_metal_dens(index);
 
+                  // Commit single-claim density, velocity, and fixed-B thermal energy update.
                   bf[dens_num][index] = rho_new;
                   bf[vel1_num][index] = vx_new;
                   if (ndim > 1)
@@ -2371,6 +2536,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                   enzo::eos::update_mass_and_thermal_at_fixed_B(rho_new, vx_new, vy_new, vz_new, bx,
                                                                 by, bz, ge_old, bf[te_num][index],
                                                                 ge_ptr, use_dual, is_mhd, is_zeus);
+                  // Rescale primordial species and passive colours with drained density ratio.
                   enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
                   for (int nc = 0; nc < num_color_fields; ++nc) {
                     if (color_fields[nc] >= 0) {
@@ -2430,6 +2596,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
               const bool clamped = (sum_req > avail + 1.0e-15 * static_cast<double>(rho_old));
               const double w_c = (sum_req > avail) ? (avail / sum_req) : 1.0;
               const double total_act_drho = w_c * sum_req;
+              // Apply aggregate fractional decrement and extract EOS energy before writing rho.
               const Real rho_new = static_cast<Real>(std::max(
                   static_cast<double>(cell_floor), static_cast<double>(rho_old) - total_act_drho));
               const double inc = static_cast<double>(rho_new) / static_cast<double>(rho_old);
@@ -2461,6 +2628,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                   vz_new = vz_old / inc_r;
               }
 
+              // Step 5: Commit density, velocity, fixed-B energy, species, and passive colours.
               bf[dens_num][index] = rho_new;
               bf[vel1_num][index] = vx_new;
               if (ndim > 1)
@@ -2494,6 +2662,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                 const bool count_cell =
                     is_active_cell &&
                     (c.skip_under_subgrid_for_accounting == 0U || !is_under_subgrid);
+                // Attribute drained mass, pre-boost momentum, and metals by share w_c * req_d.
                 if (count_cell) {
                   const double dm_msun = act_d * mass_conv;
                   rep.drained_mass_msun += dm_msun;
@@ -2523,6 +2692,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
     }
     sink_exc.check_or_rethrow();
 
+    // Step 6: Partition non-empty per-grid replies into local vs. peer NBX buckets.
     for (const auto &v : per_work_replies) {
       for (const auto &pr : v) {
         if (pr.first == MyProcessorNumber) {
@@ -2541,6 +2711,7 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
   }
 #endif
 
+  // Sort replies by (request_slot, src_rank, global_grid_id) for deterministic summation.
   if (arrived_replies.size() > 1) {
     std::sort(arrived_replies.begin(), arrived_replies.end(),
               [](const SinkReplyWirePOD &a, const SinkReplyWirePOD &b) {
@@ -2578,6 +2749,9 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 // Protocol 2 Implementation: ExecuteMultiGridSources
 // =====================================================================
 
+// Computes uncovered AMR leaf, ramp-weighted, and capped 1/r^2-weighted discrete sphere
+// volumes (code units) across [min_level, max_level] using HierarchyAABBIndex without reading
+// baryon fields. Returns zeroed stats when radius <= 0 or radius < dx_finest.
 enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
     LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,
     int max_level, Real reach_multiplier) {
@@ -2599,6 +2773,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
     return stats;
   }
 
+  // Cache periodic domain extents and outer cutoff radius = reach_multiplier * radius.
   Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
   bool per[3] = {false, false, false};
   for (int d = 0; d < 3; ++d) {
@@ -2649,6 +2824,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
       for (int d = 0; d < ndim; ++d) {
         int span_lo = 0;
         int span_hi = -1;
+        // Intersect query box against leaf active region before projecting child subgrids.
         if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
                                     pos[d], reach, DomainLeftEdge[d], DomainRightEdge[d], dom_w[d],
                                     per[d], span_lo, span_hi)) {
@@ -2667,6 +2843,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
       }
 
       child_boxes.clear();
+      // Convert overlapping level-(l+1) child edges into exact integer parent cell bounds.
       if (has_children && !child_leaves_buf.empty()) {
         for (int cli : child_leaves_buf) {
           const auto &clf = next_leaves[static_cast<std::size_t>(cli)];
@@ -2699,6 +2876,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
         }
       }
 
+      // Compute cell volume in code units and 1/(4*dx^2) softening cap for 1/r^2 weighting.
       double vcell = 1.0;
       for (int d = 0; d < ndim; ++d) {
         vcell *= static_cast<double>(lf.dx[d]);
@@ -2722,6 +2900,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
         if (dz2 > max_r2) {
           continue;
         }
+        // Skip y-rows outside reach^2 before scanning inner i cells and child boxes.
         for (int j = ilo[1]; j <= ihi[1]; ++j) {
           Coord ady = static_cast<Coord>(0);
           if (ndim > 1) {
@@ -2735,6 +2914,7 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
           if (dyz2 > max_r2) {
             continue;
           }
+          // Skip child-covered cells and accumulate leaf, ramped, and capped 1/r^2 volumes.
           for (int i = ilo[0]; i <= ihi[0]; ++i) {
             bool covered = false;
             for (const ChildIdxBox &cb : child_boxes) {
@@ -2772,6 +2952,26 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
   return stats;
 }
 
+// Computes exact uncovered effective volume (`inv_effective_volume`), zero-net-momentum radial
+// unit-vector moments (`mean_u`, `inv_rms_u`), and kinetic/thermal energy split for one
+// kIndividualStarFeedback proxy prior to ExecuteMultiGridSources.
+//
+// Physics and equations (code units):
+//   Integrates `cell_vol * f_ov` over uncovered AMR leaf cells via dse_sphere_cell_overlap.
+//   Centers radial unit vectors on `mean_u` and scales by `1 / sqrt(var_u)` so discrete grid
+//   asymmetry imparts zero net momentum. When `f_kin > 0` and `var_u > 1e-12`, splits
+//   `ejecta_vrad = sqrt(2 * f_kin * E_tot / M_ej)` and `ejecta_thermal_energy = (1 - f_kin) *
+//   E_tot`; otherwise falls back to purely thermal injection.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Resolve periodic domain extents and initialize moment accumulators.
+//   Step 2: Walk overlapping AMR leaves in canonical sorted order across [l_lo, l_hi].
+//   Step 3: Accumulate uncovered sub-cell overlap weights and raw unit-vector moments.
+//   Step 4: Normalize dipole-free radial moments and compute kinetic/thermal energy split.
+//
+// Residency and invariants:
+//   Host-only hierarchy geometry pass (no baryon field access); returns false when no
+//   uncovered overlap volume exists.
 bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
                                         SphereSourceProxyPOD &prx, double total_energy_code,
                                         double kinetic_fraction) {
@@ -2791,6 +2991,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
   }
   const int l_hi = std::min(max_pop, static_cast<int>(prx.max_level));
 
+  // Step 1: Resolve periodic domain extents and initialize volume-weighted accumulators.
   Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
   bool per[3] = {false, false, false};
   for (int d = 0; d < 3; ++d) {
@@ -2811,6 +3012,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
   std::vector<int> child_leaves_buf;
   std::vector<ChildIdxBox> child_boxes;
 
+  // Step 2: Walk overlapping AMR leaves in canonical sorted order across [l_lo, l_hi].
   for (int l = l_lo; l <= l_hi; ++l) {
     aabb.query_overlapping_grids(l, prx.pos, static_cast<Coord>(prx.radius),
                                  /*include_ghost_reach=*/false, leaves_buf);
@@ -2837,6 +3039,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
       bool ok = true;
       for (int d = 0; d < ndim; ++d) {
         int s_lo = 0, s_hi = -1;
+        // Intersect query box against leaf active region before projecting child subgrids.
         if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
                                     prx.pos[d], static_cast<Coord>(prx.radius), DomainLeftEdge[d],
                                     DomainRightEdge[d], dom_w[d], per[d], s_lo, s_hi)) {
@@ -2889,6 +3092,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
         }
       }
 
+      // Step 3: Accumulate uncovered sub-cell overlap weights and raw unit-vector moments.
       double cell_vol = 1.0;
       for (int d = 0; d < ndim; ++d) {
         cell_vol *= static_cast<double>(lf.dx[d]);
@@ -2922,6 +3126,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
                 lf.left_edge[0] +
                 (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
             double ux = 0.0, uy = 0.0, uz = 0.0;
+            // Weight each uncovered cell by fractional overlap volume cell_vol * f_ov.
             const double f_ov =
                 dse_sphere_cell_overlap(cx, cy, cz, lf.dx, prx, ndim, dom_w[0], dom_w[1], dom_w[2],
                                         per[0], per[1], per[2], ux, uy, uz);
@@ -2939,6 +3144,7 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Step 4: Normalize zero-net-momentum radial moments and split kinetic/thermal energy.
   if (!(sum_vol_w > 0.0)) {
     return false;
   }
@@ -2965,6 +3171,30 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
   return true;
 }
 
+// Protocol 2 distributed multi-grid spherical feedback injection engine. Normalizes dilution
+// scales, exchanges overlapping source proxies (plus optional trailing per-channel yields) via
+// one sparse NBX byte exchange, packs touched local grids into CSR sub-brick tiles per AMR
+// level, and dispatches one batched GPU or host kernel launch per level.
+//
+// Physics and coupling:
+//   Handles all DistributedSourceMode variants (kSupernova, kMbhThermal, kStroemgren,
+//   kFormation, kColorField, kThermalSpecific, kThermalOverwrite, kIndividualStarFeedback).
+//   For kSupernova / kMbhThermal, fills unset `mass_volume_scale` and `energy_volume_scale`
+//   from ComputeUncoveredSphereVolumeLBVH (`V_0 / V_leaf`, `V_0 / V_ramp`, or 1/r^2 variant
+//   under USE_ONE_OVER_RSQUARED). Uses 1.2 * R reach for ramped/HII modes and 1.0 * R else;
+//   kIndividualStarFeedback bypasses the `radius < dx_finest` skip via sub-cell overlap.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Validate local sources, compute missing LBVH dilution scales, and route by reach.
+//   Step 2: Exchange proxy PODs and optional yield payloads via single NBX byte collect.
+//   Step 3: Build tight per-grid sub-brick tiles and POD field descriptors per AMR level.
+//   Step 4: Append flat tile ranges and charge load-balance cells * proxies per grid.
+//   Step 5: Stage 256B-aligned arrays to device (or pass host pointers) and launch kernel.
+//
+// MPI / GPU / determinism invariants:
+//   Stably sorts proxies by ascending (source_id, mode) and rebinds `rank_proxy_yields` by
+//   pre-sort slot index to prevent source_id collisions. GPU offload runs for 3D only using
+//   one ScopedStagingBuffer per level; otherwise executes on host slabs.
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
                             int overlap_mode_override,
@@ -3011,6 +3241,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
     rank_proxies.push_back(prx);
   };
 
+  // Step 1: Validate local sources, fill missing LBVH dilution scales, and route by reach.
   for (const SphereSourceProxyPOD &src_in : local_sources) {
     if (src_in.radius <= static_cast<Real>(0) || max_pop < src_in.min_level) {
       continue;
@@ -3038,6 +3269,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         if (src.mass_volume_scale <= 0.0) {
           src.mass_volume_scale = v0_code / vstats.leaf_volume_code;
         }
+        // Match compile-time MBH 1/r^2 normalization when USE_ONE_OVER_RSQUARED is enabled.
         if (src.energy_volume_scale <= 0.0) {
 #ifdef USE_ONE_OVER_RSQUARED
           if (mode == DistributedSourceMode::kMbhThermal) {
@@ -3084,6 +3316,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
     const double *src_yptr =
         has_valid_yields ? (local_proxy_yields->data() + src.yield_offset) : nullptr;
 
+    // Pack proxy POD followed by num_yield_ch doubles (wire yield_offset sentinel 1 or -1).
     if (hits_local) {
       append_local_proxy(src, src_yptr);
     }
@@ -3106,6 +3339,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
     }
   }
 
+// Step 2: Single NBX byte exchange delivers proxy PODs and optional yield payloads together.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     std::vector<std::uint8_t> recv_bytes;
@@ -3250,6 +3484,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       std::vector<std::int32_t> valid_plist;
       valid_plist.reserve(plist.size());
 
+      // Step 3: Intersect proxy reach boxes into one tight sub-brick tile per touched grid.
       for (std::int32_t pi : plist) {
         const SphereSourceProxyPOD &prx = rank_proxies[static_cast<std::size_t>(pi)];
         const auto mode = static_cast<DistributedSourceMode>(prx.mode);
@@ -3284,6 +3519,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         continue;
       }
 
+      // Query grid units, EOS/species/colour indices, and forbid-refinement field slot.
       Real dens_u = static_cast<Real>(1.0);
       Real len_u = static_cast<Real>(1.0);
       Real temp_u = static_cast<Real>(1.0);
@@ -3315,6 +3551,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       }
       const int base_metal =
           enzo::subgrid::ResolveStarMetalField(metal2_num, sncol_num, NormalStar);
+      // Fail loudly if any kColorField proxy targets a grid missing ForbiddenRefinement.
       const int color_forbid = g->FindBaryonFieldIndex(ForbiddenRefinement);
       for (std::int32_t pi : valid_plist) {
         if (static_cast<DistributedSourceMode>(rank_proxies[static_cast<std::size_t>(pi)].mode) ==
@@ -3324,6 +3561,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         }
       }
 
+      // Ensure contiguous baryon slab residency on the target space before capturing raw ptr.
       if (use_gpu) {
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       } else {
@@ -3345,6 +3583,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       csr_indices.insert(csr_indices.end(), valid_plist.begin(), valid_plist.end());
       gd.proxy_end = static_cast<std::int32_t>(csr_indices.size());
 
+      // Cap feedback heating at T_max = 1e8 K (mu = 0.6) and copy flags into POD descriptor.
       constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
       gd.max_ge = static_cast<Real>(1.0e8) /
                   (temp_u * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
@@ -3368,6 +3607,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       gd.f_bx = static_cast<std::int16_t>(b1_num);
       gd.f_by = static_cast<std::int16_t>(b2_num);
       gd.f_bz = static_cast<std::int16_t>(b3_num);
+      // Populate species, metal, legacy colour, passive mass-scalar, and yield field slots.
       gd.f_de = static_cast<std::int16_t>(sp.de);
       gd.f_hi = static_cast<std::int16_t>(sp.hi);
       gd.f_hii = static_cast<std::int16_t>(sp.hii);
@@ -3407,6 +3647,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
             g->FindBaryonFieldIndex((*yield_channel_fields)[static_cast<std::size_t>(yc)]));
       }
 
+      // Step 4: Append tile metadata and charge load-balance weight (brick_cells * proxies).
       const int gd_idx = static_cast<int>(grid_descs.size());
       grid_descs.push_back(gd);
 
@@ -3432,6 +3673,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       continue;
     }
 
+    // Step 5: Pack 5 arrays at 256B alignment into one staging upload and launch level kernel.
     if (use_gpu) {
       const std::size_t off_tiles = 0;
       const std::size_t bytes_tiles = tiles.size() * sizeof(SourceSubBrickTilePOD);
@@ -3460,6 +3702,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       }
       stage.upload(total_stage);
 
+      // Bind typed device pointers into the uploaded staging slab and launch 3D kernel.
       char *d_base = reinterpret_cast<char *>(stage.device());
       const auto *d_tiles = reinterpret_cast<const SourceSubBrickTilePOD *>(d_base + off_tiles);
       const auto *d_grids = reinterpret_cast<const SourceGridDescriptorPOD *>(d_base + off_grids);
@@ -3513,6 +3756,8 @@ struct CrossRankEdgeWirePOD {
   MergeCandidatePOD cand_b;
 };
 
+// Returns squared separation between candidates `a` and `b` in code coordinates, applying
+// minimum-image wrapping across `dom_w` when `allow_periodic` and axis `d` is periodic.
 double candidate_sep2(const MergeCandidatePOD &a, const MergeCandidatePOD &b, int ndim,
                       const Coord dom_w[3], const bool per[3], bool allow_periodic) noexcept {
   double r2 = 0.0;
@@ -3527,6 +3772,7 @@ double candidate_sep2(const MergeCandidatePOD &a, const MergeCandidatePOD &b, in
   return r2;
 }
 
+// Returns squared relative velocity magnitude |v_a - v_b|^2 across `ndim` axes (code units).
 double candidate_rel_vel2(const MergeCandidatePOD &a, const MergeCandidatePOD &b,
                           int ndim) noexcept {
   double v2 = 0.0;
@@ -3537,6 +3783,8 @@ double candidate_rel_vel2(const MergeCandidatePOD &a, const MergeCandidatePOD &b
   return v2;
 }
 
+// Shifts coordinate `x` by +/- dom_w into the periodic image closest to `anchor` for
+// minimum-image center-of-mass averaging.
 Coord unwrap_near_anchor(Coord x, Coord anchor, Coord dom_w, bool periodic) noexcept {
   if (!periodic) {
     return x;
@@ -3551,6 +3799,7 @@ Coord unwrap_near_anchor(Coord x, Coord anchor, Coord dom_w, bool periodic) noex
   return x;
 }
 
+// Wraps coordinate `x` back into [dom_l, dom_r) by one shift of `dom_w` when `periodic`.
 Coord wrap_into_domain(Coord x, Coord dom_l, Coord dom_r, Coord dom_w, bool periodic) noexcept {
   if (!periodic) {
     return x;
@@ -3566,6 +3815,32 @@ Coord wrap_into_domain(Coord x, Coord dom_l, Coord dom_r, Coord dom_w, bool peri
 
 }  // namespace
 
+// Protocol 3 distributed star/sink/MBH clustering and merging engine. Performs a 1-hop NBX
+// spatial halo exchange, evaluates pairwise merge rules on a uniform spatial hash grid with
+// union-find, closes rare multi-hop cross-rank chains, and emits loser IDs alongside
+// owner-computed merged survivor updates.
+//
+// Merge rule modes and conservation invariants:
+//   - kPop3BinarySuppression: deletes unborn candidates within max(r_i, r_j) of a born
+//     protostar (or lower-ID unborn peer).
+//   - kSinkSmallToBigAndFof: attaches small sinks (m <= m_thresh) to nearest big sink on
+//     home_rank, syncs attachments globally, then runs FOF among remaining small sinks.
+//     Winner is max-mass (tie-broken by minimum PINT id); `metallicity` sums sink metal mass.
+//   - kUnbornSameType / kGeneralFof / kMbhBoundPair: symmetric FOF by radius and same type,
+//     adding gravitational binding test v_rel^2 < grav_vcirc_prefactor * (m_i + m_j) / dist.
+//   Survivor COM position (unwrapped near winner then wrapped), velocity, specific angular
+//   momentum, metallicity, and summed accretion counters accumulate in ascending PINT order.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Build hierarchy index and establish global_max_r via MPI_Allreduce(MAX).
+//   Step 2: Exchange 1-hop halo, sort/dedup by PINT id, and populate spatial hash grid.
+//   Step 3: Apply suppression or pairwise union-find rules (recording cross-rank edges).
+//   Step 4: Gather cross-rank edges globally for transitive multi-hop component closure.
+//   Step 5: Select winners, emit local losers, and compute conserved COM survivor updates.
+//
+// MPI / determinism invariants:
+//   Never early-returns on rank-local n_pool <= 1 once global_n > 1 so downstream collectives
+//   match across all ranks; union-find roots always pick minimum 64-bit PINT id.
 int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
                              const std::vector<MergeCandidatePOD> &local_candidates,
                              const MergeRuleParams &params,
@@ -3585,6 +3860,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
   }
 
+  // Step 1: Build hierarchy index and establish global_max_r via collective MAX reduction.
   auto &aabb = HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, std::max(0, params.min_level),
                     std::min(MAX_DEPTH_OF_HIERARCHY - 1, params.max_level));
@@ -3661,6 +3937,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Step 2: Hash candidates into h = global_max_r cells (1 bin if periodic box < 3 * h).
   auto cell_key_for = [&](const Coord pos[3]) noexcept -> SpatialCellKey {
     SpatialCellKey key{};
     std::int32_t coords[3] = {0, 0, 0};
@@ -3694,6 +3971,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
     grid_hash[cell_key_for(pool[static_cast<std::size_t>(i)].pos)].push_back(i);
   }
 
+  // Visit 3^ndim neighbor stencil (radius 0 on 1-bin periodic axes), skipping self index.
   auto for_each_neighbor_idx = [&](int i, auto &&visitor) {
     const SpatialCellKey ck = cell_key_for(pool[static_cast<std::size_t>(i)].pos);
     const int dmax_y = (ndim > 1) ? 1 : 0;
@@ -3716,6 +3994,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
           if (ny < 0)
             ny += nbins_axis[1];
         }
+        // Wrap neighbor bin indices modulo nbins_axis on multi-bin periodic axes.
         for (int dx = -rx; dx <= rx; ++dx) {
           int nx = ck.ix + dx;
           if (per[0] && nbins_axis[0] > 1) {
@@ -3772,8 +4051,8 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
   }
 
-  // Modes A, C, D: Connected-component Union-Find (+ multi-hop cross-rank chain closure if any
-  // cross-rank edge triggers).
+  // Step 3: Modes A, C, D use connected-component Union-Find (plus multi-hop cross-rank
+  // chain closure below if any cross-rank edge triggers).
   std::vector<int> uf_parent(static_cast<std::size_t>(n_pool));
   for (int i = 0; i < n_pool; ++i) {
     uf_parent[static_cast<std::size_t>(i)] = i;
@@ -3881,6 +4160,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
           }
           return -1;
         };
+        // Mark attached small sinks globally and record cross-rank edges for chain closure.
         for (const auto &att : all_attachments) {
           const int sidx = find_pool_idx(att.small_id);
           if (sidx >= 0) {
@@ -3948,6 +4228,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
               cross_rank_edges.push_back(CrossRankEdgeWirePOD{ci.id, cj.id, ci, cj});
             }
           }
+          // General FOF and gravitationally bound MBH pair criterion (v_rel^2 < v_circ^2).
         } else if (params.kind == MergeRuleKind::kGeneralFof) {
           const double r2_max = static_cast<double>(params.base_merge_radius) *
                                 static_cast<double>(params.base_merge_radius);
@@ -4013,6 +4294,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
               pool[static_cast<std::size_t>(r)], pool[static_cast<std::size_t>(i)]});
         }
       }
+      // Step 4: Gather cross-rank edges globally and expand pool/UF for transitive closure.
       loc_xedge = static_cast<int>(cross_rank_edges.size());
       std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
       MPI_Allgather(&loc_xedge, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
@@ -4102,6 +4384,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
       double avg_pos[3] = {0.0, 0.0, 0.0};
       double avg_vel[3] = {0.0, 0.0, 0.0};
 
+      // Step 5: Accumulate mass-weighted COM state in ascending PINT id with unwrapping.
       for (int mi : members) {
         const auto &m = pool[static_cast<std::size_t>(mi)];
         const double w = static_cast<double>(m.mass);
@@ -4124,6 +4407,7 @@ int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
         sum_not_ej += static_cast<double>(m.not_ejected_mass);
       }
 
+      // Wrap COM position into domain and assign summed sink metal mass vs. COM metallicity.
       MergedSurvivorUpdate upd{};
       upd.winner_id = winner_id;
       upd.mass = static_cast<Real>(m_tot);
@@ -4178,6 +4462,28 @@ struct AccretionReplyWirePOD {
 
 }  // namespace
 
+// Single-level distributed accretion-sphere diagnostic engine for active sink particles.
+// Exchanges sphere queries via sparse NBX, accumulates diagnostics on owning grids using
+// read-only host baryon fields, and returns summed stats to each query's `home_rank`.
+//
+// Physics and discretizations (code units):
+//   - Gaussian weights `exp(-r^2 / rk^2)` over r < R for density and temperature means.
+//   - Gauss-law inflow rate `-sum(div(rho * (v - v_sink)) * dV)` using staggered face
+//     velocities for Zeus_Hydro and centered finite differences otherwise (requires 1 ghost
+//     zone around active cells).
+//   - Surface inflow proxy sums `rho * r^2 * v_rad` for `v_rad < 0` in 0.9 * R < r < R.
+//   - 3D vorticity vector sums centered-difference curl(v) in 0.98 * R < r < R.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Package single-level sphere queries and deduplicate remote owner ranks.
+//   Step 2: Ensure host baryon residency and compute scratch temperature field per grid.
+//   Step 3: Clamp each query's periodic sphere box to active indices [start, end].
+//   Step 4: Accumulate Gaussian stats, divergence inflow, surface inflow, and vorticity.
+//   Step 5: Gather non-empty replies via NBX and sum in sorted deterministic order.
+//
+// MPI / residency invariants:
+//   Host-only read-only baryon access; temporary temperature arrays use ScratchScope. Replies
+//   sort by (request_slot, src_rank, global_grid_id) for rank-invariant summation.
 int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level,
                                     const std::vector<AccretionSphereQuery> &local_queries,
                                     std::vector<AccretionSphereStats> &local_stats_out) {
@@ -4206,6 +4512,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
   std::vector<int> remote_ranks;
   const auto &lvl_leaves = aabb.level_leaves(level);
 
+  // Step 1: Package single-level sphere queries and deduplicate remote owner ranks.
   for (std::size_t idx = 0; idx < local_queries.size(); ++idx) {
     const auto &q = local_queries[idx];
     if (q.radius <= static_cast<Real>(0) || lvl_leaves.empty()) {
@@ -4278,6 +4585,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
       }
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
+      // Step 2: Ensure host baryon residency and compute scratch temperature once per grid.
       int dens_num = 0, ge_num = 0, vel1_num = 0, vel2_num = 0, vel3_num = 0, te_num = 0;
       if (g->IdentifyPhysicalQuantities(dens_num, ge_num, vel1_num, vel2_num, vel3_num, te_num) ==
           FAIL) {
@@ -4305,6 +4613,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
           (ndim > 1 && lf.dx[1] > Coord(0)) ? (1.0 / static_cast<double>(lf.dx[1])) : 0.0,
           (ndim > 2 && lf.dx[2] > Coord(0)) ? (1.0 / static_cast<double>(lf.dx[2])) : 0.0};
 
+      // Step 3: Clamp each query's periodic sphere box to active cells [start, end].
       for (int qi : kv.second) {
         const auto &q = eval_queries[static_cast<std::size_t>(qi)];
         int slo[3] = {0, 0, 0};
@@ -4338,6 +4647,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
         const double rk = static_cast<double>(q.kernel_radius);
         const double rk2 = rk * rk;
 
+        // Precompute squared radii for surface (0.9*R) and vorticity (0.98*R) shells.
         for (int k = slo[2]; k <= shi[2]; ++k) {
           const Coord cz =
               (ndim > 2) ? (lf.left_edge[2] +
@@ -4368,6 +4678,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
               Coord adx = static_cast<Coord>(0);
               int sx = 0;
               dse_signed_min_image(cx, q.pos[0], dom_w[0], per[0], adx, sx);
+              // Step 4: Accumulate mass and unweighted/Gaussian-weighted density/temp (r < R).
               const double r2 = static_cast<double>(adx * adx + ady * ady + adz * adz);
               if (r2 >= r_max2) {
                 continue;
@@ -4406,6 +4717,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
               }
               st.gauss_inward_mdot_code -= div_rhov * cell_vol_code;
 
+              // Accumulate inward radial flux proxy rho*r^2*v_rad in shell 0.9 * R < r < R.
               if (r2 > r_surf_in2 && r2 > 0.0) {
                 st.surface_cells += 1;
                 const double rmag = std::sqrt(r2);
@@ -4429,6 +4741,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
                 }
               }
 
+              // Accumulate centered-difference 3D vorticity curl in thin shell 0.98*R < r < R.
               if (ndim == 3 && r2 > r_vort_in2) {
                 st.vorticity_shell_cells += 1;
                 const double curl_x = 0.5 *
@@ -4463,6 +4776,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
           }
         }
 
+        // Step 5: Emit non-empty grid stats, exchange via NBX, and sort deterministically.
         if (st.active_cells > 0) {
           AccretionReplyWirePOD rep{};
           rep.request_slot = q.request_slot;
@@ -4486,6 +4800,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
   }
 #endif
 
+  // Sort replies by (request_slot, src_rank, global_grid_id) for deterministic summation.
   if (arrived_replies.size() > 1) {
     std::sort(arrived_replies.begin(), arrived_replies.end(),
               [](const AccretionReplyWirePOD &a, const AccretionReplyWirePOD &b) {
@@ -4499,6 +4814,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
               });
   }
 
+  // Fold sorted replies into local_stats_out indexed by caller request_slot.
   for (const auto &rep : arrived_replies) {
     if (rep.request_slot < 0 ||
         rep.request_slot >= static_cast<std::int32_t>(local_stats_out.size())) {

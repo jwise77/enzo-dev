@@ -30,8 +30,26 @@
 #include "phys_constants.h"
 extern Real ClusterSMBHColdGasMass;
 
+// Purpose: Inject bipolar radio-mode AGN jet mass, momentum, and thermal energy around
+// PointSourceGravityPosition and remove accreted cold disk gas (ProblemType == 108).
+//
+// Physics & discretization: Requires Zeus_Hydro. Distributes single-jet mass flow
+// ClusterSMBHJetMdot (Msun/yr -> code units) across a Gaussian transverse disk profile of
+// scale radius ClusterSMBHJetRadius / 2 (cells) and ramps jet speed up to JetVelocity over
+// ClusterSMBHTramp (Myr). Partitioned into kinetic energy (ClusterSMBHKineticFraction) and
+// thermal energy while preserving magnetic energy via update_mass_and_thermal_at_fixed_B.
+//
+// Algorithm steps:
+//   Step 1: Verify Zeus_Hydro, ownership, level/switch guards, and resolve field indices.
+//   Step 2: Convert units, bring kBaryons to host, and bound jet launch and disk boxes.
+//   Step 3: If JetOnGrid, normalize Gaussian profile and inject bottom/top jet planes.
+//   Step 4: On MaximumRefinementLevel, compute temperatures in scratch and deplete cold gas.
+//
+// Residency & invariants: Executes on ProcessorNumber == MyProcessorNumber using host
+// baryon arrays (RequireOnHost kBaryons) and ScratchScope for temporary temperatures;
+// shifts bottom-jet axial velocity by +1 along jet_dim for Zeus staggered faces.
 int grid::ClusterSMBHFeedback(int level) {
-  /* Only use Zeus, not PPM*/
+  // Step 1: Validate Zeus_Hydro, ownership, level/switch guards, and field indices.
   if (HydroMethod != Zeus_Hydro)
     ENZO_FAIL("Error in HydroMethod. Please use Zeus.");
 
@@ -66,9 +84,7 @@ int grid::ClusterSMBHFeedback(int level) {
         bx, by, bz, ge_new, BaryonField[TENum][idx], ge_ptr, use_dual, is_mhd, is_zeus);
   };
 
-  /* Compute the jet launching region and the disk region
-     (assume jet launched from PointSourceGravityPosition) */
-
+  // Step 2: Convert CGS units, sync kBaryons to host, and locate jet and disk index boxes.
   FLOAT JetLeftCorner[MAX_DIMENSION], JetRightCorner[MAX_DIMENSION];
   FLOAT JetCenter[MAX_DIMENSION];
 
@@ -158,7 +174,7 @@ int grid::ClusterSMBHFeedback(int level) {
       DiskOnGrid = false;
   }  // end: loop over dim
 
-  /* Compute mass and momentum to be put into cells in code units if Jet is on this grid. */
+  // Step 3: Normalize the Gaussian jet profile and inject mass, momentum, and energy.
   JetMdot = (ClusterSMBHJetMdot * SolarMass / yr_s) /
             (MassUnits / TimeUnits);  // from M_sun/yr to code units
   if (JetOnGrid == true) {
@@ -218,6 +234,7 @@ int grid::ClusterSMBHFeedback(int level) {
         const Real energy_add = ((1.0 - ClusterSMBHKineticFraction) / ClusterSMBHKineticFraction) *
                                 0.5 * density_add * enzo::pow(JetVelocity, 2.0);
 
+        // Decompose JetVelocity into axial/transverse components and update precession angle Phi.
         Real v_axial = 0.0, v_t0 = 0.0, v_t1 = 0.0;
         if (ClusterSMBHJetOpenAngleRadius < 0.00001) {
           v_axial = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
@@ -237,7 +254,7 @@ int grid::ClusterSMBHFeedback(int level) {
           v_t1 = v_trans * (pos_t1 / CellWidth[0][0]) / radius;
         }
 
-        /* Bottom jet */
+        // Bottom jet (-jet_dim face): inject at Phi + pi and shift Zeus axial face by +1.
         if (JetStartIndex[jet_dim] >= 0) {
           idx[jet_dim] = JetStartIndex[jet_dim];
           const int cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
@@ -269,7 +286,7 @@ int grid::ClusterSMBHFeedback(int level) {
           }
         }
 
-        /* Top jet */
+        // Top jet (+jet_dim face): inject at Phi along +v_axial and update energy at fixed B.
         if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
           idx[jet_dim] = JetEndIndex[jet_dim];
           const int cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
@@ -291,8 +308,7 @@ int grid::ClusterSMBHFeedback(int level) {
     }
   }  // end JetOnGrid==true
 
-  /* loop over cells of disk, remove mass. */
-  /* Return if not on most-refined level. */
+  // Step 4: On MaximumRefinementLevel, deplete cold disk gas via 2*JetMdot or Bondi floor.
   if (level != MaximumRefinementLevel)
     return SUCCESS;
 

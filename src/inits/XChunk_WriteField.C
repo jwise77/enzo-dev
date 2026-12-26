@@ -23,6 +23,29 @@
 
 void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
 
+/* Write one component (Part of Npart) of a Rank-D initial-condition field to
+ * an HDF5 dataset named Name inside file Name, storing all components in a
+ * single (1 + Rank)-D dataset of shape {Npart, Dims[0..Rank-1]}.
+ *
+ * Replaces the legacy HDF4 DFSD append model with slab hyperslab writes and
+ * dataset attributes (Component_Rank, Component_Size, Rank, Dimensions,
+ * TopGridStart, TopGridEnd, TopGridDims). Starts[dim]/Ends[dim] entries equal
+ * to INT_UNDEFINED are filled in place with 0 and Tops[dim] - 1. Callers must
+ * invoke Part = 0 first to create/truncate the file and write metadata, then
+ * Part = 1..Npart-1 to append remaining components of equal element count.
+ * Unsupported sizeof(FLOAT) values (other than 4 or 8) default to float.
+ *
+ * Algorithm:
+ *   Step 1: Enable optional IO_LOG / DUMP_OK diagnostic outputs.
+ *   Step 2: Copy Dims to out_dims and fill undefined top-grid bounds.
+ *   Step 3: Construct (1 + Rank)-D slab shape and attribute payloads.
+ *   Step 4: Select HDF5 memory/file datatypes for int32 and FLOAT.
+ *   Step 5: Build 1D memory and (1 + Rank)-D file hyperslab selections.
+ *   Step 6: On Part == 0 create file/dataset and write all 7 attributes;
+ *           otherwise reopen existing file and dataset.
+ *   Step 7: Write component slab and close all HDF5 and log handles.
+ *
+ * Serial single-file I/O; aborts via assert on HDF5 failure, else SUCCESS. */
 int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Npart, int GridRank,
                int Starts[3], int Ends[3], int Tops[3]) {
   hid_t file_id, dset_id, attr_id;
@@ -53,6 +76,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
   FILE *dumpfile = NULL;
   FILE *log = NULL;
 
+  /* Step 1: Toggle compile-time diagnostic logs (IO_Log, DumpWF). */
 #ifdef IO_LOG
   int io_log = 1;
 #else
@@ -81,10 +105,8 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
   if (io_log)
     enzo::print(log, "  Part {} of {}\n", Part, Npart);
 
-  //  GB: Reverse dim ordering since we are using fortran array ordering
-  //      (actually, we don't have to do this here).
-  //
-  //  out_dims[Rank-dim-1] = Dims[dim];
+  // Step 2: Copy spatial dimensions (Fortran ordering preserved as-is; GB
+  // noted reversal out_dims[Rank-dim-1] = Dims[dim] is unnecessary here).
 
   for (dim = 0; dim < Rank; dim++) {
     out_dims[dim] = Dims[dim];
@@ -99,6 +121,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       Ends[dim] = Tops[dim] - 1;
   }
 
+  // Step 3: Build (1 + Rank)-D slab shape and attribute values.
   slab_rank = Rank + 1;
 
   slab_dims[0] = Npart;
@@ -165,6 +188,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
 
   */
 
+  // Step 4: Map C++ int32 and FLOAT types to HDF5 memory/file datatypes.
   int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
   int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
 
@@ -186,13 +210,11 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       file_type_id = enzo::hdf5_file_type<float>();
   }
 
-  // Data in memory is considered 1D, stride 1, with zero offset
+  // Step 5: Model memory buffer as contiguous 1D slice of length dimm.
 
   mem_stride = 1;    // contiguous elements
   mem_count = dimm;  // number of elements in field
   mem_offset = 0;    // zero offset in buffer
-
-  // 1D memory model
 
   mem_dsp_id = H5Screate_simple(1, &dimm, NULL);
   if (io_log)
@@ -230,9 +252,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
     enzo::print(log, "H5Sselect file slab: {}\n", h5_status);
   assert(h5_status != HDF_FAIL);
 
-  //  If Part is zero, create an HDF5 file with a single dataset of
-  //  the same name and attach the dataset attributes, otherwise
-  //  open an existing file and dataset. */
+  // Step 6: On Part == 0 create file/dataset and attributes; else reopen.
 
   if (Part == 0) {
     if (io_log)
@@ -251,6 +271,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Dcreate id: {}\n", (long)dset_id);
     assert(dset_id != HDF_FAIL);
 
+    // Attribute: Component_Rank (number of field components, Npart).
     attr_count = 1;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -278,6 +299,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: Component_Size (element count per component, int64).
     attr_count = 1;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -306,6 +328,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: Rank (spatial rank of each component).
     attr_count = 1;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -333,6 +356,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: Dimensions (spatial grid extent along each axis).
     attr_count = Rank;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -360,6 +384,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: TopGridStart (inclusive top-grid start indices).
     attr_count = GridRank;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -387,6 +412,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: TopGridEnd (inclusive top-grid end indices).
     attr_count = GridRank;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -414,6 +440,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
 
+    // Attribute: TopGridDims (full top-grid dimensions).
     attr_count = GridRank;
 
     attr_dsp_id = H5Screate_simple(1, &attr_count, NULL);
@@ -446,6 +473,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
   else
 
   {
+    // Reopen existing HDF5 file and dataset to write component Part > 0.
     if (io_log)
       enzo::print(log, "Calling H5Fopen with Name = {}\n", Name);
 
@@ -463,6 +491,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
     assert(dset_id != HDF_FAIL);
   }
 
+  // Step 7: Write component slab, close HDF5 handles, and flush logs.
   h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, Field);
   if (io_log)
     enzo::print(log, "H5Dwrite: {}\n", h5_status);

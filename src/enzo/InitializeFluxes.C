@@ -20,6 +20,7 @@
 
 namespace {
 
+/* Return the number of cells on the face perpendicular to dim from Fluxes global bounds. */
 inline int compute_face_size(const fluxes *F, int dim, int rank) noexcept {
   int size = 1;
   for (int j = 0; j < rank; ++j) {
@@ -30,6 +31,8 @@ inline int compute_face_size(const fluxes *F, int dim, int rank) noexcept {
   return size;
 }
 
+/* Materialize the contiguous host FluxHostSlab from enzo::device_pool and bind
+   LeftFluxes/RightFluxes pointer views for each active dimension and baryon field. */
 void ensure_flux_host_slab(fluxes *Fluxes) {
   if (Fluxes == nullptr || Fluxes->FluxSlabBytes == 0 || Fluxes->FluxHostSlab != nullptr) {
     return;
@@ -61,6 +64,8 @@ void ensure_flux_host_slab(fluxes *Fluxes) {
 
 }  // namespace
 
+/* Reset all index bounds, LeftFluxes/RightFluxes pointers, and host/device slab
+   metadata on Fluxes to an empty unallocated state before slab allocation. */
 void InitializeFluxes(fluxes *Fluxes) {
   for (int i = 0; i < MAX_DIMENSION; i++) {
     for (int j = 0; j < MAX_DIMENSION; j++) {
@@ -90,11 +95,14 @@ void InitializeFluxes(fluxes *Fluxes) {
   Fluxes->FluxDeviceValid = false;
 }
 
+/* Allocate or reuse a contiguous pooled flux slab for rank dimensions and nfields
+   fields, zeroing and targeting host, device, or unified memory via prefer_device. */
 void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, bool prefer_device) {
   if (Fluxes == nullptr || rank <= 0 || nfields <= 0) {
     return;
   }
 
+  // Compute per-dimension face sizes, slab offsets, and total element count (2 faces/field).
   int face_sizes[MAX_DIMENSION] = {0, 0, 0};
   std::size_t dim_offsets[MAX_DIMENSION] = {0, 0, 0};
   std::size_t total_elems = 0;
@@ -112,6 +120,7 @@ void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, b
   }
   const std::size_t bytes = total_elems * sizeof(Real);
 
+  // Reuse existing slab when geometry matches; otherwise reallocate metadata and host slab.
   const bool same_shape =
       ((Fluxes->FluxHostSlab != nullptr || Fluxes->FluxDeviceSlab != nullptr) &&
        Fluxes->FluxRank == rank && Fluxes->FluxNumFields == nfields &&
@@ -144,6 +153,7 @@ void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, b
     return;
   }
 
+  // Initialize allocated bytes on device, unified memory, or host and update validity flags.
   if (prefer_device && enzo::target::gpu_active()) {
     if (enzo::target::unified_memory_compiled()) {
       Fluxes->FluxDeviceSlab = Fluxes->FluxHostSlab;
@@ -175,6 +185,8 @@ void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, b
   }
 }
 
+/* Ensure Fluxes has valid device residency for the given AccessMode when GPU offload
+   is active, adopting any legacy per-face arrays into a slab and syncing H2D as needed. */
 void RequireFluxesOnDevice(fluxes *Fluxes, int rank, int nfields, enzo::target::AccessMode mode) {
   if (Fluxes == nullptr || !enzo::target::gpu_active()) {
     return;
@@ -265,6 +277,8 @@ void RequireFluxesOnDevice(fluxes *Fluxes, int rank, int nfields, enzo::target::
   }
 }
 
+/* Ensure Fluxes has valid host residency for the given AccessMode, materializing
+   FluxHostSlab if absent and syncing D2H from FluxDeviceSlab on discrete-memory GPUs. */
 void RequireFluxesOnHost(fluxes *Fluxes, enzo::target::AccessMode mode) {
   if (Fluxes == nullptr || Fluxes->FluxSlabBytes == 0) {
     return;

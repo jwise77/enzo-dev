@@ -35,6 +35,10 @@
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 FLOAT FindCrossSection(int type, Real energy);
 
+// Emits adaptive-ray PhotonPackages in SoA layout from RadiationSource using its SED and
+// episodic/continuous luminosity ramp at PhotonTime over dtPhoton, defaulting beam orientation
+// to +z when unset and cell size fallback to TopGridDx[0]. Must run on the grid-owning MPI
+// rank (MyProcessorNumber == ProcessorNumber); no-op if RadiationSource == NULL.
 int grid::Shine(RadiationSourceEntry *RadiationSource) {
   if (MyProcessorNumber != ProcessorNumber || RadiationSource == NULL)
     return SUCCESS;

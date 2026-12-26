@@ -36,6 +36,32 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
                   int level, int LoopTime = TRUE);
 int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level);
 
+// Re-establishes the radiative-transfer photon field and optically thin Lyman-Werner/FUV/IR
+// background across the AMR hierarchy on restart (or after rebuilding radiation sources).
+//
+// Purpose & Pipeline Role:
+//   Invoked with RadiativeTransfer active to replenish ray-traced radiation fields after a
+//   restart without advancing coupled chemistry or altering the saved RT clock/timestep.
+//
+// Governing Physics & Convergence:
+//   Rewinds PhotonTime by one effective light-crossing time in code units,
+//     t_cross = VelocityUnits / (clight * RadiativeTransferPropagationSpeedFraction),
+//   clamping dtPhoton <= t_cross (or setting dtPhoton = t_cross when adaptive dt was on).
+//   Sub-cycles EvolvePhotons from level 0 until the global photon count changes by less than
+//   CONVERGE (0.1%), stays zero for two consecutive passes, or adaptive dt becomes positive.
+//
+// Algorithm Steps:
+//   Step 1: Compute units, populate star-particle sources, save RT flags, rewind PhotonTime.
+//   Step 2: Check global source presence and sub-cycle EvolvePhotons until convergence.
+//   Step 3: Delete temporary restart photon packages and restore saved RT state/timestep.
+//   Step 4: Run fallback optically thin LW/FUV/IR evaluation on local grids if not done.
+//
+// MPI / OpenMP / GPU Invariants:
+//   Uses MPI_Allreduce (MPI_MAX) for source existence and (MPI_SUM) for total photon count, so
+//   every rank takes the same loop exit. Step 4 sorts rank-local grids descending by active
+//   cell count for balanced dynamic OpenMP scheduling, wraps grid calls in
+//   ParallelExceptionGuard so exceptions never cross OpenMP barriers, and routes
+//   individual-band or GPU-active runs through grid::AddH2DissociationBatch.
 int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level) {
   if (!RadiativeTransfer) {
     return SUCCESS;
@@ -43,6 +69,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
   enzo_omp::ScopedProfile prof_rt_restart(enzo_omp::PROF_RT_RESTART, level);
 
+  // Step 1: Load units at MetaData->Time, emit star-particle sources, and save RT state.
   Real LengthUnits = 1, TimeUnits = 1, TemperatureUnits = 1, VelocityUnits = 1, DensityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
            MetaData->Time);
@@ -62,6 +89,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     dtPhoton = LightCrossingTime;
   }
 
+  // Global source-existence gate: restore saved clocks/flags and exit if all ranks are empty.
   int local_has_sources =
       (GlobalRadiationSources != NULL && GlobalRadiationSources->NextSource != NULL) ? 1 : 0;
   int global_has_sources = local_has_sources;
@@ -82,6 +110,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     enzo::print("Restarting radiative transfer.  Light-crossing time = {:g}\n", LightCrossingTime);
   }
 
+  // Step 2: Disable coupled chemistry/adaptive dt and iterate EvolvePhotons until steady.
   int PhotonCount = 0;
   int LastPhotonCount = 0;
   RadiativeTransferCoupledRateSolver = FALSE;
@@ -95,6 +124,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     EvolvePhotons(MetaData, LevelArray, MetaData->Time, 0, FALSE);
 
     PhotonCount = 0;
+    // Sum active photon packages across all hierarchy levels before global MPI_SUM reduction.
     for (int _level = 0; _level < MAX_DEPTH_OF_HIERARCHY; ++_level) {
       for (LevelHierarchyEntry *Temp = LevelArray[_level]; Temp != NULL;
            Temp = Temp->NextGridThisLevel) {
@@ -107,6 +137,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     MPI_Allreduce(&value, &PhotonCount, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
 #endif /* USE_MPI */
 
+    // Nudge PhotonTime past SavedPhotonTime by coord_epsilon so fallback predicates match.
     if (LastPhotonCount > 0 &&
         enzo::abs(Real(PhotonCount - LastPhotonCount)) / Real(LastPhotonCount) < CONVERGE) {
       PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
@@ -121,6 +152,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     LastPhotonCount = PhotonCount;
   }
 
+  // Step 3: Free transient restart photon packages and restore saved RT solver settings.
   for (int _level = 0; _level < MAX_DEPTH_OF_HIERARCHY; ++_level) {
     for (LevelHierarchyEntry *Temp = LevelArray[_level]; Temp != NULL;
          Temp = Temp->NextGridThisLevel) {
@@ -143,6 +175,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
   if (enzo::rt::should_run_restart_optically_thin_lw_fallback(
           (RadiativeTransferOpticallyThinH2 || want_ot_indiv_rt) ? TRUE : FALSE, PhotonTime,
           SavedPhotonTime)) {
+    // Step 4: Collect local grids largest-first (LPT balance) and resolve global source count.
     std::vector<grid *> lw_grids;
     for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
@@ -172,6 +205,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     if (NumberOfSources > 0) {
       const int n_lw = static_cast<int>(lw_grids.size());
       const bool need_h2_shield_temp = (RadiativeTransferH2ShieldType == 1 || ProblemType == 50);
+      // Allocate/fill temporary temperature field required by H2 self-shielding evaluations.
       if (need_h2_shield_temp) {
         enzo_omp::ParallelExceptionGuard init_exc;
 #ifdef _OPENMP
@@ -184,6 +218,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
           ENZO_FAIL("Error in RestartPhotons InitializeTemperatureFieldForH2Shield.\n");
         }
       }
+      // Batch LW/FUV/IR kernels for individual-band modes or GPU offload; else OpenMP per grid.
       if (want_ot_indiv_rt || enzo::target::gpu_active()) {
         if (!lw_grids.empty()) {
           grid::AddH2DissociationBatch(lw_grids.data(), n_lw, NumberOfSources);
@@ -200,6 +235,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
           ENZO_FAIL("Error in RestartPhotons AddH2Dissociation.\n");
         }
       }
+      // Release/finalize temporary H2-shielding temperature field after rate accumulation.
       if (need_h2_shield_temp) {
         enzo_omp::ParallelExceptionGuard fin_exc;
 #ifdef _OPENMP

@@ -87,6 +87,9 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
   int initialized;  // Unused right now...
 };
 
+// Preloads the root-grid cycle formation table (gpNNNN.txt) once per cycle.
+// Collective across MPI ranks via LoadCycleFormationTable (rank-0 read + broadcast);
+// hook arguments other than LevelCycleCount[0] are unused by this particle type.
 template <class active_particle_class>
 int ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[],
                                                          TopGridData *MetaData, int NumberOfGrids,
@@ -97,6 +100,11 @@ int ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[]
   return LoadCycleFormationTable(LevelCycleCount[0]);
 }
 
+// Applies galaxy-particle feedback across finest-level grids overlapping each particle.
+// No-op on coarser levels or when global_count is zero; on MaximumRefinementLevel it
+// gathers all particles collectively via GatherGlobalGalaxyParticles, computes finest-level
+// cell width dx and box period[3] in code length units, and invokes GalaxyParticleFeedback
+// (collective distribution of ALL_FIELDS feedback zones).
 template <class active_particle_class>
 int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
                                                         TopGridData *MetaData, int NumberOfGrids,
@@ -131,6 +139,11 @@ int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
   return SUCCESS;
 }
 
+// Deposits galaxy-particle mass onto GRAVITATING_MASS_FIELD on the finest AMR level.
+// No-op on coarser levels or when global_count is zero; on MaximumRefinementLevel it
+// gathers all particles collectively via GatherGlobalGalaxyParticles, computes finest-level
+// cell width dx and box period[3] in code length units, and invokes GalaxyParticleGravity
+// (collective distribution of GRAVITATING_MASS_FIELD zones).
 template <class active_particle_class>
 int ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
                                                    int NumberOfGrids,

@@ -38,6 +38,10 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
+/* Parse one-time tracer-particle seeding parameters from fptr (rewinding before and after) into
+   TracerParticleCreationSpacing (code length), Left/RightEdge (3D code coordinates), and
+   MetaData.CycleNumber. When ParallelRootGridIO is FALSE and spacing > 0, immediately seeds
+   tracers on TopGrid.GridData and updates MetaData.NumberOfParticles. Host-only setup helper. */
 int TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   char line[MAX_LINE_LENGTH];
   int dim;

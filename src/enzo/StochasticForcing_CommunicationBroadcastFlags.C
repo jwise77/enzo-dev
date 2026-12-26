@@ -24,6 +24,10 @@
 
 void my_exit(int status);
 
+// Broadcast the integer mode mask[0..NumModes-1] identifying active non-zero
+// Fourier forcing modes from ROOT_PROCESSOR to all MPI ranks over MPI_COMM_WORLD.
+// Collective across all ranks (no-op if NumberOfProcessors == 1 or !USE_MPI);
+// host-memory only.
 void StochasticForcing::CommunicationBroadcastFlags(void) {
   if (NumberOfProcessors == 1)
     return;

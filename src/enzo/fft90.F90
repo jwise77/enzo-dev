@@ -162,6 +162,8 @@ module singleton
 
 contains
 
+  ! 1D wrapper for generic `fft`; copies `array` into result `ft` and
+  ! delegates to `fftn` with unitary 1/sqrt(n) scaling (`dim` is ignored).
   function fft1d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:), intent(in) :: array
@@ -181,6 +183,8 @@ contains
 
   end function fft1d
 
+  ! 2D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft2d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :), intent(in) :: array
@@ -200,6 +204,8 @@ contains
 
   end function fft2d
 
+  ! 3D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft3d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :), intent(in) :: array
@@ -220,6 +226,8 @@ contains
 
   end function fft3d
 
+  ! 4D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft4d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :), intent(in) :: array
@@ -240,6 +248,8 @@ contains
 
   end function fft4d
 
+  ! 5D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft5d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :), intent(in) :: array
@@ -261,6 +271,8 @@ contains
 
   end function fft5d
 
+  ! 6D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft6d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :, :), intent(in) :: array
@@ -282,6 +294,8 @@ contains
 
   end function fft6d
 
+  ! 7D wrapper for generic `fft`; copies `array` to contiguous `ft` and
+  ! runs `fftn` over optional `dim` with unitary 1/sqrt(prod(dim)) scaling.
   function fft7d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :, :, :), intent(in) :: array
@@ -303,6 +317,11 @@ contains
 
   end function fft7d
 
+  ! In-place multivariate complex FFT over assumed-size contiguous `array`
+  ! with dimensions `shape`. Optional `dim` restricts transformed axes
+  ! (default all axes), `inv` selects the inverse sign (default forward),
+  ! and `stat` returns allocation errors. Pre-scales by
+  ! 1/sqrt(product(shape(dim))) for unitary transforms.
   subroutine fftn(array, shape, dim, inv, stat)
     !--- formal parameters
     complex(fftkind), dimension(*), intent(inout) :: array
@@ -348,6 +367,22 @@ contains
 
   end subroutine fftn
 
+  ! In-place single-dimension mixed-radix Singleton FFT pass.
+  !
+  ! Purpose & Math:
+  !   Transforms `npass` points with span `nspan` inside a flattened complex
+  !   buffer of length `ntotal`, unscaled (scaling is applied by `fftn`).
+  !   `inv = .true.` selects positive-angle exponentials; `.false.` selects
+  !   negative angles. Thread-safe: uses only local allocatable workspaces.
+  !
+  ! Algorithm Steps (matching inline markers):
+  !   - Step 1: `factorize` decomposes `npass` into mirrored square factors
+  !     and centered square-free factors.
+  !   - Step 2: Allocate trig/scratch workspace (`ctmp`, `sine`, `cosine`),
+  !     run `transform` butterfly + twiddle passes, then release trig arrays
+  !     before allocating `perm` to limit peak memory.
+  !   - Step 3: Execute two-stage in-place `permute` to natural order, then
+  !     release `perm` and `ctmp`. Propagates nonzero `stat` if requested.
   subroutine fftradix(array, ntotal, npass, nspan, inv, stat)
     !--- formal parameters
     integer(fftintk), intent(in) :: ntotal, npass, nspan
@@ -395,6 +430,7 @@ contains
     radf = pi2*jc
     pi2 = pi2*2.0_fftkind  !-- use 2 PI from here on
 
+    ! Step 1: decompose npass into mirrored square and square-free factors.
     call factorize
 
     maxfactor = maxval(factor(:nfactor))
@@ -404,6 +440,7 @@ contains
       nperm = nfactor + 1
     end if
 
+    ! Steps 2-3: stage trig arrays separately from perm to lower peak RAM.
     if (present(stat)) then
       allocate (ctmp(maxfactor), stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
@@ -434,6 +471,9 @@ contains
 
   contains
 
+    ! Decomposes host variable `npass` into `factor(1:nfactor)`. Paired
+    ! factors of 16 (stored as 4) and odd squares `j*j` occupy both ends
+    ! (count `kt`); square-free factors sit in the middle for permutation.
     subroutine factorize
       nfactor = 0
       k = npass
@@ -454,6 +494,8 @@ contains
         jj = j*j
         if (jj > k) exit
       end do
+      ! Classify residual k after paired extraction: keep k <= 4 or peel
+      ! off a factor of 4 and trial-divide odd square-free factors.
       if (k <= 4) then
         kt = nfactor
         factor(nfactor + 1) = k
@@ -487,6 +529,21 @@ contains
       end if
     end subroutine factorize
 
+    ! Executes mixed-radix Cooley-Tukey butterfly and twiddle passes in
+    ! place over host `array` using `factor(1:nfactor)`.
+    !
+    ! Governing Method:
+    !   Uses specialized kernels for radices 2, 4, 3, and 5 plus a general
+    !   odd-prime DFT kernel backed by cached `cosine`/`sine` tables. Twiddle
+    !   recurrences advance by `(cd, sd)` with quadratic unit-circle
+    !   renormalization `2 - (c^2 + s^2)` to curb floating-point drift.
+    !
+    ! Algorithm Steps:
+    !   - Step 1: Compute stage angle increments `(cd, sd)` from `radf/kspan`.
+    !   - Step 2: Dispatch butterfly kernel by `factor(ii)` (2, 4, 3, 5, odd).
+    !   - Step 3: For non-2/4 factors prior to the final stage, multiply by
+    !     inter-stage twiddle factors. Mutates host `kspan`, `ispan`, `jf`,
+    !     `ctmp`, `sine`, `cosine`, and `array`.
     subroutine transform  !-- compute fourier transform
       ii = 0
       jf = 0
@@ -516,6 +573,8 @@ contains
             if (kk > jc) exit
           end do
           if (kk > kspan) return
+          ! Twiddle-rotated radix-2 passes advancing (c1, s1) via (cd, sd)
+          ! with quadratic unit-circle renormalization to limit roundoff.
           do
             c1 = 1.0_fftkind - cd
             s1 = sd
@@ -661,6 +720,8 @@ contains
             end do
 
           case default
+            ! General odd-prime kernel: refresh cached roots of unity when k
+            ! differs from previous odd factor jf.
             if (k /= jf) then
               jf = k
               s1 = pi2/k
@@ -680,6 +741,7 @@ contains
               end do
             end if
             do
+              ! Fold symmetric/antisymmetric pairs into ctmp and sum DC term.
               do
                 k1 = kk
                 k2 = kk + ispan
@@ -698,6 +760,8 @@ contains
                   if (k1 >= k2) exit
                 end do
                 array(kk) = ck
+                ! Evaluate odd-radix DFT harmonics via cached trig tables with
+                ! modulo-jf index wrapping; store conjugate pairs (k1, k2).
                 k1 = kk
                 k2 = kk + ispan
                 j = 1
@@ -769,6 +833,19 @@ contains
       end do
     end subroutine transform
 
+    ! Restores natural frequency order in place over host `array` after
+    ! `transform` in two stages.
+    !
+    ! Algorithm Steps:
+    !   - Step 1: Swap pairs for the `kt` mirrored square factors using
+    !     separate multivariate (`npass /= ntotal`) and univariate loops.
+    !   - Step 2: If square-free middle factors remain, construct the modulo
+    !     product map in `perm`, tag cycle members by sign negation, and
+    !     shift `jc`-sized strips (chunked by `maxfactor`) through `ctmp`.
+    !
+    ! Residency & State:
+    !   Mutates host `array`, `perm`, `factor`, `ctmp`, `jc`, `ispan`, `nt`.
+    !   Requires `size(perm) >= nperm` and `size(ctmp) >= maxfactor`.
     subroutine permute
       !--  permute the results to normal order---done in two stages
       !--  permutation for square factors of n
@@ -942,6 +1019,8 @@ contains
               k1 = k1 - 1
               if (k1 == kk) exit
             end do
+            ! Shift strips backward along negated perm cycle until closing at
+            ! j, then write saved origin block from ctmp into final slot.
             do
               k1 = kk + kspan
               k2 = k1 - jc*(k + perm(k))

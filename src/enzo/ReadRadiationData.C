@@ -30,6 +30,15 @@ extern "C" void FORTRAN_NAME(calc_photo_rates)(
     Real *PHTLAMHE, Real *PHTLAMHE2, Real *AVGSIGH, Real *AVGSIGHE, Real *AVGSIGHE2, Real *AVGSIGHP,
     Real *AVGSIGHEP, Real *AVGSIGHE2P, Real *utim, Real *uxyz, Real *urho, Real *uaye);
 
+// Reads the background radiation field state from fptr and recomputes radiation-dependent
+// chemistry and cooling rates via Fortran calc_photo_rates.
+//
+// Inputs / State Updated:
+//   Reads RadiationData.TimeFieldLastUpdated (code time) and, for RadiationFieldType 10 or 11,
+//   four spectrum columns across RadiationData.NumberOfFrequencyBins bins. Updates RateData
+//   (k24..k26), CoolData photoheating terms (piHI, piHeI, piHeII), Compton X-ray fields, and
+//   mean photoionization/photoheating cross sections using units at TimeFieldLastUpdated.
+//   All MPI ranks must read consistent data from fptr; aborts on I/O or read failure.
 int ReadRadiationData(FILE *fptr) {
   int i;
 

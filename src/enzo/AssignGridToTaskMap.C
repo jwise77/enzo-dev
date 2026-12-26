@@ -33,6 +33,27 @@ void my_exit(int status);
 
 extern "C" std::int64_t FreeRealMem(char *name);
 
+// Purpose: Generate an initial MPI task-to-grid map (`TaskMap`) that balances
+// memory load across physical compute nodes when `ENABLE_TASKMAP` is enabled.
+//
+// Algorithm & Units: Queries free node memory (`FreeRealMem`, MB) and initial
+// `NodeMem` (GB), converts per-grid `Memory` from bytes to GB (1024^3), sorts
+// grids by decreasing memory footprint, and greedily assigns each grid to the
+// node with the most remaining memory and available task slots (`freecpu`).
+//
+// Steps:
+//   1. Allocate node/task scratch tables and zero-initialize arrays.
+//   2. Query MPI world size/rank, processor name, and node free memory (MB).
+//   3. Gather MPI-3 shared-memory node topology and map ranks to nodes.
+//   4. Populate initial `NodeMem` (GB) and per-node task slot counts.
+//   5. Convert grid sizes to GB and sort grids in decreasing size order.
+//   6. Greedily assign largest grids to nodes with max free memory and CPUs.
+//   7. Convert node assignments to sequential global task IDs per node.
+//   8. Re-sort assignments back to ascending grid index and populate `TaskMap`.
+//   9. Accumulate per-node memory totals (GB), log on root, and free scratch.
+//
+// MPI & Consistency Invariants: All ranks execute the same deterministic sort
+// and greedy assignment over shared global inputs, bounded by barriers.
 int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Ntask) {
   int i, j, k, l, m, n;
   int err;
@@ -57,6 +78,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   char node_name[80];
 
+  // Step 1: Allocate node/task scratch tables and zero-initialize arrays.
   grid_size = new double[MAX_NUMBER_OF_TASKS];
   grid = new int[MAX_NUMBER_OF_TASKS];
   task_node = new int[MAX_NUMBER_OF_TASKS];
@@ -93,6 +115,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
     }
   }
 
+  // Step 2: Query MPI world size/rank, host name, and free node memory (MB).
   int nt;
   int id;
   int nn;
@@ -132,7 +155,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
-  //  Use MPI-3 Topology shared-memory node communicator and node-leader communicator
+  // Step 3: Gather MPI-3 shared-memory node topology and map ranks to nodes.
   nn = enzo::mpi::gather_node_info(node_number, free, actual_node, actual_free, MAX_NUMBER_OF_NODES,
                                    MPI_COMM_WORLD);
   const auto &topo = enzo::mpi::Topology::ensure_initialized();
@@ -177,8 +200,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
       enzo::print(stderr, "\n");
     }
 
-  // Use the initial memory for the distribution!
-
+  // Step 4: Validate node IDs and seed node capacities with initial `NodeMem`.
   for (n = 0; n < nn; n++) {
     if (actual_node[n] != NodeMap[n]) {
       my_exit(EXIT_FAILURE);
@@ -187,8 +209,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
     freecpu[n] = tasks_per_node[n];
   }
 
-  // Generate mapping
-
+  // Step 5: Convert grid memory from bytes to GB and sort decreasing by size.
   for (i = 0; i < nt; i++) {
     grid[i] = GridIndex[i];
     gtemp = Memory[i];
@@ -206,6 +227,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   int last1, save;
   double dsave;
 
+  // Step 8: Re-sort assignments back to ascending `grid[]` order and fill `TaskMap`.
   for (m = 1; m < nt; m++) {
     last1 = nt - m + 1;
     for (l = 1; l < last1; l++) {
@@ -230,19 +252,8 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
-  /* Here we have on every task
-   grid[i]               the grid number
-   grid_size[i]          the size of the grid in memory
-                         strictly monotonic decreasing
-
-   nt              number of MPI tasks
-   nn              number of physical nodes
-   freemem[n]      free memory on node n
-   freecpu[n]      free cpus on node n
-*/
-
-  // assign grid[i] to task[j] on node[m]
-
+  // Step 6: Greedily assign each grid (sorted largest first) to the node
+  // with maximum remaining `freemem` (GB) and at least one free `freecpu`.
   for (i = 0; i < nt; i++) {
     maxmem = -1.0e30;
     mnode = -1;
@@ -279,13 +290,8 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
+  // Step 7: Map assigned node indices to global task slots on each node.
   for (i = 0; i < nt; i++) {
-    // task[i] = i; // WRONG!
-
-    // Grid 586 assigned to Node 250 is correct
-    // which tasks are assigned to Node 250?
-    // this is the next task on that node
-
     task[i] = task_node[i] * MAX_TASKS_PER_NODE + task_counter[task_node[i]];
     task_counter[task_node[i]]++;
 
@@ -298,6 +304,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
+  // Step 8: Re-sort assignments back to ascending `grid[]` order and fill `TaskMap`.
   for (m = 1; m < nt; m++) {
     last1 = nt - m + 1;
     for (l = 1; l < last1; l++) {
@@ -333,6 +340,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
+  // Step 9: Sum per-node memory footprint (GB), log summary on root, and clean up.
   for (i = 0; i < nt; i++) {
     nodemem[task_node[i]] = nodemem[task_node[i]] + grid_size[i];
   }

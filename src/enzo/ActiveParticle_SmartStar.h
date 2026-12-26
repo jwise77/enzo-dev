@@ -31,7 +31,6 @@
 #include "CommunicationUtilities.h"
 #include "communication.h"
 #include "phys_constants.h"
-#include "FofLib.h"
 #include "particles/RankActiveParticleTable.h"
 #define DEBUG 0
 /* Every how many times will the accretion rate be updated */
@@ -82,6 +81,9 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     oldmass = -1;
     LastStellarEvalTime = 0.0;
   };
+  // Copy-constructs a SmartStar particle from an existing instance, duplicating accretion
+  // history, stellar age/lifetime, ejecta buffers, angular momentum, and influence radius.
+  // Recomputes radiative disk efficiency eta_disk from the active SmartStarSpin via R_ISCO.
   ActiveParticleType_SmartStar(ActiveParticleType_SmartStar *part)
       : ActiveParticleType(static_cast<ActiveParticleType *>(part)) {
     AccretionRadius = part->AccretionRadius;
@@ -195,6 +197,11 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
 
 int CalculateAccretedAngularMomentum();
 
+// Post-step driver executed collectively on MaximumRefinementLevel after hydro evolution.
+// Orchestrates newborn mass removal, 2-pass spatial-hash + 1-hop NBX FOF merging (with
+// SmartMerge older-ID swap), multi-grid accretion, accretion-rate statistics, radiation
+// lifetime updates, collective low-mass deletion (< 1e-10 code mass), and feedback plus
+// PISN deletion. Returns early when no SmartStar particles exist globally on the hierarchy.
 template <class active_particle_class>
 int ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
                                                    int NumberOfGrids,

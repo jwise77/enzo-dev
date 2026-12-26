@@ -20,6 +20,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
+// Return the unweighted mean of temperature [K] over active cells whose centers lie
+// within Euclidean distance radius [code length] of cellpos[0..2] [code length].
+// Operates locally on this grid's host-resident active cells without MPI or AMR
+// hierarchy reductions (assumes at least one cell falls inside the sphere).
 Real grid::FindAverageTemperatureinRegion(Real *temperature, FLOAT *cellpos, FLOAT radius) {
   int i = 0, j = 0, k = 0;
   FLOAT pos[3];

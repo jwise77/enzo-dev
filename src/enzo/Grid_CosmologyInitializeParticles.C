@@ -90,6 +90,7 @@ int grid::CosmologyReadGridParticlesImpl(
           skip = true;
       if (skip)
         continue;
+      // Clip each overlapping static region to [0, ActiveDim) in grid cell indices.
       for (dim = 0; dim < GridRank; dim++) {
         StartRegion[dim] = (int)enzo::nint(
             (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
@@ -162,6 +163,7 @@ int grid::CosmologyReadGridParticlesImpl(
       tempbuffer = NULL;
     }
 
+    // Velocity components come either from one file per axis or a packed 3-component file.
     if (OneComponentPerFile) {
       if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank, GridDimension,
                    GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL) {
@@ -180,6 +182,7 @@ int grid::CosmologyReadGridParticlesImpl(
     tempbuffer = NULL;
   }
 
+  // Optional per-particle mass (code units) and integer particle type fields.
   if (CosmologySimulationParticleMassName != NULL) {
     if (ReadFile(CosmologySimulationParticleMassName, GridRank, GridDimension, GridStartIndex,
                  GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL) {
@@ -344,6 +347,7 @@ int grid::CosmologyReadGridParticlesImpl(
         }
     }
 
+  // Scale the 1/8-cell inward shift inversely by the dark-matter mass fraction.
   shift = CellWidth[0][0] / (8.0 * (1.0 - CosmologySimulationOmegaBaryonNow / OmegaMatterNow));
 
   if (level == 0) {
@@ -361,6 +365,7 @@ int grid::CosmologyReadGridParticlesImpl(
           EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
         }
 
+        // Visit the two transverse faces per axis, shifting boundary-adjacent particles.
         for (dim = 0; dim < MAX_DIMENSION; dim++) {
           dim2 = (dim + 1) % MAX_DIMENSION;
           dim3 = (dim + 2) % MAX_DIMENSION;
@@ -406,6 +411,10 @@ int grid::CosmologyReadGridParticlesImpl(
   return SUCCESS;
 }
 
+// Wrapper around CosmologyReadGridParticlesImpl that derives particle positions from
+// velocities (via the HDF5 vfact attribute) or explicit displacement files. Offset indexes
+// this grid's subvolume in the IC files; level drives static-region masking and optional
+// MRP promotion. Returns SUCCESS or FAIL.
 int grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocityName,
                                        char *CosmologySimulationParticleDisplacementName,
                                        char *CosmologySimulationParticleMassName,

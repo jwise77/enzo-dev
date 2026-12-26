@@ -198,6 +198,7 @@ static int star_maker8_impl(
               radius_cell[n_cell] = radius;
               radius2_cell[n_cell] = radius2;
               ind_cell[n_cell] = i + ii + (j + jj + (k + kk) * (*ny)) * (*nx);
+              // Truncate Gaussian kernel beyond 4*dx and accumulate weighted density/velocity.
               if (radius > 4.0 * (*dx))
                 weight_cell[n_cell] = 0.0;
               else {
@@ -213,6 +214,7 @@ static int star_maker8_impl(
           }
         }
 
+        // Normalize kernel-averaged gas state; fall back to host cell if total weight is zero.
         if (weight_total > 0.0) {
           densgrid = density_sum / weight_total;
           ugridc /= weight_total;
@@ -269,6 +271,7 @@ static int star_maker8_impl(
                 radius_cell[n_cell] = radius;
                 radius2_cell[n_cell] = radius2;
                 ind_cell[n_cell] = i + ii + (j + jj + (k + kk) * (*ny)) * (*nx);
+                // Re-evaluate Gaussian kernel weights and relative velocity at updated r_k.
                 if (radius > 4.0 * (*dx))
                   weight_cell[n_cell] = 0.0;
                 else {
@@ -283,6 +286,7 @@ static int star_maker8_impl(
               }
             }
           }
+          // Normalize updated kernel averages and damp two-cycle velocity oscillations.
           if (weight_total > 0.0) {
             densgrid = density_sum / weight_total;
             ugridc /= weight_total;
@@ -740,6 +744,7 @@ static int star_maker8_impl(
                 total_density = d[index] + d[index - xo] + d[index + xo] + d[index - yo] +
                                 d[index + yo] + d[index - zo] + d[index + zo];
 
+                // Average momentum over the 7-cell stencil using post-clamp cell densities.
                 ugrid = (u[index] * d[index] + u[index - xo] * d[index - xo] +
                          u[index + xo] * d[index + xo] + u[index - yo] * d[index - yo] +
                          u[index + yo] * d[index + yo] + u[index - zo] * d[index - zo] +
@@ -764,6 +769,7 @@ static int star_maker8_impl(
                             big_star_mode ? "star_maker9" : "star_maker8");
                 return FAIL;
               }
+              // Big-star mode spawns a zero-mass negative-type marker with tdp = 1e20.
               if (big_star_mode) {
                 enzo::print("star_maker9: making new star, type = {}\n", *ctype);
                 mp[ii] = 0.0;
@@ -803,6 +809,9 @@ static int star_maker8_impl(
   return SUCCESS;
 }
 
+// Public C entry point for standard sink particle creation, Bondi-Hoyle accretion, and
+// protostellar/main-sequence wind feedback (big_star_mode = false). Host-only per-grid call;
+// arrays use Enzo code units except temperatures [K] and scale factors d1, x1, v1, and t1.
 int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
                 Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
                 Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
@@ -821,6 +830,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
                           temp, gamma, mu, nproc, nstar, /*big_star_mode=*/false);
 }
 
+// Public C entry point for BigStarFormation mode (big_star_mode = true), omitting accretion and
+// wind feedback to place a zero-mass negative-type marker particle. Host-only per-grid call;
+// BigStarFormationDone is reduced collectively across ranks outside the grid loop.
 int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
                 Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
                 Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,

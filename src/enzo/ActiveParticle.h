@@ -137,7 +137,6 @@ class ActiveParticleType {
   void UpdatePositionVelocity(void);
   void MirrorToParticle(void);
   void CopyFromParticle(grid *_grid, int _id, int _level);
-  int SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Radius);
   void PrintInfo(void);
   bool ShouldDelete(void);
   //void  ActivateNewStar(FLOAT Time, float Timestep);
@@ -238,6 +237,8 @@ void ActiveParticleList<ap_class>::insert(ap_class &input_particle) {
   this->internalBuffer.push_back(static_cast<ap_class *>(&input_particle));
 }
 
+// Deletes every heap-allocated particle pointer owned by internalBuffer and empties the list.
+// Host-only.
 template <class ap_class>
 void ActiveParticleList<ap_class>::clear(void) {
   if (this->size() > 0) {
@@ -272,6 +273,8 @@ void ActiveParticleList<ap_class>::mark_for_deletion(int index) {
   (*this)[index]->WillDelete = 1;
 }
 
+// std::remove_if predicate that checks item->ShouldDelete() and immediately frees the
+// heap-allocated particle when marked for deletion.
 template <class ap_class>
 bool should_delete(ap_class *item) {
   bool will_delete = item->ShouldDelete();
@@ -304,6 +307,7 @@ ActiveParticleList<ap_class> &ActiveParticleList<ap_class>::operator=(
   return *this;
 }
 
+// Sorts the half-open index range [first, last) of internalBuffer by ascending GridID.
 template <class ap_class>
 void ActiveParticleList<ap_class>::sort_grid(int first, int last) {
   struct cmp_ap_grid comparator = cmp_ap_grid();
@@ -313,6 +317,7 @@ void ActiveParticleList<ap_class>::sort_grid(int first, int last) {
   }
 }
 
+// Sorts the half-open index range [first, last) of internalBuffer by ascending particle ID.
 template <class ap_class>
 void ActiveParticleList<ap_class>::sort_number(int first, int last) {
   struct cmp_ap_number comparator = cmp_ap_number();
@@ -412,6 +417,8 @@ const struct ActiveParticleFormationDataFlags flags_default = {
 
 namespace ActiveParticleHelpers {
 
+// Computes and caches (function-local static) the fixed byte size of one APClass record by
+// summing element_size across APClass::AttributeHandlers. Assumes fixed layout after init.
 template <class APClass>
 int CalculateElementSize() {
   static int particle_size = 0;
@@ -424,6 +431,8 @@ int CalculateElementSize() {
   return particle_size;
 }
 
+// Sums GetInstanceSize (bytes) across all registered attributes for the first InCount items
+// of InList, accounting for variable-length vector attributes.
 template <class APClass>
 int CalculateListBufferSize(ActiveParticleList<ActiveParticleType> &InList, int InCount) {
   int total_size = 0;
@@ -447,6 +456,8 @@ void Allocate(int Count, char **buffer) {
   *buffer = new char[particle_size * Count + header_size];
 }
 
+// Prints every registered attribute of `ap` to std::cout separated by spaces (`prefix` is
+// currently unused). Host-only.
 template <class APClass>
 void PrintActiveParticle(APClass *ap, const std::string prefix = "") {
   AttributeVector &handlers = APClass::AttributeHandlers;
@@ -458,6 +469,8 @@ void PrintActiveParticle(APClass *ap, const std::string prefix = "") {
   std::cout << std::endl;
 }
 
+// Returns the HDF5 hid_t datatype handle for each registered attribute handler of APClass,
+// preserving handler registration order.
 template <class APClass>
 std::vector<hid_t> GetParticleAttributesHDF5DataType() {
   std::vector<hid_t> attribute_datatype;
@@ -470,6 +483,9 @@ std::vector<hid_t> GetParticleAttributesHDF5DataType() {
   return attribute_datatype;
 }
 
+// Allocates caller-owned flat host buffers for each scalar attribute of the Count particles
+// in InList matching ParticleTypeID (pushing nullptr for vector/multi-element attributes).
+// Currently used by libyt; callers must free every non-null buffer with delete[].
 template <class APClass>
 std::vector<void *> GetParticleAttributes(ActiveParticleList<ActiveParticleType> &InList,
                                           int ParticleTypeID, int TotalParticles, int Count,
@@ -510,6 +526,7 @@ std::vector<void *> GetParticleAttributes(ActiveParticleList<ActiveParticleType>
   return attribute_values;
 }
 
+// Returns the ordered HDF5/libyt attribute name list registered on APClass::AttributeHandlers.
 template <class APClass>
 std::vector<std::string> GetParticleAttributeNames() {
   std::vector<std::string> attributes;
@@ -522,6 +539,10 @@ std::vector<std::string> GetParticleAttributeNames() {
   return attributes;
 }
 
+// Creates HDF5 group `name` under `grid_node`, writes scalar attribute `Count` for entries
+// in InList matching ParticleTypeID, and emits one dataset per attribute handler. Vector
+// attributes are padded with -222222.0 into 2D (Count, max_len); SmartStar Accreted_angmom
+// uses 2D (Count, MAX_DIMENSION); all others are 1D (Count). Host-only.
 template <class APClass>
 void WriteParticles(ActiveParticleList<ActiveParticleType> &InList, int ParticleTypeID,
                     int TotalParticles, const std::string name, hid_t grid_node) {
@@ -594,6 +615,10 @@ void WriteParticles(ActiveParticleList<ActiveParticleType> &InList, int Particle
   H5Gclose(node);
 }
 
+// Opens HDF5 group `name` under `grid_node` (returning `offset` unchanged if missing or
+// Count == 0), appends Count default-constructed APClass particles to OutList, reads every
+// attribute dataset (unpacking vector attributes with -222222.0 padding and clearing
+// WillDelete instead of reading it), advances `offset` by Count, and returns Count. Host-only.
 template <class APClass>
 int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
                   const std::string name, hid_t grid_node) {
@@ -619,6 +644,7 @@ int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
     OutList.insert(*(new APClass()));
   }
 
+  // Populate OutList[offset .. offset + Count) one registered attribute dataset at a time.
   for (AttributeVector::iterator it = handlers.begin(); it != handlers.end(); ++it) {
     const char *_name = (*it)->name.c_str();
     if ((*it)->IsVectorAttribute()) {
@@ -642,6 +668,7 @@ int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
         ENZO_VFAIL("HDF5 vector dataset {} row count {} does not match particle Count {}", _name,
                    static_cast<std::uint64_t>(dset_dims[0]), Count);
       }
+      // Unpack rank-1 or rank-2 variable-length vector rows padded with sentinel -222222.0.
       const int stored_len = (dset_ndims == 2) ? static_cast<int>(dset_dims[1]) : 1;
       size = Count * stored_len * (*it)->element_size;
       _buffer = buffer = new char[size]();
@@ -652,6 +679,7 @@ int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
       delete[] buffer;
       continue;
     }
+    // Scalar/fixed-array datasets; WillDelete stays zero-initialized to drop stale flags.
     size = Count * (*it)->element_size;
     _buffer = buffer = new char[size]();
     if (strcmp(_name, "WillDelete") == 0) {
@@ -671,6 +699,9 @@ int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
   return Count;
 }
 
+// Packs the first InCount particles of InList (dynamic_cast to APClass*) sequentially into
+// caller-allocated `buffer_` across all registered attribute handlers, returning total bytes
+// written. Aborts via ENZO_FAIL if `buffer_` is null. Host-only.
 template <class APClass>
 int FillBuffer(ActiveParticleList<ActiveParticleType> &InList, int InCount, char *buffer_) {
   int i;
@@ -701,6 +732,8 @@ int FillBuffer(ActiveParticleList<ActiveParticleType> &InList, int InCount, char
   return size;
 }
 
+// Deserializes OutCount consecutive APClass records from `buffer_` via registered attribute
+// handlers and inserts clones into OutList (`offset` is currently unused). Host-only.
 template <class APClass>
 void Unpack(char *buffer_, int offset, ActiveParticleList<ActiveParticleType> &OutList,
             int OutCount) {
@@ -739,6 +772,8 @@ void EnableActiveParticleType(char *active_particle_type_name);
 class ActiveParticleType_info {
  public:
   /* We will add more functions to this as necessary */
+  // Binds type-erased plugin lifecycle, communication, and HDF5 callbacks and registers `this`
+  // in the global active-particle type map under `this_name`. Host-only.
   ActiveParticleType_info(
       std::string this_name,
       /* These functions hang off the ActiveParticle subclass */
@@ -756,6 +791,7 @@ class ActiveParticleType_info {
                           LevelHierarchyEntry *LevelArray[], int ThisLevel, int GalaxyParticleID),
       int (*flagfield)(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[],
                        int ActiveParticleID),
+      // Buffer allocation, packing, sizing, and attribute-reflection callbacks.
       void (*allocate_buffer)(int Count, char **buffer),
       int (*fill_buffer)(ActiveParticleList<ActiveParticleType> &InList_, int InCount,
                          char *buffer),
@@ -776,6 +812,7 @@ class ActiveParticleType_info {
       int(create_particle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
                            int particle_index),
       ActiveParticleType *particle) {
+    // Store all plugin callback pointers and register this descriptor globally by name.
     this->InitializeParticleType = initialize;
     this->EvaluateFormation = evaluate_formation;
     this->EvaluateFeedback = feedback;
@@ -857,6 +894,9 @@ class ActiveParticleType_info {
   int MyEnabledParticleID; /* Defaults to 0 */
 };
 
+// Instantiates a prototype APClass and heap-allocated ActiveParticleType_info bound to
+// APClass lifecycle hooks and ActiveParticleHelpers I/O/comm callbacks, registering `name` in
+// the global type map. Returns the descriptor pointer. Host-only, called once per plugin.
 template <class APClass>
 ActiveParticleType_info *register_ptype(std::string name) {
   APClass *pp = new APClass();

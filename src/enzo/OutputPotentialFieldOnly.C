@@ -41,6 +41,15 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
 
+// Post-processing driver (`enzo -g`) that computes the gravitational potential
+// on all AMR levels at time offset `When = 0.5` and writes an output dump to
+// `<MetaData.GlobalDir>/GravPotential`. Appends `GravPotential`
+// ("PotentialField") to every grid and `Exterior`, rebuilds the level-0
+// hierarchy if `!ParallelRootGridIO && NumberOfProcessors > 1`, constructs
+// and frees per-level `SiblingGridList` tables around `PrepareDensityField` /
+// `SolveForPotential`, and calls `Group_WriteAllData` (setting
+// `OutputSmoothedDarkMatter = -2` when `OutputDM == TRUE`). Mutates
+// `MetaData.GlobalDir`, `DataLabel`, and global output flags temporarily.
 int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                              HierarchyEntry *TopGrid, TopGridData &MetaData,
                              ExternalBoundary &Exterior,

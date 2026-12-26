@@ -21,6 +21,14 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
+// Migrate active and finished PhotonPackageSoA rays from NumberOfGrids source grids to *this.
+//
+// Inputs/Outputs:
+//   NumberOfGrids (>= 1) and FromGrid[]; updates PhotonPackages, FinishedPhotonPackages, and
+//   NumberOfPhotonPackages in code units (no coordinate or unit conversion performed).
+// MPI / OpenMP / Residency Preconditions:
+//   Follows Enzo's three-phase CommunicationDirection protocol (POST_RECEIVE, SEND,
+//   SEND_RECEIVE). Host-resident SoA buffers; not thread-safe on the same grid.
 int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     ENZO_VFAIL("grid::MoveAllPhotonPackages: NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
@@ -39,6 +47,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
     return SUCCESS;
   }
 
+  // Post-receive phase registers MPI receives only for remote source grids holding packages.
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
     if (MyProcessorNumber == ProcessorNumber) {
       for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
@@ -59,6 +68,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
     if (fg->NumberOfPhotonPackages == 0)
       continue;
 
+    // Local moves preserve active vs. finished pools; remote SEND merges them prior to MPI.
     if (MyProcessorNumber == ProcessorNumber && MyProcessorNumber == fg->ProcessorNumber) {
       if (!fg->PhotonPackages.empty()) {
         PhotonPackages.append_all(fg->PhotonPackages);
@@ -90,6 +100,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
     }
   }
 
+  // Update package counts once in SEND_RECEIVE so post/send phases see original totals.
   if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     NumberOfPhotonPackages = TotalNumberOfPackages;
     for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++)

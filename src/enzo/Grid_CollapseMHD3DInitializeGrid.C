@@ -30,6 +30,43 @@ double Gaussian(double cs);
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
                           Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
+// Purpose & pipeline role:
+//   Initialize a 3D magnetized cloud collapse grid for HydroRK/MHD solvers by applying the
+//   MHD + MultiSpecies + gravitational potential field schema, allocating baryon arrays,
+//   loading optional Bonnor-Ebert or Singular Isothermal Toroid tables, populating sphere
+//   profiles (types 0-10), optionally superimposing turbulent velocities on active zones,
+//   and filling uniform MultiSpecies densities.
+//
+// Physics, profiles & units:
+//   When UsePhysicalUnit is enabled, GetUnits maps code units to cgs and MagneticUnits =
+//   sqrt(4*pi*DensityUnits)*VelocityUnits normalizes magnetic fields. TotalEnergy stores
+//   eint + 0.5*v^2 + 0.5*B^2/rho. Supported sphere_type branches in the cell loop:
+//     0: Burkert-Bodenheimer (1993) m=2 perturbed uniform cloud, B along x, constant P.
+//     1, 6: Flattened 1/(1+(3r/R)^2) sphere (type 6 adds polar modulation 0.1..1.0).
+//     2: Singular isothermal sphere (c_s^2 / (2*pi*G*r^2)).
+//     3: Critical Bonnor-Ebert sphere (ksi_e = 6.451) interpolated from ./be.dat.
+//     5: Singular isothermal toroid with poloidal/toroidal (Br, Btheta) from ./sit.dat.
+//     7, 8: Rotating Gaussian of Truelove et al. (1997) (without m=2 perturbation).
+//     9: Unperturbed uniform cloud with constant pressure and B along x.
+//     10: Springel cooling-sphere profile using PointSourceGravity{CoreRadius,Constant}.
+//   Note: sphere_type[0] == 4 loads ./be.dat but has no cell-loop branch.
+//
+// Algorithm steps:
+//   Step 1: Compute baseline species fractions, apply the HydroRK MHD schema, and exit
+//     early on non-owning MPI ranks.
+//   Step 2: Resolve physical/magnetic units, allocate turbulence and baryon arrays, and
+//     load optional ./be.dat (6401 bins) or ./sit.dat (1000 bins) profile tables.
+//   Step 3: Fill cell-centered background, uniform B-field, and overlapping sphere states
+//     across all cells (including ghost zones).
+//   Step 4: Optionally generate and add a power-spectrum turbulent velocity field on active
+//     zones (turb_sphere[0] scales the spectrum directly when level > 0).
+//   Step 5: Reset particles (compile-time disabled binary/sink test hooks remain inactive).
+//   Step 6: Populate uniform MultiSpecies mass densities from total gas density.
+//
+// MPI / memory invariants:
+//   Non-owning ranks (ProcessorNumber != MyProcessorNumber) return after applying the
+//   field schema so field counts match globally without allocating BaryonField or opening
+//   table files. TurbulenceVelocity is heap-allocated per owning rank for active zones.
 int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
                                       FLOAT rc_sphere[MAX_SPHERES], Real rho_sphere[MAX_SPHERES],
                                       Real p_sphere[MAX_SPHERES], Real cs_sphere[MAX_SPHERES],
@@ -55,8 +92,8 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
   if (MultiSpecies > 1)
     eFraction += 0.5 * H2IIFraction - HMFraction;
 
-  /* declarations */
-
+  // Step 1: Compute primordial species fractions, apply HydroRK MHD field schema, and
+  // return early on non-owning MPI ranks after schema registration.
   int dim, i, j, k, sphere, activesize;
 
   enzo::init::HydroRKSchemaOptions schema_opts;
@@ -101,7 +138,8 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
 
   enzo::print("Grid_CollapseMHD3DInitialize: Setting up grid variables.\n");
 
-  /* Units and parameters */
+  // Step 2: Resolve physical/magnetic units, allocate turbulence and baryon arrays, and
+  // load optional ./be.dat or ./sit.dat radial/polar profile tables.
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -184,6 +222,8 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     fclose(fptr);
   }
 
+  // Step 3: Fill cell-centered background, uniform B-field, and overlapping sphere states
+  // across all cells (including ghost zones).
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta, x = 0., y = 0., z = 0.;
   int n = 0;
@@ -299,7 +339,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
               eint = pow(cs_sphere[sphere], 2) / (Gamma - 1.0);
             }
 
-            /* 3. Bonner-Ebert sphere */
+            // 3. Bonnor-Ebert sphere (ksi_e = 6.451) interpolated from ./be.dat.
 
             if (sphere_type[sphere] == 3) {
               double ksi_e = 6.451;  // critical radius of BE sphere
@@ -366,7 +406,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
               vel[1] = cs_sphere[sphere] * v_sit * cos(phi);
             }
 
-            /* 1. Flattened 1/r^2 sphere */
+            // 6. Polar-angle-modulated flattened 1/r^2 sphere (0.1 at pole to 1.0 midplane).
 
             if (sphere_type[sphere] == 6) {
               rho = rho_sphere[sphere] / (1.0 + pow(3.0 * r / r_sphere[sphere], 2));
@@ -469,7 +509,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     }
   }
 
-  /* Initialize turbulent velocity field */
+  // Step 4: Generate and superimpose optional power-spectrum turbulence on active cells.
 
   if (SetBaryonFields && (turb_sphere[0] > 0.)) {
     Real k1, k2, dk;
@@ -521,6 +561,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     }
   }
 
+  // Step 5: Clear particles (compile-time disabled binary/sink test hooks stay inactive).
   int TestBinary = 0;
   if (TestBinary == 1 && level == 0) {
     //NumberOfParticleAttributes = 3;
@@ -595,7 +636,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
     ParticleAttribute[2][0] = mass_p;
   }
 
-  /* Set uniform species fractions */
+  // Step 6: Populate uniform MultiSpecies mass densities from total gas density.
 
   int index;
   if (MultiSpecies > 0) {

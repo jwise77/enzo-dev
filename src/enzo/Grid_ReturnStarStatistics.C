@@ -27,6 +27,11 @@
 #include "StarTypeDescriptors.h"
 #include "particles/RankParticleStore.h"
 
+/* Count active star candidates into Number and update minLife with the minimum
+ * positive effective lifetime (ActiveStarLifetimeFactor * attr[1], code time
+ * units) across runtime (pt < 0) and restart (pt >= 0) star particles.
+ * No-op on non-owning ranks; uses RankParticleStore batch star-state reads for
+ * <= 4096 candidates before falling back to RequireOnHost particle arrays. */
 int grid::ReturnStarStatistics(int &Number, Real &minLife) {
   if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
@@ -53,6 +58,8 @@ int grid::ReturnStarStatistics(int &Number, Real &minLife) {
            pt == PARTICLE_TYPE_TRACER || pt == PARTICLE_TYPE_MUST_REFINE;
   };
 
+  // Fast path: scan store-backed particle types first and batch-read star attributes
+  // only for <= 4096 candidate slots to avoid full particle-array host migration.
   if (NumberOfParticles > 0) {
     auto &store = enzo::particles::RankParticleStore::instance();
     if (this->IsStoreBackedParticleSlice() && store.is_initialized()) {
@@ -70,6 +77,7 @@ int grid::ReturnStarStatistics(int &Number, Real &minLife) {
         if (cand_idx.empty()) {
           return SUCCESS;
         }
+        // Gather global store slots and batch-read birth time and lifetime attributes.
         if (cand_idx.size() <= 4096u) {
           const int ncand = static_cast<int>(cand_idx.size());
           std::vector<int> cand_slots(static_cast<std::size_t>(ncand));
@@ -98,6 +106,8 @@ int grid::ReturnStarStatistics(int &Number, Real &minLife) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   }
 
+  // Host fallback: classify remaining particles using legacy ParticleType/Attribute arrays
+  // (attr[0] = birth time, attr[1] = dynamical lifetime in code time units).
   for (int i = 0; i < NumberOfParticles; i++) {
     const int pt = ParticleType[i];
     if (is_non_star_type(pt)) {

@@ -91,7 +91,35 @@ void post_deposit_particles_receive(MPI_Request req, Real *buf, grid *self, grid
 }  // namespace
 #endif /* USE_MPI */
 
+// Purpose: Deposits regular and active particle masses living on this grid into
+// TargetGrid's GravitatingMassField, GravitatingMassFieldParticles, or MassFlaggingField,
+// evaluated at DepositTime (drifting positions temporarily by TimeDifference / a when
+// nonzero and rescaling particle mass across refinement levels).
+//
+// Discretization & Execution Paths:
+//   - Comoving drift evaluates expansion factor a(Time + 0.5 * |TimeDifference|).
+//   - Cross-level mass scaling multiplies by prod_d RefinementFactors[d]; self-deposits
+//     into MASS_FLAGGING_FIELD multiply by cell volume.
+//   - Selects GPU CIC (deposit_particle_nd<true>), zero-mutation OpenMP CIC (cache-line
+//     aligned per-thread buffers when dsize <= 262144 and N >= 4096), or host fallback.
+//
+// Algorithm Steps:
+//   Step 1: Reject retired blocking cross-rank sends and exit if grid has no particles.
+//   Step 2: Select and lazily initialize target field geometry (CellSize, CloudSize).
+//   Step 3: Allocate padded bounding-box staging buffer for cross-rank deposits.
+//   Step 4: Compute MassFactor, smoothing flag, drift interval, and fast-path selector.
+//   Step 5: Execute GPU CIC path directly on device or into a temporary device slab.
+//   Step 6: Execute fused zero-mutation OpenMP CIC with thread-local scratch reduction.
+//   Step 7: Execute host fallback (smoothing, sink separation, NGP/CIC, active stars).
+//   Step 8: Send/post-receive cross-rank buffer and accumulate onto TargetGrid field.
+//   Step 9: Restore particle positions when mutated by UpdateParticlePosition.
+//
+// MPI / OpenMP / GPU Residency Invariants:
+//   - Cross-rank transfers require COMMUNICATION_POST_RECEIVE / COMMUNICATION_SEND.
+//   - GPU fast path reads kParticles read-only and never mutates ParticlePosition.
+//   - Fused OpenMP CIC avoids lock contention by reducing thread-local buffers statically.
 int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int DepositField) {
+  // Step 1: Retire blocking cross-rank send/receive and skip grids with no particles.
   if (ProcessorNumber != TargetGrid->ProcessorNumber && NumberOfProcessors > 1 &&
       CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     ENZO_VFAIL(
@@ -129,6 +157,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
   FLOAT LeftEdge[MAX_DIMENSION], OriginalLeftEdge[MAX_DIMENSION];
   Real *DepositFieldPointer = NULL, *OriginalDepositFieldPointer = NULL;
 
+  // Step 2: Resolve target field pointer, cell width, cloud width, and grid origin.
   /* 1) GravitatingMassField. */
 
   if (DepositField == GRAVITATING_MASS_FIELD) {
@@ -186,6 +215,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
     ENZO_VFAIL("DepositField = {} not recognized.\n", DepositField)
   }
 
+  // Step 3: For cross-rank targets, shrink staging box to source grid bounds + 2 cells.
   /* If on different processors, generate a temporary field to hold
      the density. */
 
@@ -254,6 +284,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
 
   }  // ENDIF different processors
 
+  // Step 4: Determine level mass scaling, smoothing flag, drift delta, and fast path.
   if (MyProcessorNumber == ProcessorNumber) {
     /* If using CIC-mode deposit, then set cloudsize equal to cellsize. */
 
@@ -310,6 +341,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
          dpp_inner_nt >= enzo_omp::max_threads() && dpp_inner_nt > 1 && NumberOfParticles >= 4096 &&
          dpp_dsize <= 262144);
 
+    // Step 5: GPU CIC fast path reads device particle arrays without mutating positions.
     if (use_gpu_cic) {
       Real drift_coef = Real(0.0);
       if (TimeDifference != Real(0.0)) {
@@ -328,6 +360,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
           enzo::cic::make_deposit_params(GridRank, Dimension, LeftEdge, CellSize, CloudSize,
                                          drift_coef, MassFactor, false, Real(0.0), use_ngp);
 
+      // Acquire read-only device particle arrays and target slab (or temporary send slab).
       this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
       const FLOAT *d_px = this->GetDeviceParticlePosition(0);
       const FLOAT *d_py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
@@ -354,6 +387,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
         d_field = d_tmp;
       }
 
+      // Launch 1D particle-parallel CIC/NGP deposit; copy temporary cross-rank slab back.
       if (d_px != nullptr && d_pm != nullptr && d_field != nullptr) {
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
@@ -375,6 +409,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
                                           : enzo::target::FieldGroupIndex::kGravMassParticles);
         enzo::device_pool::free_device_slab(d_tmp, tmp_bytes);
       }
+      // Step 6: Fused zero-mutation OpenMP CIC using cache-line-aligned thread scratch.
     } else if (use_fused_cic) {
       Real drift_coef = Real(0);
       if (TimeDifference != Real(0)) {
@@ -393,6 +428,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       const Real max_pm = DepositParticleMaximumParticleMass;
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
+      // Size persistent thread-local scratch arrays to avoid per-call heap allocations.
       struct ENZO_CACHELINE_ALIGNED CicThreadScratch {
         std::vector<Real> local_buf;
         std::vector<FLOAT> c_px, c_py, c_pz;
@@ -415,6 +451,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
         const int tid = 0;
         const int nt = 1;
 #endif
+        // Zero this thread's local field buffer and partition particles evenly by thread.
         CicThreadScratch &ts = cic_tls_ptr[static_cast<std::size_t>(tid)];
         if (ts.local_buf.size() < dpp_dsize)
           ts.local_buf.resize(dpp_dsize);
@@ -438,6 +475,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
               ts.c_py.resize(cnt);
               ts.c_pz.resize(cnt);
             }
+            // Materialize drifted coordinates into thread-local buffers without mutation.
             const FLOAT *sx = ParticlePosition[0] + p0;
             const FLOAT *sy = ParticlePosition[1] + p0;
             const FLOAT *sz = ParticlePosition[2] + p0;
@@ -453,6 +491,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
             py_ptr = ts.c_py.data();
             pz_ptr = ts.c_pz.data();
           }
+          // Scale/clamp particle masses into scratch and run thread-local CIC deposit.
           if (scale_mass) {
             if (static_cast<int>(ts.c_pm.size()) < cnt)
               ts.c_pm.resize(cnt);
@@ -471,6 +510,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
                                           Dimension, static_cast<FLOAT>(FCellSize),
                                           static_cast<FLOAT>(FCloudSize));
         }
+        // Synchronize threads and statically reduce private buffers into target field.
 #ifdef _OPENMP
 #pragma omp barrier
 #pragma omp for schedule(static)
@@ -482,6 +522,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
           DepositFieldPointer[ci] = acc;
         }
       }
+      // Step 7: Host fallback handles smoothing, sink separation, NGP, and active particles.
     } else {
       if (enzo::target::gpu_active()) {
         if (NumberOfParticles > 0) {
@@ -529,6 +570,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
       const FLOAT *pos_ptrs[3] = {ParticlePosition[0], ParticlePosition[1], ParticlePosition[2]};
+      // Zero out sink/star particles during primary deposit when smoothed separately.
       if ((this->ReturnNumberOfStarParticles() > 0) &&
           (StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE) {
         ParticleMassPointerSink = new Real[NumberOfParticles];
@@ -570,6 +612,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
                                      DepositPositionsParticleSmoothRadius);
       }
 
+      // Restore star/sink particle masses masked during the smoothed deposit pass.
       if (ParticleMassPointerSink != NULL) {
         for (i = 0; i < NumberOfParticles; i++) {
           if (ParticleType[i] == PARTICLE_TYPE_STAR) {
@@ -579,6 +622,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
         delete[] ParticleMassPointerSink;
       }
 
+      // Gather and deposit active particle positions and scaled/clamped masses on host.
       if (NumberOfActiveParticles > 0) {
         FLOAT **ActiveParticlePosition = new FLOAT *[GridRank];
         for (dim = 0; dim < GridRank; dim++)
@@ -598,6 +642,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
                 enzo::min(DepositParticleMaximumParticleMass, ActiveParticleMassPointer[i]);
         }
 
+        // Dispatch active particles to CIC or Gaussian/spherical smoothing kernel.
         const FLOAT *ap_ptrs[3] = {ActiveParticlePosition[0],
                                    (GridRank > 1) ? ActiveParticlePosition[1] : nullptr,
                                    (GridRank > 2) ? ActiveParticlePosition[2] : nullptr};
@@ -625,6 +670,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
   /* If on different processors, copy deposited field back to the
      target grid and add to the correct field. */
 
+  // Step 8: Exchange cross-rank deposit buffers and accumulate into TargetGrid field.
   if (ProcessorNumber != TargetGrid->ProcessorNumber) {
 #ifdef USE_MPI
 
@@ -652,6 +698,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
 
 #endif /* USE_MPI */
 
+    // On target rank (outside post-receive), accumulate sub-box into Original field.
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
         CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
       if (enzo::target::gpu_active() && (DepositField == GRAVITATING_MASS_FIELD ||
@@ -667,6 +714,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
         Real *d_dst = (DepositField == GRAVITATING_MASS_FIELD)
                           ? TargetGrid->GetDeviceGravitatingMassField()
                           : TargetGrid->GetDeviceGravitatingMassFieldParticles();
+        // Stage received sub-box onto device and accumulate with 1D offset mapping.
         const int d0 = Dimension[0], d1 = Dimension[1], d2 = Dimension[2];
         const int total = d0 * d1 * d2;
         enzo::staging::StagingPack pack;
@@ -693,6 +741,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
               static_cast<std::size_t>(ii + off0);
           d_dst[idx2] += d_recv[idx1];
         });
+        // Fallback host accumulation when GPU path is inactive or field is non-gravity.
       } else {
         index1 = 0;
         for (k = 0; k < Dimension[2]; k++)
@@ -713,6 +762,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
 
   }  // end: If (ProcessorNumber != TargetGrid->ProcessorNumber)
 
+  // Step 9: Undo temporary particle drift only when the host fallback mutated positions.
   if (MyProcessorNumber == ProcessorNumber) {
     /* Return particles to positions at Time only if we mutated them. */
 
@@ -723,6 +773,9 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
   return SUCCESS;
 }
 
+// Deposits all GPU-resident particle masses across Grids[StartGrid..EndGrid) onto
+// EvaluateTime via DepositRankParticlesToLevel using the level of Grids[StartGrid].
+// Returns false when GPU execution is inactive or the input grid range is empty.
 bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[],
                                                                      int StartGrid, int EndGrid,
                                                                      FLOAT EvaluateTime) {
@@ -745,6 +798,10 @@ struct StarScanGridDesc {
 
 }  // namespace
 
+// Scans grids[0..ngrids-1] for newborn star-formation candidate particle types, writing
+// out_status[i] = 0 (none), 1 (candidate present), or 2 (host fallback required). Uses
+// device-resident ParticleType arrays via tiled 256-thread GPU batches in a StagingPack
+// when GPU mode is active; leaves particle arrays unmodified.
 void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const *grids, int ngrids,
                                                                      std::uint8_t *out_status) {
   if (ngrids <= 0 || grids == nullptr || out_status == nullptr) {
@@ -757,6 +814,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
     return;
   }
 
+  // Query runtime flags controlling radiative-feedback and Pop III NSM type matching.
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
   const int scan_pop3_init = (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
                               !enzo::particles::RankStarChemicalTable::instance().empty())
@@ -767,6 +825,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(ngrids));
 
+  // Triage grids: scan store-backed slices on host; queue device-valid grids for batching.
   for (int i = 0; i < ngrids; ++i) {
     grid *g = grids[i];
     if (g == nullptr || g->NumberOfParticles <= 0) {
@@ -799,6 +858,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
     return;
   }
 
+  // Pack descriptors, batch tiles, and zeroed per-grid hit flags into one StagingPack.
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve(h_descs);
   const auto s_tiles = pack.reserve(h_tiles);
@@ -813,6 +873,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   const auto *d_tiles = pack.device_ptr(s_tiles);
   auto *d_flags = pack.device_ptr(s_flags);
 
+  // Launch tiled 256-thread device scan; matching types atomically set d_flags[desc_idx].
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(),
       [d_descs, d_flags, rad_fb, scan_pop3_init](std::int32_t desc_idx,
@@ -830,6 +891,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
         }
       });
 
+  // Download per-grid flags and scatter boolean candidate results to out_status.
   pack.download_slice(s_flags, 0, enzo::target::FieldGroupIndex::kCount);
   const auto *h_flags = pack.host_ptr(s_flags);
 

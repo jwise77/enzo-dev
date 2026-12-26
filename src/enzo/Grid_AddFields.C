@@ -26,6 +26,13 @@
 #include "LevelHierarchy.h"
 #include "EnzoChemicalRegistry.h"
 
+// Append NumberOfFields baryon fields of types TypesToAdd[] to the grid,
+// growing BaryonSlab_ if needed on the owning MPI rank. Syncs kBaryons to
+// host first if device-valid, validates MAX_NUMBER_OF_BARYON_FIELDS capacity,
+// initializes element/tracer densities to tiny_number and other fields to 0.0
+// (deferring host memset for appended RT fields on discrete GPUs via
+// ZeroBaryonFieldMask_ and ZeroBaryonFieldHostPendingMask_), and clears stale
+// RT dirty flags when ray-RT fields are newly introduced.
 int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   if (MyProcessorNumber == ProcessorNumber &&
       DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
@@ -50,6 +57,7 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
     enzo::chem::ValidateBaryonFieldCapacity(old_num_fields + NumberOfFields, ft_combined, stored,
                                             "grid::AddFields");
   }
+// Track whether ray-tracing fields pre-existed or are newly appended here.
 #ifdef TRANSFER
   bool had_any_ray_rt_field = false;
   for (i = 0; i < old_num_fields; ++i) {
@@ -93,6 +101,8 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
 #endif
 
     if (ProcessorNumber == MyProcessorNumber) {
+      // Initialize element/tracer densities to tiny_number and zero other
+      // fields, deferring host memset on discrete GPUs via ZeroBaryonField*Mask_.
       value = (enzo::chem::is_element_density(TypesToAdd[i]) ||
                enzo::chem::is_channel_tracer_density(TypesToAdd[i]))
                   ? tiny_number

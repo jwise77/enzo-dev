@@ -26,6 +26,31 @@
 
 Real gasdev();
 
+/*
+ * Purpose:
+ *   Initializes a cool-core galaxy cluster or elliptical galaxy in hydrostatic
+ *   equilibrium inside a static NFW dark-matter + BCG + SMBH potential.
+ *
+ * Physics & Discretization:
+ *   Tabulates NFW_POINTS = 2000 logarithmic shells from SphereRadius[0] down to
+ *   1e-5 * SphereRadius[0], computing NFW dark-matter density, analytic gas
+ *   temperature (SphereType 6–8: Perseus cluster; 1: NGC 4472; 2: NGC 6482),
+ *   and total CGS gravity Allg (NFW + BCG + SMBH). Integrates dP/dr = -g * rho
+ *   inward using mu = 0.6 and logs the profile to NFWProfile.out. Interpolates
+ *   gas temperature and density (or a 3-component beta-model for SphereType 6)
+ *   onto the 3D mesh, adding solid-body rotation scaled by
+ *   ClusterInitialSpinParameter and Gaussian velocity perturbations for r > 6.25e-4.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register field schema, resolve units, and set NFW point-source gravity.
+ *   Step 2: Integrate radial hydrostatic equilibrium profiles and write NFWProfile.out.
+ *   Step 3: Populate grid gas density, velocities, and thermal/total energy.
+ *
+ * Residency & Invariants:
+ *   Non-owning MPI ranks compute expected NumberOfParticles and exit before
+ *   allocating grids or writing NFWProfile.out. Baryon energies are stored in
+ *   code units via TemperatureUnits and VelocityUnits.
+ */
 int grid::ClusterInitializeGrid(
     int NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
@@ -37,7 +62,7 @@ int grid::ClusterInitializeGrid(
 
   int dim, i, j, k, m, sphere;
 
-  /* create fields */
+  // Step 1: Register sphere-collapse field schema and resolve unit/gravity scale.
 
   const enzo::init::FieldSchema schema =
       enzo::init::BuildSphereCollapseFieldSchema(GridRank, false, SphereUseColour != 0, "colour");
@@ -89,11 +114,9 @@ int grid::ClusterInitializeGrid(
     return SUCCESS;
   }
 
-  /* Compute NFW profile-info. The parameters are SphereCoreRadius (which is
-     the "knee radius") and SphereDensity (the overdensity ar the knee
-     radius).  The pressure is computed by integrated the hydro-static
-     equation and from this comes the temperature and the dm velocity
-     dispersion. */
+  // Step 2: Tabulate NFW + BCG + SMBH gravity and integrate hydrostatic equilibrium
+  // inward across NFW_POINTS shells (SphereCoreRadius is the knee radius and
+  // SphereDensity is the overdensity at the knee radius).
 
 #define NFW_POINTS 2000
   Real Allg[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1, NFWDensity[NFW_POINTS],
@@ -181,8 +204,8 @@ int grid::ClusterInitializeGrid(
               CriticalDensity, DensityUnits, TimeUnits, LengthUnits);
   fclose(fptr);
 
-  /* Loop over the set-up twice, once to count the particles, the second
-     time to initialize them. */
+  // Step 3: Interpolate radial HSE profiles onto grid cells (two passes when
+  // SphereUseParticles > 0: first to count particles, second to initialize).
 
   int SetupLoopCount;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);

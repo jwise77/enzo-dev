@@ -6,25 +6,22 @@
  * in the accompanying LICENSE file.                                         *
  *                                                                           *
  *****************************************************************************/
-/***********************************************************************
-/
+/*
 /  Free-streaming Radiation Implicit Problem Class
 /  Problem parameter output routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2009
 /
-/  PURPOSE: Writes all necessary internal parameters for problem 
-/           restart.
-/
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/* Writes FSProb restart and HYPRE multigrid parameters (EScale, theta, kappa0, source geometry
+   NGammaDot/EtaRadius/EtaCenter, LimType, per-face BdryType up to rank, maxdt, and solver
+   controls) to the open parameter stream fptr on host CPU (rank 0); returns SUCCESS. */
 int FSProb::WriteParameters(FILE *fptr) {
-  //   if (debug)  printf("Entering FSProb::WriteParameters routine\n");
-
-  // set restart initial time step to current time step
+  // write free-streaming radiation parameters and solver settings
   enzo::print(fptr, "FSRadiationScaling = {:22.16e}\n", EScale);
   enzo::print(fptr, "FSRadiationTheta = {:22.16e}\n", theta);
   enzo::print(fptr, "FSRadiationOpacity = {:22.16e}\n", kappa0);

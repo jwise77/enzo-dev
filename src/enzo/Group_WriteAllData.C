@@ -91,28 +91,29 @@ void DeleteGridHierarchy(HierarchyEntry *GridEntry);
 void ContinueExecution(void);
 int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 
-int CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 int mt_save(char *fname);
 
 #ifdef TRANSFER
-extern char RTSuffix[];
+char RTSuffix[] = ".rtmodule";
 #endif
-extern char BCSuffix[];
-extern char GridSuffix[];
-extern char HierarchySuffix[];
-extern char hdfsuffix[];
-extern char RadiationSuffix[];
-extern char TaskMapSuffix[];
-extern char MemoryMapSuffix[];
-extern char ForcingSuffix[];  // WS
-extern char MTSuffix[];
-extern char ConfigureSuffix[];
+char BCSuffix[] = ".boundary";
+char GridSuffix[] = ".grid";
+char HierarchySuffix[] = ".hierarchy";
+char hdfsuffix[] = ".hdf";
+char RadiationSuffix[] = ".radiation";
+char TaskMapSuffix[] = ".taskmap";
+char MemoryMapSuffix[] = ".memorymap";
+char ForcingSuffix[] = ".forcing";  // WS
+char MTSuffix[] = ".mt";
+char ConfigureSuffix[] = ".configure";
 
 char CPUSuffix[] = ".cpu";
 char BHierarchySuffix[] = ".harrays";
 
 extern char LastFileNameWritten[MAX_LINE_LENGTH];
 
+// Delegating overload that invokes Group_WriteAllData with dumpdir_override = NULL,
+// using MetaData directory settings for output path resolution.
 int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
@@ -126,6 +127,32 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                             WriteTime, CheckpointDump, NULL);
 }
 
+// Purpose: Write a full simulation data dump or checkpoint across all ranks,
+//   emitting per-rank .cpuXXXX HDF5 group files plus rank-0 metadata files.
+//
+// Inputs/outputs:
+//   basename         - file prefix ("RRRR" expands to 100*z when comoving).
+//   filenumber       - 4-digit output index appended when "RRRR" is absent.
+//   TopGrid          - root HierarchyEntry of the simulation hierarchy.
+//   MetaData         - TopGridData (Time temporarily set to WriteTime for non-
+//                      checkpoint interpolated outputs, then restored).
+//   Exterior         - ExternalBoundary serialized on ROOT_PROCESSOR.
+//   ImplicitSolver   - optional RT solver parameter writer (if TRANSFER).
+//   WriteTime        - target output time in code units (< 0 uses MetaData.Time).
+//   CheckpointDump   - TRUE writes full restart Metadata and flags restart file.
+//   dumpdir_override - optional directory override replacing MetaData dir fields.
+//   Returns SUCCESS or FAIL.
+//
+// Algorithm steps:
+//   Step 1: Save MetaData.Time, resolve paths/directories, open .cpuXXXX HDF5 file.
+//   Step 2: Write forcing/RNG, RT params, parameter file, and boundaries on rank 0.
+//   Step 3: Combine top grids, write hierarchy, group data, rank stores, Metadata.
+//   Step 4: Close group file; write maps, cubes, archives, MBH/radiation outputs.
+//   Step 5: Restore MetaData.Time, clear CheckpointRestart, sync, log write time.
+//
+// Residency/MPI: Collective across MPI_COMM_WORLD with CommunicationBarrier
+//   sync points around directory creation and timing; host-only I/O.
+//   CheckpointRestart mirrors CheckpointDump during writing and resets to FALSE.
 int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
@@ -168,8 +195,8 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   int GridJD = 1;
   int GridKD = 1;
 
-  /* If this is an interpolated time step, then temporary replace  the time
-     in MetaData.  Note:  Modified 6 Feb 2006 to fix interpolated  data outputs. */
+  // Step 1: Temporarily substitute WriteTime for non-checkpoint interpolated
+  // outputs (fixed 6 Feb 2006) and resolve output directory targets.
 
   FLOAT SavedTime = MetaData.Time;
   MetaData.Time = ((WriteTime < 0) || (CheckpointDump == TRUE)) ? MetaData.Time : WriteTime;
@@ -307,7 +334,7 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 
 #endif
 
-  // WS: Output forcing spectrum
+  // Step 2: On ROOT_PROCESSOR, write optional driven-flow forcing spectrum/RNG.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (DrivenFlowProfile) {
       enzo::copy_str(forcingname, name);
@@ -419,12 +446,10 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   enzo::copy_str(configurename, name);
   enzo::append_str(configurename, ConfigureSuffix);
 
-  /* If we're writing interpolated dark matter fields, create them now. */
+  // Step 3: Optionally build smoothed DM fields and combine top-level grids
+  // into TempTopGrid (an entirely new hierarchy for output).
 
   CreateSmoothedDarkMatterFields(MetaData, TopGrid);
-
-  /* Combine the top level grids into a single grid for output
-     (TempTopGrid is the top of an entirely new hierarchy). */
 
   int level;
   HierarchyEntry *TempTopGrid;
@@ -499,7 +524,7 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   }
   H5Gclose(metadata_group);
 
-  // At this point all the grid data has been written
+  // Step 4: Close the group HDF5 file (all grid/rank data written) and emit maps.
 
   h5_status = H5Fclose(file_id);
   if (h5_status == h5_error) {
@@ -630,7 +655,7 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   fclose(tptr);
 #endif
 
-  // Replace the time in metadata with the saved value (above)
+  // Step 5: Restore MetaData.Time and clear CheckpointRestart before returning.
 
   MetaData.Time = SavedTime;
 
@@ -669,15 +694,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   return SUCCESS;
 }
 
-/* 
-void DeleteGridHierarchy(HierarchyEntry *GridEntry)
-{
+void DeleteGridHierarchy(HierarchyEntry *GridEntry) {
   if (GridEntry->NextGridThisLevel != NULL)
+    DeleteGridHierarchy(GridEntry->NextGridThisLevel);
 
-     DeleteGridHierarchy(GridEntry->NextGridThisLevel);
- 
   delete GridEntry;
- 
-  return;
 }
-*/

@@ -45,6 +45,34 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Export AMR grid baryon fields, dark-matter particles, and star particles within a
+// sub-volume as three particle-format HDF5 files (.gas, .dm, and .star).
+//
+// Purpose & Pipeline Role: Converts unrefined gas cells (up to RegionLevel) plus DM
+// and star particles inside the target region into flat particle catalogs for legacy
+// post-processing and visualization tools.
+//
+// Geometry, Units & HDF5 Layout: Resolves RegionLeft/RegionRight in code box units
+// from RegionStartCoordinate/RegionEndCoordinate (snapped via enzo::nint at
+// RegionLevel) or integer RegionStart/RegionEnd indices, with root cell width
+// BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0]) / TopGridDims[0]. Datasets are
+// 2D [component, Npart] written row-by-row from a 1D memory hyperslab: ParticlePosition
+// (code units), ParticleVelocity (km/s), ParticleRadius (box), optional ParticleValue
+// (category fields), and 64-bit PINT ParticleIndex (DM/star categories i >= 1 only).
+// Float datasets follow `sizeof(float)` and stage through a `float` buffer.
+//
+// Algorithm Steps:
+//   Step 1: Choose HDF5 float datatypes and compute RegionLevel box bounds.
+//   Step 2: Loop active levels; under SelfGravity run three-phase non-blocking MPI
+//           passes for particle-mass deposition and sibling/parent sync, mask cells
+//           covered by finer levels (< RegionLevel), and extract per-grid lists.
+//   Step 3: Open OAPD.log (if writable), create each category HDF5 file, flatten
+//           linked per-grid lists into contiguous FullList arrays, and write datasets.
+//   Step 4: Release all per-grid ListOfParticles nodes and close OAPD.log.
+//
+// MPI & Error Handling: Three-phase POST_RECEIVE / SEND / ReceiveHandler passes avoid
+// deadlocks and cross-grid message interference when NumberOfProcessors > 1. HDF5 I/O
+// errors terminate immediately via my_exit(EXIT_FAILURE).
 int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
                          int RegionStart[], int RegionEnd[], FLOAT RegionStartCoordinate[],
                          FLOAT RegionEndCoordinate[], int RegionLevel, const char *OutputFileName) {
@@ -74,6 +102,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
 
   int io_log = 1;
 
+  // Step 1: Select HDF5 float/file datatypes matching sizeof(float) and resolve
+  // RegionLevel cell-index and code-unit coordinate bounds.
   int ii = sizeof(float);
 
   switch (ii) {
@@ -160,6 +190,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
   /* --------------------------------------------------------------- */
   /* Loop over all the levels */
 
+  // Step 2: Walk active hierarchy levels, sync SelfGravity particle mass fields, mask
+  // cells covered by finer levels, and collect per-grid particle lists.
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     if (LevelArray[level] == NULL) {
       continue;
@@ -182,6 +214,7 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
       }
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+      // Phase 2: Exchange overlapping sibling particle-mass ghost zones on this level.
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
@@ -195,6 +228,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
       }
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+      // Phase 3: Deposit finer-level particles into parent GRAVITATING_MASS_FIELD_PARTICLES
+      // so coarse/fine boundaries hold consistent particle masses during extraction.
       if (level > 0) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
@@ -258,6 +293,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
     enzo::print("Writing particle data to {}.\n", OutputFileName);
   }
 
+  // Step 3: Open OAPD.log and write each category (.gas, .dm, .star) HDF5 file by
+  // flattening per-grid lists into contiguous FullList buffers.
   log_fptr = fopen("OAPD.log", "a");
   if (log_fptr == NULL) {
     io_log = 0;
@@ -484,6 +521,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
       WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
 
+      // Stage each velocity component into the 1D float buffer and write row j of
+      // [TopGridRank, Npart] via a 1D-to-2D HDF5 hyperslab selection.
       for (j = 0; j < MetaData.TopGridRank; j++) {
         for (k = 0; k < TotalNumberOfParticles[i]; k++)
           buffer[k] = FullList.ParticleVelocity[j][k];
@@ -579,6 +618,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
       WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
 
+      // Stage ParticleRadius (box units) into row 0 of [1, Npart] using the shared
+      // 1D memory dataspace `mem_dsp_id`.
       for (k = 0; k < TotalNumberOfParticles[i]; k++)
         buffer[k] = FullList.ParticleRadius[k];
 
@@ -738,6 +779,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
 
       /* write particle index. */
 
+      // Persist 64-bit PINT particle IDs for DM and star categories (i >= 1) only;
+      // writes directly from FullList.ParticleIndex without the float staging buffer.
       if (i >= 1) {
         dset_name = "ParticleIndex";
 
@@ -766,6 +809,7 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
         WriteStringAttr(dset_id, "Format", "none", log_fptr);
         WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
 
+        // Select row 0 of [1, Npart] and write native PINT IDs directly.
         file_stride[1] = 1;
         file_count[1] = TotalNumberOfParticles[i];
         file_offset[1] = 0;
@@ -803,6 +847,8 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
         }
       }
 
+      // Release the shared 1D memory dataspace, float staging buffer, and concatenated
+      // FullList arrays once all datasets for this category are written.
       h5_status = H5Sclose(mem_dsp_id);
       if (io_log)
         enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
@@ -832,6 +878,7 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
 
   }  // end: loop over dark matter/baryon particle lists
 
+  // Step 4: Free all temporary per-grid ListOfParticles nodes across all categories.
   for (i = 0; i < kNumOutputParticleCategories; i++) {
     ListOfParticles *Temp = ListOfParticlesHead[i];
     while (Temp != NULL) {

@@ -24,6 +24,11 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
                                      int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
                                      int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
+// Populates `InitialRegion` metadata and, on the owning MPI rank, copies active-zone data
+// from `Field` (`GRAVITATING_MASS_FIELD` or `POTENTIAL_FIELD`) into a newly allocated
+// `InitialRegion->Data` buffer for parallel 3D FFT. Pads `DomainDim[0]` (and x-touching
+// right-boundary regions) by 2 cells for real-to-complex in-place transforms, and releases
+// `PotentialField` slab storage when exporting `POTENTIAL_FIELD`.
 int grid::PrepareFFT(region *InitialRegion, int Field, int DomainDim[]) {
   int dim, size;
   Real DomainCellSize[MAX_DIMENSION];

@@ -1,9 +1,9 @@
 //----------------------------------------------------------------------
 //
-// File: jb.C
+// File: sort.C
 //
-// Description: Functions used by jb-*.C utilities.  See jb.h for the list
-// Description: of functions
+// Description: Randomized quicksort routines for `reg_struct *` arrays
+//   used by lcaperf/jbPerf utilities. See jb.h for `reg_struct`.
 //
 //----------------------------------------------------------------------
 //
@@ -16,7 +16,12 @@
 #include "jb.h"
 
 //------------------------------------------------------------------------
-
+// Purpose: Hoare-style partition of `y[f..l]` around a randomly chosen
+//   pivot using the `reg_struct::x` coordinate key.
+// Inputs: `y` vector of `reg_struct *` pointers; inclusive bounds `f`, `l`.
+// Outputs: Returns final pivot index `down` with `y[f..down]` <= pivot->x
+//   and `y[down+1..l]` > pivot->x (elements reordered in place).
+//------------------------------------------------------------------------
 int partition_x(vector<struct reg_struct *> &y, int f, int l) {
   int up, down;
   int ipiv = int(double(rand()) / double(RAND_MAX) * (l - f - 1) + f);
@@ -39,6 +44,11 @@ int partition_x(vector<struct reg_struct *> &y, int f, int l) {
   return down;
 }
 
+//------------------------------------------------------------------------
+// Purpose: Recursively quicksort `x[first..last]` in ascending order of
+//   `reg_struct::x` using `partition_x`.
+// Inputs: `x` pointer vector; inclusive slice bounds `first` and `last`.
+//------------------------------------------------------------------------
 void jb_sort_x(vector<struct reg_struct *> &x, int first, int last) {
   int pivIndex = 0;
   if (first < last) {
@@ -49,7 +59,12 @@ void jb_sort_x(vector<struct reg_struct *> &x, int first, int last) {
 }
 
 //------------------------------------------------------------------------
-
+// Purpose: Hoare-style partition of `y[f..l]` around a randomly chosen
+//   pivot using the `reg_struct::sorted` string key.
+// Inputs: `y` vector of `reg_struct *` pointers; inclusive bounds `f`, `l`.
+// Outputs: Returns final pivot index `down` partitioning `y[f..l]` in
+//   place by lexicographical `sorted` key order.
+//------------------------------------------------------------------------
 int partition_sorted(vector<struct reg_struct *> &y, int f, int l) {
   int up, down;
   int ipiv = int(double(rand()) / double(RAND_MAX) * (l - f - 1) + f);
@@ -72,6 +87,11 @@ int partition_sorted(vector<struct reg_struct *> &y, int f, int l) {
   return down;
 }
 
+//------------------------------------------------------------------------
+// Purpose: Recursively quicksort `x[first..last]` in ascending
+//   lexicographical order of `reg_struct::sorted` using `partition_sorted`.
+// Inputs: `x` pointer vector; inclusive slice bounds `first` and `last`.
+//------------------------------------------------------------------------
 void jb_sort_sorted(vector<struct reg_struct *> &x, int first, int last) {
   int pivIndex = 0;
   if (first < last) {

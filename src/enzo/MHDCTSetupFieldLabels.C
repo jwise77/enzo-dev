@@ -19,6 +19,10 @@
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
 
+// Populate default MHD constrained-transport field labels and unit strings
+// ("BxF"/"ByF"/"BzF", "Ex"/"Ey"/"Ez", and "None") when null during data reads.
+// No-op unless HydroMethod is an MHD-CT scheme; updates global label arrays
+// on host with no MPI communication.
 void MHDCTSetupFieldLabels(void) {
   if (!enzo::hydro::is_mhd_ct(HydroMethod))
     return;

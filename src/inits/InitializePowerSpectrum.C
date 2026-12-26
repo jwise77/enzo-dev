@@ -36,6 +36,12 @@ extern "C" Real FORTRAN_NAME(calc_growth)(Real *z);
 Real ps_tophat(Real *kptnr);
 FLOAT EvaluatePowerSpectrum(FLOAT k, int Species);
 
+/* Compute global power-spectrum Normalization at the current global Redshift
+ * so the linear density variance smoothed by a spherical top-hat of radius
+ * R = 8 / h Mpc matches sigma8. Integrates 4 pi k^2 P(k) W^2(k R) with
+ * Normalization = GrowthFactor = 1 via Fortran Romberg quadrature (qromo +
+ * midpnt on [0, 2 pi / R] and midinf on [2 pi / R, 1e2 Mpc^-1]), then sets
+ * Normalization = sigma8^2 / (s1 + s2). Serial; returns SUCCESS. */
 int InitializePowerSpectrum() {
   // Set amplitude based on sigma8
 

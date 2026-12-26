@@ -298,6 +298,8 @@ int grid::SGS_AddEMFTerms(Real **dU) {
   if (SGScoeffSSemf != 0.)
     SGS_AddEMF_scale_similarity(EMF);
 
+  // Add centered-difference curl(EMF) * dtFixed to magnetic-field increments
+  // and update total energy with the consistent B . dB + 0.5 * |dB|^2 work term.
   int n = 0;
   int igrid, ip1, im1, jp1, jm1, kp1, km1;
   Real BxIncr = 0., ByIncr = 0., BzIncr = 0., EtotIncr = 0.;

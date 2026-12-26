@@ -23,6 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Allocate and zero-initialize particle and active-particle acceleration arrays
+   (and gravitational potential slot GridRank when ComputePotential is non-zero)
+   in code acceleration units on the host CPU. Uses a 128B-padded SoA slab (or
+   RankParticleStore slice) for standard particles when NumberOfParticles > 0. */
 int grid::ClearParticleAccelerations() {
   int i, dim;
 

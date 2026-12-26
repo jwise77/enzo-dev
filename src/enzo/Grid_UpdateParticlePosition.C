@@ -45,12 +45,14 @@
 
 namespace {
 
+// Device- and host-callable particle drift and leapfrog step helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline void drift_particle_axis(FLOAT *pos, const Real *vel, int pidx, Real pos_coef) noexcept {
   pos[pidx] += pos_coef * vel[pidx];
 }
 
+// Drift a single particle along up to GridRank axes by pos_coef * vel (code units).
 inline void drift_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, const Real *vx, const Real *vy,
                                 const Real *vz, int pidx, int rank, Real pos_coef) noexcept {
   drift_particle_axis(px, vx, pidx, pos_coef);
@@ -62,6 +64,8 @@ inline void drift_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, const Real *vx,
   }
 }
 
+// Advance one particle coordinate and velocity across a kick-drift-kick step (or
+// pure drift if !has_accel). Applies comoving Hubble drag via coef1/coef2 when enabled.
 inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, int pidx, bool has_accel,
                                   bool comoving, Real half_dt, Real pos_coef, FLOAT coef1,
                                   FLOAT coef2) noexcept {
@@ -81,6 +85,7 @@ inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, int pi
   }
 }
 
+// Advance one particle's position and velocity across up to GridRank active axes.
 inline void advance_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, Real *vx, Real *vy, Real *vz,
                                   const Real *ax, const Real *ay, const Real *az, int pidx,
                                   int rank, bool has_accel, bool comoving, Real half_dt,
@@ -94,10 +99,15 @@ inline void advance_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, Real *vx, Rea
   }
 }
 
+// End target-callable particle drift and leapfrog helpers.
 ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
+/* Drift standard particles and ActiveParticles by TimeStep / a(t) in code units.
+   Supports OffProcessorUpdate != FALSE for remote parent-grid mass deposition,
+   GPU execution on owning ranks, and reversible negative-TimeStep shifts. Marks
+   StarParticlesDirty when stars are present on the owning rank. */
 int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
   /* Return if this doesn't concern us. */
   /* OffProcessorUpdate defaults to FALSE */
@@ -137,6 +147,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
       }
     }
     if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
+      // Stage particle buffers on device and fuse all active axes into one 1D kernel.
       this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
       FLOAT *px = this->GetDeviceParticlePosition(0);
       FLOAT *py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
@@ -151,6 +162,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
         drift_particle_axes(px, py, pz, vx, vy, vz, pidx, rank, Coefficient);
       });
     } else {
+      // Host fallback: parallelize large particle arrays with non-blocking axis loops.
       [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
@@ -167,6 +179,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
     }
   }
 
+  // Advance ActiveParticles on host using the same midpoint comoving drift factor.
   if (NumberOfActiveParticles > 0) {
     for (i = 0; i < NumberOfActiveParticles; i++) {
       FLOAT *appos;
@@ -183,7 +196,34 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
   return SUCCESS;
 }
 
+/*
+  Purpose:
+    Fuse the symplectic kick-drift-kick particle update (or pure drift when no
+    accelerations are attached) into a single pass over grid particles for
+    improved cache reuse and minimal GPU kernel-launch overhead.
+
+  Governing Physics & Discretization:
+    Evaluates the comoving expansion factor a and dadt at midpoint Time + 0.5*dt,
+    computing code-unit drift factor pos_coef = dt / a and semi-implicit Hubble
+    drag multipliers coef1 = 1 - 0.5*(dadt/a)*half_dt and
+    coef2 = 1 / (1 + 0.5*(dadt/a)*half_dt) across half_dt = 0.5 * TimeStep.
+
+  Algorithm Steps:
+    Step 1: Verify grid ownership, particle presence, star-cache dirty state,
+            velocity pointers, and midpoint expansion factor.
+    Step 2: On active GPU targets, stage particles (and accelerations) and
+            dispatch a single 1D fused drift or kick-drift-kick kernel.
+    Step 3: On host, run pure OpenMP drift when ParticleAcceleration[0] is NULL.
+    Step 4: On host, run OpenMP fused kick-drift-kick with RestrictPtr views for
+            comoving or non-comoving coordinates.
+
+  Residency & Invariants:
+    Executes only on the owning MPI rank (ProcessorNumber == MyProcessorNumber).
+    GPU mode acquires kParticles (kReadWrite) and kParticleAccel (kReadOnly).
+    Marks StarParticlesDirty = true when NumberOfStars > 0.
+*/
 int grid::UpdateParticlePositionsFused(Real TimeStep) {
+  // Step 1: Check rank ownership, validate velocity arrays, and compute midpoint a(t).
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -209,6 +249,7 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
     }
   }
 
+  // Step 2: GPU path fusing drift or kick-drift-kick across all dimensions.
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     FLOAT *px = this->GetDeviceParticlePosition(0);
@@ -238,6 +279,7 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
     const Real *ay = (GridRank > 1) ? this->GetDeviceParticleAcceleration(1) : nullptr;
     const Real *az = (GridRank > 2) ? this->GetDeviceParticleAcceleration(2) : nullptr;
 
+    // Precompute semi-implicit Hubble drag factors once on host for the device lambda.
     const bool comoving = (ComovingCoordinates != 0);
     FLOAT coef1 = FLOAT(1.0);
     FLOAT coef2 = FLOAT(1.0);
@@ -253,10 +295,12 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
     return SUCCESS;
   }
 
+  // Enable OpenMP only when full thread team is available and particle count justifies it.
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   [[maybe_unused]] const bool use_omp =
       (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 2048);
 
+  // Step 3: CPU drift-only path when no accelerations exist.
   if (ParticleAcceleration[0] == NULL) {
 #ifdef _OPENMP
 #pragma omp parallel if (use_omp)
@@ -279,6 +323,7 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
     }
   }
 
+  // Step 4: CPU fused kick-drift-kick using RestrictPtr for vectorization.
   if (ComovingCoordinates) {
     const FLOAT coef = 0.5 * dadt / a * half_dt;
     const FLOAT coef1 = 1.0 - coef;
@@ -298,6 +343,7 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
       }
     }
   } else {
+    // Non-comoving coordinates: pure velocity kicks with unit drag multipliers.
 #ifdef _OPENMP
 #pragma omp parallel if (use_omp)
 #endif

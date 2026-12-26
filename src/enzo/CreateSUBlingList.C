@@ -53,6 +53,35 @@
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
+/*
+ * CreateSUBlingList
+ *
+ * Purpose & pipeline role:
+ *   Builds the per-grid SUBlingList on `level`, mapping each coarse grid to a
+ *   linked list of all `level + 1` grids (owned by any MPI rank) that share an
+ *   external face without being direct children. Used during flux correction to
+ *   reconcile coarse-fine fluxes across neighboring subgrids.
+ *
+ * Face-sharing geometry & periodic boundary caveat:
+ *   For each locally owned coarse grid, scans its `SiblingList` neighbors for a
+ *   shared face and checks those neighbors' `NextGridNextLevel` children for a
+ *   shared face with the coarse grid. Note: strict subgrids that also touch a
+ *   periodic domain edge on < 2 processors per axis are not matched by sibling
+ *   face checks and would require explicit handling to avoid conservation drift.
+ *
+ * Algorithm steps:
+ *   Step 1: Build flat grid arrays on `level` and `level + 1` (early exit if
+ *           `FluxCorrection == 0`).
+ *   Step 2: Collect `(coarse_id, subling_id)` pairs for locally owned grids.
+ *   Step 3: Gather counts and ID pairs across MPI ranks via `AsyncAllgather` and
+ *           `MPI_Allgatherv`, overlapped with `SUBlingList` head initialization.
+ *   Step 4: Populate `(*SUBlingList)[CoarseGrid]` linked lists from the global
+ *           pairs and free temporary buffers.
+ *
+ * MPI & memory invariants:
+ *   `SUBlingList` is replicated across all ranks; caller must free it with
+ *   `DeleteSUBlingList`.
+ */
 int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList) {
   int i, grid1, grid2, othergrid_id, count;
@@ -61,7 +90,7 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   HierarchyEntry *NextGrid, *OtherGrid;
   HierarchyEntry **Grids, **ChildGrids;
 
-  /* Create grid lists for level and level+1 */
+  // Step 1: Build flat grid pointer arrays for level and level + 1.
 
   NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
   NumberOfChildGrids = GenerateGridArray(LevelArray, level + 1, &ChildGrids);
@@ -72,14 +101,8 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     return SUCCESS;
   }
 
-  /************************************************************************
-     Create a SUBling list of ONLY the subgrid IDs for grids on this 
-     processor
-  ************************************************************************/
-
-  /* May have more SUBlings, but we can reallocate the memory as
-     needed.  Array of coarse and SUBling grid IDs (packed together).
-     We use NumberOfSUBlings[] for the displacements. */
+  // Step 2: Collect (coarse_id, subling_id) pairs for locally owned coarse
+  // grids into a growable packed buffer (2 ints per pair).
 
   const int SUBlingArrayIncr = 2 * NumberOfChildGrids;
   int SUBlingArraySize = SUBlingArrayIncr;
@@ -128,13 +151,8 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     }  // ENDIF MyProcessorNumber == ProcessorNumber
   }  // ENDFOR grid1
 
-  //  if (debug)
-  //    for (i = 0; i < LocalNumberOfSUBlings; i++)
-  //      printf("%" ISYM ": %" ISYM " %" ISYM "\n", i, SUBlingIDs[2*i], SUBlingIDs[2*i+1]);
-
-  /* Now we have the SUBlings on this processor, we need to gather the
-     remote ones.  The serial version is easy enough -- just copy the
-     array. */
+  // Step 3: Gather remote (coarse_id, subling_id) pairs across MPI ranks
+  // (in serial, alias the local buffer directly).
 
   if (NumberOfProcessors == 1) {
     TotalNumberOfSUBlings = LocalNumberOfSUBlings;
@@ -189,9 +207,8 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 #endif /* USE_MPI */
   }  // ENDELSE (NumberOfProcessors == 1)
 
-  /*****************************************************************/
-  /* Create the SUBlingList now that we have all of the SUBlingIDs */
-  /*****************************************************************/
+  // Step 4: Populate (*SUBlingList)[CoarseGrid] linked lists from the global
+  // (coarse_id, subling_id) pairs.
 
   int CoarseGrid, SUBling;
   //*SUBlingList = new LevelHierarchyEntry*[NumberOfGrids];

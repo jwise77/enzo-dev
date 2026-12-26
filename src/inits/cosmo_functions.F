@@ -64,12 +64,11 @@
 
 
 !=======================================================================
-!/////////////////////////  FUNCTION DADT  \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Return d(aye)/dt in Enzo code units (1 / dtda(aye_temp)).
+! Uses /cosmo_common/ state set by set_common; aye = 1 at z = zri.
+! Modified: Robert Harkness (November 2003). Serial host helper.
+!=======================================================================
       R_PREC function calc_ayed(aye_temp)
-
-!  modified:   Robert Harkness
-!  date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -90,12 +89,12 @@
 
 
 !=======================================================================
-!////////////////////////  FUNCTION D2A/DT2  \\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Return d^2(aye)/dt^2 in Enzo code units from the Friedmann acceleration
+! equation (matter, OMEGA0_RAD radiation, and lam0) using /cosmo_common/.
+! Code time scaling cancels H_0 via sqrt(1.5*omega0)*(1+zri)^(3/2).
+! Modified: Robert Harkness (November 2003). Serial host helper.
+!=======================================================================
       R_PREC function calc_ayedd(aye_temp)
-
-!  modified:   Robert Harkness
-!  date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -126,16 +125,13 @@
 
 
 !=======================================================================
-!/////////////////////////  FUNCTION DTDA  \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Compute dt/d(aye) in Enzo code units given code expansion factor aye_temp
+! (a = aye_temp * uaye = 1 at z = 0), following Peebles (1993) eq. 6.80 /
+! p. 312 with optional OMEGA0_RAD radiation density from /cosmo_common/.
+! Written: Greg Bryan (Feb 1992); modified: Robert Harkness (Nov 2003).
+! Serial host helper.
+!=======================================================================
       R_PREC function dtda(aye_temp)
-
-!  COMPUTES THE VALUE OF DT/DA, GIVEN A
-
-!  written by: Greg Bryan
-!  date:       February, 1992
-!  modified:   Robert Harkness
-!  date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -174,16 +170,17 @@
 
 
 !=======================================================================
-!////////////////////////  FUNCTION CALC_AYE  \\\\\\\\\\\\\\\\\\\\\\\\\\
-
-      R_PREC function calc_aye(time_temp)
-
-!  COMPUTES THE EXPANSION FACTOR GIVEN THE TIME
+! Invert t(aye) = time_temp to return Enzo code expansion factor aye
+! (aye = 1 at z = zri) using /cosmo_common/ cosmology parameters.
 !
-!  written by: Greg Bryan
-!  date:       February, 1992
-!  modified:   Robert Harkness
-!  date:       November, 2003
+! Algorithm: starts from a 2nd-order Taylor expansion around a = 1 (z = 0,
+! aye = 1 + zri) using tfinal = calc_time(1 + zri), then runs up to 10
+! Newton-Raphson iterations with slope 1/dtda to relative tolerance 1e-5.
+! Writes to unit 0 and stops if iteration fails to converge.
+! Written: Greg Bryan (Feb 1992); modified: Robert Harkness (Nov 2003).
+! Serial host function.
+!=======================================================================
+      R_PREC function calc_aye(time_temp)
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -236,16 +233,14 @@
 
 
 !=======================================================================
-!/////////////////////////  FUNCTION CALC_F  \\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Compute the dimensionless linear growth rate f = d log(D_+) / d log(a)
+! at code expansion factor aye_temp via Peebles (1993) eq. 13.81, combining
+! calc_ayed, calc_ayedd, and Romberg integration (qromo/midpnt) of fhelper
+! over standard scale factor a in [0, aye_temp * uaye].
+! Written: Greg Bryan (Feb 1995); modified: Robert Harkness (Nov 2003).
+! Serial host function reading /cosmo_common/.
+!=======================================================================
       R_PREC function calc_f(aye_temp)
-
-!  COMPUTES THE FUNCTION D LOG (DELTA_PLUS) / D LOG (AYE)
-!
-!  written by: Greg Bryan
-!  date:       February, 1995
-!  modified:   Robert Harkness
-!  date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -268,8 +263,7 @@
 !     We calculate f(z) through PEEBLES93, eq 13.81:
 !
 !     f = ayedd*aye/ayed^2 - 1 + 1 / (a^2 E^3 G)
-!
-!        where G = int(z to infifinty) (1+z)/E(z)^3 dz
+!        where G = int(z to infinity) (1+z)/E(z)^3 dz
 !                = int(0 to a) da/(E(a) * a)^3
 !              E = da/dt / H_0
 
@@ -293,21 +287,17 @@
 
 
 !=======================================================================
-!/////////////////////////  FUNCTION FFUNC  \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+! Return growth-integral integrand 1 / (at2 * E(at2))^3 for qromo, where
+! at2 is the standard scale factor (at2 = 1 at z = 0, NOT code aye) and
+! E = H(a)/H_0 uses matter, curvature, lam0, and OMEGA0_RAD from
+! /cosmo_common/. Modified: Robert Harkness (Nov 2003). Serial host helper.
+!=======================================================================
       R_PREC function fhelper(at2)
-
-!  modified:   Robert Harkness
-!  date:       November, 2003
 
         implicit none
 #include "../enzo/fortran_types.def"
 
 #include "cosmo.h"
-
-!     returns the function 1/(a * E)^3
-!       (where, here only, a is not aye, i.e. it obeys the usual convention
-!        of a = 1 at z = 0)
 
 !     Argument
 

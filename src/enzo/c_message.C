@@ -28,8 +28,8 @@
 
 int static warning_count = 0;
 
-//----------------------------------------------------------------------
-
+// Report a fatal Enzo error with source file, line number, and MPI rank (0 in
+// serial) to stdout, flush output, and abort via MPI_Abort or exit(-1).
 void c_error(const char *sourcefile, int linenumber) {
 #ifdef USE_MPI
 #endif
@@ -55,8 +55,8 @@ void c_error(const char *sourcefile, int linenumber) {
 #endif
 }
 
-//----------------------------------------------------------------------
-
+// Increment warning_count and print a non-fatal warning line with source file,
+// line number, and MPI rank (0 in serial) to stdout, then flush output.
 void c_warning(const char *sourcefile, int linenumber) {
 #ifdef USE_MPI
 #endif

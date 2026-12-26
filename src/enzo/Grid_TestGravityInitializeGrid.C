@@ -31,6 +31,17 @@
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 
+/*
+ * Initializes the point-mass gravitational force accuracy test on a grid.
+ *
+ * Inputs: CentralDensity (code mass/density), NumberOfNewParticles massless
+ * tracer particles distributed logarithmically in radius over [0.2*dx, 0.45*L]
+ * using a fixed Mersenne-Twister seed (123456789), and UseBaryons flag.
+ * Deposits CentralDensity either onto central particle 0 (UseBaryons == 0) or
+ * across the central 1-2 cells per axis on a tiny_number baryon background.
+ * Residency: Registers hydro fields on all ranks when UseBaryons != 0, then
+ * returns early if ProcessorNumber != MyProcessorNumber before allocations.
+ */
 int grid::TestGravityInitializeGrid(Real CentralDensity, int NumberOfNewParticles, int UseBaryons) {
   /* declarations */
 

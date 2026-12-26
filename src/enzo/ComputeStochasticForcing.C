@@ -24,6 +24,9 @@
 #include "LevelHierarchy.h"
 using namespace std;
 
+// Update stochastic turbulence forcing on Grids[0..NumberOfGrids-1] by
+// advancing mode phase factors (Phases) and inverse Fourier transforming each
+// spatial component (FTStochasticForcing) into physical force fields.
 int ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], int NumberOfGrids) {
   int grid;
 

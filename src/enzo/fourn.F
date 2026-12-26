@@ -1,36 +1,22 @@
 #include "error.def"
 
 c=======================================================================
-c////////////////////////  SUBROUTINE FOURN  \\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  Routine: fourn (Numerical Recipes N-dimensional complex-to-complex FFT)
 c
+c  Purpose:
+c    Replaces data with its ndim-dimensional discrete Fourier transform
+c    when isign == +1, or its unnormalized inverse transform (scaled by
+c    the product of all dimension lengths) when isign == -1.
+c
+c  Inputs / Outputs:
+c    nn(ndim) - complex element count per dimension (each must be 2^k;
+c               aborts via ERROR_MESSAGE if power_of_2 fails)
+c    ndim     - rank of transform
+c    isign    - +1 for forward transform, -1 for inverse transform
+c    data(*)  - real array of length 2 * prod(nn) storing interleaved
+c               (real, imag) pairs in Fortran column-major complex layout
+c=======================================================================
       subroutine fourn(data, nn, ndim, isign)
-c
-c  PERFORM A CMPLX_PREC-CMPLX_PREC N-DIMENSIONAL FFT
-c
-c   written by: Numerical Recipes
-c   data:
-c   modified1:
-c
-c  PURPOSE:  Replaces DATA by its NDIM-dimensional discrete Fourier transform
-c      if ISIGN is 1.  NN is an integer(kind=4) array of length NDIM, containing
-c      the lengths of each dimension (number of CMPLX_PREC values), which
-c      MUST all be powers of 2.  DATA is a real array of length twice the
-c      product of these lengths, in which the data are stored as in a
-c      multidimensional CMPLX_PREC FORTRAN array.  If ISIGN in input as -1,
-c      DATA is replaced by its inverse transform times the product of the
-c      lengths of all dimensions.
-c
-c  INPUTS:
-c    nn    - an integer(kind=4) array of length NDIM, containing the lengths of
-c          each dimension
-c    data  - data to be transformed
-c    ndim  - number of dimensions
-c    isign - +1 is forward, -1 is inverse
-c
-c  OUTPUTS:
-c    data  - transformed array
-c
-c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c

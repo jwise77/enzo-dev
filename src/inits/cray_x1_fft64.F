@@ -3,6 +3,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     1D in-place single-precision complex FFT via Cray X1 ccfft.
+c     x(n1) is transformed in place; rank, n2, n3 match the generic ABI.
+c     idir == -1 is unscaled; otherwise scales by 1/n1. Serial host call;
+c     ccfft(0, ...) initializes the local table before the transform call.
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -41,6 +45,10 @@
 
 
 
+c     2D in-place single-precision complex FFT via Cray X1 ccfft2d.
+c     x(n1, n2) is transformed in place with leading dimension n1; rank, n3
+c     match the generic ABI. idir == -1 is unscaled; else scales by 1/(n1*n2).
+c     Serial host call; ccfft2d(0, ...) initializes the local table first.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -80,6 +88,10 @@
 
 
 
+c     3D in-place single-precision complex FFT via Cray X1 ccfft3d.
+c     x(n1, n2, n3) is transformed in place with leading dims (n1, n2); rank
+c     matches the generic ABI. idir == -1 is unscaled; else 1/(n1*n2*n3).
+c     Serial host call; ccfft3d(0, ...) initializes the local table first.
       subroutine cray_3d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -123,6 +135,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     1D in-place double-precision complex FFT via Cray X1 zzfft.
+c     x(n1) is transformed in place; rank, n2, n3 match the generic ABI.
+c     idir == -1 is unscaled; otherwise scales by 1/n1. Serial host call;
+c     zzfft(0, ...) initializes the local table before the transform call.
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -161,6 +177,10 @@
 
 
 
+c     2D in-place double-precision complex FFT via Cray X1 zzfft2d.
+c     x(n1, n2) is transformed in place with leading dimension n1; rank, n3
+c     match the generic ABI. idir == -1 is unscaled; else scales by 1/(n1*n2).
+c     Serial host call; zzfft2d(0, ...) initializes the local table first.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -200,6 +220,10 @@
 
 
 
+c     3D in-place double-precision complex FFT via Cray X1 zzfft3d.
+c     x(n1, n2, n3) is transformed in place with leading dims (n1, n2); rank
+c     matches the generic ABI. idir == -1 is unscaled; else 1/(n1*n2*n3).
+c     Serial host call; zzfft3d(0, ...) initializes the local table first.
       subroutine cray_3d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -246,6 +270,7 @@
 
 #else
 
+c     Dummy 1D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
       subroutine cray_1d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -260,6 +285,7 @@
         return
       end
 
+c     Dummy 2D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
       subroutine cray_2d(x, rank, n1, n2, n3, idir)
 
         implicit none
@@ -274,6 +300,7 @@
         return
       end
 
+c     Dummy 3D Cray X1 FFT stub when CRAYX1 is undefined; aborts all ranks.
       subroutine cray_3d( x, rank, n1, n2, n3, idir )
 
         implicit none

@@ -6,25 +6,21 @@
  * in the accompanying LICENSE file.                                         *
  *                                                                           *
  *****************************************************************************/
-/***********************************************************************
-/
+/*
 /  Free-streaming Radiation Implicit Problem Class
 /  Constructor routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2009
-/  modified:   
-/
-/  PURPOSE: Initializes all values to illegal numbers, and sets all 
-/           arrays to NULL;  Requires call to Initialize to actually 
-/           set up these values.
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
 
+/* Constructs an uninitialized FSProb instance on the host CPU, resetting solver parameters,
+   grid descriptors, unit factors, and ionization parameters to sentinel defaults (-1 / 1.0 /
+   huge_number) and pointers to NULL; Initialize must be called before solving. */
 FSProb::FSProb() {
-  //   if (debug)  printf("\nEntering FSProb::constructor routine\n");
   int dim, face;
 #ifndef MPI_INT
   int MPI_PROC_NULL = -3;

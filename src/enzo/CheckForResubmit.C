@@ -25,6 +25,10 @@
 #include "TopGridData.h"
 
 double ReturnWallTime();
+// Stop the run and submit a continuation job when accumulated wall-clock time
+// plus the previous top-grid cycle (MetaData.CPUTime + LastCycleCPUTime, in
+// seconds) exceeds MetaData.StopCPUTime and MetaData.ResubmitOn is enabled.
+// ROOT_PROCESSOR runs MetaData.ResubmitCommand via system(); all ranks set Stop.
 int CheckForResubmit(TopGridData &MetaData, int &Stop) {
   if (MetaData.ResubmitOn == FALSE)
     return SUCCESS;

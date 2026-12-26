@@ -28,6 +28,30 @@
 
 #define MAX_PEAKS 200
 
+/*
+ * Purpose:
+ *   Scans a 3D grid at AMR level `level` for local baryon density maxima above a
+ *   refinement-scaled threshold and appends peak diagnostics to `PeakData.L<level>`.
+ *
+ * Physics & Discretization:
+ *   Marks active cells exceeding all 26 immediate neighbors and above
+ *   0.9 * MinimumMassForRefinement[0] / (dx*dy*dz) (scaled by RefineBy^(-GridRank) for
+ *   level > 0, and restricted to RefineRegionLeftEdge..RightEdge on level 0). Tracks
+ *   up to MAX_PEAKS persistent peaks per level in static arrays, matching positions within
+ *   1.9 * CellWidth[0] and cross-referencing parent peaks on coarser levels l < level.
+ *
+ * Algorithm Steps:
+ *   Step 1: Allocate scratch temperature field and resolve physical baryon field indices.
+ *   Step 2: Open PeakData.L<level> and compute the level-scaled minimum peak density.
+ *   Step 3: Scan active 3D cells for 26-neighbor maxima and match/register in PeakPosition.
+ *   Step 4: Emit cross-level parent tags, time, density, temperature, entropy proxy,
+ *           gravitating particle mass, peak coordinates, and baryon fields to PeakData.
+ *
+ * Residency & MPI Invariants:
+ *   Not multi-processor safe: uses file-scope static peak arrays and writes directly to
+ *   PeakData.L<level> on the owning rank. Requires host read-only residency for baryons
+ *   and GravitatingMassFieldParticles via RequireOnHost.
+ */
 int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
   static int PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static Real PeakDensity[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
@@ -63,7 +87,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
   if (MyProcessorNumber != ProcessorNumber || GridRank != 3)
     return SUCCESS;
 
-  /* Allocate field and compute temperature. */
+  /* Step 1: Allocate scratch temperature field and identify physical field indices. */
 
   int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   enzo::ScratchScope scratch;
@@ -79,7 +103,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  /* Open output file. */
+  /* Step 2: Open PeakData.L<level> and compute level-scaled minimum peak density. */
 
   enzo::format_to_buf(PeakOutputName, "{}.L{:01d}", "PeakData", level);
 
@@ -87,23 +111,12 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
     ENZO_VFAIL("Error opening {}.\n", PeakOutputName)
   }
 
-  /* Compute the MinimumPeakDensity. */
-
   Real MinimumPeakDensity =
       0.9 * MinimumMassForRefinement[0] / (CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0]);
   if (level > 0)
     MinimumPeakDensity /= enzo::pow(Real(RefineBy), GridRank);
 
-  /* Remove old peaks (more than 30 timesteps ago). */
-
-#ifdef UNUSED
-  for (n = 0; n < MAX_PEAKS; n++)
-    if (PeakActive[level][n] == TRUE)
-      if (PeakLastUpdateTime[level][n] < Time - 30.0 * dtFixed)
-        PeakActive[level][n] = FALSE;
-#endif /* UNUSED */
-
-  /* Loop over grid looking for new peaks. */
+  /* Step 3: Scan active 3D cells for 26-neighbor density maxima and track peaks. */
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
@@ -171,7 +184,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
               break;
             }
 
-        /* If we found a spot, Update time and output to file. */
+        /* Step 4: Record matched or new peak and append diagnostics to PeakData.L<level>. */
 
         if (FoundIt == TRUE && OutputAlready[n] == FALSE) {
           OutputAlready[n] = TRUE;
@@ -199,6 +212,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
           enzo::print(fptr, "{:g} {:g} {:g} ", PeakDensity[level][n], temperature[index],
                       temperature[index] / enzo::pow(BaryonField[DensNum][index], Gamma - 1));
 
+          /* Sample gravitating particle mass field at nearest cell when SelfGravity is on. */
           if (SelfGravity && GravitatingMassFieldParticles != NULL) {
             int gdims[3], gindex;
             for (dim = 0; dim < 3; dim++)

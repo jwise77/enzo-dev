@@ -48,6 +48,9 @@ struct WorkPartition {
                                        double min_heavy_work, double alt_active_min = 0.0,
                                        double alt_heavy_frac = 0.0);
 
+  // Runs run_grid sequentially with inner OpenMP on heavy_grids, then across outer OpenMP
+  // threads on light_grids (or sequentially on host under GPU offload). Re-throws captured
+  // exceptions after the parallel region exits via ParallelExceptionGuard.
   template <typename Fn>
   void Execute(Fn &&run_grid, bool allow_inner_on_single_light = false) const {
     const int max_t = static_cast<int>(enzo_omp::max_threads());

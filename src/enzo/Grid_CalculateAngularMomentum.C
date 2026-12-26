@@ -25,6 +25,10 @@
 #include "CosmologyParameters.h"
 #include "Grid.h"
 
+// Compute baryon angular momentum, mass-weighted mean velocity, and center-of-mass
+// offset (Center - cell_center) about Center, plus particle mean velocity (DMVelocity)
+// and center-of-mass (DMCofM), on the owning 3D grid (all in code units). Calls
+// RequireOnHost(kBaryons | kParticles, kReadOnly) and centers staggered Zeus velocities.
 int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[], Real MeanVelocity[],
                                    Real DMVelocity[], FLOAT CenterOfMass[], FLOAT DMCofM[]) {
   /* Return if this doesn't concern us. */

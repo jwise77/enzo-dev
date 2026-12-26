@@ -31,11 +31,7 @@
 #include "Grid.h"
 void my_exit(int status);
 
-// This routine writes the external boundary to the provided file pointer
-
-// HDF5 function prototypes
-
-// function prototypes
+// HDF5 and helper function prototypes
 
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
@@ -45,6 +41,30 @@ int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize
 int READ_BV(Real *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[],
             int BoundaryRank, int Nfields);
 
+// Purpose & pipeline role:
+//   Serializes ExternalBoundary metadata to ASCII stream fptr and, when
+//   NumberOfBaryonFields > 0, creates companion HDF5 file hdfname holding per-axis
+//   BoundaryType and BoundaryValue face slabs during output/checkpoint writing.
+//
+// File layout & precision:
+//   Emits BoundaryRank, BoundaryDimension, NumberOfBaryonFields, ParticleBoundaryType,
+//   BoundaryFieldType, BaryonFileName, BoundaryValuePresent, and (for CT MHD)
+//   MagneticBoundaryValuePresent plus 18 MagneticBoundaryType entries; non-null magnetic
+//   inflow arrays are unimplemented and return FAIL. Each non-degenerate axis creates 1D
+//   datasets BoundaryDimensionType.<dim> and BoundaryDimensionValue.<dim> of length
+//   2 * NumberOfBaryonFields * slab_size using native float types selected from
+//   sizeof(float) (values cast to float on write), with metadata attributes on dset_id1.
+//
+// Algorithm steps:
+//   Step 1: Zero metadata arrays, pick HDF5 float types, and write ASCII header fields.
+//   Step 2: Create hdfname (optional .log trace under IO_LOG) and loop non-degenerate axes.
+//   Step 3: Create flattened 1D axis datasets, attach metadata attributes, allocate slabs.
+//   Step 4: Write (field, face) hyperslabs (in-core or OOC READ_BT/READ_BV) and close HDF5.
+//
+// Residency & preconditions:
+//   Host-only checkpoint I/O on host-resident boundary arrays (or OOC files); no MPI or
+//   device transfers. Calls ENZO_FAIL on H5Fcreate failure and my_exit(EXIT_FAILURE) on
+//   subsequent HDF5 errors.
 int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
   int dim, field, i, j, index, size;
   int BoundaryValuePresent[MAX_DIMENSION * 2], Temp[MAX_DIMENSION];
@@ -91,6 +111,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
   int io_log = 0;
 #endif
 
+  // Step 1: Zero dimension arrays, choose HDF5 float types, and emit ASCII metadata.
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Dims[dim] = OutDims[dim] = 0;
 
@@ -182,6 +203,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
       delete[] buffer2;
     }
 
+    // Step 2: Create/truncate hdfname (optional .log trace) and iterate active axes.
     enzo::copy_str(logname, MAX_NAME_LENGTH, hdfname);
     enzo::append_str(logname, MAX_NAME_LENGTH, ".log");
     if (io_log)
@@ -255,6 +277,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
         enzo::format_to_buf(dname1, MAX_NAME_LENGTH, "{}.{}", dname_type, nfile);
         enzo::format_to_buf(dname2, MAX_NAME_LENGTH, "{}.{}", dname_value, nfile);
 
+        // Step 3: Create flattened 1D type/value datasets (2 * Nfields slabs per axis).
         mem_size = size;
         file_size = mem_size * 2 * NumberOfBaryonFields;
 
@@ -334,6 +357,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
           my_exit(EXIT_FAILURE);
         }
 
+        // Write BoundaryRank and active face dimensionality (Index = max(rank - 1, 1)).
         attr_id = H5Acreate(dset_id1, "BoundaryRank", enzo::hdf5_file_type<int>(), attr_dsp_id,
                             H5P_DEFAULT);
         if (io_log)
@@ -378,6 +402,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
           my_exit(EXIT_FAILURE);
         }
 
+        // Write flattened slab cell count (Size), then recreate dataspace for vector attr.
         attr_id =
             H5Acreate(dset_id1, "Size", enzo::hdf5_file_type<int>(), attr_dsp_id, H5P_DEFAULT);
         if (io_log)
@@ -416,6 +441,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
           my_exit(EXIT_FAILURE);
         }
 
+        // Store vector attribute BoundaryDimension (length BoundaryRank) on dset_id1.
         attr_id = H5Acreate(dset_id1, "BoundaryDimension", enzo::hdf5_file_type<int>(), attr_dsp_id,
                             H5P_DEFAULT);
         if (io_log)
@@ -464,6 +490,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
         bv_buffer = new Real[size];
 #endif
 
+        // Step 4: Write per-(field, face) type and value slabs, then free axis handles.
         for (field = 0; field < NumberOfBaryonFields; field++)
           for (i = 0; i < 2; i++) {
             if (io_log)
@@ -494,6 +521,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
               buffer[j] = float(BoundaryType[field][dim][i][j]);
 #endif
 
+            // Select memory and contiguous file hyperslabs; advance file_offset by one slab.
             mem_offset = 0;
             mem_stride = 1;
             mem_count = size;

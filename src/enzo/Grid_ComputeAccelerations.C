@@ -41,7 +41,15 @@
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-/* EvolveHierarchy function */
+/*
+ * Compute gravitational accelerations for particles (`ParticleAcceleration`) and baryon cells
+ * (`AccelerationField`) on this grid at `level`. For 3D non-Zeus grids with regular particles
+ * only, fuses the `(0.5*dtFixed)/a_exp` particle drift (with `a_exp` at `Time+0.25*|dtFixed|`)
+ * and trilinear CIC gather (`gather_cic_3d_vec3`) on GPU (`kAccel`/`kParticles` read-only,
+ * `kParticleAccel` write-overwrite) or OpenMP host without mutating stored particle positions.
+ * Otherwise falls back to host `UpdateParticlePosition(+/-0.5*dtFixed)` + interpolation, and
+ * recomputes staggered `AccelerationField` when `HydroMethod == Zeus_Hydro`.
+ */
 
 int grid::ComputeAccelerations(int level) {
   /* Return if this grid is not on this processor. */
@@ -69,6 +77,7 @@ int grid::ComputeAccelerations(int level) {
 
     this->DeleteParticleAcceleration();
 
+    // Fused drift-plus-CIC path applies to 3D non-Zeus grids with regular particles only.
     const bool use_fused_cic =
         (NumberOfParticles > 0 && NumberOfActiveParticles == 0 && GridRank == 3 &&
          !ComputePotential && ProblemType != 29 && DiffType == DIFFERENCE_TYPE_NORMAL &&
@@ -77,6 +86,7 @@ int grid::ComputeAccelerations(int level) {
          ParticleVelocity[0] != NULL && ParticleVelocity[1] != NULL && ParticleVelocity[2] != NULL);
 
     if (use_fused_cic) {
+      // Time-center expansion factor at t + 0.25*|dtFixed| to match UpdateParticlePosition(0.5*dt).
       FLOAT a_exp = 1.0, dadt_exp;
       if (ComovingCoordinates) {
         if (CosmologyComputeExpansionFactor(Time + 0.5 * fabs(0.5 * dtFixed), &a_exp, &dadt_exp) ==
@@ -96,6 +106,7 @@ int grid::ComputeAccelerations(int level) {
       const int dim2 = GridDimension[2];
 
       if (enzo::target::gpu_active()) {
+        // GPU fused CIC gather: acquire read-only field/particle slabs and overwrite ParticleAccel.
         this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
         this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
         this->RequireOnDevice(enzo::target::kParticleAccel,
@@ -120,6 +131,7 @@ int grid::ComputeAccelerations(int level) {
                                         pay[p], paz[p]);
         });
       } else {
+        // Host fused CIC gather using static OpenMP parallel loop when particle count >= 2048.
         const FLOAT *px = ParticlePosition[0];
         const FLOAT *py = ParticlePosition[1];
         const FLOAT *pz = ParticlePosition[2];
@@ -215,7 +227,31 @@ struct GravRadPresGridDesc {
 
 }  // namespace
 
+/*
+ * Purpose:
+ *   GPU-batched level-wide driver replacing per-grid `grid::ComputeAccelerations` and
+ *   radiation-pressure acceleration launches across all local 3D grids at `level`. Returns
+ *   `false` to fall back to per-grid execution whenever any eligibility precondition fails.
+ *
+ * Physics & Discretization:
+ *   Evaluates symmetric 2nd/4th/6th-order potential gradients `a = -grad(Phi) / (a_full * dx)`
+ *   with `a_full` evaluated at `gtime + 0.5*gdt` (code units), gathers particle accelerations
+ *   onto `RankParticleStore` via half-step-drifted CIC, and (under `TRANSFER` +
+ *   `RadiationPressure`) accumulates baryon radiation-pressure accelerations on active cells.
+ *
+ * Algorithm Steps:
+ *   Step 1: Guard GPU offload, gravity/hydro options, 3D grid geometry, and `RankParticleStore`.
+ *   Step 2: Populate thread-local descriptor and 256-cell tile-offset tables with residency.
+ *   Step 3: Upload all descriptor and tile-offset tables via a single `StagingPack` transfer.
+ *   Step 4: Launch batched potential-gradient, rank-particle CIC gather, and rad-pressure kernels.
+ *
+ * MPI / OpenMP / GPU Residency Invariants:
+ *   Filters `Grids` to `MyProcessorNumber` only; reuses `static thread_local` host vectors
+ *   and one H2D `StagingPack` buffer per level call; preserves `kAccel` `kWriteOverwrite` ->
+ *   `kReadWrite` residency ordering between Kernel 1 and Kernel 3.
+ */
 bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int level) {
+  // Step 1: Guard GPU offload, SelfGravity, non-Zeus hydro, and problem-type preconditions.
   if (!enzo::target::gpu_active() || !SelfGravity || NumberOfGrids <= 0 || Grids == NULL)
     return false;
   if (level > MaximumGravityRefinementLevel || HydroMethod == Zeus_Hydro || ComputePotential ||
@@ -227,8 +263,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     return false;
 #endif
 
-  /* Validate all local grids are 3D, have no active particles, and (when any particles exist)
-     satisfy RankParticleStore acceleration gather eligibility before launching Kernel 1. */
+  // Verify local grids are 3D without active particles and RankParticleStore gather is eligible.
   bool has_local_particles = false;
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
@@ -249,6 +284,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     return false;
   }
 
+  // Step 2: Build thread-local POD descriptor tables and 256-cell tile offsets per local grid.
   static thread_local std::vector<GravPotAccelGridDesc> h_pot_grids;
   static thread_local std::vector<std::int32_t> h_pot_toffs;
   static thread_local std::vector<GravRadPresGridDesc> h_rp_grids;
@@ -289,6 +325,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     if (npart == 0 && nbary == 0 && !do_rpres)
       continue;
 
+    // Extract active interior dimensions, cell widths, and ghost-inclusive left edges.
     int rank = 0;
     int dims[MAX_DIMENSION] = {1, 1, 1};
     FLOAT left[MAX_DIMENSION] = {0, 0, 0};
@@ -311,6 +348,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     const FLOAT cle2 = left[2] - FLOAT(gs2) * cw2;
     const int size = dims[0] * dims[1] * dims[2];
 
+    // Cache expansion factor a_full at t + 0.5*dt across grids sharing (Time, dtFixed).
     const FLOAT gtime = g->ReturnTime();
     const Real gdt = g->ReturnTimeStep();
     if (!have_exp || gtime != exp_time || gdt != exp_dt) {
@@ -327,6 +365,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
 
     if (npart > 0 || nbary > 0) {
+      // Ensure accel slab on device, bind kPotential/kAccel residency, and record GMF offsets.
       g->EnsureAccelSlab(size, false);
       g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
@@ -360,6 +399,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
 #ifdef TRANSFER
     if (do_rpres && nbary > 0) {
+      // Cache radiation-pressure field indices across uniform grids before acquiring residency.
       int rp0 = cached_rp0, rp1 = cached_rp1, rp2 = cached_rp2;
       if (rp0 < 0 || rp0 >= nbary || g->getField(rp0) != RadPressure0) {
         if (g->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
@@ -371,6 +411,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       }
       g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+      // Record active interior bounds and SoA slab strides for batched radiation pressure.
       GravRadPresGridDesc rpd{};
       rpd.d_acc = g->GetDeviceAccelSlab();
       rpd.d_baryon = g->GetDeviceBaryonSlab();
@@ -401,7 +442,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   if (!has_pot && !any_particles && !has_rp)
     return true;
 
-  /* Pack Potential + RadPressure descriptor+tile_offset tables into ONE staging buffer. */
+  // Step 3: Pack Potential and RadPressure descriptors and tile offsets into one upload.
   enzo::staging::StagingPack pack;
   const auto s_pg = pack.reserve(h_pot_grids);
   const auto s_pt = pack.reserve(h_pot_toffs);
@@ -419,7 +460,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   const auto *d_rg = pack.device_ptr(s_rg);
   const auto *d_rt = pack.device_ptr(s_rt);
 
-  /* Kernel 1: Batched ComputeAccelerationField (Potential -> AccelerationField) */
+  // Step 4: Kernel 1 - Batched ComputeAccelerationField (Potential -> AccelerationField).
   if (has_pot) {
     enzo::batch::for_each_tile_offsets_batch<256>(
         d_pt, h_pot_grids.size(), h_pot_toffs.back(),
@@ -441,7 +482,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
         });
   }
 
-  /* Kernel 2: Direct rank-slice CIC particle acceleration gather onto RankParticleStore */
+  // Step 4b: Kernel 2 - Direct rank-slice CIC particle acceleration gather onto RankParticleStore.
   if (any_particles) {
     if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
                                                                     DIFFERENCE_TYPE_NORMAL)) {
@@ -449,7 +490,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
   }
 
-  /* Kernel 3: Batched AddRadiationPressureAcceleration (gas AccelerationField) */
+  // Step 4c: Kernel 3 - Batched AddRadiationPressureAcceleration on active interior cells.
   if (has_rp) {
     enzo::batch::for_each_tile_offsets_batch<256>(
         d_rt, h_rp_grids.size(), h_rp_toffs.back(),

@@ -31,6 +31,25 @@ AMRHDF5Writer::AMRHDF5Writer()
 
       };
 
+// Purpose: Create the primary AMR visualization HDF5 output file, initialize
+// root grid metadata, write global field-name tables, and open companion
+// binary index (.idx) and ASCII MovieTimes.dat files.
+//
+// Schema & Units: Assumes 2:2:2 parent-to-child refinement ratios across all
+// three axes. Writes grid/particle field metadata to `/Parameters and Global
+// Attributes`, writes endianness sentinel `pi` and code-unit `root_dx` to
+// `<fileName>.idx`, and optionally logs `(cycle, time, redshift)` in code
+// time units to `MovieTimes.dat`.
+//
+// Steps:
+//   1. Validate 2:2:2 refinement ratios, create HDF5 file, and reset counters.
+//   2. Build combined particle and baryon field-name tables and write global
+//      HDF5 attributes.
+//   3. Open the binary `.idx` file and write endianness sentinel and header.
+//   4. Optionally create or append `MovieTimes.dat` with cycle, time, redshift.
+//
+// Residency & Invariants: Serial file I/O executed by the writing rank; sets
+// `error = true` and returns early on invalid refinement or I/O failure.
 void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefinement,
                                   const hid_t dataType, const staggering stag,
                                   const fieldtype field_type, const int cycle, const double time,
@@ -56,6 +75,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
                                           "typeia_fraction"};
 #endif
 
+  // Step 1: Validate 2:2:2 refinement ratios, create HDF5 file, and reset counters.
   int i;
 
   for (i = 0; i < 3; i++) {
@@ -77,16 +97,12 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
     return;
   }
 
-  /* Write time data to a text file */
-
-  /* Create global attributes */
-
+  // Step 2: Build combined particle and baryon field-name tables and write
+  // global HDF5 attributes under `/Parameters and Global Attributes`.
   hid_t groupId;
 
   gridId = 0;
   particlegridId = 0;
-
-  /* Create a string array that has the field names */
 
   int NumberOfParticleFields = (ParticlesOn == TRUE) ? 9 + nParticleAttr : 0;
   int NumberOfAllFields = nFields + NumberOfParticleFields;
@@ -109,8 +125,6 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
   for (i = 0; i < nFields; i++)
     enzo::copy_str(HDF5_FieldNames[iField++], 64, FieldNames[i]);
 
-  /* Write global attributes */
-
   char str[100];
   hid_t atype;
   enzo::copy_str(str, "/Parameters and Global Attributes");
@@ -132,8 +146,8 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
 
   H5Fflush(fileId, H5F_SCOPE_LOCAL);
 
-  /* Open the accompanying binary index file */
-
+  // Step 3: Open the binary `.idx` index file; `pi` records endianness and
+  // `root_dx` (code length) lets readers compute cell spacing on any level.
   enzo::copy_str(str, fileName);
   enzo::append_str(str, ".idx");
   if ((index_file = fopen(str, "w")) == NULL) {
@@ -145,9 +159,6 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
     return;
   }
 
-  // The pi header is to test the endian since this is a binary
-  // file.  The root cell spacing is necessary to calculate the dx for
-  // all other grids.
   char nFields8bit = (char)NumberOfAllFields;
   char stag8bit = (char)stag;
   int field;
@@ -163,8 +174,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefin
     delete[] HDF5_FieldNames[i];
   delete[] HDF5_FieldNames;
 
-  /* Write a file with all of the topgrid times*/
-
+  // Step 4: Optionally create or append `MovieTimes.dat` with topgrid time.
   FILE *fptr;
   if (writeTimeFile == 1) {
     if (overwrite)
@@ -191,6 +201,11 @@ AMRHDF5Writer::~AMRHDF5Writer() {
 
 };
 
+// Write 2D slice textures (`<field>-dim<dim>`) for grid `gridId` into the flat
+// HDF5 layout and emit the companion `.idx` record when `dim == 0`.
+// Inputs: `physicalTime` (code/physical time), `delta` and `physicalOrigin`
+// (`gridCenter`) in code length units, `integerOrigin` in level cell units.
+// Serial HDF5/stdio I/O on the owning rank; returns 0 on success or -1 on error.
 herr_t AMRHDF5Writer::WriteTextures(const int timeStep, const double physicalTime,
                                     const int levelIndex, const double *delta,
 
@@ -198,11 +213,7 @@ herr_t AMRHDF5Writer::WriteTextures(const int timeStep, const double physicalTim
                                     const std::int64_t *integerOrigin,
 
                                     const int *dims, const int dim, const int nFields, char **names,
-                                    void **dataPtr)
-
-/* Write a file with a flat, continuous structure (i.e. not grouped) */
-
-{
+                                    void **dataPtr) {
   char gridDataName[512], fieldName[1024];
   enzo::format_to_buf(gridDataName, "/grid-{}", gridId);
 
@@ -288,6 +299,11 @@ void AMRHDF5Writer::AMRHDF5Close() {
   H5Fclose(fileId);
 };
 
+// Write a single 3D baryon field `name` for `/grid-<gridId>` in the flat HDF5
+// hierarchy and append its `.idx` entry when `fieldNum == 0`.
+// Inputs: `physicalTime`, `delta`, and `physicalOrigin` in code units,
+// `integerOrigin` in level cell units, `dims` in cells (written in Z,Y,X HDF5 order).
+// Serial HDF5/stdio I/O on the owning rank; returns 0 on success or -1 on error.
 herr_t AMRHDF5Writer::WriteFlat(const int timeStep, const double physicalTime,
                                 const double redshift, const int levelIndex, const double *delta,
 
@@ -295,11 +311,7 @@ herr_t AMRHDF5Writer::WriteFlat(const int timeStep, const double physicalTime,
                                 const int *bboxflags, const int *nghostzones,
 
                                 const int *dims, const int fieldNum, const int nFields,
-                                const int nParticles, const char *name, const void *dataPtr)
-
-/* Write a file with a flat, continuous structure (i.e. not grouped) */
-
-{
+                                const int nParticles, const char *name, const void *dataPtr) {
   char gridDataName[512], fieldName[1024];
   enzo::format_to_buf(gridDataName, "/grid-{}", gridId);
   enzo::format_to_buf(fieldName, sizeof(fieldName), "{}/{}", gridDataName, name);
@@ -377,6 +389,11 @@ herr_t AMRHDF5Writer::WriteFlat(const int timeStep, const double physicalTime,
 
 /***********************************************************************/
 
+// Write `nPart` particles (positions in `FLOAT`/code length, velocities,
+// types, `PINT` IDs, masses, and `nAttributes` attributes in `h5DataType`)
+// into `/grid-<gridId>` in the open `fileId` HDF5 file.
+// Opens the existing group when `nBaryonFields > 0` or creates it otherwise.
+// Serial HDF5 I/O; returns 0 on success or -1 if attribute writing fails.
 herr_t AMRHDF5Writer::writeParticles(const int nPart, const int nAttributes,
                                      const int nBaryonFields, const int Rank, void **pos,
                                      void **vel, void *type, void *ID, void *mass, void **attr) {
@@ -417,8 +434,8 @@ herr_t AMRHDF5Writer::writeParticles(const int nPart, const int nAttributes,
     return 0;
   }
 
-  /* Write particle data */
-
+  // Step 2: Select native HDF5 type for `FLOAT` positions and write initial
+  // extendable 1D datasets when `alreadyopenedentry == FALSE`.
   int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
@@ -508,6 +525,23 @@ void AMRHDF5Writer::IncreaseParticleGridCount() {
 
 /***********************************************************************/
 
+// Purpose: Write or append star/active particle arrays for one processor and
+// AMR level into `/particlegrid-<particlegridId>` inside `fileId_particle`
+// (used by `NON_DM_PARTICLES_MERGED_LEVEL`).
+//
+// Schema & Units: Pre-allocates extendable 1D HDF5 datasets sized to
+// `NumberOfStarParticlesOnProcOnLvlEntry` on first call (`alreadyopenedentry ==
+// FALSE`), writing positions (`FLOAT`, code length), velocities, types, `PINT`
+// IDs, masses, and auxiliary attributes, then appends via hyperslab offsets.
+//
+// Steps:
+//   1. Skip empty non-root grids and create or open `/particlegrid-<id>`
+//      while updating `nPart_recorded_here`.
+//   2. Map `FLOAT` byte width to native HDF5 type and write initial datasets.
+//   3. Append subsequent particle batches using 1D HDF5 hyperslabs and flush.
+//
+// Residency & Invariants: Serial HDF5 I/O per processor/level; `gridId` /
+// `particlegridId` must advance only after all particles on the entry finish.
 herr_t AMRHDF5Writer::writeParticles2(
     const int nPart, const int nAttributes, const int nBaryonFields, const int Rank, void **pos,
     void **vel, void *type, void *ID, void *mass, void **attr, int &alreadyopenedentry,
@@ -537,8 +571,8 @@ herr_t AMRHDF5Writer::writeParticles2(
                                           "typeia_fraction"};
 #endif
 
-  /* if there's no particle, don't bother,
-     but if this is a root-level grid, print them anyway --> for Ralf's visualization purpose! */
+  // Step 1: Skip empty non-root grids (root level kept for visualization)
+  // and create or open `/particlegrid-<id>` with updated particle counts.
   if (nPart == 0 && levelIndex != 0)
     return 0;
 
@@ -594,8 +628,8 @@ herr_t AMRHDF5Writer::writeParticles2(
     return 0;
   }
 
-  /* Write particle data */
-
+  // Step 2: Select native HDF5 type for `FLOAT` positions and write initial
+  // extendable 1D datasets when `alreadyopenedentry == FALSE`.
   int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
@@ -663,9 +697,8 @@ herr_t AMRHDF5Writer::writeParticles2(
     //    alreadyopenedentry = TRUE;  //now it is fully open   //#####
 
   } else {
-    // When group alreadyopened,
-    // first extend the filespace, and then append the new particles at the end
-
+    // Step 3: Group already exists; select file hyperslab at
+    // `nPart_recorded_here` and append the next batch of `nPart` particles.
     hsize_t file_count[1], file_offset[1];
 
     file_offset[0] = nPart_recorded_here;
@@ -741,6 +774,11 @@ void AMRHDF5Writer::AMRHDF5CloseSeparateParticles() {
 
 /***********************************************************************/
 
+// Create a separate HDF5 file (`fileId_particle`) for merged star-particle
+// output across all grids and write `/Parameters and Global Attributes`.
+// Inputs: `fileName`, `ParticlesOn` flag, `nParticleAttr` extra attribute count.
+// Output: sets `error = true` if file or global-group creation fails.
+// Serial HDF5 I/O; resets `gridId` and `output_particle` to 0.
 void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const int ParticlesOn,
                                                    const int nParticleAttr, bool &error) {
   error = false;
@@ -828,6 +866,24 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const i
 
 /***********************************************************************/
 
+// Purpose: Write or append merged star-particle datasets for the current
+// output snapshot into `/Timestep-<output_particle>` in `fileId_particle`
+// (used by `NON_DM_PARTICLES_IN_MERGED_ALL`).
+//
+// Schema & Units: Pre-allocates 1D extendable datasets sized to
+// `NumberOfStarParticlesOnProcEntry` on first call (`alreadyopenedentry ==
+// FALSE`), storing `FLOAT` positions (code length), `h5DataType` velocities,
+// masses, and attributes, `int` types, and `PINT` IDs; appends via hyperslab.
+//
+// Steps:
+//   1. Skip empty batches and create or open `/Timestep-<output_particle>`
+//      while updating `nPart_recorded_here`.
+//   2. Determine native HDF5 type for `FLOAT` positions and write initial
+//      datasets when `alreadyopenedentry == FALSE`.
+//   3. Select 1D HDF5 hyperslabs at `nPart_recorded_here` to append batches.
+//
+// Residency & Invariants: Serial HDF5 I/O; sets `alreadyopenedentry = TRUE`
+// after creating the timestep datasets and flushes locally on return.
 herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttributes, const int Rank,
                                              void **pos, void **vel, void *type, void *ID,
                                              void *mass, void **attr, double physicalTime,
@@ -853,6 +909,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttribu
                                           "typeia_fraction"};
 #endif
 
+  // Step 1: Skip empty batches and create or open `/Timestep-<id>` metadata.
   if (nPart == 0)
     return 0;
 
@@ -895,8 +952,8 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttribu
     return -1;
   }
 
-  /* Write particle data */
-
+  // Step 2: Select native HDF5 type for `FLOAT` positions and create initial
+  // extendable 1D datasets sized to `NumberOfStarParticlesOnProcEntry`.
   int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
@@ -964,9 +1021,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttribu
     alreadyopenedentry = TRUE;  //now it is fully open
 
   } else {
-    // When group alreadyopened,
-    // first extend the filespace, and then append the new particles at the end
-
+    // Step 3: Append new particles at `nPart_recorded_here` using hyperslabs.
     hsize_t file_count[1], file_offset[1];
 
     file_offset[0] = nPart_recorded_here;

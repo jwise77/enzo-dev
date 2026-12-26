@@ -27,6 +27,10 @@
 
 #define NO_DEBUG
 
+// Prototype/stub GalaxyParticle gravity routine on host: checks ownership and bounding-box
+// overlap against `Radius`, finds `max_gmf` in `GravitatingMassField`, and assigns `5 *
+// max_gmf` to cells within `Radius + dx` of `(*ThisParticle)->ReturnPosition()` (without
+// periodic wrapping). Host-only (`RequireOnHost(kParticles | kGravMass, kReadWrite)`).
 int grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)

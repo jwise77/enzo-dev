@@ -23,6 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Unlink the trailing GridRank RandomForcingFields entries from BaryonField and FieldType
+// without freeing their externally owned buffers. Host-stages kBaryons kReadWrite on owner.
 int grid::DetachForcingFromBaryonFields() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

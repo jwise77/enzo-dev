@@ -24,6 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Dispatches grid-level shock detection according to ShockMethod (1: FindShocks,
+// 2: FindTempSplitShocks, 3: FindVelShocks, 4: FindVelSplitShocks), skipping work when
+// !ShockMethod or FindShocksOnlyOnOutput == 1. Synchronizes baryon fields to host (kReadWrite)
+// before execution and aborts via ENZO_FAIL on invalid ShockMethod or solver failure.
 int grid::ShocksHandler() {
   if (!ShockMethod)
     return SUCCESS;

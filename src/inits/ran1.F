@@ -11,6 +11,14 @@
 #endif
 !=======================================================================
 
+!-----------------------------------------------------------------------
+!  Numerical Recipes uniform pseudo-random generator returning a deviate
+!  in [0, 1) (R_PREC) from three linear congruential generators and a
+!  97-entry Bays-Durham shuffle table.
+!  Inputs/Outputs: idum (seed; negative value or first call initializes
+!  the shuffle table and resets idum = 1). Uses SAVE state (iff, r, ix*);
+!  serial CPU only (not thread-safe).
+!-----------------------------------------------------------------------
       R_PREC function ran1(idum)
 
         implicit none

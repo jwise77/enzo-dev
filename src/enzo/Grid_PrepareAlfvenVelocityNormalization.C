@@ -24,6 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Accumulates the volume-weighted squared Alfven speed integral (`v_rms` = sum B^2/rho * dV)
+// and active grid volume (`Volume` = sum dV) in code units (mu_0 = 1) on the owning MPI
+// rank. Callers reduce across ranks to compute global v_A,rms = sqrt(v_rms / Volume)
+// before invoking `NormalizeMagneticFields`. Requires host read-only access to `BaryonField`.
 int grid::PrepareAlfvenVelocityNormalization(double *v_rms, double *Volume) {
   /* Return if this doesn't concern us. */
 

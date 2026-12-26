@@ -31,18 +31,33 @@
 
 double Gaussian(double cs);
 
+/*
+ * Purpose: Initializes a 2D shearing-box hydrodynamic or MHD grid for vortex
+ * advection, Kelvin-Helmholtz instability, or sheared/rotating spheres.
+ *
+ * Governing physics & references: Solves the local shearing-sheet background
+ * v_y = -q * Omega * x with constant sound speed c_s = 1e-3 (code units) and
+ * optional Johnson & Gammie (2005, ApJ 626, 978) incompressible vortex wave
+ * for ShearingBoxProblemType == 1. Problem types 2-5 set a tanh-ramped KH
+ * layer (2), sheared sphere (3), or rotating sphere with uniform (4) or
+ * ramped (5) density of radius ShearingGeometry.
+ *
+ * Algorithm steps:
+ *   Step 1: Register 2D shearing-box baryon fields, check grid ownership,
+ *           allocate grids, and compute CGS-to-code unit factors.
+ *   Step 2: Set background shear flow and problem-type 2-5 perturbations.
+ *   Step 3: Compute internal energy from EOS, store TotalEnergy/InternalEnergy,
+ *           and for MHD_RK initialize B_z scaled by ThermalMagneticRatio.
+ *   Step 4: For ShearingBoxProblemType == 1, superimpose the vortex wave and
+ *           update TotalEnergy by the kinetic-energy increment.
+ *
+ * Residency & invariants: Registers fields collectively via ApplyFieldSchema
+ * before returning early when ProcessorNumber != MyProcessorNumber.
+ */
 int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
                                       Real ShearingGeometry,
                                       int InitialMagneticFieldConfiguration) {
-  // 1 to 5 :2D shearing box
-  // 1 = hydro shearing box
-  // 2 = KH instablity (v_y= Omega*sin(2.*pi*ShearingGeometry*y)*fraction)
-  // 3 = sheared sphere (radius= ShearingGeometry)
-  // 4 = rotating sphere, uniform density  (radius= ShearingGeometry)
-  // 5 = rotating sphere, ramped density  (radius= ShearingGeometry)
-
-  /* declarations */
-
+  // Step 1: Register 2D shearing-box fields and check local grid ownership.
   const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox2DFieldSchema();
   this->ApplyFieldSchema(schema);
   int iden = schema.find_or_zero(Density);
@@ -90,8 +105,7 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
 
   const FLOAT Lx = DomainRightEdge[0] - DomainLeftEdge[0];
   const FLOAT Ly = DomainRightEdge[1] - DomainLeftEdge[1];
-  /* Set up the background */
-
+  // Step 2: Populate background shear flow and problem-type 2-5 perturbations.
   int n = 0;
   for (int k = 0; k < GridDimension[2]; k++) {
     for (int j = 0; j < GridDimension[1]; j++) {
@@ -186,6 +200,7 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
         vy = BaryonField[ivy][n];
         vz = BaryonField[ivz][n];
 
+        // Step 3: Evaluate EOS internal energy and initialize B_z for MHD_RK.
         Real eint = 0.0, h = 0.0, cs_temp = 0.0, dpdrho = 0.0, dpde = 0.0;
         EOS(pres, BaryonField[iden][n], eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
         //EOS(pres, rho, eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
@@ -215,9 +230,7 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
   }
 
   if (ShearingBoxProblemType == 1) {
-    /* ProblemType 1: Vortex wave.
-       Reference: B. M. Johnson & C. F. Gammie, ApJ, 2005, 626, 978. */
-
+    // Step 4: Superimpose Johnson & Gammie (2005, ApJ 626, 978) vortex wave.
     const FLOAT kx0 = (-8.0 * 2.0 * pi / Lx) / (8.0);
     const FLOAT ky = 2.0 * 2.0 * pi / Ly;
     const Real vx0 = 1e-4;  // in unit of cs

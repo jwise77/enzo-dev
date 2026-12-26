@@ -29,6 +29,28 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+/* Initialize a Pop III radiating star-particle test grid with chemistry and RT fields.
+
+   Purpose: Configures baryon fields, radiative-transfer photon arrays, multi-species
+   primordial chemistry, optional metallicity, and a single central Pop III star
+   particle for isolated R-type/D-type ionization-front and H2 photodissociation tests.
+
+   Physics & Units: Chemical mass fractions from TestProblemData populate species
+   densities (HI, HII, HeI-III, e-, H-, H2I, H2II, DI, DII, HD) in code density units,
+   satisfying hydrogen/helium mass conservation and charge neutrality. Star mass is
+   converted from solar masses to code particle mass-density (M_sun / dx^3 / DensityUnits),
+   and star velocity is scaled from km/s via 1e5 * TimeUnits / LengthUnits.
+
+   Algorithm Steps:
+     Step 1: Validate RadiativeTransfer/MultiSpecies requirements and apply field schema.
+     Step 2: Skip non-owning MPI ranks and retrieve code-to-CGS unit factors via GetUnits.
+     Step 3: Allocate the central particle, baryon arrays, and radiative-transfer fields.
+     Step 4: Populate uniform baryon, velocity, energy, metallicity, and species fields.
+     Step 5: Initialize Pop III particle mass, position, velocity, and delay attributes.
+
+   MPI/Residency Invariants: Field schema registration and particle-attribute count
+   updates execute on all ranks before returning early on non-owning ranks; all arrays
+   are initialized on the host. */
 int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
                                                   FLOAT TestStarParticleStarVelocity[],
                                                   FLOAT TestStarParticleStarPosition[],
@@ -48,7 +70,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
   Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
        *Temperature_field = NULL;
 
-  /* create fields */
+  // Step 1: Validate MultiSpecies/RT coupling, apply photon test schema, and map indices.
 
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     ENZO_FAIL(
@@ -81,12 +103,10 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
   if (NumberOfParticleAttributes < 4)
     NumberOfParticleAttributes = 4;
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Skip non-owning MPI ranks and retrieve CGS/code unit conversion factors.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
-
-  /* Get Units. */
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
        mu = 0.6, mu_data;
@@ -97,7 +117,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  /* Set number of particles for this grid and allocate space. */
+  // Step 3: Allocate the single Pop III star particle, baryon grids, and RT fields.
 
   NumberOfParticles = 1;
   this->AllocateNewParticles(NumberOfParticles);
@@ -105,23 +125,19 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
     ParticleAttribute[attr][0] = 0.0;
   enzo::print("Allocated {} particles\n", NumberOfParticles);
 
-  /* Set up the baryon field. */
-  /* compute size of fields */
-
   size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* allocate fields */
-
   this->AllocateGrids();
-
-  /* Initialize radiation fields */  // need this
 
   if (this->InitializeRadiativeTransferFields() == FAIL) {
     ENZO_FAIL("\nError in InitializeRadiativeTransferFields.\n");
   }
 
+  // Step 4: Initialize uniform density, total/internal energy, and velocity fields.
+
+  /* Populate species mass densities, charge-neutral electron density, and RT rates. */
   for (i = 0; i < size; i++) {
     BaryonField[0][i] = TestStarParticleDensity;
     BaryonField[1][i] = TestStarParticleEnergy;
@@ -139,6 +155,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
     for (i = 0; i < size; i++)
       BaryonField[2][i] = BaryonField[1][i];
 
+  /* Populate species mass densities, charge-neutral electron density, and RT rates. */
   for (i = 0; i < size; i++) {
     if (MultiSpecies > 0) {
       BaryonField[HIINum][i] = TestProblemData.HII_Fraction *
@@ -169,6 +186,8 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
         }
       }
 
+      /* Close neutral HI by subtracting ionized/molecular H species, then enforce charge
+         neutrality for e- (accounting for 0.25*HeII, 0.5*HeIII, 0.5*H2II, -HM) and D. */
       BaryonField[HINum][i] =
           TestProblemData.HydrogenFractionByMass * BaryonField[0][i] - BaryonField[HIINum][i];
       if (MultiSpecies > 1)
@@ -207,14 +226,12 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
 
   }  // for (i = 0; i < size; i++)
 
-  /* Set Central Mass in simulation units */
+  // Step 5: Convert star mass to code units and initialize the central Pop III particle.
 
   CentralMass = TestStarParticleStarMass * SolarMass * pow(LengthUnits * CellWidth[0][0], -3.0) /
                 DensityUnits;
 
   enzo::print("Central Mass: {:f} \n", CentralMass);
-
-  /* Set particle IDs and types */
 
   for (i = 0; i < NumberOfParticles; i++) {
     ParticleNumber[i] = i;
@@ -224,7 +241,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
   }
   ParticleMass[0] = CentralMass;
 
-  /* Set central particle. */
+  // Position in normalized box coordinates (+0.5 cell offset); velocity in km/s -> code.
   for (dim = 0; dim < GridRank; dim++) {
     ParticlePosition[dim][0] =
         TestStarParticleStarPosition[dim] * (DomainLeftEdge[dim] + DomainRightEdge[dim]) +

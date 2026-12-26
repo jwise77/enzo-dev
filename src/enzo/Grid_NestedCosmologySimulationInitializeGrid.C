@@ -23,6 +23,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Initializes a nested cosmology grid by delegating to CosmologySimulationInitializeGridImpl
+ * with nested-grid mode enabled (first argument true), no separate particle attribute file,
+ * and zero initial radiation field when TRANSFER is enabled. Forwarded quantities are in code
+ * units except species mass fractions; MPI rank filtering is handled by the shared helper.
+ */
 int grid::NestedCosmologySimulationInitializeGrid(
     int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,

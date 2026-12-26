@@ -13,6 +13,13 @@
 
 #include "jb.h"
 
+//----------------------------------------------------------------------
+// Purpose: Pretty-print a jbPerf profile stream in human-readable form
+//   (`Region`, `Attribute`, and `Counter` lines per record) to stdout.
+// Inputs: `argv[1]` optional input file path; reads `stdin` when omitted.
+// Outputs: Formatted per-record lines written to stdout.
+// Residency: Serial CLI utility; single-pass stream reader.
+//----------------------------------------------------------------------
 int main(int argc, char **argv) {
   int i;
   vector<int> filtered_counter_indices;

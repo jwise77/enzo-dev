@@ -26,8 +26,23 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-// function prototypes
-
+// Initializes a spatially uniform radiative-hydrodynamic constant-state test
+// with coupled FLD radiation energy and optional H/He chemical species.
+//
+// Physics & Units: Converts CGS mass density, specific internal energy, bulk
+// velocity, and radiation energy density into dimensionless code units using
+// GetUnits (eUnits = VelocityUnits^2, EUnits = DensityUnits * eUnits), and
+// derives electron and ionic species densities from HMassFrac and initial
+// ionization fractions.
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
+//   Step 3: Compute code-normalized states and fill all grid cells uniformly.
+//   Step 4: Optionally log CGS and code-scaled initial values when debug is set.
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant, Real VxConstant,
                                           Real VyConstant, Real VzConstant, Real IEConstant,
                                           Real EgConstant, Real HMassFrac, Real InitFracHII,
@@ -36,7 +51,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -70,7 +85,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
   double MassUnits = 1;
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -98,8 +113,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
 
     this->AllocateGrids();
 
-    // set fluid density, total energy, [internal energy,] velocities,
-    // radiation energy, electron density, chemical species
+    // Step 3: Compute CGS species densities and energy unit conversions.
     int i;
     Real TEConstant = IEConstant + 0.5 * (VxConstant * VxConstant + VyConstant * VyConstant +
                                           VzConstant * VzConstant);
@@ -111,6 +125,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
     Real DeConstant = HIIConstant + 0.25 * HeIIConstant + 0.5 * HeIIIConstant;
     Real eUnits = VelocityUnits * VelocityUnits;
     Real EUnits = DensityUnits * eUnits;
+    // Fill every grid cell with the uniform code-scaled fluid, radiation, and species fields.
     for (i = 0; i < size; i++) {
       BaryonField[RhoNum][i] = DensityConstant / DensityUnits;
       BaryonField[TENum][i] = TEConstant / eUnits;
@@ -133,6 +148,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
       for (i = 0; i < size; i++)
         BaryonField[IENum][i] = IEConstant / eUnits;
 
+    // Step 4: Log initial CGS and code-scaled hydrodynamic, radiation, and species values.
     if (debug) {
       enzo::print("\n  Initializing constant fields using CGS values:\n");
       enzo::print("        density = {:g}\n", DensityConstant);
@@ -154,6 +170,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals, Real DensityConstant
         enzo::print("         nHeIII = {:g}\n", HeIIIConstant);
       }
 
+      // Print the corresponding dimensionless code-unit fields.
       enzo::print("Corresponding scaled values:\n");
       enzo::print("        density = {:g}\n", DensityConstant / DensityUnits);
       enzo::print("   total energy = {:g}\n", TEConstant / eUnits);

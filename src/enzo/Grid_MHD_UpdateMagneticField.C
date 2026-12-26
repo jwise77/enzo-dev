@@ -45,6 +45,17 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 
+// Recomputes face-centered MagneticField via MHD_Curl (mode 2) after
+// UpdateFromFinerGrids overwrites ElectricField with fine-grid values,
+// re-centers B, and accumulates AvgElectricField on subgrids (level > 0,
+// post-SetLevelTimestep). Under ComovingCoordinates, OldMagneticField is
+// scaled by sqrt(a^N) before the curl and rescaled by 1/sqrt(a^N) while
+// MagneticField is rescaled by 1/sqrt(a^{N+1}) so div(B) = 0 holds in
+// half-comoving variables B_half = B_comoving * sqrt(a). When
+// TimeIsBeforeSetLevelTimestep is false (after SetLevelTimestep), the
+// interval is [Time - dtFixed, Time]; otherwise [Time, Time + dtFixed].
+// Requires host residency for kMhdCt | kOldMhdCt (read-write) on the
+// owning rank; no-op otherwise or when MHD_ProjectE != TRUE.
 int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
                                   int TimeIsBeforeSetLevelTimestep) {
   if (MyProcessorNumber == ProcessorNumber) {

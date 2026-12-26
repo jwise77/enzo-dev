@@ -15,6 +15,8 @@
 #include "FOF_allvars.h"
 #include "FOF_proto.h"
 
+// Allocates particle buffer Pbase for local slab plus shadow particles on this
+// rank, and offsets 1-based alias P so P[1..Nslab+Nshadow] indexes safely.
 void allocate_memory(FOFData &AllVars) {
   int n;
 
@@ -28,6 +30,8 @@ void allocate_memory(FOFData &AllVars) {
   }
 }
 
+// Frees FOF slab metadata, catalogue arrays, and NR linking workspaces.
+// Pbase/P remains allocated until FOF_Finalize writes group IDs back to grids.
 void deallocate_all_memory(FOFData &D) {
   delete[] D.Nslab;
   delete[] D.Nshadow;

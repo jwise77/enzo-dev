@@ -174,6 +174,7 @@ inline void classify_warp_team_body(int blk, int tid, int n_cls_blocks, int n_su
       }
     }
     if (do_dev_sg_tally != 0) {
+      // Aggregate matching subgrid destinations per warp so one lane issues a single atomic.
       const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, sg_rel);
       if (sg_rel >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
 #ifdef _OPENMP
@@ -196,6 +197,7 @@ inline void classify_warp_team_body(int blk, int tid, int n_cls_blocks, int n_su
     d_sgc[stayed_off_dev + (warp_glob & (kStayedStripes - 1))] += stayed_acc;
   }
 #else
+  // Non-NVPTX host-target fallback: lane 0 of each team classifies its contiguous block slice.
   if (tid != 0) {
     return;
   }
@@ -257,6 +259,7 @@ inline void inplace_collapse_warp_team_body(
         dl_match = dl;
       }
     }
+    // Aggregate matching base-grid destinations per warp and ballot stay flags into stripes.
     const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, dl_match);
     if (dl_match >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
 #ifdef _OPENMP
@@ -278,6 +281,7 @@ inline void inplace_collapse_warp_team_body(
     d_sgc[stayed_off_dev + (warp_glob & (kStayedStripes - 1))] += stayed_acc;
   }
 #else
+  // Non-NVPTX fallback: one thread per team updates mass, grid index, and level in-place.
   if (tid != 0) {
     return;
   }
@@ -345,6 +349,7 @@ inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen,
         }
       }
     }
+    // Match identical local destinations across lanes to update row_hist without atomics.
     const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, loc_dl);
     if (loc_dl >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
       row_hist[loc_dl] += __builtin_popcount(peers);
@@ -361,6 +366,7 @@ inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen,
     d_brem[w] = rem_acc;
   }
 #else
+  // Non-NVPTX fallback: accumulate per-chunk histograms sequentially over up to 8 warps.
   if (tid != 0) {
     return;
   }
@@ -454,6 +460,7 @@ inline void stage_a_scatter_team_body(int blk, int tid, int beff, int clen, int 
         my_dl = raw_dl;
       }
     }
+    // Compute each lane's intra-warp rank within its destination grid and advance cursor once.
     const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, my_dl);
     const int rank_w = __builtin_popcount(peers & ((1u << lane) - 1u));
     const int leader = __builtin_ctz(peers);
@@ -470,6 +477,7 @@ inline void stage_a_scatter_team_body(int blk, int tid, int beff, int clen, int 
     enzo::device::warp_sync();
   }
 #else
+  // Non-NVPTX fallback: deterministic sequential scatter using the scanned row_hist cursors.
   if (tid != 0) {
     return;
   }
@@ -493,7 +501,19 @@ inline void stage_a_scatter_team_body(int blk, int tid, int beff, int clen, int 
 #endif
 }
 
-// Single-warp stable 3-pass 10-bit Morton radix sort for medium grids [64, 16384).
+// ============================================================================
+// med_radix_sort_spmd_body
+//
+// Purpose:
+//   Single-warp stable LSD 10-bit radix sort over 30-bit grid-local Morton keys
+//   for medium grids ([64, 16384) particles). Packs `(key << 32) | item` into
+//   64-bit ping-pong buffers and skips any 10-bit digit whose bits are uniform.
+//
+// Low-Level Optimization Invariants:
+//   Each warp owns a private 1024-entry histogram slice (`d_mhist`) and uses
+//   `warp_match_any_i32` (Pascal SM 6.1-safe) + `radix10_exclusive_scan_warp`
+//   to achieve conflict-free, deterministic arrival-order-preserving scatters.
+// ============================================================================
 inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDescPOD *d_md,
                                      int *d_stage_a, const std::uint32_t *d_umk,
                                      std::uint64_t *d_pa_all, std::uint64_t *d_pb_all,
@@ -504,6 +524,7 @@ inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDes
   if (mi >= num_med) {
     return;
   }
+  // Step 1: Pack (morton_key, item_id) pairs and detect non-constant 10-bit key digits.
   int *const my_hist = d_mhist + static_cast<std::size_t>(mi) * 1024u;
   const MedSortGridDescPOD md = d_md[mi];
   const int gbeg = md.gbeg;
@@ -523,6 +544,7 @@ inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDes
   if (or_diff == 0u) {
     return;
   }
+  // Step 2: Run up to three 10-bit LSD passes (histogram -> warp scan -> stable scatter).
   int pass_idx = 0;
   for (int shift = 0; shift < 30; shift += 10) {
     if (((or_diff >> shift) & 0x3FFu) == 0u) {
@@ -545,6 +567,7 @@ inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDes
       }
       enzo::device::warp_sync();
     }
+    // Convert 1024-bin counts to exclusive offsets, then scatter stably preserving lane order.
     radix10_exclusive_scan_warp(lane, my_hist);
     for (int base = 0; base < gcnt; base += 32) {
       const int i = base + lane;
@@ -570,11 +593,13 @@ inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDes
     }
     ++pass_idx;
   }
+  // Step 3: Unpack sorted lower-32-bit item indices back into d_stage_a.
   const std::uint64_t *p_fin = (pass_idx & 1) ? p_buf_b : p_buf_a;
   for (int i = lane; i < gcnt; i += 32) {
     d_stage_a[gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
   }
 #else
+  // Non-NVPTX fallback: sequentially execute the identical 10-bit LSD passes per medium grid.
   const int blk = gtid >> 8;
   const int tid = gtid & 255;
   if (tid != 0) {
@@ -602,6 +627,7 @@ inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDes
     if (or_diff == 0u) {
       continue;
     }
+    // Apply only active 10-bit radix passes and write final sorted item IDs back to d_stage_a.
     int pass_idx = 0;
     for (int shift = 0; shift < 30; shift += 10) {
       if (((or_diff >> shift) & 0x3FFu) == 0u) {
@@ -709,6 +735,7 @@ inline void big_batched_hist_spmd_body(int gtid, int total_warps, int sh32,
     enzo::device::warp_sync();
   }
 #else
+  // Non-NVPTX fallback: sequentially accumulate 1024-bin digit histograms per warp slice.
   const int blk = gtid >> 8;
   const int tid = gtid & 255;
   if (tid != 0) {
@@ -781,6 +808,7 @@ inline void big_batched_scatter_spmd_body(int gtid, int total_warps, int sh32,
     enzo::device::warp_sync();
   }
 #else
+  // Non-NVPTX fallback: sequentially scatter 64-bit pairs into scanned per-warp bucket offsets.
   const int blk = gtid >> 8;
   const int tid = gtid & 255;
   if (tid != 0) {
@@ -897,6 +925,7 @@ MortonSortPlan build_morton_sort_plan(const GpuRebinLaunchParams &prm,
       plan.total_med_pairs += gcnt;
     }
   }
+  // Assign warp budgets across large grids proportional to particle count, floored at 2 warps.
   if (!raw_big.empty()) {
     const int n_big = static_cast<int>(raw_big.size());
     plan.big_grids.reserve(static_cast<std::size_t>(n_big));
@@ -929,7 +958,20 @@ MortonSortPlan build_morton_sort_plan(const GpuRebinLaunchParams &prm,
   return plan;
 }
 
-// Executes batched medium (1-warp) and large (multi-warp) 10-bit Morton radix sorts on GPU.
+// ============================================================================
+// run_gpu_stage_b_morton_sort
+//
+// Purpose:
+//   Executes batched 2-tier 10-bit LSD Morton radix sort on GPU for all suffix
+//   grids scheduled in `plan`: single-warp medium grids [64, 16384) and
+//   multi-warp large grids >= 16384 particles, mutating `d_stage_a` in place.
+//
+// Algorithm Steps:
+//   Step 1: Concatenate received wire Morton keys onto local keys when n_recv > 0.
+//   Step 2: Dispatch 1-warp-per-grid medium radix sort (`med_radix_sort_spmd_body`).
+//   Step 3: For large grids, pack 64-bit pairs, iterate 10-bit histogram /
+//           shared-memory column scan / stable scatter passes, and unpack IDs.
+// ============================================================================
 void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &prm,
                                  [[maybe_unused]] const MortonSortPlan &plan,
                                  [[maybe_unused]] const std::uint32_t *d_morton_local,
@@ -940,6 +982,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
                                  [[maybe_unused]] int *d_stage_a) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const int dev = enzo::target::target_device();
+  // Step 1: Build unified Morton key array covering both local [0, n_old) and recv items.
   std::optional<enzo::staging::ScopedDeviceSlab> unified_mk_slab;
   const std::uint32_t *d_umk = d_morton_local;
   if (prm.n_recv > 0) {
@@ -960,6 +1003,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
     d_umk = d_umk_mut;
   }
 
+  // Step 2: Launch single-warp stable radix sort across all medium grids in one kernel.
   if (!plan.med_grids.empty()) {
     const int num_med = static_cast<int>(plan.med_grids.size());
     const int n_med_blocks = (num_med + 7) / 8;
@@ -980,6 +1024,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
     }
   }
 
+  // Step 3: Multi-warp batched radix sort for large grids (>= kSmallSortMaxParticles).
   if (!plan.big_grids.empty() && plan.total_big_warps > 0 && plan.total_big_pairs > 0) {
     const int num_big = static_cast<int>(plan.big_grids.size());
     const int total_big_warps = plan.total_big_warps;
@@ -1001,6 +1046,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
                                  d_umk, d_pa);
     }
 
+    // Iterate 10-bit LSD passes: warp histograms, per-grid shared-memory prefix scan, scatter.
     std::uint64_t *p_src = d_pa;
     std::uint64_t *p_dst = d_pb;
     for (int shift = 0; shift <= plan.global_max_big_shift; shift += 10) {
@@ -1012,6 +1058,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
         big_batched_hist_spmd_body(gtid, total_big_warps, sh32, d_bd, d_bwg, p_src, d_rhist);
       }
 
+      // Team-per-grid exclusive scan over warps and 1024 radix bins in shared memory.
 #pragma omp target teams distribute num_teams(num_big) thread_limit(256) device(dev) \
     is_device_ptr(d_bd, d_rhist) firstprivate(num_big, shift)
       for (int bi = 0; bi < num_big; ++bi) {
@@ -1045,6 +1092,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
         }
       }
 
+      // Scatter 64-bit pairs stably into ping-pong buffer using the scanned per-warp offsets.
 #pragma omp target teams distribute parallel for num_teams(n_bw_blocks) thread_limit(256) \
     device(dev) is_device_ptr(d_bd, d_bwg, p_src, p_dst, d_rhist)                         \
     firstprivate(n_bw_thr, total_big_warps, sh32)
@@ -1055,6 +1103,7 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
       std::swap(p_src, p_dst);
     }
 
+    // Unpack final sorted lower-32-bit item IDs back into d_stage_a.
 #pragma omp target teams distribute parallel for num_teams(n_bw_blocks) thread_limit(256) \
     device(dev) is_device_ptr(d_bd, d_bwg, d_pa, d_pb, d_stage_a)                         \
     firstprivate(n_bw_thr, total_big_warps)
@@ -1066,9 +1115,23 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
 #endif
 }
 
-// Gather-permutes all device SoA channels in 1 slab (2 launches) when within
-// the VRAM-adaptive cap, else 2 chunks (4 launches), while recording sparse
-// non-DM particle metadata and populating `d_local_grid_idx`/`d_level`.
+// ============================================================================
+// run_gpu_gather_permute_channels
+//
+// Purpose:
+//   Gather-permutes all device SoA particle channels (`pos`, `vel`, `mass`,
+//   `id`, `type`, and up to 7 particle attributes) according to `d_stage_a`,
+//   applies level-crossing mass scaling (`d_ms`) for local items, merges NBX
+//   received wire records (`d_rw`), captures sparse non-DM particle metadata
+//   into `d_ndm_inl`, and writes `d_local_grid_idx` / `d_level` via binary
+//   search over `d_ro`.
+//
+// VRAM & Alignment Invariant:
+//   Uses a single 256-byte-aligned `ScopedDeviceSlab` (2 kernel launches)
+//   when `g1_bytes + g2_bytes <= max_fused_temp_bytes()`, falling back to two
+//   chunks (`{pos, id}` then `{vel, mass, type, attr}`, 4 launches) on smaller
+//   GPUs to stay safely within available device VRAM.
+// ============================================================================
 void run_gpu_gather_permute_channels(
     [[maybe_unused]] const GpuRebinLaunchParams &prm,
     [[maybe_unused]] const DeviceParticleChannels &ch, [[maybe_unused]] const int *d_stage_a,
@@ -1078,6 +1141,7 @@ void run_gpu_gather_permute_channels(
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
                 "Extend fused attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // Step 1: Offset SoA device channel pointers to suffix start `sb` and size slab groups.
   const int dev = enzo::target::target_device();
   const int sb = prm.sb;
   const int ndim = prm.ndim;
@@ -1107,6 +1171,7 @@ void run_gpu_gather_permute_channels(
   int *d_lg_dst = ch.local_grid_idx + sb;
   std::int8_t *d_lv_dst = ch.level + sb;
 
+  // Compute 256-byte-aligned scratch strides for group 1 (pos/id) and group 2 (vel/mass/type/attr).
   const std::size_t max_temp = max_fused_temp_bytes();
   const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
   const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
@@ -1116,6 +1181,7 @@ void run_gpu_gather_permute_channels(
   const std::size_t g2_bytes =
       static_cast<std::size_t>(ndim + 1 + nattr) * real_stride + int_stride;
 
+  // Step 2: Single-slab fast path (2 launches: fused gather-all + fused writeback/meta).
   if (g1_bytes + g2_bytes <= max_temp) {
     enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
     auto *base = d_all.as<std::uint8_t>();
@@ -1162,6 +1228,7 @@ void run_gpu_gather_permute_channels(
       off += real_stride;
     auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
 
+    // Launch 1: Gather local (item < n_old_in) and received wire items into aligned temp slab.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
     is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp,     \
                       d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx,     \
@@ -1203,6 +1270,7 @@ void run_gpu_gather_permute_channels(
         if (nattr > 6 && d_a6 != nullptr)
           t_a6[dst] = d_a6[item];
       } else {
+        // Unpack NBX-received wire record (mass already scaled at source rank).
         const ParticleWirePOD &w = d_rw[item - n_old_in];
         t_px[dst] = (px_v = w.pos[0]);
         if (ndim > 1 && t_py != nullptr)
@@ -1236,6 +1304,7 @@ void run_gpu_gather_permute_channels(
                                     d_ndm_inl);
     }
 
+    // Launch 2: Copy permuted channels back into SoA slabs and populate grid/level metadata.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
     is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,     \
                       d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, \
@@ -1277,10 +1346,11 @@ void run_gpu_gather_permute_channels(
     return;
   }
 
-  // Two-chunk fallback bounding scratch memory below `max_fused_temp_bytes()`.
+  // Step 3: Two-chunk fallback bounding scratch memory below `max_fused_temp_bytes()`.
   enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
   auto *base = d_chunk.as<std::uint8_t>();
   {
+    // Chunk 1: Gather and write back positions and particle IDs first so Chunk 2 can read them.
     std::size_t off = 0;
     auto *t_px = reinterpret_cast<Coord *>(base + off);
     off += coord_stride;
@@ -1326,6 +1396,7 @@ void run_gpu_gather_permute_channels(
     }
   }
   {
+    // Chunk 2: Gather velocities, scaled mass, type, and attributes; record non-DM metadata.
     std::size_t off2 = 0;
     auto *t_vx = reinterpret_cast<Real *>(base + off2);
     off2 += real_stride;
@@ -1359,6 +1430,7 @@ void run_gpu_gather_permute_channels(
       off2 += real_stride;
     auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off2) : nullptr;
 
+    // Launch Chunk 2 gather kernel; reads permuted pos/id written by Chunk 1 for non-DM records.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(   \
         d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, \
             d_a2, d_a3, d_a4, d_a5, d_a6, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3,  \
@@ -1390,6 +1462,7 @@ void run_gpu_gather_permute_channels(
         if (nattr > 6 && d_a6 != nullptr)
           t_a6[dst] = d_a6[item];
       } else {
+        // Unpack velocity, mass, type, and attributes for received remote wire particles.
         const ParticleWirePOD &w = d_rw[item - n_old_in];
         t_vx[dst] = (vx_v = w.vel[0]);
         if (ndim > 1 && t_vy != nullptr)
@@ -1420,6 +1493,7 @@ void run_gpu_gather_permute_channels(
                                       vy_v, vz_v, d_ndm_cnt, d_ndm_inl);
       }
     }
+    // Write Chunk 2 channels back into device SoA buffers and populate grid/level metadata.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
     is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_vx,     \
                       t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ro, d_gl, \
@@ -1467,6 +1541,7 @@ void apply_inline_non_dm_to_host(const GpuRebinLaunchParams &prm,
   auto &slots = *tgt.host_non_dm_slots;
   bool &valid = *tgt.host_non_dm_slots_valid;
 
+  // Clear stale suffix non-DM type markers on host (sparsely via tracked slots when valid).
   if (prm.n_new_suffix < 65536) {
     std::fill(h_tp, h_tp + prm.n_new_suffix, PARTICLE_TYPE_DARK_MATTER);
     if (valid) {
@@ -1506,6 +1581,7 @@ void apply_inline_non_dm_to_host(const GpuRebinLaunchParams &prm,
     }
   }
 
+  // Stamp freshly permuted non-DM particle IDs, types, grid/level metadata, and kinematics.
   for (int c = 0; c < non_dm_cnt; ++c) {
     const NonDmSlotPOD &e = inl_ptr[c];
     const int abs_slot = sb + e.dst;
@@ -1623,6 +1699,7 @@ void launch_gpu_rebin_histogram([[maybe_unused]] int beff, [[maybe_unused]] int 
     }
     return;
   }
+  // Multi-block path: separate warp-histogram pass followed by column prefix scan.
   const int n_hist_thr = n_hist_blocks * 256;
 #pragma omp target teams distribute parallel for num_teams(n_hist_blocks) thread_limit(256) \
     device(dev) is_device_ptr(d_dst, d_gprocs, d_bhist, d_brem)                             \
@@ -1678,6 +1755,7 @@ void launch_gpu_pack_remote_wire(
   const Real *d_a5 = attr_channel_at<5>(ch, 0, nattr);
   const Real *d_a6 = attr_channel_at<6>(ch, 0, nattr);
 
+  // Scan each warp chunk sequentially into its pre-scanned remote offset range [out_idx, out_lim).
 #pragma omp target teams distribute parallel for thread_limit(64) device(dev) is_device_ptr(     \
         d_roffs, d_gprocs, d_glvls, d_rprocs, d_wire, d_dst, d_ms, d_mk, d_px, d_py, d_pz, d_vx, \
             d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6)               \
@@ -1697,6 +1775,7 @@ void launch_gpu_pack_remote_wire(
       }
       const int dst_p = d_gprocs[dl];
       if (dst_p != my_proc && dst_p >= 0 && dst_p < n_procs) {
+        // Pack position, velocity, level-scaled mass, ID, type, attributes, and routing tags.
         ParticleWirePOD w{};
         w.pos[0] = d_px[s];
         w.pos[1] = (ndim > 1 && d_py != nullptr) ? d_py[s] : Coord(0);
@@ -1792,6 +1871,7 @@ bool run_gpu_index_permute_and_non_dm(
   const std::size_t off_gl = ccur;
   ccur = align256_offset(ccur + h_grid_lvls.size() * sizeof(std::int8_t));
 
+  // Populate pinned host staging buffer and upload all descriptors in a single H2D call.
   enzo::device_pool::ScopedStagingBuffer cstage(ccur);
   auto *hc = static_cast<std::uint8_t *>(cstage.host());
   std::memset(hc + off_ndm_cnt, 0, sizeof(int));
@@ -1911,6 +1991,8 @@ bool run_gpu_index_permute_and_non_dm(
 
 namespace {
 
+// Scatter n_old local suffix entries of one SoA channel from d_src_base into d_tmp
+// using per-particle destination offsets d_perm_dst (negative entries are skipped).
 template <typename T>
 void permute_local_channel_device(T *d_tmp, const T *d_src_base, const int *d_perm_dst,
                                   int n_old) noexcept {
@@ -1945,6 +2027,8 @@ void permute_local_channel_device(T *d_tmp, const T *d_src_base, const int *d_pe
   }
 }
 
+// Scatter n_old local particle masses from d_src_base into d_tmp via d_perm_dst while
+// multiplying each particle's mass density by its exact AMR level-crossing ratio d_scale.
 void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real *d_scale,
                                 const int *d_perm_dst, int n_old) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1980,6 +2064,8 @@ void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real 
 
 }  // namespace
 
+// Packs `n_rem` off-rank particles indexed by suffix-relative slot list `d_rem_slots`
+// directly from device SoA channels into `d_wire`, optionally applying device mass scaling.
 void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb,
                                           const int *d_rem_slots, ParticleWirePOD *d_wire,
                                           const Real *d_ms_dev, const DeviceParticleChannels &ch) {
@@ -1988,6 +2074,7 @@ void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb
   if (n_rem <= 0) {
     return;
   }
+  // Offset all device SoA pointers by suffix start `sb` before launching the gather kernel.
   const Coord *d_px = ch.pos[0] + sb;
   const Coord *d_py = (ndim > 1 && ch.pos[1] != nullptr) ? (ch.pos[1] + sb) : nullptr;
   const Coord *d_pz = (ndim > 2 && ch.pos[2] != nullptr) ? (ch.pos[2] + sb) : nullptr;
@@ -2005,6 +2092,7 @@ void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb
   const Real *d_a5 = attr_channel_at<5>(ch, sb, nattr);
   const Real *d_a6 = attr_channel_at<6>(ch, sb, nattr);
 
+  // Gather each off-rank slot into a contiguous ParticleWirePOD output record on GPU.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for is_device_ptr(                                   \
         d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp, d_a0, \
@@ -2047,6 +2135,8 @@ void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb
   }
 }
 
+// Single-grid identity fast path: scales device particle masses in-place and stamps uniform
+// grid index `sg_val` and level `gl_val` across `[sb, sb + n_in)` without permuting channels.
 void launch_gpu_identity_single_grid_update([[maybe_unused]] int n_in, [[maybe_unused]] int sb,
                                             [[maybe_unused]] int sg_val,
                                             [[maybe_unused]] std::int8_t gl_val,
@@ -2070,6 +2160,24 @@ void launch_gpu_identity_single_grid_update([[maybe_unused]] int n_in, [[maybe_u
 #endif
 }
 
+// ============================================================================
+// run_gpu_scatter_permute_channels
+//
+// Purpose:
+//   Applies host-computed scatter permutation maps (`d_lp` for local suffix
+//   particles and `d_rp` / `d_rw` for NBX-received wire particles) across all
+//   device SoA particle channels (`pos`, `vel`, `mass`, `id`, `type`, and
+//   attributes) while applying level-crossing mass scaling (`d_ms`).
+//
+// Algorithm Steps & VRAM Adaptivity:
+//   Step 1: Single-slab fused scatter + copy-back when `g1_bytes + g2_bytes`
+//           fits inside `max_fused_temp_bytes()`.
+//   Step 2: Two-chunk fused scatter + copy-back (`{pos, id}` then
+//           `{vel, mass, type, attr}`) when each group individually fits.
+//   Step 3: Per-channel single-slab fallback via `permute_local_channel_device`
+//           and `permute_scaled_mass_device` when VRAM cap is exceeded or
+//           GPU offload is inactive.
+// ============================================================================
 void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_suffix, int ndim,
                                       int nattr, const int *d_lp, const Real *d_ms, const int *d_rp,
                                       const ParticleWirePOD *d_rw,
@@ -2081,6 +2189,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
   }
   const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // Size 256B-aligned temporary slab groups against the VRAM-adaptive cap.
   const std::size_t max_temp = max_fused_temp_bytes();
   const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
   const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
@@ -2108,6 +2217,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
     Real *d_a5 = attr_channel_at<5>(ch, sb, nattr);
     Real *d_a6 = attr_channel_at<6>(ch, sb, nattr);
 
+    // Step 1: Single-slab fused scatter across all channels when total scratch fits in cap.
     if (g1_bytes + g2_bytes <= max_temp) {
       enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
       auto *base = d_all.as<std::uint8_t>();
@@ -2154,6 +2264,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
         off += real_stride;
       auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
 
+      // Scatter local particles into temporary slab while applying level-crossing mass scaling.
       if (n_old > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256)                                 \
     is_device_ptr(d_lp, d_ms, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1,     \
@@ -2192,6 +2303,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
           }
         }
       }
+      // Scatter NBX-received wire particles into their assigned suffix destination slots.
       if (n_recv > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256)                             \
     is_device_ptr(d_rp, d_rw, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, \
@@ -2228,6 +2340,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
             t_a6[dst] = wire_attr_get<6>(w);
         }
       }
+      // Copy all permuted channels from the temporary slab back into device SoA buffers.
 #pragma omp target teams distribute parallel for thread_limit(256)                                 \
     is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,     \
                       d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, \
@@ -2264,10 +2377,11 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       return;
     }
 
-    // Two-chunk 4-launch fused permutation bounded by max_fused_temp_bytes.
+    // Step 2: Two-chunk 4-launch fused permutation bounded by max_fused_temp_bytes.
     enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
     auto *base = d_chunk.as<std::uint8_t>();
     {
+      // Chunk 1: Permute positions and particle IDs.
       std::size_t off = 0;
       auto *t_px = reinterpret_cast<Coord *>(base + off);
       off += coord_stride;
@@ -2307,6 +2421,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
           t_id[dst] = w.id;
         }
       }
+      // Copy Chunk 1 (positions + IDs) back into device SoA buffers.
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
       for (int i = 0; i < n_new_suffix; ++i) {
@@ -2319,6 +2434,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     {
+      // Chunk 2: Permute velocities, level-scaled mass, type, and attributes.
       std::size_t off = 0;
       auto *t_vx = reinterpret_cast<Real *>(base + off);
       off += real_stride;
@@ -2351,6 +2467,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       if (nattr > 5)
         off += real_stride;
       auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      // Scatter local velocity, level-scaled mass, type, and attribute channels into Chunk 2.
       if (n_old > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256)                             \
     is_device_ptr(d_lp, d_ms, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, \
@@ -2382,6 +2499,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
           }
         }
       }
+      // Scatter NBX-received wire velocities, masses, types, and attributes into Chunk 2.
       if (n_recv > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
         d_rp, d_rw, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
@@ -2411,6 +2529,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
             t_a6[dst] = wire_attr_get<6>(w);
         }
       }
+      // Copy Chunk 2 back into device SoA buffers.
 #pragma omp target teams distribute parallel for thread_limit(256)                             \
     is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_vx, \
                       t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
@@ -2442,7 +2561,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
   }
 #endif
 
-  // Per-channel fallback when VRAM cap is exceeded or offload is disabled.
+  // Step 3: Per-channel fallback when VRAM cap is exceeded or offload is disabled.
   const std::size_t max_chan_bytes =
       n_new_sz * std::max({sizeof(Coord), sizeof(Real), sizeof(PINT), sizeof(int)});
   enzo::staging::ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
@@ -2480,6 +2599,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       enzo::device_pool::memcpy_d2d(ch.vel[d] + sb, d_tmp, n_new_sz * sizeof(Real));
     }
   }
+  // Permute mass (with level-crossing scaling), particle ID, type, and auxiliary attributes.
   {
     auto *d_tmp = static_cast<Real *>(d_tmp_raw);
     if (n_old > 0) {
@@ -2510,6 +2630,7 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
     }
     enzo::device_pool::memcpy_d2d(ch.id + sb, d_tmp, n_new_sz * sizeof(PINT));
   }
+  // Permute particle type and optional per-particle floating-point attribute channels.
   {
     auto *d_tmp = static_cast<int *>(d_tmp_raw);
     if (n_old > 0) {
@@ -2542,6 +2663,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
   }
 }
 
+// Populates device `local_grid_idx` and `level` arrays across `[sb, sb + n_new_suffix)` on GPU
+// by binary-searching suffix CSR offsets `h_rel_offs`, avoiding bulk host-to-device metadata H2D.
+// Returns true when executed on device; returns false when below threshold or offload is disabled.
 bool launch_gpu_fill_grid_level_meta([[maybe_unused]] int sb, [[maybe_unused]] int n_new_suffix,
                                      [[maybe_unused]] int prefix_grids,
                                      [[maybe_unused]] int suffix_store_grids,

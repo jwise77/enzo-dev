@@ -24,7 +24,32 @@ void ReadListOfFloats(FILE *fptr, int N, Real floats[]);
 int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
                                LevelHierarchyEntry *LevelArray[]);
 
+// Reads radiative-transfer point-source specifications from an input stream and builds the
+// global linked list GlobalRadiationSources (plus optional source-clustering tree).
+//
+// Purpose & Pipeline Role:
+//   Initializes test-problem and restarted PhotonTest* point sources from parameter lines in
+//   fptr at simulation time CurrentTime (code units), converting physical photon luminosities
+//   (s^-1) into Enzo code units (TimeUnits / LengthUnits^3) on RadiationSourceEntry nodes.
+//
+// Data Layout & Ordering Requirements:
+//   Input files must declare PhotonTestSourceEnergyBins[i] before PhotonTestSourceSED[i] or
+//   PhotonTestSourceEnergy[i]. Each source SED is normalized so its bin fractions sum to unity;
+//   omitted spectra default to a single 14.6 eV bin with weight 1. GlobalRadiationSources acts
+//   as a dummy sentinel head node and new entries are inserted directly after it (LIFO order).
+//
+// Algorithm Steps:
+//   Step 1: Initialize temporary per-source defaults (domain center, +z orientation) and units.
+//   Step 2: Parse PhotonTest* parameter lines, tokenizing indexed SED and Energy arrays.
+//   Step 3: Fill missing default SED/Energy arrays and normalize each SED to unit sum.
+//   Step 4: Convert luminosities, populate GlobalRadiationSources, free temps, and cluster.
+//
+// MPI / Ownership Preconditions:
+//   Every rank must read identical input from fptr so GlobalRadiationSources stays synced.
+//   Only ROOT_PROCESSOR prints warnings for unrecognized PhotonTestSource lines.
+//   Transfers heap-allocated Energy, SED, Position, and Orientation arrays to the linked list.
 int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
+  // Step 1: Allocate temporary I/O buffers and default source geometry.
   int i, source, dim, ret;
 
   int PhotonTestNumberOfSources = 1;
@@ -65,6 +90,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   bool EnergyBinsDefined = false;
 
   /* read input from file */
+  // Step 2: Parse PhotonTest* scalar, vector, and spectrum parameter lines.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
     ret += enzo::read_param(line, "PhotonTestNumberOfSources", PhotonTestNumberOfSources);
@@ -91,6 +117,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
       ret++;
       EnergyBinsDefined = true;
     }
+    // Parse whitespace-delimited SED bin weights; requires EnergyBins to be set earlier.
     const char *sed_vals = nullptr;
     if (enzo::match_indexed_param(line, "PhotonTestSourceSED", source, sed_vals) && source >= 0 &&
         source < MAX_SOURCES) {
@@ -107,6 +134,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
         ret++;
       }
     }
+    // Parse whitespace-delimited mean photon energies (eV) per spectral bin.
     const char *energy_vals = nullptr;
     if (enzo::match_indexed_param(line, "PhotonTestSourceEnergy", source, energy_vals) &&
         source >= 0 && source < MAX_SOURCES) {
@@ -134,6 +162,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   }  // ENDWHILE line
 
   // Set default SED and energies if not user-defined
+  // Step 3: Fill omitted monochromatic 14.6 eV defaults and normalize SEDs.
 
   for (source = 0; source < PhotonTestNumberOfSources; source++) {
     if (PhotonTestSourceSED[source] == NULL) {
@@ -162,6 +191,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   }
 
   // list head:
+  // Step 4: Convert luminosities (s^-1 -> TimeUnits/LengthUnits^3) and build linked list.
   GlobalRadiationSources = new RadiationSourceEntry;
   GlobalRadiationSources->NextSource = NULL;
   GlobalRadiationSources->PreviousSource = NULL;

@@ -47,6 +47,7 @@ ENZO_BEGIN_DECLARE_TARGET
 inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_t *d_act,
                                             const GpuProtoBoxDesc &bd, int local_team, int *sx,
                                             int *sy, int *sz) noexcept {
+  // Partition the box's (dim1 * dim2) X-rows evenly across bd.num_teams teams.
   const int n_rows = bd.dim1 * bd.dim2;
   const int row_beg =
       static_cast<int>((static_cast<std::int64_t>(n_rows) * local_team) / bd.num_teams);
@@ -54,6 +55,8 @@ inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_
       static_cast<int>((static_cast<std::int64_t>(n_rows) * (local_team + 1)) / bd.num_teams);
   const std::uint8_t *const act_base = d_act + bd.act_off + static_cast<std::size_t>(bd.lo0);
 #if defined(__NVPTX__)
+  // NVPTX path: assign one warp per X-row for coalesced 1-byte loads and fold
+  // the row count via warp_reduce_sum_i32 so only lane 0 updates sy[dy]/sz[dz].
   const int warp_id = tid >> 5;
   const int lane = tid & 31;
   const int num_warps = nthr >> 5;
@@ -86,6 +89,7 @@ inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_
     }
   }
 #else
+  // Host/non-NVPTX fallback: stride individual threads across the team's rows.
   for (int row = row_beg + tid; row < row_end; row += nthr) {
     const int dz = row / bd.dim1;
     const int dy = row - dz * bd.dim1;
@@ -130,6 +134,7 @@ inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc 
       d_sigs[bd.sig_off2 + t] = sz[t];
     }
   } else {
+    // Multi-team box: accumulate non-zero shared entries atomically into global d_sigs.
     for (int t = tid; t < bd.dim0; t += nthr) {
       const int v = sx[t];
       if (v != 0) {
@@ -166,6 +171,7 @@ inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc 
 template <typename NodeT>
 inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
                                        const GpuSubtreeParams &prm) noexcept {
+  // Trim leading and trailing zero-signature planes along all three axes.
   bool move_flag = false;
   int start_new[3] = {0, 0, 0};
   int end_new[3] = {0, 0, 0};
@@ -190,6 +196,7 @@ inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
     start_new[d] = i0 + u.start_idx[d];
     end_new[d] = i1 + u.start_idx[d];
   }
+  // Apply trimmed bounds, advancing physical edges, mask offsets, and signature pointers.
   if (move_flag) {
     for (int d = 0; d < 3; ++d) {
       const int new_dim = end_new[d] - start_new[d] + 1;
@@ -204,6 +211,7 @@ inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
     }
   }
 
+  // Evaluate flagging efficiency and enforce direction, min-edge, and max-size limits.
   int num_flagged = 0;
   for (int i = 0; i < u.dim[0]; ++i) {
     num_flagged += sig_ptr[0][i];
@@ -242,13 +250,28 @@ inline NodeT make_split_child(const NodeT &src, int sdim, int gstart, int gend) 
   return ch;
 }
 
-// Shared longest-axis sort + zero-signature scan + aspect/inflection split decision.
-// Returns 1 on split chosen, 0 on caller-supplied scratch overflow or failure.
+// Purpose & algorithm (Berger & Rigoutsos 1991 signature splitting):
+//   Selects the split axis and child index intervals for an unacceptable box `u`
+//   from its 1D axis signatures `sig_ptr[0..2]`, matching Enzo's serial
+//   ProtoSubgrid::FindGridsByZeroSignature / FindGridsBySecondDerivative rules.
+//
+// Decision steps:
+//   Step 1: Sort the three axes by descending box length.
+//   Step 2: Scan axes in sorted order for zero-signature holes (disjoint runs);
+//           if any axis has > 1 run, split into all runs along that axis.
+//   Step 3: If aspect ratio dim_long / dim_short > critical_grid_ratio, bisect
+//           at the longest-axis midpoint; otherwise find the strongest discrete
+//           second-derivative (d2[i] = s[i-1] - 2*s[i] + s[i+1]) zero-crossing
+//           inflection on the longest axis (breaking ties toward center), falling
+//           back to longest-axis bisection when either child is too narrow.
+//
+// Returns 1 on split chosen, or 0 if caller-supplied scratch capacity overflows.
 template <typename NodeT>
 inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
                                      const GpuSubtreeParams &prm, int *d2_scratch, int d2_capacity,
                                      int &split_dim_out, int *zr_s_out, int *zr_e_out, int max_zr,
                                      int &n_zr_out) noexcept {
+  // Step 1: Sort the three coordinate axes in descending order of box length.
   int temp_dim[3] = {u.dim[0], u.dim[1], u.dim[2]};
   int order[3] = {0, 1, 2};
   for (int pass = 0; pass < 2; ++pass) {
@@ -264,6 +287,7 @@ inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
     }
   }
 
+  // Step 2: Check for zero-signature holes (disjoint non-zero runs) longest axis first.
   for (int oi = 0; oi < 3; ++oi) {
     const int dim = order[oi];
     const int *sd = sig_ptr[dim];
@@ -294,6 +318,8 @@ inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
     }
   }
 
+  // Step 3: No zero-signature holes; choose between aspect-ratio bisection and
+  // discrete second-derivative inflection cutting on the longest axis.
   const int dim_long = order[0];
   const int dim_short = order[2];
   int strongest_dim = -1;
@@ -321,6 +347,8 @@ inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
       e0 = s0 + center;
       s1 = enzo::min(e0 + 1, e1);
     } else {
+      // Compute discrete Laplacian d2[i] = s[i-1] - 2*s[i] + s[i+1] and select
+      // the strongest sign change |a - b| (ties broken closest to midpoint).
       const int *sd = sig_ptr[dim];
       for (int i = 1; i < u.dim[dim] - 1; ++i) {
         d2_scratch[i] = sd[i - 1] - 2 * sd[i] + sd[i + 1];
@@ -340,6 +368,8 @@ inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
       e0 = s0 + zc_pos;
       s1 = s0 + zc_pos + 1;
     }
+    // Accept inflection cut only when both halves exceed min_subgrid_edge;
+    // otherwise fall back to longest-axis midpoint bisection.
     const int min_new_w = enzo::min(e0 - s0, e1 - s1);
     if (zc_strength > -1 && min_new_w > prm.min_subgrid_edge) {
       strongest_dim = dim;
@@ -403,12 +433,26 @@ inline int gpu_subtree_split_step(GpuSubtreeNode *q_base, int qi, int &q_size, i
   return 0;
 }
 
-// Completes a single small subtree box using one warp on NVPTX (or scalar fallback on CPU).
+// Purpose & execution model:
+//   Completes the full Berger-Rigoutsos recursion for small ProtoSubgrid boxes
+//   in a single device kernel with zero intermediate host round-trips.
+//
+// Low-level GPU layout & invariants:
+//   - On NVPTX, each 128-thread team hosts 4 independent warps (1 warp per box
+//     `bi = gtid >> 5`). Each box owns fixed slices in `d_q_all` (up to
+//     kMaxGpuSubtreeNodes = 16 leaves), `d_sig_all` (128 ints), and `d_d2_all`.
+//   - All 32 lanes cooperatively project 1-byte active masks along X using
+//     `warp_ballot_nz` + `__builtin_popcount` for Y/Z counts with zero atomics.
+//   - Lane 0 runs `gpu_subtree_split_step` and broadcasts `(q_sz, ovf, done)`
+//     via `warp_shfl_idx_i32`. If queue/iteration/signature limits overflow,
+//     writes `d_out_cnt[bi] = -1` so the host replays that box via wave-BFS.
+//   - Non-NVPTX builds execute 4 boxes per 128-thread block on `tid == 0`.
 inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8_t *d_act,
                                        const GpuSubtreeNode *d_roots, GpuSubtreeParams prm,
                                        GpuSubtreeNode *d_q_all, int *d_sig_all, int *d_d2_all,
                                        int *d_out_cnt) noexcept {
 #if defined(__NVPTX__)
+  // Map one warp to box `bi` and bind its fixed queue, signature, and d2 slices.
   const int bi = gtid >> 5;
   const int lane = enzo::device::warp_lane_id();
   if (bi >= num_boxes) {
@@ -443,6 +487,8 @@ inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8
         ovf = 1;
         break;
       }
+      // Zero per-box axis signatures cooperatively across all 32 lanes, then
+      // scan 32-cell X chunks using warp_ballot_nz popcounts for Y/Z totals.
       for (int t = lane; t < sig_len; t += 32) {
         my_sig[t] = 0;
       }
@@ -482,6 +528,8 @@ inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8
       }
       enzo::device::warp_sync();
 
+      // Run Berger-Rigoutsos accept/split on lane 0 and broadcast queue state
+      // to all lanes so control flow stays warp-uniform.
       int done = 0;
       if (lane == 0) {
         done = gpu_subtree_split_step(q_base, qi, q_sz, ovf, my_sig, d2_scratch, prm);
@@ -499,6 +547,7 @@ inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8
     d_out_cnt[bi] = (ovf != 0) ? -1 : q_sz;
   }
 #else
+  // Host/non-NVPTX fallback: thread 0 of each 128-thread block completes up to 4 boxes.
   const int blk = gtid >> 7;
   const int tid = gtid & 127;
   if (tid != 0) {
@@ -530,6 +579,7 @@ inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8
         for (int t = 0; t < sig_len; ++t) {
           my_sig[t] = 0;
         }
+        // Compute axis signatures via the shared scalar accumulator, then split.
         GpuProtoBoxDesc bd{};
         bd.act_off = cur.act_off;
         bd.p_nx = cur.p_nx;
@@ -599,6 +649,8 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
 #pragma omp target teams distribute num_teams(total_teams) thread_limit(256) device(dev) \
     is_device_ptr(d_act, d_boxes, d_team_offs, d_sigs) firstprivate(num_boxes, total_teams)
     for (int team_id = 0; team_id < total_teams; ++team_id) {
+      // Map team_id to box index via upper_bound_segment; stage into team-local
+      // s_sig when the combined 3-axis length fits within kMaxTeamSigInts (1536).
       int s_sig[kMaxTeamSigInts];
       const std::size_t bi = enzo::batch::upper_bound_segment(
           d_team_offs, static_cast<std::size_t>(num_boxes), static_cast<std::int32_t>(team_id));
@@ -611,6 +663,7 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
       int *const sz = use_shared ? (s_sig + bd.dim0 + bd.dim1) : (d_sigs + bd.sig_off2);
 #pragma omp parallel num_threads(256)
       {
+        // Zero team-local signature buffer, accumulate assigned Y-Z rows, and flush.
         const int tid = omp_get_thread_num();
         if (use_shared) {
           for (int t = tid; t < sig_len; t += 256) {
@@ -629,6 +682,7 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
   }
 #endif
 
+  // Host/CPU fallback: compute exact 3-axis signatures serially per box.
   for (int bi = 0; bi < num_boxes; ++bi) {
     const GpuProtoBoxDesc &bd = d_boxes[bi];
     int *sx = d_sigs + bd.sig_off0;
@@ -665,6 +719,8 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
                                const std::vector<int> &child_ids,
                                const std::vector<int> &flagged_idx,
                                const std::vector<HierarchyEntry *> &local_entries) {
+  // Step 1: Linearize tree leaves in exact serial ProtoSubgrid in-place queue
+  // order (child 0 replaces slot qi; children 1..n-1 append to tail).
   const int nflag = static_cast<int>(flagged_idx.size());
   std::vector<int> flat_leaf_nodes;
   flat_leaf_nodes.reserve(nodes.size());
@@ -672,6 +728,7 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
   std::vector<int> serial_q;
   serial_q.reserve(256);
 
+  // Step 3: Wire NextGridNextLevel and sibling NextGridThisLevel chains per parent.
   for (int k = 0; k < nflag; ++k) {
     serial_q.assign(1u, k);
     for (std::size_t qi = 0; qi < serial_q.size(); ++qi) {
@@ -689,6 +746,8 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
     parent_leaf_offs[static_cast<std::size_t>(k) + 1u] = static_cast<int>(flat_leaf_nodes.size());
   }
 
+  // Step 2: Construct child HierarchyEntry and grid objects in parallel on host
+  // (guarding C++ exceptions across the OpenMP region).
   const int total_subgrids = static_cast<int>(flat_leaf_nodes.size());
   if (total_subgrids <= 0) {
     return;
@@ -730,6 +789,7 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
   }
   exc_guard.check_or_rethrow();
 
+  // Step 3: Wire NextGridNextLevel and sibling NextGridThisLevel chains per parent.
   for (int k = 0; k < nflag; ++k) {
     const int sbeg = parent_leaf_offs[static_cast<std::size_t>(k)];
     const int send = parent_leaf_offs[static_cast<std::size_t>(k) + 1u];
@@ -762,8 +822,31 @@ HostSplitNode to_host_leaf(const GpuSubtreeNode &gn) noexcept {
 
 }  // namespace
 
-// Drives batched GPU wave-BFS signature projection and 1-warp subtree
-// completion over all flagged grids on `level`, leaving active masks on GPU.
+// Purpose & pipeline role:
+//   Drives device-resident Berger-Rigoutsos subgrid partitioning across all
+//   flagged local grids on `level`, keeping 1-byte active masks in GPU memory
+//   (zero mask D2H) and returning constructed child grids linked to each parent.
+//
+// Two-tier GPU dispatch & memory layout:
+//   - 1-warp subtree fast path: when every frontier box is compact (nb <= 2048,
+//     dim[d] <= 64, sum(dim) <= 128, vol <= 8192), `complete_proto_subtrees_device`
+//     finishes full subtrees in one launch using 128B-aligned StagingBuffers.
+//     Any box overflowing kMaxGpuSubtreeNodes (-1 count) re-enters the next wave
+//     with the fast path paused for one wave to avoid infinite retry loops.
+//   - Multi-team wave-BFS path: large/coarse boxes launch multi-team signature
+//     projections (`ceil(vol / 16384)` teams capped at 256 per box), download
+//     only 1D axis signatures, and apply shrink/accept/split on host.
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Seed one root HostSplitNode per flagged parent grid.
+//   Step 2: Iterate BFS waves (1-warp subtree fast path or multi-team wave-BFS)
+//           until the frontier empties.
+//   Step 3: Materialize child HierarchyEntry + grid objects in exact serial order.
+//
+// Residency & invariants:
+//   Local rank only (no MPI collectives). `d_act` must remain valid on device
+//   for the duration of Step 2; `wave_in_buf` and `wave_sig_buf` grow
+//   geometrically via EnzoDevicePool to avoid per-wave allocations.
 void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
                                       const std::vector<FlagGridDesc> &h_grids,
                                       const std::vector<int> &flagged_idx,
@@ -798,6 +881,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     frontier[static_cast<std::size_t>(k)] = k;
   }
 
+  // Pack Berger-Rigoutsos stopping parameters and preallocate reusable host
+  // frontier vectors and persistent 128B-aligned device staging buffers.
   GpuSubtreeParams prm{};
   prm.min_edge_cubed = enzo::pow(Real(MinimumSubgridEdge), 3);
   prm.min_efficiency = MinimumEfficiency;
@@ -839,6 +924,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     }
 
     if (all_fit_gpu_subtree) {
+      // Fast path: pack all compact frontier boxes and upload via wave_in_buf.
       h_sub_roots.resize(static_cast<std::size_t>(nb));
       for (int bi = 0; bi < nb; ++bi) {
         const HostSplitNode &u =
@@ -869,6 +955,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
                   static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
       wave_in_buf->upload(roots_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
+      // Lay out 128B-aligned output/scratch slices (out_cnt + q_all downloaded;
+      // sig_all + d2_all device-only) and launch 1-warp subtree completion.
       const std::size_t off_q = enzo::staging::align128(static_cast<std::size_t>(nb) * sizeof(int));
       const std::size_t dl_bytes = off_q + static_cast<std::size_t>(nb) *
                                                static_cast<std::size_t>(kMaxGpuSubtreeNodes) *
@@ -895,6 +983,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
           reinterpret_cast<int *>(d_out_base + off_d2), reinterpret_cast<int *>(d_out_base));
       wave_sig_buf->download_slice(0, dl_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
+      // Commit completed leaf sets into the split tree; requeue overflowed boxes
+      // (lcnt < 0) and pause the subtree fast path for one wave so they split on host.
       const auto *h_out_cnt = reinterpret_cast<const int *>(wave_sig_buf->host());
       const auto *h_q_all = reinterpret_cast<const GpuSubtreeNode *>(wave_sig_buf->host() + off_q);
       next_frontier.clear();
@@ -929,6 +1019,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     }
     allow_gpu_subtree = true;
 
+    // Multi-team wave-BFS path: build per-box descriptors, assign ~1 team per
+    // 16,384 cells (capped at 256 teams), and track whether d_sigs needs zeroing.
     h_boxes.resize(static_cast<std::size_t>(nb));
     h_team_offs.resize(static_cast<std::size_t>(nb) + 1u);
     h_team_offs[0] = 0;
@@ -973,6 +1065,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
           h_team_offs[static_cast<std::size_t>(bi)] + nt;
     }
 
+    // Stage box descriptors + team prefix offsets in wave_in_buf, zero d_sigs
+    // when multi-team/large boxes use atomic adds, project on GPU, and download 1D sigs.
     const int total_teams = h_team_offs.back();
     const std::size_t bytes_boxes = static_cast<std::size_t>(nb) * sizeof(GpuProtoBoxDesc);
     const std::size_t off_toffs = enzo::staging::align128(bytes_boxes);
@@ -1010,6 +1104,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     wave_sig_buf->download_slice(0, sig_bytes, level, enzo::target::FieldGroupIndex::kCount);
     const int *h_sigs = reinterpret_cast<const int *>(wave_sig_buf->host());
 
+    // Apply Berger-Rigoutsos shrink/accept/split on host from downloaded 1D
+    // signatures and enqueue child boxes into next_frontier.
     next_frontier.clear();
     for (int bi = 0; bi < nb; ++bi) {
       const int nid = frontier[static_cast<std::size_t>(bi)];

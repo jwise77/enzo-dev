@@ -57,7 +57,6 @@ void walk_tree_and_unbind(void);
 void enzoLoadPositions(char *fname, int files);
 int enzoFindFiles(char *fname);
 void enzoCountLocalParticles(char *fname, int files);
-void MarkInteriorParticles(char *fname, int files);
 
 #ifdef USE_HDF4
 void ReadParticleField_FLOAT64(int32 sd_id, char *label, int nPart, double **data);

@@ -23,6 +23,12 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes a uniform, quiescent (v = 0) grid for stochastically driven turbulence
+// simulations in code units from DrivenFlowDensity, DrivenFlowPressure, and
+// x-directed DrivenFlowMagField. Registers the field schema on all ranks; when
+// SetBaryonFields is non-zero on the owning MPI rank (host CPU), allocates arrays
+// and populates thermal, optional MHD magnetic (except MHD_Li with EOSType == 3),
+// and dual-energy fields.
 int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressure,
                                    Real DrivenFlowMagField, int SetBaryonFields) {
   /* create fields */

@@ -30,6 +30,31 @@
 
 #define MAX_TEMPERATURE 1e8
 
+/*
+ * Purpose:
+ *   Deposits spherical thermal energy, ejecta mass, and metal enrichment from a SmartStar
+ *   active particle onto the host grid's baryon fields (all grid inputs in code units).
+ *
+ * Physics & Discretization:
+ *   Applies a smooth radial profile SphericalTanhRamp(r / radius) out to 1.2 * radius,
+ *   diluted by kFeedbackSphereDilution. Handles three feedback modes: supernova ejecta
+ *   (EjectaDensity > 0, specific thermal energy), pure stellar thermal injection
+ *   (|EjectaDensity| < tiny_number, optional HII override when EjectaThermalEnergy < 0),
+ *   and BH accretion thermal injection (EjectaDensity < 0, total energy per cell).
+ *   Caps specific internal energy at MAX_TEMPERATURE (1e8 K, mu = 0.6) and updates
+ *   TotalEnergy/GasEnergy at fixed magnetic field via EnzoEOS.
+ *
+ * Algorithm Steps:
+ *   Step 1: Evaluate code-to-CGS units and resolve hydro, MHD, species, and colour indices.
+ *   Step 2: Clamp feedback radius to non-periodic domain boundaries and precompute constants.
+ *   Step 3: Loop over active cells within 1.2 * radius and update density and thermal energy.
+ *   Step 4: Scale MultiSpecies for gas dilution and deposit ejecta metals and MBH colour.
+ *
+ * Residency & Conservation Invariants:
+ *   Returns early on non-owning ranks; calls RequireOnHost(kBaryons, kReadWrite) on host.
+ *   Preserves magnetic energy 0.5*B^2 under mass injection and scales MultiSpecies cleanly
+ *   by (NewDensity / OldDensity - added_metal / OldDensity).
+ */
 int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real EjectaDensity,
                                        Real EjectaThermalEnergy, Real EjectaMetalDensity,
                                        FLOAT FeedbackRadius) {
@@ -38,6 +63,7 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
+  // Step 1: Evaluate code-to-CGS units and resolve hydro, MHD, species, and colour indices.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                this->ReturnTime()) == FAIL) {
@@ -74,6 +100,7 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
   FLOAT DistanceToBoundary = huge_number;
   FLOAT *pos = SS->ReturnPosition();
   const Real average_density = SS->mass_in_accretion_sphere;  // mass stored as density
+  // Step 2: Clamp feedback radius to non-periodic domain boundaries and precompute constants.
   const bool periodic_axis[3] = {
       IsDomainPeriodicAxis(0),
       GridRank > 1 && IsDomainPeriodicAxis(1),
@@ -110,6 +137,7 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
   const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
   const int offset[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
+  // Step 3: Loop over active cells within 1.2 * radius and update density and thermal energy.
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     FLOAT dz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
     if (periodic_axis[2]) {
@@ -133,6 +161,7 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
           const Real r1 = static_cast<Real>(std::sqrt(radius2) / radius);
           const Real ramp = enzo::subgrid::SphericalTanhRamp(r1);
 
+          // Extract cell-centered velocity, magnetic field, and specific internal energy.
           const Real OldDensity = this->BaryonField[DensNum][index];
           Real vgas[3] = {0, 0, 0};
           if (!enzo::subgrid::ExtractCellCenteredGasVelocity(
@@ -185,7 +214,7 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
               NewDensity, vgas[0], vgas[1], vgas[2], bx, by, bz, newGE,
               this->BaryonField[TENum][index], ge_ptr, use_dual, is_mhd, is_zeus);
 
-          /* Update species and colour fields consistently with the factor-diluted volume. */
+          /* Step 4: Scale MultiSpecies for gas dilution and deposit metal and MBH fields. */
           const Real added_metal = (MetallicityField && EjectaMetalDensity > Real(0.0))
                                        ? (factor * EjectaMetalDensity)
                                        : Real(0.0);

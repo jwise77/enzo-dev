@@ -49,6 +49,44 @@ static Real PhotonTestInitialFractionHM = 2.0e-9;
 static Real PhotonTestInitialFractionH2I = 2.0e-20;
 static Real PhotonTestInitialFractionH2II = 3.0e-14;
 
+// Purpose:
+//   Initialize radiative-transfer point-source test problems (ProblemType 50,
+//   including second-pass ParallelRootGridIO re-initialization), modeled
+//   after CollapseTest. Supports multiple embedded spheres, optional
+//   external density/ionization/temperature files, and optional start-time
+//   AMR refinement including optical-depth flagging.
+//
+// Physics, Orchestration & Invariants:
+//   - File-static PhotonTestInitialFraction* defaults are updated during
+//     parameter parsing; per-sphere arrays (size MAX_SPHERES) default to
+//     box-centered unit spheres.
+//   - For ProblemType == 50, ReadPhotonSources loads GlobalRadiationSources
+//     temporarily so optical-depth refinement (CellFlaggingMethod == 9) can
+//     evaluate optical depth; temporary sources are deleted before return
+//     because RadiativeTransferInitialize reads them permanently later.
+//   - External density files (PhotonTestDensityFilename != NULL) are
+//     disallowed with both ParallelRootGridIO and PhotonTestRefineAtStart.
+//   - When Reinitialize == true (second pass after CommunicationPartitionGrid),
+//     TotalRefinement = -1 populates partitioned local grids without
+//     re-registering the global field schema or rewriting Outfptr.
+//   - Optical-depth refinement resumes from (level - 1) and calls
+//     ProjectHierarchyToParents to restore parent-child consistency.
+//
+// Algorithm Steps:
+//   Step 1: Allocate scratch buffer, initialize sphere/velocity defaults,
+//           and rewind the parameter stream.
+//   Step 2: Parse PhotonTest* parameters and PhotonTimeStep from fptr.
+//   Step 3: Temporarily load radiation sources (ProblemType == 50), check
+//           external-density restrictions, and initialize root-level grids.
+//   Step 4: Set default MinimumMassForRefinement and run optional standard
+//           and optical-depth AMR refinement with parent projection.
+//   Step 5: Delete temporary sources; on first pass register field schema
+//           and write parameters to Outfptr, then free filename buffers.
+//
+// MPI / OpenMP / GPU & Preconditions:
+//   Host-only collective routine called on all MPI ranks. Every rank reads
+//   fptr; unrecognized-parameter warnings and Outfptr writes execute only
+//   on ROOT_PROCESSOR. All heap filename buffers are freed before exit.
 int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                          bool Reinitialize) {
   /* declarations */
@@ -59,7 +97,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   int TotalRefinement;
   dummy[0] = 0;
 
-  /* set default parameters */
+  // Step 1: Initialize sphere and uniform-velocity default parameters.
 
   char *PhotonTestDensityFilename = NULL, *PhotonTestHIIFractionFilename = NULL,
        *PhotonTestHeIIFractionFilename = NULL, *PhotonTestHeIIIFractionFilename = NULL,
@@ -123,7 +161,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     PhotonTestUniformVelocity[dim] = 0;
 
-  /* read input from file */
+  // Step 2: Parse PhotonTest* parameters and PhotonTimeStep from fptr.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
     /* read parameters */
@@ -133,6 +171,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
     ret += enzo::read_param(line, "PhotonTestUseParticles", PhotonTestUseParticles);
     ret += enzo::read_param(line, "PhotonTestUseColour", PhotonTestUseColour);
     ret += enzo::read_param(line, "PhotonTestInitialTemperature", PhotonTestInitialTemperature);
+    // Optional external 3D field files (density file is incompatible with
+    // ParallelRootGridIO and PhotonTestRefineAtStart).
     if (enzo::read_param_str(line, "PhotonTestDensityFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestDensityFilename = new char[MAX_LINE_LENGTH];
@@ -160,6 +200,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       enzo::copy_str(PhotonTestTemperatureFilename, MAX_LINE_LENGTH, dummy);
     }
     ret += enzo::read_param_array(line, "PhotonTestUniformVelocity", PhotonTestUniformVelocity, 3);
+    // Per-sphere geometry, thermodynamics, orientation, and shell counts.
     ret += enzo::read_param_indexed(line, "PhotonTestSphereType", PhotonTestSphereType);
     ret += enzo::read_param_indexed(line, "PhotonTestSphereConstantPressure",
                                     PhotonTestSphereConstantPressure);
@@ -182,6 +223,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
     ret += enzo::read_param_indexed(line, "PhotonTestSphereAng1", PhotonTestSphereAng1);
     ret += enzo::read_param_indexed(line, "PhotonTestSphereAng2", PhotonTestSphereAng2);
     ret += enzo::read_param_indexed(line, "PhotonTestSphereNumShells", PhotonTestSphereNumShells);
+    // Per-sphere primordial species, RT timestep, and ambient defaults.
+    // PhotonTestRefineAtStart is parsed again here for legacy order.
     ret +=
         enzo::read_param_indexed(line, "PhotonTestSphereHIIFraction", PhotonTestSphereHIIFraction);
     ret += enzo::read_param_indexed(line, "PhotonTestSphereHeIIFraction",
@@ -210,8 +253,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
 
   }  // end input from parameter file
 
-  /* define sources temporarily in case we want to refine by optical
-     depth.  We read them in permanently in RadiativeTransferInitialize() */
+  // Step 3: Temporarily load radiation sources (ProblemType == 50) for
+  // optical-depth refinement; RadiativeTransferInitialize reloads them later.
 
   rewind(fptr);
   if (ProblemType == 50)
@@ -252,8 +295,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
 
   }  // ENDWHILE
 
-  /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set). */
+  // Step 4: Set default MinimumMassForRefinement (unless MinimumMass was set)
+  // and run optional start-time AMR and optical-depth refinement below.
 
   enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
@@ -365,7 +408,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
 
   }  // end: if (PhotonTestRefineAtStart)
 
-  /* Delete the temporary sources */
+  // Step 5: Delete temporary sources; on first pass register the global
+  // field schema, echo parameters to Outfptr, and free filename buffers.
 
   RadiationSourceEntry *RS = GlobalRadiationSources->NextSource;
   while (RS != NULL)
@@ -390,6 +434,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       enzo::print(Outfptr, "PhotonTestUniformVelocity    = {:f} {:f} {:f}\n",
                   PhotonTestUniformVelocity[0], PhotonTestUniformVelocity[1],
                   PhotonTestUniformVelocity[2]);
+      // Echo per-sphere settings at full precision for geometry and chemistry.
       for (sphere = 0; sphere < PhotonTestNumberOfSpheres; sphere++) {
         enzo::print(Outfptr, "PhotonTestSphereType[{}] = {}\n", sphere,
                     PhotonTestSphereType[sphere]);
@@ -411,6 +456,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
         WriteListOfFloats(Outfptr, MetaData.TopGridRank, PhotonTestSpherePosition[sphere]);
         enzo::print(Outfptr, "PhotonTestSphereVelocity[{}] = ", sphere);
         WriteListOfFloats(Outfptr, MetaData.TopGridRank, PhotonTestSphereVelocity[sphere]);
+        // Sphere species fractions, rotation, turbulence, and shell count.
         enzo::print(Outfptr, "PhotonTestSphereHIIFraction[{}] = {}\n", sphere,
                     enzo::full_prec(PhotonTestSphereHIIFraction[sphere]));
         enzo::print(Outfptr, "PhotonTestSphereHeIIFraction[{}] = {}\n", sphere,

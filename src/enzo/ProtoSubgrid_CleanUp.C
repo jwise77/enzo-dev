@@ -22,6 +22,10 @@
 
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+// Finalizes an accepted ProtoSubgrid by freeing temporary flagging and 1D
+// signature buffers and scaling GridDimension from active parent cells to
+// refined subgrid cells (dim * RefineBy + 2 * NumberOfGhostZones). Serial
+// CPU-only; expects NumberFlagged and parent-frame GridDimension to be set.
 int ProtoSubgrid::CleanUp() {
   delete[] GridFlaggingField;
   GridFlaggingField = NULL;

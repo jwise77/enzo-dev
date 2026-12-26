@@ -1,11 +1,6 @@
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
-#ifdef __aarch64__
-#include "sse2neon.h"
-#else
-#include <xmmintrin.h>
-#endif
+#include <cstdlib>
+#include <cstdio>
+#include <cmath>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -189,58 +184,37 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG) 
   return SUCCESS;
 }
 
-/* SSE intrinsic approximate inverse sqrt.  IEEE precision isn't
-   required to choose the correct leafs. */
-
-inline void vrsqrt(float *__x, float *__outrsqrt) {
-  __m128 x = _mm_set_ss(*__x);
-  __m128 recip = _mm_rsqrt_ss(x);
-  _mm_store_ss(__outrsqrt, recip);
-  // _m128* precip = (__m128 *)__outrsqrt;
-  // *precip = _mm_mul_ss(_mm_set_ss(0.5f), _mm_add_ss(recip, _mm_rcp_ss(_mm_mul_ss(x, recip))));
-}
-
+// Recursively accumulates the optically thin 1/r^2 Lyman-Werner luminosity proxy
+// (LWLuminosity / max(min_radius, r^2)) at position pos (code coords) from the binary
+// SuperSourceEntry tree rooted at Leaf. Applies periodic minimum-image shifts on axes where
+// RadiativeTransferPeriodicBoundary and IsDomainPeriodicAxis(dim) hold. Note that min_radius
+// is a squared-distance floor compared directly against radius2. Opens internal nodes whenever
+// angle <= 0 or ClusteringRadius^2 > angle^2 * r2_clamped. Host-only read-only traversal.
 Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
                          const Real min_radius, Real result0) {
-  int dim;
-  FLOAT dx, radius2;
-  Real tan_angle, result;
-  float temp, radius_inv;
-
   if (Leaf == NULL)
     return result0;
 
-  result = result0;
-  radius2 = 0.0;
-  for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    dx = std::fabs(Leaf->Position[dim] - pos[dim]);
+  Real result = result0;
+  FLOAT radius2 = 0.0;
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    FLOAT dx = std::fabs(Leaf->Position[dim] - pos[dim]);
     if (RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim))
       dx = enzo::min(dx, (DomainRightEdge[dim] - DomainLeftEdge[dim]) - dx);
     radius2 += dx * dx;
   }
 
-  temp = (float)radius2;
-  temp = enzo::max(min_radius, temp);
-  vrsqrt(&temp, &radius_inv);
-  //radius_inv = 1.0 / sqrtf((float)radius2);
-  tan_angle = Leaf->ClusteringRadius * radius_inv;
+  const Real r2_clamped = enzo::max(min_radius, static_cast<Real>(radius2));
 
-  //  int pid = (Leaf->ParentSource == NULL) ? -1 : Leaf->ParentSource->LeafID;
-  //  printf("Leaf->ID = %" ISYM " (%" ISYM "), cradius = %g, radius = %g, tan_angle = %g, result0 = %g\n",
-  //	 Leaf->LeafID, pid, Leaf->ClusteringRadius, sqrt(radius2), tan_angle, result0);
-
-  // Larger than opening angle -> go to children
-  if (tan_angle > angle) {
+  // Larger than opening angle -> recurse into children (zero sqrt on internal nodes)
+  const bool has_children = (Leaf->ChildSource[0] != NULL || Leaf->ChildSource[1] != NULL);
+  if (has_children && (angle <= Real(0) || Leaf->ClusteringRadius * Leaf->ClusteringRadius >
+                                               (angle * angle) * r2_clamped)) {
     result = CalculateLWFromTree(pos, angle, Leaf->ChildSource[0], min_radius, result);
     result = CalculateLWFromTree(pos, angle, Leaf->ChildSource[1], min_radius, result);
+  } else {
+    result += Leaf->LWLuminosity / r2_clamped;
   }
-
-  // Smaller than opening angle -> use this in the calculation
-  else {
-    result += Leaf->LWLuminosity * radius_inv * radius_inv;
-  }
-
-  //printf("\t after[%" ISYM "] -- result = %g\n", Leaf->LeafID, result);
 
   return result;
 }

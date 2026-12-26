@@ -35,6 +35,9 @@ bool ActiveParticleType_CenOstriker::UnigridVelocities = false;
 bool ActiveParticleType_CenOstriker::PhysicalOverdensity = false;
 bool ActiveParticleType_CenOstriker::dtDependence = true;
 
+// Copies global StarMaker* and StarFeedback* parameters into CenOstriker static defaults,
+// enables JeansMassCriterion and PhysicalOverdensity (disabling stochastic and unigrid-velocity
+// modes), and registers base active-particle attribute handlers. Host-only, startup only.
 int ActiveParticleType_CenOstriker::InitializeParticleType() {
   OverdensityThreshold = StarMakerOverDensityThreshold;
   MassEfficiency = StarMakerMassEfficiency;
@@ -56,6 +59,8 @@ int ActiveParticleType_CenOstriker::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Allocates a CenOstriker active particle, appends it to data.NewParticles, and populates base
+// fields from existing grid particle `particle_index`. Host-only (read-only kBaryons/kPart).
 int ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
                                                    ActiveParticleFormationData &data,
                                                    int particle_index) {
@@ -69,8 +74,29 @@ int ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
   np->PopulateFromGridParticle(thisgrid_orig, data, particle_index);
   return SUCCESS;
 }
+// Purpose: Form Cen & Ostriker (1992) active star particles in qualifying finest-level cells
+// during the active-particle formation pass.
+//
+// Physics & equations: Requires (1) leaf cell (BaryonField[NumberOfBaryonFields] == 0),
+// (2) density >= OverdensityThreshold, (3) negative velocity divergence (one-sided for
+// Zeus_Hydro, central differences otherwise), (4) t_cool <= t_dyn where
+// t_dyn = sqrt(3*pi / (32*G*rho_tot)) (skipped when T <= 1.1e4 K), (5) cell baryon mass >=
+// isothermal Jeans mass M_J = (pi / (6*sqrt(rho))) * (pi*c_s^2 / G)^(3/2), and (6) formed
+// mass f_* * M_b >= MinimumStarMass (Msun) with f_* = min(MassEfficiency * dt / t_dyn, 0.9),
+// or accumulated via UnfulfilledStarFormationMass under StochasticStarFormation.
+//
+// Algorithm steps:
+//   Step 1: Ensure host read/write residency and bind baryon pointers, physical dx, strides.
+//   Step 2: Sweep active cells evaluating formation criteria (0)-(6) and stochastic buffer.
+//   Step 3: Allocate and initialize the new particle (Mass = f_* * rho in code density).
+//   Step 4: Drain f_* * rho from the cell via DrainActiveParticleMassFromCell.
+//
+// Residency & invariants: Host-only. UnfulfilledStarFormationMass updates are serialized via
+// omp critical(cen_ostriker_unfulfilled_mass) when OpenMP is enabled. Volumetric 0.5*B^2 is
+// preserved by DrainActiveParticleMassFromCell.
 int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
                                                       ActiveParticleFormationData &data) {
+  // Step 1: Ensure host residency and bind baryon field views, physical dx, and strides.
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -99,6 +125,7 @@ int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
   offset_y = thisGrid->GridDimension[0];
   offset_z = thisGrid->GridDimension[0] * thisGrid->GridDimension[1];
 
+  // Step 2: Sweep active cells and evaluate Cen & Ostriker formation criteria (0)-(6).
   for (k = thisGrid->GridStartIndex[2]; k <= thisGrid->GridEndIndex[2]; k++) {
     for (j = thisGrid->GridStartIndex[1]; j <= thisGrid->GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(thisGrid->GridStartIndex[0], j, k);
@@ -182,11 +209,7 @@ int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
           continue;
         }
 
-        /*
-	 * ====================================================================
-	 * PARTICLE CREATION
-	 * ====================================================================
-	 */
+        // Step 3: Allocate and initialize the newly formed Cen & Ostriker star particle.
 
         ActiveParticleType_CenOstriker *np = new ActiveParticleType_CenOstriker();
         data.NumberOfNewParticles++;
@@ -226,7 +249,7 @@ int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
         else
           np->Metallicity = 0.0;
 
-        // Remove mass from grid
+        // Step 4: Drain formed stellar mass density from the host grid cell.
 
         DrainActiveParticleMassFromCell(thisGrid, data, index, StarFraction * density[index]);
       }
@@ -240,8 +263,29 @@ int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
   return SUCCESS;
 }
 
+// Purpose: Deposit gradual Cen & Ostriker (1992) thermal supernova energy, mass, momentum,
+// and recycled metals from each grid-local active particle across a Manhattan-distance stencil
+// (|di| + |dj| + |dk| <= FeedbackDistCellStep) within FeedbackDistRadius cells.
+//
+// Physics & equations: From dimensionless age x = (t - t_birth) / t_dyn (skipping x > 12),
+// reconstructs initial particle density-mass m_0 = m / (1 - f_ej*(1 - (1 + x_1)*exp(-x_1)))
+// and newly formed stellar density dm_* = m_0 * [(1 + x_1)*exp(-x_1) - (1 + x_2)*exp(-x_2)]
+// clamped to [0, m]. Ejects f_ej*dm_*/N_cells mass, eps_SN*dm_*(c/VelocityUnits)^2/N_cells
+// volumetric code energy per cell, and recycled metal fraction
+// [Z*rho + (dm_*/N_cells)*(y*(1 - Z_*) + f_ej*Z_*)] / (rho + drho).
+//
+// Algorithm steps:
+//   Step 1: Ensure host residency, bind baryon/metal views, and look up B fields if needed.
+//   Step 2: Iterate grid-local active particles and compute dm_* via the integral law.
+//   Step 3: Map/clamp stencil center, subtract ejected mass, and compute SN energy per cell.
+//   Step 4: Deposit energy, metals, mass, and momentum while preserving 0.5*B^2.
+//
+// Residency & invariants: Host-only. Stencil center clamping keeps offsets within interior +
+// ghost bounds; magnetic energy is stripped/restored per cell when handle_mhd_here is true
+// and TotalEnergy is resynced from GasEnergy + 0.5*v^2 under non-ZEUS DualEnergyFormalism==1.
 int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
                                                      ActiveParticleFormationData &data) {
+  // Step 1: Ensure host residency, bind baryon/metal pointers, and resolve MHD B fields.
   if (thisGrid_orig != NULL) {
     thisGrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -269,6 +313,7 @@ int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
     bz = thisGrid->BaryonField[B3Num];
   }
 
+  // Cache grid origin and dimensions before iterating grid-local active particles.
   Real xv1, xv2, ParticleBirthTime, ParticleDynamicalTimeAtBirth, ParticleMass, ParticleInitialMass,
       ParticleMetalFraction, StarFormationDensityThisTimestep, SupernovaEnergyThisTimestep,
       DensityToAddToEachCell, DensityRatio;
@@ -291,6 +336,7 @@ int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
 
   int n, i, j, k, ic, kc, jc, stepk, stepj, cellstep, DistIndex, index;
 
+  // Step 2: Loop over grid-local active particles and evaluate integral mass formation dm_*.
   for (n = 0; n < npart; n++) {
     ActiveParticleType_CenOstriker *particle =
         static_cast<ActiveParticleType_CenOstriker *>(thisGrid->ActiveParticles[n]);
@@ -332,7 +378,7 @@ int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
     StarFormationDensityThisTimestep =
         enzo::max(enzo::min(StarFormationDensityThisTimestep, ParticleMass), 0.0);
 
-    // Calculate 3D grid indices
+    // Step 3: Map/clamp stencil center, subtract ejected mass, and compute SN energy/cell.
 
     i = int((xpos - xstart) / thisGrid->CellWidth[0][0]);
     j = int((ypos - ystart) / thisGrid->CellWidth[1][0]);
@@ -394,7 +440,7 @@ int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
                                     ParticleInitialMass * exp(-xv2) * (1.0 + xv2));
 #endif /* SHARE_ENERGY */
 
-    // Add energy to the energy field
+    // Step 4: Deposit energy, metals, mass, and momentum across the Manhattan stencil.
     for (kc = k - FeedbackDistRadius; kc <= k + FeedbackDistRadius; kc++) {
       stepk = enzo::abs(kc - k);
       for (jc = j - FeedbackDistRadius; jc <= j + FeedbackDistRadius; jc++) {

@@ -32,14 +32,10 @@ c=======================================================================
       end
 
 c=======================================================================
-c/////////////////////  SUBROUTINE F_WARNING  \\\\\\\\\\\\\\\\\\\\\\\\\\
-c
-      subroutine f_warning (sourcefile, linenumber)
-c
-c     PRINT WARNING MESSAGE AND CONTINUE
+c     Append NUL terminator to Fortran sourcefile and call fc_warning to
+c     print a non-fatal warning with file, line number, and MPI rank.
 c=======================================================================
-
-
+      subroutine f_warning (sourcefile, linenumber)
         implicit none
 #include "fortran_types.def"
 

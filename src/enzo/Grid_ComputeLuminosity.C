@@ -53,6 +53,11 @@ extern "C" void FORTRAN_NAME(cool_multi_lum)(
     int *imetalregen, int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
     int *iradtrans, Real *photogamma);
 
+// Compute cooling luminosity per unit volume into caller-allocated luminosity (proper CGS
+// erg cm^-3 s^-1 across NumberOfLuminosityFields channels) by updating radiation rates at
+// Time + 0.5*dtFixed and calling Fortran cool_multi_lum. Requires MultiSpecies > 0 (aborts via
+// ENZO_FAIL otherwise) and disables Cloudy or missing-field metal cooling. Runs serially on the
+// owning MPI rank after RequireOnHost(kBaryons, kReadWrite) and BuildPhysicsContext(Cooling()).
 int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields) {
   /* Return if this doesn't concern us. */
 

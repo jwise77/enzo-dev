@@ -1,26 +1,16 @@
-//=======================================================================
-//  SUBROUTINE INTVAR
-//
-//  COMPUTES LEFT AND RIGHT EULERIAN INTERFACE VALUES FOR RIEMANN SOLVER
-//
-//  written by: Greg Bryan
-//  date:       March, 1996
-//  modified1:  January, 2010 by JHW (translated to C++)
-//
-//  PURPOSE:  Uses piecewise parabolic interpolation to compute left-
-//    and right interface values to be fed into Riemann solver during
-//    one-dimensional sweeps.  This version computes the Eulerian corrections
-//    to the left and right states described in section three of Colella &
-//    Woodward (1984), JCP.  The routine works on a single variable in
-//    one dimension.
-//
-//-----------------------------------------------------------------------
-
 #include <cmath>
 #include <cstdio>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
+// Computes left/right Eulerian PPM interface states (qla, qra) and
+// Lagrangian face states (ql0, qr0) for row j (stride in) of qslice
+// over active 0-based indices [is, ie], implementing Colella &
+// Woodward (1984, JCP 54, 174, Sec. 3) with Athena van Leer slopes and
+// CHECK_LR bounds (translated from intvar.F by JHW, Jan 2010).
+// Requires >= 2 ghost cells around [is, ie] and precomputed grid/wave
+// arrays c1..c6, char1, char2, c0, steepen, flatten; dq/ql/qr/q6 are
+// 1D scratch arrays. Serial CPU routine.
 void intvarC(Real *qslice, int in, int is, int ie, int j, int isteep, Real *steepen, int iflatten,
              Real *flatten, Real *c1, Real *c2, Real *c3, Real *c4, Real *c5, Real *c6, Real *char1,
              Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6, Real *qla, Real *qra,

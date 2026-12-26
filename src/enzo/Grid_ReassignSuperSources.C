@@ -19,6 +19,13 @@
 int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
                               std::int32_t &OutLeafID);
 
+// Refresh SuperSourceID on active PhotonPackages after rebuilding the source-clustering tree.
+//
+// Inputs/Outputs:
+//   Reads OldSourceClusteringTree/SourceClusteringTree (reusing SuperSourceManager cached
+//   tables when pointer-owned) and PhotonPackages SoA positions/radii (code length); updates
+//   SuperSourceID in place via FindSuperSourceByPosition when displaced or missing.
+// Preconditions: owner rank only (MyProcessorNumber == ProcessorNumber), host-resident SoA.
 int grid::ReassignSuperSources(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -26,6 +33,7 @@ int grid::ReassignSuperSources(void) {
   if (PhotonPackages.empty())
     return SUCCESS;
 
+  // Reuse SuperSourceManager's cached flat tables when tree pointers match; else build locally.
   enzo_rt::SuperSourceTable local_old_tbl;
   enzo_rt::SuperSourceTable local_new_tbl;
   auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
@@ -50,6 +58,7 @@ int grid::ReassignSuperSources(void) {
   PhotonSoAView v = PhotonPackages.view();
   const std::size_t n = PhotonPackages.size();
 
+  // Compare old vs. new super-source positions with optional periodic minimum-image wrapping.
   for (std::size_t i = 0; i < n; i++) {
     const std::int32_t old_id = v.SuperSourceID[i];
     if (old_id < 0)
@@ -79,6 +88,7 @@ int grid::ReassignSuperSources(void) {
       outside = (r2 > cr * cr);
     }
 
+    // Re-locate leaf super-source by ray origin and radius if displaced outside or missing.
     if (outside || !found_new) {
       FLOAT spos[MAX_DIMENSION] = {v.SourcePositionX[i], v.SourcePositionY[i],
                                    v.SourcePositionZ[i]};

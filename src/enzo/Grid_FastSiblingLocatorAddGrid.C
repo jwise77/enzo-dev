@@ -29,6 +29,10 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
+// Registers this grid in all cells of chaining mesh Mesh overlapped by its GravitatingMassField
+// bounding box (code length units), lazily initializing GravitatingMassField if unset. Grids
+// extending past non-periodic Mesh bounds are clamped and appended to Mesh->OutsideMesh.
+// Host-only; prepends ChainingMeshLink nodes into Mesh->HeadOfChain.
 int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
   /* declarations */
 
@@ -125,6 +129,19 @@ int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
   return SUCCESS;
 }
 
+// Purpose: Batch-builds CSR arrays (ChainOffsets, ChainGrids, OutsideGrids) on Mesh for all
+// NumberOfGrids grids on a hierarchy level, replacing per-grid ChainingMeshLink heap allocations
+// during sibling locator setup.
+//
+// Algorithm Steps:
+//   Step 1: Compute clamped chaining-mesh index bounds per grid in parallel via OpenMP.
+//   Step 2: Tally overlapping grid counts per mesh cell and total out-of-bounds grids.
+//   Step 3: Allocate and prefix-sum CSR ChainOffsets, ChainGrids, and OutsideGrids arrays.
+//   Step 4: Populate ChainGrids in reverse grid order to preserve legacy LIFO prepend order.
+//
+// Concurrency & Invariants: Enables OpenMP parallel for when NumberOfGrids >= 32 and
+// max_threads() > 1 using thread_local scratch vectors; initializes unset GravitatingMassField
+// parameters during Step 1. Host-only.
 int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, int NumberOfGrids) {
   if (Mesh == NULL || Grids == NULL || NumberOfGrids <= 0) {
     return SUCCESS;
@@ -153,6 +170,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   int outside_total = 0;
   GridBoxBounds *const boxes_ptr = boxes.data();
 
+// Step 1: Compute clamped chaining-mesh cell index bounds for each grid in parallel.
 #ifdef _OPENMP
   const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
 #pragma omp parallel for if (par_build) schedule(dynamic, 16)
@@ -186,6 +204,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
         inside = 0;
         break;
       }
+      // Offset by Mesh->Dimension[dim] so modulo indexing handles negative periodic wraps.
       Left = (Left - Mesh->LeftEdge[dim]) / Mesh->CellSize[dim] + Mesh->Dimension[dim];
       Right = (Right - Mesh->LeftEdge[dim]) / Mesh->CellSize[dim] + Mesh->Dimension[dim];
       b.istart[dim] = enzo::nint(Left);
@@ -196,6 +215,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     boxes_ptr[g] = b;
   }
 
+  // Step 2: Count overlapping grids per chaining-mesh cell and total outside-mesh grids.
   for (int g = 0; g < NumberOfGrids; ++g) {
     if (Grids[g] == NULL) {
       continue;
@@ -219,6 +239,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     }
   }
 
+  // Step 3: Prefix-sum counts into CSR ChainOffsets and allocate ChainGrids / OutsideGrids.
   delete[] Mesh->ChainOffsets;
   delete[] Mesh->ChainGrids;
   delete[] Mesh->OutsideGrids;
@@ -238,7 +259,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   write_pos.assign(Mesh->ChainOffsets, Mesh->ChainOffsets + msize);
   int out_pos = 0;
 
-  // Deterministic reverse fill preserves legacy linked-list LIFO prepend order.
+  // Step 4: Deterministic reverse fill preserves legacy linked-list LIFO prepend order.
   for (int g = NumberOfGrids - 1; g >= 0; --g) {
     grid *gd = Grids[g];
     if (gd == NULL) {

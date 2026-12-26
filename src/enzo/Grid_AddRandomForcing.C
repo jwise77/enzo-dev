@@ -25,6 +25,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Apply random or stochastic turbulence forcing increments to velocity and
+// total energy (except Zeus_Hydro and isothermal MHD_Li with EOSType == 3) on
+// the owning grid. Scales RandomForcingField by (*norm) * dtFixed / dtTopGrid
+// or DrivingField by dtFixed * DrivingEfficiency; toggles MHD_Li total energy
+// between conserved and specific frames around the kick.
 int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

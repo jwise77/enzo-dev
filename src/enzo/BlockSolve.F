@@ -395,7 +395,21 @@ c
       END
 c
 c=======================================================================
+c  Purpose: Level-2 BLAS matrix-vector product (R_PREC, host-only, serial)
+c    forming y := alpha*A*x + beta*y or y := alpha*A'*x + beta*y.
+c    Renamed from *GEMV to avoid colliding with external BLAS libraries.
 c
+c  Equation: y_i := beta*y_i + alpha * sum_j op(A)_{ij} * x_j, where
+c    op(A) = A for TRANS='N'/'n' and A^T for 'T'/'t'/'C'/'c'.
+c
+c  Steps:
+c    Step 1: Validate matrix/stride inputs; return early on no-ops.
+c    Step 2: Compute LENX, LENY, and signed-stride starting offsets KX/KY.
+c    Step 3: Scale y := beta*y, special-casing beta=0,1 and INCY=1.
+c    Step 4: Sweep columns of A sequentially to accumulate alpha*op(A)*x.
+c
+c  Preconditions: Serial host execution; no MPI or OpenMP state. Inputs
+c    and outputs use Enzo compile-time R_PREC (float or double) units.
       SUBROUTINE UGEMV ( TRANS, M, N, ALPHA, A, LDA, X, INCX,
      $                   BETA, Y, INCY )
         implicit none
@@ -515,7 +529,7 @@ c
 *     ..
 *     .. Executable Statements ..
 *
-*     Test the input parameters.
+*     Step 1: Test the input parameters.
 *
         INFO = 0
         IF     ( .NOT.LSAME( TRANS, 'N' ).AND.
@@ -544,8 +558,7 @@ c
      $      ( ( ALPHA.EQ.ZERO ).AND.( BETA.EQ.ONE ) ) )
      $     RETURN
 *
-*     Set  LENX  and  LENY, the lengths of the vectors x and y, and set
-*     up the start points in  X  and  Y.
+*     Step 2: Set LENX and LENY (lengths of x and y) and start points.
 *
         IF( LSAME( TRANS, 'N' ) )THEN
           LENX = N
@@ -565,10 +578,7 @@ c
           KY = 1 - ( LENY - 1 )*INCY
         END IF
 *
-*     Start the operations. In this version the elements of A are
-*     accessed sequentially with one pass through A.
-*
-*     First form  y := beta*y.
+*     Step 3: Access A sequentially in one pass; first form y := beta*y.
 *
         IF( BETA.NE.ONE )THEN
           IF( INCY.EQ.1 )THEN
@@ -600,7 +610,7 @@ c
      $     RETURN
         IF( LSAME( TRANS, 'N' ) )THEN
 *
-*        Form  y := alpha*A*x + y.
+*        Step 4a: Form  y := alpha*A*x + y.
 *
           JX = KX
           IF( INCY.EQ.1 )THEN
@@ -628,7 +638,7 @@ c
           END IF
         ELSE
 *
-*        Form  y := alpha*A'*x + y.
+*        Step 4b: Form  y := alpha*A'*x + y.
 *
           JY = KY
           IF( INCX.EQ.1 )THEN
@@ -661,7 +671,10 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Level-2 BLAS rank-1 update A := alpha*x*y' + A (R_PREC,
+c    dimensionless/caller units). Serial host routine renamed from *GER
+c    to avoid symbol clashes with system BLAS. Detailed parameter docs
+c    follow inside the body; no MPI or OpenMP dependency.
       SUBROUTINE UGER  ( M, N, ALPHA, X, INCX, Y, INCY, A, LDA )
         implicit none
 #include "fortran_types.def"
@@ -823,7 +836,10 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Unblocked right-looking Level-2 BLAS LU factorization
+c    A = P*L*U with partial pivoting (unit-diagonal L). Operates in
+c    place on R_PREC array A(LDA,N) with 1-based pivot indices IPIV;
+c    returns INFO=k if U(k,k) is exact zero. Serial host only, no MPI.
       SUBROUTINE UGETF2( M, N, A, LDA, IPIV, INFO )
 *
 *  -- LAPACK routine (version 3.0) --
@@ -963,7 +979,11 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Blocked right-looking Level-3 BLAS LU factorization A = P*L*U
+c    with partial pivoting, selecting block size NB via ILAENV and
+c    falling back to UGETF2 for small panels. Mutates R_PREC A(LDA,N)
+c    in place and writes 1-based IPIV; INFO>0 signals singular U(k,k).
+c    Serial host only; caller BlockSolve handles solver error reporting.
       SUBROUTINE UGETRF( M, N, A, LDA, IPIV, INFO )
 *
 *  -- LAPACK routine (version 3.0) --
@@ -1128,7 +1148,10 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Solves A*X = B or A'*X = B using the LU factors (L, U, IPIV)
+c    produced by UGETRF, overwriting R_PREC B(LDB,NRHS) with X. Uses
+c    ULASWP and two UTRSM triangular solves. Serial host only, no MPI.
+c    Note: local ONE uses 1.0D+0 converted to R_PREC at compile time.
       SUBROUTINE UGETRS( TRANS, N, NRHS, A, LDA, IPIV, B, LDB, INFO )
 *
 *  -- LAPACK routine (version 3.0) --
@@ -1283,7 +1306,9 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Applies row interchanges specified by IPIV(K1:K2) (stride
+c    INCX; negative reverses order) in place to R_PREC A(LDA,N) using
+c    32-column cache blocking. Serial host auxiliary for UGETRF/UGETRS.
       SUBROUTINE ULASWP( N, A, LDA, K1, K2, IPIV, INCX )
 *
 *  -- LAPACK auxiliary routine (version 3.0) --
@@ -1368,6 +1393,7 @@ c
           RETURN
         END IF
 *
+*       Cache-blocked pass: swap 32-column strips to keep A rows warm.
         N32 = ( N / 32 )*32
         IF( N32.NE.0 ) THEN
           DO 30 J = 1, N32, 32
@@ -1385,6 +1411,7 @@ c
    20       CONTINUE
    30     CONTINUE
         END IF
+*       Remainder pass for trailing columns beyond the last 32-strip.
         IF( N32.NE.N ) THEN
           N32 = N32 + 1
           IX = IX0
@@ -1408,7 +1435,9 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Level-1 BLAS vector swap between R_PREC dx and dy over n
+c    elements (strides incx, incy; negative strides start at end of
+c    vector). Uses 3-way unrolling for unit strides. Serial host only.
       subroutine  uswap (n,dx,incx,dy,incy)
 c
 c     interchanges two vectors.
@@ -1469,7 +1498,9 @@ c
       end
 c
 c=======================================================================
-c
+c  Purpose: Level-1 BLAS vector scaling dx := da*dx over n R_PREC
+c    elements for positive stride incx (returns immediately if n<=0 or
+c    incx<=0). Uses 5-way unrolling when incx=1. Serial host only.
       subroutine  uscal(n,da,dx,incx)
 c
 c     scales a vector by a constant.
@@ -1517,7 +1548,21 @@ c
       end
 c
 c=======================================================================
+c  Purpose: Level-3 BLAS triangular solve (R_PREC, host-only, serial)
+c    used by UGETRF panel updates and UGETRS forward/back substitution.
+c    Renamed from *TRSM to avoid colliding with external BLAS libraries.
 c
+c  Equations: op(A)*X = alpha*B (SIDE='L') or X*op(A) = alpha*B
+c    (SIDE='R'), with X overwriting B. A is upper/lower and optionally
+c    unit triangular; op(A) is A ('N') or A^T ('T'/'C').
+c
+c  Steps:
+c    Step 1: Validate inputs; exit early on N=0 or zero B if alpha=0.
+c    Step 2: Left-side solve op(A)*X = alpha*B (upper/lower, N or T/C).
+c    Step 3: Right-side solve X*op(A) = alpha*B (upper/lower, N or T/C).
+c
+c  Preconditions: Serial host execution; no MPI or OpenMP. Caller must
+c    guarantee nonzero diagonal elements in A when DIAG='N'.
       SUBROUTINE UTRSM ( SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA,
      $                   B, LDB )
         implicit none
@@ -1666,7 +1711,7 @@ c
 *     ..
 *     .. Executable Statements ..
 *
-*     Test the input parameters.
+*     Step 1: Test the input parameters.
 *
         LSIDE  = LSAME( SIDE  , 'L' )
         IF( LSIDE )THEN
@@ -1721,7 +1766,7 @@ c
           RETURN
         END IF
 *
-*     Start the operations.
+*     Step 2: Solve left-side systems op(A)*X = alpha*B.
 *
         IF( LSIDE )THEN
           IF( LSAME( TRANSA, 'N' ) )THEN
@@ -1793,6 +1838,7 @@ c
   160         CONTINUE
             END IF
           END IF
+*       Step 3: Solve right-side systems X*op(A) = alpha*B.
         ELSE
           IF( LSAME( TRANSA, 'N' ) )THEN
 *
@@ -1819,6 +1865,7 @@ c
   200             CONTINUE
                 END IF
   210         CONTINUE
+*           Lower-triangular right solve sweeps columns backward (N..1).
             ELSE
               DO 260, J = N, 1, -1
                 IF( ALPHA.NE.ONE )THEN
@@ -1867,6 +1914,7 @@ c
   300             CONTINUE
                 END IF
   310         CONTINUE
+*           Transposed lower right solve sweeps columns forward (1..N).
             ELSE
               DO 360, K = 1, N
                 IF( NOUNIT )THEN
@@ -1900,7 +1948,9 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Level-1 BLAS index of maximum |dx| over n R_PREC entries
+c    with positive stride incx (1-based index; 0 if n<1 or incx<=0).
+c    Prefixed e_ to avoid external idamax clash. Serial host only.
       integer(kind=4) function e_idamax(n,dx,incx)
 c
 c     finds the index of element having max. absolute value.
@@ -1942,7 +1992,11 @@ c
       end
 c
 c=======================================================================
-c
+c  Purpose: LAPACK runtime probe called by ILAENV to verify IEEE 754
+c    infinity (ISPEC=0) and NaN (ISPEC=1) arithmetic does not trap or
+c    fold improperly using caller-supplied R_PREC ZERO=0 and ONE=1.
+c    Returns 1 if safe, 0 otherwise. Note: NAN6 multiplies by literal
+c    0.0 (promoted/converted to R_PREC). Serial host only; no MPI.
       integer(kind=4)        FUNCTION IEEECK( ISPEC, ZERO, ONE )
 *
 *  -- LAPACK auxiliary routine (version 3.0) --
@@ -2015,6 +2069,7 @@ c
           RETURN
         END IF
 *
+*       Verify signed-zero addition and Inf*Inf propagation rules.
         NEWZRO = NEGZRO + ZERO
         IF( NEWZRO.NE.ZERO ) THEN
           IEEECK = 0
@@ -2093,7 +2148,21 @@ c
       END
 c
 c=======================================================================
+c  Purpose: LAPACK environment query returning blocking factors, tuning
+c    crossovers, and IEEE exception-safety flags for caller NAME/OPTS
+c    and dimensions N1..N4. Serial host auxiliary called by UGETRF.
 c
+c  Contract: ISPEC in [1..11] selects the parameter (block size NB,
+c    minimum NBMIN, crossover NX, QR/SVD/DC tuning values, or IEEE
+c    NaN/Inf safety via IEEECK). Returns -1 for invalid ISPEC.
+c
+c  Steps:
+c    Step 1: Dispatch on ISPEC (1..11) and reject out-of-range values.
+c    Step 2: Uppercase NAME (ASCII/EBCDIC/Prime) and parse C1..C4 tags.
+c    Step 3: Select NB (ISPEC=1), NBMIN (ISPEC=2), or NX (ISPEC=3).
+c    Step 4: Return fixed/scaled ISPEC=4..9 values or run IEEECK (10..11).
+c
+c  Preconditions: Serial host execution; no MPI or OpenMP state.
       integer(kind=4)        FUNCTION ILAENV( ISPEC, NAME, OPTS, N1, N2, N3,
      $                 N4 )
 *
@@ -2216,6 +2285,7 @@ c
 *     ..
 *     .. Executable Statements ..
 *
+*     Step 1: Dispatch on ISPEC (1..11).
         GO TO ( 100, 100, 100, 400, 500, 600, 700, 800, 900, 1000,
      $          1100 ) ISPEC
 *
@@ -2226,7 +2296,7 @@ c
 *
   100   CONTINUE
 *
-*     Convert NAME to upper case if the first character is lower case.
+*     Step 2: Convert NAME to upper case if first character is lower.
 *
         ILAENV = 1
         SUBNAM = NAME
@@ -2289,11 +2359,8 @@ c
 *
   110   CONTINUE
 *
-*     ISPEC = 1:  block size
-*
-*     In these examples, separate code is provided for setting NB for
-*     R_PREC and CMPLX_PREC.  We assume that NB will take the same value in
-*     single or double precision.
+*     Step 3a (ISPEC = 1): optimal block size NB.
+*     Single/double and real/complex branches share identical defaults.
 *
         NB = 1
 *
@@ -2330,6 +2397,7 @@ c
               NB = 64
             END IF
           END IF
+*       Cholesky, symmetric, and Hermitian factorizations/reductions.
         ELSE IF( C2.EQ.'PO' ) THEN
           IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
@@ -2358,6 +2426,7 @@ c
           ELSE IF( C3.EQ.'GST' ) THEN
             NB = 64
           END IF
+*       Real orthogonal (OR*) and complex unitary (UN*) transformations.
         ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
           IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
@@ -2386,6 +2455,7 @@ c
               NB = 32
             END IF
           END IF
+*       Banded LU/Cholesky use unblocked code for small bandwidth (<=64).
         ELSE IF( C2.EQ.'GB' ) THEN
           IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
@@ -2418,6 +2488,7 @@ c
               END IF
             END IF
           END IF
+*       Triangular inversion, U'*U / L*L', and bisection eigenvalue core.
         ELSE IF( C2.EQ.'TR' ) THEN
           IF( C3.EQ.'TRI' ) THEN
             IF( SNAME ) THEN
@@ -2444,7 +2515,7 @@ c
 *
   200   CONTINUE
 *
-*     ISPEC = 2:  minimum block size
+*     Step 3b (ISPEC = 2): minimum block size NBMIN.
 *
         NBMIN = 2
         IF( C2.EQ.'GE' ) THEN
@@ -2474,6 +2545,7 @@ c
               NBMIN = 2
             END IF
           END IF
+*       Symmetric/Hermitian minimum block sizes (SYTRF=8, tridiag=2).
         ELSE IF( C2.EQ.'SY' ) THEN
           IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
@@ -2488,6 +2560,7 @@ c
           IF( C3.EQ.'TRD' ) THEN
             NBMIN = 2
           END IF
+*       Orthogonal (OR*) and unitary (UN*) minimum block size.
         ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
           IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
@@ -2522,7 +2595,7 @@ c
 *
   300   CONTINUE
 *
-*     ISPEC = 3:  crossover point
+*     Step 3c (ISPEC = 3): unblocked crossover point NX.
 *
         NX = 0
         IF( C2.EQ.'GE' ) THEN
@@ -2554,6 +2627,7 @@ c
           IF( C3.EQ.'TRD' ) THEN
             NX = 32
           END IF
+*       Orthogonal (OR*) and unitary (UN*) generator crossover size.
         ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
           IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
@@ -2576,7 +2650,7 @@ c
 *
   400   CONTINUE
 *
-*     ISPEC = 4:  number of shifts (used by xHSEQR)
+*     Step 4a (ISPEC = 4): number of shifts (used by xHSEQR).
 *
         ILAENV = 6
         RETURN
@@ -2620,7 +2694,7 @@ c
 *
  1000   CONTINUE
 *
-*     ISPEC = 10: ieee NaN arithmetic can be trusted not to trap
+*     Step 4b (ISPEC = 10): IEEE NaN arithmetic non-trapping probe.
 *
 C     ILAENV = 0
         ILAENV = 1
@@ -2645,7 +2719,9 @@ C     ILAENV = 0
       END
 c
 c=======================================================================
-c
+c  Purpose: Case-insensitive single-character comparison for LAPACK
+c    option flags (CA, CB). Handles ASCII, EBCDIC, and Prime encodings
+c    using ICHAR('Z') to avoid A-code ambiguity. Serial host only.
       logical(kind=4)       FUNCTION LSAME( CA, CB )
 *
 *  -- LAPACK auxiliary routine (version 2.0) --
@@ -2735,7 +2811,9 @@ c
       END
 c
 c=======================================================================
-c
+c  Purpose: Fatal LAPACK parameter-validation handler; prints offending
+c    routine name SRNAME and 1-based parameter index INFO to stdout,
+c    then halts immediately via STOP (no MPI_Abort). Host-only, serial.
       SUBROUTINE E_XERBLA( SRNAME, INFO )
 *
 *  -- LAPACK auxiliary routine (preliminary version) --

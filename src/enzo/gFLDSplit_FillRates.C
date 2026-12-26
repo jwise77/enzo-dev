@@ -30,6 +30,14 @@
 #include "gFLDSplit.h"
 #include "phys_constants.h"
 
+// Purpose: Populate photo-ionization (HI, HeI, HeII), combined photo-heating, and H2
+//   dissociation rate arrays for chemistry/cooling using the time-averaged radiation field.
+// Inputs: u (current normalized state, active+ghost dims), u0 (previous state; unused here,
+//   member U0 supplies HI/HeI/HeII densities when Nchem == 3).
+// Outputs: phHI/phHeI/phHeII [code time^-1], photogamma [code cooling/HI-density rate], and
+//   dissH2I [0 for grey FLD], all sized over ArrDims; returns SUCCESS or calls ENZO_FAIL.
+// Notes: Pre-scales Nchem == 3 photogamma by initial HI, losing accuracy if HI shifts strongly
+//   during chemistry subcycling; host-only rank-local loop with no MPI/OpenMP calls.
 int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI, Real *phHeII,
                          Real *photogamma, Real *dissH2I) {
   //   if (debug)
@@ -53,6 +61,8 @@ int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI,
   if ((usz[2] + ghZl + ghZr) != ArrDims[2])
     ENZO_FAIL("FillRates error: x2 vector sizes do not match");
 
+  // Legacy Enzo cosmology unit factors: dom = H number density scale [cm^-3] at proper epoch a;
+  // xbase1/dbase1/coolunit convert CGS photo-heating into internal cooling units (rtunits).
   // set some physical constants
   Real dom = DenUnits * a * a * a / mh;
   Real tbase1 = TimeUnits;

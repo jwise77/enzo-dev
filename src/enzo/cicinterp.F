@@ -1,44 +1,33 @@
 #include "fortran.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE CICINTERP  \\\\\\\\\\\\\\\\\\\\\\\\\
+c  PERFORMS A 3D CIC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
 c
+c     written by: Greg Bryan (May, 1995)
+c
+c  PURPOSE: Second-order linear/bilinear/trilinear CIC prolongation from
+c     coarse parent onto refined grid (code field units). Restriction:
+c     the target region [start*, end*] must span whole parent-grid blocks.
+c     Runs on host for 1D, 2D, or 3D fields.
+c
+c  INPUTS:
+c     ndim        - rank of fields (1, 2, or 3)
+c     parent      - parent field array(dim1, dim2, dim3)
+c     start1,2,3  - 1-based starting indices in units of refined grid
+c     end1,2,3    - 1-based ending indices in units of refined grid
+c     refine1,2,3 - integer refinement factors along each axis
+c     gdim1,2,3   - declared dimensions of output grid
+c     gstart1,2,3 - 1-based starting offset of refined region in grid
+c     ishift      - staggering: 0 = cell-centered, 1/2/3 = x/y/z face
+c
+c  OUTPUTS:
+c     grid        - refined grid array(gdim1, gdim2, gdim3)
+c=======================================================================
       subroutine cicinterp(parent, dim1, dim2, dim3, ndim,
      &                    start1, start2, start3,
      &                    end1, end2, end3,
      &                    refine1, refine2, refine3, grid,
      &                    gdim1, gdim2, gdim3,
      &                    gstart1, gstart2, gstart3, ishift)
-c
-c  PERFORMS A 3D CIC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       May, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a second order accurate scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     ndim        - rank of fields
-c     parent      - parent field
-c     dim1,2,3    - declared dimension of parent
-c     start1,2,3  - starting index in parent in units of grid (one based)
-c     end1,2,3    - ending index in parent in units of grid (one based)
-c     refine1,2,3 - integer(kind=4) refinement factors
-c     gdim1,2,3   - declared dimension of grid
-c     gstart1,2,3 - starting offset of refined region in grid (one based)
-c     ishift      - specified face-centered (0 - none, 1/2/3 x,y,z)
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
@@ -69,7 +58,7 @@ c
 c
 c  Loop over area to be refined and interpolate
 c
-c     1d)
+c     1D linear CIC interpolation via staggered parent index and weight
 c
         if (ndim .eq. 1) then
 c
@@ -86,7 +75,7 @@ c
 c
         endif
 c
-c     2d)
+c     2D bilinear CIC interpolation across four surrounding parent cells
 c
         if (ndim .eq. 2) then
 c
@@ -113,7 +102,7 @@ c
 c
         endif
 c
-c     3d)
+c     3D trilinear CIC interpolation across eight surrounding parent cells
 c
         if (ndim .eq. 3) then
           do k = start3, end3
@@ -133,6 +122,7 @@ c
                 iparent = int(xpos-(1._RKIND-xshift),4)
                 dx      = REAL(iparent,RKIND) - xpos + 2._RKIND - xshift
 c
+c               Sum trilinear weights over the 2x2x2 parent stencil
                 grid(i-start1+gstart1, j-start2+gstart2, k-start3+gstart3) =
      &               dx *   dy *   dz *
      &               parent(iparent  , jparent  , kparent  ) +

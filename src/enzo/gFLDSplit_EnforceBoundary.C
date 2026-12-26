@@ -29,11 +29,33 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Purpose & pipeline role:
+//   Enforces external domain boundary conditions on radiation energy component 0 of the
+//   host-resident EnzoVector u prior to or following split FLD linear solves.
+//
+// Governing discretization & units:
+//   Dirichlet faces (BdryType == 1) overwrite all ghost layers with BdryVals / ErUnits.
+//   Neumann faces (BdryType == 2) populate the first adjacent ghost layer via a first-order
+//   outward-normal difference u_ghost = u_int + da * BdryVals / ErUnits, where
+//   da = dx[d] * LenUnits matches the physical CGS units of BdryVals while u stores
+//   radiation energy scaled by ErUnits. Boundary arrays use cyclic face packing:
+//   x0: k*LocDims[1] + j, x1: i*LocDims[2] + k, x2: j*LocDims[0] + i.
+//
+// Algorithm steps (matching inline Step markers):
+//   Step 1: Validate u dimensions against LocDims and 2 + Nchem, and cache padded strides.
+//   Step 2: Apply Dirichlet/Neumann BCs on x0 left/right external faces (OnBdry[0][0..1]).
+//   Step 3: For rank > 1, apply Dirichlet/Neumann BCs on x1 external faces (OnBdry[1][0..1]).
+//   Step 4: For rank > 2, apply Dirichlet/Neumann BCs on x2 external faces (OnBdry[2][0..1]).
+//
+// Residency & invariants:
+//   Host-only rank-local writes with no MPI calls; internal/periodic faces are skipped via
+//   OnBdry[d][f] and must be exchanged separately via EnzoVector::exchange*. Only component 0
+//   (radiation energy) is modified; gas energy correction and chemistry remain unchanged.
 int gFLDSplit::EnforceBoundary(EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDSplit::EnforceBoundary routine\n");
 
-  // get information about the vector u, and check against BC dims
+  // Step 1: validate u dims against LocDims/BC dims and compute padded array strides.
   int i, i2, j, j2, k, k2, idx, idx2, idxbc;
   int udims[4], ugh[3][2];
   u->size(&udims[0], &udims[1], &udims[2], &udims[3], &ugh[0][0], &ugh[0][1], &ugh[1][0],
@@ -53,8 +75,7 @@ int gFLDSplit::EnforceBoundary(EnzoVector *u) {
 
   Real *udata = u->GetData(0);
   Real dxa = dx[0] * LenUnits;
-  // x0 left boundary
-  //   Dirichlet
+  // Step 2: enforce x0 left/right external boundary faces (starting with x0 left Dirichlet).
   if (OnBdry[0][0] && (BdryType[0][0] == 1)) {
     for (k = 0; k < LocDims[2]; k++)
       for (j = 0; j < LocDims[1]; j++)
@@ -101,6 +122,7 @@ int gFLDSplit::EnforceBoundary(EnzoVector *u) {
       }
   }
 
+  // Step 3: enforce x1 left/right external boundary faces when rank > 1.
   if (rank > 1) {
     Real dya = dx[1] * LenUnits;
     // x1 left boundary
@@ -152,6 +174,7 @@ int gFLDSplit::EnforceBoundary(EnzoVector *u) {
     }
   }  // end if rank > 1
 
+  // Step 4: enforce x2 left/right external boundary faces when rank > 2.
   if (rank > 2) {
     Real dza = dx[2] * LenUnits;
     // x2 left boundary

@@ -16,6 +16,7 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
+// qsort comparator ordering FOF_particle_data ascending by group MinID.
 std::int32_t comp_func_partminid(void const *a, void const *b) {
   FOF_particle_data *pa, *pb;
 
@@ -31,6 +32,7 @@ std::int32_t comp_func_partminid(void const *a, void const *b) {
   return 0;
 }
 
+// qsort comparator ordering FOF_particle_data lexicographically by Pos[0..2].
 std::int32_t comp_func_partcoord(void const *a, void const *b) {
   FOF_particle_data *pa, *pb;
 
@@ -58,6 +60,7 @@ std::int32_t comp_func_partcoord(void const *a, void const *b) {
   return 0;
 }
 
+// qsort comparator ordering id_data entries ascending by global particle ID.
 std::int32_t comp_func(void const *a, void const *b) {
   id_data *pa, *pb;
   pa = (id_data *)a;
@@ -72,6 +75,7 @@ std::int32_t comp_func(void const *a, void const *b) {
   return 0;
 }
 
+// qsort comparator ordering idmin_data entries ascending by group minID.
 std::int32_t comp_func2(void const *a, void const *b) {
   idmin_data *pa, *pb;
   pa = (idmin_data *)a;
@@ -86,6 +90,7 @@ std::int32_t comp_func2(void const *a, void const *b) {
   return 0;
 }
 
+// qsort comparator ordering gr_data entries ascending by Len, then Tag.
 std::int32_t comp_func_gr(void const *a, void const *b) {
   gr_data *pa, *pb;
   pa = (gr_data *)a;
@@ -106,6 +111,7 @@ std::int32_t comp_func_gr(void const *a, void const *b) {
   return 0;
 }
 
+// qsort comparator ordering FOF_particle_data ascending by target MPI slab.
 std::int32_t compare_slab(const void *a, const void *b) {
   struct FOF_particle_data *ia = (struct FOF_particle_data *)a;
   struct FOF_particle_data *ib = (struct FOF_particle_data *)b;

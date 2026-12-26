@@ -518,6 +518,9 @@ c            fill in star particle attributes
 
 #define AVERAGE_PARTICLE_VELOCITY
 #ifdef AVERAGE_PARTICLE_VELOCITY
+c     ZEUS (imethod == 2) stores face-staggered velocities; average
+c     bracketing faces across the 7-cell density-weighted stencil.
+c     Requires ibuff >= 2 because indices reach i+2, j+2, and k+2.
               if (imethod .eq. 2) then
 
                 up(ii) = ( 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))*d(i,j,k) +
@@ -553,6 +556,8 @@ c            fill in star particle attributes
      &               d(i,j-1,k)+d(i,j+1,k)           +
      &               d(i,j,k-1)+d(i,j,k+1) )
 
+c     Collocated hydro schemes store cell-centered velocities; compute
+c     the 7-cell density-weighted average directly around (i,j,k).
               else
 
                 up(ii) = (u(i,j,k)*d(i,j,k) +
@@ -590,6 +595,8 @@ c            fill in star particle attributes
 
               endif
 #else
+c     Single-cell velocity fallback when AVERAGE_PARTICLE_VELOCITY is
+c     disabled; interpolate face values for ZEUS or copy cell center.
               if (imethod .eq. 2) then
                 up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
                 vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
@@ -638,6 +645,12 @@ c
       end
 
 
+c=======================================================================
+c     SobolevColumn: returns a Sobolev-like neutral-hydrogen surface
+c     density Sigma_HI (Msun pc^-2) at cell (i,j,k) from the harmonic
+c     mean of the six directional rho_HI^2 / |grad(rho_HI)| columns.
+c     Inputs d, fHI, and dx are in code units; d1, x1 convert density
+c     and length to CGS. Read-only stencil over the 6 face neighbors.
       R_PREC function SobolevColumn(d,fHI,nx,ny,nz,i,j,k,dx,d1,x1)
 c
 c  CALCULATE SOBOLEV-LIKE APPROXIMATION OF THE HI SURFACE DENSITY

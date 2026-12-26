@@ -24,6 +24,10 @@
 #include "Grid.h"
 #include "EnzoGridContext.h"
 
+// Flags active MHD cells where the dimensionless resistive length l_res = |B| / |curl B| (in
+// cell-width units, using central differences of code B1..B3) falls below
+// RefineByResistiveLengthSafetyFactor. Requires baryon fields on host when local and returns
+// total flagged cells (0 for non-MHD runs, -1 if FlaggingField is undefined).
 int grid::FlagCellsToBeRefinedByResistiveLength() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -36,6 +40,7 @@ int grid::FlagCellsToBeRefinedByResistiveLength() {
   if (!enzo::hydro::is_mhd(HydroMethod))
     return 0;
 
+  // Build hydro+MHD context to locate cell-centered B1..B3 components in code units.
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, false));
   const int size = ctx.size;
@@ -52,6 +57,7 @@ int grid::FlagCellsToBeRefinedByResistiveLength() {
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+        // Compute centered neighbor indices, clamping inactive dimensions when GridRank < 3.
         igrid = (j + k * GridDimension[1]) * GridDimension[0] + i;
         xpo = (j + k * GridDimension[1]) * GridDimension[0] + (i + 1);
         xmo = (j + k * GridDimension[1]) * GridDimension[0] + (i - 1);
@@ -60,6 +66,7 @@ int grid::FlagCellsToBeRefinedByResistiveLength() {
         zpo = (GridRank > 2) ? (j + (k + 1) * GridDimension[1]) * GridDimension[0] + i : igrid;
         zmo = (GridRank > 2) ? (j + (k - 1) * GridDimension[1]) * GridDimension[0] + i : igrid;
 
+        // Evaluate 2*dx * curl(B) and compare |B| / |curl(B)| (in cell widths) against safety.
         curlBx = ((Bz[ypo] - Bz[ymo]) - (By[zpo] - By[zmo])) / 2.;
         curlBy = ((Bx[zpo] - Bx[zmo]) - (Bz[xpo] - Bz[xmo])) / 2.;
         curlBz = ((By[xpo] - By[xmo]) - (Bx[ypo] - Bx[ymo])) / 2.;

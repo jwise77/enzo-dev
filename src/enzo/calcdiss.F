@@ -206,6 +206,8 @@ c     so it depends on the sweep direction.
 c
           if (idiff .eq. 1) then
 c
+c     X-sweep: index orthogonal (y, z) velocity arrays with 1-cell offsets.
+c     Boundary masks ljy1/lkz1 prevent out-of-bounds stencil reads.
             if (idir .eq. 1) then
 
               if (dimy.gt.1 .and. ljy1) then
@@ -231,6 +233,7 @@ c
               end if
 c
 c
+c     Y-sweep: cyclically permute indices (k,i,j) into (dimx,dimy,dimz).
             elseif (idir .eq. 2) then
 c
 c
@@ -257,6 +260,7 @@ c
               endif
 c
 c
+c     Z-sweep: cyclically permute indices (j,k,i) into (dimx,dimy,dimz).
             elseif (idir .eq. 3) then
 c
 c
@@ -292,6 +296,7 @@ c    so it depends on the sweep direction.
 c
           if (idiff .eq. 2) then
 c
+c     X-sweep: 2-cell-stride transverse differences guarded by ljy2/lkz2.
             if (idir .eq. 1) then
 c
               if (dimy.gt.1 .and. ljy2) then
@@ -317,6 +322,7 @@ c
               endif
 c
 c
+c     Y-sweep: 2-cell-stride transverse differences with (k,i,j) layout.
             elseif (idir .eq. 2) then
 c
               if (dimz.gt.1 .and. ljz2) then
@@ -342,6 +348,7 @@ c
               endif
 c
 c
+c     Z-sweep: 2-cell-stride transverse differences with (j,k,i) layout.
             elseif (idir .eq. 3) then
 c
               if (dimx.gt.1 .and. ljx2) then
@@ -595,6 +602,8 @@ c
               end do
             end if
 
+c     Clamp scaled undivided divergence to non-negative values and extend
+c     one guard cell on each side before the 3-point stencil limiter.
             do i=i1-1, i2+1
               difftemp(i) = max(0._RKIND, nu1*difftemp(i))
             end do

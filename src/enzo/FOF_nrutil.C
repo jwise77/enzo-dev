@@ -26,9 +26,9 @@ void nrerror(const char error_text[])
   exit(1);
 }
 
-Real *vector(long nl, long nh)
-/* allocate a float vector with subscript range v[nl..nh] */
-{
+// Allocates a Real vector with NR subscript range v[nl..nh] shifted by NR_END;
+// caller must release with free_vector(v, nl, nh).
+Real *vector(long nl, long nh) {
   Real *v;
 
   v = (Real *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(Real)));
@@ -37,9 +37,9 @@ Real *vector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-int *ivector(long nl, long nh)
-/* allocate an int vector with subscript range v[nl..nh] */
-{
+// Allocates an int vector with NR subscript range v[nl..nh] shifted by NR_END;
+// caller must release with free_ivector(v, nl, nh).
+int *ivector(long nl, long nh) {
   int *v;
 
   v = (int *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(int)));
@@ -48,9 +48,9 @@ int *ivector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-unsigned char *cvector(long nl, long nh)
-/* allocate an unsigned char vector with subscript range v[nl..nh] */
-{
+// Allocates an unsigned char vector with subscript range v[nl..nh] shifted by NR_END;
+// caller must release with free_cvector(v, nl, nh).
+unsigned char *cvector(long nl, long nh) {
   unsigned char *v;
 
   v = (unsigned char *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(unsigned char)));
@@ -59,9 +59,9 @@ unsigned char *cvector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-unsigned long *lvector(long nl, long nh)
-/* allocate an unsigned long vector with subscript range v[nl..nh] */
-{
+// Allocates an unsigned long vector with subscript range v[nl..nh] shifted by NR_END;
+// caller must release with free_lvector(v, nl, nh).
+unsigned long *lvector(long nl, long nh) {
   unsigned long *v;
 
   v = (unsigned long *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(long)));
@@ -70,9 +70,9 @@ unsigned long *lvector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-double *dvector(long nl, long nh)
-/* allocate a double vector with subscript range v[nl..nh] */
-{
+// Allocates a double vector with NR subscript range v[nl..nh] shifted by NR_END;
+// caller must release with free_dvector(v, nl, nh).
+double *dvector(long nl, long nh) {
   double *v;
 
   v = (double *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(double)));
@@ -81,9 +81,9 @@ double *dvector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-Real **matrix(long nrl, long nrh, long ncl, long nch)
-/* allocate a float matrix with subscript range m[nrl..nrh][ncl..nch] */
-{
+// Allocates a contiguous Real matrix with NR subscript range m[nrl..nrh][ncl..nch]
+// using NR_END pointer offsets; caller must release with free_matrix().
+Real **matrix(long nrl, long nrh, long ncl, long nch) {
   long i, nrow = nrh - nrl + 1, ncol = nch - ncl + 1;
   Real **m;
 
@@ -108,9 +108,9 @@ Real **matrix(long nrl, long nrh, long ncl, long nch)
   return m;
 }
 
-double **dmatrix(long nrl, long nrh, long ncl, long nch)
-/* allocate a double matrix with subscript range m[nrl..nrh][ncl..nch] */
-{
+// Allocates a contiguous double matrix with NR subscript range m[nrl..nrh][ncl..nch]
+// using NR_END pointer offsets; caller must release with free_dmatrix().
+double **dmatrix(long nrl, long nrh, long ncl, long nch) {
   long i, nrow = nrh - nrl + 1, ncol = nch - ncl + 1;
   double **m;
 
@@ -135,9 +135,9 @@ double **dmatrix(long nrl, long nrh, long ncl, long nch)
   return m;
 }
 
-int **imatrix(long nrl, long nrh, long ncl, long nch)
-/* allocate a int matrix with subscript range m[nrl..nrh][ncl..nch] */
-{
+// Allocates a contiguous int matrix with NR subscript range m[nrl..nrh][ncl..nch]
+// using NR_END pointer offsets; caller must release with free_imatrix().
+int **imatrix(long nrl, long nrh, long ncl, long nch) {
   long i, nrow = nrh - nrl + 1, ncol = nch - ncl + 1;
   int **m;
 
@@ -162,9 +162,9 @@ int **imatrix(long nrl, long nrh, long ncl, long nch)
   return m;
 }
 
-Real **submatrix(Real **a, long oldrl, long oldrh, long oldcl, long oldch, long newrl, long newcl)
-/* point a submatrix [newrl..][newcl..] to a[oldrl..oldrh][oldcl..oldch] */
-{
+// Builds a row-pointer view m[newrl..][newcl..] aliasing subblock
+// a[oldrl..oldrh][oldcl..oldch] without copying data; release with free_submatrix().
+Real **submatrix(Real **a, long oldrl, long oldrh, long oldcl, long oldch, long newrl, long newcl) {
   long i, j, nrow = oldrh - oldrl + 1, ncol = oldcl - newcl;
   Real **m;
 
@@ -183,12 +183,9 @@ Real **submatrix(Real **a, long oldrl, long oldrh, long oldcl, long oldch, long 
   return m;
 }
 
-Real **convert_matrix(Real *a, long nrl, long nrh, long ncl, long nch)
-/* allocate a float matrix m[nrl..nrh][ncl..nch] that points to the matrix
-declared in the standard C manner as a[nrow][ncol], where nrow=nrh-nrl+1
-and ncol=nch-ncl+1. The routine should be called with the address
-&a[0][0] as the first argument. */
-{
+// Wraps a flat row-major C array &a[0][0] as a Numerical Recipes 2D pointer table
+// m[nrl..nrh][ncl..nch]; release the row pointer array via free_convert_matrix().
+Real **convert_matrix(Real *a, long nrl, long nrh, long ncl, long nch) {
   long i, j, nrow = nrh - nrl + 1, ncol = nch - ncl + 1;
   Real **m;
 
@@ -207,9 +204,10 @@ and ncol=nch-ncl+1. The routine should be called with the address
   return m;
 }
 
-Real ***f3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh)
-/* allocate a float 3tensor with range t[nrl..nrh][ncl..nch][ndl..ndh] */
-{
+// Allocates a contiguous 3D Real tensor with arbitrary NR subscript bounds
+// t[nrl..nrh][ncl..nch][ndl..ndh] adjusted by NR_END offsets; release with
+// free_f3tensor().
+Real ***f3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh) {
   long i, j, nrow = nrh - nrl + 1, ncol = nch - ncl + 1, ndep = ndh - ndl + 1;
   Real ***t;
 
@@ -326,9 +324,9 @@ void free_i3tensor(int ***t, long nrl, long nrh, long ncl, long nch, long ndl, l
   free((FREE_ARG)(t + nrl - NR_END));
 }
 
-unsigned char **cmatrix(long nrl, long nrh, long ncl, long nch)
-/* allocate a unsigned char matrix with subscript range m[nrl..nrh][ncl..nch] */
-{
+// Allocates a contiguous unsigned char matrix m[nrl..nrh][ncl..nch] using NR_END
+// pointer offsets; caller must release the backing buffers with free().
+unsigned char **cmatrix(long nrl, long nrh, long ncl, long nch) {
   long i, nrow = nrh - nrl + 1, ncol = nch - ncl + 1;
   unsigned char **m;
 
@@ -353,9 +351,10 @@ unsigned char **cmatrix(long nrl, long nrh, long ncl, long nch)
   return m;
 }
 
-int ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh)
-/* allocate a int 3tensor with range t[nrl..nrh][ncl..nch][ndl..ndh] */
-{
+// Allocates a contiguous 3D int tensor with arbitrary NR subscript bounds
+// t[nrl..nrh][ncl..nch][ndl..ndh] adjusted by NR_END offsets; release with
+// free_i3tensor().
+int ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh) {
   long i, j, nrow = nrh - nrl + 1, ncol = nch - ncl + 1, ndep = ndh - ndl + 1;
   int ***t;
 

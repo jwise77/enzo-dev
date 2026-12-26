@@ -39,6 +39,7 @@ void split_subgrid_once(ProtoSubgrid *subgrid, std::vector<std::array<int, 2>> &
   int split_ends[MAX_DIMENSION * 2][2];
   int num_new = 0;
 
+  // Try zero-signature valley splits along dimensions ordered longest-to-shortest.
   for (int i = 0; i < MAX_DIMENSION; ++i) {
     num_new = 0;
     const int dim = subgrid->ReturnNthLongestDimension(i);
@@ -60,6 +61,8 @@ void split_subgrid_once(ProtoSubgrid *subgrid, std::vector<std::array<int, 2>> &
     }
   }
 
+  // No zero-signature gap found: try high-aspect-ratio split, then strongest
+  // second-derivative inflection on the longest axis, then unconditional bisection.
   int max_strength = -1;
   int strongest_dim = -1;
   int temp_int = 0;
@@ -85,6 +88,7 @@ void split_subgrid_once(ProtoSubgrid *subgrid, std::vector<std::array<int, 2>> &
     }
   }
 
+  // Instantiate and append the binary child ProtoSubgrid pair.
   ProtoSubgrid *ns0 = new ProtoSubgrid;
   ProtoSubgrid *ns1 = new ProtoSubgrid;
   subgrid->CopyToNewSubgrid(strongest_dim, split_ends[strongest_dim * 2][0],
@@ -95,6 +99,10 @@ void split_subgrid_once(ProtoSubgrid *subgrid, std::vector<std::array<int, 2>> &
   children_out.push_back(ns1);
 }
 
+// Serial Berger-Rigoutsos subgrid extraction loop. Shrinks each candidate
+// ProtoSubgrid in `SubgridList` to its minimal flagged bounding box, repeatedly
+// splits unacceptable subgrids via `split_subgrid_once` (appending new children
+// to `SubgridList` and updating `NumberOfSubgrids`), and frees work buffers.
 int identify_subgrids_serial(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids) {
   std::vector<std::array<int, 2>> zero_sig_ends;
   zero_sig_ends.reserve(64);
@@ -129,16 +137,31 @@ int identify_subgrids_serial(std::vector<ProtoSubgrid *> &SubgridList, int &Numb
 
 }  // namespace
 
-/* function prototypes */
-
+// ---------------------------------------------------------------------------
+// IdentifyNewSubgridsBySignature
+//
+// Purpose: Recursively partitions flagged cells on an AMR level into
+//   acceptable ProtoSubgrid bounding boxes using Berger-Rigoutsos signature
+//   splitting (`SubgridList` in/out, `NumberOfSubgrids` updated on return).
+//
+// Parallel Strategy & Determinism:
+//   When splitting a single large grid (>= 262,144 cells) outside an OpenMP
+//   region without BITWISE_IDENTICALITY, expands the root grid via BFS until
+//   at least max(32, 4 * max_threads) independent seed subtrees exist, runs
+//   `identify_subgrids_serial` concurrently per seed with dynamic scheduling
+//   and exception guarding, and lexicographically stable-sorts the merged
+//   subgrids by root-relative cell (StartIndex, EndIndex) so output order is
+//   independent of OMP_NUM_THREADS.
+//
+// Algorithm Steps:
+//   Step 1: Precompute inverse cell widths and expand root into BFS seeds.
+//   Step 2: Solve independent seed subtrees in parallel across OpenMP threads.
+//   Step 3: Flatten results and stable-sort deterministically by cell bounds.
+//   Step 4: Fall back to `identify_subgrids_serial` for small/nested calls.
+// ---------------------------------------------------------------------------
 int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
                                    int &NumberOfSubgrids) {
 #if defined(_OPENMP) && !defined(BITWISE_IDENTICALITY)
-  // When splitting a single large root/coarse grid outside an OpenMP parallel region
-  // (e.g. L0 256^3 -> 4,673 subgrids), do a fast BFS split to generate >= 32 independent
-  // ProtoSubgrid seeds, partition all subtrees concurrently across OpenMP threads, and
-  // stable-sort lexicographically by StartIndex (EndIndex tie-breaker) so subgrid ordering
-  // is deterministic and independent of OMP_NUM_THREADS.
   const int max_t = enzo_omp::max_threads();
   if (NumberOfSubgrids == 1 && !SubgridList.empty() && SubgridList[0] != nullptr && max_t > 1 &&
       !omp_in_parallel()) {
@@ -146,6 +169,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
     const std::int64_t vol = static_cast<std::int64_t>(gd[0]) * static_cast<std::int64_t>(gd[1]) *
                              static_cast<std::int64_t>(gd[2]);
     if (vol >= 262144) {
+      // Step 1: Precompute inverse cell widths and run BFS until >= target_seeds.
       const int rank = SubgridList[0]->ReturnGridRank();
       FLOAT root_left[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
       FLOAT inv_cw[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
@@ -185,6 +209,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         work_seeds.swap(next_wave);
       }
 
+      // Step 2: Partition remaining non-acceptable subtrees across OpenMP threads.
       const int n_work = static_cast<int>(work_seeds.size());
       std::vector<std::vector<ProtoSubgrid *>> par_out(static_cast<std::size_t>(n_work));
       enzo_omp::ParallelExceptionGuard exc_guard;
@@ -200,6 +225,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
       }
       exc_guard.check_or_rethrow();
 
+      // Step 3: Flatten finished seeds and parallel outputs, then sort by cell bounds.
       std::size_t total_out = done_seeds.size();
       for (int wi = 0; wi < n_work; ++wi) {
         total_out += par_out[static_cast<std::size_t>(wi)].size();
@@ -215,6 +241,8 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         }
       }
       if (SubgridList.size() > 1) {
+        // Canonicalize output order by root-relative cell (StartIndex, EndIndex)
+        // so thread count and dynamic seed completion order never alter subgrid order.
         std::stable_sort(
             SubgridList.begin(), SubgridList.end(), [&](ProtoSubgrid *a, ProtoSubgrid *b) {
               for (int d = 0; d < rank; ++d) {
@@ -230,6 +258,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
                   return a->ReturnGridLeftEdge()[d] < b->ReturnGridLeftEdge()[d];
                 }
               }
+              // Break identical-StartIndex ties using inclusive EndIndex cell bounds.
               for (int d = 0; d < rank; ++d) {
                 if (inv_cw[d] > FLOAT(0)) {
                   const int ea =
@@ -251,5 +280,6 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
     }
   }
 #endif
+  // Step 4: Serial fallback for multi-seed, small-volume, or bitwise-identical builds.
   return identify_subgrids_serial(SubgridList, NumberOfSubgrids);
 }

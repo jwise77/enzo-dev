@@ -27,6 +27,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
+// Deposits continuous stellar wind mass and Type Ia supernova energy from a Hernquist
+// stellar profile centered at (0.5, 0.5, 0.5) in code coordinates over timestep `dtFixed`.
+// Scales the profile by `ClusterSMBHBCG` (10^11 M_sun), `EllipticalGalaxyRe` (kpc),
+// `OldStarFeedbackAlpha` (10^-19 s^-1), and `SNIaFeedbackEnergy`. Updates `DensNum`,
+// `TENum` (preserving magnetic energy in MHD runs), and `GENum` on host.
 int grid::OldStarFeedback() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -44,9 +49,7 @@ int grid::OldStarFeedback() {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
-  //ClusterSMBHBCG is M_* here
-  //EllipticalGalaxyRe is Re in kpc
-  //OldStarFeedbackAlpha  alpha -19
+  // Convert Hernquist scale radius a = R_e / 1.8153 from kpc to code length units.
 
   int i, j, k;
   Real a = 0;

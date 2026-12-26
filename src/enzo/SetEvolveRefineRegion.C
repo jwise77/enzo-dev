@@ -17,12 +17,32 @@
 
 void my_exit(int status);
 
+// Purpose: Updates the bounding boxes of evolving standard (RefineRegion), must-refine
+//   (MustRefineRegion), and cooling-refine (CoolingRefineRegion) subvolumes for the
+//   current simulation epoch during EvolveHierarchy.
+//
+// Physics & Interpolation: Accepts code time; when ComovingCoordinates is enabled,
+//   converts time to redshift z = (1 + InitialRedshift) / a - 1 via
+//   CosmologyComputeExpansionFactor. Tracks with *TimeType == 1 use descending redshift
+//   tables while *TimeType == 0 uses ascending code-time tables. Edges (in code length
+//   units) are linearly interpolated between bracketing entries [timestep, timestep+1]
+//   and clamped at the final entry; when StaticRefineRegion entries exist, standard
+//   RefineRegion is intersected with the innermost static box instead.
+//
+// Steps:
+//   1. Exit early if no evolving track is active; compute redshift if comoving.
+//   2. Update RefineRegion edges (plus CellFlaggingMethod == 12 MustRefine mirror).
+//   3. Update MustRefineRegion edges and MustRefineRegionMinRefinementLevel.
+//   4. Update CoolingRefineRegion edges.
+//
+// MPI / Error Invariants: Evaluates identically on every rank from broadcast global
+//   tables without communication; aborts via my_exit(EXIT_FAILURE) if time or redshift
+//   lies outside an active track's [0, Ntimes - 1] bounds.
 int SetEvolveRefineRegion(FLOAT time) {
   int timestep, staticRegion, i;
   FLOAT a = 1.0, dadt = 0.0, redshift = 0.0;
 
-  /* Return if not used */
-
+  // Step 1: Exit early if no evolving refinement track is configured.
   if (EvolveRefineRegionTime[0] <= FLOAT_UNDEFINED &&
       EvolveMustRefineRegionTime[0] <= FLOAT_UNDEFINED &&
       EvolveCoolingRefineRegionTime[0] <= FLOAT_UNDEFINED)
@@ -45,7 +65,7 @@ int SetEvolveRefineRegion(FLOAT time) {
     redshift = (1 + InitialRedshift) / a - 1;
   }
 
-  /* does time evolution for standard refinement regions */
+  // Step 2: Update standard RefineRegion from EvolveRefineRegion track.
   if ((RefineRegionTimeType == 1) || (RefineRegionTimeType == 0)) {
     /* Find closest time step with <time */
     /* Set time=redshift if that's what we're doing. */
@@ -148,7 +168,7 @@ int SetEvolveRefineRegion(FLOAT time) {
 
   }  // if((RefineRegionTimeType == 1) || (RefineRegionTimeType == 0) )
 
-  /* does time evolution for MustRefineRegion ONLY! */
+  // Step 3: Update MustRefineRegion and minimum refinement level from track.
   if ((MustRefineRegionTimeType == 1) || (MustRefineRegionTimeType == 0)) {
     /* Find closest time step with <time */
     /* Set time=redshift if that's what we're doing. */
@@ -229,8 +249,7 @@ int SetEvolveRefineRegion(FLOAT time) {
 
   }  // if((MustRefineRegionTimeType == 1) || (MustRefineRegionTimeType == 0) )
 
-  /* does time evolution for CoolingRefineRegion ONLY! */
-
+  // Step 4: Update CoolingRefineRegion from EvolveCoolingRefineRegion track.
   if ((CoolingRefineRegionTimeType == 1) || (CoolingRefineRegionTimeType == 0)) {
     /* Find closest time step with <time */
     /* Set time=redshift if that's what we're doing. */

@@ -17,6 +17,9 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
+// Test whether axis-aligned boxes [a, b] and [s, t] (code length units)
+// have nonzero interior overlap in dims dimensions. Returns SUCCESS when all
+// axes satisfy a[dim] < t[dim] and b[dim] > s[dim], or FAIL otherwise.
 int one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
                 FLOAT t[MAX_DIMENSION], int dims) {
   int dim;
@@ -34,6 +37,10 @@ int one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIME
   }
 }
 
+// Search periodic image shifts {-1, 0, 1} of box 1 ([a, b]) against static
+// box 2 ([s, t]) across dims dimensions using domain period (code length
+// units), starting at linear shift index skipto. On match, writes shift[0..dims-1]
+// and returns the next search index (count + 1); returns -1 when exhausted.
 int check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
                   FLOAT t[MAX_DIMENSION], int dims, FLOAT period[MAX_DIMENSION], int *shift,
                   int skipto) {

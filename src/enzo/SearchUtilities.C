@@ -20,6 +20,10 @@
 #include "typedefs.h"
 #include "global_data.h"
 
+// Recursively binary-searches a sorted ascending array arr[low..high] (total length
+// total) for the lower-bound interval index i satisfying arr[i] <= value < arr[i + 1],
+// or the exact match index when arr[mid] == value. Pure read-only helper; aborts via
+// ENZO_VFAIL if high < low.
 int search_lower_bound(int *arr, int value, int low, int high, int total) {
   int mid, width;
   if (high < low)
@@ -46,8 +50,8 @@ int search_lower_bound(int *arr, int value, int low, int high, int total) {
     return mid;  // found it exactly.
 }
 
-/* float version */
-
+// Real-precision overload of search_lower_bound; returns the lower-bound index i in
+// sorted arr[low..high] (total length total) with arr[i] <= value < arr[i + 1].
 int search_lower_bound(Real *arr, Real value, int low, int high, int total) {
   int mid, width;
   if (high < low)

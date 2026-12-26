@@ -31,6 +31,10 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+/* Parse fuzzy dark matter (light boson) 1D test parameters (LightBosonCenter,
+   LightBosonProblemType) from fptr, initialize TopGrid via
+   LightBosonInitializeGrid in code units, register the light-boson field
+   schema, and write parameters to Outfptr on ROOT_PROCESSOR. */
 int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
   /* declarations */

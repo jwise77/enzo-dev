@@ -17,6 +17,12 @@
 
 #include "jb.h"
 
+// Purpose: Streaming CLI filter (`stdin` -> `stdout`) that retains only lcaperf records
+//   matching every `(attribute-name, attribute-value)` pair supplied on `argv`.
+// Inputs/Outputs: Reads globals, header, and records from `stdin`; echoes globals and
+//   header unchanged, then prints matching records (`augregion_split[idx + 1]` skips the
+//   leading region field).
+// Preconditions: Serial single-process tool; returns 1 on an odd argument count.
 int main(int argc, char **argv) {
   int i;
   vector<int> filtered_counter_indices;

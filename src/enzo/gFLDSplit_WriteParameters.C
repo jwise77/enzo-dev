@@ -21,6 +21,11 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
+// Purpose: Serialize active gFLDSplit runtime parameters, solver controls, boundary types,
+//   opacity coefficients, and restart timestep settings (RadHydroInitDt = dtrad) to fptr.
+// Inputs/Outputs: fptr must be an open writable FILE* (typically called on ROOT_PROCESSOR);
+//   also emits NGammaDot/EtaRadius/EtaCenter for ProblemType 410-415 and CGS base units
+//   (DensityUnits, LengthUnits, TimeUnits) for analysis convenience. Returns SUCCESS.
 int gFLDSplit::WriteParameters(FILE *fptr) {
   //   if (debug)  printf("Entering gFLDSplit::WriteParameters routine\n");
 

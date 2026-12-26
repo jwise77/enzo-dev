@@ -93,7 +93,39 @@ void post_deposit_baryons_receive(MPI_Request req, Real *dens_field, grid *self,
 }  // namespace
 #endif /* USE_MPI */
 
+// Deposits baryon mass (and FDMDensity when QuantumPressure == 1) from this
+// grid's active region into TargetGrid->GravitatingMassField, masked by the
+// subgrid covering field BaryonField[NumberOfBaryonFields].
+//
+// Physics and discretization:
+//   - Self-deposit (TargetGrid == this) uses Cloud-in-Cell (CIC); subgrid
+//     deposit uses Nearest-Grid-Point (NGP) onto TargetGrid's coarser mesh.
+//   - Positions drift by dt = (DepositTime - Time) / a using the midpoint
+//     expansion factor a(0.5*(Time + DepositTime)) in comoving coordinates;
+//     dt is forced to zero when HydroMethod < 3 or RK2SecondStepBaryonDeposit
+//     is active (averaging rho with OldBaryonField when present).
+//   - Subgrid covering field rfield masks refined cells via (1 - rfield) to
+//     avoid double-counting child-grid mass, then is released via
+//     FreeBaryonFieldSlot on the owning rank.
+//
+// Algorithm steps:
+//   Step 1: Reject retired blocking cross-rank mode and look up baryon fields.
+//   Step 2: Compute GridOffset, fractional GridStart, and RegionDim in
+//           TargetGrid GMF cell units (clamped to active edges on self-deposit).
+//   Step 3: Execute 3D on-device self-deposit fast path (direct copy when
+//           unshifted/undrifted, or two-pass atomic drifted CIC via d_temp).
+//   Step 4: On host, prepare scratch density buffer, compute dt, apply RK2 and
+//           FDM adjustments, and invoke Fortran dep_grid_cic or dep_grid_ngp.
+//   Step 5: Transfer dens_field across MPI ranks (buffered send / Irecv).
+//   Step 6: Accumulate dens_field into TargetGrid->GravitatingMassField
+//           (atomically when g_enzo_atomic_deposit_baryons is enabled).
+//
+// MPI, OpenMP, and GPU invariants: cross-rank callers must use
+// COMMUNICATION_POST_RECEIVE + COMMUNICATION_SEND + CommunicationReceiveHandler().
+// The GPU fast path keeps kBaryons, optional kOldBaryons, and kGravMass on
+// device with zero baryon D2H (uploading only nonzero rfield when not UM).
 int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
+  // Step 1: Reject retired blocking cross-rank mode and verify participation.
   if (ProcessorNumber != TargetGrid->ProcessorNumber && NumberOfProcessors > 1 &&
       CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     ENZO_VFAIL(
@@ -140,10 +172,9 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   if (TargetGrid == this)
     DepositGridCIC = TRUE;
 
-  /* This routine will create a temporary patch with cell width equal to
-     the target grid.  The current grid then deposits into this patch.
-     Compute the TargetOffset (in grid units) and TargetStartIndex and
-     the region dim (in Target units). */
+  // Step 2: Compute GridOffset (integer GMF offset), GridStart (fractional
+  // target-cell offset), and RegionDim (patch extent in TargetGrid cell units),
+  // clamping self-deposits to TargetGrid's active region.
 
   for (dim = 0; dim < GridRank; dim++) {
     /* GridOffset is the number of TargetGrid cells from the edge of
@@ -202,7 +233,9 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     }
   }
 
-  /* Fast 3D on-device self-deposit path (0 B baryon D2H; keeps GMF resident on device). */
+  // Step 3: Fast 3D on-device self-deposit path (0 B baryon D2H; keeps GMF
+  // resident on device and uploads BaryonField[NumberOfBaryonFields] only when
+  // nonzero).
   if (enzo::target::gpu_active() && GridRank == 3 && TargetGrid == this &&
       ProcessorNumber == MyProcessorNumber && QuantumPressure == 0) {
     FLOAT a = 1, dadt;
@@ -232,6 +265,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     const Real *d_vz = d_bslab + static_cast<std::size_t>(Vel3Num) * fstride;
     Real *d_gmf = this->GetDeviceGravitatingMassField();
 
+    // Scan subgrid covering field rfield on host so unrefined grids skip both
+    // temporary slab allocation and H2D upload.
     const int csize = GridDimension[0] * GridDimension[1] * GridDimension[2];
     const Real *h_rfield = BaryonField[NumberOfBaryonFields];
     bool rfield_nonzero = false;
@@ -270,6 +305,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
+    // Direct 1-to-1 accumulation requires no scratch buffer or atomics when
+    // dt == 0, unit refinement holds, and GridStart aligns with GMF cells.
     if (simple_self) {
       const int aplane = nx * ny;
       const int atotal = aplane * nz;
@@ -317,7 +354,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
       const Real *rf_ptr = d_rfield;
       const Real tiny_v = static_cast<Real>(tiny_number);
 
-      /* Pass 1: scatter mass and mass*v into d_temp[0..3] */
+      // Pass 1: scatter masked cell mass and momentum into d_temp[0..3],
+      // matching Fortran dep_grid_cic clamping at [0.5001, rdim - 0.5001].
       enzo::exec::parallel_for_1d(atotal, pol, [=](int aidx) {
         const int kk = aidx / aplane;
         const int rem = aidx - kk * aplane;
@@ -346,6 +384,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
         const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
         const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
 
+        // Average staggered Zeus face velocities to cell center before CIC
+        // atomic accumulation of (mass, mass*vx, mass*vy, mass*vz).
         const Real vx = is_zeus ? Real(0.5) * (d_vx[sidx] + d_vx[sidx + 1]) : d_vx[sidx];
         const Real vy = is_zeus ? Real(0.5) * (d_vy[sidx] + d_vy[sidx + sdim0]) : d_vy[sidx];
         const Real vz =
@@ -375,7 +415,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
         }
       });
 
-      /* Pass 2: drift mass by dt*v and deposit into d_gmf */
+      // Pass 2: drift accumulated mass by (momentum / max(mass, tiny_number)) *
+      // (dt / dx / Refinement) and deposit atomically into d_gmf.
       enzo::exec::parallel_for_1d(size, pol, [=](int tidx) {
         const Real mass = d_temp[tidx];
         if (mass == Real(0.0))
@@ -397,6 +438,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
         const int i1 = static_cast<int>(x + Real(0.5)) - 1;
         const int j1 = static_cast<int>(y + Real(0.5)) - 1;
         const int k1 = static_cast<int>(z + Real(0.5)) - 1;
+        // Trilinear CIC scatter weights from the clamped drifted cell position.
         const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
         const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
         const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
@@ -430,6 +472,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     return SUCCESS;
   }
 
+  // Step 4: Host/MPI path -- ensure required baryon and GMF slabs are on host
+  // (skipping GMF pull during COMMUNICATION_POST_RECEIVE).
   if (enzo::target::gpu_active()) {
     if (ProcessorNumber == MyProcessorNumber) {
       const std::uint32_t bmask =
@@ -485,6 +529,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     Real *input_vely = BaryonField[Vel2Num];
     Real *input_velz = BaryonField[Vel3Num];
 
+    // Copy baryon density into thread_local scratch for RK2 midpoint averaging
+    // (forcing dt = 0) and/or fuzzy dark matter FDMDensity contribution.
     thread_local std::vector<Real> db_input_dens_buf;
     Real *input_density = BaryonField[DensNum];
     if (RK2SecondStepBaryonDeposit == 1 || QuantumPressure == 1) {
@@ -517,6 +563,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
       }
     }
 
+    // Dispatch CIC for self-deposit or NGP (with thread_local 4-field momentum
+    // workspace) for subgrid-to-parent deposit.
     if (DepositGridCIC == TRUE) {
       FORTRAN_NAME(dep_grid_cic)(
           input_density, dens_field, input_velx, input_vely, input_velz, &dt,
@@ -541,8 +589,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
   }  // end: if (ProcessorNumber == MyProcessorNumber)
 
-  /* If necessary, copy data from this processor to target grid's processor.
-     Note: this really needs to be put into it's own transfer routine. */
+  // Step 5: Transfer dens_field to TargetGrid's rank if remote.
+  // Note: this transfer should eventually move into its own helper routine.
 
   if (ProcessorNumber != TargetGrid->ProcessorNumber) {
 #ifdef USE_MPI
@@ -586,7 +634,8 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
       MyProcessorNumber != TargetGrid->ProcessorNumber)
     return SUCCESS;
 
-  /* Add dens_field to GravitatingMassField in target grid. */
+  // Step 6: Add dens_field to TargetGrid->GravitatingMassField (atomically and
+  // skipping zeros when concurrent OpenMP deposits share a parent GMF).
 
   index = 0;
   if (g_enzo_atomic_deposit_baryons) {

@@ -41,10 +41,11 @@ extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
     int *ReconstructionMethod, int *idiffusion, int *MHDCTPowellSource, Real *Theta, int *nhy,
     int *gravityon, Real *gravityx, FLOAT *a, int *EquationOfState, Real *SoundSpeed);
 
+// Computes 2.5D face-centered induction fluxes F1 = -(Vy*Bx - Vx*By) and
+// F2 = -(Vz*Bx - Vx*Bz) from cell-centered velocity and B on degenerate
+// axes (n_active[dim] == 1, dim > 0) for constrained transport. Host-only.
 void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Real *Bz, Real *F1,
                             Real *F2, int *CellDims, int *FaceDims) {
-  // For GridRank<3, the electric field still needs to be computed from transverse velocity and
-  // magnetic field ("2.5 dimensions").
   for (int k = 0; k < CellDims[2]; ++k) {
     for (int j = 0; j < CellDims[1]; ++j) {
       for (int i = 0; i < CellDims[0]; ++i) {
@@ -57,6 +58,35 @@ void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Re
   }
 }
 
+// Purpose: Executes cyclic Strang-ordered (CycleNumber % 3) 1D MHDCT
+// sweeps via the Fortran pde1dsolver_mhd_new kernel, updating BaryonField,
+// subgrid fluxes, and CT magnetic fluxes (Fluxes[dim]).
+//
+// Governing Physics & Discretization:
+//   Packs each 1D pencil into 9 conserved/auxiliary slots
+//   [rho, rho*v0, rho*v1, rho*v2, B0, B1, B2, E_tot, s] with cyclic axis
+//   permutation kCyclicMap[dim] and modified entropy proxy
+//   s = P / rho^(Gamma - 1) (skipped for isothermal EOSType == 3).
+//   csmin defaults to sqrt(Gamma * TemperatureFloor / Mu) when
+//   TemperatureFloorExplicit is set (else 1e-13); rhomin defaults to
+//   DensityFloor when DensityFloorExplicit is set (else 1e-6). Subgrid
+//   fluxes are time-integrated by dtdx = dtFixed / CellWidthTemp[dim][0].
+//   lindex/rindex shift by -1 for 1-based Fortran indexing. On the y-sweep
+//   (dim == 1), mag_f5 and mag_f6 swap halves of Fluxes[dim] to match CT
+//   edge orientation.
+//
+// Algorithm Steps:
+//   Step 1: Allocate pooled 1D pencil buffers, identify field indices, and
+//           precompute volumetric pressure via volumetric_pressure_mhd.
+//   Step 2: Precompute grid-local subgrid face bounds and Fortran indices.
+//   Step 3: Loop over cyclic axes calling run_sweep_axis: handle 2.5D
+//           degenerate axes, pack pencils, call pde1dsolver_mhd_new,
+//           unpack fields, and save subgrid and CT magnetic fluxes.
+//   Step 4: Recover specific gas energy GENum from evolved pressure when
+//           DualEnergyFormalism is enabled on a non-isothermal EOS.
+//
+// Residency & Invariants: Host-only (RequireOnHost kBaryons | kAccel
+// read-write on the owning rank). All temporary buffers use ScratchScope.
 int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                       Real *CellWidthTemp[], std::int64_t GridGlobalStart[], int GravityOn,
                       int NumberOfColours, int colnum[], Real **Fluxes) {
@@ -90,6 +120,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
   Real *flux_magnetic_line = scratch.alloc<Real>(line_n);  // for Powell fluxes
   Real *flux_def_line = scratch.alloc<Real>(line_n);       // for dual energy
 
+  // Step 1: Identify hydro/MHD fields and precompute volumetric pressure.
   int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
@@ -110,6 +141,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
         use_de_mhd);
   }
 
+  // Step 2: Precompute subgrid face bounds and Fortran-indexed slices.
   int *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
   const std::size_t subgrid_n = static_cast<std::size_t>(NumberOfSubgrids);
   for (int dim = 0; dim < 3; ++dim) {
@@ -140,6 +172,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
     }
   }
 
+  // Step 3: Axis-parameterized 1D sweep closure invoked cyclically below.
   auto run_sweep_axis = [&](int dim) {
     const int d0 = enzo::axis::kCyclicMap[dim][0];
     const int d1 = enzo::axis::kCyclicMap[dim][1];
@@ -165,6 +198,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
       return;
     }
 
+    // Active sweep bounds and CFL factor in comoving-scaled cell width.
     int startindex = 3;
     int endindex = GridDimension[dim] - 2;
     const Real dtdx = dtFixed / CellWidthTemp[dim][0];
@@ -191,6 +225,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
                                        MagneticDims[dim][1]);
     };
 
+    // Copy time-integrated (dtdx-scaled) 1D pencil fluxes to subgrid faces.
     auto save_subgrid_face = [&](auto &FaceFluxes, int offset, int s_idx) {
       FaceFluxes[DensNum][dim][offset] = dtdx * flux_line[s_idx + line_size * 0];
       FaceFluxes[vel_num[d0]][dim][offset] = dtdx * flux_line[s_idx + line_size * 1];
@@ -209,6 +244,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
 
     for (int c2 = 0; c2 < n2; ++c2) {
       for (int c1 = 0; c1 < n1; ++c1) {
+        // Pack conserved state, entropy proxy s = P / rho^(Gamma-1), colours.
         for (int s = 0; s < n0; ++s) {
           const int index_bf = cell_idx(s, c1, c2);
           const Real rho = BaryonField[DensNum][index_bf];
@@ -235,6 +271,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
           diffusion_line[s] = 0.0;
         }
 
+        // Call 1D Fortran MHDCT Riemann solver on the packed pencil.
         FORTRAN_NAME(pde1dsolver_mhd_new)(
             field_line, colour_line, &line_size, &nu, &startindex, &endindex, &NumberOfColours,
             CellWidthTemp[dim], &dtFixed, flux_magnetic_line, flux_line, flux_def_line, flux_colour,
@@ -243,6 +280,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
             &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a, &iso_eos,
             &IsothermalSoundSpeed);
 
+        // Unpack conserved state and reconstruct pressure from entropy proxy.
         for (int s = 0; s < n0; ++s) {
           const int index_bf = cell_idx(s, c1, c2);
           const Real rho_new = field_line[s + line_size * 0];
@@ -262,6 +300,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
           }
         }
 
+        // Record subgrid face fluxes and face-centered CT magnetic fluxes.
         for (int subgrid = 0; subgrid < NumberOfSubgrids; ++subgrid) {
           if ((c1 >= fistart[dim][subgrid] && c1 <= fiend[dim][subgrid]) &&
               (c2 >= fjstart[dim][subgrid] && c2 <= fjend[dim][subgrid])) {
@@ -285,6 +324,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
     run_sweep_axis(n % 3);
   }
 
+  // Step 4: Recover specific internal energy under DualEnergyFormalism.
   if (DualEnergyFormalism && iso_eos == 0) {
     for (int ii = 0; ii < size; ++ii) {
       BaryonField[GENum][ii] = pressure[ii] / (BaryonField[DensNum][ii] * (Gamma - 1));

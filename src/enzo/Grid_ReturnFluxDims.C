@@ -10,10 +10,6 @@
 /
 ************************************************************************/
 
-// Return flux dimensions in flux structure in argument, divided
-//   by the refinement factors.
-//   It also sets all the flux field pointers to NULL.
-
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -25,6 +21,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Populate Flux global start/end indices by scaling BoundaryFluxes bounds by
+ * 1 / RefinementFactors[dim] (creating BoundaryFluxes if absent) and null all
+ * Flux.LeftFluxes and Flux.RightFluxes pointers for caller cleanup.
+ * Operates on host grid metadata on any rank. */
 int grid::ReturnFluxDims(fluxes &Flux, int RefinementFactors[]) {
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
 

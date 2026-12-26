@@ -1,3 +1,7 @@
+! In-place 1D stride-1 complex FFT wrapper around FFTE's `ffte_zfft1d`.
+! Initializes the plan (`iopt = 0`) then transforms `x(n1)` with `idir`.
+! Allocates local `work(2*n1)` per call (thread-safe, no shared state).
+! Normalization is left to `ffte_zfft1d`; `factor` and `scale` are unused.
       subroutine ffte_st1(x, n1, idir)
 
         implicit none

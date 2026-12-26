@@ -19,7 +19,6 @@ set(ENZO_CORE_SOURCES
     ActiveParticle_RadiationParticle.C
     ActiveParticle_Skeleton.C
     ActiveParticle_SmartStar.C
-    ActiveParticle_SphereContained.C
     ActiveParticle_SpringelHernquist.C
     AdiabaticExpansionInitialize.C
     AdjustRefineRegion.C
@@ -27,8 +26,6 @@ set(ENZO_CORE_SOURCES
     AMRH5writer.C
     AnalysisBaseClass.C
     AnalysisBaseClass_HDF5Utils.C
-    arccosh.C
-    arcsinh.C
     AssignGridToTaskMap.C
     BlockSolve.F
     bondi_alpha.C
@@ -42,15 +39,12 @@ set(ENZO_CORE_SOURCES
     calc_tdust_1d.F
     calc_tdust_3d.F
     CalcEmiss.C
-    CheckEmissivity.C
-    ClearEmissivity.C
     CalculatePopIIILifetime.C
     CalculateSubtractionParameters.C
     CallProblemSpecificRoutines.C
     CallPython.C
     CallInSitulibyt.C
     CheckForLibytCall.C
-    CallEmptyInteractivePython.C
     CheckEnergyConservation.C
     CheckForOutput.C
     CheckForResubmit.C
@@ -60,8 +54,6 @@ set(ENZO_CORE_SOURCES
     chtable.F
     spline.F
     cic_deposit.F
-    cic_flag.F
-    cic_interp.F
     cicinterp.F
     cie_thin_cooling_rate.F
     cluster_maker.F
@@ -106,7 +98,6 @@ set(ENZO_CORE_SOURCES
     ComputePotentialFieldLevelZero.C
     ComputePotentialFieldLevelZeroDevice.C
     ComputeRandomForcingNormalization.C
-    ComputeTable.C
     ConstructFeedbackZone.C
     Continue.C
     cool1d_cloudy.F
@@ -188,7 +179,6 @@ set(ENZO_CORE_SOURCES
     ExternalBoundary_SetWengenCollidingFlowBoundary.C
     ExternalBoundary_WriteExternalBoundary.C
     ExtraOutput.C
-    ExtractSection.C
     FastFourierTransform.C
     FastFourierTransformPrepareComplex.C
     FastFourierTransformSGIMATH.C
@@ -213,7 +203,6 @@ set(ENZO_CORE_SOURCES
     flow.C
     flux_hll.F
     flux_twoshock.F
-    FofLib.C
     FOF.C
     FOF_allocate.C
     FOF_cmpfunc.C
@@ -230,11 +219,9 @@ set(ENZO_CORE_SOURCES
     FOF_selectb.C
     FOF_sort2_flt_int.C
     FOF_sort2_int.C
-    FOF_sort_int.C
     FOF_subfind.C
     FOF_subgroups.C
     FOF_unbind.C
-    fortio.F
     fourn.F
     FreeRealMem.C
     FreeExpansionInitialize.C
@@ -323,26 +310,20 @@ set(ENZO_CORE_SOURCES
     Grid_AccelerationBoundaryRoutines.C
     Grid_AccessBaryonFields.C
     Grid_AccreteOntoAccretingParticle.C
-    Grid_AccreteOntoSmartStarParticle.C
     Grid_ActiveParticleHandler.C
     Grid_AddActiveParticle.C
     Grid_AddActiveParticles.C
-    Grid_AddBaryonsToGravitatingMassField.C
-    Grid_AddExternalAcceleration.C
     Grid_AddExternalPotentialField.C
     Grid_AddFeedbackSphere.C
     Grid_AddFieldMassToMassFlaggingField.C
     Grid_AddFields.C
     Grid_AddMagneticSupernovaeToList.C
-    Grid_AddOneParticleFromList.C
     Grid_AddOverlappingParticleMassField.C
-    Grid_AddParticlesFromList.C
     Grid_AddRandomForcing.C
     Grid_AddToBoundaryFluxes.C
     Grid_AllocateGrids.C
     Grid_SlabManagement.C
     Grid_AnalyzeTrackPeaks.C
-    Grid_AppendActiveParticlesToList.C
     Grid_AppendForcingToBaryonFields.C
     Grid_ApplyGalaxyParticleFeedback.C
     Grid_ApplyGalaxyParticleGravity.C
@@ -374,7 +355,6 @@ set(ENZO_CORE_SOURCES
     Grid_ClusterSMBHEachGridGasMass.C
     Grid_CollapseTestInitializeGrid.C
     Grid_CollectGridInformation.C
-    Grid_CollectParticleMassFlaggingField.C
     Grid_CommunicationMoveGrid.C
     Grid_CommunicationMoveGrid1.C
     Grid_CommunicationMoveGrid2.C
@@ -429,7 +409,6 @@ set(ENZO_CORE_SOURCES
     Grid_CopyParentToGravitatingFieldBoundary.C
     Grid_CopyPotentialField.C
     Grid_CopyPotentialToBaryonField.C
-    Grid_CopyZonesFromGridCountOnly.C
     Grid_CopyZonesFromGrid.C
     Grid_CorrectForRefinedFluxes.C
     Grid_CosmoIonizationInitializeGrid.C
@@ -452,21 +431,16 @@ set(ENZO_CORE_SOURCES
     Grid_DepositParticlePositions.C
     Grid_DepositParticlePositionsLocal.C
     Grid_DepositPositions.C
-    Grid_DepositRefinementZone.C
     Grid_destructor.C
     Grid_DetermineActiveParticleTypes.C
     Grid_DetachForcingFromBaryonFields.C
     Grid_DoubleMachInitializeGrid.C
     Grid_FastSiblingLocatorAddGrid.C
     Grid_FastSiblingLocatorFindSiblings.C
-    Grid_FindMassinRegion.C
     Grid_FindMinimumPotential.C
-    Grid_FindAllStarParticles.C
-    Grid_FindAngularMomentumMinimum.C
     Grid_FindAverageTemperature.C
     Grid_FindMassiveParticles.C
     Grid_FindMinimumParticleMass.C
-    Grid_FindNewStarParticles.C
     Grid_FindShocks.C
     Grid_FinishFFT.C
     Grid_FlagBufferZones.C
@@ -499,8 +473,6 @@ set(ENZO_CORE_SOURCES
     Grid_GadgetEquilibriumCooling.C
     Grid_GalaxySimulationInitializeGrid.C
     Grid_GetActiveParticlePosition.C
-    Grid_GetEnclosedMass.C
-    Grid_GetEnclosedMassInShell.C
     Grid_GetProjectedBoundaryFluxes.C
     Grid_GrackleWrapper.C
     Grid_GrackleCustomCoolRate.C
@@ -508,14 +480,10 @@ set(ENZO_CORE_SOURCES
     Grid_Group_WriteGridInterpolate.C
     Grid_Group_WriteGrid.C
     Grid_Group_ReadGrid.C
-    New_Grid_WriteGrid.C
-    New_Grid_ReadGrid.C
     Grid_IdentifyColourFields.C
     Grid_HydroShockTubesInitializeGrid.C
     Grid_IdentifyShockSpeciesFields.C
     Grid_IdentifyGloverSpeciesFields.C
-    Grid_IdentifyNewSubgrids.C
-    Grid_IdentifyNewSubgridsSmall.C
     Grid_IdentifyPhysicalQuantities.C
     Grid_IdentifyRadiativeTransferFields.C
     Grid_IdentifySpeciesFields.C
@@ -531,11 +499,9 @@ set(ENZO_CORE_SOURCES
     Grid_InterpolateParticlePositions.C
     Grid_InterpolateParticlesToGrid.C
     Grid_InterpolatePositions.C
-    Grid_InterpolateStarParticlesToGrid.C
     Grid_KHInitializeGrid.C
     Grid_KHInitializeGridRamp.C
     Grid_MagneticFieldResetter.C
-    Grid_MirrorStarParticles.C
     Grid_MoveParticlesFOF.C
     Grid_MultiSpeciesHandler.C
     Grid_MustRefineParticlesFlagFromList.C
@@ -554,7 +520,6 @@ set(ENZO_CORE_SOURCES
     Grid_PrepareBoundaryFluxes.C
     Grid_PrepareBoundaryMassFluxFieldNumbers.C
     Grid_PrepareFFT.C
-    Grid_PrepareGreensFunction.C
     Grid_PrepareGridDerivedQuantities.C
     Grid_PrepareGrid.C
     Grid_PreparePeriodicGreensFunction.C
@@ -573,7 +538,6 @@ set(ENZO_CORE_SOURCES
     Grid_RadHydroStreamTestInitializeGrid.C
     Grid_RadiationComputeDensities.C
     Grid_RadiatingShockInitializeGrid.C
-    Grid_ReadGrid.C
     Grid_RemoveMassFromGrid.C
     Grid_CosmologyReadParticles3D.C
     Grid_ReadHierarchyInformationHDF5.C
@@ -586,7 +550,6 @@ set(ENZO_CORE_SOURCES
     Grid_ReturnGridInfo.C
     Grid_ReturnNumberOfActiveParticlesOfThisType.C
     Grid_ReturnNumberOfStarParticles.C
-    Grid_ReturnParticleEntry.C
     Grid_ReturnStarStatistics.C
     Grid_RHIonizationClumpInitializeGrid.C
     Grid_RHIonizationSteepInitializeGrid.C
@@ -625,7 +588,6 @@ set(ENZO_CORE_SOURCES
     Grid_StarParticleHandler.C
     Grid_StratifiedMediumExplosionInitialize.C
     Grid_SupernovaRestartInitialize.C
-    Grid_SubtractAccretedMassFromSphere.C
     Grid_TestGravityCheckResults.C
     Grid_TestGravityInitializeGrid.C
     Grid_TestGravityMotionInitializeGrid.C
@@ -639,12 +601,8 @@ set(ENZO_CORE_SOURCES
     Grid_TurbulenceSimulationInitialize.C
     Grid_UpdateParticlePosition.C
     Grid_UpdateParticleVelocity.C
-    Grid_UpdateStarParticles.C
     Grid_WriteCubeInterpolate.C
     Grid_WriteCube.C
-    Grid_WriteGridInterpolate.C
-    Grid_WriteGrid.C
-    Grid_WriteGridX.C
     Grid_WriteHierarchyInformationHDF5.C
     Grid_WriteMemoryMap.C
     Grid_WriteNewMovieData.C
@@ -661,7 +619,6 @@ set(ENZO_CORE_SOURCES
     Group_WriteDataHierarchy.C
     h5utilities.C
     HilbertCurve3D.C
-    Hierarchy_DeleteHierarchyEntry.C
     HydroShockTubesInitialize.C
     ibm_fft64.F
     ibm_st1_fft64.F
@@ -696,7 +653,6 @@ set(ENZO_CORE_SOURCES
     interpolate.F
     InterpretCommandLine.C
     inteuler.F
-    intlgrg.F
     int_lin3d.F
     intrmp.F
     int_spline.F
@@ -707,7 +663,6 @@ set(ENZO_CORE_SOURCES
     Isdigit.C
     KHInitialize.C
     LevelHierarchy_AddLevel.C
-    lgrg.F
     ListIO.C
     LoadBalanceHilbertCurve.C
     LoadBalanceHilbertCurveRootGrids.C
@@ -744,13 +699,11 @@ set(ENZO_CORE_SOURCES
     OutputLevelInformation.C
     OutputPotentialFieldOnly.C
     OutputSmoothedDarkMatterOnly.C
-    P_ColumnFormat.C
     ParticleSplitter.C
     performance.C
     pgas2d_dual.F
     pgas2d.F
     PoissonSolverTestInitialize.C
-    pop3_color_maker.F
     pop3_maker.F
     pop3_properties.F
     PotentialFieldExchangeDevice.C
@@ -767,9 +720,7 @@ set(ENZO_CORE_SOURCES
     ProblemType_ExplodingCloud.C
     ProblemType_MagneticReconnection.C
     ProblemType_AgoraRestart.C
-    ProcMap.C
     project.F
-    projectbool.F
     ProjectToPlane.C
     ProjectToPlane2.C
     projplane.F
@@ -800,15 +751,12 @@ set(ENZO_CORE_SOURCES
     RadiationFieldLymanWernerTable.C
     RadiationFieldUpdate.C
     rate_cool_routines.F
-    ReadAllData.C
     ReadAttr.C
     ReadEvolveRefineFile.C
     read_bt.C
     read_bv.C
-    ReadDataHierarchy.C
     ReadEquilibriumTable.C
     ReadFile.C
-    ReadGridFile.C
     ReadIntFile.C
     ReadMetalCoolingRates.C
     ReadMetalCoolingRatios.C
@@ -819,9 +767,7 @@ set(ENZO_CORE_SOURCES
     RebuildHierarchy.C
     RecalibrateAccretingMass.C
     RecalibrateMBHFeedbackThermalRadius.C
-    RecordTotalActiveParticleCount.C
     ReduceFragmentation.C
-    Reduce_Times.C
     remap.F
     ReportMemoryUsage.C
     ReturnWallTime.C
@@ -853,7 +799,6 @@ set(ENZO_CORE_SOURCES
     ShockInABoxInitialize.C
     ShockPoolInitialize.C
     sink_maker.C
-    smooth_deposit.F
     smooth.F
     solve_cool.F
     solve_rate.F
@@ -922,7 +867,6 @@ set(ENZO_CORE_SOURCES
     turboinit.F
     twoshock.F
     UpdateFromFinerGrids.C
-    UpdateLocalDatabase.C
     UpdateParticlePositions.C
     utilities.F
     uuid.C
@@ -931,13 +875,10 @@ set(ENZO_CORE_SOURCES
     wrapper1d.F90
     wrapper2d.F90
     wrapper3d.F90
-    WriteAllDataCubes.C
-    WriteAllData.C
     write_bt.C
     write_bv.C
     WriteConfigure.C
     WriteDataCubes.C
-    WriteDataHierarchy.C
     WriteHDF5HierarchyFile.C
     WriteMemoryMap.C
     WriteParameterFile.C
@@ -1051,7 +992,6 @@ set(ENZO_CORE_SOURCES
     Grid_MHDTurbulenceInitializeGrid.C
     Grid_MHDDecayingRandomFieldInitializeGrid.C
     Grid_ReduceWindBoundary.C
-    Grid_UpdateElectronDensity.C
     MHD1DTestInitialize.C
     MHD1DTestWavesInitialize.C
     MHD2DTestInitialize.C
@@ -1083,7 +1023,6 @@ set(ENZO_TRANSFER_SOURCES
     DeleteRadiationSource.C
     EvolvePhotons.C
     FindCrossSection.C
-    FindRootGrid.C
     FindSuperSourceByPosition.C
     FLDCorrectForImpulses.C
     Grid_AddH2Dissociation.C
@@ -1097,29 +1036,22 @@ set(ENZO_TRANSFER_SOURCES
     Grid_ComputePhotonTimestep.C
     Grid_ComputePhotonTimestepHII.C
     Grid_ComputePhotonTimestepTau.C
-    Grid_CorrectRadiationIncompleteness.C
     Grid_CreateEmissivityLW.C
     Grid_DeleteEmissivity.C
     Grid_DeletePhotonPackages.C
     Grid_DetectIonizationFrontApprox.C
-    Grid_ElectronFractionEstimate.C
-    Grid_ExtraFunction.C
     Grid_FinalizeRadiationFields.C
     Grid_FindPhotonNewGrid.C
     Grid_FlagCellsToBeRefinedByOpticalDepth.C
     Grid_IdentifyRadiationPressureFields.C
     Grid_InitializeRadiativeTransferFields.C
-    Grid_InitializeSource.C
     Grid_InterpolateRadiationFromParent.C
-    Grid_MergePausedPhotonPackages.C
     Grid_RegridPausedPhotonPackage.C
     Grid_MoveAllPhotonPackages.C
     Grid_PhotonPeriodicBoundary.C
     Grid_PhotonTestInitializeGrid.C
     Grid_PhotonTestRestartInitializeGrid.C
-    Grid_PhotonSortLinkedLists.C
     Grid_ReassignSuperSources.C
-    Grid_ReturnSubgridMarker.C
     Grid_SetSubgridMarkerFromParent.C
     Grid_SetSubgridMarkerFromSibling.C
     Grid_SetSubgridMarkerFromSubgrid.C

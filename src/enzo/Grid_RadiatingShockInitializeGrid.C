@@ -40,6 +40,41 @@ double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2);
 
 double sedov_vfunc(double V, double gamma, double alpha1, double alpha2);
 
+// Purpose:
+//   Initialize a radiating-shock / Sedov blast-wave grid with optional
+//   self-similar Sedov (1956) radial profiles, subcell volume-fraction
+//   blending across the blast edge, primordial MultiSpecies or Glover
+//   chemistry, metallicity fields, and ambient density perturbations.
+//
+// Physics, Discretization & Units:
+//   - Optional Sedov profile tabulates 1000 log-spaced radii over
+//     [1.1e-3, 1.1] * RadiatingShockSedovBlastRadius (converted via
+//     GetUnits at t = 0) with E = RadiatingShockEnergy * 1e51 erg and
+//     shock time t = (E / rho_0)^(-1/2) * (R_s / 1.15)^(5/2) (beta = 1.15).
+//     After set_analytic_sedov returns CGS values, sedovpressure is
+//     converted in place to code specific internal energy
+//     P / ((Gamma - 1) * rho) / VelocityUnits^2; density and specific
+//     internal energy are floored at 1e-10 in code units.
+//   - Inside r <= dr + 1.5 * dx, cell_fraction blends inner and outer
+//     density, energy (when KE is disabled), H mass fraction, D/H ratio,
+//     and metals. When KE is enabled, radial velocities are added as
+//     v_rad * (x_i - x_c) / dr (normalized by dr, not r) so pre-existing
+//     bulk flows from Grid_InitializeUniformGrid are preserved.
+//   - MultiSpecies computes neutral HI and HeI by subtracting ionized and
+//     molecular species, scales electron density by m_p / m_e (0.25 for
+//     HeII, 0.5 for HeIII and H2II, -1 for HM), and initializes D species
+//     without altering H/He conservation.
+//
+// Algorithm Steps:
+//   Step 1: Resolve hydro, MultiSpecies, Glover, and metallicity indices.
+//   Step 2: Optionally build and convert the 1D Sedov (1956) lookup table.
+//   Step 3: Seed PRNG (when requested) and cache ambient cell-0 state.
+//   Step 4: Populate blast-region cells and perturbed exterior medium.
+//
+// MPI / OpenMP / GPU & Preconditions:
+//   Host-serial, executed only on the owning rank
+//   (ProcessorNumber == MyProcessorNumber). Assumes cell 0 holds the
+//   uniform exterior background state before this call.
 int grid::RadiatingShockInitializeGrid(
     FLOAT dr, Real RadiatingShockInnerDensity, Real RadiatingShockInnerTotalEnergy,
     int RadiatingShockUseDensityFluctuations, int RadiatingShockRandomSeed,
@@ -62,6 +97,7 @@ int grid::RadiatingShockInitializeGrid(
   int CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, CH3IINum, C2INum,
       COINum, HCOIINum, OHINum, H2OINum, O2INum;
 
+  // Step 1: Resolve hydro, MultiSpecies, Glover, and metallicity field indices.
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
@@ -85,6 +121,7 @@ int grid::RadiatingShockInitializeGrid(
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = 0;
 
+  // Step 2: Optionally build and convert the 1D Sedov (1956) lookup table.
   double *sedovradius = NULL, *sedovdensity = NULL, *sedovpressure = NULL, *sedovvelocity = NULL;
   int numbins = 1000;
 
@@ -115,6 +152,8 @@ int grid::RadiatingShockInitializeGrid(
 
     double rho_ambient, p_ambient, explosion_energy, shocktime;
 
+    // Scale blast energy from 10^51 erg and read cell-0 background rho in CGS.
+    // The shock age uses the Sedov self-similar scaling with beta = 1.15.
     explosion_energy = double(RadiatingShockEnergy) * 1.0e+51;
     rho_ambient = double(BaryonField[DensNum][0]) * double(DensityUnits);
     p_ambient = double(RadiatingShockPressure) * double(DensityUnits) * double(VelocityUnits) *
@@ -136,7 +175,7 @@ int grid::RadiatingShockInitializeGrid(
       sedovradius[i] = enzo::pow(10.0, logminrad + (double(i) + 1.0) * logdeltar);
     }
 
-    // here's where all of the magic happens
+    // Solve the self-similar Sedov (1956) ODE on the log-spaced CGS table.
     set_analytic_sedov(numbins, sedovradius, sedovdensity, sedovpressure, sedovvelocity, shocktime,
                        double(Gamma), 1.15, explosion_energy, p_ambient, rho_ambient);
 
@@ -174,7 +213,8 @@ int grid::RadiatingShockInitializeGrid(
 
   }  // if(RadiatingShockUseSedovProfile)
 
-  /* set fields in the initial explosion region: x^2+y^2+z^2 < dr^2. */
+  // Step 3: Seed PRNG (when requested) and cache ambient cell-0 state.
+  // Inner blast covers r <= dr + 1.5 * dx with subcell-averaged blending.
 
   int i, j, k;
 
@@ -205,6 +245,7 @@ int grid::RadiatingShockInitializeGrid(
 
   }  // if(HydroMethod==2)
 
+  // Step 4: Populate blast-region cells and perturbed exterior medium.
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
       for (i = 0; i < GridDimension[0]; i++) {
@@ -216,6 +257,7 @@ int grid::RadiatingShockInitializeGrid(
           cellindex += k * GridDimension[0] * GridDimension[1];
 
         if ((i + j + k) == 0) {
+          // Emit ambient cell-0 chemistry diagnostics for MultiSpecies or Glover runs.
           if (MultiSpecies) {
             enzo::print(stderr, "External medium: Density: {:.2e}",
                         BaryonField[DensNum][cellindex]);
@@ -240,6 +282,7 @@ int grid::RadiatingShockInitializeGrid(
             }
             enzo::print(stderr, "\n");
           } else if (GloverChemistryModel) {
+            // Emit ambient cell-0 diagnostics for the active Glover network.
             int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
             enzo::print(stderr, "      External medium: Density: {:.2e}",
                         BaryonField[DensNum][cellindex]);
@@ -556,6 +599,7 @@ int grid::RadiatingShockInitializeGrid(
                   BaryonField[HeIINum][cellindex] - BaryonField[HeIIINum][cellindex];
             }
 
+            // Populate optional CO, C/O, Si, and molecular subsets by Glover model ID.
             if ((GCM == 3) || (GCM == 5) || (GCM == 7))
               BaryonField[COINum][cellindex] =
                   TestProblemData.COI_Fraction_Inner * BaryonField[DensNum][cellindex];
@@ -580,6 +624,7 @@ int grid::RadiatingShockInitializeGrid(
                   TestProblemData.SiIII_Fraction_Inner * BaryonField[DensNum][cellindex];
             }
 
+            // Hydrocarbon and oxygen-bearing molecules for Glover models 3 and 7.
             if ((GCM == 3) || (GCM == 7)) {
               BaryonField[CHINum][cellindex] =
                   TestProblemData.CHI_Fraction_Inner * BaryonField[DensNum][cellindex];
@@ -601,6 +646,7 @@ int grid::RadiatingShockInitializeGrid(
 
           }  // if(TestProblemData.GloverChemistryModel)
 
+          // Emit blast-cell chemistry diagnostics for MultiSpecies or Glover runs.
           if (MultiSpecies) {
             enzo::print(stderr, "Cell fraction: {:.4f}, Density: {:.2e}", cellfraction,
                         BaryonField[DensNum][cellindex]);
@@ -625,6 +671,7 @@ int grid::RadiatingShockInitializeGrid(
             }
             enzo::print(stderr, "\n");
           } else if (GloverChemistryModel) {
+            // Emit blast-cell diagnostics for the active Glover network.
             int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
             enzo::print(stderr, "Cell fraction: {:.4f}, Density: {:.2e}", cellfraction,
                         BaryonField[DensNum][cellindex]);
@@ -712,6 +759,7 @@ int grid::RadiatingShockInitializeGrid(
           if (TestProblemData.GloverChemistryModel) {
             int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
+            // Floor optional CO, C/O, Si, and molecular Glover subsets to tiny_number.
             if ((GCM == 3) || (GCM == 5) || (GCM == 7))
               BaryonField[COINum][cellindex] = tiny_number * BaryonField[DensNum][cellindex];
 
@@ -875,6 +923,12 @@ void set_analytic_sedov(int Nbins, double *radius, double *density, double *pres
   return;
 }
 
+// Invert the Sedov (1956) dimensionless similarity radius relation
+// sedov_vfunc(V) = xi = r / R_2 by bisection over
+// [2/(5*gamma), 4/(5*(gamma+1))] with absolute tolerance 1.0e-2 and up
+// to 100000 iterations. Returns 2/(5*gamma) for xi <= 1.0e-6.
+// Inputs: dimensionless radius xi, adiabatic index gamma, and exponents
+// alpha1, alpha2 from set_analytic_sedov. Host-serial pure function.
 double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2) {
   double V, tolerance = 1.0e-2, VL, VR, Vmid, xiL, xiR, ximid;
   int n_iter, n_iter_max = 100000, done;
@@ -931,6 +985,9 @@ double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2) {
   return V;
 }
 
+// Evaluate the dimensionless Sedov (1956) similarity radius xi(V) = r / R_2
+// for velocity variable V, adiabatic index gamma, and similarity exponents
+// alpha1 and alpha2. Host-serial pure function.
 double sedov_vfunc(double V, double gamma, double alpha1, double alpha2) {
   double tmp, gamp1, gamm1;
   gamp1 = gamma + 1.0;

@@ -26,6 +26,12 @@
 #define GINDEX(i1, i2, i3) \
   (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
+// Fills PotentialField ghost zones (code potential units) in place via zero-gradient
+// extrapolation from the active grid slab for isolated level-zero gravity boundaries,
+// before CopyPotentialField updates sibling overlaps. Uses GridLeftEdge, GridRightEdge,
+// GravitatingMassFieldLeftEdge, and GravitatingMassFieldCellSize (code length units).
+// Sequential i-, j-, and k-axis sweeps widen loop bounds to populate faces, edges, and
+// corners. Serial CPU only; needs local MPI owner and host kReadWrite kPotential residency.
 int grid::SetIsolatedPotentialBoundary() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

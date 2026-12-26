@@ -13,6 +13,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Rebinds grid radiation sources to the updated clustering tree across hierarchy levels 0
+// through MAX_DEPTH_OF_HIERARCHY - 2. Returns SUCCESS immediately when LevelArray or
+// OldSourceClusteringTree is NULL; otherwise delegates to grid::ReassignSuperSources() on each
+// grid entry and aborts via ENZO_FAIL if any grid update fails.
 int ReassignSuperSources(LevelHierarchyEntry *LevelArray[]) {
   if (LevelArray == NULL)
     return SUCCESS;

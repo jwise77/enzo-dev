@@ -24,6 +24,9 @@
 #include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
+/* Load Haardt & Madau (2012) UV background photoionization and photoheating rates
+   from hm12_photorates.dat via rank-0 broadcast, convert heating rates from eV/s to
+   log10(erg/s) and ionization rates to log10(s^-1), and populate RateData.HM12*. */
 int InitializeHM12Photorates() {
   /* Open input file for data. */
 
@@ -32,8 +35,7 @@ int InitializeHM12Photorates() {
     ENZO_FAIL("Error opening hm12_photorates.dat\n");
   }
 
-  /* Read rate data, skipping over comments (count first).
-   Note that photoheating rates are per ion in eV/s */
+  /* Count non-comment redshift rows and allocate RateData.HM12* lookup arrays. */
 
   enzo::MemoryLineReader reader(table_text);
   int index = 0;
@@ -55,6 +57,7 @@ int InitializeHM12Photorates() {
   RateData.HM12GhHe2 = new Real[RateData.HM12NumberOfRedshiftBins];
   RateData.HM12Compton = new Real[RateData.HM12NumberOfRedshiftBins];
 
+  // Parse columns and store log10 rates (converting eV/s heating rates to erg/s).
   reader.rewind();
   while (reader.getline(line, MAX_LINE_LENGTH)) {
     if (line[0] != '#')
@@ -77,6 +80,7 @@ int InitializeHM12Photorates() {
       }
   }
 
+  // Record exact parsed bin count and redshift range bounds.
   if (index <= 0) {
     ENZO_FAIL("InitializeHM12Photorates: no valid redshift bins found in hm12_photorates.dat\n");
   }

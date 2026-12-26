@@ -24,6 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Unflags cells (sets FlaggingField to 0) inside any static AvoidRefineRegion[region] box
+// (code length units) active at the current AMR level (level >= AvoidRefineRegionLevel[region]),
+// then normalizes remaining positive flags to 1 and returns the flagged cell count (or -1 if
+// FlaggingField is null). Skips cell traversal when the grid overlaps no active region. Host-only.
 int grid::FlagCellsToAvoidRefinementRegion(int level) {
   /* declarations */
 

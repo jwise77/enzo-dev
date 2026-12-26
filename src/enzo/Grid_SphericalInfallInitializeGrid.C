@@ -27,11 +27,31 @@
 #include "EnzoProblemInitHelpers.h"
 #include "SphericalInfall.h"
 
+/*
+ * Purpose: Initializes the grid for the Bertschinger (1985, ApJS 58, 39)
+ * self-similar spherical infall test in an Einstein-de Sitter universe.
+ *
+ * Governing physics & references: Requires OmegaMatterNow == 1 and
+ * OmegaBaryon + OmegaCDM == 1. Applies a central point-like overdensity
+ * perturbation (InitialPerturbation) to a cold dark-matter lattice (when
+ * NumberOfParticles > 0) and/or a uniform cold baryon fluid (UseBaryons).
+ *
+ * Algorithm steps:
+ *   Step 1: Validate flat Einstein-de Sitter cosmology, register hydro and
+ *           Grav_Potential fields, and check grid ownership.
+ *   Step 2: Initialize the dark-matter particle lattice if NumberOfParticles
+ *           is positive (currently reset to 0) and perturb the central particle.
+ *   Step 3: If UseBaryons is set, allocate grids, initialize uniform density
+ *           and near-zero energy, and add the central baryon overdensity.
+ *   Step 4: Record SubgridsAreStatic.
+ *
+ * Residency & invariants: Registers fields collectively via ApplyFieldSchema
+ * before returning early when ProcessorNumber != MyProcessorNumber.
+ */
 int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons,
                                         Real SphericalInfallOmegaBaryonNow,
                                         Real SphericalInfallOmegaCDMNow, int SubgridIsStatic) {
-  /* declarations */
-
+  // Step 1: Validate cosmology parameters and register baryon/potential fields.
   int dim, i, j, k, n, size, vel = 0;
   int ParticleDimension[MAX_DIMENSION], ParticleCenter[MAX_DIMENSION];
   ;
@@ -60,8 +80,7 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Set particles. */
-
+  // Step 2: Populate dark-matter lattice and central perturbation if enabled.
   if (NumberOfParticles > 0) {
     /* Allocate space. */
 
@@ -82,15 +101,6 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
       ParticleDimension[dim] = 1;
       ParticleCenter[dim] = 0;
     }
-
-#ifdef UNUSED
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      ParticleDimension[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-
-    if (ParticleDimension[0] * ParticleDimension[1] * ParticleDimension[2] != NumberOfParticles) {
-      ENZO_FAIL("NumberOfParticles must equal active cells.\n");
-    }
-#endif /* UNUSED */
 
     /* Compute: DelParticle - the interval between particles.
                 ParticleCenter - index of the particle at the center of pert.
@@ -158,8 +168,7 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
         InitialPerturbation * SphericalInfallOmegaCDMNow;
   }
 
-  /* If requested, set up the baryon field. */
-
+  // Step 3: Initialize uniform baryon background and central perturbation.
   if (UseBaryons) {
     /* compute size of fields */
 
@@ -231,8 +240,7 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
         BaryonField[1][i] += 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
   }
 
-  /* Set static subgrid flag. */
-
+  // Step 4: Propagate static subgrid flag to the grid state.
   SubgridsAreStatic = SubgridIsStatic;
 
   return SUCCESS;

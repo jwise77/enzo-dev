@@ -24,16 +24,20 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Accumulate local grid integrals into GlobVal[0..8] (code units) for random
+ * forcing normalization and RMS Mach diagnostics (rho*v*dv, rho*dv^2,
+ * mass/volume-weighted v^2/c^2, kinetic energy, v^2, rho^2, min/max rho).
+ * Inputs: GlobVal array of length GlobNum (GlobNum >= 9). Host-only on
+ * ProcessorNumber == MyProcessorNumber via RequireOnHost; no-op elsewhere. */
 int grid::PrepareRandomForcingNormalization(Real *GlobVal, int GlobNum) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kBaryons,
-      enzo::target::AccessMode::kReadWrite); /* Find fields: density, total energy, velocity1-3. */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
+  /* Find fields: density, total energy, velocity1-3. */
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("GPRFN: Error in IdentifyPhysicalQuantities.\n");

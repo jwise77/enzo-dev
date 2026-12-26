@@ -15,6 +15,12 @@
 
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
+// Serializes the GlobalRadiationSources linked list to fptr in the PhotonTest* parameter format
+// read by ReadPhotonSources. Computes unit conversions at CurrentTime (code units) so stored
+// luminosities are converted back from code units to physical photons s^-1
+// (RS->Luminosity / TimeUnits * LengthUnits^3). Positions use enzo::full_prec, Orientation is
+// written only when non-NULL (beamed sources), and SED/Energy arrays use WriteListOfFloats.
+// Assumes GlobalRadiationSources is a valid sentinel head node; returns SUCCESS or aborts.
 int WritePhotonSources(FILE *fptr, FLOAT CurrentTime) {
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,

@@ -33,6 +33,10 @@
 
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
+// Reads the plane-parallel hydrostatic atmosphere parameter
+// (GravityEquilibriumTestScaleHeight in code length units), initializes the
+// TopGrid baryon fields, registers the global hydro field schema, and echoes
+// the active parameter value on ROOT_PROCESSOR.
 int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                      TopGridData &MetaData) {
   /* declarations */

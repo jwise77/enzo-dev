@@ -127,6 +127,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
     std::uint64_t *p_dst = pair_scratch.alloc<std::uint64_t>(static_cast<std::size_t>(count));
     std::vector<int> t_hist(static_cast<std::size_t>(max_t) * 1024u, 0);
     bool first_pass = true;
+    // Run up to three 10-bit LSB radix passes, skipping groups identical across the slice.
     for (int shift = 0; shift < 30; shift += 10) {
       if (((or_diff >> shift) & 0x3FFu) == 0u) {
         continue;
@@ -153,6 +154,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
         }
         first_pass = false;
       } else {
+        // Passes 1 and 2 scan packed 64-bit pairs linearly to avoid random gathers into keys[].
 #pragma omp parallel num_threads(max_t)
         {
           const int tid = omp_get_thread_num();
@@ -170,6 +172,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
           }
         }
       }
+      // Exclusive prefix sum over (bucket, thread) preserves Stage-A order across ties.
       int sum = 0;
       for (int b = 0; b < 1024; ++b) {
         for (int t = 0; t < actual_nt; ++t) {
@@ -179,6 +182,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
           sum += prev;
         }
       }
+      // Scatter packed pairs into deterministic thread-partitioned output bucket ranges.
 #pragma omp parallel num_threads(actual_nt)
       {
         const int tid = omp_get_thread_num();
@@ -195,6 +199,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
       }
       std::swap(p_src, p_dst);
     }
+    // Unpack sorted 32-bit particle indices back into order[] after at least one active pass.
     if (!first_pass) {
 #pragma omp parallel for schedule(static)
       for (int i = 0; i < count; ++i) {
@@ -204,6 +209,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
     return;
   }
 #endif
+  // Serial fallback radix loop for small slices or calls nested inside OpenMP regions.
   int hist[1024];
   for (int shift = 0; shift < 30; shift += 10) {
     if (((or_diff >> shift) & 0x3FFu) == 0u) {
@@ -220,6 +226,7 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
       hist[b] = sum;
       sum += c;
     }
+    // Scatter into dst[] in forward order to maintain stability within equal Morton keys.
     for (int i = 0; i < count; ++i) {
       const int item = src[i];
       const std::uint32_t bucket = (keys[item] >> shift) & 0x3FFu;
@@ -232,6 +239,11 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
   }
 }
 
+// Build the [from][to] particle mass rescaling table for level transitions in [0, MAX_DEPTH).
+// Finds one representative grid per level (LevelArray first, then RankParticleStore grids) to
+// query ComputeRefinementFactorsFloat, defaulting to RefineBy^ndim across unpopulated levels.
+// Chains adjacent single-level ratios in traversal order so multi-level jumps match sequential
+// MoveAllParticles / TransferSubgridParticles arithmetic to the last bit. Host-only.
 void build_level_mass_scale_table(
     LevelHierarchyEntry *LevelArray[], const std::vector<grid *> &store_grids,
     const std::vector<GridParticleGeomPOD> &store_geom, const int *level_first_grid,
@@ -241,6 +253,7 @@ void build_level_mass_scale_table(
       table[a][b] = Real(1.0);
     }
   }
+  // Select one representative grid per level from LevelArray, falling back to store_grids.
   int ndim = MAX_DIMENSION;
   grid *rep[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -251,6 +264,7 @@ void build_level_mass_scale_table(
       }
     }
   }
+  // Fall back to RankParticleStore grids for any level absent from LevelArray.
   if (level_first_grid != nullptr) {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       if (rep[l] != nullptr) {
@@ -281,6 +295,7 @@ void build_level_mass_scale_table(
       }
     }
   }
+  // Compute per-level down/up volume ratios (defaulting to RefineBy^ndim across gaps).
   const int rby = (RefineBy > 0) ? RefineBy : 2;
   Real default_step_down = Real(1.0);
   for (int d = 0; d < ndim; ++d) {
@@ -331,6 +346,11 @@ struct HostLocatorAux {
   std::vector<OldGridMapPOD> old_map;
 };
 
+// Synchronize per-grid particle, star, and active-particle type counts across all MPI ranks.
+// Refreshes ActiveParticleTypeCount[] on owning ranks even in serial builds so .hierarchy
+// output stays consistent, then executes one MPI_Allreduce(MPI_SUM) under USE_MPI when
+// NumberOfProcessors > 1 to overwrite counts on non-owning remote grid copies.
+// If owner_procs is null, reads each grid's live ReturnProcessorNumber(). Host-only collective.
 void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, int ng) {
   if (ng <= 0 || grids == nullptr) {
     return;
@@ -339,7 +359,7 @@ void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, in
                              ? std::min(EnabledActiveParticlesCount, MAX_ACTIVE_PARTICLE_TYPES)
                              : 0;
   // Refresh ActiveParticleTypeCount[] on owning rank even on single-rank / non-MPI builds so
-  // New_Grid_WriteGrid (.hierarchy) always writes accurate per-type active particle counts.
+  // Grid_Group_WriteGrid (.hierarchy) always writes accurate per-type active particle counts.
   if (n_ap_types > 0) {
     for (int i = 0; i < ng; ++i) {
       grid *gp = grids[i];
@@ -358,6 +378,8 @@ void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, in
     }
   }
 #ifdef USE_MPI
+  // Pack owned grid counts (particles, stars, and optional active-particle type counts)
+  // into a flat stride-aligned vector for a single global MPI_SUM reduction.
   if (NumberOfProcessors <= 1) {
     return;
   }
@@ -385,6 +407,7 @@ void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, in
       }
     }
   }
+  // Sum global counts via MPI_Allreduce and overwrite non-owning remote grid metadata.
   MPI_Allreduce(local_buf.data(), global_buf.data(), static_cast<int>(total_ints), MPI_INT, MPI_SUM,
                 MPI_COMM_WORLD);
   for (int i = 0; i < ng; ++i) {
@@ -435,6 +458,9 @@ void SubgridClassifyState::release_device_mass_scale() noexcept {
   }
 }
 
+// Query whether per-grid 30-bit Morton sorting is enabled for rebinning.
+// ENZO_PARTICLE_MORTON_SORT overrides the runtime ParticleMortonSort parameter; returns false
+// under BITWISE_IDENTICALITY builds unless overridden by the environment variable.
 bool particle_morton_sort_enabled() noexcept {
   if (const char *env = std::getenv("ENZO_PARTICLE_MORTON_SORT")) {
     if (env[0] != '\0') {
@@ -479,6 +505,10 @@ class RankParticleRebinAccess {
     return store.grid_offsets_;
   }
 
+  // Decide whether suffix classification should execute on discrete GPU (non-UM builds).
+  // Returns true only when gpu_active(), non-unified memory, suffix is non-empty, and at least
+  // one suffix level is device-valid; captures host-only special_id_to_slot_ edits before
+  // uploading suffix channels, d_local_grid_idx_, and d_level_ to device. Host-only.
   static bool should_classify_on_device(RankParticleStore &store, int min_level) {
     if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
       return false;
@@ -525,6 +555,28 @@ class RankParticleRebinAccess {
     return true;
   }
 
+  // Build host locator tables (SubgridClassifyState + HostLocatorAux) for suffix rebinning.
+  //
+  // Spatial Structures & Precedence:
+  //   - Flattens active grids on [min_level, max_target_level] into LocatorGridPOD entries in
+  //     code coordinates with parent indices and exact chained level-jump mass ratios.
+  //   - Parent child-box CSR lists use integer parent cell indices matching
+  //     ZeroSolutionUnderSubgrid; parents with > 32 children add a <= 32^3 coarse bin table
+  //     (8 cells/bin) populated in descending child order to preserve last-writer precedence.
+  //   - Uses an O(1) rectilinear L0 GridMap at min_level == 0 only after verifying an exact
+  //     tile bijection and edge alignment, paired with a CSR chaining mesh fallback for
+  //     irregular or min_level > 0 layouts.
+  //
+  // Algorithm Steps:
+  //   Step 1: Compute mass-scale table and flatten active grids with parent links.
+  //   Step 2: Build parent CSR integer child AABBs and optional > 32-child spatial bins.
+  //   Step 3: Populate DeviceLocatorHeaderPOD domain bounds and periodic flags.
+  //   Step 4: Attempt L0 rectilinear GridMap construction and verify exact edge bijection.
+  //   Step 5: Build base-level CSR spatial chaining mesh over min_level grids.
+  //   Step 6: Map old RankParticleStore local_grids_ to exact and min_level locator indices.
+  //
+  // Residency & Invariants:
+  //   - Runs entirely on host; outputs POD vectors ready for single-slab GPU staging.
   static void build_locator(const RankParticleStore &store, LevelHierarchyEntry *LevelArray[],
                             const TopGridData *meta_data, int min_level, int max_target_level,
                             bool do_morton_sort, SubgridClassifyState &state, HostLocatorAux &aux) {
@@ -535,6 +587,7 @@ class RankParticleRebinAccess {
     state.suffix_count = store.num_particles_ - state.suffix_begin;
     state.do_morton_sort = do_morton_sort;
 
+    // Step 1: Precompute exact level-jump mass ratios and flatten active grids into pods.
     build_level_mass_scale_table(LevelArray, store.local_grids_, store.grid_geom_,
                                  store.level_first_grid_, state.level_mass_scale);
 
@@ -566,6 +619,7 @@ class RankParticleRebinAccess {
         state.grid_ptrs.push_back(g);
         state.grid_entries.push_back(le->GridHierarchyEntry);
 
+        // Populate grid bounding boxes, inverse cell widths (code units), and active dims.
         LocatorGridPOD pod{};
         for (int d = 0; d < 3; ++d) {
           if (d < ndim) {
@@ -589,6 +643,7 @@ class RankParticleRebinAccess {
             pod.active_dims[d] = 1;
           }
         }
+        // Initialize child-bin defaults and resolve parent_loc_idx within [min_level, l).
         pod.child_bin_dims[0] = 1;
         pod.child_bin_dims[1] = 1;
         pod.child_bin_dims[2] = 1;
@@ -630,6 +685,7 @@ class RankParticleRebinAccess {
             if (cit == ptr_to_loc.end()) {
               continue;
             }
+            // Convert child edge overlap to inclusive parent cell indices.
             const LocatorGridPOD &ch = state.grids[static_cast<std::size_t>(cit->second)];
             bool overlaps = true;
             LocatorChildBoxPOD cb{};
@@ -662,6 +718,7 @@ class RankParticleRebinAccess {
           }
         }
         par.child_end = static_cast<int>(state.child_boxes.size());
+        // Bin parents with >32 children into an <=32^3 coarse grid (8 cells/bin).
         const int n_ch = par.child_end - par.child_begin;
         if (n_ch > 32) {
           for (int d = 0; d < 3; ++d) {
@@ -698,6 +755,7 @@ class RankParticleRebinAccess {
                 }
               }
             }
+            // Prefix-sum per-bin child counts into CSR offsets and rewind write cursors.
             aux.child_bin_offsets.resize(static_cast<std::size_t>(par.child_bin_off + nb + 1));
             std::vector<int> cursor(static_cast<std::size_t>(nb));
             int run = base_idx;
@@ -816,6 +874,7 @@ class RankParticleRebinAccess {
               aux.l0_starts.push_back(1);
             }
           }
+          // Populate flat tile-to-grid map and reject overlaps or mismatched grid edges.
           aux.l0_grid_map.assign(static_cast<std::size_t>(n_base), -1);
           bool bijection_ok = true;
           for (int gi = hdr.base_level_begin; gi < hdr.base_level_end; ++gi) {
@@ -888,6 +947,7 @@ class RankParticleRebinAccess {
       }
     }
     const int num_buckets = hdr.chain_dims[0] * hdr.chain_dims[1] * hdr.chain_dims[2];
+    // Step 5: Histogram base-level grid AABBs across overlapping chaining-mesh buckets.
     aux.chain_offsets.assign(static_cast<std::size_t>(num_buckets + 1), 0);
     for (int gi = hdr.base_level_begin; gi < hdr.base_level_end; ++gi) {
       const LocatorGridPOD &lg = state.grids[static_cast<std::size_t>(gi)];
@@ -912,6 +972,7 @@ class RankParticleRebinAccess {
         }
       }
     }
+    // Convert bucket histograms to CSR offsets and scatter grid indices into chain_grids.
     for (int b = 0; b < num_buckets; ++b) {
       aux.chain_offsets[static_cast<std::size_t>(b + 1)] +=
           aux.chain_offsets[static_cast<std::size_t>(b)];
@@ -934,6 +995,7 @@ class RankParticleRebinAccess {
                              cd - 1);
         }
       }
+      // Append this base-level grid index to every chaining-mesh bucket its AABB overlaps.
       for (int bz = blo[2]; bz <= bhi[2]; ++bz) {
         for (int by = blo[1]; by <= bhi[1]; ++by) {
           for (int bx = blo[0]; bx <= bhi[0]; ++bx) {
@@ -997,6 +1059,26 @@ class RankParticleRebinAccess {
     }
   }
 
+  // Execute particle classification across suffix [suffix_begin, num_particles_) using locator
+  // tables from build_locator, storing destination indices, mass scales, and Morton keys.
+  //
+  // Physics & Tally Definitions:
+  //   - Invokes classify_single_particle_kernel identically on GPU or CPU so periodic wrapping,
+  //     precedence rules, level-jump mass ratios, and 30-bit Morton keys stay single-source.
+  //   - Splits subgrid tallies on LevelArray[min_level + 1] between leaf entrants
+  //     (pre_rebuild_level <= min_level + 1) and deep-halo transit particles
+  //     (pre_rebuild_level > min_level + 1, excluding MaximumRefinementLevel).
+  //
+  // Algorithm Steps:
+  //   Step 1: Stage locator PODs and mass table in one 256B-aligned slab on discrete GPU.
+  //   Step 2: Launch target classification kernel and copy compact outputs back D2H.
+  //   Step 3: Execute parallel host fallback (or UM) path when discrete GPU is inactive.
+  //   Step 4: Tally leaf vs. deep-halo transit counts per subgrid on min_level + 1.
+  //
+  // Residency & Invariants:
+  //   - On discrete single-rank GPU runs, keeps mass_scale in state.d_mass_scale_owned to avoid
+  //     an extra D2H/H2D round-trip; periodic wraps bump level_kinematics_epoch_ and set
+  //     level_residency_ on modified suffix levels.
   static void execute_classification(RankParticleStore &store, SubgridClassifyState &state,
                                      const HostLocatorAux &aux, bool need_stayed_count = true) {
     const int n_suf = state.suffix_count;
@@ -1025,6 +1107,7 @@ class RankParticleRebinAccess {
     bool tallied_subgrid_counts_on_device = false;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    // Step 1: On discrete GPU, stage locator PODs and mass table in one 256B-aligned slab.
     const bool have_pre_lvl_cls = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_suf);
     if (should_classify_on_device(store, state.min_level)) {
       state.ran_on_device = true;
@@ -1065,6 +1148,7 @@ class RankParticleRebinAccess {
       const std::size_t sg_cnt_elems = static_cast<std::size_t>(
           std::max(1, tally_grid_slots + (do_dev_stayed != 0 ? kStayedStripes : 0)));
 
+      // Compute 256-byte-aligned sub-slab offsets inside the single H2D staging buffer.
       std::size_t cur_off = 0;
       const std::size_t off_hdr = cur_off;
       cur_off = align256_offset(cur_off + sizeof(DeviceLocatorHeaderPOD));
@@ -1092,6 +1176,7 @@ class RankParticleRebinAccess {
       cur_off = align256_offset(cur_off + sg_cnt_elems * sizeof(int));
       const std::size_t stage_in_bytes = cur_off;
 
+      // Pack locator metadata and tables into host staging memory and upload once to device.
       enzo::device_pool::ScopedStagingBuffer stage_in(stage_in_bytes);
       auto *h_in = static_cast<std::uint8_t *>(stage_in.host());
       std::memcpy(h_in + off_hdr, &aux.hdr, sizeof(DeviceLocatorHeaderPOD));
@@ -1130,6 +1215,7 @@ class RankParticleRebinAccess {
       std::memset(h_in + off_sgc, 0, sg_cnt_elems * sizeof(int));
       stage_in.upload(stage_in_bytes, state.min_level, enzo::target::FieldGroupIndex::kCount);
 
+      // Bind typed device pointers into the uploaded locator slab.
       auto *d_in_mut = static_cast<std::uint8_t *>(stage_in.device());
       const auto *d_in = static_cast<const std::uint8_t *>(d_in_mut);
       const auto *d_hdr = reinterpret_cast<const DeviceLocatorHeaderPOD *>(d_in + off_hdr);
@@ -1145,6 +1231,7 @@ class RankParticleRebinAccess {
       const auto *d_mt = reinterpret_cast<const Real *>(d_in + off_mt);
       auto *d_sgc = reinterpret_cast<int *>(d_in_mut + off_sgc);
 
+      // Allocate device output slab (keeping mass_scale on GPU for single-rank runs).
       const std::size_t nsz = static_cast<std::size_t>(n_suf);
       std::size_t out_cur = 0;
       std::size_t off_dst = 0;
@@ -1163,6 +1250,7 @@ class RankParticleRebinAccess {
             align256_offset(out_cur + (state.do_morton_sort ? nsz : 1u) * sizeof(std::uint32_t));
       }
 
+      // Step 2: Launch target classification kernel over the suffix and reduce stay count.
       enzo::staging::ScopedDeviceSlab d_out_slab(out_cur);
       auto *d_out_raw = d_out_slab.as<std::uint8_t>();
       int *d_dst = nullptr;
@@ -1193,6 +1281,7 @@ class RankParticleRebinAccess {
         }
       }
 
+      // Dispatch warp-aggregated in-place collapse or standard classification kernel.
       const int sg_beg_dev =
           (state.num_subgrids > 0) ? state.level_grid_begin[state.min_level + 1] : 0;
       const int sg_end_dev = sg_beg_dev + state.num_subgrids;
@@ -1212,6 +1301,7 @@ class RankParticleRebinAccess {
             sg_end_dev, stayed_off_dev);
       }
 
+      // Copy compact classification outputs D2H; leave particle channel arrays on GPU.
       if (keep_all_on_device) {
         const std::size_t dl_elems =
             static_cast<std::size_t>(tally_grid_slots + (do_dev_stayed != 0 ? kStayedStripes : 0));
@@ -1237,6 +1327,7 @@ class RankParticleRebinAccess {
         }
         tallied_subgrid_counts_on_device = true;
       } else {
+        // Fallback path: download striped stay counter plus full dst/mass_scale/morton arrays.
         int st_sum = 0;
         if (do_dev_stayed != 0) {
           stage_in.download_slice(off_sgc + static_cast<std::size_t>(stayed_off_dev) * sizeof(int),
@@ -1272,6 +1363,7 @@ class RankParticleRebinAccess {
       }
     } else
 #endif
+    // Step 3: Host fallback (or UM) path runs the identical single-particle kernel on CPU.
     {
       state.ran_on_device = false;
       state.dst_loc_idx.assign(static_cast<std::size_t>(n_suf), -1);
@@ -1303,6 +1395,7 @@ class RankParticleRebinAccess {
       const int *cbi_arr = aux.child_bin_indices.data();
       const DeviceLocatorHeaderPOD hdr = aux.hdr;
 
+      // Classify suffix in parallel on host and update residency/epochs for periodic wraps.
       int host_stayed_cnt = 0;
 #ifdef _OPENMP
       const int max_t = enzo_omp::max_threads();
@@ -1339,6 +1432,7 @@ class RankParticleRebinAccess {
       const bool have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_suf);
       const int *dst_arr = state.dst_loc_idx.data();
       const std::int8_t *pre_arr = have_pre_lvl ? store.pre_rebuild_level_.data() : nullptr;
+      // Step 4: Tally leaf vs. deep-halo transit counts per subgrid via thread-local arrays.
 #ifdef _OPENMP
       const int tally_nt = enzo_omp::max_threads();
       if (n_suf >= 16384 && tally_nt > 1 && !omp_in_parallel()) {
@@ -1369,6 +1463,7 @@ class RankParticleRebinAccess {
             }
           }
         }
+        // Reduce per-thread subgrid tallies back into state output vectors.
         for (int t = 0; t < actual_nt; ++t) {
           const int *my_leaf = tl_leaf.data() + static_cast<std::size_t>(t) * state.num_subgrids;
           const int *my_cic = tl_cic.data() + static_cast<std::size_t>(t) * state.num_subgrids;
@@ -1479,6 +1574,7 @@ class RankParticleRebinAccess {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (ctx.use_gpu_index_pipeline) {
+      // Zero-permute in-place collapse already tallied base-grid counts during classification.
       if (ctx.use_gpu_inplace_collapse) {
         if (static_cast<int>(state.inplace_base_grid_counts.size()) == G) {
           ctx.loc_grid_counts = state.inplace_base_grid_counts;
@@ -1495,6 +1591,7 @@ class RankParticleRebinAccess {
         ctx.gpu_b_eff = 1;
         return;
       }
+      // Cap per-warp histogram footprint to <= 4 MiB while keeping 32-particle warp chunks.
       const int max_warps_cap =
           std::clamp(static_cast<int>((4ull * 1024ull * 1024ull) /
                                       (static_cast<std::size_t>(G) * sizeof(int))),
@@ -1510,6 +1607,7 @@ class RankParticleRebinAccess {
       }
       ctx.h_gpu_block_rem.assign(static_cast<std::size_t>(ctx.gpu_b_eff), 0);
 
+      // Allocate persistent bhist slab (reused by Stage-A scatter) and upload grid proc table.
       const std::size_t bhist_bytes =
           static_cast<std::size_t>(ctx.gpu_b_eff) * static_cast<std::size_t>(G) * sizeof(int);
       ctx.gpu_bhist_slab.emplace(bhist_bytes);
@@ -1526,6 +1624,7 @@ class RankParticleRebinAccess {
       hpack.zero_in(s_brem);
       hpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
 
+      // Launch warp-aggregated histogram + column prefix scan, then download compact counts.
       const int *d_gprocs = hpack.device_ptr(s_gprocs);
       ctx.d_saved_gprocs = d_gprocs;
       int *d_gcnts = hpack.device_ptr(s_gcnts);
@@ -1548,6 +1647,7 @@ class RankParticleRebinAccess {
     }
 #endif
 
+    // Host fallback: tally per-grid local counts, held transit particles, and off-rank sends.
     const int *dst_arr = state.dst_loc_idx.data();
     const std::uint8_t *st_arr =
         state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
@@ -1576,6 +1676,7 @@ class RankParticleRebinAccess {
             stayed_cnt += static_cast<int>(st_arr[s]);
           }
           const int dl = dst_arr[s];
+          // Distinguish owned local grids, held deep-transit particles, and off-rank sends.
           if (dl >= 0 && dl < G) {
             if (NumberOfProcessors > 1 &&
                 state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber) {
@@ -1593,6 +1694,7 @@ class RankParticleRebinAccess {
           }
         }
       }
+      // Reduce per-thread histograms into loc_grid_counts; serial fallback for small suffixes.
       ctx.saved_tl_nt = actual_nt;
       for (int t = 0; t < actual_nt; ++t) {
         const int *my_cnt =
@@ -1649,6 +1751,7 @@ class RankParticleRebinAccess {
     std::map<int, std::vector<ParticleWirePOD>> peer_sends;
     if (ctx.remote_send_cnt > 0) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      // Path A (GPU index pipeline): pack outbound wire records directly on device by warp chunk.
       if (ctx.use_gpu_index_pipeline) {
         std::vector<int> h_rem_offs(static_cast<std::size_t>(ctx.gpu_b_eff) + 1u, 0);
         for (int b = 0; b < ctx.gpu_b_eff; ++b) {
@@ -1674,6 +1777,7 @@ class RankParticleRebinAccess {
           rpack.copy_in(s_glvls, h_grid_lvls);
           rpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
 
+          // Bind suffix-shifted device SoA channels and pack outbound wire slab on GPU.
           enzo::mpi::SendRecvSlabPair<ParticleWirePOD> send_slab(static_cast<std::size_t>(n_rem),
                                                                  true);
           DeviceParticleChannels ch;
@@ -1697,6 +1801,7 @@ class RankParticleRebinAccess {
                                    : nullptr,
               ch);
 
+          // Download packed wire structs and bucket them by destination MPI rank.
           send_slab.sync_d2h(ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
           std::vector<int> h_rem_procs(static_cast<std::size_t>(n_rem), 0);
           rpack.download_into(s_rprocs, h_rem_procs.data(), static_cast<std::size_t>(n_rem),
@@ -1709,97 +1814,101 @@ class RankParticleRebinAccess {
         }
       } else
 #endif
-          if (state.ran_on_device && !enzo::target::unified_memory_compiled()) {
-        std::vector<int> h_rem_slots;
-        std::vector<int> h_rem_procs;
-        h_rem_slots.reserve(static_cast<std::size_t>(ctx.remote_send_cnt));
-        h_rem_procs.reserve(static_cast<std::size_t>(ctx.remote_send_cnt));
-        for (int s = 0; s < n_old; ++s) {
-          const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-          if (dl < 0 || dl >= G || ctx.should_hold_locally(store, state, s, dl)) {
-            continue;
-          }
-          const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
-          if (dst_p != MyProcessorNumber && dst_p >= 0 && dst_p < NumberOfProcessors) {
-            h_rem_slots.push_back(s);
-            h_rem_procs.push_back(dst_p);
-          }
-        }
-        const int n_rem = static_cast<int>(h_rem_slots.size());
-        if (n_rem > 0) {
-          const std::size_t idx_bytes = static_cast<std::size_t>(n_rem) * sizeof(int);
-          enzo::device_pool::ScopedStagingBuffer idx_stage(idx_bytes);
-          std::memcpy(idx_stage.host(), h_rem_slots.data(), idx_bytes);
-          idx_stage.upload(idx_bytes, ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
-          const auto *d_rem_slots = reinterpret_cast<const int *>(idx_stage.device());
-
-          enzo::mpi::SendRecvSlabPair<ParticleWirePOD> send_slab(static_cast<std::size_t>(n_rem),
-                                                                 true);
-          ParticleWirePOD *d_wire = send_slab.device_ptr();
-          DeviceParticleChannels pack_ch{};
-          for (int d = 0; d < 3; ++d) {
-            pack_ch.pos[d] = store.d_pos_[d];
-            pack_ch.vel[d] = store.d_vel_[d];
-          }
-          pack_ch.mass = store.d_mass_;
-          pack_ch.id = store.d_id_;
-          pack_ch.type = store.d_type_;
-          for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
-            pack_ch.attr[a] = store.d_attr_[a];
-          }
-          rebin_detail::launch_gpu_pack_remote_wire_by_slots(
-              n_rem, ndim, nattr, sb, d_rem_slots, d_wire,
-              static_cast<const Real *>(state.d_mass_scale_owned), pack_ch);
-          send_slab.sync_d2h(ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
-          const ParticleWirePOD *h_wire =
-              (send_slab.host_ptr() != nullptr) ? send_slab.host_ptr() : send_slab.device_ptr();
-          const bool host_scale_mass = (state.d_mass_scale_owned == nullptr);
-          for (int r = 0; r < n_rem; ++r) {
-            const int s = h_rem_slots[static_cast<std::size_t>(r)];
-            ParticleWirePOD w = h_wire[r];
-            if (host_scale_mass) {
-              w.mass *= state.mass_scale[static_cast<std::size_t>(s)];
+        // Path B (device fallback): gather off-rank slot list on host and pack wire on GPU.
+        if (state.ran_on_device && !enzo::target::unified_memory_compiled()) {
+          std::vector<int> h_rem_slots;
+          std::vector<int> h_rem_procs;
+          h_rem_slots.reserve(static_cast<std::size_t>(ctx.remote_send_cnt));
+          h_rem_procs.reserve(static_cast<std::size_t>(ctx.remote_send_cnt));
+          for (int s = 0; s < n_old; ++s) {
+            const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
+            if (dl < 0 || dl >= G || ctx.should_hold_locally(store, state, s, dl)) {
+              continue;
             }
-            w.dst_loc_idx = state.dst_loc_idx[static_cast<std::size_t>(s)];
+            const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
+            if (dst_p != MyProcessorNumber && dst_p >= 0 && dst_p < NumberOfProcessors) {
+              h_rem_slots.push_back(s);
+              h_rem_procs.push_back(dst_p);
+            }
+          }
+          const int n_rem = static_cast<int>(h_rem_slots.size());
+          if (n_rem > 0) {
+            const std::size_t idx_bytes = static_cast<std::size_t>(n_rem) * sizeof(int);
+            enzo::device_pool::ScopedStagingBuffer idx_stage(idx_bytes);
+            std::memcpy(idx_stage.host(), h_rem_slots.data(), idx_bytes);
+            idx_stage.upload(idx_bytes, ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
+            const auto *d_rem_slots = reinterpret_cast<const int *>(idx_stage.device());
+
+            enzo::mpi::SendRecvSlabPair<ParticleWirePOD> send_slab(static_cast<std::size_t>(n_rem),
+                                                                   true);
+            ParticleWirePOD *d_wire = send_slab.device_ptr();
+            DeviceParticleChannels pack_ch{};
+            for (int d = 0; d < 3; ++d) {
+              pack_ch.pos[d] = store.d_pos_[d];
+              pack_ch.vel[d] = store.d_vel_[d];
+            }
+            pack_ch.mass = store.d_mass_;
+            pack_ch.id = store.d_id_;
+            pack_ch.type = store.d_type_;
+            for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+              pack_ch.attr[a] = store.d_attr_[a];
+            }
+            rebin_detail::launch_gpu_pack_remote_wire_by_slots(
+                n_rem, ndim, nattr, sb, d_rem_slots, d_wire,
+                static_cast<const Real *>(state.d_mass_scale_owned), pack_ch);
+            // Download device-packed channels and attach host-side routing metadata.
+            send_slab.sync_d2h(ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
+            const ParticleWirePOD *h_wire =
+                (send_slab.host_ptr() != nullptr) ? send_slab.host_ptr() : send_slab.device_ptr();
+            const bool host_scale_mass = (state.d_mass_scale_owned == nullptr);
+            for (int r = 0; r < n_rem; ++r) {
+              const int s = h_rem_slots[static_cast<std::size_t>(r)];
+              ParticleWirePOD w = h_wire[r];
+              if (host_scale_mass) {
+                w.mass *= state.mass_scale[static_cast<std::size_t>(s)];
+              }
+              w.dst_loc_idx = state.dst_loc_idx[static_cast<std::size_t>(s)];
+              w.morton_key =
+                  state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
+              w.pre_rebuild_level =
+                  ctx.have_pre_lvl ? static_cast<std::int32_t>(
+                                         store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)])
+                                   : state.grids[static_cast<std::size_t>(w.dst_loc_idx)].level;
+              peer_sends[h_rem_procs[static_cast<std::size_t>(r)]].push_back(w);
+            }
+          }
+        } else {
+          // Path C (host / unified-memory fallback): pack off-rank particles directly on host.
+          for (int s = 0; s < n_old; ++s) {
+            const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
+            if (dl < 0 || dl >= G || ctx.should_hold_locally(store, state, s, dl)) {
+              continue;
+            }
+            const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
+            if (dst_p == MyProcessorNumber || dst_p < 0 || dst_p >= NumberOfProcessors) {
+              continue;
+            }
+            const int p = sb + s;
+            ParticleWirePOD w{};
+            for (int d = 0; d < 3 && d < ndim; ++d) {
+              w.pos[d] = store.h_pos_[d][p];
+              w.vel[d] = store.h_vel_[d][p];
+            }
+            for (int a = 0; a < nattr; ++a) {
+              w.attr[a] = store.h_attr_[a][p];
+            }
+            w.mass = store.h_mass_[p] * state.mass_scale[static_cast<std::size_t>(s)];
+            w.id = store.h_id_[p];
+            w.type = store.h_type_[p];
+            w.dst_loc_idx = dl;
             w.morton_key =
                 state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
-            w.pre_rebuild_level =
-                ctx.have_pre_lvl ? static_cast<std::int32_t>(
-                                       store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)])
-                                 : state.grids[static_cast<std::size_t>(w.dst_loc_idx)].level;
-            peer_sends[h_rem_procs[static_cast<std::size_t>(r)]].push_back(w);
+            w.pre_rebuild_level = ctx.have_pre_lvl
+                                      ? static_cast<std::int32_t>(store.pre_rebuild_level_[p])
+                                      : state.grids[static_cast<std::size_t>(dl)].level;
+            peer_sends[dst_p].push_back(w);
           }
         }
-      } else {
-        for (int s = 0; s < n_old; ++s) {
-          const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-          if (dl < 0 || dl >= G || ctx.should_hold_locally(store, state, s, dl)) {
-            continue;
-          }
-          const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
-          if (dst_p == MyProcessorNumber || dst_p < 0 || dst_p >= NumberOfProcessors) {
-            continue;
-          }
-          const int p = sb + s;
-          ParticleWirePOD w{};
-          for (int d = 0; d < 3 && d < ndim; ++d) {
-            w.pos[d] = store.h_pos_[d][p];
-            w.vel[d] = store.h_vel_[d][p];
-          }
-          for (int a = 0; a < nattr; ++a) {
-            w.attr[a] = store.h_attr_[a][p];
-          }
-          w.mass = store.h_mass_[p] * state.mass_scale[static_cast<std::size_t>(s)];
-          w.id = store.h_id_[p];
-          w.type = store.h_type_[p];
-          w.dst_loc_idx = dl;
-          w.morton_key = state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
-          w.pre_rebuild_level = ctx.have_pre_lvl
-                                    ? static_cast<std::int32_t>(store.pre_rebuild_level_[p])
-                                    : state.grids[static_cast<std::size_t>(dl)].level;
-          peer_sends[dst_p].push_back(w);
-        }
-      }
     }
 
     // Track outgoing special particles and flatten receives in ascending src_rank order.
@@ -1851,6 +1960,7 @@ class RankParticleRebinAccess {
       return;
     }
 
+    // Empty suffix: release temporary GPU slabs and prune suffix entries from host tables.
     if (n_new_suffix <= 0 || suffix_store_grids <= 0) {
       ctx.gpu_bhist_slab.reset();
       ctx.gpu_hpack.reset();
@@ -1869,6 +1979,7 @@ class RankParticleRebinAccess {
       return;
     }
 
+    // Identity single-grid fast path (no permute/sort): scale mass and stamp uniform grid/level.
     const bool is_identity_single_grid =
         (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
          NumberOfProcessors == 1 && !state.do_morton_sort);
@@ -1914,6 +2025,7 @@ class RankParticleRebinAccess {
       return;
     }
 
+    // Step 1: Build compact suffix-relative destination offsets and recv-slot placement tables.
     const bool single_grid_no_recv = (suffix_store_grids == 1 && n_recv == 0 &&
                                       n_new_suffix == n_old && NumberOfProcessors == 1);
     const int G = ctx.num_loc_grids_table;
@@ -1938,6 +2050,7 @@ class RankParticleRebinAccess {
     }
     h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
 
+    // Place incoming NBX particles immediately after each destination grid's local particles.
     std::vector<int> h_recv_pos;
     if (n_recv > 0) {
       std::vector<int> recv_cursor(static_cast<std::size_t>(suffix_store_grids), 0);
@@ -1965,6 +2078,7 @@ class RankParticleRebinAccess {
       }
     }
 
+    // Step 2: Populate launch parameter, device-channel, and sparse host non-DM descriptors.
     GpuRebinLaunchParams prm;
     prm.min_level = ctx.min_lvl;
     prm.sb = sb;
@@ -2004,6 +2118,7 @@ class RankParticleRebinAccess {
     ch.local_grid_idx = store.d_local_grid_idx_;
     ch.level = store.d_level_;
 
+    // Bind host channel pointers used when sparse non-DM records fit within kInlineNonDmCap.
     HostNonDmSyncTarget target;
     for (int d = 0; d < 3; ++d) {
       target.h_pos[d] = store.h_pos_[d];
@@ -2017,6 +2132,7 @@ class RankParticleRebinAccess {
     target.host_non_dm_slots = &store.host_non_dm_slots_;
     target.host_non_dm_slots_valid = &store.host_non_dm_slots_valid_;
 
+    // Dispatch Stage-A scatter, Stage-B Morton radix sort, and fused channel gather on GPU.
     bool did_full_id_type_d2h = false;
     int non_dm_cnt = 0;
     NonDmSlotPOD non_dm_inline[kInlineNonDmCap];
@@ -2024,6 +2140,7 @@ class RankParticleRebinAccess {
         prm, idx_bufs, ch, h_dl_base_off, h_rel_offs, h_grid_lvls, suffix_max_adim, h_recv_pos,
         ctx.recv_wire, target, did_full_id_type_d2h, non_dm_cnt, non_dm_inline);
 
+    // Release temporary classification and histogram device slabs before updating host tables.
     ctx.gpu_bhist_slab.reset();
     ctx.gpu_hpack.reset();
     if (state.d_dst_owned != nullptr) {
@@ -2038,6 +2155,7 @@ class RankParticleRebinAccess {
     }
     state.release_device_mass_scale();
 
+    // Refresh special_id_to_slot_ from compact inline non-DM entries or fallback ID/type D2H.
     if (inline_ok) {
       {
         std::lock_guard<std::mutex> lk(store.residency_mtx_);
@@ -2069,6 +2187,7 @@ class RankParticleRebinAccess {
         }
       }
     }
+    // Step 3: Record final suffix bounds and grow host/device channel capacities.
   }
 
   // Builds deterministic Stage-A arrival-order and Stage-B Morton permutation
@@ -2107,6 +2226,7 @@ class RankParticleRebinAccess {
       local_perm_dst[s] = -1;
     }
 
+    // Step 2: Stage A per-grid grouping into contiguous suffix CSR ranges.
     stage_a_order = nullptr;
     if (n_new_suffix > 0 && suffix_store_grids > 0) {
       int *grid_write_cursor =
@@ -2138,6 +2258,7 @@ class RankParticleRebinAccess {
         const int *loc_to_new_ptr = loc_to_new_store_grid.data();
         std::vector<int> tl_cnt;
         int actual_nt = 1;
+        // Reuse Stage 1 per-thread counts when single-rank 1:1 grid mapping holds.
         if (saved_tl_nt > 0 &&
             static_cast<int>(saved_tl_counts.size()) >= saved_tl_nt * num_loc_grids_table) {
           // Reuse the per-thread histogram already built for loc_grid_counts (saves 67 MiB scan!).
@@ -2162,6 +2283,7 @@ class RankParticleRebinAccess {
             grid_write_cursor[rg] = cur;
           }
         } else {
+          // Multi-rank or filtered fallback: build per-thread destination counts in one pass.
           tl_cnt.assign(
               static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids), 0);
 #pragma omp parallel num_threads(scat_nt)
@@ -2192,6 +2314,7 @@ class RankParticleRebinAccess {
               ++my_cnt[sg_idx - prefix_grids];
             }
           }
+          // Prefix-sum thread histograms into disjoint per-thread output write cursors.
           for (int rg = 0; rg < suffix_store_grids; ++rg) {
             int cur = grid_write_cursor[rg];
             for (int t = 0; t < actual_nt; ++t) {
@@ -2205,6 +2328,7 @@ class RankParticleRebinAccess {
             grid_write_cursor[rg] = cur;
           }
         }
+        // Deterministic Stage-A scatter places each thread's local indices in order.
 #pragma omp parallel num_threads(actual_nt)
         {
           const int tid = omp_get_thread_num();
@@ -2233,6 +2357,7 @@ class RankParticleRebinAccess {
       } else
 #endif
       {
+        // Serial Stage-A scatter for small suffixes or when histogram memory exceeds cap.
         for (int s = 0; s < n_old; ++s) {
           const int dl = dst_arr[s];
           if (dl < 0 || dl >= num_loc_grids_table) {
@@ -2251,6 +2376,7 @@ class RankParticleRebinAccess {
           stage_a_order[pos_in_suf] = s;
         }
       }
+      // Append NBX-received particles (item IDs >= n_old) in ascending src_rank order.
       for (int r = 0; r < n_recv; ++r) {
         const int dl = recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
         if (dl < 0 || dl >= num_loc_grids_table) {
@@ -2353,6 +2479,7 @@ class RankParticleRebinAccess {
           new_lvl_for_slot[dst] = glvl;
         }
       }
+      // Invert Stage-A order for smaller grids (< 65536) in parallel across grids.
 #pragma omp parallel for if (suffix_store_grids > 2 && n_new_suffix >= 4096 && inv_max_t > 1) \
     schedule(dynamic, 1)
       for (int rg = 0; rg < suffix_store_grids; ++rg) {
@@ -2376,6 +2503,7 @@ class RankParticleRebinAccess {
         }
       }
 #else
+      // Serial inversion fallback when OpenMP is disabled.
       for (int rg = 0; rg < suffix_store_grids; ++rg) {
         const int store_gidx = prefix_grids + rg;
         const std::int8_t glvl =
@@ -2451,6 +2579,7 @@ class RankParticleRebinAccess {
         }
         perm_stage.upload(perm_bytes, min_lvl, grp);
 
+        // Bind device staging slices and SoA channel pointers for scatter permutation.
         const auto *dp = static_cast<const std::uint8_t *>(perm_stage.device());
         const auto *d_lp = reinterpret_cast<const int *>(dp + off_lp);
         const auto *d_ms = use_dev_ms ? static_cast<const Real *>(state.d_mass_scale_owned)
@@ -2517,6 +2646,7 @@ class RankParticleRebinAccess {
           std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
         }
 
+        // Fill device local_grid_idx/level via GPU binary search (or H2D copy for small suffix).
         bool filled_meta_on_gpu = false;
         if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
           std::vector<int> h_rel_offs(static_cast<std::size_t>(suffix_store_grids) + 1u);
@@ -2593,6 +2723,7 @@ class RankParticleRebinAccess {
           tmp_attr[a] = perm_scratch.alloc<Real>(n_new_sz);
         }
 
+        // Gather-scatter local suffix particles into scratch buffers with mass scaling.
 #ifdef _OPENMP
         const int max_t = enzo_omp::max_threads();
 #pragma omp parallel for if (n_old >= 4096 && max_t > 1) schedule(static)
@@ -2615,6 +2746,7 @@ class RankParticleRebinAccess {
           }
         }
 
+        // Scatter NBX-received wire particles into their Stage-B destination slots.
         for (int r = 0; r < n_recv; ++r) {
           const int dst = recv_perm_dst[r];
           const ParticleWirePOD &w = recv_wire[static_cast<std::size_t>(r)];
@@ -2630,6 +2762,7 @@ class RankParticleRebinAccess {
           }
         }
 
+        // Issue parallel per-channel memcpy into [sb, sb + n_new_suffix); prefix untouched.
         struct CopyDesc {
           void *dst;
           const void *src;
@@ -2687,6 +2820,7 @@ class RankParticleRebinAccess {
     const int n_old = ctx.n_old;
     const int num_loc_grids_table = ctx.num_loc_grids_table;
 
+    // Verify suffix layout stability and ensure device residency if host mutated after classify.
     if (store.level_offsets_[min_lvl] != sb || (store.num_particles_ - sb) != n_old) {
       ENZO_VFAIL(
           "RankParticleRebin: store particle layout mutated between "
@@ -2813,6 +2947,7 @@ class RankParticleRebinAccess {
       }
       const int lbeg = state.level_grid_begin[l];
       const int lend = state.level_grid_begin[l + 1];
+      // Build owned suffix grid geometry, ancestor-index links, and CSR particle offsets.
       for (int li = lbeg; li < lend; ++li) {
         grid *gp = state.grid_ptrs[static_cast<std::size_t>(li)];
         const LocatorGridPOD &lg = state.grids[static_cast<std::size_t>(li)];
@@ -2846,6 +2981,7 @@ class RankParticleRebinAccess {
             geom.ancestor_local_idx[al] = -1;
           }
           geom.ancestor_local_idx[l] = sidx;
+          // Walk ParentGrid links to populate ancestor store indices across prefix and suffix.
           HierarchyEntry *he = state.grid_entries[static_cast<std::size_t>(li)];
           if (he != nullptr) {
             HierarchyEntry *anc = he->ParentGrid;
@@ -2876,6 +3012,7 @@ class RankParticleRebinAccess {
               }
             }
           }
+          // Record geometry, max active dimension (for Morton bit-depth), and suffix CSR offset.
           suffix_geom.push_back(geom);
           int max_ad = 1;
           for (int d = 0; d < 3 && d < ndim; ++d) {
@@ -2893,6 +3030,7 @@ class RankParticleRebinAccess {
         }
       }
     }
+    // Finalize new level CSR bounds, reserve host/device capacity, and execute suffix permute.
     const int suffix_store_grids = static_cast<int>(suffix_grids.size());
     const int new_total_grids = prefix_grids + suffix_store_grids;
     new_level_first_grid[MAX_DEPTH_OF_HIERARCHY] = new_total_grids;
@@ -2978,6 +3116,7 @@ class RankParticleRebinAccess {
         store.level_first_grid_[l] = new_level_first_grid[l];
         store.level_offsets_[l] = new_level_offsets[l];
       }
+      // Refresh suffix level residency, invalidate accelerations, and bump epoch counters.
       for (int l = min_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
         store.accel_residency_[l] = enzo::target::Residency::kUnallocated;
         const int lcnt = store.level_offsets_[l + 1] - store.level_offsets_[l];
@@ -3002,6 +3141,7 @@ class RankParticleRebinAccess {
       }
       ++store.grid_layout_epoch_;
 
+      // Rebuild special_id_to_slot_ on host/UM (device path remaps it in Stage 4).
       if (!state.ran_on_device || enzo::target::unified_memory_compiled()) {
         if (min_lvl == 0) {
           store.special_id_to_slot_.clear();
@@ -3026,6 +3166,7 @@ class RankParticleRebinAccess {
       }
     }
 
+    // Step 4: Migrate coupled tables, optionally sync remote counts, and record stats.
     if (!use_gpu_inplace_collapse) {
       RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
                                                        outgoing_special_to_proc, did_particle_nbx,
@@ -3056,6 +3197,26 @@ class RankParticleRebinAccess {
     return SUCCESS;
   }
 
+  // Migrate store-backed particle slices on one AMR level after load balancing reassigns
+  // GridHierarchyPointer[i] ownership to NewProcessorNumber[i].
+  //
+  // Conservation & Coupling:
+  //   - Preserves particle positions, velocities, masses, 64-bit IDs, types, and attributes
+  //     verbatim (no level change, so no mass rescaling).
+  //   - Delegates standalone-slab runs (pre-RankParticleStore startup) directly to
+  //     RankActiveParticleTable and RankMCTracerStore.
+  //
+  // Algorithm Steps:
+  //   Step 1: Detect whether any grid on this level is store-backed and agree on target_lvl.
+  //   Step 2: Flush device mirrors/mutations to host and exchange departing slices via NBX.
+  //   Step 3: Tally post-move counts, build spliced CSR metadata, and copy/unpack target_lvl.
+  //   Step 4: Shift finer-level tail channels and grid indices by (delta_p, delta_g).
+  //   Step 5: Swap spliced CSR metadata, bump epochs, rebuild special ID map, and rebind views.
+  //   Step 6: Migrate star, chemical, active-particle, and tracer tables; sync remote counts.
+  //
+  // MPI & Residency Invariants:
+  //   - Uses MPI_Allreduce(MPI_MAX) to agree on target_lvl and one MPI-3 SparseExchangeNBX hop.
+  //   - Leaves levels >= target_lvl host-valid (or both-valid under UM) and bumps epochs.
   static int migrate_load_balanced_slices(RankParticleStore &store,
                                           HierarchyEntry *const GridHierarchyPointer[],
                                           const int *NewProcessorNumber, int NumberOfGrids) {
@@ -3119,6 +3280,7 @@ class RankParticleRebinAccess {
       return SUCCESS;
     }
 
+    // Step 2: Flush pending device mirrors/mutations and stage target_lvl on host for NBX.
     store.flush_pending_device_mirrors();
     store.flush_mutations(target_lvl);
     store.require_level_on_host(target_lvl, enzo::target::AccessMode::kReadWrite);
@@ -3139,6 +3301,7 @@ class RankParticleRebinAccess {
       if (old_p == MyProcessorNumber && new_p != MyProcessorNumber &&
           g->IsStoreBackedParticleSlice()) {
         const int b = g->GetParticleSliceBegin();
+        // Serialize owned particles leaving this rank into per-destination wire buffers.
         const int cnt = g->ReturnNumberOfParticles();
         if (cnt > 0 && new_p >= 0 && new_p < NumberOfProcessors) {
           auto &vec = peer_sends[new_p];
@@ -3167,6 +3330,7 @@ class RankParticleRebinAccess {
       }
     }
 
+    // Record outgoing special-indexed IDs and run one MPI-3 NBX exchange keyed by grid index.
     for (const auto &kv : peer_sends) {
       const int dst_proc = kv.first;
       for (const ParticleWirePOD &w : kv.second) {
@@ -3200,6 +3364,7 @@ class RankParticleRebinAccess {
       store.require_on_host(target_lvl + 1, enzo::target::AccessMode::kReadWrite);
     }
 
+    // Step 3: Tally post-migration particle and grid counts for target_lvl.
     int new_lvl_p_cnt = 0;
     int new_lvl_g_cnt = 0;
     for (int i = 0; i < NumberOfGrids; ++i) {
@@ -3223,6 +3388,7 @@ class RankParticleRebinAccess {
     const int new_total_p = lvl_p_beg + new_lvl_p_cnt + tail_p_cnt;
     const int new_total_g = lvl_g_beg + new_lvl_g_cnt + tail_g_cnt;
 
+    // Allocate target_lvl scratch buffers and copy immutable coarser-level CSR prefix.
     enzo::ScratchScope lb_scratch;
     const std::size_t n_lvl_sz = static_cast<std::size_t>(std::max(1, new_lvl_p_cnt));
     Coord *tmp_pos[3] = {nullptr, nullptr, nullptr};
@@ -3255,6 +3421,7 @@ class RankParticleRebinAccess {
     }
     spliced_offsets.push_back(lvl_p_beg);
 
+    // Index coarser grids by pointer to populate ancestor_local_idx[] for spliced slices.
     std::unordered_map<const grid *, int> ptr_to_sidx;
     for (int g = 0; g < lvl_g_beg; ++g) {
       if (spliced_grids[static_cast<std::size_t>(g)] != nullptr) {
@@ -3275,6 +3442,7 @@ class RankParticleRebinAccess {
         spliced_grids.push_back(g);
         ptr_to_sidx.emplace(g, sidx);
 
+        // Build GridParticleGeomPOD and parent-level ancestor links for each owned grid.
         GridParticleGeomPOD geom{};
         for (int d = 0; d < 3; ++d) {
           if (d < ndim) {
@@ -3303,6 +3471,7 @@ class RankParticleRebinAccess {
         }
         spliced_geom.push_back(geom);
 
+        // Copy retained local grid slices directly into contiguous scratch offsets.
         if (old_p == MyProcessorNumber && g->IsStoreBackedParticleSlice()) {
           const int b = g->GetParticleSliceBegin();
           const int cnt = g->ReturnNumberOfParticles();
@@ -3325,6 +3494,7 @@ class RankParticleRebinAccess {
             out_p += cnt;
           }
         } else {
+          // Unpack NBX-received particles destined for newly owned grids on target_lvl.
           auto rit = recv_by_grid.find(i);
           if (rit != recv_by_grid.end()) {
             for (const ParticleWirePOD &w : rit->second) {
@@ -3344,6 +3514,7 @@ class RankParticleRebinAccess {
             }
           }
         }
+        // Close this grid's CSR offset; unbind and zero departed grids on else branch.
         spliced_offsets.push_back(lvl_p_beg + out_p);
       } else if (old_p == MyProcessorNumber && g->IsStoreBackedParticleSlice()) {
         g->UnbindParticleStoreSlice();
@@ -3436,6 +3607,7 @@ class RankParticleRebinAccess {
       std::memcpy(store.h_level_ + lvl_p_beg, tmp_lvl, osz * sizeof(std::int8_t));
     }
 
+    // Step 5: Swap spliced CSR metadata, bump epochs, and rebuild special ID index map.
     {
       std::lock_guard<std::mutex> lk(store.residency_mtx_);
       store.local_grids_ = std::move(spliced_grids);
@@ -3457,6 +3629,7 @@ class RankParticleRebinAccess {
       }
       ++store.grid_layout_epoch_;
 
+      // Tombstone stale special slots >= lvl_p_beg, re-index, and rebind slice views.
       for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {
         if (store.special_id_to_slot_.is_live_at(i) &&
             store.special_id_to_slot_.slots[i] >= lvl_p_beg) {
@@ -3516,6 +3689,10 @@ class RankParticleRebinAccess {
   }
 };
 
+// Classify suffix particles on [parent_level, parent_level + 1] without mutating store CSR
+// layout. Prepares RankParticleStore, resolves Morton-sort policy (force_morton_sort < 0 uses
+// particle_morton_sort_enabled()), builds locator tables, and records destinations and tallies
+// in state for a subsequent CommitClassifiedParticles call. Host coordinator; may run on GPU.
 int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                              int parent_level, SubgridClassifyState &state, int force_morton_sort,
                              int static_flush_min_level) {
@@ -3540,6 +3717,10 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
   return SUCCESS;
 }
 
+// Commit a prior ClassifySubgridParticles result into RankParticleStore for parent_level.
+// Optionally retains deep-transit or static-subgrid particles locally (hold_deep_transit /
+// keep_local_on_static) and syncs remote grid counts. If flushing static subgrids to a coarser
+// level across MPI ranks, runs a follow-up full-hierarchy rebin from static_flush_min_level.
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static, RebinStats *stats_out,
@@ -3569,6 +3750,10 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
   return SUCCESS;
 }
 
+// One-shot classify-and-commit rebin + MPI-3 NBX migration over [min_level, max_target].
+// Flushes store mutations, selects max_target from opts.mode (kParentToSubgrids stops at
+// min_level + 1; kFullHierarchy walks contiguous populated levels), builds locator tables,
+// classifies particles (host or GPU), and commits the updated suffix CSR layout and tables.
 int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int min_level, const RebinOptions &opts, RebinStats *stats_out) {
   if (LevelArray == nullptr || min_level < 0 || min_level >= MAX_DEPTH_OF_HIERARCHY) {
@@ -3605,6 +3790,9 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
       opts.hold_deep_transit);
 }
 
+// Collect all grid pointers on levels >= min_level and broadcast authoritative particle, star,
+// and active-particle type counts from owning ranks via sync_remote_grid_counts_impl.
+// No-op when NumberOfProcessors <= 1 and no active particle types are enabled. MPI collective.
 int SyncRemoteGridParticleCounts(LevelHierarchyEntry *LevelArray[], int min_level) {
   if (LevelArray == nullptr) {
     return SUCCESS;

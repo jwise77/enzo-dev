@@ -39,6 +39,7 @@ struct SuperSourceEntry;
 
 namespace enzo_rt {
 
+// OpenMP target-declared constants, cross-sections, HEALPix, and DDA helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 inline constexpr std::int32_t kMaxHealpixLevel = 29;
@@ -159,6 +160,8 @@ struct Vec3d {
   double z;
 };
 
+// Extract even-indexed bits (bits 0, 2, 4, ...) of 64-bit Morton-interleaved
+// integer v into a compact 32-bit face coordinate without lookup tables.
 ENZO_RT_INLINE int HealpixCompressBits64(std::int64_t v) noexcept {
   std::uint64_t x = static_cast<std::uint64_t>(v) & 0x5555555555555555ull;
   x = (x | (x >> 1)) & 0x3333333333333333ull;
@@ -169,6 +172,8 @@ ENZO_RT_INLINE int HealpixCompressBits64(std::int64_t v) noexcept {
   return static_cast<int>(x);
 }
 
+// Spread the low 32 bits of v into even bit positions of a 64-bit integer
+// for table-free HEALPix NESTED Morton interleaving on CPU or GPU.
 ENZO_RT_INLINE std::int64_t HealpixSpreadBits64(int v) noexcept {
   std::uint64_t x = static_cast<std::uint64_t>(static_cast<std::uint32_t>(v));
   x = (x | (x << 16)) & 0x0000FFFF0000FFFFull;
@@ -179,6 +184,9 @@ ENZO_RT_INLINE std::int64_t HealpixSpreadBits64(int v) noexcept {
   return static_cast<std::int64_t>(x);
 }
 
+// Map 64-bit HEALPix NESTED pixel index pix at power-of-two resolution nside
+// to its unit direction vector without host lookup tables (matches
+// pix2vec_nest64 on both CPU and OpenMP target devices; pure scalar SROA).
 ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) noexcept {
   const std::int64_t npface = nside * nside;
   const int face_num = static_cast<int>(pix / npface);
@@ -193,6 +201,8 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
   const int jpll_f = ((face_num & 3) << 1) + ((face_num >= 4 && face_num < 8) ? 0 : 1);
   const std::int64_t jr = static_cast<std::int64_t>(jrll_f) * nside - ix - iy - 1;
 
+  // Compute cos(theta) z and polar sin(theta) s (sentinel -5 outside |z| > 0.99)
+  // to avoid pole cancellation across north cap, south cap, and equatorial belt.
   std::int64_t nr = nside;
   std::int64_t kshift = 0;
   double z = 0.0;
@@ -215,6 +225,7 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
     kshift = (jr - nside) & 1;
   }
 
+  // Convert face-local (ix, iy) into wrapped azimuthal ring index jp and angle phi.
   std::int64_t jp = (static_cast<std::int64_t>(jpll_f) * nr + ix - iy + 1 + kshift) / 2;
   if (jp > nl4)
     jp -= nl4;
@@ -228,6 +239,9 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
   return {stheta * std::cos(phi), stheta * std::sin(phi), z};
 }
 
+// Map arbitrary 3D direction vector (vx, vy, vz) to its 64-bit HEALPix NESTED
+// pixel index at power-of-two resolution nside without lookup tables.
+// Device-callable pure scalar routine matching ang2pix_nest_z_phi64 precision.
 ENZO_RT_INLINE std::int64_t Vec2PixNest64Inline(std::int64_t nside, double vx, double vy,
                                                 double vz) noexcept {
   const double twothird = 2.0 / 3.0;
@@ -245,6 +259,8 @@ ENZO_RT_INLINE std::int64_t Vec2PixNest64Inline(std::int64_t nside, double vx, d
     phi_mod = 0.0;
   const double tt = phi_mod * inv_halfpi;
 
+  // Branch between equatorial belt (|z| <= 2/3) and polar caps using quarter-turn
+  // azimuth parameter tt in [0, 4).
   int face_num = 0;
   int ix = 0;
   int iy = 0;
@@ -264,6 +280,8 @@ ENZO_RT_INLINE std::int64_t Vec2PixNest64Inline(std::int64_t nside, double vx, d
     ix = static_cast<int>(jm & (nside - 1));
     iy = static_cast<int>(nside - (jp & (nside - 1)) - 1);
   } else {
+    // Polar caps reuse precomputed s = sin(theta) when |z| > 0.99 to keep edge
+    // indices accurate near the poles.
     int ntt = static_cast<int>(tt);
     if (ntt >= 4)
       ntt = 3;
@@ -286,10 +304,13 @@ ENZO_RT_INLINE std::int64_t Vec2PixNest64Inline(std::int64_t nside, double vx, d
       iy = static_cast<int>(jm);
     }
   }
+  // Interleave face-local (ix, iy) into the 64-bit NESTED pixel index.
   return static_cast<std::int64_t>(face_num) * nside * nside + HealpixSpreadBits64(ix) +
          (HealpixSpreadBits64(iy) << 1);
 }
 
+// Classify unit direction component ud against DirZeroTol() into sign dir in
+// {-1, 0, +1} and safe reciprocal inv_u (0 for near-parallel axes).
 ENZO_RT_INLINE void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int8_t &dir) noexcept {
   const enzo::Coord dtol = DirZeroTol();
   if (ud > dtol) {
@@ -393,6 +414,8 @@ ENZO_RT_INLINE bool PointInsideDomain(const enzo::Coord r[3], const enzo::Coord 
           r[1] <= dom_right[1] && r[2] >= dom_left[2] && r[2] <= dom_right[2]);
 }
 
+// Return +/-dom_width (code length) to wrap coord across periodic domain
+// bounds [dom_left, dom_right], or 0 when coord is already inside.
 ENZO_RT_INLINE enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coord dom_left,
                                                    enzo::Coord dom_right,
                                                    enzo::Real dom_width) noexcept {
@@ -403,6 +426,10 @@ ENZO_RT_INLINE enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coor
   return enzo::Coord(0);
 }
 
+// Initialize Amanatides & Woo (1987) 3D DDA traversal state st for ray origin
+// s0, direction rd, entry parameter s_entry, cell spacing dx/dxhalf (code
+// length), linear strides offset, initial cell gidx_init, and cell_left_init.
+// Device-callable pure scalar initializer with tie tolerance RelTol() * dx_min.
 ENZO_RT_INLINE void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd,
                                            const enzo::Coord s_entry, const enzo::Coord dx[3],
                                            const enzo::Coord dxhalf[3], const int offset[3],
@@ -437,6 +464,10 @@ ENZO_RT_INLINE enzo::Coord NextAmanatidesWooFace(const AmanatidesWooState &st) n
   return (m01 < st.t_max[2]) ? m01 : st.t_max[2];
 }
 
+// Advance Amanatides-Woo state st across the face at s_face (code length),
+// stepping all axes within st.eps_tie simultaneously for exact edge/corner
+// crossings and falling back to the smallest t_max axis if rounding misses all.
+// Device-callable pure scalar update; maintains gidx, cindex, and cell_center.
 ENZO_RT_INLINE void AdvanceAmanatidesWooCell(AmanatidesWooState &st, const RayDirData &rd,
                                              const enzo::Coord s_face) noexcept {
   const enzo::Coord s_tie = s_face + st.eps_tie;
@@ -499,6 +530,9 @@ struct SuperSourceDeviceView {
   std::int32_t count = 0;
 };
 
+// Populate a RayDirData bundle (direction, reciprocal, abs reciprocal, and
+// axis signs) from unit vector dir_vec[3], solid angle omega_in, and width
+// dtheta_in. Device-callable pure scalar helper.
 ENZO_RT_INLINE RayDirData ComputeRayDirFromVecVal(const double dir_vec[3], double omega_in,
                                                   double dtheta_in) noexcept {
   RayDirData out;
@@ -517,6 +551,10 @@ ENZO_RT_INLINE RayDirData ComputeRayDirFromVecVal(const double dir_vec[3], doubl
   return out;
 }
 
+// Fetch RayDirData for HEALPix NESTED level lvl and pixel ipix from device
+// view tbl when cached (lvl <= kMaxCachedHealpixLevel), or compute on the fly
+// via table-free Pix2VecNest64Inline for higher levels. Pure device-callable
+// scalar lookup returning by value to stay register-friendly.
 ENZO_RT_INLINE RayDirData LookupRayDirDevice(const HealpixRayTableDeviceView &tbl, std::int32_t lvl,
                                              std::int64_t ipix) noexcept {
   if (lvl >= 0 && lvl <= kMaxCachedHealpixLevel && tbl.entries != nullptr) {
@@ -540,6 +578,7 @@ ENZO_RT_INLINE RayDirData LookupRayDirDevice(const HealpixRayTableDeviceView &tb
   return ComputeRayDirFromVecVal(vec, om, std::sqrt(om));
 }
 
+// End of OpenMP target-declared radiative transfer device helper region.
 ENZO_END_DECLARE_TARGET
 
 class HealpixRayTable {
@@ -550,6 +589,9 @@ class HealpixRayTable {
 
   using CachedRayDir = enzo_rt::CachedRayDir;
 
+  // Fill out with cached HEALPix NESTED direction and DDA reciprocals for
+  // levels 0..kMaxCachedHealpixLevel, or fall back to pix2vec_nest64. Host
+  // read-only lookup; requires EnsureBuilt() prior to concurrent OpenMP calls.
   inline void GetRayDir(std::int32_t lvl, std::int64_t ipix, RayDirData &out) const noexcept {
     out.omega = omega[lvl];
     out.dtheta = dtheta[lvl];
@@ -568,6 +610,8 @@ class HealpixRayTable {
     ComputeRayDirUncached(lvl, ipix, out);
   }
 
+  // Populate out (unit vector, reciprocals, axis signs, omega, dtheta) from
+  // caller-supplied unit vector dir_vec[3]. Host-only stateless helper.
   static inline void ComputeRayDirFromVec(const double dir_vec[3], double omega_in,
                                           double dtheta_in, RayDirData &out) noexcept {
     const enzo::Coord huge = HugeRayDist();
@@ -607,6 +651,8 @@ class HealpixRayTable {
 
 class SuperSourceTable {
  public:
+  // Release all flat SuperSourceTable host vectors without deallocating the
+  // underlying SuperSourceEntry tree nodes owned elsewhere.
   void Clear() noexcept {
     PosX.clear();
     PosY.clear();
@@ -662,6 +708,9 @@ inline std::atomic<std::uint64_t> &SubgridMarkerLevelEpoch(int level) noexcept {
   return epochs[idx];
 }
 
+// Bump the global and per-level SubgridMarker cache epochs for all levels
+// >= min_level (clamped to [0, 63]) using relaxed atomics so device caches
+// rebuild after AMR regridding or RT load balancing.
 inline void InvalidateSubgridMarkerDeviceCacheFromLevel(int min_level) noexcept {
   constexpr int kMaxLevels = 64;
   SubgridMarkerEpochCounter().fetch_add(1, std::memory_order_relaxed);

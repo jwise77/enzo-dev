@@ -27,6 +27,21 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
+// Purpose: Queries chaining mesh Mesh for all candidate sibling grids overlapping this grid's
+// GravitatingMassField (including periodic domain images under LeftBoundaryCondition and
+// RightBoundaryCondition), populating list->GridList and list->NumberOfSiblings.
+//
+// Search & Filtering: Reads either batch-built CSR buffers (Mesh->ChainOffsets != NULL) or
+// legacy ChainingMeshLink chains (Mesh->HeadOfChain), deduplicating candidates and retaining
+// only pairs where at least one grid resides on MyProcessorNumber.
+//
+// Algorithm Steps:
+//   Step 1: Compute clamped chaining-mesh index bounds for this grid and set OutsideMesh.
+//   Step 2: Scan overlapping mesh cells (CSR or linked list) and test deduplicated candidates.
+//   Step 3: Scan OutsideGrids / OutsideMesh if this grid extends past a non-periodic boundary.
+//   Step 4: Copy deduplicated sibling pointers into a newly allocated list->GridList.
+//
+// Memory & Residency: Caller owns list->GridList (delete[]); host-only metadata traversal.
 int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGridList *list,
                                          boundary_type LeftBoundaryCondition[],
                                          boundary_type RightBoundaryCondition[]) {
@@ -48,7 +63,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
   list->NumberOfSiblings = 0;
   list->GridList = NULL;
 
-  /* Compute start and end indices of. */
+  /* Step 1: Compute start and end chaining-mesh indices for this grid. */
 
   int OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
   for (dim = 0; dim < GridRank; dim++) {
@@ -95,8 +110,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
     iend[dim] = enzo::nint(Right);
   }
 
-  /* If this grid lies inside the chaining mesh, then loop over all
-     mesh points that overlap with this grid and look up the grids. */
+  /* Step 2: Scan overlapping chaining-mesh cells (CSR or linked list) for candidate siblings. */
 
   if (InsideMesh) {
     const bool use_csr = (Mesh->ChainOffsets != NULL);
@@ -142,8 +156,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
 
   }  // end: if (InsideMesh)
 
-  /* If this grid lies outside the chaining mesh (either partially or
-     entirely), then check outside grids. */
+  /* Step 3: Check outside-mesh grids when this grid extends beyond a non-periodic boundary. */
 
   if (OutsideMesh) {
     if (Mesh->ChainOffsets != NULL) {
@@ -174,7 +187,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
     }
   }
 
-  /* Create an array and copy over list of grids. */
+  /* Step 4: Materialize deduplicated sibling pointers into list->GridList. */
 
   if (list->NumberOfSiblings > 0) {
     list->GridList = new grid *[list->NumberOfSiblings];

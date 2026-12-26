@@ -38,6 +38,10 @@ int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData 
                                            int NumberOfGrids,
                                            int TotalActiveParticleCountPrevious[]);
 
+// Post-level active-particle driver on `level`. Collectively updates active-particle counts
+// and IDs, refreshes RankActiveParticleTable before and after dispatching every enabled
+// plugin's AfterEvolveLevel hook, and flushes pending device-mirror updates in
+// RankParticleStore. Returns immediately if no active-particle types are enabled. Host-only.
 int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                            LevelHierarchyEntry *LevelArray[], int level,
                            int NumberOfNewActiveParticles[]) {

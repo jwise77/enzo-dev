@@ -29,15 +29,31 @@
 
 #define DEFAULT_MU 0.6  // mean molecular mass for temperature field
 
-// function prototypes
-
+// Initializes the radiative-hydrodynamic Gaussian radiation pulse diffusion
+// test along axis RadPulseDim (0=x, 1=y, or 2=z).
+//
+// Physics & Units: Computes radiative-equilibrium gas energy from radiation
+// temperature T_r = (E_g / a)^(1/4) (using RadCon = 4 * sigma_SB / c) and
+// mean molecular weight DEFAULT_MU, then imprints a Gaussian pulse of
+// amplitude EgAmp and width Fwhm centered on the grid along RadPulseDim.
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
+//   Step 3: Initialize uniform static density, zero velocity, and background energy.
+//   Step 4: Optionally log background CGS and code-scaled equilibrium values.
+//   Step 5: Imprint the Gaussian radiation pulse and equilibrium total energy
+//           across active interior zones along RadPulseDim.
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant, int RadPulseDim,
                                           int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -65,7 +81,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversion factors on the owning MPI rank.
   double MassUnits = 1;
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -93,8 +109,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
 
     this->AllocateGrids();
 
-    // set fluid density, total energy, [internal energy,] velocities,
-    // radiation energy, electron density, chemical species
+    // Step 3: Initialize uniform static density, zero velocity, and background energy.
     int i, j, k;
 
     Real StBz = 5.6704e-5;
@@ -116,6 +131,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
       for (i = 0; i < size; i++)
         BaryonField[IENum][i] = IEConstant / eUnits;
 
+    // Step 4: Log background CGS and code-scaled equilibrium values.
     if (debug) {
       enzo::print(stdout, "RadHydroPulseTestInitializeGrid:\n");
       enzo::print("        RadPulseDim = {}\n", RadPulseDim);
@@ -135,6 +151,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
       enzo::print("         Eg = {:g}\n", EgConstant / EUnits);
     }
 
+    // Configure Gaussian radiation pulse geometry centered along RadPulseDim.
     int idx;
     Real XCoord, YCoord, ZCoord, Arg, Center;
     Real EgAmp, EgVar, Fwhm;
@@ -154,6 +171,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
     dY = *CellWidth[1];
     dZ = *CellWidth[2];
 
+    // Step 5: Imprint Gaussian radiation pulse and equilibrium total energy along RadPulseDim.
     if (RadPulseDim == 0) {
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
@@ -166,6 +184,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
             BaryonField[TENum][idx] =
                 DensityConstant / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt(EgVar / RadCon));
           }
+      // Apply y-aligned Gaussian radiation pulse across active interior cells.
     } else if (RadPulseDim == 1) {
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
@@ -178,6 +197,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant,
             BaryonField[TENum][idx] =
                 DensityConstant / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt(EgVar / RadCon));
           }
+      // Apply z-aligned Gaussian radiation pulse across active interior cells.
     } else if (RadPulseDim == 2) {
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
         for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)

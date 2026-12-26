@@ -43,6 +43,24 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Transfer baryon fields from OldGrids to rebuilt hierarchy grids during RebuildHierarchy.
+//
+// Uses ChainingMesh spatial sibling queries to copy all overlapping zone regions from old
+// grids before deleting the old grid instances and their baryon arrays.
+//
+// Algorithm & Paths:
+// - Step 1: Count old grids on the level and exit early if none exist.
+// - Step 2: Choose the fast non-shearing, non-MHD-CT path or the legacy two-pass MPI path,
+//   computing ChainingMesh siblings once in parallel via OpenMP on the fast path (Steps 2a-2f).
+// - Step 3: Fall back to two-pass MPI CopyZonesFromGrid for shearing boundaries or MHD-CT.
+// - Step 4: Finalize pending non-blocking MPI receives when not handled by cross-rank batching.
+// - Step 5: Delete OldGrids wrappers and purge MPI staging buffers.
+//
+// Residency & Invariants:
+// - FastSiblingLocatorFindSiblings and DeleteAllFields run in OpenMP across grids
+//   (DeleteAllFields is serialized when GPU offload is active).
+// - Cross-rank batched copy requires all overlapping grids to be 3D with identical baryon field
+//   counts, verified globally via MPI_Allreduce(MPI_MIN).
 int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                           ChainingMeshStructure ChainingMesh) {
   int i, NumberOfGrids, gridcount;
@@ -50,8 +68,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
   LevelHierarchyEntry *Temp;
   SiblingGridList SiblingList;
 
-  /* Count grids */
-
+  // Step 1: Count old grids on this level; return early if empty.
   NumberOfGrids = 0;
   for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel)
     NumberOfGrids++;
@@ -59,9 +76,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
   if (NumberOfGrids == 0)
     return SUCCESS;
 
-  /* Post receives, looping over all old grids in one pass (only needed for multi-rank MPI).
-     Compute sibling lists once in parallel when using the fast non-shearing path. */
-
+  // Step 2: Select fast vs. legacy path and initialize non-blocking MPI receive state.
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   const bool fast_copy_path =
@@ -70,6 +85,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
   bool used_batch_xrank_copy = false;
 
   if (fast_copy_path) {
+    // Step 2a: Gather old-grid pointers and build sibling lists in parallel via ChainingMesh.
     std::vector<grid *> old_grids(NumberOfGrids);
     for (Temp = OldGrids, gridcount = 0; Temp && gridcount < NumberOfGrids;
          Temp = Temp->NextGridThisLevel, gridcount++) {
@@ -86,6 +102,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
     }
 
     if (use_gpu || NumberOfProcessors > 1) {
+      // Step 2b: Partition sibling overlaps into rank-local and cross-rank pairs.
       std::vector<grid::LocalCopyPair> local_pairs;
       std::vector<grid::LocalCopyPair> remote_pairs;
       bool all_batch_xrank_ok = true;
@@ -107,6 +124,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
           }
         }
       }
+      // Require global agreement across all ranks before taking the cross-rank batch path.
 #ifdef USE_MPI
       if (NumberOfProcessors > 1) {
         int loc_ok = all_batch_xrank_ok ? 1 : 0;
@@ -116,6 +134,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
 #endif
       if (all_batch_xrank_ok) {
+        // Step 2c: Execute unified local/remote batch copy and free local old-grid fields.
         used_batch_xrank_copy = true;
         if (grid::CopyZonesFromOldGridsBatch(
                 local_pairs.data(), static_cast<int>(local_pairs.size()), remote_pairs.data(),
@@ -141,6 +160,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
     }
 
     if (!used_batch_xrank_copy) {
+      // Step 2d: Post non-blocking MPI receives for remote pairs when batching is skipped.
       if (NumberOfProcessors > 1) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         for (int og = 0; og < NumberOfGrids; og++) {
@@ -156,6 +176,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
 
+      // Step 2e: Issue remote sends, collect rank-local pairs, and run batched local copy.
       CommunicationDirection = COMMUNICATION_SEND;
       std::vector<grid::LocalCopyPair> local_pairs;
       local_pairs.reserve(static_cast<std::size_t>(NumberOfGrids) * 2);
@@ -180,6 +201,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
 
+      // Step 2f: Release local old-grid fields (keep serial when GPU offload is active).
       enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(dynamic, 1)
@@ -194,6 +216,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       del_exc.check_or_rethrow();
     }
   } else {
+    // Step 3: Legacy fallback for shearing boundaries or MHD-CT via two-pass MPI copy.
     if (NumberOfProcessors > 1) {
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
@@ -209,6 +232,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         delete[] SiblingList.GridList;
       }
     }
+    // Issue sends across all old-grid siblings and release local old-grid fields.
     CommunicationDirection = COMMUNICATION_SEND;
     for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
       Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
@@ -225,15 +249,13 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
     }
   }
 
-  /* Receive data */
-
+  // Step 4: Finalize pending non-blocking MPI receives when not handled by cross-rank batching.
   if (NumberOfProcessors > 1 && !used_batch_xrank_copy) {
     if (CommunicationReceiveHandler() == FAIL)
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
   }
 
-  /* Delete old grids */
-
+  // Step 5: Delete old grid wrappers and purge temporary MPI communication buffers.
   for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
     delete Temp->GridData;
     Temp->GridData = NULL;

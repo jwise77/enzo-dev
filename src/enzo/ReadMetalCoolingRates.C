@@ -29,6 +29,18 @@
 #include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
+// Loads the tabulated metal-cooling rate table (temperature rows by electron-fraction columns)
+// from MetalCoolingTable on rank 0, broadcasts the text to all MPI ranks, validates bin count
+// and temperature range compatibility with the primordial rate tables, and stores rates in code
+// units in CoolData.metals (column-major in temperature: index = ixe * ntemp + itemp).
+//
+// Inputs:
+//   TemperatureUnits, LengthUnits, DensityUnits, TimeUnits - code-to-CGS unit factors.
+//   aUnits - scale-factor unit conversion (1 / (1 + InitialRedshift) for comoving runs).
+//   aye    - current cosmological expansion factor relative to aUnits.
+// Side effects / MPI:
+//   Allocates CoolData.metals on every rank; only ROOT_PROCESSOR writes metal_cool_rates.out
+//   when OUTPUT_METAL_COOLING is defined. Returns SUCCESS or aborts via ENZO_FAIL/ENZO_VFAIL.
 int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
                           Real TimeUnits, Real aye) {
   char line[MAX_LINE_LENGTH];
@@ -92,7 +104,8 @@ int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, 
       }
     }
 
-  /* Convert to code units (a la calc_rates.src) */
+  // Convert rates to code units via comoving-normalized base units (xbase1, dbase1,
+  // tbase1) to match calc_rates.src.
 
   double tbase1, xbase1, dbase1, coolunit;
 

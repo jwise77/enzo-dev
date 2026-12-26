@@ -26,6 +26,10 @@
 int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
                                        Real DensityUnits, Real TimeUnits);
 
+/* Compute CGS unit conversion factors and cosmological expansion scale factor
+   aUnits = 1/(1 + InitialRedshift) at simulation Time (in code units), then
+   load the radiative transfer spectrum table when RadiativeTransferTraceSpectrum
+   is enabled (all MPI ranks; calls ENZO_FAIL on error). */
 int InitializeRadiativeTransferSpectrumTable(FLOAT Time) {
   FLOAT a = 1, dadt;
 

@@ -109,20 +109,6 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntr
         LocalCellsTotal[level] += TotalCells;
       }
 
-      /* Get the actual number of flagged cells. */
-
-#ifdef UNUSED
-      int dummy;
-      if (MetaData->StaticHierarchy == FALSE) {
-        Temp->GridData->ClearFlaggingField();
-        if (Temp->GridData->SetFlaggingField(dummy, level - 1) == FAIL) {
-          ENZO_FAIL("Error in grid->SetFlaggingField!\n");
-        }
-        CellsFlagged[level] += Temp->GridData->FlagBufferZones();
-        Temp->GridData->DeleteFlaggingField();
-      }
-#endif /* UNUSED */
-
       /* Next grid */
 
       Temp = Temp->NextGridThisLevel;

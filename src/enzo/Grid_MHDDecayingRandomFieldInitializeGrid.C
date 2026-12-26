@@ -27,9 +27,30 @@
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
                           Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
+/*
+ * Purpose: Initializes a 3D magnetized gas grid with a uniform background density and guide
+ *   field superimposed with a decaying random magnetic-field power spectrum.
+ *
+ * Physics & Discretization: Synthesizes a 3D random magnetic field with power-law index Sindex
+ *   over wavenumber band [Skmin, Skmax] via Turbulence_Generator. Initializes an isothermal
+ *   background (e_int = cs_medium^2, Bz = Bnaught) and updates TotalEnergy by the exact
+ *   magnetic energy density increment 0.5 * (|B_new|^2 - |B_old|^2) / rho in code units.
+ *
+ * Algorithm Steps:
+ *   Step 1: Register hydro/MHD fields on the grid schema and extract field indices.
+ *   Step 2: Skip non-owning ranks or metadata-only passes, query units, and allocate grids.
+ *   Step 3: Synthesize and normalize the 3D random magnetic field across active zones.
+ *   Step 4: Initialize uniform background density, internal energy, and guide field Bz.
+ *   Step 5: Superimpose RandomBField on active zones, update TotalEnergy, and free buffers.
+ *
+ * Residency & Invariants: Field metadata is registered on all MPI ranks; allocation and field
+ *   initialization run only where ProcessorNumber == MyProcessorNumber and SetBaryonFields != 0.
+ *   For level > 0 grids, the `mach` parameter acts as the B-field normalization factor.
+ */
 int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach,
                                                Real Bnaught, int seed, Real Sindex, Real Skmin,
                                                Real Skmax, int level, int SetBaryonFields) {
+  // Step 1: Register hydro/MHD fields on the grid schema and extract field indices.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   const auto schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
@@ -45,6 +66,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
   [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
   [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
 
+  // Step 2: Skip non-owning ranks or metadata-only passes, query units, and allocate grids.
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -57,6 +79,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
 
   this->AllocateGrids();
 
+  // Step 3: Synthesize and normalize the 3D random magnetic field across active zones.
   int activesize = 1, n = 0;
   for (int dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
@@ -94,11 +117,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
     }
   }
 
-  // assume isothermal initially
-
-  // For coding efficiency, we set the radius, density contrast of the
-  // initial cloud by hand below. Should be changed in the future
-  // Initialize field without turbulent velocity field
+  // Step 4: Initialize uniform background density, internal energy, and guide field Bz.
   Real eint;
   eint = cs_medium * cs_medium;
   n = 0;
@@ -127,7 +146,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
     }
   }
 
-  // Set the Random magnetic field
+  // Step 5: Superimpose RandomBField on active zones, update TotalEnergy, and free buffers.
   int igrid;
   n = 0;
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {

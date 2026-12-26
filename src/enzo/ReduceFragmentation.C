@@ -32,8 +32,8 @@
 
 /* function prototypes */
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 char LastFileNameWritten[MAX_LINE_LENGTH];
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
@@ -45,6 +45,10 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 /*  function */
 
+// Frees all grids and hierarchy nodes in LevelArray (preserving &TopGrid), reloads the
+// latest checkpoint LastFileNameWritten via Group_ReadAllData, re-applies level-0 external
+// and 3-phase non-blocking CopyOverlappingZones boundaries, and rebuilds finer AMR levels
+// via RebuildHierarchy to compact heap fragmentation. Collective across all MPI ranks.
 int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
                         LevelHierarchyEntry *LevelArray[]) {
   /* Declarations. */
@@ -80,7 +84,7 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, External
 
   enzo::print(stderr, "reading {}...", LastFileNameWritten);
   CommunicationBarrier();
-  if (ReadAllData(LastFileNameWritten, &TopGrid, MetaData, Exterior, &dummy) == FAIL) {
+  if (Group_ReadAllData(LastFileNameWritten, &TopGrid, MetaData, Exterior, &dummy) == FAIL) {
     ENZO_VFAIL("Error reloading data: {}\n", LastFileNameWritten)
   }
   AddLevel(LevelArray, &TopGrid, 0);

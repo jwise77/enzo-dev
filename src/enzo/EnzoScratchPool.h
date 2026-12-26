@@ -33,6 +33,8 @@ class ScratchPool {
   ScratchPool(const ScratchPool &) = delete;
   ScratchPool &operator=(const ScratchPool &) = delete;
 
+  // Hands out the next slab slot (growing only that slot if needed) and advances active_count_,
+  // so earlier live slabs in the same or outer ScratchScopes are never reallocated or aliased.
   void *acquire_bytes(std::size_t bytes) {
     const std::size_t idx = active_count_;
     if (idx == slabs_.size()) {
@@ -78,6 +80,7 @@ class ScratchPool {
       other.capacity_bytes = 0;
     }
 
+    // Releases any owned buffer and takes ownership of other's allocation and capacity.
     Slab &operator=(Slab &&other) noexcept {
       if (this != &other) {
         release();
@@ -133,6 +136,8 @@ class ScratchScope {
   ScratchScope(ScratchScope &&) = delete;
   ScratchScope &operator=(ScratchScope &&) = delete;
 
+  // Borrows an aligned slab holding at least max(count, 1) trivially destructible elements
+  // (up to max_align_t alignment); pointer remains valid only until this ScratchScope exits.
   template <typename T>
   T *alloc(std::size_t count) {
     static_assert(std::is_trivially_destructible_v<T>,
@@ -143,6 +148,7 @@ class ScratchScope {
     return static_cast<T *>(pool_.acquire_bytes(n * sizeof(T)));
   }
 
+  // Borrows a slab via alloc<T>(count) and zeroes count elements via memset when count > 0.
   template <typename T>
   T *alloc_zeroed(std::size_t count) {
     T *ptr = alloc<T>(count);

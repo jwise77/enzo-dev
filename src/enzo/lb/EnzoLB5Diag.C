@@ -82,6 +82,8 @@ struct DiagState {
 
   std::array<std::array<CommBucket, kMaxLevels>, COMM_COUNT> comm{};
 
+  // Lazily reads `ENZO_LB5_DIAG_DIR` once via `std::call_once`, publishing `init_flag` with
+  // release/acquire ordering so disabled hooks skip locking and environment lookups.
   bool check_enabled() noexcept {
     std::call_once(init_once, [this]() noexcept {
       const char *env = std::getenv("ENZO_LB5_DIAG_DIR");
@@ -95,6 +97,8 @@ struct DiagState {
     return init_flag.load(std::memory_order_acquire) == 1;
   }
 
+  // Writes `buf` to `path` (`"w"` plus `header` on first flush, `"a"` thereafter) and clears
+  // `buf` even if `std::fopen` fails to bound memory. Caller must hold `DiagState::mtx`.
   void write_file(const std::string &path, const char *header, bool &hdr_written,
                   std::string &buf) {
     if (buf.empty()) {
@@ -169,6 +173,8 @@ bool enabled() noexcept {
   return state().check_enabled();
 }
 
+// Updates rank, NUMA domain ID, cycle, and simulation time under `DiagState::mtx` when enabled.
+// Host-only, thread-safe, noexcept, no MPI.
 void set_context(int rank, int numa_id, int cycle, double sim_time) noexcept {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -181,6 +187,8 @@ void set_context(int rank, int numa_id, int cycle, double sim_time) noexcept {
   s.sim_time = sim_time;
 }
 
+// Updates current cycle and simulation time under `DiagState::mtx` when telemetry is enabled.
+// Host-only, thread-safe, noexcept, no MPI.
 void set_cycle_time(int cycle, double sim_time) noexcept {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -191,6 +199,8 @@ void set_cycle_time(int cycle, double sim_time) noexcept {
   s.sim_time = sim_time;
 }
 
+// Records last predicted compute cost (s) and migration flag keyed by opaque `grid *` pointer
+// under `DiagState::mtx`. No-op when disabled or when `grid_ptr` is null.
 void set_grid_lb_meta(const void *grid_ptr, double predicted_cost, int moved_last_lb) noexcept {
   DiagState &s = state();
   if (!s.check_enabled() || grid_ptr == nullptr) {
@@ -200,6 +210,8 @@ void set_grid_lb_meta(const void *grid_ptr, double predicted_cost, int moved_las
   s.grid_lb_meta[grid_ptr] = std::make_pair(predicted_cost, moved_last_lb);
 }
 
+// Looks up predicted cost (s) and migration flag for `grid_ptr` under `DiagState::mtx`.
+// Zero-initializes both outputs when disabled, null, or not found.
 void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
                       int &moved_last_lb_out) noexcept {
   predicted_cost_out = 0.0;
@@ -216,6 +228,8 @@ void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
   }
 }
 
+// Clears the `grid_lb_meta` pointer map under `DiagState::mtx` (must run on teardown/rebuild
+// before freed `grid *` addresses can be reused). No-op when disabled.
 void clear_grid_lb_meta() noexcept {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -251,6 +265,9 @@ int current_level() noexcept {
   return state().cur_level.load(std::memory_order_relaxed);
 }
 
+// Formats one `RebalanceEventRow` into `lb_rebalance_events.csv` under `DiagState::mtx`,
+// using `"none"` for null `fallback_reason` and flushing at `kFlushThresholdBytes` (2 MiB).
+// No-op when `ENZO_LB5_DIAG_DIR` is unset; host-only, thread-safe, no MPI.
 void record_rebalance_event(const RebalanceEventRow &r) {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -282,6 +299,9 @@ void record_rebalance_event(const RebalanceEventRow &r) {
   }
 }
 
+// Formats pre/post Scale-1 Kalman state, covariance, predictions, innovations, and gains from
+// `KalmanTraceRow` into `kalman_filter_trace.csv` under `DiagState::mtx`, flushing at
+// `kFlushThresholdBytes` (2 MiB). No-op when disabled; host-only, thread-safe, no MPI.
 void record_kalman_trace(const KalmanTraceRow &r) {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -316,6 +336,9 @@ void record_kalman_trace(const KalmanTraceRow &r) {
   }
 }
 
+// Formats per-grid phase timings (hydro, potential, cooling, star, total seconds) and metadata
+// into `grid_timings_rankXX.csv` under `DiagState::mtx`, flushing at `kFlushThresholdBytes`
+// (2 MiB). No-op when disabled; host-only, thread-safe, no MPI.
 void record_grid_timing(const GridTimingRow &r) {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -341,6 +364,9 @@ void record_grid_timing(const GridTimingRow &r) {
   }
 }
 
+// Formats post-rebalance grid ownership, topology IDs, inherited stiffness (eta_inh, var_inh),
+// predicted work (s), and memory (bytes) into `lb_grid_placement_rankXX.csv` under
+// `DiagState::mtx`, flushing at `kFlushThresholdBytes` (2 MiB). No-op if disabled; thread-safe.
 void record_grid_placement(const GridPlacementRow &r) {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -365,6 +391,8 @@ void record_grid_placement(const GridPlacementRow &r) {
   }
 }
 
+// Atomically increments relaxed `count`/`bytes` counters for `(cat, clamp(level))` and adds
+// positive `elapsed_s` (s) under the bucket's `time_mtx`. No-op when disabled or `cat` invalid.
 void add_comm_stat(int cat, int level, double elapsed_s, std::uint64_t bytes,
                    std::uint64_t count) noexcept {
   DiagState &s = state();
@@ -383,6 +411,10 @@ void add_comm_stat(int cat, int level, double elapsed_s, std::uint64_t bytes,
   }
 }
 
+// Flushes all four CSV buffers plus non-empty `(category, level)` communication buckets into
+// `rank_comm_rankXX.csv` (always rewriting the header via `dummy_hdr = false`).
+// Locks `DiagState::mtx` and briefly locks each bucket's `time_mtx` to snapshot elapsed time.
+// No-op when disabled; host-only, thread-safe, no MPI.
 void flush_all() {
   DiagState &s = state();
   if (!s.check_enabled()) {
@@ -395,6 +427,8 @@ void flush_all() {
   s.write_file(make_rank_path(s.dir, "lb_grid_placement", s.rank), kPlaceHeader, s.place_hdr,
                s.place_buf);
 
+  // Snapshot each bucket's `time_mtx` briefly so bucket locks are never held across file I/O;
+  // `rank_comm` overwrites with a fresh header on every flush (`dummy_hdr = false`).
   std::string comm_buf;
   comm_buf.reserve(4096);
   for (int c = 0; c < COMM_COUNT; ++c) {

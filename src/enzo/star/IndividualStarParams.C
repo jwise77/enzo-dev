@@ -26,11 +26,27 @@ void ResetIndividualStarParamsDefaults() noexcept {
   GlobalIndividualStarParams().reset_defaults();
 }
 
+// Parses one parameter-file line into IndividualStarParams via EnzoParamIO helpers.
+//
+// Purpose & Pipeline Role:
+//   Called by ReadParameterFile on each line of a simulation or restart parameter file. Returns
+//   the count of matched keys so callers can detect recognized individual-star parameters.
+//
+// Parameter Groups:
+//   Step 1: IMF sampling and star-formation thresholds (absorbs legacy IndividualStarIMFCalls).
+//   Step 2: Stellar evolution cutoffs, winds, supernovae, and feedback deposition controls.
+//   Step 3: Chemical yields, surface abundances, r-process window, and table directory paths.
+//   Step 4: Multi-band radiation, blackbody factors, FUV/PE heating, and Transfer-off RT flags.
+//   Step 5: AMR must-refine flagging radii, levels, and lifetimes around active stars.
+//
+// Ownership & Build Invariants:
+//   Host-only. RadiativeTransferOpticallyThin{FUV,IR} are parsed here only with TRANSFER off;
+//   when TRANSFER is enabled they belong exclusively to RadiativeTransferReadParameters.
 int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   int ret = 0;
   char buf[MAX_LINE_LENGTH] = {};
 
-  // IMF & Star Formation
+  // Step 1: IMF & Star Formation
   ret += enzo::read_param(line, "IndividualStarIMF", p.imf_type);
   ret += enzo::read_param(line, "IndividualStarIMFLowerMassCutoff", p.imf_lower_mass_cutoff);
   ret += enzo::read_param(line, "IndividualStarIMFUpperMassCutoff", p.imf_upper_mass_cutoff);
@@ -51,7 +67,7 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "IndividualStarCreationStencilSize", p.creation_stencil_size);
   ret += enzo::read_param(line, "IndividualStarVelocityDispersion", p.velocity_dispersion_kms);
 
-  // Stellar Evolution, Winds, & Supernovae
+  // Step 2: Stellar Evolution, Winds, & Supernovae
   ret += enzo::read_param(line, "IndividualStarAGBThreshold", p.agb_threshold);
   ret += enzo::read_param(line, "IndividualStarWDMinimumMass", p.wd_min_mass);
   ret += enzo::read_param(line, "IndividualStarWDMaximumMass", p.wd_max_mass);
@@ -83,7 +99,7 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
       enzo::read_param(line, "IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
   ret += enzo::read_param(line, "IndividualStarPrintSNStats", p.print_sn_stats);
 
-  // Yields & Abundances
+  // Step 3: Yields & Abundances
   ret += enzo::read_param(line, "IndividualStarSurfaceAbundances", p.surface_abundances);
   ret += enzo::read_param(line, "LimongiAbundances", p.limongi_abundances);
   ret += enzo::read_param(line, "IndividualStarExtrapolateYields", p.extrapolate_yields);
@@ -102,7 +118,7 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
     ++ret;
   }
 
-  // Multi-Band Radiation & FUV Photoelectric Heating
+  // Step 4: Multi-Band Radiation & FUV Photoelectric Heating
   ret += enzo::read_param(line, "IndividualStarRadiationMinimumMass", p.radiation_min_mass);
   ret += enzo::read_param(line, "IndividualStarOTRadiationMass", p.ot_radiation_mass);
   ret += enzo::read_param(line, "IndividualStarIonizingRadiationMinimumMass",
@@ -131,7 +147,7 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
 #endif
 
-  // AMR Must-Refine Flagging
+  // Step 5: AMR Must-Refine Flagging
   ret += enzo::read_param(line, "IndividualStarRefineToLevel", p.refine_to_level);
   ret += enzo::read_param(line, "IndividualStarRefineBufferSize", p.refine_buffer_size);
   ret += enzo::read_param(line, "IndividualStarRefineToPhysicalRadius",
@@ -143,6 +159,10 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   return ret;
 }
 
+// Resolves unset sentinel defaults in p and validates physical ordering/bounds once at startup.
+// Preserves p.refine_to_level == -1 as a runtime sentinel, rejects FUV/IR heating when built
+// with -DENZO_TRANSFER=OFF, and checks IMF, stencil, WD/SNIa, feedback, and radiation enums via
+// ENZO_FAIL / ENZO_VFAIL before entering the simulation loop.
 void FinalizeIndividualStarParams(IndividualStarParams &p) {
   if (p.imf_mass_floor < static_cast<Real>(0)) {
     p.imf_mass_floor = p.imf_lower_mass_cutoff;
@@ -199,6 +219,7 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
     if (p.creation_stencil_size < 1) {
       ENZO_VFAIL("IndividualStarCreationStencilSize = {} must be >= 1.\n", p.creation_stencil_size);
     }
+    // Validate WD/SNIa mass windows, SNIa fraction, and feedback mode/kinetic/radius bounds.
     if (p.wd_min_mass > p.wd_max_mass || p.snia_min_mass > p.snia_max_mass) {
       ENZO_VFAIL("Invalid WD/SNIa mass windows: WD=[{}, {}], SNIa=[{}, {}].\n", p.wd_min_mass,
                  p.wd_max_mass, p.snia_min_mass, p.snia_max_mass);
@@ -233,11 +254,15 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
   }
 }
 
+// Serializes IndividualStarParams to parameter/checkpoint file fptr via enzo::ParamSection.
+// No-op when fptr is null; omits deprecated read-only aliases and writes optically thin FUV/IR
+// keys only when TRANSFER is disabled (owned by RadiativeTransferWriteParameters otherwise).
 void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   if (fptr == nullptr) {
     return;
   }
   enzo::ParamSection sec(fptr, "Individual Stars & Photoelectric Heating");
+  // IMF & Star Formation
   sec.write("IndividualStarIMF", p.imf_type);
   sec.write("IndividualStarIMFLowerMassCutoff", p.imf_lower_mass_cutoff);
   sec.write("IndividualStarIMFUpperMassCutoff", p.imf_upper_mass_cutoff);
@@ -255,6 +280,7 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("IndividualStarCreationStencilSize", p.creation_stencil_size);
   sec.write("IndividualStarVelocityDispersion", p.velocity_dispersion_kms);
 
+  // Stellar Evolution, Winds, & Supernovae
   sec.write("IndividualStarAGBThreshold", p.agb_threshold);
   sec.write("IndividualStarWDMinimumMass", p.wd_min_mass);
   sec.write("IndividualStarWDMaximumMass", p.wd_max_mass);
@@ -283,6 +309,7 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
   sec.write("IndividualStarPrintSNStats", p.print_sn_stats);
 
+  // Yields, Abundances, & Table Paths
   sec.write("IndividualStarSurfaceAbundances", p.surface_abundances);
   sec.write("LimongiAbundances", p.limongi_abundances);
   sec.write("IndividualStarExtrapolateYields", p.extrapolate_yields);
@@ -293,6 +320,7 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("IndividualStarTableDirectory", p.table_directory.c_str());
   sec.write("StellarYieldsFilename", p.stellar_yields_filename.c_str());
 
+  // Multi-Band Radiation & FUV Photoelectric Heating (RT flags written when TRANSFER is off)
   sec.write("IndividualStarRadiationMinimumMass", p.radiation_min_mass);
   sec.write("IndividualStarOTRadiationMass", p.ot_radiation_mass);
   sec.write("IndividualStarIonizingRadiationMinimumMass", p.ionizing_radiation_min_mass);
@@ -316,6 +344,7 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
 #endif
 
+  // AMR Must-Refine Flagging
   sec.write("IndividualStarRefineToLevel", p.refine_to_level);
   sec.write("IndividualStarRefineBufferSize", p.refine_buffer_size);
   sec.write("IndividualStarRefineToPhysicalRadius", p.refine_to_physical_radius_pc);
@@ -324,6 +353,11 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("MaximumRefinementLevelPhysicalScale", p.max_refinement_physical_scale_pc);
 }
 
+// Validates star-method compatibility and ensures sufficient NumberOfParticleAttributes slots.
+// Rejects combining INDIVIDUAL_STAR with legacy StarMakerTypeIaSNe (both claim attribute 3).
+// When set_default_when_unset is true, initializes unset/zero counts for active star methods
+// and optionally sets *out_added_attributes_flag = TRUE; enforces >= 4 slots for
+// INDIVIDUAL_STAR.
 void EnsureParticleAttributeCountForStarMethods(bool set_default_when_unset,
                                                 int *out_added_attributes_flag) {
   const bool uses_indiv =

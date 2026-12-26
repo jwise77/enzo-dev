@@ -22,6 +22,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Allocate and zero-initialize the host `Real` `MassFlaggingField` over `GridDimension`
+ * cells on the owning MPI rank (`ProcessorNumber`), freeing any leaked prior allocation
+ * with a warning before reallocating.
+ */
 void grid::ClearMassFlaggingField() {
   /* Return if this grid is not on this processor. */
 

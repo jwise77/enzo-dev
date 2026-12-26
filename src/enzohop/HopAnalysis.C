@@ -50,8 +50,6 @@ extern "C" {
 
 /* function prototypes */
 
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -69,6 +67,31 @@ void regroup_main(Real dens_outer);
 int kdInit(KD *kd, int nBucket);
 int hide_isdigit(int c);
 
+// Single-process HOP halo finder driver (Eisenstein & Hut 1998,
+// astro-ph/9712200) operating on an Enzo AMR snapshot loaded via
+// Group_ReadAllData.
+//
+// Governing Physics & Normalization:
+//   - Requires 4-byte FLOAT coordinates for the HOP KD structure and single
+//     MPI rank (ENZO_FAIL if NumberOfProcessors > 1).
+//   - Multiplies particle masses by DensityFactor = 1 / (2.78e11 * Omega_m *
+//     h^2 * (ComovingBoxSize / h)^3), i.e. inverse total cosmic matter mass in
+//     the box [1 / M_sun], so unit-box HOP densities equal rho / rho_mean.
+//   - Default HopDensityThreshold = 160 reproduces FOF linking length b = 0.2.
+//   - For baryons (itype == 0), accumulates free-free emission proxy
+//     Value[1] * Value[0] * sqrt(Value[2]) and luminosity-weighted temperature.
+//
+// Algorithm Steps:
+//   Step 1: Parse CLI options (-b, -f, -t, -g, -m, -s, -d) and particle types.
+//   Step 2: Read AMR snapshot and initialize default bounds and cell spacing.
+//   Step 3: Extract non-overlapping particles per level; drop unused types.
+//   Step 4: Flatten into FullList and build the KD particle array.
+//   Step 5: Run hop_main and regroup_main.
+//   Step 6: Read zregroup.tag and output_hop.den; write HopAnalysis.out.
+//
+// MPI / Residency:
+//   Serial host execution only; writes HopAnalysis.out (and HopParticles.out
+//   when PARTICLE_OUTPUT is defined) in the current working directory.
 int main(int argc, char *argv[]) {
   CommunicationInitialize(&argc, &argv);
 
@@ -98,8 +121,7 @@ int main(int argc, char *argv[]) {
     ENZO_FAIL("Can only use one processor.");
 #endif /* USE_MPI */
 
-  /* --------------------------------------------------------------- */
-  /* Interpret command-line arguments. */
+  // Step 1: Parse CLI arguments; default to DM (type 1) + must-refine (4).
 
   char c;
   while (--argc > 0 && (*++argv)[0] == '-')
@@ -207,29 +229,17 @@ int main(int argc, char *argv[]) {
   if (UseParticleType[1])
     UseParticleType[4] = 1;
 
-  /* Read the saved file. */
+  // Step 2: Load the Enzo AMR snapshot and resolve region/root cell defaults.
 
   SetDefaultGlobalValues(MetaData);
 
-  // First expect to read in packed-HDF5
   Real dummy;
-#ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
-      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
-#endif
-    // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
-      }
-      my_exit(EXIT_FAILURE);
-    }
-#ifdef USE_HDF5_GROUPS
+    my_exit(EXIT_FAILURE);
   }
-#endif
 
   AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
 
@@ -260,25 +270,13 @@ int main(int argc, char *argv[]) {
     TotalNumberOfParticles[i] = 0;
   }
 
-  /* --------------------------------------------------------------- */
-  /* Loop over all the levels, and collect particles */
+  // Step 3: Loop over AMR levels, mask subgrids, and collect particle lists.
 
   enzo::print("Collecting particles...\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    /* If SelfGravity, set all the particle mass fields. */
-
-    LevelHierarchyEntry *Temp = LevelArray[level];
-#ifdef UNUSED
-    if (SelfGravity)
-      while (Temp != NULL) {
-        DepositParticleMassField(Temp->GridHierarchyEntry);
-        Temp = Temp->NextGridThisLevel;
-      }
-#endif /* UNUSED */
-
     /* Loop over all the grids. */
 
-    Temp = LevelArray[level];
+    LevelHierarchyEntry *Temp = LevelArray[level];
     while (Temp != NULL) {
       /* Allocate a new ListOfParticles for this grid. */
 
@@ -287,18 +285,6 @@ int main(int argc, char *argv[]) {
         ListOfParticlesHead[i] = new ListOfParticles;
         ListOfParticlesHead[i]->NextList = Temp;
       }
-
-      /* Set particle density. */
-
-#ifdef UNUSED
-      if (SelfGravity) {
-        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
-        if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-          Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
-              Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
-              GRAVITATING_MASS_FIELD_PARTICLES);
-      }
-#endif /* UNUSED */
 
       /* Initialize the UNDER_SUBGRID_FIELD for this grid. */
 
@@ -347,8 +333,7 @@ int main(int argc, char *argv[]) {
 
   }  // end loop over levels
 
-  /* --------------------------------------------------------------- */
-  /* Convert particles into kd structure. */
+  // Step 4: Flatten lists into FullList and populate KD (4-byte FLOAT only).
 
   if (debug)
     enzo::print("TotalNumberOfParticles = {} {} {} {} {}\n", TotalNumberOfParticles[0],
@@ -453,8 +438,7 @@ int main(int argc, char *argv[]) {
 
   }  // end: loop over particle types
 
-  /* --------------------------------------------------------------- */
-  /* Call hop. */
+  // Step 5: Execute HOP density/hill-climbing and regroup stages.
 
   enzo::print(stderr, "Calling hop...\n");
   hop_main(kd);
@@ -462,8 +446,8 @@ int main(int argc, char *argv[]) {
   enzo::print(stderr, "Calling regroup...\n");
   regroup_main(HopDensityThreshold);
 
-  /* --------------------------------------------------------------- */
-  /* Read the group membership and compute group properties. */
+  // Step 6: Read zregroup.tag and output_hop.den, accumulate per-group stats,
+  // and write HopAnalysis.out (skipping internal columns 1 and 2).
 
   FILE *fptr;
 #ifdef PARTICLE_OUTPUT

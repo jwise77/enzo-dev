@@ -28,6 +28,11 @@
 
 #define NUMBER_OF_COOLANTS 11
 
+// Reads the analysis table of individual metal-line-to-total metal cooling ratios from filename
+// on rank 0 and broadcasts the full text to all MPI ranks via enzo::read_text_file_rank0_bcast.
+// Parses bin counts and ranges into CoolData.MR_NumberOf* / CoolData.MR_*Start/*End, allocates
+// CoolData.metal_ratios, and fills dimensionless ratios in (ixe, itemp, icool) order for
+// NUMBER_OF_COOLANTS (11) coolants. Returns SUCCESS or aborts on I/O or format errors.
 int ReadMetalCoolingRatios(char *filename) {
   char line[MAX_LINE_LENGTH];
   int nbins;

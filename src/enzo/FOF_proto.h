@@ -53,7 +53,6 @@ double FOF_periodic_wrap(double x, double boxsize);
 double FOF_periodic(double x, double boxsize);
 void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime);
 Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]);
-void sort_int(unsigned long n, int arr[]);
 void sort2_flt_int(unsigned long n, Real arr[], int brr[]);
 void sort2_int(unsigned long n, int arr[], int brr[]);
 void set_sph_kernel(FOFData &A);

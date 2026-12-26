@@ -27,6 +27,11 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Computes and assigns the shared integration timestep dtThisLevel (in code time
+// units) across all grids at AMR level, enforcing CFL/physics constraints, optional
+// dynamic conduction rebuild cadence (dtRebuildHierarchy), and dtLevelAbove sync
+// (snapping within 5% to avoid tiny trailing steps). Uses GPU batched evaluation when
+// active, else OpenMP over Grids[0..NumberOfGrids-1], then global MPI_MIN reduction.
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
                      Real *dtThisLevel, Real dtLevelAbove) {
   Real dtGrid, dtActual;

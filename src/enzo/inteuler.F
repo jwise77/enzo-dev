@@ -2,6 +2,40 @@
 c=======================================================================
 c///////////////////////  SUBROUTINE INTEULER  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Computes time-centered left and right Eulerian interface states on a
+c  2D slice (idim, jdim) for the 1D Riemann solver inside PPM sweeps.
+c
+c  Governing physics & discretization: implements the Eulerian piecewise
+c  parabolic method (PPM) interpolation and characteristic tracing of
+c  Colella & Woodward (1984, JCP 54, 174), Section 3: nonuniform zone
+c  weights (eq. 1.6), optional density contact steepening (eqs. 1.14 to
+c  1.17, 3.2), domain-of-dependence averages with ft = 4/3 (eq. 3.5),
+c  and linearized Riemann invariant corrections betal*/betar* with
+c  optional half-step face-averaged gravity (eqs. 3.6-3.7). Setting
+c  iconsrec = 1 switches from component-wise intvar reconstruction (with
+c  optional intpos positivity limiter when iposrec = 1) to characteristic
+c  TVD reconstruction via calc_eigen and intprim (LeVeque 2002). All
+c  fluid fields, zone widths dxi, timestep dt, and sweep acceleration
+c  grslice are in code units. Under idual = 1, the hypersonic revert
+c  threshold checks eta2 (eta1 is retained only in the call signature).
+c
+c  Algorithm steps (matched to inline Step markers below):
+c    Step 1: Precompute nonuniform PPM weights c1..c6, dxdt2, and dx2i.
+c    Step 2: For each row j, compute optional density steepening and
+c            left/right characteristic CFL displacements cm, c0, cp.
+c    Step 3: Reconstruct primitive, dual-energy, and color profiles.
+c    Step 4: Evaluate domain-of-dependence averages and linearized wave
+c            corrections (plus gravity impulse when gravity = 1).
+c    Step 5: Assemble corrected left/right states, upwind advected
+c            fields and color densities, apply idual = 1 revert, enforce
+c            floors, and restore density when ipresfree = 1.
+c
+c  Residency & invariants: pure slice-local host routine using automatic
+c  1D/2D work arrays sized by idim and max(1, ncolor). No MPI calls or
+c  shared mutable state; thread-safe across disjoint slices. Color
+c  states store conserved scalar densities and are rescaled by dls/dla
+c  (drs/dra) and reverted consistently when idual discards corrections.
+c
       subroutine inteuler(
      &            dslice, pslice, gravity, grslice, geslice,
      &            uslice, vslice, wslice, dxi, flatten,
@@ -139,6 +173,8 @@ c     write(6,*) 'INTEULER: idim =',idim,' jdim =',jdim
 c     write(6,*) 'INTEULER: i1   =',i1,  ' i2   =',i2
 c     write(6,*) 'INTEULER: j1   =',j1,  ' j2   =',j2
 c
+c     Step 1: Precompute nonuniform PPM weights c1..c6, dxdt2, and dx2i
+c
 c     Compute coefficients used in interpolation formulae (from eq. 1.6)
 c
         do i=i1-2,i2+2
@@ -164,6 +200,8 @@ c
 c    Loop over sweep lines (in this slice)
 c
         do 400 j=j1, j2
+c
+c     Step 2: Optional contact steepening and characteristic CFL widths
 c
 c     Precompute steepening coefficients if needed (eqns 1.14-1.17, plus 3.2)
 c
@@ -210,6 +248,8 @@ c
             c0(i) = dt*(uslice(i,j)      )*dx2i(i)
             cp(i) = dt*(uslice(i,j)+cs(i))*dx2i(i)
           enddo
+c
+c     Step 3: Reconstruct primitive, dual-energy, and color profiles
 c
 c     Compute the left and right eigenmatrices in order to calculate the
 c     differences in the characteristic variables.  This causes the
@@ -285,24 +325,9 @@ c
      &                colr0(1,ic))
           enddo
 c
-#ifdef UNUSED
-          do i=i1,i2+1
-            if (dla(i)/dslice(i-1,j) .gt. 4._RKIND) then
-              write(6,*) 'inteuler left:',i,j
-              write(6,*) dla(i-1),dla(i),dla(i+1)
-              write(6,*) dslice(i-1,j),dslice(i,j),dslice(i+1,j)
-              write(6,*) dra(i-1),dra(i),dra(i+1)
-              write(6,*) ula(i-1),ula(i),ula(i+1)
-              write(6,*) pla(i-1),pla(i),pla(i+1)
-              write(6,*) uslice(i-1,j),uslice(i,j),uslice(i+1,j)
-            endif
-          enddo
-#endif /* UNUSED */
 c
-c
-c Correct the initial guess from the linearized gas equations
-c
-c     First, compute averge over characteristic domain of dependance (3.5)
+c     Step 4: Characteristic domain-of-dependence averages (3.5) and
+c     linearized gas-equation wave corrections
 c
 c
           do i=i1,i2+1
@@ -397,6 +422,8 @@ c
             if (cm(i) .ge. 0) betarm(i) = 0._RKIND
             if (c0(i) .ge. 0) betar0(i) = 0._RKIND
           enddo
+c
+c     Step 5: Assemble interface states, upwind scalars, and apply floors
 c
 c     Finally, combine to create corrected left/right states (eq. 3.6)
 c

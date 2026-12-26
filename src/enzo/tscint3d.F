@@ -2,46 +2,45 @@
 #include "error.def"
 
 c=======================================================================
-c///////////////////////  SUBROUTINE TSCINT2D  \\\\\\\\\\\\\\\\\\\\\\\\\
+c///////////////////////  SUBROUTINE TSCINT3D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Purpose: Performs conservative, monotonicity-limited 3D
+c    Triangular-Shaped-Cloud (TSC-like) prolongation from coarse array
+c    `parent` onto refined `grid` subcells (invoked by `interpolate`
+c    for ThirdOrderA, imethod = 0). Requires whole-parent-cell block
+c    alignment with one parent ghost cell padding every side.
+c
+c  Inputs/Outputs:
+c    parent(dim1,dim2,dim3) - Coarse input field (code units, 1-based).
+c    start1..3, end1..3     - 1-based bounds of the refined region in
+c                             fine-grid index units (aligned to parent).
+c    refine1..3             - Integer refinement factors (<= 32).
+c    grid(gdim1,gdim2,gdim3)- Output prolonged array (code units),
+c                             written at 1-based offset gstart1..3.
+c
+c  Algorithm:
+c    Step 1: Validate refine1..3 <= MAX_REFINE and precompute 1D TSC
+c            stencil weights (coefm, coef0, coefp) along each axis.
+c    Step 2: Apply 27-point tensor-product 3D TSC interpolation over
+c            (iparent+/-1, jparent+/-1, kparent+/-1) into `grid`.
+c    Step 3: Enforce parent-cell conservation by adding the residual
+c            between `parent` and its fine-subcell sum uniformly.
+c    Step 4: Run num_iter = 2 directional monotonicity-limiting passes
+c            (i, j, k), damping subcell profiles toward their 1D pencil
+c            mean (`temp`) when endpoints overshoot neighbors.
+c    Step 5: Multiply by refine1*refine2*refine3 to restore intensive
+c            units after the volume-weighted TSC normalization.
+c
+c  Residency & Invariants: Serial CPU Fortran kernel on host memory;
+c    uses stack work arrays temp(ijkn) and fraction(ijkn) where
+c    ijkn = MAX_ANY_SINGLE_DIRECTION.
+c=======================================================================
       subroutine tscint3d(parent, dim1, dim2, dim3,
      &                    start1, start2, start3,
      &                    end1, end2, end3,
      &                    refine1, refine2, refine3, grid,
      &                    gdim1, gdim2, gdim3,
      &                    gstart1, gstart2, gstart3)
-c
-c  PERFORMS A 3D TSC-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
-c
-c     written by: Greg Bryan
-c     date:       May, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a varient of the third-order triangular-shaped-cloud interpolation
-c     scheme.
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     parent      - parent field
-c     dim1,2,3    - declared dimension of parent
-c     start1,2,3  - starting index in parent in units of grid (one based)
-c     end1,2,3    - ending index in parent in units of grid (one based)
-c     refine1,2,3 - integer(kind=4) refinement factors
-c     gdim1,2,3   - declared dimension of grid
-c     gstart1,2,3 - starting offset of refined region in grid (one based)
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c     temp        - temporary work field of size max(gdim#/refine#)
-c     fraction    - a work array of size max(gdim#/refine#)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
@@ -76,7 +75,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
 c
-c  error check
+c     Step 1: Validate refinement factors and compute 1D TSC weights.
 c
         if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE .or.
      &      refine3 .gt. MAX_REFINE) then
@@ -116,7 +115,7 @@ c
           coef03(i+1) = 1._RKIND/refine3 - coefm3(i+1) - coefp3(i+1)
         enddo
 c
-c  Loop over area to be refined and interpolate
+c     Step 2: Interpolate 27-point tensor-product 3D TSC stencil.
 c
         do k = start3, end3
           kparent = (k-1)/refine3 + 1
@@ -139,6 +138,7 @@ c
               w01     = coef01(icoef)
               wp1     = coefp1(icoef)
 c
+c     Accumulate 3x3x3 parent-stencil contributions (scaled by dV).
               grid(i-start1+gstart1, j-start2+gstart2, k-start3+gstart3) =
      &         wm1*wm2*wm3* parent(iparent-1, jparent-1, kparent-1) +
      &         w01*wm2*wm3* parent(iparent  , jparent-1, kparent-1) +
@@ -174,9 +174,8 @@ c
           enddo
         enddo
 c
-c  Correct to make sure the interpolation is conservative.
-c    We do this by compute the interpolated sum and then adding the difference
-c    between that value and the top grid value.
+c     Step 3: Enforce parent-cell conservation by redistributing the
+c     difference between the subcell sum and the parent zone value.
 c
         do k = 1, wdim3
           do j = 1, wdim2
@@ -232,11 +231,9 @@ c
           enddo
         enddo
 c
-c  Correct to ensure monotonicity.  This is done by comparing the ends
-c    to their neighbour and if they are local minima or maxima (relative
-c    to the neighbour and the average value), then decrease the entire
-c    profile as needed, but do it in such a way as to keep the average value
-c    the same.
+c     Step 4: Enforce directional monotonicity over num_iter passes by
+c     damping subcell profiles toward their 1D pencil mean (`temp`)
+c     wherever endpoint slopes overshoot neighboring zones.
 c
         dV = 1._RKIND/REAL(refine1*refine2*refine3)
         do iter = 1, num_iter
@@ -462,7 +459,7 @@ c     Next iteration
 c
         enddo
 c
-c     Remove the irritating division by the refinement volume
+c     Step 5: Undo the 1/(refine1*refine2*refine3) volume factor.
 c
         do k = gstart3, gstart3 + end3-start3
           do j = gstart2, gstart2 + end2-start2

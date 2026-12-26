@@ -50,6 +50,8 @@ constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ul
 
 constexpr std::size_t kMiB = 1024ull * 1024ull;
 
+// Reads ENZO_HOST_POOL_MAX_MB once (bytes) to cap cached pageable/pinned host slabs;
+// defaults to kDefaultHostPoolMaxCachedBytes when unset or invalid.
 std::size_t host_pool_max_cached_bytes() noexcept {
   static std::size_t cap = []() noexcept -> std::size_t {
     const char *env = std::getenv("ENZO_HOST_POOL_MAX_MB");
@@ -79,6 +81,10 @@ std::atomic<std::size_t> g_initial_vram_total_bytes{0};
 std::atomic<std::size_t> g_cached_auto_dev_pool_cap{0};
 std::atomic<std::size_t> g_cached_auto_pin_pool_cap{0};
 
+// Returns the maximum cached device-pool footprint in bytes. Checks
+// ENZO_DEVICE_POOL_MAX_MB first; otherwise caches an adaptive VRAM-based cap
+// via query_vram_info, falling back to kDefaultDevicePoolMaxCachedBytes.
+// Thread-safe via function-local static and acquire/release atomics.
 std::size_t device_pool_max_cached_bytes() noexcept {
   static const long long env_mb = []() noexcept -> long long {
     const char *env = std::getenv("ENZO_DEVICE_POOL_MAX_MB");
@@ -107,6 +113,10 @@ std::size_t device_pool_max_cached_bytes() noexcept {
   return kDefaultDevicePoolMaxCachedBytes;
 }
 
+// Returns the maximum CUDA-registered pinned host slab footprint in bytes.
+// Checks ENZO_PINNED_HOST_POOL_MAX_MB first; otherwise caches an adaptive
+// VRAM-based cap via query_vram_info, falling back to
+// kDefaultPinnedHostPoolMaxBytes. Setting the env var to 0 disables pinning.
 std::size_t pinned_host_pool_max_bytes() noexcept {
   static const long long env_mb = []() noexcept -> long long {
     const char *env = std::getenv("ENZO_PINNED_HOST_POOL_MAX_MB");
@@ -141,6 +151,7 @@ std::size_t pinned_host_pool_max_bytes() noexcept {
 inline void parallel_host_memcpy(unsigned char *dst, const unsigned char *src,
                                  std::size_t bytes) noexcept {
 #ifdef _OPENMP
+  // Cap at 8 threads to avoid saturating host memory bandwidth or fork overhead.
   const int copy_nt = std::min(8, enzo_omp::max_threads());
   if (bytes >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
 #pragma omp parallel num_threads(copy_nt)
@@ -179,6 +190,7 @@ inline void parallel_slot_chunks_memcpy(unsigned char *slot_base, const SlotChun
   if (total_bytes >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
 #pragma omp parallel num_threads(copy_nt)
     {
+      // Partition total packed bytes across threads and locate the first chunk.
       const int tid = omp_get_thread_num();
       const int nt = omp_get_num_threads();
       const std::size_t my_beg =
@@ -196,6 +208,7 @@ inline void parallel_slot_chunks_memcpy(unsigned char *slot_base, const SlotChun
             hi = mid;
           }
         }
+        // Stream intersecting chunk slices until past this thread's byte range.
         for (std::size_t ci = lo; ci < n_chunks; ++ci) {
           const SlotChunkT &c = chunks_ptr[ci];
           if (c.slot_off >= my_end) {
@@ -299,7 +312,28 @@ struct CudaPinRuntime {
   VramInfoCache vram_cache;
   std::atomic<bool> vram_pressure_active{false};
 
+  // Lazily loads libcuda.so.1 driver symbols and retains the primary CUDA
+  // context for enzo::target::target_device() without introducing a link-time
+  // dependency on libcuda. Used by host pinning, managed fallback allocations,
+  // VRAM queries, async device memsets, and the pinned DMA bounce ring.
+  //
+  // State transitions under init_mtx: 0 (uninit) -> 1 (ready) or -1 (failed).
+  // When target_device() changes after initialization, the new primary context
+  // is retained before releasing the previous device handle.
+  //
+  // Steps:
+  //   1. Lock-free fast-path check against gpu_active(), host-test mode, and
+  //      the currently retained logical target device.
+  //   2. Under init_mtx, dlopen libcuda.so.1 and resolve driver API entry
+  //      points (falling back from _v2 to unversioned symbols where needed).
+  //   3. Validate mandatory context/registration symbols and run cuInit(0).
+  //   4. Retain the primary context for latest_dev, release any prior device
+  //      handle, and publish state=1 with release semantics.
+  //
+  // Thread-safe; returns false permanently if libcuda or mandatory symbols are
+  // unavailable (or transiently if retaining a new device context fails).
   bool ensure_ready() noexcept {
+    // Step 1: lock-free fast path when target device matches retained context.
     if (!enzo::target::gpu_active() ||
         enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
       return false;
@@ -319,6 +353,7 @@ struct CudaPinRuntime {
       return false;
     }
     if (cur_st == 0) {
+      // Step 2: reuse already-loaded libcuda.so.1 before opening locally.
       void *lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
       if (lib == nullptr) {
         lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
@@ -328,6 +363,7 @@ struct CudaPinRuntime {
         return false;
       }
 
+      // Context management and pinned host registration entry points.
       auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
       fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
       fn_dev_get_attr = reinterpret_cast<CuDevGetAttrFn>(dlsym(lib, "cuDeviceGetAttribute"));
@@ -340,6 +376,7 @@ struct CudaPinRuntime {
         fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister"));
       }
       fn_unregister = reinterpret_cast<CuMemHostUnregisterFn>(dlsym(lib, "cuMemHostUnregister"));
+      // Managed allocation, VRAM free/total query, prefetch, and memset symbols.
       fn_alloc_managed = reinterpret_cast<CuMemAllocManagedFn>(dlsym(lib, "cuMemAllocManaged"));
       fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree_v2"));
       if (fn_mem_free == nullptr) {
@@ -360,6 +397,7 @@ struct CudaPinRuntime {
         fn_memset_d8_async = reinterpret_cast<CuMemsetD8AsyncFn>(dlsym(lib, "cuMemsetD8Async"));
       }
       fn_stream_sync = reinterpret_cast<CuStreamSyncFn>(dlsym(lib, "cuStreamSynchronize"));
+      // Pinned bounce-ring allocation, stream, event, and async memcpy symbols.
       fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost_v2"));
       if (fn_mem_alloc_host == nullptr) {
         fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost"));
@@ -390,6 +428,7 @@ struct CudaPinRuntime {
             reinterpret_cast<CuMemcpyDtoHAsyncFn>(dlsym(lib, "cuMemcpyDtoHAsync"));
       }
 
+      // Step 3: fail permanently if core context/pin symbols or cuInit fail.
       if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
           fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
           fn_unregister == nullptr || fn_init(0) != 0) {
@@ -398,6 +437,7 @@ struct CudaPinRuntime {
       }
     }
 
+    // Step 4: re-check device after init and retain its primary CUDA context.
     const int latest_dev = enzo::target::target_device();
     if (state.load(std::memory_order_relaxed) == 1 &&
         active_cudev.load(std::memory_order_relaxed) == latest_dev) {
@@ -449,6 +489,8 @@ struct CudaPinRuntime {
     (void)fn_unregister(ptr);
   }
 
+  // Allocates a globally attached CUDA unified-memory buffer of `bytes` bytes
+  // (CU_MEM_ATTACH_GLOBAL). Returns nullptr if unavailable or allocation fails.
   void *alloc_managed(std::size_t bytes) noexcept {
     if (bytes == 0 || !ensure_ready() || fn_alloc_managed == nullptr || fn_mem_free == nullptr) {
       return nullptr;
@@ -470,6 +512,8 @@ struct CudaPinRuntime {
     (void)fn_mem_free(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)));
   }
 
+  // Queries live device free/total VRAM bytes via cuMemGetInfo and refreshes
+  // vram_cache with a monotonic steady_clock timestamp. Returns false on error.
   bool query_vram_free(std::size_t &free_bytes, std::size_t &total_bytes) noexcept {
     if (!ensure_ready() || fn_mem_get_info == nullptr) {
       return false;
@@ -485,6 +529,8 @@ struct CudaPinRuntime {
     return true;
   }
 
+  // Returns cached VRAM free/total bytes when valid for `need_bytes`, avoiding
+  // per-allocation driver ioctls; refreshes via query_vram_free on cache miss.
   bool query_vram_free_cached(std::size_t need_bytes, std::size_t &free_bytes,
                               std::size_t &total_bytes) noexcept {
     const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -498,6 +544,8 @@ struct CudaPinRuntime {
 
   void invalidate_vram_cache() noexcept { vram_cache.invalidate(); }
 
+  // Issues an asynchronous cuMemPrefetchAsync hint migrating [ptr, ptr+bytes)
+  // to the retained CUDA device on the default stream; no-op if unavailable.
   void prefetch_to_device(void *ptr, std::size_t bytes) noexcept {
     const int cudev = retained_cudev_handle.load(std::memory_order_acquire);
     if (ptr == nullptr || bytes == 0 || fn_mem_prefetch_async == nullptr ||
@@ -509,6 +557,8 @@ struct CudaPinRuntime {
                                 bytes, cudev, nullptr);
   }
 
+  // Synchronously zeroes `bytes` at device pointer `d_ptr` via cuMemsetD8
+  // followed by cuStreamSynchronize(nullptr). Returns false on driver failure.
   bool memset_zero_device(void *d_ptr, std::size_t bytes) noexcept {
     if (d_ptr == nullptr || bytes == 0 || !ensure_ready() || fn_memset_d8 == nullptr ||
         fn_stream_sync == nullptr) {
@@ -522,6 +572,9 @@ struct CudaPinRuntime {
     return fn_stream_sync(nullptr) == 0;
   }
 
+  // Lazily allocates the dedicated CUDA stream, 4 timing-disabled events, and
+  // 4 pinned host slots (8 MiB each) for pipelined bounce-ring DMA transfers.
+  // Caller must hold bounce_mtx. Latches bounce_failed=true on any failure.
   bool ensure_bounce_locked() noexcept {
     if (bounce_ready) {
       return true;
@@ -552,6 +605,9 @@ struct CudaPinRuntime {
     return true;
   }
 
+  // Synchronizes bounce_stream and destroys all bounce-ring events, pinned
+  // host slots, and the stream when CUDA runtime state is ready. Caller must
+  // hold bounce_mtx; leaves bounce_ready=false.
   void release_bounce_locked() noexcept {
     if (state.load(std::memory_order_acquire) == 1) {
       ensure_thread_ctx();
@@ -581,6 +637,23 @@ struct CudaPinRuntime {
     release_bounce_locked();
   }
 
+  // Executes a batch of device zero-fills and H2D transfers on bounce_stream.
+  //
+  // Pipelined DMA design:
+  //   Zero-fills (h_src == nullptr) are queued first so compute-engine memsets
+  //   do not serialize behind PCIe DMA traffic. Pageable H2D payloads are packed
+  //   into a 4-slot x 8 MiB pinned host ring (`bounce_buf`), copied into each
+  //   slot via one OpenMP-parallel memcpy, and dispatched asynchronously with
+  //   per-slot CUDA completion events (`bounce_ev`) so host fills overlap DMA.
+  //
+  // Steps:
+  //   1. Issue all device-side zero-fills back-to-back on bounce_stream.
+  //   2. Pack pageable H2D chunks into the current ring slot; dispatch each
+  //      full slot (or flush before a pre-pinned direct DMA) via `SlotChunk`.
+  //   3. Flush the trailing partial slot and synchronize bounce_stream.
+  //
+  // Serialized under bounce_mtx; caller must ensure target device pointers are
+  // valid for the active CUDA context. Returns false after syncing on error.
   bool async_h2d_batch(const BounceH2DReq *reqs, std::size_t count) noexcept {
     if (reqs == nullptr || count == 0) {
       return true;
@@ -641,12 +714,14 @@ struct CudaPinRuntime {
       if (slot_chunks.empty()) {
         return true;
       }
+      // Wait for prior DMA using this ring slot before overwriting host bytes.
       if (slot_busy[cur_slot]) {
         if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
           return false;
         }
         slot_busy[cur_slot] = false;
       }
+      // Fill the pinned slot in parallel, then queue every DMA back-to-back.
       auto *slot_base = static_cast<unsigned char *>(bounce_buf[cur_slot]);
       const std::size_t n_chunks = slot_chunks.size();
       const SlotChunk *chunks_ptr = slot_chunks.data();
@@ -668,6 +743,8 @@ struct CudaPinRuntime {
       }
       const std::uint64_t dptr =
           static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(r.d_dst));
+      // Pre-pinned sources bypass the bounce ring; drain queued chunks first
+      // so transfer ordering relative to earlier requests is preserved.
       if (r.is_pinned) {
         if (!dispatch_cur_slot()) {
           (void)fn_stream_sync(bounce_stream);
@@ -679,6 +756,7 @@ struct CudaPinRuntime {
         }
         continue;
       }
+      // Split pageable source across 8 MiB ring slots and flush whenever full.
       const auto *src_b = static_cast<const unsigned char *>(r.h_src);
       std::size_t off = 0;
       while (off < r.bytes) {
@@ -694,6 +772,7 @@ struct CudaPinRuntime {
         off += chunk;
       }
     }
+    // Step 3: dispatch any trailing partial slot and wait for stream drain.
     if (!dispatch_cur_slot()) {
       (void)fn_stream_sync(bounce_stream);
       return false;
@@ -701,6 +780,11 @@ struct CudaPinRuntime {
     return fn_stream_sync(bounce_stream) == 0;
   }
 
+  // Copies `bytes` from device `d_src` to pageable host buffer `h_dst` using
+  // the 4-slot x 8 MiB pinned bounce ring. Up to kBounceSlots DMA reads run in
+  // flight simultaneously on bounce_stream while completed slots are drained to
+  // `h_dst` via parallel_host_memcpy. Serialized under bounce_mtx; returns
+  // false after synchronizing bounce_stream on any driver error.
   bool async_d2h_bounce(void *h_dst, const void *d_src, std::size_t bytes) noexcept {
     if (h_dst == nullptr || d_src == nullptr || bytes == 0) {
       return true;
@@ -727,6 +811,7 @@ struct CudaPinRuntime {
     int in_flight_cnt = 0;
 
     while (next_off < bytes || in_flight_cnt > 0) {
+      // Keep up to kBounceSlots asynchronous D2H reads queued on bounce_stream.
       while (next_off < bytes && in_flight_cnt < kBounceSlots) {
         const std::size_t chunk = std::min(bytes - next_off, kBounceSlotBytes);
         if (fn_memcpy_dtoh_async(bounce_buf[issue_slot], dptr + next_off, chunk, bounce_stream) !=
@@ -740,6 +825,7 @@ struct CudaPinRuntime {
         issue_slot = (issue_slot + 1) & (kBounceSlots - 1);
         ++in_flight_cnt;
       }
+      // Drain the oldest completed ring slot into pageable host memory.
       if (in_flight_cnt > 0) {
         if (fn_event_sync(bounce_ev[drain_slot]) != 0) {
           (void)fn_stream_sync(bounce_stream);
@@ -766,6 +852,8 @@ bool force_managed_device_slabs() noexcept {
   return enabled;
 }
 
+// Returns target physical VRAM headroom in bytes (ENZO_VRAM_HEADROOM_MB or
+// 1.5 GiB default, later capped at 25% of total VRAM by callers).
 std::size_t vram_headroom_bytes() noexcept {
   static const std::size_t bytes = []() noexcept -> std::size_t {
     const char *env = std::getenv("ENZO_VRAM_HEADROOM_MB");
@@ -838,6 +926,10 @@ struct AtomicPoolStats {
   AtomicGroupStats groups[kNumTransferGroups];
 };
 
+// Parses Linux /proc/meminfo for host RAM capacity (`total_bytes`) and
+// reclaimable memory (`avail_bytes`, falling back to MemFree if MemAvailable
+// is absent), converting kB entries to bytes. Returns false on non-Linux hosts
+// or when either field cannot be read.
 bool read_host_meminfo(std::size_t &total_bytes, std::size_t &avail_bytes) noexcept {
   total_bytes = 0;
   avail_bytes = 0;
@@ -852,6 +944,7 @@ bool read_host_meminfo(std::size_t &total_bytes, std::size_t &avail_bytes) noexc
   bool got_avail = false;
   bool got_free = false;
   while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    // Convert /proc/meminfo entries reported in KiB (labeled "kB") to bytes.
     unsigned long long val = 0;
     if (!got_total && std::sscanf(line, "MemTotal: %llu kB", &val) == 1) {
       total_bytes = static_cast<std::size_t>(val) * 1024ull;
@@ -868,6 +961,7 @@ bool read_host_meminfo(std::size_t &total_bytes, std::size_t &avail_bytes) noexc
     }
   }
   std::fclose(fp);
+  // Older kernels without MemAvailable fall back to MemFree.
   if (!got_avail && got_free) {
     avail_bytes = mem_free_kb * 1024ull;
     got_avail = true;
@@ -899,6 +993,8 @@ SwapMonitorState &swap_monitor_state() noexcept {
   return st;
 }
 
+// Reads ENZO_VRAM_SWAP_WARN_PCT once; returns 0 to disable mid-run warnings
+// (env "off"/"OFF" or 0), defaulting to 25% of wall time spent in PCIe traffic.
 double swap_warn_pct_threshold() noexcept {
   static const double pct = []() noexcept -> double {
     const char *env = std::getenv("ENZO_VRAM_SWAP_WARN_PCT");
@@ -917,6 +1013,8 @@ double swap_warn_pct_threshold() noexcept {
   return pct;
 }
 
+// Reads ENZO_VRAM_SWAP_WARN_INTERVAL_S once; sets the minimum cooldown in
+// seconds between mid-run VRAM swap warnings (default 30 s).
 double swap_warn_interval_s() noexcept {
   static const double sec = []() noexcept -> double {
     const char *env = std::getenv("ENZO_VRAM_SWAP_WARN_INTERVAL_S");
@@ -937,6 +1035,8 @@ AtomicPoolStats &atomic_stats() noexcept {
   return s;
 }
 
+// Calls cuMemHostUnregister on a previously pinned host slab and subtracts its
+// bin size (`bytes`) from the host_pinned_bytes atomic gauge.
 inline void unregister_pinned_ptr([[maybe_unused]] void *ptr,
                                   [[maybe_unused]] std::size_t bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
@@ -964,6 +1064,9 @@ struct HostPoolState {
 
   ~HostPoolState() { release_all_locked(/*unregister_cuda=*/false); }
 
+  // Releases all cached pinned and pageable host slabs back to the OS heap.
+  // Caller must hold HostPoolState::mtx; pass unregister_cuda=false only during
+  // static teardown when libcuda may already be unloaded.
   void release_all_locked(bool unregister_cuda) noexcept {
     for (auto &kv : pinned_free_bins) {
       const std::size_t b = kv.first;
@@ -1045,6 +1148,8 @@ struct DevicePoolState {
     release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false);
   }
 
+  // Returns true if `p` falls inside an arena chunk with live_count == 0,
+  // indicating its sub-allocated free-bin entry can be dropped with the chunk.
   static bool ptr_in_idle_arena(const std::vector<DevArenaChunk> &chunks, void *p) noexcept {
     for (const DevArenaChunk &ch : chunks) {
       if (ch.live_count == 0 && ch.base != nullptr) {
@@ -1058,6 +1163,11 @@ struct DevicePoolState {
     return false;
   }
 
+  // Reclaims cached CUDA managed-memory slabs and optionally arena chunks.
+  // Standalone slabs are freed immediately; arena sub-slabs are dropped when
+  // `release_arenas` is true or their parent chunk has live_count == 0.
+  // Pass free_managed_cuda=false only during static destructor teardown.
+  // Caller must hold managed_mtx (must not hold native_mtx or live_shards).
   void release_managed_locked(bool release_arenas = false,
                               [[maybe_unused]] bool free_managed_cuda = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1067,6 +1177,8 @@ struct DevicePoolState {
       auto &vec = kv.second;
       std::size_t dst = 0;
       for (std::size_t i = 0; i < vec.size(); ++i) {
+        // Free standalone slabs immediately; retain live-arena sub-slabs unless
+        // tearing down all arenas.
         if (!vec[i].from_arena) {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
           if (free_managed_cuda) {
@@ -1084,6 +1196,7 @@ struct DevicePoolState {
       vec.resize(dst);
     }
     if (release_arenas) {
+      // Unconditional shutdown path: free every arena base regardless of count.
       managed_free_bins.clear();
       managed_cached_bytes = 0;
       for (const DevArenaChunk &ch : managed_arena_chunks) {
@@ -1099,6 +1212,7 @@ struct DevicePoolState {
       managed_arena_chunks.clear();
       managed_arena_total_bytes = 0;
     } else {
+      // Pressure-trim path: compact away only completely idle arena chunks.
       std::size_t dst = 0;
       for (std::size_t i = 0; i < managed_arena_chunks.size(); ++i) {
         if (managed_arena_chunks[i].live_count == 0 && managed_arena_chunks[i].base != nullptr) {
@@ -1116,6 +1230,7 @@ struct DevicePoolState {
       managed_arena_chunks.resize(dst);
     }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+    // Driver free changed available VRAM, so force the next headroom refresh.
     if (freed_any) {
       cuda_pin_runtime().invalidate_vram_cache();
     }
@@ -1130,6 +1245,11 @@ struct DevicePoolState {
 #endif
   }
 
+  // Reclaims cached native VRAM slabs via omp_target_free and optionally frees
+  // arena chunks. Standalone slabs are always freed; arena sub-slabs are
+  // dropped when `release_arenas` is true or their parent chunk is idle.
+  // Invalidates vram_cache when any memory is returned to the driver.
+  // Caller must hold native_mtx (must not hold managed_mtx or live_shards).
   void release_native_locked(bool release_arenas = false) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     [[maybe_unused]] bool freed_any = false;
@@ -1139,6 +1259,7 @@ struct DevicePoolState {
       auto &vec = kv.second;
       std::size_t dst = 0;
       for (std::size_t i = 0; i < vec.size(); ++i) {
+        // Free standalone VRAM slabs immediately; keep sub-slabs of busy arenas.
         if (!vec[i].from_arena) {
           omp_target_free(vec[i].ptr, dev);
           freed_any = true;
@@ -1152,6 +1273,7 @@ struct DevicePoolState {
       vec.resize(dst);
     }
     if (release_arenas) {
+      // Shutdown path: unconditionally release every native arena chunk base.
       free_bins.clear();
       native_cached_bytes = 0;
       for (const DevArenaChunk &ch : arena_chunks) {
@@ -1163,6 +1285,7 @@ struct DevicePoolState {
       arena_chunks.clear();
       arena_total_bytes = 0;
     } else {
+      // Pressure-trim path: return only chunks whose live_count has reached 0.
       std::size_t dst = 0;
       for (std::size_t i = 0; i < arena_chunks.size(); ++i) {
         if (arena_chunks[i].live_count == 0 && arena_chunks[i].base != nullptr) {
@@ -1176,6 +1299,7 @@ struct DevicePoolState {
       arena_chunks.resize(dst);
     }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+    // Driver free changed available VRAM, so invalidate the cached query.
     if (freed_any) {
       cuda_pin_runtime().invalidate_vram_cache();
     }
@@ -1190,6 +1314,8 @@ struct DevicePoolState {
 #endif
   }
 
+  // Returns total cached bytes across native and managed free bins by locking
+  // native_mtx and managed_mtx sequentially (never nested).
   std::size_t total_cached_bytes() noexcept {
     std::size_t tot = 0;
     {
@@ -1209,6 +1335,8 @@ struct DevicePoolState {
     sh.map[ptr] = rec;
   }
 
+  // Removes `ptr` from its hashed live-slab shard and writes its metadata into
+  // `out`. Returns false if `ptr` was not tracked as a live device slab.
   bool erase_live(void *ptr, DevSlabRec &out) noexcept {
     LiveSlabShard &sh = live_shards[live_shard_index(ptr)];
     std::lock_guard<std::mutex> lock(sh.mtx);
@@ -1244,6 +1372,8 @@ struct StagingPoolState {
 
   ~StagingPoolState() { release_all(/*unregister_cuda=*/false); }
 
+  // Frees all cached staging device/host pairs under StagingPoolState::mtx;
+  // pass unregister_cuda=false only during static destructor teardown.
   void release_all(bool unregister_cuda) noexcept {
     std::lock_guard<std::mutex> lock(mtx);
     for (StagingSlot &sl : slots) {
@@ -1293,6 +1423,8 @@ struct ZeroSlabDesc {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+// Returns true if `h_ptr` is a currently live host-pool slab that has been
+// registered as CUDA page-locked (pinned) memory.
 bool is_host_slab_pinned(const void *h_ptr) noexcept {
   if (h_ptr == nullptr) {
     return false;
@@ -1304,6 +1436,15 @@ bool is_host_slab_pinned(const void *h_ptr) noexcept {
 }
 #endif
 
+// Attempts one-shot CUDA page-locked registration (`cuMemHostRegister`) for a
+// live host-pool slab `h_ptr` whose transfer size `xfer_bytes` is at least one
+// 4 KiB page. Skips slabs already attempted, non-page-aligned bins, or when
+// adding the slab's bin size would exceed pinned_host_pool_max_bytes().
+//
+// Releases HostPoolState::mtx during the driver call while holding
+// pinning_in_flight=true so free_host_slab waits on pin_cv instead of freeing
+// memory mid-registration. If the slab disappears before completion, the
+// registration is immediately undone.
 void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
                          [[maybe_unused]] std::size_t xfer_bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
@@ -1319,6 +1460,8 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
 
   HostPoolState &pool = host_pool();
   std::size_t reg_bytes = 0;
+  // Atomically check eligibility and mark pinning_in_flight under pool.mtx so
+  // concurrent free_host_slab waits on pin_cv while libcuda runs unlocked.
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
     auto it = pool.live_slabs.find(h_ptr);
@@ -1338,6 +1481,8 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
     it->second.pinning_in_flight = true;
   }
 
+  // Invoke cuMemHostRegister outside pool.mtx, then clear in-flight flag and
+  // wake any waiter in free_host_slab.
   const bool ok = cuda_pin_runtime().register_host(const_cast<void *>(h_ptr), reg_bytes);
   bool kept = false;
   {
@@ -1352,6 +1497,7 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
     }
   }
   pool.pin_cv.notify_all();
+  // Undo registration if the slab vanished concurrently; else update peak stats.
   if (ok) {
     if (kept) {
       AtomicPoolStats &st = atomic_stats();
@@ -1368,6 +1514,11 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
 #endif
 }
 
+// Transfers `bytes` from host `h_src` to device `d_dst`, attributing bytes,
+// calls, and elapsed time to `group` and optional profiler bucket `level`.
+// Defers into tls_batch_h2d when a ScopedBatchH2D is active on this thread;
+// otherwise routes large unpinned transfers through the pinned bounce ring when
+// `try_pin` is true, falling back to synchronous omp_target_memcpy.
 void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *h_src,
                      [[maybe_unused]] std::size_t bytes, [[maybe_unused]] int level,
                      [[maybe_unused]] enzo::target::FieldGroupIndex group,
@@ -1390,6 +1541,7 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+  // Route >= 64 KiB unpinned host payloads through the pinned DMA bounce ring.
   if (bytes >= 65536u && try_pin && !is_host_slab_pinned(h_src)) {
     const CudaPinRuntime::BounceH2DReq req{d_dst, h_src, bytes, false};
     done_via_bounce = cuda_pin_runtime().async_h2d_batch(&req, 1);
@@ -1402,6 +1554,7 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
       ENZO_VFAIL("EnzoDevicePool::memcpy_h2d failed (rc={}, bytes={}).\n", rc, bytes);
     }
   }
+  // Record aggregate, per-group, and optional profiler H2D telemetry.
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
@@ -1421,6 +1574,10 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
 #endif
 }
 
+// Transfers `bytes` from device `d_src` to host `h_dst`, attributing bytes,
+// calls, and elapsed time to `group` and optional profiler bucket `level`.
+// Routes >= 64 KiB unpinned destinations through the pipelined bounce ring when
+// `try_pin` is true, falling back to synchronous omp_target_memcpy.
 void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *d_src,
                      [[maybe_unused]] std::size_t bytes, [[maybe_unused]] int level,
                      [[maybe_unused]] enzo::target::FieldGroupIndex group,
@@ -1439,6 +1596,7 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+  // Route >= 64 KiB unpinned destinations through the async bounce ring.
   if (try_pin && bytes >= 65536u && !is_host_slab_pinned(h_dst)) {
     done_via_bounce = cuda_pin_runtime().async_d2h_bounce(h_dst, d_src, bytes);
   }
@@ -1450,6 +1608,7 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
       ENZO_VFAIL("EnzoDevicePool::memcpy_d2h failed (rc={}, bytes={}).\n", rc, bytes);
     }
   }
+  // Record aggregate, per-group, and optional profiler D2H telemetry.
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
@@ -1471,6 +1630,10 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
 
 }  // namespace
 
+// Returns a point-in-time snapshot of cumulative transfer, pool hit/miss,
+// live/peak memory, pinning, managed-fallback, eviction, and per-group stats.
+// Atomic counters are read with relaxed ordering (non-atomic cross-field
+// snapshot); cached byte counts are read under their respective pool mutexes.
 PoolStats stats() noexcept {
   const AtomicPoolStats &s = atomic_stats();
   PoolStats out;
@@ -1498,6 +1661,7 @@ PoolStats stats() noexcept {
   out.dev_managed_fallback_bytes = s.dev_managed_fallback_bytes.load(std::memory_order_relaxed);
   out.pressure_eviction_count = s.pressure_eviction_count.load(std::memory_order_relaxed);
   out.pressure_eviction_bytes = s.pressure_eviction_bytes.load(std::memory_order_relaxed);
+  // Copy per-field-group transfer counters before sampling locked cache sizes.
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     out.groups[g].h2d_bytes = s.groups[g].h2d_bytes.load(std::memory_order_relaxed);
     out.groups[g].h2d_calls = s.groups[g].h2d_calls.load(std::memory_order_relaxed);
@@ -1515,6 +1679,8 @@ PoolStats stats() noexcept {
   return out;
 }
 
+// Computes the adaptive device/pinned cache cap (MiB-aligned bytes) as
+// min(clamp(10% total, 256 MiB, 8 GiB), free/2), floored at min(64 MiB, free/2).
 std::size_t compute_adaptive_pool_cap(std::size_t free_bytes, std::size_t total_bytes) noexcept {
   if (total_bytes == 0) {
     return 4096ull * kMiB;
@@ -1543,6 +1709,11 @@ std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
   return std::max(low + (low / 2u), std::min(total_bytes, forty_pct));
 }
 
+// Decides whether old baryon/MHD fields should be evicted from VRAM under
+// `evict_mode` (0=never, 1=watermark hysteresis, >=2=always). When
+// `evicting_state` is non-null in mode 1, latches on below low_water and off
+// above high_water to prevent thrashing; falls back to resident_bytes >=
+// min_level_bytes when VRAM telemetry is unavailable. All sizes are in bytes.
 bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
                                       std::size_t total_bytes, std::size_t resident_bytes,
                                       std::size_t min_level_bytes, bool vram_ok,
@@ -1575,6 +1746,9 @@ bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
   return resident_bytes >= min_level_bytes;
 }
 
+// Queries live device free and total VRAM (bytes) via cuMemGetInfo, bypassing
+// vram_cache and capturing the initial baseline once for swap diagnostics.
+// Writes 0 and returns false when CUDA VRAM queries are unavailable.
 bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -1605,6 +1779,9 @@ bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept
 #endif
 }
 
+// Returns cached free and total VRAM (bytes) when the cached sample satisfies
+// `need_bytes` within the cache TTL, otherwise refreshing via cuMemGetInfo.
+// Writes 0 and returns false when CUDA VRAM queries are unavailable.
 bool query_vram_info_cached([[maybe_unused]] std::size_t need_bytes, std::size_t *free_bytes,
                             std::size_t *total_bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
@@ -1631,6 +1808,8 @@ bool query_vram_info_cached([[maybe_unused]] std::size_t need_bytes, std::size_t
 #endif
 }
 
+// Returns the number of cached VRAM queries served by vram_cache (diagnostic
+// counter for tests verifying ioctl amortization); 0 without CUDA offload.
 std::uint64_t vram_info_cached_call_count() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -1640,6 +1819,8 @@ std::uint64_t vram_info_cached_call_count() noexcept {
 #endif
 }
 
+// Increments cumulative pressure-eviction count and byte counters atomically
+// (no-op when `evicted_bytes` is 0). Thread-safe with relaxed ordering.
 void record_pressure_eviction(std::size_t evicted_bytes) noexcept {
   if (evicted_bytes == 0) {
     return;
@@ -1650,6 +1831,9 @@ void record_pressure_eviction(std::size_t evicted_bytes) noexcept {
                                        std::memory_order_relaxed);
 }
 
+// Evaluates whether a VRAM swap warning should fire based on three triggers:
+// PCIe transfer time share >= warn_pct_threshold (min 1 MiB, >= 0.25 s mid-run
+// window), eviction churn exceeding 2x usable VRAM, or any managed fallback.
 bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept {
   if (in.warn_pct_threshold <= 0.0 && !in.final_summary) {
     return false;
@@ -1670,6 +1854,19 @@ bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept {
   return pct_hit || churn_hit || uvm_hit;
 }
 
+// Formats a three-section "[OMP_GPU_WARN]" diagnostic into caller buffer `buf`
+// (size `buf_size` bytes) summarizing memory occupancy, window/cumulative PCIe
+// traffic with top swapping field groups, and estimated slowdown/remediation.
+//
+// Slowdown estimate: 1 / max(1 - xfer_time / wall_time, 0.05), capped at 20x.
+//
+// Steps:
+//   1. Compute hit rates, PCIe wall-time share, slowdown, and decimal GB/s.
+//   2. Sort transfer groups by window bytes and format the top 3 contributors.
+//   3. Append header and [1/3 Memory] VRAM/HostPool/NodeRAM occupancy lines.
+//   4. Append [2/3 Traffic] and [3/3 Impact] lines with remediation hints.
+//
+// Host-only, lock-free, noexcept; returns false only when buf is null/empty.
 bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
                               std::size_t buf_size) noexcept {
   if (buf == nullptr || buf_size == 0) {
@@ -1678,6 +1875,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
   constexpr double kInvMiB = 1.0 / static_cast<double>(kMiB);
   constexpr double kInvGB = 1.0e-9;
 
+  // Step 1: derive hit rate, PCIe wall-time share, slowdown cap, and GB/s.
   const std::uint64_t dev_tot = in.cum.dev_pool_hits + in.cum.dev_pool_misses;
   const double dev_hit_pct =
       (dev_tot > 0)
@@ -1692,7 +1890,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
   const double win_d2h_gbs =
       (in.win_d2h_s > 0.0) ? (static_cast<double>(in.win_d2h_bytes) * kInvGB / in.win_d2h_s) : 0.0;
 
-  // Identify top 3 swapping field groups in this window.
+  // Step 2: rank transfer groups by window bytes and format top 3 names.
   struct GrpEntry {
     std::size_t idx = 0;
     std::uint64_t total_bytes = 0;
@@ -1730,6 +1928,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
     std::snprintf(top_grp_buf, sizeof(top_grp_buf), "none");
   }
 
+  // Step 3: set up bounded vsnprintf appender and emit header + [1/3 Memory].
   const std::size_t os_reserved = (in.vram_info_valid && in.vram_initial_free_bytes > 0 &&
                                    in.vram_total_bytes >= in.vram_initial_free_bytes)
                                       ? (in.vram_total_bytes - in.vram_initial_free_bytes)
@@ -1749,6 +1948,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
     }
   };
 
+  // Emit header and [1/3 Memory] block (VRAM/DevPool/ManagedFallback).
   append("[OMP_GPU_WARN] Rank %d excessive host-device swapping detected (%s, wall=%.3f s):\n",
          in.mpi_rank, tag, in.window_wall_s);
   if (in.vram_info_valid) {
@@ -1776,6 +1976,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
         static_cast<double>(in.cum.dev_managed_fallback_bytes) * kInvMiB);
   }
   if (in.host_mem_valid) {
+    // Include Linux /proc/meminfo node RAM usage when available.
     append(
         "               HostPool live=%.1f MiB, peak=%.1f MiB | PinnedHost peak=%.1f MiB | "
         "NodeRAM used=%.1f / %.1f MiB (avail=%.1f MiB)\n",
@@ -1791,6 +1992,7 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
            static_cast<double>(in.cum.host_peak_bytes) * kInvMiB,
            static_cast<double>(in.cum.host_pinned_peak_bytes) * kInvMiB);
   }
+  // Step 4: emit [2/3 Traffic] window/cumulative totals and [3/3 Impact].
   append(
       "  [2/3 Traffic] Window H2D=%.2f MiB (%llu calls, %.1f ms, %.2f GB/s) | "
       "D2H=%.2f MiB (%llu calls, %.1f ms, %.2f GB/s) | Evictions=%llu (%.1f MiB)\n",
@@ -1815,6 +2017,13 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
   return off > 0;
 }
 
+// Samples transfer/eviction counters over `window_wall_s` seconds (or full
+// cumulative totals when `final_summary` is true), pairs them with live VRAM
+// and host RAM info, and prints a rate-limited diagnostic to stderr tagged with
+// `mpi_rank` when should_emit_swap_warning triggers.
+//
+// Updates SwapMonitorState window baselines under ms.mtx on mid-run calls;
+// returns true if a warning message was written to stderr.
 bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_rank) noexcept {
   if (!enzo::target::gpu_active() && !final_summary) {
     return false;
@@ -1829,6 +2038,7 @@ bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_r
   in.cum = cur;
 
   {
+    // Compute window deltas and advance baseline atomically under ms.mtx.
     std::lock_guard<std::mutex> lock(ms.mtx);
     if (final_summary) {
       in.win_h2d_bytes = cur.h2d_bytes;
@@ -1842,6 +2052,7 @@ bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_r
       in.win_managed_fallbacks = cur.dev_managed_fallbacks;
       in.win_groups = cur.groups;
     } else {
+      // Mid-run call: subtract prior baseline and advance SwapMonitorState.
       in.win_h2d_bytes = cur.h2d_bytes - ms.prev_h2d_bytes;
       in.win_h2d_calls = cur.h2d_calls - ms.prev_h2d_calls;
       in.win_h2d_s = std::max(0.0, cur.h2d_time_s - ms.prev_h2d_s);
@@ -1870,6 +2081,7 @@ bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_r
     }
   }
 
+  // Sample live VRAM and host /proc/meminfo before testing warning thresholds.
   std::size_t vfree = 0, vtot = 0;
   in.vram_info_valid = query_vram_info(&vfree, &vtot);
   in.vram_free_bytes = vfree;
@@ -1906,6 +2118,9 @@ bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_r
   return false;
 }
 
+// Zeroes cumulative transfer, pool hit/miss, eviction, and per-group counters
+// plus SwapMonitorState delta baselines. Peak gauges are re-seeded to current
+// live byte counts (rather than 0) so active allocations remain accounted for.
 void reset_stats() noexcept {
   AtomicPoolStats &s = atomic_stats();
   s.h2d_bytes.store(0, std::memory_order_relaxed);
@@ -1932,6 +2147,7 @@ void reset_stats() noexcept {
   s.dev_managed_fallback_bytes.store(0, std::memory_order_relaxed);
   s.pressure_eviction_count.store(0, std::memory_order_relaxed);
   s.pressure_eviction_bytes.store(0, std::memory_order_relaxed);
+  // Reset per-field-group transfer counters and mid-run swap delta baselines.
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     s.groups[g].h2d_bytes.store(0, std::memory_order_relaxed);
     s.groups[g].h2d_calls.store(0, std::memory_order_relaxed);
@@ -1955,6 +2171,10 @@ void reset_stats() noexcept {
   }
 }
 
+// Prints cumulative H2D/D2H/D2D transfer bandwidth, device/host pool hit rates,
+// peak residency, pinning/managed-fallback counts, and per-group breakdowns to
+// stdout. When `total_wall_s > 0`, also reports PCIe wall-time share and runs
+// the final VRAM swap-warning check. No-op when no GPU pool activity occurred.
 void print_transfer_report(double total_wall_s) noexcept {
   const PoolStats s = stats();
   if (s.h2d_calls == 0 && s.d2h_calls == 0 && s.d2d_calls == 0 && s.dev_pool_misses == 0 &&
@@ -1985,6 +2205,7 @@ void print_transfer_report(double total_wall_s) noexcept {
           ? (100.0 * static_cast<double>(s.host_pool_hits) / static_cast<double>(host_tot))
           : 0.0;
 
+  // Emit aggregate PCIe/D2D bandwidth and pool hit-rate summary lines.
   std::printf(
       "[OMP_GPU_XFER] H2D: %8.3f MiB (%llu calls, %6.3f ms, %5.2f GB/s) | "
       "D2H: %8.3f MiB (%llu calls, %6.3f ms, %5.2f GB/s) | "
@@ -2015,6 +2236,7 @@ void print_transfer_report(double total_wall_s) noexcept {
   }
   std::printf("\n");
 
+  // Emit one breakdown line per active field group, then run final swap check.
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     if (s.groups[g].h2d_calls > 0 || s.groups[g].d2h_calls > 0) {
       std::printf(
@@ -2031,6 +2253,9 @@ void print_transfer_report(double total_wall_s) noexcept {
   }
 }
 
+// Maps a requested slab size (bytes) to a 4 KiB page-aligned pool bin size.
+// Returns 0 for 0 bytes, power-of-2 buckets in (4 KiB, 64 KiB], and
+// quarter-octave buckets above 64 KiB to bound internal fragmentation <= 25%.
 std::size_t round_up_pool_bin(std::size_t bytes) noexcept {
   if (bytes == 0) {
     return 0;
@@ -2058,6 +2283,11 @@ std::size_t round_up_pool_bin(std::size_t bytes) noexcept {
   return ((bytes + step - 1) / step) * step;
 }
 
+// Allocates a page-aligned host slab of at least `bytes` bytes from the host
+// pool. Searches pinned free bins before pageable free bins using <= 1.25x
+// best-fit reuse, falling back to posix_memalign (with one trim_free_caches
+// retry on OOM). Records the slab in live_slabs and updates peak gauges.
+// Throws via ENZO_VFAIL on allocation failure; thread-safe under HostPoolState.
 void *alloc_host_slab(std::size_t bytes) {
   if (bytes == 0) {
     return nullptr;
@@ -2067,6 +2297,7 @@ void *alloc_host_slab(std::size_t bytes) {
   HostPoolState &pool = host_pool();
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
+    // Prefer already-pinned slabs within 1.25x of bin size to preserve DMA speed.
     auto try_pop = [&](std::map<std::size_t, std::vector<void *>> &bins, bool is_pinned) -> void * {
       for (auto it = bins.lower_bound(bin); it != bins.end() && it->first <= max_reuse; ++it) {
         if (!it->second.empty()) {
@@ -2095,6 +2326,7 @@ void *alloc_host_slab(std::size_t bytes) {
     }
   }
 
+  // Cache miss: allocate fresh page-aligned backing (retrying once after trim).
   void *ptr = nullptr;
   if (posix_memalign(&ptr, kHostPageBytes, bin) != 0 || ptr == nullptr) {
     trim_free_caches();
@@ -2115,6 +2347,10 @@ void *alloc_host_slab(std::size_t bytes) {
   return ptr;
 }
 
+// Returns a host-pool slab `ptr` (requested size `bytes`) to its matching
+// pinned or pageable free bin when under host_pool_max_cached_bytes() and no
+// larger than half the cap; otherwise unregisters (if pinned) and frees it.
+// Waits on pin_cv if maybe_pin_host_slab is currently registering `ptr`.
 void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   if (ptr == nullptr) {
     return;
@@ -2129,6 +2365,7 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   bool should_free = false;
   {
     std::unique_lock<std::mutex> lock(pool.mtx);
+    // Block until any unlocked cuMemHostRegister on this pointer completes.
     pool.pin_cv.wait(lock, [&]() {
       auto cur = pool.live_slabs.find(ptr);
       return cur == pool.live_slabs.end() || !cur->second.pinning_in_flight;
@@ -2141,6 +2378,7 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     }
     atomic_stats().host_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
                                              std::memory_order_relaxed);
+    // Retain slabs <= half the cache cap; oversized or over-cap slabs are freed.
     const std::size_t host_cap = host_pool_max_cached_bytes();
     if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
       auto &bins = is_pinned ? pool.pinned_free_bins : pool.pageable_free_bins;
@@ -2162,6 +2400,28 @@ void pin_host_slab(const void *ptr) noexcept {
   maybe_pin_host_slab(ptr, kHostPageBytes);
 }
 
+// Allocates a device slab of at least `bytes` bytes for the active target
+// device (delegates to alloc_host_slab in unified-memory builds, returns
+// nullptr when GPU offload is disabled).
+//
+// Tiered VRAM residency & lock ordering:
+//   Slabs up to 8 MiB (native) or 4 MiB (managed) sub-allocate from 64 MiB
+//   bump-pointer arenas to amortize driver allocation overhead. Headroom keeps
+//   min(ENZO_VRAM_HEADROOM_MB or 1.5 GiB, total_vram / 4) free for driver and
+//   libomptarget buffers. native_mtx, managed_mtx, and live_shards[i].mtx are
+//   never nested.
+//
+// Steps:
+//   1. Attempt <= 1.5x best-fit free-bin pop or arena bump-slice from the
+//      preferred pool (native VRAM unless ENZO_CUDA_MANAGED_DEVICE is set).
+//   2. Check VRAM headroom and try allocating a new 64 MiB native arena chunk
+//      (capped at 7/8 of device_pool_max_cached_bytes()).
+//   3. On headroom pressure, trim idle native/managed caches; if pressure
+//      persists, spill to managed memory (arena capped at min(host RAM / 4,
+//      32 GiB), else standalone cuMemAllocManaged).
+//   4. Allocate standalone native VRAM via omp_target_alloc (with pressure
+//      trim and managed fallback on failure), register in live_shards, and
+//      update peak/profile telemetry; throws via ENZO_VFAIL if all paths fail.
 void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
   if (bytes == 0 || !enzo::target::gpu_active()) {
@@ -2177,7 +2437,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 #endif
   DevicePoolState &pool = device_pool_state();
 
-  // Shared bin/arena pop helper — releases bin mutex BEFORE insert_live (no nested locks).
+  // Step 1: shared bin/arena pop helper; releases bin mutex BEFORE
+  // insert_live to preserve strict non-nested lock ordering.
   auto try_pop_pool = [&](std::mutex &mtx,
                           std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
                           std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
@@ -2186,6 +2447,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     DevSlabRec found_rec{};
     {
       std::lock_guard<std::mutex> lock(mtx);
+      // Scan free bins within [bin, 1.5*bin] on this device for best-fit reuse.
       for (auto it = bins.lower_bound({dev, bin});
            it != bins.end() && it->first.first == dev && it->first.second <= max_reuse; ++it) {
         if (!it->second.empty()) {
@@ -2208,6 +2470,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           break;
         }
       }
+      // If no recycled bin fits, bump-allocate from an existing arena chunk.
       if (found_ptr == nullptr && bin <= arena_max_slab) {
         for (DevArenaChunk &ch : arenas) {
           if (ch.dev == dev && ch.used + bin <= ch.size) {
@@ -2221,6 +2484,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
         }
       }
     }
+    // Register live slab and update hit/live/peak counters outside bin mutex.
     if (found_ptr != nullptr) {
       pool.insert_live(found_ptr, found_rec);
       AtomicPoolStats &st = atomic_stats();
@@ -2255,6 +2519,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
   }
 
+  // Step 2: check VRAM headroom (cached) and grow native arena if allowed.
   const bool prof = enzo_omp::profile_enabled();
   const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
   const std::size_t max_cached = device_pool_max_cached_bytes();
@@ -2276,6 +2541,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 #else
   auto has_vram_headroom = [](std::size_t) noexcept -> bool { return true; };
 #endif
+  // Reserve native arena chunks only up to 7/8 of device_pool_max_cached_bytes.
   bool try_arena =
       (!want_managed && bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
   if (try_arena) {
@@ -2288,6 +2554,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     try_arena = false;
   }
 
+  // Allocate a new 64 MiB native chunk and hand back its leading slice.
   if (try_arena) {
     void *chunk_base = omp_target_alloc(kDevArenaChunkBytes, dev);
     if (chunk_base != nullptr) {
@@ -2312,6 +2579,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
   }
 
+  // Step 3: under VRAM pressure, trim idle caches before spilling to UVM.
   void *d_ptr = nullptr;
   bool is_managed = false;
   bool from_managed_arena = false;
@@ -2334,6 +2602,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     if (void *mp = try_pop_managed()) {
       return mp;
     }
+    // Cap managed arenas at min(25% host RAM, 32 GiB) to guard against OOM.
     bool try_managed_arena = (bin <= kManagedArenaMaxSlabBytes && max_cached > 0);
     if (try_managed_arena) {
       static const std::size_t cached_host_tot = []() noexcept -> std::size_t {
@@ -2349,6 +2618,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
         try_managed_arena = false;
       }
     }
+    // Prefer 64 MiB managed arena chunks; fall back to standalone allocation.
     if (try_managed_arena) {
       void *chunk_base = cuda_pin_runtime().alloc_managed(kManagedArenaChunkBytes);
       if (chunk_base != nullptr) {
@@ -2379,6 +2649,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
   }
 #endif
+  // Step 4: standalone native alloc, pressure-trim retry, and live accounting.
   if (d_ptr == nullptr) {
     d_ptr = omp_target_alloc(bin, dev);
   }
@@ -2392,6 +2663,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
     }
 #if defined(__unix__)
+    // Retry native alloc only if fresh VRAM headroom allows; else spill to UVM.
     std::size_t free_b = 0, total_b = 0;
     if (!cuda_pin_runtime().query_vram_free(free_b, total_b) ||
         free_b >= bin + std::min(headroom, total_b / 4u)) {
@@ -2415,6 +2687,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
                  bytes, bin, dev);
     }
   }
+  // Register allocated slab in live_shards and update miss/peak/profile stats.
   pool.insert_live(d_ptr, DevSlabRec{bin, from_managed_arena, is_managed});
   AtomicPoolStats &st = atomic_stats();
   st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
@@ -2437,6 +2710,11 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 #endif
 }
 
+// Returns a device slab `d_ptr` (requested size `bytes`) to its native or
+// managed free bin (delegates to free_host_slab under unified memory). Arena
+// sub-slabs decrement their parent chunk's live_count and always return to the
+// bin for chunk reuse; standalone slabs return only when <= half the cache cap
+// and within device_pool_max_cached_bytes(), otherwise freeing outside locks.
 void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
   if (d_ptr == nullptr) {
@@ -2462,6 +2740,7 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
                                           std::memory_order_relaxed);
   bool should_free = false;
   if (is_managed) {
+    // Decrement managed arena chunk refcount and recycle or schedule free.
     std::lock_guard<std::mutex> lock(pool.managed_mtx);
     if (from_arena) {
       for (DevArenaChunk &ch : pool.managed_arena_chunks) {
@@ -2483,6 +2762,7 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     }
     should_free = true;
   } else {
+    // Decrement native arena chunk refcount and recycle or schedule free.
     std::lock_guard<std::mutex> lock(pool.native_mtx);
     if (from_arena) {
       for (DevArenaChunk &ch : pool.arena_chunks) {
@@ -2504,6 +2784,7 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     }
     should_free = true;
   }
+  // Free oversized standalone allocations after releasing pool mutexes.
   if (should_free) {
     if (is_managed) {
 #if defined(__unix__)
@@ -2520,6 +2801,8 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
 #endif
 }
 
+// Prefetches `[ptr, ptr + bytes)` to the active GPU when any managed-memory
+// fallback slab exists and `ptr` is currently tracked as a live managed slab.
 void prefetch_managed_to_device([[maybe_unused]] void *ptr,
                                 [[maybe_unused]] std::size_t bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
@@ -2534,6 +2817,9 @@ void prefetch_managed_to_device([[maybe_unused]] void *ptr,
 #endif
 }
 
+// Launches a trivial 1-scalar OpenMP target probe to initialize the GPU
+// context ahead of timed work and captures initial VRAM info via
+// query_vram_info. Returns true if the target probe executed on device.
 bool warmup_device() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!enzo::target::gpu_active()) {
@@ -2555,6 +2841,10 @@ bool warmup_device() noexcept {
 #endif
 }
 
+// Zero-fills `bytes` at device pointer `d_ptr`. Uses std::memset on host or
+// unified memory, defers into tls_batch_zero / tls_batch_h2d when active, tries
+// driver cuMemsetD8 first, and otherwise runs an OpenMP target loop (64-bit
+// word stores when 8-byte aligned, byte stores otherwise).
 void zero_device_slab(void *d_ptr, std::size_t bytes) {
   if (d_ptr == nullptr || bytes == 0) {
     return;
@@ -2581,6 +2871,7 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #endif
   const int dev = enzo::target::target_device();
   auto *raw = static_cast<unsigned char *>(d_ptr);
+  // Fallback OpenMP target zero kernel: 64-bit stores for 8B-aligned slabs.
   if ((reinterpret_cast<std::uintptr_t>(raw) % alignof(std::uint64_t)) == 0) {
     const std::size_t n_words = bytes / sizeof(std::uint64_t);
     const std::size_t rem_offset = n_words * sizeof(std::uint64_t);
@@ -2610,6 +2901,15 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #endif
 }
 
+// Zero-fills `count` device buffers in one OpenMP target launch (or sequential
+// std::memset on host/USM builds). Builds a compact descriptor list and
+// prefix-sum work-item offset array on the host, uploads them via
+// ScopedStagingBuffer with 16-byte aligned section offsets, and maps each GPU
+// thread to its owning slab via binary search over `d_offs`.
+//
+// 8-byte-aligned slabs emit 64-bit word stores plus any trailing tail bytes;
+// unaligned slabs emit byte stores. Single-slab batches bypass staging and
+// delegate directly to zero_device_slab.
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count) {
   if (d_ptrs == nullptr || bytes == nullptr || count == 0) {
     return;
@@ -2630,6 +2930,8 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   h_offs.reserve(count + 1);
   h_offs.push_back(0);
   std::size_t total_items = 0;
+  // Build slab descriptors and prefix-sum work-item offsets (64-bit words when
+  // 8-byte aligned, raw bytes otherwise).
   for (std::size_t i = 0; i < count; ++i) {
     if (d_ptrs[i] == nullptr || bytes[i] == 0) {
       continue;
@@ -2647,6 +2949,8 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   if (n_slabs == 0 || total_items == 0) {
     return;
   }
+  // Bypass staging overhead for a single slab; temporarily clear tls_batch_zero
+  // so zero_device_slab executes immediately instead of re-enqueueing.
   if (n_slabs == 1) {
     auto *saved = tls_batch_zero;
     tls_batch_zero = nullptr;
@@ -2654,6 +2958,7 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
     tls_batch_zero = saved;
     return;
   }
+  // Pack descriptors and 16B-aligned offset table into one H2D staging upload.
   const std::size_t descs_bytes = n_slabs * sizeof(ZeroSlabDesc);
   const std::size_t offs_off = (descs_bytes + 15u) & ~std::size_t(15u);
   const std::size_t offs_bytes = (n_slabs + 1) * sizeof(std::size_t);
@@ -2666,6 +2971,7 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
   const int dev = enzo::target::target_device();
+  // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
     device(dev) firstprivate(n_slabs, total_items)
   for (std::size_t w = 0; w < total_items; ++w) {
@@ -2679,6 +2985,7 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
         hi = mid;
       }
     }
+    // Aligned slabs zero 64-bit words plus tail bytes; unaligned zero bytes.
     const ZeroSlabDesc &sd = d_descs[lo];
     const std::size_t local = w - sd.word_offset;
     auto *raw = static_cast<unsigned char *>(sd.ptr);
@@ -2707,6 +3014,8 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
 #endif
 }
 
+// Installs this scope's queue as tls_batch_zero (saving any outer scope) so
+// subsequent zero_device_slab calls coalesce until flush() or destruction.
 ScopedBatchZero::ScopedBatchZero() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
@@ -2718,6 +3027,9 @@ ScopedBatchZero::ScopedBatchZero() noexcept {
 #endif
 }
 
+// Restores the enclosing tls_batch_zero queue and dispatches queued zero-fills
+// via zero_device_slab (1 item) or zero_device_slabs_batch (>1 items). No-op
+// when already flushed or inactive on host/unified-memory builds.
 void ScopedBatchZero::flush() {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!active_) {
@@ -2743,6 +3055,9 @@ void ScopedBatchZero::flush() {
 #endif
 }
 
+// Flushes any remaining queued zero-fills, falling back to per-item
+// zero_device_slab on exception so destructors never terminate and
+// tls_batch_zero is always restored.
 ScopedBatchZero::~ScopedBatchZero() {
   try {
     flush();
@@ -2765,6 +3080,9 @@ ScopedBatchZero::~ScopedBatchZero() {
   }
 }
 
+// Installs this scope's queue as tls_batch_h2d on discrete-GPU offload builds;
+// when `only_if_inactive` is true and a batch is already open, becomes a no-op
+// so nested helpers coalesce into the caller's batch.
 ScopedBatchH2D::ScopedBatchH2D([[maybe_unused]] bool only_if_inactive) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -2781,6 +3099,13 @@ ScopedBatchH2D::ScopedBatchH2D([[maybe_unused]] bool only_if_inactive) noexcept 
 #endif
 }
 
+// Restores the enclosing tls_batch_h2d queue and submits all queued H2D copies
+// and zero-fills through CudaPinRuntime::async_h2d_batch.
+//
+// On success, attributes aggregate H2D bytes, call count, and elapsed time,
+// distributing wall time proportionally by byte share across each item's
+// field group and profiler level. On bounce-ring failure, replays every item
+// sequentially via zero_device_slab / memcpy_h2d_impl to preserve semantics.
 void ScopedBatchH2D::flush() {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -2810,6 +3135,8 @@ void ScopedBatchH2D::flush() {
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
+  // Attribute batch elapsed time across field groups and profiler levels by
+  // byte fraction; ignore zero-fill entries (h_src == nullptr) in H2D totals.
   if (ok) {
     if (h2d_count > 0) {
       AtomicPoolStats &st = atomic_stats();
@@ -2837,6 +3164,7 @@ void ScopedBatchH2D::flush() {
       }
     }
   } else {
+    // Bounce ring unavailable or failed: replay items synchronously in order.
     for (const Item &it : items_) {
       if (it.h_src == nullptr) {
         zero_device_slab(it.d_dst, it.bytes);
@@ -2852,6 +3180,8 @@ void ScopedBatchH2D::flush() {
 #endif
 }
 
+// Flushes pending batched H2D transfers and swallows exceptions so destructors
+// never terminate while guaranteeing tls_batch_h2d is restored.
 ScopedBatchH2D::~ScopedBatchH2D() {
   try {
     flush();
@@ -2878,6 +3208,10 @@ void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level,
   memcpy_d2h_impl(h_dst, d_src, bytes, level, group, /*try_pin=*/true);
 }
 
+// Copies `bytes` between two device pointers `d_src` and `d_dst` on the active
+// target device via omp_target_memcpy (std::memmove under unified memory) and
+// records aggregate D2D byte, call, and duration counters. Throws via
+// ENZO_VFAIL if omp_target_memcpy returns a nonzero error code.
 void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src,
                 [[maybe_unused]] std::size_t bytes) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -2906,10 +3240,29 @@ void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src
 #endif
 }
 
+// Acquires a reusable host+device staging slot of at least `bytes` bytes for
+// the active target device (host-only pointer aliasing when GPU offload is
+// disabled or compiled with unified memory).
+//
+// Steps:
+//   1. Under StagingPoolState::mtx, claim the smallest idle slot with matching
+//      device and cap >= bytes, else the largest idle slot, else append a new
+//      slot marked in_use=true.
+//   2. If the claimed slot is missing, wrong-device, or undersized, tear down
+//      its old buffers and allocate page-aligned host memory sized to
+//      max(align_up_page(bytes), max(64 KiB, 2 * old_cap)).
+//   3. On discrete-GPU Linux builds, CAS-reserve pinned_host_pool_max_bytes()
+//      headroom and attempt CUDA host registration for zero-bounce DMA.
+//   4. Allocate paired device memory via omp_target_alloc (with one cache-trim
+//      retry) and publish the initialized slot under StagingPoolState::mtx.
+//
+// Throws via ENZO_VFAIL on unrecoverable host or device OOM after resetting
+// the slot so it is not leaked. Thread-safe across concurrent callers.
 ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
   if (bytes == 0) {
     return;
   }
+  // Step 1: pick best-fit idle slot (same device, cap >= bytes) or largest.
   StagingPoolState &sp = staging_pool();
   const int cur_dev = enzo::target::gpu_active() ? enzo::target::target_device() : -1;
   StagingSlot local{};
@@ -2943,6 +3296,7 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
 
   if (local.cap < bytes || local.dev != cur_dev || local.h_ptr == nullptr ||
       local.d_ptr == nullptr) {
+    // Step 2: release stale buffers and grow page-aligned host buffer by >= 2x.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
     if (local.d_ptr != nullptr && local.d_ptr != local.h_ptr) {
       omp_target_free(local.d_ptr, local.dev);
@@ -2972,6 +3326,7 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
     bool h_pinned = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+    // Step 3: CAS-reserve pinned byte budget before calling cuMemHostRegister.
     const std::uint64_t max_pin = pinned_host_pool_max_bytes();
     if (cur_dev >= 0 && enzo::target::gpu_active() &&
         enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest && max_pin > 0) {
@@ -2999,6 +3354,7 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
 #endif
     void *d_new = h_new;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+    // Step 4: allocate paired device slab (retry once after cache trim).
     if (cur_dev >= 0 && enzo::target::gpu_active()) {
       const bool prof = enzo_omp::profile_enabled();
       const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
@@ -3022,6 +3378,7 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
       }
     }
 #endif
+    // Publish initialized slot under sp.mtx and cache raw pointers on `this`.
     local.h_ptr = h_new;
     local.d_ptr = d_new;
     local.cap = new_cap;
@@ -3040,6 +3397,8 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
   capacity_ = local.cap;
 }
 
+// Releases the acquired staging slot back to the idle pool (in_use=false)
+// while retaining its host/device buffers and pinning state for reuse.
 ScopedStagingBuffer::~ScopedStagingBuffer() noexcept {
   if (slot_id_ < 0) {
     return;
@@ -3083,6 +3442,8 @@ void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, 
   memcpy_d2h_impl(host_ + offset, device_ + offset, bytes, level, group, /*try_pin=*/false);
 }
 
+// Frees idle non-arena slabs and empty arena chunks from both native and
+// managed device pools, invalidating vram_cache and clearing pressure latch.
 void trim_device_free_caches() noexcept {
   DevicePoolState &dp = device_pool_state();
   {
@@ -3100,6 +3461,8 @@ void trim_device_free_caches() noexcept {
 #endif
 }
 
+// Unregisters and frees all idle host-pool slabs, then trims idle native and
+// managed device-pool caches via trim_device_free_caches().
 void trim_free_caches() noexcept {
   {
     HostPoolState &hp = host_pool();
@@ -3119,6 +3482,11 @@ std::size_t compute_finer_level_evict_low_water_bytes(std::size_t total_bytes,
   return std::min(default_low, demand_low);
 }
 
+// Queries the active GPU's streaming multiprocessor (SM) or compute unit (CU)
+// count for team-count sizing. Uses the retained CudaPinRuntime handle first,
+// then falls back to dlopen/dlsym on libcuda.so.1 (USM builds, attribute 16)
+// and libamdhip64.so (AMD HIP devices, attribute 63). Returns 0 if unavailable
+// or when running in host-target test mode.
 int query_device_multiprocessor_count() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__unix__)
   if (!enzo::target::gpu_active() ||
@@ -3162,6 +3530,7 @@ int query_device_multiprocessor_count() noexcept {
       return sms;
     }
   }
+  // AMD ROCm/HIP fallback: query hipDeviceAttributeMultiprocessorCount (63).
   using HipAttrFn = int (*)(int *, int, int);
   auto fn_hip = reinterpret_cast<HipAttrFn>(dlsym(RTLD_DEFAULT, "hipDeviceGetAttribute"));
   if (!fn_hip) {
@@ -3182,6 +3551,10 @@ int query_device_multiprocessor_count() noexcept {
 #endif
 }
 
+// Releases all GPU and pinned-host resources cleanly before process exit or
+// runtime teardown: cooling device tables, DMA bounce ring, staging buffers,
+// host pool slabs, and native/managed device arenas.
+// Safe while CUDA/OpenMP runtimes remain active (unregisters pinned pages).
 void shutdown() noexcept {
   enzo::cooling::free_device_tables();
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \

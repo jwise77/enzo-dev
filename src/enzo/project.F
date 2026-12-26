@@ -1,39 +1,15 @@
 #include "fortran.def"
 c=======================================================================
-c////////////////////////  SUBROUTINE PROJECT  \\\\\\\\\\\\\\\\\\\\\\\\\
+c  Project an integer(kind=4) 2D/3D field(i1,i2,i3) onto 1D line(iline)
+c  along axis pdim (0, 1, or 2; rank unused, kept for ABI) by zeroing
+c  line and accumulating sums across all cells (Greg Bryan, Oct 1995).
+c  Serial; compiler loop-unswitching optimizes per-axis accumulation.
+c-----------------------------------------------------------------------
 c
       subroutine project(rank, i1, i2, i3, iline, pdim, field, line)
 c
-c  PROJECTS A 2 OR 3D integer(kind=4) FIELD TO A LINE
-c
-c  written by: Greg Bryan
-c  date:       October, 1995
-c  modified1:
-c
-c  PURPOSE:
-c      A good fortran compiler will pull the loops (below) apart and
-c        produce fast (albeit long) code.
-c
-c  INPUTS:
-c     field    - 2 or 3D field
-c     i1,i2,i3 - dimensions of field
-c     iline    - dimension of line
-c     pdim     - direction of projection (0,1 or 2)
-c     rank     - rank of field
-c
-c  OUTPUT ARGUMENTS:
-c     line     - projected line
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
 c
 c  argument declarations
 c

@@ -63,6 +63,44 @@ bool ExchangeAndInterpolateParentBoundariesDevice(HierarchyEntry *Grids[], int N
                                                   int level, BoundaryFieldTarget target);
 }  // namespace enzo::amr
 
+/*
+ * SetBoundaryConditionsImpl
+ *
+ * Purpose & Pipeline Role:
+ *   Populates ghost zones for all grids on `level` from external boundaries
+ *   (level 0) or parent prolongation (`level > 0`), exchanges overlapping
+ *   sibling zones, and applies external reflecting boundaries. Invoked via
+ *   `SetBoundaryConditions` or `SetBoundaryConditionsDeferred` during
+ *   `EvolveLevel` for either baryon fields or gravitational accelerations.
+ *
+ * Mechanics & Target Dispatch:
+ *   - Runs two iterations when `ShearingBoundaryDirection != -1` (shearing box
+ *     passes), otherwise one. Selects `CopyAccelerationZonesFromGrid` vs.
+ *     `CopyZonesFromGrid` via `copy_fn` based on `target`.
+ *   - Uses `ExchangeAndInterpolateParentBoundariesHost` on `level > 0` when
+ *     available; otherwise falls back to three-pass non-blocking MPI
+ *     (`POST_RECEIVE`, `SEND` overlapped with local work, and
+ *     `CommunicationReceiveHandler`).
+ *   - When `defer_sibling_session != nullptr` (non-shearing, and either accel
+ *     mode or non-MHD-CT), starts an asynchronous `SiblingHaloSession` instead
+ *     of completing sibling copies synchronously and skips reflecting BCs.
+ *
+ * Algorithm Steps (matching inline markers):
+ *   - Step 1 (Parent/External BCs): Coalesced host path or three-pass MPI
+ *     external BC fill (`level == 0`) / parent interpolation (`level > 0`).
+ *   - Step 2 (Sibling Overlaps): Deferred `SiblingHaloSession::begin`, fast
+ *     `TryExchangeSiblingHalos`, or three-pass MPI sibling overlap copies.
+ *   - Step 3 (External Reflections): Applies `CheckForExternalReflections`
+ *     when not deferring sibling halos and any face is reflecting.
+ *
+ * MPI / OpenMP / GPU Residency & Invariants:
+ *   - Cross-rank passes execute across all ranks with
+ *     `CommunicationDirection` restored to `COMMUNICATION_SEND_RECEIVE` at the
+ *     end of each loop iteration. Local CPU loops balance work with LPT
+ *     sorting, `ScopedNestedGuard`, and `ParallelExceptionGuard`; GPU offload
+ *     dispatches batched parent interpolation via
+ *     `InterpolateBoundaryFromParentBatch`.
+ */
 static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList SiblingList[], int level,
                                      TopGridData *MetaData, ExternalBoundary *Exterior,
@@ -93,9 +131,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
       if (traceMPI)
         enzo::print(tracePtr, "SBC loop\n");
 
-      /* -------------- FIRST PASS ----------------- */
-      /* Here, we just generate the calls to generate the receive buffers,
-         without actually doing anything. */
+      /* Step 1 (Parent/External BCs) - FIRST PASS: post receive buffers for
+         cross-rank parent exchanges without copying data yet. */
 
       LCAPERF_START("SetBC_Parent");
 
@@ -111,6 +148,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
         CommunicationReceiveIndex = 0;
 
         if (level == 0) {
+          /* Skip external BCs in accel mode. ProblemTypes 2/3/4/9/31/201 and
+             OOC_BOUNDARY remain serial because they touch shared/OOC state. */
           if (!accel_mode && Exterior != nullptr) {
             bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
                                       ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
@@ -138,6 +177,7 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
             }
           }
         } else if (NumberOfProcessors > 1) {
+          /* Post receives only for owned children whose parent is remote. */
           for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
             const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
             const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
@@ -170,6 +210,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
             }
           }
           const int nlocal = static_cast<int>(local_parent_grids.size());
+          /* Offload strictly local pairs in one GPU batch; on CPU sort by
+             active size (LPT) to balance nested vs. outer OpenMP work. */
           if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
             if (nlocal > 0) {
               if (grid::InterpolateBoundaryFromParentBatch(Grids, local_parent_grids.data(), nlocal,
@@ -198,6 +240,9 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
                 light_sbc.push_back(g1);
               }
             }
+            /* Run dominant grids (>= 32768 cells and > 45% of local work)
+               serially with full inner threads before dispatching smaller
+               grids to an outer dynamic pool via `ScopedNestedGuard`. */
             if (!heavy_sbc.empty()) {
               enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
               for (int g1 : heavy_sbc)
@@ -211,6 +256,7 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
               Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
                                                                  target);
             } else if (nlight_sbc > 1) {
+              /* Outer-only dynamic pool with exception capture across threads. */
               const int sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
               enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
               enzo_omp::ParallelExceptionGuard exc_guard;
@@ -256,8 +302,7 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
         }
       } else if (!enzo::level::LevelPipeline::TryExchangeSiblingHalos(
                      Grids, 0, NumberOfGrids, SiblingList, MetaData, level, target)) {
-        /* -------------- FIRST PASS ----------------- */
-        /* b) Copy any overlapping zones for sibling grids.  */
+        /* Step 2 (Sibling Overlaps) - FIRST PASS: post cross-rank receives. */
 
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         CommunicationReceiveIndex = 0;
@@ -296,6 +341,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
             }
           }
         }
+        /* Gather local grids with siblings and weight by sibling count times
+           active size for longest-processing-time OpenMP scheduling. */
         [[maybe_unused]] int total_local_sib_pairs = 0;
         std::vector<int> local_sib_grids;
         local_sib_grids.reserve(NumberOfGrids);
@@ -316,6 +363,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
             return wa > wb;
           });
         }
+        /* Parallelize local overlap copies once >= 6 sibling pairs exist;
+           trap failures/exceptions until after the OpenMP region exits. */
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_sib > 1 && total_local_sib_pairs >= 6) schedule(dynamic, 1)
@@ -352,7 +401,7 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
 
     // ENDFOR loop (for ShearingBox)
 
-    /* c) Apply external reflecting boundary conditions, if needed.  */
+    /* Step 3 (External Reflections): apply when not deferring sibling halos. */
 
     bool has_reflecting_bc = false;
     for (int dim = 0; dim < MetaData->TopGridRank; dim++) {
@@ -401,6 +450,11 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGri
                                    Level, nullptr, target);
 }
 
+/*
+ * Wrapper that optionally defers sibling halo exchanges into
+ * `defer_sibling_session` for overlap with compute. Rejects reflecting domain
+ * faces when deferral is active because reflections require completed halos.
+ */
 int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
                                   SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                                   ExternalBoundary *Exterior, LevelHierarchyEntry *Level,

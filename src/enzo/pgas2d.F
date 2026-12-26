@@ -1,6 +1,12 @@
 c=======================================================================
 c////////////////////////  SUBROUTINE PGAS2D  \\\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Computes zone-centered ideal-gas pressure p = (gamma-1) * d *
+c  (E - 0.5 * |v|^2), floored at pmin, over active indices [i1:i2, j1:j2]
+c  of a 2D slice (idim, jdim) for PPM interpolation. All input fields,
+c  pmin, and output pslice are in code units; requires gamma > 0.
+c  Pure host routine with no MPI calls or shared state (thread-safe).
+c
       subroutine pgas2d(dslice, eslice, pslice, uslice, vslice,
      &                  wslice, idim, jdim, i1, i2, j1, j2,
      &                  gamma, pmin)

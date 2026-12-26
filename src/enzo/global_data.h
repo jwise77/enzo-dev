@@ -77,12 +77,11 @@ EXTERN int *LevelLookupTable;
 /* This is useful for loops over all grids. */
 EXTERN int TotalNumberOfGrids;
 
-/* debugging, extraction flags */
+/* debugging flags */
 
 EXTERN int debug;
 EXTERN int debug1;
 EXTERN int debug2;
-EXTERN int extract;
 
 /* Problem: 00 = None                    01 = ShockTube
             02 = WavePool                03 = ShockPool
@@ -540,10 +539,6 @@ EXTERN int OutputDustTemperature;
 EXTERN int OutputSmoothedDarkMatter;
 EXTERN int SmoothedDarkMatterNeighbors;
 
-/* Output gridded star particle fields. */
-
-EXTERN int OutputGriddedStarParticle;
-
 /* ZEUS Hydro artificial viscosity parameters (C1, C2 of Stone & Norman). */
 
 EXTERN Real ZEUSLinearArtificialViscosity;
@@ -607,7 +602,6 @@ EXTERN int Unigrid;
 EXTERN int CubeDumpEnabled;
 EXTERN int PartitionNestedGrids;
 EXTERN int StaticPartitionNestedGrids;
-EXTERN int ExtractFieldsOnly;
 EXTERN int First_Pass;
 EXTERN int UnigridTranspose;
 EXTERN int NumberOfRootGridTilesPerDimensionPerProcessor;
@@ -1237,6 +1231,8 @@ inline bool IsFUVPhotoelectricHeatingEnabled() noexcept {
 #endif
 }
 
+/* Returns true when FUV (5.6 - 11.2 eV) is transported by Moray rays rather than
+   the optically-thin 1/r^2 path; always false when TRANSFER is disabled. */
 inline bool IsRayTracedFUVActive() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1246,6 +1242,8 @@ inline bool IsRayTracedFUVActive() noexcept {
 #endif
 }
 
+/* Returns true when FUV heating uses the optically-thin 1/r^2 solver (either
+   without Moray or with rt_optically_thin_fuv enabled); false without TRANSFER. */
 inline bool IsOpticallyThinFUVActive() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1255,6 +1253,9 @@ inline bool IsOpticallyThinFUVActive() noexcept {
 #endif
 }
 
+/* Returns true when RadiativeTransfer is active and IR (< 5.6 eV) is ray-traced:
+   whenever rt_optically_thin_ir == 0, or (with ir_radiation == 0 and
+   rt_optically_thin_ir != 0) when RadiativeTransferOpticallyThinH2 == FALSE. */
 inline bool IsRayTracedIRActive() noexcept {
 #ifdef TRANSFER
   if (RadiativeTransfer == FALSE) {
@@ -1270,6 +1271,8 @@ inline bool IsRayTracedIRActive() noexcept {
 #endif
 }
 
+/* Returns true when IR radiation uses the optically-thin 1/r^2 path (either
+   without Moray or with rt_optically_thin_ir enabled); false without TRANSFER. */
 inline bool IsOpticallyThinIRActive() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1279,6 +1282,8 @@ inline bool IsOpticallyThinIRActive() noexcept {
 #endif
 }
 
+/* Returns true when LW (11.2 - 13.6 eV) is treated optically thin, either with
+   Moray (RadiativeTransferOpticallyThinH2) or standalone (lw_radiation != 0). */
 inline bool IsOpticallyThinLWActive() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1289,6 +1294,8 @@ inline bool IsOpticallyThinLWActive() noexcept {
 #endif
 }
 
+/* Returns true when neither Moray nor FLD runs, yet optically-thin 1/r^2 transport
+   is still required for FUV heating or for LW/IR with MultiSpecies > 1 chemistry. */
 inline bool IsStandaloneOpticallyThinActive() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1300,6 +1307,9 @@ inline bool IsStandaloneOpticallyThinActive() noexcept {
 #endif
 }
 
+/* Packs the active RT/optically-thin transport flags, pop3_radiation_model (bits
+   7-9), and blackbody_only (bit 10) into a 64-bit signature for cache invalidation
+   across transport-mode changes; returns 0 when TRANSFER is disabled. */
 inline std::uint64_t OpticallyThinTransportModeSignature() noexcept {
 #ifdef TRANSFER
   const auto &p = enzo::star::GlobalIndividualStarParams();
@@ -1355,6 +1365,8 @@ inline bool NeedsH2IIRadiationField() noexcept {
 int ComputePendingRestartFields(const int *existing_types, int num_existing,
                                 int *out_types = nullptr) noexcept;
 #else
+/* No-TRANSFER stub: fills out_types (if non-null) with FieldUndefined and reports
+   zero pending radiative-transfer restart fields. */
 inline int ComputePendingRestartFields(const int *, int, int *out_types = nullptr) noexcept {
   if (out_types != nullptr) {
     for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {

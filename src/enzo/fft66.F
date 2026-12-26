@@ -109,6 +109,9 @@ c  determine the factors of n
         j=j+2
         jj=j**2
         if(jj .le. k) go to 30
+c  classify residual k after extracting paired factors: store k <= 4,
+c  or peel off a factor of 4 and trial-divide square-free odd factors,
+c  then mirror the kt square factors at the tail of nfac
         if(k .gt. 4) go to 40
         kt=m
         nfac(m+1)=k
@@ -154,6 +157,8 @@ c  transform for factor of 2 (including rotation factor)
         kk=kk-nn
         if(kk .le. jc) go to 210
         if(kk .gt. kspan) go to 800
+c  twiddle-rotated radix-2 passes: advance (c1,s1) by (cd,sd) with
+c  quadratic unit-circle renormalization to limit roundoff drift
   220   c1=1.0-cd
         s1=sd
   230   k2=kk+kspan
@@ -229,6 +234,8 @@ c  transform for factor of 4
         bkp=bkm+ajm
         bkm=bkm-ajm
         if(s1 .eq. 0) go to 460
+c  apply twiddle factors to rotated legs, advance base angle by (cd,sd)
+c  with unit-circle renormalization, and derive double/triple angles
   430   a(k1)=akp*c1-bkp*s1
         b(k1)=akp*s1+bkp*c1
         a(k2)=ajp*c2-bjp*s2
@@ -252,6 +259,7 @@ c  transform for factor of 4
         if(kk .le. jc) go to 410
         if(kspan .eq. jc) go to 800
         go to 100
+c  inverse (isn < 0) sign branch and zero-twiddle store bypassing muls
   450   akp=akm+bjm
         akm=akm-bjm
         bkp=bkm-ajm
@@ -293,6 +301,8 @@ c  transform for factor of 5 (optional code)
         a(k4)=ak+bj
         b(k1)=bk+aj
         b(k4)=bk-aj
+c  second conjugate pair (k2,k3) using double-angle (c2,s2) and
+c  swapped (c72,s72) weights from 5-point DFT symmetry
         ak=akp*c2+ajp*c72+aa
         bk=bkp*c2+bjp*c72+bb
         aj=akm*s2-ajm*s72
@@ -328,6 +338,8 @@ c  transform for odd factors
         sk(k)=-sk(j)
         j=j+1
         if(j .lt. k) go to 630
+c  fold symmetric/antisymmetric pairs into at/bt scratch buffers
+c  (max factor 23) and accumulate DC component into a(kk), b(kk)
   640   k1=kk
         k2=kk+kspnn
         aa=a(kk)
@@ -352,6 +364,8 @@ c  transform for odd factors
         k1=kk
         k2=kk+kspnn
         j=1
+c  evaluate odd-radix DFT harmonics via ck/sk lookup with modulo-jf
+c  index wraparound and store conjugate output pairs (k1,k2)
   660   k1=k1+kspan
         k2=k2-kspan
         jj=j
@@ -536,6 +550,8 @@ c  reorder a and b, following the permutation cycles
         bt(k2)=b(k1)
         k1=k1-inc
         if(k1 .ne. kk) go to 928
+c  shift kspan-sized strips backward along the cycle encoded by
+c  negated np(k) entries, then restore saved origin block from at/bt
   932   k1=kk+kspan
         k2=k1-jc*(k+np(k))
         k=-np(k)

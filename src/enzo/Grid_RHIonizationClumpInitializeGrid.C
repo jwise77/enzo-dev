@@ -27,8 +27,24 @@
 
 #include "phys_constants.h"
 
-// function prototypes
-
+// Initializes the radiative-hydrodynamic clump ionization test (coupled FLD
+// radiation, hydrodynamics, and optional H/He non-equilibrium chemistry).
+//
+// Physics & Units: Converts CGS densities, specific internal energies,
+// velocities, and radiation energy density to code units via GetUnits. Cells
+// straddling ClumpRadius use an 8-corner sub-cell volume fraction (Vin, Vout)
+// to linearly blend clump and ambient states.
+//
+// Algorithm:
+//   Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
+//   Step 2: Fetch CGS-to-code unit conversions on the owning MPI rank.
+//   Step 3: Populate uniform velocity, radiation energy, and zeroed cooling rates.
+//   Step 4: Compute 8-corner clump volume fractions and blend density, energy,
+//           and chemical species across the grid.
+//   Step 5: Optionally log CGS ambient and clump states when debug is enabled.
+//
+// Preconditions: Requires TRANSFER enabled; executes on CPU on the owning MPI
+// rank (ProcessorNumber == MyProcessorNumber).
 int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, Real NumDensityOut,
                                           Real VxConst, Real VyConst, Real VzConst, Real IEConstIn,
                                           Real IEConstOut, Real EgConst, Real HMassFrac,
@@ -39,7 +55,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RHIonizationClumpInitializeGrid routine\n");
 
-  // determine whether data should be allocated/initialized or not
+  // Step 1: Check restart/ParallelRootGridIO flags and apply FLD field schema.
   int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
@@ -78,7 +94,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Get various units
+  // Step 2: Fetch CGS-to-code unit conversions on the owning MPI rank.
   double MassUnits = 1;
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -125,7 +141,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
     Real DeConstOut = HIIConstOut + 0.25 * HeIIConstOut + 0.5 * HeIIIConstOut;
     Real eUnits = VelocityUnits * VelocityUnits;
     Real EUnits = DensityUnits * eUnits;
-    // initialize clump-independent quantities
+    // Step 3: Populate uniform velocity, radiation energy, and zeroed cooling rates.
     for (i = 0; i < size; i++) {
       BaryonField[V0Num][i] = VxConst / VelocityUnits;
       BaryonField[V1Num][i] = VyConst / VelocityUnits;
@@ -149,7 +165,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
           BaryonField[kdissH2INum][i] = 0.0;
     }
 
-    // initialize clump-dependent quantities
+    // Step 4: Compute 8-corner clump volume fractions and blend fluid/species states.
     Real TotDens = 0.0;
     Real gridx0l = GridLeftEdge[0];
     Real gridx0r = GridRightEdge[0];
@@ -206,7 +222,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
       }
     }
 
-    // output debugging values to stdout
+    // Step 5: Optionally log CGS ambient and clump states when debug is enabled.
     if (debug) {
       enzo::print("\n  Initializing constant fields using CGS values:\n");
       enzo::print("  Total overall density = {:g}\n", TotDens);
@@ -237,6 +253,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, R
         enzo::print("         nHeIII = {:g}\n", HeIIIConstOut);
       }
 
+      // Log CGS state inside the dense clump for diagnostic verification.
       enzo::print("\n  Inside the clump:\n");
       enzo::print("        density = {:g}\n", RhoConstIn);
       enzo::print("   total energy = {:g}\n", TEConstIn);

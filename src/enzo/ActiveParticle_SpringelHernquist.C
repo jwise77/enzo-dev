@@ -29,6 +29,9 @@ Real ActiveParticleType_SpringelHernquist::PhysicalDensityThreshold = FLOAT_UNDE
 Real ActiveParticleType_SpringelHernquist::MinimumDynamicalTime = FLOAT_UNDEFINED;
 Real ActiveParticleType_SpringelHernquist::MinimumMass = FLOAT_UNDEFINED;
 
+// Copies Springel & Hernquist runtime parameters into class-wide thresholds (overdensity,
+// physical density, dynamical time, minimum mass), registers base active-particle handlers,
+// and renames the "metallicity" attribute to "metallicity_fraction" for schema compatibility.
 int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   // get some parameters from the Param object
 
@@ -53,6 +56,12 @@ int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Evaluates stochastic Springel & Hernquist (2003, MNRAS, 339, 289) star formation on
+// finest-level cells exceeding OverDensityThreshold, implementing Eqs. 16, 18, 21, and 39.
+// Expects CGS/code unit factors in supp_data (CoolingRate in erg s^-1 cm^-3, Temperature
+// in K, DensityUnits in g cm^-3) and pulls grid baryons and particles read-write to host.
+// Creates star particles of mass min(MinimumMass / bmass, 0.5) * rho, drains matching mass
+// via DrainActiveParticleMassFromCell, and initializes velocities from cell averages.
 int ActiveParticleType_SpringelHernquist::EvaluateFormation(
     grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {

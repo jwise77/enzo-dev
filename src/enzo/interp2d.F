@@ -1,7 +1,26 @@
 #include "error.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE INTERP2D  \\\\\\\\\\\\\\\\\\\\\\\\\
+c  PERFORMS A 2D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
 c
+c     written by: Greg Bryan (August, 1995)
+c
+c  PURPOSE: Interpolates coarse field parent onto refined grid using a
+c     bilinear, diagonal-slope-limited scheme that is monotonic and
+c     conservative (code field units). Restriction: [start*, end*] must
+c     align with whole parent-grid cells. Runs on host.
+c
+c  INPUTS:
+c     parent      - coarse parent field array(dim1, dim2)
+c     work        - corner-average scratch array(wdim1, wdim2)
+c     start1,2    - 1-based starting indices in units of refined grid
+c     end1,2      - 1-based ending indices in units of refined grid
+c     refine1,2   - integer(kind=4) refinement factors (<= MAX_REFINE=32)
+c     gdim1,2     - declared dimensions of output grid
+c     gstart1,2   - 1-based starting offset of refined region in grid
+c
+c  OUTPUTS:
+c     grid        - refined grid array(gdim1, gdim2)
+c=======================================================================
       subroutine interp2d(parent, work, dim1, dim2,
      &                    start1, start2,
      &                    end1, end2,
@@ -9,39 +28,6 @@ c
      &                    gdim1, gdim2,
      &                    gstart1, gstart2,
      &                    wdim1, wdim2)
-c
-c  PERFORMS A 2D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
-c
-c     written by: Greg Bryan
-c     date:       August, 1995
-c     modified1:
-c
-c  PURPOSE:  This routine takes the field parent and interpolates it using
-c     a linear, monotonic, conservative interpolation technique.
-c
-c     NOTE: There is a restriction.  The interpolation must be done in
-c        blocks of the parent grid.
-c
-c  INPUTS:
-c     parent      - parent field
-c     dim1,2      - declared dimension of parent
-c     start1,2    - starting index in parent in units of grid (one based)
-c     end1,2      - ending index in parent in units of grid (one based)
-c     refine1,2   - integer refinement factors
-c     gdim1,2     - declared dimension of grid
-c     gstart1,2   - starting offset of refined region in grid (one based)
-c     wdim1,2     - work dimensions
-c
-c  OUTPUTS:
-c     grid        - grid with refined region
-c
-c  LOCALS:
-c     temp        - temporary work field of size max(gdim#/refine#)
-c     fraction    - a work array of size max(gdim#/refine#)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"

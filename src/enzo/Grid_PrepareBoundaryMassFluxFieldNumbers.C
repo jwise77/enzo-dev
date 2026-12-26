@@ -23,6 +23,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Populates `BoundaryMassFluxFieldNumbers` once on the owning MPI rank when
+// `StoreDomainBoundaryMassFlux` is enabled, recording `DensNum` followed by all passive
+// mass-scalar baryon field indices (excluding `ElectronDensity`).
 int grid::PrepareBoundaryMassFluxFieldNumbers() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

@@ -1,46 +1,21 @@
 #include "fortran.def"
 #include "error.def"
 c=======================================================================
-c///////////////////////  SUBROUTINE INTPOS  \\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE INTPOS (written by John Wise, July 2010)
 c
+c  Purpose: Enforces positive pressure in piecewise-linear primitive
+c    reconstruction (Waagan 2009, JCP, 228, 8609, W-reconstruction Eq.
+c    3.14) across active pencil cells [i1-1, i2+1]. Clamps density slope
+c    drho <= 0.5*dslice, velocity slope du <= 2*dxdt2/(gamma+1), and
+c    pressure slope dp <= pslice/(gamma+1), updating interface states
+c    dla/dra/dl0/dr0, ula/ura/ul0/ur0, and pla/pra/pl0/pr0 in place.
+c    Serial 1D pencil CPU routine; emits WARNING_MESSAGE on limiting.
+c=======================================================================
       subroutine intpos(dslice, uslice, pslice, idim, i1, i2,
      $     dxdt2, gamma,
      $     drho, rhol, rhor, dla, dra, dl0, dr0,
      $     du, ul, ur, ula, ura, ul0, ur0,
      $     dp, pl, pr, pla, pra, pl0, pr0)
-c
-c  ENFORCES POSTIVITY IN THE PRIMITIVE VARIABLES
-c
-c  written by: John Wise
-c  date:       July, 2010
-c  modified1:
-c
-c  PURPOSE:  Forces the pressure to be positive, using the method
-c            described in Waagan (2009), JCP, 228, 8609.  Because we're
-c            using the primitive variables, use W-reconstruction
-c            (equation 3.14).  Uses piecewise linear reconstruction.
-c
-c  INPUT:
-c    dslice   - one dimensional field of density
-c    uslice   - one dimensional field of velocity
-c    pslice   - one dimensional field of pressure
-c    idim     - declared dimension of 1D fields
-c    i1, i2   - start and end indexes of active region
-c    dq, ql, qr, q6 - 1D field temporaries
-c
-c  OUTPUT:
-c    qla, qra - left and right state values (from char1,2)
-c    ql0, qr0 - left and right state values (from c0)
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c  PARAMETERS:
-c    ft     - a constant used in eq. 1.124 (=2*2/3)
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
 c
@@ -65,8 +40,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////////
 c=======================================================================
 c
-c     Density
-c
+c     Limit density slope drho <= 0.5*dslice and recompute L/R states.
         do i = i1-1, i2+1
           if (drho(i) .gt. 0.5_RKIND*dslice(i)) then
             drho(i) = 0.5_RKIND*dslice(i)
@@ -80,8 +54,7 @@ c
           endif
         enddo
 c
-c     Velocity1
-c
+c     Limit velocity slope du <= 2*dxdt2/(gamma+1) (Waagan Eq. 3.14).
         gamma1i = 1._RKIND / (gamma + 1._RKIND)
         do i = i1-1, i2+1
           limit = 2._RKIND * gamma1i * dxdt2(i)
@@ -97,8 +70,7 @@ c
           endif
         enddo
 c
-c     Pressure
-c
+c     Limit pressure slope dp <= pslice/(gamma+1) and update L/R states.
         do i = i1-1, i2+1
           limit = pslice(i) * gamma1i
           if (dp(i) .gt. limit) then

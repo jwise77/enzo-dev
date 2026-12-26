@@ -118,6 +118,9 @@ std::size_t PerParticleStoreBytes() noexcept {
   return 3u * sizeof(FLOAT) + (8u + n_attr) * sizeof(Real) + sizeof(PINT) + 2u * sizeof(int) + 1u;
 }
 
+// Estimates resident mesh memory in bytes for live grid `g`, counting two time-level baryon copies
+// (plus 2 RT fields when TRANSFER/RadiativeTransfer is active, 6 MHD-CT face/edge fields, and 6
+// SelfGravity fields), floored at 1024 B. Callers on any rank may invoke this read-only helper.
 double EstimateLiveGridMeshBytes(grid *g) noexcept {
   if (g == nullptr) {
     return 1024.0;
@@ -143,6 +146,10 @@ double EstimateLiveGridMeshBytes(grid *g) noexcept {
   return std::max(1024.0, n_fields * padded_cells * static_cast<double>(sizeof(Real)));
 }
 
+// Tallies resident mesh and store-backed particle memory (bytes) on levels [0, max_coarse_level]
+// into `out_rank_mem` (length `topo.num_ranks`) and `out_node_mem` (length `topo.num_nodes`).
+// RebuildHierarchy zeros NumberOfParticles on remote non-owner grids until the final count sync,
+// so each rank counts only its own grids locally and exchanges the P totals via MPI_Allgather.
 void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coarse_level,
                                  const enzo::topo::TopologyInfo &topo,
                                  std::vector<double> &out_rank_mem,
@@ -155,9 +162,6 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
     return;
   }
 
-  // Note: RebuildHierarchy zeros NumberOfParticles on remote non-owner grids until final count
-  // sync, so each rank tallies its own owned coarse grids + store-backed level particles locally
-  // and exchanges the P scalar totals symmetrically via MPI_Allgather.
   const double part_bytes = static_cast<double>(PerParticleStoreBytes());
   double my_mem = 0.0;
   for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -171,6 +175,7 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
       my_mem += static_cast<double>(np) * part_bytes;
     }
   }
+  // Symmetrically exchange rank byte totals and sum them into node-level totals.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1 && P == NumberOfProcessors) {
     MPI_Allgather(&my_mem, 1, MPI_DOUBLE, out_rank_mem.data(), 1, MPI_DOUBLE, MPI_COMM_WORLD);
@@ -189,6 +194,23 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
   }
 }
 
+// Counts locally resident active Star records (`RankStarTable`) and non-store
+// ActiveParticleType records (`RankActiveParticleTable`) inside each half-open subgrid box
+// `[box_le, box_re)` on `fine_level` (code coordinates).
+//
+// Records are filtered to pre-rebuild leaf level <= `fine_level` (unless `fine_level` reaches
+// `MaximumRefinementLevel`) so deep fine-level star/sink clusters are billed once to their leaf
+// level rather than repeatedly to coarser ancestor subgrids.
+//
+// Algorithm steps:
+//   Step 1: Define half-open box containment and the subgrid lookup lambda (linear scan for
+//           `num_subgrids <= 32`, otherwise chaining-mesh acceleration).
+//   Step 2: Probe the CSR or linked-list chaining-mesh cell plus outside-mesh overflow lists.
+//   Step 3: Count store-backed active `Star` records from `RankStarTable`.
+//   Step 4: Count non-store `ActiveParticleType` records from `RankActiveParticleTable`.
+//
+// Preconditions: rank-local, read-only, no MPI collectives; callers reduce `out_leaf_stars` and
+// `out_leaf_aps` across MPI ranks. Uses `ptr_to_sg` only when `chaining_mesh` is non-null.
 void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box_le,
                                     const std::vector<FLOAT> &box_re, int num_subgrids,
                                     int fine_level, ChainingMeshStructure *chaining_mesh,
@@ -202,6 +224,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
   }
   const bool is_finest_possible = (fine_level >= MaximumRefinementLevel);
 
+  // Step 1: Half-open `[box_le, box_re)` test prevents double-counting particles on shared faces.
   auto point_in_sg = [&](int sg, const Coord pos[3]) -> bool {
     const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
     for (int d = 0; d < rank_ndim; ++d) {
@@ -222,6 +245,8 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
       }
       return -1;
     }
+    // Step 2: Query CSR (`ChainOffsets`/`ChainGrids`) or legacy `HeadOfChain` cell bucket, then
+    // scan outside-mesh overflow grids for boxes that extend past chaining-mesh bounds.
     const bool use_csr =
         (chaining_mesh->ChainOffsets != nullptr && chaining_mesh->ChainGrids != nullptr);
     if (chaining_mesh->Rank > 0 && (use_csr || chaining_mesh->HeadOfChain != nullptr)) {
@@ -259,6 +284,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
           }
         }
       }
+      // Fall back to outside-mesh overflow grids when `pos` misses all interior cells.
       if (use_csr && chaining_mesh->OutsideGrids != nullptr) {
         for (int oi = 0; oi < chaining_mesh->OutsideCount; ++oi) {
           auto it = ptr_to_sg->find(chaining_mesh->OutsideGrids[oi]);
@@ -279,9 +305,8 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     return -1;
   };
 
-  // 1. Live store-backed active Star records in RankStarTable: attribute to `fine_level` ONLY when
-  //    the star's pre-rebuild leaf level <= fine_level (or fine_level == MaximumRefinementLevel) so
-  //    deep fine-level star clusters are never billed repeatedly to coarser ancestor subgrids.
+  // Step 3: Live store-backed active Star records in RankStarTable, attributed to `fine_level`
+  // only when pre-rebuild leaf level <= fine_level (or at MaximumRefinementLevel).
   const auto &store = enzo::particles::RankParticleStore::instance();
   const auto &star_tbl = enzo::particles::RankStarTable::instance();
   for (const auto &rec : star_tbl.records()) {
@@ -302,8 +327,8 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     }
   }
 
-  // 2. Live non-store ActiveParticleType records in RankActiveParticleTable, similarly filtered to
-  //    pre-rebuild leaf level <= fine_level.
+  // Step 4: Live non-store ActiveParticleType records in RankActiveParticleTable, similarly
+  // filtered to pre-rebuild leaf level <= fine_level.
   if (EnabledActiveParticlesCount > 0) {
     const auto &ap_tbl = enzo::particles::RankActiveParticleTable::instance();
     for (int t = 0; t < EnabledActiveParticlesCount && t < MAX_ACTIVE_PARTICLE_TYPES; ++t) {
@@ -331,6 +356,9 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
   }
 }
 
+// Returns the intersection volume of axis-aligned boxes `[a_le, a_re]` and `[b_le, b_re]` (code
+// coordinates) normalized by cell widths `fine_cw` into fine-cell units. Returns 0 when disjoint
+// or if any active axis has non-positive `fine_cw`.
 double ComputeBoxOverlapFineCells(int rank_ndim, const FLOAT a_le[MAX_DIMENSION],
                                   const FLOAT a_re[MAX_DIMENSION], const FLOAT b_le[MAX_DIMENSION],
                                   const FLOAT b_re[MAX_DIMENSION],
@@ -347,6 +375,11 @@ double ComputeBoxOverlapFineCells(int rank_ndim, const FLOAT a_le[MAX_DIMENSION]
   return cells;
 }
 
+// Estimates sibling ghost-zone exchange payload (bytes) from `g_u`'s effective-ghost-expanded
+// box onto `g_v`'s active box across `n_hydro_stages` hydro stages, `nbf` baryon fields, and
+// `grav_iters` gravity iterations (plus MHD-CT face fields and SelfGravity potential exchanges).
+// Tests periodic minimum-image shifts only along axes where `btype[d] == periodic`. Rank-local,
+// read-only, no MPI calls.
 double ComputeSiblingGhostOverlapBytes(int rank_ndim, const grid *g_u, const grid *g_v,
                                        const boundary_type btype[MAX_DIMENSION], int n_hydro_stages,
                                        int nbf, int grav_iters) noexcept {
@@ -407,6 +440,11 @@ double ComputeSiblingGhostOverlapBytes(int rank_ndim, const grid *g_u, const gri
   return ovlp_cells * field_mult * static_cast<double>(sizeof(Real));
 }
 
+// Queries `mesh` for all subgrid indices in `ptr_to_sg` (excluding `g_u`) whose chaining-mesh
+// buckets intersect `g_u`'s effective-ghost-expanded box `[le_u, re_u]` (code coordinates, cell
+// widths `cw_u`). Does not filter by `MyProcessorNumber`, allowing ROOT_PROCESSOR to extract the
+// full global sibling graph. Uses generation-stamped deduplication via `seen_stamp`/`cur_stamp`
+// and appends matching subgrid indices to `out_neighbors` (cleared on entry). Rank-local only.
 void QueryChainingMeshCandidatesGlobal(
     int rank_ndim, const grid *g_u, const FLOAT le_u[MAX_DIMENSION],
     const FLOAT re_u[MAX_DIMENSION], const FLOAT cw_u[MAX_DIMENSION],
@@ -423,6 +461,8 @@ void QueryChainingMeshCandidatesGlobal(
   bool inside_mesh = true;
   bool outside_mesh = false;
 
+  // Clamp non-periodic overhangs (flagging outside-mesh scan) and shift indices by +Dimension[d]
+  // so negative periodic coordinates stay non-negative before modulo wrap; cap full-axis spans.
   for (int d = 0; d < rank_ndim; ++d) {
     FLOAT left = le_u[d] - static_cast<FLOAT>(ng_eff) * cw_u[d];
     FLOAT right = re_u[d] + static_cast<FLOAT>(ng_eff) * cw_u[d];
@@ -451,6 +491,7 @@ void QueryChainingMeshCandidatesGlobal(
     }
   }
 
+  // O(1) generation-stamped deduplication avoids clearing `seen_stamp` between query grids.
   auto consider = [&](const grid *cand) {
     if (cand == nullptr || cand == g_u) {
       return;
@@ -466,6 +507,7 @@ void QueryChainingMeshCandidatesGlobal(
     }
   };
 
+  // Wrap periodic cell indices modulo `mesh.Dimension[d]` and walk CSR or linked-list buckets.
   if (inside_mesh) {
     const bool use_csr = (mesh.ChainOffsets != nullptr && mesh.ChainGrids != nullptr);
     for (int k = istart[2]; k <= iend[2]; ++k) {
@@ -491,6 +533,7 @@ void QueryChainingMeshCandidatesGlobal(
     }
   }
 
+  // Scan overflow lists when the ghost halo extends beyond non-periodic chaining-mesh bounds.
   if (outside_mesh || !inside_mesh) {
     if (mesh.ChainOffsets != nullptr && mesh.OutsideGrids != nullptr) {
       for (int oi = 0; oi < mesh.OutsideCount; ++oi) {
@@ -504,6 +547,8 @@ void QueryChainingMeshCandidatesGlobal(
   }
 }
 
+// Walks `ParentGrid` pointers upward from `sub_he` (at `sub_level`) until `max_static_level`
+// (clamped >= 0) or the root grid, returning that ancestor's processor number or -1 if absent.
 int FindRootSubtreeAncestorProc(const HierarchyEntry *sub_he, int max_static_level,
                                 int sub_level) noexcept {
   if (sub_he == nullptr) {
@@ -521,6 +566,9 @@ int FindRootSubtreeAncestorProc(const HierarchyEntry *sub_he, int max_static_lev
 
 }  // namespace
 
+// Associative pairwise reducer for `SubgridDynamicReducePOD`: sums particle/star/AP counts, total
+// old-grid overlap volume, and stiffness moments, and retains the rank with strictly largest
+// positive `max_rank_overlap_cells` (lowest `best_old_proc` wins ties). Host-only, noexcept.
 SubgridDynamicReducePOD ReduceSubgridDynamicPair(const SubgridDynamicReducePOD &a,
                                                  const SubgridDynamicReducePOD &b) noexcept {
   SubgridDynamicReducePOD out{};
@@ -557,6 +605,9 @@ SubgridDynamicReducePOD ReduceSubgridDynamicPair(const SubgridDynamicReducePOD &
   return out;
 }
 
+// Globally reduces `count` `SubgridDynamicReducePOD` entries across MPI_COMM_WORLD onto all
+// ranks (`all_ranks == true`) or onto ROOT_PROCESSOR (`all_ranks == false`). Single-rank and
+// non-MPI builds copy `local_in` to `out_buf` directly. Collective across all MPI ranks.
 void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
                                   SubgridDynamicReducePOD *out_buf, int count,
                                   [[maybe_unused]] bool all_ranks) {
@@ -597,6 +648,8 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
     std::vector<double> sum_out(has_out ? (7u * n) : 0u, 0.0);
     std::vector<DoubleIntPair> max_out(has_out ? n : 0u);
 
+    // Use two-tier intra-node then node-leader MPI_Reduce when reducing to root on multi-node
+    // jobs to minimize off-node collective traffic.
     if (all_ranks) {
       MPI_Allreduce(sum_in.data(), sum_out.data(), 7 * count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
       MPI_Allreduce(max_in.data(), max_out.data(), count, MPI_DOUBLE_INT, MPI_MAXLOC,
@@ -629,6 +682,7 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
       }
     }
 
+    // Restore 64-bit integer counts with `std::llround` and decode invalid MAXLOC sentinels to -1.
     if (has_out && out_buf != nullptr) {
       for (std::size_t i = 0; i < n; ++i) {
         SubgridDynamicReducePOD &dst = out_buf[i];
@@ -658,6 +712,27 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
   }
 }
 
+// Iteratively bisects oversized proxy subgrids at `fine_level = parent_level + 1` before baryon
+// and particle allocation so single heavy AMR patches do not bottleneck one MPI rank.
+//
+// Each pass runs up to `kMaxBisectPasses` (3) times using work/memory limits derived from
+// `kProxySplitMaxWorkFrac` over `m_est = min(P, max(n_sub, 2))` ranks and `kProxySplitMaxMemFrac`
+// times the rank memory headroom (capped by usable GPU VRAM when active). Cuts occur along the
+// longest refinement-aligned axis at the weighted particle+cell work median while honoring
+// `min_fine_edge` (16 cells on GPU, 8 on CPU) on both halves.
+//
+// Algorithm steps (per pass):
+//   Step 1: Globally reduce leaf, CIC, active-star, and active-AP counts per proxy subgrid.
+//   Step 2: Predict per-subgrid work/memory and select refinement-aligned split axes for proxies
+//           exceeding either threshold.
+//   Step 3: Accumulate one globally reduced 1D parent-cell work histogram across pending splits.
+//   Step 4: Split each pending proxy at its parent-cell-aligned work median, splice the new
+//           sibling into `HierarchyEntry`/`LevelHierarchyEntry`, and re-run particle binning when
+//           `need_subgrid_rebin` is true.
+//
+// Preconditions: collective across all MPI ranks (`MPI_Allreduce` guarantees 100% rank-identical
+// split decisions). Returns total bisections performed; may throw via ENZO_FAIL if re-binning
+// fails.
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
@@ -691,7 +766,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       break;
     }
 
-    // Gather global leaf, CIC, leaf-star, and leaf-AP counts per subgrid to make 100%
+    // Step 1: Gather global leaf, CIC, leaf-star, and leaf-AP counts per subgrid for
     // rank-identical split decisions across all processors (including active star/sink clusters).
     const int rank_ndim_bisect =
         std::clamp((MetaData != nullptr) ? MetaData->TopGridRank : 3, 1, MAX_DIMENSION);
@@ -715,6 +790,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
                                    nullptr, loc_stars, loc_aps);
 
+    // Pack `[leaf, cic, leaf_star, leaf_ap]` counts per subgrid and sum globally across ranks.
     std::vector<std::int64_t> part_counts(4u * static_cast<std::size_t>(n_sub), 0);
     for (int sg = 0; sg < n_sub; ++sg) {
       const std::size_t sgu = static_cast<std::size_t>(sg);
@@ -734,6 +810,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                   MPI_COMM_WORLD);
 #endif
 
+    // Step 2: Aggregate warm-start stats if `fine_level` is uncalibrated, matching the Kalman
+    // query used by SolveTopologyLoadBalanceLevel.
     const int eff_cm = EffectiveLoadBalanceCostModel(cfg);
     int ws_nbf = 0;
     double ws_sum_pad = 0.0;
@@ -762,6 +840,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     double total_work = 0.0;
     double total_fine_mem = 0.0;
 
+    // Subtract store-backed `n_stars` from `raw_leaf` to avoid double-billing stars in both
+    // `theta_part` and `theta_ap`, while retaining `raw_leaf` for particle store memory bytes.
     for (int sg = 0; sg < n_sub; ++sg) {
       grid *g = lhes[static_cast<std::size_t>(sg)]->GridData;
       const double n_cells = ComputeGridPaddedCells(g);
@@ -788,6 +868,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       total_fine_mem += sg_mem[static_cast<std::size_t>(sg)];
     }
 
+    // Cap allowed work relative to `m_est` active ranks and cap memory against headroom-scaled
+    // mean cumulative rank usage (clamped to usable GPU VRAM when below 95% saturation).
     const int m_est = std::max<int>(1, std::min<int>(NumberOfProcessors, std::max<int>(n_sub, 2)));
     const double max_allowed_work =
         kProxySplitMaxWorkFrac * (total_work / static_cast<double>(m_est));
@@ -811,6 +893,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     };
     std::vector<PendingSplit> to_split;
 
+    // Pick each oversized subgrid's longest active axis whose parent-aligned split keeps both
+    // halves >= `min_fine_edge`.
     for (int sg = 0; sg < n_sub; ++sg) {
       if (sg_work[static_cast<std::size_t>(sg)] <= max_allowed_work &&
           sg_mem[static_cast<std::size_t>(sg)] <= max_allowed_mem) {
@@ -835,6 +919,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       FLOAT pre[MAX_DIMENSION] = {};
       pg->ReturnGridInfo(&prank, pdims, ple, pre);
 
+      // Compute integer parent-to-child refinement ratio `ref_d` per axis to keep cuts aligned.
       int best_d = -1;
       int best_act = -1;
       int best_ref = 2;
@@ -867,8 +952,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       break;
     }
 
-    // Build 1D parent-cell particle histograms across all pending splits in ONE collective so
-    // off-center particle clusters split at their exact RefineBy-aligned work median!
+    // Step 3: Build 1D parent-cell particle histograms across all pending splits in one
+    // collective so off-center particle clusters split at their exact RefineBy-aligned work median.
     std::vector<int> hist_offsets(to_split.size() + 1u, 0);
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       hist_offsets[k + 1u] = hist_offsets[k] + to_split[k].n_parent_cells;
@@ -880,6 +965,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       sg_to_split_idx.emplace(to_split[k].sg, k);
     }
 
+    // Map particle coordinate `x` along `ps.best_dim` into a clamped parent-cell histogram bin.
     auto bin_coord_into_split = [&](std::size_t k, Coord x, double weight) {
       const PendingSplit &ps = to_split[k];
       grid *g = lhes[static_cast<std::size_t>(ps.sg)]->GridData;
@@ -952,6 +1038,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         }
       }
     }
+    // Add full `active_particle_weight` for non-store ActiveParticles filtered to pre-rebuild
+    // leaf level <= `fine_level`.
     if (EnabledActiveParticlesCount > 0 && cfg.active_particle_weight > 0.0) {
       const auto &ap_tbl = enzo::particles::RankActiveParticleTable::instance();
       for (int t = 0; t < EnabledActiveParticlesCount && t < MAX_ACTIVE_PARTICLE_TYPES; ++t) {
@@ -987,6 +1075,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         }
       }
     }
+    // Sum 1D work histograms across MPI ranks so every rank chooses identical cut planes.
 #ifdef USE_MPI
     if (!hist_bins.empty()) {
       MPI_Allreduce(MPI_IN_PLACE, hist_bins.data(), static_cast<int>(hist_bins.size()), MPI_DOUBLE,
@@ -994,6 +1083,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     }
 #endif
 
+    // Step 4: Bisect each pending proxy at the work-median parent-cell boundary (`slice_cells`
+    // mesh cost plus histogram particle weight) constrained to honor `min_parent_cells`.
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       const PendingSplit &ps = to_split[k];
       LevelHierarchyEntry *lhe_a = lhes[static_cast<std::size_t>(ps.sg)];
@@ -1037,6 +1128,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         }
       }
 
+      // Snap `mid_coord` to the parent grid's exact cell left edge to avoid round-off seams.
       const int d = ps.best_dim;
       const int act_total = gdims[d] - 2 * NumberOfGhostZones;
       const int left_fine = best_cut * ps.ref_d;
@@ -1070,6 +1162,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       dims_b[d] = right_fine + 2 * NumberOfGhostZones;
       le_b[d] = mid_coord;
 
+      // Preserve original owner, reconstruction order, and ghost widths on both child proxies.
       const int proc_owner = old_g->ReturnProcessorNumber();
       const int rec_ord = old_g->GetLocalReconstructionOrder();
       const int act_gz = old_g->GetActiveGhostZones();
@@ -1088,6 +1181,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         return ng;
       };
 
+      // Replace `old_g` with `grid_a` in place and splice `grid_b` immediately after it in both
+      // `HierarchyEntry` and `LevelHierarchyEntry` lists.
       grid *grid_a = make_proxy_grid(dims_a, le_a, re_a);
       grid *grid_b = make_proxy_grid(dims_b, le_b, re_b);
       delete old_g;
@@ -1111,6 +1206,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       ++total_splits;
     }
 
+    // Re-classify particles against the updated proxy list before running the next pass.
     if (need_subgrid_rebin) {
       if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, parent_level,
                                                     classify_state, -1,
@@ -1123,6 +1219,29 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   return total_splits;
 }
 
+// Solves topology-aware LoadBalancing = 5 placement for newly proposed subgrids on
+// `fine_level = parent_level + 1` and optionally applies processor pre-placement.
+//
+// Models each subgrid via either the Scale-1 centered `LevelCostKalman` filter (`eff_cm == 1`) or
+// the deterministic structural model (`eff_cm == 0`), pairing predicted compute seconds and
+// inherited stiffness (`eta`, `var`) with memory footprints, parent/root-subtree/old-owner
+// anchors, and CSR sibling ghost-overlap edge weights derived from `chaining_mesh`.
+// `ComputeTopologyAwareAssignment` balances critical-path work and memory across hardware tiers
+// (rank, NUMA, node) without cross-level straggler debt on synchronous AMR rebuilds.
+//
+// Algorithm steps:
+//   Step 1: Symmetrically update `LevelCostKalman` via `MPI_Allgather` of `RankPhaseSample`
+//           (plus optional `lb5diag` trace and `TierCommModel` sync) and tally coarse memory.
+//   Step 2: Collect local leaf/CIC particle counts, active star/AP counts, and `OldFineLevel`
+//           overlap/stiffness moments, then reduce to ROOT_PROCESSOR.
+//   Step 3: On ROOT_PROCESSOR, extract the global CSR sibling graph, populate `GridBalanceItem`
+//           entries, solve placement, emit optional diagnostics, and update `StragglerDebtTracker`.
+//   Step 4: Two-tier `MPI_Bcast` `{proc, eta, var}` to all ranks, commit stiffness (and owner
+//           ranks when `apply_pre_placement`), and invalidate stale MPI neighborhood plans.
+//
+// Preconditions: collective across MPI_COMM_WORLD; `LevelArray[0..parent_level]` and
+// `chaining_mesh` must reflect the current hierarchy. Writes `out_proc` (length `num_subgrids`)
+// and sets `out_any_grid_moved`. Returns SUCCESS.
 int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   LevelHierarchyEntry *OldFineLevel, const TopGridData *MetaData,
                                   HierarchyEntry *const SubgridHierarchyPointer[], int num_subgrids,
@@ -1148,9 +1267,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   const bool gpu_on = enzo::target::gpu_active();
   const int rank_ndim = std::clamp(MetaData->TopGridRank, 1, MAX_DIMENSION);
 
-  // 1. Update Scale-1 centered LevelCostKalman symmetrically across all ranks + local staging rate
-  //    on ROOT_PROCESSOR when CostModel == 1 so BisectOversizedProxySubgrids & ROOT_PROCESSOR
-  //    always share identical Kalman parameters.
+  // Step 1: Update Scale-1 centered LevelCostKalman symmetrically across all ranks plus local
+  // staging rate on ROOT_PROCESSOR when CostModel == 1 so BisectOversizedProxySubgrids and
+  // ROOT_PROCESSOR always share identical Kalman parameters.
   if (eff_cm == 1) {
     RankPhaseSample local_sample = ConsumeLocalRankPhaseSample(fine_level);
     std::vector<RankPhaseSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
@@ -1171,6 +1290,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     GetLevelCostKalman(fine_level)
         .UpdateFromRankSamples(all_samples.data(), NumberOfProcessors, gpu_on, cfg.particle_weight,
                                cfg.active_particle_weight, log_kalman ? &ktrace : nullptr);
+    // Record root-only pre-update Kalman parameters and covariances when lb5diag is enabled.
     if (log_kalman) {
       enzo::lb5diag::KalmanTraceRow krow{};
       krow.cycle = (MetaData != nullptr) ? MetaData->CycleNumber : 0;
@@ -1195,6 +1315,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       krow.p11_before = ktrace.p11_before;
       krow.p_part_before = ktrace.p_part_before;
       krow.p_ap_before = ktrace.p_ap_before;
+      // Copy post-update state estimates, covariances, and Kalman innovations.
       krow.theta_0_after = ktrace.theta_0_after;
       krow.theta_cell_after = ktrace.theta_cell_after;
       krow.theta_part_after = ktrace.theta_part_after;
@@ -1230,10 +1351,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   std::vector<double> base_node_mem;
   AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
 
-  // 2. Build local SubgridDynamicReducePOD array:
-  //    - leaf & deep-transit CIC particle counts from ClassifySubgridParticles
-  //    - live RankStarTable + RankActiveParticleTable record counts
-  //    - local rank's exact overlap volume + stiffness moments from TempLevelArray[fine_level]
+  // Step 2: Build local SubgridDynamicReducePOD array combining leaf/deep-transit CIC counts from
+  // ClassifySubgridParticles, live star/AP counts, and OldFineLevel overlap/stiffness moments.
   std::vector<FLOAT> sg_le(static_cast<std::size_t>(num_subgrids) * MAX_DIMENSION,
                            static_cast<FLOAT>(0));
   std::vector<FLOAT> sg_re(static_cast<std::size_t>(num_subgrids) * MAX_DIMENSION,
@@ -1260,6 +1379,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Tally local active star/AP records via `chaining_mesh` and seed per-subgrid particle counts.
   std::vector<std::int64_t> local_leaf_stars, local_leaf_aps;
   CountLocalActiveRecordsInBoxes(rank_ndim, sg_le, sg_re, num_subgrids, fine_level, &chaining_mesh,
                                  &ptr_to_sg, local_leaf_stars, local_leaf_aps);
@@ -1290,6 +1410,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     right_bc[d] = MetaData->RightFaceBoundaryCondition[d];
   }
 
+  // Accumulate fine-cell overlap volume and inverse-variance-weighted stiffness from locally owned
+  // `OldFineLevel` grids via `FastSiblingLocatorFindSiblings`.
   for (LevelHierarchyEntry *old_lhe = OldFineLevel; old_lhe != nullptr;
        old_lhe = old_lhe->NextGridThisLevel) {
     grid *og = old_lhe->GridData;
@@ -1329,6 +1451,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     delete[] sib_list.GridList;
   }
 
+  // Reduce per-subgrid particle counts, overlap volumes, and stiffness moments to root.
   std::vector<SubgridDynamicReducePOD> root_dyn;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     root_dyn.resize(static_cast<std::size_t>(num_subgrids));
@@ -1337,7 +1460,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                (MyProcessorNumber == ROOT_PROCESSOR) ? root_dyn.data() : nullptr,
                                num_subgrids, /*all_ranks=*/false);
 
-  // 3. Authoritative ROOT_PROCESSOR graph extraction + topology-aware assignment solve.
+  // Step 3: Authoritative ROOT_PROCESSOR graph extraction and topology-aware assignment solve.
   std::vector<BroadcastDecisionPOD> decisions(static_cast<std::size_t>(num_subgrids));
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     int max_static_level = -1;
@@ -1383,6 +1506,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
     }
 
+    // Aggregate warm-start stats from globally reduced `root_dyn` leaf counts if uncalibrated.
     int ws_nbf = 0;
     double ws_sum_pad = 0.0;
     double ws_sum_act = 0.0;
@@ -1406,6 +1530,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     const double per_part_bytes = static_cast<double>(PerParticleStoreBytes());
     std::vector<GridBalanceItem> items(static_cast<std::size_t>(num_subgrids));
 
+    // Populate each `GridBalanceItem` with inherited stiffness (parent fallback) and 63-bit
+    // Hilbert curve key computed from the subgrid's bounding-box center.
     for (int sg = 0; sg < num_subgrids; ++sg) {
       HierarchyEntry *he = SubgridHierarchyPointer[sg];
       grid *g = he->GridData;
@@ -1432,6 +1558,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                                sg_re[base + static_cast<std::size_t>(d)]);
       }
 
+      // Compute active, padded, and effective-ghost face halo cell counts for comm/work models.
       int r = rank_ndim;
       int dims[MAX_DIMENSION] = {1, 1, 1};
       FLOAT le[MAX_DIMENSION] = {};
@@ -1540,6 +1667,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                    expected_subcycles, cfg, solved_proc.data(), &telemetry);
     const double solve_ms = solve_timer.elapsed() * 1.0e3;
 
+    // Record post-solve rebalance summary and per-grid placement telemetry on ROOT_PROCESSOR.
     if (enzo::lb5diag::enabled()) {
       const int call_idx = enzo::lb5diag::next_rebalance_call_idx(fine_level);
       const int cyc = (MetaData != nullptr) ? MetaData->CycleNumber : 0;
@@ -1548,6 +1676,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
               ? static_cast<double>(SubgridHierarchyPointer[0]->GridData->ReturnTime())
               : 0.0;
 
+      // Evaluate cut-edge counts and tier-weighted comm time before vs after assignment
+      // (`d = 1` cross-rank, `d = 2` cross-NUMA, `d = 3` cross-node).
       auto eval_comm = [&](bool use_after, int &pc_r, int &pc_n, int &pc_nd, int &sc_r, int &sc_n,
                            int &sc_nd, double &cb_r, double &cb_n, double &cb_nd, double &est_sec) {
         pc_r = pc_n = pc_nd = sc_r = sc_n = sc_nd = 0;
@@ -1581,6 +1711,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
               cb_nd += it.parent_comm_bytes;
             }
           }
+          // Count each undirected sibling seam once (`v > sg`) so bytes are not double-tallied.
           for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
             const int v = sib_edges[static_cast<std::size_t>(ei)].neighbor_grid;
             if (v <= sg || v >= num_subgrids) {
@@ -1609,6 +1740,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         }
       };
 
+      // Populate aggregate rebalance diagnostics (`RebalanceEventRow`) and fallback label.
       enzo::lb5diag::RebalanceEventRow ev{};
       ev.cycle = cyc;
       ev.level = fine_level;
@@ -1643,6 +1775,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       } else {
         ev.fallback_reason = "none";
       }
+      // Compare pre-assignment anchor placement against solved owners across all tier distances.
       eval_comm(false, ev.parent_cut_rank_before, ev.parent_cut_numa_before,
                 ev.parent_cut_node_before, ev.sib_cut_rank_before, ev.sib_cut_numa_before,
                 ev.sib_cut_node_before, ev.comm_bytes_rank_before, ev.comm_bytes_numa_before,
@@ -1653,6 +1786,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                 ev.est_comm_sec_after);
       enzo::lb5diag::record_rebalance_event(ev);
 
+      // Emit one `GridPlacementRow` per subgrid with NUMA/node IDs, stiffness, and move flag.
       for (int sg = 0; sg < num_subgrids; ++sg) {
         HierarchyEntry *he = SubgridHierarchyPointer[sg];
         grid *g = he->GridData;
@@ -1708,6 +1842,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       decisions[static_cast<std::size_t>(sg)].proc = solved_proc[static_cast<std::size_t>(sg)];
     }
 
+    // Log level-wide balance, parent colocation, latency, and optional Kalman parameter summary.
     if (cfg.verbosity >= 1) {
       const double par_pct = (telemetry.total_with_parent > 0)
                                  ? (100.0 * static_cast<double>(telemetry.same_rank_parents) /
@@ -1740,7 +1875,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  // 4. Two-tier broadcast of {out_proc, eta, var} from ROOT_PROCESSOR to all ranks.
+  // Step 4: Two-tier broadcast of `{out_proc, eta, var}` from ROOT_PROCESSOR to all ranks.
 #ifdef USE_MPI
   {
     const int nbytes =
@@ -1761,6 +1896,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   }
 #endif
 
+  // Refresh per-rank `lb5diag` metadata, commit stiffness (and owner ranks when pre-placing),
+  // and invalidate stale MPI neighborhood plans if any grid migrated.
   if (enzo::lb5diag::enabled()) {
     if (fine_level <= 1) {
       enzo::lb5diag::clear_grid_lb_meta();
@@ -1800,6 +1937,11 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   return SUCCESS;
 }
 
+// Executes post-copy MPI migration of subgrids on `fine_level` when pre-placement was disabled
+// and any grid's processor number differs from `target_procs[i]`. Temporarily appends
+// `RandomForcing` to baryon fields when active, performs two-pass non-blocking receive-before-send
+// migration, migrates store-backed particle slices if `move_particles == TRUE`, commits updated
+// processor numbers, and invalidates stale MPI neighborhood plans. Collective across MPI ranks.
 int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[], int num_subgrids,
                                         const int *target_procs, int move_particles,
                                         int fine_level) {
@@ -1828,6 +1970,7 @@ int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[
     }
   }
 
+  // Two-pass migration: post all receives before sending to prevent MPI rendezvous deadlocks.
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -1855,6 +1998,7 @@ int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[
   }
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+  // Migrate particle slices, commit target ranks, strip temporary forcing, and flush comm plans.
   if (move_particles == TRUE) {
     if (enzo::particles::MigrateLoadBalancedGridSlices(SubgridHierarchyPointer, target_procs,
                                                        num_subgrids) == FAIL) {
@@ -1873,6 +2017,22 @@ int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[
   return SUCCESS;
 }
 
+// Computes a startup or restart topology-aware rank assignment for a complete AMR hierarchy read
+// from metadata, returning `true` when it writes new 0-based MPI ranks into `out_proc_0based`
+// (indexed by `gid - 1`). Pure host computation with no MPI calls.
+//
+// Algorithm steps:
+//   Step 1: Traverse the hierarchy via an explicit-stack DFS from grid 1 (plus any disconnected
+//           roots) to build `parent[]`, `level[]`, `roots[]`, and `dfs_order[]`.
+//   Step 2: Floor grid memory at 1024 B, compute normalized 63-bit unit-cube Hilbert keys
+//           (`HilbertKey3D_UnitU64`), and accumulate inclusive `sub_mem[]` bottom-up.
+//   Step 3: Check `raw_task % P` imbalance against redistribution gates and set slack cap
+//           `cap = 1.03 * target`.
+//   Step 4: Place subtrees via Hilbert-ordered `Partition1DPainters` + topology-adjacent splitting
+//           (LB=4/5) or descending `sub_mem` LPT packing (LB=0/1).
+//   Step 5: Run up to `8 * P` 1-opt/2-opt polish iterations on maximal uncut subtrees while max
+//           rank memory exceeds `1.035 * target`, preferring fewer added parent-child cuts.
+//   Step 6: Emit `out_proc_0based` and populate optional `stats_out` balance and cut diagnostics.
 bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMeta> &grids,
                                        int max_gid, int max_raw_task, int load_balancing_mode,
                                        int initial_lb_env_mode, bool reset_load_balancing,
@@ -1896,6 +2056,8 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
   std::vector<int> dfs_order;
   dfs_order.reserve(n_slots);
 
+  // Step 1: Iterative DFS tree walk (avoids recursion overflow on deep zoom hierarchies) to build
+  // `parent[]`, `level[]`, `roots[]`, and `dfs_order[]`.
   struct Frame {
     int gid;
     int par;
@@ -1933,6 +2095,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     }
   };
 
+  // Seed from grid 1, then visit any disconnected root grids still unassigned.
   if (grids[1].present) {
     traverse_from(1);
   }
@@ -1947,6 +2110,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     return false;
   }
 
+  // Step 2: Assign floored grid memory and normalized 63-bit unit-cube Hilbert keys.
   std::vector<double> mem(n_slots, 0.0);
   std::vector<double> sub_mem(n_slots, 0.0);
   std::vector<std::uint64_t> hkey(n_slots, 0);
@@ -1974,6 +2138,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     }
   }
 
+  // Accumulate inclusive subtree memory `sub_mem[]` bottom-up by descending hierarchy level.
   std::vector<int> bottom_up = dfs_order;
   std::sort(bottom_up.begin(), bottom_up.end(), [&](int a, int b) {
     return level[static_cast<std::size_t>(a)] > level[static_cast<std::size_t>(b)];
@@ -1985,6 +2150,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     }
   }
 
+  // Step 3: Evaluate existing `raw_task % P` memory imbalance and check redistribution gates.
   const double target = (total_mem > 0.0) ? (total_mem / static_cast<double>(P)) : 1.0;
 
   std::vector<double> cur_rank_mem(static_cast<std::size_t>(P), 0.0);
@@ -2006,6 +2172,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     return false;
   }
 
+  // Allow 3% slack over ideal mean memory (`cap`) and define the lightest-rank tie-breaker.
   const double cap = 1.03 * target;
   std::vector<double> rank_mem(static_cast<std::size_t>(P), 0.0);
   std::vector<int> rank_l0(static_cast<std::size_t>(P), 0);
@@ -2062,6 +2229,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     return (best_p >= 0) ? best_p : pick_global_min_rank();
   };
 
+  // Iteratively assign subtree `u` to rank `p` and mark `u` uncut for Step 5 polish moves.
   std::vector<int> sub_stack;
   sub_stack.reserve(1024);
   auto assign_subtree = [&](int u, int p) {
@@ -2087,8 +2255,8 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
   };
 
   if (use_hilbert_topo) {
-    // 1. Order Level 0 root grids along the 63-bit 3D Hilbert curve and map contiguous segments
-    //    onto `topo_to_mpi_rank[]` (LB=5) or `[0..P-1]` (LB=4) via Partition1DPainters.
+    // Step 4: Order Level 0 root grids along the 63-bit 3D Hilbert curve and map contiguous
+    // segments onto `topo_to_mpi_rank[]` (LB=5) or `[0..P-1]` (LB=4) via Partition1DPainters.
     std::sort(roots.begin(), roots.end(), [&](int a, int b) {
       const std::uint64_t ka = hkey[static_cast<std::size_t>(a)];
       const std::uint64_t kb = hkey[static_cast<std::size_t>(b)];
@@ -2214,6 +2382,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
       if (level[ui] == 0) {
         rank_l0[static_cast<std::size_t>(pu)] += 1;
       }
+      // Pack children in descending `sub_mem` (LPT) order to minimize tail imbalance.
       std::vector<int> kids;
       for (int c = grids[ui].first_child; c >= 1 && c <= max_gid;
            c = grids[static_cast<std::size_t>(c)].next_sib) {
@@ -2237,8 +2406,8 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     }
   }
 
-  // Phase 2 polish: if max rank memory still exceeds 1.035 * target, relocate or 2-opt swap
-  // maximal uncut subtrees between `p_max` and `p_min` using O(log(N/P)) binary search.
+  // Step 5: Phase 2 polish; if max rank memory still exceeds `1.035 * target`, relocate or 2-opt
+  // swap maximal uncut subtrees between `p_max` and `p_min` using O(log(N/P)) binary search.
   for (int iter = 0; iter < 8 * P; ++iter) {
     int p_max = 0;
     int p_min = 0;
@@ -2327,6 +2496,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
         }
       }
     }
+    // Commit the winning 1-opt move (and optional 2-opt counterpart), updating rank counters.
     if (best_u < 0) {
       break;
     }
@@ -2346,6 +2516,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
     }
   }
 
+  // Step 6: Convert 1-based grid IDs to 0-based `out_proc_0based` and populate `stats_out`.
   out_proc_0based.assign(static_cast<std::size_t>(max_gid), 0);
   for (int gid = 1; gid <= max_gid; ++gid) {
     out_proc_0based[static_cast<std::size_t>(gid - 1)] = proc[static_cast<std::size_t>(gid)];
@@ -2363,6 +2534,7 @@ bool ComputeInitialHierarchyAssignment(const std::vector<InitialHierarchyGridMet
       min_l0 = std::min(min_l0, rank_l0[pi]);
       max_l0 = std::max(max_l0, rank_l0[pi]);
     }
+    // Tally cross-rank parent-child edges across all present grids for cut-fraction reporting.
     int cuts = 0;
     int edges = 0;
     for (int gid : dfs_order) {

@@ -35,6 +35,12 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Initialize the 2D or 3D Noh implosion test (Liska & Wendroff 2003) in code units.
+ * Reads NohProblemFullBox and optional NohSubgridLeft/Right from fptr, initializes TopGrid
+ * (and a single static subgrid when NohSubgridRight > NohSubgridLeft), sets reflecting or
+ * undefined inner boundaries, registers basic hydro fields, and logs to Outfptr on rank 0.
+ */
 int NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* local declarations */
 

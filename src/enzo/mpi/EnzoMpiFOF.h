@@ -62,6 +62,8 @@ struct ScopedDatatype {
 
   MPI_Datatype type = MPI_DATATYPE_NULL;
 
+  // Commits a contiguous MPI_BYTE datatype matching sizeof(T) on comm,
+  // aborting via abort_mpi if MPI_Type_contiguous or MPI_Type_commit fails.
   explicit ScopedDatatype(MPI_Comm comm = MPI_COMM_WORLD) {
     int err = MPI_Type_contiguous(static_cast<int>(sizeof(T)), MPI_BYTE, &type);
     if (err != MPI_SUCCESS) {
@@ -73,6 +75,8 @@ struct ScopedDatatype {
     }
   }
 
+  // Frees the committed MPI_Datatype unless MPI_Finalized is already true, then
+  // clears type to MPI_DATATYPE_NULL.
   ~ScopedDatatype() noexcept {
     if (type != MPI_DATATYPE_NULL) {
       int finalized = 0;
@@ -88,6 +92,9 @@ struct ScopedDatatype {
   ScopedDatatype &operator=(const ScopedDatatype &) = delete;
 };
 
+// Splits transfers exceeding kMaxChunkElems (INT_MAX / 2) into 32-bit-count-safe
+// MPI_Isend calls and appends their requests to reqs. Caller must keep buf
+// valid until all appended requests complete.
 template <typename T>
 inline void isend_elems(const T *buf, std::size_t count, MPI_Datatype dtype, int dest, int tag,
                         MPI_Comm comm, std::vector<MPI_Request> &reqs) {
@@ -104,6 +111,8 @@ inline void isend_elems(const T *buf, std::size_t count, MPI_Datatype dtype, int
   }
 }
 
+// Synchronous MPI_Issend counterpart to isend_elems, chunked at kMaxChunkElems.
+// Completion guarantees the peer has posted a matching receive (used by NBX).
 template <typename T>
 inline void issend_elems(const T *buf, std::size_t count, MPI_Datatype dtype, int dest, int tag,
                          MPI_Comm comm, std::vector<MPI_Request> &reqs) {
@@ -120,6 +129,8 @@ inline void issend_elems(const T *buf, std::size_t count, MPI_Datatype dtype, in
   }
 }
 
+// Chunked MPI_Irecv counterpart to isend_elems, splitting counts above
+// kMaxChunkElems into 32-bit-count-safe requests appended to reqs.
 template <typename T>
 inline void irecv_elems(T *buf, std::size_t count, MPI_Datatype dtype, int source, int tag,
                         MPI_Comm comm, std::vector<MPI_Request> &reqs) {
@@ -137,6 +148,8 @@ inline void irecv_elems(T *buf, std::size_t count, MPI_Datatype dtype, int sourc
   }
 }
 
+// Broadcasts count elements of T from root in chunks up to kMaxChunkElems
+// using a temporary ScopedDatatype<T>. No-op when ntasks <= 1 or count == 0.
 template <typename T>
 inline void bcast_elems(T *buf, std::size_t count, int root, MPI_Comm comm) {
   int ntasks = 1;
@@ -156,6 +169,8 @@ inline void bcast_elems(T *buf, std::size_t count, int root, MPI_Comm comm) {
   }
 }
 
+// Waits on all requests in reqs, aborting via abort_mpi tagged with where on
+// error, and clears reqs. No-op when reqs is empty.
 inline void waitall_checked(std::vector<MPI_Request> &reqs, MPI_Comm comm, const char *where) {
   if (reqs.empty()) {
     return;
@@ -202,6 +217,8 @@ inline std::size_t exchange_slab_halos([[maybe_unused]] const PartT *buf_to_left
   }
 
 #ifdef USE_MPI
+  // Post receives before sends using distinct kFofRingLeft/kFofRingRight tags
+  // so NTask == 2 (left_task == right_task) never cross-matches halo halves.
   ScopedDatatype<PartT> part_type(comm);
   std::vector<MPI_Request> reqs;
   reqs.reserve(4);
@@ -259,6 +276,8 @@ inline int gather_group_particles_nbx(int dest, const PartT *local_buf, int nloc
       cursor = static_cast<std::size_t>(nlocal);
     }
 
+    // Collect MPI_ANY_SOURCE chunks into per-source-rank buckets so final output
+    // order stays deterministic regardless of network arrival order.
     std::vector<std::vector<PartT>> buckets(static_cast<std::size_t>(ntasks));
     auto drain_incoming = [&]() {
       int flag = 0;
@@ -292,6 +311,8 @@ inline int gather_group_particles_nbx(int dest, const PartT *local_buf, int nloc
       } while (flag);
     };
 
+    // NBX consensus on dest: poll incoming chunks until MPI_Ibarrier completes,
+    // then run one final drain for synchronous sends posted prior to entry.
     MPI_Request ibar_req = MPI_REQUEST_NULL;
     const int brc = MPI_Ibarrier(comm, &ibar_req);
     if (brc != MPI_SUCCESS) {
@@ -308,6 +329,8 @@ inline int gather_group_particles_nbx(int dest, const PartT *local_buf, int nloc
     }
     drain_incoming();
 
+    // Flatten buckets in ascending source-rank order (excluding dest) to match
+    // legacy get_particles ordering identically.
     for (int src = 0; src < ntasks; ++src) {
       if (src == dest) {
         continue;
@@ -321,6 +344,8 @@ inline int gather_group_particles_nbx(int dest, const PartT *local_buf, int nloc
     return static_cast<int>(cursor);
   }
 
+  // Non-destination sender: transmit only when non-empty via MPI_Issend, wait
+  // until dest matches every chunk, then enter MPI_Ibarrier to signal done.
   std::vector<MPI_Request> send_reqs;
   if (nlocal > 0 && local_buf != nullptr) {
     issend_elems(local_buf, static_cast<std::size_t>(nlocal), part_type.type, dest,
@@ -428,6 +453,8 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
       std::vector<PartT> worker_pbuf;
       std::vector<MPI_Request> reqs;
 
+      // Stream workers 1 .. batch_tasks - 1 in deterministic order, pre-posting
+      // payload receives while matched-probing each variable-size header.
       for (int task = 1; task < batch_tasks; ++task) {
         const int grp_len = std::max(0, batch_group_lens[task]);
         worker_pbuf.resize(static_cast<std::size_t>(grp_len));
@@ -460,6 +487,8 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
         }
         reqs.push_back(meta_req);
 
+        // Validate packed header layout [nsubs, sublen..., suboffset...] once
+        // payload and metadata both arrive, then forward slices to callback.
         waitall_checked(reqs, comm, "gather_subfind_batch_root::root_waitall");
 
         const int w_nsubs = std::max(0, meta_buf[0]);
@@ -479,6 +508,8 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
   }
 
 #ifdef USE_MPI
+  // Worker rank packs metadata and posts metadata + payload non-blockingly so
+  // transfer overlaps with rank 0 processing task 0 and earlier workers.
   if (this_task >= 1 && this_task < batch_tasks) {
     ScopedDatatype<PartT> part_type(comm);
     const int safe_nsubs = std::max(0, local_nsubs);
@@ -553,6 +584,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
   ScopedDatatype<PartT> part_type(comm);
 
   if (this_task == 0) {
+    // Allocate a bounded ring pool of 2 * ntasks send buffers to cap peak
+    // in-flight memory on root while overlapping slab transfers.
     const std::size_t pool_size = 2u * static_cast<std::size_t>(ntasks);
     std::vector<std::vector<PartT>> slot_buffers(pool_size);
     std::vector<MPI_Request> slot_reqs(pool_size, MPI_REQUEST_NULL);
@@ -566,6 +599,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
     std::vector<int> completed_idx(pool_size, 0);
     std::size_t active_reqs = 0;
 
+    // Reap completed sends non-blockingly via MPI_Testsome, blocking in
+    // MPI_Waitsome only when all 2 * ntasks pool slots are simultaneously busy.
     auto reap_slots = [&](bool must_free_one) {
       if (active_reqs == 0) {
         return;
@@ -619,6 +654,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
       ++active_reqs;
     };
 
+    // Route each particle to its clamped X-slab (pos_x == box_size maps to
+    // ntasks - 1); slab 0 writes directly, remote slabs flush at chunk_cap.
     auto emit = [&](const PartT &part) {
       const int slab = compute_slab_index(static_cast<double>(part.Pos[0]), box_size, ntasks);
       if (slab == 0) {
@@ -636,6 +673,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
       }
     };
 
+    // Produce all input particles, flush partial slab buffers, drain all
+    // in-flight MPI_Issend slots, and enter MPI_Ibarrier to release workers.
     produce_on_root(emit);
 
     for (int slab = 1; slab < ntasks; ++slab) {
@@ -677,6 +716,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
         int count = 0;
         MPI_Get_count(&status, part_type.type, &count);
         if (count > 0) {
+          // Guard worker destination capacity before MPI_Mrecv; zero-count
+          // messages are drained separately to clear the MPI envelope.
           if (local_dest_zero_based == nullptr ||
               (max_local_capacity > 0 && nlocal + count > max_local_capacity)) {
             abort_mpi(comm, "scatter_input_slabs_nbx::worker_capacity_exceeded", MPI_ERR_TRUNCATE);
@@ -697,6 +738,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
     } while (flag);
   };
 
+  // Poll drain_worker() until root completes its sends and releases MPI_Ibarrier,
+  // then run a final drain for chunks matched during barrier teardown.
   MPI_Request ibar_req = MPI_REQUEST_NULL;
   const int brc = MPI_Ibarrier(comm, &ibar_req);
   if (brc != MPI_SUCCESS) {

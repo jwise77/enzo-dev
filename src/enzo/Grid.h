@@ -94,16 +94,24 @@ struct LevelPipeline;
 }
 namespace enzo::rt {
 class RTLoadBalanceOverlay;
-}
+struct MorayTransportPhaseAccess;
+}  // namespace enzo::rt
+namespace enzo::star {
+struct StarParticleHandlerAccess;
+}  // namespace enzo::star
 namespace enzo {
 namespace init {
 struct Riemann2DParameters;
-}
+struct MHD2DInitializeAccess;
+}  // namespace init
 }  // namespace enzo
 
 class grid {
   friend struct enzo::level::LevelPipeline;
   friend class enzo::rt::RTLoadBalanceOverlay;
+  friend struct enzo::rt::MorayTransportPhaseAccess;
+  friend struct enzo::star::StarParticleHandlerAccess;
+  friend struct enzo::init::MHD2DInitializeAccess;
 #ifdef NEW_PROBLEM_TYPES
  protected:
 #else
@@ -382,21 +390,11 @@ class grid {
 
   ~grid();
 
-  /* Read grid data from a file (returns: success/failure) */
-
-  int ReadGrid(FILE *main_file_pointer, int GridID, char DataFilename[], int ReadText = TRUE,
-               int ReadData = TRUE);
-
   /* Read grid data from a group file (returns: success/failure) */
 
-#ifndef NEW_GRID_IO
-  int Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilename[], int ReadText,
-                     int ReadData, bool ReadParticlesOnly = false);
-#else
   int Group_ReadGrid(FILE *main_file_pointer, int GridID, hid_t file_id, char DataFilename[],
                      int ReadText = TRUE, int ReadData = TRUE, bool ReadParticlesOnly = false,
                      int ReadEverything = FALSE);
-#endif
 
   /* Get field or particle data based on name or integer
    defined in typedefs.h. Details are in Grid_CreateFieldArray.C. */
@@ -421,18 +419,10 @@ class grid {
   int WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticlesOnLevel = -1,
                 int ParticleOffsetOnLevel = 0);
 
-  /* Write grid data to a file (returns: success/failure) */
-
-  int WriteGrid(FILE *main_file_pointer, char *base_name, int grid_id);
-
   /* Write grid data to a group file (returns: success/failure) */
 
-#ifndef NEW_GRID_IO
-  int Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_id);
-#else
   int Group_WriteGrid(FILE *main_file_pointer, char *base_name, int grid_id, hid_t file_id,
                       int WriteEverything = FALSE);
-#endif
 
   int WriteAllFluxes(hid_t grid_node);
   int WriteFluxGroup(hid_t top_group, fluxes *fluxgroup);
@@ -440,6 +430,8 @@ class grid {
   int ReadAllFluxes(hid_t grid_node);
   int ReadFluxGroup(hid_t top_group, fluxes *fluxgroup);
 
+  // Transfer ownership of SubgridFluxStorage to *fluxgroup and null out the grid pointer.
+  // Writes NumberOfSubgrids; returns -1 on non-owning ranks and 0 on the owning rank.
   int FillFluxesFromStorage(int *ThisNumberOfSubgrids, fluxes ***fluxgroup) {
     *ThisNumberOfSubgrids = this->NumberOfSubgrids;
     *fluxgroup = this->SubgridFluxStorage;
@@ -459,10 +451,6 @@ class grid {
   int ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task, int &NextGridThisLevelID,
                                    int &NextGridNextLevelID, char DataFilename[], FILE *log_fptr);
 
-  /* Write grid data to separate files (returns: success/failure) */
-
-  int WriteGridX(FILE *main_file_pointer, char *base_name, int grid_id);
-
   /* Write task memory map */
 
   int WriteMemoryMap(FILE *file_pointer, char *base_name, int grid_id);
@@ -480,11 +468,6 @@ class grid {
 
   int WriteCubeInterpolate(FLOAT WriteTime, char *base_name, int grid_id, int TGdims[],
                            int TotalParticlesOnLevel = -1, int ParticleOffsetOnLevel = 0);
-
-  /* Interpolate to specified time and write grid data to a file
-   (returns: success/failure). */
-
-  int WriteGridInterpolate(FLOAT WriteTime, FILE *main_file_pointer, char *base_name, int grid_id);
 
   /* Interpolate to specified time and write grid data to a group file
    (returns: success/failure). */
@@ -537,6 +520,7 @@ class grid {
 
   /* Return, set level of this grid */
   int GetLevel() { return GridLevel; };
+  // Set the AMR refinement level (0 = root); returns FAIL if level < 0 without modifying state.
   int SetLevel(int level) {
     if (level >= 0) {
       GridLevel = level;
@@ -791,12 +775,6 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int DebugCheck(const char *message = "Debug");
 
-#ifdef EMISSIVITY
-  /* define function prototype as a grid member function */
-  int ClearEmissivity();
-  int CheckEmissivity();
-#endif
-
   // -------------------------------------------------------------------------
   // Functions used for analysis
   //
@@ -976,7 +954,6 @@ gradient force to gravitational force for one-zone collapse test. */
   int SetParticleMassFlaggingField(int level = -1, int ParticleMassMethod = -1,
                                    int MustRefineMethod = -1, int *SendProcs = NULL,
                                    int NumberOfSends = 0);
-  int CollectParticleMassFlaggingField(void);
   void ClearParticleMassFlaggingField(void);
 
   /* Clear mass flagging field (gg #1) */
@@ -1011,10 +988,6 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Particles: deposit particles to particle mass flagging field. */
 
   int DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingField);
-
-  /* Particles: deposit regions in the feedback zone to ensure flagging */
-
-  int DepositRefinementZone(int level, FLOAT *ParticlePosition, FLOAT RefinementRadius);
 
   /* baryons: add baryon density to mass flaggin field (so the mass flagging
             field contains the mass in the cell (not the density)
@@ -1102,20 +1075,6 @@ gradient force to gravitational force for one-zone collapse test. */
    Flagged cells in the boundary zones and within one zone of the boundary. */
 
   int FlagBufferZones();
-
-  /* Identify new subgrids for this grid (and prove Fermat's last theorem too)
-   (gg #5) */
-
-  void IdentifyNewSubgrids(GridList &list);
-
-  /* Identify new subgrids for this grid (1x1x1 subgrids).
-   (gg #5) */
-
-  void IdentifyNewSubgridsSmall(GridList &list);
-
-  /* Coalesce neighbouring subgrids */
-
-  // void CoalesceSubgrids(GridList &list);
 
   /* Inherit properties (rank, baryon field types, etc.) from ParentGrid
    (gg # 5,6) */
@@ -1206,11 +1165,6 @@ gradient force to gravitational force for one-zone collapse test. */
   static void BeginCopyPotentialBatch();
   static int FlushCopyPotentialBatch();
 
-  /* baryons: check for coincident zone from the (old) grid in the argument
-            (gg #7).  Return SUCCESS or FAIL. */
-
-  int CopyZonesFromGridCountOnly(grid *GridOnSameLevel, int &Overlap);
-
   /* Returns whether or not the subgrids of this grid are static. */
 
   int AreSubgridsStatic() { return SubgridsAreStatic; };
@@ -1265,10 +1219,6 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int ClearGravitatingMassFieldParticles();
 
-  /* Baryons: add the baryon mass to the GravitatingMassField. */
-
-  int AddBaryonsToGravitatingMassField();
-
   /* Generic deposit particles/grids to grid (either GravitatingMassField or
    GravitatingMassFieldParticles depending on the value of DepositField). */
 
@@ -1312,7 +1262,6 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Gravity: Prepare the Greens Function. */
 
-  int PrepareGreensFunction();
   int PreparePeriodicGreensFunction(region *GreensRegion);
 
   /* Gravity: Copy potential/density into/out of FFT regions. */
@@ -1390,10 +1339,6 @@ gradient force to gravitational force for one-zone collapse test. */
       return;
     this->ReleaseAccelSlab();
   };
-
-  /* Gravity: Add fixed, external acceleration to baryons & particles. */
-
-  int AddExternalAcceleration();
 
   /* Gravity: deposit baryons into target GravitatingMassField. */
 
@@ -1508,6 +1453,7 @@ gradient force to gravitational force for one-zone collapse test. */
    dim within the cartesian processor grid
    (1-based, i.e. {1 1 1} defines a single-processor layout) */
   int GetProcessorLayout(int Dimension) { return ProcLayout[Dimension]; }
+  // Set the 1-based MPI rank count (> 0) along Dimension in ProcLayout; logs on invalid input.
   void SetProcessorLayout(int Dimension, int procs) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorLayout: invalid Dimension.\n");
@@ -1521,6 +1467,7 @@ gradient force to gravitational force for one-zone collapse test. */
    within the cartesian processor grid defined in ProcLayout
    (0-based, i.e. {0 0 0} defines the 1st proc in each dimension) */
   int GetProcessorLocation(int Dimension) { return ProcLocation[Dimension]; }
+  // Set this grid's 0-based Cartesian rank coordinate along Dimension; logs on invalid input.
   void SetProcessorLocation(int Dimension, int location) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorLocation: invalid Dimension.\n");
@@ -1535,6 +1482,8 @@ gradient force to gravitational force for one-zone collapse test. */
      Get... returns the {left=0,right=1} neighbor grid ID in a given dim
      Set... provides access to set neighbor information into the grid */
   int GetProcessorNeighbors(int Dimension, int LR) { return ProcNeighbors[Dimension][LR]; }
+  // Set the neighbor grid ID (not MPI rank) on face LR (0=left, 1=right) along Dimension.
+  // Logs to stderr and leaves ProcNeighbors unchanged on out-of-range inputs.
   void SetProcessorNeighbors(int Dimension, int LR, int NBid) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorNeighbors: invalid Dimension.\n");
@@ -1720,6 +1669,8 @@ iveParticles;
     *Count += NumberOfParticles;
   }
 
+  // Sum ParticleMass * dx^3 (code mass) over local PARTICLE_TYPE_MUST_REFINE particles.
+  // Assumes cubic cells of width CellWidth[0][0]; returns 0 on non-owning ranks.
   Real ReturnTotalSinkMass() {
     Real total = 0;
     double dx3 = CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
@@ -1740,18 +1691,10 @@ iveParticles;
     return PARTICLE_TYPE_DARK_MATTER;
   }
 
-  /* Particles: return particle information in structure array */
-
-  int ReturnParticleEntry(ParticleEntry *ParticleList);
-
   /* Particles: set mass of merged particles to be -1 */
 
   void RemoveMergedParticles(ParticleEntry *List, const int &Size, int *Flag);
 
-  /* Particles: append particles belonging to this grid from a list */
-
-  int AddParticlesFromList(ParticleEntry *List, const int &Size, int *AddedNewParticleNumber);
-  int AddOneParticleFromList(ParticleEntry *List, const int place);
   int CheckGridBoundaries(FLOAT *Position);
 
   /* Particles: sort particle data in ascending order by number (id) or type. */
@@ -1816,6 +1759,9 @@ iveParticles;
     LoadBalanceGpuWarpSubsteps = 0u;
     LoadBalanceSubsphereCells = 0;
   }
+  // Seed this child grid's per-timer ObservedCost and EstimatedCost by scaling Parent's
+  // recorded and estimated costs linearly by total grid cell count (including ghost zones).
+  // Stores FLOAT_UNDEFINED for timers with non-positive parent cost; owning rank only.
   void SetParentCost(grid *Parent) {
     if (MyProcessorNumber == ProcessorNumber) {
       const Real parent_size = static_cast<Real>(Parent->GetGridSize());
@@ -2034,6 +1980,7 @@ iveParticles;
   Real *AccessOldBaryonField(int field) { return OldBaryonField[field]; }
   const Real *AccessOldBaryonField(int field) const { return OldBaryonField[field]; }
   Real *const *AccessBaryonFieldArray() { return BaryonField; }
+  // Return the first BaryonField slot matching field type ftype, or -1 if absent.
   int FindBaryonFieldIndex(int ftype) const noexcept {
     for (int f = 0; f < NumberOfBaryonFields; ++f) {
       if (FieldType[f] == ftype) {
@@ -2054,6 +2001,10 @@ iveParticles;
       ParticleAttribute[a][i] = val;
     }
   }
+  // Overwrite slot i across all non-null SoA particle arrays and mark cached star-scan flags
+  // dirty. Inputs: mass (code mass density per cell), num (64-bit global ID), type (particle
+  // enum), pos/vel (code units, length GridRank), and attr (up to min(n_attr, nattr) entries).
+  // Caller ensures i is in bounds, host residency, and dirty marking for active device mirrors.
   void SetParticleAt(int i, Real mass, PINT num, int type, const FLOAT pos[], const Real vel[],
                      const Real attr[], int n_attr) noexcept {
     if (ParticleMass != NULL) {
@@ -2517,6 +2468,8 @@ iveParticles;
   int AppendForcingToBaryonFields();
   int DetachForcingFromBaryonFields();
   int RemoveForcingFromBaryonFields();
+  // Allocate and zero-initialize the 128B-padded baryon slab for NumberOfBaryonFields fields.
+  // Returns SUCCESS as a no-op on non-owning ranks, or FAIL if BaryonField[0] is already set.
   int AllocateAndZeroBaryonField() {
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
@@ -2560,6 +2513,7 @@ iveParticles;
     return ptr != NULL && OldMHDFieldSlab_ != NULL && ptr >= OldMHDFieldSlab_ &&
            ptr < OldMHDFieldSlabEnd_;
   }
+  // Return true if ptr aliases any non-null RandomForcingField slot so slab teardown skips it.
   bool IsRandomForcingAlias(const Real *ptr) const noexcept {
     if (ptr == NULL)
       return false;
@@ -2644,6 +2598,8 @@ iveParticles;
                               int *type, Real *attr[]) noexcept;
   void UnbindParticleStoreSlice() noexcept;
   void DetachFromParticleStoreForStandaloneRebind() noexcept;
+  // Return true if ptr falls within [ParticleSlab_, ParticleSlabEnd_), or unconditionally true
+  // when particle arrays are views into a rank-level particle store slice.
   bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
     if (IsStoreBackedParticleSlice())
       return true;
@@ -2677,6 +2633,9 @@ iveParticles;
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);
   void StageBaryonSubsetToHost(const int *field_indices, int count);
   void CommitBaryonSubsetFromHost(const int *field_indices, int count);
+  // Mark field group idx modified on host so subsequent device reads sync from host memory.
+  // Clears zero-field tracking masks for kBaryons and forwards store-backed particle and
+  // particle-acceleration slices to the rank-level store dirty markers.
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
     if (idx == enzo::target::FieldGroupIndex::kBaryons) {
       ZeroBaryonFieldMask_ = 0;
@@ -2692,6 +2651,8 @@ iveParticles;
     }
     DeviceState_.mark_host_dirty(idx);
   }
+  // Mark field group idx modified on device so subsequent host reads pull updates back.
+  // Forwards store-backed particle and particle-accel slices to rank-level store markers.
   void MarkDeviceDirty(enzo::target::FieldGroupIndex idx) noexcept {
     if (idx == enzo::target::FieldGroupIndex::kParticles && IsStoreBackedParticleSlice()) {
       this->MarkStoreParticlesDeviceDirty();
@@ -2845,6 +2806,8 @@ iveParticles;
     return static_cast<std::uint8_t *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticles));
   }
+  // Return device pointer to particle position component dim (code coords, 0..GridRank-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   FLOAT *GetDeviceParticlePosition(int dim) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticlePosition(dim);
@@ -2853,6 +2816,8 @@ iveParticles;
       return NULL;
     return reinterpret_cast<FLOAT *>(base + ParticlePosOffsetBytes_[dim]);
   }
+  // Return device pointer to particle velocity component dim (code units, 0..GridRank-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   Real *GetDeviceParticleVelocity(int dim) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticleVelocity(dim);
@@ -2879,6 +2844,8 @@ iveParticles;
     std::uint8_t *base = GetDeviceParticleSlab();
     return (base != NULL) ? reinterpret_cast<int *>(base + ParticleTypeOffsetBytes_) : NULL;
   }
+  // Return device pointer to particle attribute attr (0..ParticleSlabNumAttributes_-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   Real *GetDeviceParticleAttribute(int attr) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticleAttribute(attr);
@@ -2891,6 +2858,8 @@ iveParticles;
     return static_cast<Real *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticleAccel));
   }
+  // Return device pointer to particle acceleration component dim (code units) using stride
+  // ParticleAccelStride_, or from the rank-level store if slice-backed; NULL if absent/invalid.
   Real *GetDeviceParticleAcceleration(int dim) const noexcept {
     if (ParticleAccelIsStoreSlice_)
       return GetStoreDeviceParticleAcceleration(dim);
@@ -2941,7 +2910,6 @@ iveParticles;
 
   int TurbulenceSimulationInitializeGrid(TURBULENCE_INIT_PARAMETERS_DECL);
   int ComputeRandomForcingFields(int mode);
-  int ExtraFunction(char *message);  //for debugging.
 
   // The following are private since they should only be called by
   // TurbulenceSimulationInitializeGrid()
@@ -3022,7 +2990,6 @@ iveParticles;
 
   int AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, int start, int end);
   int AddActiveParticle(ActiveParticleType *ThisParticle);
-  int AppendActiveParticlesToList(ActiveParticleList<ActiveParticleType> &APArray, int search_id);
   int DebugActiveParticles(int level);
 
   /* Create flat arrays of active particle data */
@@ -3049,8 +3016,7 @@ iveParticles;
   /* Find the total  energy in a given region */
   Real FindTotalEnergy(FLOAT *cellpos, FLOAT radius, int TENum);
 
-  /* Find the total mass in the control region */
-  Real FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum);
+  /* Find the total mass in the grid */
   Real FindMassinGrid(int DensNum);
 
   /* Find the average temperature in the control region */
@@ -3068,10 +3034,6 @@ iveParticles;
 
   std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell(int index, int DensNum, int Vel1Num);
   std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell3D(int index, int DensNum, int Vel1Num);
-
-  /* Find the minumum of the angular momentum in a given region */
-  Real FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
-                                  int Vel2Num, int Vel3Num);
 
   /* Particle splitter routine. */
 
@@ -3127,6 +3089,8 @@ iveParticles;
   // Flag cells that overlap a subgrid (used for analysis).
   int FlagRefinedCells(grid *Subgrid);
 
+  // Return TRUE if [GridLeftEdge, GridRightEdge) strictly overlaps [LeftEdge, RightEdge) on
+  // all GridRank axes (code coords); touching faces return FALSE.
   inline int IsInVolume(float *LeftEdge, float *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3135,6 +3099,7 @@ iveParticles;
     }
     return TRUE;
   }
+  // Double-precision overload: TRUE on strict box overlap in code coords (FALSE if touching).
   inline int IsInVolume(double *LeftEdge, double *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3143,6 +3108,7 @@ iveParticles;
     }
     return TRUE;
   }
+  // Extended-precision overload: TRUE on strict box overlap in code coords (FALSE if touching).
   inline int IsInVolume(long double *LeftEdge, long double *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3226,18 +3192,6 @@ iveParticles;
   // For once-per-rootgrid-timestep star formation.
   void SetMakeStars(void) { MakeStars = 1; };
 
-  /* Calculate enclosed mass within a radius */
-
-  int GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicity, Real &coldgas_mass,
-                      Real AvgVelocity[]);
-  int GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &metallicity,
-                      Real &coldgas_mass, Real AvgVelocity[], Real &OneOverRSquaredSum);
-  int GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass, Real &metallicity2,
-                             Real &metallicity3, Real &coldgas_mass, Real AvgVelocity[]);
-  int GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &mass, Real &metallicity2,
-                             Real &metallicity3, Real &coldgas_mass, Real AvgVelocity[],
-                             int feedback_flag);
-
   int RemoveParticle(PINT ID, bool disable = false);
 
   int RemoveActiveParticle(PINT ID, int NewProcessorNumber);
@@ -3246,18 +3200,6 @@ iveParticles;
                         Real VelocityUnits, Real TemperatureUnits, Real TimeUnits,
                         double EjectaDensity, double EjectaMetalDensity, double EjectaThermalEnergy,
                         double Q_HI, double sigma_HI, Real deltaE, int &CellsModified);
-
-  int SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Real DensityUnits,
-                                     Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
-                                     Real TimeUnits, double EjectaDensity, int &CellsModified);
-
-  int FindNewStarParticles(int level);
-
-  int FindAllStarParticles(int level);
-
-  int MirrorStarParticles(void);
-
-  int UpdateStarParticles(int level);
 
   int AddH2Dissociation(int NumberOfSources);
   static int AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources);
@@ -3270,9 +3212,6 @@ iveParticles;
   int ReturnStarStatistics(int &Number, Real &minLife);
 
   int AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
-                                   Real *AccretionRate);
-
-  int AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                    Real *AccretionRate);
 
   Real CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
@@ -3328,6 +3267,7 @@ iveParticles;
   int NeighborIndices(int index, int vi[]);
   int NeighborVertexIndices(int index, int vi[]);
 
+  // Release and null out all allocated vertex-centered InterpolatedField streaming buffers.
   void DeleteInterpolatedFields() {
     int i;
     for (i = 0; i < NumberOfBaryonFields; i++)
@@ -3380,12 +3320,6 @@ iveParticles;
   int InterpolateParticlesToGrid(FOFData *D);
 
   //------------------------------------------------------------------------
-  //  Grid star particles onto the AMR mesh
-  //------------------------------------------------------------------------
-
-  int InterpolateStarParticlesToGrid(int NumberOfSPFields);
-
-  //------------------------------------------------------------------------
   // new hydro & MHD routines
   //------------------------------------------------------------------------
 
@@ -3402,7 +3336,6 @@ iveParticles;
                           ExternalBoundary *Exterior);
   int RungeKutta2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
-  int UpdateElectronDensity(void);
   static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                             int region_mode = 0, std::uint8_t *dep_tok = nullptr,

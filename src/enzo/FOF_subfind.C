@@ -21,7 +21,39 @@
 #include "FOF_proto.h"
 #include "mpi/EnzoMpiFOF.h"
 
-/************************************************************************/
+/*
+ * Top-level MPI-distributed SUBFIND post-processing driver for FOF parent halos.
+ *
+ * Purpose & pipeline role:
+ *   Invoked by `FOF` when `HaloFinderSubfind` is enabled after parent FOF groups
+ *   (`D.GroupDatAll`) are compiled. Identifies gravitationally bound subhalos within
+ *   each parent FOF group, writes the ASCII subhalo catalogue
+ *   `FOF/subgroups_<CycleNumber>.dat` and optional HDF5 particle list
+ *   `FOF/subparticles_<CycleNumber>.h5`, and accumulates `D.NSubGroupsAll`.
+ *
+ * Algorithm & distribution:
+ *   Parent FOF groups are processed in descending index order in batches of up to
+ *   `NumberOfProcessors` MPI ranks. Each active rank gathers one parent group's
+ *   particles via `get_particles`, translates positions into a local periodic frame
+ *   centered on `Pbuf[0].Pos` in [-BoxSize/2, BoxSize/2], executes
+ *   `do_subfind_in_group`, restores [0, BoxSize) coordinates, and streams subhalo
+ *   counts, offsets, and particles to `ROOT_PROCESSOR` via
+ *   `gather_subfind_batch_root` for `get_properties` evaluation and disk I/O.
+ *
+ * Algorithm steps:
+ *   Step 1: Open output files and write catalogue/HDF5 headers on `ROOT_PROCESSOR`,
+ *           then broadcast `open_ok` to all ranks.
+ *   Step 2: Distribute a batch of up to `NumberOfProcessors` parent groups, recenter
+ *           periodic coordinates, and run `do_subfind_in_group` per rank.
+ *   Step 3: Gather batch results on `ROOT_PROCESSOR`, compute subhalo properties,
+ *           and write ASCII rows and optional HDF5 halo/particle datasets.
+ *   Step 4: Release per-batch rank buffers, close output files on `ROOT_PROCESSOR`,
+ *           and log the total count of non-host subgroups.
+ *
+ * Residency: Collective MPI routine across `MPI_COMM_WORLD`; disk I/O is confined to
+ * `ROOT_PROCESSOR`. Temporary rank-local buffers (`Pbuf`, `sublen`, `suboffset`) are
+ * freed at the end of every batch.
+ */
 
 void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
   FILE *fd = NULL;
@@ -49,6 +81,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
   enzo::format_to_buf(particle_fname, "{}/subparticles_{:05d}.h5", FOF_dirname, CycleNumber);
 
   int open_ok = 1;
+  // Step 1: Open ASCII catalogue and optional HDF5 particle file on ROOT_PROCESSOR.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (debug)
       enzo::print(stdout, "FOF: Saving subhalo list to {}\n", catalogue_fname);
@@ -56,8 +89,6 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
     if ((fd = fopen(catalogue_fname, "w")) == NULL) {
       open_ok = 0;
     } else {
-      // Write header
-
       redshift = 1.0 / D.Time - 1.0;
       enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
       enzo::print(fd, "# Redshift = {:f}\n", redshift);
@@ -83,6 +114,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
       enzo::print(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
       enzo::print(fd, "# Column 17. Spin parameter\n");
       enzo::print(fd, "#\n");
+      // Emit partiview datavar metadata headers matching columns 4..17.
       enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
       enzo::print(fd, "#\n");
       enzo::print(fd, "datavar 1 subhalo_number\n");
@@ -101,6 +133,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
       enzo::print(fd, "datavar 14 spin\n");
       enzo::print(fd, "\n");
 
+      // Create HDF5 particle archive and store global run parameters when enabled.
       if (HaloFinderOutputParticleList) {
         if (debug)
           enzo::print(stdout, "FOF: Saving (sub)halo particle list to {}\n", particle_fname);
@@ -139,6 +172,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
   }
 
   for (gr = D.NgroupsAll - 1; gr >= 0;) {
+    // Step 2: Gather a batch of parent FOF groups (one per rank) and run SUBFIND.
     const int batch_tasks = enzo::min(NumberOfProcessors, gr + 1);
     std::vector<int> batch_lens(static_cast<std::size_t>(batch_tasks), 0);
     for (task = 0; task < batch_tasks; task++) {
@@ -156,6 +190,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
     }
 
     nsubs = 0;
+    // Step 4: Release rank-local batch buffers and advance to the next group batch.
     if (MyProcessorNumber < batch_tasks) {
       len = D.GroupDatAll[gr - MyProcessorNumber].Len;
 
@@ -173,6 +208,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
           Pbuf[i].Pos[k] = FOF_periodic_wrap(Pbuf[i].Pos[k] + corner[k], D.BoxSize);
     }
 
+    // Step 3: Gather batch results on ROOT_PROCESSOR for property calculation and I/O.
     enzo::mpi::fof::gather_subfind_batch_root(
         batch_tasks, MyProcessorNumber, nsubs, sublen, suboffset, Pbuf, batch_lens.data(),
         [&](int task_idx, int grp_nsubs, int *grp_sublen, int *grp_suboffset,
@@ -196,6 +232,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
                         enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
           }
 
+          // Write parent halo attributes, subhalo summary arrays, and particle lists to HDF5.
           if (HaloFinderOutputParticleList) {
             temp = new double[3 * grp_len];
             TempPINT = new PINT[grp_len];
@@ -224,6 +261,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
             writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3,
                                 "Angular momentum [Mpc * km/s]", AM);
 
+            // Write per-subhalo mass, size, and particle-offset arrays when subgroups exist.
             if (grp_nsubs > 0) {
               hdims[0] = static_cast<hsize_t>(grp_nsubs);
               hdims[1] = 1;
@@ -252,6 +290,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
               H5Dclose(dset_id);
             }
 
+            // Store normalized [0, 1) particle positions and 64-bit particle IDs.
             hdims[0] = 3;
             hdims[1] = static_cast<hsize_t>(grp_len);
             dspace_id = H5Screate_simple(2, hdims, NULL);
@@ -281,6 +320,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
           D.NSubGroupsAll += grp_nsubs;
         });
 
+    // Step 4: Release rank-local batch buffers and advance to the next group batch.
     if (MyProcessorNumber < batch_tasks) {
       delete[] Pbuf;
       Pbuf = NULL;
@@ -304,6 +344,30 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
     enzo::print(stdout, "FOF: Found {} subgroups.\n", D.NSubGroupsAll - D.NgroupsAll);
 }
 
+/*
+ * Executes the full SUBFIND subhalo-identification pipeline on a single parent FOF
+ * halo stored in `pbuf[0..grlen-1]`.
+ *
+ * Purpose & algorithm:
+ *   Temporarily rebinds `FOFData` work arrays to 1-based Numerical Recipes slices over
+ *   `pbuf - 1` (saving and restoring the outer FOF `Len`, `Head`, `Tail`, `Next`, `P`
+ *   pointers), builds an SPH neighbor tree when `grlen` exceeds `2 * DesLinkNgb` and
+ *   `DesDensityNgb`, computes local densities, detects saddle-separated density peaks
+ *   and merger tree nodes (`find_subgroups`), recursively unbinds particles
+ *   (`walk_tree_and_unbind`), orders surviving subgroups (`>= DesLinkNgb`) by size and
+ *   gravitational potential, reorders `pbuf` contiguously by subgroup membership via
+ *   `MinID`, and returns the surviving subgroup count with 0-based `sublen` and
+ *   `suboffset` slices.
+ *
+ * Algorithm steps:
+ *   Step 1: Save outer FOF pointers and allocate 1-based SUBFIND work arrays.
+ *   Step 2: Build neighbor tree, evaluate local densities, and construct merger tree.
+ *   Step 3: Unbind candidate subgroups and count surviving non-background groups.
+ *   Step 4: Order surviving subgroups, sort `pbuf` by `MinID`, and restore outer FOF state.
+ *
+ * Residency: Rank-local CPU routine; `pbuf` coordinates must already be wrapped into
+ * the local periodic frame around the group anchor before entry.
+ */
 int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sublen,
                         int *suboffset) {
   int *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
@@ -312,6 +376,7 @@ int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sub
   int saved;
   PINT offset, count, id;
 
+  // Step 1: Save outer FOF linked-list pointers and allocate 1-based SUBFIND arrays.
   Len_bak = D.Len;
   Head_bak = D.Head;
   Tail_bak = D.Tail;
@@ -346,6 +411,7 @@ int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sub
     D.Node[i] = 0;
   }
 
+  // Step 2: Build neighbor tree, compute SPH densities, and build subgroup merger tree.
   if (D.NumInGroup >= 2 * D.DesLinkNgb && D.NumInGroup > D.DesDensityNgb) {
     ngb_treeallocate(D, D.NumInGroup, 2 * D.NumInGroup + 200);
     ngb_treebuild(D, D.NumInGroup);
@@ -359,6 +425,7 @@ int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sub
   else
     D.AnzNodes = 0;
 
+  // Step 3: Unbind merger-tree nodes and count surviving groups (excluding background 1).
   walk_tree_and_unbind(D);
 
   iindexx(D.NumInGroup, D.Head, D.Index);
@@ -375,8 +442,7 @@ int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sub
   //    printf("---  %" ISYM" subgroups found. ----\n", D.NSubGroups);
 
   if (D.NSubGroups > 0) {
-    /* determine sizes and tags of subgroups */
-
+    // Step 4: Collect subgroup sizes/tags, sort by size and potential, and pack pbuf.
     D.SubGroupLen = ivector(1, D.NSubGroups);
     D.SubGroupTag = ivector(1, D.NSubGroups);
 
@@ -431,6 +497,7 @@ int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sub
     D.NSubGroups = saved;
   }
 
+  // Free 1-based SUBFIND work arrays and restore outer FOF linked-list pointers.
   delete[] D.GroupTree;
   free_ivector(D.SortId, 1, D.NumInGroup);
   free_ivector(D.Node, 1, D.NumInGroup);

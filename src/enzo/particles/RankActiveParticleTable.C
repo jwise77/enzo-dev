@@ -57,6 +57,11 @@ struct WireFrameHeaderPOD {
   PINT aux_id;                     // e.g. winner_id for merge payload routing
 };
 
+// Serializes a single active particle with a framing header onto out_buf.
+//
+// Parameters: type_id selects EnabledActiveParticles[]; dst_index, aux_int, aux_id, and
+// pre_rebuild_lvl populate WireFrameHeaderPOD (default pre_rebuild_lvl=-1 means unset).
+// Host-only; returns immediately for null pointers or invalid/disabled type IDs.
 void append_serialized_ap(int type_id, std::int32_t dst_index, std::int32_t aux_int, PINT aux_id,
                           ActiveParticleType *ap, std::vector<char> &out_buf,
                           std::int32_t pre_rebuild_lvl = -1) {
@@ -85,6 +90,10 @@ void append_serialized_ap(int type_id, std::int32_t dst_index, std::int32_t aux_
   }
 }
 
+// Decodes length-prefixed WireFrameHeaderPOD records from [data, data + total_bytes) and invokes
+// on_particle(hdr, ap) for each unpacked ActiveParticleType instance.
+// Aborts via ENZO_FAIL on truncated headers, out-of-bounds byte_len, or disabled type IDs.
+// Host-only; unpacked instances remain valid only for the duration of the callback.
 template <typename FrameFn>
 void unpack_ap_wire_stream(const char *data, std::size_t total_bytes, FrameFn &&on_particle) {
   std::size_t pos = 0;
@@ -110,6 +119,9 @@ void unpack_ap_wire_stream(const char *data, std::size_t total_bytes, FrameFn &&
   }
 }
 
+// Wraps coordinate x (code length units) into [DomainLeftEdge[dim], DomainRightEdge[dim]) when
+// axis dim is periodic; returns x unchanged on non-periodic axes or degenerate domain widths.
+// Clamps floating-point roundoff where left + fmod(x - left, width) equals DomainRightEdge.
 Coord wrap_coord_into_domain(Coord x, int dim) noexcept {
   if (!IsDomainPeriodicAxis(dim)) {
     return x;
@@ -135,6 +147,9 @@ inline std::int32_t encode_deleted_ap_particle_type(int enabled_type_id) noexcep
   return -static_cast<std::int32_t>(1000 + std::max(0, enabled_type_id));
 }
 
+// Returns the multiplier converting grid g's code mass (code density * cell volume) into Msun,
+// evaluated at g->ReturnTime(). Collapsed axes in 1D/2D grids reuse dim 0 cell width to match
+// Enzo's 3D unit convention. Returns 1.0 if g is null or GetUnits fails.
 double compute_grid_code_mass_to_msun(grid *g) {
   if (g == nullptr) {
     return 1.0;
@@ -154,6 +169,7 @@ double compute_grid_code_mass_to_msun(grid *g) {
   return vol_cgs * static_cast<double>(dens_u) / SolarMass;
 }
 
+// Half-open containment test pos[d] in [left_edge[d], right_edge[d]) over 0..ndim-1.
 bool point_in_locator_grid(const LocatorGridPOD &lg, const Coord pos[3], int ndim) noexcept {
   for (int d = 0; d < ndim; ++d) {
     if (pos[d] < lg.left_edge[d] || pos[d] >= lg.right_edge[d]) {
@@ -163,6 +179,9 @@ bool point_in_locator_grid(const LocatorGridPOD &lg, const Coord pos[3], int ndi
   return true;
 }
 
+// Descends state.child_boxes starting from locator grid index loc_idx to find the finest child
+// grid containing pos[0..ndim-1] (code length units), bounded by state.max_level.
+// Returns loc_idx if no child box contains pos; host-only read-only traversal of state.
 int descend_locator_children(const SubgridClassifyState &state, int loc_idx, const Coord pos[3],
                              int ndim) noexcept {
   int cur = loc_idx;
@@ -177,6 +196,8 @@ int descend_locator_children(const SubgridClassifyState &state, int loc_idx, con
           std::floor(static_cast<double>((pos[d] - lg.cell_left0[d]) * lg.inv_cw[d])));
       pi[d] = std::clamp(raw, lg.start_index[d], lg.end_index[d]);
     }
+    // Match clamped parent cell index against child box index bounds, then confirm exact
+    // half-open coordinate containment inside the candidate child grid.
     int next_child = -1;
     for (int c = lg.child_begin; c < lg.child_end; ++c) {
       const LocatorChildBoxPOD &cb = state.child_boxes[static_cast<std::size_t>(c)];
@@ -204,6 +225,10 @@ int descend_locator_children(const SubgridClassifyState &state, int loc_idx, con
   return cur;
 }
 
+// Classifies pos[0..ndim-1] (code length units) to a locator grid index in state, or -1 if
+// state.grids is empty. Prefers min_level containment plus child descent; falls back to a
+// finest-to-coarsest scan over [min_level..max_level], then nearest min_level grid by squared
+// clamped boundary distance (handling DomainRightEdge roundoff). Host-only, noexcept.
 int classify_point_in_locator(const SubgridClassifyState &state, const Coord pos[3],
                               int ndim) noexcept {
   const int ngrids = static_cast<int>(state.grids.size());
@@ -260,6 +285,8 @@ RankActiveParticleTable &RankActiveParticleTable::instance() noexcept {
   return inst;
 }
 
+// Releases owned StashedParticle clones, clears all grid/type/ID index containers, resets
+// local counters to zero, and advances epoch_ so cached lookups are invalidated. Host-only.
 void RankActiveParticleTable::clear() noexcept {
   for (StashedParticle &sp : stashed_for_rebin_) {
     delete sp.ptr;
@@ -279,6 +306,12 @@ void RankActiveParticleTable::clear() noexcept {
   ++epoch_;
 }
 
+// Rebuilds this rank's flat active-particle index from LevelArray across all AMR levels.
+//
+// Populates local_grids_, local_grid_levels_, per-type entries_[], grid_offsets_[],
+// level_offsets_[], and id_to_loc_. Assigns sequential GridIDs where unset, normalizes per-grid
+// active-particle counts, and refreshes each particle's CurrentGrid/Level/GridID links.
+// Parameter min_level is currently unused; host-only, no MPI communication.
 int RankActiveParticleTable::sync_from_hierarchy(LevelHierarchyEntry *LevelArray[],
                                                  [[maybe_unused]] int min_level) {
   num_local_grids_ = 0;
@@ -299,6 +332,8 @@ int RankActiveParticleTable::sync_from_hierarchy(LevelHierarchyEntry *LevelArray
     return SUCCESS;
   }
 
+  // Record each level's starting slot in local_grids_, assign missing IDs, and collect only
+  // grids owned by MyProcessorNumber.
   int level_first_grid[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     level_first_grid[l] = static_cast<int>(local_grids_.size());
@@ -327,6 +362,8 @@ int RankActiveParticleTable::sync_from_hierarchy(LevelHierarchyEntry *LevelArray
     grid_offsets_[t].assign(static_cast<std::size_t>(num_local_grids_ + 1), 0);
   }
 
+  // Pack owned particles into per-type flat tables while repairing back-pointers, per-type
+  // counts, and PINT ID lookup entries.
   for (int lgi = 0; lgi < num_local_grids_; ++lgi) {
     grid *g = local_grids_[static_cast<std::size_t>(lgi)];
     const int lvl = local_grid_levels_[static_cast<std::size_t>(lgi)];
@@ -367,6 +404,7 @@ int RankActiveParticleTable::sync_from_hierarchy(LevelHierarchyEntry *LevelArray
     }
   }
 
+  // Convert per-level grid start indices into per-type flat entry offsets.
   for (int t = 0; t < ntypes; ++t) {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       const int fg = level_first_grid[l];
@@ -379,6 +417,8 @@ int RankActiveParticleTable::sync_from_hierarchy(LevelHierarchyEntry *LevelArray
   return SUCCESS;
 }
 
+// Looks up a locally owned active particle by PINT id, optionally returning its enabled type
+// index and local grid index. Returns nullptr if absent; valid only until the next sync/epoch.
 ActiveParticleType *RankActiveParticleTable::find_by_id(PINT id, int *out_type_id,
                                                         int *out_local_grid_idx) const noexcept {
   const auto it = id_to_loc_.find(id);
@@ -399,6 +439,8 @@ ActiveParticleType *RankActiveParticleTable::find_by_id(PINT id, int *out_type_i
   return entries_[loc.type_id][static_cast<std::size_t>(loc.index_in_type)];
 }
 
+// Syncs from LevelArray and returns the global count of enabled_type_id (< 0 counts all types).
+// Collective MPI_Allreduce(MPI_SUM) over MPI_COMM_WORLD when NumberOfProcessors > 1.
 int RankActiveParticleTable::global_count(LevelHierarchyEntry *LevelArray[], int enabled_type_id) {
   if (EnabledActiveParticlesCount <= 0) {
     return 0;
@@ -416,6 +458,10 @@ int RankActiveParticleTable::global_count(LevelHierarchyEntry *LevelArray[], int
   return static_cast<int>(glb);
 }
 
+// Captures each local active particle's current AMR level into pre_rebuild_ap_levels_ keyed by
+// PINT ID, covering both stashed_for_rebin_ and live local grids on levels >= min_level.
+// Must run before RebuildHierarchy alters grid ownership so mass-scaling provenance persists.
+// Host-only; no MPI communication.
 void RankActiveParticleTable::snapshot_pre_rebuild_levels(LevelHierarchyEntry *LevelArray[],
                                                           int min_level) {
   pre_rebuild_ap_levels_.clear();
@@ -444,6 +490,9 @@ void RankActiveParticleTable::snapshot_pre_rebuild_levels(LevelHierarchyEntry *L
   }
 }
 
+// Clones local active particles on levels >= collapse_level into stashed_for_rebin_ with their
+// original level, deletes them from live grids, and clears remote grid counts before rebuild.
+// Advances epoch_ so prior table indices are invalidated. Host-only; no MPI communication.
 void RankActiveParticleTable::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray[],
                                                        int collapse_level) {
   if (EnabledActiveParticlesCount <= 0 || LevelArray == nullptr) {
@@ -476,6 +525,30 @@ void RankActiveParticleTable::stash_levels_for_rebuild(LevelHierarchyEntry *Leve
   ++epoch_;
 }
 
+// Purpose:
+//   Re-classifies and migrates all local active particles on levels >= state.min_level (plus
+//   entries queued in stashed_for_rebin_) onto the hierarchy represented by state, then refreshes
+//   this table via sync_from_hierarchy.
+//
+// Physics & Wire Protocol:
+//   Periodic axes wrap particle coordinates into [DomainLeftEdge, DomainRightEdge) before grid
+//   classification. Moving from old_lvl to new_lvl rescales particle code mass by
+//   state.level_mass_scale[old_lvl][new_lvl] to preserve cell-volume mass normalization across
+//   refinement levels. Pre-rebuild level provenance travels in WireFrameHeaderPOD.
+//
+// Algorithm Steps:
+//   Step 1: Drain stashed_for_rebin_ and live local grids at l >= state.min_level into pool,
+//           re-queuing stashed entries with old_level < state.min_level untouched.
+//   Step 2: Wrap coordinates, classify destination locator grids, rescale mass, and route each
+//           particle locally, back into the static-nested stash, or into peer_sends.
+//   Step 3: Exchange remote frames via SparseExchangeNBX (kShareActiveParticlesNbx) when
+//           do_mpi_exchange is true and insert into owned destination grids.
+//   Step 4: Sort touched local grids by ascending PINT ID for determinism, bump epoch_, and
+//           resync the rank table.
+//
+// Residency & Invariants:
+//   Host-only; collective on MPI_COMM_WORLD when do_mpi_exchange && NumberOfProcessors > 1.
+//   When keep_local_on_static is true, remote-bound particles remain staged locally until flush.
 int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[],
                                                const SubgridClassifyState &state,
                                                bool keep_local_on_static, bool do_mpi_exchange) {
@@ -483,7 +556,7 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
     return SUCCESS;
   }
 
-  // Gather all local active particles from stashed_for_rebin_ plus live grids on levels >= min_level.
+  // Step 1: Gather local active particles from stashed_for_rebin_ plus live grids >= min_level.
   std::vector<StashedParticle> pool;
   pool.swap(stashed_for_rebin_);
 
@@ -527,6 +600,7 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
     ndim = std::clamp(LevelArray[0]->GridData->GetGridRank(), 1, 3);
   }
 
+  // Step 2: Wrap positions, classify destination grids, rescale mass, and route particles.
   std::map<int, std::vector<char>> peer_sends;
   for (StashedParticle &sp : active_pool) {
     ActiveParticleType *ap = sp.ptr;
@@ -556,6 +630,8 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
     ap->SetLevel(new_lvl);
     ap->SetGridID(dst_lg.global_grid_id);
 
+    // Route either to an owned destination grid, the static-nested stash, or a peer wire buffer
+    // carrying pre_rebuild_ap_levels_ provenance for subsequent mass rescaling.
     const int target_proc = dst_lg.proc;
     if (target_proc == MyProcessorNumber) {
       grid *dst_g = state.grid_ptrs[static_cast<std::size_t>(dst_loc_idx)];
@@ -582,6 +658,7 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
     }
   }
 
+// Step 3: Exchange remote-bound serialized particles and replay pre-rebuild level metadata.
 #ifdef USE_MPI
   if (do_mpi_exchange && NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBX<char>(
@@ -593,6 +670,7 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
                     hdr.dst_index < static_cast<std::int32_t>(state.grid_ptrs.size())) {
                   grid *dst_g = state.grid_ptrs[static_cast<std::size_t>(hdr.dst_index)];
                   if (dst_g != nullptr && dst_g->ReturnProcessorNumber() == MyProcessorNumber) {
+                    // Restore original level provenance before inserting into the local grid.
                     if (hdr.pre_rebuild_level >= 0) {
                       pre_rebuild_ap_levels_[ap->ReturnID()] =
                           static_cast<int>(hdr.pre_rebuild_level);
@@ -610,7 +688,7 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
   }
 #endif
 
-  // Deterministically order each touched local grid's ActiveParticles by ascending PINT ID.
+  // Step 4: Deterministically order each touched local grid's ActiveParticles by ascending ID.
   for (grid *gp : state.grid_ptrs) {
     if (gp != nullptr && gp->ReturnProcessorNumber() == MyProcessorNumber &&
         gp->ReturnNumberOfActiveParticles() > 1) {
@@ -622,6 +700,11 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
   return sync_from_hierarchy(LevelArray, state.min_level);
 }
 
+// Transfers active particles (and pre_rebuild_ap_levels_ entries) between old and new owning
+// ranks for load-balanced grids in GridHierarchyPointer[0..NumberOfGrids-1].
+// Early-exits if no grid changes processor. Refreshes touched destination counts/accelerations
+// and synchronizes remote grid counts via MPI_Allreduce(MPI_SUM). Collective on MPI_COMM_WORLD
+// when USE_MPI and NumberOfProcessors > 1; advances epoch_.
 int RankActiveParticleTable::migrate_load_balanced_slices(
     HierarchyEntry *const GridHierarchyPointer[], const int *NewProcessorNumber,
     int NumberOfGrids) {
@@ -642,6 +725,8 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
     return SUCCESS;
   }
 
+  // Serialize outgoing particles together with pre-rebuild level provenance and clear incoming
+  // destination grids before receiving replacements.
   std::map<int, std::vector<char>> peer_sends;
   for (int i = 0; i < NumberOfGrids; ++i) {
     grid *g = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
@@ -670,6 +755,7 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
     }
   }
 
+// Exchange serialized slices via NBX and insert incoming particles into new owning grids.
 #ifdef USE_MPI
   std::unordered_set<grid *> touched_dst_grids;
   enzo::mpi::SparseExchangeNBX<char>(
@@ -701,6 +787,7 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
     dg->ReallocateActiveParticleAcceleration();
   }
 
+  // Publish each grid's finalized local count so non-owning ranks mirror exact totals.
   std::vector<int> lb_ap_counts(static_cast<std::size_t>(NumberOfGrids), 0);
   for (int i = 0; i < NumberOfGrids; ++i) {
     grid *g = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
@@ -721,6 +808,10 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
   return SUCCESS;
 }
 
+// Migrates active particles across a standalone grid pointer array Grids[0..NumberOfGrids-1]
+// whose ownership moves to NewProcessorNumber[], without pre_rebuild_ap_levels_ propagation.
+// Exchanges via SparseExchangeNBX, updates destination counts/accelerations, and mirrors counts
+// onto remote ranks via MPI_Allreduce. Collective on MPI_COMM_WORLD when NumberOfProcessors > 1.
 int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
                                                       const int *NewProcessorNumber,
                                                       int NumberOfGrids) {
@@ -729,6 +820,7 @@ int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
     return SUCCESS;
   }
 
+  // Pack active particles leaving this rank and drop stale storage on incoming grids.
   std::map<int, std::vector<char>> peer_sends;
   for (int i = 0; i < NumberOfGrids; ++i) {
     grid *g = Grids[i];
@@ -755,6 +847,7 @@ int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
     }
   }
 
+// Unpack arriving particles onto new owning grids and synchronize counts across all ranks.
 #ifdef USE_MPI
   std::unordered_set<grid *> touched_dst_grids;
   enzo::mpi::SparseExchangeNBX<char>(
@@ -780,6 +873,7 @@ int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
     dg->ReallocateActiveParticleAcceleration();
   }
 
+  // Broadcast exact active-particle counts of newly owned grids to non-owning ranks.
   std::vector<int> part_ap_counts(static_cast<std::size_t>(NumberOfGrids), 0);
   for (int i = 0; i < NumberOfGrids; ++i) {
     if (Grids[i] != nullptr && NewProcessorNumber[i] == MyProcessorNumber) {
@@ -799,6 +893,10 @@ int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
   return SUCCESS;
 }
 
+// Copies active particles from all local OldGrids[0..NumberOfOldGrids-1] onto NewGrid on
+// rank NewProc without deleting the source grids' particles. Uses direct cloning when local and
+// SparseExchangeNBX otherwise, refreshes NewGrid metadata on NewProc, and MPI_Bcasts the final
+// count to non-owning ranks. Collective on MPI_COMM_WORLD when NumberOfProcessors > 1.
 int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int NumberOfOldGrids,
                                                     grid *NewGrid, int NewProc) {
   if (EnabledActiveParticlesCount <= 0 || NumberOfOldGrids <= 0 || OldGrids == nullptr ||
@@ -806,6 +904,7 @@ int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int N
     return SUCCESS;
   }
 
+  // Clone owned source particles directly onto a local target or pack wire frames for NewProc.
   std::map<int, std::vector<char>> peer_sends;
   bool touched_local_target = false;
   for (int i = 0; i < NumberOfOldGrids; ++i) {
@@ -842,6 +941,7 @@ int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int N
     }
   }
 
+// Receive remote source particles on NewProc and append them into NewGrid.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBX<char>(
@@ -863,6 +963,7 @@ int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int N
   }
 #endif
 
+  // Finalize target grid arrays on NewProc and broadcast total active-particle count globally.
   if (touched_local_target && MyProcessorNumber == NewProc) {
     NewGrid->CorrectActiveParticleCounts();
     NewGrid->ReallocateActiveParticleAcceleration();
@@ -879,6 +980,28 @@ int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int N
   return SUCCESS;
 }
 
+// Purpose:
+//   Relocates active particles on `level` (filtered by enabled_type_id when >= 0) whose wrapped
+//   positions have left their owning grid onto the finest enclosing grid in levels 0..level.
+//
+// Physics & Unit Scaling:
+//   Periodic axes wrap coordinates into [DomainLeftEdge, DomainRightEdge). When a particle drops
+//   to a coarser level (dst_lvl < level), its code mass is divided by RefineBy^(ndim * dl) so
+//   mass per cell volume stays consistent across refinement levels. Calls ENZO_VFAIL if a
+//   wrapped position lies outside all root grids.
+//
+// Algorithm Steps:
+//   Step 1: Index grid pointers on levels 0..level.
+//   Step 2: Wrap coordinates of local particles on `level` and skip those still inside owner.
+//   Step 3: Search finest-to-coarsest for the enclosing grid, rescale mass if coarsened, enqueue
+//           local moves or serialize remote frames, and mark old slots for deletion.
+//   Step 4: Apply local moves to their destination grids.
+//   Step 5: Collectively reduce send presence and min touched level; run SparseExchangeNBX
+//           (kActiveParticleMergeMigrateNbx) only when at least one rank sends.
+//   Step 6: Repair touched grid metadata, sync remote grid counts, and rebuild table indices.
+//
+// Residency & Invariants:
+//   Host-only; collective on MPI_COMM_WORLD when USE_MPI and NumberOfProcessors > 1.
 int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelArray[], int level,
                                                      int enabled_type_id) {
   if (EnabledActiveParticlesCount <= 0 || LevelArray == nullptr || level < 0 ||
@@ -886,6 +1009,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
     return SUCCESS;
   }
 
+  // Step 1: Collect grid pointers per level for 0..level.
   std::vector<std::vector<grid *>> grids_by_lvl(static_cast<std::size_t>(level + 1));
   for (int l = 0; l <= level; ++l) {
     for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
@@ -901,6 +1025,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
   }
   const int ndim = std::clamp(lvl_grids[0]->GetGridRank(), 1, 3);
 
+  // Step 2: Scan local grids on `level` and wrap coordinates into periodic domain bounds.
   struct LocalRelocMove {
     int dst_lvl;
     int dst_gi;
@@ -934,6 +1059,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
         continue;
       }
 
+      // Step 3: Find finest enclosing grid in level..0, rescale mass if coarsened, and route.
       int dst_lvl = -1;
       int dst_gi = -1;
       for (int cl = level; cl >= 0 && dst_gi < 0; --cl) {
@@ -954,6 +1080,8 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
             static_cast<double>(wpos[2]));
       }
 
+      // Scale code mass by 1 / RefineBy^(ndim * (level - dst_lvl)) when dropping to a coarser
+      // level so mass per cell volume stays invariant across refinement boundaries.
       ActiveParticleType *moved_ap = ap->clone();
       moved_ap->SetPosition(wpos);
       if (dst_lvl < level && RefineBy > 1) {
@@ -985,6 +1113,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
     }
   }
 
+  // Step 4: Insert same-rank relocations directly into their destination grids.
   std::unordered_set<grid *> touched_dst_grids;
   for (auto &mv : local_moves) {
     grid *dst_g =
@@ -999,6 +1128,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
     delete mv.ap;
   }
 
+  // Step 5: Globally reduce send presence and min touched level; run NBX only when non-empty.
   int glb_min_touched_lvl = loc_min_touched_lvl;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -1034,6 +1164,7 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
   }
 #endif
 
+  // Step 6: Refresh touched destination grids, remote counts, and table view.
   for (grid *dg : touched_dst_grids) {
     dg->CorrectActiveParticleCounts();
     dg->ReallocateActiveParticleAcceleration();
@@ -1046,6 +1177,11 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
   return sync_from_hierarchy(LevelArray, (glb_min_touched_lvl < level) ? -1 : level);
 }
 
+// Collectively removes active particles listed in local_removals across all ranks, keeping
+// NumberOfActiveParticles and NumberOfDeletedParticles globally synchronized. Short-circuits if
+// no rank has removals. When StarParticleTrueDeletion != FALSE, appends death ledger entries
+// (encoding type as -(1000 + enabled_type_id)) to RankParticleStore before deletion.
+// Collective on MPI_COMM_WORLD when USE_MPI and NumberOfProcessors > 1; advances epoch_.
 int RankActiveParticleTable::apply_removals_collective(
     const std::vector<ActiveParticleRemovalAction> &local_removals,
     LevelHierarchyEntry *LevelArray[], int min_level) {
@@ -1060,6 +1196,7 @@ int RankActiveParticleTable::apply_removals_collective(
     return SUCCESS;
   }
 
+  // Resync indices before lookup and apply local removals, logging ledger records when enabled.
   sync_from_hierarchy(LevelArray, min_level);
 
   std::int64_t local_deleted_cnt = 0;
@@ -1078,6 +1215,7 @@ int RankActiveParticleTable::apply_removals_collective(
       continue;
     }
 
+    // Prefer action-supplied pre-death masses/times; otherwise sample live particle and units.
     if (StarParticleTrueDeletion != FALSE) {
       const double mass_conv = compute_grid_code_mass_to_msun(cg);
       const Real code_m = (act.pre_death_code_mass > static_cast<Real>(0))
@@ -1113,6 +1251,7 @@ int RankActiveParticleTable::apply_removals_collective(
     }
   }
 
+  // Repair touched grids, collectively update global counters, and sync remote grid counts.
   for (grid *g : touched_grids) {
     g->CorrectActiveParticleCounts();
     g->ReallocateActiveParticleAcceleration();
@@ -1136,6 +1275,10 @@ int RankActiveParticleTable::apply_removals_collective(
   return sync_from_hierarchy(LevelArray, min_level);
 }
 
+// Converts positive-radius APRefinementZonePOD entries (code length units) into spherical L2
+// RefinementZonePOD descriptors with ghost-zone reach enabled, then additively deposits them on
+// `level` via ExchangeAndDepositRefinementZones (without allocating missing flag fields).
+// Collective on MPI_COMM_WORLD when USE_MPI.
 int RankActiveParticleTable::deposit_refinement_zones(
     LevelHierarchyEntry *LevelArray[], int level,
     const std::vector<APRefinementZonePOD> &local_zones) {
@@ -1160,12 +1303,42 @@ int RankActiveParticleTable::deposit_refinement_zones(
                                            /*allocate_pmff_if_missing=*/false);
 }
 
+// Purpose:
+//   Executes one distributed Friends-of-Friends (FoF) merge pass on `level` for enabled_type_id
+//   using linking_length (code length units), invoking merge_pair(winner, loser) on each
+//   winner's owning rank and relocating survivors whose center of mass crossed a grid boundary.
+//
+// Physics & Periodic Handling:
+//   Clustering uses MergeClusteredCandidates with MergeRuleKind::kGeneralFof and periodic
+//   minimum-image wrapping whenever any domain axis is periodic. Before merge_pair runs, each
+//   loser is unwrapped to the nearest periodic image relative to its winner; the survivor is
+//   wrapped back afterward. Losers fold in ascending PINT ID order for determinism. If
+//   merge_pair adopts a loser's older ID onto the winner, the deletion ledger records the
+//   retired winner's pre-merge snapshot instead of the surviving ID.
+//
+// Algorithm Steps:
+//   Step 1: Sync table, pack MergeCandidatePODs on `level`, cluster via MergeClusteredCandidates,
+//           and return early if globally zero losers exist.
+//   Step 2: Resolve owner ranks for all referenced winner_ids via MPI_Allgatherv.
+//   Step 3: Clone local losers and send remote losers via SparseExchangeNBX
+//           (kActiveParticleMergeHaloNbx) to each winner's owning rank.
+//   Step 4: Capture pre-merge local loser pointers before merge_pair can swap IDs.
+//   Step 5: Fold losers in ascending PINT order with periodic unwrapping, wrap survivors, and
+//           globally broadcast WinnerIdSwapPOD entries for ID swaps.
+//   Step 6: Log discarded vs surviving IDs in RankParticleStore, erase pre-merge loser pointers,
+//           repair touched grids, and collectively update active/deleted particle counts.
+//   Step 7: Call relocate_moved_on_level to migrate survivors crossing grid boundaries.
+//
+// Residency & Invariants:
+//   Host-only; collective on MPI_COMM_WORLD when USE_MPI and NumberOfProcessors > 1.
+//   Temporary loser clones are deleted immediately after folding.
 int RankActiveParticleTable::run_single_fof_pass(
     LevelHierarchyEntry *LevelArray[], int level, int enabled_type_id, Real linking_length,
     const std::function<void(ActiveParticleType *, ActiveParticleType *)> &merge_pair) {
   if (linking_length <= static_cast<Real>(0)) {
     return SUCCESS;
   }
+  // Step 1: Sync indices and assemble MergeCandidatePOD records for particles on `level`.
   sync_from_hierarchy(LevelArray, level);
 
   const auto &my_aps = entries(enabled_type_id);
@@ -1190,6 +1363,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     local_cands.push_back(c);
   }
 
+  // Run distributed single-linkage FoF clustering and short-circuit if globally empty.
   MergeRuleParams params{};
   params.kind = MergeRuleKind::kGeneralFof;
   params.base_merge_radius = linking_length;
@@ -1216,7 +1390,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     return SUCCESS;
   }
 
-  // Resolve owner rank of each winner_id referenced by any loser (typically 1..few merges).
+  // Step 2: Resolve owner rank of each winner_id referenced by any loser (typically 1..few).
   struct WinnerRankPOD {
     PINT winner_id;
     std::int32_t winner_rank;
@@ -1248,6 +1422,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     int glb_need = loc_need;
     MPI_Allreduce(&loc_need, &glb_need, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     if (glb_need > 0) {
+      // Gather and deduplicate all remote winner IDs requested across ranks.
       std::vector<int> cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
       MPI_Allgather(&loc_need, 1, MPI_INT, cnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
       std::vector<int> disp(static_cast<std::size_t>(NumberOfProcessors), 0);
@@ -1262,6 +1437,7 @@ int RankActiveParticleTable::run_single_fof_pass(
       std::sort(all_needed.begin(), all_needed.end());
       all_needed.erase(std::unique(all_needed.begin(), all_needed.end()), all_needed.end());
 
+      // Report locally owned requested winners and broadcast the resolved (id, rank) table.
       std::vector<WinnerRankPOD> my_owned_winners;
       for (PINT wid : all_needed) {
         if (find_by_id(wid) != nullptr) {
@@ -1288,7 +1464,7 @@ int RankActiveParticleTable::run_single_fof_pass(
   }
 #endif
 
-  // Collect component losers onto each winner's owning rank (local clones + 1-hop NBX for remote).
+  // Step 3: Collect component losers onto each winner's owning rank via local clone or NBX.
   std::unordered_map<PINT, std::vector<ActiveParticleType *>> winner_losers;
   std::map<int, std::vector<char>> peer_loser_sends;
   for (const auto &lo : local_losers) {
@@ -1319,8 +1495,8 @@ int RankActiveParticleTable::run_single_fof_pass(
   }
 #endif
 
-  // Capture pre-merge local loser pointers by original loser_id BEFORE merge_pair can swap IDs
-  // onto a same-grid local winner (e.g. SmartMerge keeping the older BirthTime's ID).
+  // Step 4: Capture pre-merge local loser pointers by original loser_id BEFORE merge_pair can
+  // swap IDs onto a same-grid local winner (e.g. SmartMerge keeping the older BirthTime's ID).
   std::unordered_map<PINT, std::pair<ActiveParticleType *, grid *>> pre_merge_local_losers;
   for (const auto &lo : local_losers) {
     int lgi = -1;
@@ -1330,8 +1506,8 @@ int RankActiveParticleTable::run_single_fof_pass(
     }
   }
 
-  // Fold losers into each local winner in deterministic ascending-PINT order (unwrapping periodic
-  // seam coordinates relative to the winner before calling merge_pair).
+  // Step 5: Fold losers into each local winner in deterministic ascending-PINT order
+  // (unwrapping periodic seam coordinates relative to the winner before calling merge_pair).
   struct WinnerIdSwapPOD {
     PINT orig_winner_id;
     PINT final_survivor_id;
@@ -1353,6 +1529,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     ActiveParticleType *winner_ap = find_by_id(kv.first, nullptr, &w_lgi);
     auto &losers_vec = kv.second;
     if (winner_ap != nullptr && !losers_vec.empty()) {
+      // Snapshot winner state before merge_pair so ledger entries stay exact after any ID swap.
       grid *w_grid = local_grid(w_lgi);
       const double w_mconv = compute_grid_code_mass_to_msun(w_grid);
       WinnerIdSwapPOD pre_w{};
@@ -1368,6 +1545,7 @@ int RankActiveParticleTable::run_single_fof_pass(
       pre_w.orig_metallicity = winner_ap->ReturnMetallicity();
       pre_w.orig_level = winner_ap->ReturnLevel();
 
+      // Sort losers by ascending PINT ID and unwrap each loser to the winner's periodic image.
       std::sort(losers_vec.begin(), losers_vec.end(),
                 [](ActiveParticleType *a, ActiveParticleType *b) {
                   return a->ReturnID() < b->ReturnID();
@@ -1389,6 +1567,7 @@ int RankActiveParticleTable::run_single_fof_pass(
         l_ap->SetPosition(un_pos);
         merge_pair(winner_ap, l_ap);
       }
+      // Re-wrap merged survivor and record any ID swap for cross-rank deletion logging.
       FLOAT wpos[3];
       for (int d = 0; d < 3; ++d) {
         wpos[d] = wrap_coord_into_domain(winner_ap->ReturnPosition()[d], d);
@@ -1404,6 +1583,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     }
   }
 
+  // Gather WinnerIdSwapPOD records globally so remote losers log exact retired vs surviving IDs.
   std::unordered_map<PINT, WinnerIdSwapPOD> swapped_winner_map;
   for (const auto &sw : local_id_swaps) {
     swapped_winner_map[sw.orig_winner_id] = sw;
@@ -1432,8 +1612,8 @@ int RankActiveParticleTable::run_single_fof_pass(
   }
 #endif
 
-  // Physically delete every pre-merge local loser pointer and log exact discarded vs surviving IDs
-  // with a single collective MPI_Allreduce keeping NumberOfActiveParticles rank-identical.
+  // Step 6: Physically delete every pre-merge local loser pointer and log exact discarded vs
+  // surviving IDs with a single MPI_Allreduce keeping NumberOfActiveParticles rank-identical.
   std::int64_t local_deleted_cnt = 0;
   std::unordered_set<grid *> touched_grids;
   const FLOAT time_now = LevelArray[level]->GridData->ReturnTime();
@@ -1463,6 +1643,7 @@ int RankActiveParticleTable::run_single_fof_pass(
       }
     }
 
+    // Record either the retired winner snapshot (on ID swap) or the original loser's state.
     if (StarParticleTrueDeletion != FALSE) {
       DeletedParticleRecordPOD ledger{};
       ledger.id = logged_deleted_id;
@@ -1499,6 +1680,7 @@ int RankActiveParticleTable::run_single_fof_pass(
       store.record_deleted_particle(ledger);
     }
 
+    // Match by saved pointer (not ID) so an ID-swapped survivor on the same grid is never erased.
     auto &ap_list = cg->ReturnActiveParticles();
     for (int k = 0; k < ap_list.size(); ++k) {
       if (ap_list[k] == orig_loser) {
@@ -1510,6 +1692,7 @@ int RankActiveParticleTable::run_single_fof_pass(
     }
   }
 
+  // Repair touched grids and collectively decrement global active/deleted particle counts.
   for (grid *g : touched_grids) {
     g->CorrectActiveParticleCounts();
     g->ReallocateActiveParticleAcceleration();
@@ -1528,10 +1711,12 @@ int RankActiveParticleTable::run_single_fof_pass(
     NumberOfDeletedParticles += static_cast<PINT>(global_deleted_cnt);
   }
 
-  // Relocate any merged survivor whose COM shifted into a neighboring grid on `level`.
+  // Step 7: Relocate any merged survivor whose COM shifted into a neighboring grid on `level`.
   return relocate_moved_on_level(LevelArray, level, enabled_type_id);
 }
 
+// Runs two sequential single-pass FoF merges at `level` so any survivor whose merged center of
+// mass shifted into another cluster's linking_length merges on the second pass.
 int RankActiveParticleTable::double_fof_merge(
     LevelHierarchyEntry *LevelArray[], int level, int enabled_type_id, Real linking_length,
     const std::function<void(ActiveParticleType *, ActiveParticleType *)> &merge_pair) {

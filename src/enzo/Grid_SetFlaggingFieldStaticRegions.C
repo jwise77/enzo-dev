@@ -27,6 +27,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/*
+ * Flags all cells in FlaggingField that overlap any configured static refinement box
+ * (StaticRefineRegionLevel[region] >= level) using code-unit StaticRefineRegionLeftEdge
+ * and StaticRefineRegionRightEdge bounds, and outputs the total NumberOfFlaggedCells.
+ * Assumes FlaggingField is allocated on the host.
+ */
 int grid::SetFlaggingFieldStaticRegions(int level, int &NumberOfFlaggedCells) {
   /* declarations */
 

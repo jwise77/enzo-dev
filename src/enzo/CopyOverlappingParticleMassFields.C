@@ -23,6 +23,11 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+/*
+ * Add overlapping GravitatingMassFieldParticles contributions from every grid on level
+ * (including CurrentGrid itself) into CurrentGrid, accounting for periodic domain wraps via
+ * MetaData->LeftFaceBoundaryCondition and MetaData->RightFaceBoundaryCondition.
+ */
 int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
                                       LevelHierarchyEntry *LevelArray[], int level) {
   /* Loop over all grids in list (including self). */

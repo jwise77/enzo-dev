@@ -39,6 +39,37 @@ void intvarC(Real *qslice, int in, int is, int ie, int j, int isteep, Real *stee
              Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6, Real *qla, Real *qra,
              Real *ql0, Real *qr0);
 
+// Purpose: Compute slicewise Eulerian PPM left and right time-averaged
+//   interface states along sweep direction idim for the Riemann solver over
+//   dtFixed (Colella & Woodward 1984, JCP 54, 174).
+//
+// Physics & discretization: Reconstructs cell-edge parabolas via intvarC
+//   (CW84 eq. 1.6) with optional density contact steepening (eqs. 1.14-1.17,
+//   3.2) and flattening. Averages along characteristic domains of dependence
+//   u +/- c_s (eq. 3.5), applies linearized Riemann-invariant corrections
+//   betalp/m/0 and betarp/m/0 (eqs. 3.6-3.7) including optional gravity,
+//   upwinds transverse velocities/gas energy/colors, and reverts to uncorrected
+//   states under DualEnergyFormalism in hypersonic or tiny-CFL zones.
+//
+// Inputs/outputs:
+//   idim               - sweep axis (0, 1, or 2); jdim = (idim + 1) % 3.
+//   dslice..wslice     - input 2D slice primitive states in code units.
+//   grslice            - gravitational acceleration along idim (code units).
+//   dxi, flatten       - 1D cell widths (code units) and dimensionless flattener.
+//   dls/drs..colls/rs  - output left/right interface states at i - 1/2.
+//   ncolors, colslice  - passive color count and input 2D color slices.
+//   Returns SUCCESS (or FAIL on internal workspace mismatch).
+//
+// Algorithm steps:
+//   Step 1: Partition thread_local scratch (71*NN + 4*NC reals) into 1D arrays.
+//   Step 2: Precompute non-uniform interpolation weights c1..c6 (CW84 eq. 1.6).
+//   Step 3: Per sweep line j, compute steepening weights and characteristic CFLs.
+//   Step 4: Reconstruct initial left/right states with intvarC for all fields.
+//   Step 5: Compute characteristic averages and Riemann-invariant corrections.
+//   Step 6: Upwind advected fields, apply dual-energy fallback and state floors.
+//
+// Residency/OpenMP: Host-only, MPI-free pure slice kernel. Safe under OpenMP
+//   across disjoint slices via persistent thread_local workspace reuse.
 int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grslice, Real *geslice,
                    Real *uslice, Real *vslice, Real *wslice, Real *dxi, Real *flatten, Real *dls,
                    Real *drs, Real *pls, Real *prs, Real *gels, Real *gers, Real *uls, Real *urs,
@@ -48,7 +79,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
   const std::size_t NC = NN * static_cast<std::size_t>(enzo::max<int>(ncolors, 1));
   const Real ft = Real(4.0) / Real(3.0);
 
-  // Single contiguous zero-initialized thread-local workspace per slice
+  // Step 1: Partition contiguous zero-initialized thread-local workspace
   // (71 1D arrays + 4 color arrays), reused across slices to avoid heap contention.
   const std::size_t ws_size = 71 * NN + 4 * NC;
   thread_local std::vector<Real> workspace;
@@ -68,6 +99,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
     return p;
   };
 
+  // Interpolation coefficients, inverse cell widths, and parabolic p/u slopes.
   Real *steepen = alloc1d();
   Real *tmp1 = alloc1d();
   Real *tmp2 = alloc1d();
@@ -98,6 +130,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
   Real *vra = alloc1d();
   Real *wla = alloc1d();
   Real *wra = alloc1d();
+  // Characteristic-averaged trial states (m/p/0 subscripts) for d, p, u, v, w.
   Real *plm = alloc1d();
   Real *prm = alloc1d();
   Real *ulm = alloc1d();
@@ -116,6 +149,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
   Real *vr0 = alloc1d();
   Real *wl0 = alloc1d();
   Real *wr0 = alloc1d();
+  // Characteristic speeds, steepening curvature terms, and left/right beta weights.
   Real *cs = alloc1d();
   Real *d2d = alloc1d();
   Real *dxb = alloc1d();
@@ -128,6 +162,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
   Real *betalm = alloc1d();
   Real *betal0 = alloc1d();
   Real *cla = alloc1d();
+  // Right-side beta weights, dual-energy gas energy states, and color states.
   Real *betarp = alloc1d();
   Real *betarm = alloc1d();
   Real *betar0 = alloc1d();
@@ -160,7 +195,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
   const int js = 0;
   const int je = GridDimension[jdim] - 1;
 
-  // Compute coefficients used in interpolation formulae (from eq. 1.6)
+  // Step 2: Compute interpolation weights from CW84 eq. 1.6.
   for (i = is - 2; i <= ie + 2; i++) {
     qa = dxi[i] / (dxi[i - 1] + dxi[i] + dxi[i + 1]);
     c1[i] = qa * (Real(2.0) * dxi[i - 1] + dxi[i]) / (dxi[i + 1] + dxi[i]);
@@ -183,7 +218,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
 
   // Loop over sweep lines (in this slice)
   for (j = js; j <= je; j++) {
-    // Precompute steepening coefficients if needed (eqns 1.14-1.17, plus 3.2)
+    // Step 3: Compute steepening weights (eqs. 1.14-1.17, 3.2) and characteristic CFLs.
     if (PPMSteepeningParameter) {
       for (i = is - 2, index = in * j + is - 2; i <= ie + 2; i++, index++) {
         qa = dxi[i - 1] + dxi[i] + dxi[i + 1];
@@ -226,8 +261,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
       cp[i] = dtFixed * (uslice[index] + cs[i]) * (Real(0.5) * dxinv[i]);
     }
 
-    // Compute left and right states for each variable
-    // (steepening, if requested, is only applied to density)
+    // Step 4: Reconstruct initial left/right states (steepening applies to density only).
     intvarC(dslice, in, is, ie, j, PPMSteepeningParameter, steepen, PPMFlatteningParameter, flatten,
             c1, c2, c3, c4, c5, c6, char1, char2, c0, tmp1, tmp2, tmp3, tmp4, dla, dra, dl0, dr0);
 
@@ -254,8 +288,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
               colra + cindex, coll0 + cindex, colr0 + cindex);
     }
 
-    // Correct the initial guess from the linearized gas equations
-    // First, compute average over characteristic domain of dependence (3.5)
+    // Step 5: Compute characteristic-averaged states (eq. 3.5) and corrections (eq. 3.7).
     for (i = is; i <= ie + 1; i++) {
       plm[i] = pr[i - 1] - cm[i - 1] * (dp[i - 1] - (Real(1.0) - ft * cm[i - 1]) * p6[i - 1]);
       prm[i] = pl[i] - cm[i] * (dp[i] + (Real(1.0) + ft * cm[i]) * p6[i]);
@@ -348,7 +381,7 @@ int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grsl
       drs[index] = Real(1.0) / (Real(1.0) / dra[i] - (betar0[i] + betarp[i] + betarm[i]));
     }
 
-    // Take the appropriate state from the advected variables
+    // Step 6: Upwind transverse/gas-energy/color states (density-weighted for colors).
     for (i = is, index = j * in + is; i <= ie + 1; i++, index++) {
       if (uslice[index - 1] <= Real(0.0)) {
         vls[index] = vla[i];

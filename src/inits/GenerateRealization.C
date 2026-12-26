@@ -38,6 +38,34 @@ void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
 
 void RemoveSubGridParticles(FLOAT *From, FLOAT *To, int Dims[], int Start[], int End[]);
 
+/*
+ * Generates cosmological initial-condition particle and grid realizations.
+ *
+ * Purpose:
+ *   Produces dark matter particle arrays (velocities, positions, masses, types)
+ *   and/or baryon grid fields (density, velocities) for the level specified
+ *   by Parameters, optionally excising particles inside SubGridParameters.
+ *
+ * Physics & Units:
+ *   Evaluates linear growth rate GrowthFunction = dlog(D+)/dlog(a) (calc_f) and
+ *   expansion rate ayed = da/dt (calc_ayed) at aye = 1.0 (InitialRedshift).
+ *   Velocities use v = (da/dt) * f * disp_k from Species 1 (DM) or Species 2
+ *   (baryons). Particle positions scale v in-place by 1 / (da/dt) (adding
+ *   f * disp_k, where f ~ 1 at high InitialRedshift) onto cell centers wrapped to [0, 1).
+ *   DM particle mass scales as (OmegaMatterNow - OmegaBaryonNow)/OmegaMatterNow
+ *   times the particle-to-grid refinement ratio; baryon density is
+ *   max(1 + delta, 0.1) * (OmegaBaryonNow / OmegaMatterNow).
+ *
+ * Algorithm:
+ *   Step 1: Initialize cosmological growth rate f and da/dt via Fortran routines.
+ *   Step 2: Compute periodic-shifted [0, 1) edges of the particle subgrid.
+ *   Step 3: Generate DM particle velocities, positions, masses, and type tags.
+ *   Step 4: Generate baryon grid density and velocity components and dump logs.
+ *
+ * Preconditions:
+ *   Total particle count must fit in signed 32-bit int; SubGridParameters must
+ *   share MaxDims with Parameters and align on ParticleRefinement.
+ */
 int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   FLOAT *ParticleField, *GridField, LeftEdge[3], RightEdge[3], ParticleOffset;
   int *ParticleTypeField;
@@ -58,7 +86,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   if (dump_ok)
     dumpfile = fopen("DumpGR", "a");
 
-  // Calculate some cosmological quantities for later use
+  // Step 1: Initialize cosmological growth rate f and da/dt via Fortran routines.
 
   Real r_lam0 = static_cast<Real>(OmegaLambdaNow);
   Real r_om0 = static_cast<Real>(OmegaMatterNow);
@@ -72,7 +100,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   if (debug)
     enzo::print("GrowthFunction: dlog(D+)/dlog(a) = {:g}\n", GrowthFunction);
 
-  // Compute the position of the left corner of the particle grid
+  // Step 2: Compute periodic-shifted [0, 1) edges of the particle subgrid.
 
   for (dim = 0; dim < Parameters->Rank; dim++) {
     if (Parameters->NewCenter[0] != INT_UNDEFINED &&
@@ -95,9 +123,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
                 RightEdge[2]);
   }
 
-  /* ------------------------------------------------------------------- */
-
-  // Set particles
+  // Step 3: Generate DM particle velocities, positions, masses, and type tags.
 
   if (Parameters->InitializeParticles) {
     // Compute required size and allocate field
@@ -127,7 +153,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
       exit(EXIT_FAILURE);
     }
 
-    // Find out where to remove particles if SubGridParameters is set
+    // Step 3a: Compute nested subgrid exclusion indices when SubGridParameters is set.
 
     int SubStart[3], SubEnd[3], ParticlesRemoved = 1, Shift[3];
 
@@ -195,7 +221,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
     if (debug)
       enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
 
-    // Loop over dimensions
+    // Step 3b: Generate velocity and Zel'dovich-displaced position per axis.
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
       if (debug)
@@ -258,6 +284,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
       if (debug)
         enzo::print("ParticleOffset = {:g}\n", ParticleOffset);
 
+      // Add periodic-wrapped unperturbed grid coordinates to the displacement field.
       for (k = 0; k < Parameters->ParticleDims[2]; k++)
         for (j = 0; j < Parameters->ParticleDims[1]; j++) {
           index = (k * Parameters->ParticleDims[1] + j) * Parameters->ParticleDims[0];
@@ -304,7 +331,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
     }  // end: loop over dims
 
-    // Generate and write out particle mass field
+    // Step 3c: Compute and write uniform dark matter particle masses.
 
     if (Parameters->ParticleMassName != NULL) {
       FLOAT ParticleMass = (OmegaMatterNow - OmegaBaryonNow) / OmegaMatterNow;
@@ -321,7 +348,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
     delete[] ParticleField;
 
-    // Generate and write out default (dark matter) type field
+    // Step 3d: Allocate and write default dark matter particle type tags.
 
     if ((ParticleTypeField = new int[size]) == NULL) {
       enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
@@ -347,9 +374,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
   }  // end: if (InitializeParticles)
 
-  /* ------------------------------------------------------------------- */
-
-  // Set grids
+  // Step 4: Generate baryon grid density and velocity components.
 
   if (Parameters->InitializeGrids) {
     // Compute required size and allocate field
@@ -369,7 +394,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
       exit(EXIT_FAILURE);
     }
 
-    /* 1) density (add one and multiply by mean density). */
+    // Step 4a: Generate baryon density field (1 + delta) * (OmegaBaryon / OmegaMatter).
 
     if (debug)
       enzo::print("Generating grid densities.\n");
@@ -391,7 +416,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
     if (dump_ok)
       fcol(GridField, size, 8, dumpfile);
 
-    /* 2) velocities. */
+    // Step 4b: Generate baryon velocity components along each active axis.
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
       if (debug)
@@ -426,6 +451,10 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   return SUCCESS;
 }
 
+/*
+ * Copies particle field values from From to To while excising the 3D
+ * inclusive index box [Start, End] occupied by a nested child subgrid.
+ */
 void RemoveSubGridParticles(FLOAT *From, FLOAT *To, int Dims[], int Start[], int End[]) {
   int i, j, k, findex = 0, tindex = 0;
 

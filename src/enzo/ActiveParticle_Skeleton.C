@@ -28,6 +28,9 @@ class SkeletonGrid : private grid {
 Real ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
 
+// Initializes static Skeleton parameters from global StarMaker runtime values, sets up
+// base active-particle attributes, and registers the custom AccretionRate handler so it
+// is included in disk I/O and MPI serialization.
 int ActiveParticleType_Skeleton::InitializeParticleType() {
   // This is here for compatibility with old-style ascii parameter files, where
   // these parameters exist as global variables that are assigned in
@@ -51,6 +54,16 @@ int ActiveParticleType_Skeleton::InitializeParticleType() {
   return SUCCESS;
 }
 
+// Template formation routine demonstrating access to private grid members via the
+// SkeletonGrid friend alias, insertion of ActiveParticleType_Skeleton instances into
+// data.NewParticles, and cell mass removal via DrainActiveParticleMassFromCell.
+//
+// Units & placeholders: uses hardcoded StarFraction = 0.1 and DynamicalTime = -1; spawns
+// particles unconditionally (if (true)) with Mass in code density (StarFraction * rho)
+// and averages face-centered velocities when HydroMethod == Zeus_Hydro.
+//
+// Residency: calls RequireOnHost (kBaryons | kParticles, kReadWrite) on thisgrid_orig;
+// local per-grid execution with no MPI collectives.
 int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
                                                    ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
@@ -134,6 +147,10 @@ int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
   return SUCCESS;
 }
 
+// Template feedback stub iterating over thisGrid->ActiveParticles, converting each
+// particle position (code length units) to 0-based grid indices relative to
+// CellLeftEdge[*][0], and skipping out-of-bounds particles with a stdout diagnostic.
+// Calls RequireOnHost (kBaryons | kParticles, kReadWrite) on thisGrid_orig; local only.
 int ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
                                                   ActiveParticleFormationData &data) {
   if (thisGrid_orig != NULL) {

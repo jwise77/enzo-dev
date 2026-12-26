@@ -72,6 +72,7 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
         if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
             SUCCESS) {
           this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          // Collect overlapping child subgrid boxes to exclude refined cells during GPU scan.
           std::vector<enzo::star::SubgridBox> sub_boxes;
           for (HierarchyEntry *Subgrid = SubgridPointer; Subgrid;
                Subgrid = Subgrid->NextGridThisLevel) {
@@ -104,6 +105,7 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
                    static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
             }
           }
+          // Pack grid bounds and minimum density threshold for device candidate filtering.
           enzo::star::StarCandidateFilterParams fprm;
           fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
           fprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
@@ -196,6 +198,11 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
   return SUCCESS;
 }
 
+// Converts legacy `PARTICLE_TYPE_CLUSTER` ("CenOstriker") and `PARTICLE_TYPE_SINGLE_STAR`
+// ("PopIII") star particles on this grid at `level` into `ActiveParticleType` objects,
+// returning the newly created count in `NumberOfNewParticles` (`SubgridPointer` masks refined
+// child regions; `gridnum` is unused). Removes converted slots from `RankParticleStore` or
+// legacy particle arrays, decrements `NumberOfStarParticles`, and runs on host.
 int grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, int level, int gridnum,
                                         int &NumberOfNewParticles) {
   if (NumberOfParticles == 0)

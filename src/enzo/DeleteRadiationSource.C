@@ -19,6 +19,11 @@
 #include "RadiationSource.h"
 #include "global_data.h"
 
+// Unlinks RS from the doubly linked radiation-source list, frees its Position, SED, Energy,
+// and Orientation arrays plus the node itself, and returns the next entry (or NULL at the
+// list tail). Expects a non-head node: if PreviousSource is NULL and NextSource is non-NULL,
+// logs a warning and returns RS unmodified. Note that when both links are NULL, the tail
+// branch still dereferences RS->PreviousSource after printing the warning.
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS) {
   if (RS->PreviousSource == NULL) {
     enzo::print(stderr, "DeleteRadiationSource: Warning Previous Radiation Source == NULL");
@@ -52,6 +57,9 @@ RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS) {
   return dummy;
 }
 
+// Frees all nodes after the GlobalRadiationSources sentinel head via DeleteRadiationSource,
+// then deletes the sentinel head itself and clears GlobalRadiationSources to NULL.
+// No-op when GlobalRadiationSources is already NULL.
 void DeleteGlobalRadiationSources(void) {
   RadiationSourceEntry *dummy;
   if (GlobalRadiationSources != NULL) {

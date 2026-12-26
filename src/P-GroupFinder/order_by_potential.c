@@ -6,6 +6,12 @@
 #include "allvars.h"
 #include "forcetree.h"
 
+// Orders particles in every surviving subgroup (>= DesLinkNgb) by ascending total specific
+// binding energy so index 0 is the most-bound member. Builds a Barnes-Hut octree (opening
+// angle Theta) per subgroup, evaluates softened gravitational potential (adding P[p].Mass /
+// Epsilon to remove the negative self-potential), scales by G / Time to physical units, adds
+// 0.5 * |dv|^2 where dv = sqrt(a) * (Vel - v_mean) + H(a) * a * (Pos - Pos_minpot), sorts
+// via sort2_flt_int, and writes the reordered 1-based indices back into Head[].
 void order_subgroups_by_potential(void) {
   int i, j, p;
   int first, last, num;
@@ -53,7 +59,7 @@ void order_subgroups_by_potential(void) {
         v[j] /= num;
       }
 
-      /* let's store the energy in the density array */
+      // Build octree and evaluate specific potential (remove negative self-energy).
 
       force_treebuild(first, num, Theta);
 

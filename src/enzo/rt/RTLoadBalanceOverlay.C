@@ -58,6 +58,8 @@ namespace enzo::rt {
 namespace {
 
 #ifdef TRANSFER
+// Registers a one-time MPI finalize callback so the node-shared arena window is unlocked and
+// freed cleanly via TeardownIfActive(true) before MPI_Finalize runs.
 void register_rt_overlay_mpi_cleanup_once() {
 #ifdef USE_MPI
   static bool s_registered = false;
@@ -90,6 +92,10 @@ struct Tier1FieldSelection {
   std::vector<int> wire_setup_orig_slots;
 };
 
+// Selects the compact baryon field subset materialized on Tier-1 moved primary proxy grids.
+// Inputs: home grid FieldType array `orig_ft` of length `orig_nbf`. Returns compact slot maps
+// and separates fields sent during setup from zero-initialized placeholders (`PhiField`,
+// `CRDensity`, RT rate/output slots, and optional `RaySegments`).
 Tier1FieldSelection select_tier1_compact_fields(const int *orig_ft, int orig_nbf) {
   Tier1FieldSelection sel{};
   sel.compact_to_orig.fill(-1);
@@ -148,6 +154,11 @@ Tier1FieldSelection select_tier1_compact_fields(const int *orig_ft, int orig_nbf
   return sel;
 }
 
+// Partitions a grid's baryon schema (`ft_arr`, length `nbf`) into read-only absorber slots
+// (`out_abs_ft`, count `out_n_abs`) and write-only rate accumulator slots (`out_acc_ft`, count
+// `out_n_acc`), both capped at `kMaxTier2SlotCap`. Enables species, electron, bulk-density,
+// and metallicity fields according to active RT physics flags (hydrogen-only, H2/HM/H2II,
+// X-ray secondary ionization, Compton heating, radiation pressure, ray-traced FUV).
 void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] int nbf,
                          [[maybe_unused]] std::array<int, kMaxTier2SlotCap> &out_abs_ft,
                          int &out_n_abs,
@@ -250,6 +261,9 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
 #endif
 }
 
+// Extracts 3D cell dimensions (`dims`, padded with ghost zones on active axes and 1 on
+// inactive axes), inclusive active index bounds (`start_idx`, `end_idx`), interior extents
+// (`act_dims`), total padded cell count (`grid_size`), and interior count (`act_cells`).
 void get_grid_3d_layout(grid *g, int dims[3], int start_idx[3], int end_idx[3], int act_dims[3],
                         int &grid_size, int &act_cells) {
   int r = 3;
@@ -282,6 +296,10 @@ void get_grid_3d_layout(grid *g, int dims[3], int start_idx[3], int end_idx[3], 
 // ---------------------------------------------------------------------------
 // NodeSharedArena (`MPI_Win_allocate_shared`)
 // ---------------------------------------------------------------------------
+// Collectively ensures a zeroed arena of at least max(256, `total_bytes`) bytes across
+// `node_comm`, allocating the entire double-aligned region on node rank 0 so sibling ranks
+// map the shared window directly. Falls back to per-rank `fallback_buf_` if MPI shared-memory
+// allocation fails on any rank in `node_comm`.
 void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
 #ifdef USE_MPI
                                         ,
@@ -317,6 +335,8 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
       MPI_Comm_set_errhandler(node_comm, prev_eh);
       MPI_Errhandler_free(&prev_eh);
     }
+    // Require unanimous allocation success across `node_comm` so all node ranks agree on
+    // whether to read from the shared window or fall back to private heap storage.
     int local_ok = (win_rc == MPI_SUCCESS && win_ != MPI_WIN_NULL) ? 1 : 0;
     int all_ok = local_ok;
     MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, node_comm);
@@ -329,6 +349,7 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
       if (nrank == 0 && shared_base != nullptr) {
         std::memset(shared_base, 0, alloc_sz);
       }
+      // Publish zero-initialization from node rank 0 to all peer readers before returning.
       MPI_Win_sync(win_);
       MPI_Barrier(node_comm);
       base_ptr_ = shared_base;
@@ -352,6 +373,8 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
   return base_ptr_;
 }
 
+// Publishes local stores into the MPI shared window and synchronizes reader ranks via a
+// node-local barrier on `node_comm`. No-op when backed by `fallback_buf_`.
 void NodeSharedArena::SyncWriteToReaders(
 #ifdef USE_MPI
     MPI_Comm node_comm
@@ -365,6 +388,8 @@ void NodeSharedArena::SyncWriteToReaders(
 #endif
 }
 
+// Unlocks and frees the MPI shared window (when MPI has not finalized) and releases
+// `fallback_buf_`, resetting arena pointers and capacity metadata.
 void NodeSharedArena::Release() noexcept {
 #ifdef USE_MPI
   if (using_shared_win_ && win_ != MPI_WIN_NULL) {
@@ -402,6 +427,8 @@ RTLoadBalanceOverlay &RTLoadBalanceOverlay::instance() noexcept {
   return s_overlay;
 }
 
+// Returns true when the overlay is active and `my_proc` executes transport for `flat_id`
+// either as its Tier-1 primary owner or as a Tier-2 secondary replica.
 bool RTLoadBalanceOverlay::IsLocalTransportGrid(int flat_id, int my_proc) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
     return false;
@@ -412,6 +439,7 @@ bool RTLoadBalanceOverlay::IsLocalTransportGrid(int flat_id, int my_proc) const 
   return tier2_sec_states_.find(flat_id) != tier2_sec_states_.end();
 }
 
+// Pointer-keyed wrapper over IsLocalTransportGrid using the flat-ID map built at setup.
 bool RTLoadBalanceOverlay::IsLocalTransportGridPtr(const grid *g, int my_proc) const noexcept {
   if (!active_ || g == nullptr) {
     return false;
@@ -423,6 +451,8 @@ bool RTLoadBalanceOverlay::IsLocalTransportGridPtr(const grid *g, int my_proc) c
   return IsLocalTransportGrid(it->second, my_proc);
 }
 
+// Returns true when the overlay is active and `my_proc` holds a Tier-2 secondary replica
+// for `flat_id` without being its designated primary rank.
 bool RTLoadBalanceOverlay::IsSecondaryReplica(int flat_id, int my_proc) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
     return false;
@@ -433,6 +463,7 @@ bool RTLoadBalanceOverlay::IsSecondaryReplica(int flat_id, int my_proc) const no
   return tier2_sec_states_.find(flat_id) != tier2_sec_states_.end();
 }
 
+// Returns the replica count assigned to `flat_id` (1 when inactive or unreplicated).
 int RTLoadBalanceOverlay::ReplicaCount(int flat_id) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
     return 1;
@@ -444,6 +475,8 @@ int RTLoadBalanceOverlay::ReplicaCount(int flat_id) const noexcept {
   return plan_.replica_groups[static_cast<std::size_t>(gidx)].num_replicas;
 }
 
+// Maps `my_proc` to its replica slot in `[0, num_replicas - 1]` (slot 0 is primary), or -1
+// if absent. Falls back to `home_procs_` when inactive and `primary_proc` if unreplicated.
 int RTLoadBalanceOverlay::ReplicaSlotForRank(int flat_id, int my_proc) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
     return (flat_id >= 0 && flat_id < total_grids_ &&
@@ -464,6 +497,8 @@ int RTLoadBalanceOverlay::ReplicaSlotForRank(int flat_id, int my_proc) const noe
   return -1;
 }
 
+// Returns the 48-entry `base_cone48 -> replica_slot` lookup table for `flat_id`, or nullptr
+// when the overlay is inactive or the grid is unreplicated.
 const std::uint8_t *RTLoadBalanceOverlay::ConeToReplicaTable(int flat_id) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
     return nullptr;
@@ -475,6 +510,9 @@ const std::uint8_t *RTLoadBalanceOverlay::ConeToReplicaTable(int flat_id) const 
   return plan_.replica_groups[static_cast<std::size_t>(gidx)].cone_to_replica.data();
 }
 
+// Selects the destination rank for an incoming cross-rank ray entering `flat_id`. Paused rays
+// always route to `primary_proc` for single-rank merge coalescing; active rays shard via
+// the clamped `base_cone48` entry in `[0, 47]`.
 int RTLoadBalanceOverlay::ChooseIncomingReplicaRank(int flat_id, int base_cone48,
                                                     bool is_paused) const noexcept {
   if (!active_ || flat_id < 0 || flat_id >= total_grids_) {
@@ -497,6 +535,9 @@ int RTLoadBalanceOverlay::ChooseIncomingReplicaRank(int flat_id, int base_cone48
   return grp.replica_ranks[static_cast<std::size_t>(slot)];
 }
 
+// Assigns contiguous flat IDs `[0, total_grids_)` across all hierarchy levels and rebuilds
+// flat grid, entry, level, home-owner, and pointer-to-flat-ID tables. Stamps `RTGridFlatID`
+// and `OriginalProcessorNumber` on each grid when TRANSFER is enabled.
 void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int *nGrids) {
   flat_grids_.clear();
   flat_entries_.clear();
@@ -521,6 +562,7 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
   home_procs_.reserve(static_cast<std::size_t>(tot));
   ptr_to_fid_.reserve(static_cast<std::size_t>(tot) * 2u);
 
+  // Stamp flat IDs and original home ranks before Tier-1 mutates `ProcessorNumber`.
   int fid = 0;
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     for (int gi = 0; gi < nGrids[l]; ++gi, ++fid) {
@@ -540,6 +582,33 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
   }
 }
 
+// Purpose:
+//   Plans and activates the two-tier ATPHR radiative-transfer load-balance overlay before an
+//   EvolvePhotons call, producing the coalesced emitter list owned by this rank.
+//
+// Model & Cost Inputs:
+//   Uses code-unit grid edges and active cell counts, prior ray-segment counts (bit-packed
+//   with `RadiationPresent` in bit 62), 32^3-clustered `RTSourcePriorPOD` records, 63-bit
+//   Hilbert keys (`HilbertKey3D_U64`), Kalman-predicted transport/coupled wall times, and
+//   analytical or observed tier communication costs (`gamma_stage_sec_per_byte`).
+//
+// Algorithm Steps:
+//   Step 1: Register finalize cleanup, clear stale state, flatten hierarchy, and coalesce
+//           sub-cell emitters (retained even when RT load balancing is disabled).
+//   Step 2: Allreduce packed per-grid prior ray segments and radiation flags across ranks.
+//   Step 3: Allgather compact source priors so every rank builds the same ATPHR plan.
+//   Step 4: Gather grid geometries, predict ray segments, and synchronize the canonical
+//           baryon `FieldType[]` schema (donor broadcast if any rank owns 0 baryon grids).
+//   Step 5: Compute Hilbert keys, Kalman cost predictions, and Tier-1/Tier-2 byte estimates.
+//   Step 6: Build rank-independent same-level sibling ray-flux edges via 32^3 per-level bins.
+//   Step 7: Synchronize communication/overhead priors, compute parked home memory baselines,
+//           and run ComputeATPHRLoadBalancePlan (slowly decaying overhead if gated off).
+//   Step 8: Apply Tier-1 grid moves, prepare Tier-2 replicas, share replicated emitters,
+//           invalidate the device `SubgridMarker` cache, and record setup wall time.
+//
+// Collective / Residency Invariants:
+//   Collective over `MPI_COMM_WORLD`. Does not mutate host/device baryon slabs unless
+//   `plan_.active` is true and ApplyTier1Setup/PrepareTier2Structures run.
 int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] TopGridData *MetaData,
@@ -547,6 +616,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
     std::vector<CoalescedEmitter> &out_local_emitters) {
 #ifdef TRANSFER
+  // Step 1: Register finalize cleanup, clear stale state, flatten hierarchy, and coalesce.
   const double t_ov_setup0 = enzo_omp::profile_wtime();
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
@@ -569,7 +639,8 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     return SUCCESS;
   }
 
-  // Gather per-grid observed scalar segment counts + HasRadiation flags across all ranks.
+  // Step 2: Gather per-grid observed scalar segment counts + HasRadiation flags across all
+  // ranks using bit 62 for `RadiationPresent` and bits [0..61] for segments.
   struct GridObsWirePOD {
     std::uint64_t ray_segments = 0;
     std::uint8_t has_rad = 0;
@@ -602,8 +673,8 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     prior_rad[static_cast<std::size_t>(fid)] = ((v >> 62) != 0ull) ? 1 : 0;
   }
 
-  // Allgather compact source priors across ranks so every rank computes the identical deterministic
-  // ATPHR plan without a Rank-0 broadcast bottleneck.
+  // Step 3: Allgather compact source priors across ranks so every rank computes the identical
+  // deterministic ATPHR plan without a Rank-0 broadcast bottleneck.
   std::vector<RTSourcePriorPOD> loc_priors;
   loc_priors.reserve(home_emitters.size());
   for (const CoalescedEmitter &em : home_emitters) {
@@ -638,6 +709,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     loc_priors.push_back(sp);
   }
 
+  // Map each source position into a 32^3 linear cluster ID inside the simulation box.
   std::vector<RTSourcePriorPOD> all_priors;
 #ifdef USE_MPI
   {
@@ -661,7 +733,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   all_priors = loc_priors;
 #endif
 
-  // Build per-grid geometries, byte budgets, and predicted segment / coupled costs.
+  // Step 4: Build per-grid geometries, byte budgets, and predicted segment / coupled costs.
   std::vector<RTGridGeomPOD> geoms(static_cast<std::size_t>(total_grids_));
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
@@ -718,6 +790,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     }
   }
 #ifdef USE_MPI
+  // If any rank lacks baryon metadata (e.g., owns 0 grids), broadcast from the lowest donor.
   if (NumberOfProcessors > 1) {
     int min_nbf = canonical_nbf_;
     MPI_Allreduce(MPI_IN_PLACE, &min_nbf, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -748,12 +821,14 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   int n_t2_abs = 0, n_t2_acc = 0;
   select_tier2_fields(canonical_ft_.data(), canonical_nbf_, t2_abs, n_t2_abs, t2_acc, n_t2_acc);
 
+  // Count mutable fields returned at teardown (energy + species if coupled, plus RT rates).
   const int n_mut_return =
       (coupled_on ? (1 + (DualEnergyFormalism ? 1 : 0) + (MultiSpecies >= 1 ? 6 : 0) +
                      (MultiSpecies >= 2 ? 3 : 0) + (MultiSpecies >= 3 ? 3 : 0))
                   : 0) +
       n_t2_acc;
 
+  // Step 5: Compute Hilbert keys, Kalman predicted seconds, and Tier-1/Tier-2 byte estimates.
   std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
@@ -777,6 +852,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     const double seg = pred_segs[static_cast<std::size_t>(fid)];
     const double n_act = static_cast<double>(pi.geom.active_cells());
     const bool has_rad = (seg > 0.0 || prior_rad[static_cast<std::size_t>(fid)] != 0);
+    // Estimate per-grid wire traffic (interior active cells) vs padded slab residency bytes.
     pi.t_transport_sec = kalman.PredictTransportSec(seg, det_lb, gpu_on);
     pi.t_coupled_sec = kalman.PredictCoupledSec(n_act, has_rad, coupled_on, det_lb, gpu_on);
 
@@ -798,7 +874,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     pi.tier2_mem_bytes = static_cast<double>(n_t2_abs + n_t2_acc) * pad_real_b;
   }
 
-  // Build 100% rank-independent multi-level sibling ray-flux edges across active grids!
+  // Step 6: Build 100% rank-independent multi-level sibling ray-flux edges across active grids!
   // NOTE: Do NOT call `grid::FastSiblingLocatorFindSiblings` here because it skips grid pairs
   // where neither grid is owned by `MyProcessorNumber`, which would produce rank-divergent graphs!
   std::vector<RTRayFluxEdge> flux_edges;
@@ -834,6 +910,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       }
       const std::size_t n_lvl = lvl_fids.size();
       if (n_lvl >= 2) {
+        // Compute tight per-level AABB so zoom-in clusters fill the 32^3 bin grid evenly.
         double lvl_lo[3], lvl_hi[3];
         {
           const RTGridGeomPOD &g0 = plan_inputs[static_cast<std::size_t>(lvl_fids[0])].geom;
@@ -866,6 +943,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           b0 = std::clamp(static_cast<int>(std::floor(((lo - org) / w) * kBinDim)), 0, kBinDim - 1);
           b1 = std::clamp(static_cast<int>(std::floor(((hi - org) / w) * kBinDim)), 0, kBinDim - 1);
         };
+        // Insert each active grid on this level into all overlapping spatial bins.
         for (std::size_t idx = 0; idx < n_lvl; ++idx) {
           const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(lvl_fids[idx])].geom;
           int b0[3], b1[3];
@@ -882,6 +960,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           }
         }
 
+        // Collect upper-triangular `(ia < ib)` touching pairs in thread-local edge buffers.
         const int nthr = (n_lvl >= 256) ? std::max(1, enzo_omp::max_threads()) : 1;
         std::vector<std::vector<RTRayFluxEdge>> thr_edges(static_cast<std::size_t>(nthr));
 #ifdef _OPENMP
@@ -907,6 +986,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
             const double face_b = 2.0 * linear_cells * linear_cells * sizeof(GroupPhotonList);
 
             int q0[3], q1[3];
+            // Expand queries across the full axis when periodic padding crosses a box face.
             for (int d = 0; d < 3; ++d) {
               if (per_axis[d] && (static_cast<double>(gu.left_edge[d]) - pad <=
                                       static_cast<double>(DomainLeftEdge[d]) ||
@@ -931,6 +1011,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                     seen_stamp[static_cast<std::size_t>(ib)] = static_cast<int>(ia);
                     const int fv = lvl_fids[static_cast<std::size_t>(ib)];
                     const RTGridGeomPOD &gv = plan_inputs[static_cast<std::size_t>(fv)].geom;
+                    // Test 0.5*dx-padded AABB adjacency, with periodic +/- box-width shifts.
                     bool touches = true;
                     for (int d = 0; d < 3; ++d) {
                       const double lu = static_cast<double>(gu.left_edge[d]) - pad;
@@ -962,6 +1043,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
             }
           }
         }
+        // Merge thread-local edge lists and restore deterministic `(u, v)` ordering.
         const std::size_t prev_sz = flux_edges.size();
         for (int t = 0; t < nthr; ++t) {
           flux_edges.insert(flux_edges.end(), thr_edges[static_cast<std::size_t>(t)].begin(),
@@ -980,6 +1062,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     }
   }
 
+  // Step 7: Synchronize comm bandwidth/overhead priors and solve the ATPHR plan.
   const enzo::topo::TopologyInfo &topo = enzo::topo::DiscoverHardwareTopology();
   enzo::topo::TierCommModel comm_model =
       det_lb ? enzo::topo::MakeAnalyticalTierCommModel() : enzo::topo::GlobalTierCommModel();
@@ -1048,6 +1131,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     return SUCCESS;
   }
 
+  // Step 8: Activate the overlay, stage Tier-1 grids, and allocate Tier-2 replica buffers.
   active_ = true;
   sm_broadcast_done_ = false;
   for (const RTReplicaGroupPlan &grp : plan_.replica_groups) {
@@ -1074,6 +1158,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     out_local_emitters = std::move(rep_emitters);
   }
 
+  // Drop cached device markers so next transport sees the newly installed overlay layout.
   enzo_rt::InvalidateSubgridMarkerDeviceCache();
   last_setup_wall_sec_ = std::max(0.0, enzo_omp::profile_wtime() - t_ov_setup0);
 #else
@@ -1082,10 +1167,35 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   return SUCCESS;
 }
 
+// Purpose:
+//   Executes Tier-1 grid ownership transfers for the active ATPHR plan, populating compact
+//   baryon proxy slabs on each moved grid's designated `primary_proc[fid]` and routing its
+//   emitters and optional carried photon packages.
+//
+// Wire Payload & Layout:
+//   Per moved grid: fixed header (`fid`, field counts, `gsz`, `act`, emitter/photon counts,
+//   `Time`, `dtFixed`), home `FieldType[]`, int32-flattened `SubgridMarker` IDs, tightly packed
+//   interior subboxes for `wire_setup_orig_slots`, moved `CoalescedEmitter` records, and
+//   `PhotonBuffer` records when `RadiativeTransferAdaptiveTimestep == FALSE`.
+//
+// Algorithm Steps:
+//   Step 1: Fast-path when `!plan_.has_tier1_moves` (retain local primary emitters only).
+//   Step 2: Partition home emitters into stay-local vs outgoing buckets keyed by `flat_id`.
+//   Step 3: Stage wire-input fields to host on GPU, compute per-peer byte offsets, and pack
+//           outgoing grids in parallel (CPU-only OpenMP when `!gpu_on`).
+//   Step 4: Exchange via `SparseExchangeNBX(kRtOverlayTier1SetupNbx)`, save proxy metadata,
+//           allocate compact slabs (`compact_nbf + 3`), rebuild `SubgridMarker`, unpack
+//           interior fields and carried photons in parallel on CPU.
+//   Step 5: Apply `ProcessorNumber = primary_proc[fid]` uniformly across all ranks.
+//
+// Collective / Residency Invariants:
+//   Collective over `MPI_COMM_WORLD`. Preserves persistent hydro/gravity MPI plans by leaving
+//   home slabs parked on `home_proc` and rewriting only `ProcessorNumber` metadata.
 int RTLoadBalanceOverlay::ApplyTier1Setup(
     [[maybe_unused]] const std::vector<CoalescedEmitter> &home_emitters,
     std::vector<CoalescedEmitter> &out_primary_emitters) {
 #ifdef TRANSFER
+  // Step 1: Fast-path when no Tier-1 moves are planned.
   tier1_primary_states_.clear();
   out_primary_emitters.clear();
 
@@ -1099,7 +1209,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     return SUCCESS;
   }
 
-  // Index home emitters by host_flat_id so moved grids carry their emitters to `primary_proc[g]`.
+  // Step 2: Index home emitters by host_flat_id so moved grids carry their emitters to
+  // `primary_proc[g]`.
   std::unordered_map<int, std::vector<std::size_t>> emitters_by_fid;
   for (std::size_t k = 0; k < home_emitters.size(); ++k) {
     const int fid = home_emitters[k].host_flat_id;
@@ -1114,6 +1225,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   }
 
 #ifdef USE_MPI
+  // Step 3: Collect outgoing move tasks and compute deterministic per-peer packet offsets.
   std::map<int, std::vector<std::uint8_t>> peer_sends;
   const bool carry_photons = (RadiativeTransferAdaptiveTimestep == FALSE);
   const bool gpu_on = enzo::target::gpu_active();
@@ -1167,6 +1279,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
     task.n_pkg = carry_photons ? static_cast<std::int32_t>(pkgs.size()) : 0;
 
+    // Reserve exact byte-aligned wire footprint per grid so OpenMP pack writes are disjoint.
     task.pkt_bytes = 8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
                      static_cast<std::size_t>(std::max(0, task.orig_nbf)) * sizeof(int) +
                      static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t) +
@@ -1184,6 +1297,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     peer_sends[kv.first].resize(kv.second);
   }
 
+  // Allocate each peer buffer once and pack disjoint per-grid slices in parallel on CPU.
   const int n_send_tasks = static_cast<int>(send_tasks.size());
 #ifdef _OPENMP
 #pragma omp parallel for if (!gpu_on && n_send_tasks >= 2) schedule(dynamic, 1)
@@ -1257,6 +1371,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     }
   }
 
+  // Step 4: Exchange Tier-1 payloads via NBX and unpack into compact proxy slabs.
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
       peer_sends, enzo::mpi::Tag::kRtOverlayTier1SetupNbx, MPI_COMM_WORLD,
       [&](int /*src_rank*/, const std::uint8_t *data, std::size_t len) {
@@ -1282,6 +1397,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         constexpr std::size_t kHdrBytes =
             8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real);
         while (cur + kHdrBytes <= len) {
+          // Parse packet header and record payload slice offsets before parallel unpack.
           RecvTask rt{};
           rt.fid = static_cast<int>(enzo::staging::read_pod_bytes<std::int32_t>(data, cur, len));
           const int home_orig_nbf =
@@ -1317,6 +1433,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
             std::memcpy(home_ft, data + cur, static_cast<std::size_t>(home_orig_nbf) * sizeof(int));
             cur += static_cast<std::size_t>(home_orig_nbf) * sizeof(int);
           }
+          // Rebuild compact field map deterministically from the home rank's FieldType list.
           rt.sel = select_tier1_compact_fields(home_ft, home_orig_nbf);
           st.compact_nbf = rt.sel.compact_nbf;
           st.compact_to_orig_slot = rt.sel.compact_to_orig;
@@ -1341,6 +1458,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         }
 
         const int n_rt = static_cast<int>(rtasks.size());
+        // Unpack received proxy slabs in parallel on CPU; capture exceptions via guard.
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (!gpu_on && n_rt >= 2) schedule(dynamic, 1)
@@ -1355,6 +1473,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
             g->OldTime = rt.home_time;
             g->SetTimeStep(rt.home_dt);
 
+            // Allocate compact baryon slab and rebuild SubgridMarker pointers from flat IDs.
             const int cap_fields = std::min<int>(MAX_NUMBER_OF_BARYON_FIELDS, rt.compact_nbf + 3);
             g->EnsureBaryonSlabCapacity(cap_fields, rt.gsz, 0);
             int mut_nbf = rt.compact_nbf;
@@ -1379,6 +1498,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
             }
 
             std::size_t wcur = rt.wire_off;
+            // Seed Density ghosts with `tiny_number` so boundary stencils remain strictly > 0.
             for (int w = 0; w < rt.n_wire; ++w) {
               const int cs = rt.sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
               if (g->FieldType[cs] == Density) {
@@ -1415,8 +1535,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       });
 #endif  // USE_MPI
 
-  // Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without invalidating
-  // persistent hydro/gravity MPI neighborhood plans!).
+  // Step 5: Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without
+  // invalidating persistent hydro/gravity MPI neighborhood plans!).
   for (int fid = 0; fid < total_grids_; ++fid) {
     flat_grids_[static_cast<std::size_t>(fid)]->SetProcessorNumber(
         plan_.primary_proc[static_cast<std::size_t>(fid)]);
@@ -1427,8 +1547,29 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   return SUCCESS;
 }
 
+// Purpose:
+//   Allocates node-shared CPU arenas or rank-private GPU device slabs for all Tier-2
+//   secondary replicas defined in `plan_.replica_groups`.
+//
+// Memory Layout:
+//   CPU shared arena (`cpu_node_arena_`): 128 B-aligned blocks per group with a 128 B meta
+//   header, int32 `SubgridMarker` IDs, and `n_abs + 2` absorber slots (reserving trailing
+//   slots for `temp_h2_shield` and `temp_compton`). GPU `d_slab`: padded field stride
+//   covering `n_abs + 2 + n_acc` fields plus device marker and optional I-front mask.
+//
+// Algorithm Steps:
+//   Step 1: Release stale Tier-2 state and resolve canonical absorber/accumulator schemas.
+//   Step 2: Walk replica groups deterministically to size 128 B-aligned node arena offsets
+//           and allocate per-secondary GPU or CPU rate-accumulator buffers.
+//   Step 3: Collectively size and allocate `cpu_node_arena_` on CPU; if shared-window init
+//           fails on any node, allocate private host fallback buffers across all ranks.
+//
+// Collective / Residency Invariants:
+//   Collective over `mpi_topo.node_comm()` and `MPI_COMM_WORLD` on CPU. Every rank on a
+//   node computes identical byte offsets for groups sharing that node.
 int RTLoadBalanceOverlay::PrepareTier2Structures() {
 #ifdef TRANSFER
+  // Step 1: Release stale Tier-2 state and select canonical absorber/accumulator schemas.
   ReleaseTier2Structures();
   if (!plan_.has_tier2_replicas) {
     return SUCCESS;
@@ -1446,8 +1587,9 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
                           ? hw_topo.ranks[MyProcessorNumber].node_id
                           : mpi_topo.node_id();
 
-  // Compute deterministic node-wide shared-memory layout across ALL Tier-2 groups that have at
-  // least one replica on `my_node` so every rank on `my_node` computes identical byte offsets!
+  // Step 2: Compute deterministic node-wide shared-memory layout across ALL Tier-2 groups that
+  // have at least one replica on `my_node` so every rank on `my_node` computes identical byte
+  // offsets!
   std::size_t node_shm_bytes = 0;
   for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
     const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
@@ -1537,9 +1679,10 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     }
   }
 
-  // Collectively ensure the node-shared `MPI_Win_allocate_shared` arena across all ranks on
-  // `mpi_topo.node_comm()` when running on CPU, and verify global shared-window health so any
-  // private-heap fallback on a node automatically falls back to per-rank absorber delivery!
+  // Step 3: Collectively ensure the node-shared `MPI_Win_allocate_shared` arena across all
+  // ranks on `mpi_topo.node_comm()` when running on CPU, and verify global shared-window
+  // health so any private-heap fallback on a node automatically falls back to per-rank
+  // absorber delivery!
   all_nodes_shared_win_ok_ = true;
   if (!gpu_on) {
     std::size_t max_node_bytes = node_shm_bytes;
@@ -1582,6 +1725,8 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
   return SUCCESS;
 }
 
+// Clears any borrowed `SubgridMarker` pointers on secondary grid objects (preventing dangling
+// references after arena/vector release), frees device slabs, and empties `tier2_sec_states_`.
 void RTLoadBalanceOverlay::ReleaseTier2Structures() noexcept {
   for (auto &kv : tier2_sec_states_) {
     Tier2SecondaryState &sec = kv.second;
@@ -1598,6 +1743,10 @@ void RTLoadBalanceOverlay::ReleaseTier2Structures() noexcept {
   tier2_sec_states_.clear();
 }
 
+// Coalesces `local_raw_sources` into `out_local_emitters`, maps host grids to flat IDs, and
+// (when active) fans out each home-owned emitter to its Tier-2 replica group or Tier-1
+// primary via `SparseExchangeNBX(kRtOverlayEmittersNbx)`. Output is sorted deterministically
+// by `(host_flat_id, pos[0], pos[1], pos[2])` so replicas iterate emitters identically.
 int RTLoadBalanceOverlay::RefreshSubstepEmitters(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] const std::vector<RawEmitterInput> &local_raw_sources,
@@ -1630,6 +1779,7 @@ int RTLoadBalanceOverlay::RefreshSubstepEmitters(
       continue;
     }
     const int gidx = plan_.replica_group_index[static_cast<std::size_t>(fid)];
+    // Fan out replicated-grid emitters to all replica ranks so each shards locally by cone.
     if (gidx >= 0) {
       const RTReplicaGroupPlan &grp = plan_.replica_groups[static_cast<std::size_t>(gidx)];
       for (int s = 0; s < grp.num_replicas; ++s) {
@@ -1681,6 +1831,29 @@ int RTLoadBalanceOverlay::RefreshSubstepEmitters(
   return SUCCESS;
 }
 
+// Purpose:
+//   Synchronizes read-only absorber fields (and once-per-setup `SubgridMarker` maps) from
+//   each Tier-2 group's primary rank (slot 0) to all secondary replicas before transport.
+//
+// Transfer Strategy:
+//   CPU shared-memory (`use_cpu_shm`): primary writes local node arena directly (zero
+//   intra-node MPI) and sends 1 inter-node packet per remote node. GPU or CPU fallback:
+//   primary sends directly to intra-node secondaries and 1 packet per remote node, whose
+//   representative rank forwards over `mpi_topo.node_comm()`.
+//
+// Algorithm Steps:
+//   Step 1: Zero secondary rate accumulators, touch flags, and I-front masks.
+//   Step 2: Define node-local unpack closure targeting shared arena, fallback heap, or GPU.
+//   Step 3: Precompute `world_to_node_rank` and deterministic per-group node layouts.
+//   Step 4: On slot-0 primaries, stage absorbers, fetch/compute optional temperatures (avoids
+//           `T = 0 K` under device temp mode), pack tight subboxes, and enqueue sends.
+//   Step 5: Run inter-node NBX (`kRtOverlayTier2AbsorbersNbx`) and intra-node leader fan-out
+//           (`kRtOverlayTier2AbsorbersNodeNbx`).
+//   Step 6: Sync CPU shared-memory window, latch extra-temp flags, and resolve `SubgridMarker`.
+//
+// Collective / Residency Invariants:
+//   Collective over `MPI_COMM_WORLD` (and `mpi_topo.node_comm()` when active). Absorber
+//   fields are strictly read-only on secondary replicas during the transport substep.
 int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids) {
 #ifdef TRANSFER
@@ -1690,7 +1863,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
 
   const bool gpu_on = enzo::target::gpu_active();
 
-  // Reset secondary replica rate accumulators & flags at the start of every substep.
+  // Step 1: Reset secondary replica rate accumulators & flags at the start of every substep.
   for (auto &kv : tier2_sec_states_) {
     Tier2SecondaryState &sec = kv.second;
     sec.ray_touched = false;
@@ -1728,9 +1901,9 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   const bool want_temp_comp = (RadiationXRayComptonHeating != FALSE);
   const bool use_cpu_shm = (!gpu_on && all_nodes_shared_win_ok_);
 
-  // Helper writing packed absorber payload directly into `cpu_node_arena_` on CPU shared memory,
-  // into `host_abs_fallback` when CPU shared memory fell back to private heap, or into a local
-  // secondary replica's GPU `d_slab` on GPU.
+  // Step 2: Helper writing packed absorber payload directly into `cpu_node_arena_` on CPU
+  // shared memory, into `host_abs_fallback` when CPU shared memory fell back to private heap,
+  // or into a local secondary replica's GPU `d_slab` on GPU.
   auto unpack_absorber_payload_on_node =
       [&](int fid, std::size_t shm_meta_off, std::size_t shm_sm_off,
           const std::array<std::size_t, kMaxTier2SlotCap> &shm_abs_offs, int n_abs_f,
@@ -1741,6 +1914,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
         const std::size_t field_tight_bytes = static_cast<std::size_t>(act) * sizeof(enzo::Real);
 
+        // Shared-memory CPU path: unpack directly into the node-wide arena slots.
         if (use_cpu_shm) {
           char *shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
           if (shm_base == nullptr) {
@@ -1775,6 +1949,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
             enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
                                                               sidx, adims, dst);
           }
+          // Non-shared CPU fallback path: unpack into rank-private `host_abs_fallback`.
         } else if (!gpu_on) {
           auto it = tier2_sec_states_.find(fid);
           if (it == tier2_sec_states_.end()) {
@@ -1812,6 +1987,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
             enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(tight_abs_bytes + f_byte_cursor, dims,
                                                               sidx, adims, dst);
           }
+          // GPU secondary path: upload tight subboxes once, then scatter into padded `d_slab`.
         } else {
           auto it = tier2_sec_states_.find(fid);
           if (it == tier2_sec_states_.end()) {
@@ -1835,6 +2011,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
             enzo::Real *d_base = sec.d_slab.as<enzo::Real>();
             const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
             std::size_t f_cursor = 0;
+            // Scatter tight interior absorbers into padded field-major slots on device.
             for (int a = 0; a < n_abs_f; ++a) {
               enzo::staging::device_unpack_subbox_3d(
                   d_base + static_cast<std::size_t>(a) * stride, d_tight + f_cursor, dims[0],
@@ -1856,8 +2033,9 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         }
       };
 
-  // Precompute deterministic node-shared offsets and node-representative secondary ranks on every
-  // rank so hierarchical 1-message-per-remote-node broadcast works identically on CPU and GPU!
+  // Step 3: Precompute deterministic node-shared offsets and node-representative secondary
+  // ranks on every rank so hierarchical 1-message-per-remote-node broadcast works identically
+  // on CPU and GPU!
   const int my_node = (MyProcessorNumber < static_cast<int>(hw_topo.ranks.size()))
                           ? hw_topo.ranks[MyProcessorNumber].node_id
                           : mpi_topo.node_id();
@@ -1889,6 +2067,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     int n_abs = 0, n_acc = 0;
     select_tier2_fields(canonical_ft_.data(), canonical_nbf_, abs_ft, n_abs, acc_ft, n_acc);
     std::size_t cur_shm = 0;
+    // Assign one representative secondary per node for remote-node intra-node fan-out.
     for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
       const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
       LocalNodeGroupLayout &lay = my_node_layouts[gi];
@@ -1924,6 +2103,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   }
 
+  // Step 4: Pack absorber subboxes on each group's primary rank (slot 0).
   std::map<int, std::vector<std::uint8_t>> peer_sends;
   std::vector<std::int32_t> sm_flat;
   std::vector<enzo::Real> tight_abs;
@@ -1954,6 +2134,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
     get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
 
+    // Resolve field indices for required absorbers and optional temperature slots.
     std::uint8_t extra_temp_mask = 0;
     const enzo::Real *src_temp_h2 = nullptr;
     const enzo::Real *src_temp_comp = nullptr;
@@ -1993,6 +2174,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       g->StageBaryonSubsetToHost(abs_slots.data(), static_cast<int>(abs_slots.size()));
     }
 
+    // Pack flattened SubgridMarker IDs once (first substep) and tight interior absorber data.
     if (need_sm) {
       sm_flat.assign(static_cast<std::size_t>(gsz), -1);
       if (g->SubgridMarker != nullptr) {
@@ -2047,6 +2229,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       const int dst = grp.replica_ranks[static_cast<std::size_t>(s)];
       const int dst_node =
           (dst < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[dst].node_id : dst;
+      // Deduplicate remote nodes so each receives at most one inter-node message.
       if (use_cpu_shm) {
         if (!sent_remote_nodes.insert(dst_node).second) {
           continue;
@@ -2072,6 +2255,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   }
 
+  // Step 5: Exchange inter-node packets and fan out raw slices to intra-node secondaries.
   std::map<int, std::vector<std::uint8_t>> intra_node_forwards;
   auto process_absorber_packet = [&](const std::uint8_t *data, std::size_t len,
                                      bool allow_intra_forward) {
@@ -2102,6 +2286,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       unpack_absorber_payload_on_node(fid, lay.meta_off, lay.sm_off, lay.abs_offs, n_abs,
                                       extra_mask, sm_bytes, abs_bytes);
 
+      // Only the node's chosen representative forwards inter-node packets to peer node ranks.
       if (allow_intra_forward && !use_cpu_shm && lay.rep_rank_on_my_node == MyProcessorNumber &&
           !lay.local_node_sec_comm_ranks.empty()) {
         const int prim_r = plan_.replica_groups[static_cast<std::size_t>(gi)].replica_ranks[0];
@@ -2124,6 +2309,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       });
 
   if (!world_to_node_rank.empty()) {
+    // Fan out inter-node slices to peer secondary ranks on this node via node_comm.
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         intra_node_forwards, enzo::mpi::Tag::kRtOverlayTier2AbsorbersNodeNbx, mpi_topo.node_comm(),
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
@@ -2131,6 +2317,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         });
   }
 
+  // Step 6: Publish shared-memory writes and materialize borrowed `SubgridMarker` pointers.
   if (use_cpu_shm) {
     cpu_node_arena_.SyncWriteToReaders(mpi_topo.node_comm());
     const char *shm_base = static_cast<const char *>(cpu_node_arena_.base_ptr());
@@ -2142,6 +2329,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         sec.has_temp_compton = ((mask & 2u) != 0u);
       }
     }
+    // Resolve flattened SubgridMarker IDs once into borrowed host grid* pointers.
     if (need_sm && shm_base != nullptr) {
       for (auto &kv : tier2_sec_states_) {
         Tier2SecondaryState &sec = kv.second;
@@ -2159,6 +2347,7 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         }
       }
     }
+    // Non-shared CPU fallback: resolve borrowed SubgridMarker pointers from private IDs.
   } else if (!gpu_on && need_sm) {
     for (auto &kv : tier2_sec_states_) {
       Tier2SecondaryState &sec = kv.second;
@@ -2182,6 +2371,10 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   return SUCCESS;
 }
 
+// Emits photons for each coalesced emitter in `local_emitters` via ShineCoalescedEmitter.
+// Resolves host grids through `flat_grids_` (falling back to `(host_level, host_grid_id)`).
+// When active, shards emission across `ReplicaCount(fid)` replicas using `ConeToReplicaTable`
+// and this rank's replica slot; otherwise emits only on the grid's owning rank.
 int RTLoadBalanceOverlay::EmitSubstepPhotons(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] const std::vector<CoalescedEmitter> &local_emitters,
@@ -2211,6 +2404,7 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     }
 
     const int r_cnt = ReplicaCount(fid);
+    // Skip emitters if this rank is neither the primary nor a Tier-2 replica of the host.
     const int my_slot = ReplicaSlotForRank(fid, MyProcessorNumber);
     if (my_slot < 0) {
       continue;
@@ -2224,6 +2418,10 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
   return SUCCESS;
 }
 
+// Populates `out_view` for a CPU Tier-2 secondary replica of `flat_id`. Read-only absorber
+// pointers alias `cpu_node_arena_` (or `host_abs_fallback` when shared memory is unavailable);
+// write-only rate accumulators alias rank-private zeroed `host_acc_slab`. Returns false if
+// inactive or `flat_id` is not a local secondary replica.
 bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
                                                    Tier2HostReplicaView &out_view) {
   out_view = Tier2HostReplicaView{};
@@ -2255,6 +2453,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
   for (int a = 0; a < sec.n_abs_fields; ++a) {
     const enzo::Real *ptr = resolve_abs_ptr(a);
     const int ft = sec.abs_field_types[static_cast<std::size_t>(a)];
+    // Map each active absorber slot index to its corresponding host view pointer.
     if (ft == HIDensity)
       out_view.fields[0] = ptr;
     else if (ft == HeIDensity)
@@ -2289,6 +2488,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
   for (int k = 0; k < sec.n_acc_fields; ++k) {
     enzo::Real *ptr = sec.host_acc_slab.data() + static_cast<std::size_t>(k) * gsz;
     const int ft = sec.acc_field_types[static_cast<std::size_t>(k)];
+    // Map each accumulator slot index to its corresponding host view pointer.
     if (ft == kphHI)
       out_view.kph[0] = ptr;
     else if (ft == kphHeI)
@@ -2322,9 +2522,27 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
 #endif
 }
 
+// Purpose:
+//   Binds a GPU Tier-2 secondary replica's device slab, marker, and accumulator slot offsets
+//   into `io_dctx` for device Moray ray transport.
+//
+// Slab Layout:
+//   Read-only absorber slots occupy `[0, n_abs_fields)`. Optional trailing temperature fields
+//   (`d_temp_h2_shield`, `d_temp_compton`) sit at `n_abs_fields` and `n_abs_fields + 1`.
+//   Write-only rate accumulators start at `acc_base = n_abs_fields + 2`.
+//
+// Algorithm Steps:
+//   Step 1: Verify overlay activity, secondary state entry, and non-empty device slab.
+//   Step 2: Populate residency flags, padded `field_stride`, and marker/I-front pointers.
+//   Step 3: Reset and bind absorber slot indices plus optional trailing temperature pointers.
+//   Step 4: Reset and bind write-only accumulator slot indices starting at `acc_base`.
+//
+// Residency Invariant:
+//   Sets `is_secondary_replica = 1` and `kSubgridMarkerHasSlab`; returns false if unbound.
 bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
     [[maybe_unused]] int flat_id, [[maybe_unused]] enzo_rt::RTDeviceGridCtx &io_dctx) {
 #ifdef TRANSFER
+  // Step 1: Verify overlay activity, secondary state entry, and allocated device slab.
   if (!active_) {
     return false;
   }
@@ -2337,6 +2555,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
     return false;
   }
 
+  // Step 2: Populate residency flags, padded stride, and device marker/I-front pointers.
   io_dctx.is_local = 1;
   io_dctx.is_secondary_replica = 1;
   io_dctx.valid = 1;
@@ -2346,6 +2565,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   io_dctx.d_subgrid_marker = sec.d_subgrid_marker.as<std::int32_t>();
   io_dctx.d_ifront_mask = sec.d_ifront_mask.as<std::uint8_t>();
 
+  // Step 3: Reset and assign absorber slot indices in `[0, n_abs_fields)`.
   io_dctx.f_dens = -1;
   io_dctx.f_hi = -1;
   io_dctx.f_hei = -1;
@@ -2384,6 +2604,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
       io_dctx.f_sn_colour = sl;
   }
 
+  // Bind trailing optional temperature slots immediately after read-only absorbers.
   const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
   io_dctx.d_temp_h2_shield =
       sec.has_temp_h2_shield
@@ -2394,6 +2615,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
           ? (io_dctx.d_baryon_slab + static_cast<std::size_t>(sec.n_abs_fields + 1) * stride)
           : nullptr;
 
+  // Step 4: Reset and assign write-only accumulator slots starting at `n_abs_fields + 2`.
   io_dctx.f_kph0 = -1;
   io_dctx.f_kph1 = -1;
   io_dctx.f_kph2 = -1;
@@ -2410,6 +2632,7 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   for (int k = 0; k < sec.n_acc_fields; ++k) {
     const int ft = sec.acc_field_types[static_cast<std::size_t>(k)];
     const auto sl = static_cast<std::int16_t>(acc_base + k);
+    // Map each write-only accumulator slot index to its corresponding device context slot.
     if (ft == kphHI)
       io_dctx.f_kph0 = sl;
     else if (ft == kphHeI)
@@ -2441,6 +2664,9 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
 #endif
 }
 
+// Accumulates touch flags (`ray_touched`, `kdiss_touched`) and `ray_segments` for a Tier-2
+// secondary replica, and bitwise-ORs any CPU ionization-front mask bytes into
+// `host_ifront_mask`.
 void RTLoadBalanceOverlay::NoteSecondaryReplicaTouched(int flat_id, bool ray_touched,
                                                        bool kdiss_touched,
                                                        std::uint64_t ray_segments,
@@ -2466,6 +2692,30 @@ void RTLoadBalanceOverlay::NoteSecondaryReplicaTouched(int flat_id, bool ray_tou
   }
 }
 
+// Purpose:
+//   Reduces all Tier-2 secondary replica rate accumulators, ionization-front masks, touch
+//   flags, and ray-segment counts back onto each group's primary rank (`slot 0`) after ray
+//   transport completes for a substep.
+//
+// Determinism & Reduction Topology:
+//   Uses a two-stage hierarchical NBX reduction on multi-node runs: remote-node secondaries
+//   first pre-reduce onto one representative rank per node (`kRtOverlayTier2RatesNodeNbx`),
+//   sending only one aggregated payload per super-grid over the inter-node fabric
+//   (`kRtOverlayTier2RatesNbx`). Contributions are sorted by `(flat_id, replica_slot)` before
+//   summation so floating-point accumulation order is independent of MPI arrival order.
+//
+// Algorithm Steps:
+//   Step 1: Return early if inactive/unreplicated; build `world_to_node_rank` map on nodes.
+//   Step 2: Define compact `IncomingReplicaContrib` wire pack/unpack closures (omitting array
+//           payloads for untouched replicas).
+//   Step 3: Collect GPU/CPU touch flags, pack tight interior accumulators and I-front masks,
+//           and route each replica to its remote-node leader or directly to `primary_proc`.
+//   Step 4: Stage A intra-node pre-reduction sorted by `(flat_id, replica_slot)`.
+//   Step 5: Stage B inter-node NBX gather, deterministic sort, and accumulation into primary
+//           grid buffers (calling `RequireOnDevice` on GPU even if slot 0 emitted 0 rays).
+//
+// Collective / Residency Invariants:
+//   Collective over `MPI_COMM_WORLD` (and `mpi_topo.node_comm()` when enabled).
 int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] bool gpu_transport_used, [[maybe_unused]] std::uint8_t *h_gpu_gt,
@@ -2478,6 +2728,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
   }
 
 #ifdef USE_MPI
+  // Step 1: Detect multi-node layout and map world ranks to `node_comm` ranks for Stage A.
   const bool track_ifront = (RadiativeTransferHIIRestrictedTimestep != FALSE);
   const auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
   const auto &hw_topo = enzo::topo::DiscoverHardwareTopology();
@@ -2500,6 +2751,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     }
   }
 
+  // Step 2: Compact wire container and serialization helpers for replica rate reductions.
   struct IncomingReplicaContrib {
     int flat_id = -1;
     int replica_slot = 0;
@@ -2534,6 +2786,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
 
   auto parse_contribs_from_buf = [&](const std::uint8_t *data, std::size_t len,
                                      std::vector<IncomingReplicaContrib> &out_list) {
+    // Decode variable-length contribution records; untouched entries carry header bytes only.
     std::size_t cur = 0;
     while (cur + 4 * sizeof(std::int32_t) + 2 + sizeof(std::uint64_t) <= len) {
       IncomingReplicaContrib c{};
@@ -2561,6 +2814,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     }
   };
 
+  // Step 3: Pack each local secondary replica's rate payload and select its reduction target.
   std::map<int, std::vector<std::uint8_t>> peer_sends;
   std::map<int, std::vector<std::uint8_t>> intra_node_sends;
   std::vector<IncomingReplicaContrib> node_leader_local;
@@ -2597,6 +2851,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
       }
 
       if (gpu_transport_used && !sec.d_slab.empty()) {
+        // Pack tight interior accumulators on device before downloading to host wire buffer.
         enzo::staging::ScopedTypedStage<enzo::Real> stg(my_c.tight_acc.size());
         enzo::Real *d_tight = stg.device_ptr();
         const enzo::Real *d_base = sec.d_slab.as<const enzo::Real>();
@@ -2633,6 +2888,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
       }
     }
 
+    // Pick the lowest secondary replica on this remote node as the Stage-A aggregator.
     int remote_node_rep = -1;
     if (use_node_leader_reduce && sec.group_idx >= 0 &&
         static_cast<std::size_t>(sec.group_idx) < plan_.replica_groups.size()) {
@@ -2667,8 +2923,8 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     }
   }
 
-  // Stage A: Intra-node reduction onto remote-node leaders so each remote node sends ONLY 1
-  // aggregated reduction message per super-grid over inter-node fabric!
+  // Step 4 (Stage A): Intra-node reduction onto remote-node leaders so each remote node sends
+  // ONLY 1 aggregated reduction message per super-grid over inter-node fabric!
   if (use_node_leader_reduce) {
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         intra_node_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNodeNbx, mpi_topo.node_comm(),
@@ -2698,6 +2954,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
           }
         }
         ++i;
+        // Sum segment counts and rates, and OR I-front masks, across matching `flat_id`.
         while (i < node_leader_local.size() && node_leader_local[i].flat_id == agg.flat_id) {
           const IncomingReplicaContrib &nxt = node_leader_local[i];
           agg.ray_segments += nxt.ray_segments;
@@ -2726,6 +2983,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     }
   }
 
+  // Step 5 (Stage B): Gather reduced payloads onto each super-grid's `primary_proc`.
   std::vector<IncomingReplicaContrib> recvd;
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
       peer_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNbx, MPI_COMM_WORLD,
@@ -2809,6 +3067,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
                                            adims[1], adims[2]);
       }
     } else {
+      // Accumulate reduced interior subboxes directly into host primary rate fields.
       for (int k = 0; k < c.n_acc && k < n_acc_ref; ++k) {
         const int sl = FindField(acc_ft[static_cast<std::size_t>(k)], ft, nbf);
         if (sl >= 0 && g->BaryonField[sl] != nullptr) {
@@ -2832,6 +3091,12 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
   return SUCCESS;
 }
 
+// Records `ever_had_radiation` on Tier-1 primary grids, allgathers per-rank transport and
+// coupled timings (in seconds), segment counts (scaled by `1 / ReplicaCount` on primaries to
+// avoid double-counting), and coupled cell counts to update `GlobalRTCostKalman` unless a
+// deterministic cost model is active. When `allow_retier` is true and at least 3 substeps
+// remain, triggers mid-loop teardown and re-tiering if ShouldTriggerBreakoutRetier fires.
+// Collective over `MPI_COMM_WORLD`.
 int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] TopGridData *MetaData,
@@ -2859,6 +3124,7 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     FlattenHierarchy(Grids, nGrids);
   }
 
+  // Gather local transport/coupled seconds and work counters (de-duplicating primary segments).
   RTRankTimingSample loc_sample{};
   loc_sample.t_transport_sec = std::max(0.0, t_transport_sec);
   loc_sample.t_coupled_sec = std::max(0.0, t_coupled_sec);
@@ -2920,6 +3186,7 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
               all_samples[static_cast<std::size_t>(r)].t_coupled_sec;
         }
       }
+      // Rebuild overlay mid-loop if skew exceeds the hysteresis threshold for `k_rem`.
       if (ShouldTriggerBreakoutRetier(
               rank_tot.data(), NumberOfProcessors, k_rem,
               static_cast<double>(RadiativeTransferLoadBalanceHysteresis))) {
@@ -2939,9 +3206,30 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
   return SUCCESS;
 }
 
+// Purpose:
+//   Deactivates the RT load-balance overlay after EvolvePhotons (or prior to mid-loop
+//   re-tiering), returning mutated Tier-1 baryon fields, RT rates, radiation metadata, and
+//   carried photon packages back to each grid's `home_proc`.
+//
+// Algorithm Steps:
+//   Step 1: Guard inactive overlay, record start time, and release Tier-2 secondary state.
+//   Step 2: For Tier-1 moved grids, finalize temporary temperature slots, select mutated
+//           return fields, stage GPU subsets, pack return payloads in parallel on CPU, free
+//           temporary primary slabs/markers, and restore proxy metadata.
+//   Step 3: Restore `ProcessorNumber = home_procs_[fid]` across all ranks before unpacking.
+//   Step 4: Exchange via `SparseExchangeNBX(kRtOverlayFinalizeNbx)`, zero stale RT fields if
+//           radiation cleared, unpack updates on `home_proc`, sync H2D (non-UM GPU) or mark
+//           host dirty, and restore carried photons and diagnostics.
+//   Step 5: Synchronize 1-byte `RadiationPresent` flags globally via `MPI_Allreduce(MPI_MAX)`.
+//   Step 6: Invalidate device `SubgridMarker` cache, update EWMA overhead estimate, and reset.
+//
+// Collective / Residency Invariants:
+//   Collective over `MPI_COMM_WORLD`. Guarantees home grids regain consistent host/device
+//   dirty state and zero leaked proxy slabs or temporary temperature fields.
 int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
                                    [[maybe_unused]] const int *nGrids) {
 #ifdef TRANSFER
+  // Step 1: Guard inactive overlay, start teardown timer, and release Tier-2 allocations.
   if (!active_) {
     return SUCCESS;
   }
@@ -2949,6 +3237,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   const double t_ov_td0 = enzo_omp::profile_wtime();
   ReleaseTier2Structures();
 
+  // Step 2: Pack mutated fields and carried photons back to each moved grid's `home_proc`.
   if (plan_.has_tier1_moves) {
 #ifdef USE_MPI
     struct ReturnHeaderPOD {
@@ -2974,6 +3263,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 #endif
 
     const bool gpu_on = enzo::target::gpu_active();
+    // Track per-peer return sizes so OpenMP pack tasks write disjoint slices without locks.
     std::map<int, std::vector<std::uint8_t>> peer_sends;
     struct TeardownSendTask {
       Tier1PrimarySavedState *st = nullptr;
@@ -3005,6 +3295,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
         st.ever_had_radiation = true;
       }
 
+      // Build compact->original slot list for fields mutated by coupled chemistry or RT rates.
       TeardownSendTask task{};
       task.st = &st;
       for (int cs = 0; cs < st.compact_nbf; ++cs) {
@@ -3032,6 +3323,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
         }
       }
 
+      // Stage returned fields on GPU before packing into peer wire buffers on host.
       if (gpu_on && !task.ret_compact_slots.empty()) {
         g->StageBaryonSubsetToHost(task.ret_compact_slots.data(),
                                    static_cast<int>(task.ret_compact_slots.size()));
@@ -3058,6 +3350,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           task.ret_orig_slots.size() *
               (sizeof(int) + static_cast<std::size_t>(act) * sizeof(enzo::Real)) +
           static_cast<std::size_t>(std::max(0, hdr.n_carry_photons)) * sizeof(PhotonBuffer);
+      // Reserve contiguous peer buffer slices so parallel pack tasks remain lock-free.
       std::size_t &ps = td_peer_sizes[st.home_proc];
       task.peer_offset = ps;
       ps += pkt_bytes;
@@ -3116,13 +3409,15 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       }
     }
 
-    // Restore `ProcessorNumber = home_procs_[fid]` across all ranks before unpacking on `home_proc`
-    // so `StageBaryonSubsetToHost` / `SetNumberOfPhotonPackages` operate on owned home grids!
+    // Step 3: Restore `ProcessorNumber = home_procs_[fid]` across all ranks before unpacking
+    // on `home_proc` so `StageBaryonSubsetToHost` / `SetNumberOfPhotonPackages` operate on
+    // owned home grids!
     for (int fid = 0; fid < total_grids_; ++fid) {
       flat_grids_[static_cast<std::size_t>(fid)]->SetProcessorNumber(
           home_procs_[static_cast<std::size_t>(fid)]);
     }
 
+    // Step 4: Exchange return packets via NBX and merge back into home baryon slabs.
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         peer_sends, enzo::mpi::Tag::kRtOverlayFinalizeNbx, MPI_COMM_WORLD,
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
@@ -3149,6 +3444,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           }
 
           const int n_rt = static_cast<int>(rtasks.size());
+      // Unpack each returned grid on its owning rank in parallel on CPU.
 #ifdef _OPENMP
 #pragma omp parallel for if (!gpu_on && n_rt >= 2) schedule(dynamic, 1)
 #endif
@@ -3189,6 +3485,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             }
 
             std::size_t fcur = rt.fields_off;
+            // Zero padded RT rate fields before unpacking interiors so ghosts stay 0.
             for (int orig_sl : updated_slots) {
               const std::uint8_t *fsrc = data + fcur;
               fcur += static_cast<std::size_t>(hdr.act_cells) * sizeof(enzo::Real);
@@ -3205,6 +3502,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             }
 
             if (!all_touch.empty()) {
+              // Refresh live non-UM device slabs via H2D copy; otherwise mark host dirty.
               if (gpu_on &&
                   g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
                 if (!enzo::target::unified_memory_compiled()) {
@@ -3233,6 +3531,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             g->IndexOfMaximumkph = hdr.max_kph_idx;
             g->SetRTRaySegmentsLastStep(hdr.ray_segments);
 
+            // Restore non-adaptive carried photon packages (or clear count when zero).
             if (hdr.n_carry_photons > 0) {
               std::size_t pcur = rt.pkg_off;
               PhotonPackageSoA &dst_soa = g->ReturnPhotonPackages();
@@ -3252,7 +3551,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           }
         });
 
-    // Synchronize `RadiationPresent` flags across remote proxy grid objects (1 byte/grid).
+    // Step 5: Synchronize `RadiationPresent` flags across remote proxy grid objects
+    // (1 byte/grid).
     std::vector<std::uint8_t> loc_rad(static_cast<std::size_t>(total_grids_), 0u);
     for (int fid = 0; fid < total_grids_; ++fid) {
       if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
@@ -3271,6 +3571,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     tier1_primary_states_.clear();
   }
 
+  // Step 6: Invalidate cached device markers and blend measured setup+teardown EWMA.
   enzo_rt::InvalidateSubgridMarkerDeviceCache();
   const double obs_ov_sec =
       last_setup_wall_sec_ + std::max(0.0, enzo_omp::profile_wtime() - t_ov_td0);
@@ -3288,6 +3589,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   return SUCCESS;
 }
 
+// Best-effort cleanup invoked on teardown or MPI finalization. Releases Tier-2 structures,
+// optionally frees `cpu_node_arena_`, restores saved `Time`/`OldTime`/`dtFixed` and
+// `home_procs_` on Tier-1 proxy grids, and resets active overlay flags without MPI traffic.
 void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
   if (!active_) {
     if (release_shared_arena) {

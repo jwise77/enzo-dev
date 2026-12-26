@@ -17,6 +17,8 @@ void SetDefaultHPParams(HPRefinementParams &p) noexcept {
   p = HPRefinementParams{};
 }
 
+// Return true if any field in p differs from default HPRefinementParams values;
+// used by WriteHPParams to omit the hp-refinement section when all defaults hold.
 bool HasNonDefaultHPParams(const HPRefinementParams &p) noexcept {
   const HPRefinementParams d{};
   return p.enabled != d.enabled || p.min_order != d.min_order || p.max_order != d.max_order ||
@@ -35,6 +37,8 @@ bool HasNonDefaultHPParams(const HPRefinementParams &p) noexcept {
          p.hydro_cost_fraction != d.hydro_cost_fraction;
 }
 
+// Parse a single parameter-file line for UseHPRefinement / HP* keys into p.
+// Returns true if at least one parameter key matched; host-only startup/restart I/O.
 bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
   int ret = 0;
   ret += enzo::read_param(line, "UseHPRefinement", p.enabled);
@@ -59,6 +63,11 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
   return ret > 0;
 }
 
+// Validate all HPRefinementParams flags, order bounds, scheme IDs, and dimensionless
+// smoothness/truncation thresholds, raising number_of_ghost_zones when active hp-refinement
+// or standalone high-order RK options (WENO3/5, PPM5, 4th-order transverse FV, FOFC) need
+// deeper ghost halos. Leaves hydro_cost_fraction untouched at its -1.0 auto sentinel.
+// Preconditions: host-only startup/restart setup; aborts via ENZO_VFAIL on invalid input.
 void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zones,
                                   int hydro_method, int recon_method) {
   const bool is_rk = (hydro_method == HD_RK || hydro_method == MHD_RK);
@@ -90,6 +99,7 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   if (p.hydro_cost_fraction > Real(1.0)) {
     ENZO_VFAIL("HPHydroCostFraction must be <= 1.0 (got {}).\n", p.hydro_cost_fraction);
   }
+  // Transverse 4th-order Laplacian requires 5th-order WENO5 or PPM5 when hp is off.
   if (p.use_transverse_laplacian != 0 && is_rk && recon_method != WENO5 && recon_method != PPM5 &&
       !p.enabled) {
     ENZO_VFAIL(
@@ -119,6 +129,7 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
     if (p.high_scheme != WENO5 && p.high_scheme != PPM5) {
       ENZO_VFAIL("HPHighOrderScheme must be 4 (WENO5) or 8 (PPM5); got {}.\n", p.high_scheme);
     }
+    // Enforce ordered smoothness [0, 1] and strictly positive truncation hysteresis bounds.
     if (p.smooth_threshold < Real(0.0) || p.smooth_threshold >= p.shock_threshold ||
         p.shock_threshold > Real(1.0)) {
       ENZO_VFAIL(
@@ -138,10 +149,12 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
     if (p.impedance_buffer_layers < 0) {
       ENZO_VFAIL("HPImpedanceBufferLayers must be >= 0 (got {}).\n", p.impedance_buffer_layers);
     }
+    // Expand grid ghost depth to satisfy the highest active hp reconstruction stencil.
     const int req = required_active_ghosts(p.max_order, p);
     if (number_of_ghost_zones < req) {
       number_of_ghost_zones = req;
     }
+    // Promote ghost depth for standalone high-order RK reconstruction, transverse FV, or FOFC.
   } else if (high_order_recon || (is_rk && (p.use_transverse_laplacian || p.use_fofc))) {
     const int req = required_ghosts_for_recon(recon_method, p.use_transverse_laplacian, p.use_fofc,
                                               p.use_ppm_flattening);
@@ -151,6 +164,8 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   }
 }
 
+// Write the [Hybrid hp-Refinement] parameter block to fp when HasNonDefaultHPParams(p)
+// holds; no-op for default configurations. Host-only checkpoint/parameter output.
 void WriteHPParams(FILE *fp, const HPRefinementParams &p) {
   if (!HasNonDefaultHPParams(p)) {
     return;

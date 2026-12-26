@@ -43,6 +43,9 @@ struct ProlongFieldMeta {
   std::uint8_t posflag = 0;
 };
 
+// Classifies a baryon field's prolongation scheme from debug/field flags and
+// hydro method (`SecondOrderB` with `sob_flag == 2` maps to `SecondOrderA`;
+// ZEUS switches between `SecondOrderA` and `SecondOrderC` via `sob_flag`).
 inline ProlongMethod classify_prolong_method(bool is_debug, bool no_interp, bool is_ray_segments,
                                              bool is_zeus, int interp_method,
                                              int sob_flag) noexcept {
@@ -62,11 +65,14 @@ inline ProlongMethod classify_prolong_method(bool is_debug, bool no_interp, bool
   return ProlongMethod::NGP;
 }
 
+// Begin target-offloadable scalar-only prolongation kernels (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
-// Computes the monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell
-// corner averages (w000..w111) and cell-centered mean `fbar`. Latches error
-// code 1 (NaN input) or 2 (NaN slope sum) into `d_err` if non-null.
+// Computes monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell-corner
+// averages (w000..w111) and cell-centered mean `fbar` using scalar registers
+// only (`maxLOCAL = 0`). Inputs/outputs are in field units (specific or conserved
+// depending on caller). Latches device error 1 (NaN `fbar`) or 2 (NaN slope sum)
+// into `d_err` if non-null. Safe for host and target-offloaded execution.
 inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Real w100, Real w010,
                                                        Real w110, Real w001, Real w101, Real w011,
                                                        Real w111, Real tiny_val, Real eps_denom,
@@ -100,6 +106,8 @@ inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Rea
     delf3 = Real(0.0);
   }
 
+  // Clamp `sprime` in [0, 1] so the main-diagonal difference `delf0` matches the
+  // three opposing diagonal sums; use a signed `1e-5 * tiny_val` floor if zero.
   Real sprime = Real(1.0);
   if (delf0 == Real(0.0)) {
     const Real dsum = delf1 + delf2 + delf3;
@@ -124,6 +132,8 @@ inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Rea
     chi3 = Real(0.0);
   }
 
+  // Scale sign-consistent opposing diagonals by `frac` in [0, 1] to preserve
+  // monotonicity and zero-mean balance, then sum pairs into (fx, fy, fz).
   Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 + (Real(1.0) - chi2) * delf2 +
                 (Real(1.0) - chi3) * delf3) /
               (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
@@ -182,6 +192,8 @@ inline void compute_second_order_a_slopes_3d(ParentLoaderT &&load_p, int pi, int
   const Real p122 = load_p(pi, pj + 1, pk + 1);
   const Real p222 = load_p(pi + 1, pj + 1, pk + 1);
 
+  // Form the 8 corner averages (w000..w111) from overlapping 2x2x2 blocks of the
+  // 3x3x3 parent stencil around `fbar`, then evaluate monotonic slopes.
   const Real w000 = Real(0.125) * (p000 + p001 + p010 + p011 + p100 + p101 + p110 + fbar);
   const Real w100 = Real(0.125) * (p100 + p101 + p110 + fbar + p200 + p201 + p210 + p211);
   const Real w010 = Real(0.125) * (p010 + p011 + p020 + p021 + p110 + fbar + p120 + p121);
@@ -320,6 +332,8 @@ inline void limit_conservative_second_order_a_slopes_3d(Real rho_bar, Real rho_x
   const Real az =
       (r2 > 1) ? (Real(0.5) * static_cast<Real>(r2 - 1) / static_cast<Real>(r2)) : Real(0.0);
 
+  // Isolate the specific-gradient slopes `dQ = Q_d - q_bar * rho_d` and set
+  // roundoff tolerance `tol` plus allowed deviations from parent cell `q_bar`.
   const Real dQx = Qx - q_bar * rho_x;
   const Real dQy = Qy - q_bar * rho_y;
   const Real dQz = Qz - q_bar * rho_z;
@@ -330,6 +344,8 @@ inline void limit_conservative_second_order_a_slopes_3d(Real rho_bar, Real rho_x
   const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
   const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
 
+  // Check density positivity and specific bounds at all 8 farthest child corners;
+  // scaling only `dQ` by `theta` in [0, 1] preserves <Q_c> = rho_bar * q_bar.
   Real theta = Real(1.0);
   for (int corner = 0; corner < 8; ++corner) {
     const Real ox = (corner & 1) ? ax : -ax;
@@ -388,13 +404,19 @@ inline Real non_def_child_energy_positivity_gamma(Real E_bar, Real vx_bar, Real 
   return enzo::min(Real(1.0), enzo::max(Real(0.0), (Real(2.0) * C) / denom));
 }
 
+// End target-offloadable prolongation kernels region.
 ENZO_END_DECLARE_TARGET
 
-// Host coarse-block Zhang-Shu bound-preserving limiter applied immediately after
+// Host-only coarse-block Zhang-Shu bound-preserving limiter applied right after
 // `div3d` converts a conservatively prolonged child buffer `child_q` (dimensions
-// `temp_dim`) back to specific values. Works across 1D/2D/3D and all prolongation
-// methods (SecondOrderA/B/C, FourthOrderPPM5, FifthOrderWENOZ) while preserving
-// exact parent conservation sum_{c in P} rho_c * q_c = N_c * rho_bar * q_bar.
+// `temp_dim`) from conserved Q = rho * q back to specific values q.
+//
+// Works across 1D/2D/3D and all prolongation orders (SecondOrderA/B/C, PPM5,
+// WENOZ). Rescaling each child block toward its parent mean `q_bar` by a uniform
+// `theta` in [0, 1] enforces `q_c in [q_min, q_max]` over the 3^rank parent
+// stencil while preserving exact conservation:
+//   sum_{c in P} rho_c * q_c = N_c * rho_bar * q_bar.
+// Requires non-null host pointers and positive `parent_density` in active blocks.
 inline void limit_conservative_prolonged_specific_grid(int rank, const Real *parent_conserved,
                                                        const Real *parent_density,
                                                        const int parent_dim[3],
@@ -421,6 +443,8 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
   const std::size_t td0 = static_cast<std::size_t>(temp_dim[0]);
   const std::size_t tplane = td0 * static_cast<std::size_t>((rank >= 2) ? temp_dim[1] : 1);
 
+  // Precompute max valid parent indices and a clamped host loader returning
+  // specific value `parent_conserved / parent_density` (0 where density <= 0).
   const int pmax0 = parent_dim[0] - 1;
   const int pmax1 = ((rank >= 2) ? parent_dim[1] : 1) - 1;
   const int pmax2 = ((rank >= 3) ? parent_dim[2] : 1) - 1;
@@ -448,6 +472,8 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
           continue;
         }
 
+        // Gather 3^rank stencil bounds [q_min, q_max] around parent mean `q_bar`
+        // with roundoff margin `tol = 16 * eps * scale`.
         Real q_bar = Real(0.0), q_min = Real(0.0), q_max = Real(0.0);
         compute_specific_stencil_bounds_3d(load_q_clamped, pi, pj, pk, rank, q_bar, q_min, q_max);
 
@@ -457,6 +483,8 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
         const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
         const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
 
+        // Pass 1: find the largest `theta` in [0, 1] keeping every child in the
+        // refined r0 x r1 x r2 block within `[q_min - tol, q_max + tol]`.
         Real theta = Real(1.0);
         const int ck0 = k * r2;
         const int cj0 = j * r1;
@@ -476,6 +504,8 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
           }
         }
 
+        // Pass 2: contract child deviations uniformly toward `q_bar` only when
+        // limiting triggered so mass-weighted sums stay conserved.
         if (theta < Real(1.0)) {
           theta = enzo::max(Real(0.0), theta);
           for (int k1 = 0; k1 < r2; ++k1) {

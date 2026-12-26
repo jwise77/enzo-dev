@@ -51,6 +51,28 @@ int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEnt
 int RadiativeTransferReadParameters(FILE *fptr);
 #endif
 void my_exit(int status);
+/*
+ * Purpose:
+ *   Convert legacy Star/particle objects in an existing Enzo output into ActiveParticle
+ *   objects and write the updated hierarchy to <MetaData.GlobalDir>/ActiveParticles.
+ *
+ * Conversion & I/O Rules:
+ *   Parses the input dump prefix and index from ParameterFile, initializes radiative
+ *   transfer when compiled with TRANSFER, discovers all convertible particle types globally
+ *   so every MPI rank enables an identical EnabledActiveParticles table, converts particles
+ *   level-by-level, and writes the converted dataset via Group_WriteAllData.
+ *
+ * Algorithm Steps:
+ *   Step 1: Parse dump path/number, allocate type tables, and initialize radiative transfer.
+ *   Step 2: Scan every AMR level to discover active-convertible particle types locally.
+ *   Step 3: Reduce type presence across MPI ranks and enable all discovered particle types.
+ *   Step 4: Convert particles per level via ActiveParticleHandler_Convert and finalize IDs.
+ *   Step 5: Reduce total converted particle count globally and write converted output.
+ *
+ * MPI & Registration Invariants:
+ *   Collective across MPI_COMM_WORLD; MPI_MAX on Masterarray guarantees identical active
+ *   particle type registration on every rank prior to conversion and parallel HDF5 output.
+ */
 int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                                      HierarchyEntry *TopGrid, TopGridData &MetaData,
                                      ExternalBoundary &Exterior
@@ -60,6 +82,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
 #endif
 ) {
 
+  // Step 1: Parse dump path/number and initialize per-type discovery buffers.
   HierarchyEntry **Grids;
   int numtypes = 0;
 
@@ -108,6 +131,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
    * Determine what type of star objects exist and populate the 
    * ActiveParticleType array
    */
+  // Step 2: Scan all AMR levels to discover active particle types on local grids.
   for (int level = 0; level < maxlevel; level++) {
     int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
     for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -120,12 +144,14 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
     }
   }
 #ifdef USE_MPI
+  // Step 3: Reduce type presence globally and register all discovered active types.
   MPI_Allreduce(&numtypes, &global_active_particles, 1, enzo::mpi_type<int>(), MPI_SUM,
                 MPI_COMM_WORLD);
   MPI_Allreduce(Masterarray, RMasterarray, MAX_ACTIVE_PARTICLE_TYPES, enzo::mpi_type<int>(),
                 MPI_MAX, MPI_COMM_WORLD);
   MPI_Barrier(MPI_COMM_WORLD);
 #else
+  // Step 3 (serial): Copy local discovery counts and register all discovered active types.
   global_active_particles = numtypes;
   for (int i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     RMasterarray[i] = Masterarray[i];
@@ -158,6 +184,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
       EnableActiveParticleType(active_particle_types[i]);
   }
 
+  // Step 4: Convert legacy particles level-by-level and finalize active particle IDs.
   int TotalNumberOfNewParticles = 0, GlobalTotalNumberOfNewParticles = 0;
 
   for (int level = 0; level < maxlevel; level++) {
@@ -173,6 +200,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
                            NumberOfNewActiveParticles);
   }
 
+  // Step 5: Sum converted particle counts across ranks and write converted output.
 #ifdef USE_MPI
   MPI_Allreduce(&TotalNumberOfNewParticles, &GlobalTotalNumberOfNewParticles, 1,
                 enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
@@ -195,8 +223,14 @@ int ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *L
   return SUCCESS;
 }
 
+/*
+ * Legacy debug helper intended to gather non-empty active particle type names across MPI
+ * ranks onto ROOT_PROCESSOR. Packs populated local type names into ap_types and currently
+ * returns early before the MPI_Allgather/deduplication block.
+ */
 void CollectParticleTypes(char **active_particle_types, int global_active_particles) {
 #ifdef USE_MPI
+  // Allocate local and rank-gathered string tables sized by global_active_particles.
   std::int32_t my_gsize = 0;
   char **ap_types;
   char **ap_types2;
@@ -204,6 +238,7 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
   ap_types = new char *[global_active_particles];
   ap_types2 = new char *[global_active_particles * my_gsize];
   int j = 0;
+  // Gather packed type strings across ranks and deduplicate on ROOT_PROCESSOR.
   for (int i = 0; i < global_active_particles; i++) {
     ap_types[j] = new char[MAX_LINE_LENGTH];
     enzo::copy_str(ap_types[j], MAX_LINE_LENGTH, "");
@@ -217,6 +252,7 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
     j = j + 1;
   }
 
+  // Pack populated local type names densely before the early debug return.
   j = 0;
   for (int i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     if (strlen(active_particle_types[i]) > 0) {
@@ -230,6 +266,7 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
     }
   }
   return;
+  // Gather packed type strings across ranks and deduplicate on ROOT_PROCESSOR.
   for (int i = 0; i < global_active_particles; i++) {
     MPI_Allgather(ap_types[i], MAX_LINE_LENGTH, MPI_CHAR, ap_types2[i], MAX_LINE_LENGTH, MPI_CHAR,
                   MPI_COMM_WORLD);

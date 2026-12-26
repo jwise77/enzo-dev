@@ -28,7 +28,33 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Purpose:
+//   Initializes baryon, Fuzzy Dark Matter (FDM) wavefunction, and optional dark-matter
+//   particle fields for four light-boson Schrodinger-Poisson test problems controlled by
+//   LightBosonProblemType (1-4).
+//
+// Physics & Test Cases:
+//   Computes dimensionless quantum dispersion coefficient coef = 5.9157e27 * TimeUnits /
+//   LengthUnits^2 (hbar / m for the fiducial axion mass) in code units and populates:
+//     (1) Analytical 1D spreading Gaussian wavepacket evaluated at initialtime = -0.1;
+//     (2) Fresnel step discontinuity at x = CenterPosition (rho = 5, 5.5, 6);
+//     (3) Zeldovich cosine density perturbation with converging +/-1 velocity;
+//     (4) Two colliding Gaussian wavepackets separated by +/-a with wavenumber k1 = 2*pi.
+//
+// Algorithm Steps:
+//   Step 1: Register FDM/hydro field schema on all ranks and compute total grid cell count.
+//   Step 2: Set active particle counts on non-owning ranks; allocate baryon slab on host.
+//   Step 3: Query code-to-CGS units, locate Psi/FDMDensity fields, and compute wavepacket
+//           constants.
+//   Step 4: Populate Density, velocity, TotalEnergy, RePsi, ImPsi, and FDMDensity by type.
+//   Step 5: Run a two-pass loop to count, allocate, and sample dark-matter particles
+//           proportional to FDMDensity.
+//
+// Residency & Invariants:
+//   Applies the field schema on all MPI ranks; allocates BaryonSlab and initializes
+//   fields and particles only on ProcessorNumber == MyProcessorNumber in host CPU memory.
 int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType) {
+  // Step 1: Register FDM/hydro field schema and compute total grid cell count.
   const auto schema = enzo::init::BuildLightBosonFieldSchema();
   this->ApplyFieldSchema(schema);
   [[maybe_unused]] const int iden = schema.find_or_zero(Density);
@@ -45,7 +71,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
   static int CollapseTestParticleCount = 0;
   int ParticleCount = 0;
 
-  /* Return if this doesn't concern us. */
+  // Step 2: Set particle count on remote ranks and return; allocate baryon slab on owner.
 
   if (ProcessorNumber != MyProcessorNumber) {
     NumberOfParticles = (UseParticles > 0) ? 1 : 0;
@@ -58,6 +84,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
     this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
   }
 
+  // Step 3: Query code-to-CGS units, locate Psi/FDMDensity fields, and set constants.
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
@@ -92,7 +119,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
 
         index = GRIDINDEX_NOGHOST(i, j, k);
 
-        // set up an initial Gaussian density profile, v=0
+        // Step 4: Populate baryon and FDM wavefunction fields for the selected test case.
 
         // 1) Gaussian Density Field
 
@@ -183,7 +210,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
     }
   }
 
-  // set particles
+  // Step 5: Two-pass dark-matter particle count and allocation proportional to FDMDensity.
 
   int SetupLoopCount, npart = 0;
   enzo::print(stderr, "initialize particles \n");

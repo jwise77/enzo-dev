@@ -28,6 +28,26 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
+// Expose grid baryon fields, derived temperature, particle arrays, and hierarchy metadata to
+// embedded Python/yt via NumPy array views in grid_dictionary/old_grid_dictionary and
+// pre-allocated hierarchy output arrays container[0..10] (indexed at GridID - 1).
+//
+// Data layout and ownership: wraps BaryonField, OldBaryonField (3D C-order shape nz x ny x nx
+// in code units), and 1D Particle* arrays as zero-copy NumPy views owned by Enzo, while NumPy
+// allocates and owns the derived 3D Temperature field (K). container[0..10] records grid
+// dimensions, start/end indices, code-unit edges, level, Time/OldTime, rank, particle count,
+// and ParentID across all ranks.
+//
+// Algorithm:
+//   Step 1: On the owning rank, bring all fields host-resident and locate hydro/species fields.
+//   Step 2: Wrap current and old BaryonField slabs as zero-copy 3D NumPy views in dicts.
+//   Step 3: Allocate a NumPy-owned 3D Temperature array (K) via ComputeTemperatureField.
+//   Step 4: Wrap 1D particle arrays as zero-copy NumPy views and register dicts at GridID.
+//   Step 5: Fill per-grid hierarchy geometry and scalar metadata in container[0..10].
+//
+// Residency and invariants: Python field/particle dicts are populated only when
+// ProcessorNumber == MyProcessorNumber after RequireOnHost(kAllFields, kReadWrite); hierarchy
+// metadata in container[] is written on every rank. Py_DECREF balances PyDict_SetItem*.
 void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, int level,
                           FLOAT WriteTime) {
   const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
@@ -47,9 +67,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
 
   PyObject *grid_data, *old_grid_data, *field_name, *grid_id;
 
-  /* Declarations */
-
-  /* Only set up baryonfields if it's on our proc */
+  // Step 1: On the owning rank, bring all fields host-resident and verify field indices.
 
   if (ProcessorNumber == MyProcessorNumber) {
     this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadWrite);
@@ -76,6 +94,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
         return;
       }
 
+    // Step 2: Wrap current and old BaryonField slabs as zero-copy 3D NumPy views.
     grid_data = PyDict_New();
     old_grid_data = PyDict_New();
     PyArrayObject *dataset;
@@ -100,8 +119,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
       Py_DECREF(dataset);
     }
 
-    /* Get grid temperature field. */
-    /* NumPy allocates and owns this memory */
+    // Step 3: Allocate a NumPy-owned 3D Temperature array (K) via ComputeTemperatureField.
     dataset = (PyArrayObject *)PyArray_SimpleNew(3, dims, enzo::numpy_type<Real>());
     if (dataset == NULL) {
       ENZO_FAIL("Error allocating NumPy Temperature array.\n");
@@ -114,7 +132,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
     PyDict_SetItemString(grid_data, "Temperature", (PyObject *)dataset);
     Py_DECREF(dataset);
 
-    /* Now we do our particle fields */
+    // Step 4: Wrap 1D particle arrays as zero-copy NumPy views and register grid dicts.
 
     if (this->NumberOfParticles > 0) {
       dims[0] = this->NumberOfParticles;
@@ -186,7 +204,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
     Py_DECREF(grid_id); /* Decref our grid_id */
   }
   int j = 0;
-  /* Fill our hierarchy information */
+  // Step 5: Populate per-grid hierarchy geometry and scalar metadata in container[0..10].
   for (int i = 0; i < 3; i++) {
     *(int *)PyArray_GETPTR2(container[j], GridID - 1, i) = (int)this->GridDimension[i];
   }
@@ -212,6 +230,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
   }
   j++;
 
+  // Scalar grid metadata: level, current/old code Time, rank, particle count, ParentID.
   *(int *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (int)level;
   j++;
 

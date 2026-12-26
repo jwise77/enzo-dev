@@ -33,6 +33,11 @@
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
+// Recomputes and outputs dust temperatures from an existing restart dump without
+// advancing the simulation. Parses DumpName/DumpNumber/DumpDir from ParameterFile,
+// rebuilds the root hierarchy for serial-root parallel runs if needed, sets the
+// transient OutputDustTemperature = -1 sentinel, and writes via Group_WriteAllData.
+// Collective across all MPI ranks; exits early if OutputDustTemperature == TRUE.
 int OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                               HierarchyEntry *TopGrid, TopGridData &MetaData,
                               ExternalBoundary &Exterior

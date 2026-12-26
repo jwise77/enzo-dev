@@ -149,6 +149,8 @@ constexpr ElementDescriptor kPeriodicTableData[kMaxAtomicNumber + 1] = {
 
 #undef ENZO_ELEM_ROW
 
+// Matches "key = <rhs>" on a parameter line after skipping leading whitespace and ignoring
+// empty or '#' comment lines; sets rhs_out to the trimmed RHS value and returns true on match.
 bool MatchKeyAndExtractRHS(const char *line, const char *key, const char *&rhs_out) noexcept {
   if (line == nullptr || key == nullptr) {
     return false;
@@ -179,6 +181,7 @@ bool MatchKeyAndExtractRHS(const char *line, const char *key, const char *&rhs_o
   return true;
 }
 
+// Case-insensitive null-terminated ASCII string equality helper for element symbol matching.
 bool EqualsIgnoreCase(const char *a, const char *b) noexcept {
   while (*a != '\0' && *b != '\0') {
     if (std::tolower(static_cast<unsigned char>(*a)) !=
@@ -209,6 +212,8 @@ const ElementDescriptor &GetElementDescriptor(int atomic_number) noexcept {
   return kPeriodicTableData[0];
 }
 
+// Performs a case-insensitive lookup of an IUPAC element symbol ("H".."U") in
+// kPeriodicTableData, returning atomic number Z in [1, 92] or 0 if unrecognized.
 int LookupAtomicNumberBySymbol(const char *symbol) noexcept {
   if (symbol == nullptr || symbol[0] == '\0') {
     return 0;
@@ -221,6 +226,8 @@ int LookupAtomicNumberBySymbol(const char *symbol) noexcept {
   return 0;
 }
 
+// Maps an Enzo field_type to its static HDF5 baryon dataset label (primary/Pop III
+// elements, nucleosynthetic source channels, heating, or custom slots), or nullptr if none.
 const char *BaryonFieldLabel(field_type ft) noexcept {
   if (is_primary_element_density(ft)) {
     return kPeriodicTableData[element_atomic_number(ft)].baryon_label;
@@ -228,6 +235,7 @@ const char *BaryonFieldLabel(field_type ft) noexcept {
   if (is_pop3_element_density(ft)) {
     return kPeriodicTableData[element_atomic_number(ft)].pop3_label;
   }
+  // Map nucleosynthetic channel metal tracers, radiation heating, and custom slots.
   switch (ft) {
     case Metallicity:
       return "Metal_Density";
@@ -260,6 +268,7 @@ const char *BaryonFieldLabel(field_type ft) noexcept {
     case PeHeatingRate:
       return "Pe_heating_rate";
     default:
+      // Map reserved ChemicalTracerBase..ChemicalTracerMax slots above MetalRProcessDensity.
       if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
         static constexpr const char *kExtraTracerLabels[7] = {
             "Custom_Chemical_Density_0", "Custom_Chemical_Density_1", "Custom_Chemical_Density_2",
@@ -274,6 +283,8 @@ const char *BaryonFieldLabel(field_type ft) noexcept {
   }
 }
 
+// Maps a chemical field_type to its star-particle HDF5 abundance attribute name (mass
+// fraction relative to stellar mass, including ExtraType0/1 aliases), or nullptr if none.
 const char *StarAbundanceLabel(field_type ft) noexcept {
   if (is_primary_element_density(ft)) {
     return kPeriodicTableData[element_atomic_number(ft)].star_label;
@@ -281,6 +292,7 @@ const char *StarAbundanceLabel(field_type ft) noexcept {
   if (is_pop3_element_density(ft)) {
     return kPeriodicTableData[element_atomic_number(ft)].pop3_star_lbl;
   }
+  // Map channel metal densities and legacy ExtraType0/1 aliases to star attribute names.
   switch (ft) {
     case Metallicity:
       return "metallicity_fraction";
@@ -325,6 +337,8 @@ double SolarMetalMassFraction(int table) noexcept {
   return (table == 1) ? 0.0149 : 0.0134;
 }
 
+// Returns true if atomic_number in [1, 92] has a natural solar abundance (eps > -90.0) in
+// table 0 (Asplund et al. 2009) or table 1 (Lodders 2003).
 bool HasSolarAbundance(int atomic_number, int table) noexcept {
   if (atomic_number < 1 || atomic_number > kMaxAtomicNumber) {
     return false;
@@ -334,6 +348,9 @@ bool HasSolarAbundance(int atomic_number, int table) noexcept {
   return eps > -90.0;
 }
 
+// Returns solar logarithmic number abundance log10(N_X / N_H) + 12.0 for Z in [1, 92] from
+// Asplund et al. (2009, table=0) or Lodders (2003, table=1). Sentinel values Z = 0, -1, -2
+// return total solar metal, H, and He mass fractions; throws ENZO_VFAIL if invalid/unstable.
 double SolarLogAbundance(int atomic_number, int table) {
   if (table != 0 && table != 1) {
     ENZO_VFAIL("SolarLogAbundance: unsupported solar abundance table {} (expected 0 or 1).\n",
@@ -373,6 +390,8 @@ double AtomicMassCgs(int atomic_number) {
   return AtomicWeightAmu(atomic_number) * enzo::phys::amu_cgs;
 }
 
+// Computes solar-scaled mass fraction f_X(Z) = 10^(eps_X - 12) * X_sun * (A_X / A_H) *
+// (Z / Z_sun) for Z in [3, 92], returning 0.0 for unstable elements without solar abundances.
 double ScaledSolarMassFraction(double metallicity_mass_frac, int atomic_number, int table) {
   if (atomic_number <= 2 || atomic_number > kMaxAtomicNumber) {
     ENZO_VFAIL("ScaledSolarMassFraction: atomic number {} must be in [3, {}].\n", atomic_number,
@@ -390,6 +409,8 @@ double ScaledSolarMassFraction(double metallicity_mass_frac, int atomic_number, 
   return f_x_sun * (metallicity_mass_frac / z_sun);
 }
 
+// Returns the Limongi & Chieffi low-metallicity ([Fe/H] <= -1) alpha-enhancement offset
+// [X/Fe] in dex for alpha elements (C, O, Mg, Si, S, Ar, Ca, Ti Z=22), or 0.0 otherwise.
 double LimongiAlphaEnhancementDex(int atomic_number) noexcept {
   switch (atomic_number) {
     case 6:  // C
@@ -413,6 +434,9 @@ double LimongiAlphaEnhancementDex(int atomic_number) noexcept {
   }
 }
 
+// Returns the Thielemann et al. (1986, A&A 158, 17) W7 Type Ia supernova yield in solar
+// masses (Msun) summed over stable isotopes for Z in [6, 32], or total ejecta mass M_tot
+// when atomic_number <= 0.
 double SNIaW7YieldMsun(int atomic_number) noexcept {
   if (atomic_number <= 0) {
     return 1.2447714757;
@@ -434,6 +458,7 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
       return 1.6e-6 + 5.8e-6 + 4.0e-6;
     case 13:
       return 4.4e-4;
+    // Intermediate-mass alpha and odd-Z elements (Si through Ca, Z = 14..20).
     case 14:
       return 1.5e-1 + 3.0e-4 + 3.4e-3;
     case 15:
@@ -448,6 +473,7 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
       return 9.9e-5 + 6.6e-6;
     case 20:
       return 1.5e-2 + 3.6e-5 + 4.2e-8 + 1.8e-5 + 1.3e-9 + 5.7e-12;
+    // Iron-peak and light trans-iron yields (Sc through Ge, Z = 21..32).
     case 21:
       return 1.6e-7;
     case 22:
@@ -477,6 +503,8 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
   }
 }
 
+// Returns true when any baryon-grid chemical element or source-channel tracer field is
+// active given multi_metals_flag (MultiMetals == 2 always enables registry tracers).
 bool ChemicalRegistryConfig::has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept {
   if (multi_metals_flag == 2) {
     return true;
@@ -487,6 +515,9 @@ bool ChemicalRegistryConfig::has_any_baryon_chemical_fields(int multi_metals_fla
   return any;
 }
 
+// Parses a space- or comma-separated parameter line matching key into a deduplicated,
+// order-preserving list of atomic numbers in [1, 92] (or 0 for metallicity when allow_zero
+// is true). Accepts integers, IUPAC symbols, or "none"/"off"; throws ENZO_VFAIL on error.
 bool ParseElementListParam(const char *line, const char *key, std::vector<int> &out_atomic_numbers,
                            bool allow_zero) {
   const char *p = nullptr;
@@ -522,6 +553,7 @@ bool ParseElementListParam(const char *line, const char *key, std::vector<int> &
         parsed.push_back(z);
       }
     } else if (std::isalpha(static_cast<unsigned char>(*p))) {
+      // Parse IUPAC element symbol, "none"/"off" clear token, or Z=0 metallicity aliases.
       char sym[16] = {};
       std::size_t slen = 0;
       while (std::isalpha(static_cast<unsigned char>(*p)) && slen + 1 < sizeof(sym)) {
@@ -557,6 +589,8 @@ bool ParseElementListParam(const char *line, const char *key, std::vector<int> &
   return true;
 }
 
+// Parses a space- or comma-separated list of floating-point mass fractions for parameter
+// key into out_fractions; throws ENZO_VFAIL on malformed numeric tokens.
 bool ParseFractionListParam(const char *line, const char *key, std::vector<double> &out_fractions) {
   const char *p = nullptr;
   if (!MatchKeyAndExtractRHS(line, key, p)) {
@@ -586,6 +620,8 @@ void ResetGlobalConfigDefaults() noexcept {
   GlobalConfig().clear();
 }
 
+// Reads all chemical registry element-list, solar-table, abundance-reset, and
+// individual-star nucleosynthesis channel parameters from line into cfg; returns match count.
 int ReadChemicalRegistryParam(const char *line, ChemicalRegistryConfig &cfg) {
   int ret = 0;
   if (ParseElementListParam(line, "StellarYieldsAtomicNumbers", cfg.atomic_numbers)) {
@@ -621,6 +657,8 @@ int ReadChemicalRegistryParam(const char *line, ChemicalRegistryConfig &cfg) {
   return ret;
 }
 
+// Validates solar_table (0 or 1) and enforces MultiMetals compatibility, rejecting
+// MultiMetals = 1 when registry tracers are enabled and auto-promoting 0 to 2.
 void FinalizeChemicalRegistryConfig(int &multi_metals_flag, ChemicalRegistryConfig &cfg) {
   if (cfg.solar_table != 0 && cfg.solar_table != 1) {
     ENZO_VFAIL(
@@ -641,6 +679,8 @@ void FinalizeChemicalRegistryConfig(int &multi_metals_flag, ChemicalRegistryConf
   }
 }
 
+// Serializes chemical registry configuration cfg to parameter file stream fptr, writing
+// tracked element lists as both atomic numbers and IUPAC symbols.
 void WriteChemicalRegistryParams(std::FILE *fptr, const ChemicalRegistryConfig &cfg) {
   if (fptr == nullptr) {
     return;
@@ -676,6 +716,8 @@ void WriteChemicalRegistryParams(std::FILE *fptr, const ChemicalRegistryConfig &
   sec.write("IndividualStarRProcessModel", cfg.rprocess_model);
 }
 
+// Appends Metallicity and all active baryon chemical element and channel tracer fields to
+// schema via add_unique when any registry tracer is enabled.
 void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_metals_flag,
                                    const ChemicalRegistryConfig &cfg) {
   if (!cfg.has_any_baryon_chemical_fields(multi_metals_flag)) {
@@ -686,6 +728,10 @@ void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_me
                              [&](field_type ft) { schema.add_unique(ft, BaryonFieldLabel(ft)); });
 }
 
+// Initializes chemical element and channel tracer fields on host-resident grid g in code
+// mass-density units. Primary elements (Z >= 3) use explicit_z_fractions if provided, else
+// scaled-solar fractions from Metallicity / Density, else tiny_number * Density; Pop III and
+// channel tracers start at the tiny_number * Density floor.
 void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *explicit_z_fractions,
                                         const ChemicalRegistryConfig &cfg) {
   const int nbf = g.ReturnNumberOfBaryonFields();
@@ -720,6 +766,7 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
         explicit_z_fractions->size(), cfg.atomic_numbers.size(), z_gt2.size());
   }
 
+  // Resolve an element's explicit mass fraction from either full or Z>=3-filtered lists.
   auto lookup_explicit_frac = [&](int z) -> double {
     if (explicit_z_fractions == nullptr || explicit_z_fractions->empty()) {
       return -1.0;
@@ -740,6 +787,7 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
     return -1.0;
   };
 
+  // Populate primary element densities, Pop III separate elements, and channel tracers.
   for (int f = 0; f < nbf; ++f) {
     const field_type ft = ft_arr[f];
     Real *dst = g.AccessBaryonField(f);
@@ -770,6 +818,7 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
       }
     } else if (is_pop3_element_density(ft) ||
                (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax)) {
+      // Initialize Pop III element and channel tracers to the tiny_number density floor.
       for (int i = 0; i < size; ++i) {
         dst[i] = dens[i] * Real(tiny_number);
       }
@@ -777,6 +826,9 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
   }
 }
 
+// Initializes chemical tracer fields on a galaxy disk/halo grid g using is_disk_cell
+// (1 = disk, 0 = halo). Seeds baseline scaled-solar or floor abundances first, then applies
+// galaxy_disk_fractions and galaxy_halo_fractions overrides (floored at tiny_number * rho).
 void InitializeGalaxyGridChemicalTracerFields(grid &g,
                                               const std::vector<std::uint8_t> &is_disk_cell,
                                               const ChemicalRegistryConfig &cfg) {
@@ -800,6 +852,7 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
   }
   const Real *dens = g.AccessBaryonField(dens_num);
 
+  // Validate that non-empty disk/halo fraction lists match all or Z>=3 registry elements.
   std::vector<int> z_gt2;
   for (int z : cfg.atomic_numbers) {
     if (z >= 3 && z <= kMaxAtomicNumber) {
@@ -819,6 +872,7 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
   validate_galaxy_frac_len(cfg.galaxy_halo_fractions,
                            "GalaxySimulationInitialSpeciesFractionsHalo");
 
+  // Look up target element mass fraction from full-list or Z>=3-only parameter arrays.
   auto lookup_vec = [&](const std::vector<double> &vec, int z) -> double {
     if (vec.empty()) {
       return -1.0;
@@ -839,6 +893,7 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
     return -1.0;
   };
 
+  // Override primary element densities cell-by-cell according to disk vs. halo membership.
   for (int f = 0; f < nbf; ++f) {
     if (!is_primary_element_density(ft_arr[f])) {
       continue;
@@ -862,6 +917,9 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
   }
 }
 
+// Resets configured metallicity/element fields (cfg.reset_atomic_numbers) to
+// tiny_number * Density across all local grids in LevelArray on restart, syncing baryon
+// fields to host via RequireOnHost and clearing cfg.reset_abundances. MPI-local per rank.
 int ResetAbundancesOnHierarchy(LevelHierarchyEntry *LevelArray[], ChemicalRegistryConfig &cfg) {
   if (cfg.reset_abundances == 0 || cfg.reset_atomic_numbers.empty()) {
     return SUCCESS;
@@ -886,6 +944,7 @@ int ResetAbundancesOnHierarchy(LevelHierarchyEntry *LevelArray[], ChemicalRegist
       }
       const Real *dens = g->AccessBaryonField(dens_num);
       const int size = g->GetGridSize();
+      // Reset selected metallicity (Z=0) or primary/Pop III element (Z>=3) fields to floor.
       for (int z : cfg.reset_atomic_numbers) {
         if (z == 0) {
           const int m_idx = FindField(Metallicity, ft_arr, nbf);
@@ -918,6 +977,9 @@ int ResetAbundancesOnHierarchy(LevelHierarchyEntry *LevelArray[], ChemicalRegist
   return SUCCESS;
 }
 
+// Formats a capacity diagnostic when active baryon fields exceed compiled_max_baryons
+// (accounting for 1 reserved under-subgrid scratch slot), breaking down core, primordial,
+// radiation, chemical-element, and metal-tracer field counts.
 std::string FormatBaryonFieldCapacityError(int total_requested, const int *field_types,
                                            int stored_count, const char *context,
                                            int compiled_max_baryons) {
@@ -942,6 +1004,7 @@ std::string FormatBaryonFieldCapacityError(int total_requested, const int *field
       ++n_core;
     }
   }
+  // Account for uninspected overflow fields and 1 reserved under-subgrid scratch slot.
   const int uninspected = std::max(0, total_requested - n_inspect);
   const int max_active = std::max(0, compiled_max_baryons - 1);
   const int recommended = total_requested + 1;
@@ -957,6 +1020,8 @@ std::string FormatBaryonFieldCapacityError(int total_requested, const int *field
       compiled_max_baryons, max_active, recommended);
 }
 
+// Enforces total_requested < MAX_NUMBER_OF_BARYON_FIELDS (reserving 1 slot for
+// Grid_ZeroSolutionUnderSubgrid), throwing ENZO_FAIL with a field breakdown if exceeded.
 void ValidateBaryonFieldCapacity(int total_requested, const int *field_types, int stored_count,
                                  const char *context) {
   if (total_requested >= MAX_NUMBER_OF_BARYON_FIELDS) {

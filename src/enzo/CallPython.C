@@ -31,6 +31,10 @@ int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, int &GridID
 void ExposeGridHierarchy(int NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 
+// Export the AMR hierarchy and simulation parameters to the embedded Python
+// interpreter (`USE_PYTHON`) at configured topgrid/subcycle skip intervals,
+// invoke `user_script.main()` across all MPI ranks, and clear Python dicts.
+// Returns SUCCESS or FAIL; no-op when `USE_PYTHON` is disabled or `user_script.py` is absent.
 int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                int from_topgrid) {
 #ifndef USE_PYTHON

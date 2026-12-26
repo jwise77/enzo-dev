@@ -97,6 +97,9 @@ constexpr std::array<double, enzo::chem::kMaxAtomicNumber + 1> kSolarRProcessFra
   return r;
 }();
 
+// Builds the normalized r-process ejecta mass-fraction table for Z = 38..92 by weighting each
+// stable element's Asplund (2009) solar abundance, atomic weight, and r-process residual.
+// Short-lived radioactive nuclides lacking solar abundances remain zero. Pure host helper.
 std::array<double, enzo::chem::kMaxAtomicNumber + 1> BuildNSMRProcessTable() noexcept {
   std::array<double, enzo::chem::kMaxAtomicNumber + 1> frac{};
   double sum = 0.0;
@@ -132,6 +135,8 @@ void ResetPopIIINSMParamsDefaults() noexcept {
   GlobalPopIIINSMParams().reset_defaults();
 }
 
+// Parses one parameter-file line into PopIIINSMParams, accepting canonical keys and legacy
+// underscore aliases. Returns the number of matched parameters. Host-only startup parser.
 int ReadPopIIINSMParam(const char *line, PopIIINSMParams &p) {
   int ret = 0;
   // Canonical names + legacy drenniks/NSM aliases for seamless migration.
@@ -156,7 +161,10 @@ int ReadPopIIINSMParam(const char *line, PopIIINSMParams &p) {
   return ret;
 }
 
+// Validates finiteness, probability bounds, ordering, and non-negativity across all
+// PopIIINSMParams fields at startup, aborting via ENZO_VFAIL on invalid input. Host-only check.
 void FinalizePopIIINSMParams(PopIIINSMParams &p) {
+  // Validate binary fraction, mass-ratio power law, NS progenitor window, and survival rate.
   if (p.binary_fraction < static_cast<Real>(0) || p.binary_fraction > static_cast<Real>(1) ||
       !std::isfinite(static_cast<double>(p.binary_fraction))) {
     ENZO_VFAIL("PopIIIBinaryFraction = {} must lie in [0, 1].\n", p.binary_fraction);
@@ -181,6 +189,7 @@ void FinalizePopIIINSMParams(PopIIINSMParams &p) {
     ENZO_VFAIL("PopIIINSMBinarySurvivalFraction = {} must lie in [0, 1].\n",
                p.binary_survival_fraction);
   }
+  // Validate delay-time window, power-law DTD slope, explosion energy [erg], and ejecta [Msun].
   if (!std::isfinite(static_cast<double>(p.delay_time_myr))) {
     ENZO_VFAIL("PopIIINSMDelayTime = {} must be finite.\n", p.delay_time_myr);
   }
@@ -202,6 +211,8 @@ void FinalizePopIIINSMParams(PopIIINSMParams &p) {
   }
 }
 
+// Writes canonical PopIIINSMParams keys to parameter stream fptr (no-op if null). Host-only
+// checkpoint/output routine.
 void WritePopIIINSMParams(std::FILE *fptr, const PopIIINSMParams &p) {
   if (fptr == nullptr) {
     return;
@@ -231,6 +242,9 @@ double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {
   return life_yr * yr_s;
 }
 
+// Maps uniform deviate u01 in [0, 1] to binary mass ratio q = M2 / M1 from p(q) ~ q^slope over
+// [max(mass_ratio_min, min_component_mass_msun / primary_mass_msun), 1], using the log-uniform
+// limit near slope == -1. Masses are in Msun. Pure stateless host helper.
 double SamplePopIIIBinaryMassRatio(double u01, double primary_mass_msun,
                                    double min_component_mass_msun,
                                    const PopIIINSMParams &p) noexcept {
@@ -254,6 +268,9 @@ double SamplePopIIIBinaryMassRatio(double u01, double primary_mass_msun,
   return std::clamp(q, q_min, 1.0);
 }
 
+// Draws whether a Pop III primary of mass primary_mass_msun [Msun] hosts a binary companion
+// using stateless SplitMix64 streams keyed by (key_a, key_b, cycle). Sets secondary_mass_out
+// [Msun] and returns true when a companion forms. Rank-invariant and thread-safe.
 bool DrawPopIIIBinaryCompanion(PINT key_a, std::int64_t key_b, std::int64_t cycle,
                                double primary_mass_msun, double min_component_mass_msun,
                                const PopIIINSMParams &p, double &secondary_mass_out) noexcept {
@@ -289,6 +306,10 @@ double ComputePopIIIBHRemnantMassMsun(double prog_mass_msun) noexcept {
   return std::clamp(2.1 + 0.35 * (prog_mass_msun - 20.0), lo, hi);
 }
 
+// Evaluates analytic classic Pop III supernova yields and remnant class from progenitor mass
+// prog_mass_msun [Msun]: PISN (Heger & Woosley 2002) or core-collapse / hypernova (Nomoto
+// et al. 2006, linearly interpolated on 20-40 Msun). Outputs explosion energy [erg], metal and
+// ejecta masses [Msun], remnant mass [Msun], remnant kind, and PISN flag. Pure host helper.
 void ComputeClassicPopIIISNAnalytic(double prog_mass_msun, bool use_hypernova,
                                     bool subtract_remnant_mass, double &energy_erg_out,
                                     double &metal_mass_msun_out, double &ejecta_mass_msun_out,
@@ -344,6 +365,7 @@ void ComputeClassicPopIIISNAnalytic(double prog_mass_msun, bool use_hypernova,
       metal_mass_msun_out = metals_tbl[bin] + frac * (metals_tbl[bin + 1] - metals_tbl[bin]);
     }
 
+    // Classify NS vs BH remnant and clamp remnant mass to progenitor birth mass.
     if (IsPopIIINSProgenitor(prog_mass_msun, nsm_p)) {
       remnant_kind_out = PopIIIRemnantKind::kNS;
       remnant_mass_msun_out =
@@ -354,6 +376,7 @@ void ComputeClassicPopIIISNAnalytic(double prog_mass_msun, bool use_hypernova,
           std::min(ComputePopIIIBHRemnantMassMsun(prog_mass_msun), prog_mass_msun);
     }
 
+    // Optionally subtract compact-remnant mass from ejecta and cap metal yield accordingly.
     if (subtract_remnant_mass) {
       ejecta_mass_msun_out = std::max(0.0, prog_mass_msun - remnant_mass_msun_out);
       metal_mass_msun_out = std::min(metal_mass_msun_out, ejecta_mass_msun_out);
@@ -364,6 +387,9 @@ void ComputeClassicPopIIISNAnalytic(double prog_mass_msun, bool use_hypernova,
   }
 }
 
+// Samples the neutron star merger delay time [Myr] for star_id: returns delay_time_myr directly
+// if positive; else draws from dP/dt ~ t^-dtd_slope on [delay_min_myr, delay_max_myr] via
+// stateless SplitMix64 stream kStreamNSMDelay (log-uniform near dtd_slope == 1).
 double SampleNSMDelayTimeMyr(PINT star_id, const PopIIINSMParams &p) noexcept {
   if (p.delay_time_myr > static_cast<Real>(0)) {
     return static_cast<double>(p.delay_time_myr);
@@ -390,6 +416,8 @@ double SampleNSMDelayTimeMyr(PINT star_id, const PopIIINSMParams &p) noexcept {
   return std::clamp(t_myr, t_min, t_max);
 }
 
+// Draws whether a double-NS binary survives both supernova natal kicks using SplitMix64
+// stream kStreamKickSurvival against binary_survival_fraction. Rank-invariant and thread-safe.
 bool DrawNSMBinarySurvivesKicks(PINT star_id, const PopIIINSMParams &p) noexcept {
   if (p.binary_survival_fraction >= static_cast<Real>(1.0)) {
     return true;
@@ -402,6 +430,8 @@ bool DrawNSMBinarySurvivesKicks(PINT star_id, const PopIIINSMParams &p) noexcept
   return u < static_cast<double>(p.binary_survival_fraction);
 }
 
+// Returns the normalized r-process ejecta mass fraction for element atomic_number (Z = 38..92),
+// or 0 outside that range. Magic-static initialization of kFractions is OpenMP thread-safe.
 double NSMRProcessYieldFraction(int atomic_number) noexcept {
   if (atomic_number < 38 || atomic_number > enzo::chem::kMaxAtomicNumber) {
     return 0.0;

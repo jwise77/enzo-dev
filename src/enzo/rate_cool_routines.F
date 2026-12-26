@@ -3,8 +3,12 @@
 #include "error.def"
 
 c -----------------------------------------------------------
-!   This routine scales the density fields from comoving to
-!     proper densities (and back again).
+! Scale total, species, and metal mass-density fields between comoving
+! and proper code units across the active tile (is+1..ie+1, js+1..je+1,
+! ks+1..ke+1). Called from solve_rate_cool outside OpenMP with
+! factor = aye**(-3) before subcycling and factor = aye**3 afterward.
+! ispecies selects 6-, 9-, or 12-species networks; imetal == 1 adds
+! metals. All density arrays have shape (in, jn, kn).
 
       subroutine scale_fields(d, de, HI, HII, HeI, HeII, HeIII,
      &                        HM, H2I, H2II, DI, DII, HDI, metal,
@@ -29,7 +33,7 @@ c -------------------------------------------------------------------
 
         integer(kind=4) i, j, k
 
-!     Multiply all fields by factor (1/a^3 or a^3)
+!     Scale 6-species base fields (d, de, HI, HII, HeI, HeII, HeIII)
 
         do k = ks+1, ke+1
           do j = js+1, je+1
@@ -44,6 +48,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         enddo
+!     Scale 9-species molecular hydrogen densities (H-, H2, H2+)
+
         if (ispecies > 1) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -55,6 +61,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         endif
+!     Scale 12-species deuterium and HD densities (DI, DII, HDI)
+
         if (ispecies > 2) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -66,6 +74,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         endif
+!     Scale metal mass density when metal tracking is enabled
+
         if (imetal == 1) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -80,7 +90,12 @@ c -------------------------------------------------------------------
       end
 
 c -----------------------------------------------------------
-!   This routine ensures that the species aren't below tiny.
+! Enforce positivity floors on chemical species and metals in proper
+! code density units across the active tile before subcycling. Called
+! sequentially from solve_rate_cool outside OpenMP. Most species are
+! floored at tiny (1.0e-20_PKIND macro), trace HeIII uses 1.e-5*tiny,
+! and metal is also capped at 0.9*d so metal-free density stays
+! positive in make_consistent. Arrays have shape (in, jn, kn).
 
       subroutine ceiling_species(d, de, HI, HII, HeI, HeII, HeIII,
      &                           HM, H2I, H2II, DI, DII, HDI, metal,
@@ -105,7 +120,7 @@ c -------------------------------------------------------------------
 
         integer(kind=4) i, j, k
 
-!     Multiply all fields by factor (1/a^3 or a^3)
+!     Floor 6-species H/He/e fields; HeIII uses a lower floor for trace ions
 
         do k = ks+1, ke+1
           do j = js+1, je+1
@@ -119,6 +134,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         enddo
+!     Floor 9-species molecular hydrogen fields (H-, H2, H2+)
+
         if (ispecies > 1) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -130,6 +147,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         endif
+!     Floor 12-species deuterium and HD fields (DI, DII, HDI)
+
         if (ispecies > 2) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -141,6 +160,8 @@ c -------------------------------------------------------------------
             enddo
           enddo
         endif
+!     Floor metal density and cap at 0.9*d to keep metalfree positive
+
         if (imetal == 1) then
           do k = ks+1, ke+1
             do j = js+1, je+1
@@ -157,10 +178,40 @@ c -------------------------------------------------------------------
 
 
 
-! -----------------------------------------------------------
-! This routine uses the temperature to look up the chemical
-!   rates which are tabulated in a log table as a function
-!   of temperature.
+! -------------------------------------------------------------------
+! Evaluate temperature-dependent chemistry rate coefficients and
+! radiative shielding factors along a single (j, k) pencil for one
+! subcycle iteration of solve_rate_cool.
+!
+! Physics & Discretization:
+!   Tabulated rates (k1a..k56a, k13dda, ncrna/ncrd1a/ncrd2a) are
+!   interpolated linearly in log(T_gas) across [temstart, temend] with
+!   uniform spacing dlogtem (tdef in [0, 1]). Dust-grain H2 formation
+!   uses bilinear interpolation of h2dusta in (log T_gas, log T_dust)
+!   scaled by metallicity(i), vanishing above dtemend (sublimation).
+!   dom (= urho*aye**3/mass_h) converts proper code density to cm^-3.
+!   Optional RADIATION shielding applies exponential HI/HeI/HeII
+!   attenuation (iradshield == 1), Sobolev-like H2 self-shielding
+!   (Wolcott-Green+ 2011, 2019; iradshield == 2 or 3) using dx_cgs and
+!   xbase1, and Shull & van Steenberg (1985) secondary ionizations for
+!   iradtype == 8 (with coolunit and tbase1). When ithreebody == 0 and
+!   USE_DENSITY_DEPENDENT_H2_DISSOCIATION_RATE is defined, k13 uses
+!   the 7-parameter k13dd density-dependent dissociation fit.
+!
+! Algorithm Steps:
+!   Step 1: Compute log(T_gas) indices and look up 6-species k1..k6.
+!   Step 2: Look up 9-species H2 rates, formation-heating terms
+!           (ncrn, ncrd1, ncrd2), and 7-column k13dd table.
+!   Step 3: Look up 12-species deuterium/HD rates k50..k56.
+!   Step 4: Bilinearly interpolate dust H2 formation rate h2dust.
+!   Step 5: Apply photo-rate shielding, H2 self-shielding, secondary
+!           ionizations, and density-dependent collisional k13.
+!
+! Threading & Invariants:
+!   Called inside an OpenMP parallel region over (k, j); reads/writes
+!   only the caller's thread-private 1D slices masked by itmask, plus
+!   read-only 6-neighbor d values for the Sobolev gradient stencil.
+! -------------------------------------------------------------------
 
       subroutine lookup_cool_rates1d(temstart, temend, nratec, j, k,
      &                is, ie, imax, iradtype, iradshield, ithreebody,
@@ -257,6 +308,7 @@ c -------------------------------------------------------------------
      &       d_logtem0, d_logtem9, d_dlogtem, divrho, N_H2, f_shield,
      &       b_doppler, l_sobolev, alpha, c1, c2, c3, c4, c5, a1, a2
 
+!     Step 1: Compute log-T table bounds and interpolate 6-species rates
 !     Set log values of start and end of lookup tables
 
         logtem0 = log(temstart)
@@ -297,7 +349,7 @@ c -------------------------------------------------------------------
           endif
         enddo
 
-!     Look-up for 9-species model
+!     Step 2: Look-up for 9-species model (H2, ncrn/ncrd, and k13dd)
 
         if (ispecies > 1) then
           do i = is+1, ie+1
@@ -355,7 +407,7 @@ c -------------------------------------------------------------------
 
         endif
 
-!     Look-up for 12-species model
+!     Step 3: Look-up for 12-species model (DI, DII, HDI)
 
         if (ispecies > 2) then
           do i = is+1, ie+1
@@ -378,7 +430,7 @@ c -------------------------------------------------------------------
           enddo
         endif
 
-!     Look-up for H2 formation on dust
+!     Step 4: Look-up for H2 formation on dust (2D gas/dust T table)
 
         if (idust > 0) then
 
@@ -430,7 +482,7 @@ c -------------------------------------------------------------------
           enddo
         endif
 
-!        Include approximate self-shielding factors if requested
+!     Step 5: Apply approximate self-shielding factors if requested
 
 #ifdef RADIATION
         do i = is+1, ie+1
@@ -568,8 +620,32 @@ c               endif
       end
 
 ! -------------------------------------------------------------------
-!  This routine calculates the electron and HI rates of change in
-!    order to determine the maximum permitted timestep
+! Evaluate instantaneous electron and HI rates of change (dedot,
+! HIdot) and accumulate H2 formation heating into edot along a single
+! (j, k) pencil so solve_rate_cool can bound the subcycle timestep.
+!
+! Physics & Stoichiometry:
+!   Enzo stores mass-weighted species densities in proper code units
+!   (He weighted by 4, H2/H2+ by 2), so number-density rate terms
+!   divide by /4 for He species and /2 for H2/H2+; factors of 2 convert
+!   dissociated H2 back to atomic HI mass density. For ispecies > 1,
+!   H2 formation/dissociation heating uses Omukai (2000) Eq. 23
+!   critical-density efficiency h2heatfac (via ncrn, ncrd1, ncrd2 and
+!   dom), scaling 4.48 eV gas-phase formation (when net forming) and
+!   the 0.2/4.2 eV dust-grain split by chunit (1 eV per H2 in code
+!   specific-energy units).
+!
+! Algorithm Steps:
+!   Step 1: Compute 6-species dedot and HIdot (ispecies == 1).
+!   Step 2: Compute 9-species HIdot, dedot, dust H2 formation, and
+!           H2 formation heating added to edot (ispecies > 1).
+!   Step 3: Add radiative-transfer photo-ionization terms (kph*).
+!
+! Threading & Invariants:
+!   Thread-safe inside the OpenMP (k, j) loop in solve_rate_cool;
+!   writes only thread-private 1D arrays on cells with itmask == .true.
+!   edot is updated in place in code energy-per-volume-per-time units.
+! -------------------------------------------------------------------
 
       subroutine rate_timestep(dedot, HIdot, ispecies, idust,
      &                     de, HI, HII, HeI, HeII, HeIII, d,
@@ -628,6 +704,8 @@ c               endif
         integer(kind=4) i
         real*8 h2heatfac(in), H2delta(in), H2dmag, atten, tau
 
+!     Step 1: 6-species network electron and HI rates of change
+
         if (ispecies == 1) then
 
           do i = is+1, ie+1
@@ -660,7 +738,7 @@ c               endif
           enddo
         else
 
-!         Include molecular hydrogen rates for HIdot
+!     Step 2: 9-species network with molecular H and formation heating
 
           do i = is+1, ie+1
             if (itmask(i)) then
@@ -753,7 +831,7 @@ c               endif
           enddo
         endif
 
-!     Add photo-ionization rates if needed
+!     Step 3: Add photo-ionization rates if radiative transfer is active
 
 #ifdef RADIATION
         if (iradtrans == 1) then
@@ -781,10 +859,36 @@ c               endif
       end
 
 
-! -----------------------------------------------------------
-!  This routine uses one linearly implicit Gauss-Seidel sweep of
-!   a backward-Euler time integrator to advance the rate equations
-!   by one (sub-)cycle (dtit).
+! -------------------------------------------------------------------
+! Advance chemical species densities along a single (j, k) pencil by
+! one subcycle step dtit using a linearly implicit Gauss-Seidel sweep
+! of a backward-Euler integrator, called from solve_rate_cool.
+!
+! Physics & Discretization:
+!   Each active species obeys n_new = (scoef*dtit + n) / (1 + acoef*
+!   dtit) to preserve positivity under stiff rates; fast trace ions
+!   HM and H2II use quasi-steady algebraic closures from updated HIp,
+!   HIIp, H2Ip, and dep. Species fields are mass-weighted proper code
+!   densities (He weighted by 4, H2/H2+/DI/DII by 2, HDI by 3), giving
+!   the /4, /2, /3, and 3/4 stoichiometric factors in scoef and acoef.
+!   kphHI/kphHeI/kphHeII supply radiative-transfer photo-ionization
+!   rates when iradtrans == 1 (He omitted when irt_honly == 1).
+!
+! Algorithm Steps:
+!   Step 1: Update HI, HII, and provisional dep for ispecies == 1.
+!   Step 2: Update HeI, HeII, and HeIII for all ispecies values.
+!   Step 3: Re-update HI, HII, dep, H2I, and algebraic HM/H2II for
+!           ispecies > 1 (including dust H2 formation if idust > 0).
+!   Step 4: Update DI, DII, and HDI for ispecies > 2.
+!   Step 5: Commit floored densities to 3D arrays, reset de from
+!           charge neutrality, and record HIdot_prev / dedot_prev.
+!
+! Threading & Invariants:
+!   Called inside the OpenMP (k, j) loop in solve_rate_cool; each
+!   thread updates only its own (j, k) row masked by itmask and uses
+!   thread-private 1D temporaries (*p, *_prev). Floor tiny is
+!   1.0e-20_PKIND (1.e-5*tiny for trace HeIII).
+! -------------------------------------------------------------------
 
       subroutine step_rate(de, HI, HII, HeI, HeII, HeIII, d,
      &                     HM, H2I, H2II, DI, DII, HDI, dtit,
@@ -846,7 +950,7 @@ c -------------------------------------------------------------------
         integer(kind=4) i
         R_PREC scoef, acoef
 
-!   A) the 6-species integrator
+!   Step 1: A) the 6-species integrator
 !
         if (ispecies == 1) then
 
@@ -917,7 +1021,7 @@ c
 
         endif                     ! (ispecies == 1)
 
-!  --- (B) Do helium chemistry in any case: (for all ispecies values) ---
+!   Step 2: B) Helium chemistry for all ispecies values
 
         do i = is+1, ie+1
           if (itmask(i)) then
@@ -967,7 +1071,7 @@ c
           endif                     ! itmask
         enddo
 
-c --- (C) Now do extra 3-species for molecular hydrogen ---
+!   Step 3: C) Extra 3-species update for molecular hydrogen
 
         if (ispecies > 1) then
 
@@ -976,7 +1080,8 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
           do i = is+1, ie+1
             if (itmask(i)) then
 
-!        1) HI
+!        1) HI: molecular H sources/sinks (H2/H2+ weighted by 2) plus
+!        optional dust-grain formation and photo-ionization loss
 !
               scoef  =      k2(i) * HII(i,j,k) * de(i,j,k)
      &               + 2._RKIND*k13(i)* HI(i,j,k)  * H2I(i,j,k)/2._RKIND
@@ -1018,7 +1123,8 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
                 ERROR_MESSAGE
               endif
 
-!          2) HII
+!        2) HII: Gauss-Seidel update using pre-step HI/de with
+!        recombination (k2) and charge-exchange losses to HI, H2I, and H-
 
               scoef  =    k1(i)  * HI(i,j,k) * de(i,j,k)
      &               +    k10(i) * H2II(i,j,k)*HI(i,j,k)/2._RKIND
@@ -1035,7 +1141,8 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
               HIIp(i)   = ( scoef*dtit(i) + HII(i,j,k) )
      &                        / ( 1._RKIND + acoef*dtit(i) )
 !
-!          3) electrons:
+!        3) Electrons: uses updated HIp/HeIp/HeIIp in photo-ionization
+!        sources; de is later overwritten from charge neutrality in Step 5
 
               scoef =   k8(i) * HM(i,j,k) * HI(i,j,k)
      &               +  k15(i)* HM(i,j,k) * HI(i,j,k)
@@ -1063,7 +1170,8 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
               dep(i)  = ( scoef*dtit(i) + de(i,j,k) )
      &                  / ( 1._RKIND + acoef*dtit(i) )
 
-!           7) H2
+!        7) H2I: gas-phase H2 formation/destruction plus dust grains;
+!        factor 2 converts number rate to H2 mass-weighted code density
 
               scoef = 2._RKIND*(k8(i)  * HM(i,j,k)   * HI(i,j,k)
      &              +       k10(i) * H2II(i,j,k) * HI(i,j,k)/2._RKIND
@@ -1082,7 +1190,7 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
               H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
      &                  / ( 1._RKIND + acoef*dtit(i) )
 
-!           8) H-
+!        8) H-: quasi-steady algebraic balance from updated HIp/HIIp/dep
 
               HMp(i) = ( k7(i)*HIp(i)*dep(i) )
      &               / ( (k8(i)+k15(i))*HIp(i)
@@ -1092,7 +1200,7 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
 #endif /* RADIATION */
      &                   )
 
-!           9) H2+
+!        9) H2+: quasi-steady algebraic balance from updated HIp/HIIp/H2Ip
 
               H2IIp(i) = 2._RKIND*( k9 (i)*HIp(i)*HIIp(i)
      &                      +   k11(i)*H2Ip(i)/2._RKIND*HIIp(i)
@@ -1113,13 +1221,14 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
 !
         endif                     ! H2
 
-!  --- (D) Now do extra 3-species for molecular HD ---
+!   Step 4: D) Extra 3-species update for deuterium and HD
 !
         if (ispecies > 2) then
           do i = is+1, ie+1
             if (itmask(i)) then
 !
-!         1) DI
+!        1) DI: neutral deuterium balance (DI/DII weight 2, HDI weight 3,
+!        so HDI -> DI carries a 2/3 mass-weight conversion factor)
 !
               scoef =   (       k2(i) * DII(i,j,k) * de(i,j,k)
      &                   +      k51(i)* DII(i,j,k) * HI(i,j,k)
@@ -1136,7 +1245,8 @@ c --- (C) Now do extra 3-species for molecular hydrogen ---
               DIp(i)    = ( scoef*dtit(i) + DI(i,j,k) ) /
      &                    ( 1._RKIND + acoef*dtit(i) )
 
-!         2) DII
+!        2) DII: ionized deuterium balance via charge exchange,
+!        collisional ionization, photo-ionization, and HD destruction
 c
               scoef =   (   k1(i)  * DI(i,j,k) * de(i,j,k)
      &              +       k50(i) * HII(i,j,k)* DI(i,j,k)
@@ -1154,7 +1264,8 @@ c
               DIIp(i)   = ( scoef*dtit(i) + DII(i,j,k) )
      &                   / ( 1._RKIND + acoef*dtit(i) )
 
-!          3) HDI
+!        3) HDI: HD formation from DII/DI with H2 (weight 2) and HM;
+!        leading 3 converts number-density rate to HD mass-weighted density
 c
               scoef = 3._RKIND*(k52(i) * DII(i,j,k)* H2I(i,j,k)/4._RKIND
      &               +      k54(i) * DI(i,j,k) * H2I(i,j,k)/4._RKIND
@@ -1170,7 +1281,7 @@ c
           enddo
         endif
 
-!   --- (E) Set densities from 1D temps to 3D fields ---
+!   Step 5: E) Commit floored 3D densities and charge-neutral de
 
         do i = is+1, ie+1
           if (itmask(i)) then
@@ -1216,9 +1327,15 @@ c
         return
       end
 
-! ------------------------------------------------------------------
-!   This routine correct the highest abundence species to
-!     insure conservation of particle number and charge.
+! -------------------------------------------------------------------
+! Rescale chemical species densities in comoving code units to conserve
+! total H, He, and D mass fractions while preserving relative species
+! ratios, then recompute de from charge neutrality across the active
+! tile. Called sequentially from solve_rate_cool outside OpenMP after
+! scaling back from proper units. fh is the H mass fraction of
+! metal-free gas (d - metal if imetal == 1) and dtoh is the D/H mass
+! ratio (HD mass is omitted from H conservation). Arrays: (in, jn, kn).
+! -------------------------------------------------------------------
 
       subroutine make_consistent(de, HI, HII, HeI, HeII, HeIII,
      &                        HM, H2I, H2II, DI, DII, HDI, metal, d,

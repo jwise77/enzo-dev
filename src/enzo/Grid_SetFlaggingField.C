@@ -30,6 +30,32 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
+/*
+ * Purpose:
+ *   Evaluates all configured CellFlaggingMethod criteria (methods 0-19 and exclusion filters
+ *   100-101) for this grid at the given AMR level, returning the total NumberOfFlaggedCells.
+ *
+ * Physics, Discretization, & Method Coupling:
+ *   Supports slope, baryon/particle mass overdensity, shocks, Jeans length, cooling time,
+ *   must-refine particles, shear, optical depth, resistive length, static/metallicity
+ *   regions, shockwaves, second derivatives, total Jeans length, and metal mass. When
+ *   HPParams is active, ComputeHPSmoothnessAndOrder suppresses h-refinement in smooth
+ *   high-error cells or caps shock h-refinement above shock_h_refine_max_level.
+ *
+ * Algorithm Steps:
+ *   Step 1: Determine whether must-refine particle restriction applies at this level and
+ *           evaluate optional hp-adaptivity smoothness/truncation metrics.
+ *   Step 2: Iterate over CellFlaggingMethod entries, dispatching active criteria (with host
+ *           transfers as needed) and applying refinement-avoidance filters 100-101.
+ *   Step 3: If RestrictFlaggingToMustRefineParticles is set, intersect flagged cells with
+ *           must-refine particle locations via FlagCellsToBeRefinedByMass(..., TRUE).
+ *   Step 4: Validate that at least one method ran and ensure FlaggingField is on the host
+ *           for RebuildHierarchy.
+ *
+ * Residency & Invariants:
+ *   Executes only when ProcessorNumber == MyProcessorNumber. Always leaves FlaggingField
+ *   synchronized on the host via RequireOnHost even when zero cells are flagged.
+ */
 int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
   /* Return if this doesn't concern us. */
 
@@ -45,6 +71,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
      for simulations with particle-only criteria, and we don't have to
      consider this restriction here. */
 
+  // Step 1: Check must-refine particle restriction and optional hp-adaptivity gating.
   int method, pmethod = INT_UNDEFINED;
   bool ParticleRefinementOnly, RestrictFlaggingToMustRefineParticles;
   ParticleRefinementOnly = true;
@@ -55,9 +82,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
                                           (MustRefineParticlesCreateParticles > 0) &&
                                           (!ParticleRefinementOnly);
 
-  /***********************************************************************/
-  /* beginning of Cell flagging criterion routine                        */
-
+  // Evaluate hp-adaptivity smoothness and truncation metrics when gradient/shock criteria run.
   bool hp_suppress_smooth = false;
   bool hp_cap_shock = false;
   if (HPParams.enabled != 0) {
@@ -82,6 +107,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
     }
   }
 
+  // Step 2: Dispatch each active CellFlaggingMethod and exclusion filters (100-101).
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
     const int cm = CellFlaggingMethod[method];
     if (HPParams.enabled != 0) {
@@ -400,16 +426,9 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
     }
   }  // ENDFOR methods
 
-  /* End of Cell flagging criterion routine                              */
-  /***********************************************************************/
-
-  /* NOTE (JHW 06/2014) If using MustRefineParticlesCreateParticles >
-     0, then we only flag cells for refinement if they are already
-     flagged by must-refine particles on level ==
-     MustRefineParticlesRefineToLevel. Thus, the must-refine (and
-     other) particle flagging must be done separate from the other
-     criterion in order to setup an AND-clause with the refinement and
-     must-refine particles. */
+  // Step 3: Apply must-refine particle AND-mask at MustRefineParticlesRefineToLevel.
+  // When MustRefineParticlesCreateParticles > 0 on that level, cells are only refined
+  // where both baryon criteria and must-refine particles coincide.
 
   if (RestrictFlaggingToMustRefineParticles && pmethod != INT_UNDEFINED) {
     NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMass(level, pmethod, TRUE);
@@ -417,6 +436,8 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
       ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMass (4).");
     }
   }
+
+  // Step 4: Verify at least one valid method ran and sync FlaggingField to host.
 
   if (NumberOfFlaggedCells == INT_UNDEFINED) {
     ENZO_FAIL("No valid CellFlaggingMethod specified.");

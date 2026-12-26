@@ -47,6 +47,12 @@ void CommunicationZeroNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   }
 }
 
+// Starts a non-blocking MPI_Iallreduce (MPI_SUM over MPI_COMM_WORLD) summing per-grid local
+// photon counts across levels 0..MAX_DEPTH_OF_HIERARCHY-1 in list traversal order.
+// Returns nullptr for single-rank runs or an empty hierarchy; otherwise returns an opaque
+// heap-allocated AsyncPhotonCountSync handle owning the send/recv buffers and MPI request.
+// Pair with CommunicationFinishSyncNumberOfPhotons before LevelArray topology changes so
+// grid indices match; non-MPI builds copy local_counts directly into global_counts.
 void *CommunicationBeginSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   if (NumberOfProcessors == 1) {
     return nullptr;
@@ -80,6 +86,9 @@ void *CommunicationBeginSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   return state;
 }
 
+// Completes the reduction started by CommunicationBeginSyncNumberOfPhotons, stores each
+// globally summed photon count onto its grid using the same LevelArray traversal order,
+// and frees the opaque state object. Returns SUCCESS immediately when handle is nullptr.
 int CommunicationFinishSyncNumberOfPhotons(void *handle, LevelHierarchyEntry *LevelArray[]) {
   if (handle == nullptr) {
     return SUCCESS;
@@ -96,6 +105,9 @@ int CommunicationFinishSyncNumberOfPhotons(void *handle, LevelHierarchyEntry *Le
   return SUCCESS;
 }
 
+// Synchronizes per-grid photon counts across ranks (blocking begin+finish wrapper).
+// Short-circuits on single-rank runs, and zeroes counts locally without MPI when
+// RadiativeTransferAdaptiveTimestep is set because adaptive stepping already reset rays.
 int CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   if (NumberOfProcessors == 1) {
     return SUCCESS;

@@ -47,6 +47,9 @@ struct ShockWorkspace {
   Real VelocityUnits = 1;
 };
 
+// Identifies shock fields on grid g, computes cell temperatures [K] and
+// pseudo-entropy T / rho^(Gamma - 1), and allocates scratch buffers in scratch
+// for shock divergence/gradient diagnostics. Assumes baryon fields reside on host.
 ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
                                      enzo::ScratchScope &scratch) {
   ShockWorkspace ws;
@@ -79,6 +82,7 @@ ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
 
   ws.VelocityUnits = ctx.units.VelocityUnits;
 
+  // Initialize specific pseudo-entropy s = T / rho^(Gamma - 1) and zero outputs.
   for (int i = 0; i < ws.size; i++) {
     ws.tempgrad_dot_entropygrad[i] = 0.0;
     ws.flowdivergence[i] = 0.0;
@@ -94,9 +98,30 @@ ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
 
 }  // namespace
 
-//Use Unsplit Temperature Jump Identification
+// Purpose & pipeline role:
+//   Detects hydrodynamic shocks using the unsplit temperature-jump method of
+//   Skillman et al. (2008, ApJ 689, 1063) and writes the Mach number field
+//   (plus PreShockTemperature [K] and PreShockDensity [code] if StorePreShockFields).
+//
+// Governing physics & discretization:
+//   Evaluates centered velocity divergence div(v) [1/code_time] and the inner
+//   product grad(max(T, ShockTemperatureFloor)) . grad(T / rho^(Gamma - 1)).
+//   Candidate shock centers (div(v) < 0 and grad(T).grad(s) > 0) walk forward
+//   and backward along the normalized temperature gradient until monotonicity
+//   breaks, div(v) >= 0, a deeper divergence minimum is hit, or div(v) ceases
+//   to increase toward zero. Computes M from the Rankine-Hugoniot temperature
+//   ratio assuming Gamma = 5/3: M = sqrt((8*r - 7 + sqrt((7 - 8*r)^2 + 15)) / 5).
+//
+// Algorithm steps:
+//   Step 1: Guard ownership/baryons and build the host shock scratch workspace.
+//   Step 2: Compute centered grad(T).grad(s) and div(v) on interior and inner ghost cells.
+//   Step 3: Walk along grad(T) from each candidate cell to bracket pre/post-shock Mach.
+//
+// Residency & invariants:
+//   Host-only (RequireOnHost kBaryons); local to owning MPI rank; assumes cubic
+//   cells of width CellWidth[0][0] and writes Mach/pre-shock fields on host.
 int grid::FindShocks() {
-  /* Return if this doesn't concern us. */
+  // Step 1: Guard grid ownership/baryon presence and allocate shock scratch workspace.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -136,9 +161,7 @@ int grid::FindShocks() {
   double *flowdivergence = ws.flowdivergence;
   Real *temperature = ws.temperature;
 
-  //Calculate temperature gradient dotted with entropy gradient
-  //Calculate the flow divergence.
-  //Do this for all cells except last ghost zone.
+  // Step 2: Compute centered grad(T).grad(s) and div(v) across interior/inner ghost cells.
   int kstart = 1;
   int kend = GridDimension[2] - 1;
   int jstart = 1;
@@ -175,6 +198,7 @@ int grid::FindShocks() {
                          (entropy[index + GridDimension[0] * GridDimension[1]] -
                           entropy[index - GridDimension[0] * GridDimension[1]]));
 
+        // Evaluate centered velocity divergence in double precision across active axes.
         flowdivergence[index] =
             (double)(inv2dx) * ((double)(velocity1[index + 1]) - (double)(velocity1[index - 1]));
         if (GridRank > 1)
@@ -189,24 +213,8 @@ int grid::FindShocks() {
     }
   }
 
-  //Pseudo-Code
-  /* -----------------Pseudo Code------------------- /
-   Check a cell if it is is a shock
-   If not, continue
-   If yes, then determine temperature gradient
-   Search for pre/postshock cell
-   If we come to a higher divergence, break
-   If we come to a local minimum in divergence, make it the pre/post-shock
-      cell, and stop looking
-   If we come to a non-negative divergence, make it the pre/post-shock
-      cell, and stop looking
-   Make sure that the temperature/density keep increasing or decreasing
-   After the ends are found, compute the mach number.
-
-   In order to get statistics in terms of pre-shock quantities later, put 
-     the shock in the pre-shock cell(i.e. mach number, cr...)
-   Done!
-/ ----------------------------------------------- */
+  // Step 3: Walk along grad(T) from each candidate cell to locate pre/post-shock bounds
+  // and record the Rankine-Hugoniot Mach number (and pre-shock state if enabled).
   if (GridRank < 3) {
     ks = 0;
     ke = 0;
@@ -228,6 +236,7 @@ int grid::FindShocks() {
         preT = temperature[index];
         postT = temperature[index];
 
+        // Squared magnitude of centered floored temperature gradient across active axes.
         tempjumpmag = (enzo::max(ShockTemperatureFloor, temperature[index + 1]) -
                        enzo::max(ShockTemperatureFloor, temperature[index - 1])) *
                       (enzo::max(ShockTemperatureFloor, temperature[index + 1]) -
@@ -249,6 +258,7 @@ int grid::FindShocks() {
 
         tempjumpmag = sqrt(tempjumpmag);
 
+        // Normalize temperature gradient vector to unit length for ray stepping.
         gradtx = (enzo::max(ShockTemperatureFloor, temperature[index + 1]) -
                   enzo::max(ShockTemperatureFloor, temperature[index - 1])) /
                  tempjumpmag;
@@ -419,9 +429,31 @@ int grid::FindShocks() {
   return SUCCESS;
 }
 
-//Use Unsplit Velocity Jump Identification
+// Purpose & pipeline role:
+//   Detects hydrodynamic shocks using the unsplit velocity-jump method of
+//   Skillman et al. (2008, ApJ 689, 1063) and writes the Mach number field
+//   (plus PreShockTemperature [K] and PreShockDensity [code] if StorePreShockFields).
+//
+// Governing physics & discretization:
+//   Evaluates centered velocity divergence div(v) [1/code_time]. In converging
+//   cells (div(v) < 0), normalizes the centered velocity difference vector and
+//   aligns its sign along each axis with the local temperature gradient. Walks
+//   forward and backward along that direction while projected velocity jump,
+//   temperature, and density remain monotonic, stopping at div(v) >= 0, a
+//   deeper divergence minimum, or a local extremum. Solves M from the velocity
+//   jump dv and pre-shock sound speed c_s [code velocity] assuming Gamma = 5/3:
+//   M = (1/3) * (2*dv/c_s + sqrt(9 + 4*(dv/c_s)^2)).
+//
+// Algorithm steps:
+//   Step 1: Guard ownership/baryons and build the host shock scratch workspace.
+//   Step 2: Compute centered velocity divergence on interior and inner ghost cells.
+//   Step 3: Walk along the temperature-aligned velocity gradient to compute Mach.
+//
+// Residency & invariants:
+//   Host-only (RequireOnHost kBaryons); local to owning MPI rank; assumes uniform
+//   cubic cells (CellWidth[0][0]) and writes Mach/pre-shock fields on host.
 int grid::FindVelShocks() {
-  /* Return if this doesn't concern us. */
+  // Step 1: Guard grid ownership/baryon presence and build shock scratch workspace.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -462,9 +494,7 @@ int grid::FindVelShocks() {
   //  fprintf(stdout, "ShockTemperatureFloor= %e TemperatureUnits= %e\n",ShockTemperatureFloor,
   //  TemperatureUnits);
 
-  //Calculate temperature gradient dotted with entropy gradient
-  //Calculate the flow divergence.
-  //Do this for all cells except last ghost zone.
+  // Step 2: Compute centered velocity divergence across interior and inner ghost cells.
   int kstart = 1;
   int kend = GridDimension[2] - 1;
   int jstart = 1;
@@ -497,20 +527,8 @@ int grid::FindVelShocks() {
     }
   }
 
-  //Pseudo-Code
-  /* ----------------------------Pseudo Code---------------------------- /
- * Check a cell if it is is a shock If not, continue If yes, then
- * determine temperature * gradient Search for pre/postshock cell If we
- * come to a higher * divergence, break If we come to a local minimum in
- * divergence, make * it the pre/post-shock cell, and stop looking If we
- * come to a * non-negative divergence, make it the pre/post-shock cell,
- * and stop * looking Make sure that the temperature/density keep
- * increasing or * decreasing After the ends are found, compute the mach
- * number.  Then * compute the CR energy injected, multiplied by the
- * timestep!  In order to get statistics in terms of pre-shock
- * quantities later, put the shock in the pre-shock cell(i.e. mach
- * number, cr...)  Done!  /
- * ------------------------------------------------------------------ */
+  // Step 3: Walk along the temperature-aligned velocity gradient from converging cells
+  // to bracket pre/post-shock states and record Rankine-Hugoniot Mach numbers.
   if (GridRank < 3) {
     ks = 0;
     ke = 0;
@@ -529,6 +547,7 @@ int grid::FindVelShocks() {
 
         gradvx = gradvy = gradvz = 0.0;
 
+        // Compute centered velocity-difference magnitude across active dimensions.
         veljumpmag = (velocity1[index + 1] - velocity1[index - 1]) *
                      (velocity1[index + 1] - velocity1[index - 1]);
         if (GridRank > 1)
@@ -789,9 +808,28 @@ int grid::FindVelShocks() {
   return SUCCESS;
 }
 
-//Use Split Velocity Jump Identification
+// Purpose & pipeline role:
+//   Detects shocks using a dimensionally split velocity-jump finder (Skillman
+//   et al. 2008, ApJ 689, 1063), accumulating directional Mach numbers in
+//   quadrature into the upstream (pre-shock) cell of each converging stencil.
+//
+// Governing physics & discretization:
+//   Computes centered div(v) [1/code_time]. For each cell with div(v) < 0
+//   (including one bordering ghost layer), inspects each coordinate axis
+//   independently: picks the upstream neighbor where velocity enters faster,
+//   evaluates pre-shock c_s [code velocity], and solves M_d = (1/3)*(2*|dv_d|/c_s
+//   + sqrt(9 + 4*(dv_d/c_s)^2)) (Gamma = 5/3), combining M^2 = sum_d M_d^2.
+//
+// Algorithm steps:
+//   Step 1: Guard ownership/baryons and build the host shock scratch workspace.
+//   Step 2: Compute centered velocity divergence on interior and inner ghost cells.
+//   Step 3: Sweep converging cells and accumulate axial Mach numbers in quadrature.
+//
+// Residency & invariants:
+//   Host-only (RequireOnHost kBaryons); local to owning MPI rank; assumes uniform
+//   cubic cells (CellWidth[0][0]) and writes Mach directly into pre-shock cells.
 int grid::FindVelSplitShocks() {
-  /* Return if this doesn't concern us. */
+  // Step 1: Guard grid ownership/baryon presence and build shock scratch workspace.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -829,9 +867,7 @@ int grid::FindVelSplitShocks() {
 
   //  fprintf(stdout, "ShockTemperatureFloor= %e TemperatureUnits= %e\n",ShockTemperatureFloor, TemperatureUnits);
 
-  //Calculate temperature gradient dotted with entropy gradient
-  //Calculate the flow divergence.
-  //Do this for all cells except last ghost zone.
+  // Step 2: Compute centered velocity divergence across interior and inner ghost cells.
   int kstart = 1;
   int kend = GridDimension[2] - 1;
   int jstart = 1;
@@ -864,27 +900,9 @@ int grid::FindVelSplitShocks() {
     }
   }
 
-  //Pseudo-Code
-  /* -----------------Pseudo Code------------------- /
-   Check a cell if it is is a shock
-   If not, continue
-   If yes, then determine temperature gradient
-   Search for pre/postshock cell
-   If we come to a higher divergence, break
-   If we come to a local minimum in divergence, make it the pre/post-shock
-      cell, and stop looking
-   If we come to a non-negative divergence, make it the pre/post-shock
-      cell, and stop looking
-   Make sure that the temperature/density keep increasing or decreasing
-   After the ends are found, compute the mach number.
-   Then compute the CR energy injected, multiplied by the timestep!
-
-   In order to get statistics in terms of pre-shock quantities later, put 
-     the shock in the pre-shock cell(i.e. mach number, cr...)
-   Done!
-/ ----------------------------------------------- */
-
-  //Different starting/ending to make sure we examine all pairs.  For 2 or 1D calculations, we only want to analyze k=j=0
+  // Step 3: Sweep converging cells (including one boundary ghost layer) and accumulate
+  // directional velocity-jump Mach numbers in quadrature into pre-shock cells.
+  // For 1D/2D runs, collapse unused dimensions so only k=0 or j=0 executes.
   if (GridRank < 3) {
     ks = 1;
     ke = -1;
@@ -961,9 +979,29 @@ int grid::FindVelSplitShocks() {
   return SUCCESS;
 }
 
-//Use Split Temperature Jump Identification
+// Purpose & pipeline role:
+//   Detects shocks using a dimensionally split temperature-jump finder (Skillman
+//   et al. 2008, ApJ 689, 1063), bracketing pre/post-shock states along each
+//   coordinate axis and storing the maximum axial Mach number in Mach.
+//
+// Governing physics & discretization:
+//   Evaluates centered grad(max(T, ShockTemperatureFloor)) . grad(s) and
+//   div(v) [1/code_time]. For converging cells with grad(T).grad(s) > 0, steps
+//   along +/-x, +/-y, and +/-z toward increasing (post-shock) and decreasing
+//   (pre-shock) T and rho until monotonicity fails, div(v) >= 0, or a deeper
+//   divergence minimum is found. Computes M from the floored Rankine-Hugoniot
+//   temperature ratio assuming Gamma = 5/3 and keeps max(M_x, M_y, M_z).
+//
+// Algorithm steps:
+//   Step 1: Guard ownership/baryons and build the host shock scratch workspace.
+//   Step 2: Compute centered grad(T).grad(s) and div(v) on interior/inner ghost cells.
+//   Step 3: Sweep each candidate cell independently along x, y, and z for max Mach.
+//
+// Residency & invariants:
+//   Host-only (RequireOnHost kBaryons); local to owning MPI rank; assumes uniform
+//   cubic cells (CellWidth[0][0]) and writes Mach/pre-shock fields on host.
 int grid::FindTempSplitShocks() {
-  /* Return if this doesn't concern us. */
+  // Step 1: Guard grid ownership/baryon presence and build shock scratch workspace.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -1006,9 +1044,7 @@ int grid::FindTempSplitShocks() {
   double *flowdivergence = ws.flowdivergence;
   Real *temperature = ws.temperature;
 
-  //Calculate temperature gradient dotted with entropy gradient
-  //Calculate the flow divergence.
-  //Do this for all cells except last ghost zone.
+  // Step 2: Compute centered grad(T).grad(s) and div(v) across interior/inner ghost cells.
   int kstart = 1;
   int kend = GridDimension[2] - 1;
   int jstart = 1;
@@ -1045,6 +1081,7 @@ int grid::FindTempSplitShocks() {
                          (entropy[index + GridDimension[0] * GridDimension[1]] -
                           entropy[index - GridDimension[0] * GridDimension[1]]));
 
+        // Evaluate centered velocity divergence in double precision across active axes.
         flowdivergence[index] =
             (double)(inv2dx) * ((double)(velocity1[index + 1]) - (double)(velocity1[index - 1]));
         if (GridRank > 1)
@@ -1059,27 +1096,9 @@ int grid::FindTempSplitShocks() {
     }
   }
 
-  //Pseudo-Code
-  /* -----------------Pseudo Code------------------- /
-   Check a cell if it is is a shock
-   If not, continue
-   If yes, then determine temperature gradient
-   Search for pre/postshock cell
-   If we come to a higher divergence, break
-   If we come to a local minimum in divergence, make it the pre/post-shock
-      cell, and stop looking
-   If we come to a non-negative divergence, make it the pre/post-shock
-      cell, and stop looking
-   Make sure that the temperature/density keep increasing or decreasing
-   After the ends are found, compute the mach number.
-   Then compute the CR energy injected, multiplied by the timestep!
-
-   In order to get statistics in terms of pre-shock quantities later, put 
-     the shock in the pre-shock cell(i.e. mach number, cr...)
-   Done!
-/ ----------------------------------------------- */
-
-  //Different starting/ending to make sure we examine all pairs.  For 2 or 1D calculations, we only want to analyze k=j=0
+  // Step 3: Sweep candidate cells along x, y, and z independently to find pre/post-shock
+  // bounds and keep the maximum axial Rankine-Hugoniot Mach number.
+  // For 1D/2D runs, collapse unused dimensions so only k=0 or j=0 executes.
   if (GridRank < 3) {
     ks = 1;
     ke = -1;

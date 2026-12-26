@@ -23,6 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Detach the trailing GridRank random-forcing pointers from BaryonField back
+ * into RandomForcingField[0..GridRank-1] (reverse order), clear their slots
+ * and FieldType tags, and decrement NumberOfBaryonFields without freeing data.
+ * Host-only ownership update on MyProcessorNumber == ProcessorNumber. */
 int grid::RemoveForcingFromBaryonFields() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

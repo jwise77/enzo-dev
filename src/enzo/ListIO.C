@@ -25,6 +25,8 @@
 #define SUCCESS 1
 
 namespace {
+// Advance fptr past any trailing whitespace (including newlines) without consuming the first
+// character of the next token so sequential list reads stay aligned. Host-only I/O helper.
 inline void consume_list_whitespace(std::FILE *fptr) {
   int ch = std::fgetc(fptr);
   while (ch != EOF && std::isspace(static_cast<unsigned char>(ch))) {
@@ -35,6 +37,9 @@ inline void consume_list_whitespace(std::FILE *fptr) {
   }
 }
 
+// Read N whitespace-delimited values of type ValT from fptr into vals[0..N-1] via
+// enzo::fscan_values, then consume trailing whitespace. Returns SUCCESS or FAIL on short/bad
+// input; host-only file I/O helper.
 template <typename CountT, typename ValT>
 inline int read_list_impl(std::FILE *fptr, CountT N, ValT vals[]) {
   for (CountT i = 0; i < N; i++) {

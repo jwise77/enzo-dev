@@ -14,6 +14,9 @@
 #include "global_data.h"
 #include "CommunicationUtilities.h"
 
+// Return peak resident set size in bytes via getrusage(RUSAGE_SELF) when
+// MEM_TRACE is defined (ru_maxrss is bytes on macOS, KiB on SP2), or 0
+// otherwise.
 std::int64_t mused(void) {
 #ifdef MEM_TRACE
   struct rusage temp;
@@ -51,6 +54,9 @@ std::int64_t mused(void) {
 
 void my_exit(int status);
 
+// Return current resident set size in bytes by reading page count from
+// /proc/<pid>/statm and multiplying by getpagesize() when MEM_TRACE is
+// defined, or 0 otherwise.
 std::int64_t mused(void) {
 
 #ifdef MEM_TRACE
@@ -89,6 +95,9 @@ std::int64_t mused(void) {
 
 #endif
 
+// Collective MPI diagnostic (when MEM_TRACE is defined): query local mused(),
+// reduce global min/max/mean memory usage in bytes across all ranks, log to
+// memtracePtr, and print summary to stdout when debug is enabled.
 void PrintMemoryUsage(const char *str) {
 #ifdef MEM_TRACE
   std::int64_t MemInUse, MinMem, MaxMem, MeanMem;

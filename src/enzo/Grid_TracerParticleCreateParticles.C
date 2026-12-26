@@ -36,8 +36,34 @@
 #include "Grid.h"
 #include "particles/RankParticleStore.h"
 
+/*
+ * Purpose:
+ *   Populates a uniform Cartesian lattice of massless-advecting tracer
+ *   particles (PARTICLE_TYPE_TRACER) inside [LeftEdge, RightEdge] within this
+ *   grid, updates global particle counts, and initializes velocities to the
+ *   local baryon velocity field via TracerParticleSetVelocity().
+ *
+ * Units & Discretization:
+ *   Positions are cell-centered at LeftEdge[d] + Spacing * (0.5 + idx) in code
+ *   length units for active dimensions (0 on inactive axes in 1D/2D) and
+ *   clipped to (GridLeftEdge[d], GridRightEdge[d]] in y/z and
+ *   (GridLeftEdge[0], GridRightEdge[0]) in x. Assigns nominal non-zero code
+ *   mass 1.0e-10 (required for MPI transfer), FLOAT_UNDEFINED attributes, and
+ *   IDs from TotalParticleCount (ParallelRootGridIO == FALSE) or local index.
+ *
+ * Algorithm Steps:
+ *   Step 1: Compute lattice dimensions and update non-local counts if needed.
+ *   Step 2: Append tracers via RankParticleStore when store-backed and flush.
+ *   Step 3: Standalone host-slab fallback: grow slab, fill tracers, set vel.
+ *
+ * Residency & Invariants:
+ *   Store-backed slices append on host and flush via RankParticleStore;
+ *   standalone slabs stage existing kParticles read-write on host before
+ *   EnsureParticleSlabCapacity when gpu_active() is true. Returns SUCCESS.
+ */
 int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLOAT Spacing,
                                         PINT &TotalParticleCount) {
+  // Step 1: Compute lattice bounds and handle non-local ParallelRootGridIO == FALSE counts.
   int i, j, k, dim, NumberOfTracerParticles = 1, Dims[] = {1, 1, 1};
   int NumberToAllocate = 1, ActiveDims[] = {1, 1, 1};
   int count;
@@ -68,6 +94,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLO
   }  // not || rgio
 
   /*
+  // Step 3: Standalone host-slab fallback for grids not backed by RankParticleStore.
   if (ProcessorNumber == MyProcessorNumber) {
     fprintf(stderr, "PX %" ISYM" NOP %" ISYM" TPC %" ISYM" NOTP %" ISYM"\n", MyProcessorNumber,
 	    NumberOfParticles, TotalParticleCount, NumberOfTracerParticles);
@@ -78,6 +105,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLO
   }  // if (ProcessorNumber == MyProcessorNumber)
   */
 
+  // Step 2: Store-backed fast path appends tracers directly into RankParticleStore.
   if (ProcessorNumber == MyProcessorNumber && this->IsStoreBackedParticleSlice()) {
     auto &store = enzo::particles::RankParticleStore::instance();
     const int base_np = NumberOfParticles;
@@ -88,6 +116,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLO
     for (int atr = 0; atr < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; atr++) {
       undef_attr[atr] = FLOAT_UNDEFINED;
     }
+    // Emit cell-centered tracer lattice points clipped to this grid's interior.
     for (k = 0; k < Dims[2]; k++) {
       pos[2] = (GridRank > 2) ? (LeftEdge[2] + Spacing * (0.5 + k)) : FLOAT(0);
       if (((GridLeftEdge[2] < pos[2]) && (pos[2] <= GridRightEdge[2])) || GridRank < 3) {
@@ -118,6 +147,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLO
     return SUCCESS;
   }
 
+  // Step 3: Standalone host-slab fallback for grids not backed by RankParticleStore.
   if (ProcessorNumber == MyProcessorNumber) {
     if (enzo::target::gpu_active() && NumberOfParticles > 0) {
       this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);

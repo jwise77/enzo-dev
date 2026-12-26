@@ -38,6 +38,11 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initializes the free-streaming multi-source radiation test (requires TRANSFER).
+// Reads optional FSProb* parameters from MetaData.RadHydroParameterFname via rank-0
+// broadcast, enforces Mu = 0.6, populates all grids on TopGrid's level with uniform gas
+// and radiation fields via FSMultiSourceInitializeGrid (local selects rank-local grids),
+// and registers the FLD radiation-hydrodynamics field schema. Returns FAIL without TRANSFER.
 int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData, int local) {
 #ifdef TRANSFER

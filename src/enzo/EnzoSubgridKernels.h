@@ -87,6 +87,7 @@ inline DiscreteSphereVolumeStats AccumulateSingleGridFeedbackSphereVolume(
   const int i_lo = gs[0];
   const int i_hi = ge[0];
 
+  /* Sweep active grid zones using periodic minimum-image cell-center offsets. */
   for (int k = k_lo; k <= k_hi; ++k) {
     FLOAT delz = (grid_rank > 2)
                      ? std::fabs(cell_left[2][k] + FLOAT(0.5) * cell_width[2][k] - star_pos[2])
@@ -119,6 +120,8 @@ inline DiscreteSphereVolumeStats AccumulateSingleGridFeedbackSphereVolume(
           delx = enzo::min(delx, domain_width[0] - delx);
         }
         const double r2 = dyz2 + static_cast<double>(delx * delx);
+        /* Accumulate raw, ramp-weighted, and capped 1/r^2-weighted volumes
+           inside r <= reach_multiplier * radius. */
         if (r2 <= max_r2) {
           const double vcell = static_cast<double>(cell_width[0][i]) * dy_w * dz_w;
           const double ramp = FeedbackSphereRampDouble(std::sqrt(r2) / r_d);

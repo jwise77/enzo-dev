@@ -27,6 +27,10 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 
+// Scan the MAX_TIME_ACTIONS schedule (TimeActionTime in code time units) and
+// apply any triggered action across all grids on every hierarchy level.
+// Triggered entries are cleared (TimeActionTime = 0, TimeActionRedshift = -1)
+// before calling ApplyTimeAction collectively on all MPI ranks.
 int CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Declarations. */
 

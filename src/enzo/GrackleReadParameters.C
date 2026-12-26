@@ -26,6 +26,11 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
+// Rewinds parameter stream fptr and scans for use_grackle; if compiled with USE_GRACKLE and
+// enabled, initializes Grackle's chemistry_data defaults via set_default_chemistry_parameters
+// and copies them into Enzo globals (Gamma, MultiSpecies, CoolData.*, RateData.*, etc.) so
+// Grackle defaults override SetDefaultGlobalValues. Fails if use_grackle == TRUE in a build
+// without USE_GRACKLE. Host-only; returns SUCCESS on completion.
 int GrackleSetDefaultParameters(FILE *fptr) {
   // Check if Grackle is being used. If so, copy over Grackle's
   // default parameters to their Enzo equivalents
@@ -87,11 +92,36 @@ int GrackleSetDefaultParameters(FILE *fptr) {
   return SUCCESS;
 }
 
+// Reads Grackle-specific parameters without Enzo equivalents from stream fptr, mirrors
+// parsed Enzo globals into grackle_data, initializes Grackle chemistry tables with units at
+// InitTime, verifies header/library gr_float ABI consistency, and syncs post-init values
+// back to Enzo.
+//
+// Parameter and unit conventions:
+//   - Constructs code_units from GetUnits at InitTime (setting a_units = 1 / (1 + z_init)
+//     and expansion factor a_value when ComovingCoordinates != 0).
+//   - After initialize_chemistry_data completes, restores CoolData.HydrogenFractionByMass
+//     from grackle_data and clamps UVbackground_redshift_off/drop to FinalRedshift.
+//
+// Algorithm steps:
+//   Step 1: Early-return if use_grackle == FALSE; otherwise rewind fptr and parse Grackle-
+//           only keys (including optional grackle_max_iterations when the struct has it).
+//   Step 2: Map Enzo globals into grackle_data and reject unimplemented options
+//           (photoelectric_heating == 2, use_isrf_field, use_dust_density_field).
+//   Step 3: Build code_units at InitTime and call initialize_chemistry_data(&grackle_units).
+//   Step 4: Run VerifyPrecisionConsistency, copy HydrogenFractionByMass back to CoolData,
+//           and clamp UV background shutoff redshifts to FinalRedshift.
+//
+// MPI / OpenMP / GPU invariants:
+//   - Host-only startup/restart routine; VerifyPrecisionConsistency prints mismatch
+//     warnings from ROOT_PROCESSOR only. Heap buffers allocated for grackle_data_file stay
+//     owned by grackle_data for the lifetime of the run.
 int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
   /* Read Grackle specific parameters and copy over Enzo
      parameters to their Grackle equivalents. Concludes by
      setting up grackle_units */
 
+  // Step 1: Skip Grackle setup if disabled; otherwise scan Grackle-only keys from fptr.
   if (use_grackle == FALSE) {
     return SUCCESS;
   }
@@ -147,16 +177,10 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
   /* clean up */
   rewind(fptr);
 
-  // Finally, map all Enzo parameters to their Grackle equivalents. These
-  // are read in ReadParameterFile
-  //
-  //
-  // grackle_data->with_radiative_cooling already set
-  // grackle_data->grackle_data_file already set
-  // grackle_data->UVbackground already set
-  // grackle_data->Compton_xray_heating already set
-  // grackle_data->LWbackground_intensity already set
-  // grackle_data->LWbackground_sawtooth_suppression already set
+  // Step 2: Map Enzo parameters (parsed in ReadParameterFile) to grackle_data and
+  // reject unimplemented modes. Fields populated above (with_radiative_cooling,
+  // grackle_data_file, UVbackground, Compton_xray_heating, LWbackground_intensity,
+  // LWbackground_sawtooth_suppression) are already set.
   grackle_data->use_grackle = (std::int32_t)use_grackle;
   grackle_data->Gamma = (double)Gamma;
   grackle_data->primordial_chemistry = (std::int32_t)MultiSpecies;
@@ -197,7 +221,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
         "Supplying dust density (use_dust_density_field) to Grackle is not yet implemented.\n");
   }
 
-  // Initialize Grackle units structure.
+  // Step 3: Initialize Grackle code_units at InitTime and chemistry/cooling tables.
   FLOAT a_value, dadt;
   a_value = 1.0;
   code_units grackle_units;
@@ -227,6 +251,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
     ENZO_FAIL("Error in Grackle initialize_chemistry_data.\n");
   }
 
+  // Step 4: Verify header/library gr_float ABI parity and sync post-init fields to Enzo.
   enzo::grackle::VerifyPrecisionConsistency(&grackle_units, MyProcessorNumber == ROOT_PROCESSOR);
 
   /*

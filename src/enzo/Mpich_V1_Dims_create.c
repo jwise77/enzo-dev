@@ -22,6 +22,8 @@ static int factorAndCombine(int, int, int *);
 /* Simple function to make a guess at the root of a number */
 #define ROOT_ITERS 10
 
+/* Approximates the integer n_in-th root of x_in using ROOT_ITERS bisection
+ * steps bounded above by min(x / n^n, 2^(31/n) - 1); returns 1 if n==0 or x==0. */
 int MPIR_root(double x_in, double n_in) {
   int n = (int)n_in;
   int x = (int)x_in;
@@ -556,6 +558,9 @@ static int factorAndCombine(int factorMe, int numFactors, int *factors) {
   return (status);
 } /* end of function factorAndCombine() */
 
+/* Partitions nnodes processors across an ndims Cartesian grid dims[], keeping
+ * positive user-specified entries and filling zero entries in descending order
+ * via factorAndCombine so dimensions stay balanced. Returns 0 or negative error. */
 extern "C" int XXMPI_Dims_create(int nnodes, int ndims, int *dims) {
   int i, *newDims, newNdims;
   int testProduct, freeNodes, stat, ii;

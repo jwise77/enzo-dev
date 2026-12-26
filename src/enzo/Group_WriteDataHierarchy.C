@@ -45,20 +45,8 @@ int Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *
   /* Write out grid data for this grid (if WriteTime is < 0 then output
      at the grid's time, otherwise interpolate to WriteTime and output). */
 
-#ifndef NEW_GRID_IO
-  if (CheckpointDump == TRUE) {
-    enzo::print(stderr, "Sorry, you need the new Grid IO to use checkpoints.\n");
-    return SUCCESS;
-  }
-#endif
-
   if ((WriteTime < 0) || (CheckpointDump == TRUE)) {
-    if (Grid->GridData->Group_WriteGrid(fptr, base_name, GridID, file_id
-#ifdef NEW_GRID_IO
-                                        ,
-                                        CheckpointDump
-#endif
-                                        ) == FAIL) {
+    if (Grid->GridData->Group_WriteGrid(fptr, base_name, GridID, file_id, CheckpointDump) == FAIL) {
       ENZO_FAIL("Error in grid->Group_WriteGrid.\n");
     }
   } else if (Grid->GridData->Group_WriteGridInterpolate(WriteTime, fptr, base_name, GridID,

@@ -51,6 +51,52 @@
 
 #define MAX_TEMPERATURE 1e8
 
+// Deposits stellar or massive black hole (MBH) feedback from cstar onto this
+// grid, incrementing CellsModified for every updated cell (active or ghost).
+//
+// Inputs and units: radius is in code length; DensityUnits, LengthUnits,
+// VelocityUnits, TemperatureUnits, and TimeUnits convert code quantities to
+// CGS; EjectaDensity and EjectaMetalDensity are code densities;
+// EjectaThermalEnergy is code specific energy for SUPERNOVA/CONT_SUPERNOVA/
+// STROEMGREN or total thermal energy (with optional 1/r^2 or constant-specific
+// compile-time variants) for MBH_THERMAL; Q_HI and deltaE are unused legacy
+// parameters; sigma_HI [cm^2] is rescaled in place to code cross-section
+// units divided by 4*pi in FORMATION mode.
+//
+// Physics and discretization modes (selected by cstar->FeedbackFlag):
+//   - SUPERNOVA, CONT_SUPERNOVA, MBH_THERMAL: applies SphericalTanhRamp out to
+//     1.2*radius with single-grid volume normalization (v0_code / leaf or ramp
+//     weighted discrete volume when contained), caps thermal energy at
+//     MAX_TEMPERATURE = 1e8 K (assuming mu = 0.6), dilutes primordial species
+//     by max(rho_new/rho_old - delta_fz, 0), and preserves 0.5*B^2 under MHD.
+//   - MBH_JETS: accumulates NotEjectedMass [Msun] until
+//     MBHFeedbackJetsThresholdMass, then injects mass-weighted bipolar jets
+//     onto outer edges of a 5^3 supercell (SUPERCELL=2) along accreted angular
+//     momentum n_L (z-axis for MBHFeedback=3; deterministic 64-bit
+//     (Identifier, LevelCycleCount[0]) jitter for MBHFeedback=4,5), with speed
+//     v_jet = c * sqrt(2 * eps_E * eps_r / f_ej) / VelocityUnits.
+//   - STROEMGREN: Whalen et al. (2004) radial ramp to 1.2*radius with outflow
+//     velocity peaking at WhalenMaxVelocity = 35 km/s.
+//   - FORMATION: evacuates cells within radius to EjectaDensity, sets ionized
+//     fraction 0.999, scales passive colours by EjectaDensity/OldDensity to
+//     keep metallicity fixed, and preserves 0.5*B^2 for non-Zeus MHD.
+//   - COLOR_FIELD: sets ForbiddenRefinement equal to density inside radius.
+//
+// Algorithm steps (matching inline markers):
+//   Step 1: Check ownership, radius >= dx, and periodic grid overlap.
+//   Step 2: Resolve field indices, fixed-B lambdas, and volume-norm scales.
+//   Step 3: Dispatch GPU-resident 3D kernel when eligible (0 B baryon D2H).
+//   Step 4: Host deposition for SUPERNOVA, CONT_SUPERNOVA, and MBH_THERMAL.
+//   Step 5: Host deposition for MBH_JETS (supercell bipolar jets).
+//   Step 6: Host deposition for STROEMGREN (Whalen et al. 2004 profile).
+//   Step 7: Host deposition for FORMATION (evacuation and pre-ionization).
+//   Step 8: Host deposition for COLOR_FIELD (ForbiddenRefinement marker).
+//
+// MPI and GPU residency invariants: returns immediately if MyProcessorNumber
+// != ProcessorNumber. The GPU path invokes RequireOnDevice(kBaryons,
+// kReadWrite) and leaves baryons device-resident; host branches call
+// RequireOnHost(kBaryons, kReadWrite). Under MHD (except Zeus), energy writes
+// go through update_mass_and_thermal_at_fixed_B so 0.5*B^2 stays invariant.
 int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUnits,
                             Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
                             Real TimeUnits, double EjectaDensity, double EjectaMetalDensity,
@@ -65,6 +111,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   Real r1, ramp, newGE, fh;
   double increase;
 
+  // Step 1: Return early on non-owning ranks or sub-cell radii, then test
+  // periodic-aware overlap with this grid including ghost zones.
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -99,7 +147,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
       return SUCCESS;
   }
 
-  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
+  // Step 2: Find baryon, velocity, MHD, species, and colour fields; build
+  // fixed-B energy helpers; compute SN/MBH volume-normalization scales.
 
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
@@ -162,6 +211,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   MetalNum = enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, cstar->type);
   MetallicityField = (MetalNum >= 0) ? TRUE : FALSE;
 
+  // Gather all passive non-primordial mass-scalar fields so FORMATION and the
+  // device kernel preserve metallicity across every active colour channel.
   const int LegacyColourFields[enzo::subgrid::kNumColourChannels] = {
       SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
       MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
@@ -176,6 +227,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
+  // When the full 1.2*radius sphere lies inside this grid (or fits inside a
+  // full periodic domain), normalize mass and ramp-weighted energy by exact
+  // discrete-to-analytic volume ratios for conservative deposition.
   double sphere_mass_scale = enzo::subgrid::kFeedbackSphereDilution;
   double sphere_energy_scale = enzo::subgrid::kFeedbackSphereDilution;
   if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
@@ -214,7 +268,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     }
   }
 
-  /* GPU-resident spherical feedback deposition (0 B baryon D2H; preserves fixed 0.5*B^2 under MHD) */
+  // Step 3: GPU-resident 3D spherical feedback deposition (0 B baryon D2H;
+  // preserves fixed 0.5*B^2 under MHD). Excludes MBH_JETS and compile-time
+  // USE_ONE_OVER_RSQUARED / CONSTANT_SPECIFIC MBH thermal variants.
   bool use_gpu_sphere =
       enzo::target::gpu_active() && (GridRank == 3) &&
       (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
@@ -247,6 +303,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
       sprm.f_color_forbid = static_cast<std::int16_t>(cf);
     }
 
+    // Pack grid extents, periodic flags, star state, and normalization scales
+    // into the POD descriptor passed to the device kernel.
     sprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
     sprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
     sprm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
@@ -278,6 +336,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     for (int d = 0; d < 3; d++) {
       sprm.periodic_axis[d] = periodic_axis[d] ? 1 : 0;
     }
+    // Bind baryon, optional MHD magnetic, primordial species, and colour
+    // field slot indices for device-side access.
     sprm.f_dens = static_cast<std::int16_t>(DensNum);
     sprm.f_te = static_cast<std::int16_t>(TENum);
     sprm.f_ge = static_cast<std::int16_t>(GENum);
@@ -316,6 +376,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
       sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
     sprm.n_color_fields = static_cast<std::int32_t>(ncolor);
 
+    // Execute kernel directly on the resident device baryon slab (0 B D2H).
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const std::int32_t mod_cnt = enzo::star::ApplyFeedbackSphereDevice(
         this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), sprm, true);
@@ -328,7 +389,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   /***********************************************************************
-                                SUPERNOVAE
+                        Step 4: SUPERNOVAE / MBH_THERMAL
   ************************************************************************/
 
   // Assume that the remnant is still in the free expansion stage and
@@ -382,6 +443,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
             const Real drho = static_cast<Real>(sphere_mass_scale * EjectaDensity);
             BaryonField[DensNum][index] += drho;
 
+            // Mass-weighted thermal update capped at maxGE (1e8 K). MBH_THERMAL
+            // treats EjectaThermalEnergy as volumetric energy (with optional
+            // 1/r^2 clamped at (2*dx)^-2 or constant-specific-energy modes).
             if (!is_mbh_thermal) {
               newGE =
                   static_cast<Real>((static_cast<double>(OldDensity) * static_cast<double>(oldGE) +
@@ -437,7 +501,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   }  // END Supernova / MBH_THERMAL
 
   /***********************************************************************
-                                 MBH_JETS
+                            Step 5: MBH_JETS
   ************************************************************************/
 
   // Inject bipolar jets along the direction of the angular momentum
@@ -697,7 +761,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   }  // END MBH_JETS
 
   /***********************************************************************
-          STROEMGREN SPHERE FROM A POP III STAR (WHALEN ET AL. 2004)
+    Step 6: STROEMGREN SPHERE FROM A POP III STAR (WHALEN ET AL. 2004)
   ************************************************************************/
 
   if (cstar->FeedbackFlag == STROEMGREN) {
@@ -767,7 +831,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   }  // END Pop III sphere
 
   /***********************************************************************
-          BARYON REMOVAL AFTER ACCRETION OR STAR PARTICLE CREATION
+      Step 7: BARYON REMOVAL AFTER ACCRETION OR STAR PARTICLE CREATION
          -- Enforce a minimum temperature for cold gas accretion --
   ************************************************************************/
 
@@ -883,7 +947,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   }  // END star birth
 
   /***********************************************************************
-                             POPIII - Color field
+                      Step 8: POPIII - Color field
   ************************************************************************/
 
   if (cstar->FeedbackFlag == COLOR_FIELD) {

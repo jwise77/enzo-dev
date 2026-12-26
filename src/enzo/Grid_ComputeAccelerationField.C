@@ -36,6 +36,14 @@ extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, Real *dest2,
 extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, int *ndim,
                                      int *sdim1, int *sdim2, int *sdim3, int *nsmooth);
 
+/*
+ * Compute gravitational acceleration `a = -grad(Phi) / (a * dx)` on `GridDimension` cells
+ * from `PotentialField` (defined on `GravitatingMassFieldDimension`) when `SelfGravity != 0`.
+ * `DifferenceType` selects symmetric cell-centered (`DIFFERENCE_TYPE_NORMAL`) or staggered
+ * face-centered (`DIFFERENCE_TYPE_STAGGERED`, Zeus) differencing, with `a(t + 0.5*dtFixed)`.
+ * Allocates 128B-padded `AccelerationField` slab and runs `compute_potential_gradient_axis`
+ * on GPU (`kPotential` read-only, `kAccel` write-overwrite) or Fortran `comp_accel` on CPU.
+ */
 int grid::ComputeAccelerationField(int DifferenceType, int level) {
   /* Return if this grid is not on this processor. */
 
@@ -75,6 +83,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level) {
 
   const bool use_gpu = enzo::target::gpu_active();
   if (use_gpu) {
+    // Acquire device residency and extract 128B-aligned slab stride and GMF offsets.
     this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
     this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
     const Real *d_pot = this->GetDevicePotentialField();
@@ -97,6 +106,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
+    // Unflatten cell idx into GMF source index sidx and evaluate axis gradients per rank.
     enzo::exec::parallel_for_1d(size, pol, [=](int idx) {
       const int k = idx / dplane;
       const int rem = idx - k * dplane;
@@ -119,6 +129,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level) {
       }
     });
   } else {
+    // Host path dispatches to Fortran comp_accel (2nd/4th/6th order matching GPU kernel).
     FORTRAN_NAME(comp_accel)(
         PotentialField, AccelerationField[0], AccelerationField[1], AccelerationField[2], &GridRank,
         &DifferenceType, GravitatingMassFieldDimension, GravitatingMassFieldDimension + 1,

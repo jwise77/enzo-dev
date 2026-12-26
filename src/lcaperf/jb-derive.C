@@ -113,6 +113,32 @@
 #include "jb.h"
 #include "sort.h"
 
+// Purpose: Streaming/batch CLI post-processor (`stdin` -> `stdout`) that derives a new
+//   `"derived"` counter (`new_metric`) from existing counters or attributes in an lcaperf
+//   performance stream.
+//
+// Governing Operations & Sentinel Conventions:
+//   Missing entries are represented as `"*"` in text records and `STAR_FLOAT` (-999999)
+//   during grouped arithmetic, propagating missing status through outputs. Local unary
+//   (`scale`, `offset`, `invscale`) and binary (`add`/`+`, `sub`/`-`, `mul`/`*`, `div`/`/`)
+//   operators evaluate per record. Grouped operators aggregate or differentiate over
+//   records sharing the same rotated region root (`jb_augregion_root_`): `sum`/`min`/
+//   `max`/`avg` reductions, forward quadrature `I` (`value += (x - xprev) * y`), backward
+//   difference `D` (`(y - yprev) / (x - xprev)` with `z(0) = y(0)`), and piecewise linear
+//   `interpolate` filling `"*"` entries across sorted attribute values `x`.
+//
+// Algorithm Steps:
+//   Step 1: Parse `<operation>`, `<new_metric>`, and operands from `argv`, then copy globals.
+//   Step 2: Read the header, append `<new_metric>` with type `"derived"`, and print it.
+//   Step 3: If unary or binary, stream records and compute the derived column on the fly.
+//   Step 4: Otherwise load all records, rotate the target attribute to the trailing key
+//           slot (`jb_augregion_rotate_`), and sort by rotated region key or numeric `x`.
+//   Step 5: Partition into contiguous `jb_augregion_root_` groups, apply reduction,
+//           quadrature/difference, or linear interpolation, and emit updated `Records`.
+//
+// Residency & Memory Invariants:
+//   Serial single-process CLI tool; local operators run in O(1) record memory, while
+//   grouped operators load the full record table and heap-allocate `reg_struct` entries.
 int main(int argc, char **argv) {
   string operation;
   string new_metric;
@@ -134,7 +160,7 @@ int main(int argc, char **argv) {
 
   jb_log("start", argv[0]);
 
-  // Parse command-line arguments
+  // Step 1: Parse command-line arguments and copy globals
 
   if (argc < 3) {
     fprintf(stderr, "Usage: %s <operation> <new_metric> [args...]\n", argv[0]);
@@ -156,7 +182,7 @@ int main(int argc, char **argv) {
   jb_print_globals(Globals);
 
   // -----------------------------------------------------------------------
-  // Read, modify, and write data header
+  // Step 2: Read, modify, and write data header
   // -----------------------------------------------------------------------
 
   jb_read_header(fp, Attribute_names, Counter_names, Counter_types);
@@ -167,7 +193,7 @@ int main(int argc, char **argv) {
   jb_print_header(Attribute_names, Counter_names, Counter_types);
 
   // -----------------------------------------------------------------------
-  // Local unary operators
+  // Step 3a: Local unary operators (streaming per-record evaluation)
   // -----------------------------------------------------------------------
 
   if (operation == "scale" || operation == "offset" || operation == "invscale") {
@@ -210,7 +236,7 @@ int main(int argc, char **argv) {
   }
 
   // -----------------------------------------------------------------------
-  // Local binary operators
+  // Step 3b: Local binary operators (streaming per-record evaluation)
   // -----------------------------------------------------------------------
 
   if (operation == "add" || operation == "sub" || operation == "div" || operation == "mul" ||
@@ -259,7 +285,7 @@ int main(int argc, char **argv) {
   }
 
   // =======================================================================
-  // OPERATIONS THAT REQUIRE SORTING
+  // Step 4: Load, rotate, and sort records for grouped/ordered operators
   // =======================================================================
 
   if (operation == "sum" || operation == "min" || operation == "max" || operation == "avg" ||
@@ -335,6 +361,8 @@ int main(int argc, char **argv) {
     istart = 0;
 
     // Get aug_region's root
+
+    // Step 5: Partition by `jb_augregion_root_` and evaluate grouped operators
 
     bool isFinished = false;
 

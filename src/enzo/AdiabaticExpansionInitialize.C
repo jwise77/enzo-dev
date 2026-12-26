@@ -43,6 +43,14 @@ void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
+/*
+ * Purpose: Initializes a uniform comoving cosmological adiabatic-expansion test
+ * (Hubble flow with optional uniform B-field, bulk x-velocity, and cosmic-ray
+ * energy density) on TopGrid and writes the parsed parameters to Outfptr.
+ * Units & Preconditions: Requires ComovingCoordinates; forces Mu = 0.6 and
+ * converts T (K), v (km/s), B (G), and CR energy (erg/cm^3) at InitialTime.
+ * Residency: CPU-only setup across all MPI ranks (Outfptr written on root).
+ */
 int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid) {
   /* declarations */
 

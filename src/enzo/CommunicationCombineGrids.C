@@ -39,6 +39,27 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 /* function prototypes */
 
+/*
+ * CommunicationCombineGrids
+ *
+ * Purpose: Merge a distributed level-0 grid hierarchy across all MPI ranks
+ * into a single root-domain Grid on NewHierarchyPointer for serial I/O dumps.
+ * When running on a single rank or with ParallelRootGridIO enabled, aliases
+ * NewHierarchyPointer directly to OldHierarchy.
+ *
+ * Algorithm Steps:
+ *   Step 1: Compute unified root-grid dimensions, collect all level-0 grids,
+ *           and globally reduce per-grid particle counts and old-field presence.
+ *   Step 2: Build per-grid interior/interpolated tile descriptors and post
+ *           non-blocking receives onto NewGrid (MPI Phase 1).
+ *   Step 3: Post non-blocking sends and perform same-rank copies (MPI Phase 2).
+ *   Step 4: Complete receives, gather ActiveParticles and MC tracers onto
+ *           NewGrid (MPI Phase 3), and link level-1 children under NewHierarchy.
+ *
+ * MPI / Memory Residency: Collective across MPI_COMM_WORLD; particle counts
+ * and old-field availability are synchronized via MPI_Allreduce before posting
+ * receives so NewGrid particle offsets and NEW_AND_OLD flags match globally.
+ */
 int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
                               FLOAT WriteTime, int RestartDump = FALSE) {
   /* If there is only one proc, then just point the new one at the old one. */
@@ -87,8 +108,8 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
   NewHierarchy->GridData->SetGravityParameters(OldHierarchy->GridData->ReturnGravityBoundaryType());
   NewHierarchy->GridData->PrepareGrid(Rank, NewDims, DomainLeftEdge, DomainRightEdge, 0);
 
-  /* Collect level-0 grids and synchronize authoritative post-birth/deletion particle counts
-     across all MPI ranks BEFORE computing ToStart offsets and posting non-blocking receives. */
+  /* Step 1: Collect level-0 grids and synchronize authoritative particle
+     counts across all MPI ranks before computing offsets and posting Irecv. */
 
   std::vector<grid *> old_grids;
   for (HierarchyEntry *Cur = OldHierarchy; Cur != NULL; Cur = Cur->NextGridThisLevel) {
@@ -118,6 +139,8 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     total_particles += part_counts[static_cast<std::size_t>(idx)];
   }
 
+  /* Verify globally that every subgrid holds old baryon and MHD-CT magnetic
+     field arrays when WriteTime >= 0 before selecting NEW_AND_OLD transfer. */
   grid *NewGrid = NewHierarchy->GridData;
   const int NewProc = NewGrid->ReturnProcessorNumber();
   int all_have_old = (WriteTime >= 0) ? 1 : 0;
@@ -145,6 +168,8 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
   }
   NewGrid->SetNumberOfParticles(total_particles);
 
+  /* Step 2: Build global index-space tile descriptors per old grid and ensure
+     host MHD-CT electric-field slabs are allocated on each owning rank. */
   struct CombineTileDesc {
     grid *old_grid;
     int old_proc;
@@ -185,7 +210,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     }
   }
 
-  /* Phase 1: Post non-blocking receives onto NewGrid (on NewProc). */
+  /* Step 2 (MPI Phase 1): Post non-blocking receives onto NewGrid (on NewProc). */
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
   for (int idx = 0; idx < n_old; ++idx) {
     CombineTileDesc &td = tiles[static_cast<std::size_t>(idx)];
@@ -242,7 +267,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     }
   }
 
-  /* Phase 2: Post non-blocking sends and execute same-rank copies directly. */
+  /* Step 3 (MPI Phase 2): Post non-blocking sends and copy same-rank tiles. */
   CommunicationDirection = COMMUNICATION_SEND;
   for (int idx = 0; idx < n_old; ++idx) {
     CombineTileDesc &td = tiles[static_cast<std::size_t>(idx)];
@@ -268,7 +293,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     }
   }
 
-  /* Phase 3: Complete all receives and gather ActiveParticles via SparseExchangeNBX. */
+  /* Step 4 (MPI Phase 3): Complete receives and gather ActiveParticles/MC tracers. */
   if (CommunicationReceiveHandler() == FAIL) {
     ENZO_FAIL("CommunicationReceiveHandler() error in CommunicationCombineGrids.\n");
   }

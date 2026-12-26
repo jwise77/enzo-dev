@@ -27,18 +27,36 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                 ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Initialize a 1D magnetohydrodynamic (MHD) Riemann shock-tube problem with
+ * configurable left and right density, velocity, pressure, and magnetic field
+ * states and optional initial AMR refinement.
+ *
+ * Units & Scaling:
+ *   Reads primitive states from the parameter file. When UsePhysicalUnit is
+ *   enabled, converts CGS inputs into Enzo code units using PressureUnits =
+ *   DensityUnits * VelocityUnits^2 and Gaussian-CGS MagneticUnits =
+ *   sqrt(4 * pi * PressureUnits) evaluated at MetaData.Time.
+ *
+ * Algorithm Steps:
+ *   // Step 1: Initialize default left/right Riemann state parameters.
+ *   // Step 2: Parse left/right state and RefineAtStart parameters from fptr.
+ *   // Step 3: Compute CGS-to-code unit factors and normalize physical inputs.
+ *   // Step 4: Initialize TopGrid and optionally refine hierarchy at start.
+ *   // Step 5: Register HydroRK MHD baryon field labels and schema.
+ *   // Step 6: Write initialized Riemann state parameters on ROOT_PROCESSOR.
+ *
+ * Concurrency & Preconditions:
+ *   Executed collectively on all MPI ranks during problem setup; parameter
+ *   output to Outfptr is restricted to ROOT_PROCESSOR.
+ */
 int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
-  /* declarations */
-
+  // Step 1: Initialize default left/right Riemann state parameters.
   char line[MAX_LINE_LENGTH];
   int ret;
-
-  /* set default parameters */
 
   int RefineAtStart = FALSE;
   Real LeftDensity = 1.0, RightDensity = 1.0, LeftVelocityX = 0, RightVelocityX = 0,
@@ -46,8 +64,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
        LeftPressure = 1.0, RightPressure = 1.0, LeftBx = 0.0, RightBx = 0.0, LeftBy = 0.0,
        RightBy = 0.0, LeftBz = 0.0, RightBz = 0.0;
 
-  /* read input from file */
-
+  // Step 2: Parse left/right state and RefineAtStart parameters from fptr.
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
 
@@ -77,6 +94,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
 
   }  // end input from parameter file
 
+  // Step 3: Compute CGS-to-code unit factors and normalize physical inputs.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                MetaData.Time) == FAIL) {
@@ -111,8 +129,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     RightBz /= MagneticUnits;
   }
 
-  /* set up grid */
-
+  // Step 4: Initialize TopGrid and optionally refine hierarchy at start.
   if (TopGrid.GridData->MHD1DTestInitializeGrid(
           LeftDensity, RightDensity, LeftVelocityX, RightVelocityX, LeftVelocityY, RightVelocityY,
           LeftVelocityZ, RightVelocityZ, LeftPressure, RightPressure, LeftBx, RightBx, LeftBy,
@@ -143,15 +160,13 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     }
   }  // end: if (RefineAtStart)
 
-  /* set up field names and units */
-
+  // Step 5: Register HydroRK MHD baryon field labels and schema.
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.mhd_when_use_mhd = true;
   enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
 
-  /* Write parameters to parameter output file */
-
+  // Step 6: Write initialized Riemann state parameters on ROOT_PROCESSOR.
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "RefineAtStart      = {}\n", RefineAtStart);
     enzo::print(Outfptr, "LeftDensity       = {:f}\n", LeftDensity);

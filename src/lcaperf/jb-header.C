@@ -16,6 +16,9 @@
 
 #include "jb.h"
 
+// Purpose: CLI utility (`stdin` -> `stdout`) that skips globals and prints only the
+//   lcaperf data header (`Attribute_names`, `Counter_names`, `Counter_types`).
+// Inputs/Outputs: Reads globals and header from `stdin`; writes formatted header to `stdout`.
 int main(int argc, char **argv)
 
 {

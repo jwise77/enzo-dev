@@ -48,6 +48,44 @@
 #undef DEFINE_STORAGE
 #include "phys_constants.h"
 
+// Initialize a 2D cylindrical or 3D spherical radiating Sedov blast-wave simulation.
+//
+// Role: Problem-setup entry point invoked during startup to read parameters, initialize the
+// ambient uniform grid and optional nested static subgrids, imprint the explosion on the finest
+// level, restrict it upward to parent grids, and log resolved parameters.
+//
+// Governing physics & references:
+//   Self-similar strong-shock solution of Sedov (1946; 1959, pp. 210, 219, 228), Landau &
+//   Lifshitz (1959, Sect. 99), and Taylor (1941, 1949), parameterized by explosion energy E,
+//   ambient density rho_1, and similarity variable r * (rho_1 / (E * t^2))^(1/5). For uniform
+//   thermal injection inside radius dr = RadiatingShockSpreadOverNumZones * dx_finest, the
+//   inner energy matches E across pi*dr^2 (2D) or (4/3)*pi*dr^3 (3D), checked against the
+//   strong-shock condition p_2/p_1 >> (Gamma + 1)/(Gamma - 1). When initializing with kinetic
+//   energy and no analytic Sedov table, a linear sawtooth profile rho(r) = rho_0 * (r/dr) and
+//   v(r) = v_0 * (r/dr) partitions f_KE * E into radial kinetic energy.
+//
+// Units & inputs/outputs:
+//   Reads parameters from fptr and writes resolved parameters to Outfptr. Lengths, positions,
+//   and dr are in code length; densities and pressures are in code units at t = 0 via GetUnits.
+//   RadiatingShockEnergy enters in FOE (1e51 erg): it is converted to code energy units
+//   (DensityUnits * LengthUnits^5 * TimeUnits^-2) for thermal/sawtooth setups, or left in FOE
+//   for analytic Sedov mode where Grid::RadiatingShockInitializeGrid converts to erg. Mass
+//   injection parameters enter in solar masses. Updates global RadiatingShockTotalEnergy,
+//   RadiatingShockInnerTotalEnergy, and TestProblemData. Returns SUCCESS or calls ENZO_FAIL.
+//
+// Algorithm steps:
+//   Step 1: Validate dimensionality (2D/3D) and set default blast/subgrid/chemistry values.
+//   Step 2: Parse radiating-shock and TestProblem* parameters from fptr.
+//   Step 3: Compute dr, unit conversions, optional mass injection, energies, and p_2/p_1 check.
+//   Step 4: Compute linear-sawtooth kinetic-energy profile normalizations.
+//   Step 5: Set periodic boundaries, build nested static subgrids, and project to root grid.
+//   Step 6: Register uniform-grid baryon field labels and units.
+//   Step 7: Write resolved blast and chemistry parameters to Outfptr on ROOT_PROCESSOR.
+//
+// Residency & parallelism:
+//   CPU-only startup routine (no OpenMP/GPU kernels). Every MPI rank parses fptr, allocates the
+//   hierarchy, and initializes local grid data; warnings and Outfptr logging execute only on
+//   MyProcessorNumber == ROOT_PROCESSOR.
 int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData) {
   /* parameter declarations */
@@ -62,7 +100,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  /* make sure it is 2D or 3D */
+  // Step 1: Validate dimensionality (2D/3D) and set default blast/subgrid/chemistry values.
 
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
     ENZO_VFAIL("Cannot do RadiatingShock in {} dimension(s)\n", MetaData.TopGridRank)
@@ -105,7 +143,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   TestProblemData.GloverChemistryModel =
       GloverChemistryModel;  // set this from global data (kind of a hack, but necessary)
 
-  /* read input from file */
+  // Step 2: Parse radiating-shock and TestProblem* parameters from fptr.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
@@ -163,7 +201,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
-  /* set number of zones on the finest level to resolve the initial explosion */
+  // Step 3: Compute dr, unit conversions, optional mass injection, energies, and p_2/p_1 check.
   FLOAT dr = RadiatingShockSpreadOverNumZones * dx * enzo::pow(RefineBy, -MaximumRefinementLevel);
 
   /* compute p_2 as a function of explosion energy E, initial explosion
@@ -191,10 +229,10 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   // calculate some values if we aren't using the Sedov profile.  If we are, this is all
   // calculated inside Grid::RadiatingShockInitialize
   if (!RadiatingShockUseSedovProfile) {
-    // input is in units of 1 FOE, this converts to CGS
+    // Convert FOE (1e51 erg) input to CGS erg.
     RadiatingShockEnergyDouble = double(RadiatingShockEnergy) * 1.0e+51;
 
-    // converts this to ergs per gram in code units
+    // Convert erg to code energy units (DensityUnits * LengthUnits^5 * TimeUnits^-2).
     RadiatingShockEnergyDouble /= (double(DensityUnits) * enzo::pow(double(LengthUnits), 5.0) *
                                    enzo::pow(double(TimeUnits), -2.0));
 
@@ -232,6 +270,8 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       numberInjectionCells = (4. / 3.) * pi * pow(RadiatingShockSpreadOverNumZones, 3);
     }
 
+    // Convert solar masses to code density using dx_finest^3 in both 2D and 3D (unit cell depth
+    // in 2D); deuterium mass is excluded from total injected density and metal fraction.
     InjectionMass2Density_scaleFactor =
         SolarMass / (MassUnits * numberInjectionCells *
                      pow((dx * enzo::pow(RefineBy, -MaximumRefinementLevel)), 3));
@@ -266,7 +306,8 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     TestProblemData.InnerDeuteriumToHydrogenRatio = TestProblemData.DeuteriumToHydrogenRatio;
   }
 
-  // BWO: modified to include the idea that the inner region might have more gas
+  // Inner pressure uses 3 / (D + 1) / pi (= 1/pi in 2D, 3/(4*pi) in 3D). The rho_in factor
+  // cancels out when dividing by (Gamma - 1) * rho_in to form RadiatingShockInnerTotalEnergy.
   Real RadiatingShockInnerPressure = 3.0 * (Gamma - 1.0) * RadiatingShockEnergy *
                                      RadiatingShockInnerDensity / (MetaData.TopGridRank + 1.0) /
                                      enzo::pow(dr, MetaData.TopGridRank) / pi;
@@ -289,8 +330,9 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   RadiatingShockInnerTotalEnergy =
       RadiatingShockInnerPressure / ((Gamma - 1.0) * RadiatingShockInnerDensity);
 
-  /* calculate kinetic energy quantities (if we're initializing with a sawtooth) 
-     this is similar to what we do above, for 2D (cylindrical) and 3D(spherical) */
+  // Step 4: Compute linear-sawtooth kinetic-energy profile normalizations (rho, v ~ r/dr)
+  // for non-Sedov KE mode: 2D gives M_0 = (2*pi/3)*rho_0*dr^2 and E_kin = (3/10)*M_0*v_0^2;
+  // 3D gives M_0 = pi*rho_0*dr^3 (with 4/3 ~= 1.3333) and E_kin = (1/3)*M_0*v_0^2.
   Real RadiatingShockRhoZero, RadiatingShockVelocityZero, MassZero;
 
   RadiatingShockRhoZero = RadiatingShockVelocityZero = MassZero = 0.0;
@@ -326,7 +368,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }
 
-  /* set the periodic boundaries */
+  // Step 5: Set periodic boundaries, build nested static subgrids, and project to root grid.
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
     MetaData.LeftFaceBoundaryCondition[dim] = periodic;
@@ -447,11 +489,11 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ENZO_FAIL("Error in RadiatingShockInitializeGrid.");
   }
 
-  /* set up field names and units */
+  // Step 6: Register uniform-grid baryon field labels and units.
 
   enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
-  /* Write parameters to parameter output file */
+  // Step 7: Write resolved blast and chemistry parameters to Outfptr on ROOT_PROCESSOR.
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "RadiatingShockInnerDensity         = {:f}\n", RadiatingShockInnerDensity);
@@ -480,11 +522,13 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "RadiatingShockSpreadOverNumZones  = {:f}\n",
                 RadiatingShockSpreadOverNumZones);
 
+    // Bulk H mass fraction and D/H mass ratio.
     enzo::print(Outfptr, "TestProblemHydrogenFractionByMass = {:f}\n",
                 TestProblemData.HydrogenFractionByMass);
     enzo::print(Outfptr, "TestProblemDeuteriumToHydrogenRatio = {:f}\n",
                 TestProblemData.DeuteriumToHydrogenRatio);
 
+    // Inner heated-region H, He, and D species fractions.
     enzo::print(Outfptr, "TestProblemInitialHIFractionInner  = {:f}\n",
                 TestProblemData.HI_Fraction_Inner);
     enzo::print(Outfptr, "TestProblemInitialHIIFractionInner  = {:f}\n",
@@ -509,6 +553,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "TestProblemInitialHDIFractionInner  = {:f}\n",
                 TestProblemData.HDI_Fraction_Inner);
 
+    // Inner-region C, O, Si, and molecular species fractions for Glover chemistry.
     enzo::print(Outfptr, "TestProblemInitialCOIFractionInner  = {:f}\n",
                 TestProblemData.COI_Fraction_Inner);
     enzo::print(Outfptr, "TestProblemInitialCIFractionInner  = {:f}\n",
@@ -542,6 +587,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "TestProblemInitialO2IFractionInner  = {:f}\n",
                 TestProblemData.O2I_Fraction_Inner);
 
+    // Ambient-medium H, He, and D species fractions.
     enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
     enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
     enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
@@ -556,6 +602,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "TestProblemInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
     enzo::print(Outfptr, "TestProblemInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
 
+    // Ambient-medium C, O, Si, and molecular species fractions for Glover chemistry.
     enzo::print(Outfptr, "TestProblemInitialCOIFraction  = {:f}\n", TestProblemData.COI_Fraction);
     enzo::print(Outfptr, "TestProblemInitialCIFraction  = {:f}\n", TestProblemData.CI_Fraction);
     enzo::print(Outfptr, "TestProblemInitialCIIFraction  = {:f}\n", TestProblemData.CII_Fraction);
@@ -576,6 +623,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "TestProblemInitialH2OIFraction  = {:f}\n", TestProblemData.H2OI_Fraction);
     enzo::print(Outfptr, "TestProblemInitialO2IFraction  = {:f}\n", TestProblemData.O2I_Fraction);
 
+    // Metallicity, mass-injection masses (solar masses), and multi-metal tracer fractions.
     enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n",
                 TestProblemData.UseMetallicityField);
     enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n",

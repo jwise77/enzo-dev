@@ -38,6 +38,25 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Purpose: Initialize the uniform constant-field radiation-hydrodynamics test
+//   for verifying radiative cooling/heating equilibrium (TRANSFER required).
+//
+// Physics & Discretization: Reads uniform gas density (g/cm^3), velocities
+//   (cm/s), temperature (K) or specific internal energy (erg/g), radiation
+//   energy density (erg/cm^3), chemistry flags, and RadHydroModel from
+//   RadHydroParameterFname. Computes mixture mean molecular weight mu (forcing
+//   DEFAULT_MU for RadHydroModel 4 or 5) and CGS specific internal energy via
+//   kboltz * T / (mu * mh * (Gamma - 1)) when RadHydroIEnergy == -1.0.
+//
+// Algorithm:
+//   Step 1: Broadcast and parse RadHydroParameterFname across all MPI ranks.
+//   Step 2: Check Mu consistency, initialize CoolData, and compute CGS
+//           specific internal energy if temperature is specified.
+//   Step 3: Populate uniform fields on level-0 grids and register the FLD
+//           field schema without cooling rate fields.
+//
+// Residency & Invariants: Collective over MPI ranks via rank-0 file broadcast;
+//   grid allocation/initialization obeys ParallelRootGridIO via local.
 int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local) {
 #ifdef TRANSFER
@@ -72,7 +91,7 @@ int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   int RadHydroChemistry = 1;
   int RadHydroModel = 1;
 
-  // overwrite input from RadHydroParamFile file, if it exists
+  // Step 1: Parse RadHydroParameterFname on rank 0 and broadcast to all ranks.
   if (MetaData.RadHydroParameterFname != NULL) {
     std::string param_text;
     if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
@@ -98,7 +117,7 @@ int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     }
   }
 
-  /* error checking */
+  // Step 2: Validate Mu, initialize CoolData, and convert T to CGS internal energy.
   if (Mu != Real(DEFAULT_MU)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
@@ -155,7 +174,7 @@ int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     }
   }
 
-  // set up the grid(s) on this level
+  // Step 3: Populate level-0 grid fields and register the FLD field schema.
   enzo::print("RadHydroConstTestInitialize: calling grid initializer\n");
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {

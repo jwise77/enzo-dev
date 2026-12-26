@@ -33,6 +33,9 @@
 
 namespace {
 
+/* Return the active Pop III progenitor birth mass (Msun) for SN/feedback checks based on
+   BinaryStage: SecondaryBirthMass when only the secondary is alive, BirthMass when both stars
+   or an individual Pop III star are active, and current Mass for classic PopIII. Host-only. */
 double ActivePopIIIProgenitorMass(const Star &s, bool is_individual) noexcept {
   const auto bstage = static_cast<enzo::star::PopIIIBinaryStage>(s.GetBinaryStageValue());
   if (bstage == enzo::star::PopIIIBinaryStage::kSecondaryAlive &&
@@ -54,15 +57,34 @@ void Star::SetFeedbackFlag(int flag) {
   return;
 }
 
+/* Purpose: Classify a star particle's active feedback mode (FeedbackFlag) at simulation code
+   time Time across individual-star, Pop III, cluster, and MBH evolutionary channels before
+   feedback injection.
+
+   Physics & Criteria: Converts code time via TimeUnits to evaluate age against LifeTime,
+   AgbStartSec, and cluster SN windows (kStarClusterSNeStartMyr..kStarClusterSNeEndMyr), and
+   compares progenitor masses (Msun) against GlobalIndividualStarParams, WillPopIIIExplode, and
+   MBHFeedback thresholds.
+
+   Algorithm Steps:
+   - Step 1: Compute CGS unit factors at Time and dispatch on abs(this->type).
+   - Step 2: Evaluate individual-star family channels (IndividualStar, IndividualStarPopIII,
+             NSBinary, IndividualStarWD, remnants), preserving INDIVIDUAL_STAR_SN_COMPLETE.
+   - Step 3: Evaluate legacy Pop III, cluster Pop II, SimpleSource, BlackHole, and MBH modes.
+
+   Residency & Invariants: Host-only per-particle state update. INDIVIDUAL_STAR_SN_COMPLETE (and
+   DEATH for PopIII) acts as a terminal guard; type < 0 marks newly formed particles. */
 int Star::SetFeedbackFlag(FLOAT Time) {
   int abs_type;
   Real AgeInMyr;
 
+  // Step 1: Fetch unit conversion factors at Time and dispatch on particle type.
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   abs_type = enzo::abs(this->type);
   switch (abs_type) {
+    // Step 2: Individual-star evolutionary channels (winds, CCSN, Pop III SN, NSM, SN Ia).
     case IndividualStar: {
       if (this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
         break;
@@ -130,6 +152,7 @@ int Star::SetFeedbackFlag(FLOAT Time) {
     }
 
     case NSBinary: {
+      // Trigger neutron-star merger feedback once the binary crosses LifeTime with positive mass.
       if (this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
         break;
       }
@@ -143,6 +166,7 @@ int Star::SetFeedbackFlag(FLOAT Time) {
     }
 
     case IndividualStarWD: {
+      // Trigger Type Ia feedback only when a valid progenitor channel (SNIaChannel >= 0) exists.
       if (this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
         break;
       }
@@ -160,6 +184,7 @@ int Star::SetFeedbackFlag(FLOAT Time) {
       this->FeedbackFlag = NO_FEEDBACK;
       break;
 
+    // Step 3: Legacy Pop III, star-cluster Pop II, simple-source, and black-hole channels.
     case PopIII:
       if (this->FeedbackFlag == DEATH || this->FeedbackFlag == INDIVIDUAL_STAR_SN_COMPLETE) {
         break;

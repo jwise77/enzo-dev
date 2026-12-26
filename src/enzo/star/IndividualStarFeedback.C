@@ -52,6 +52,7 @@ struct RawComponentYields {
   PopIIIRemnantKind remnant_kind = PopIIIRemnantKind::kNone;
 };
 
+// Scales total ejecta, metal, H/He, and element yield arrays [Msun] by dimensionless scale.
 inline void ScaleComponentYields(RawComponentYields &comp, double scale) noexcept {
   comp.m_eject_msun *= scale;
   comp.m_metal_msun *= scale;
@@ -95,6 +96,10 @@ void InterpolateComponentTableYields(YieldTableKind kind, double mproj, double z
   }
 }
 
+// Replaces solar-scaled baseline surface abundances in comp (Z >= 3, non-PopIII) with birth
+// abundances from RankStarChemicalTable, optionally applying Limongi alpha enhancement for
+// low-Z massive stars (Z <= 3.236e-3, M > snii_mass_cutoff). Adjusts m_metal_msun and
+// m_eject_msun [Msun] by cumulative dm_total while clamping each element yield at >= 0.
 void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
                                  const IndividualStarParams &params,
                                  const enzo::chem::ChemicalRegistryConfig &chem_cfg,
@@ -129,6 +134,7 @@ void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
       continue;
     }
 
+    // Evaluate baseline solar-scaled (or Limongi alpha-enhanced) element mass fraction.
     double a_model = 0.0;
     if (params.limongi_abundances != 0 && !is_agb_wind && z_star <= 3.236e-3 &&
         mproj > static_cast<double>(params.snii_mass_cutoff)) {
@@ -161,6 +167,9 @@ void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
   comp.m_eject_msun = std::max(0.0, comp.m_eject_msun + dm_total);
 }
 
+// Sets comp.m_h_msun and comp.m_he_msun [Msun] consistently with ejecta mass and yield mode:
+// zero for pure-metal SNIa/NSM ejecta, explicit table H/He when follow_yields provides them,
+// or CoolData.HydrogenFractionByMass partition of non-metal ejecta (m_eject - m_metal).
 void FinalizePrimordialHHePartition(bool follow_yields, RawComponentYields &comp) noexcept {
   if (!(comp.m_eject_msun > 0.0)) {
     comp.m_h_msun = 0.0;
@@ -184,10 +193,15 @@ void FinalizePrimordialHHePartition(bool follow_yields, RawComponentYields &comp
   comp.m_he_msun = (1.0 - fh) * non_metal_msun;
 }
 
+// Evaluates stellar wind or AGB mass loss, element yields [Msun], and thermal+kinetic energy
+// [erg] for star over dt_code (time_units [s/code]). Supports yield tables (MultiMetals==2),
+// Cummings (2019) WD envelope dump, and Leitherer (1992) radiation-driven wind mass loss.
+// Host-only; reads initialized ParsecZamsTable and (when follow_yields) StellarYieldTableSet.
 RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real dt_code,
                                         Real time_units, bool force_residual_dump,
                                         const IndividualStarParams &params,
                                         const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
+  // Initialize component metadata and convert lifetime, age, and timestep to physical seconds.
   RawComponentYields out{};
   out.elem_msun.fill(0.0);
   out.is_wind = true;
@@ -205,6 +219,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
     return out;
   }
 
+  // Branch 1: Tabulated wind/AGB yields (0.9999 factor leaves headroom for float round-off).
   const auto &parsec = ParsecZamsTable::instance();
   const ParsecStellarPoint pt = parsec.interpolate(mproj, z_star, true);
   const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
@@ -232,6 +247,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
       return out;
     }
 
+    // Interpolate species yields, apply surface abundance shift, and cap at current star mass.
     const double scale = (m_wind_tot > 0.0) ? (dm_wind / m_wind_tot) : 0.0;
     out.m_eject_msun = dm_wind;
     InterpolateComponentTableYields(YieldTableKind::kStellarWindOrAGB, mproj, z_star, agb_thr,
@@ -241,6 +257,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
     if (out.m_eject_msun > static_cast<double>(star.GetMassValue())) {
       ScaleComponentYields(out, static_cast<double>(star.GetMassValue()) / out.m_eject_msun);
     }
+    // Branch 2: Untabulated WD dump (Cummings 2019) or Leitherer (1992) wind mass loss.
   } else if (force_residual_dump && mproj >= static_cast<double>(params.wd_min_mass) &&
              mproj <= static_cast<double>(params.wd_max_mass)) {
     const double m_wd = ComputeCummings2019WDMassMsun(mproj);
@@ -265,6 +282,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
     return out;
   }
 
+  // Compute wind terminal velocity [km/s], surface thermal energy, and kinetic energy [erg].
   double v_wind_kms = 0.0;
   if (out.is_agb_wind) {
     v_wind_kms = static_cast<double>(params.agb_wind_velocity_kms);
@@ -286,6 +304,10 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
   return out;
 }
 
+// Evaluates a single core-collapse supernova event (yields [Msun] and explosion energy [erg])
+// using tabulated yields with surface-abundance adjustment when follow_yields is active, or
+// StarMassEjectionFraction / StarMetalYield fallback. Fails via ENZO_VFAIL if SN mass was
+// ejected for star. Host-only.
 RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_mass_msun,
                                         const IndividualStarParams &params,
                                         const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
@@ -322,6 +344,8 @@ RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_
   return out;
 }
 
+// Populates pure-metal W7 Type Ia supernova yields [Msun] from enzo::chem::SNIaW7YieldMsun
+// (0 H, 0 He) and explosion energy [erg] using params.supernova_energy or fallback efficiency.
 RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
                                         const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
   RawComponentYields out{};
@@ -343,10 +367,34 @@ RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
   return out;
 }
 
+// Evaluates a Pop III Type II supernova or pair-instability supernova (PISN) component.
+//
+// Purpose & Pipeline Role:
+//   Called by EvaluateAndAdvanceIndividualStarFeedback for INDIVIDUAL_STAR_POPIIISN and classic
+//   Pop III SUPERNOVA events. Returns ejecta mass, yields [Msun], remnant mass/kind, and energy
+//   [erg] for one exploding progenitor component of mass active_mass_msun.
+//
+// Governing Physics & Discretization:
+//   - Classic mode uses IsTypeIIMass / IsPISNMass and ComputeClassicPopIIISNAnalytic;
+//     individual mode uses params.type2_{lower,upper}_mass and params.pisn_{lower,upper}_mass.
+//   - Heger & Woosley (2002) PISN tables cover only the helium core (140-260 Msun); outer
+//     envelope (m_cap - m_eject) uses primordial CoolData H/He ratio and leaves zero remnant.
+//   - Type II ejecta are capped at mproj, leaving a NS or BH remnant via IsPopIIINSProgenitor.
+//
+// Algorithm Steps:
+//   Step 1: Classify progenitor as Type II, PISN, or direct-collapse BH (early return).
+//   Step 2: Tabulated yield path (PISN envelope return, Type II cap, and explosion energy).
+//   Step 3: Analytic fallback via ComputeClassicPopIIISNAnalytic with optional overrides.
+//   Step 4: Set natural kinetic energy equal to total energy and finalize H/He partition.
+//
+// Conservation & Binary Invariants:
+//   Host-only. For binary stars (star.HasBinaryState()), m_cap uses active_mass_msun (mproj) so
+//   a surviving companion or primary compact remnant mass is never swept into PISN ejecta.
 RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass_msun,
                                             bool is_classic_pop3,
                                             const IndividualStarParams &params,
                                             const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
+  // Step 1: Classify progenitor mass range; non-exploding masses collapse directly to BH.
   RawComponentYields out{};
   out.elem_msun.fill(0.0);
   out.is_pop3 = true;
@@ -367,6 +415,7 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
   out.is_pisn = is_pisn;
   out.is_ccsn = is_type2;
 
+  // Step 2: Tabulated Pop III yield lookup with PISN envelope return or Type II remnant cap.
   const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
   if (follow_yields) {
     InterpolateComponentTableYields(YieldTableKind::kPopIIISN, mproj, /*z_star=*/0.0,
@@ -407,6 +456,7 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
                              : PopIIIRemnantKind::kNone;
     }
 
+    // Assign explosion energy: classic analytic, configured Type II, or PISN analytic/override.
     if (is_classic_pop3) {
       double e_analytic = 0.0, m_met_unused = 0.0, m_ej_unused = 0.0, m_rem_unused = 0.0;
       PopIIIRemnantKind rk_unused = PopIIIRemnantKind::kNone;
@@ -424,6 +474,7 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
         out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
       }
     }
+    // Step 3: Analytic fallback (classic Pop III formula with optional parameter overrides).
   } else {
     double m_eval = mproj;
     if (!is_classic_pop3) {
@@ -460,11 +511,15 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
       }
     }
   }
+  // Step 4: Set kinetic energy budget equal to total and finalize primordial H/He partition.
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(follow_yields, out);
   return out;
 }
 
+// Evaluates neutron-star merger ejecta (pure Z >= 38 r-process metals, 0 H, 0 He) capped at
+// 0.5 * star mass, with energy nsm_params.explosion_energy_erg [erg]. Uses
+// NSMRProcessYieldFraction(Z) to populate individual heavy elements across tracked channels.
 RawComponentYields ComputeNSMComponent(const Star &star, const PopIIINSMParams &nsm_params,
                                        const enzo::chem::ChemicalRegistryConfig &chem_cfg) {
   RawComponentYields out{};
@@ -492,6 +547,9 @@ RawComponentYields ComputeNSMComponent(const Star &star, const PopIIINSMParams &
   return out;
 }
 
+// Returns true when feedback component comp contributes total metal mass to origin tracer field
+// ft, distinguishing AGB, Pop III, PISN, intermediate/massive winds (split by
+// direct_collapse_threshold [Msun]), CCSN, and 4-channel SNIa (chem_cfg.snia_model == 2).
 inline bool ComponentMatchesMetalOriginChannel(
     field_type ft, const RawComponentYields &comp, double mproj, int snia_ch,
     const IndividualStarParams &params,
@@ -527,6 +585,9 @@ inline bool ComponentMatchesMetalOriginChannel(
   }
 }
 
+// Resolves the ejecta mass [Msun] deposited by comp into tracer field ft: primary or Pop III
+// element densities (Z >= 3), r-process tracer (full NSM metal mass or scaled CCSN window
+// window yield), or origin-channel total metal mass via ComponentMatchesMetalOriginChannel.
 inline double ResolveChannelYieldMassMsun(
     field_type ft, const RawComponentYields &comp, double mproj, int snia_ch, double rproc_scale,
     const IndividualStarParams &params,
@@ -562,6 +623,8 @@ inline double ResolveChannelYieldMassMsun(
              : 0.0;
 }
 
+// Accumulates one evaluated feedback component's mass, energy, natural kinetic energy, H/He,
+// and per-channel tracer yields [Msun, erg] into out_event and e_kin_natural_sum.
 void AccumulateEventComponent(const Star &star, const RawComponentYields &comp, bool is_wind_mass,
                               double rproc_scale, const IndividualStarParams &params,
                               const enzo::chem::ChemicalRegistryConfig &chem_cfg,
@@ -587,6 +650,8 @@ void AccumulateEventComponent(const Star &star, const RawComponentYields &comp, 
   }
 }
 
+// Uniformly rescales comp mass/metal/element yields [Msun] when m_eject_msun exceeds
+// max_mass_msun, outputting out_rprocess_scale so CCSN r-process yields remain proportional.
 void ClampComponentYieldsToMassBudget(RawComponentYields &comp, double max_mass_msun,
                                       double &out_rprocess_scale) noexcept {
   out_rprocess_scale = 1.0;
@@ -601,6 +666,8 @@ void ClampComponentYieldsToMassBudget(RawComponentYields &comp, double max_mass_
 
 }  // namespace
 
+// Builds deduplicated ordered list of baryon tracer fields receiving individual-star yields,
+// always starting with Metallicity (plus SNColour when PopIIISupernovaUseColour != 0).
 std::vector<field_type> BuildIndividualStarYieldChannels() {
   const auto &cfg = enzo::chem::GlobalConfig();
   std::vector<field_type> channels;
@@ -618,6 +685,8 @@ std::vector<field_type> BuildIndividualStarYieldChannels() {
   return channels;
 }
 
+// Computes the individual-star feedback radius in code length units from feedback_radius_pc or
+// feedback_stencil_size * star_level_dx, floored at 0.5 * star_level_dx.
 Real ComputeIndividualStarFeedbackRadiusCode(Real star_level_dx, Real length_units) noexcept {
   const auto &params = GlobalIndividualStarParams();
   Real r_code = static_cast<Real>(0);
@@ -630,6 +699,9 @@ Real ComputeIndividualStarFeedbackRadiusCode(Real star_level_dx, Real length_uni
   return std::max(r_code, static_cast<Real>(0.5) * star_level_dx);
 }
 
+// Returns feedback radius in code length units: classic PopIIISupernovaRadius (floored at
+// 3.5 * star_level_dx) for single Pop III stars and classic-origin NS binaries, otherwise
+// delegates to ComputeIndividualStarFeedbackRadiusCode.
 Real ComputeMultiElementFeedbackRadiusCode(const Star &star, Real star_level_dx,
                                            Real length_units) noexcept {
   const int abs_t = enzo::abs(static_cast<int>(star.GetTypeValue()));
@@ -644,6 +716,31 @@ Real ComputeMultiElementFeedbackRadiusCode(const Star &star, Real star_level_dx,
   return ComputeIndividualStarFeedbackRadiusCode(star_level_dx, length_units);
 }
 
+// Evaluates all active feedback components for one star and advances its mass/state once.
+//
+// Purpose & Pipeline Role:
+//   Central host-side driver for multi-element individual-star winds/AGB, CCSN, W7 SNIa,
+//   Pop III SN/PISN, NSM, and classic Pop III SUPERNOVA events. Returns true when nonzero mass
+//   or energy is emitted in out_event for grid deposition by the caller.
+//
+// Governing Physics & Kinematics:
+//   - Combines wind/AGB, SNII, SNIa (1.38 Msun W7), Pop III, and NSM yield components in Msun
+//     and erg; classic Pop III and classic-origin NS binaries inject purely thermal energy.
+//   - Individual-star feedback kinematics mode supports thermal (0), Simpson et al. (2015)
+//     smooth radius-dependent split clamp(R_fb / (R_fb + 4.5 pc), 0.10, 0.50) (1), or fixed
+//     kinetic fraction (2).
+//
+// Algorithm Steps:
+//   Step 1: Verify feedback eligibility and collectively loaded PARSEC / yield tables.
+//   Step 2: Resolve feedback radius, output channel vector, and final-dump flags (WD / DC).
+//   Step 3: Evaluate wind/AGB component (forcing residual dump before SN or post-lifetime).
+//   Step 4: Evaluate terminal event (SNII, SNIa, Pop III/binary SN, NSM) and binary remnants.
+//   Step 5: Partition kinetic energy fraction, commit mass/counters once, and validate totals.
+//
+// Preconditions & Conservation Invariants:
+//   Host-only; PARSEC and StellarYieldTableSet must already be loaded collectively. Updates
+//   mass and cumulative ejection counters exactly once per call and validates cumulative totals
+//   via CheckIndividualStarMassEjectionValidity.
 bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real dt_code,
                                               Real star_level_dx,
                                               [[maybe_unused]] Real density_units,
@@ -651,6 +748,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
                                               [[maybe_unused]] Real velocity_units,
                                               const std::vector<field_type> &yield_channels,
                                               IndividualStarFeedbackEvent &out_event) {
+  // Step 1: Check feedback eligibility and confirm required stellar tables are loaded.
   out_event = IndividualStarFeedbackEvent{};
   const int fb = star.ReturnFeedbackFlag();
   const int abs_t = enzo::abs(static_cast<int>(star.GetTypeValue()));
@@ -675,6 +773,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
         "StellarYieldTableSet::ensure_loaded() must run collectively in StarParticleInitialize.\n");
   }
 
+  // Step 2: Set feedback radius, channel buffer, and post-lifetime final wind-dump flags.
   out_event.radius_code = ComputeMultiElementFeedbackRadiusCode(star, star_level_dx, length_units);
   out_event.channel_yields_msun.assign(yield_channels.size(), 0.0);
 
@@ -690,6 +789,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
        mproj >= static_cast<double>(params.direct_collapse_threshold));
   const bool is_final_wind_dump = (is_wd_final_dump || is_dc_final_dump);
 
+  // Step 3: Evaluate continuous wind/AGB loss (residual dump before SN or post-lifetime).
   double cur_mass = std::max(0.0, static_cast<double>(star.ReturnMass()));
   double e_kin_natural_sum = 0.0;
   bool any_sn = false;
@@ -712,6 +812,7 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     }
   }
 
+  // Step 4: Evaluate terminal explosion event (SNII, SNIa, Pop III/binary SN, or NSM).
   if (fb == INDIVIDUAL_STAR_SNII || fb == INDIVIDUAL_STAR_WIND_AND_SN) {
     RawComponentYields sn = ComputeCCSNComponent(star, cur_mass, params, chem_cfg);
     double rproc_scale = 1.0;
@@ -783,9 +884,10 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     any_sn = true;
   }
 
-  // Feedback kinematics split: classic PopIII and classic-origin NSBinary use pure thermal
-  // injection (kinetic_fraction = 0); IndividualStar* and individual-origin NSBinary apply
-  // IndividualStarFeedbackMode (0=thermal+star-frame, 1=Simpson+15, 2=fixed kinetic fraction).
+  // Step 5: Partition kinetic energy (then commit Star mass/counters once and validate):
+  // classic PopIII and classic-origin NSBinary inject purely thermal energy
+  // (kinetic_fraction = 0), whereas IndividualStar* and individual-origin NSBinary apply
+  // IndividualStarFeedbackMode (0=thermal+star-frame, 1=Simpson+15, 2=fixed fraction).
   const bool force_classic_thermal =
       is_classic_pop3_sn ||
       (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY && star.GetOriginIndividualStarValue() == 0U);
@@ -832,6 +934,10 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   return (out_event.ejecta_mass_msun > 0.0 || out_event.total_energy_erg > 0.0);
 }
 
+// Post-step consistency guard comparing cumulative ejected wind and SN masses [Msun] for star
+// against tabulated yield-table ceilings (tolerance 1.25 with surface_abundances, else 1.10,
+// plus 1e-4 Msun floor). Fails via ENZO_VFAIL if cumulative ejection exceeds the budget.
+// Skips unresolved pools; runs only when follow_stellar_yields != 0 and MultiMetals == 2.
 void CheckIndividualStarMassEjectionValidity(const Star &star) {
   const int abs_t = enzo::abs(static_cast<int>(star.GetTypeValue()));
   if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED) {
@@ -872,6 +978,7 @@ void CheckIndividualStarMassEjectionValidity(const Star &star) {
       }
       return 0.0;
     };
+    // Sum expected SN mass across primary, optional secondary, and NSM binary ejecta.
     expected_sn = expected_pop3_comp_sn(mproj);
     if (star.GetSecondaryBirthMassValue() > static_cast<Real>(0)) {
       expected_sn += expected_pop3_comp_sn(static_cast<double>(star.GetSecondaryBirthMassValue()));
@@ -895,6 +1002,7 @@ void CheckIndividualStarMassEjectionValidity(const Star &star) {
     }
   }
 
+  // Abort if either cumulative ejected wind or SN mass exceeds tolerance * table ceiling.
   const double wind_ej = static_cast<double>(star.GetWindMassEjectedValue());
   const double sn_ej = static_cast<double>(star.GetSNMassEjectedValue());
   if (wind_ej > tol * expected_wind + 1.0e-4) {

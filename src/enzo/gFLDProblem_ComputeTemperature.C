@@ -38,6 +38,13 @@
 /* default constants */
 #define MIN_TEMP 1.0  // minimum temperature [K]
 
+// Computes gas temperature TempArr [K] (floored at MIN_TEMP = 1 K) over all local plus
+// ghost zones from u's normalized gas energy correction ec, code-unit eh, and velocities
+// at physical time [s] and scale factor a. Supports DualEnergyFormalism vs total energy
+// minus kinetic energy, Su-Olson Marshak coupling (20 <= Model <= 29, rc = 7.56e-15
+// erg/cm^3/K^4), radiating shocks (ProblemType 404/405), fixed Mu (or Model 4/5), and
+// self-consistent H/He mean molecular weight (He species are nucleon densities).
+// Host-only; TempArr must be preallocated to prod_{d < rank} ArrDims[d].
 int gFLDProblem::ComputeTemperature(Real *TempArr, Real time, FLOAT a, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDProblem::ComputeTemperature routine\n");

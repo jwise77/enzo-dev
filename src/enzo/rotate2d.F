@@ -1,4 +1,11 @@
 #include "fortran.def"
+c=======================================================================
+c  PURPOSE: Out-of-place cache-blocked 2D complex transpose y(j,i)=x(i,j),
+c           keeping 1D FFT sweeps stride-1 in wrapper2d.
+c  INPUTS:  x(n1,n2) complex input; n1, n2 (integer*4) array extents.
+c  OUTPUTS: y(n2,n1) transposed complex array.
+c  THREADING: OpenMP static-scheduled tile loop (bs=64); no MPI calls.
+c-----------------------------------------------------------------------
       subroutine rotate2d(x,n1,n2,y)
 
         implicit none

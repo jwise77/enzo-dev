@@ -35,12 +35,15 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
+// Frees the NumberOfGrids-element SUBlingList array of LevelHierarchyEntry
+// linked lists created by CreateSUBlingList (no-op if FluxCorrection == 0).
+// Leaves the referenced grid and HierarchyEntry objects intact.
 int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList) {
   if (FluxCorrection == 0)
     return SUCCESS;
   LevelHierarchyEntry *LastEntry, *NextEntry;
 
-  /* Add all the SUBgrids to the list */
+  /* Walk and free each coarse grid's linked list of SUBling entries. */
   for (int grid = 0; grid < NumberOfGrids; grid++) {
     LastEntry = SUBlingList[grid];
     while (LastEntry) {

@@ -25,6 +25,11 @@
 #include "Grid.h"
 #include "EnzoGridContext.h"
 
+// Flags cells where Metallicity/Density or SNColour/Density divided by 0.022 is at least
+// MetallicityRefinementMinMetallicity and Density > MetallicityRefinementMinDensity (code density
+// units), provided level < MetallicityRefinementMinLevel. Normalizes FlaggingField >= 1 to 1 and
+// returns the flagged cell count (or -1 if FlaggingField or both metal fields are missing).
+// Host-only (RequireOnHost kBaryons, read-only).
 int grid::FlagCellsToBeRefinedByMetallicity(int level) {
   /* declarations */
 

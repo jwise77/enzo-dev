@@ -26,6 +26,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Allocates `BoundaryFluxes` if needed, computes global cell index bounding boxes for the
+// left and right faces along each active dimension relative to `DomainLeftEdge`, and
+// resets all `LeftFluxes` and `RightFluxes` field pointers to NULL.
 void grid::PrepareBoundaryFluxes() {
   int dim, i, j, field;
 

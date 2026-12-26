@@ -119,6 +119,9 @@ void free_registered_types() noexcept;
 MPI_Comm next_nbx_epoch_comm(MPI_Comm parent_comm);
 void free_registered_nbx_comms() noexcept;
 
+// Lazily commits and caches a process-global contiguous MPI_BYTE datatype
+// of size sizeof(T), registered for automatic MPI_Type_free teardown before
+// MPI_Finalize.
 template <typename T>
 inline MPI_Datatype contiguous_type() {
   static MPI_Datatype dtype = []() {
@@ -230,6 +233,8 @@ class SendRecvSlab {
         deleter_(std::exchange(other.deleter_, nullptr)),
         kind_(std::exchange(other.kind_, Kind::kEmpty)) {}
 
+  // Releases any currently owned slab and transfers ownership from other,
+  // leaving other in Kind::kEmpty (self-move safe).
   SendRecvSlab &operator=(SendRecvSlab &&other) noexcept {
     if (this != &other) {
       reset();
@@ -257,6 +262,9 @@ class SendRecvSlab {
     return SendRecvSlab(p, bytes, nullptr, Kind::kDevicePool);
   }
 
+  // Wraps a heap array allocated with new[] under a custom deleter that invokes
+  // delete[] on the non-cv element type. Returns empty on nullptr; bytes is
+  // advisory metadata only.
   template <typename T>
   static SendRecvSlab from_typed(T *ptr, std::size_t bytes = 0) noexcept {
     if (ptr == nullptr) {
@@ -268,6 +276,8 @@ class SendRecvSlab {
                         Kind::kCustomDeleter);
   }
 
+  // Wraps a raw pointer with an optional custom deleter. A null deleter creates
+  // a non-owning Kind::kBorrowed view; a null pointer returns an empty slab.
   static SendRecvSlab from_raw(void *ptr, std::size_t bytes, void (*deleter)(void *)) noexcept {
     if (ptr == nullptr) {
       return {};
@@ -285,6 +295,9 @@ class SendRecvSlab {
     return SendRecvSlab(ptr, bytes, nullptr, Kind::kBorrowed);
   }
 
+  // Returns the owned buffer to its matching host pool, device pool, or custom
+  // deleter (leaving Kind::kBorrowed untouched) and resets pointer, byte size,
+  // deleter, and kind to Kind::kEmpty. Safe to call repeatedly.
   void reset() noexcept {
     if (ptr_ != nullptr) {
       switch (kind_) {
@@ -310,6 +323,8 @@ class SendRecvSlab {
     kind_ = Kind::kEmpty;
   }
 
+  // Detaches ownership without freeing or invoking the deleter, returning the
+  // raw pointer and resetting this slab to Kind::kEmpty.
   void *release_raw() noexcept {
     void *p = ptr_;
     ptr_ = nullptr;
@@ -349,6 +364,9 @@ class SendRecvSlabPair {
  public:
   SendRecvSlabPair() noexcept = default;
 
+  // Allocates count * sizeof(T) bytes according to on_dev, USM compilation, and
+  // ENZO_GPU_AWARE_MPI (no allocation when count == 0). Dual host and device
+  // slabs are allocated only for non-USM, non-GPU-aware device staging.
   SendRecvSlabPair(std::size_t count, bool on_dev) : count_(count), on_dev_(on_dev) {
     if (count == 0) {
       return;
@@ -367,6 +385,7 @@ class SendRecvSlabPair {
     }
   }
 
+  // Releases both device and host slabs and clears count_ and on_dev_.
   void reset() noexcept {
     device_.reset();
     host_.reset();
@@ -374,6 +393,8 @@ class SendRecvSlabPair {
     on_dev_ = false;
   }
 
+  // Constructs a non-owning slab pair over caller-managed host and/or device
+  // pointers without touching the host or device memory pools.
   static SendRecvSlabPair borrow(T *host, T *device, std::size_t count, bool on_dev) noexcept {
     SendRecvSlabPair pair;
     pair.count_ = count;
@@ -402,6 +423,9 @@ class SendRecvSlabPair {
 #endif
   }
 
+  // Copies device slab bytes into the shadow host slab before MPI calls when
+  // non-USM, non-GPU-aware staging is active; no-op otherwise. level and group
+  // label device-pool transfer accounting.
   void sync_d2h([[maybe_unused]] int level = 0,
                 [[maybe_unused]] enzo::target::FieldGroupIndex group =
                     enzo::target::FieldGroupIndex::kCount) const {
@@ -412,6 +436,9 @@ class SendRecvSlabPair {
 #endif
   }
 
+  // Copies shadow host slab bytes back into the device slab after MPI
+  // completion when non-USM, non-GPU-aware staging is active; no-op otherwise.
+  // level and group label device-pool transfer accounting.
   void sync_h2d([[maybe_unused]] int level = 0,
                 [[maybe_unused]] enzo::target::FieldGroupIndex group =
                     enzo::target::FieldGroupIndex::kCount) const {

@@ -20,6 +20,8 @@
 
 static force_t _TopData;
 
+// Allocates maxnodes Barnes-Hut octree nodes in _TopData.nodes and populates
+// the softened gravitational potential lookup table via force_setkernel().
 void force_treeallocate(FOFData &D, int maxnodes) {
   D.MaxNodes = maxnodes;
 
@@ -269,6 +271,8 @@ int force_treebuild(FOFData &D, int first, int len, Real thetamax) {
   return _TopData.numnodestotal;
 }
 
+// Depth-first pre-order traversal threading _TopData.nodes->next pointers so
+// force_treeevaluate_potential() can walk the octree iteratively without recursion.
 void force_setupnonrecursive(FNODE *no) {
   int i;
   FNODE *nn;
@@ -283,6 +287,9 @@ void force_setupnonrecursive(FNODE *no) {
       force_setupnonrecursive(nn);
 }
 
+// Iteratively walks the threaded Barnes-Hut octree from _TopData.nodes to
+// accumulate the unscaled softened gravitational potential at comoving position
+// pos[3] using spline softening h = 2.8 * epsilon; caller scales by G / Time.
 void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
   FNODE *no;
   int p, ii;
@@ -358,6 +365,8 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
   }  // ENDWHILE (no)
 }
 
+// Tabulates the Gadget/Springel cubic-spline softened gravitational potential
+// kernel knlpot over normalized radius u = r / (2.8 * epsilon) in [0, 1].
 void force_setkernel(void) {
   int i;
   Real u;

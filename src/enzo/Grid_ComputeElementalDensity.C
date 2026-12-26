@@ -47,6 +47,10 @@ static Real *Type6LookupTable = NULL, *Type6TableDensity = NULL, *Type6TableTemp
 static int Type6TableSize[2] = {0, 0};
 
 namespace {
+// Parse the 2D oxygen ionization table (fraction_data.out) from text into module-static
+// arrays: Type6TableDensity (log10 n_H in cm^-3), Type6TableTemperature (log10 T in K), and
+// row-major Type6LookupTable (linear ion fraction; column 4 is unused). Frees prior buffers,
+// sets Type6TableRead = TRUE, and aborts via ENZO_FAIL/ENZO_VFAIL on malformed input.
 int ParseElementalDensityTable(std::string_view text) {
   enzo::MemoryLineReader reader(text);
   Real DummyFloat = 0.0;
@@ -78,6 +82,9 @@ int ParseElementalDensityTable(std::string_view text) {
 }
 }  // namespace
 
+// Collective rank-0-read and MPI-broadcast initializer for the Type 6 oxygen fraction table
+// (fraction_data.out). Idempotent once Type6TableRead == TRUE; aborts if the file cannot be
+// read on rank 0 or fails parsing.
 int InitializeElementalDensityTable() {
   if (Type6TableRead == TRUE) {
     return SUCCESS;
@@ -136,13 +143,32 @@ int ElementalTableSizes[6] = {
 
 Real ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4, 3.58e-5, 3.58e-5, 3.23e-5, 3.23e-5, 8.53e-4};
 
+// Compute the collisional/tabulated ion number density in proper cm^-3 from cell temperature
+// (K) and baryon mass density across all grid cells (including ghost zones), writing output
+// into caller-allocated elemental_density[size] for species Type 0-6 (0: OVII, 1: OVIII,
+// 2: SiXIII, 3: SiXIV, 4: FeXXV, 5: FeXXVI, 6: tabulated oxygen).
+//
+// Physics and discretization: converts code mass density to hydrogen number density
+// n_H = 0.76 * rho * DensityUnits / m_H, scales by solar number ratio ElementalBaseAbundance[Type]
+// and local metallicity (MetalNum/DensNum if present, otherwise DefaultMetallicity = 0.3), and
+// multiplies by the ionization fraction interpolated linearly in log10(T) for Type 0-5 (tables
+// store -log10(fraction)) or bilinearly in (log10(n_H), log10(T)) for Type 6.
+//
+// Algorithm:
+//   Step 1: Skip non-owning/empty grids, require host baryons, locate fields, and get CGS units.
+//   Step 2: Select the 1D ion table (Type 0-5) or locally load fraction_data.out (Type 6).
+//   Step 3: Loop over all grid cells, evaluate n_H and n_elem, and interpolate the ion fraction.
+//
+// Residency and invariants: runs serially on the owning MPI rank (ProcessorNumber ==
+// MyProcessorNumber) after RequireOnHost(kBaryons, kReadOnly). Cells with rho <= 0 are left
+// unmodified in elemental_density.
 int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, int Type) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
   const Real DefaultMetallicity = 0.3;
 
-  /* Return if this doesn't concern us. */
+  // Step 1: Skip non-owning/empty grids, locate Density/Metallicity, and fetch CGS units.
 
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)
     return SUCCESS;
@@ -176,7 +202,7 @@ int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, in
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  /* Set lookup table pointer and size. */
+  // Step 2: Select 1D ion lookup table (Type 0-5) or prepare 2D Type 6 oxygen table.
 
   const Real *table1d = NULL;
   int npts1d = 0;
@@ -222,8 +248,7 @@ int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, in
     }
   }
 
-  /* Loop over grid and compute emissivity
-     (fh is hydrogen fraction by mass; mh is proton mass). */
+  // Step 3: Loop over all grid cells, compute nH (fh = 0.76), and interpolate ion fraction.
 
   Real fh = 0.76, ConvertToNumberDensity = DensityUnits / mh;
   Real nElement, nH, LogFraction, Metallicity, Fraction, deld = 0.0, delt = 0.0, logd, logt, dd, dt;
@@ -312,34 +337,6 @@ int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, in
       elemental_density[i] = nElement * Fraction;
 
     }  // end: loop over grid
-
-#ifdef UNUSED
-
-  if (temperature[i] > 0) {
-    /* Get temperature and oxygen/Si/Fe number density. */
-
-    /* Based on density and temperature,
-	 look up relative fraction from table. */
-
-    for (j = 0; j < TableSize; j++)
-      if (LookupTable[j * 2] > temp)
-        break;
-
-    LogFraction = 20.0; /* something very small. */
-    if (j > 0 && j < TableSize) {
-      delTemp = LookupTable[j * 2] - LookupTable[j * 2 - 2];
-      LogFraction = LookupTable[j * 2 - 1] + (temp - LookupTable[j * 2 - 2]) / delTemp *
-                                                 (LookupTable[j * 2 + 1] - LookupTable[j * 2 - 1]);
-    }
-
-    /* Set density based on fraction. */
-
-    elemental_density[i] = nElement * enzo::pow(10.0, -LogFraction);
-
-  } else
-    elemental_density[i] = tiny_number;
-
-#endif /* UNUSED */
 
   return SUCCESS;
 }

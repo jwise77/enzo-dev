@@ -1,35 +1,3 @@
-/***********************************************************************
-c
-c  one step evolution of RK3-TVD
-c
-c  written by: Xinyu Li
-c  date:       May, 2017
-c  modified1: 
-c
-c  PURPOSE:
-c     Adds the source substeps
-c
-c  EXTERNALS:
-c
-c  INPUTS:
-c     d       - density field (includes boundary zones)
-c     dx,y,z  - zone width arrays for each dimension
-c     e       - total specific energy field
-c     ge      - gas energy (used when idual = 1)
-c     gr_x,y,zacc - gravitational acceleration fields
-c     gravity - flag indicating whether or not to use gravity field (1 = yes)
-c     i,j,kn  - dimensions of field arrays
-c     igamfield - indicates if gamma should be a field
-c     ipresfree - pressure-free flag (0 = off, 1 = on, i.e. p=0)
-c     rank    - dimension of problem (not currently used)
-c     u       - x-velocity field
-c     v       - y-velocity field
-c     w       - z-velocity field
-c     C1,C2   - Linear and quadratic artifificla viscosity parameters
-c     minsupecoef - coefficient for minimum pressure support
-c
-************************************************************************/
-
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -38,12 +6,48 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
+/*
+ * Purpose & Pipeline Role:
+ *   Advances the complex fuzzy/wave dark matter wavefunction
+ *   psi = repsi + i * impsi over timestep dt through the kinetic
+ *   operator in Grid::SchrodingerSolver using classical 4-stage,
+ *   4th-order Runge-Kutta (RK4), operator-split from gravity kicks.
+ *
+ * Governing Equations & Discretization:
+ *   Solves d(psi)/dt = i * (hmcoef / 2) * Laplacian(psi), split into
+ *   coupled real/imaginary PDEs:
+ *     d(repsi)/dt = -(hmcoef / 2) * Laplacian(impsi),
+ *     d(impsi)/dt = +(hmcoef / 2) * Laplacian(repsi),
+ *   where hmcoef = hbar / (m * a^2) in code units. Spatial second
+ *   derivatives use the 5-point 4th-order centered stencil with weights
+ *   (-1/12, 4/3, -5/2, 4/3, -1/12) / dx^2 per active axis (1..rank),
+ *   clamping stencil indices to [0, n-1]. Because the operator L is
+ *   linear and time-independent, stages 2..4 compute k_m directly as
+ *   k_1 + alpha_m * dt * L(k_{m-1}).
+ *
+ * Inputs / Outputs:
+ *   repsi, impsi - real and imaginary wavefunction fields (in * jn * kn)
+ *   in, jn, kn   - declared 3D grid dimensions
+ *   rank         - active dimensionality (1, 2, or 3)
+ *   dt           - timestep in code time units
+ *   dx, dy, dz   - cell width arrays along each axis (code length)
+ *   hmcoef       - reduced Planck mass-scale factor hbar / (m * a^2)
+ *
+ * Algorithm Steps:
+ *   Step 1: Allocate stage buffers and evaluate RK4 stage 1 (r1, i1).
+ *   Step 2: Evaluate RK4 stage 2 predictor (r2, i2) at t + dt/2.
+ *   Step 3: Evaluate RK4 stage 3 predictor (r3, i3) at t + dt/2.
+ *   Step 4: Evaluate RK4 stage 4 predictor (r4, i4) at t + dt.
+ *   Step 5: Apply RK4 weighted update to repsi/impsi and free buffers.
+ *
+ * Residency & Invariants:
+ *   Single-grid host C++ routine with no MPI or OpenMP calls.
+ */
 int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Real dx[], Real dy[],
         Real dz[], double hmcoef)
 
 {
-  /* Local declarations */
-
+  // Step 1: Allocate RK4 stage buffers and evaluate stage 1 rates.
   int i, j, k;
   int size = in * jn * kn;
 
@@ -56,27 +60,10 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
   Real *r4 = new Real[size];
   Real *i4 = new Real[size];
 
-  /* ======================================================================= */
-
-  /* Compute varients on start indexes */
-
-  /*jsm1 = max(js-1, 0);
-  jsm2 = max(js-2, 0);
-  jep1 = min(je+1, jn-1);
-  jep2 = min(je+2, jn-1);
-  ksm1 = max(ks-1, 0);
-  ksm2 = max(ks-2, 0);
-  kep1 = min(ke+1, kn-1);
-  kep2 = min(ke+2, kn-1);*/
-
-  /* Compute the laplacian term */
-  // fprintf(stderr, " ksm1,kep1 %" ISYM", %" ISYM"\n", ks, ke);
-
-  // 1st step
-
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
       for (i = 0; i < in; i++) {
+        // 4th-order x-axis kinetic Laplacian with clamped boundary taps
         r1[IDX(i, j, k)] = -1. *
                            (-1. / 12. *
                                 (impsi[IDX(enzo::max(i - 2, 0), j, k)] +
@@ -95,6 +82,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
                             5. / 2. * repsi[IDX(i, j, k)]) /
                            (dx[i] * dx[i]) / 2. * hmcoef;
 
+        // 4th-order y-axis Laplacian contribution when rank > 1
         if (rank > 1) {
           r1[IDX(i, j, k)] += -1. *
                               (-1. / 12. *
@@ -115,6 +103,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
                               (dy[j] * dy[j]) / 2. * hmcoef;
 
         }  // end rank > 1
+        // 4th-order z-axis Laplacian contribution when rank > 2
         if (rank > 2) {
           r1[IDX(i, j, k)] += -1. *
                               (-1. / 12. *
@@ -137,10 +126,9 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
         }  // end rank > 2
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
-  // 2nd step
-
+  // Step 2: Evaluate stage 2 rates k2 = k1 + (dt/2) * L(k1).
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
       for (i = 0; i < in; i++) {
@@ -161,6 +149,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
              5. / 2. * r1[IDX(i, j, k)]) /
                 (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
 
+        // Stage 2 y-axis Laplacian contribution
         if (rank > 1) {
           r2[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -178,6 +167,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
               (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
 
         }  // end rank > 1
+        // Stage 2 z-axis Laplacian contribution
         if (rank > 2) {
           r2[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -197,10 +187,9 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
         }  // end rank > 2
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
-  // 3nd step
-
+  // Step 3: Evaluate stage 3 rates k3 = k1 + (dt/2) * L(k2).
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
       for (i = 0; i < in; i++) {
@@ -221,6 +210,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
              5. / 2. * r2[IDX(i, j, k)]) /
                 (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
 
+        // Stage 3 y-axis Laplacian contribution
         if (rank > 1) {
           r3[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -238,6 +228,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
               (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
 
         }  // end rank > 1
+        // Stage 3 z-axis Laplacian contribution
         if (rank > 2) {
           r3[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -257,10 +248,9 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
         }  // end rank > 2
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
-  // 4th step
-
+  // Step 4: Evaluate stage 4 rates k4 = k1 + dt * L(k3).
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
       for (i = 0; i < in; i++) {
@@ -281,6 +271,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
              5. / 2. * r3[IDX(i, j, k)]) /
                 (dx[i] * dx[i]) / 2. * hmcoef * dt;
 
+        // Stage 4 y-axis Laplacian contribution
         if (rank > 1) {
           r4[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -298,6 +289,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
               (dy[j] * dy[j]) / 2. * hmcoef * dt;
 
         }  // end rank > 1
+        // Stage 4 z-axis Laplacian contribution
         if (rank > 2) {
           r4[IDX(i, j, k)] +=
               -(-1. / 12. *
@@ -317,8 +309,9 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
         }  // end rank > 2
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
+  // Step 5: Combine RK4 stages into repsi/impsi and release scratch arrays.
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
       for (i = 0; i < in; i++) {
@@ -330,7 +323,7 @@ int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Rea
                                                         6. * dt;
       }  // end loop over i
     }  // end loop over j
-  }  // end loop over k */
+  }  // end loop over k
 
   delete[] r1;
   delete[] i1;

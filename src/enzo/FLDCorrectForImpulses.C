@@ -54,8 +54,40 @@ struct FLDImpulseWirePOD {
 
 }  // namespace
 
+// Injects free-streaming 1/r^2 radiation impulses for newly born sources in
+// [FLDTime - dtFLD, FLDTime] so the FLD solver sees instantaneous emission without waiting for
+// a full global radiation-table rebuild or communicating zero-delta steps.
+//
+// Governing physics and units:
+//   - Only kdissH2I is supported, using the Lyman-Werner cross section sigmaH2I_LW.
+//   - Each source's rate is weighted by its temporal overlap fraction within the FLD step:
+//     TimeFraction = (min(birth + lifetime, FLDTime) - max(birth, FLDTime - dtFLD)) / dtFLD.
+//   - ProblemType == 50 converts GlobalRadiationSources SED[3] luminosity by
+//     LConv = TimeUnits / LengthUnits^3; general runs call Star::ComputePhotonRates and use
+//     band index LL[3] (LW photon rate) in code-compatible units expected by
+//     grid::AddRadiationImpulse.
+//
+// Algorithm steps:
+//   Step 1: Select cross section sigma for field, skip non-positive dtFLD, and fetch unit
+//           conversions at PhotonTime.
+//   Step 2: For static ProblemType == 50 sources, deposit time-weighted impulses across all
+//           hierarchy grids directly from GlobalRadiationSources.
+//   Step 3: Scan rank-local RankStarTable entries born in [FLDTime - dtFLD, FLDTime) with
+//           added_emissivity == 0, compute LW rates, mark added_emissivity = 1U, and pack
+//           compact FLDImpulseWirePOD deltas.
+//   Step 4: Sum local delta counts across ranks with MPI_Allreduce (returning immediately
+//           with zero payload traffic when glb_cnt == 0), then gather via MPI_Allgatherv.
+//   Step 5: Sort gathered impulses by ascending global particle id for deterministic
+//           summation order across ranks and deposit them onto every local hierarchy grid.
+//
+// MPI / OpenMP / GPU invariants:
+//   - Executes on the host CPU; MPI_Allreduce and MPI_Allgatherv are collective over
+//     MPI_COMM_WORLD when NumberOfProcessors > 1.
+//   - added_emissivity is set only after Star::ComputePhotonRates succeeds, preventing failed
+//     lookups from silencing valid stars while avoiding repeated work on zero-rate stars.
 int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_unused]] int level,
                           FLOAT FLDTime, Real dtFLD) {
+  // Step 1: Map the radiation field to its cross section and fetch current unit factors.
   double sigma = 0.0;
   switch (field) {
     case kdissH2I:
@@ -76,6 +108,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
+  // Step 2: Static ProblemType == 50 sources live in GlobalRadiationSources on all ranks,
+  // so no inter-rank delta exchange is required before deposition.
   if (ProblemType == 50) {
     const double LConv =
         static_cast<double>(TimeUnits) / std::pow(static_cast<double>(LengthUnits), 3);
@@ -101,6 +135,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
     return SUCCESS;
   }
 
+  // Step 3: Collect rank-local newly born stars from RankStarTable without duplicating
+  // stars already injected on earlier FLD steps.
   auto &table = enzo::particles::RankStarTable::instance();
   auto &mut_recs = table.mutable_records();
   const int nloc = table.num_local_stars();
@@ -125,6 +161,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
     if (s.ComputePhotonRates(TimeUnits, nbins, energies, LL) == FAIL) {
       continue;
     }
+    // Weight LW band LL[3] by the substep overlap and flag added_emissivity even if LL[3]
+    // is zero so inactive newborn stars are not re-evaluated on subsequent FLD calls.
     const Real TimeFraction =
         (enzo::min(rec.birth_time + static_cast<Coord>(rec.lifetime), FLDTime) -
          enzo::max(rec.birth_time, FLDTime - dtFLD)) /
@@ -143,6 +181,7 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
     local_impulses.push_back(imp);
   }
 
+  // Step 4: Check global delta count first so quiet steps avoid MPI_Allgatherv payloads.
   int loc_cnt = static_cast<int>(local_impulses.size());
   int glb_cnt = loc_cnt;
 #ifdef USE_MPI
@@ -154,6 +193,7 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
     return SUCCESS;
   }
 
+  // Exchange compact POD wire structs across ranks, passing nullptr when a rank sends 0 items.
   std::vector<FLDImpulseWirePOD> all_impulses;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -174,6 +214,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
     all_impulses.swap(local_impulses);
   }
 
+  // Step 5: Sort by ascending global particle ID so floating-point impulse accumulation
+  // does not depend on MPI rank layout, then deposit onto every local grid.
   if (all_impulses.size() > 1) {
     std::sort(all_impulses.begin(), all_impulses.end(),
               [](const FLDImpulseWirePOD &a, const FLDImpulseWirePOD &b) { return a.id < b.id; });

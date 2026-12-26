@@ -15,11 +15,37 @@
 #include "DebugTools.h"
 #include "phys_constants.h"
 
+// Initialize an advected magnetic field loop (Gardiner & Stone 2005; Collins et al. 2010)
+// for both staggered MHD-CT (MHD_Li) and Dedner (MHD_RK) solvers.
+//
+// Physics & Discretization:
+//   Sets the edge-centered vector potential component A_{CurrentAxis} = B0 * (R0 - R) for
+//   cylindrical radius R < R0 (zero outside) relative to Center[], computes face-centered
+//   B = curl(A) via MHD_Curl(..., 0) for exact discrete div(B) = 0, and averages to cell
+//   centers via CenterMagneticField(). Uniform density, velocity (Vx, Vy, Vz), and thermal
+//   pressure P define specific internal energy e = P / ((Gamma - 1) * rho) and specific
+//   total energy e + 0.5 * v^2 + 0.5 * B^2 / rho in code units (TENum omitted for
+//   isothermal MHD_Li with EOSType == 3).
+//
+// Algorithm Steps:
+//   Step 1: Register field schema on all ranks, look up field indices, and ensure host
+//           residency on the owning rank.
+//   Step 2: Temporarily select MHD_Li under an RAII guard so MHD_RK shares the exact
+//           staggered CT initialization, then allocate grid storage and compute dx Scale.
+//   Step 3: Populate edge-centered vector potential A in ElectricField[CurrentAxis].
+//   Step 4: Take discrete curl B = curl(A) and average staggered faces to cell centers.
+//   Step 5: Fill density, velocity, and specific energies, then release temporary CT slab
+//           if running Dedner MHD_RK.
+//
+// Residency & MPI:
+//   ApplyFieldSchema and IdentifyPhysicalQuantities execute on all ranks; allocation and
+//   field initialization run only on the owning rank after RequireOnHost(kMhdCt|kBaryons).
 int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Real Vz, Real B0,
                           FLOAT R0, FLOAT Center[], int CurrentAxis) {
   enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
   int field = 0;
 
+  // Step 1: Register schema on all ranks and resolve physical field indices.
   this->ApplyFieldSchema(enzo::init::BuildMHDBlastLoopFieldSchema(false, false));
 
   int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
@@ -51,8 +77,8 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
   int index, i, j, k;
   Real Scale[3];
 
-  //In order to ensure a good comparison, we use the MHD-CT initialization
-  // For both MHDCT and Dedner, temporarily select MHD_Li so AllocateGrids allocates CT buffers.
+  // Step 2: Temporarily select MHD_Li under an RAII guard so AllocateGrids allocates CT
+  // buffers for both MHD-CT and Dedner MHD_RK, ensuring identical initial conditions.
   const hydro_method saved_hydro_method = HydroMethod;
   const bool temp_mhdct = (HydroMethod == MHD_RK);
   struct RestoreMhdctGuard {
@@ -87,9 +113,8 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
     Center[i] = 0;
   }
 
-  //Vector Potential.
-  //Due to the similarity in centering, and lack of foresight in naming,
-  //I'm using the Electric Field as a Vector Potential to initialize the Magnetic Field.
+  // Step 3: Populate edge-centered vector potential A in ElectricField (reused here
+  // purely for matching edge centering, not as a physical electric field).
 
   for (field = 0; field < 3; field++)
     for (k = 0; k < ElectricDims[field][2]; k++)
@@ -120,11 +145,8 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
           }
         }
 
-  //
-  //Curl is B=Curl(A)
-  //
-
-  //the last argument indicates that this isn't a time update.  See the source for details.
+  // Step 4: Compute staggered B = curl(A) (last arg 0 marks initialization, not dt update)
+  // and average face values to cell centers.
   if (this->MHD_Curl(GridStartIndex, GridEndIndex, 0) == FAIL) {
     enzo::print(stderr, " error occored in MHD_Curl\n");
     return FAIL;
@@ -135,7 +157,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
     return FAIL;
   }
 
-  //Set the rest of the fields.
+  // Step 5: Fill uniform hydro state and specific total/gas energies in code units.
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
       for (i = 0; i < GridDimension[0]; i++) {

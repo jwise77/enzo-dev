@@ -64,6 +64,21 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
     return SUCCESS;
   }
 
+  // Purpose: Initializes the 2D/3D Harris-sheet magnetic reconnection problem, optionally
+  // refining at start-up with B-field projection enabled before restoring E-field projection.
+  //
+  // Physics & Units: Background density, total energy, magnetic field, and perturbation
+  // amplitude are in code units; MagneticReconnectionLambda is divided by LengthUnits in
+  // InitializeGrid to obtain the code-length current-sheet thickness.
+  //
+  // Algorithm Steps:
+  //   Step 1: Set default reconnection parameters and parse MagneticReconnection* inputs.
+  //   Step 2: Initialize the root grid and optional start-up AMR levels with MHD_ProjectB on.
+  //   Step 3: Register field labels and echo active parameters to Outfptr on ROOT_PROCESSOR.
+  //   Step 4: Restore runtime MHD_ProjectE = TRUE / MHD_ProjectB = FALSE projection flags.
+  //
+  // Residency & Invariants: Collective on TopGrid and RefineHierarchyAtStart across MPI ranks;
+  // parameter logging executes on ROOT_PROCESSOR only.
   virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
     /* local declarations */
@@ -90,8 +105,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
     this->MagneticReconnectionTotalEnergy = 0.5;
     this->MagneticReconnectionRefineAtStart = TRUE;
 
-    /* read input from file */
-
+    // Step 1: Read MagneticReconnection* and TestProblem* parameters from fptr.
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret = 0;
 
@@ -130,6 +144,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
 
     }  // end input from parameter file
 
+    // Step 2: Seed root grid and AMR hierarchy while projecting face-centered B fields.
     MHD_ProjectE = FALSE;
     MHD_ProjectB = TRUE;
     this->InitializeUniformGrid(TopGrid.GridData, MagneticReconnectionDensity,
@@ -152,11 +167,8 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
       }
     }
 
-    /* set up field names and units */
-
+    // Step 3: Register baryon/MHD field labels and echo parameters on ROOT_PROCESSOR.
     enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
-
-    /* Write parameters to parameter output file */
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(Outfptr, "MagneticReconnectionOverdensity         = {:f}\n",
@@ -185,6 +197,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
 
     }  //   if (MyProcessorNumber == ROOT_PROCESSOR)
 
+    // Step 4: Restore standard runtime electric-field projection for MHD-CT evolution.
     MHD_ProjectE = TRUE;
     MHD_ProjectB = FALSE;
 

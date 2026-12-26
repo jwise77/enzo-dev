@@ -57,6 +57,11 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
 namespace enzo::level {
 
+// Partitions grid_order into heavy grids (run sequentially with inner OpenMP parallelism)
+// and light grids (run across outer OpenMP threads on CPU). Each local grid's work score is
+// active_cells + particle_weight * particle_count; remote grids are appended to light_grids.
+// A local grid is classified heavy when max_t > 1 and it is the sole local grid, exceeds
+// min_heavy_work and heavy_frac of total_work, or matches the optional alt_* thresholds.
 WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
                                              const std::vector<int> &grid_order, int local_grids,
                                              double particle_weight, double heavy_frac,
@@ -76,6 +81,7 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
     }
   }
 
+  // Convert fractional thresholds to absolute cutoffs; disable split on single-thread runs.
   part.heavy_grids.reserve(static_cast<std::size_t>(local_grids));
   part.light_grids.reserve(static_cast<std::size_t>(num_grids));
   const double main_thresh = (max_t > 1) ? (total_work * heavy_frac) : 1.0e30;
@@ -103,6 +109,8 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
   return part;
 }
 
+// Synchronizes field_mask slabs back to host memory for every local HierarchyEntry grid when
+// GPU offload is active; no-op on CPU-only builds or when gpu_active() is false.
 void LevelPipeline::EnsureGridsOnHost(HierarchyEntry *Grids[], int NumberOfGrids,
                                       std::uint32_t field_mask, enzo::target::AccessMode mode) {
   if (!enzo::target::gpu_active() || Grids == nullptr || NumberOfGrids <= 0) {
@@ -116,6 +124,8 @@ void LevelPipeline::EnsureGridsOnHost(HierarchyEntry *Grids[], int NumberOfGrids
   }
 }
 
+// Synchronizes field_mask slabs back to host memory for every local grid pointer in grids
+// when GPU offload is active; no-op on CPU-only builds or when gpu_active() is false.
 void LevelPipeline::EnsureGridListOnHost(grid *const *grids, int ngrids, std::uint32_t field_mask,
                                          enzo::target::AccessMode mode) {
   if (!enzo::target::gpu_active() || grids == nullptr || ngrids <= 0) {
@@ -128,6 +138,9 @@ void LevelPipeline::EnsureGridListOnHost(grid *const *grids, int ngrids, std::ui
   }
 }
 
+// Clears boundary flux arrays (and averaged electric fields on refined levels > 0) for all
+// grids at level. Batches device zero kernels through ScopedBatchZero on GPU and keeps the
+// outer loop single-threaded on device; on CPU uses dynamic OpenMP when requested.
 void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                              [[maybe_unused]] bool thread_grid_loop) {
   [[maybe_unused]] const bool use_gpu_clear = enzo::target::gpu_active();
@@ -149,6 +162,12 @@ void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], int Number
   batch_zero_fluxes.flush();
 }
 
+// Computes self-gravity potentials/accelerations, optional problem-specific source setup,
+// external accelerations, and radiative-transfer pressure accelerations for a level.
+// Runs batched multigrid potential solves (and batched GPU accelerations) when eligible,
+// falling back per grid through WorkPartition::Execute for external terms, potential copy,
+// non-local entries, or CPU runs. Attributes wall time (scaled by inner threads on CPU)
+// back to each grid's cost bucket 0 weighted by total grid cell count.
 void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                         const std::vector<int> &hydro_order, int NumberOfGrids,
                                         int local_grids, int level, TopGridData *MetaData,
@@ -159,6 +178,8 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
   const WorkPartition grav_part =
       WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
 
+  // Batch potential solves on GPU (always for local_grids >= 1) or CPU when grid count is below
+  // max threads so all threads collaborate inside SolveForPotentialBatch instead of starving.
   const bool use_gpu_grav = enzo::target::gpu_active();
   const bool use_grav_pot_batch =
       ((use_gpu_grav && local_grids >= 1) ||
@@ -197,6 +218,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
     }
   }
 
+  // Per-grid callback fills unbatched solves, external gravity, pot copy, and RT pressure.
   auto run_grav_grid = [&](int g1) {
     const double t_g0 = ReturnWallTime();
     const bool is_loc_g = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -228,6 +250,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
     }
   };
 
+  // Skip the per-grid pass only when GPU batching already covered every local grid completely.
   const bool any_ext_grav =
       (UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity);
   if (!(use_grav_pot_batch && batched_grav_accel && !copy_potential_to_baryon && !any_ext_grav &&
@@ -236,12 +259,36 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
   }
 }
 
+// Purpose:
+//   Level-wide flat-batched driver for 3D PPM DirectEuler hydrodynamics in EvolveLevel.
+//   Executes either the single-source batched solver (SolvePPM_DE_Batch, supporting GPU
+//   offload and CPU) or the legacy Fortran slice-sweep fallback under flat OpenMP teams.
+//
+// Governing Discretization:
+//   Applies Strang-like cyclic directional splitting starting at ixyz = LevelCycleCount[level]
+//   modulo 3 across the three Cartesian axes. Returns true only when all local grids complete
+//   in this call; otherwise populates remaining_grids_out with grids needing per-grid dispatch
+//   (empty means the caller runs all NumberOfGrids).
+//
+// Algorithm Steps:
+//   Step 1: Check solver eligibility and split off oversized grids when local_grids >= 4*max_t.
+//   Step 2: Gather per-grid metadata and allocate cell-width/pressure buffers in ScratchScope.
+//   Step 3: Dispatch single-source SolvePPM_DE_Batch (3a) or legacy Fortran host setup (3b).
+//   Step 4: Run legacy parallel prep, cyclic directional Euler sweeps, and EOSType pressure.
+//   Step 5: Record cell-weighted hydro cost and raise any deferred prep or sweep failures.
+//
+// Residency & Conservation Invariants:
+//   Remote grids still sync OldBaryonField via CopyBaryonFieldToOldBaryonField(false) when
+//   use_flat_ppm is true so flux-correction timestamps remain consistent. Legacy host sweeps
+//   force kBaryons | kOldBaryons | kAccel onto host before touching raw pointers and capture
+//   failures via ParallelExceptionGuard / critical(flat_ppm_err) outside OpenMP regions.
 bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
                                         const std::vector<int> &hydro_order, int NumberOfGrids,
                                         int local_grids, int level, int LevelCycleCount[],
                                         int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
                                         TopGridData *MetaData,
                                         std::vector<int> &remaining_grids_out) {
+  // Step 1: Check 3D PPM DirectEuler eligibility; skip batching for unsupported options.
   remaining_grids_out.clear();
   const int max_t = enzo_omp::max_threads();
   const bool use_gpu_ppm = enzo::target::gpu_active();
@@ -255,6 +302,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
        MetaData->TopGridRank == 3);
   const bool use_flat_ppm = (ppm_flat_eligible && (use_gpu_ppm || local_grids < 4 * max_t));
 
+  // When CPU runs have many local grids (>= 4*max_t), peel off dominant grids (>= 32^3 active
+  // cells and above average share / 2) for flat slice parallelism and return the rest.
   std::vector<int> heavy_ppm_grids;
   if (ppm_flat_eligible && !use_flat_ppm) {
     double tot_hydro_act = 0.0;
@@ -282,6 +331,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 
   const int n_flat_grids = use_flat_ppm ? local_grids : static_cast<int>(heavy_ppm_grids.size());
 
+  // Step 2: Cache per-grid dimensions, context pointers, and legacy sweep slice counts.
   struct FlatPPMGrid {
     int g1;
     grid *g;
@@ -302,6 +352,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   std::size_t tot_p = 0;
   std::size_t tot_cw = 0;
   int n_tasks[3] = {0, 0, 0};
+  // Accumulate contiguous scratch totals and per-axis (grid, slice) task counts.
   for (int li = 0; li < n_flat_grids; ++li) {
     const int g1 = use_flat_ppm ? hydro_order[li] : heavy_ppm_grids[li];
     grid *g = Grids[g1]->GridData;
@@ -330,6 +381,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
   }
 
+  // Carve cell-width and legacy pressure arrays out of the thread-local scratch pool.
   enzo::ScratchScope flat_scratch;
   Real *p_ptr = use_ss_ppm ? nullptr : flat_scratch.alloc<Real>(tot_p);
   Real *cw_ptr = flat_scratch.alloc<Real>(tot_cw);
@@ -367,6 +419,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
   }
 
+  // Rotate starting sweep direction modulo 3 each cycle to cancel splitting bias.
   const double t_flat_ppm0 = ReturnWallTime();
   TIMER_START("SolveHydroEquations");
   const int ixyz = LevelCycleCount[level] % 3;
@@ -381,6 +434,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
     }
   }
+  // Step 3a: Single-source batched PPM_DE path (saves OldBaryonField, zeroes subgrid fluxes).
   if (use_ss_ppm) {
     std::vector<grid *> b_grids(static_cast<std::size_t>(n_flat_grids));
     for (int li = 0; li < n_flat_grids; ++li) {
@@ -391,6 +445,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       prep_fail = TRUE;
     }
     if (!prep_fail) {
+      // Coalesce subgrid-flux zeroing kernels across all grids in the batch.
       enzo::device_pool::ScopedBatchZero batch_zero_subflux;
       for (int li = 0; li < n_flat_grids; ++li) {
         FlatPPMGrid &fg = fgrids[li];
@@ -404,6 +459,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
       batch_zero_subflux.flush();
     }
+    // Flatten prepared per-grid context structs into parallel arrays for SolvePPM_DE_Batch.
     if (!prep_fail) {
       std::vector<int> b_nsub(static_cast<std::size_t>(n_flat_grids));
       std::vector<fluxes *const *> b_sflux(static_cast<std::size_t>(n_flat_grids));
@@ -429,6 +485,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
                               b_ncol.data(), b_colnum.data(), b_minsup.data());
     }
   } else {
+    // Step 3b: Legacy Fortran host slice-sweep path; stage required slabs back to host first.
     auto prep_host_ppm_grid = [&](FlatPPMGrid &fg) -> bool {
       fg.g->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
                           enzo::target::AccessMode::kReadWrite);
@@ -454,6 +511,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       return true;
     };
 
+    // Execute one 2D Euler sweep slice and deterministically record the lowest failing slice.
     auto run_sweep_slice = [&](int dir, int ti) {
       const int li = tasks[dir][ti].first;
       const int sl = tasks[dir][ti].second;
@@ -485,6 +543,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
     };
 
+    // Step 4: Pre-prepare large grids (>= 32^3) with inner threads before flat OpenMP.
     {
       enzo_omp::ScopedNestedGuard single_guard(1, max_t);
       for (int li = 0; li < n_flat_grids; ++li) {
@@ -499,6 +558,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
     }
 
+    // Single flat OpenMP team prepares remaining small grids and runs all 3 directional sweeps.
     if (!prep_fail) {
       enzo_omp::ScopedNestedGuard flat_guard(max_t, 1);
       enzo_omp::ParallelExceptionGuard exc_guard;
@@ -526,6 +586,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
           }
         }
 
+        // Sweep axes sequentially (barrier between axes); static schedule for 1 grid.
         if (!prep_fail && !exc_guard.failed()) {
           for (int step = 0; step < 3; ++step) {
             const int dir = (ixyz + step) % 3;
@@ -555,6 +616,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
               break;
             }
           }
+          // Non-ideal EOS modes update pressure once all three directional sweeps succeed.
           if (EOSType > 0 && failed_dir < 0 && !exc_guard.failed()) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
@@ -574,6 +636,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
   }
 
+  // Step 5: Attribute hydro wall time (scaled by max_t on CPU) by cells and report errors.
   TIMER_STOP("SolveHydroEquations");
   const double dt_flat_ppm =
       std::max(0.0, ReturnWallTime() - t_flat_ppm0) * (use_gpu_ppm ? 1.0 : std::max(1, max_t));
@@ -597,6 +660,32 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   return use_flat_ppm;
 }
 
+// Purpose:
+//   Unified single-source CPU/GPU Runge-Kutta stage driver for HD_RK and MHD_RK hydro/MHD
+//   solvers within EvolveLevel, handling stage-0 snapshot/flux setup, later-stage boundary
+//   synchronization, optional GPU-MPI halo overlap, midpoint gravity, and final-stage
+//   non-ideal diffusion terms.
+//
+// Governing Discretization:
+//   Queries stage count and fractional evaluation time When via enzo::rk::rk_stage_weights
+//   for TimeStepping = 1..3. Under RK2 stage 1, RK2SecondStepBaryonDeposit directs baryon
+//   deposition to average BaryonField and OldBaryonField at the midpoint epoch.
+//
+// Algorithm Steps:
+//   Step 1: Collect local grids/subgrid-flux tables and bind final-stage diffusion helper.
+//   Step 2: On stage 0, snapshot OldBaryonField, compute HP orders/SN list, zero subgrid
+//           fluxes in batch, execute SolveRK2_Batch(kFull), and run diffusion if final stage.
+//   Step 3: On stage > 0, guard RK2SecondStepBaryonDeposit and check reflecting BCs,
+//           stage gravity, and VRAM headroom (<= 50% free VRAM, 64 MiB floor) for overlap.
+//   Step 4: Run overlapped kInteriorOnly + SiblingHaloSession + kBoundaryAndUpdate, or
+//           synchronous SetBoundaryConditions + optional midpoint gravity + kFull solve.
+//   Step 5: Apply final-stage diffusion and attribute HP-weighted wall cost to local grids.
+//
+// Residency & Conservation Invariants:
+//   Stage 0 forces CPU subgrid-flux allocation when SGS or MHD magnetic supernova feedback
+//   is active so host-only mutations stay coherent. On stage > 0, halo overlap is disabled
+//   for reflecting BCs, shearing boxes, self-gravity, MHD_Li, HP adaptive order, SGS, or
+//   magnetic SN/stellar-wind feedback; RK2DepositGuard restores the global flag on every exit.
 int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
                                         const std::vector<int> &hydro_order, int NumberOfGrids,
                                         int local_grids, int level, int LevelCycleCount[],
@@ -610,6 +699,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     return SUCCESS;
   }
 
+  // Step 1: Gather processor-local grids and their subgrid-flux arrays in hydro_order.
   std::vector<grid *> loc_grids;
   std::vector<int> loc_nsub;
   std::vector<fluxes *const *> loc_sflux;
@@ -628,6 +718,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   }
   const int nloc = static_cast<int>(loc_grids.size());
   const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  // Append ambipolar diffusion, resistivity, and viscosity only after the final RK stage.
   auto apply_final_stage_diffusion = [&]() -> int {
     if (nloc <= 0 || stage != final_stage) {
       return SUCCESS;
@@ -647,6 +738,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     return SUCCESS;
   };
 
+  // Step 2: Stage 0 copies OldBaryonField (remote grids too), updates HP/SN state, and solves.
   if (stage == 0) {
     for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -672,6 +764,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
           loc_grids[i]->AddMagneticSupernovaeToList();
         }
       }
+      // Keep subgrid fluxes on host when host-only SGS or MHD magnetic SN feedback is enabled.
       enzo::device_pool::ScopedBatchZero batch_zero_sflux;
       const bool force_cpu_stage0 =
           (UseSGSModel != 0) || (HydroMethod == MHD_RK && UseMagneticSupernovaFeedback != 0);
@@ -693,7 +786,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     return apply_final_stage_diffusion();
   }
 
-  /* Stage > 0: check eligibility for solver-agnostic target nowait halo overlap.
+  /* Step 3: Stage > 0 checks eligibility for solver-agnostic target nowait halo overlap.
      Only RK2 stage 1 uses OldBaryonField midpoint averaging in DepositBaryons; reset on exit. */
   struct RK2DepositGuard {
     RK2DepositGuard(int ts, int st) { RK2SecondStepBaryonDeposit = (ts == 2 && st == 1) ? 1 : 0; }
@@ -707,6 +800,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       break;
     }
   }
+  // Require estimated 2x conserved-field scratch to fit in max(free_vram / 2, 64 MiB).
   const bool need_stage1_grav = (SelfGravity != 0 && enzo::hydro::is_active(HydroMethod) != 0);
   bool vram_fits_overlap = true;
   if (enzo::target::gpu_active() && nloc > 0) {
@@ -734,6 +828,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       !UseSGSModel &&
       !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
 
+  // Step 4: Overlap interior RK fluxes with deferred MPI halo exchange when eligible.
   const double t_rk_stage0 = ReturnWallTime();
   if (can_overlap) {
     enzo::amr::SiblingHaloSession halo_sess;
@@ -760,6 +855,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       return FAIL;
     }
   } else {
+    // Synchronous path: finish BCs and optional midpoint gravity before full RK stage solve.
     if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                               Level) == FAIL) {
       return FAIL;
@@ -786,6 +882,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
 
+  // Step 5: Apply final-stage diffusion and distribute stage wall cost by HP-weighted size.
   const int rk_rc = apply_final_stage_diffusion();
   if (rk_rc != FAIL && nloc > 0) {
     const double dt_rk = std::max(0.0, ReturnWallTime() - t_rk_stage0) *
@@ -810,6 +907,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   return rk_rc;
 }
 
+// Runs level-wide pre-loop physics batches into state_out: rank-slice particle advance on
+// both GPU and OpenMP CPU, plus (when GPU offload is active and Grackle/Gadget cooling are
+// off) batched non-equilibrium chemistry/cooling and Pop III cluster candidate pre-filtering.
+// Records wall timings and distributes cooling cost across local grids by active cell count.
 int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                            PhysicsBatchState &state_out) {
   state_out.batched_rate_cool = false;
@@ -832,6 +933,7 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
 #ifdef USE_GRACKLE
   use_grackle_flag = (grackle_data->use_grackle == TRUE);
 #endif
+  // Batch non-equilibrium rate/cool solves on GPU (skip ProblemType 62, Grackle, and Gadget).
   if (!use_grackle_flag && MultiSpecies && RadiativeCooling && GadgetEquilibriumCooling == 0 &&
       ProblemType != 62) {
     std::vector<grid *> phys_grids;
@@ -877,6 +979,8 @@ bool LevelPipeline::DepositRankParticlesLevel(HierarchyEntry *Grids[], int Start
                                                       EvaluateTime);
 }
 
+// Applies comoving expansion source terms across the level via the batched GPU kernel when
+// ComovingCoordinates, GPU offload, and ideal EOS (EOSType == 0) are on; else per grid.
 void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int NumberOfGrids) {
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0) {
     return;
@@ -888,6 +992,10 @@ void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int Num
   }
 }
 
+// Dispatches coalesced sibling ghost-zone exchange for target over [StartGrid, EndGrid) when
+// eligible; excludes shearing boxes, non-acceleration MHD_Li faces, and (under
+// BITWISE_IDENTICALITY) CPU runs so legacy reduction ordering is preserved.
+// Raises ENZO_FAIL on error.
 bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                             SiblingGridList SiblingList[], TopGridData *MetaData,
                                             int level, enzo::amr::BoundaryFieldTarget target) {

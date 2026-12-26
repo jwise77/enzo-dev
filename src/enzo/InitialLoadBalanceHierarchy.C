@@ -71,6 +71,8 @@ struct RawGridMeta {
   bool present = false;
 };
 
+// Parses ENZO_INITIAL_HIERARCHY_LB: "0"/"off"/"false" -> 0 (disabled),
+// "2"/"force" -> 2 (forced), unset/other -> 1 (auto-trigger).
 int parse_initial_lb_mode() noexcept {
   const char *env = std::getenv("ENZO_INITIAL_HIERARCHY_LB");
   if (env == nullptr || env[0] == '\0') {
@@ -87,6 +89,10 @@ int parse_initial_lb_mode() noexcept {
   return 1;
 }
 
+// Estimates a grid's resident memory footprint (bytes, floored at 1024) from
+// padded grid dimensions (including ghost zones), BaryonField + OldBaryonField
+// (+2 RT fields when RadiativeTransfer is on), optional 6 SelfGravity slabs,
+// and particle storage (`3*Coord + (4 + n_attr)*Real + PINT + int`).
 double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   double padded_cells = 1.0;
   const int rank = std::max<int>(1, std::min<int>(g.rank, MAX_DIMENSION));
@@ -116,11 +122,28 @@ double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   return std::max(bytes, 1024.0);
 }
 
+// ---------------------------------------------------------------------------
+// scan_ascii_hierarchy
+//
+// Purpose: Pre-scans an open ASCII `.hierarchy` file (HierarchyFileInputFormat
+//   == 1) into `grids[1..max_gid]`, capturing raw MPI task IDs, grid ranks,
+//   padded dimensions, spatial edges, baryon/particle counts, and sibling/child
+//   links before any HDF5 grid data is opened.
+//
+// Algorithm Steps:
+//   Step 1: Rewind `fptr` and set up dynamic `ensure_grid` growth helper.
+//   Step 2: Parse `Pointer: Grid[owner]->NextGridThisLevel|NextGridNextLevel`.
+//   Step 3: Parse `Grid <gid>` headers and per-grid metadata attributes.
+//   Step 4: Rewind `fptr` for downstream hierarchy loading; return `max_gid > 0`.
+//
+// Precondition: Called on ROOT_PROCESSOR only with a valid rewindable `fptr`.
+// ---------------------------------------------------------------------------
 bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_gid,
                           int &max_raw_task) {
   if (fptr == nullptr) {
     return false;
   }
+  // Step 1: Rewind hierarchy stream and prepare on-demand grid table growth.
   std::rewind(fptr);
 
   auto ensure_grid = [&](int gid) -> RawGridMeta & {
@@ -144,6 +167,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
       continue;
     }
 
+    // Step 2: Parse tree linkage lines (`Pointer: Grid[owner]->...`).
     if (std::strncmp(p, "Pointer: Grid[", 14) == 0) {
       int owner = 0;
       const char *q = p + 14;
@@ -168,6 +192,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
       continue;
     }
 
+    // Step 3: Start a new grid record on `Grid <id>` and extract grid properties.
     int gid = 0;
     if (enzo::read_param(p, "Grid", gid) > 0 && gid >= 1) {
       cur_gid = gid;
@@ -197,6 +222,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
         cur.dims[d] = dtmp[d];
       }
     } else if (std::strncmp(p, "GridLeftEdge", 12) == 0) {
+      // Parse spatial bounds and field/particle counts for memory estimation.
       FLOAT ltmp[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
       const int nread =
           enzo::read_param_array(p, "GridLeftEdge", ltmp, static_cast<std::size_t>(cur.rank));
@@ -223,10 +249,14 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
     }
   }
 
+  // Step 4: Rewind `fptr` so Group_ReadDataHierarchy reads from offset 0.
   std::rewind(fptr);
   return (max_gid > 0);
 }
 
+// Reads raw grid metadata (task, rank, field/particle counts, bounds, and
+// sibling/child links) for `gid = 1..TotalNumberOfGrids` from an open HDF5
+// hierarchy file using `LevelLookupTable`. Called on ROOT_PROCESSOR only.
 bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &max_gid,
                          int &max_raw_task) {
   if (Hfile_id < 0 || TotalNumberOfGrids <= 0 || LevelLookupTable == nullptr) {
@@ -266,6 +296,29 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &m
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// try_brick_aligned_initial_assignment
+//
+// Purpose: Computes a zero-parent-child-cut initial MPI rank assignment aligned
+//   to the target repartitioned Level-0 brick layout when restarting on GPU
+//   with `RepartitionRootGridsOnRestart == TRUE` and `NumberOfProcessors >= 2`.
+//
+// Algorithm Steps:
+//   Step 1: Walk Level-0 roots, infer `top_dims`, and query the optimal 3D
+//           repartitioned brick layout (`ComputeOptimalRootGridLayout`).
+//   Step 2: Map each root grid and its entire AMR subtree to its containing
+//           target brick via DFS so parent-child edges stay co-located.
+//   Step 3: Accumulate per-brick multi-level active-cell work (`L1..L5+`),
+//           estimated memory, and halo-boundary touch counts.
+//   Step 4: Partition bricks across ranks (exact balanced subset search for
+//           `P == 2` with `n_bricks <= 16`, otherwise 63-bit 3D Hilbert curve
+//           ordering with Painter's binary-search partition) mapped onto
+//           `hw_topo.topo_to_mpi_rank`.
+//   Step 5: Project brick owners onto `assigned_proc[0..max_gid-1]` and log
+//           per-rank memory, multi-level imbalance, and cut-face diagnostics.
+//
+// Precondition: Called on ROOT_PROCESSOR only after collective topology setup.
+// ---------------------------------------------------------------------------
 bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids, int max_gid,
                                           const enzo::topo::TopologyInfo &hw_topo,
                                           std::vector<int> &assigned_proc) {
@@ -331,6 +384,8 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     return idx3[0] + layout[0] * (idx3[1] + layout[1] * idx3[2]);
   };
 
+  // Traverse each root grid's AMR subtree via DFS so every descendant inherits
+  // its root brick, guaranteeing zero cross-rank parent-child cuts.
   struct Frame {
     int gid;
     int lvl;
@@ -459,6 +514,8 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     return ix + layout[0] * (iy + layout[1] * ((iz + 1) % layout[2]));
   };
 
+  // Step 4: Partition target bricks across MPI ranks minimizing multi-level
+  // work imbalance and cross-rank boundary cuts.
   std::vector<int> brick_proc(static_cast<std::size_t>(n_bricks), 0);
   double best_imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
   int best_cuts = 0;
@@ -490,6 +547,8 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         imb[bk] = std::max(s0, s1) / (0.5 * tot_work[static_cast<std::size_t>(bk)]);
         score += kWeights[bk] * imb[bk];
       }
+      // Penalize cross-rank brick cut faces, weighted more strongly on deeper
+      // AMR levels where halo-exchange latency dominates step cost.
       int cut_faces = 0;
       int cut_touch[kBuckets] = {0, 0, 0, 0, 0};
       for (int b = 0; b < n_bricks; ++b) {
@@ -557,6 +616,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     }
     std::sort(h_bricks.begin(), h_bricks.end());
 
+    // Binary-search minimum per-rank work cap via Painter's partition.
     double lo = 0.0;
     double hi = 0.0;
     for (int i = 0; i < n_bricks; ++i) {
@@ -589,6 +649,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       }
     }
 
+    // Materialize contiguous Hilbert segments onto hardware-topology ranks.
     int cur_seg = 0;
     double cur_w = 0.0;
     for (int i = 0; i < n_bricks; ++i) {
@@ -637,6 +698,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     }
   }
 
+  // Step 5: Project brick owners to all grids and report balance metrics.
   assigned_proc.assign(static_cast<std::size_t>(max_gid), 0);
   std::vector<double> rmem(static_cast<std::size_t>(NumberOfProcessors), 0.0);
   for (int b = 0; b < n_bricks; ++b) {
@@ -668,6 +730,13 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
 
 }  // namespace
 
+// Collective pre-read hierarchy balancer called before Group_ReadDataHierarchy.
+// Checks compile-time overrides and ENZO_INITIAL_HIERARCHY_LB mode, discovers
+// hardware topology collectively across all MPI ranks, scans the ASCII or HDF5
+// hierarchy on ROOT_PROCESSOR, tries GPU brick-aligned subtree assignment first
+// before falling back to ComputeInitialHierarchyAssignment, and broadcasts
+// `NumberOfGridsOut` and newly allocated `GridProcessorsOut` (caller owns
+// `delete[]`) to all ranks.
 int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOut,
                                 int *&GridProcessorsOut) {
   NumberOfGridsOut = 0;
@@ -693,6 +762,8 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
   std::vector<int> assigned_proc;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
+    // Scan hierarchy metadata on rank 0 before choosing brick-aligned or
+    // general memory/locality initial rank assignment.
     std::vector<RawGridMeta> grids;
     int max_raw_task = 0;
     bool ok = false;
@@ -706,6 +777,8 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
       if (try_brick_aligned_initial_assignment(grids, max_gid, hw_topo, assigned_proc)) {
         NumberOfGridsOut = max_gid;
       } else {
+        // Fallback: convert scanned metadata into solver descriptors and run
+        // the general memory- and locality-balanced initial assignment.
         std::vector<enzo::lb::InitialHierarchyGridMeta> solver_grids(
             static_cast<std::size_t>(max_gid) + 1u);
         for (int gid = 1; gid <= max_gid; ++gid) {
@@ -752,6 +825,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
     }
   }
 
+  // Broadcast grid count and rank assignment array to all MPI ranks.
 #ifdef USE_MPI
   MPI_Bcast(&NumberOfGridsOut, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif

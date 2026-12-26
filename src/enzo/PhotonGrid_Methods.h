@@ -66,10 +66,6 @@ void SetNumberOfPhotonPackages(int num) {
 
 int DeletePhotonPackages(int DeleteHeadPointer = FALSE);
 
-/* sort photon linked lists */
-
-int PhotonSortLinkedLists(void);
-
 /* Set Subgrid Marker field */
 
 int SetSubgridMarkerFromSubgrid(grid *Subgrid);
@@ -79,10 +75,6 @@ int SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids);
 int SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[], int *NumberOfGrids);
 int SetSubgridMarkerIsolatedBoundaries(void);
 int CheckSubgridMarker(void);
-
-/* Return Subgrid Marker for a position */
-
-int ReturnSubgridMarker(int &cindex, FLOAT x, FLOAT y, FLOAT z);
 
 /* Initialize photoionization and heating fields  */
 
@@ -121,17 +113,12 @@ int FlagCellsToBeRefinedByOpticalDepth(void);
 
 int AddRadiationPressureAcceleration(void);
 
-/* Initialize ionized sphere around a source */
-
-int InitializeSource(RadiationSourceEntry *RS);
-
 /* Communicate photon packages when rebuilding hierarchy */
 
 int CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToNumber, int FromNumber);
 
 int CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor);
 
-int ElectronFractionEstimate(Real dt);
 int RadiationPresent(void) {
   return HasRadiation;
 }
@@ -153,6 +140,9 @@ void MarkRTFieldsDirty(void) {
 int ReturnKdissH2IDirty(void) const {
   return kdissH2IDirty;
 }
+// Mark the grid's H2I photodissociation field (kdissH2I) as stale and clear
+// its cache generation token so downstream chemistry recomputes fresh rates.
+// Uses atomic writes under _OPENMP for safe concurrent flagging on host.
 void MarkKdissH2IDirty(void) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -214,11 +204,6 @@ Real ReturnMaximumkphIfront(void) {
 
 int DetectIonizationFrontApprox(Real TemperatureUnits);
 
-/* Merge any paused photons that have been stopped at the merging
-   radius */
-
-int MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table = nullptr);
-
 /* Regrid a paused photon into its new spherical (HEALPix) grid
    point in preparation for merging. */
 
@@ -276,7 +261,6 @@ int StarParticlesToRadSources(FLOAT Time, double ConversionFactor);
 
 int ReassignSuperSources(void);
 
-int CorrectRadiationIncompleteness(void);
 int FinalizeRadiationFields(void);
 static int FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids);
 

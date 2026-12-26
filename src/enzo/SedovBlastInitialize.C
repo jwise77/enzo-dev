@@ -49,6 +49,26 @@
 #include "SedovBlastGlobalData.h"
 #undef DEFINE_STORAGE
 
+// Initializes the 2D cylindrical or 3D spherical self-similar Sedov-Taylor blast wave
+// (Sedov 1946, 1959; Landau & Lifshitz 1959; Taylor 1941, 1949) across TopGrid and
+// optional nested static subgrids.
+//
+// In code units, computes ambient total energy from SedovBlastPressure and
+// SedovBlastDensity. At SedovBlastInitialTime == 0, deposits SedovBlastInputEnergy inside
+// dr = SedovBlastEnergyZones * dx * max(RefineBy^-MaxLevel, 0.25) (or one finest cell for
+// SedovBlastType == 3) and warns if p_2 / p_1 < 10 * (Gamma + 1) / (Gamma - 1); for
+// SedovBlastInitialTime != 0, reads the analytical profile from sedov.in.
+//
+// Algorithm:
+//   Step 1: Verify 2D/3D rank and set default blast geometry, energy, and ambient state.
+//   Step 2: Parse SedovBlast* parameters from fptr.
+//   Step 3: Compute blast radius dr, MetaData.Time, ambient energy, and inner pressure p_2.
+//   Step 4: Set periodic (if FullBox) or reflecting boundaries and uniform ambient TopGrid.
+//   Step 5: Build nested static subgrids and initialize the blast on the finest level.
+//   Step 6: Project subgrid solutions upward to TopGrid (or initialize TopGrid directly).
+//   Step 7: Register uniform hydro field labels and write blast diagnostics on rank 0.
+//
+// Collective across all MPI ranks; parameter warnings and Outfptr output occur on rank 0.
 int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
   /* parameter declarations */
@@ -61,7 +81,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  /* make sure this is 2D or 3D */
+  // Step 1: Verify 2D/3D rank and set default blast geometry, energy, and ambient state.
 
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
     ENZO_VFAIL("Cannot model SedovBlast in {} dimension(s)\n", MetaData.TopGridRank)
@@ -93,7 +113,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   SedovBlastSubgridLeft = 0.0;   // start of subgrid(s)
   SedovBlastSubgridRight = 0.0;  // end of subgrid(s)
 
-  /* read input from file */
+  // Step 2: Parse SedovBlast* parameters from fptr.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
@@ -118,7 +138,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   }  // end input from parameter file
 
-  /* Radius of initial explosion at t = 0 */
+  // Step 3: Compute blast radius dr, MetaData.Time, ambient energy, and inner pressure p_2.
 
   Real dr =
       SedovBlastEnergyZones * dx * enzo::max(enzo::pow(RefineBy, -MaximumRefinementLevel), 0.25);
@@ -158,8 +178,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     SedovBlastInnerTotalEnergy = SedovBlastInnerPressure / ((Gamma - 1.0) * SedovBlastDensity);
   }
 
-  /* set periodic boundaries (if FullBox=1),
-     otherwise keep reflecting (the default) */
+  // Step 4: Set periodic (if FullBox) or reflecting boundaries and uniform ambient TopGrid.
 
   if (SedovBlastFullBox)
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
@@ -175,8 +194,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ENZO_FAIL("Error in InitializeUniformGrid.");
   }
 
-  /* Create as many subgrids as there are refinement levels 
-     needed to resolve the initial explosion region upon the start-up. */
+  // Step 5: Build nested static subgrids and initialize the blast on the finest level.
 
   HierarchyEntry **Subgrid = NULL;
   if (MaximumRefinementLevel > 0)
@@ -268,7 +286,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       enzo::print("SedovBlast: single grid start-up.\n");
   }
 
-  /* set up subgrids from level 1 to max refinement level -1 */
+  // Step 6: Project subgrid solutions upward to TopGrid (or initialize TopGrid directly).
 
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
     if (Subgrid[lev]->GridData->ProjectSolutionToParentGrid(*(Subgrid[lev - 1]->GridData)) == FAIL)
@@ -309,7 +327,7 @@ int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     */
   }
 
-  /* set up field names and units */
+  // Step 7: Register uniform hydro field labels and write blast diagnostics on rank 0.
   enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */

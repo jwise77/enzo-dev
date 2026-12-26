@@ -29,6 +29,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
+/* Compute mass-weighted specific angular momentum of gas in the 3x3x3 cell stencil
+   centered on an active MBH particle (MBHFeedback in [2, 5]) and add DeltaMass * j_gas
+   to this->accreted_angmom [Msun * Mpc * km/s] for MBH_JETS feedback.
+   Preconditions: Host-only read of 3D CurrentGrid baryon fields on the owning MPI rank;
+   skips silently if the 27-cell stencil extends outside grid boundaries. */
 int Star::AccreteAngularMomentum(void) {
   if (CurrentGrid == NULL || type != MBH || (MBHFeedback < 2 || MBHFeedback > 5))
     return SUCCESS;

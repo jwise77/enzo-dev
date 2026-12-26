@@ -26,6 +26,10 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
                                      int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
                                      int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
+// Convert every passive mass-scalar color field (species/metals in code mass density) to a
+// dimensionless mass fraction in-place by dividing by BaryonField[DensNum] across active cells
+// (GridStartIndex..GridEndIndex). Brings kBaryons host-resident (kReadWrite) on owning rank;
+// caller must ensure positive density in active cells.
 void grid::ConvertColorFieldsToFractions() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -50,6 +54,9 @@ void grid::ConvertColorFieldsToFractions() {
   }
 }
 
+// Inverse of ConvertColorFieldsToFractions: multiply every passive mass-scalar color field
+// in-place by BaryonField[DensNum] across active cells to restore conserved code mass
+// densities. Brings kBaryons host-resident (kReadWrite) on the owning MPI rank.
 void grid::ConvertColorFieldsFromFractions() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -74,6 +81,10 @@ void grid::ConvertColorFieldsFromFractions() {
   }
 }
 
+// Copy GravitatingMassFieldParticles (code mass/density units) aligned at CellLeftEdge into
+// caller-allocated dmfield (GridDimension size) via Fortran copy3d when
+// level <= MaximumGravityRefinementLevel and the field is non-NULL; otherwise zero dmfield.
+// Brings kGravMassParticles host-resident (kReadWrite) on the owning MPI rank.
 void grid::CopyDarkMatterFieldForSubgrid(int level, Real *dmfield) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadWrite);

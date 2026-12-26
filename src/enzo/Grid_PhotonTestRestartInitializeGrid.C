@@ -25,6 +25,11 @@
 #include "PhotonPackage.h"
 #include "phys_constants.h"
 
+/*
+ * Re-initializes grid state on a photon-test restart by querying physical units (when enabled),
+ * verifying hydro physical quantities and MultiSpecies >= 1 under RadiativeTransfer, and
+ * clearing any existing PhotonPackages (NumberOfPhotonPackages = 0).
+ */
 int grid::PhotonTestRestartInitialize(int level, int *NumberOfCellsSet) {
   /* declarations */
 

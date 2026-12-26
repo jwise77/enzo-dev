@@ -75,6 +75,32 @@ extern "C" void FORTRAN_NAME(cool_time)(Real *d, Real *e, Real *ge, Real *u, Rea
                                         Real *fh, Real *utem, Real *urho, Real *eta1, Real *eta2,
                                         Real *gamma, Real *coola, Real *gammaha, Real *mu);
 
+// Purpose:
+//   Computes per-cell radiative cooling time t_cool = e / |de/dt| [code time] across the
+//   entire GridDimension (including ghost zones) so AMR refinement flagging can inspect
+//   buffer regions surrounding rapidly cooling cells.
+//
+// Physics & Discretization:
+//   Supports single-source C++/GPU MultiSpecies (run_cool_multi_time), Grackle
+//   (local_calculate_cooling_time), Gadget equilibrium cooling, and legacy Fortran
+//   cool_multi_time / cool_time. When CoolingTimeOnly == TRUE, net-heating cells on the
+//   Grackle path are mapped to huge_number rather than |t_cool|. Radiation rates and
+//   self-shielding factors (sigma * dx_cgs) are evaluated at Time + 0.5 * dtFixed.
+//
+// Algorithm Steps:
+//   Step 1: Build cooling PhysicsContext and dispatch single-source MultiSpecies before any
+//           host residency request to keep device-resident baryon slabs on GPU.
+//   Step 2: Acquire host kReadOnly residency and combine Metallicity + SNColour via scratch.
+//   Step 3: Under Grackle, extract thermal energy, convert volumetric PE and RT heating
+//           rates to CGS scratch buffers, and call local_calculate_cooling_time.
+//   Step 4: For legacy native cooling, strip magnetic energy from TotalEnergy and update
+//           radiation-field rates plus H/He self-shielding column factors.
+//   Step 5: Call cool_multi_time, GadgetCoolingTime, or cool_time over all cells.
+//
+// Residency & Invariants:
+//   Preserves kBaryons kReadOnly via ScratchScope buffers for derived thermal energy,
+//   total metallicity, volumetric PE heating, and CGS RT heating. Grackle sets
+//   cooling_time = 0 for non-positive density cells.
 int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   /* Return if this doesn't concern us. */
 
@@ -84,6 +110,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  // Step 1: Build cooling context and check single-source path prior to host guards.
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
   enzo::ScratchScope scratch;
   const int size = ctx.size;
@@ -113,12 +140,14 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     if (RadiationFieldCalculateRates(Time + 0.5 * dtFixed) == FAIL) {
       ENZO_FAIL("Error in RadiationFieldCalculateRates.\n");
     }
+    // Precompute cell H/He self-shielding column factors (sigma * dx_cgs).
     Real HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection *
                           double(ctx.units.LengthUnits) * CellWidth[0][0];
     Real HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection *
                            double(ctx.units.LengthUnits) * CellWidth[0][0];
     Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection *
                             double(ctx.units.LengthUnits) * CellWidth[0][0];
+    // Pack hydro, MHD, species, colour, RT, and PE heating slots for RateCoolKernels.
     const int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     enzo::cooling::RateCoolFieldIdx fidx{};
     fidx.dens = ctx.hydro.Dens;
@@ -148,6 +177,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     fidx.pe_heating =
         (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
 
+    // Cover full GridDimension including ghost zones so refinement flagging sees buffers.
     const int ct_start[3] = {0, 0, 0};
     const int ct_end[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
@@ -163,6 +193,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
                                               cooling_time, fidx, rcp, CoolingTimeOnly, on_dev);
   }
 
+  // Step 2: Acquire host read-only residency and assemble combined metallicity field.
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   /* Get easy to handle pointers for each variable. */
@@ -194,6 +225,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   }
 
 #ifdef USE_GRACKLE
+  // Step 3: Grackle cooling-time path with CGS scratch buffers for heating rates.
   if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {
     bool has_zero_density_cell = false;
     for (int i = 0; i < size; i++) {
@@ -301,6 +333,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
     my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
 
+    // Convert code volumetric PE heating rate into CGS [erg s^-1 cm^-3] via scratch buffer.
     const bool want_pe_vheat =
         (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 && ctx.rt.peHeating >= 0);
     if (want_pe_vheat) {
@@ -376,8 +409,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   }
 #endif  // USE_GRACKLE
 
-  /* Strip magnetic energy from totalenergy for native MHD cooling time */
-
+  // Step 4: Strip magnetic energy for legacy native cooling and update radiation rates.
   totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);
 
   /* Calculate the rates due to the radiation field. */
@@ -417,8 +449,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   GridEndIndexY = GridDimension[1] - 1;
   GridEndIndexZ = GridDimension[2] - 1;
 
-  /* Call the appropriate FORTRAN routine to do the work. */
-
+  // Step 5: Invoke legacy MultiSpecies, Gadget equilibrium, or generic cool_time kernel.
   if (MultiSpecies) {
     int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     // printf("Grid_ComputeCoolingTime.C, integer arguments to cool_multi_time:\n");
@@ -462,6 +493,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     // 	   CloudyCoolingData.CloudyCoolingGridDimension[4]);
     // printf("  clDataSize =%" ISYM"\n\n",CloudyCoolingData.CloudyDataSize);
 
+    // Pass full GridDimension bounds, expansion factor afloat, shield factors, and tables.
     FORTRAN_NAME(cool_multi_time)(
         density, totalenergy, gasenergy, velocity1, velocity2, velocity3,
         BaryonField[ctx.species.De], BaryonField[ctx.species.HI], BaryonField[ctx.species.HII],
@@ -499,6 +531,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
         CloudyCoolingData.CloudyCoolingGridParameters[4], &CloudyCoolingData.CloudyDataSize,
         CloudyCoolingData.CloudyCooling, CloudyCoolingData.CloudyHeating);
   } else if (GadgetEquilibriumCooling == 1) {
+    // Dispatch Gadget equilibrium cooling time when MultiSpecies is disabled.
     int result = GadgetCoolingTime(
         density, totalenergy, gasenergy, velocity1, velocity2, velocity3, cooling_time,
         GridDimension, GridDimension + 1, GridDimension + 2, &ComovingCoordinates, &HydroMethod,

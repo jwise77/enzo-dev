@@ -28,6 +28,8 @@ namespace enzo::star {
 
 namespace {
 
+// Returns lower bracket index in [0, n - 2] enclosing val on a sorted ascending axis,
+// clamping out-of-range queries to the endpoint interval (0 when n <= 1).
 int FindLowerBracketVec(const std::vector<double> &grid, double val) noexcept {
   const int n = static_cast<int>(grid.size());
   if (n <= 1) {
@@ -43,8 +45,32 @@ int FindLowerBracketVec(const std::vector<double> &grid, double val) noexcept {
   return std::max(0, std::min(n - 2, static_cast<int>(it - grid.begin()) - 1));
 }
 
+// Loads one HDF5 stellar yield group (/SN, /Wind, /PopIII, or optional /AGB) into YieldGrid2D.
+//
+// Purpose & pipeline role:
+//   Executes exclusively on ROOT_PROCESSOR inside StellarYieldTableSet::ensure_loaded prior to
+//   flat MPI_Bcast dissemination across all simulation ranks.
+//
+// HDF5 schema & memory layout invariants:
+//   Reads datasets via native types (H5T_NATIVE_DOUBLE, H5T_NATIVE_INT) to avoid 32/64-bit type
+//   mismatches. On disk, `yields` is C row-major `(Nm, Nz, n_disk_cols)` with `atomic_numbers`
+//   tagging total mass (-1), total metals (0), and elements Z >= 1. The loader transposes into
+//   element-major planes `elem_yields[ec * (nm * nz) + im * nz + iz]` and records O(1) column
+//   lookups in `col_for_z[Z]`.
+//
+// Algorithm steps:
+//   Step 1: Reset output grid and verify group existence (allowing absent optional groups).
+//   Step 2: Read 1D mass (`M` [Msun]) and metallicity (`Z`) axis vectors.
+//   Step 3: Read `atomic_numbers` via H5T_NATIVE_INT and validate length >= 2.
+//   Step 4: Read flattened 3D `yields` buffer and verify exact `nm * nz * n_disk_cols` count.
+//   Step 5: Map special (-1, 0) and elemental columns into `col_for_z`; require both totals.
+//   Step 6: Transpose disk (im, iz, col) tensor into contiguous (col, im, iz) planes.
+//
+// MPI / OpenMP residency:
+//   Rank-0 host-only I/O routine; must complete before BroadcastYieldGrid runs collectively.
 bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group, YieldGrid2D &out,
                      std::string &err_out) {
+  // Step 1: Clear output and skip missing optional groups cleanly.
   out.clear();
 
   const htri_t exists = H5Lexists(file_id, group_name, H5P_DEFAULT);
@@ -56,6 +82,7 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
     return false;
   }
 
+  // Reusable reader for 1D/flattened double datasets using native host double memory type.
   auto read_1d_double = [&](const std::string &dpath, std::vector<double> &vec) -> bool {
     const hid_t dset = H5Dopen2(file_id, dpath.c_str(), H5P_DEFAULT);
     if (dset < 0) {
@@ -82,6 +109,7 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
     return true;
   };
 
+  // Step 2: Load mass [Msun] and metallicity axis arrays.
   const std::string base = std::string("/") + group_name;
   if (!read_1d_double(base + "/M", out.m_grid) || !read_1d_double(base + "/Z", out.z_grid)) {
     return false;
@@ -89,7 +117,7 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
   out.nm = static_cast<int>(out.m_grid.size());
   out.nz = static_cast<int>(out.z_grid.size());
 
-  // Read atomic_numbers with H5T_NATIVE_INT (never HDF5_I8 into 32-bit int!).
+  // Step 3: Read atomic_numbers with H5T_NATIVE_INT (never HDF5_I8 into 32-bit int!).
   std::vector<int> disk_anums;
   {
     const std::string apath = base + "/atomic_numbers";
@@ -118,6 +146,7 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
     }
   }
 
+  // Step 4: Load raw flattened yields tensor and verify extent matches (Nm, Nz, n_disk_cols).
   const int n_disk_cols = static_cast<int>(disk_anums.size());
   std::vector<double> raw_yields;
   if (!read_1d_double(base + "/yields", raw_yields)) {
@@ -130,6 +159,7 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
     return false;
   }
 
+  // Step 5: Map special total/metal tags and elemental atomic numbers to O(1) plane indices.
   int col_mtot = -1;
   int col_metal = -1;
   out.col_for_z.fill(-1);
@@ -157,8 +187,8 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
   out.metal_mtot.assign(nmz, 0.0);
   out.elem_yields.assign(static_cast<std::size_t>(out.num_elem_cols) * nmz, 0.0);
 
-  // On disk, yields has shape (Nm, Nz, n_disk_cols) in C row-major order:
-  // raw[(im * Nz + iz) * n_disk_cols + disk_col].
+  // Step 6: Transpose C row-major yields raw[(im * Nz + iz) * n_disk_cols + disk_col]
+  // of shape (Nm, Nz, n_disk_cols) into contiguous (elem_col, im, iz) planes.
   for (int im = 0; im < out.nm; ++im) {
     for (int iz = 0; iz < out.nz; ++iz) {
       const std::size_t mz_idx = static_cast<std::size_t>(im * out.nz + iz);
@@ -178,6 +208,8 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
 }
 
 #ifdef USE_MPI
+// Broadcasts a YieldGrid2D from ROOT_PROCESSOR across MPI_COMM_WORLD as flat contiguous
+// buffers. Non-root ranks allocate vectors from the broadcast header; collective on all ranks.
 void BroadcastYieldGrid(YieldGrid2D &g) {
   int hdr[4] = {g.present ? 1 : 0, g.nm, g.nz, g.num_elem_cols};
   MPI_Bcast(hdr, 4, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -214,6 +246,10 @@ void BroadcastYieldGrid(YieldGrid2D &g) {
 
 }  // namespace
 
+// Bilinearly interpolates yield [Msun] at (mass_msun [Msun], metallicity [mass fraction]) for
+// atomic_number (< 0 total ejecta, 0 total metals, >= 1 element Z). Clamps Z at both edges,
+// returns 0 for unmodeled elements, and scales linearly by mass_msun / m_eval when mass
+// extrapolation is enabled. Read-only and thread-safe on host after load.
 double YieldGrid2D::interpolate(double mass_msun, double metallicity, int atomic_number,
                                 bool allow_mass_extrapolation) const {
   if (!present || nm < 1 || nz < 1) {
@@ -289,6 +325,9 @@ void StellarYieldTableSet::clear() noexcept {
   pop3_.clear();
 }
 
+// Lazily opens the HDF5 yield table on ROOT_PROCESSOR, loads /SN, /Wind, /PopIII, and optional
+// /AGB groups, and broadcasts all four YieldGrid2D tables over MPI_COMM_WORLD. Must be called
+// collectively by all MPI ranks; aborts uniformly on any I/O or schema error.
 int StellarYieldTableSet::ensure_loaded(const std::string &filename,
                                         const std::string &preferred_dir) {
   if (loaded_) {
@@ -337,6 +376,9 @@ int StellarYieldTableSet::ensure_loaded(const std::string &filename,
   return SUCCESS;
 }
 
+// Dispatches yield interpolation [Msun] to Pop III (Z = 0, forced mass extrapolation), CCSN, or
+// stellar wind / AGB (splitting at agb_threshold_msun [Msun] when /AGB exists). Read-only and
+// thread-safe on host after ensure_loaded().
 double StellarYieldTableSet::interpolate_yield_msun(YieldTableKind kind, double birth_mass_msun,
                                                     double metallicity, int atomic_number,
                                                     double agb_threshold_msun,

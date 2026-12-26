@@ -33,6 +33,25 @@
 static Real minmod(Real var1, Real var2); /* minmod limiter */
 static Real mcd(Real var1, Real var2);    /* monotonized central diff. limiter */
 
+// Evolves cosmic-ray energy density (CR) over dtFixed via explicit anisotropic diffusion.
+//
+// Solves dE_CR/dt = div(kappa * b_hat (b_hat . grad E_CR)) in code units, where b_hat =
+// B / |B| and kappa = CRkappa / (LengthUnits^2 / TimeUnits). Uses centered normal face
+// gradients paired with monotonized central difference (mcd) limited transverse gradients
+// for tangential fluxes; falls back to isotropic diffusion when B^2 < tiny_number, adds
+// tangential fluxes only if the parallel update produces CR < 0, and floors < 0 / NaN at
+// tiny_number.
+//
+// Algorithm Steps:
+//   Step 1: Require host kBaryons RW, build PhysicsContext (hydro, MHD, CR, units),
+//           allocate ScratchScope buffers, convert CRkappa, and normalize b_hat = B / |B|.
+//   Step 2: Sweep expanded stencil (GridStartIndex - 1 .. GridEndIndex + 1) to compute
+//           face-centered normal (Fx, Fy, Fz) and mcd-limited tangential CR fluxes.
+//   Step 3: Sweep active cells (GridStartIndex .. GridEndIndex), advance CR by
+//           kappa * dCRdt * dtFixed (or isotropic / tangential fallback), and floor errors.
+//
+// Residency & Invariants: Operates strictly on host BaryonField (kBaryons RW) using
+// ScratchScope workspaces; requires at least one ghost zone for 3-point transverse mcd.
 int grid::ComputeAnisotropicCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -54,6 +73,7 @@ int grid::ComputeAnisotropicCRDiffusion() {
                             (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
                             (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
 
+  // Step 1: Resolve hydro/MHD/CR indices, code units, and ScratchScope flux buffers.
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = true;
@@ -84,12 +104,14 @@ int grid::ComputeAnisotropicCRDiffusion() {
   By = BaryonField[ctx.mhd.B2];
   Bz = BaryonField[ctx.mhd.B3];
 
+  // Convert CGS CRkappa (cm^2/s) to code units and normalize cell-centered b_hat = B/|B|.
   double units =
       ((double)ctx.units.LengthUnits) * ctx.units.LengthUnits / ((double)ctx.units.TimeUnits);
   kappa = CRkappa / units;  // Constant Kappa Model
 
   int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
+  // Step 3: Trim end index to active cells and advance CR over dtFixed.
   for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
@@ -108,7 +130,7 @@ int grid::ComputeAnisotropicCRDiffusion() {
     }
   }
 
-  /* Compute CR fluxes at each cell face. */
+  // Step 2: Compute face-centered normal and mcd-limited tangential CR fluxes on stencil.
   for (k = GridStart[2]; k <= GridEnd[2]; k++)
     for (j = GridStart[1]; j <= GridEnd[1]; j++)
       for (i = GridStart[0]; i <= GridEnd[0]; i++) {
@@ -184,6 +206,7 @@ int grid::ComputeAnisotropicCRDiffusion() {
 
       }  // end triple for
 
+  // Step 3: Trim end index to active cells and advance CR over dtFixed.
   for (int dim = 0; dim < GridRank; dim++) {
     GridEnd[dim]--;
   }

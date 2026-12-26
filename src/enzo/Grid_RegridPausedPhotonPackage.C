@@ -27,6 +27,10 @@
 
 namespace {
 
+// Compute the canonical nested HEALPix (out_lvl, out_ipix) and ray-tip position out_pos (code
+// length) at distance length (length2 = length^2) along unit vector vec from ss_pos so solid
+// angle matches cell width dx_val (4^lvl ~ (3/pi) * (length/dx)^2, clamped to kMaxHealpixLevel).
+// Pure inline helper with no global state or side effects.
 inline void EvalCanonicalPausedPixel(const enzo_rt::HealpixRayTable &ray_table,
                                      const FLOAT ss_pos[3], FLOAT length, double length2,
                                      const double vec[3], Real dx_val, std::int32_t &out_lvl,
@@ -49,6 +53,35 @@ inline void EvalCanonicalPausedPixel(const enzo_rt::HealpixRayTable &ray_table,
 
 }  // namespace
 
+// Re-center and canonicalize a paused photon ray onto its current super-source and target grid.
+//
+// Purpose & Pipeline Role:
+//   Called for paused rays to refresh their super-source origin after tree updates, canonicalize
+//   their HEALPix (level, ipix) key at the destination cell width so rays crossing a PauseRadius
+//   sphere share merge keys, and route them to MoveToGrid with DeltaLevel in {-1, 0, +1}.
+//
+// Governing Geometry & Equations:
+//   Preserves the world-space ray tip r_tip = SourcePosition + Radius * dir_vec(level, ipix)
+//   while resetting origin to ss_pos, Radius = |r_tip - ss_pos|, SourcePositionDiff = 0, and
+//   CurrentTime = PhotonTime + Radius / LightSpeed (code units). HEALPix level obeys
+//   4^lvl ~ (3/pi) * (Radius / dx)^2 via EvalCanonicalPausedPixel.
+//
+// Algorithm Steps:
+//   Step 1: Validate SuperSourceID, compute cur_dx0, re-center ray onto ss_pos, update Radius
+//           and CurrentTime, and evaluate initial canonical HEALPix pixel at cur_dx0.
+//   Step 2: Apply domain-boundary check (delete if isolated, wrap both new_pos and ss_pos if
+//           periodic) and write the updated origin and (level, ipix) onto ray.
+//   Step 3: Locate new_pos in grid index space (including ghost zones) and select dst_grid via
+//           SubgridMarker, keeping ghost-zone crossings routed in O(1) without parent demotion.
+//   Step 4: Canonicalize (ray.level, ray.ipix) at dst_dx0 across resolution jumps, reverting
+//           to this grid if coarsening pulls cand_pos back into a cell owned by this.
+//   Step 5: Store *MoveToGrid, set DeleteMe if null, and compute DeltaLevel (+1/-1/0 with a
+//           1% cell-width tolerance).
+//
+// MPI / OpenMP / Residency & Conservation Invariants:
+//   Host-resident grid and HealpixRayTable; mutates only the caller-owned ray slot and output
+//   arguments. Preserves Radius across ghost-zone sibling handoffs. Returns FAIL if
+//   SuperSourceID is invalid in ss_table, else SUCCESS.
 int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
                                     grid *ParentGrid, grid **MoveToGrid, int &DeltaLevel,
                                     int &DeleteMe, const Real *DomainWidth, const Real LightSpeed) {
@@ -60,6 +93,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
   DeltaLevel = 0;
   DeleteMe = FALSE;
 
+  // Step 1: Resolve grid cell width dx0 (falling back to edge span / nx if CellWidth is null).
   auto resolve_grid_dx0 = [](const grid *gp) noexcept -> Real {
     if (gp == NULL) {
       return Real(0);
@@ -79,6 +113,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
   enzo_rt::RayDirData orig_rd;
   ray_table.GetRayDir(ray.level, ray.ipix, orig_rd);
 
+  // Reconstruct world-space tip and re-center direction vector onto updated super-source ss_pos.
   FLOAT ss_pos[3] = {ss_table.PosX[sid], ss_table.PosY[sid], ss_table.PosZ[sid]};
   double vec[3];
   vec[0] = static_cast<double>(ray.SourcePositionX + ray.Radius * orig_rd.dir_vec[0]) -
@@ -107,6 +142,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
   EvalCanonicalPausedPixel(ray_table, ss_pos, length, length2, vec, cur_dx0, lvl0, ipix0, new_rd,
                            new_pos);
 
+  // Step 2: Check domain bounds; delete on isolated edges or wrap tip and origin together.
   if (!enzo_rt::PointInsideDomain(new_pos, DomainLeftEdge, DomainRightEdge)) {
     if (RadiativeTransferPeriodicBoundary != TRUE) {
       *MoveToGrid = NULL;
@@ -127,6 +163,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
   ray.level = lvl0;
   ray.ipix = ipix0;
 
+  // Step 3: Locate tip in grid coordinates (with ghost zones) and route via SubgridMarker.
   const FLOAT inv_dx_vec[3] = {static_cast<FLOAT>(dx_inv), static_cast<FLOAT>(dx_inv),
                                static_cast<FLOAT>(dx_inv)};
   int int_pos[3] = {0, 0, 0};
@@ -176,9 +213,9 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
     }
   }
 
-  // Canonicalize `(ray.level, ray.ipix)` using the destination grid's cell width `dst_dx0` so
-  // rays hitting a PauseRadius sphere from opposite sides of a coarse-fine seam share identical
-  // merge keys.
+  // Step 4: Canonicalize (ray.level, ray.ipix) using the destination grid's cell width dst_dx0
+  // so rays hitting a PauseRadius sphere from opposite sides of a coarse-fine seam share
+  // identical merge keys.
   if (dst_grid != NULL && dst_grid != this) {
     const Real dst_dx0 = resolve_grid_dx0(dst_grid);
     if (dst_dx0 > Real(0) && enzo::abs(dst_dx0 - cur_dx0) > Real(1.0e-6) * cur_dx0) {
@@ -188,6 +225,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
       FLOAT cand_pos[3];
       EvalCanonicalPausedPixel(ray_table, ss_pos, length, length2, vec, dst_dx0, cand_lvl,
                                cand_ipix, cand_rd, cand_pos);
+      // Guard against coarsening pulling the canonicalized ray tip back into a cell on this.
       bool revert_to_cur = false;
       if (dst_dx0 > cur_dx0 && SubgridMarker != NULL) {
         int c_pos[3] = {0, 0, 0};
@@ -211,6 +249,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
     }
   }
 
+  // Step 5: Publish destination grid and compute level shift with 1% cell-width tolerance.
   *MoveToGrid = dst_grid;
   if (dst_grid == NULL) {
     DeleteMe = TRUE;

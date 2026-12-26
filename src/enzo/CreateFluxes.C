@@ -50,6 +50,9 @@ FluxArenaPool &flux_arena_pool() {
   return pool;
 }
 
+// Acquire an idle LevelFluxArena slot from FluxArenaPool (growing ptr_table/flux_objs capacity
+// if needed) and register key -> slot in pool.active. Thread-safe via pool.mtx; caller must
+// later call ReleaseLevelFluxArena(key) before reusing key.
 std::size_t acquire_flux_arena(fluxes ***key, std::size_t total_ptrs, std::size_t total_objs) {
   FluxArenaPool &pool = flux_arena_pool();
   std::lock_guard<std::mutex> lock(pool.mtx);
@@ -77,6 +80,8 @@ std::size_t acquire_flux_arena(fluxes ***key, std::size_t total_ptrs, std::size_
 
 }  // namespace
 
+// Release the LevelFluxArena bound to SubgridFluxesEstimate back to FluxArenaPool for reuse,
+// retaining allocated vector capacity. Returns false if key is NULL or not currently active.
 bool ReleaseLevelFluxArena(fluxes ***SubgridFluxesEstimate) {
   if (SubgridFluxesEstimate == NULL) {
     return false;
@@ -95,6 +100,10 @@ bool ReleaseLevelFluxArena(fluxes ***SubgridFluxesEstimate) {
   return true;
 }
 
+// Populate SubgridFluxesEstimate and NumberOfSubgrids for all Grids[0..NumberOfGrids-1] on a
+// level using a pooled LevelFluxArena (released via ReleaseLevelFluxArena). Counts child
+// subgrids plus one external-boundary flux slot per grid in OpenMP, then initializes and sizes
+// fluxes descriptors only for grids owned by MyProcessorNumber.
 int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
                  int NumberOfSubgrids[]) {
   LCAPERF_START("CreateFluxes");  // create subgrid list
@@ -128,11 +137,13 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
     obj_off[static_cast<std::size_t>(grid1)] = total_objs;
     const std::size_t ns = static_cast<std::size_t>(NumberOfSubgrids[grid1]);
     total_ptrs += ns;
+    // Only the owning MPI rank allocates and sizes subgrid and external-boundary fluxes.
     if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
       total_objs += ns;
     }
   }
 
+  // Acquire contiguous arena slices and bind per-grid flux pointer tables in parallel.
   const std::size_t arena_slot = acquire_flux_arena(SubgridFluxesEstimate, total_ptrs, total_objs);
   LevelFluxArena &arena = flux_arena_pool().arenas[arena_slot];
   fluxes **ptr_base = arena.ptr_table.data();
@@ -149,6 +160,7 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
       SubgridFluxesEstimate[grid1][subgrid] = NULL;
     }
 
+    // Only the owning MPI rank allocates and sizes subgrid and external-boundary fluxes.
     if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
       int RefinementFactors[MAX_DIMENSION];
       fluxes *dst_objs = obj_base + obj_off[static_cast<std::size_t>(grid1)];

@@ -220,6 +220,8 @@ class Star {
   grid *ReturnCurrentGrid(void) { return CurrentGrid; }
   void AssignCurrentGrid(grid *a) { this->CurrentGrid = a; }
   bool MarkedToDelete(void) { return type == TO_DELETE; }
+  // Mark star for deletion (TO_DELETE) while recording its prior type, merge
+  // target MergedIntoID (-1 if unmerged), and DeletionReason for ledger tracking.
   void MarkForDeletion(PINT merged_into_id = -1, std::uint8_t reason = 8) {
     if (type != TO_DELETE) {
       OriginalTypeForLedger = static_cast<int>(type);

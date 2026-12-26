@@ -41,6 +41,12 @@
 
 void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 
+// Converts CGS specific internal energy u [erg g^-1] and mass density rho [g cm^-3]
+// to gas temperature [K] under Gadget H/He ionization equilibrium, updating
+// *ne_guess [n_e / n_H] in place via damped fixed-point iteration with
+// Gadgetfind_abundances_and_rates up to MAXITER = 200 (1e-3 relative tolerance), or
+// exits immediately if log10(temp) falls outside [Tmin, Tmax]. Not thread-safe:
+// reads global Gadget.h equilibrium tables and diagnostic scalars.
 Real grid::Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess) {
   Real temp, temp_old, temp_new, max = 0, ne_old;
   Real mu;

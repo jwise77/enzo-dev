@@ -34,13 +34,33 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Initializes a magnetized or unmagnetized turbulent cloud collapse simulation on
+// the host CPU.
+//
+// Governing Physics & Normalization:
+//   Converts physical CGS inputs (density, sound speed, Gaussian magnetic field via
+//   MagneticUnits = sqrt(4 * pi * DensityUnits * VelocityUnits^2), and angular
+//   velocity) into code units at MetaData.Time when UsePhysicalUnit is enabled. When
+//   SetBaryonFields and SetTurbulence are active, rescales initial velocity fields
+//   by fac = c_s * Mach / sqrt(<v^2> / V) so the global root-grid Mach number matches
+//   CloudMachNumber.
+//
+// Algorithm Steps:
+//   Step 1: Set default cloud parameters and parse overrides from fptr.
+//   Step 2: Convert cloud parameters to code units and log unit/plasma-beta metrics.
+//   Step 3: Initialize level-0 grids via TurbulenceInitializeGrid.
+//   Step 4: Globally reduce <v^2> and volume over MPI ranks and rescale velocities.
+//   Step 5: Set refinement mass threshold and build AMR start grids if RefineAtStart.
+//   Step 6: Register the Hydro-RK MHD, species, RT, driving, and gravity schema.
+//
+// Residency & MPI Invariants:
+//   Host CPU only. Every MPI rank initializes its local level-0 grids and joins the
+//   MPI_SUM reductions for velocity normalization; Outfptr is currently unused.
 int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                          int SetBaryonFields) {
-  /* declarations */
+  // Step 1: Set default cloud parameters and parse overrides from fptr.
 
   char line[MAX_LINE_LENGTH];
-
-  /* set default parameters */
 
   int RefineAtStart = TRUE;
   int PutSink = FALSE;
@@ -67,7 +87,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
     enzo::read_param(line, "CloudType", CloudType);
   }
 
-  /* Convert to code units */
+  // Step 2: Convert physical CGS parameters to code units at MetaData.Time.
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0, PressureUnits = 1.0, MagneticUnits = 1.0;
@@ -95,7 +115,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       "CloudDensity={:g}, CloudSoundSpeed={:g}, CloudRadius={}, CloudAngularVelocity={:g}\n",
       CloudDensity, CloudSoundSpeed, enzo::full_prec(CloudRadius), CloudAngularVelocity);
 
-  /* Begin grid initialization */
+  // Step 3: Initialize all level-0 grids on this MPI rank.
 
   HierarchyEntry *CurrentGrid;  // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
@@ -111,7 +131,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   }
 
   if (SetBaryonFields) {
-    // Compute Velocity Normalization
+    // Step 4: Accumulate v^2 * dV and volume across MPI ranks to normalize Mach number.
     double v_rms = 0;
     double Volume = 0;
     Real fac = 1;
@@ -132,7 +152,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       CommunicationAllReduceValues(&Volume, 1, MPI_SUM);
 #endif
       enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
-      // Carry out the Normalization
+      // Rescale grid velocities so sqrt(<v^2>) matches CloudSoundSpeed * Mach.
       v_rms = sqrt(v_rms / Volume);  // actuall v_rms
       fac = CloudSoundSpeed * CloudMachNumber / v_rms;
 
@@ -146,8 +166,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       }
     }
 
-    /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set). */
+    // Step 5: Set default refinement mass threshold and populate RefineAtStart grids.
 
     enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
@@ -174,7 +193,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
       }
     }  // end: if (RefineAtStart)
 
-    /* set up field names and units */
+    // Step 6: Register Hydro-RK field labels and unit metadata.
 
     enzo::init::HydroRKSchemaOptions schema_opts;
     schema_opts.include_mhd = true;

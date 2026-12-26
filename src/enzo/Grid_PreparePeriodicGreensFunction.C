@@ -25,6 +25,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
+/* Populate GreensRegion with this grid's Fourier-space periodic gravity
+ * Green's function (-1/k^2, with k = 0 zeroed) in code units over the
+ * real-to-complex FFT half-space (halved x-extent, +2 right-edge pad).
+ * Allocates and fills GreensRegion->Data only on GreensRegion->Processor
+ * (host execution); requires GravityBoundaryType == TopGridPeriodic. */
 int grid::PreparePeriodicGreensFunction(region *GreensRegion) {
   /* Declarations. */
 

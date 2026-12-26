@@ -51,6 +51,10 @@ static int NumberOfTemperatureBins = 0;
 static Real temp1 = 0.0, temp2 = 0.0;
 
 namespace {
+// Parse a Raymond-Smith spectral emissivity table from text into module-static arrays
+// SpectrumEnergykeV (keV) and row-major SpectrumEmissivity (10^-23 erg cm^3 s^-1 per bin),
+// setting temp1/temp2 (log10 K bounds), CachedXrayTableFileName, and FirstTimeCalled = FALSE.
+// Frees prior heap allocations and aborts via ENZO_FAIL/ENZO_VFAIL on malformed input.
 int ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileName) {
   enzo::MemoryLineReader reader(text);
   char dummy[MAX_LINE_LENGTH];
@@ -103,6 +107,9 @@ int ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileNam
 }
 }  // namespace
 
+// Collective rank-0-read and MPI-broadcast initializer for the Raymond-Smith X-ray spectral
+// table XrayTableFileName. Idempotent when the same filename is already cached; returns FAIL
+// if XrayTableFileName is NULL or aborts via ENZO_VFAIL on read/parse error.
 int InitializeXrayEmissivityTable(const char *XrayTableFileName) {
   if (XrayTableFileName == NULL) {
     return FAIL;
@@ -117,6 +124,11 @@ int InitializeXrayEmissivityTable(const char *XrayTableFileName) {
   return ParseXrayEmissivityTable(table_text, XrayTableFileName);
 }
 
+// Compute X-ray volume emissivity into caller-allocated xray_emissivity (proper CGS
+// 10^-23 erg cm^-3 s^-1, floored at 1e-20) over observer-frame band (keV1, keV2) across all
+// grid cells (including ghost zones) from temperature (K) and baryon density. Redshifts the
+// band by 1 + CurrentRedshift, assumes full ionization (fh = 0.76), and interpolates linearly
+// in log10(T). No-op on remote/empty grids; requires host kBaryons (kReadOnly).
 int grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
                                 char *XrayTableFileName) {
   if (MyProcessorNumber == ProcessorNumber) {

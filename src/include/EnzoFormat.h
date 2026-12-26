@@ -76,6 +76,8 @@ struct adapted_type_impl<T, true> {
 template <typename T>
 using adapted_t = typename adapted_type_impl<T>::type;
 
+// Adapts enum values to their underlying integer type, null C strings to "(null)", and char
+// arrays to const char * pointers before passing arguments to std::format / {fmt}.
 template <typename T>
 inline decltype(auto) adapt_arg(T &&v) noexcept {
   using U = remove_cvref_t<T>;
@@ -90,6 +92,7 @@ inline decltype(auto) adapt_arg(T &&v) noexcept {
   }
 }
 
+// Extracts a std::string_view from std::format or {fmt} (v9 and v10+) format-string wrappers.
 template <typename FmtStr>
 inline std::string_view format_string_view(const FmtStr &fmt) noexcept {
 #if defined(ENZO_USE_STD_FORMAT)
@@ -153,6 +156,7 @@ inline void print(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt, Ar
   enzo::print(stdout, fmt, std::forward<Args>(args)...);
 }
 
+// Fixed-size array overload forwarding buffer length N to bounded type-erased formatting.
 template <std::size_t N, typename... Args>
 inline std::size_t format_to_buf(char (&buf)[N],
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
@@ -202,6 +206,7 @@ struct formatter<enzo::FullPrec<T>, char> {
   int width = 0;
   char align = '>';
 
+  // Parses optional alignment ('<', '>', '^') and decimal field width for FullPrec<T>.
   constexpr auto parse(format_parse_context &ctx) {
     auto it = ctx.begin();
     if (it != ctx.end() && (*it == '<' || *it == '>' || *it == '^')) {
@@ -214,6 +219,7 @@ struct formatter<enzo::FullPrec<T>, char> {
     return it;
   }
 
+  // Formats v.value with enzo::pfloat_digits significant digits and the parsed alignment/width.
   template <typename FormatContext>
   auto format(const enzo::FullPrec<T> &v, FormatContext &ctx) const {
     if (width <= 0) {

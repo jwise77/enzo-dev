@@ -23,6 +23,11 @@
 #include "ActiveParticle.h"
 #include "SortCompareFunctions.h"
 
+/*
+ * Counts active particles on this grid whose enabled type ID matches
+ * ActiveParticleIDToFind. Host-only scan of ActiveParticles; returns 0 on
+ * non-owning MPI ranks.
+ */
 int grid::ReturnNumberOfActiveParticlesOfThisType(int ActiveParticleIDToFind) {
   // Return if this does not concern us
   if (MyProcessorNumber != ProcessorNumber)

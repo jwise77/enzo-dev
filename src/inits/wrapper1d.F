@@ -1,5 +1,9 @@
 #include "../enzo/fortran.def"
 
+! Purpose: Validate 1D grid dimensions and invoke stride-1 1D FFT kernel `method` on `x`.
+! Inputs/Outputs: `x(n1)` (inout complex buffer), `rank` (must be 1), `n1`/`n2`/`n3`
+!   (with `n2=n3=1` enforced), `dir` (transform direction sign), `method` (external 1D FFT).
+! Preconditions: Serial CPU routine; calls `stop_all_cpus` on rank or extent mismatch.
       subroutine wrapper1d(x, rank, n1, n2, n3, dir, method)
 
         implicit none
@@ -37,6 +41,8 @@
       end
 
 
+! Purpose: Forward stride-1 1D array `a` of length `n(1)` and direction `dir` to `method`,
+!   dropping unused 2nd/3rd extents from `n(3)`.
       subroutine fftwrap1d( a, n, dir, method )
 
         implicit none

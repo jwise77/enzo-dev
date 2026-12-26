@@ -15,7 +15,19 @@
 
 /**************************** Functions Prototypes ******************************/
 
-// Read Equilibrium Table
+// Purpose: Load the 2D chemical equilibrium abundance table from HDF5 on
+//   ROOT_PROCESSOR, broadcast all active arrays in a single packed MPI_Bcast,
+//   and convert the density axis from CGS (g cm^-3) to code density units
+//   at epoch Time (temperature axis stays in K).
+//
+// Inputs/outputs:
+//   name - HDF5 file path with /indexer/{num_elements,density,temperature}
+//          and /table/{HI..HDI} datasets of size dim_size x dim_size.
+//   Time - simulation time (code units) passed to GetUnits.
+//   Populates global EquilibriumTable; returns SUCCESS or FAIL on HDF5/unit error.
+//
+// Residency/MPI: Collective across MPI_COMM_WORLD (MPI_Bcast of dim_size plus
+//   enzo::mpi::bcast_large over packed species and axis buffers); host-only.
 int ReadEquilibriumTable(char *name, FLOAT Time) {
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
@@ -78,6 +90,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (MultiSpecies) {
+      // Load neutral hydrogen fraction table (/table/HI, dim_size x dim_size).
       EquilibriumTable.HI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HI");
       if (dset_id == h5_error) {
@@ -96,6 +109,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         return FAIL;
       }
 
+      // Load ionized hydrogen fraction table (/table/HII).
       EquilibriumTable.HII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HII");
       if (dset_id == h5_error) {
@@ -114,6 +128,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         return FAIL;
       }
 
+      // Load neutral helium fraction table (/table/HeI).
       EquilibriumTable.HeI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeI");
       if (dset_id == h5_error) {
@@ -132,6 +147,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         return FAIL;
       }
 
+      // Load singly ionized helium fraction table (/table/HeII).
       EquilibriumTable.HeII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeII");
       if (dset_id == h5_error) {
@@ -150,6 +166,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         return FAIL;
       }
 
+      // Load doubly ionized helium fraction table (/table/HeIII).
       EquilibriumTable.HeIII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeIII");
       if (dset_id == h5_error) {
@@ -168,6 +185,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         return FAIL;
       }
 
+      // Load free-electron fraction table (/table/de).
       EquilibriumTable.de = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/de");
       if (dset_id == h5_error) {
@@ -187,6 +205,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
       }
 
       if (MultiSpecies > 1) {
+        // Load H- anion fraction table (/table/HM).
         EquilibriumTable.HM = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/HM");
         if (dset_id == h5_error) {
@@ -205,6 +224,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
           return FAIL;
         }
 
+        // Load molecular hydrogen fraction table (/table/H2I).
         EquilibriumTable.H2I = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/H2I");
         if (dset_id == h5_error) {
@@ -223,6 +243,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
           return FAIL;
         }
 
+        // Load ionized molecular hydrogen fraction table (/table/H2II).
         EquilibriumTable.H2II = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/H2II");
         if (dset_id == h5_error) {
@@ -242,6 +263,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
         }
       }
       if (MultiSpecies > 2) {
+        // Load neutral deuterium fraction table (/table/DI).
         EquilibriumTable.DI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/DI");
         if (dset_id == h5_error) {
@@ -260,6 +282,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
           return FAIL;
         }
 
+        // Load ionized deuterium fraction table (/table/DII).
         EquilibriumTable.DII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/DII");
         if (dset_id == h5_error) {
@@ -278,6 +301,7 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
           return FAIL;
         }
 
+        // Load hydrogen deuteride fraction table (/table/HDI).
         EquilibriumTable.HDI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/HDI");
         if (dset_id == h5_error) {

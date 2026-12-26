@@ -38,6 +38,31 @@ void my_exit(int status);
 int FindCube(const char *cube_name);
 int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
+//
+// Purpose: Write requested unigrid baryon fields, derived Temperature and
+//   Dark_Matter_Density cubes, and 1D particle datasets into per-field HDF5
+//   files (`<base_name>.<field>`), optionally logging to `.cubelog<grid_id>`.
+//
+// Inputs/outputs:
+//   base_name             - output path prefix for cube and log files.
+//   grid_id               - 1-based grid index; > 1 probes existing baryon cubes.
+//   TGdims[3]             - global top-grid dimensions defining 3D dataset shape.
+//   TotalParticlesOnLevel - total level particle count if >= 0; else summed via MPI.
+//   ParticleOffsetOnLevel - 0-based 1D particle hyperslab offset for this grid.
+//   Units: baryon, DM-density, velocity, mass, and attribute arrays are cast to
+//   32-bit float in code units; Temperature is in K (comoving runs only);
+//   ParticlePosition keeps FLOAT precision (128-bit downcast to double for HDF5).
+//
+// Algorithm steps:
+//   Step 1: Map float/FLOAT sizes to HDF5 types, pad dims to 3D, resolve particle counts.
+//   Step 2: Project GridLeftEdge onto top-grid offsets and size the active buffer.
+//   Step 3: Write requested BaryonField cubes via hyperslab selection.
+//   Step 4: Write derived Temperature (comoving) and Dark_Matter_Density cubes.
+//   Step 5: Sort particles by ID and append requested 1D particle datasets.
+//
+// Residency/MPI: Collective barriers synchronize phases across ranks, while only
+//   the owning rank (MyProcessorNumber == ProcessorNumber) pulls fields to host
+//   (`kAllFields`, `kReadOnly`) and executes independent HDF5 I/O.
 int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticlesOnLevel,
                     int ParticleOffsetOnLevel) {
   int i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION], output_cube = -1, ndims;
@@ -50,6 +75,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
 
   FILE *log_fptr = nullptr;
 
+  // HDF5 identifiers, hyperslab geometry, and output file/dataset name buffers.
   hid_t file_id = -1, dset_id = -1;
   hid_t float_type_id = -1, FLOAT_type_id = -1;
   hid_t file_type_id = -1, FILE_type_id = -1;
@@ -93,7 +119,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
   int io_log = 0;
 #endif
 
-  // Begin
+  // Step 1: Map native float and FLOAT widths to HDF5 memory/file datatypes.
 
   int ii = sizeof(float);
 
@@ -176,6 +202,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
     }
   }
 
+  // Resolve total particle count and this grid's 1D file offset (collective if < 0).
   local_part_count = (MyProcessorNumber == ProcessorNumber) ? NumberOfParticles : 0;
   if (TotalParticlesOnLevel >= 0) {
     TCount = TotalParticlesOnLevel;
@@ -190,6 +217,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
 #endif
   }
 
+  // Open existing cube file on subsequent grids/particle offsets, else truncate/create.
   auto open_or_create_cube_dataset = [&](const char *fname, const char *dname, hid_t ftype,
                                          hid_t fdsp, hid_t &out_fid, hid_t &out_did,
                                          bool is_particle_dataset) {
@@ -221,10 +249,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
   CommunicationBarrier();
 
   if (MyProcessorNumber == ProcessorNumber) {
-    // Every task makes it through the barrier once with its local grid boundary.
-    // It should be safe to do a collective open now
-
-    // Set output_dims[]
+    // Step 2: Barrier passed; project GridLeftEdge onto global top-grid indices.
 
     gridsize[0] = TGdims[0];
     gridsize[1] = TGdims[1];
@@ -254,7 +279,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
   }
 
   if (MyProcessorNumber == ProcessorNumber) {
-    // For each Baryon field required
+    // Step 3: Write each baryon field listed in the active cube output table.
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
       output_cube = FindCube(DataLabel[field]);
@@ -310,7 +335,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
                   float(BaryonField[field][i + j * GridDimension[0] +
                                            k * GridDimension[0] * GridDimension[1]]);
 
-        // write dataset
+        // Configure hyperslab (legacy file offsets use z, y, x against OutDim).
 
         file_offset[0] = StartIndex[2];
         file_stride[0] = 1;
@@ -336,6 +361,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
         cube_stride[2] = 1;
         cube_count[2] = InDim[2];
 
+        // Select memory/file hyperslabs, write active cube, and close HDF5 handles.
         h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, cube_offset, cube_stride,
                                         cube_count, NULL);
         if (h5_status == h5_error) {
@@ -386,7 +412,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
 
   CommunicationBarrier();
 
-  // repeat for temperature
+  // Step 4: Write derived Temperature (comoving only) and Dark_Matter_Density cubes.
 
   if (MyProcessorNumber == ProcessorNumber) {
     output_cube = FindCube("Temperature");
@@ -443,6 +469,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
                    (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
                   float(temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
 
+        // Configure legacy (z, y, x) file hyperslab and unit-strided memory hyperslab.
         file_offset[0] = StartIndex[2];
         file_stride[0] = 1;
         file_count[0] = InDim[2];
@@ -467,6 +494,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
         cube_stride[2] = 1;
         cube_count[2] = InDim[2];
 
+        // Select hyperslabs, write Temperature (in K, cast to float), and close handles.
         h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, cube_offset, cube_stride,
                                         cube_count, NULL);
         if (h5_status == h5_error) {
@@ -516,7 +544,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
 
   }  // end: if MyProc
 
-  // repeat for dark matter
+  // Step 4b: Deposit (if self-gravitating) and write Dark_Matter_Density cube.
 
   if (MyProcessorNumber == ProcessorNumber) {
     output_cube = FindCube("Dark_Matter_Density");
@@ -594,7 +622,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
                                                     k * GravitatingMassFieldParticlesDimension[0] *
                                                         GravitatingMassFieldParticlesDimension[1]]);
 
-        // write dataset
+        // Configure legacy (z, y, x) file hyperslab and unit-strided memory hyperslab.
 
         file_offset[0] = StartIndex[2];
         file_stride[0] = 1;
@@ -620,6 +648,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
         cube_stride[2] = 1;
         cube_count[2] = InDim[2];
 
+        // Select hyperslabs, write particle mass density cube, and close HDF5 handles.
         h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, cube_offset, cube_stride,
                                         cube_count, NULL);
         if (h5_status == h5_error) {
@@ -669,7 +698,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
 
   CommunicationBarrier();
 
-  // particles
+  // Step 5: Sort particles by ID and write requested 1D particle datasets.
 
   if (NumberOfParticles > 0) {
     // get the total particle count TCount
@@ -726,6 +755,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Map this grid's position slice to [local_part_offset, +count) and write.
           m_file_offset = static_cast<hsize_t>(local_part_offset);
           m_file_stride = 1;
           m_file_count = static_cast<hsize_t>(local_part_count);
@@ -752,6 +782,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Close dataspaces/dataset and flush file so subsequent grids see updates.
           h5_status = H5Sclose(mem_dsp_id);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
@@ -828,6 +859,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Map velocity slice at local_part_offset and select memory/file hyperslabs.
           m_file_offset = static_cast<hsize_t>(local_part_offset);
           m_file_stride = 1;
           m_file_count = static_cast<hsize_t>(local_part_count);
@@ -854,6 +886,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Release HDF5 handles and flush particle velocity dataset to disk.
           h5_status = H5Sclose(mem_dsp_id);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
@@ -923,6 +956,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Map mass slice at local_part_offset and select memory/file hyperslabs.
         m_file_offset = static_cast<hsize_t>(local_part_offset);
         m_file_stride = 1;
         m_file_count = static_cast<hsize_t>(local_part_count);
@@ -949,6 +983,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Release HDF5 handles and flush particle_mass dataset to disk.
         h5_status = H5Sclose(mem_dsp_id);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
@@ -1017,6 +1052,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Map 64-bit particle_index slice at local_part_offset and select hyperslabs.
         m_file_offset = static_cast<hsize_t>(local_part_offset);
         m_file_stride = 1;
         m_file_count = static_cast<hsize_t>(local_part_count);
@@ -1043,6 +1079,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Release HDF5 handles and flush particle_index dataset to disk.
         h5_status = H5Sclose(mem_dsp_id);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
@@ -1109,6 +1146,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Map 32-bit particle_type slice at local_part_offset and select hyperslabs.
         m_file_offset = static_cast<hsize_t>(local_part_offset);
         m_file_stride = 1;
         m_file_count = static_cast<hsize_t>(local_part_count);
@@ -1135,6 +1173,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
           my_exit(EXIT_FAILURE);
         }
 
+        // Release HDF5 handles and flush particle_type dataset to disk.
         h5_status = H5Sclose(mem_dsp_id);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
@@ -1207,6 +1246,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Map attribute slice at local_part_offset and select memory/file hyperslabs.
           m_file_offset = static_cast<hsize_t>(local_part_offset);
           m_file_stride = 1;
           m_file_count = static_cast<hsize_t>(local_part_count);
@@ -1233,6 +1273,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticl
             my_exit(EXIT_FAILURE);
           }
 
+          // Release HDF5 handles and flush particle attribute dataset to disk.
           h5_status = H5Sclose(mem_dsp_id);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);

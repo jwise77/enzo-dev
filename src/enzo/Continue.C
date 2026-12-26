@@ -31,6 +31,8 @@
 
 void my_exit(int status);
 
+// Check for a "ContinueFlag" file on MPI rank 0, broadcast the parsed Continue flag
+// (defaulting to 1 if the file is absent) to all ranks, and exit collectively when FALSE.
 void ContinueExecution(void) {
   FILE *con;
   int flag, zero;

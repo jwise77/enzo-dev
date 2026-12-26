@@ -21,6 +21,9 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+!     1D stride-1 single-precision complex FFT via Intel MKL (`cfft1d`).
+!     Validates power-of-2 length n1, allocates wsave(3*n1/2), initializes
+!     with isign=0, and transforms x(n1) (CMPLX_PREC) in place using isign=idir.
       subroutine mkl_st1(x, n1, idir)
 
         implicit none
@@ -60,6 +63,9 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+!     1D stride-1 double-precision complex FFT via Intel MKL (`zfft1d`).
+!     Validates power-of-2 length n1, allocates wsave(3*n1/2), initializes
+!     with isign=0, and transforms x(n1) (CMPLX_PREC) in place using isign=idir.
       subroutine mkl_st1(x, n1, idir)
 
         implicit none
@@ -99,6 +105,8 @@
 
 #else
 
+!     Fallback stub for 1D MKL stride-1 FFT when compiled without -DMKL;
+!     logs an error to unit 0 and aborts all MPI ranks via stop_all_cpus.
       subroutine mkl_st1(x, n1, idir)
 
         implicit none

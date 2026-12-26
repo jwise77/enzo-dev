@@ -1,4 +1,8 @@
 #include "fortran.def"
+c     Check whether positive integer `in` is an exact power of two by
+c     repeatedly dividing by 2. Returns 0 if `in` is a power of two
+c     (including 1 and 2), 1 if `in > 2` has an odd factor, and -1 if
+c     `in < 1`.
       function power_of_2(in)
 
         implicit none
@@ -28,7 +32,7 @@
           n = in
 
           do while (.true.)
-
+c           Divide out factors of 2 until reaching 2 or an odd remainder.
             if( n .gt. 2 ) then
 
               m = mod(n, 2)

@@ -3,6 +3,21 @@ c=======================================================================
 c////////////////////////  SUBROUTINE CALC_DT  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
 c
+c  PURPOSE:
+c    Computes the minimum unscaled hydro Courant timestep dt (without
+c    CourantSafetyNumber) over the active region [i1..i2, j1..j2, k1..k2]
+c    (0-based inputs mapped to 1-based Fortran indices). For ihydro=0
+c    (PPM_DE), applies the multidimensional Godunov stability condition
+c    (Godunov 1959; Kritsuk 2001): aye / sum_d((cs + |v_d - vg_d|)/dx_d);
+c    otherwise uses min_d(dx_d*aye / (cs + |v_d - vg_d|)).
+c  UNITS & PRECONDITIONS:
+c    dx,dy,dz are comoving cell widths (P_PREC), scaled by expansion
+c    factor aye (1 for non-cosmological runs); d,p,u,v,w,vgx,vgy,vgz are
+c    code-unit density, pressure, and velocities. ipfree=1 clamps cs to
+c    tiny. For Zeus (ihydro=2), dtviscous is updated in-place as a
+c    running minimum using quadratic viscosity C2 and must be initialized
+c    by the caller. Unused fields/widths for rank < 3 may be null.
+c
       subroutine calc_dt(rank, idim, jdim, kdim,
      &                   i1, i2, j1, j2, k1, k2, ihydro, C2,
      &                   dx, dy, dz, vgx, vgy, vgz, gamma, ipfree, aye,

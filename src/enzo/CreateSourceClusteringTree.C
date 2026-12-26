@@ -25,6 +25,9 @@ void DeleteSourceClusteringTree(SuperSourceEntry *&leaf);
 int ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
+// Legacy radiative-transfer clustering entrypoint. When SourceList is NULL,
+// delegates to SuperSourceManager to build the flat SuperSourceTable from
+// GlobalRadiationSources across LevelArray (nShine is unused).
 int CreateSourceClusteringTree([[maybe_unused]] int nShine, SuperSourceData *SourceList,
                                LevelHierarchyEntry *LevelArray[]) {
   if (GlobalRadiationSources == NULL)
@@ -36,6 +39,8 @@ int CreateSourceClusteringTree([[maybe_unused]] int nShine, SuperSourceData *Sou
   return SUCCESS;
 }
 
+// Recursively frees a legacy SuperSourceEntry tree in post-order and nulls
+// leaf. Skips deallocation when SuperSourceManager owns the arena node.
 void DeleteSourceClusteringTree(SuperSourceEntry *&leaf) {
   if (leaf == NULL)
     return;
@@ -51,6 +56,8 @@ void DeleteSourceClusteringTree(SuperSourceEntry *&leaf) {
   leaf = NULL;
 }
 
+// Recursively prints SuperSourceEntry tree nodes (rank, LeafID, parent/child
+// pointers, code-unit position, and ClusteringRadius) to fptr in pre-order.
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr) {
   int i;
 

@@ -5,6 +5,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+! Purpose: Compute a single-precision 1D complex-to-complex FFT of length `n1`
+! in place using Cray XT3 ACML `cfft1d` (when compiled with `-DXT3` and 4-byte
+! `Real`). `x(n1)` is transformed according to `idir` (-1 forward, +1 inverse)
+! and rescaled by `sqrt(n1)` (`idir == -1`) or `1/sqrt(n1)` otherwise.
       subroutine acml_st1(x, n1, idir)
 
         implicit none
@@ -48,6 +52,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+! Purpose: Compute a double-precision 1D complex-to-complex FFT of length `n1`
+! in place using Cray XT3 ACML `zfft1d` (when compiled with `-DXT3` and 8-byte
+! `Real`). `x(n1)` is transformed according to `idir` (-1 forward, +1 inverse)
+! and rescaled by `sqrt(n1)` (`idir == -1`) or `1/sqrt(n1)` otherwise.
       subroutine acml_st1(x, n1, idir)
 
         implicit none
@@ -94,6 +102,8 @@
 
 #else
 
+! Fallback stub for `acml_st1(x, n1, idir)` when compiled without `-DXT3`:
+! prints an ACML stride-1 error diagnostic and aborts via `ERROR_MESSAGE`.
       subroutine acml_st1(x, n1, idir)
 
         implicit none

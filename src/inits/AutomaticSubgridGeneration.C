@@ -23,6 +23,26 @@
 int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
 int intpow(int base, int exponent);
 
+/* Build a nested hierarchy of refined initial-condition grids from a single
+ * root parameter specification, write EnzoMultigridParameters, and invoke
+ * GenerateRealization on every level from coarse to fine.
+ *
+ * Each refined level region is snapped to parent-level (level - 1) cell
+ * boundaries padded by AutomaticSubgridBuffer coarse cells so child grids
+ * nest cleanly with refinement factor RefineBy. Grid edges written to
+ * EnzoMultigridParameters are fractional box coordinates in [0, 1], shifted
+ * periodically when NewCenter is set (and the subgrid does not fill MaxDims)
+ * to match the recentering applied inside GenerateRealization.
+ *
+ * Algorithm:
+ *   Step 1: Validate mutually exclusive recentering flags and MAX_LEVELS.
+ *   Step 2: Derive per-level LevelParms (StartIndex in finest-level units,
+ *           dimensions, .<level> filenames, and relative refinement factors).
+ *   Step 3: Emit EnzoMultigridParameters with recentered [0, 1] grid bounds.
+ *   Step 4: Call GenerateRealization sequentially for levels 0..Lmax.
+ *
+ * Serial single-process execution; returns SUCCESS or exits on error.
+ * Per-level filename strings allocated with new[] live until process exit. */
 int AutomaticSubgridGeneration(parmstruct *Parameters) {
   /* locals */
 
@@ -30,7 +50,7 @@ int AutomaticSubgridGeneration(parmstruct *Parameters) {
   parmstruct LevelParms[MAX_LEVELS];
   FLOAT FinalLeftEdge[3], FinalRightEdge[3];
 
-  /* Some error checking. */
+  /* Step 1: Validate mutually exclusive options and MAX_LEVELS bound. */
 
   if (Parameters->StartIndexInNewCenterTopGridSystem[0] != INT_UNDEFINED) {
     enzo::print(stderr,
@@ -44,7 +64,7 @@ int AutomaticSubgridGeneration(parmstruct *Parameters) {
     exit(EXIT_FAILURE);
   }
 
-  /* Loop over levels to be generated. */
+  /* Step 2: Populate per-level parameters, indices, names, and refinements. */
 
   for (level = 0; level <= Parameters->MaximumInitialRefinementLevel; level++) {
     /* create a copy of the parameter file. */
@@ -141,7 +161,7 @@ int AutomaticSubgridGeneration(parmstruct *Parameters) {
 
   }  // end: loop over levels
 
-  /* Create the output for the enzo parameter file. */
+  /* Step 3: Write EnzoMultigridParameters fragment with [0, 1] grid edges. */
 
   FILE *fptr = fopen("EnzoMultigridParameters", "w");
   if (fptr != NULL) {
@@ -197,7 +217,7 @@ int AutomaticSubgridGeneration(parmstruct *Parameters) {
 
   }  // end: if (fptr != NULL)
 
-  /* Now, actually generate each level. */
+  /* Step 4: Generate realizations sequentially from coarsest to finest. */
 
   for (level = 0; level < Parameters->MaximumInitialRefinementLevel; level++) {
     enzo::print("Generating level {}\n", level);

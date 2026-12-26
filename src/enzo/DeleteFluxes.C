@@ -10,13 +10,14 @@
 /
 ************************************************************************/
 
-// Delete all the data associated with the fluxes structure in the argument
-
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
 #include "Fluxes.h"
 
+// Releases all face-flux storage on Fluxes. Individually allocated LeftFluxes /
+// RightFluxes arrays outside FluxHostSlab are deleted, pooled device/host slabs
+// are returned to enzo::device_pool, and all slab metadata and flags are reset.
 void DeleteFluxes(fluxes *Fluxes) {
   if (Fluxes == NULL) {
     return;
@@ -26,6 +27,7 @@ void DeleteFluxes(fluxes *Fluxes) {
   auto in_slab = [&](const Real *p) -> bool {
     return slab_begin != nullptr && p >= slab_begin && p < slab_end;
   };
+  // Free individually heap-allocated face buffers, skipping pointers into FluxHostSlab.
   for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
     for (int dim = 0; dim < MAX_DIMENSION; dim++) {
       if (Fluxes->LeftFluxes[field][dim] != NULL && !in_slab(Fluxes->LeftFluxes[field][dim])) {
@@ -38,6 +40,7 @@ void DeleteFluxes(fluxes *Fluxes) {
       Fluxes->RightFluxes[field][dim] = NULL;
     }
   }
+  // Release pooled device/host slabs (unified memory aliases one allocation) and reset.
   if (Fluxes->FluxDeviceSlab != nullptr) {
     if (!enzo::target::unified_memory_compiled() &&
         Fluxes->FluxDeviceSlab != Fluxes->FluxHostSlab) {

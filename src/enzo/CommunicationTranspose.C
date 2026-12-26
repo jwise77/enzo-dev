@@ -108,6 +108,8 @@ struct TransposeAxisPlan {
   enzo::mpi::NeighborhoodGraphPlan nb_graph;
 };
 
+/* Mix one 32-bit integer into a 64-bit FNV-1a hash in little-endian byte order
+   to build rank-consistent transpose layout cache keys. */
 inline std::uint64_t Fnv1aMixInt(std::uint64_t h, int v) noexcept {
   const auto u = static_cast<std::uint32_t>(v);
   for (int b = 0; b < 4; ++b) {
@@ -118,6 +120,9 @@ inline std::uint64_t Fnv1aMixInt(std::uint64_t h, int v) noexcept {
   return h;
 }
 
+/* Serialize From/To region processor ownership, start indices, and dimensions
+   along with transpose_order and num_procs into an exact + FNV-1a hashed cache
+   key for the transpose plan LRU cache. */
 TransposeLayoutKey MakeLayoutKey(const region *from_reg, int num_from, const region *to_reg,
                                  int num_to, int transpose_order, int num_procs) {
   TransposeLayoutKey key;
@@ -156,6 +161,9 @@ TransposeLayoutKey MakeLayoutKey(const region *from_reg, int num_from, const reg
   return key;
 }
 
+/* Compute the 3D intersection between from_reg[j] and to_reg[i] in global index
+   space, populating overlap dimensions and local send/recv start offsets.
+   Returns false when the two regions do not overlap. */
 bool ComputeOverlapSlice(const region *from_reg, int j, const region *to_reg, int i,
                          TransposeSlice &out) noexcept {
   out.from_idx = j;
@@ -181,6 +189,8 @@ bool ComputeOverlapSlice(const region *from_reg, int j, const region *to_reg, in
   return elems > 0;
 }
 
+/* Build local self-copy slices and per-peer non-blocking MPI send/recv slice
+   lists and CSR spans for one FromRegion -> ToRegion transpose geometry. */
 void BuildTransposeAxisPlan(const region *from_reg, int num_from, const region *to_reg, int num_to,
                             int my_proc, int num_procs, TransposeLayoutKey &&key,
                             TransposeAxisPlan &plan) {
@@ -225,6 +235,8 @@ void BuildTransposeAxisPlan(const region *from_reg, int num_from, const region *
     }
   }
 
+  /* Flatten per-destination buckets in ascending rank order into contiguous
+     send_slices and CSR peer counts/displacements for MPI staging. */
   for (int p = 0; p < nprocs; ++p) {
     auto &slices = per_dst[static_cast<std::size_t>(p)];
     if (slices.empty()) {
@@ -243,6 +255,8 @@ void BuildTransposeAxisPlan(const region *from_reg, int num_from, const region *
     plan.send_displs.push_back(peer_disp);
   }
 
+  /* Flatten per-source buckets in ascending rank order so receiver unpacking
+     matches sender packing 1-to-1 for every peer. */
   for (int p = 0; p < nprocs; ++p) {
     auto &slices = per_src[static_cast<std::size_t>(p)];
     if (slices.empty()) {
@@ -274,6 +288,8 @@ TransposePlanCache &GetPlanCache() noexcept {
   return cache;
 }
 
+/* Release cached MPI neighborhood graph communicators and clear plan cache
+   entries; registered as a pre-MPI_Finalize teardown hook. */
 void ResetTransposePlanCacheHook() noexcept {
   TransposePlanCache &cache = GetPlanCache();
   for (TransposeAxisPlan &entry : cache.entries) {
@@ -284,6 +300,8 @@ void ResetTransposePlanCacheHook() noexcept {
   cache.cached_my_proc = -1;
 }
 
+/* Look up or build and LRU-cache the TransposeAxisPlan matching the global
+   From/To region layout, resetting cached communicators if my_proc changes. */
 TransposeAxisPlan &AcquireTransposePlan(const region *from_reg, int num_from, const region *to_reg,
                                         int num_to, int transpose_order, int my_proc,
                                         int num_procs) {
@@ -343,6 +361,8 @@ inline std::size_t RegionVolume(const region &reg) noexcept {
          static_cast<std::size_t>(reg.RegionDim[2]);
 }
 
+/* Pack a 3D overlap slice from src_reg.Data (zero-filling if null) into
+   contiguous dst_buf, applying copy3drt axis rotation for TRANSPOSE_REVERSE. */
 void PackTransposeSlice(const region &src_reg, const TransposeSlice &slice, Real *dst_buf,
                         int transpose_order) {
   if (slice.elems == 0) {
@@ -367,6 +387,8 @@ void PackTransposeSlice(const region &src_reg, const TransposeSlice &slice, Real
   }
 }
 
+/* Unpack a contiguous slice from src_buf into dst_reg.Data (allocating dst_reg
+   on demand), applying copy3dft axis rotation for TRANSPOSE_FORWARD. */
 void UnpackTransposeSlice(Real *src_buf, const TransposeSlice &slice, region &dst_reg,
                           int transpose_order) {
   if (slice.elems == 0) {
@@ -400,6 +422,28 @@ void CommunicationTransposeResetCache() noexcept {
   ResetTransposePlanCacheHook();
 }
 
+/*
+ * CommunicationTranspose
+ *
+ * Purpose: Redistribute and optionally axis-permute (TRANSPOSE_FORWARD or
+ * TRANSPOSE_REVERSE) a 3D distributed array between FromRegion and ToRegion
+ * decompositions for top-grid FFT Poisson and turbulence solvers.
+ *
+ * Algorithm Steps:
+ *   Step 1: Acquire or build the rank-symmetric cached TransposeAxisPlan.
+ *   Step 2: Pack outbound MPI slices into a pooled SendRecvSlab and post
+ *           non-blocking P2P or MPI-3 neighborhood graph transfers.
+ *   Step 3: Zero-initialize owned ToRegion buffers (when non-aliased) and
+ *           execute local self-transpose copies in overlap with MPI flight.
+ *   Step 4: Wait on all MPI_Requests and unpack received peer slabs into
+ *           ToRegion.
+ *   Step 5: Release non-aliased FromRegion source buffers and increment
+ *           First_Pass when using UnigridTranspose == 1.
+ *
+ * MPI / Memory Residency: Collective across ranks participating in FromRegion
+ * and ToRegion; frees FromRegion[i].Data on completion (including aliased
+ * FromRegion == ToRegion after staging local slices).
+ */
 int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
                            int NumberOfToRegions, int TransposeOrder) {
   TIMER_START("CommunicationTranspose");
@@ -416,6 +460,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   const int eff_my_proc = 0;
 #endif
 
+  /* Step 1: Acquire or build the cached transpose plan for this layout. */
   TransposeAxisPlan &plan =
       AcquireTransposePlan(FromRegion, NumberOfFromRegions, ToRegion, NumberOfToRegions,
                            TransposeOrder, eff_my_proc, eff_procs);
@@ -424,6 +469,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   enzo::mpi::SendRecvSlab recv_slab;
 
 #ifdef USE_MPI
+  /* Step 2: Pack send slabs and post non-blocking MPI-3/P2P transfers. */
   std::vector<MPI_Request> reqs;
   if (eff_procs > 1) {
     if (plan.total_send_elems > 0) {
@@ -461,6 +507,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   }
 #endif
 
+  /* Step 3: Zero non-aliased destinations and overlap local self-copies. */
   const bool aliased_regions = (FromRegion == ToRegion);
   if (!aliased_regions) {
     for (int j = 0; j < NumberOfToRegions; ++j) {
@@ -473,7 +520,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
     }
   }
 
-  // Overlap local self-transpose copies while non-blocking MPI transfers are in flight.
+  /* Stage local slices via slab or per-slice scratch while MPI is in flight. */
   if (aliased_regions) {
     enzo::mpi::SendRecvSlab local_all;
     if (plan.total_local_elems > 0) {
@@ -506,6 +553,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   }
 
 #ifdef USE_MPI
+  /* Step 4: Wait on non-blocking MPI transfers and unpack received slabs. */
   if (!reqs.empty()) {
     const int err = MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
     if (err != MPI_SUCCESS) {
@@ -530,6 +578,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   }
 #endif
 
+  /* Step 5: Release non-aliased FromRegion buffers and update pass count. */
   if (!aliased_regions) {
     for (int i = 0; i < NumberOfFromRegions; ++i) {
       delete[] FromRegion[i].Data;

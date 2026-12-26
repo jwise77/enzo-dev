@@ -33,10 +33,38 @@
 #include "gFLDProblem.h"
 #include "mpi/EnzoMpiCollectives.h"
 
+// Purpose & pipeline role:
+//   Updates the spatially local block Jacobian L = I - dt*theta * dF_loc/du at the
+//   current Newton iterate u (at time tnew) for the gray FLD implicit step. Called
+//   by the inexact-Newton solver before lsolve, which forms and solves the Schur
+//   complement system using the stored L[0..Nchem+1] blocks.
+//
+// Governing equations & discretization:
+//   For the theta-method residual u - U0 - dt*theta*F(u) - dt*(1-theta)*F(U0) = 0,
+//   evaluates L_{ij} = delta_{ij} - dt*theta * (dF_loc_i / du_j) in scaled code units.
+//   Models {1, 4, 5, 10} with approx_jac == 0 invoke analytic Fortran derivatives via
+//   LocalJac; all other cases (including Model 2) use forward finite differences with
+//   step sigma = sqrt(eps) * max(|u_s|, 1e-3 * utypical_s). Under AnalyticChem == 1,
+//   rows 1..1+Nchem differentiate AnalyticResid directly without the -dt*theta factor.
+//
+// Algorithm steps:
+//   Step 1: Validate prepared state and u dimensions against LocDims/ArrDims; zero L.
+//   Step 2: Analytic branch (approx_jac == 0, Model in {1,4,5,10}): unpack L/u views,
+//           call LocalJac, scale by -dt*theta, and add the identity diagonal.
+//   Step 3: Approximate branch: compute species typical magnitudes via a coalesced
+//           MPI_Iallreduce (using RMS eh/ecScale for ec because ec0 = 0).
+//   Step 4: Evaluate finite-difference Jacobian columns using LocRHS and, when
+//           AnalyticChem == 1, AnalyticResid for gas energy and chemistry rows.
+//   Step 5: Add a unit diagonal to L[1](1) for isothermal AnalyticChem + Model 4 so
+//           the decoupled gas-energy block remains nonsingular.
+//
+// Residency & invariants:
+//   Host-only execution; reads U0, eh, and u without modifying u. Overwrites tmp1-tmp3
+//   in the finite-difference branch. Uses enzo::mpi::AsyncReduction under USE_MPI.
 int gFLDProblem::lsetup(EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::lsetup routine\n");
 
-  // check that the gFLDProblem has been set up
+  // Step 1: validate problem readiness and vector layout against local/ghost dims
   if (!prepared)
     ENZO_FAIL("lsetup error: gFLDProblem not yet prepared");
 
@@ -63,10 +91,8 @@ int gFLDProblem::lsetup(EnzoVector *u) {
   for (ns = 0; ns < (2 + Nchem); ns++)
     L[ns]->constant(0.0);
 
-  // depending on 'Model' we either approximate or analytically compute the
-  // local Jacobian components
-  //    analytically compute Jacobian
-  //    ['Models' with analytic Jacobian right now]
+  // Step 2: Compute local Jacobian analytically for Models {1, 4, 5, 10} when
+  // approx_jac == 0 (otherwise fall back to finite-difference approximation).
   if ((approx_jac == 0) && ((Model == 10) || (Model == 4) || (Model == 5) || (Model == 1))) {
     // access variables, Jacobian blocks; allocate temporary variables
     Real *Eg = NULL, *ec = NULL, *nHI = NULL, *nHeI = NULL, *nHeII = NULL;
@@ -87,6 +113,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
     ecjac_Eg = (L[1])->GetData(0);
     ecjac_ec = (L[1])->GetData(1);
 
+    // no chemistry species: leave species pointers and cross-blocks NULL
     if (Nchem == 0) {
       nHI = nHeI = nHeII = NULL;
       Egjac_HI = Egjac_HeI = Egjac_HeII = NULL;
@@ -94,6 +121,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
       HIjac_Eg = HIjac_ec = HIjac_HI = HIjac_HeI = HIjac_HeII = NULL;
       HeIjac_Eg = HeIjac_ec = HeIjac_HI = HeIjac_HeI = HeIjac_HeII = NULL;
       HeIIjac_Eg = HeIIjac_ec = HeIIjac_HI = HeIIjac_HeI = HeIIjac_HeII = NULL;
+      // pure-hydrogen chemistry: bind HI state and 3x3 (Eg, ec, HI) Jacobian blocks
     } else if (Nchem == 1) {
       nHI = u->GetData(2);
       nHeI = nHeII = NULL;
@@ -111,6 +139,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
 
       HeIjac_Eg = HeIjac_ec = HeIjac_HI = HeIjac_HeI = HeIjac_HeII = NULL;
       HeIIjac_Eg = HeIIjac_ec = HeIIjac_HI = HeIIjac_HeI = HeIIjac_HeII = NULL;
+      // hydrogen+helium chemistry: bind HI/HeI/HeII state and 5x5 Jacobian blocks
     } else if (Nchem == 3) {
       nHI = u->GetData(2);
       nHeI = u->GetData(3);
@@ -163,6 +192,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
   }
 
   //    approximate Jacobian
+  // Step 3: approximate branch; gather global typical scales in one async reduction
   else {
     // we compute the local components of the Jacobian system via
     // finite-differencing.
@@ -209,7 +239,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
     for (i = 0; i < Nchem + 2; i++)
       utypical[i] = (utypical[i] == 0.0) ? 1.0 : utypical[i];
 
-    //   set up temporary arrays
+    // Step 4: evaluate base RHS, machine epsilon, and forward-difference columns
     EnzoVector *fval = tmp1;
     EnzoVector *utmp = tmp2;
     EnzoVector *ftmp = tmp3;
@@ -372,9 +402,7 @@ int gFLDProblem::lsetup(EnzoVector *u) {
 
   }  // end approximate Jacobian
 
-  // in case we are using the AnalyticChem solver with Model 4 (isothermal),
-  // we need to put something in the J_{ec,ec} block to avoid numerical
-  // problems (even though it is decoupled from the other equations).
+  // Step 5: keep decoupled isothermal ec block nonsingular under AnalyticChem
   if ((AnalyticChem == 1) && (Model == 4))
     (L[1])->addconst_component(1, 1.0);
 

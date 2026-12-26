@@ -55,6 +55,12 @@ void MarkSubgridMarkerDirtyFromLevel(int level) noexcept {
   enzo_rt::InvalidateSubgridMarkerDeviceCacheFromLevel(l);
 }
 
+/*
+ * Rebuilds SubgridMarker from g_subgrid_marker_dirty_level downward if any
+ * level was marked dirty since the last update (or clears the watermark when
+ * RadiativeTransfer is disabled). Must be called collectively across MPI ranks
+ * whenever a rebuild is triggered.
+ */
 int EnsureSubgridMarkerValid(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]) {
   if (!RadiativeTransfer) {
     g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
@@ -68,6 +74,35 @@ int EnsureSubgridMarkerValid(TopGridData &MetaData, LevelHierarchyEntry *LevelAr
   return SetSubgridMarker(MetaData, LevelArray, dirty_lvl, FALSE);
 }
 
+/*
+ * Purpose: Populates the SubgridMarker cell field across hierarchy levels
+ *   >= max(level, 0) for radiative transfer ray tracing, recording on each cell
+ *   the finest local, sibling, or parent grid pointer covering that cell.
+ *
+ * Discretization & Coupling: Uses a per-level FastSiblingLocator chaining mesh
+ *   and four assignment passes (self, parent ghost fallback, finer child
+ *   subgrids, and sibling ghost overlap via CheckForOverlap with domain
+ *   LeftFaceBoundaryCondition/RightFaceBoundaryCondition). Coordinates and
+ *   ghost zones use code length units.
+ *
+ * Algorithm Steps:
+ *   Step 1: Build per-level grid pointer arrays (GenerateGridArray) and reset
+ *     root-level SubgridMarker to self when starting from level 0.
+ *   Step 2: Build per-level UpdateMask arrays (all grids, or only RT-replicated
+ *     grids with ProcessorNumber != OriginalProcessorNumber when
+ *     UpdateReplicatedGridsOnly is true).
+ *   Step 3: For each active level, populate the chaining mesh and execute the
+ *     four SubgridMarker assignment passes (self, parent GZs, subgrids,
+ *     siblings).
+ *   Step 4: Release temporary level arrays and invalidate the RT device
+ *     SubgridMarker cache from StartLevel downward.
+ *
+ * MPI / OpenMP / Device Invariants: Collective across MPI ranks when any grid's
+ *   parent resides on a remote rank (three-stage CommunicationReceiveHandler
+ *   exchange followed by SubgridMarkerPostParallelGZ pointer resolution).
+ *   Per-level grid loops are OpenMP-parallelized; clears the dirty-level
+ *   watermark when updating all grids from <= dirty_level.
+ */
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly) {
   if (!RadiativeTransfer)
@@ -86,7 +121,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   int NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
   char *UpdateMask[MAX_DEPTH_OF_HIERARCHY];
 
-  /* Generate grid arrays for lookups */
+  // Step 1: Build per-level grid lookup arrays and reset root-level markers.
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     UpdateMask[i] = NULL;
@@ -108,9 +143,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
   StartLevel = enzo::max(level, 0);
 
-  /* Generate update masks.  Only update the replicated grids (in the
-     RT load balancing) if the argument UpdateReplicatedGridsOnly is
-     true. */
+  // Step 2: Build update masks (restrict to RT-replicated grids if requested).
 
   int temp_proc, ori_proc;
 
@@ -140,7 +173,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     if (nlev == 0)
       continue;
 
-    /* Initialize and fill out the fast sibling chaining mesh. */
+    // Step 3: Build chaining mesh and run the four SubgridMarker passes.
 
     FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
     {
@@ -307,7 +340,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
   }  // ENDFOR levels
 
-  /* Cleanup */
+  // Step 4: Free temporary arrays and invalidate device SubgridMarker cache.
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     if (LevelArray[i] != NULL)

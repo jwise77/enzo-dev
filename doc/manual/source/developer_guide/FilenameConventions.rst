@@ -44,7 +44,6 @@ Particles
 ^^^^^^^^^
 ::
 
-	Grid_AddParticlesFromList.C
 	Grid_MoveAllParticles.C
 	Grid_MoveSubgridParticlesFast.C
 	Grid_TracerParticleCreateParticles.C
@@ -78,8 +77,6 @@ Gravity and acceleration
 ^^^^^^^^^^^^^^^^^^^^^^^^
 ::
 
-	Grid_AddBaryonsToGravitatingMassField.C
-	Grid_AddExternalAcceleration.C
 	Grid_AddExternalPotentialField.C
 	Grid_ComputeAccelerationField.C
 	Grid_ComputeAccelerationFieldExternal.C
@@ -89,7 +86,6 @@ Gravity and acceleration
 	Grid_DepositMustRefineParticles.C
 	Grid_DepositParticlePositions.C
 	Grid_PrepareFFT.C
-	Grid_PrepareGreensFunction.C
 	Grid_PreparePotentialField.C
 	Grid_SolveForPotential.C
 
@@ -117,8 +113,6 @@ Utilities
 	Grid_ComputeTemperatureField.C
 	Grid_IdentifyColourFields.C
 	Grid_IdentifyGloverSpeciesFields.C
-	Grid_IdentifyNewSubgrids.C
-	Grid_IdentifyNewSubgridsSmall.C
 	Grid_IdentifyPhysicalQuantities.C
 	Grid_IdentifyRadiationPressureFields.C
 	Grid_IdentifyRadiativeTransferFields.C
@@ -147,7 +141,6 @@ Radiation
 	Grid_ComputePhotonTimestepTau.C
 	Grid_FinalizeRadiationFields.C
 	Grid_PhotonPeriodicBoundary.C
-	Grid_PhotonSortLinkedLists.C
 	Grid_SetSubgridMarkerFromParent.C
 	Grid_SetSubgridMarkerFromSibling.C
 	Grid_SetSubgridMarkerFromSubgrid.C
@@ -157,8 +150,8 @@ I/O
 ^^^
 ::
 
-	New_Grid_ReadGrid.C
-	New_Grid_WriteGrid.C
+	Grid_Group_ReadGrid.C
+	Grid_Group_WriteGrid.C
 	Grid_WriteNewMovieData.C
 	Grid_WriteNewMovieDataSeparateParticles.C
 
@@ -180,7 +173,6 @@ Feedback
 ::
 
 	Grid_AddFeedbackSphere.C
-	Grid_FindNewStarParticles.C
 
 Analysis
 ^^^^^^^^
@@ -280,7 +272,6 @@ Halo finder methods
 	FOF_selectb.C
 	FOF_sort2_flt_int.C
 	FOF_sort2_int.C
-	FOF_sort_int.C
 	FOF_subfind.C
 	FOF_subgroups.C
 	FOF_unbind.C
@@ -293,7 +284,6 @@ Hydrodynamics methods
 	pgas2d_dual.F
 	twoshock.F
 	inteuler.F
-	intlgrg.F
 	intpos.F
 	intprim.F
 	intrmp.F
@@ -437,18 +427,19 @@ I/O
 ---
 ::
 
+	Group_ReadAllData.C
+	Group_ReadDataHierarchy.C
+	Group_WriteAllData.C
+	Group_WriteDataHierarchy.C
 	OutputAsParticleData.C
 	OutputCoolingTimeOnly.C
 	OutputFromEvolveLevel.C
 	OutputLevelInformation.C
 	OutputPotentialFieldOnly.C
 	OutputSmoothedDarkMatterOnly.C
-	ReadAllData.C
 	ReadAttr.C
-	ReadDataHierarchy.C
 	ReadEvolveRefineFile.C
 	ReadFile.C
-	ReadGridFile.C
 	ReadIntFile.C
 	ReadMetalCoolingRates.C
 	ReadMetalCoolingRatios.C
@@ -458,11 +449,8 @@ I/O
 	ReadRadiativeTransferSpectrumTable.C
 	ReadStarParticleData.C
 	ReadUnits.C
-	WriteAllData.C
-	WriteAllDataCubes.C
 	WriteConfigure.C
 	WriteDataCubes.C
-	WriteDataHierarchy.C
 	WriteHDF5HierarchyFile.C
 	WriteMemoryMap.C
 	WriteParameterFile.C
@@ -520,7 +508,6 @@ Star formation methods
 	star_maker9.C
 	star_maker_h2reg.F
 	sink_maker.C
-	pop3_color_maker.F
 	pop3_maker.F
 	pop3_properties.F
 
@@ -529,11 +516,8 @@ Utilities
 ::
 
 	cic_deposit.F
-	cic_flag.F
-	cic_interp.F
 	cicinterp.F
 	smooth.F
-	smooth_deposit.F
 	rotate2d.F
 	rotate3d.F
 	int_lin3d.F

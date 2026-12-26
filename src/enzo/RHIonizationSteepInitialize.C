@@ -39,6 +39,12 @@
 // function prototypes
 int InitializeRateData(FLOAT Time);
 
+// Initialize the radiation-hydrodynamics ionization test in an r^-2 density
+// profile (TRANSFER required). Broadcasts parameters from RadHydroParameterFname
+// across MPI ranks (velocities in cm/s, number density in cm^-3, core radius
+// in code units, temperature in K, radiation energy in erg/cm^3), initializes
+// CoolData, converts T to specific internal energy (erg/g), populates owned
+// level-0 grids (gated by local), and registers the global FLD field schema.
 int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, int local) {
 #ifdef TRANSFER

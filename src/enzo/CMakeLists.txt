@@ -230,7 +230,6 @@ if (ENZO_UNITY_BUILD)
         FOF_selectb.C
         FOF_sort2_flt_int.C
         FOF_sort2_int.C
-        FOF_sort_int.C
         CommunicationCombineGrids.C
         CommunicationLoadBalanceGrids.C
         CommunicationPartitionGrid.C
@@ -242,7 +241,6 @@ if (ENZO_UNITY_BUILD)
         DistributeFeedbackZone.C
         EnzoProblemInitHelpers.C
         EvolveHierarchy.C
-        ExtractSection.C
         LoadBalanceHilbertCurve.C
         OutputAsParticleData.C
         PrepareDensityField.C
@@ -260,7 +258,6 @@ if (ENZO_UNITY_BUILD)
         ProjectToPlane.C
         ProjectToPlane2.C
         ReportMemoryUsage.C
-        WriteAllData.C
         particles/RankParticleStore.C
         particles/RankParticleDeviceOps.C
         particles/RankParticleRebin.C

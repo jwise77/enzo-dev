@@ -24,16 +24,19 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+/* Accumulate active-cell volume-weighted velocity squared (*v_rms) and total
+ * active volume (*Volume) in code units for global RMS velocity normalization.
+ * Host-only read access on ProcessorNumber == MyProcessorNumber via
+ * RequireOnHost; returns immediately on non-owning ranks. */
 int grid::PrepareVelocityNormalization(double *v_rms, double *Volume) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kBaryons,
-      enzo::target::AccessMode::kReadOnly); /* Find fields: density, total energy, velocity1-3. */
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
+  /* Find fields: density, total energy, velocity1-3. */
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   enzo::print(stderr, "GPREPARVN: \n");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {

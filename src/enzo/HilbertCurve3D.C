@@ -47,6 +47,10 @@ inline constexpr std::uint8_t kHilbertState3D[192] = {
 
 }  // namespace
 
+// Computes an exact 63-bit (21 bits/axis) 3D Hilbert curve key from unit
+// coordinates in [0, 1]^3 using the 24-state Zoltan octree state machine.
+// Non-finite inputs map to 0.0; values are clamped to [0, 1] and packed
+// MSB-first across 21 levels (host-only, noexcept).
 std::uint64_t HilbertKey3D_UnitU64(const double unit_coord[3]) noexcept {
   constexpr int kBitsPerAxis = 21;
   constexpr std::uint32_t kMaxCoord = (1u << kBitsPerAxis) - 1u;
@@ -74,6 +78,10 @@ std::uint64_t HilbertKey3D_UnitU64(const double unit_coord[3]) noexcept {
   return key;
 }
 
+// Maps simulation coordinates `coord[0..rank-1]` onto [0, 1]^3 over
+// [dom_left, dom_right] (defaulting to DomainLeftEdge/DomainRightEdge;
+// zero-width axes map to 0.5, inactive dims >= rank to 0.0) and returns the
+// exact 63-bit Hilbert key from HilbertKey3D_UnitU64.
 std::uint64_t HilbertKey3D_U64(const FLOAT coord[MAX_DIMENSION], int rank, const FLOAT *dom_left,
                                const FLOAT *dom_right) {
   const FLOAT *dleft = (dom_left != nullptr) ? dom_left : DomainLeftEdge;
@@ -92,6 +100,10 @@ std::uint64_t HilbertKey3D_U64(const FLOAT coord[MAX_DIMENSION], int rank, const
   return HilbertKey3D_UnitU64(unit);
 }
 
+// Legacy 57-bit (19 bits/axis) 3D Hilbert curve index returned as a unit
+// double in [0, 1) via ldexp. Normalizes `coord` against [DomainLeftEdge,
+// DomainRightEdge] when outside [0, 1], enforces a [-1e-6, 1 + 1e-6] bounds
+// tolerance (raising ENZO_VFAIL otherwise), and packs 3 bits per level.
 double HilbertCurve3D(FLOAT *coord) {
   const int MAXLEVEL = 19;
   const unsigned int IMAX = ~0u;

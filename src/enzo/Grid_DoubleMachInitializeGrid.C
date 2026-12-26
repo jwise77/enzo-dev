@@ -24,6 +24,12 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
+// Initializes the 2D/3D Woodward & Colella (1984) Mach 10 double Mach reflection
+// test, placing post-shock state (d0, specific internal energy e0/d0, velocity
+// [u0,v0,w0]) behind the 60-degree oblique shock (x < 1/6 + y/sqrt(3)) and ambient
+// gas (rho=1.4, e_int=2.5/1.4, v=0) ahead in code units. Requires GridRank >= 2;
+// registers the hydro schema on all ranks and writes BaryonField on the owning
+// rank (host CPU).
 int grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0) {
   /* declarations */
 

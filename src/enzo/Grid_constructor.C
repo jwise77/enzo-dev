@@ -9,10 +9,6 @@
 /  PURPOSE:
 /
 ************************************************************************/
-//
-//  Grid constructor (Set all data to null/default state).
-//
-
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -28,8 +24,24 @@
 #include "PhotonPackage.h"
 #include "SuperNova.h"
 
+// Default-initializes a grid instance prior to hierarchy setup, grid restart, or subgrid
+// creation, setting all scalar metadata, geometry bounds, SoA slab descriptors, particle/star
+// counters, radiative-transfer state, and MHD-CT staggered field pointers to null/default.
+//
+// Initializes GridDimension to 1, GridLeftEdge/GridRightEdge to DomainLeftEdge/DomainRightEdge,
+// ghost-zone counts to NumberOfGhostZones, SoA slab pointers/offsets to NULL/0
+// (ParticleStoreLocalGridIdx_ = -1), and MHD-CT array dimensions to sentinel -100.
+//
+// Algorithm steps:
+//   Step 1: Initialize scalar state, AMR/ghost metrics, compute timers, and load-balance data.
+//   Step 2: Initialize per-dimension geometry, field/particle pointers, phase factors, and SGS.
+//   Step 3: Clear baryon-field pointers and zero-initialize contiguous SoA slab descriptors.
+//   Step 4: Nullify remaining scalar particle/gravity pointers, flagging fields, and RT state.
+//   Step 5: Reset star/active-particle counters and MHD-CT staggered field/prolongation state.
+//
+// Host-only CPU construction; performs no heap or GPU device allocations.
 grid::grid() {
-  /* clear scalars */
+  // Step 1: Initialize scalar state, timers, and load-balance metadata.
 
   GridRank = 0;
   GridLevel = 0;
@@ -63,7 +75,7 @@ grid::grid() {
   LoadBalanceGpuWarpSubsteps = 0u;
   LoadBalanceSubsphereCells = 0;
 
-  /* clear MAX_DIMENSION vectors */
+  // Step 2: Clear per-dimension geometry, particle/acceleration vectors, and phase factors.
 
   int i, j;
   for (i = 0; i < MAX_DIMENSION; i++) {
@@ -88,6 +100,7 @@ grid::grid() {
   PhaseFctInitEven = NULL;  // WS
   PhaseFctInitOdd = NULL;   // WS
 
+  // Zero-initialize SGS Jacobian, filtered-field, and mixed-moment buffers when LES is active.
   if (UseSGSModel == 1) {
     for (i = 0; i < MAX_DIMENSION; i++)
       for (j = 0; j < MAX_DIMENSION; j++) {
@@ -109,7 +122,7 @@ grid::grid() {
   ParticleAcceleration[MAX_DIMENSION] = NULL;
   ActiveParticleAcceleration[MAX_DIMENSION] = NULL;
 
-  /* clear MAX_NUMBER_OF_BARYON_FIELDS vectors & [][MAX_DIMENSION] matricies */
+  // Step 3: Clear baryon-field arrays and zero-initialize contiguous SoA slab descriptors.
 
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     BaryonField[i] = NULL;
@@ -118,6 +131,7 @@ grid::grid() {
     FieldType[i] = FieldUndefined;
   }
 
+  // Baryon, old-baryon, and MHD field SoA slab offsets, byte sizes, and dirty-zero masks.
   BaryonSlab_ = NULL;
   BaryonSlabEnd_ = NULL;
   BaryonSlabBytes_ = 0;
@@ -139,9 +153,11 @@ grid::grid() {
   OldMHDFieldSlab_ = NULL;
   OldMHDFieldSlabEnd_ = NULL;
   OldMHDFieldSlabBytes_ = 0;
+  // Clear MHD-CT face-centered B, edge-centered E, prolongation temps, and derivative arrays.
   for (i = 0; i < 3; i++) {
     OldMHDFieldOffsets_[i] = 0;
   }
+  // Gravity potential, gravitating mass, acceleration, and flagging field slab descriptors.
   PotentialSlab_ = NULL;
   PotentialSlabEnd_ = NULL;
   PotentialSlabBytes_ = 0;
@@ -162,6 +178,7 @@ grid::grid() {
   OldAccelSlabEnd_ = NULL;
   OldAccelSlabBytes_ = 0;
   OldAccelFieldStride_ = 0;
+  // Particle and particle-store slice SoA slab offsets and particle acceleration slabs.
   ParticleSlab_ = NULL;
   ParticleSlabEnd_ = NULL;
   ParticleSlabBytes_ = 0;
@@ -201,7 +218,7 @@ grid::grid() {
   }
 */
 
-  /* Clear miscelaneous pointers */
+  // Step 4: Nullify remaining scalar particle/gravity pointers, flagging fields, and RT state.
 
   ParticleMass = NULL;
   ParticleNumber = NULL;
@@ -251,7 +268,7 @@ grid::grid() {
 
 #endif
 
-  /* Star particles */
+  // Step 5: Reset star/active-particle counters and MHD-CT staggered field/prolongation state.
 
   NumberOfStars = 0;
   NewStarScanDirty = true;
@@ -264,6 +281,7 @@ grid::grid() {
     ActiveParticleTypeCount[i] = 0;
   }
 
+  // Clear MHD-CT face-centered B, edge-centered E, prolongation temps, and derivative arrays.
   for (i = 0; i < 3; i++) {
     MagneticField[i] = NULL;
     ElectricField[i] = NULL;
@@ -294,6 +312,7 @@ grid::grid() {
   DxyBz = NULL;
   DBzFlag = NULL;
 
+  // Initialize staggered MHD array dimensions to sentinel -100 and axis-stagger MHDAdd.
   for (int field = 0; field < 3; field++) {
     MagneticSize[field] = -100;
     ElectricSize[field] = -100;

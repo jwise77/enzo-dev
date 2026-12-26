@@ -4,6 +4,43 @@
 c=======================================================================
 c//////////////////////////  SUBROUTINE EULER  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
+c  =====================================================================
+c  SUBROUTINE euler
+c
+c  Purpose:
+c    Advances Eulerian conservation laws on a single 2D slice (j1..j2,
+c    i1..i2) during one directional PPM sweep (Colella & Woodward 1984,
+c    eq. 3.1), updating density, momentum, total energy, optional passive
+c    colors, dual-energy gas internal energy, and gravity source terms.
+c
+c  Units, Flux Normalization & Active Options:
+c    Slice fields (dslice, eslice, geslice, uslice, vslice, wslice,
+c    grslice, colslice) and dx, dt are in code units. Fluxes df, uf, vf,
+c    wf, ef, gef and the dual-energy PdV term ges enter pre-multiplied
+c    by dt/dx, whereas colf enters multiplied by dt only and is divided
+c    by dx(i) here (updating colslice as a conserved density c, not c*d).
+c    Note: diffcoef, eta1, and eta2 remain in the legacy signature but
+c    are unused in the active path; NO_GRAVITY_SECOND_ORDER_CORRECTION
+c    disables the slope-limited gravity correction; GRAVITY_METHOD1
+c    applies the density-weighted time-centered velocity and work terms.
+c
+c  Algorithm Steps:
+c    Step 1: Set ideal-gas constants qa, qb (legacy unused).
+c    Step 2: Advance density (applying optional dfloor), velocities, and
+c            total energy (floored at 0.1*eslice) from flux differences.
+c    Step 3: Normalize color fluxes by dx(i), advance conserved colors,
+c            and apply min_color floor.
+c    Step 4: If idual=1, advance gas internal energy with flux + ges PdV
+c            source and floor at 0.5*geslice (aborting if still < 0).
+c    Step 5: If gravity=1, apply GRAVITY_METHOD1 time-centered momentum
+c            and kinetic work source terms, flooring eslice at tiny.
+c    Step 6: Commit updated density dnu into dslice.
+c
+c  Preconditions & Thread Safety:
+c    Pure slice-local kernel with stack workspace sized by MAX_ANY_
+c    SINGLE_DIRECTION; safe across independent slices when callers guard
+c    error diagnostics. Uses 1-based Fortran slice bounds [i1..i2,j1..j2].
+c  =====================================================================
       subroutine euler(
      &            dslice, eslice, grslice, geslice,
      &            uslice, vslice, wslice, dx, diffcoef,
@@ -112,7 +149,7 @@ c     write(6,*) 'EULER: idim =',idim,' jdim =',jdim
 c     write(6,*) 'EULER: i1   =',i1,  ' i2   =',i2
 c     write(6,*) 'EULER: j1   =',j1,  ' j2   =',j2
 c
-c  Set constants
+c  Step 1: Set ideal-gas constants (retained from legacy Riemann path).
 c
         qa = (gamma + 1._RKIND)/(2._RKIND*gamma)
         qb = (gamma - 1._RKIND)/(gamma + 1._RKIND)
@@ -121,7 +158,7 @@ c  Loop over sweep lines (in this slice)
 c
         do j=j1, j2
 c
-c  Update conservation laws  (eq. 3.1)
+c  Step 2: Update conservation laws  (eq. 3.1)
 c
           do i=i1, i2
             qc = dt/dx(i)
@@ -168,7 +205,7 @@ c          endif
      &           (ef(i,j) - ef(i+1,j))) * dnuinv(i))
           enddo
 c
-c      Colour variables (note: colf already multiplied by dt)
+c  Step 3: Colour variables (note: colf already multiplied by dt)
 c
           do n=1,ncolor
             do i=i1, i2+1
@@ -185,7 +222,7 @@ c     &         (colf(i,j,n)-colf(i+1,j,n))/dx(i)      )/dnu(i) ! c*d conserved
             enddo
           enddo
 c
-c      Conservation law for gas energy, if using the dual energy formalism
+c  Step 4: Conservation law for gas energy (dual energy formalism)
 c           (this includes both the flux term and a source term - yuck).
 c         Here, we compute the ratio of thermal energies derived the
 c            two different ways and then use that ratio to choose how to
@@ -242,7 +279,7 @@ c
 c
 #endif /* GRAVITY_SECOND_ORDER_CORRECTION */
 c
-c  If there is gravity, add the gravity terms here (eq. 3.1 or 3.8).
+c  Step 5: If there is gravity, add the gravity terms here (eq. 3.1/3.8).
 c    (Note: the acceleration is already time-centered).
 c
           if (gravity .eq. 1) then
@@ -272,7 +309,7 @@ c
             enddo
           endif
 c
-c  Update the new density
+c  Step 6: Update the new density
 c
           do i=i1, i2
             dslice(i,j) = dnu(i)

@@ -46,6 +46,35 @@ void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
 int ReadEquilibriumTable(char *name, FLOAT Time);
 
+// Purpose & pipeline role:
+//   Initialize a 3D isolated galaxy disk (with optional gaseous halo, equilibrium chemistry
+//   table, and ram-pressure-stripping ICM wind) by parsing GalaxySimulation* parameters,
+//   converting wind values to code units, initializing the top grid and optional starting
+//   AMR subgrids, setting exterior inflow boundaries, registering the field schema, echoing
+//   parameters on rank 0, and synchronizing point-source gravity globals under MPI.
+//
+// Units & parameter conventions:
+//   DiskScaleHeight{z,R}, TruncationRadius, and GasHaloScaleRadius are in Mpc; halo
+//   rotation scale radius is in kpc and scale velocity in km/s; GasHaloDensity{,2} are in
+//   g/cm^3; GasHaloCoreEntropy is in keV cm^2; temperatures are in K; masses are in Msun;
+//   DiskRadius is in code length units. Deferred pending_*_z_solar overrides apply after
+//   parsing so disk/halo metallicity order in the parameter file does not matter.
+//
+// Algorithm steps:
+//   Step 1: Verify 3D rank, set parameter defaults, and parse GalaxySimulation* entries.
+//   Step 2: Apply deferred metallicity overrides, sync DiskGravity NFW globals, load the
+//     optional equilibrium chemistry table, and convert RPS wind inputs to code units.
+//   Step 3: Initialize the top grid, default refinement mass thresholds, and optional
+//     starting AMR hierarchy.
+//   Step 4: Configure optional RPS wind exterior inflow boundaries and wind table.
+//   Step 5: Release temporary equilibrium chemistry table arrays and register field schema.
+//   Step 6: Echo active parameters on ROOT_PROCESSOR and broadcast point-source gravity
+//     parameters across MPI ranks.
+//
+// MPI / ownership invariants:
+//   All ranks read fptr and construct matching hierarchy metadata; only ROOT_PROCESSOR
+//   writes Outfptr. Under USE_MPI, PointSourceGravityConstant and CoreRadius are broadcast
+//   from ROOT_PROCESSOR after grid initialization so every rank shares identical values.
 int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData, ExternalBoundary &Exterior) {
   /* declarations */
@@ -53,7 +82,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   char line[MAX_LINE_LENGTH];
   int dim, ret, i;
 
-  /* make sure it is 3D */
+  // Step 1: Verify 3D rank, initialize defaults, and parse GalaxySimulation* parameters.
 
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("Cannot do GalaxySimulation in {} dimension(s)\n", MetaData.TopGridRank)
@@ -176,6 +205,8 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                             GalaxySimulationDiskPressureBalance);
     ret +=
         enzo::read_param(line, "GalaxySimulationEquilibrateChem", GalaxySimulationEquilibrateChem);
+    // Equilibrium table path uses a temporary buffer copied into the fixed array,
+    // followed by gaseous halo profile, entropy, cooling-ratio, metallicity, and rotation.
     if (enzo::read_param_str(line, "GalaxySimulationEquilibriumFile", filename_holder,
                              MAX_LINE_LENGTH) == 1) {
       enzo::copy_str(GalaxySimulationEquilibriumFile, filename_holder);
@@ -207,6 +238,8 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                             GalaxySimulationGasHaloRotationIndex);
     ret += enzo::read_param(line, "GalaxySimulationDiskMetallicityEnhancementFactor",
                             GalaxySimulationDiskMetallicityEnhancementFactor);
+    // Explicit disk/halo species fraction lists populate GlobalConfig(); solar metallicity
+    // overrides are stashed in pending_*_z_solar and applied once parsing finishes.
     if (enzo::chem::ParseFractionListParam(line, "GalaxySimulationInitialSpeciesFractionsDisk",
                                            enzo::chem::GlobalConfig().galaxy_disk_fractions)) {
       ret++;
@@ -240,6 +273,8 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   }  // end input from parameter file
 
+  // Step 2: Apply deferred metallicity overrides, sync DiskGravity NFW globals, load the
+  // optional equilibrium table, and convert RPS wind parameters from cgs to code units.
   if (has_pending_halo_z && pending_halo_z_solar >= 0.0) {
     GalaxySimulationGasHaloMetallicity = pending_halo_z_solar;
   }
@@ -293,7 +328,8 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     GalaxySimulationUseMetallicityField = TRUE;
   }
 
-  /* set up grid */
+  // Step 3: Populate top grid, set default refinement mass thresholds, and optionally
+  // refine the starting AMR hierarchy.
 
   if (TopGrid.GridData->GalaxySimulationInitializeGrid(
           GalaxySimulationDiskRadius, GalaxySimulationGalaxyMass, GalaxySimulationGasMass,
@@ -357,7 +393,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     }
   }  // end: if (GalaxySimulationRefineAtStart)
 
-  /* If Galaxy is Subject to ICM Wind, Initialize the exterior */
+  // Step 4: Configure optional RPS ICM wind exterior inflow boundaries and wind table.
 
   if (GalaxySimulationRPSWind > 0) {
     Exterior.Prepare(TopGrid.GridData);
@@ -407,7 +443,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     }
   }
 
-  // If we used the Equilibrium Table, delete it
+  // Step 5: Release temporary equilibrium chemistry table arrays and register field schema.
   if (GalaxySimulationEquilibrateChem) {
     if (MultiSpecies) {
       delete[] EquilibriumTable.HI;
@@ -436,7 +472,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                                                    GalaxySimulationUseMetallicityField != 0),
       false);
 
-  /* Write parameters to parameter output file */
+  // Step 6: Write active parameters on ROOT_PROCESSOR and broadcast gravity globals (MPI).
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "GalaxySimulationRefineAtStart      = {}\n",
@@ -468,6 +504,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                 enzo::full_prec(GalaxySimulationDarkMatterConcentrationParameter));
     enzo::print(Outfptr, "GalaxySimulationDiskTemperature = {}\n",
                 enzo::full_prec(GalaxySimulationDiskTemperature));
+    // Gas halo profile, core entropy, metallicity, and disk enhancement factor.
     enzo::print(Outfptr, "GalaxySimulationGasHalo = {}\n", GalaxySimulationGasHalo);
     enzo::print(Outfptr, "GalaxySimulationGasHaloScaleRadius = {}\n",
                 enzo::full_prec(GalaxySimulationGasHaloScaleRadius));
@@ -489,6 +526,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                 enzo::full_prec(GalaxySimulationGasHaloMetallicity));
     enzo::print(Outfptr, "GalaxySimulationDiskMetallicityEnhancementFactor = {}\n",
                 enzo::full_prec(GalaxySimulationDiskMetallicityEnhancementFactor));
+    // Inflow settings, full-precision disk vectors, and optional species fraction lists.
     enzo::print(Outfptr, "GalaxySimulationInflowTime = {}\n",
                 enzo::full_prec(GalaxySimulationInflowTime));
     enzo::print(Outfptr, "GalaxySimulationInflowDensity = {}\n",

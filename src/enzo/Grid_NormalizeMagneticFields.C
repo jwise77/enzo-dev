@@ -25,6 +25,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Rescales the cell-centered magnetic field by dimensionless factor `fac` across active
+// cells on the owning MPI rank, updating specific total energy (`TENum`) consistently.
+// Assumes code units with mu_0 = 1 (magnetic energy density B^2 / 2) and requires host
+// read-write access to `BaryonField`.
 int grid::NormalizeMagneticFields(Real fac) {
   /* Return if this doesn't concern us. */
 

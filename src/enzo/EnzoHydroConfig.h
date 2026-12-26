@@ -112,6 +112,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
     return {};
   }
 
+  // PPM_DirectEuler supports Cartesian coordinates with PPM recon and HLL/HLLC/TwoShock.
   if (is_ppm_de(cfg.hydro)) {
     if (cfg.coordinate != Cartesian) {
       return fail(
@@ -131,6 +132,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "(HydroMethod = 0); valid values: 1 (HLL), 4 (HLLC), 5 (TwoShock).\n",
                        cfg.riemann));
     }
+    // HD_RK supports 1-3 stage RK stepping with HLL/LLF/HLLC and PLM/PPM/WENO3/WENO5/ZERO/PPM5.
   } else if (cfg.hydro == HD_RK) {
     if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
       return fail(enzo::format("Invalid TimeStepping = {} for HD_RK (valid: 1, 2, or 3).\n",
@@ -150,6 +152,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "valid values: 1 (HLL), 3 (LLF), 4 (HLLC).\n",
                        cfg.riemann));
     }
+    // MHD_RK replaces HLLC with HLLD and requires DualEnergyFormalism when CRModel is enabled.
   } else if (cfg.hydro == MHD_RK) {
     if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
       return fail(enzo::format("Invalid TimeStepping = {} for MHD_RK (valid: 1, 2, or 3).\n",
@@ -174,6 +177,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
           "CR physics can only be used with HydroMethod = 4 (MHD_RK) if "
           "DualEnergyFormalism is turned on!\n");
     }
+    // MHD_Li (constrained transport) requires Cartesian coordinates and PLM/ZERO/Hancock recon.
   } else if (is_mhd_ct(cfg.hydro)) {
     if (cfg.coordinate != Cartesian) {
       return fail(
@@ -249,6 +253,8 @@ enum class DeprecatedParamId : int {
   kMemoryLimit,
   kAngularVelocity,
   kVelocityGradient,
+  kExtractFieldsOnly,
+  kOutputGriddedStarParticle,
   kCount
 };
 
@@ -385,12 +391,19 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
      "Renamed to ShearingBoxAngularVelocity to scope shearing-box rotation parameters explicitly."},
     {DeprecatedParamId::kVelocityGradient, "VelocityGradient",
      "Renamed to ShearingBoxVelocityGradient to scope shearing-box shear parameters explicitly."},
+    {DeprecatedParamId::kExtractFieldsOnly, "ExtractFieldsOnly",
+     "Removed alongside legacy CLI extraction mode ('enzo -x' / ExtractSection)."},
+    {DeprecatedParamId::kOutputGriddedStarParticle, "OutputGriddedStarParticle",
+     "Removed alongside legacy unpacked Grid_WriteGrid paths "
+     "(InterpolateStarParticlesToGrid retired in Enzo 4.0)."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {
   return kDeprecatedParamTable[static_cast<int>(id)];
 }
 
+// Word-wraps body into newline-terminated lines prefixed by indent, keeping each output line
+// within width columns (splitting overlong single tokens forward only when no space fits).
 inline std::string wrap_indented(const std::string &body, std::size_t width = 100,
                                  const char *indent = "  ") {
   const std::string ind(indent != nullptr ? indent : "");
@@ -421,6 +434,7 @@ inline std::string wrap_indented(const std::string &body, std::size_t width = 10
       pos = (line_end < n) ? line_end + 1 : n;
       continue;
     }
+    // Prefer the last space within max_chars; if none precedes it, break at the next space.
     std::size_t brk = body.rfind(' ', pos + max_chars);
     if (brk == std::string::npos || brk <= pos) {
       brk = body.find(' ', pos + max_chars);

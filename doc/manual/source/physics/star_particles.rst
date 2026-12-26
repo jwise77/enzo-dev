@@ -365,7 +365,7 @@ Method 10: Population III stellar tracers
 -----------------------------------------
 Select this method by setting ``StarParticleCreation = 1024``.
 
-*Source: pop3_color_maker.F*
+*Source: Grid_StarParticleHandler.C (pop3_color_maker_host)*
 
 
 .. _molecular_hydrogen_regulated_star_formation:

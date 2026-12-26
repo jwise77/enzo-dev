@@ -27,8 +27,33 @@
 #include "CosmologyParameters.h"
 #include "EnzoCICPrimitives.h"
 
+/*
+ * Purpose:
+ *   Identifies must-refine particles on this grid, deposits a padded CIC mask,
+ *   and raises ParticleMassFlaggingField above the refinement mass threshold.
+ *
+ * Physics & Discretization:
+ *   Marks PARTICLE_TYPE_MUST_REFINE, PARTICLE_TYPE_MBH, or original zoom DM
+ *   particles (ProblemType == 30, MustRefineParticlesCreateParticles == 3 or 4)
+ *   satisfying ParticleMass > MustRefineParticlesMinimumMass. Deposits a
+ *   1-cell (16-cell for ProblemType 106/107) padded CIC mask via cic_flag_nd,
+ *   subtracts an anti-flag mask when MustRefineParticlesCreateParticles == 4,
+ *   and sets ParticleMassFlaggingField = 1.001 * MinimumMassForRefinement *
+ *   RefineBy^(level * Exponent) (or 0 for ProblemType == 28).
+ *
+ * Algorithm Steps:
+ *   Step 1: Validate ParticleMassFlaggingField and stage particle/flag slabs.
+ *   Step 2: Evaluate refinement rules and optional anti-rules per particle.
+ *   Step 3: Deposit CIC must-refine and anti-refine masks onto FlaggingField.
+ *   Step 4: Apply MustRefineMass to ParticleMassFlaggingField and clean up.
+ *
+ * Residency & Invariants:
+ *   Stages kParticles read-only on host; manages temporary FlaggingField via
+ *   AllocateFlaggingSlab/ReleaseFlaggingSlab unless KeepFlaggingField is true.
+ *   Returns NumberOfFlaggedCells, or -1 if ParticleMassFlaggingField is NULL.
+ */
 int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingField) {
-  /* declarations */
+  /* Step 1: Validate target flagging field and resolve grid geometry. */
   //printf("grid::DepositMustRefineParticles called \n");
   int i, dim, size = 1;
   FLOAT LeftEdge[MAX_DIMENSION], CellSize;
@@ -65,8 +90,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
       (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
     UniformParticleMass = (Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow;
 
-  /* Loop over all particles, marking wich ones are must refine
-     To add rules, modify number of rules here and add to loop below */
+  /* Step 2: Evaluate must-refine rules and optional anti-rules per particle. */
   bool *rules, rule0;
   const int NumberOfRules = 2;
   rules = new bool[NumberOfRules];
@@ -106,8 +130,6 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     // creation time for DM particles that are positive, indicating
     // that they are either inert stellar remnants or "leftovers" from
     // particle merging
-
-    // check particle type and uniform mass
     rule0 =
         (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE || ParticleType[i] == PARTICLE_TYPE_MBH) ||
         (ParticleMass[i] < UniformParticleMass && ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
@@ -137,6 +159,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
       IsParticleNotMustRefine[i] *= antirules[j];
   }
 
+  // Step 3: Deposit 0/1 CIC masks and subtract any anti-refinement mask.
   const FLOAT *pos_ptrs[3] = {ParticlePosition[0], ParticlePosition[1], ParticlePosition[2]};
   enzo::cic::cic_flag_nd(IsParticleMustRefine, pos_ptrs, GridRank, NumberOfParticles, FlaggingField,
                          LeftEdge, GridDimension, CellSize, ParticleBufferSize);
@@ -151,7 +174,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     }
   }
 
-  /* Increase particle mass flagging field for definite refinement */
+  /* Step 4: Set ParticleMassFlaggingField above threshold and free scratch. */
 
   Real MustRefineMass = 1.001 * MinimumMassForRefinement[pmethod] *
                         enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);

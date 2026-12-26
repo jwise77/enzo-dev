@@ -33,6 +33,9 @@ namespace {
 
 constexpr std::size_t kPhotonSoAAlign = 64;
 
+// Allocate `count` elements of T aligned to kPhotonSoAAlign (64 bytes) via
+// posix_memalign. Returns nullptr when count == 0; throws std::bad_alloc on
+// allocation failure.
 template <typename T>
 T *alloc_aligned(std::size_t count) {
   if (count == 0)
@@ -45,6 +48,9 @@ T *alloc_aligned(std::size_t count) {
   return static_cast<T *>(ptr);
 }
 
+// Reallocate a 64B-aligned buffer to `new_cap` elements, copying the first
+// `old_size` live entries via memcpy, freeing the old allocation, and
+// updating `ptr` in place.
 template <typename T>
 void realloc_aligned(T *&ptr, std::size_t old_size, std::size_t new_cap) {
   T *new_ptr = alloc_aligned<T>(new_cap);
@@ -75,6 +81,9 @@ void PhotonPackageSoA::free_arrays() noexcept {
   capacity_ = 0;
 }
 
+// Ensure capacity for at least `min_cap` rays across every SoA array, growing
+// geometrically (~1.5x + 16) and rounding up to a multiple of 8 elements so
+// each array remains 64B-aligned with uniform capacity.
 void PhotonPackageSoA::reserve(std::size_t min_cap) {
   if (min_cap <= capacity_)
     return;
@@ -86,6 +95,8 @@ void PhotonPackageSoA::reserve(std::size_t min_cap) {
   capacity_ = new_cap;
 }
 
+// Bulk-copy all `size_` live payload fields (excluding GridFlatID) into `dst`
+// starting at offset `dst_off`. Caller guarantees `dst` has enough capacity.
 void PhotonPackageSoA::copy_payload_into(const PhotonSoAView &dst,
                                          std::size_t dst_off) const noexcept {
   const std::size_t n = size_;
@@ -95,6 +106,8 @@ void PhotonPackageSoA::copy_payload_into(const PhotonSoAView &dst,
 #undef ENZO_PHOTON_COPY_PAYLOAD
 }
 
+// Reserve capacity and append every live ray from `src` onto `*this`,
+// copying both payload fields and `src.GridFlatID` verbatim.
 void PhotonPackageSoA::append_all(const PhotonPackageSoA &src) {
   const std::size_t n = src.size_;
   if (n == 0)
@@ -106,6 +119,8 @@ void PhotonPackageSoA::append_all(const PhotonPackageSoA &src) {
   size_ = dst_off + n;
 }
 
+// Copy all live payload fields into `dst` at `dst_off` and fill the matching
+// GridFlatID slice with `grid_flat_id`. Caller guarantees `dst` capacity.
 void PhotonPackageSoA::copy_into_at(const PhotonSoAView &dst, std::size_t dst_off,
                                     std::int32_t grid_flat_id) const noexcept {
   const std::size_t n = size_;
@@ -128,6 +143,9 @@ void BuildPhotonSortPermutation(const PhotonSoAConstView &v, std::size_t n,
             [&](std::int32_t a, std::int32_t b) { return PhotonOrderLess(v, a, b); });
 }
 
+// Reorder `soa` in place according to enzo_rt::PhotonOrderLess by sorting an
+// index permutation, gathering into a temporary PhotonPackageSoA, and
+// swapping buffers. Host-only; no-op when size <= 1.
 void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
   const std::size_t n = soa.size();
   if (n <= 1)
@@ -150,6 +168,10 @@ void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
 
 }  // namespace enzo_rt
 
+// Return total ray segments traced on this grid: sums BaryonField[RaySegNum]
+// over the active interior (GridStartIndex..GridEndIndex) when RaySegNum >= 0,
+// or returns RTRaySegmentsLastStep when RaySegNum < 0. Ensures host read-only
+// baryon residency; returns 0 on non-owning MPI ranks.
 Real grid::ReturnTotalNumberOfRaySegments(int RaySegNum) {
   if (MyProcessorNumber != ProcessorNumber) {
     return Real(0.0);
@@ -169,6 +191,10 @@ Real grid::ReturnTotalNumberOfRaySegments(int RaySegNum) {
   return result;
 }
 
+// Return the maximum HI photoionization rate kphHI (in code units) over the
+// full GridDimension extent (including ghost zones) and output in `ncells`
+// the count of cells with kphHI > 0. Calls RequireOnHost for read-only baryon
+// access; returns 0 on non-owning MPI ranks or if RT field lookup fails.
 Real grid::Max_kph(int &ncells) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
@@ -198,6 +224,11 @@ Real grid::Max_kph(int &ncells) {
   return max_kph;
 }
 
+// Return the minimum strictly positive HI photoionization rate kphHI (code
+// units) over the full GridDimension extent (including ghost zones) and write
+// the count of positive cells to `ncells`. Returns 1e20 if no cell has
+// kphHI > 0, or 0 on non-owning MPI ranks or RT field lookup failure. Expects
+// BaryonField to already reside on host (does not call RequireOnHost).
 Real grid::Min_kph(int &ncells) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
@@ -226,6 +257,8 @@ Real grid::Min_kph(int &ncells) {
   return min_kph;
 }
 
+// Append all rays from FinishedPhotonPackages back into PhotonPackages, clear
+// FinishedPhotonPackages, and sync NumberOfPhotonPackages to the new size.
 int grid::MoveFinishedPhotonsBack(void) {
   if (!FinishedPhotonPackages.empty()) {
     PhotonPackages.append_all(FinishedPhotonPackages);
@@ -241,6 +274,9 @@ int grid::CountPhotonNumber(void) {
   return static_cast<int>(PhotonPackages.size());
 }
 
+// Verify on the owning MPI rank that active plus finished SoA ray counts equal
+// NumberOfPhotonPackages. Prints diagnostic counts and returns FAIL on
+// mismatch; returns SUCCESS immediately on non-owning ranks.
 int grid::ErrorCheckPhotonNumber(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

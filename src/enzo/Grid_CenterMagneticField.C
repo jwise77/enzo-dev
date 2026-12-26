@@ -22,6 +22,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Average face-centered constrained-transport MagneticField[0..2] (code units) onto
+// cell-centered BaryonField[B1Num..B3Num] across all GridDimension zones. When GridRank < 3
+// (or < 2), flat axes use zero face offset to copy directly; Start and End default to
+// GridStartIndex/GridEndIndex when NULL. Requires CT MHD active and host ownership
+// (synchronizes kMhdCt | kBaryons to host in read-write mode).
 int grid::CenterMagneticField(int *Start, int *End) {
   //Only if CT is on.
   if (MHD_CT_Method == CT_None)

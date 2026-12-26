@@ -48,6 +48,28 @@ void my_exit(int status);
 #undef PROTO
 #endif
 
+/* Initialize a 3D hydrodynamic or MHD turbulence simulation grid from files or uniform ICs.
+
+   Purpose: Configures baryon, MHD, and optional random-forcing fields on a grid for
+   driven or decaying turbulence runs, supporting both pre-generated HDF5 initial
+   conditions (including ParallelRootGridIO subgrid offsets) and uniform fallback states.
+
+   Physics & Units: Density, velocity, magnetic field, and either total energy, gas
+   pressure, or temperature are loaded in code units (or initialized uniformly with
+   optional white-noise density perturbations). Specific total energy adds kinetic energy
+   (0.5*v^2) and magnetic energy (0.5*B^2/rho) unless using Zeus hydro or isothermal
+   MHD_Li (EOSType == 3). Driven turbulence copies or computes RandomForcingField.
+
+   Algorithm Steps:
+     Step 1: Optionally open per-rank log and compute ParallelRootGridIO subgrid offset.
+     Step 2: Apply the turbulence field schema and map physical/MHD field indices.
+     Step 3: Allocate grid/forcing arrays and load density, energy, velocity, and B-fields.
+     Step 4: Load, compute, or copy RandomForcingField acceleration templates.
+     Step 5: Apply fallback uniform ICs, perturbations, and kinetic/magnetic energies.
+
+   MPI/Residency Invariants: Field schema registration runs on all MPI ranks; disk I/O
+   and field population run only on the owning rank (ProcessorNumber == MyProcessorNumber)
+   and defer ParallelRootGridIO top-grid reads when TotalRefinement == 1. */
 int grid::TurbulenceSimulationInitializeGrid(
     Real TurbulenceSimulationInitialDensity,
     Real TurbulenceSimulationInitialDensityPerturbationAmplitude,
@@ -78,6 +100,7 @@ int grid::TurbulenceSimulationInitializeGrid(
     }
   */
 
+  // Step 1: Optionally open per-rank debug log and compute ParallelRootGridIO offsets.
   char pid[MAX_TASK_TAG_SIZE];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
@@ -112,18 +135,15 @@ int grid::TurbulenceSimulationInitializeGrid(
     for (dim = 0; dim < GridRank; dim++)
       Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
 
-  /*----------------------------------------------------*/
-  /* Create baryon fields. */
+  // Step 2: Apply the turbulence field schema and record static-subgrid setting.
 
   const enzo::init::FieldSchema schema = enzo::init::BuildTurbulenceSimulationFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
   vel = schema.find_or_zero(Velocity1);
 
-  /* Set the subgrid static flag. */
-
   SubgridsAreStatic = TurbulenceSimulationSubgridsAreStatic;
 
-  /* Return if this doesn't concern us. */
+  // Step 3: On the owning rank, allocate arrays and load HDF5 input fields if enabled.
 
   if (ProcessorNumber == MyProcessorNumber) {
     /* Skip following if NumberOfBaryonFields == 0. */
@@ -239,7 +259,7 @@ int grid::TurbulenceSimulationInitializeGrid(
           this->CenterMagneticField();
         }
       }
-      /* Get RandomForcing data */
+      // Step 4: Populate RandomForcingField from files, freshly computed modes, or velocities.
 
       if (RandomForcing == TRUE && TurbulenceSimulationRandomForcingNames[0] != NULL) {
         /* Read the random forcing fields. */
@@ -270,7 +290,7 @@ int grid::TurbulenceSimulationInitializeGrid(
         }
       }
 
-      /* If they were not read in above, set the total & gas energy fields now. */
+      // Step 5: Fill unread density, MHD, and energy fields with analytical defaults.
 
       if (ReadData) {
         if (TurbulenceSimulationDensityName == NULL) {
@@ -284,6 +304,7 @@ int grid::TurbulenceSimulationInitializeGrid(
                                              ((Real)rand() / (Real)(RAND_MAX)-0.5);
         }
 
+        // Initialize fallback cell-centered and staggered CT magnetic fields (and Dedner Phi).
         if (enzo::hydro::is_mhd(HydroMethod)) {
           for (dim = 0; dim < 3; dim++) {
             if (TurbulenceSimulationMagneticNames[dim] == NULL)
@@ -308,6 +329,7 @@ int grid::TurbulenceSimulationInitializeGrid(
               MagneticField[field][i] = TurbulenceSimulationInitialMagneticField[field];
           }  //field
         }
+        // Convert pressure/temperature to specific internal energy and add kinetic + B^2/2rho.
         if (!(HydroMethod == MHD_Li && EOSType == 3)) {
           if (TurbulenceSimulationTotalEnergyName == NULL &&
               TurbulenceSimulationGasPressureName != NULL) {

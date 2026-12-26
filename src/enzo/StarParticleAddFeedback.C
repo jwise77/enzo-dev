@@ -57,6 +57,33 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
     std::vector<double> &ejecta_metal_dens, std::vector<double> &ejecta_thermal_energy,
     const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz);
 
+// Evaluates active star particles for spherical, jet, and multi-element feedback on `level`,
+// gathers multi-grid radial enclosure shells, and scatters source proxies across MPI ranks.
+//
+// Governing Physics & Discretization:
+// - NormalStar particles on `level` update negative `AccretionMass` via `CalculateMassLoss`.
+// - `FORMATION` and `COLOR_FIELD` spheres expand outward via progressive radial shell histograms
+//   (batch sizes 4, 8, 16, ...) up to >= 128 cells until meeting enclosure targets: `2*FinalMass`
+//   for PopIII/SimpleSource, `t_dyn = sqrt(3 pi / (32 G rho_avg)) >= tdyn_code` for PopII
+//   (with cold-mass-weighted `StarClusterFormEfficiency`), or `PopIIIColorMass` for PopIII_CF.
+// - `CONT_SUPERNOVA` scales ejecta density and energy by uncovered LBVH volume ratios
+//   (`v0_code / leaf_volume_code`, `v0_code / ramp_volume_code`) and clamps mass to `old_mass`.
+// - Individual/multi-element stars convert Msun/erg outputs to code units and normalize overlap
+//   weights across the coarsest hierarchy level enclosing their feedback radius.
+//
+// Algorithm Steps:
+//   Step 1: Evaluate local star eligibility, mass loss, and feedback parameters before AABB build.
+//   Step 2: Build `HierarchyAABBIndex` and run optional constant-mass MBH thermal recalibration.
+//   Step 3: Run batched multi-grid radial shell searches and finalize `FORMATION` schedules.
+//   Step 4: Filter containment, inject local `MBH_JETS`, and assemble `SphereSourceProxyPOD`s.
+//   Step 5: Scatter proxies via `SparseExchangeNBX` and run cell-parallel sub-brick kernels.
+//
+// MPI / OpenMP / GPU & Conservation Invariants:
+// - Updates `LastSupernovaTime` identically on every rank when `G_TotalNumberOfStars > 0`.
+// - `MPI_Allreduce` gates collective shell-search iterations across ranks.
+// - `ExecuteMultiGridSources` performs 1-way `SparseExchangeNBX` scatter and executes one
+//   GPU/OpenMP cell-parallel kernel per touched level.
+// - `local_added_feedback_out` is resized to `nloc` and marks committed local records.
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                             std::vector<std::uint8_t> &local_added_feedback_out) {
   auto &table = enzo::particles::RankStarTable::instance();
@@ -114,6 +141,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       need_multi_elem_channels ? enzo::star::BuildIndividualStarYieldChannels()
                                : std::vector<field_type>{};
 
+  // Step 1: Scan local star records, update NormalStar mass loss, and evaluate eligibility.
   for (int i = 0; i < nloc; ++i) {
     LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
     st.rec_idx = i;
@@ -125,6 +153,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       table.star_to_record(st.star, i, /*mark_dirty=*/false);
     }
 
+    // Route classic Pop III binary/multi-metal SNe and multi-element flags through the
+    // individual-star feedback path using the star's own refinement-level cell width.
     const int fb = st.star.ReturnFeedbackFlag();
     const bool route_classic_pop3_multi_elem =
         (fb == SUPERNOVA && enzo::abs(st.star.ReturnType()) == PopIII &&
@@ -145,6 +175,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       continue;
     }
 
+    // Compute legacy feedback radius, ejecta density/energy/metal payloads, and `sphere_check`
+    // at `Time` and `dtForThisStar` before any hierarchy AABB query is constructed.
     st.star.CalculateFeedbackParameters(st.radius, RootCellWidth, SNe_dt, st.ejecta_dens,
                                         st.ejecta_thermal_energy, st.ejecta_metal_dens,
                                         DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
@@ -170,6 +202,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   }
 
+  // Serial runs can return early when idle; multi-rank runs must reach collective reductions.
   if (NumberOfProcessors == 1 && !any_eligible &&
       !(MBHFeedback == 1 && MBHFeedbackThermalRadius < 0)) {
     LCAPERF_STOP("StarParticleAddFeedback");
@@ -185,7 +218,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     max_pop = std::max(level, aabb.max_populated_level());
   }
 
-  // 1. Optional constant-mass MBH thermal radius recalibration (gated on globally identical params).
+  // Step 2: Optional constant-mass MBH thermal radius recalibration (globally identical params).
   if (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
     const std::size_t nm = mbh_recal_slots.size();
     std::vector<Real> m_rad(nm);
@@ -218,7 +251,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   }
 
-  // 2. Batched 1-pass K=16 radial shell search for FORMATION and COLOR_FIELD spheres.
+  // Step 3: Batched 1-pass K=16 radial shell search for FORMATION and COLOR_FIELD spheres.
   int loc_has_shells = shell_search_slots.empty() ? 0 : 1;
   int glb_has_shells = loc_has_shells;
 #ifdef USE_MPI
@@ -272,6 +305,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           continue;
         }
 
+        // Pack monotonically expanding code-unit shell edges up to `max_contained_bins`.
         enzo::particles::RadialShellRequest q{};
         q.source_id = st.star.GetIDValue();
         for (int d = 0; d < 3; ++d) {
@@ -295,6 +329,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         return FAIL;
       }
 
+      // Accumulate shell histograms in Msun, code volume, and Msun * code-velocity units.
       int loc_more = 0;
       for (std::size_t qi = 0; qi < reqs.size(); ++qi) {
         const std::size_t si = req_owner[qi];
@@ -327,6 +362,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
             break;
           }
 
+          // Test enclosure stopping condition and update remaining ejecta code density.
           bool too_small = false;
           if (star_type == PopIII || star_type == SimpleSource) {
             too_small = (cum_mass[si] < 2.0 * final_mass);
@@ -364,6 +400,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           }
         }
 
+        // Abort as uncontained if LBVH truncated the batch before enclosure; else iterate.
         if (!satisfied) {
           if (q.num_bins < pass_max_bins) {
             // Next radial bin already failed SphereContained!
@@ -411,6 +448,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         }
       }
 
+      // Re-zero PopII birth clock past 0.1*tdyn below minimum mass, then save mass-weighted
+      // metallicity, bulk velocity, and homogenized post-accretion colour code densities.
       if (st.sphere_contained && fb == FORMATION && cum_mass[si] > 0.0) {
         if (star_type == PopII && st.star.ReturnMass() < StarClusterMinimumMass &&
             static_cast<Real>(Time - st.star.ReturnBirthTime()) >
@@ -471,8 +510,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   }
 
-  // 3. Zero-MPI SphereContained filtering on `level` & `level + 1`, local MBH_JETS supercell
-  //    injection, and multi-grid SphereSourceProxyPOD assembly.
+  // Step 4: Zero-MPI SphereContained filtering on `level` & `level + 1`, local MBH_JETS
+  // supercell injection, and multi-grid SphereSourceProxyPOD assembly.
   std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
   local_proxies.reserve(static_cast<std::size_t>(nloc));
 
@@ -493,6 +532,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     const int fb = st.star.ReturnFeedbackFlag();
     const Coord *pos = st.star.GetPositionPtr();
 
+    // Individual/multi-element stars inject once at the coarsest level enclosing `st.radius`.
     if (st.is_individual_star) {
       const bool fb_authorized =
           has_indiv_fb_method ||
@@ -522,6 +562,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           st.star, Time, dtForThisStar, star_lvl_dx, DensityUnits, LengthUnits, TimeUnits,
           VelocityUnits, indiv_yield_channels, ev);
 
+      // Convert Msun ejecta and erg energy to code units and attach per-channel yield offsets.
       if (should_inject) {
         enzo::particles::SphereSourceProxyPOD prx{};
         for (int d = 0; d < 3; ++d) {
@@ -550,6 +591,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         } else {
           prx.yield_offset = -1;
         }
+        // Normalize overlap weights across covered cells at the current epoch before commit.
         const double e_tot_code = ev.total_energy_erg * erg_to_code_energy;
         bool norm_ok = enzo::particles::NormalizeIndividualStarSourceProxy(
             LevelArray, prx, e_tot_code, ev.kinetic_fraction);
@@ -613,6 +655,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                                 static_cast<Real>(0), cells_mod);
         }
       } else {
+        // Assemble distributed proxy in code density/energy units with optional formation colours.
         enzo::particles::SphereSourceProxyPOD prx{};
         for (int d = 0; d < 3; ++d) {
           prx.pos[d] = pos[d];
@@ -632,6 +675,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         prx.star_type = static_cast<std::int32_t>(st.star.ReturnType());
         prx.min_level = level;
         prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+        // Map Enzo feedback flag to `DistributedSourceMode` for the sub-brick kernel.
         if (fb == SUPERNOVA || fb == CONT_SUPERNOVA) {
           prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kSupernova);
         } else if (fb == MBH_THERMAL) {
@@ -644,6 +688,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kColorField);
         }
 
+        // For CONT_SUPERNOVA, rescale ejecta by uncovered LBVH volumes and clamp to `old_mass`.
         bool push_proxy = true;
         if (fb == CONT_SUPERNOVA) {
           const auto vstats = enzo::particles::ComputeUncoveredSphereVolumeLBVH(
@@ -677,6 +722,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       }
     }
 
+    // Transition single-shot SUPERNOVA particles to DEATH and mark local record dirty.
     if (fb == SUPERNOVA) {
       st.star.SetFeedbackFlag(DEATH);
     }
@@ -684,8 +730,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     table.star_to_record(st.star, i, /*mark_dirty=*/true);
   }
 
-  // 4. Scatter proxies via 1-way SparseExchangeNBX and execute 1 cell-parallel sub-brick kernel
-  //    per touched level across the AMR hierarchy.
+  // Step 5: Scatter proxies via 1-way SparseExchangeNBX and execute 1 cell-parallel sub-brick
+  // kernel per touched level across the AMR hierarchy.
   const std::vector<field_type> *ych_ptr =
       indiv_yield_channels.empty() ? nullptr : &indiv_yield_channels;
   const std::vector<double> *yval_ptr = local_proxy_yields.empty() ? nullptr : &local_proxy_yields;

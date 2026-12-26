@@ -23,6 +23,12 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
+/*
+ * Initializes a 1D linear MHD wave test with a uniform background (rho = 1, B = [1, sqrt(2), 0.5]
+ * for MHD_RK) plus a small-amplitude (1e-6) sine wave scaled by the input eigenvector
+ * perturbations (code units). Registers field metadata on all ranks and allocates/populates grid
+ * arrays only on the owning rank (ProcessorNumber == MyProcessorNumber).
+ */
 int grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl, Real etotl,
                                        Real Bxl, Real Byl, Real Bzl) {
   /* create fields */

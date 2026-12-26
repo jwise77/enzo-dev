@@ -29,6 +29,11 @@
 
 void my_exit(int status);
 
+// Updates global StarMakerMinimumMass (in solar masses) at code time when
+// StarMakerMinimumMassRamp is 1..4. Modes 1/3 interpolate linearly or log10-
+// exponentially in code time; modes 2/4 convert comoving time to redshift via
+// CosmologyComputeExpansionFactor and interpolate in z, clamping outside the ramp
+// interval. Runs identically on all MPI ranks; aborts on invalid ramp mode.
 int SetStellarMassThreshold(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   Real early_mass, late_mass, current_mass, float_time = 0.0, float_redshift = 0.0;
@@ -86,18 +91,15 @@ int SetStellarMassThreshold(FLOAT time) {
     if (StarMakerMinimumMassRamp == 2) {  // mass evolution linear in redshift
       early_mass = StarMakerMinimumMassRampStartMass;
       late_mass = StarMakerMinimumMassRampEndMass;
-    } else {  // mass evolution exponential in time
+    } else {  // mass evolution exponential in redshift
       early_mass = log10(StarMakerMinimumMassRampStartMass);
       late_mass = log10(StarMakerMinimumMassRampEndMass);
     }
 
-    /* set current stellar minimum mass threshold */
-    if (float_redshift >=
-        StarMakerMinimumMassRampStartTime) {  // if redshift is prior to ramp start redshift, use early mass
+    // Clamp outside [StartTime, EndTime] or interpolate in descending redshift.
+    if (float_redshift >= StarMakerMinimumMassRampStartTime) {
       current_mass = early_mass;
-    } else if (
-        float_redshift <=
-        StarMakerMinimumMassRampEndTime) {  // if redshift is after ramp end redshift, use late mass
+    } else if (float_redshift <= StarMakerMinimumMassRampEndTime) {
       current_mass = late_mass;
     } else {  // otherwise, linearly interpolate between start and end
       current_mass =

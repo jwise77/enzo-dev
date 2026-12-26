@@ -27,6 +27,12 @@
 extern "C" void FORTRAN_NAME(chtable)(int *NFREQ, Real *FREQDEL, Real *SIGH, Real *SIGHE,
                                       Real *SIGHE2, Real *SPSTAR1, Real *SPSTAR2);
 
+// Allocate and zero RadiationData lookup tables for dynamic internal radiation
+// field runs (RadiationFieldType 10 or 11) and populate cross sections and
+// base stellar/quasar spectra via Fortran `chtable`. Input `Time` (code time)
+// seeds TimeFieldLastUpdated; frequency bins span 0.02 dex in log10(eV) and
+// temperature bins span 0.02 dex from 10^3 K across MAX_DEPTH_OF_HIERARCHY
+// levels. Host-only startup routine executed on each MPI rank; returns SUCCESS.
 int InitializeRadiationFieldData(FLOAT Time) {
   int i, j, level;
 

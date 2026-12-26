@@ -1,36 +1,39 @@
 c=======================================================================
-c/////////////////////////  SUBROUTINE MG_RESTRICT  \\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE MG_RESTRICT
+c
+c  Purpose: Restrict a fine multigrid field (source) onto a coarser grid
+c    (dest) in 1D, 2D, or 3D for Enzo's multigrid Poisson solver (Greg
+c    Bryan, Jan 1998).
+c
+c  Inputs/Outputs:
+c    source(sdim1,sdim2,sdim3) - in fine field in code units
+c    dest(ddim1,ddim2,ddim3)   - out coarse restricted field in code units
+c    ndim, sdim1..3, ddim1..3  - rank and fine/coarse grid dimensions
+c
+c  Discretization:
+c    Interior coarse points use 3-point (1D) or 9-point (2D) linear
+c    weights, and 27-point (3D) quadratic spline weights (0.5*(x-i1)^2).
+c    1D multiplies interior values by coef1 = 2.0 and 3D multiplies by
+c    coef3 = 0.52 to accelerate multigrid convergence; boundary faces are
+c    injected directly from matching fine boundary faces.
+c
+c  Algorithm Steps:
+c    Step 1: Determine 3D OpenMP thread count and compute coarse-to-fine
+c            axis ratios fact1..3 and convergence scaling coefficients.
+c    Step 2: Restrict 1D interior points (3-pt) and copy endpoints.
+c    Step 3: Restrict 2D interior points (9-pt) and copy perimeter faces.
+c    Step 4: Restrict 3D interior points (27-pt, OpenMP parallel when
+c            ddim1*ddim2*ddim3 >= 16384) and copy the six boundary faces.
+c
+c  Residency & Invariants: Operates on caller-owned shared-memory arrays
+c    with zero write races across OpenMP k-slices in 3D interior work.
+c-----------------------------------------------------------------------
 c
       subroutine mg_restrict(source, dest, ndim, sdim1, sdim2, sdim3,
      &                       ddim1, ddim2, ddim3)
 c
-c  MULTIGRID: RESTRICT FROM SOURCE TO DEST
-c
-c  written by: Greg Bryan
-c  date:       January, 1998
-c  modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     source       - source field
-c     sdim1-3      - source dimension
-c     ddim1-3      - destination dimension
-c     ndim         - rank of fields
-c
-c  OUTPUT ARGUMENTS:
-c     dest         - restricted field
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c
-c-----------------------------------------------------------------------
-c
         implicit NONE
 #include "fortran_types.def"
-c
-c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
@@ -45,6 +48,7 @@ c
         R_PREC  fact1, fact2, fact3, x, y, z, dxm, dym, dzm, dx0, dy0,
      &          dz0, dxp, dyp, dzp, coef1, coef3
 
+c     Step 1: Select 3D OpenMP threads and set scale/convergence factors
         nthreads = 1
         if (ndim .eq. 3 .and. ddim1*ddim2*ddim3 .ge. 16384) then
 !$        nthreads = enzo_omp_inner_threads()
@@ -53,19 +57,15 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
 c
-c     These coefficients modify the restricted values for 1 and 2D problems
-c       to speed up convergence.
+c     1D and 3D convergence multipliers (coef1, coef3) and axis ratios
 c
         coef1 = 2._RKIND
         coef3 = 0.52_RKIND
-c
-c     Precompute some things
-c
         fact1 = REAL(sdim1-1,RKIND)/REAL(ddim1-1,RKIND)
         if (ndim .ge. 2) fact2 = REAL(sdim2-1,RKIND)/REAL(ddim2-1,RKIND)
         if (ndim .ge. 3) fact3 = REAL(sdim3-1,RKIND)/REAL(ddim3-1,RKIND)
 c
-c     a) 1D
+c     Step 2: Restrict 1D interior points (3-pt) and copy endpoints
 c
         if (ndim .eq. 1) then
           do i=2, ddim1-1
@@ -83,7 +83,7 @@ c
           dest(ddim1,1,1) = source(sdim1,1,1)
         endif
 c
-c     b) 2D
+c     Step 3: Restrict 2D interior points (9-pt) and copy perimeter faces
 c
         if (ndim .eq. 2) then
           do j=2, ddim2-1
@@ -119,7 +119,7 @@ c
           enddo
         endif
 c
-c     c) 3D
+c     Step 4: Restrict 3D interior points (27-pt spline) via OpenMP k-slices
 c
         if (ndim .eq. 3) then
 !$omp parallel do if (nthreads .gt. 1 .and.
@@ -145,6 +145,7 @@ c
                 dxm = 0.5_RKIND*(   -x+REAL(i1,RKIND))**2
                 dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
                 dx0 = 1._RKIND - dxp - dxm
+c     Accumulate 27-point quadratic spline sum and apply 3D scaling
                 dest(i,j,k) = source(i1-1,j1-1,k1-1)*dxm*dym*dzm +
      &                        source(i1  ,j1-1,k1-1)*dx0*dym*dzm +
      &                        source(i1+1,j1-1,k1-1)*dxp*dym*dzm +
@@ -179,6 +180,7 @@ c
               dest(1    ,j,k) = source(1    ,j1,k1)
               dest(ddim1,j,k) = source(sdim1,j1,k1)
             enddo
+c     Inject coarse y-boundary faces directly from fine y-boundary faces
             do i=1, ddim1
               i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,4)
      &             + 1, 1), sdim1)
@@ -187,6 +189,7 @@ c
             enddo
           enddo
 !$omp end parallel do
+c     Inject coarse z-boundary faces directly from fine z-boundary faces
           do j=1, ddim2
             j1 = min(max(int(REAL(j-1,RKIND)*fact2 + 0.5_RKIND,4)+1,
      &           1), sdim2)

@@ -61,6 +61,26 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
 
 #define NUMBER_OF_PROJECTED_FIELDS 28
 
+// MPI-parallel driver projecting a 3D sub-volume across AMR levels 0..ProjectLevel (plus
+// deeper star-particle-only passes) onto 28 base 2D fields (plus 11 fine-structure metal lines
+// when metal_cool_ratios.dat exists) and writing HDF5 output on ROOT_PROCESSOR.
+//
+// Physics & outputs: Optionally initializes radiative transfer (TRANSFER), loads metal-line
+// cooling ratios via rank-0 broadcast, evaluates comoving redshift and CGS units via GetUnits,
+// and writes /Parameters attributes (redshift, boxsize in Mpc/h, proper field of view in Mpc).
+// Switch flags select RhoWeighted (divides by ProjectedField[0]) and LuminosityField
+// (normalizes map to unit sum and stores total luminosity * LengthUnits^2 in HDF5 attribute).
+// Note Rho2Weighted is never set TRUE in the switch, so density_squared stays unused.
+//
+// Algorithm steps:
+//   Step 1: Optionally initialize RT and resolve index/coordinate projection bounds.
+//   Step 2: Load optional metal-line table, get units/redshift, and allocate 2D planes.
+//   Step 3: Sync ghost zones and project levels 0..ProjectLevel plus deeper star particles.
+//   Step 4: Sum all planes across MPI ranks and write HDF5 /Parameters and datasets on root.
+//
+// MPI & invariants: Matches parent grid times to child times before refined-level boundary
+// interpolation and overlapping-zone exchanges; reduces all NumberOfProjectedFields planes via
+// CommunicationSumValues (no max-reduced level field exists in this variant).
 int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
                     LevelHierarchyEntry *LevelArray[], int ProjectStartTemp[], int ProjectEndTemp[],
                     FLOAT ProjectStartCoordinate[], FLOAT ProjectEndCoordinate[], int ProjectLevel,
@@ -86,8 +106,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
                               LevelArray);
 #endif
 
-  /* Copy ProjectStart and ProjectEnd into long int version so we can do
-     deep projections. */
+  /* Step 1: Copy ProjectStart and ProjectEnd into 64-bit ints for deep projections. */
 
   std::int64_t ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION], TotalRefineBy = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -158,8 +177,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
     ENZO_VFAIL("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
 
-  /* Check to see if a metal cooling rates (and ratios of line and total
-     emission) tables exist */
+  /* Step 2: Check for optional metal cooling ratio table (adds 11 fine-structure lines). */
 
   const int NumberOfMetalLines = 11;
   int MetalLinesUseLookupTable = FALSE;
@@ -196,7 +214,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
   }
 
   /* --------------------------------------------------------------- */
-  /* Loop over the levels down to the requested one. */
+  /* Step 3: Loop over AMR levels down to ProjectLevel and accumulate projections. */
 
   for (level = 0; level <= ProjectLevel; level++) {
     if (LevelArray[level] == NULL) {
@@ -209,6 +227,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
         Temp->GridHierarchyEntry->ParentGrid->GridData->SetTime(Temp->GridData->ReturnTime());
       }
 
+      // Post two-phase parent boundary interpolation using parent times matched above.
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         Temp->GridData->InterpolateBoundaryFromParent(
@@ -224,6 +243,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
       }
       CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+      // Post two-phase overlapping sibling ghost-zone copy for this refined level.
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
@@ -276,8 +296,8 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
     }
   }
 
-  /* Sum the contribution from each processor (except for the level field,
-     for which we take the max value). */
+  /* Step 4: Sum all projected planes across MPI ranks (note: no max-reduced level field is
+     present in this variant). */
 
   for (field = 0; field < NumberOfProjectedFields; field++)
     CommunicationSumValues(ProjectedField[field], size);
@@ -339,6 +359,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
       /* Set dataset name and units */
 
       switch (i) {
+        // Base gas, temperature, density-squared, metallicity, and dark-matter projections.
         case 0:
           FieldName = "projected_gas_density";
           Units = "";
@@ -362,6 +383,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           FieldName = "projected_DM_density";
           Units = "";
           break;
+        // Ionization/molecular fractions and 21-cm spin/brightness temperature projections.
         case 5:
           RhoWeighted = TRUE;
           FieldName = "projected_electron_fraction";
@@ -382,6 +404,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           FieldName = "projected_diff_brightness_temp";
           Units = "mK";
           break;
+        // H/He collisional excitation and ionization cooling luminosity maps (erg/s/cm^2).
         case 9:
           FieldName = "coll_exc_HI";
           Units = "erg/s/cm^2";
@@ -417,6 +440,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           Units = "erg/s/cm^2";
           LuminosityField = TRUE;
           break;
+        // H/He recombination and dielectronic recombination cooling luminosities.
         case 16:
           FieldName = "recomb_HII";
           Units = "erg/s/cm^2";
@@ -447,6 +471,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           Units = "erg/s/cm^2";
           LuminosityField = TRUE;
           break;
+        // Compton, bremsstrahlung, molecular, CIE, metal, and Balmer cooling luminosities.
         case 22:
           FieldName = "bremsstrahlung";
           Units = "erg/s/cm^2";
@@ -478,6 +503,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           Units = "erg/s/cm^2";
           LuminosityField = TRUE;
           break;
+        // Optional fine-structure C and C+ submillimeter cooling lines (table-driven).
         case 28:
           FieldName = "C+_157.7um_cooling_rad";
           Units = "erg/s/cm^2";
@@ -508,6 +534,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           LuminosityField = TRUE;
           SubmmField = TRUE;
           break;
+        // Optional fine-structure O and Si submillimeter cooling lines (table-driven).
         case 33:
           FieldName = "O_63.1um_cooling_rad";
           Units = "erg/s/cm^2";
@@ -546,14 +573,13 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           break;
       }  // ENDSWITCH i
 
-      /* for i == 1,5,6, divide by density squared. */
-
+      // Normalize by density squared when Rho2Weighted is set (never TRUE in switch above,
+      // leaving density_squared unused in the current field table).
       if (Rho2Weighted)
         for (j = 0; j < size; j++)
           ProjectedField[i][j] /= density_squared[j];
 
-      /* for i == 2,3, divide by density. */
-
+      // Normalize RhoWeighted fields (1, 2, 3, 5, 6, 7, 8) by gas column density field 0.
       if (RhoWeighted)
         for (j = 0; j < size; j++)
           ProjectedField[i][j] /= ProjectedField[0][j];

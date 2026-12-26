@@ -36,6 +36,12 @@
 
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
+// Initializes the cosmological Zeldovich pancake test on the host CPU. Requires
+// ComovingCoordinates to be enabled, parses ZeldovichPancake* parameters from fptr
+// (temperature in K, initial gas velocity in km/s, uniform B-field in Gauss),
+// converts B to code units via GetUnits at InitialTimeInCodeUnits, populates TopGrid
+// via ZeldovichPancakeInitializeGrid, registers the field schema, and writes
+// parameters (converting B back to Gauss) to Outfptr on ROOT_PROCESSOR.
 int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData) {
   /* declarations */

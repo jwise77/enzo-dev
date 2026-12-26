@@ -58,6 +58,8 @@ struct HollowShell3D {
 
   constexpr bool has_hole() const noexcept { return (hx0 <= hx1) && (hy0 <= hy1) && (hz0 <= hz1); }
 
+  // Returns total number of cells in the outer box minus the inclusive interior hole
+  // (0 if any outer dimension is non-positive).
   constexpr std::int32_t count() const noexcept {
     if (dim0 <= 0 || dim1 <= 0 || dim2 <= 0) {
       return 0;
@@ -98,12 +100,14 @@ struct HollowShell3D {
     const int s = static_cast<int>(idx);
 
     if (s < n_z) {
+      // 1. Z slabs: full (x, y) planes outside k in [hz0, hz1].
       int kz = 0;
       enzo::geo::unflatten_3d_plane(s, dim0, plane, i, j, kz);
       const bool lo = (kz < nz_lo);
       k = lo ? kz : (hz1 + 1 + (kz - nz_lo));
       fbit = lo ? 1 : 2;
     } else if (s < n_z + n_y) {
+      // 2. Y slabs: full x rows outside j in [hy0, hy1] within interior k in [hz0, hz1].
       const int r = s - n_z;
       const int slab_y = dim0 * nz_mid;
       int jy = 0;
@@ -114,6 +118,7 @@ struct HollowShell3D {
       j = lo ? jy : (hy1 + 1 + (jy - ny_lo));
       fbit = lo ? 4 : 8;
     } else {
+      // 3. X pillars: remaining x strips outside i in [hx0, hx1] in interior (y, z).
       const int r = s - n_z - n_y;
       const int slab_x = ny_mid * nz_mid;
       int ix = 0;

@@ -13,6 +13,10 @@
 
 /************************************************************************/
 
+// Builds a Barnes-Hut octree per Subfind subgroup with SubGroupLen >= DesLinkNgb,
+// evaluates softened gravitational potential plus self-energy (Mass / Epsilon) in
+// physical specific energy units (G / a), adds peculiar + Hubble kinetic energy
+// around the potential minimum, and sorts Head[SubGroupTag..] by ascending energy.
 void order_subgroups_by_potential(FOFData &D) {
   int i, j, p;
   int first, last, num;

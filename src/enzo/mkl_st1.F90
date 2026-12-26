@@ -59,6 +59,9 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+! Compute 1D double-precision complex FFT in-place using MKL zfft1d.
+! Validates that n1 is a power of two, initializes wsave, and transforms
+! x(n1) in direction idir (-1 forward, +1 inverse).
       subroutine mkl_st1(x, n1, idir)
 
         use, intrinsic :: iso_fortran_env, only: error_unit, real64
@@ -98,6 +101,8 @@
 
 #else
 
+! Stub for mkl_st1 when compiled without MKL: prints an error to
+! error_unit and aborts via ERROR_MESSAGE.
       subroutine mkl_st1(x, n1, idir)
 
         use, intrinsic :: iso_fortran_env, only: error_unit

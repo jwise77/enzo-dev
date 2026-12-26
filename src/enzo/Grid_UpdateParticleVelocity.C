@@ -30,8 +30,30 @@
 
 #define VELOCITY_METHOD3
 
+/*
+  Purpose:
+    Advance particle and ActiveParticle velocities by TimeStep in code units
+    using precomputed gravitational/drag accelerations.
+
+  Governing Physics & Discretization:
+    Integrates dv/dt = -(dadt/a)*v + g over TimeStep using a(Time + TimeStep).
+    Under the default VELOCITY_METHOD3 scheme, comoving expansion damping is
+    applied semi-implicitly via coef = 0.5*(dadt/a)*TimeStep, coef1 = 1 - coef,
+    and coef2 = 1 / (1 + coef), yielding v_new = (coef1*v + g*dt)*coef2.
+
+  Algorithm Steps:
+    Step 1: Verify rank ownership, particle presence, and acceleration arrays;
+            evaluate expansion factor and Hubble drag multipliers.
+    Step 2: Update standard ParticleVelocity on GPU or OpenMP CPU.
+    Step 3: Print diagnostic particle state when ProblemType == 29.
+    Step 4: Update ActiveParticle velocities on host with the same scheme.
+
+  Residency & Invariants:
+    Owning MPI rank only. GPU path acquires kParticles (kReadWrite) and
+    kParticleAccel (kReadOnly), syncing particles back to host if ProblemType == 29.
+*/
 int grid::UpdateParticleVelocity(Real TimeStep) {
-  /* Return if this doesn't concern us. */
+  // Step 1: Return early if non-owning rank, empty grid, or unaccelerated step.
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -66,7 +88,9 @@ int grid::UpdateParticleVelocity(Real TimeStep) {
     coef1 = 1.0 - coef;
     coef2 = 1.0 / (1.0 + coef);
   }
+  // Step 2: Advance standard ParticleVelocity via GPU offload or OpenMP CPU loops.
   if (enzo::target::gpu_active() && NumberOfParticles > 0) {
+    // Acquire device particle/acceleration views and launch a fused 1D velocity kernel.
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     this->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
     Real *vx = this->GetDeviceParticleVelocity(0);
@@ -84,6 +108,7 @@ int grid::UpdateParticleVelocity(Real TimeStep) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int pidx) {
+      // Apply the configured VELOCITY_METHOD* integration rule per axis.
       auto step_v = [&](Real &v, Real acc_v) {
         if (comov) {
 #ifdef VELOCITY_METHOD1
@@ -106,10 +131,12 @@ int grid::UpdateParticleVelocity(Real TimeStep) {
       if (rank > 2 && vz != nullptr && az != nullptr)
         step_v(vz[pidx], az[pidx]);
     });
+    // Diagnostic ProblemType 29 reads particle arrays on host below.
     if (ProblemType == 29) {
       this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     }
   } else {
+    // Host OpenMP path: dispatch independent static loops per spatial dimension.
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
 #endif
@@ -143,6 +170,7 @@ int grid::UpdateParticleVelocity(Real TimeStep) {
     }
   }
 
+  // Step 3: Print diagnostic particle state for ProblemType 29 test verification.
   if (ProblemType == 29) {
     for (i = 0; i < NumberOfParticles; i++)
       enzo::print("id={}  {:f} {:f} {:f}  {:e} {:e} {:e} \n", ParticleNumber[i],
@@ -150,6 +178,7 @@ int grid::UpdateParticleVelocity(Real TimeStep) {
                   ParticleVelocity[0][i], ParticleVelocity[1][i], ParticleVelocity[2][i]);
   }
 
+  // Step 4: Advance ActiveParticle velocities on host with the same comoving/proper scheme.
   if (NumberOfActiveParticles > 0) {
     if (ComovingCoordinates) {
       if (CosmologyComputeExpansionFactor(Time + TimeStep, &a, &dadt) == FAIL) {

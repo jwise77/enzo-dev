@@ -45,9 +45,30 @@ int SysMkdir(const char *startDir, const char *directory);
 
 /************************************************************************/
 
+// Prepares inline P-GroupFinder (Friends-of-Friends) halo-finder state and redistributes
+// Enzo particles into processor-local X-slabs in FOFData &D.
+//
+// Governing Units & Decomposition:
+//   Converts box size to kpc (comoving 1e3 * ComovingBoxSize / HubbleConstantNow when
+//   ComovingCoordinates is set, or LengthUnits / kpc_cm), expansion time to a / (1 + z0),
+//   critical density D.RhoCritical0 to Msun / kpc^3, and MassUnits in double precision to
+//   prevent float overflow. Linking length D.SearchRadius and softening D.Epsilon scale
+//   by RefineBy^(-FinestStaticLevel); when SmoothData is true, shadow widths per particle
+//   adapt to enclosing static refinement regions. Output array D.P is 1-indexed (D.P + 1).
+//
+// Algorithm Steps:
+//   Step 1: Create FOF output directory on root and convert Enzo/cosmology units.
+//   Step 2: Count global particles, set linking length/softening, and static cell widths.
+//   Step 3: Move local particles across all AMR levels into Plocal (zeroing grid counts).
+//   Step 4: Count slab and periodic shadow populations, sort Plocal by slab, alloc D.P.
+//   Step 5: Exchange slab counts and redistribute particles via MPI_Alltoallv.
+//
+// Residency & Invariants:
+//   Collective across MPI_COMM_WORLD; in serial, Plocal is copied directly to D.P + 1
+//   with zero shadows. MoveParticlesFOF(..., COPY_OUT) temporarily clears grid counts.
 void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FOFData &D,
                     bool SmoothData) {
-  /* Check if the FOF directory exists */
+  // Step 1: Create FOF output directory on root and convert Enzo/cosmology units.
 
   char FOF_dir[MAX_LINE_LENGTH];
 
@@ -97,9 +118,8 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
   D.Omega = OmegaMatterNow;
   D.OmegaLambda = OmegaLambdaNow;
 
-  // Get total number of particles to set search radius and softening
-  // length for potential computation.  Be careful about nested grid
-  // simulations.
+  // Step 2: Count global particles, set linking length/softening, and static cell widths.
+  // Be careful to account for nested static refinement regions.
 
   Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1];
   int i, level, FinestStaticLevel = 0;
@@ -135,7 +155,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
     enzo::print(stdout, "FOF: Comoving linking length: {:g} kpc\n", D.SearchRadius);
   }
 
-  /****************** MOVE PARTICLES TO P-GROUPFINDER ******************/
+  // Step 3: Move local particles across all AMR levels into Plocal (zeroing grid counts).
 
   bool inside;
   int dim, j, proc, slab, region;
@@ -165,7 +185,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
       Temp->GridData->SetNumberOfParticles(0);
     }
 
-  /************* Count particles in each slab and shadow ****************/
+  // Step 4: Count slab and periodic shadow populations, sort Plocal by slab, alloc D.P.
 
   D.Nslab = new PINT[NumberOfProcessors];
   D.NtoLeft = new PINT[NumberOfProcessors];
@@ -276,11 +296,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
 
     qsort(Plocal, NumberOfLocalParticles, ptype_size, compare_slab);
 
-    /************************ COMMUNICATION ***************************
-    We now send particles to the processor which hosts their slab.
-    Only after each processor has their slab, we can construct the 
-    tree and find the halos
-    *******************************************************************/
+    // Step 5: Exchange slab counts and redistribute particles via MPI_Alltoallv.
 
     int TotalLocal, TotalRecv;
     PINT *disp_local, *disp_recv, *Nslab_recv;

@@ -25,6 +25,12 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
+// Initializes a freely expanding supernova blast wave inside FreeExpansionRadius
+// (code length) with ejecta mass FreeExpansionMass (solar masses), energy
+// FreeExpansionEnergy (erg), and optional cap FreeExpansionMaxVelocity (km/s, or
+// derived from E_ej/M_ej if FLOAT_UNDEFINED), converted via DensityUnits,
+// VelocityUnits, LengthUnits, and TimeUnits into uniform ambient FreeExpansionDensity.
+// Runs on host CPU on the owning MPI rank with pre-allocated hydro/MHD fields.
 int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox, Real FreeExpansionDensity,
                                       double FreeExpansionEnergy, Real FreeExpansionMaxVelocity,
                                       Real FreeExpansionMass, Real FreeExpansionRadius,
@@ -98,6 +104,8 @@ int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox, Real FreeExpansi
             density = FreeExpansionDensity;
           density = enzo::max(density, FreeExpansionDensity);
 
+          // Store density and homologous radial velocity (v = r / BlastTime) with
+          // zero thermal energy so TotalEnergy equals specific kinetic energy 0.5*v^2.
           BaryonField[hf.DensNum][index] = density;
           if (radius > Real(0)) {
             if (hf.Vel1Num >= 0)

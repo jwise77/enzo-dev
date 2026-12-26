@@ -1,25 +1,16 @@
 #include "../enzo/fortran.def"
 !=======================================================================
 !////////////////////////  SUBROUTINE SHIFT  \\\\\\\\\\\\\\\\\\\\\\\\\\\
-
+!  Shifts a periodic 3D field by +1/2 cell along each axis using
+!  Cloud-In-Cell (trilinear 8-corner, weight 1/8) interpolation.
+!
+!  Inputs/Outputs:
+!    field(in,jn,kn) - active (nx,ny,nz) 3D array, overwritten in place.
+!    temp(in,jn,kn)  - scratch workspace of matching declared shape.
+!  Indices wrap periodically (nx/ny/nz -> 1); pure local array kernel.
+!  written by: Greg Bryan (June, 1997); modified: Robert Harkness (2003)
+!-----------------------------------------------------------------------
       subroutine shift(field, nx, ny, nz, in, jn, kn, temp)
-
-!  SHIFTS A 3D FIELD BY 1/2 CELL USING CIC_INTERPOLATE
-!
-!     written by: Greg Bryan
-!     date:       June, 1997
-!     modified:   Robert Harkness
-!     date:       November, 2003
-!
-!  PURPOSE:
-!
-!  INPUTS:
-!        i,j,kn      = real dimensions of green
-!        nx,ny,nz    = active dimensions of green
-!        temp        = temp field
-!
-!  Outputs:
-!        field       = input & output field
 
         implicit none
 #include "../enzo/fortran_types.def"

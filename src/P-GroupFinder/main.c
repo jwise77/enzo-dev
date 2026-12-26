@@ -56,6 +56,26 @@ void set_units(void) {
   H0 = HUBBLE * UnitTime_in_s;
 }
 
+// Entry point for parallel FOF halo finding (and optional Subfind substructure analysis).
+//
+// Pipeline role:
+//   Decomposes simulation particles into NTask periodic 1D x-slabs (requiring an even rank
+//   count when NTask > 1), links local and cross-slab Friends-of-Friends (FOF) groups with
+//   linking length SearchRadius = LinkLength * BoxSize / NumPart^(1/3), writes FOF binary,
+//   ASCII, and HDF5 catalogues, and runs Subfind unless compiled with FOF_ONLY.
+//
+// Governing algorithm & steps:
+//   Step 1: Initialize MPI, validate rank count and CLI arguments (GADGET or Enzo/HDF).
+//   Step 2: Configure input/output paths and create the output directory.
+//   Step 3: Set physical code units (kpc, 1e10 Msun, km/s) and discover snapshot files.
+//   Step 4: Compute comoving SearchRadius and softening Epsilon; count and load slab data.
+//   Step 5: Perturb coincident particles, exchange periodic x-slab shadows, link local
+//           slabs, iterate find_minids/link_accross until converged, and stitch MinID/GrLen.
+//   Step 6: Compile and broadcast GroupDatAll, write FOF outputs, run subfind, finalize MPI.
+//
+// MPI invariants:
+//   All ranks execute collective slab I/O, shadow exchanges, and group gathers; rank 0 owns
+//   all catalogue file creation and console diagnostics.
 int main(int argc, char **argv) {
   char input_fname[1024];
   char cataloguetxt[1024];
@@ -76,6 +96,7 @@ int main(int argc, char **argv) {
   int formatType;
   char path[500];
 
+  // Step 1: Initialize MPI and enforce an even rank count for periodic slab pairing.
   MPI_Init(&argc, &argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &ThisTask);
   MPI_Comm_size(MPI_COMM_WORLD, &NTask);
@@ -119,6 +140,7 @@ int main(int argc, char **argv) {
     exit(1);
   }
 
+  // Step 2: Parse CLI parameters and construct snapshot input and catalogue output paths.
   if (formatType == GADGET) {
     enzo::format_to_buf(input_fname, "{}/{}_{:03d}", path, basename, Snapshot);
     enzo::format_to_buf(particles_fname, "{}/groups/groups_{:03d}.pos", path, Snapshot);
@@ -136,13 +158,13 @@ int main(int argc, char **argv) {
     mkdir("FOF", 0xffff);
   }
 
+  // Step 3: Initialize internal units (kpc, 1e10 Msun, km/s) and locate snapshot files.
   set_units();
 
   if (formatType == GADGET)
     Files = find_files(input_fname);
   else if (formatType == ENZO) {
     Files = enzoFindFiles(input_fname);
-    //MarkInteriorParticles(input_fname, Files);
   }
 
   if (formatType == ENZO) {
@@ -159,6 +181,7 @@ int main(int argc, char **argv) {
     enzo::format_to_buf(fofprop_fname, "FOF/groups_{:05d}.fofprop", CycleNumber);
   }
 
+  // Step 4: Set comoving linking length and softening, then count and load slab particles.
   SearchRadius = LinkLength * BoxSize / pow(NumPart, 1.0 / 3);
   Epsilon = 0.05 * BoxSize / pow(NumPart, 1.0 / 3); /* softening length
 						     for potential
@@ -181,6 +204,8 @@ int main(int argc, char **argv) {
 
   marking();
 
+  // Step 5: Exchange periodic x-slab shadow particles, link within slabs, iterate cross-slab
+  // merges until global convergence, and stitch final MinID/GrLen values.
   if (NTask > 1)
     exchange_shadow();
 
@@ -198,6 +223,7 @@ int main(int argc, char **argv) {
   if (NTask > 1)
     stitch_together();
 
+  // Step 6: Build global group catalogue, write FOF outputs, and optionally run Subfind.
   compile_group_catalogue();
 
   save_groups(particles_fname, particles_fname5, catalogue_fname, parttypes_fname, partids_fname,
@@ -213,6 +239,25 @@ int main(int argc, char **argv) {
   exit(0);
 }
 
+// Writes the global FOF group catalogue, particle lists, ASCII summary, and HDF5 archive.
+//
+// Pipeline role:
+//   Serializes GroupDatAll in descending particle-count order (index Gr = NgroupsAll - 1 down
+//   to 0) into binary .fofcat/.pos/.types/.ids files, an ASCII halo table with Partiview
+//   datavar headers, and an HDF5 file storing normalized positions (Pos / BoxSize) and PartIDs.
+//
+// Algorithm steps:
+//   Step 1: On rank 0, write group counts, lengths, and cumulative offsets to catalogue_fname.
+//   Step 2: On rank 0, open binary particle files and write the total grouped particle count.
+//   Step 3: On rank 0, write ASCII catalog metadata headers and HDF5 /Parameters attributes.
+//   Step 4: Gather each halo onto rank 0 via get_particles, compute properties, and write all
+//           binary, ASCII, and HDF5 records (normalizing positions to [0, 1]).
+//   Step 5: On rank 0, close all output file handles.
+//
+// MPI invariants:
+//   Every rank enters get_particles for every group; all disk I/O and Pbuf allocations occur
+//   exclusively on rank 0. Halo positions/masses follow internal code units except HDF5
+//   positions (dimensionless box units) and ASCII header columns (Msun, kpc, km/s).
 void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_fname,
                  char *parttypes_fname, char *partids_fname, char *cataloguetxt) {
   FILE *fd = NULL, *fdtypes = NULL, *fdids = NULL, *fdtxt = NULL;
@@ -229,6 +274,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
   hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
+  // Step 1: Write group count, lengths, and cumulative particle offsets (largest first).
   if (ThisTask == 0) {
     enzo::print("writing group catalogue...\n");
 
@@ -250,6 +296,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
     fclose(fd);
   }
 
+  // Step 2: Open binary particle files and emit total particle count across all groups.
   if (ThisTask == 0) {
     enzo::print("writing group particles...\n");
 
@@ -279,6 +326,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
     fwrite(&ntot, sizeof(int), 1, fdids);
   }
 
+  // Step 3: Open ASCII halo catalog and HDF5 archive and emit metadata headers.
   if (ThisTask == 0) {
     enzo::print(stdout, "Saving halo ASCII list to {}\n", cataloguetxt);
     enzo::print(stdout, "Saving halo HDF5 particle list to {}\n", particles_fname5);
@@ -288,7 +336,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
       exit(1);
     }
 
-    // Write header
+    // Write halo catalog column descriptions and redshift metadata (Time is scale factor).
 
     float redshift = 1.0 / Time - 1.0;
     enzo::print(fdtxt, "# Scale Factor = {:f}\n", Time);
@@ -313,6 +361,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
     enzo::print(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
     enzo::print(fdtxt, "# Column 17. Spin parameter\n");
     enzo::print(fdtxt, "#\n");
+    // Emit Partiview datavar metadata mapping ASCII columns to field names.
     enzo::print(fdtxt,
                 "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
     enzo::print(fdtxt, "#\n");
@@ -332,6 +381,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
     enzo::print(fdtxt, "datavar 13 spin\n");
     enzo::print(fdtxt, "\n");
 
+    // Create HDF5 particle archive with snapshot cosmology attributes under /Parameters.
     file_id = H5Fcreate(particles_fname5, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     group_id = H5Gcreate(file_id, "/Parameters", 0);
     writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Redshift", &redshift);
@@ -341,6 +391,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
 
   }  // ENDIF Task 0
 
+  // Step 4: Gather each group onto rank 0 (largest first) and write binary/ASCII/HDF5 data.
   for (gr = NgroupsAll - 1; gr >= 0; gr--) {
     if (ThisTask == 0) {
       head = GroupDatAll[gr].Tag;
@@ -399,6 +450,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
       writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
       writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
 
+      // Write 2D (3 x len) normalized positions and 1D (len) IDs into the halo group.
       hdims[0] = 3;
       hdims[1] = (hsize_t)len;
       dspace_id = H5Screate_simple(2, hdims, NULL);
@@ -426,6 +478,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
     }
   }
 
+  // Step 5: Close all binary, ASCII, and HDF5 output handles on rank 0.
   if (ThisTask == 0) {
     fclose(fdtxt);
     fclose(fd);
@@ -436,6 +489,11 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
   }
 }
 
+// Gathers all len particles belonging to the FOF group identified by minid onto rank dest.
+// On NTask == 1 copies directly from the local Head/Next list; under MPI broadcasts minid
+// and len, locates local slab-owned members (via Head[] or bisection on sorted ContribID[]),
+// and collects them via gather_group_particles_nbx (dest first, then ascending source rank).
+// Aborts all ranks if the gathered count on dest does not equal len; buf is written on dest.
 int get_particles(int dest, int minid, int len, struct particle_data *buf) {
   int i, imin, imax, pp, nlocal;
   struct particle_data *localbuf;
@@ -516,6 +574,10 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf) {
   return len;
 }
 
+// Performs one iteration of cross-slab FOF linking across periodic 1D x-slab boundaries.
+// Exchanges slab-edge particles within SearchRadius via exchange_slab_halos, sorts received
+// shadows by MinID, and merges equal-MinID neighbors with linkit. Returns the MPI_Allreduce
+// sum of newly linked pairs across all ranks (0 indicates global convergence).
 int link_accross(void) {
   struct particle_data *buftoleft, *buftoright, *buffer;
   int i, j, slab, nl, nr, nbuf;
@@ -551,12 +613,14 @@ int link_accross(void) {
   if (leftTask < 0)
     leftTask = NTask - 1;
 
+  // Exchange periodic boundary halos using dual tags (collision-free at NTask == 2).
   nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
       buftoleft, static_cast<std::size_t>(NtoLeft[ThisTask]), buftoright,
       static_cast<std::size_t>(NtoRight[ThisTask]), buffer,
       static_cast<std::size_t>(NtoLeft[rightTask]), static_cast<std::size_t>(NtoRight[leftTask]),
       leftTask, rightTask, NTask));
 
+  // Sort received shadow particles by MinID and link contiguous matching runs.
   iddat = static_cast<struct id_data *>(mymalloc(nbuf * sizeof(struct id_data)));
 
   for (i = 0; i < nbuf; i++) {
@@ -591,6 +655,11 @@ int link_accross(void) {
   return nlinktot;
 }
 
+// Builds and broadcasts the global catalogue of FOF groups with length >= GroupMinLen.
+// Partitions local component heads into owned groups (MinID in this rank's slab range, stored
+// in GroupDat) and remote-group contributions (ContribID/ContribHead, sorted for bisection in
+// get_particles). Gathers GroupDat onto rank 0, sorts by (Len, MinID) ascending so reverse
+// loops visit largest halos first, prints the top 10, and broadcasts GroupDatAll to all ranks.
 void compile_group_catalogue(void) {
   int i, n;
   int nbound, Nbound;
@@ -620,6 +689,7 @@ void compile_group_catalogue(void) {
     enzo::print("Number of groups: {}  bound: {}\n", NgroupsAll, Nbound);
   }
 
+  // Populate local owned-group table and remote-contribution lookup arrays sorted by MinID.
   GroupDat = static_cast<struct gr_data *>(mymalloc(Ngroups * sizeof(struct gr_data)));
 
   ContribID = ivector(0, Ncontrib - 1);
@@ -644,6 +714,7 @@ void compile_group_catalogue(void) {
   if (Ncontrib > 0)
     sort2_int(Ncontrib, ContribID - 1, ContribHead - 1);
 
+  // Gather per-rank group tables to rank 0, sort ascending by (Len, MinID), and broadcast.
   NgroupsList = static_cast<int *>(mymalloc(sizeof(int) * NTask));
 
   if (NTask == 1)
@@ -672,6 +743,10 @@ void compile_group_catalogue(void) {
   enzo::mpi::fof::bcast_elems(GroupDatAll, static_cast<std::size_t>(NgroupsAll), 0, MPI_COMM_WORLD);
 }
 
+// Computes each local FOF component's slab-owned particle count (GrLen) and minimum global
+// particle ID (MinID), then propagates both values to every particle in the linked list.
+// Restricting GrLen counts to IDs in [1 + Noffset[ThisTask], 1 + Noffset + Nslab) ensures
+// shadow particles are never double-counted when stitch_together sums across slabs.
 void find_minids(void) {
   int n, pp, len;
 
@@ -703,6 +778,10 @@ void find_minids(void) {
   }
 }
 
+// Propagates converged minimum MinID and total GrLen across adjacent slab boundaries once
+// link_accross terminates. Exchanges boundary particles, sorts received shadows by minID, and
+// for each distinct remote minID merges its slab-local GrLen and lower minID into the local
+// component linked list (skipping duplicate shadow entries carrying the same minID).
 void stitch_together(void) {
   struct particle_data *buftoleft, *buftoright, *buffer;
   int i, slab, nl, nr, nbuf, len;
@@ -739,6 +818,7 @@ void stitch_together(void) {
   if (leftTask < 0)
     leftTask = NTask - 1;
 
+  // Exchange updated MinID and slab-local GrLen values across left/right slab faces.
   nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
       buftoleft, static_cast<std::size_t>(NtoLeft[ThisTask]), buftoright,
       static_cast<std::size_t>(NtoRight[ThisTask]), buffer,
@@ -747,6 +827,7 @@ void stitch_together(void) {
 
   iddat = static_cast<struct idmin_data *>(mymalloc(nbuf * sizeof(struct idmin_data)));
 
+  // Pack received shadow minIDs and slab-local GrLen values and sort by minID.
   for (i = 0; i < nbuf; i++) {
     iddat[i].minID = buffer[i].MinID;
     iddat[i].index = 1 + Nslab[ThisTask] + i;
@@ -755,6 +836,7 @@ void stitch_together(void) {
 
   qsort(iddat, nbuf, sizeof(struct idmin_data), comp_func2);
 
+  // Apply each distinct remote minID once so GrLen accumulates without shadow duplicates.
   for (i = 0; i < nbuf; i++) {
     if (iddat[i].minID != P[iddat[i].index].MinID || iddat[i].len > 0) {
       newid = P[iddat[i].index].MinID;
@@ -784,6 +866,9 @@ void stitch_together(void) {
   free(buftoleft);
 }
 
+// Performs the initial exchange of x-slab boundary shadow particles within SearchRadius of
+// each slab's left and right faces. Verifies exact counts against NtoLeft/NtoRight (aborting
+// on mismatch), appends received shadows at P[1 + Nlocal ...], and increments Nlocal.
 void exchange_shadow(void) {
   struct particle_data *buftoleft, *buftoright;
   int i, slab, nl, nr;
@@ -845,6 +930,9 @@ void exchange_shadow(void) {
   free(buftoleft);
 }
 
+// Links all local and shadow particles by shifting the coarse chaining mesh across the box
+// in steps of (Grid - 2) / Grid * GridExtension. Stepping by Grid - 2 cells preserves a
+// 1-cell border on each face so find_groups sweeps interior cells without bounds checks.
 void link_local_slab(void) {
   int nx, ny, nz;
   int iter;
@@ -873,6 +961,9 @@ void link_local_slab(void) {
   }
 }
 
+// Sizes the coarse FOF chaining mesh so cell width matches SearchRadius (clamping Grid if
+// GridExtension exceeds BoxSize and capping placements per axis at MaxPlacements). Allocates
+// 3D grid tensors and initializes 1-based singleton linked lists for all Nlocal entries.
 void init_coarse_grid(void) {
   int i;
 
@@ -987,6 +1078,9 @@ double periodic_wrap(double x) {
   return x;
 }
 
+// Bins local and shadow particles falling inside [GridCorner, GridCorner + GridExtension)
+// (under periodic wrapping) into the 3D coarse chaining mesh using GridFirst/GridLast/GridNext
+// singly linked lists. Returns the number of binned particles (0 allows skipping find_groups).
 int course_binning(void) {
   int i, j, k, n, count;
   double fac;
@@ -1007,6 +1101,7 @@ int course_binning(void) {
   for (n = 1; n <= Nlocal; n++)
     GridNext[n] = 0;
 
+  // Map particles periodically into the current mesh patch and append to cell linked lists.
   fac = Grid / GridExtension;
 
   for (n = 1, count = 0; n <= Nlocal; n++) {
@@ -1048,6 +1143,9 @@ int course_binning(void) {
   return count;
 }
 
+// Sweeps interior coarse-mesh cells [1, Grid - 2]^3 to link particles within SearchRadius.
+// Splits the 13 forward half-shell neighbor offsets into two passes (7 forward faces/edges/
+// corner plus self-cell, then 6 diagonal offsets) so every cell pair is checked exactly once.
 void find_groups(void) {
   int i, j, k;
   int p;
@@ -1075,6 +1173,7 @@ void find_groups(void) {
         }
       }
 
+  // Second half-shell pass covers the remaining 6 signed diagonal neighbor offsets.
   for (i = Grid - 2; i >= 1; i--)
     for (j = Grid - 2; j >= 1; j--)
       for (k = Grid - 2; k >= 1; k--) {
@@ -1096,6 +1195,10 @@ void find_groups(void) {
   }
 }
 
+// Tests particle p against every particle s in coarse cell (i, j, k), merging FOF components
+// whenever the periodic minimum-image squared separation is below SearchRadius^2. Merges
+// use union-by-size linked-list concatenation (relabeling Head[] on the shorter chain). Sets
+// GridFlag[i][j][k] when all members share one Head so later same-group calls return early.
 void check_cell(int p, int i, int j, int k) {
   double r2, s2, dx, dy, dz;
   int pp, ss;
@@ -1171,6 +1274,9 @@ void check_cell(int p, int i, int j, int k) {
     GridFlag[i][j][k] = 1;
 }
 
+// Merges the distinct FOF linked-list components containing 1-based particles p and s by
+// appending the shorter list to the longer one and relabeling Head[] along the shorter chain.
+// Increments NLinkAccross for each merge to track cross-slab convergence in link_accross.
 void linkit(int p, int s) {
   int ss, pp;
 
@@ -1205,6 +1311,7 @@ void linkit(int p, int s) {
   }
 }
 
+// Allocates size bytes via malloc, aborting all MPI ranks (code 88) on allocation failure.
 void *mymalloc(size_t size) {
   void *p;
 
@@ -1218,6 +1325,9 @@ void *mymalloc(size_t size) {
   return p;
 }
 
+// Caps gas-particle (Type == 0) star formation rates to 0.9 * 0.01 * Mclouds / tdyn (converted
+// to Msun/yr) when Sfr > 1.1 * ratetdyn and Rho < 1e-5, using physical dynamical time tdyn
+// computed from proper density Rho / Time^3. Currently unused (call site commented in main).
 void adjust_sfr() {
   int i;
   double tdyn, ratetdyn;
@@ -1236,6 +1346,9 @@ void adjust_sfr() {
   }
 }
 
+// Converts binary fofprop_fname and catalogue_fname into a rank-0 ASCII halo summary table.
+// Scales masses to solar masses and maps halo centers of mass back to global box coordinates
+// using leftEdge and rightEdge. Currently unused (call site commented out in main).
 void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *cataloguetxt) {
   FILE *in, *out;
   int i, Ngroups, *Npart_g;

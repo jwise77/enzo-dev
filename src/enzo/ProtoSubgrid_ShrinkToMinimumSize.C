@@ -28,12 +28,39 @@ extern "C" void FORTRAN_NAME(copy3dint)(int *source, int *dest, int *sdim1, int 
                                         int *sstart2, int *sstart3, int *dstart1, int *dstart2,
                                         int *dststart3);
 
+// =======================================================================
+// Purpose:
+//   Shrinks a ProtoSubgrid's axis-aligned bounding box to the tightest
+//   extent enclosing all nonzero flagged cells during Berger-Rigoutsos
+//   AMR subgrid generation (IdentifyNewSubgridsBySignature).
+//
+// Discretization & Units:
+//   Projects GridFlaggingField onto 1D Signature[0..GridRank-1] arrays,
+//   scans from both ends of each axis for the first and last nonzero entry,
+//   and crops GridFlaggingField, Signature slices, StartIndex/EndIndex
+//   (parent-grid cell indices), and GridLeftEdge/GridRightEdge (code length
+//   units) whenever any axis shrinks.
+//
+// Algorithm Steps:
+//   1. Compute missing 1D Signature projections (single fused 3D pass with
+//      optional OpenMP reduction, or ComputeSignature fallback for 1D/2D).
+//   2. Scan each axis's Signature from both ends to locate tightest Start
+//      and End bounds and detect whether shrinking is needed (MoveFlag).
+//   3. If MoveFlag is set, copy the cropped GridFlaggingField sub-box,
+//      shift Signature arrays, and update GridDimension and physical edges.
+//
+// MPI / OpenMP Invariants:
+//   Operates locally on the calling MPI rank. Uses an OpenMP parallel loop
+//   over z-planes only for 3D grids with >= 131,072 cells, d2 >= 4, and
+//   !omp_in_parallel(), accumulating into thread-local tl0/tl1 buffers
+//   before deterministic thread-order reduction into Signature[0..1].
+// =======================================================================
 int ProtoSubgrid::ShrinkToMinimumSize() {
   int dim, i, MoveFlag = FALSE, NewGridDim[MAX_DIMENSION], Start[MAX_DIMENSION], End[MAX_DIMENSION];
   FLOAT CellWidth;
 
-  /* Compute all missing 3D signatures in a single cache-friendly pass instead of 3 separate
-     Fortran project() passes over GridFlaggingField. */
+  // Step 1: Compute all missing 3D signatures in a single cache-friendly
+  // pass instead of 3 separate Fortran project() passes over GridFlaggingField.
   if (GridRank == 3 && (Signature[0] == NULL || Signature[1] == NULL || Signature[2] == NULL)) {
     const int d0 = GridDimension[0];
     const int d1 = GridDimension[1];
@@ -58,6 +85,8 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
     enzo::RestrictPtr<int> s1 = Signature[1];
     enzo::RestrictPtr<int> s2 = Signature[2];
 #ifdef _OPENMP
+    // Parallelize over z-planes above 131,072 cells using thread-local x/y
+    // buffers (tl0/tl1) to avoid atomic contention on Signature[0..1].
     const size_t total =
         static_cast<size_t>(d0) * static_cast<size_t>(d1) * static_cast<size_t>(d2);
     const int nt = (total >= 131072u && !omp_in_parallel()) ? enzo_omp::max_threads() : 1;
@@ -74,6 +103,8 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
         }
         int *l0 = need0 ? (tl0.data() + static_cast<size_t>(tid) * static_cast<size_t>(d0)) : NULL;
         int *l1 = need1 ? (tl1.data() + static_cast<size_t>(tid) * static_cast<size_t>(d1)) : NULL;
+        // Each k-slice writes disjoint s2[k] directly while accumulating x/y
+        // flags into thread-local l0/l1.
 #pragma omp for schedule(static)
         for (int k = 0; k < d2; ++k) {
           int k_sum = 0;
@@ -82,6 +113,7 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
           for (int j = 0; j < d1; ++j) {
             const int *row = flg + k_off + static_cast<size_t>(j) * static_cast<size_t>(d0);
             int j_sum = 0;
+            // Deterministically merge per-thread x and y projections in ascending thread order.
             if (need0) {
               for (int ii = 0; ii < d0; ++ii) {
                 const int v = (row[ii] != 0) ? 1 : 0;
@@ -103,6 +135,7 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
           }
         }
       }
+      // Deterministically merge per-thread x and y projections in ascending thread order.
       if (need0) {
         for (int t = 0; t < actual_nt; ++t) {
           const int *l0 = tl0.data() + static_cast<size_t>(t) * static_cast<size_t>(d0);
@@ -122,6 +155,7 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
     } else
 #endif
     {
+      // Serial single-pass 3D projection when OpenMP is inactive or grid is small.
       for (int k = 0; k < d2; ++k) {
         int k_sum = 0;
         const size_t k_off =
@@ -129,6 +163,7 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
         for (int j = 0; j < d1; ++j) {
           const int *row = flg + k_off + static_cast<size_t>(j) * static_cast<size_t>(d0);
           int j_sum = 0;
+          // Deterministically merge per-thread x and y projections in ascending thread order.
           if (need0) {
             for (int ii = 0; ii < d0; ++ii) {
               const int v = (row[ii] != 0) ? 1 : 0;
@@ -155,14 +190,13 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
       this->ComputeSignature(dim);
   }
 
-  /* Clear index values. */
+  // Step 2: Initialize bounds and scan each Signature from both ends for
+  // the first and last nonzero flagged plane.
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Start[dim] = 0;
     End[dim] = 0;
   }
-
-  /* For each dim, find first and last location of a non-zero signature. */
 
   for (dim = 0; dim < GridRank; dim++) {
     /* Look for the start. */
@@ -188,7 +222,8 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
       MoveFlag = TRUE;
   }
 
-  /* Move, if necessary. */
+  // Step 3: Crop GridFlaggingField, shift Signature slices, and update bounds
+  // if any axis shrank.
 
   if (MoveFlag) {
     int size = 1;

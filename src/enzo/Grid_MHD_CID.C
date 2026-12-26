@@ -45,6 +45,9 @@ extern "C" void FORTRAN_NAME(mhd_interpolate)(
     int *DBxFlag, int *DByFlag, int *DBzFlag, FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
     int *face, int *step, int *counter);
 
+// Register a deferred MPI receive callback on tag 24 for InterpolateFieldValues when
+// USE_MPI is active. Marks parallel_safe false for RandomForcing or MHD-CT because those
+// paths share non-thread-safe state across grid pairs.
 void StageInterpolateFieldValuesReceive([[maybe_unused]] grid *child, [[maybe_unused]] grid *parent,
                                         [[maybe_unused]] LevelHierarchyEntry *old_fine_level,
                                         [[maybe_unused]] TopGridData *meta_data) {
@@ -58,6 +61,11 @@ void StageInterpolateFieldValuesReceive([[maybe_unused]] grid *child, [[maybe_un
 #endif
 }
 
+// Run Step 2 of Balsara (2001) divergence-free magnetic-field prolongation after all
+// OldFineLevel derivative contributions have been accumulated by MHD_CID. Checks for NaNs
+// and MHD_DCheck violations, copies prolonged staggered MagneticField faces into grid
+// storage at MHDProlongOffset, releases temporary buffers, recenters B, and restores
+// dual-energy consistency. No-op unless MHDProlongActive; host-only on owning rank.
 int grid::MHD_ProlongFinalize(void) {
   if (!MHDProlongActive) {
     return SUCCESS;
@@ -71,6 +79,7 @@ int grid::MHD_ProlongFinalize(void) {
   int MHDChildTempDims[3][3];
   int MHDChildTempSize[3] = {1, 1, 1};
 
+  // Compute staggered parent/child temp extents (+1 along each component's normal axis).
   for (int field = 0; field < 3; ++field) {
     for (int dim = 0; dim < 3; ++dim) {
       const int pdim = MHDParentTempPermanent[dim] + MHDAdd[field][dim];
@@ -97,6 +106,8 @@ int grid::MHD_ProlongFinalize(void) {
     }
   }
 
+  // Step = 2 applies Balsara (2001) reconstruction using accumulated transverse derivatives
+  // (DyBx..DxyBz) and fine-grid validity flags (DBxFlag..DBzFlag).
   int Step = 2;
   int mhd_interpolate_face = 0;
   FORTRAN_NAME(mhd_interpolate)(
@@ -118,6 +129,8 @@ int grid::MHD_ProlongFinalize(void) {
     ENZO_FAIL("Failure in MHD_DCheck");
   }
 
+  // Free derivative workspaces, copy prolonged faces into MagneticField at
+  // MHDProlongOffset, recenter B to cell centers, and restore dual-energy consistency.
   MHD_ProlongFree();
 
   for (int field = 0; field < 3; ++field) {
@@ -346,6 +359,7 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
         break;
 
+      // +x face (Face = -2): 2-cell derivative strip right of End[0]; other starts past Dim.
       case 2:
         if (OnlyOneFace == -1 || OnlyOneFace == 10)
           if (End[0] < GridDimension[0] - 1) {
@@ -367,6 +381,7 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
         break;
 
+      // -y / +y faces (Face = -3, -4): 2-cell derivative strips along y, gated by OnlyOneFace.
       case 3:
         if (OnlyOneFace == -1 || OnlyOneFace == 1)
           if (Start[1] > 0) {
@@ -409,6 +424,7 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
         break;
 
+      // -z / +z faces (Face = -5, -6): 2-cell derivative strips along z, gated by OnlyOneFace.
       case 5:
         if (OnlyOneFace == -1 || OnlyOneFace == 2)
           if (Start[2] > 0) {
@@ -493,6 +509,9 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   return SUCCESS;
 }
 
+// Compute refinement factors, sub-cell Offset, and parent-aligned TempDim between this
+// grid and ParentGrid, then delegate to MHD_CID() to gather Balsara (2001) derivatives
+// from OldFineLevel. No-op for non-MHD-CT solvers or null ParentGrid/OldFineLevel.
 int grid::MHD_CIDFromParent(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
                             TopGridData *MetaData) {
   if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE || OldFineLevel == NULL || ParentGrid == NULL) {
@@ -518,6 +537,10 @@ int grid::MHD_CIDFromParent(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
   return this->MHD_CID(OldFineLevel, MetaData, Offset, TempDim, Refinement);
 }
 
+// Cache prolongation geometry (Offset, TempDim, Refinement) on this grid and sweep
+// OldFineLevel grids participating in the current CommunicationDirection phase to compute
+// Balsara (2001) fine-grid interpolation derivatives via MHD_CIDWorker(). Tests both
+// zero-shift overlaps and periodic images via CheckForOverlap(). No-op unless MHD-CT.
 int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int Offset[],
                   int TempDim[], int Refinement[]) {
   if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
@@ -547,6 +570,8 @@ int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int 
     enzo::print(stderr, "MHD_CID: MHDParentTempPermanent {} {} {}\n", MHDParentTempPermanent[0],
                 MHDParentTempPermanent[1], MHDParentTempPermanent[2]);
 
+  // Filter OldFineLevel grids to pairs participating in the current MPI exchange phase
+  // (POST_RECEIVE/RECEIVE on destination rank, SEND on source rank).
   while (OldFineLevelIterator != NULL) {
     OldFineGrid = OldFineLevelIterator->GridData;
 
@@ -577,6 +602,7 @@ int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int 
       }
     }
 
+    // Gather derivatives from direct overlap and all periodic boundary images.
     FLOAT PeriodicOffset[3] = {0, 0, 0};
     this->MHD_CIDWorker(OldFineGrid, PeriodicOffset);
 

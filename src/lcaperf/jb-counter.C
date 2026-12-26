@@ -16,6 +16,11 @@
 
 #include "jb.h"
 
+// Purpose: Streaming CLI projection filter (`stdin` -> `stdout`) that retains only the
+//   counters named on `argv` while preserving all globals and attributes.
+// Inputs/Outputs: Reads globals, header, and records from `stdin`; emits filtered
+//   counter metadata and per-record counter vectors ordered as listed in `argv`.
+// Preconditions: Serial single-process tool; unknown counter names in `argv` are ignored.
 int main(int argc, char **argv) {
   int i;
   size_t j;

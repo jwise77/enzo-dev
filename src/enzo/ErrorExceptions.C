@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// Constructs a fatal exception and prints error_msg, source location
+// (filename:line_number), and a 25-frame glibc backtrace to stderr. Kept
+// out-of-line so <execinfo.h> stays isolated from ErrorExceptions.h.
 EnzoFatalException::EnzoFatalException(const char *error_msg, const char *filename,
                                        int line_number) {
   void *array[25];

@@ -28,11 +28,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+// Allocate (if NULL) and zero the face-edge AvgElectricField[0..2] arrays (code units)
+// used by CT MHD to store time-averaged electric fields for Div(B)-preserving coarse-fine
+// projection (Collins et al. 2010), spanning full grid edge sizes unlike BoundaryFluxes.
+// No-op unless MyProcessorNumber == ProcessorNumber and CT MHD is active; zeroes the device
+// tail slab directly when kMhdCt is device-valid, otherwise updates host arrays.
 int grid::ClearAvgElectricField() {
-  //Also clear and allocate the Average Electric Field.
-  //This has a similar function the Fluxes, but not the limited spatial extent that
-  //the Fluxes object does.
-
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)

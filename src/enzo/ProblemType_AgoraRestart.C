@@ -37,6 +37,7 @@
 void mt_init(unsigned int seed);
 inline int nlines(const char *fname);
 
+// Counts newline characters in ASCII file fname (must be readable) for array sizing.
 int nlines(const char *fname) {
   FILE *fptr = fopen(fname, "r");
   int ch, n = 0;
@@ -89,6 +90,22 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     return SUCCESS;
   }
 
+  // Purpose: Initializes an AGORA isolated-galaxy restart simulation from parameter inputs,
+  // an empirical circular-velocity table, uniform top-grid setup, and optional AMR start-up.
+  //
+  // Physics & Units: Reads AgoraRestart* defaults matching the AGORA isolated galaxy setup
+  // (nominal velocity in km/s, mass in 10^9 Msun, length in kpc, temperature in K; disk/halo
+  // parameters are interpreted in code units inside InitializeGrid, while ReadInVcircData
+  // and ReadParticlesFromFile convert kpc, km/s, and 10^9 Msun inputs into CGS/code units).
+  //
+  // Algorithm Steps:
+  //   Step 1: Enforce 3D, assign defaults, and parse AgoraRestart* / TestProblem* parameters.
+  //   Step 2: Load the radial circular-velocity table (vcirc.dat) into CGS arrays.
+  //   Step 3: Initialize the uniform root grid, populate gas and particles, and refine.
+  //   Step 4: Echo active configuration parameters to Outfptr on the root rank.
+  //
+  // Residency & Invariants: Collective on TopGrid and RefineHierarchyAtStart across all MPI
+  // ranks; Outfptr parameter logging executes on ROOT_PROCESSOR only; CPU-only.
   virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
     if (debug) {
@@ -132,7 +149,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     // set this from global data (kind of a hack)
     TestProblemData.MultiSpecies = MultiSpecies;
 
-    /* read input from file */
+    // Step 1: Parse AgoraRestart* parameters and test-problem species fractions.
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret = 0;
       ret += enzo::read_param_array(line, "AgoraRestartCenterPosition", CenterPosition, 3);
@@ -147,6 +164,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
       ret += enzo::read_param(line, "AgoraRestartHaloMetallicity", HaloMetallicity);
       ret += enzo::read_param_array(line, "AgoraRestartMagneticField", Bfield, 3);
 
+      // Refinement toggle, primordial chemistry fractions, and metallicity field flag.
       ret += enzo::read_param(line, "AgoraRestartRefineAtStart", RefineAtStart);
       ret += enzo::read_param(line, "AgoraRestartHydrogenFractionByMass",
                               TestProblemData.HydrogenFractionByMass);
@@ -183,11 +201,10 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
 
     }  // end input from parameter file
 
-    // Read in circular velocity table
-
+    // Step 2: Load the radial circular-velocity table (vcirc.dat) for disk rotation.
     this->ReadInVcircData();
 
-    /* set up top grid */
+    // Step 3: Initialize the uniform top grid, populate gas and particles, and refine.
 
     Real dummy_density = 1.0;
     Real dummy_gas_energy = 1.0;  // Only used if DualEnergyFormalism is True
@@ -230,6 +247,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     /* set up field names and units */
     enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
+    // Step 4: Echo active AgoraRestart parameters to Outfptr on the root rank.
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(Outfptr, "AgoraRestartCenterPosition          = {:f} {:f} {:f}\n",
                   CenterPosition[0], CenterPosition[1], CenterPosition[2]);
@@ -249,6 +267,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
                   TestProblemData.HeliumFractionByMass);
       enzo::print(Outfptr, "AgoraRestartMetalFractionByMass = {:f}\n",
                   TestProblemData.MetalFractionByMass);
+      // Echo primordial species mass and ionization fractions to Outfptr.
       enzo::print(Outfptr, "AgoraRestartInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
       enzo::print(Outfptr, "AgoraRestartInitialHIIFraction  = {:f}\n",
                   TestProblemData.HII_Fraction);
@@ -276,6 +295,22 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
 
   }  // InitializeSimulation
 
+  // Purpose: Populates baryon density, velocity, energy, optional primordial chemistry,
+  // metallicity, and MHD fields on a single grid patch for the AGORA disk-halo model.
+  //
+  // Physics & Units: Evaluates an exponential gas disk rho(r, z) = RhoZero * exp(-r/h_R) *
+  // exp(-|z|/h_z) cell-averaged via 5-point 3D Gauss-Legendre quadrature (gauss_mass), embedded
+  // in a uniform static halo; the higher thermal-pressure phase (P_halo > P_disk) sets each
+  // cell's state. Disk rotation interpolates VCircVelocity(xy_radius) in cm/s and divides by
+  // VelocityUnits.
+  //
+  // Algorithm Steps:
+  //   Step 1: Fetch CGS-to-code units and identify hydro, MHD, species, and metal field slots.
+  //   Step 2: Compute mean molecular weight mu and global disk/halo reference energies/densities.
+  //   Step 3: Loop over cells, selecting halo or rotating disk state and seeding tracers.
+  //
+  // Residency & Invariants: No-op when thisgrid->ProcessorNumber != MyProcessorNumber; adds
+  // kinetic (unless Zeus_Hydro) and magnetic (MHD_RK) specific energies to TotalEnergy.
   int InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
     if (debug)
       enzo::print("Entering AgoraRestart InitializeGrid\n");
@@ -285,7 +320,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     if (thisgrid->ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
-    /* Get units */
+    // Step 1: Retrieve CGS-to-code unit conversions and locate baryon/species/metal slots.
     Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
     double MassUnits = 1;
 
@@ -333,8 +368,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     for (dim = 0; dim < TopGrid.GridData->GetGridRank(); dim++)
       BoxVolume *= (DomainRightEdge[dim] - DomainLeftEdge[dim]);
 
-    /* Find the mean molecular weight */
-
+    // Step 2: Compute mean molecular weight mu from active primordial/metal composition.
     if (TestProblemData.MultiSpecies == FALSE)
       mu = Mu;
     else {
@@ -369,8 +403,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
 
     DiskGasEnergy = this->DiskTemperature / mu / (Gamma - 1) / TemperatureUnits;
 
-    /* Loop over the mesh. */
-
+    // Step 3: Evaluate halo vs. rotating disk state at each cell center.
     for (k = 0; k < thisgrid->GridDimension[2]; k++) {
       for (j = 0; j < thisgrid->GridDimension[1]; j++) {
         for (i = 0; i < thisgrid->GridDimension[0]; i++, index++) {
@@ -436,6 +469,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
                                                        DiskMetallicity;
             }
           }
+          // Seed trace SNIa/SNII metal tracers and primordial H/He species densities.
           if (StarMakerTypeIaSNe) {
             int SNIaNum =
                 FindField(MetalSNIaDensity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
@@ -476,6 +510,7 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
                                                      TestProblemData.HeliumFractionByMass *
                                                      thisgrid->BaryonField[DensNum][index];
 
+            // Populate H-, H2, and H2+ mass densities and adjust HII for mass balance.
             if (TestProblemData.MultiSpecies > 1) {
               thisgrid->BaryonField[HMNum][index] = TestProblemData.HM_Fraction *
                                                     TestProblemData.HydrogenFractionByMass *
@@ -543,6 +578,10 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
 
   }  // InitializeGrid
 
+  // Allocates particle arrays and loads bulge (STAR), disk (STAR), and halo (DARK_MATTER)
+  // collisionless particles from bulge.dat, disk.dat, and halo.dat onto thisgrid, updating
+  // MetaData.NumberOfParticles. Assumes ASCII files exist in the run directory; transfers
+  // array ownership to thisgrid->SetParticlePointers.
   void InitializeParticles(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
     AgoraRestartGrid *thisgrid = static_cast<AgoraRestartGrid *>(thisgrid_orig);
 
@@ -601,10 +640,11 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
       enzo::print(stderr, "InitializeParticles: Set Number of Particles {}\n", count);
   }
 
+  // Computes cell-integrated disk gas mass [code mass] centered at (xpos, ypos, zpos) with
+  // width cellwidth [code length] by integrating RhoZero * exp(-r/ScaleLength) *
+  // exp(-|z|/ScaleHeight) using 5x5x5 Legendre-Gauss quadrature
+  // (http://mathworld.wolfram.com/Legendre-GaussQuadrature.html).
   Real gauss_mass(Real RhoZero, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT cellwidth) {
-    // Computes the total mass in a given cell by integrating the density
-    // profile using 5-point Gaussian quadrature.
-    // http://mathworld.wolfram.com/Legendre-GaussQuadrature.html
     FLOAT EvaluationPoints[5] = {-0.90617985, -0.53846931, 0.0, 0.53846931, 0.90617985};
     FLOAT Weights[5] = {0.23692689, 0.47862867, 0.56888889, 0.47862867, 0.23692689};
     FLOAT xResult[5];
@@ -631,6 +671,8 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     return Mass;
   }
 
+  // Reads circular velocity table (r [kpc], vcirc [km/s]) from vcirc.dat into
+  // VCircRadius [cm] and VCircVelocity [cm/s]; expects at most VCIRC_TABLE_LENGTH rows.
   void ReadInVcircData(void) {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
@@ -650,6 +692,8 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     fclose(fptr);
   }  // ReadInVcircData
 
+  // Linearly interpolates circular velocity [cm/s] at cylindrical radius [cm] from the
+  // sorted VCircRadius/VCircVelocity table; fails via ENZO_FAIL beyond table bounds.
   Real InterpolateVcircTable(FLOAT radius) {
     int i;
 
@@ -668,6 +712,9 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
                                       (VCircRadius[i] - VCircRadius[i - 1]);
   }
 
+  // Appends particles of particle_type from ASCII file fname (x/y/z in kpc, vx/vy/vz in km/s,
+  // mass in 10^9 Msun) into preallocated arrays starting at index c. Positions are shifted by
+  // CenterPosition and converted to code length; Mass stores code mass / dx^3 (density units).
   int ReadParticlesFromFile(PINT *Number, int *Type, FLOAT *Position[], Real *Velocity[],
                             Real *Mass, const char *fname, std::int32_t particle_type, int &c,
                             FLOAT dx) {

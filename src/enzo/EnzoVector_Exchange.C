@@ -47,6 +47,9 @@ struct FaceSlice {
 
 namespace {
 
+// Constructs a 3D index box in padded local array coordinates (len = Nx + ngl
+// + ngr) for either an active boundary send slab (is_send == true) or a ghost
+// receive slab (is_send == false) along axis dim (0..2) and face side (0/1).
 inline FaceSlice make_face_slice(bool is_send, int dim, int side, const int len[3],
                                  const int ngl[3], const int ngr[3]) {
   FaceSlice s{};
@@ -95,6 +98,8 @@ struct PeerLayout {
   std::vector<std::size_t> displs_per_sp;
   std::size_t total_per_sp = 0;
 
+  // Flattens a per-rank map of FaceSlice slabs into contiguous per-species
+  // buffer offsets (displs_per_sp), counts (counts_per_sp), and peer ranks.
   void build(const std::map<int, std::vector<FaceSlice>> &face_map) {
     peers.clear();
     faces.clear();
@@ -144,6 +149,10 @@ struct EnzoVectorExchangeState {
   enzo::mpi::NeighborhoodGraphPlan graph;
 #endif
 
+  // Caches padded grid dimensions, ghost widths, neighbor topology, and MPI
+  // neighborhood communication plans on first exchange. Separates self-periodic
+  // faces (p == myrank) from remote peers (p != proc_null) and builds the
+  // MPI_Dist_graph_create_adjacent communicator over MPI_COMM_WORLD.
   void ensure_initialized(const int nbors[3][2], int Nx0, int Nx1, int Nx2, int Ng0l, int Ng0r,
                           int Ng1l, int Ng1r, int Ng2l, int Ng2r, int Nspecies) {
     if (initialized) {
@@ -190,6 +199,8 @@ struct EnzoVectorExchangeState {
           send_map[p].push_back(sl);
         }
       }
+      // Mirror send face order (side 1, 0) with receive order (side 0, 1) so
+      // peer buffer segments align identically across ranks.
       for (int s : {0, 1}) {
         const int p = nbors[dim][s];
         if (p == proc_null) {
@@ -204,6 +215,7 @@ struct EnzoVectorExchangeState {
       }
     }
 
+    // Flatten per-rank face maps into contiguous layouts and build the MPI graph.
     send_plan.build(send_map);
     recv_plan.build(recv_map);
     self_send_plan.build(self_send_map);
@@ -215,6 +227,10 @@ struct EnzoVectorExchangeState {
     initialized = true;
   }
 
+  // Packs active boundary slabs into buf (IsPack == true) or unpacks received
+  // ghost slabs from buf (IsPack == false) for species [s_beg, s_end) along
+  // layout in row-major (k, j, i) order so multi-species peer buffers stay
+  // contiguous.
   template <bool IsPack>
   void transfer_faces(Real *const *data, int s_beg, int s_end, std::vector<Real> &buf,
                       const PeerLayout &layout) const {
@@ -251,6 +267,10 @@ struct EnzoVectorExchangeState {
     }
   }
 
+  // Packs boundary slabs and posts nonblocking MPI_Ineighbor_alltoallv transfers
+  // on chan for species [s_beg, s_end), scaling peer counts/displs by ns when
+  // ns > 1. Packs self_send_plan into chan.self_buf before returning so
+  // self-periodic faces observe pre-exchange boundary values.
   void start_range(ExchangeChannel &chan, Real *const *data, int s_beg, int s_end,
                    [[maybe_unused]] int tag) {
 #ifdef USE_MPI
@@ -281,6 +301,8 @@ struct EnzoVectorExchangeState {
     chan.in_flight = true;
   }
 
+  // Completes in-flight MPI neighborhood requests on chan, unpacks remote and
+  // self-periodic ghost slabs into data[s_beg..s_end), and marks chan idle.
   void end_range(ExchangeChannel &chan, Real *const *data, int s_beg, int s_end) {
 #ifdef USE_MPI
     if (!chan.reqs.empty()) {
@@ -300,6 +322,9 @@ void EnzoVector::destroy_exchange_state() noexcept {
   exchange_state_ = nullptr;
 }
 
+// Lazily initializes exchange_state_ and posts an asynchronous all-species
+// ghost exchange on chan_all. Collective over MPI_COMM_WORLD; pair with
+// exchange_end().
 int EnzoVector::exchange_start() {
   if (exchange_state_ == nullptr) {
     exchange_state_ = new EnzoVectorExchangeState();
@@ -326,6 +351,9 @@ int EnzoVector::exchange() {
   return exchange_end();
 }
 
+// Validates ivar in [0, Nspecies) and posts an asynchronous single-species
+// ghost exchange on chan_comp using a distinct MPI tag so it may overlap
+// chan_all. Collective over MPI_COMM_WORLD; pair with exchange_end_component().
 int EnzoVector::exchange_start_component(int ivar) {
   if (ivar < 0 || ivar >= Nspecies) {
     enzo::print(stderr, "EnzoVector::exchange_start_component error: illegal var = {}\n", ivar);
@@ -342,6 +370,8 @@ int EnzoVector::exchange_start_component(int ivar) {
   return SUCCESS;
 }
 
+// Completes an in-flight single-species ghost exchange on chan_comp for ivar
+// (falling back to active_comp if ivar is out of range) and unpacks ghosts.
 int EnzoVector::exchange_end_component(int ivar) {
   if (exchange_state_ == nullptr || !exchange_state_->chan_comp.in_flight) {
     return SUCCESS;

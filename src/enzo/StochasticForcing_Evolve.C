@@ -18,6 +18,11 @@
 #include "StochasticForcing.h"
 #include "global_data.h"
 
+// Evolve the Fourier-space stochastic forcing spectrum over timestep dt (code
+// time units, assumed dt << AutoCorrlTime) as a multi-dimensional
+// Ornstein-Uhlenbeck process (Pope 2000, Eq. J.41) on ROOT_PROCESSOR, or apply
+// pure exponential drift when decay != 0, then broadcast to all MPI ranks.
+// Collective via CommunicationBroadcastSpectrum(); host-memory only.
 void StochasticForcing::Evolve(Real dt) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     Real DriftCoeff[MAX_DIMENSION], DiffCoeff[MAX_DIMENSION];
@@ -143,6 +148,9 @@ void StochasticForcing::Inject(void) {
   }
 }
 
+// Compute the instantaneous RMS magnitude of the active forcing spectrum in code
+// acceleration units by summing squared cosine and sine mode amplitudes across
+// all SpectralRank components and NumNonZeroModes. Host-only, read-only.
 Real StochasticForcing::RMS(void) {
   int m;
   Real sum_even = 0.0, sum_odd = 0.0;

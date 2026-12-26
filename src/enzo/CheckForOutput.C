@@ -43,6 +43,26 @@
 double ReturnWallTime(void);
 void my_exit(int status);
 
+// Purpose: Evaluate restart, CPU wall-clock, simulation-time, cycle, and
+//   cosmological-redshift output triggers and write snapshots via
+//   Group_WriteAllData, setting MetaData.WroteData when an output occurs.
+//
+// Units & Cadence: MetaData.Time, dtDataDump, and CosmologyOutputRedshiftTime
+//   use code time units; MetaData.CPUTime, LastCycleCPUTime, and StopCPUTime
+//   are measured in wall-clock seconds.
+//
+// Algorithm Steps:
+//   Step 1: Force a restart dump if Restart == TRUE and write RestartParamFile
+//           on ROOT_PROCESSOR, then return immediately.
+//   Step 2: Write a safety dump if the next cycle could exceed StopCPUTime.
+//   Step 3: Write a time-cadence dump when MetaData.Time reaches the interval.
+//   Step 4: Write a cycle-cadence dump when CycleNumber reaches the interval.
+//   Step 5: Write redshift dumps for reached CosmologyOutputRedshiftTime entries.
+//
+// MPI & State Invariants: Group_WriteAllData is collective across all MPI
+//   ranks; only ROOT_PROCESSOR writes RestartParamFile. Non-restart dumps
+//   temporarily zero MetaData.CPUTime so output I/O is excluded from serialized
+//   CPUTime, then restore SavedCPUTime.
 int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
                    ImplicitProblemABC *ImplicitSolver,
@@ -56,7 +76,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
   MetaData.WroteData = FALSE;
   double SavedCPUTime;
 
-  /* Check for output: restart-based. */
+  // Step 1: Write a forced restart dump and record RestartParamFile on root.
 
   char *param;
   FILE *pfptr;
@@ -100,11 +120,8 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     return SUCCESS;
   }
 
-  /* Check for output: CPU time-based.  
-
-     If there is less time until (StopCPUTime - LastCycleCPUTime) than
-     the last cycle's CPU time, output the data to ensure we get the
-     last data dump for restarting! */
+  // Step 2: Check CPU time limit; dump early if less than LastCycleCPUTime
+  // remains before StopCPUTime so a valid restart snapshot is preserved.
 
   Real FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
 
@@ -129,7 +146,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.WroteData = TRUE;
   }  // ENDIF
 
-  /* Check for output: time-based. */
+  // Step 3: Write a snapshot when simulation code time reaches the next interval.
 
   if (MetaData.Time >= MetaData.TimeLastDataDump + MetaData.dtDataDump &&
       MetaData.dtDataDump > 0.0) {
@@ -145,22 +162,12 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
                        ImplicitSolver,
 #endif
                        -1, FALSE, time_dump_dir);
-    // #else
-    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-    // 		        TopGrid, MetaData, Exterior
-    //#ifdef TRANSFER
-    //			, ImplicitSolver
-    //#endif
-    //		        ) == FAIL {
-    // 	ENZO_FAIL("Error in WriteAllData.\n");
-    //     }
-    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
   }
 
-  /* Check for output: cycle-based. */
+  // Step 4: Write a snapshot when CycleNumber reaches the cycle-skip interval.
 
   if (MetaData.CycleNumber >= MetaData.CycleLastDataDump + MetaData.CycleSkipDataDump &&
       MetaData.CycleSkipDataDump > 0) {
@@ -168,29 +175,18 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     MetaData.CPUTime = 0.0;
     MetaData.CycleLastDataDump += MetaData.CycleSkipDataDump;
 
-    //#ifdef USE_HDF5_GROUPS
     Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
                        ,
                        ImplicitSolver
 #endif
     );
-    // #else
-    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-    // 		        TopGrid, MetaData, Exterior
-    //#ifdef TRANSFER
-    //			, ImplicitSolver
-    //#endif
-    //                      ) == FAIL) {
-    // 	ENZO_FAIL("Error in WriteAllData.\n");
-    //     }
-    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
   }
 
-  /* Check for output: redshift-based. */
+  // Step 5: Write snapshots for any reached cosmological output redshifts.
 
   if (ComovingCoordinates)
     for (i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
@@ -207,46 +203,24 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
 
           SavedCPUTime = MetaData.CPUTime;
           MetaData.CPUTime = 0.0;
-          //#ifdef USE_HDF5_GROUPS
           Group_WriteAllData(Name, Number, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
                              ,
                              ImplicitSolver
 #endif
           );
-          // #else
-          // 	  if (WriteAllData(Name, Number, TopGrid, MetaData, Exterior
-          //#ifdef TRANSFER
-          //			   , ImplicitSolver
-          //#endif
-          //                         ) == FAIL) {
-          // 	    ENZO_FAIL("Error in WriteAllData.\n");
-          // 	  }
-          // #endif
 
           MetaData.CPUTime = SavedCPUTime;
           MetaData.WroteData = TRUE;
         }
 
-#ifdef UNUSED
-  /* Check for output: when the MBH jets haven't been ejected for too long 
-                       this is currently a test - Ji-hoon Kim, Mar.2010 */
-
-  if ((MBHFeedback >= 2 && MBHFeedback <= 5) && OutputWhenJetsHaveNotEjected == TRUE) {
-    enzo::print(stdout,
-                "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData,
-                       Exterior);
-
-    OutputWhenJetsHaveNotEjected = FALSE;
-    MetaData.WroteData = TRUE;
-    my_exit(EXIT_SUCCESS);
-  }
-#endif
-
   return SUCCESS;
 }
 
+// Check for a user-created "stopNext" sentinel file after a non-restart
+// top-grid output (when MetaData.WroteData and FileDirectedOutput are TRUE).
+// ROOT_PROCESSOR tests and unlinks "stopNext" and broadcasts detection and
+// unlink-error flags to all MPI ranks so all ranks fail or set Stop collectively.
 int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext) {
   StoppedByStopNext = FALSE;
   if (Restart == TRUE || MetaData.WroteData == FALSE || FileDirectedOutput != TRUE) {

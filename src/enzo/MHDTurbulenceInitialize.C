@@ -33,6 +33,29 @@
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+/*
+ * Purpose:
+ *   Initializes a magnetized (or unmagnetized) turbulent cloud with uniform mean magnetic
+ *   field Bnaught and normalized turbulent velocity fluctuations on level 0 and optional
+ *   startup AMR subgrids prior to evolution.
+ *
+ * Physics & Units:
+ *   Reads medium density, sound speed cs, sonic Mach number, Bnaught, and RandomSeed.
+ *   Forces Bnaught = 0 when HydroMethod != MHD_RK. When UsePhysicalUnit is enabled, converts
+ *   CGS inputs to code units with Gaussian B-field scaling bfieldu = sqrt(4*pi * presu),
+ *   then rescales generated velocities by cs * mach / sqrt(<v^2>) using global volume
+ *   averaging across all grids.
+ *
+ * Algorithm Steps:
+ *   Step 1: Parse parameters from fptr, zero Bnaught if non-MHD, and convert to code units.
+ *   Step 2: Populate level-0 grids with unnormalized turbulent velocity and mean B-field.
+ *   Step 3: Reduce volume-weighted velocity variance over MPI and normalize level 0.
+ *   Step 4: Set refinement mass threshold, refine at start if requested, register schema.
+ *
+ * MPI & Invariants:
+ *   Collective across all MPI ranks. Sums v_rms and Volume via CommunicationAllReduceValues
+ *   with MPI_SUM so normalization matches across ranks; skips setup if !SetBaryonFields.
+ */
 int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData, int SetBaryonFields) {
   char line[MAX_LINE_LENGTH];
@@ -43,7 +66,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   int RandomSeed = 1;
   Real rho_medium = 1.0, cs = 1.0, mach = 1.0, Bnaught = 0.0;
 
-  /* read input from file */
+  // Step 1: Parse turbulence parameters, zero Bnaught for hydro, and convert to code units.
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     /* read parameters */
@@ -83,6 +106,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
               velu, lenu, tu, presu, bfieldu, tempu);
   enzo::print("rho_medium={:g}, cs={:g}, Bnaught={:g}\n", rho_medium, cs, Bnaught);
 
+  // Step 2: Populate level-0 grids with unnormalized turbulent velocity and mean B-field.
   HierarchyEntry *CurrentGrid;
 
   CurrentGrid = &TopGrid;
@@ -97,7 +121,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   if (SetBaryonFields) {
-    // Compute Normalization
+    // Step 3: Reduce volume-weighted velocity variance across MPI ranks and normalize level 0.
     double v_rms = 0;
     double Volume = 0;
     Real fac = 1;
@@ -132,8 +156,8 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       CurrentGrid = CurrentGrid->NextGridThisLevel;
     }
 
-    /* Convert minimum initial overdensity for refinement to mass
-     (unless MinimumMass itself was actually set). */
+    // Step 4: Set refinement mass threshold, optionally refine at start, and register schema.
+    // Converts minimum initial overdensity to mass unless MinimumMass was explicitly set.
 
     enzo::init::SetDefaultMinMassForRefinement(MetaData);
 

@@ -15,6 +15,34 @@
 
 Real gasdev();
 
+/*
+ * Purpose:
+ *   Initializes a 3D circum-black-hole or circumbinary accretion disk with
+ *   optional central black hole particles for the AGNDisk test problem.
+ *
+ * Physics & Discretization:
+ *   Registers hydro/MHD, multi-species, radiative transfer, and potential
+ *   fields, then converts input DiskDensity, DiskTemperature, DiskRadius, and
+ *   DiskHeight (code units) and BlackHoleMass (solar masses) using GetUnits.
+ *   Within R < DiskRadius and |Z| < 0.5 * DiskHeight, DiskType selects:
+ *     (1) 1/(R + DiskHeight) radial disk with enclosed disk self-mass,
+ *     (2) uniform circumbinary disk with solid-body core inside 0.5 * a, or
+ *     (3) circumbinary disk with a 1000x central gap inside 1.6 * a,
+ *   where a = ExternalGravityRadius / LengthUnits. Ambient cells outside the
+ *   disk are initialized at DiskDensity / 1000 and DiskTemperature * 1000.
+ *   TotalEnergy includes thermal energy, kinetic energy, and (under MHD_RK)
+ *   vertical magnetic field energy (556.3 G converted via MagneticUnits).
+ *
+ * Algorithm Steps:
+ *   Step 1: Apply HydroRK field schema, resolve CGS/code units, and allocate.
+ *   Step 2: Populate disk/ambient density, rotation velocity, species, energy.
+ *   Step 3: Create central single or binary BH particle(s) per BlackHoleType.
+ *
+ * Residency & Invariants:
+ *   Non-owning MPI ranks return after field schema registration. Gas fields
+ *   are initialized only when UseGas != 0, and BlackHoleType == 3 creates a
+ *   must-refine particle only at level == MaximumRefinementLevel.
+ */
 int grid::AGNDiskInitializeGrid(Real BlackHoleMass, int BlackHoleType, int DiskType,
                                 Real DiskDensity, Real DiskTemperature, FLOAT DiskRadius,
                                 FLOAT DiskHeight, int UseGas, int level) {
@@ -23,7 +51,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass, int BlackHoleType, int DiskT
   int dim, i, j, k;
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
-  /* create fields */
+  // Step 1: Register HydroRK/MHD/species/RT fields, resolve units, and allocate.
 
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.use_gas = (UseGas != 0);
@@ -72,7 +100,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass, int BlackHoleType, int DiskT
 
   this->AllocateGrids();
 
-  /* Loop over the mesh. */
+  // Step 2: Populate cylindrical disk and ambient gas, species, and energies.
 
   if (UseGas) {
     Real density, Velocity[MAX_DIMENSION], temperature;
@@ -223,6 +251,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass, int BlackHoleType, int DiskT
     }  // end for k
   }  // if (UseGas)
 
+  // Step 3: Spawn central single or binary BH particles per BlackHoleType.
   if (BlackHoleType == 3 && level == MaximumRefinementLevel) {
     double mass_p = BlackHoleMass * enzo::phys::SolarMass;
     mass_p /= MassUnits;

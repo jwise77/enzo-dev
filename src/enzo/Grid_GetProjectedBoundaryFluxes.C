@@ -16,10 +16,6 @@
 /
 ************************************************************************/
 
-// Use the refinement factors in the arguement to down sample the fluxes
-//   and put them into the fluxes structure in the argument.  Also,
-//   fill out the rest of the fluxes structure.
-
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
@@ -44,6 +40,9 @@ void DeleteFluxes(fluxes *Fluxes);
 
 #ifdef USE_MPI
 namespace {
+// Stages an asynchronous MPI receive entry (call_type 11, parallel-safe) in
+// ExchangeContext for deferred boundary flux projection and parent flux correction
+// during COMMUNICATION_POST_RECEIVE when the child grid resides on a remote rank.
 void stage_projected_flux_receive(grid *self, grid *parent_grid) {
   int igrid = -1, isubgrid = 0, subling = 0;
   enzo::mpi::ExchangeContext::global().get_staged_flux_args(igrid, isubgrid, subling);
@@ -72,8 +71,32 @@ void stage_projected_flux_receive(grid *self, grid *parent_grid) {
 }  // namespace
 #endif /* USE_MPI */
 
+// Purpose & pipeline role:
+//   Downsamples this subgrid's conservative BoundaryFluxes onto ParentGrid's
+//   coarser face resolution in ProjectedFluxes and transfers or stages the
+//   projected fluxes across MPI ranks for CorrectForRefinedFluxes.
+//
+// Discretization & units:
+//   Maps global face index bounds by integer division using ParentGrid's
+//   RefinementFactors and averages fine subface flux densities by
+//   dArea = 1 / prod(RefinementFactors) so area-integrated fluxes match the
+//   parent mesh. Runs on FluxDeviceSlab via parallel_for_1d when GPU offload is
+//   active and FluxDeviceValid is set, or on host LeftFluxes/RightFluxes otherwise.
+//
+// Algorithm steps:
+//   Step 1: Check communication exit guards, compute RefinementFactors, and
+//           map ProjectedFluxes global face index bounds.
+//   Step 2: Allocate ProjectedFluxes and downsample fine boundary fluxes on GPU
+//           or host (skipped during COMMUNICATION_POST_RECEIVE).
+//   Step 3: Stage deferred MPI receive metadata, receive remote ProjectedFluxes,
+//           or send ProjectedFluxes to ParentGrid->ProcessorNumber and free it.
+//
+// Residency & invariants:
+//   On the owning child rank, uses RequireFluxesOnDevice(kReadOnly) for GPU
+//   projection or RequireFluxesOnHost(kReadOnly) for CPU projection; assumes
+//   ProjectedFluxes shares this grid's NumberOfBaryonFields.
 int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) {
-  /* Return if this doesn't involve us. */
+  // Step 1: Exit early if unneeded; compute refinement factors and coarse face bounds.
 
   if (ParentGrid->CommunicationMethodShouldExit(this) || NumberOfBaryonFields == 0)
     return SUCCESS;
@@ -105,6 +128,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
           BoundaryFluxes->RightFluxEndGlobalIndex[dim][i] / RefinementFactors[i];
     }
 
+  // Step 2: Allocate ProjectedFluxes and average fine fluxes onto coarse parent faces.
   if (CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     const bool local_child = (MyProcessorNumber == ProcessorNumber);
     const bool use_gpu_proj =
@@ -128,6 +152,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
 
+      // Compute coarse face dimensions and slab strides for each active normal axis.
       for (dim = 0; dim < GridRank; dim++) {
         if (GridDimension[dim] <= 1) {
           continue;
@@ -153,6 +178,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
         const int rx = (dim == 0) ? 1 : rf0;
         const int ry = (dim == 1) ? 1 : rf1;
         const int rz = (dim == 2) ? 1 : rf2;
+        // Launch 1D device kernel averaging fine subface patches (2 sides x nfields).
         const int nwork = 2 * nfields * pface;
         enzo::exec::parallel_for_1d(nwork, pol, [=](int tid) {
           const int side_field = tid / pface;
@@ -181,7 +207,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
       if (local_child) {
         RequireFluxesOnHost(BoundaryFluxes, enzo::target::AccessMode::kReadOnly);
       }
-      /* loop over all dimensions */
+      // Average fine fluxes across each active normal axis on the host CPU.
       for (dim = 0; dim < GridRank; dim++) {
         Dims[0] = Dims[1] = Dims[2] = 1;
         for (i = 0; i < GridRank; i++)
@@ -198,6 +224,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
         }
         Real dArea = 1.0 / Real(TotalRefinement);
 
+        // Accumulate area-weighted fine-cell fluxes into coarse parent face bins on host.
         if (GridDimension[dim] > 1 && local_child) {
           for (field = 0; field < NumberOfBaryonFields; field++) {
             for (k = 0; k < Dims[2]; k++) {
@@ -225,7 +252,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
     }
   }  // ENDIF !COMMUNICATION_POST_RECEIVE
 
-  /* If posting a receive, then record details of call. */
+  // Step 3: Stage deferred MPI receive callback, receive remote fluxes, or send to parent.
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&

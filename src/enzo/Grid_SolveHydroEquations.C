@@ -51,6 +51,31 @@ extern "C" void FORTRAN_NAME(ppm_lr)(
     int *ifloat_size);
 #endif /* PPM_LR */
 
+// Purpose: Per-grid driver dispatching the active hydro/MHD solver
+// (MHD_Li with constrained transport, PPM_DirectEuler, withdrawn
+// PPM_LagrangeRemap, or Zeus_Hydro), managing subgrid flux storage, and
+// refreshing maximum-density stopping diagnostics.
+//
+// Units & Scaling: Scales CellWidth by a(Time + 0.5 * dtFixed) into
+// CellWidthTemp to put the hydro equations into comoving coordinates.
+// Under BIERMANN, converts clight, mh, and e_charge into code units using
+// GetUnits at grid Time.
+//
+// Algorithm Steps:
+//   Step 1: Select GPU vs host residency, collect advected colours, set
+//           GammaField (Zeus + MultiSpecies > 1), minimum pressure support,
+//           subgrid flux slabs, GridGlobalStart, CellWidthTemp, GravityOn.
+//   Step 2: For MHDCT, toggle conserved energy, allocate ElectricField
+//           and pooled MagneticFlux, invoke SolveMHD_Li and CT electric
+//           field update, run MHD_UpdateMagneticField, restore energy.
+//   Step 3: Dispatch SolvePPM_DE, withdrawn PPM_LR, or ZeusSolver.
+//   Step 4: Update CurrentMaximumDensity and metal-enriched max density
+//           via device reduction (use_gpu_ppm) or host fallback helper.
+//
+// Residency & Invariants: Keeps baryon/flux slabs on device when
+// use_gpu_ppm is true (PPM_DirectEuler, GPU active, PPM reconstruction,
+// non-MHDCT, and legacy Fortran PPM disabled); otherwise calls
+// RequireOnHost (read-write) for baryons, old baryons, accel, and MHDCT.
 int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                               int level) {
   /* Return if this doesn't concern us. */
@@ -72,8 +97,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
                               enzo::target::kAccel | enzo::target::kMhdCt,
                           enzo::target::AccessMode::kReadWrite);
     }
-    /* initialize */
-
+    // Step 1: Collect advected colours, GammaField, and grid metadata.
     // MAX_COLOR is defined in fortran.def
     int dim, i, field, size, colnum[MAX_COLOR];
     std::int64_t GridGlobalStart[MAX_DIMENSION];
@@ -173,8 +197,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
       GravityOn = 1;
 #endif
 
-    //Some setup for MHDCT
-
+    // Step 2: Set up MHDCT buffers, Biermann constants, and run MHD_Li/CT.
 #ifdef BIERMANN
     Real speedoflight = 1, hydrogenmass = 1, electroncharge = 1, chi = 1;
 #endif  //BIERMANN
@@ -256,11 +279,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
 
       MHDCT_ConvertEnergyToSpecificS();
     }  //UseMHDCT
-    /* Call Solver on this grid.
-       Notice that it is hard-wired for three dimensions, but it does
-       the right thing for < 3 dimensions. */
-    /* note: Start/EndIndex are zero based */
-
+    // Step 3: Call selected hydro solver (hard-wired to 3D indexing).
     if (HydroMethod == PPM_DirectEuler)
       this->SolvePPM_DE(CycleNumber, NumberOfSubgrids, SubgridFluxes, CellWidthTemp,
                         GridGlobalStart, GravityOn, NumberOfColours, colnum,
@@ -292,9 +311,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
                            MinimumSupportEnergyCoefficient) == FAIL)
         ENZO_FAIL("ZeusSolver() failed!\n");
 
-    /* If we're supposed to be outputting on Density, we need to update
-     the current maximum value of that Density. */
-
+    // Step 4: Refresh max-density (and metal-enriched) stopping metrics.
     if (use_gpu_ppm && (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
                         StopFirstTimeAtMetalEnrichedDensity > 0.)) {
       int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
@@ -312,10 +329,12 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
       const Real *d_dens = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
       enzo::exec::ExecPolicy pol{};
       pol.allow_gpu = true;
+      // Device-side reduction avoids staging the baryon slab back to host.
       const Real max_d = enzo::exec::parallel_reduce_max<Real>(
           size, CurrentMaximumDensity, pol,
           [=](int i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
       CurrentMaximumDensity = enzo::max(CurrentMaximumDensity, max_d);
+      // Repeat reduction masked by EnrichedMetalFraction when requested.
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
         const Real *d_m1 =
             (MetalNum != -1) ? (d_bslab + static_cast<std::size_t>(MetalNum) * fstride) : nullptr;
@@ -347,6 +366,21 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
   return SUCCESS;
 }
 
+// Purpose: Populates grid metadata, scaled cell widths, colour-field
+// indices, minimum pressure support, and subgrid flux slabs for
+// SolvePPM_DE without duplicating SolveHydroEquations setup logic.
+//
+// Algorithm Steps:
+//   Step 1: Look up or refresh the thread-local FieldLayoutMemo cache of
+//           advected colour indices keyed on field layout and physics flags.
+//   Step 2: Evaluate minimum pressure support on the finest level and
+//           allocate subgrid flux slabs (preferring device slabs for GPU).
+//   Step 3: Compute GridGlobalStart, pad inactive axes to 3D, scale
+//           CellWidthTemp by a(Time + 0.5 * dtFixed), and set GravityOn.
+//
+// Residency & Invariants: Sets prefer_device_fluxes for GPU-active PPM
+// (non-MHDCT, legacy Fortran PPM disabled). No-op on non-owner ranks,
+// inactive hydro, or grids without baryon fields.
 int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], int level,
                                 std::int64_t GridGlobalStart[MAX_DIMENSION],
                                 Real *CellWidthTemp[MAX_DIMENSION], int &GravityOn,
@@ -359,6 +393,8 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
   int dim, i, j;
   FLOAT a = 1, dadt;
 
+  // Step 1: Reuse thread-local colour-field layout memo when physics flags
+  // and FieldType layout match to avoid rescanning every grid call.
   struct PpmColorMeta {
     int ms = 0;
     int rt_fld = 0;
@@ -384,6 +420,7 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
                   static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
   } else {
+    // Cache miss: rescan active colour fields and update thread-local memo.
     if (this->CollectAdvectedColourFields(colnum, MAX_COLOR, NumberOfColours) == FAIL)
       return FAIL;
 
@@ -403,6 +440,7 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
     col_cache.store(NumberOfBaryonFields, FieldType, cm);
   }
 
+  // Step 2: Set finest-level pressure support and allocate subgrid fluxes.
   MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport == TRUE && level > MaximumRefinementLevel - 1) {
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL)
@@ -428,6 +466,8 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
                        prefer_device_fluxes);
   }
 
+  // Step 3: Compute GridGlobalStart, pad inactive axes, and scale widths
+  // by the midpoint expansion factor a(Time + 0.5 * dtFixed).
   for (dim = 0; dim < GridRank; dim++)
     GridGlobalStart[dim] =
         enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) / (*(CellWidth[dim]))) -
@@ -451,6 +491,7 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
       CellWidthTemp[dim][i] = (dim < GridRank) ? Real(a * CellWidth[dim][i]) : Real(1.0);
   }
 
+  // Enable gravity source flag when any gravity or radiation pressure is on.
   GravityOn = 0;
   if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity)
     GravityOn = 1;

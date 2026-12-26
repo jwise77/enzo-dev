@@ -121,6 +121,9 @@ inline bool try_query_contiguous_dataset(hid_t loc_id, const char *dset_name, hi
   return ok;
 }
 
+// Create and write a 1D HDF5 dataset named name with count elements (file_type
+// on disk, mem_type in memory) under loc_id; skips H5Dwrite when count == 0 or
+// data == nullptr and returns true on success.
 inline bool write_dataset_1d(hid_t loc_id, const char *name, hid_t file_type, hid_t mem_type,
                              hsize_t count, const void *data) noexcept {
   const hid_t dspace = H5Screate_simple(1, &count, nullptr);
@@ -141,6 +144,9 @@ inline bool write_dataset_1d(hid_t loc_id, const char *name, hid_t file_type, hi
   return st >= 0;
 }
 
+// Read a 1D HDF5 dataset named name under loc_id into out using mem_type,
+// resizing out to the dataset extent (allowing empty 0-element datasets).
+// Returns false if the link is absent or any HDF5 API call fails.
 template <typename T>
 inline bool read_dataset_1d(hid_t loc_id, const char *name, hid_t mem_type, std::vector<T> &out) {
   if (H5Lexists(loc_id, name, H5P_DEFAULT) <= 0) {

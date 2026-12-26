@@ -304,6 +304,12 @@ int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real Del
   return SUCCESS;
 }
 
+// Integrates 1D hydrostatic equilibrium (dP/dr = -g * mu * m_H * n) in CGS
+// inward and outward from the box midpoint (r_mid_cgs, T_mid, K_mid) using
+// 4th-order Runge-Kutta over ncells bins. Populates file-scope CGS arrays rad
+// (cm), nofr (cm^-3), and Tofr (K) for entropy gradient dKdr_cgs, clamping
+// outward temperatures below 1e6 K. Must be called after ConductionBubbleInitialize
+// sets g, dKdr_cgs, K_mid, T_mid, r_mid_cgs, r_max_cgs, ncells, and arrays.
 static void get_dens_temp(void) {
   /*
   printf("***********\n");

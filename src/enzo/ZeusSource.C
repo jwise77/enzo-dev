@@ -40,6 +40,42 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
+// Purpose: Execute the operator-split source substeps of the Stone & Norman (1992,
+//   ApJS 80, 753) Cartesian ZEUS hydrodynamics solver on a single grid, updating
+//   pressure, staggered velocities, internal energy, and optional cosmic-ray energy.
+//
+// Physics & discretization: Evaluates ideal-gas thermal pressure (plus optional
+//   cosmic-ray pressure `(CRgamma - 1) * cr`) with minimum pressure support
+//   `minsupecoef * d` and floor `pmin`; accelerates staggered face velocities via
+//   central pressure gradients and gravity; applies subcycled (`nstep = 5`) linear
+//   (`C1`) and quadratic (`C2`, active only in compression `dv < 0`) von Neumann-
+//   Richtmyer artificial viscosity along each axis; and integrates `pdV` compression
+//   work on `e` and `cr` using the Crank-Nicolson factor `(1 - alpha)/(1 + alpha)`.
+//
+// Inputs/outputs:
+//   d, e, p, cr          - density, specific thermal energy, pressure, and CR energy
+//                          density fields (code units).
+//   u, v, w              - staggered face-centered velocity components (code units).
+//   in, jn, kn, rank     - padded grid dimensions and dimensionality (1..3).
+//   igamfield, gamma     - per-cell gamma toggle (1 = array, else scalar `gamma[0]`).
+//   is..ke               - active zone bounds (0-based).
+//   C1, C2               - linear and quadratic artificial viscosity coefficients.
+//   ipresfree, pmin      - pressure-free toggle (1 = zero pressure) and pressure floor.
+//   dt, dx, dy, dz       - hydro timestep and cell widths (code units).
+//   gravity, gr_*acc     - gravity toggle (1 = active) and acceleration fields.
+//   bottom               - unused; retained for caller interface symmetry.
+//   minsupecoef          - minimum Jeans/pressure support energy-to-density factor.
+//   CRModel, CRgamma     - cosmic-ray physics flag and adiabatic index.
+//   Returns SUCCESS (aborts via ENZO_FAIL on non-positive energy or density).
+//
+// Algorithm steps:
+//   Step 1: Compute thermal (+ optional CR) pressure `p` over the full grid.
+//   Step 2: Accelerate staggered velocities with pressure gradients and gravity.
+//   Step 3: Apply 5-substep directional artificial viscosity along x, y, and z.
+//   Step 4: Integrate semi-implicit `div(v)` compression work on `e` and `cr`.
+//
+// Residency/MPI: Rank-local serial execution on host memory; allocates 1D pencil
+//   scratch buffers `q` and `div` inside `enzo::ScratchScope`.
 int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, int in, int jn,
                int kn, int rank, int igamfield, int is, int ie, int js, int je, int ks, int ke,
                Real C1, Real C2, int ipresfree, Real *gamma, Real dt, Real pmin, Real dx[],
@@ -65,7 +101,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
 
   gamma1 = gamma[0];  // if gamma is a scalar
 
-  /* Compute the pressure */
+  // Step 1: Compute gas pressure (plus optional CR pressure) over all zones.
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
@@ -108,7 +144,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
     }  // end loop over j
   }  // end loop over k
 
-  /* 1) Substep 1 -- pressure and gravity terms */
+  // Step 2: Advance staggered velocities with pressure gradients and gravity.
 
   for (k = ksm2; k < kn; k++) {
     for (j = jsm2; j < jn; j++) {
@@ -153,7 +189,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
     }  // end: loop over j
   }  // end: loop over k
 
-  /* 2) Substep 2 -- artificial viscosity */
+  // Step 3: Apply subcycled (5-step) directional artificial viscosity along x, y, z.
 
   auto apply_art_visc_line = [&](int base, int stride, int s_start, int s_end, Real *vel,
                                  const Real *ds) {
@@ -226,7 +262,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
     }
   }  // end: loop over nstep (end of artificial viscosity)
 
-  /*  3) Substep 3 -- compression term */
+  // Step 4: Integrate semi-implicit `div(v)` compression work on `e` and `cr`.
 
   for (k = ksm2; k <= kep1; k++) {
     for (j = jsm2; j <= jep1; j++) {
@@ -294,22 +330,6 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, i
 
     }  // end: loop over j
   }  // end: loop over k
-
-  /*  Compute the pressure */
-
-#ifdef UNUSED
-  for (k = ksm2; k <= kep2; k++) {
-    for (j = jsm2; j <= jep2; j++) {
-      for (i = is - 2; i <= ie + 2; i++) {
-        p[IDX(i, j, k)] = enzo::max((gamma - 1.0) * d[IDX(i, j, k)] * e[IDX(i, j, k)], pmin);
-        if (e[IDX(i, j, k)] <= 0.0 || d[IDX(i, j, k)] <= 0.0) {
-          ENZO_VFAIL("zeus_source2: e,d={:g},{:g}  i,j,k={},{},{}\n", e(i, j, j), d[IDX(i, j, k)],
-                     i, j, k)
-        }
-      }
-    }
-  }
-#endif /* UNUSED */
 
   return SUCCESS;
 }

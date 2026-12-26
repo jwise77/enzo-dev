@@ -34,6 +34,11 @@
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
+// Hierarchy-wide driver called on MetaData->FirstTimestepAfterRestart (EvolveHierarchy) to
+// overwrite the magnetic field across all AMR levels (0..MAX_DEPTH_OF_HIERARCHY - 2) with
+// ResetMagneticFieldAmplitude when ResetMagneticField == TRUE and HydroMethod is MHD_RK or
+// HD_RK. Clears ResetMagneticField = 0 on exit so later restarts do not re-apply it.
+// MPI/residency: host-orchestrated across all ranks with CommunicationBarrier() per level.
 int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData) {
   /* Return if this does not concern us */
 

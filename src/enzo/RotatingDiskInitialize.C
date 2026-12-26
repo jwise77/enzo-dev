@@ -34,6 +34,12 @@
 
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
+// Initializes an exponential galaxy disk embedded in an NFW dark-matter halo. Parses
+// disk/halo parameters (ScaleRadius, ScaleHeight, OuterRadius [pc]; CentralDensity
+// [Msun/pc^3]; TotalDMMass [Msun]; Temperature [K]; dimensionless DMConcentration and
+// RefineAtStart), populates TopGrid and optional AMR levels via RefineHierarchyAtStart,
+// registers the hydro schema, writes parameters on rank 0, and broadcasts the resulting
+// PointSourceGravity* halo globals from ROOT_PROCESSOR to all MPI ranks.
 int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData) {
   /* local declarations */

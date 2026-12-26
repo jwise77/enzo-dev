@@ -13,6 +13,9 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
+// Initializes a two-region 1D cosmic-ray shock tube across x = x0 in code units,
+// registering hydro, CRDensity, and optional MHD_RK fields and populating
+// left/right states (with magnetic pressure added to TotalEnergy) on the owning rank.
 int grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
                                      Real vyr, Real vzl, Real vzr, Real pl, Real pr, Real crl,
                                      Real crr, Real bxl, Real bxr, Real byl, Real byr, Real bzl,
@@ -64,6 +67,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Re
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
         if (x <= x0) {
+          // Left state (x <= x0): code-unit hydro, CR energy, and optional MHD.
           BaryonField[iden][idx] = rhol;
           BaryonField[ivx][idx] = vxl;
           BaryonField[ivy][idx] = vyl;
@@ -82,6 +86,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Re
             BaryonField[iPhi][idx] = 0.0;
           }
         } else {
+          // Right state (x > x0): code-unit hydro, CR energy, and optional MHD.
           BaryonField[iden][idx] = rhor;
           BaryonField[ivx][idx] = vxr;
           BaryonField[ivy][idx] = vyr;
@@ -107,8 +112,9 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Re
   return SUCCESS;
 }
 
-/* Version to specify three regions */
-
+// Initializes a three-region 1D cosmic-ray shock tube (across x0 and x1) or
+// specialized CR diffusion test (linear ramp for crc == 123.4; Gaussian pulse
+// for crc == 567.8 and CRkappa > 0) in code units on the owning MPI rank.
 int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc, Real vxl,
                                      Real vxr, Real vxc, Real vyl, Real vyr, Real vyc, Real vzl,
                                      Real vzr, Real vzc, Real pl, Real pr, Real pc, Real crl,
@@ -164,6 +170,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Rea
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
         if (x <= x0) {
+          // Left region (x <= x0): hydro, CR, and optional MHD_RK state.
           BaryonField[iden][idx] = rhol;
           BaryonField[ivx][idx] = vxl;
           BaryonField[ivy][idx] = vyl;
@@ -182,6 +189,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Rea
             BaryonField[iPhi][idx] = 0.0;
           }
         } else if (x <= x1) {
+          // Central region (x0 < x <= x1): hydro, CR, and optional MHD_RK state.
           BaryonField[iden][idx] = rhoc;
           BaryonField[ivx][idx] = vxc;
           BaryonField[ivy][idx] = vyc;
@@ -200,6 +208,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Rea
             BaryonField[iPhi][idx] = 0.0;
           }
         } else {
+          // Right region (x > x1): hydro, CR, and optional MHD_RK state.
           BaryonField[iden][idx] = rhor;
           BaryonField[ivx][idx] = vxr;
           BaryonField[ivy][idx] = vyr;

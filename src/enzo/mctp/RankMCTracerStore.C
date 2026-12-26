@@ -67,6 +67,9 @@ struct GridBoxGeom {
   int total_size = 1;
 };
 
+// Extracts grid rank, padded dims (including ghost zones), active [start, end]
+// index bounds, code-unit edges and cell widths, and padded total_size into a
+// GridBoxGeom. Inactive trailing axes (d >= rank) collapse to unit extent [0, 1].
 GridBoxGeom extract_grid_geom(grid *g) {
   GridBoxGeom gm{};
   int dims_raw[MAX_DIMENSION] = {1, 1, 1};
@@ -103,6 +106,8 @@ inline int cell_linear_index(const GridBoxGeom &gm, int i, int j, int k) noexcep
   return (k * gm.dims[1] + j) * gm.dims[0] + i;
 }
 
+// Computes the code-coordinate cell center for padded 0-based indices (i, j, k).
+// Trailing inactive axes (d >= gm.rank) are set to 0.
 inline void cell_center_from_ijk(const GridBoxGeom &gm, int i, int j, int k,
                                  Coord out_pos[3]) noexcept {
   const int ijk[3] = {i, j, k};
@@ -116,6 +121,8 @@ inline void cell_center_from_ijk(const GridBoxGeom &gm, int i, int j, int k,
   }
 }
 
+// Inverse of cell_linear_index: unpacks an x-fastest padded linear cell index
+// into (i, j, k). Caller must ensure 0 <= cell < gm.total_size.
 inline void unpack_linear_cell(const GridBoxGeom &gm, int cell, int &i, int &j, int &k) noexcept {
   const int nx = gm.dims[0];
   const int ny = gm.dims[1];
@@ -125,6 +132,8 @@ inline void unpack_linear_cell(const GridBoxGeom &gm, int cell, int &i, int &j, 
   j = q - k * ny;
 }
 
+// Maps a code-coordinate position pos to a padded linear active-cell index,
+// clamping out-of-range coordinates into [0, gm.active[d] - 1] on active axes.
 inline int resolve_active_cell_from_pos(const GridBoxGeom &gm, const Coord pos[3]) noexcept {
   int ijk[3] = {0, 0, 0};
   for (int d = 0; d < gm.rank && d < 3; ++d) {
@@ -154,6 +163,8 @@ void build_under_subgrid_mask(const GridBoxGeom &gm, int level,
     int lo[3] = {0, 0, 0};
     int hi[3] = {0, 0, 0};
     for (int d = 0; d < gm.rank && d < 3; ++d) {
+      // Shrink overlap checks by 1e-5*dx so abutting subgrid faces do not mask
+      // adjacent parent cells; round subgrid edges with nint to active indices.
       const Coord eps = static_cast<Coord>(1.0e-5) * gm.dx[d];
       if (sub.right_edge[d] <= gm.left[d] + eps || sub.left_edge[d] >= gm.right[d] - eps) {
         overlaps = false;
@@ -173,6 +184,7 @@ void build_under_subgrid_mask(const GridBoxGeom &gm, int level,
     if (!overlaps) {
       continue;
     }
+    // Write 1 into padded linear slots covered by this level+1 subgrid.
     for (int k = lo[2]; k <= hi[2]; ++k) {
       for (int j = lo[1]; j <= hi[1]; ++j) {
         const int row = (k * gm.dims[1] + j) * gm.dims[0];
@@ -184,6 +196,10 @@ void build_under_subgrid_mask(const GridBoxGeom &gm, int level,
   }
 }
 
+// Returns the leaf index in aabb.level_leaves(level) covering code-coordinate pos,
+// or -1 if uncovered; reuses cand_scratch to avoid per-query heap allocations.
+// Prefers strict half-open [left, right) bounds (allowing exact DomainRightEdge
+// matches), falling back to cand_scratch.front() on tolerance-only hits.
 int find_covering_leaf_on_level(const enzo::particles::HierarchyAABBIndex &aabb, int level,
                                 const Coord pos[3], std::vector<int> &cand_scratch) {
   cand_scratch.clear();
@@ -218,6 +234,9 @@ int find_covering_leaf_on_level(const enzo::particles::HierarchyAABBIndex &aabb,
 
 }  // namespace
 
+// Reserves capacity for cap tracers across all SoA vectors and active attribute
+// arrays [0, clamp(num_attrs, 0, kMaxMCTracerAttrs)). Host-only; does not alter
+// vector sizes or pooled directional mass-flux slabs.
 void GridMCTracerBucket::reserve(std::size_t cap, int num_attrs) {
   unique_id.reserve(cap);
   group_id.reserve(cap);
@@ -239,6 +258,8 @@ void GridMCTracerBucket::reserve(std::size_t cap, int num_attrs) {
   flags.reserve(cap);
 }
 
+// Clears all tracer SoA vectors (all kMaxMCTracerAttrs attribute slots) while
+// preserving allocated capacity and leaving pooled mass-flux slabs intact.
 void GridMCTracerBucket::clear_tracers() noexcept {
   unique_id.clear();
   group_id.clear();
@@ -259,6 +280,8 @@ void GridMCTracerBucket::clear_tracers() noexcept {
   flags.clear();
 }
 
+// Appends wire record w to the bucket's SoA arrays, copying num_attrs clamped to
+// [0, kMaxMCTracerAttrs] and storing w.dst_cell_idx in cell_idx.
 void GridMCTracerBucket::append_wire(const MCTracerWirePOD &w, int num_attrs) {
   unique_id.push_back(w.unique_id);
   group_id.push_back(w.group_id);
@@ -280,6 +303,9 @@ void GridMCTracerBucket::append_wire(const MCTracerWirePOD &w, int num_attrs) {
   flags.push_back(w.flags);
 }
 
+// Packs tracer slot idx into an MCTracerWirePOD for stashing or MPI transfer.
+// Zero-fills missing attribute slots (idx >= attr[a].size()), leaves
+// dst_grid_order_idx = -1, and seeds dst_level from old_level.
 MCTracerWirePOD GridMCTracerBucket::extract_wire(std::size_t idx, int num_attrs) const noexcept {
   MCTracerWirePOD w{};
   w.unique_id = unique_id[idx];
@@ -305,6 +331,9 @@ MCTracerWirePOD GridMCTracerBucket::extract_wire(std::size_t idx, int num_attrs)
   return w;
 }
 
+// Deletes tracer slot idx in O(1) by swapping the last entry into idx and popping
+// every SoA vector. Breaks slot ordering, so in-place callers must only increment
+// idx when no erasure occurred; attr slots guard against shorter vectors.
 void GridMCTracerBucket::erase_swap(std::size_t idx, int num_attrs) noexcept {
   const std::size_t last = unique_id.size() - 1;
   if (idx < last) {
@@ -329,6 +358,7 @@ void GridMCTracerBucket::erase_swap(std::size_t idx, int num_attrs) noexcept {
     carrier_type[idx] = carrier_type[last];
     flags[idx] = flags[last];
   }
+  // Pop the tail element across all core and active attribute SoA columns.
   unique_id.pop_back();
   group_id.pop_back();
   carrier_id.pop_back();
@@ -351,6 +381,9 @@ void GridMCTracerBucket::erase_swap(std::size_t idx, int num_attrs) noexcept {
   flags.pop_back();
 }
 
+// Returns pooled host and device directional mass-flux slabs (sized flux_slab_bytes)
+// to enzo::device_pool and resets pointers, validity flags, and slab dimensions.
+// Idempotent when slabs are already null.
 void GridMCTracerBucket::release_flux_slabs() noexcept {
   for (int d = 0; d < 3; ++d) {
     if (h_mass_flux[d] != nullptr) {
@@ -373,6 +406,9 @@ RankMCTracerStore &RankMCTracerStore::instance() noexcept {
   return inst;
 }
 
+// Releases pooled mass-flux slabs for all tracked grids, empties the bucket map
+// under buckets_mtx_, drops rebuild/restart staging vectors, and resets ID,
+// escaped-count, and seeded/loaded flags to their initial state.
 void RankMCTracerStore::clear() noexcept {
   {
     std::lock_guard<std::mutex> lk(buckets_mtx_);
@@ -397,6 +433,9 @@ bool RankMCTracerStore::is_active() const noexcept {
   return MCTracerParams.Enabled != FALSE;
 }
 
+// Collectively reserves local_count contiguous, globally disjoint 64-bit PINT IDs
+// across MPI_COMM_WORLD via MPI_Exscan and MPI_Allreduce. Returns this rank's base
+// ID and advances next_unique_id_ identically on every rank.
 PINT RankMCTracerStore::allocate_unique_ids_collective(PINT local_count) {
   const std::int64_t loc = (local_count > 0) ? static_cast<std::int64_t>(local_count) : 0;
   std::int64_t prefix = 0;
@@ -415,6 +454,9 @@ PINT RankMCTracerStore::allocate_unique_ids_collective(PINT local_count) {
   return base;
 }
 
+// Scans all locally owned buckets in LevelArray for the maximum unique_id, reduces
+// globally with MPI_Allreduce(MPI_MAX), and advances next_unique_id_ to at least
+// glob_max + 1. Collective across MPI_COMM_WORLD when NumberOfProcessors > 1.
 void RankMCTracerStore::ensure_next_id_above_hierarchy(LevelHierarchyEntry *LevelArray[]) {
   std::int64_t loc_max = static_cast<std::int64_t>(next_unique_id_) - 1;
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
@@ -441,6 +483,9 @@ void RankMCTracerStore::ensure_next_id_above_hierarchy(LevelHierarchyEntry *Leve
   }
 }
 
+// Finalizes tracer state after restart load: syncs seeded_or_loaded_ via MPI_MAX,
+// advances next_unique_id_ past loaded IDs, syncs remote per-grid tracer counts,
+// and seeds initial tracers if none were loaded and AddToRestart is enabled.
 int RankMCTracerStore::finalize_restart_load(LevelHierarchyEntry *LevelArray[],
                                              TopGridData &MetaData) {
   if (!is_active()) {
@@ -465,6 +510,8 @@ int RankMCTracerStore::finalize_restart_load(LevelHierarchyEntry *LevelArray[],
   return SUCCESS;
 }
 
+// Thread-safe mutable lookup of g's bucket under buckets_mtx_; returns nullptr if
+// absent. Returned pointer remains valid until detach_destroyed_grid(g) or clear().
 GridMCTracerBucket *RankMCTracerStore::find_bucket(const grid *g) noexcept {
   if (g == nullptr) {
     return nullptr;
@@ -474,6 +521,8 @@ GridMCTracerBucket *RankMCTracerStore::find_bucket(const grid *g) noexcept {
   return (it != buckets_.end()) ? &it->second : nullptr;
 }
 
+// Thread-safe read-only lookup of g's bucket under buckets_mtx_; returns nullptr
+// if absent. Returned pointer remains valid until detach_destroyed_grid(g) or clear().
 const GridMCTracerBucket *RankMCTracerStore::find_bucket(const grid *g) const noexcept {
   if (g == nullptr) {
     return nullptr;
@@ -488,6 +537,8 @@ GridMCTracerBucket &RankMCTracerStore::get_or_create_bucket(grid *g) {
   return buckets_[g];
 }
 
+// Frees pooled mass-flux slabs for destroyed grid g and erases its bucket entry
+// under buckets_mtx_. No-op when g is null or untracked.
 void RankMCTracerStore::detach_destroyed_grid(const grid *g) noexcept {
   if (g == nullptr) {
     return;
@@ -503,6 +554,11 @@ void RankMCTracerStore::detach_destroyed_grid(const grid *g) noexcept {
   }
 }
 
+// Acquires (or reallocates on size change) a device_pool-aligned host mass-flux
+// slab of g->GetGridSize() Real values for local grid g and axis dir (0..2).
+// Performs NUMA-aware zeroing when zero_init is true; otherwise copies D2H if only
+// the device slab is valid. Marks host valid and device invalid; returns nullptr
+// when inactive, out of range, or non-local.
 Real *RankMCTracerStore::prepare_grid_mass_flux_host(grid *g, int dir, bool zero_init) {
   if (!is_active() || g == nullptr || dir < 0 || dir >= 3 ||
       g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -533,6 +589,10 @@ Real *RankMCTracerStore::prepare_grid_mass_flux_host(grid *g, int dir, bool zero
   return b.h_mass_flux[dir];
 }
 
+// Device-resident counterpart of prepare_grid_mass_flux_host for local grid g and
+// axis dir (0..2); falls back to host allocation when !enzo::target::gpu_active().
+// Zeroes on device when zero_init is true, or copies H2D if only host is valid;
+// marks device valid and host invalid. Returns nullptr if inactive or non-local.
 Real *RankMCTracerStore::prepare_grid_mass_flux_device(grid *g, int dir, bool zero_init) {
   if (!is_active() || g == nullptr || dir < 0 || dir >= 3 ||
       g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -567,6 +627,9 @@ Real *RankMCTracerStore::prepare_grid_mass_flux_device(grid *g, int dir, bool ze
   return b.d_mass_flux[dir];
 }
 
+// Returns a read-only host pointer to g's axis-dir mass-flux slab, allocating the
+// host buffer and copying D2H (kFluxes) if only the device mirror is valid. Leaves
+// flux_device_valid[dir] unchanged; returns nullptr if inactive or unallocated.
 const Real *RankMCTracerStore::require_grid_mass_flux_on_host(grid *g, int dir) {
   if (!is_active() || g == nullptr || dir < 0 || dir >= 3) {
     return nullptr;
@@ -592,6 +655,9 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_host(grid *g, int dir) 
   return b->h_mass_flux[dir];
 }
 
+// Returns a read-only device pointer to g's axis-dir mass-flux slab (or host when
+// GPU offload is inactive). Allocates the device slab and copies H2D (kFluxes) if
+// only host is valid, preserving flux_host_valid[dir]. Returns nullptr if absent.
 const Real *RankMCTracerStore::require_grid_mass_flux_on_device(grid *g, int dir) {
   if (!is_active() || g == nullptr || dir < 0 || dir >= 3) {
     return nullptr;
@@ -620,6 +686,8 @@ const Real *RankMCTracerStore::require_grid_mass_flux_on_device(grid *g, int dir
   return b->d_mass_flux[dir];
 }
 
+// Marks all allocated host directional mass-flux slabs for g as authoritative and
+// invalidates their device mirrors after host-side flux writes.
 void RankMCTracerStore::mark_grid_mass_flux_host_dirty(grid *g) noexcept {
   if (GridMCTracerBucket *b = find_bucket(g)) {
     for (int d = 0; d < 3; ++d) {
@@ -629,6 +697,8 @@ void RankMCTracerStore::mark_grid_mass_flux_host_dirty(grid *g) noexcept {
   }
 }
 
+// Marks all allocated device directional mass-flux slabs for g as authoritative and
+// invalidates their host mirrors after device-side flux writes.
 void RankMCTracerStore::mark_grid_mass_flux_device_dirty(grid *g) noexcept {
   if (GridMCTracerBucket *b = find_bucket(g)) {
     for (int d = 0; d < 3; ++d) {
@@ -644,6 +714,8 @@ void RankMCTracerStore::release_grid_mass_flux(grid *g) noexcept {
   }
 }
 
+// Thread-safely sums tracer counts across all buckets stored on this MPI rank.
+// Includes all entries in buckets_ without filtering by LevelArray or MPI sync.
 PINT RankMCTracerStore::local_tracer_count() const noexcept {
   std::lock_guard<std::mutex> lk(buckets_mtx_);
   PINT tot = 0;
@@ -653,6 +725,9 @@ PINT RankMCTracerStore::local_tracer_count() const noexcept {
   return tot;
 }
 
+// Sums tracers on locally owned grids present in LevelArray and reduces globally
+// via MPI_Allreduce(MPI_SUM). Collective across MPI_COMM_WORLD; ignores any
+// orphaned buckets not attached to LevelArray.
 PINT RankMCTracerStore::global_tracer_count(LevelHierarchyEntry *LevelArray[]) const {
   std::int64_t loc = 0;
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
@@ -675,6 +750,9 @@ PINT RankMCTracerStore::global_tracer_count(LevelHierarchyEntry *LevelArray[]) c
   return static_cast<PINT>(glob);
 }
 
+// Collectively publishes each grid's owner tracer count into
+// SetNumberOfMonteCarloTracers across all ranks for levels >= min_level.
+// Relies on non-owners contributing 0 to MPI_Allreduce(MPI_IN_PLACE, ..., MPI_SUM).
 int RankMCTracerStore::sync_remote_grid_counts(LevelHierarchyEntry *LevelArray[], int min_level) {
   if (!is_active()) {
     return SUCCESS;
@@ -712,6 +790,36 @@ int RankMCTracerStore::sync_remote_grid_counts(LevelHierarchyEntry *LevelArray[]
   return SUCCESS;
 }
 
+// Purpose & pipeline role:
+//   Populates initial Monte Carlo gas-cell tracers across AMR leaf cells at
+//   simulation startup or when AddToRestart is enabled after a restart without
+//   stored tracers, then initializes thermodynamic history and syncs grid counts.
+//
+// Physics, discretization & references:
+//   Implements fixed ParticlesPerCell seeding (equal tracer mass cell_mass / N)
+//   and mass-weighted packet seeding (TargetPacketMass or global_box_mass /
+//   TargetTotalCount) following Genel et al. (2013, arXiv:1305.2195). In mass
+//   mode, fractional expectations mu = cell_mass / packet_mass use deterministic
+//   Bernoulli rounding via mctp_mix64 on global integer cell coordinates and
+//   mctp_uniform01(kMCStreamSeed) so counts are independent of MPI layout.
+//   Densities, cell volumes, packet_mass, and tracer masses are in code units;
+//   creation box bounds default to DomainLeftEdge/DomainRightEdge in code units.
+//
+// Algorithm steps:
+//   Step 1: Accumulate code-unit leaf-cell gas mass inside [box_lo, box_hi] and
+//     reduce via MPI_Allreduce(MPI_SUM) to determine packet_mass.
+//   Step 2: Revisit unmasked leaf cells inside [box_lo, box_hi], compute n_create
+//     and per-tracer code mass, and stage PendingSeedCell entries.
+//   Step 3: Reserve globally disjoint 64-bit unique_ids collectively and append
+//     initialized kGasCell records into each owning grid bucket.
+//   Step 4: Compute initial thermodynamic history on populated levels, set
+//     seeded_or_loaded_, and synchronize remote grid counts.
+//
+// Residency & conservation invariants:
+//   Host-only; calls RequireOnHost(kBaryons, kReadOnly) and uses ScratchScope for
+//   per-grid under_mask arrays. Collective across MPI_COMM_WORLD (mass reduction,
+//   ID reservation, and count sync). Fixed mode conserves exact cell gas mass;
+//   mass mode conserves mass in expectation at uniform packet_mass.
 int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
                                             TopGridData &MetaData) {
   if (!is_active()) {
@@ -728,6 +836,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
 
+  // Resolve creation sub-box bounds in code length units (default: full domain).
   Coord box_lo[3] = {Coord(0), Coord(0), Coord(0)};
   Coord box_hi[3] = {Coord(1), Coord(1), Coord(1)};
   for (int d = 0; d < rank_ndim_; ++d) {
@@ -739,7 +848,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
                     : DomainRightEdge[d];
   }
 
-  // Pass 1: Compute total gas mass on leaf cells inside creation box when mass_mode is active.
+  // Step 1: Sum code-unit gas mass on unmasked leaf cells inside the creation box.
   double local_box_mass = 0.0;
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
     for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
@@ -748,6 +857,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
           g->ReturnNumberOfBaryonFields() == 0) {
         continue;
       }
+      // Prepare read-only host baryons, scratch temperature (K), CGS units, and Mach.
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
       if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
@@ -763,6 +873,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
           mask_scratch.alloc<std::uint8_t>(static_cast<std::size_t>(gm.total_size));
       build_under_subgrid_mask(gm, lvl, aabb, under);
 
+      // Code-unit cell volume; accumulate only unmasked leaves inside [box_lo, box_hi].
       double cell_vol = 1.0;
       for (int d = 0; d < gm.rank; ++d) {
         cell_vol *= static_cast<double>(gm.dx[d]);
@@ -793,6 +904,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Reduce total creation-box mass across ranks and derive code-unit packet_mass.
   double global_box_mass = local_box_mass;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -807,7 +919,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
     packet_mass = global_box_mass / static_cast<double>(MCTracerParams.TargetTotalCount);
   }
 
-  // Pass 2: Seed tracers on leaf cells with deterministic rank-independent Bernoulli rounding.
+  // Step 2: Seed unmasked leaf cells with rank-independent Bernoulli rounding.
   struct PendingSeedCell {
     grid *g;
     int lvl;
@@ -839,6 +951,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
           mask_scratch.alloc<std::uint8_t>(static_cast<std::size_t>(gm.total_size));
       build_under_subgrid_mask(gm, lvl, aabb, under);
 
+      // g_off maps grid origin onto global integer cell coords for layout-invariant keys.
       double cell_vol = 1.0;
       std::int64_t g_off[3] = {0, 0, 0};
       for (int d = 0; d < gm.rank; ++d) {
@@ -869,6 +982,8 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
             const double cell_mass = static_cast<double>(dens[cidx]) * cell_vol;
             int n_create = 0;
             Real tr_mass = static_cast<Real>(0);
+            // Mass mode: Bernoulli-round cell_mass / packet_mass with mctp_mix64 key.
+            // Fixed mode: split cell_mass evenly across ParticlesPerCell tracers.
             if (mass_mode) {
               if (packet_mass <= 0.0 || cell_mass <= 0.0) {
                 continue;
@@ -890,6 +1005,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
               tr_mass = static_cast<Real>(cell_mass /
                                           static_cast<double>(MCTracerParams.ParticlesPerCell));
             }
+            // Queue cell creation request with code-unit center and tracer mass.
             if (n_create > 0) {
               PendingSeedCell sc{};
               sc.g = g;
@@ -909,6 +1025,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Step 3: Reserve globally disjoint 64-bit IDs and append kGasCell records.
   PINT next_uid = allocate_unique_ids_collective(local_new_total);
   for (const auto &sc : seed_cells) {
     GridMCTracerBucket &b = get_or_create_bucket(sc.g);
@@ -939,6 +1056,7 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  // Step 4: Initialize history attributes, flag seeded state, and sync counts.
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
     if (LevelArray[lvl] != nullptr) {
       if (update_level_thermodynamic_history(LevelArray, lvl) == FAIL) {
@@ -959,6 +1077,11 @@ int RankMCTracerStore::seed_initial_tracers(LevelHierarchyEntry *LevelArray[],
   return SUCCESS;
 }
 
+// Extracts all locally owned tracers on levels >= collapse_level into
+// stashed_for_rebuild_, clears their grid buckets, and zeroes grid tracer counts
+// on every visited grid. Coarse kGasCell tracers (old_level <= lvl) with valid
+// dst_cell_idx have w.pos snapped to the cell center and old_level set to lvl so
+// subsequent prolongation uses the exact parent cell center.
 void RankMCTracerStore::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray[],
                                                  int collapse_level) {
   if (!is_active()) {
@@ -996,6 +1119,38 @@ void RankMCTracerStore::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray
   }
 }
 
+// Purpose & pipeline role:
+//   Routes tracers from parent_level and stashed_for_rebuild_ onto newly created
+//   child_level = parent_level + 1 grids during AMR RebuildHierarchy or static
+//   hierarchy redistribution.
+//
+// Physics, discretization & references:
+//   Coarse kGasCell tracers (old_level <= parent_level, tagged kMCFlagNeedsProlong)
+//   are placed within the child r^D block (r = RefineBy, capped at 64 entries)
+//   covering the parent cell center with probability proportional to positive
+//   child baryon density in code units (fallback weight 1 if missing/non-positive),
+//   matching Genel et al. (2013, arXiv:1305.2195). Draws use counter-based
+//   mctp_uniform01(seed64, unique_id, cur_cycle, child_level, kMCStreamProlong)
+//   for determinism independent of MPI arrival order. Finer tracers (old_level >
+//   child_level) retain their exact pos and old_level to prevent spatial diffusion.
+//
+// Algorithm steps:
+//   Step 1: Rebuild AABB index for parent/child levels and extract/erase-swap
+//     local parent_level tracers covered by any child leaf (snapping coarse gas
+//     query positions to parent cell centers).
+//   Step 2: Scan stashed_for_rebuild_ and route covered tracers into local or peer
+//     child queues via erase-swap.
+//   Step 3: Exchange cross-rank arrivals with SparseExchangeNBXCollect
+//     (tag kShareMCTracersNbx, arrival order).
+//   Step 4: Sort local_arrivals by dst_grid_order_idx so each child grid prepares
+//     child_dens once on host, prolong coarse gas tracers by density weight or map
+//     fine tracers deterministically, and append to child buckets.
+//
+// Residency & conservation invariants:
+//   Host-only; prepares child kBaryons read-only only when any arrival carries
+//   kMCFlagNeedsProlong. Collective when NumberOfProcessors > 1 (AABB build and
+//   NBX exchange). Strictly conserves tracer count across routing and transfer;
+//   grid tracer counts are synced later by flush_stashed_to_leaf_levels.
 int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArray[],
                                                    const TopGridData *MetaData, int parent_level) {
   if (!is_active() || parent_level < 0 || parent_level + 1 >= MAX_DEPTH_OF_HIERARCHY) {
@@ -1019,6 +1174,8 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
   std::vector<MCTracerWirePOD> local_arrivals;
   std::vector<int> cand_scratch;
 
+  // Route a tracer to child leaf child_li (local queue or peer_sends) and mark
+  // kMCFlagNeedsProlong only when descending from a coarser leaf resolution.
   auto route_to_child = [&](MCTracerWirePOD &w, int child_li, bool from_coarse_leaf) {
     const auto &clf = child_leaves[static_cast<std::size_t>(child_li)];
     w.dst_level = child_level;
@@ -1036,7 +1193,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     }
   };
 
-  // 1. Check tracers currently on local parent_level grids.
+  // Step 1: Extract tracers currently residing on local parent_level grids.
   for (LevelHierarchyEntry *tmp = LevelArray[parent_level]; tmp != nullptr;
        tmp = tmp->NextGridThisLevel) {
     grid *pg = tmp->GridData;
@@ -1073,7 +1230,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     }
   }
 
-  // 2. Check stashed fine tracers (from old levels >= base_level + 1).
+  // Step 2: Route covered stashed tracers (from old levels >= base_level + 1).
   std::size_t sidx = 0;
   while (sidx < stashed_for_rebuild_.size()) {
     MCTracerWirePOD &sw = stashed_for_rebuild_[sidx];
@@ -1091,6 +1248,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     }
   }
 
+// Step 3: Exchange remote child arrivals via NBX (appended in arrival order).
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
@@ -1102,7 +1260,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     return SUCCESS;
   }
 
-  // Build order_idx -> grid* lookup on child_level.
+  // Step 4: Build order_idx -> grid* map and commit sorted child arrivals.
   std::vector<grid *> child_order_grids;
   for (LevelHierarchyEntry *tmp = LevelArray[child_level]; tmp != nullptr;
        tmp = tmp->NextGridThisLevel) {
@@ -1135,6 +1293,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
     GridMCTracerBucket &cb = get_or_create_bucket(cg);
     cb.reserve(cb.size() + (end - begin), num_attrs_);
 
+    // Touch host baryons only if at least one arrival on cg needs prolongation.
     bool any_prolong = false;
     for (std::size_t k = begin; k < end; ++k) {
       if ((local_arrivals[k].flags & kMCFlagNeedsProlong) != 0u) {
@@ -1169,6 +1328,8 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
           base_ijk[d] = cgm.start[d] + ai;
         }
 
+        // Gather up to 64 child cells in the r^D block (covers RefineBy <= 4 in 3D);
+        // fall back to unit weight when child density is missing or non-positive.
         int sub_cells[64];
         Real sub_weights[64];
         int n_sub = 0;
@@ -1194,6 +1355,7 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
           }
         }
 
+        // Deterministic density-weighted draw keyed by unique_id (order-independent).
         int chosen_cell = (n_sub > 0) ? sub_cells[0] : resolve_active_cell_from_pos(cgm, w.pos);
         if (n_sub > 1 && w_sum > static_cast<Real>(0)) {
           const Real target =
@@ -1234,6 +1396,32 @@ int RankMCTracerStore::prolong_and_commit_subgrids(LevelHierarchyEntry *LevelArr
   return SUCCESS;
 }
 
+// Purpose & pipeline role:
+//   Flushes all remaining entries in stashed_for_rebuild_ onto their deepest
+//   surviving leaf grids in [base_level, max_lvl] after AMR rebuild or static
+//   redistribution, normalizes derefined tracers, and syncs remote grid counts.
+//
+// Physics & discretization:
+//   Searches levels top-down (max_lvl down to base_level) so derefined tracers
+//   land on the finest grid covering code-unit pos. Gas-cell tracers are snapped
+//   to the resolved active cell center with old_level updated to the host level,
+//   preventing stale fine-level coordinates from persisting after derefinement.
+//
+// Algorithm steps:
+//   Step 1: Ensure AABB index spans [base_level, MAX_DEPTH_OF_HIERARCHY - 1] and
+//     route each stashed tracer to its deepest covering leaf (ENZO_VFAIL if
+//     outside the hierarchy), then clear stashed_for_rebuild_.
+//   Step 2: Exchange cross-rank routed tracers via SparseExchangeNBXCollect
+//     (tag kShareMCTracersNbx).
+//   Step 3: Build per-level order_idx -> grid* tables and append local_arrivals
+//     to destination buckets, snapping kGasCell tracers to active cell centers.
+//   Step 4: Sweep local grids on [base_level, max_lvl] to snap derefined tracers
+//     whose old_level != lvl, then call sync_remote_grid_counts.
+//
+// Residency & conservation invariants:
+//   Host-only; collective across MPI_COMM_WORLD (NBX exchange and count sync).
+//   Strictly conserves tracer count across stash flush and derefinement; throws
+//   ENZO_VFAIL rather than silently dropping out-of-domain tracers.
 int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelArray[],
                                                     const TopGridData * /*MetaData*/,
                                                     int base_level) {
@@ -1248,6 +1436,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
   std::vector<MCTracerWirePOD> local_arrivals;
   std::vector<int> cand_scratch;
 
+  // Step 1: Route each stashed tracer to its deepest covering leaf level.
   for (MCTracerWirePOD &w : stashed_for_rebuild_) {
     int chosen_lvl = -1;
     int chosen_li = -1;
@@ -1280,6 +1469,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
   }
   stashed_for_rebuild_.clear();
 
+// Step 2: Exchange remote stashed tracers via SparseExchangeNBXCollect.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
@@ -1287,6 +1477,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
   }
 #endif
 
+  // Step 3: Index destination grids by level order and insert local arrivals.
   if (!local_arrivals.empty()) {
     std::vector<grid *> level_grids[MAX_DEPTH_OF_HIERARCHY];
     for (int lvl = std::max(0, base_level); lvl <= max_lvl; ++lvl) {
@@ -1309,7 +1500,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
     }
   }
 
-  // Finalize derefined tracers that landed on intermediate levels with old_level > current_level.
+  // Step 4: Normalize derefined tracers landed on intermediate levels (old_level != lvl).
   for (int lvl = std::max(0, base_level); lvl <= max_lvl; ++lvl) {
     for (LevelHierarchyEntry *tmp = LevelArray[lvl]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
       grid *g = tmp->GridData;
@@ -1323,6 +1514,7 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
       const GridBoxGeom gm = extract_grid_geom(g);
       const std::size_t n = b->size();
       for (std::size_t idx = 0; idx < n; ++idx) {
+        // Keep valid cell_idx; resolve from pos only if out of bounds, then snap center.
         if (b->old_level[idx] != static_cast<std::int16_t>(lvl)) {
           b->old_level[idx] = static_cast<std::int16_t>(lvl);
           if (b->carrier_type[idx] == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
@@ -1347,6 +1539,9 @@ int RankMCTracerStore::flush_stashed_to_leaf_levels(LevelHierarchyEntry *LevelAr
   return sync_remote_grid_counts(LevelArray, base_level);
 }
 
+// Re-bins tracers across an unchanged hierarchy from base_level upward by reusing
+// stash_levels_for_rebuild, per-level prolong_and_commit_subgrids, and
+// flush_stashed_to_leaf_levels. Collective across MPI_COMM_WORLD.
 int RankMCTracerStore::redistribute_static_hierarchy(LevelHierarchyEntry *LevelArray[],
                                                      const TopGridData *MetaData, int base_level) {
   if (!is_active()) {
@@ -1364,6 +1559,9 @@ int RankMCTracerStore::redistribute_static_hierarchy(LevelHierarchyEntry *LevelA
   return flush_stashed_to_leaf_levels(LevelArray, MetaData, base_level);
 }
 
+// Splits tracers owned by OldGrid across SubGrids[0..NumberOfSubgrids), clears
+// OldGrid, and broadcasts resulting per-subgrid counts from OldGrid's owning rank
+// via MPI_Bcast. Collective across MPI_COMM_WORLD when NumberOfProcessors > 1.
 int RankMCTracerStore::partition_grid_to_subgrids(grid *OldGrid, grid *const *SubGrids,
                                                   int NumberOfSubgrids) {
   if (!is_active() || OldGrid == nullptr || SubGrids == nullptr || NumberOfSubgrids <= 0) {
@@ -1379,6 +1577,8 @@ int RankMCTracerStore::partition_grid_to_subgrids(grid *OldGrid, grid *const *Su
           sgms[static_cast<std::size_t>(sg)] = extract_grid_geom(SubGrids[sg]);
         }
       }
+      // Refresh kGasCell positions to OldGrid cell centers and assign each tracer
+      // to the first subgrid whose PointInGrid test succeeds.
       const std::size_t n = ob->size();
       for (std::size_t k = 0; k < n; ++k) {
         MCTracerWirePOD w = ob->extract_wire(k, num_attrs_);
@@ -1404,6 +1604,7 @@ int RankMCTracerStore::partition_grid_to_subgrids(grid *OldGrid, grid *const *Su
       OldGrid->SetNumberOfMonteCarloTracers(0);
     }
   }
+  // Broadcast per-subgrid tracer counts from OldGrid's owner so metadata stays synced.
   std::vector<int> sub_counts(static_cast<std::size_t>(NumberOfSubgrids), 0);
   if (MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
     for (int sg = 0; sg < NumberOfSubgrids; ++sg) {
@@ -1425,6 +1626,10 @@ int RankMCTracerStore::partition_grid_to_subgrids(grid *OldGrid, grid *const *Su
   return SUCCESS;
 }
 
+// Collectively migrates tracer buckets for Grids[0..NumberOfGrids) whose owner
+// changes to NewProcessorNumber[i] via SparseExchangeNBXCollect (tag
+// kShareMCTracersNbx), then syncs all grid counts via MPI_Allreduce(MPI_SUM).
+// No-op if inactive, serial, or no grid changes owner.
 int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *NewProcessorNumber,
                                                 int NumberOfGrids) {
   if (!is_active() || NumberOfProcessors <= 1 || NumberOfGrids <= 0 || Grids == nullptr ||
@@ -1443,6 +1648,7 @@ int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *N
     return SUCCESS;
   }
 
+  // Pack outgoing local buckets tagged with Grids array index, then detach locally.
   std::map<int, std::vector<MCTracerWirePOD>> peer_sends;
   for (int i = 0; i < NumberOfGrids; ++i) {
     grid *g = Grids[i];
@@ -1467,6 +1673,7 @@ int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *N
     }
   }
 
+  // Receive remote tracers via NBX and resolve dst_cell_idx for kGasCell entries.
   std::vector<MCTracerWirePOD> arrived;
 #ifdef USE_MPI
   enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(
@@ -1488,6 +1695,7 @@ int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *N
     }
   }
 
+  // Sync grid tracer counts globally (non-owners contribute 0 to MPI_SUM).
   std::vector<int> counts(static_cast<std::size_t>(NumberOfGrids), 0);
   for (int i = 0; i < NumberOfGrids; ++i) {
     grid *g = Grids[i];
@@ -1507,6 +1715,9 @@ int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *N
   return SUCCESS;
 }
 
+// Extracts grid* pointers from GridHierarchyPointer[0..NumberOfGrids) and
+// forwards load-balanced slice migration to migrate_standalone_grids.
+// Collective across MPI_COMM_WORLD when NumberOfProcessors > 1.
 int RankMCTracerStore::migrate_load_balanced_slices(HierarchyEntry *const GridHierarchyPointer[],
                                                     const int *NewProcessorNumber,
                                                     int NumberOfGrids) {
@@ -1522,12 +1733,17 @@ int RankMCTracerStore::migrate_load_balanced_slices(HierarchyEntry *const GridHi
   return migrate_standalone_grids(grids.data(), NewProcessorNumber, NumberOfGrids);
 }
 
+// Collectively gathers tracers from OldGrids[0..NumberOfOldGrids) into NewGrid on
+// NewProc via SparseExchangeNBXCollect (tag kSendMCTracers), clears and repopulates
+// NewGrid on NewProc, and broadcasts the final count via MPI_Bcast. Leaves old-grid
+// buckets untouched until those grids are destroyed.
 int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberOfOldGrids,
                                               grid *NewGrid, int NewProc) {
   if (!is_active() || NumberOfOldGrids <= 0 || OldGrids == nullptr || NewGrid == nullptr) {
     return SUCCESS;
   }
 
+  // Refresh local kGasCell positions to old cell centers and stage for NewProc.
   std::map<int, std::vector<MCTracerWirePOD>> peer_sends;
   std::vector<MCTracerWirePOD> arrived;
   for (int i = 0; i < NumberOfOldGrids; ++i) {
@@ -1557,6 +1773,7 @@ int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberO
     }
   }
 
+// Exchange remote old-grid tracers to NewProc via SparseExchangeNBXCollect.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<MCTracerWirePOD>(peer_sends, enzo::mpi::Tag::kSendMCTracers,
@@ -1564,6 +1781,7 @@ int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberO
   }
 #endif
 
+  // Rebuild NewGrid's bucket on NewProc with resolved cell indices; broadcast count.
   int total_gathered = static_cast<int>(arrived.size());
   if (MyProcessorNumber == NewProc) {
     GridMCTracerBucket &nb = get_or_create_bucket(NewGrid);
@@ -1588,6 +1806,8 @@ int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberO
   return SUCCESS;
 }
 
+// Records disk_grid_id and procfilename for grid g in restart_sources_ to support
+// deferred /RankMCTracers restart loading. No-op if either pointer is null.
 void RankMCTracerStore::remember_grid_input_source(grid *g, int disk_grid_id,
                                                    const char *procfilename) {
   if (g == nullptr || procfilename == nullptr) {
@@ -1600,6 +1820,11 @@ void RankMCTracerStore::remember_grid_input_source(grid *g, int disk_grid_id,
   restart_sources_.push_back(std::move(src));
 }
 
+// Updates peak thermodynamic history attributes for locally owned kGasCell tracers
+// on level when RecordHistory > 0 and num_attrs_ > 0. Stores peak temperature (K),
+// peak density (g cm^-3, using DensityUnits with 1.0 fallback if non-positive), and
+// when RecordHistory >= 2 also peak-temperature code time and dimensionless Mach
+// number (when ShockMethod > 0). Host-only; reads kBaryons read-only.
 int RankMCTracerStore::update_level_thermodynamic_history(LevelHierarchyEntry *LevelArray[],
                                                           int level) {
   if (!is_active() || MCTracerParams.RecordHistory <= 0 || num_attrs_ <= 0) {
@@ -1617,6 +1842,7 @@ int RankMCTracerStore::update_level_thermodynamic_history(LevelHierarchyEntry *L
       continue;
     }
 
+    // Prepare read-only host baryons, scratch temperature (K), CGS units, and Mach.
     g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
@@ -1648,6 +1874,7 @@ int RankMCTracerStore::update_level_thermodynamic_history(LevelHierarchyEntry *L
       }
     }
 
+    // Update monotonic peaks (K, g cm^-3, Mach) and last peak-temperature code time.
     const Real eff_dens_units =
         (DensityUnits > static_cast<Real>(0)) ? DensityUnits : static_cast<Real>(1);
     const Real cur_time_r = static_cast<Real>(g->ReturnTime());

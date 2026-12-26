@@ -43,6 +43,12 @@ int grid::CopyBaryonFieldToOldBaryonField() {
                                                AccelerationField[0] != NULL);
 }
 
+// Snapshot current baryon fields (and optionally gravity acceleration and MHD-CT magnetic
+// fields) into the Old* backup arrays and record OldTime = Time (code time units).
+//
+// Preconditions: Only snapshots storage on the owning rank; prefers device-to-device slab
+// copies when GPU slabs match ComputePaddedFieldStride(size) and are device-valid, otherwise
+// stages host residency and runs an OpenMP-parallel host memcpy. MHD-CT fields copy on host.
 int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   int i, field;
 
@@ -92,6 +98,8 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
   }
 
+  // Also snapshot AccelerationField into OldAccelerationField when gravity is active and
+  // requested, using a D2D slab copy if device-valid or staging host residency otherwise.
   const bool copy_sab =
       copy_old_accel &&
       enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
@@ -122,6 +130,7 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     }
   }
 
+  // Copy any baryon and acceleration fields that did not use the D2D fast path on the host.
   const int host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   const int total_fields = host_baryon_fields + ((copy_sab && !d2d_sab) ? GridRank : 0);
@@ -138,6 +147,7 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     }
   }
 
+  // Face-centered MHD-CT magnetic fields are not stored in BaryonSlab_; copy them on host.
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
     this->EnsureOldMHDSlab();
@@ -157,13 +167,26 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   return SUCCESS;
 }
 
+// Snapshot current baryon and optional acceleration fields to Old* across a batch of grids,
+// coalescing eligible GPU device-to-device slab copies into a single batched offload kernel.
+//
+// Steps:
+//   1. Fall back to per-grid CopyBaryonFieldToOldBaryonField when GPU offload is off or MHD-CT
+//      is active.
+//   2. Collect D2DCopyDesc records and 4096-element tile offsets for device-valid grids, falling
+//      back per-grid for host-only grids while updating OldTime on all ranks.
+//   3. Upload descriptors via StagingPack and execute the tiled 256-thread batch copy kernel.
+//
+// Preconditions: Marks device OldBaryons/OldAccel slabs kWriteOverwrite before kernel launch.
 int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
                                                bool copy_old_accel) {
   if (num_grids <= 0 || grids == nullptr) {
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // Step 1: Dispatch sequentially per grid if GPU offload is inactive or MHD-CT is enabled.
   if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
+    // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
     for (int gi = 0; gi < num_grids; ++gi) {
       if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
         return FAIL;
@@ -185,9 +208,11 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
   h_toffs.clear();
   h_toffs.push_back(0);
 
+  // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
   for (int gi = 0; gi < num_grids; ++gi) {
     grid *g = grids[gi];
     if (g->ProcessorNumber != MyProcessorNumber) {
+      // Record OldTime and append baryon/accel slab descriptors and 4096-element tile offsets.
       g->OldTime = g->Time;
       continue;
     }
@@ -208,6 +233,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
         static_cast<std::size_t>(g->BaryonFieldStride_) == expected_stride;
 
+    // Check whether gravity acceleration slabs are also device-valid for batched D2D copy.
     const bool copy_sab =
         copy_old_accel &&
         enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
@@ -235,6 +261,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       continue;
     }
 
+    // Record OldTime and append baryon/accel slab descriptors and 4096-element tile offsets.
     g->OldTime = g->Time;
     g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
     {
@@ -254,6 +281,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     }
   }
 
+  // Step 3: Upload copy descriptors and launch the batched 256-thread D2D kernel.
   if (h_descs.empty() || h_toffs.back() <= 0) {
     return SUCCESS;
   }
@@ -282,6 +310,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       });
   return SUCCESS;
 #else
+  // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
   for (int gi = 0; gi < num_grids; ++gi) {
     if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
       return FAIL;
@@ -291,6 +320,11 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
 #endif
 }
 
+// Restore BaryonField from OldBaryonField on the owning rank (e.g., on step rollback).
+//
+// Preconditions: Returns FAIL if any OldBaryonField slot is null. Uses device-to-device
+// memcpy_d2d when kOldBaryons is valid on device and slab strides match; otherwise stages
+// host residency and performs per-field memcpy.
 int grid::CopyOldBaryonFieldToBaryonField() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

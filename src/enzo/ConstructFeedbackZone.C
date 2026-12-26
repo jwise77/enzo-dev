@@ -33,6 +33,11 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+// Construct and populate a temporary uniform grid centered on an active particle's cell,
+// spanning 2 * (FeedbackRadius + NumberOfGhostZones) + 1 cells per dimension (code length dx).
+// Allocates baryon fields (and GRAVITATING_MASS_FIELD when requested) on the particle's owning
+// MPI rank, then fills SendField across Grids[0..NumberOfGrids-1] via Enzo's two-pass MPI
+// receive/send copy protocol. Caller owns the returned grid object.
 grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
                             HierarchyEntry **Grids, int NumberOfGrids, int SendField) {
   int j, dim, size;

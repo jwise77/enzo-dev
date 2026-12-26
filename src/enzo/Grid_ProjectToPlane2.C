@@ -35,6 +35,29 @@ extern "C" void FORTRAN_NAME(projplane)(Real *grid1, Real *grid2, Real *flaggrid
                                         FLOAT *pright, int *npstart, int *npend, Real *fracleft,
                                         Real *fracright);
 
+// Project 3D grid baryon, chemistry, 21 cm, cooling/Balmer, and optional metal-line
+// emissivities along ProjectionDimension onto the 2D arrays in ProjectedField[].
+//
+// Computes unit conversions in CGS/code units (dom = DensityUnits / mh, comoving
+// expansion factor a and CurrentRedshift, X-ray factor scaled by 1e-20 to prevent
+// overflow, and line-of-sight CellLength * LengthUnits) and integrates each slice
+// via Fortran projplane across [start, stop] weighted by LeftCellFraction /
+// RightCellFraction and the UNDER_SUBGRID_FLAG mask at BaryonField[NumberOfBaryonFields].
+// Slot assignments in ProjectedField[]: 0 baryon density, 1 rho^2-weighted temperature,
+// 2 rho^2, 3 SNColour/Zsun, 5 e- fraction (rho^2), 6 H2 fraction (rho^2), 7-8 21 cm
+// spin and differential brightness temperatures (collisional couplings C_H, C_e, C_p),
+// 9-26 cooling luminosities from ComputeLuminosity, 27 H-alpha emissivity (Clegg et al.
+// 1999 fit valid for n_e in [1e2, 1e9] cm^-3), and 28-38 optional metal-line emissions.
+//
+// Algorithm steps (matching numbered section comments in the body):
+//   1. Validate ownership, 3D rank, overlap, field indices, and projection bounds.
+//   2. Compute unit conversions; skip baryon work directly to cleanup when level < 0.
+//   3. Allocate scratch arrays, compute temperature, and project slots 0-8.
+//   4. Project cooling/Balmer slots 9-27 and optional lookup-table metal lines 28-38.
+//   5. Release temporary heap buffers.
+//
+// Residency & invariants: Host-only (RequireOnHost kBaryons ReadWrite); no-op when
+// MyProcessorNumber != ProcessorNumber, GridRank != 3, or grid misses projection box.
 int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRightEdge[],
                           int ProjectedFieldDims[], Real *ProjectedField[], int ProjectionDimension,
                           int ProjectionSmooth, int NumberOfProjectedFields, int level,

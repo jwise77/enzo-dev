@@ -41,6 +41,35 @@ extern "C" void FORTRAN_NAME(shift)(FLOAT *field, int *nx, int *ny, int *nz, int
 int FastFourierTransform(FLOAT *buffer, int Rank, int DimensionReal[], int Dimension[],
                          int direction, int type);
 
+/*
+ * Generates a 1D-3D Gaussian random density or Zel'dovich displacement field.
+ *
+ * Purpose:
+ *   Synthesizes a full-level k-space realization from the tabulated power
+ *   spectrum for Species, transforms it to real space via inverse FFT, and
+ *   copies either the requested subgrid window or a recentered full-level
+ *   volume into caller-owned Field.
+ *
+ * Physics & Discretization:
+ *   FieldType selects density (0) or Zel'dovich displacement along axis 1..3.
+ *   Wavenumbers span [log(kmin), log(kmax)] in a box of ComovingBoxSize /
+ *   HubbleConstantNow (Mpc) with sharp cutoff WaveNumberCutoff. For Rank == 3,
+ *   make_field_kpreserving preserves large-scale modes across refinement;
+ *   Temp pads the x-axis by 2 elements (RealDims[0] = TempDims[0] + 2) for
+ *   in-place real-to-complex FFT packing.
+ *
+ * Algorithm:
+ *   Step 1: Determine full-level FFT dimensions and allocate padded Temp buffer.
+ *   Step 2: Populate k-space realization from the tabulated power spectrum.
+ *   Step 3: Transform k-space realization to configuration space via inverse FFT.
+ *   Step 4: Optionally apply a half-cell shift when SHIFT_FOR_LARS is enabled.
+ *   Step 5: Extract the requested subgrid or recenter the periodic full volume.
+ *   Step 6: Free the temporary FFT buffer.
+ *
+ * Preconditions:
+ *   StartIndex[] and recentering shifts MoveBy[] must be divisible by
+ *   Refinement; exits via exit(EXIT_FAILURE) on alignment or allocation errors.
+ */
 int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, FLOAT *Field,
                   int FieldType, int NewCenter[3], int Refinement, int StartIndex[3],
                   int RandomNumberGenerator, int Species) {
@@ -48,8 +77,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
   int dim, i, j, k, ii, jj, kk, Extract = FALSE, size = 1, findex, tindex;
   int RealDims[3] = {1, 1, 1}, TempDims[3] = {1, 1, 1}, MoveBy[3] = {0, 0, 0};
 
-  /* If Field doesn't correspond to the whole volume, we must allocate a
-     temporary field which does. */
+  /* Step 1: Determine full-level FFT dimensions and allocate padded Temp buffer. */
 
   for (dim = 0; dim < Rank; dim++) {
     if (StartIndex[dim] != 0 || Dims[dim] * Refinement != MaxDims[dim])
@@ -72,7 +100,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
     Temp[i] = 0.0;
   }
 
-  // Fill in Temp with random phase complex values
+  // Step 2: Populate k-space realization from the tabulated power spectrum.
 
   if (debug)
     enzo::print("filling k-space...\n");
@@ -93,7 +121,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
                              &RandomSeed, &box, PSLookUpTable[Species], &k1, &delk,
                              &WaveNumberCutoff, &RandomNumberGenerator, &Rank);
 
-  // Perform an inverse FFT
+  // Step 3: Transform k-space realization to configuration space via inverse FFT.
 
   if (debug)
     enzo::print("transforming...\n");
@@ -106,7 +134,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
   if (debug)
     enzo::print("transform complete\n");
 
-  // Shift by 1/2 a cell
+  // Step 4: Optionally apply a half-cell shift when SHIFT_FOR_LARS is enabled.
 
 #ifdef SHIFT_FOR_LARS
   if (debug)
@@ -118,7 +146,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
 #endif /* SHIFT_FOR_LARS */
 
   if (Extract) {
-    // Extract the requested volume (if necessary)
+    // Step 5a: Extract the target subgrid window from the full-level field.
 
     if (debug)
       enzo::print("extracting...\n");
@@ -150,7 +178,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
     }
 
   } else {
-    // Recenter the volume if requested (otherwise just compactify)
+    // Step 5b: Recenter the periodic field around NewCenter and strip FFT padding.
 
     for (dim = 0; dim < Rank; dim++) {
       if (NewCenter[dim] == INT_UNDEFINED)
@@ -183,7 +211,7 @@ int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff, F
 
   } /* end: if (Extract) */
 
-  /* deallocate temporary. */
+  // Step 6: Free the temporary FFT buffer.
 
   delete[] Temp;
 

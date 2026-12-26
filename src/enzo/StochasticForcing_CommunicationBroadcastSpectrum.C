@@ -23,6 +23,10 @@
 
 void my_exit(int status);
 
+// Pack and broadcast the active Fourier forcing coefficients SpectrumEven and
+// SpectrumOdd (SpectralRank x NumNonZeroModes Real values in code acceleration
+// units) from ROOT_PROCESSOR to all MPI ranks over MPI_COMM_WORLD. Collective
+// across all ranks (no-op if NumberOfProcessors == 1 or !USE_MPI); host-only.
 void StochasticForcing::CommunicationBroadcastSpectrum(void) {
   if (NumberOfProcessors == 1)
     return;

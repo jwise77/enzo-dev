@@ -12,6 +12,9 @@
 #include "gFLDSplit.h"
 #include "EnzoFLDCommon.h"
 
+// Purpose: Evaluate the assumed grey radiation energy spectrum weight sigma_E(nu) via
+//   EnzoFLDCommon (supports truncated Ricotti 2002 fit for ESpectrum == 2).
+// Inputs/Outputs: nu [Hz] -> dimensionless/normalized spectrum value, or < 0 if nu < nu0_HI.
 Real gFLDSplit::RadiationSpectrum(Real nu) {
   const enzo::fld::IonizationThresholds thr{hnu0_HI, hnu0_HeI, hnu0_HeII};
   const Real sigma = enzo::fld::EvalRadiationSpectrum(nu, ESpectrum,

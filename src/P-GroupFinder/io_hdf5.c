@@ -18,6 +18,9 @@
 #include "allvars.h"
 #include "proto.h"
 
+/* Reads nPart floating-point elements from HDF5 dataset `label` in `group_id`, inspects
+ * the stored byte width (4, 8, or 12/16 bytes), reads into a temporary buffer, and
+ * allocates and converts `*data` to C double. Aborts via MPI_Finalize on HDF5 error. */
 void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, const char *label, int nPart, double **data) {
   int n;
   // HDF variables
@@ -63,6 +66,7 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, const char *label, int nPart, 
     exit(1);
   }
 
+  // Allocate output double array and cast from on-disk float/double/long double buffer.
   (*data) = (double *)malloc(sizeof(double) * nPart);
   double *temp64 = (double *)temp;
   long double *temp128 = (long double *)temp;
@@ -89,6 +93,9 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, const char *label, int nPart, 
 
 /************************************************************************/
 
+/* Reads nPart floating-point elements from HDF5 dataset `label` in `group_id`, inspects
+ * the stored byte width (4, 8, or 12/16 bytes), reads into a temporary buffer, and
+ * allocates and converts `*data` to C float. Aborts via MPI_Finalize on HDF5 error. */
 void ReadParticleFieldHDF5_FLOAT(hid_t group_id, const char *label, int nPart, float **data) {
   int n;
   // HDF variables
@@ -134,6 +141,7 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, const char *label, int nPart, f
     exit(1);
   }
 
+  // Allocate output float array and cast from on-disk float/double/long double buffer.
   (*data) = (float *)malloc(sizeof(float) * nPart);
   double *temp64 = (double *)temp;
   long double *temp128 = (long double *)temp;
@@ -160,6 +168,8 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, const char *label, int nPart, f
 
 /************************************************************************/
 
+/* Reads nPart particle ID integers from HDF5 dataset `label` in `group_id` using
+ * enzo::hdf5_mem_type<PINT>() and allocates `*data`. Calls MPI_Finalize on HDF5 error. */
 void ReadParticleFieldHDF5_INT(hid_t group_id, const char *label, int nPart, PINT **data) {
   int n;
   // HDF variables

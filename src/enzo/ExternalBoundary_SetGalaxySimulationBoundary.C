@@ -43,6 +43,10 @@ bool g_icm_raw_loaded = false;
 int g_icm_expected_steps = 0;
 std::vector<ICMRawRow> g_icm_raw_rows;
 
+// Parse ICMinflow_data.in text into g_icm_raw_rows (raw CGS time, density, temperature
+// in K, and velocity components vx, vy, vz). Lines starting with 'N' set NumberOfSteps
+// and '#'-prefixed lines are skipped. Caller must hold g_icm_mtx; aborts via ENZO_FAIL
+// if NumberOfSteps is missing or the file contains extra rows.
 int ParseICMRawTableLocked(std::string_view text) {
   g_icm_raw_rows.clear();
   g_icm_expected_steps = 0;
@@ -69,6 +73,9 @@ int ParseICMRawTableLocked(std::string_view text) {
 }
 }  // namespace
 
+// Load ICMinflow_data.in once on rank 0, broadcast its text via MPI, and parse it into
+// g_icm_raw_rows under g_icm_mtx (idempotent once loaded). Collective across MPI ranks on
+// first invocation; host-only.
 int InitializeGalaxySimulationRPSWindTable() {
   std::lock_guard<std::mutex> lock(g_icm_mtx);
   if (g_icm_raw_loaded) {
@@ -305,6 +312,8 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
                                          : Real(1.0);
               }
 
+              // Linearly interpolate code-unit ICM inflow state between rows (i1, i2);
+              // t_ratio weights earlier row i1 (icm_etherm assumes mu = 0.6).
               BoundaryValue[DensNum][dim][0][index] =
                   static_cast<Real>(t_ratio * icm_dens[i1] + (Real(1.0) - t_ratio) * icm_dens[i2]);
               const Real etherm_val = static_cast<Real>(t_ratio * icm_etherm[i1] +

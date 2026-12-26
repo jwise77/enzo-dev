@@ -40,6 +40,10 @@
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
+// Initializes core grid geometry (`GridRank`, `GridDimension`, `GridStartIndex`,
+// `GridEndIndex`, `GridLeftEdge`, `GridRightEdge`), particle count, MHD-CT face dimensions,
+// and cell coordinate arrays via `PrepareGridDerivedQuantities`. Resets radiation
+// `SubgridMarker` and photon packages when `TRANSFER` is enabled.
 void grid::PrepareGrid(int Rank, int GridDim[], FLOAT LeftEdge[], FLOAT RightEdge[],
                        int NumParticles) {
   /* debugging code */

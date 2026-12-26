@@ -4,35 +4,42 @@
 c=======================================================================
 c/////////////////////////  SUBROUTINE TURBOINIT \\\\\\\\\\\\\\\\\\\\\\\
 c
+c  Purpose: Synthesizes a quasi-isotropic, zero-mean, divergence-free
+c    (solenoidal) 3D turbulent velocity or stochastic forcing field on
+c    a periodic cubic mesh (invoked by Grid::ComputeRandomForcingFields).
+c
+c  Physics & Formulation: Evaluates a fixed 16-mode (1 <= |k| <= 2,
+c    aa = 2*pi/nbox) Fourier superposition with seeded (12398L) Gaussian
+c    amplitudes (`amp`) and uniform phases (`phax`, `phay`, `phaz`).
+c    For the four diagonal (|kx|=|ky|=|kz|=1) modes, analytic phase
+c    shifts (`phayy`, `phazz`) enforce k . u_k = 0 following eqs. (10.6)
+c    and (10.7) of Crockett (2005, p. 96). Dividing by the unscaled 3D
+c    RMS (2.84832) and multiplying by `random_forcing` yields the target
+c    RMS Mach number or forcing amplitude.
+c
+c  Inputs/Outputs:
+c    rank           - Spatial dimension (must equal 3).
+c    nbox           - Linear periodic domain extent in x (grid zones).
+c    in, jn, kn     - Local 3D grid dimensions (including ghost zones).
+c    ig, jg, kg     - Global zone offset of local index (1,1,1) minus 1.
+c    u, v, w        - Output 3D velocity/forcing fields (code units).
+c    random_forcing - Target 3D RMS Mach number / forcing scale (P_PREC).
+c
+c  Algorithm:
+c    Step 1: Validate rank == 3 and grid bounds <= MAX_ANY_SINGLE_DIRECTION,
+c            then set fundamental wavenumber aa = 2*pi/nbox.
+c    Step 2: Zero u, v, w and sum the 4 diagonal modes with solenoidal
+c            phase shifts phayy and phazz.
+c    Step 3: Sum remaining 12 axial/planar modes (imo = 5..16) with
+c            pre-solenoidalized amplitudes and phases phax, phay, phaz.
+c    Step 4: Normalize by 2.84832 and scale by random_forcing.
+c
+c  Residency: Serial CPU Fortran kernel on the owning MPI rank's host
+c    buffers. Written by Alexei Kritsuk (Aug 2007); Mach scale added by
+c    David Collins (Dec 2007).
+c=======================================================================
       subroutine turboinit(rank, nbox, u, v, w, in, jn, kn, ig, jg, kg
      +     ,random_forcing)
-c
-c  PROVIDES QUASI-ISOTROPIC ZERO-MEAN SOLENOIDAL VELOCITIES FOR LARGE-SCALE
-c  TURBULENCE DRIVING (AND/OR INITIAL CONDITIONS) IN A PERIODIC BOX
-c
-c  written by: Alexei Kritsuk
-c
-c  date:       August 2007
-c  Modified:   dec. 2007, dcollins: added mach number as a parameter.
-c
-c  PURPOSE:
-c
-c For definitions of Multidimensional DFT see
-c http://en.wikipedia.org/wiki/Discrete_Fourier_transform
-c
-c  EXTERNALS:
-c
-c  INPUTS:
-c     in,jn,kn  - dimensions of field arrays
-c     ig,jg,kg  - global zone number (for the left-most zone) for each dimension
-c     rank      - dimension of problem (unused)
-c     u         - x-velocity field
-c     v         - y-velocity field
-c     w         - z-velocity field
-c     random_forcing - random forcing mach number.
-c
-c  LOCALS:
-c
 c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
@@ -134,7 +141,7 @@ c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\////////////////////////////////
 c=======================================================================
 c
-c  Error checks
+c     Step 1: Validate grid rank/dimensions and set fundamental k-mode.
 c
         if (rank .ne. 3) then
           write(6,*) 'TURBOINIT: Only 3D grids are supported.'
@@ -158,20 +165,14 @@ c   this is for large-scale force 1<k<2
 c   this is for the force  8<k<16
 c      aa    = 8.0*2.0*pi_val/nbox
 c
-c fill-in the velocity arrays
+c     Step 2: Zero fields and sum the 4 diagonal solenoidal modes.
 c
         do k=1, kn
           do j=1, jn
             do i=1, in
-c
-c   fill in 0s first
-c
               u(i,j,k) = 0._RKIND
               v(i,j,k) = 0._RKIND
               w(i,j,k) = 0._RKIND
-c
-c   start with first four modes
-c
               do imo=1,4
                 k1 = mode(1,imo)*(i+ig) +
      &               mode(2,imo)*(j+jg) +
@@ -196,7 +197,7 @@ c
      &               amp(imo,3)*cos(aa*k1 + phazz)
               enddo
 c
-c continue with other modes
+c     Step 3: Accumulate the remaining 12 axial/planar modes.
 c
               do imo=5,nmode
                 k1 = mode(1,imo)*(i+ig) +
@@ -210,7 +211,7 @@ c
      &                             amp(imo,3)*cos(aa*k1 + phaz(imo))
               enddo
 c
-c normalize to get rms 3D Mach = 3.0
+c     Step 4: Normalize unscaled 3D RMS (2.84832) by random_forcing.
 c
               u(i,j,k) = u(i,j,k)/2.84832_RKIND*random_forcing
               v(i,j,k) = v(i,j,k)/2.84832_RKIND*random_forcing

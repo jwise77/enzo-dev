@@ -42,9 +42,33 @@ struct SlopeFieldList {
 
 }  // namespace
 
+// Purpose:
+//   Flags active AMR grid cells where the normalized centered spatial slope of selected baryon
+//   fields exceeds refinement thresholds.
+//
+// Physics & Discretization:
+//   For each active dimension (GridDimension[d] > 1) and selected baryon field f, computes
+//   0.5 * |f(i + off) - f(i - off)| / max(|f(i)|, tiny_number) and flags cells exceeding
+//   min_slope. Restricts checked fields for ProblemType 6 (1 field) and 7, 11, 30 (2 fields);
+//   otherwise checks all fields against MinimumSlopeForRefinement[0] when
+//   SlopeFlaggingFields[0] == INT_UNDEFINED or the configured SlopeFlaggingFields entries.
+//
+// Algorithm Steps:
+//   Step 1: Validate locality and FlaggingField, normalize unused dimensions to 1, and build
+//           the active (field_idx, min_slope) list (SlopeFieldList).
+//   Step 2: Select GPU or host execution path and ensure baryon slab and FlaggingField
+//           residency in the target memory space.
+//   Step 3: Execute the fused 1D active-cell slope kernel (parallel_for_1d) and reduce total
+//           flagged cell count (parallel_reduce_sum) when slab storage is available.
+//   Step 4: Fall back to dimension-by-dimension host loops for non-slab legacy grids and return
+//           total flagged cells.
+//
+// Residency & Invariants:
+//   Executes on GPU via enzo::exec when gpu_active() && !enzo_omp::in_parallel() using device
+//   baryon slab and device FlaggingField, or on host otherwise. FlaggingField is incremented per
+//   threshold crossing and counted as (flag > 0) over all size cells (including ghosts).
 int grid::FlagCellsToBeRefinedBySlope() {
-  /* Return if this grid is not on this processor. */
-
+  // Step 1: Return early if non-local, validate FlaggingField, and build SlopeFieldList.
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -102,6 +126,7 @@ int grid::FlagCellsToBeRefinedBySlope() {
     }
   }
 
+  // Step 2: Select GPU vs. host execution path and synchronize baryon/flagging residency.
   const bool use_gpu = enzo::target::gpu_active() && !enzo_omp::in_parallel();
   const Real *bslab = nullptr;
   int *flag_ptr = nullptr;
@@ -125,6 +150,7 @@ int grid::FlagCellsToBeRefinedBySlope() {
   const int rank = GridRank;
   const Real tiny_v = static_cast<Real>(tiny_number);
 
+  // Step 3: Run fused active-cell slope kernel and reduction on SoA slab storage.
   if (bslab != nullptr && flag_ptr != nullptr && fstride > 0) {
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = use_gpu;
@@ -137,6 +163,8 @@ int grid::FlagCellsToBeRefinedBySlope() {
     const int off1 = d0;
     const int off2 = d0 * d1;
     if (flist.count > 0 && active_n > 0) {
+      // Map flat active-cell index aidx -> (i, j, k) and fuse axis/field checks in registers
+      // with a single FlaggingField write per cell across SoA field slabs.
       enzo::exec::parallel_for_1d(active_n, pol, [=](int aidx) {
         const int kk = aidx / active_plane;
         const int rem = aidx - kk * active_plane;
@@ -170,12 +198,13 @@ int grid::FlagCellsToBeRefinedBySlope() {
       });
     }
 
+    // Reduce flagged cell count over all size cells (including ghosts) to match legacy behavior.
     const int NumberOfFlaggedCells = enzo::exec::parallel_reduce_sum<int>(
         size, int(0), pol, [=](int idx) -> int { return (flag_ptr[idx] > 0) ? int(1) : int(0); });
     return NumberOfFlaggedCells;
   }
 
-  /* Fallback for non-slab legacy host grids (still fused without TempBuffer). */
+  // Step 4: Fallback for non-slab legacy host grids (fused without TempBuffer).
   if (use_gpu) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);

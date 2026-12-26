@@ -44,6 +44,10 @@ struct DepositParams {
   bool use_ngp = false;
 };
 
+// Pack grid geometry (code length cellsize, cloudsize, left[3], dim[3]), velocity
+// drift coefficient drift_coef (code time), mass_factor/max_mass scaling, and CIC vs.
+// NGP mode into a POD DepositParams struct. Boundary margins half = 0.5001 / refine and
+// edge* = dim - half match cic_deposit.F clamping. Host-side setup helper.
 inline DepositParams make_deposit_params(int rank, const int dim[3], const FLOAT left[3],
                                          FLOAT cellsize, FLOAT cloudsize, Real drift_coef,
                                          Real mass_factor, bool clamp_mass, Real max_mass,
@@ -71,8 +75,11 @@ inline DepositParams make_deposit_params(int rank, const int dim[3], const FLOAT
   return p;
 }
 
+// Target-offloadable CIC/NGP particle deposition and trilinear gather kernels.
 ENZO_BEGIN_DECLARE_TARGET
 
+// Scale raw_mass by p.mass_factor and optionally clamp to p.max_particle_mass when
+// p.clamp_mass is true; returns mesh-density contribution in code units (host/device).
 inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) noexcept {
   Real m = raw_mass * p.mass_factor;
   if (p.clamp_mass && m > p.max_particle_mass) {
@@ -81,6 +88,8 @@ inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) noexcept
   return m;
 }
 
+// Accumulate val into field[idx] either non-atomically (thread-private CPU tiles) or
+// via OpenMP atomic update (shared GPU/host target buffers when UseAtomic is true).
 template <bool UseAtomic>
 inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
   if constexpr (UseAtomic) {
@@ -93,6 +102,9 @@ inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
   }
 }
 
+// Compute 0-based lower-left cell index out_idx in [0, dim-2] and lower-cell CIC
+// weight out_w in [0, 1] from grid-normalized position pos, cloud half-shift, and
+// cloud-to-cell ratio refine (returns index 0, weight 1 when dim < 2; host/device).
 inline void cic_index_and_weight(FLOAT pos, FLOAT shift, FLOAT refine, int dim, int &out_idx,
                                  Real &out_w) noexcept {
   if (dim < 2) {
@@ -109,6 +121,10 @@ inline void cic_index_and_weight(FLOAT pos, FLOAT shift, FLOAT refine, int dim, 
   out_w = w;
 }
 
+// Deposit one particle at code coordinates (px, py, pz) and velocity (vx, vy, vz)
+// drifted by p.drift_coef into 1D/2D/3D field using NGP (p.use_ngp) or CIC weights.
+// UseAtomic=true uses OpenMP atomics for shared GPU/host target buffers while
+// UseAtomic=false writes directly into thread-private CPU buffers; register-only kernel.
 template <bool UseAtomic>
 inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, Real vz,
                                 Real raw_mass, const DepositParams &p, Real *field) noexcept {
@@ -120,6 +136,7 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
   const FLOAT x_cur = px + static_cast<FLOAT>(p.drift_coef * vx);
   const FLOAT xpos = enzo::min(enzo::max((x_cur - p.left0) * p.inv_cellsize, p.half), p.edge0);
 
+  // NGP path clamps drifted coordinates to [p.half, p.edge*] and deposits full mass.
   if (p.use_ngp) {
     const int i0 = enzo::min(enzo::max(static_cast<int>(xpos), int(0)), p.dim0 - 1);
     if (p.rank == 1) {
@@ -140,6 +157,7 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
     return;
   }
 
+  // Compute x-axis CIC stencil index/weight and handle 1D or 2D deposition.
   int i1 = 0;
   Real dx = Real(1.0);
   cic_index_and_weight(xpos, p.shift, p.refine, p.dim0, i1, dx);
@@ -171,6 +189,8 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
     return;
   }
 
+  // 3D CIC trilinear deposition; zero strides guard 1-cell axes, factored xy weights
+  // keep GPU register footprint minimal (maxLOCAL = 0).
   const FLOAT z_cur = pz + static_cast<FLOAT>(p.drift_coef * vz);
   const FLOAT zpos = enzo::min(enzo::max((z_cur - p.left2) * p.inv_cellsize, p.half), p.edge2);
   int k1 = 0;
@@ -202,6 +222,10 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
   add_to_mesh<UseAtomic>(field, c110 + i_step, m_omx_omy * om_dz);
 }
 
+// Trilinearly gather a 3-component vector mesh field (ax_f, ay_f, az_f) at a particle's
+// half-step drifted position (px + half_coef*vx, ...). Coordinates and left edges le0..2
+// are in code length units with uniform spacing 1/inv_dx; outputs out_ax/out_ay/out_az
+// inherit mesh field units. Target-offloadable read-only kernel with register-only state.
 inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, Real vz,
                                Real half_coef, FLOAT le0, FLOAT le1, FLOAT le2, FLOAT inv_dx,
                                int dim0, int dim1, int dim2, const Real *ax_f, const Real *ay_f,
@@ -219,6 +243,7 @@ inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, R
   yp = enzo::min(enzo::max(yp, half), edge1);
   zp = enzo::min(enzo::max(zp, half), edge2);
 
+  // Compute CIC cell indices/weights and shared yz tensor weights across all 3 components.
   int i1 = 0, j1 = 0, k1 = 0;
   Real dx = Real(1.0), dy = Real(1.0), dz = Real(1.0);
   cic_index_and_weight(xp, FLOAT(0.5), FLOAT(1.0), dim0, i1, dx);
@@ -242,6 +267,7 @@ inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, R
   const int c10 = c00 + k_step;
   const int c11 = c10 + j_step;
 
+  // Evaluate 8-corner trilinear stencil for each vector component in registers.
   out_ax = (ax_f[c00] * dx + ax_f[c00 + i_step] * om_dx) * w00 +
            (ax_f[c01] * dx + ax_f[c01 + i_step] * om_dx) * w01 +
            (ax_f[c10] * dx + ax_f[c10 + i_step] * om_dx) * w10 +
@@ -256,8 +282,11 @@ inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, R
            (az_f[c11] * dx + az_f[c11 + i_step] * om_dx) * w11;
 }
 
+// End target-offloadable CIC/NGP particle deposit and gather primitives.
 ENZO_END_DECLARE_TARGET
 
+// Host serial wrapper depositing npositions static particle masses (unit mass_factor,
+// cloudsize cloud width, zero velocity drift) into 1D/2D/3D field in code units.
 inline void deposit_positions_nd(const FLOAT *const pos[3], int rank, int npositions,
                                  const Real *mass, Real *field, const FLOAT left[3],
                                  const int dim[3], FLOAT cellsize, FLOAT cloudsize) noexcept {
@@ -272,6 +301,8 @@ inline void deposit_positions_nd(const FLOAT *const pos[3], int rank, int nposit
   }
 }
 
+// Host serial wrapper depositing npositions particle masses via Nearest-Grid-Point
+// assignment (cloudsize = cellsize, zero drift) into 1D/2D/3D field in code units.
 inline void ngp_deposit_nd(const FLOAT *const pos[3], int rank, int npositions, const Real *mass,
                            Real *field, const FLOAT left[3], const int dim[3],
                            FLOAT cellsize) noexcept {
@@ -286,6 +317,9 @@ inline void ngp_deposit_nd(const FLOAT *const pos[3], int rank, int npositions, 
   }
 }
 
+// Deposit 3D particle masses onto field using a conical kernel W(r) proportional to
+// (cellsize / rsmooth)^3 * (1 - r / rsmooth) within smoothing radius rsmooth (code
+// length units). Returns FAIL if rank != 3, SUCCESS otherwise; host-only serial loop.
 inline int smooth_deposit_3d(const FLOAT *const pos[3], int rank, int npositions, const Real *mass,
                              Real *field, const FLOAT left[3], const int dim[3], FLOAT cellsize,
                              Real rsmooth) noexcept {
@@ -301,6 +335,7 @@ inline int smooth_deposit_3d(const FLOAT *const pos[3], int rank, int npositions
   const FLOAT *py = pos[1];
   const FLOAT *pz = pos[2];
 
+  // Accumulate conical kernel weights from all particles inside radius rsmooth per cell.
   for (int k = 0; k < dim[2]; ++k) {
     const FLOAT zpos = left[2] + (FLOAT(k) + FLOAT(0.5)) * cellsize;
     for (int j = 0; j < dim[1]; ++j) {
@@ -326,6 +361,10 @@ inline int smooth_deposit_3d(const FLOAT *const pos[3], int rank, int npositions
   return SUCCESS;
 }
 
+// Set refinement flags in ffield (= 1) for cells overlapping flagged particles
+// (irefflag[n] == 1) in 1D/2D/3D. A buffersize of 1 marks the 2^rank CIC cloud;
+// buffersize > 1 marks [idx - buffersize + 1, idx + buffersize] per axis. Inputs pos,
+// left, and cellsize are in code length units; host-only serial flagging routine.
 inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank, int npositions,
                         int *ffield, const FLOAT left[3], const int dim[3], FLOAT cellsize,
                         int buffersize) noexcept {
@@ -342,6 +381,7 @@ inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank
     if (irefflag[n] != 1) {
       continue;
     }
+    // Map normalized x coordinate to lower CIC index (int(xpos + 0.5) - 1) and flag 1D.
     const FLOAT xpos = enzo::min(enzo::max((px[n] - left[0]) * fact, half), edge0);
     const int i1 =
         (dim[0] > 1)
@@ -361,6 +401,7 @@ inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank
       continue;
     }
 
+    // 2D flagging: mark 4-cell CIC footprint (buffersize == 1) or buffered rectangle.
     const FLOAT ypos = enzo::min(enzo::max((py[n] - left[1]) * fact, half), edge1);
     const int j1 =
         (dim[1] > 1)
@@ -389,6 +430,7 @@ inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank
       continue;
     }
 
+    // 3D flagging: mark 8-corner CIC stencil (zero strides on 1-cell axes) or box.
     const FLOAT zpos = enzo::min(enzo::max((pz[n] - left[2]) * fact, half), edge2);
     const int k1 =
         (dim[2] > 1)
@@ -412,6 +454,7 @@ inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank
       ffield[c110] = 1;
       ffield[c110 + i_step] = 1;
     } else {
+      // Clamp 3D buffer box [i1 - buffersize + 1 .. i1 + buffersize] to grid dimensions.
       const int istart = enzo::max(i1 - buffersize + 1, int(0));
       const int iend = enzo::min(i1 + buffersize, dim[0] - 1);
       const int jstart = enzo::max(j1 - buffersize + 1, int(0));
@@ -430,6 +473,9 @@ inline void cic_flag_nd(const int *irefflag, const FLOAT *const pos[3], int rank
   }
 }
 
+// Accumulate CIC-interpolated mesh values from field into sumfield[0..npositions-1] at
+// code positions pos within grid [left, left + dim * cellsize]. 1D/2D execute serially
+// on host; 3D parallelizes with inner_threads() when npositions >= 4096 (disjoint outputs).
 inline void cic_interp_nd(const FLOAT *const pos[3], int rank, int npositions, Real *sumfield,
                           const Real *field, const FLOAT left[3], const int dim[3],
                           FLOAT cellsize) noexcept {
@@ -442,6 +488,7 @@ inline void cic_interp_nd(const FLOAT *const pos[3], int rank, int npositions, R
   const FLOAT *py = (rank > 1) ? pos[1] : nullptr;
   const FLOAT *pz = (rank > 2) ? pos[2] : nullptr;
 
+  // 1D linear and 2D bilinear serial host CIC interpolation paths.
   if (rank == 1) {
     const int i_step = (dim[0] > 1) ? 1 : 0;
     for (int n = 0; n < npositions; ++n) {
@@ -474,6 +521,7 @@ inline void cic_interp_nd(const FLOAT *const pos[3], int rank, int npositions, R
     return;
   }
 
+  // 3D trilinear CIC interpolation, OpenMP-threaded above 4096 particles across disjoint outputs.
   const int plane = dim[0] * dim[1];
   const int i_step = (dim[0] > 1) ? 1 : 0;
   const int j_step = (dim[1] > 1) ? dim[0] : 0;

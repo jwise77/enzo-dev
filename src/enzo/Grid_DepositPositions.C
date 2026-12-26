@@ -29,7 +29,32 @@
 #include "Grid.h"
 #include "EnzoCICPrimitives.h"
 
+/*
+ * Purpose:
+ *   Deposits an arbitrary particle Position/Mass array onto one of this grid's
+ *   3D mass or flagging fields (GRAVITATING_MASS_FIELD,
+ *   GRAVITATING_MASS_FIELD_PARTICLES, MASS_FLAGGING_FIELD, or
+ *   PARTICLE_MASS_FLAGGING_FIELD).
+ *
+ * Physics & Discretization:
+ *   Selects standard 3D Cloud-In-Cell (enzo::cic::deposit_positions_nd with
+ *   CloudSize = CellSize) when DepositPositionsParticleSmoothRadius < CellSize,
+ *   or large-sphere smoothed deposition (enzo::cic::smooth_deposit_3d)
+ *   otherwise. Uses code length and mass/density units matching DepositField.
+ *
+ * Algorithm Steps:
+ *   Step 1: Stage gravitating slabs on host and bind target field geometry.
+ *   Step 2: Run lock-free thread-private OpenMP CIC or serial CIC when unsmoothed.
+ *   Step 3: Fall back to smooth_deposit_3d when smooth radius >= CellSize.
+ *
+ * Residency & Invariants:
+ *   Stages kGravMass and kGravMassParticles read-write on host when local and
+ *   enforces GridRank == 3. For Number >= 8192 and dsize <= 262144 with
+ *   inner_nt > 1, deposits lock-free into thread_local dp_cic_all_buf slices
+ *   before barrier-synchronized static reduction for deterministic sums.
+ */
 int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int DepositField) {
+  // Step 1: Stage gravitating mass slabs on host and resolve DepositField bounds.
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kGravMass | enzo::target::kGravMassParticles,
                         enzo::target::AccessMode::kReadWrite);
@@ -107,7 +132,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
   if (DepositPositionsParticleSmoothRadius < CellSize)
 
   {
-    /* Deposit to field using CIC. */
+    /* Step 2: Deposit to field using CIC (parallel thread-private on large counts). */
 
     //  fprintf(stderr, "------DP Call Fortran cic_deposit with CellSize = %" GSYM"\n", CellSize);
     Real CloudSize = CellSize;  // we assume deposit is only on self
@@ -116,6 +141,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
                               static_cast<std::size_t>(Dimension[1]) *
                               static_cast<std::size_t>(Dimension[2]);
     if (inner_nt > 1 && Number >= 8192 && dsize <= 262144) {
+      // Allocate/reuse thread_local per-thread CIC grid slab to avoid atomics.
       thread_local std::vector<Real> dp_cic_all_buf;
       const std::size_t total_cic = static_cast<std::size_t>(inner_nt) * dsize;
       if (dp_cic_all_buf.size() < total_cic)
@@ -133,6 +159,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
         const int tid = 0;
         const int nt = 1;
 #endif
+        // Zero this thread's private slab and deposit its contiguous particle chunk.
         Real *lbuf = dp_cic_base + static_cast<std::size_t>(tid) * dsize;
         for (std::size_t ci = 0; ci < dsize; ci++)
           lbuf[ci] = 0.0;
@@ -148,6 +175,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
                                           Dimension, static_cast<FLOAT>(CellSize),
                                           static_cast<FLOAT>(CloudSize));
         }
+        // Barrier-synchronized static reduction preserves deterministic sum order.
 #ifdef _OPENMP
 #pragma omp barrier
 #pragma omp for schedule(static)
@@ -166,7 +194,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
                                       static_cast<FLOAT>(CloudSize));
     }
   } else {
-    /* Deposit to field using large-spherical CIC, with radius of
+    /* Step 3: Deposit to field using large-spherical CIC, with radius of
        DepositPositionsParticleSmoothRadius */
     const FLOAT *pos_ptrs[3] = {Position[0], Position[1], Position[2]};
     enzo::cic::smooth_deposit_3d(pos_ptrs, GridRank, Number, Mass, DepositFieldPointer, LeftEdge,
