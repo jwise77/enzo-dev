@@ -29,7 +29,7 @@ function(_enzo_compute_offload_flags backend out_cxx_flags out_link_flags)
         endif()
 
         if (backend STREQUAL "NVIDIA")
-            list(APPEND _cxx "-fopenmp-targets=nvptx64-nvidia-cuda")
+            list(APPEND _cxx "-fopenmp-targets=nvptx64-nvidia-cuda" "-fopenmp-target-fast")
             list(APPEND _lnk "-fopenmp" "-fopenmp-targets=nvptx64-nvidia-cuda")
             if (ENZO_OMP_TARGET_ARCH)
                 list(APPEND _cxx "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
