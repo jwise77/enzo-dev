@@ -50,6 +50,7 @@ struct RTLoadBalanceConfig {
   double min_benefit_sec = kDefaultMinHysteresisBenefitSec;
   double observed_overlay_overhead_sec = 0.0;
   double replica_threshold_eta = kDefaultReplicaThresholdEta;
+  bool node_shared_memory_available = false;  // Set true only after runtime SHM verification.
 };
 
 struct RTGridPlanInput {

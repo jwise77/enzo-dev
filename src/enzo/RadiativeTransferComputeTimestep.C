@@ -124,11 +124,13 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
       }
     }
   }
-  // Launch maxLevel MPI_Iallreduce overlapped with GetUnits and CosmologyComputeExpansionFactor
+  // Use blocking coll/tuned MPI_Allreduce instead of libnbc MPI_Iallreduce because
+  // GetUnits and CosmologyComputeExpansionFactor take < 1 us, far less than libnbc overhead.
   int global_max_level = maxLevel;
-  enzo::mpi::AsyncReduction<int> max_level_red;
 #ifdef USE_MPI
-  max_level_red.start_allreduce(&maxLevel, &global_max_level, 1, MPI_MAX, MPI_COMM_WORLD);
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&maxLevel, &global_max_level, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
 #endif
 
   // Determine if this is the first timestep (not in restart)
@@ -149,9 +151,6 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
     CosmologyComputeExpansionFactor(TimeNow, &a, &dadt);
   Real afloat = Real(a);
 
-#ifdef USE_MPI
-  max_level_red.wait();
-#endif
   maxLevel = global_max_level;
   if (debug)
     enzo::print(stdout, "EvolvePhotons: Maximum level with radiation = {}\n", maxLevel);
@@ -166,19 +165,18 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
   }
 
   // Step 3: Collect local grids once across levels, sort LPT by active size,
-  // and compute HII/tau timestep limits.
-  std::vector<grid *> all_local_grids;
-  all_local_grids.reserve(256);
-  for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
-    for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-        all_local_grids.push_back(Temp->GridData);
-  if (all_local_grids.size() > 1) {
-    std::sort(all_local_grids.begin(), all_local_grids.end(),
-              [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); });
-  }
-
+  // and compute HII/tau timestep limits only when either limiter is enabled.
   if (RadiativeTransferHIIRestrictedTimestep || RadiativeTransferAdaptiveTimestep == 2) {
+    std::vector<grid *> all_local_grids;
+    all_local_grids.reserve(256);
+    for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
+      for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
+        if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+          all_local_grids.push_back(Temp->GridData);
+    if (all_local_grids.size() > 1) {
+      std::sort(all_local_grids.begin(), all_local_grids.end(),
+                [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); });
+    }
     const int nloc = static_cast<int>(all_local_grids.size());
     // Calculate timestep by limiting to a max change in HII
     if (RadiativeTransferHIIRestrictedTimestep && nloc > 0) {

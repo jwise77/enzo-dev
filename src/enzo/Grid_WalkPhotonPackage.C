@@ -246,13 +246,12 @@ struct ThrRTState {
       ifront_off.assign(static_cast<std::size_t>(ngrids), kRTNoSlot);
       direct_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
       kdiss_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
+      ray_seg_counts.assign(static_cast<std::size_t>(ngrids), 0ull);
     }
-    ray_seg_counts.assign(static_cast<std::size_t>(ngrids), 0ull);
     touched_fids.clear();
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
-    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
     micro_stack.clear();
@@ -266,7 +265,6 @@ struct ThrRTState {
   void prepare_hop() {
     micro_stack.clear();
     spill_overflow.clear();
-    remote_out.clear();
   }
 
   // Clear only touched sparse-tile slots and flags after end-of-step reduction,
@@ -274,21 +272,23 @@ struct ThrRTState {
   void reset_slots() {
     for (int fid : touched_fids) {
       buf_off[fid] = kRTNoSlot;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     for (int fid : ifront_touched_fids) {
       ifront_off[fid] = kRTNoSlot;
     }
     for (int fid : direct_touched_fids) {
       direct_touched_flag[fid] = 0;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     for (int fid : kdiss_touched_fids) {
       kdiss_touched_flag[fid] = 0;
+      ray_seg_counts[static_cast<std::size_t>(fid)] = 0ull;
     }
     touched_fids.clear();
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
-    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
   }
@@ -405,6 +405,10 @@ inline int ResolveRemotePacketDestRank(const PhotonRaySlot &ray, int dst_fid,
                                        const enzo_rt::HealpixRayTable &ray_table) {
   auto &overlay = enzo::rt::RTLoadBalanceOverlay::instance();
   if (paused_flag == FALSE && overlay.has_tier2_replicas() && overlay.ReplicaCount(dst_fid) > 1) {
+    if (ray.level >= 2) {
+      return overlay.ChooseIncomingReplicaRankByRay(dst_fid, ray.level, ray.ipix, 0,
+                                                    /*is_paused=*/false);
+    }
     enzo_rt::RayDirData rd;
     ray_table.GetRayDir(ray.level, ray.ipix, rd);
     const int cone48 = enzo::rt::HealpixBaseCone48(rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
@@ -851,6 +855,8 @@ struct MorayTransportStepCtx {
 
   // Flattened global grid contexts and persistent transport queues/thread states.
   std::vector<RTGridCtx> grid_ctx;
+  std::vector<int> local_fids;
+  std::vector<int> local_valid_fids;
   PhotonPackageSoA *queue_a = nullptr;
   PhotonPackageSoA *queue_b = nullptr;
   std::vector<ThrRTState> *thr_states = nullptr;
@@ -953,6 +959,9 @@ struct MorayCpuTransportState {
   std::vector<std::int32_t> paused_hist;
   std::vector<std::int32_t> active_hist;
   std::vector<std::uint8_t> ready_sid_mask;
+#ifdef USE_MPI
+  enzo::mpi::PhotonAsyncSession *async_session = nullptr;
+#endif
   double walk_compute_sec = 0.0;
 };
 
@@ -966,9 +975,9 @@ struct MorayTransportPhaseAccess {
   // Synchronize `NumberOfPhotonPackages` on all local primary (non-secondary-replica)
   // grids after transport and Tier-2 replica fan-in complete.
   static void SyncPrimaryGridPhotonCounts(const MorayTransportStepCtx &step) noexcept {
-    for (int fid = 0; fid < step.total_grids; ++fid) {
+    for (int fid : step.local_fids) {
       const RTGridCtx &ctx = step.grid_ctx[fid];
-      if (ctx.is_local && !ctx.is_secondary_replica) {
+      if (!ctx.is_secondary_replica) {
         grid *g = ctx.g;
         g->NumberOfPhotonPackages =
             static_cast<int>(g->PhotonPackages.size() + g->FinishedPhotonPackages.size());
@@ -1103,7 +1112,8 @@ struct MorayTransportPhaseAccess {
     int eff_stack_limit = local_stack_limit;
     if (eff_stack_limit < 0) {
       const char *wf_env = std::getenv("ENZO_RT_WAVEFRONT");
-      eff_stack_limit = (wf_env != nullptr && wf_env[0] == '1') ? 0 : 64;
+      eff_stack_limit =
+          (wf_env != nullptr && wf_env[0] == '1') ? 0 : ((enzo_omp::max_threads() > 1) ? 12 : 64);
     }
     step.eff_stack_limit = eff_stack_limit;
 
@@ -1178,8 +1188,12 @@ struct MorayTransportPhaseAccess {
     step.overlay_active = overlay_active;
 
     // Flatten hierarchy pointers to contiguous flat IDs and flag local/secondary replicas.
+    const double t_rt_ctx0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
+    const bool need_all_geom = enzo::target::gpu_active();
     std::vector<RTGridCtx> &grid_ctx = step.grid_ctx;
     grid_ctx.assign(static_cast<std::size_t>(total_grids), RTGridCtx{});
+    step.local_fids.clear();
+    step.local_valid_fids.clear();
     {
       int fid = 0;
       for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
@@ -1197,25 +1211,23 @@ struct MorayTransportPhaseAccess {
               overlay_active && rt_overlay.IsSecondaryReplica(fid, MyProcessorNumber);
           ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
           ctx.valid = false;
-          if (g->ProcessorNumber == MyProcessorNumber) {
-            g->SetRTRaySegmentsLastStep(0);
+          if (ctx.is_local) {
+            step.local_fids.push_back(fid);
+            if (g->ProcessorNumber == MyProcessorNumber) {
+              g->SetRTRaySegmentsLastStep(0);
+            }
           }
         }
       }
 
-      // Populate per-grid descriptors in parallel when grid count warrants OpenMP overhead.
-      std::atomic<int> ctx_err(0);
-#ifdef _OPENMP
-#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 32) schedule(static)
-#endif
-      for (int fid = 0; fid < total_grids; fid++) {
+      // Populate per-grid descriptors for all grids on GPU (for device RegridPaused and
+      // SubgridMarkerDeviceCache) or local/replica grids only on CPU.
+      auto populate_grid_ctx = [&](int fid, std::atomic<int> &ctx_err) {
         RTGridCtx &ctx = grid_ctx[fid];
         grid *g = ctx.g;
         if (g->GridRank != 3) {
-          continue;
+          return;
         }
-        // Always populate geometry & cell width `dx0` across ALL global grids (local + remote +
-        // secondary replicas) so canonical coarse-fine `RegridPaused` always knows `dst_dx0`!
         for (int d = 0; d < 3; d++) {
           ctx.GridDimension[d] = g->GridDimension[d];
           ctx.GridStartIndex[d] = g->GridStartIndex[d];
@@ -1243,7 +1255,7 @@ struct MorayTransportPhaseAccess {
         ctx.use_thr_buf = (rt_max_t > 1 && ctx.size <= 524288);
 
         if (!ctx.is_local || MultiSpecies < 1) {
-          continue;
+          return;
         }
 
         // Bind Tier-2 secondary replica views on CPU; GPU binds device slabs in Phase 2.
@@ -1279,19 +1291,19 @@ struct MorayTransportPhaseAccess {
           } else {
             ctx.valid = true;
           }
-          continue;
+          return;
         }
 
         // Resolve physical, species, and RT baryon field indices on primary local grids.
         if (g->NumberOfBaryonFields == 0) {
-          continue;
+          return;
         }
 
         int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
         if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
             FAIL) {
           ctx_err.store(1, std::memory_order_relaxed);
-          continue;
+          return;
         }
         int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
             H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
@@ -1358,9 +1370,33 @@ struct MorayTransportPhaseAccess {
 #endif
         ctx.subgrid_marker = g->SubgridMarker;
         ctx.valid = true;
+      };
+
+      std::atomic<int> ctx_err(0);
+      if (need_all_geom) {
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 32) schedule(static)
+#endif
+        for (int fid = 0; fid < total_grids; fid++) {
+          populate_grid_ctx(fid, ctx_err);
+        }
+      } else {
+        const int nloc_f = static_cast<int>(step.local_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && nloc_f >= 32) schedule(static)
+#endif
+        for (int li = 0; li < nloc_f; li++) {
+          populate_grid_ctx(step.local_fids[static_cast<std::size_t>(li)], ctx_err);
+        }
       }
       if (ctx_err.load(std::memory_order_relaxed) != 0) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+      }
+      step.local_valid_fids.reserve(step.local_fids.size());
+      for (int fid : step.local_fids) {
+        if (grid_ctx[fid].valid) {
+          step.local_valid_fids.push_back(fid);
+        }
       }
     }
 
@@ -1385,9 +1421,7 @@ struct MorayTransportPhaseAccess {
       dst_q.clear();
       std::vector<std::pair<int, std::size_t>> src_grids;
       std::size_t tot = 0;
-      for (int fid = 0; fid < total_grids; fid++) {
-        if (!grid_ctx[fid].is_local)
-          continue;
+      for (int fid : step.local_fids) {
         const std::size_t n = grid_ctx[fid].g->PhotonPackages.size();
         if (n > 0) {
           src_grids.emplace_back(fid, tot);
@@ -1414,6 +1448,10 @@ struct MorayTransportPhaseAccess {
 
     /* Gather initial rays from all local grids into g_queue_a */
     gather_local_rays(g_queue_a);
+    if (enzo_omp::profile_enabled()) {
+      enzo_omp::profile_add(enzo_omp::PROF_RT_TR_RED, 0,
+                            std::max(0.0, enzo_omp::profile_wtime() - t_rt_ctx0));
+    }
     return true;
   }
 
@@ -2825,32 +2863,33 @@ struct MorayTransportPhaseAccess {
     const double t_walk0 = enzo_omp::profile_wtime();
     PhotonPackageSoA *cur_q = &g_queue_a;
     PhotonPackageSoA *nxt_q = &g_queue_b;
-    const int nthr = (rt_max_t > 1 && n_active >= 4u)
-                         ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
-                         : 1;
 
-    std::size_t next_cap =
-        std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
-    nxt_q->clear();
-    nxt_q->reserve(next_cap);
+    // Step 1: Escalate from 1 -> rt_max_t OpenMP threads when wave size crosses threshold.
+    while (n_active > 0) {
+      const int nthr = (rt_max_t > 1 && n_active >= 8u) ? rt_max_t : 1;
+      bool escalate_nthr = false;
 
-    std::atomic<std::size_t> shared_cursor(0);
-    std::atomic<std::size_t> next_count(0);
+      std::size_t next_cap =
+          std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
+      nxt_q->clear();
+      nxt_q->reserve(next_cap);
 
-    // Step 1: Spawn OpenMP workers sharing `shared_cursor` and `next_count`.
+      std::atomic<std::size_t> shared_cursor(0);
+      std::atomic<std::size_t> next_count(0);
+
 #ifdef _OPENMP
 #pragma omp parallel if (nthr > 1) num_threads(nthr)
 #endif
-    {
-      int tid = 0;
+      {
+        int tid = 0;
 #ifdef _OPENMP
-      tid = omp_get_thread_num();
+        tid = omp_get_thread_num();
 #endif
-      ThrRTState &thr = g_thr_states[tid];
-      thr.prepare_hop();
-      RayPhysicsCache phys_cache;
+        ThrRTState &thr = g_thr_states[tid];
+        thr.prepare_hop();
+        RayPhysicsCache phys_cache;
 
-      while (n_active > 0) {
+        while (n_active > 0 && !escalate_nthr) {
         const PhotonSoAConstView cur_v = cur_q->const_view();
         const PhotonSoAView nxt_v = nxt_q->view();
         const std::size_t tail_guard = static_cast<std::size_t>(2 * nthr);
@@ -3576,7 +3615,7 @@ struct MorayTransportPhaseAccess {
 
 #ifdef _OPENMP
 #pragma omp barrier
-#pragma omp single
+#pragma omp master
 #endif
         {
           const std::size_t raw_next = next_count.load(std::memory_order_relaxed);
@@ -3651,17 +3690,60 @@ struct MorayTransportPhaseAccess {
             }
           }
 
+#ifdef USE_MPI
+          // Pipeline non-blocking MPI_Isends between split waves when substantial work
+          // remains so downstream ranks start walking immediately instead of stalling.
+          if (cpu.async_session != nullptr && n_active >= 64u) {
+            std::size_t rem_tot = 0;
+            for (int t = 0; t < nthr; ++t) {
+              rem_tot += g_thr_states[t].remote_out.size();
+            }
+            if (rem_tot >= 64u) {
+              auto &outgoing_remote = step.outgoing_remote;
+              outgoing_remote.clear();
+              outgoing_remote.reserve(rem_tot);
+              for (int t = 0; t < nthr; ++t) {
+                if (!g_thr_states[t].remote_out.empty()) {
+                  outgoing_remote.insert(outgoing_remote.end(),
+                                         g_thr_states[t].remote_out.begin(),
+                                         g_thr_states[t].remote_out.end());
+                  g_thr_states[t].remote_out.clear();
+                }
+              }
+              if (RadiativeTransferSourceClustering) {
+                enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+              }
+              if (!outgoing_remote.empty()) {
+                cpu.async_session->post_outgoing(outgoing_remote);
+                outgoing_remote.clear();
+              }
+            }
+          }
+#endif
+
           if (n_active > 0) {
-            next_cap =
-                std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
-            nxt_q->reserve(next_cap);
+            if (nthr < rt_max_t && n_active >= 8u) {
+              escalate_nthr = true;
+            } else {
+              next_cap =
+                  std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
+              nxt_q->reserve(next_cap);
+            }
           }
           shared_cursor.store(0, std::memory_order_relaxed);
           next_count.store(0, std::memory_order_relaxed);
-        }  // omp single (implicit barrier)
-      }  // while (n_active > 0)
+        }  // omp master
+#ifdef _OPENMP
+#pragma omp barrier
+#endif
+      }  // while (n_active > 0 && !escalate_nthr)
     }  // omp parallel
-    cpu_walk_compute_sec += std::max(0.0, enzo_omp::profile_wtime() - t_walk0);
+    }  // while (n_active > 0) escalation loop
+    const double dt_walk = std::max(0.0, enzo_omp::profile_wtime() - t_walk0);
+    cpu_walk_compute_sec += dt_walk;
+    if (enzo_omp::profile_enabled()) {
+      enzo_omp::profile_add(enzo_omp::PROF_RT_TR_WALK, 0, dt_walk);
+    }
   }
 
   // Purpose:
@@ -3716,6 +3798,7 @@ struct MorayTransportPhaseAccess {
     std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_cpu_session;
     if (use_async_rt_cpu) {
       rt_cpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+      cpu.async_session = rt_cpu_session.get();
     }
     auto unpack_cpu_async_pkt = [&](const GroupPhotonList &gp) {
       UnpackAsyncRemotePacket(step, gp);
@@ -3763,10 +3846,15 @@ struct MorayTransportPhaseAccess {
 
 #ifdef USE_MPI
       if (use_async_rt_cpu) {
+        const double t_mpi0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
         g_queue_a.clear();
         const bool active_drained = drain_async_rt_active_rays(
             *rt_cpu_session, outgoing_remote, any_err, unpack_cpu_async_pkt,
             [&]() -> std::size_t { return g_queue_a.size(); }, /*min_coalesce_batch=*/0u);
+        if (enzo_omp::profile_enabled()) {
+          enzo_omp::profile_add(enzo_omp::PROF_RT_TR_MPI, 0,
+                                std::max(0.0, enzo_omp::profile_wtime() - t_mpi0));
+        }
         if (!active_drained) {
           continue;
         }
@@ -3791,9 +3879,14 @@ struct MorayTransportPhaseAccess {
         if (NumberOfProcessors > 1) {
           int global_moved = 0;
           std::vector<int> recv_paused_fids;
+          const double t_sync0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
           if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
                                               recv_paused_fids, global_moved) == FAIL) {
             ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
+          }
+          if (enzo_omp::profile_enabled()) {
+            enzo_omp::profile_add(enzo_omp::PROF_RT_TR_MPI, 0,
+                                  std::max(0.0, enzo_omp::profile_wtime() - t_sync0));
           }
           for (int fid : recv_paused_fids) {
             step.record_paused_grid(fid);
@@ -3805,6 +3898,7 @@ struct MorayTransportPhaseAccess {
 
       // Step 3: All in-flight rays finished; flush ready frontier in O(M) hash merge.
       int local_merges = 0;
+      bool frontier_any_ready = true;
       if (RadiativeTransferSourceClustering) {
         DrainPausedGridsToSoA(step, g_cpu_paused_q);
         if (ss_count > 0) {
@@ -3817,14 +3911,19 @@ struct MorayTransportPhaseAccess {
           }
 #ifdef USE_MPI
           if (NumberOfProcessors > 1) {
+            const double t_mpi0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
             MPI_Allreduce(MPI_IN_PLACE, cpu_paused_hist.data(), ss_count, MPI_INT, MPI_SUM,
                           MPI_COMM_WORLD);
+            if (enzo_omp::profile_enabled()) {
+              enzo_omp::profile_add(enzo_omp::PROF_RT_TR_MERGE, 0,
+                                    std::max(0.0, enzo_omp::profile_wtime() - t_mpi0));
+            }
           }
 #endif
           // Merge globally ready SuperSource frontier in O(M) and reset async session.
-          if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, cpu_paused_hist.data(),
-                                                         cpu_ready_sid_mask) &&
-              !g_cpu_paused_q.empty()) {
+          frontier_any_ready = enzo::rt::ComputeFrontierReadySuperSources(
+              ss_table, cpu_paused_hist.data(), cpu_ready_sid_mask);
+          if (frontier_any_ready && !g_cpu_paused_q.empty()) {
             local_merges = cpu_rank_merger.MergeReadyPausedSoA(g_cpu_paused_q, g_queue_a, ss_table,
                                                                cpu_ready_sid_mask.data());
           }
@@ -3836,13 +3935,63 @@ struct MorayTransportPhaseAccess {
 
       int global_merges = local_merges;
       if (NumberOfProcessors > 1 && RadiativeTransferSourceClustering) {
-        global_merges = CommunicationMaxValue(local_merges);
+        if (!frontier_any_ready) {
+          global_merges = 0;
+        } else {
+          const double t_mg0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
+          global_merges = CommunicationMaxValue(local_merges);
+          if (enzo_omp::profile_enabled()) {
+            enzo_omp::profile_add(enzo_omp::PROF_RT_TR_MERGE, 0,
+                                  std::max(0.0, enzo_omp::profile_wtime() - t_mg0));
+          }
+        }
       }
 
       if (global_merges > 0) {
 #ifdef USE_MPI
         if (use_async_rt_cpu) {
           rt_cpu_session->reset_for_reuse();
+          // Shard newly merged rays on Tier-2 replicated super-grids across secondary replicas
+          // before walking so merged rays execute in parallel with primary_proc.
+          if (step.overlay_active && step.rt_overlay->has_tier2_replicas() && !g_queue_a.empty()) {
+            outgoing_remote.clear();
+            const std::size_t n_merged_loc = g_queue_a.size();
+            const PhotonSoAConstView mv = g_queue_a.const_view();
+            PhotonSoAView dst_v = g_queue_a.view();
+            std::size_t keep = 0;
+            for (std::size_t ri = 0; ri < n_merged_loc; ++ri) {
+              const int dfid = static_cast<int>(mv.GridFlatID[ri]);
+              if (dfid >= 0 && dfid < total_grids && step.rt_overlay->ReplicaCount(dfid) > 1) {
+                PhotonRaySlot slot;
+                slot.load(mv, ri);
+                const int dst_p = ResolveRemotePacketDestRank(slot, dfid, grid_ctx[dfid], FALSE,
+                                                              *step.ray_table);
+                if (dst_p != MyProcessorNumber) {
+                  RemotePhotonPacket rp;
+                  rp.ToProcessor = dst_p;
+                  rp.pkt.PausedPhoton = FALSE;
+                  rp.pkt.ToLevel = grid_ctx[dfid].level;
+                  rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                  rp.pkt.buffer.pack_from(slot);
+                  outgoing_remote.push_back(rp);
+                  continue;
+                }
+              }
+              if (keep != ri) {
+                PhotonRaySlot slot;
+                slot.load(mv, ri);
+                slot.store(dst_v, keep);
+              }
+              ++keep;
+            }
+            if (keep < n_merged_loc) {
+              g_queue_a.set_size_unchecked(keep);
+            }
+            if (!outgoing_remote.empty()) {
+              rt_cpu_session->post_outgoing(outgoing_remote);
+              outgoing_remote.clear();
+            }
+          }
         }
 #endif
         continue;
@@ -4035,9 +4184,8 @@ struct MorayTransportPhaseAccess {
     if (has_tier2_cpu && track_ifront) {
       cpu_primary_ifront_offsets.assign(static_cast<std::size_t>(total_grids), -1);
       std::size_t tot_if = 0;
-      for (int fid = 0; fid < total_grids; ++fid) {
-        if (grid_ctx[fid].is_local && !grid_ctx[fid].is_secondary_replica && grid_ctx[fid].valid &&
-            rt_overlay.ReplicaCount(fid) > 1) {
+      for (int fid : step.local_valid_fids) {
+        if (!grid_ctx[fid].is_secondary_replica && rt_overlay.ReplicaCount(fid) > 1) {
           cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)] = static_cast<int>(tot_if);
           tot_if += static_cast<std::size_t>(grid_ctx[fid].size);
         }
@@ -4061,10 +4209,7 @@ struct MorayTransportPhaseAccess {
 
     // Step 3: Sum thread ray segments, OR secondary I-front masks, and run Tier-2 fan-in.
     std::vector<std::uint8_t> sec_ifront_tmp;
-    for (int fid = 0; fid < total_grids; ++fid) {
-      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) {
-        continue;
-      }
+    for (int fid : step.local_valid_fids) {
       std::uint64_t sum_seg = 0ull;
       for (int t = 0; t < rt_max_t; ++t) {
         sum_seg += g_thr_states[t].ray_seg_counts[static_cast<std::size_t>(fid)];
@@ -4092,8 +4237,13 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    cpu_walk_compute_sec += std::max(0.0, enzo_omp::profile_wtime() - t_red0);
+    const double dt_red = std::max(0.0, enzo_omp::profile_wtime() - t_red0);
+    cpu_walk_compute_sec += dt_red;
+    if (enzo_omp::profile_enabled()) {
+      enzo_omp::profile_add(enzo_omp::PROF_RT_TR_RED, 0, dt_red);
+    }
     if (has_tier2_cpu) {
+      enzo_omp::ScopedProfile prof_t2red(enzo_omp::PROF_RT_TR_T2RED, 0);
       if (rt_overlay.ReduceTier2ReplicasAfterTransport(
               Grids, nGrids, /*gpu_transport_used=*/false, nullptr, nullptr, nullptr,
               track_ifront ? &cpu_primary_ifront_masks : nullptr,

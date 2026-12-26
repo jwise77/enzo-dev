@@ -722,6 +722,154 @@ inline void or_subbox_3d(const T *tight_src, const int dims[3], const int start_
   }
 }
 
+// Accumulates (+=) the active interior sub-box of a ghost-padded 3D source array
+// padded_src into the matching interior of padded_dst (both of shape dims) using
+// SIMD-vectorized row loops and optional OpenMP outer-plane parallelism.
+template <typename T>
+inline void add_padded_interior_3d(const T *padded_src, const int dims[3], const int start_idx[3],
+                                   const int act_dims[3], T *padded_dst) noexcept {
+  if (padded_src == nullptr || padded_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      act_dims == nullptr) {
+    return;
+  }
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nz >= 8 && static_cast<std::size_t>(nx) * ny * nz >= 32768)
+#endif
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t off = (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+                              static_cast<std::size_t>(start_idx[0]);
+      enzo::RestrictPtr<T> dst_row = padded_dst + off;
+      enzo::RestrictPtr<const T> src_row = padded_src + off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = 0; i < nx; ++i) {
+        dst_row[i] += src_row[i];
+      }
+    }
+  }
+}
+
+// Accumulates (+=) the active interior sub-box of a ghost-padded 3D source array
+// padded_src into a tightly packed row-major destination array tight_dst of shape
+// act_dims using SIMD-vectorized rows and optional OpenMP plane parallelism.
+template <typename T>
+inline void add_padded_to_tight_3d(const T *padded_src, const int dims[3], const int start_idx[3],
+                                   const int act_dims[3], T *tight_dst) noexcept {
+  if (padded_src == nullptr || tight_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      act_dims == nullptr) {
+    return;
+  }
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nz >= 8 && plane_elems * nz >= 32768)
+#endif
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    std::size_t dst_off = static_cast<std::size_t>(k) * plane_elems;
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t src_off = (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+                                  static_cast<std::size_t>(start_idx[0]);
+      enzo::RestrictPtr<T> dst_row = tight_dst + dst_off;
+      enzo::RestrictPtr<const T> src_row = padded_src + src_off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = 0; i < nx; ++i) {
+        dst_row[i] += src_row[i];
+      }
+      dst_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
+// Bitwise-ORs (|=) the active interior sub-box of a ghost-padded uint8 mask array
+// padded_src into the matching interior of padded_dst (both of shape dims).
+inline void or_padded_u8_interior_3d(const std::uint8_t *padded_src, const int dims[3],
+                                     const int start_idx[3], const int act_dims[3],
+                                     std::uint8_t *padded_dst) noexcept {
+  if (padded_src == nullptr || padded_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      act_dims == nullptr) {
+    return;
+  }
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nz >= 8 && static_cast<std::size_t>(nx) * ny * nz >= 32768)
+#endif
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t off = (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+                              static_cast<std::size_t>(start_idx[0]);
+      for (int i = 0; i < nx; ++i) {
+        padded_dst[off + static_cast<std::size_t>(i)] |=
+            padded_src[off + static_cast<std::size_t>(i)];
+      }
+    }
+  }
+}
+
+// Bitwise-ORs (|=) the active interior sub-box of a ghost-padded uint8 mask array
+// padded_src into a tightly packed row-major destination array tight_dst of shape act_dims.
+inline void or_padded_u8_to_tight_3d(const std::uint8_t *padded_src, const int dims[3],
+                                     const int start_idx[3], const int act_dims[3],
+                                     std::uint8_t *tight_dst) noexcept {
+  if (padded_src == nullptr || tight_dst == nullptr || dims == nullptr || start_idx == nullptr ||
+      act_dims == nullptr) {
+    return;
+  }
+  const int nx = act_dims[0];
+  const int ny = act_dims[1];
+  const int nz = act_dims[2];
+  if (nx <= 0 || ny <= 0 || nz <= 0 || dims[0] <= 0 || dims[1] <= 0) {
+    return;
+  }
+  const std::size_t d0 = static_cast<std::size_t>(dims[0]);
+  const std::size_t d1 = static_cast<std::size_t>(dims[1]);
+  const std::size_t plane_elems = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nz >= 8 && plane_elems * nz >= 32768)
+#endif
+  for (int k = 0; k < nz; ++k) {
+    const std::size_t gk = static_cast<std::size_t>(start_idx[2] + k);
+    std::size_t dst_off = static_cast<std::size_t>(k) * plane_elems;
+    for (int j = 0; j < ny; ++j) {
+      const std::size_t src_off = (gk * d1 + static_cast<std::size_t>(start_idx[1] + j)) * d0 +
+                                  static_cast<std::size_t>(start_idx[0]);
+      for (int i = 0; i < nx; ++i) {
+        tight_dst[dst_off + static_cast<std::size_t>(i)] |=
+            padded_src[src_off + static_cast<std::size_t>(i)];
+      }
+      dst_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
 #if defined(ENZO_OMP_OFFLOAD_TU) || !defined(ENZO_OMP_OFFLOAD)
 namespace detail {
 

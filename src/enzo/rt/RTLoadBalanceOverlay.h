@@ -55,6 +55,9 @@ namespace enzo_rt {
 struct RTDeviceGridCtx;
 }
 
+namespace enzo::mpi {
+class Topology;
+}
 namespace enzo::rt {
 
 // Host-side pointer view bound into `Grid_WalkPhotonPackage.C`'s `RTGridCtx` for a Tier-2
@@ -118,11 +121,14 @@ class NodeSharedArena {
   void *base_ptr() const noexcept { return base_ptr_; }
   std::size_t allocated_bytes() const noexcept { return allocated_bytes_; }
   bool using_mpi_shared_win() const noexcept { return using_shared_win_; }
+  bool using_posix_shm() const noexcept { return using_posix_shm_; }
 
  private:
   void *base_ptr_ = nullptr;
   std::size_t allocated_bytes_ = 0;
+  std::size_t posix_shm_bytes_ = 0;
   bool using_shared_win_ = false;
+  bool using_posix_shm_ = false;
 #ifdef USE_MPI
   MPI_Win win_ = MPI_WIN_NULL;
   MPI_Comm bound_comm_ = MPI_COMM_NULL;
@@ -154,6 +160,8 @@ class RTLoadBalanceOverlay {
   int ReplicaSlotForRank(int flat_id, int my_proc) const noexcept;
   const std::uint8_t *ConeToReplicaTable(int flat_id) const noexcept;
   int ChooseIncomingReplicaRank(int flat_id, int base_cone48, bool is_paused) const noexcept;
+  int ChooseIncomingReplicaRankByRay(int flat_id, int ray_level, std::int64_t ray_ipix,
+                                     int base_cone48, bool is_paused) const noexcept;
 
   // Sets up the Two-Tier ATPHR overlay once before `EvolvePhotons`'s substep loop (or returns
   // coalesced local emitters in-place with `active_ == false` when
@@ -248,6 +256,9 @@ class RTLoadBalanceOverlay {
     // Shared-memory offsets (bytes) in `cpu_node_arena_` for CPU mode:
     std::size_t shm_meta_offset = 0;
     std::size_t shm_sm_offset = 0;
+    std::size_t shm_red_meta_offset = 0;
+    std::size_t shm_acc_offset = 0;
+    std::size_t shm_ifront_offset = 0;
     int n_abs_fields = 0;
     std::array<int, kMaxTier2SlotCap> abs_field_types{};
     std::array<std::size_t, kMaxTier2SlotCap> shm_abs_offsets{};
@@ -279,11 +290,56 @@ class RTLoadBalanceOverlay {
     void ReleaseDevice() noexcept;
   };
 
+  struct Tier2ShmSecSlot {
+    int replica_slot = 0;
+    int rank = -1;
+    std::size_t red_meta_offset = 0;
+    std::size_t acc_offset = 0;
+    std::size_t ifront_offset = 0;
+  };
+
+  struct Tier2ShmGroupLayout {
+    int group_idx = -1;
+    int flat_id = -1;
+    int primary_proc = 0;
+    int prim_node = 0;
+    int rep_rank_on_my_node = -1;
+    bool has_sec_on_my_node = false;
+    std::size_t meta_off = 0;
+    std::size_t sm_off = 0;
+    std::array<std::size_t, kMaxTier2SlotCap> abs_offs{};
+    int n_acc_fields = 0;
+    int grid_size = 1;
+    int active_cells = 1;
+    int dims[3] = {1, 1, 1};
+    int start_idx[3] = {0, 0, 0};
+    int active_dims[3] = {1, 1, 1};
+    std::vector<Tier2ShmSecSlot> local_sec_slots;
+  };
+
+  struct CachedLevelAdjStamp {
+    HierarchyEntry *entry = nullptr;
+    grid *g = nullptr;
+    std::uint64_t instance_id = 0;
+    enzo::Coord left_edge[3] = {};
+    enzo::Coord right_edge[3] = {};
+  };
+
+  struct CachedLevelFluxAdj {
+    bool valid = false;
+    int num_grids = 0;
+    std::uint64_t geom_hash = 0;
+    std::vector<CachedLevelAdjStamp> stamps;
+    std::vector<std::pair<int, int>> touching_pairs;
+  };
+
   void FlattenHierarchy(HierarchyEntry **Grids[], const int *nGrids);
   int ApplyTier1Setup(const std::vector<CoalescedEmitter> &home_emitters,
                       std::vector<CoalescedEmitter> &out_primary_emitters);
   int PrepareTier2Structures();
   void ReleaseTier2Structures() noexcept;
+  void FinishPendingKalmanAllgather() noexcept;
+  const std::vector<int> &GetCachedWorldToNodeRank(const enzo::mpi::Topology &mpi_topo);
 
   bool active_ = false;
   bool sm_broadcast_done_ = false;
@@ -296,13 +352,21 @@ class RTLoadBalanceOverlay {
   std::vector<int> flat_levels_;
   std::vector<int> flat_grid_nums_;
   std::vector<int> home_procs_;
-  std::unordered_map<const grid *, int> ptr_to_fid_;
 
   RTLoadBalancePlan plan_;
   std::unordered_map<int, Tier1PrimarySavedState> tier1_primary_states_;
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
+  std::vector<Tier2ShmGroupLayout> tier2_shm_layouts_;
+  std::array<CachedLevelFluxAdj, 64> cached_level_adj_{};
+  std::vector<int> cached_world_to_node_;
+  int cached_w2n_nprocs_ = -1;
+  int cached_w2n_node_size_ = -1;
   std::vector<std::uint8_t> grid_replicated_flag_;
   NodeSharedArena cpu_node_arena_;
+#ifdef USE_MPI
+  MPI_Request pending_kalman_req_ = MPI_REQUEST_NULL;
+  std::vector<RTRankTimingSample> pending_kalman_samples_;
+#endif
   double measured_overlay_overhead_sec_ = 0.0;
   double last_setup_wall_sec_ = 0.0;
 };
