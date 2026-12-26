@@ -47,13 +47,17 @@
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "BrickBatch.h"
+#include "EnzoHydroConfig.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "FastSiblingLocator.h"
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -67,6 +71,9 @@
 
 // function prototypes
 
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
 int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
@@ -180,34 +187,64 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   CommunicationBarrier();
 #endif
 
-  CommunicationReceiveIndex = 0;
-  CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-
-  while (Temp != NULL) {
-    if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
-      //      ENZO_FAIL("Error in grid->SetExternalBoundaryValues.\n");
-      Exterior->Prepare(Temp->GridData);
+  bool used_gpu_top_bc = false;
+#if !defined(BITWISE_IDENTICALITY) && !defined(FORCE_MSG_PROGRESS)
+  if (enzo::target::gpu_active() && ShearingBoundaryDirection == -1 &&
+      !enzo::hydro::is_mhd_ct(HydroMethod)) {
+    HierarchyEntry **TopGrids = NULL;
+    const int n0 = GenerateGridArray(LevelArray, 0, &TopGrids);
+    if (n0 > 0 && TopGrids != NULL) {
+      for (int g1 = 0; g1 < n0; ++g1) {
+        if (TopGrids[g1]->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
+          Exterior->Prepare(TopGrids[g1]->GridData);
+        }
+      }
+      SiblingGridList *TopSibs = new SiblingGridList[n0];
+      CreateSiblingList(TopGrids, n0, TopSibs, FALSE, &MetaData, 0);
+      if (enzo::amr::ExchangeSiblingHalosCoalesced(TopGrids, 0, n0, TopSibs, &MetaData, 0) ==
+          FAIL) {
+        ENZO_FAIL("Error in ExchangeSiblingHalosCoalesced (EvolveHierarchy L0 init).");
+      }
+      for (int g1 = 0; g1 < n0; ++g1) {
+        delete[] TopSibs[g1].GridList;
+      }
+      delete[] TopSibs;
+      delete[] TopGrids;
+      used_gpu_top_bc = true;
     }
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
-      ENZO_FAIL("Error in CopyOverlappingZones.");
-    Temp = Temp->NextGridThisLevel;
   }
-
-  CommunicationDirection = COMMUNICATION_SEND;
-
-  Temp = LevelArray[0];
-  while (Temp != NULL) {
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
-      ENZO_FAIL("Error in CopyOverlappingZones.");
-    Temp = Temp->NextGridThisLevel;
-  }
-
-#ifdef FORCE_MSG_PROGRESS
-  CommunicationBarrier();
 #endif
 
-  CommunicationReceiveHandler();
+  if (!used_gpu_top_bc) {
+    CommunicationReceiveIndex = 0;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+
+    while (Temp != NULL) {
+      if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
+        //      ENZO_FAIL("Error in grid->SetExternalBoundaryValues.\n");
+        Exterior->Prepare(Temp->GridData);
+      }
+      if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
+        ENZO_FAIL("Error in CopyOverlappingZones.");
+      Temp = Temp->NextGridThisLevel;
+    }
+
+    CommunicationDirection = COMMUNICATION_SEND;
+
+    Temp = LevelArray[0];
+    while (Temp != NULL) {
+      if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
+        ENZO_FAIL("Error in CopyOverlappingZones.");
+      Temp = Temp->NextGridThisLevel;
+    }
+
+#ifdef FORCE_MSG_PROGRESS
+    CommunicationBarrier();
+#endif
+
+    CommunicationReceiveHandler();
+  }
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();

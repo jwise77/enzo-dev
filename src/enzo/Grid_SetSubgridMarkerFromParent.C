@@ -15,17 +15,25 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
+#include <algorithm>
+#include <cstdint>
 #include <stdlib.h>
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoLevelPipeline.h"
+#include "EnzoMpiTags.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Hierarchy.h"
 #include "communication.h"
+#include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
 
 #define LEVEL_BIT_OFFSET 24
@@ -306,4 +314,295 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
 #endif /* USE_MPI */
 
   return SUCCESS;
+}
+
+// Exchanges parent-compressed SubgridMarker ghost-face values across MPI ranks
+// in one coalesced pass using pre-posted irecv_large and overlapping local
+// parent->child copies, then decodes grid pointers directly on the receiver
+// (eliminating the multi-pass SubgridMarkerPostParallelGZ host sweep).
+bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
+    [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *NumberOfGrids,
+    [[maybe_unused]] const char *UpdateMask, [[maybe_unused]] int level) {
+#ifdef USE_MPI
+  if (level <= 0 || NumberOfGrids == nullptr || Grids[level] == nullptr) {
+    return false;
+  }
+  const int nlev = NumberOfGrids[level];
+  if (nlev <= 0) {
+    return true;
+  }
+  if (Grids[level][0]->GridData->GridRank != 3) {
+    return false;
+  }
+
+  struct FaceBox {
+    int p_lo[3];
+    int pn[3];
+    int gz_start[3];
+    int gz_end[3];
+    std::size_t off;
+  };
+  struct MarkerXferItem {
+    grid *child = nullptr;
+    grid *parent = nullptr;
+    int parent_start[3] = {0, 0, 0};
+    int cell_offset[3] = {0, 0, 0};
+    int ref[3] = {1, 1, 1};
+    FaceBox faces[6]{};
+    std::size_t total_elems = 0;
+    std::size_t buf_off = 0;
+  };
+
+  auto compute_item = [](grid *child, grid *parent, MarkerXferItem &it) {
+    it.child = child;
+    it.parent = parent;
+    parent->ComputeRefinementFactors(child, it.ref);
+    for (int d = 0; d < 3; ++d) {
+      it.parent_start[d] =
+          int((child->CellLeftEdge[d][0] - parent->CellLeftEdge[d][0]) / parent->CellWidth[d][0]);
+      it.cell_offset[d] =
+          enzo::nint((child->CellLeftEdge[d][0] - parent->CellLeftEdge[d][it.parent_start[d]]) /
+                     child->CellWidth[d][0]);
+    }
+    std::size_t cur = 0;
+    for (int dim = 0; dim < 3; ++dim) {
+      for (int side = 0; side < 2; ++side) {
+        FaceBox &fb = it.faces[dim * 2 + side];
+        for (int d = 0; d < 3; ++d) {
+          if (side == 0) {
+            fb.gz_start[d] = 0;
+            fb.gz_end[d] =
+                (d == dim) ? (child->GridStartIndex[d] - 1) : (child->GridDimension[d] - 1);
+          } else {
+            fb.gz_start[d] = (d == dim) ? (child->GridEndIndex[d] + 1) : 0;
+            fb.gz_end[d] = child->GridDimension[d] - 1;
+          }
+          if (fb.gz_start[d] > fb.gz_end[d]) {
+            fb.p_lo[d] = 0;
+            fb.pn[d] = 0;
+          } else {
+            const int plo = it.parent_start[d] + (fb.gz_start[d] + it.cell_offset[d]) / it.ref[d];
+            const int phi = it.parent_start[d] + (fb.gz_end[d] + it.cell_offset[d]) / it.ref[d];
+            fb.p_lo[d] = plo;
+            fb.pn[d] = phi - plo + 1;
+          }
+        }
+        fb.off = cur;
+        cur += static_cast<std::size_t>(fb.pn[0]) * static_cast<std::size_t>(fb.pn[1]) *
+               static_cast<std::size_t>(fb.pn[2]);
+      }
+    }
+    it.total_elems = cur;
+  };
+
+  const int nranks = std::max(1, NumberOfProcessors);
+  std::vector<int> local_same_rank;
+  local_same_rank.reserve(static_cast<std::size_t>(nlev));
+  std::vector<std::vector<MarkerXferItem>> send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<MarkerXferItem>> recv_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<int> send_peers;
+  std::vector<int> recv_peers;
+
+  for (int g1 = 0; g1 < nlev; ++g1) {
+    if (!UpdateMask[g1]) {
+      continue;
+    }
+    grid *child = Grids[level][g1]->GridData;
+    grid *parent = Grids[level][g1]->ParentGrid->GridData;
+    const int gp = child->ProcessorNumber;
+    const int pp = parent->ProcessorNumber;
+    if (gp == pp) {
+      if (gp == MyProcessorNumber) {
+        local_same_rank.push_back(g1);
+      }
+    } else if (pp == MyProcessorNumber) {
+      if (parent->SubgridMarker == NULL) {
+        ENZO_VFAIL("Parent SubgridMarker not allocated! level={}", level);
+      }
+      auto &vec = send_by_peer[static_cast<std::size_t>(gp)];
+      if (vec.empty()) {
+        send_peers.push_back(gp);
+      }
+      MarkerXferItem it;
+      compute_item(child, parent, it);
+      vec.push_back(it);
+    } else if (gp == MyProcessorNumber) {
+      if (child->SubgridMarker == NULL) {
+        ENZO_VFAIL("SubgridMarker not allocated! level={}", level);
+      }
+      auto &vec = recv_by_peer[static_cast<std::size_t>(pp)];
+      if (vec.empty()) {
+        recv_peers.push_back(pp);
+      }
+      MarkerXferItem it;
+      compute_item(child, parent, it);
+      vec.push_back(it);
+    }
+  }
+
+  std::sort(send_peers.begin(), send_peers.end());
+  std::sort(recv_peers.begin(), recv_peers.end());
+
+  struct PeerSpan {
+    int peer = 0;
+    std::size_t offset = 0;
+    std::size_t count = 0;
+  };
+  std::vector<PeerSpan> send_spans;
+  std::vector<MarkerXferItem> send_items;
+  std::size_t total_send = 0;
+  for (int peer : send_peers) {
+    const std::size_t p_off = total_send;
+    for (auto &it : send_by_peer[static_cast<std::size_t>(peer)]) {
+      it.buf_off = total_send;
+      total_send += it.total_elems;
+      send_items.push_back(it);
+    }
+    send_spans.push_back({peer, p_off, total_send - p_off});
+  }
+
+  std::vector<PeerSpan> recv_spans;
+  std::vector<MarkerXferItem> recv_items;
+  std::size_t total_recv = 0;
+  for (int peer : recv_peers) {
+    const std::size_t p_off = total_recv;
+    for (auto &it : recv_by_peer[static_cast<std::size_t>(peer)]) {
+      it.buf_off = total_recv;
+      total_recv += it.total_elems;
+      recv_items.push_back(it);
+    }
+    recv_spans.push_back({peer, p_off, total_recv - p_off});
+  }
+
+  std::vector<std::int32_t> send_buf(total_send);
+  std::vector<std::int32_t> recv_buf(total_recv);
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
+  constexpr int kMarkerTag = enzo::mpi::Tag::kSendMarker;
+  for (const PeerSpan &rs : recv_spans) {
+    enzo::mpi::irecv_large(recv_buf.data() + rs.offset, rs.count, MPI_INT, rs.peer, kMarkerTag,
+                           MPI_COMM_WORLD, requests);
+  }
+
+  // Parallel pack of unique parent ghost-shell cells into send_buf.
+  const int nsend = static_cast<int>(send_items.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nsend > 1) schedule(dynamic, 16)
+#endif
+  for (int idx = 0; idx < nsend; ++idx) {
+    const MarkerXferItem &it = send_items[static_cast<std::size_t>(idx)];
+    grid *parent = it.parent;
+    const int pdim0 = parent->GridDimension[0];
+    const int pdim1 = parent->GridDimension[1];
+    grid *const *pmarker = parent->SubgridMarker;
+    const FLOAT child_dx = it.child->CellWidth[0][0];
+    std::int32_t *out_base = send_buf.data() + it.buf_off;
+
+    for (int f = 0; f < 6; ++f) {
+      const FaceBox &fb = it.faces[f];
+      const int pn0 = fb.pn[0];
+      const int pn1 = fb.pn[1];
+      const int pn2 = fb.pn[2];
+      if (pn0 <= 0 || pn1 <= 0 || pn2 <= 0) {
+        continue;
+      }
+      std::int32_t *out = out_base + fb.off;
+      std::size_t out_idx = 0;
+      for (int kk = 0; kk < pn2; ++kk) {
+        const int pk = fb.p_lo[2] + kk;
+        for (int jj = 0; jj < pn1; ++jj) {
+          const int pj = fb.p_lo[1] + jj;
+          const int pbase = pdim0 * (pj + pk * pdim1) + fb.p_lo[0];
+          for (int ii = 0; ii < pn0; ++ii, ++out_idx) {
+            grid *marker = pmarker[pbase + ii];
+            if (marker != NULL) {
+              std::int32_t packed = marker->GetGridID();
+              int mref = enzo::nint(marker->CellWidth[0][0] / child_dx);
+              int mlev = level;
+              while (mref > 1) {
+                mref /= RefineBy;
+                mlev--;
+              }
+              packed |= (mlev << LEVEL_BIT_OFFSET);
+              out[out_idx] = packed;
+            } else {
+              out[out_idx] = INT_UNDEFINED;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const PeerSpan &ss : send_spans) {
+    enzo::mpi::isend_large(send_buf.data() + ss.offset, ss.count, MPI_INT, ss.peer, kMarkerTag,
+                           MPI_COMM_WORLD, requests);
+  }
+
+  // Overlap same-rank parent->child marker copies while MPI messages are in flight.
+  const int nloc = static_cast<int>(local_same_rank.size());
+  CommunicationDirection = COMMUNICATION_SEND;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 16)
+#endif
+  for (int idx = 0; idx < nloc; ++idx) {
+    const int g1 = local_same_rank[static_cast<std::size_t>(idx)];
+    Grids[level][g1]->GridData->SetSubgridMarkerFromParent(Grids[level][g1]->ParentGrid->GridData,
+                                                           level);
+  }
+
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+
+  // Parallel direct unpack + pointer decode (eliminates SubgridMarkerPostParallelGZ).
+  const int nrecv = static_cast<int>(recv_items.size());
+  constexpr int kIdMask = (1 << LEVEL_BIT_OFFSET) - 1;
+#ifdef _OPENMP
+#pragma omp parallel for if (nrecv > 1) schedule(dynamic, 16)
+#endif
+  for (int idx = 0; idx < nrecv; ++idx) {
+    const MarkerXferItem &it = recv_items[static_cast<std::size_t>(idx)];
+    grid *child = it.child;
+    const int cdim0 = child->GridDimension[0];
+    const int cdim1 = child->GridDimension[1];
+    grid **cmarker = child->SubgridMarker;
+    const std::int32_t *in_base = recv_buf.data() + it.buf_off;
+
+    for (int f = 0; f < 6; ++f) {
+      const FaceBox &fb = it.faces[f];
+      const int pn0 = fb.pn[0];
+      const int pn1 = fb.pn[1];
+      const int pn2 = fb.pn[2];
+      if (pn0 <= 0 || pn1 <= 0 || pn2 <= 0) {
+        continue;
+      }
+      const std::int32_t *in = in_base + fb.off;
+      for (int k = fb.gz_start[2]; k <= fb.gz_end[2]; ++k) {
+        const int pk_rel = it.parent_start[2] + (k + it.cell_offset[2]) / it.ref[2] - fb.p_lo[2];
+        for (int j = fb.gz_start[1]; j <= fb.gz_end[1]; ++j) {
+          const int pj_rel = it.parent_start[1] + (j + it.cell_offset[1]) / it.ref[1] - fb.p_lo[1];
+          const int in_row = (pk_rel * pn1 + pj_rel) * pn0;
+          int cidx = (k * cdim1 + j) * cdim0 + fb.gz_start[0];
+          for (int i = fb.gz_start[0]; i <= fb.gz_end[0]; ++i, ++cidx) {
+            const int pi_rel =
+                it.parent_start[0] + (i + it.cell_offset[0]) / it.ref[0] - fb.p_lo[0];
+            const std::int32_t packed = in[in_row + pi_rel];
+            if (packed == INT_UNDEFINED) {
+              cmarker[cidx] = NULL;
+            } else {
+              const int grid_id = packed & kIdMask;
+              const int grid_lvl = packed >> LEVEL_BIT_OFFSET;
+              cmarker[cidx] = Grids[grid_lvl][grid_id]->GridData;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return true;
+#else
+  return false;
+#endif
 }

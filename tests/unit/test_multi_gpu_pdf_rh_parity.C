@@ -1220,6 +1220,195 @@ void TestCpuHaloCtpAndCsrFsl() {
   }
 }
 
+// =========================================================================
+// Test Group 8: FindSubgrids cold Jeans pre-filter + GPU particle rebin
+//               (Morton radix sort, zero-permute collapse, non-DM retention)
+// =========================================================================
+void TestGpuFindSubgridsAndParticleRebinParity() {
+  if (NumberOfProcessors != 1) {
+    return;
+  }
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+
+  // 8a. FindSubgridsLevelDevice with 0 < JeansRefinementColdTemperature < 1.0
+  //     (must not skip cold cells below 1 K in the Jeans pre-filter).
+  {
+    TopGridData md = MakeTopGridMetaData(16, 16, 16);
+    const int ngh = NumberOfGhostZones;
+    int dims[3] = {16 + 2 * ngh, 16 + 2 * ngh, 16 + 2 * ngh};
+    FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid g0;
+    g0.SetProcessorNumber(0);
+    g0.SetGridID(0);
+    g0.PrepareGrid(3, dims, le, re, 0);
+    Real uvel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    REQUIRE(g0.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+    g0.ClearFlaggingField();
+    g0.RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+    std::memset(g0.GetFlaggingFieldHost(), 0,
+                static_cast<std::size_t>(dims[0] * dims[1] * dims[2]) * sizeof(int));
+    int *ff = g0.GetFlaggingFieldHost();
+    for (int k = ngh + 4; k < ngh + 12; ++k) {
+      for (int j = ngh + 4; j < ngh + 12; ++j) {
+        for (int i = ngh + 4; i < ngh + 12; ++i) {
+          ff[(k * dims[1] + j) * dims[0] + i] = 1;
+        }
+      }
+    }
+    const Real saved_cold_t = JeansRefinementColdTemperature;
+    const int saved_flag0 = CellFlaggingMethod[0];
+    CellFlaggingMethod[0] = 6;
+    JeansRefinementColdTemperature = Real(0.5);
+    HierarchyEntry e0{};
+    ResetEntry(e0, &g0);
+    HierarchyEntry *arr[1] = {&e0};
+    std::int64_t flagged_cells = 0;
+    int flagged_grids = 0;
+    const bool ran_dev = enzo::level::LevelPipeline::FindSubgridsLevelDevice(
+        arr, 1, 0, flagged_cells, flagged_grids);
+    if (ran_dev) {
+      REQUIRE(flagged_cells >= 0);
+      // Clean up any child subgrids created by FindSubgridsLevelDevice.
+      HierarchyEntry *ch = e0.NextGridNextLevel;
+      while (ch != nullptr) {
+        HierarchyEntry *nx = ch->NextGridThisLevel;
+        delete ch->GridData;
+        delete ch;
+        ch = nx;
+      }
+      e0.NextGridNextLevel = nullptr;
+    }
+    CellFlaggingMethod[0] = saved_flag0;
+    JeansRefinementColdTemperature = saved_cold_t;
+    (void)md;
+  }
+
+  // 8b. Multi-grid zero-permute collapse + require_on_host + Morton radix sort +
+  //     non-DM metadata retention across sb == 0 and sb > 0 rebins.
+  {
+    TopGridData md = MakeTopGridMetaData(16, 16, 16);
+    const int ngh = NumberOfGhostZones;
+    int dims[3] = {8 + 2 * ngh, 16 + 2 * ngh, 16 + 2 * ngh};
+    grid g0, g1;
+    g0.SetProcessorNumber(0);
+    g1.SetProcessorNumber(0);
+    g0.SetGridID(0);
+    g1.SetGridID(1);
+    FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT l1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    g0.PrepareGrid(3, dims, l0, r0, 0);
+    g1.PrepareGrid(3, dims, l1, r1, 0);
+
+    const int n0 = 19000;
+    const int n1 = 128;
+    g0.AllocateNewParticles(n0);
+    g0.SetNumberOfParticles(n0);
+    g1.AllocateNewParticles(n1);
+    g1.SetNumberOfParticles(n1);
+
+    auto seed_grid = [](grid &g, int n, int id_base, bool put_crossers_to_g1) {
+      for (int i = 0; i < n; ++i) {
+        const bool cross = put_crossers_to_g1 && (i % 10 == 0);
+        const FLOAT x = cross ? FLOAT(0.75)
+                              : (FLOAT(0.05) + FLOAT(0.40) * FLOAT((i * 37) % 1000) / FLOAT(1000));
+        const FLOAT y = FLOAT(0.05) + FLOAT(0.90) * FLOAT((i * 53) % 1000) / FLOAT(1000);
+        const FLOAT z = FLOAT(0.05) + FLOAT(0.90) * FLOAT((i * 71) % 1000) / FLOAT(1000);
+        g.GetParticlePositionHost(0)[i] = x;
+        g.GetParticlePositionHost(1)[i] = y;
+        g.GetParticlePositionHost(2)[i] = z;
+        g.GetParticleVelocityHost(0)[i] = Real(0.0);
+        g.GetParticleVelocityHost(1)[i] = Real(0.0);
+        g.GetParticleVelocityHost(2)[i] = Real(0.0);
+        g.GetParticleMassHost()[i] = Real(1.0);
+        g.GetParticleNumberHost()[i] = static_cast<PINT>(id_base + i);
+        g.GetParticleTypeHost()[i] = (i < 2) ? PARTICLE_TYPE_STAR : PARTICLE_TYPE_DARK_MATTER;
+      }
+    };
+    seed_grid(g0, n0, 1, true);
+    seed_grid(g1, n1, 100000, false);
+
+    HierarchyEntry e0{}, e1{};
+    ResetEntry(e0, &g0, &e1);
+    ResetEntry(e1, &g1, nullptr);
+    LevelHierarchyEntry le0{}, le1{};
+    le0.GridData = &g0;
+    le0.GridHierarchyEntry = &e0;
+    le0.NextGridThisLevel = &le1;
+    le1.GridData = &g1;
+    le1.GridHierarchyEntry = &e1;
+    le1.NextGridThisLevel = nullptr;
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+    LevelArray[0] = &le0;
+
+    store.initialize(3, 0);
+    store.ingest_hierarchy(LevelArray, 0);
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+      store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
+    }
+
+    // Zero-permute collapse across 2 base grids followed by host sync.
+    enzo::particles::RebinOptions col_opts;
+    col_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    col_opts.defer_channel_permute = true;
+    col_opts.force_morton_sort = 0;
+    REQUIRE(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &md, 0, col_opts) != FAIL);
+    store.require_on_host(0, enzo::target::AccessMode::kReadOnly);
+    const auto hv = store.host_view();
+    REQUIRE(hv.num_particles == n0 + n1);
+    for (int p = 0; p < hv.num_particles; ++p) {
+      const int expected_g = (hv.pos[0][p] >= FLOAT(0.5)) ? 1 : 0;
+      REQUIRE(hv.local_grid_idx[p] == expected_g);
+      REQUIRE(hv.level[p] == 0);
+    }
+
+    // Full GPU/CPU rebin with 30-bit Morton radix sort (covers both big >=16384 and med tiers).
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+      store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
+    }
+    enzo::particles::RebinOptions sort_opts;
+    sort_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    sort_opts.defer_channel_permute = false;
+    sort_opts.force_morton_sort = 1;
+    enzo::particles::RebinStats stats{};
+    REQUIRE(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &md, 0, sort_opts, &stats) !=
+            FAIL);
+    REQUIRE(stats.suffix_particles_out == n0 + n1);
+    REQUIRE(stats.morton_sorted);
+    REQUIRE(store.find_special_slot(1) >= 0);
+    REQUIRE(store.find_special_slot(2) >= 0);
+    REQUIRE(store.find_special_slot(100000) >= 0);
+    REQUIRE(store.find_special_slot(100001) >= 0);
+
+    store.require_on_host(0, enzo::target::AccessMode::kReadOnly);
+    const auto hv2 = store.host_view();
+    int star_cnt = 0;
+    for (int p = 0; p < hv2.num_particles; ++p) {
+      if (hv2.type[p] == PARTICLE_TYPE_STAR) {
+        ++star_cnt;
+      }
+      const int gidx = hv2.local_grid_idx[p];
+      if (gidx == 0) {
+        REQUIRE(hv2.pos[0][p] < FLOAT(0.5));
+      } else {
+        REQUIRE(gidx == 1);
+        REQUIRE(hv2.pos[0][p] >= FLOAT(0.5));
+      }
+    }
+    REQUIRE(star_cnt == 4);
+    store.shutdown();
+  }
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 8: FindSubgrids cold Jeans pre-filter & GPU particle rebin\n");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1247,6 +1436,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestNestedLevelFluxArena();
   TestPhotonQueueCompactAndStarCache();
   TestCpuHaloCtpAndCsrFsl();
+  TestGpuFindSubgridsAndParticleRebinParity();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

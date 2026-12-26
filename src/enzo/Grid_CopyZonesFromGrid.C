@@ -688,9 +688,11 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
 
   std::vector<enzo::grav_xrank::PeerSpan> send_spans, recv_spans;
   std::vector<XrankPackDesc> h_packs;
-  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<std::int32_t> h_ptoffs;
+  h_ptoffs.push_back(0);
   std::vector<XrankUnpackDesc> h_unpacks;
-  std::vector<enzo::batch::BatchTile> h_utiles;
+  std::vector<std::int32_t> h_utoffs;
+  h_utoffs.push_back(0);
   std::size_t total_send = 0, total_recv = 0;
 
   for (auto &kv : send_by_peer) {
@@ -712,10 +714,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       pd.box = pd.plane * rc.d2;
       pd.nbf = rc.nbf;
       pd.buf_off = total_send;
-      const int pi = static_cast<int>(h_packs.size());
       h_packs.push_back(pd);
-      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
-                                      static_cast<std::int32_t>(pd.box));
+      enzo::batch::append_tile_offset(h_ptoffs, static_cast<std::int64_t>(rc.elems), 256);
       total_send += rc.elems;
     }
     send_spans.push_back({kv.first, peer_off, total_send - peer_off});
@@ -739,10 +739,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       ud.box = ud.plane * rc.d2;
       ud.nbf = rc.nbf;
       ud.buf_off = total_recv;
-      const int ui = static_cast<int>(h_unpacks.size());
       h_unpacks.push_back(ud);
-      enzo::batch::append_batch_tiles(h_utiles, static_cast<std::int32_t>(ui),
-                                      static_cast<std::int32_t>(ud.box));
+      enzo::batch::append_tile_offset(h_utoffs, static_cast<std::int64_t>(rc.elems), 256);
       total_recv += rc.elems;
     }
     recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
@@ -754,82 +752,95 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
   constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
 
-  // 1) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
-  if (!h_ptiles.empty() && send_slab.bytes() > 0) {
+  // 1) Pre-post non-blocking receives before GPU pack+D2H so inbound transfers progress early.
+  for (const auto &rs : recv_spans) {
+    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
+                           kCopyOldTag, MPI_COMM_WORLD, requests);
+  }
+
+  // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
+  if (h_ptoffs.back() > 0 && send_slab.bytes() > 0) {
     enzo::staging::StagingPack ppack;
     const auto s_p = ppack.reserve(h_packs);
-    const auto s_t = ppack.reserve(h_ptiles);
+    const auto s_t = ppack.reserve(h_ptoffs);
     ppack.allocate();
     ppack.copy_in(s_p, h_packs);
-    ppack.copy_in(s_t, h_ptiles);
+    ppack.copy_in(s_t, h_ptoffs);
     ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_p = ppack.device_ptr(s_p);
     const auto *d_t = ppack.device_ptr(s_t);
     Real *out_buf = send_slab.device_ptr();
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t, h_ptiles.size(),
-        [d_p, out_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t, h_packs.size(), h_ptoffs.back(),
+        [d_p, out_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
           const XrankPackDesc pd = d_p[desc_idx];
-          const int cell_idx = static_cast<int>(cell_idx_i32);
-          if (cell_idx >= pd.box || pd.src_slab == nullptr)
+          const std::uint32_t box = static_cast<std::uint32_t>(pd.box);
+          const std::uint32_t total = box * static_cast<std::uint32_t>(pd.nbf);
+          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+          if (elem >= total || pd.src_slab == nullptr)
             return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, pd.d0, pd.plane, i, j, k);
+          const std::uint32_t f = elem / box;
+          const std::uint32_t cell_idx = elem - f * box;
+          std::uint32_t i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(pd.d0),
+                                        static_cast<std::uint32_t>(pd.plane), i, j, k);
           const std::size_t si0 =
-              enzo::geo::grid_offset_3d(i + pd.s0, j + pd.s1, k + pd.s2, pd.sdim0, pd.sdim1);
-          const std::size_t bsz = static_cast<std::size_t>(pd.box);
-          for (int f = 0; f < pd.nbf; ++f) {
-            out_buf[pd.buf_off + static_cast<std::size_t>(f) * bsz +
-                    static_cast<std::size_t>(cell_idx)] =
-                pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
-          }
+              enzo::geo::grid_offset_3d(static_cast<int>(i) + pd.s0, static_cast<int>(j) + pd.s1,
+                                        static_cast<int>(k) + pd.s2, pd.sdim0, pd.sdim1);
+          out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
+              pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
         });
     send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
   }
 
-  // 2) Post coalesced P2P receive/send requests.
-  enzo::mpi::post_peer_spans_p2p_async(send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(),
-                                       recv_spans, mpi_real, kCopyOldTag, MPI_COMM_WORLD, requests);
+  // 3) Post coalesced P2P send requests.
+  for (const auto &ss : send_spans) {
+    enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
+                           kCopyOldTag, MPI_COMM_WORLD, requests);
+  }
 
-  // 3) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
+  // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
-  // 4) Wait, upload 1 coalesced recv buffer, and scatter into destination kBaryons on GPU.
+  // 5) Wait, upload 1 coalesced recv buffer, and scatter into destination kBaryons on GPU.
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
-  if (!h_utiles.empty() && recv_slab.bytes() > 0) {
+  if (h_utoffs.back() > 0 && recv_slab.bytes() > 0) {
     recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     enzo::staging::StagingPack upack;
     const auto s_u = upack.reserve(h_unpacks);
-    const auto s_t = upack.reserve(h_utiles);
+    const auto s_t = upack.reserve(h_utoffs);
     upack.allocate();
     upack.copy_in(s_u, h_unpacks);
-    upack.copy_in(s_t, h_utiles);
+    upack.copy_in(s_t, h_utoffs);
     upack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_u = upack.device_ptr(s_u);
     const auto *d_t = upack.device_ptr(s_t);
     const Real *in_buf = recv_slab.device_ptr();
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t, h_utiles.size(),
-        [d_u, in_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t, h_unpacks.size(), h_utoffs.back(),
+        [d_u, in_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
           const XrankUnpackDesc ud = d_u[desc_idx];
-          const int cell_idx = static_cast<int>(cell_idx_i32);
-          if (cell_idx >= ud.box || ud.dst_slab == nullptr)
+          const std::uint32_t box = static_cast<std::uint32_t>(ud.box);
+          const std::uint32_t total = box * static_cast<std::uint32_t>(ud.nbf);
+          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+          if (elem >= total || ud.dst_slab == nullptr)
             return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, ud.d0, ud.plane, i, j, k);
+          const std::uint32_t f = elem / box;
+          const std::uint32_t cell_idx = elem - f * box;
+          std::uint32_t i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(ud.d0),
+                                        static_cast<std::uint32_t>(ud.plane), i, j, k);
           const std::size_t di0 =
-              enzo::geo::grid_offset_3d(i + ud.ds0, j + ud.ds1, k + ud.ds2, ud.ddim0, ud.ddim1);
-          const std::size_t bsz = static_cast<std::size_t>(ud.box);
-          for (int f = 0; f < ud.nbf; ++f) {
-            ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
-                in_buf[ud.buf_off + static_cast<std::size_t>(f) * bsz +
-                       static_cast<std::size_t>(cell_idx)];
-          }
+              enzo::geo::grid_offset_3d(static_cast<int>(i) + ud.ds0, static_cast<int>(j) + ud.ds1,
+                                        static_cast<int>(k) + ud.ds2, ud.ddim0, ud.ddim1);
+          ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
+              in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
   }
 #else

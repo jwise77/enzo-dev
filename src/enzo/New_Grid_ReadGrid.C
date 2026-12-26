@@ -123,22 +123,6 @@ DeferredReadBatch &deferred_read_batch() {
   return batch;
 }
 
-bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noexcept {
-  auto *p = static_cast<std::uint8_t *>(buf);
-  std::size_t done = 0;
-  while (done < nbytes) {
-    const ssize_t rc = ::pread(fd, p + done, nbytes - done, static_cast<off_t>(offset + done));
-    if (rc > 0) {
-      done += static_cast<std::size_t>(rc);
-    } else if (rc < 0 && errno == EINTR) {
-      continue;
-    } else {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Strict-aliasing-safe, alignment-safe bit-exact all-zero scan (handles FP32 Real
 // buffers whose byte offset or length is only 4-byte aligned).
 bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
@@ -157,31 +141,6 @@ bool buffer_all_zero_bytes(const void *buf, std::size_t nbytes) noexcept {
     }
   }
   return true;
-}
-
-bool try_query_contiguous_dset(hid_t group_id, const char *dset_name, hid_t mem_type,
-                               std::size_t expected_bytes, std::uint64_t &offset_out) noexcept {
-  const hid_t dset_id = H5Dopen(group_id, dset_name);
-  if (dset_id < 0) {
-    return false;
-  }
-  bool ok = false;
-  const haddr_t off = H5Dget_offset(dset_id);
-  if (off != HADDR_UNDEF) {
-    const hsize_t sz = H5Dget_storage_size(dset_id);
-    if (sz == static_cast<hsize_t>(expected_bytes)) {
-      const hid_t dtype = H5Dget_type(dset_id);
-      if (dtype >= 0) {
-        if (H5Tequal(dtype, mem_type) > 0) {
-          offset_out = static_cast<std::uint64_t>(off);
-          ok = true;
-        }
-        H5Tclose(dtype);
-      }
-    }
-  }
-  H5Dclose(dset_id);
-  return ok;
 }
 
 }  // namespace
@@ -282,8 +241,8 @@ int FlushDeferredGroupReads() {
         if (nelems > t_buf.size()) {
           t_buf.resize(nelems);
         }
-        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], t_buf.data(),
-                       r.active_bytes, r.offset)) {
+        if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], t_buf.data(),
+                                 r.active_bytes, r.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -319,8 +278,8 @@ int FlushDeferredGroupReads() {
           continue;
         }
         const DeferredFlatRead &r = b.flats[idx];
-        if (!pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], r.dst, r.nbytes,
-                       r.offset)) {
+        if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(r.file_idx) - f_lo], r.dst, r.nbytes,
+                                 r.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -776,8 +735,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         }
         if (use_deferred_bary) {
           std::uint64_t dset_off = 0;
-          if (try_query_contiguous_dset(group_id, DataLabel[field], enzo::hdf5_mem_type<Real>(),
-                                        active_bytes, dset_off)) {
+          if (enzo::h5::try_query_contiguous_dataset(group_id, DataLabel[field],
+                                                     enzo::hdf5_mem_type<Real>(), active_bytes,
+                                                     dset_off)) {
             DeferredBaryonRead dr{};
             dr.file_idx = def_fidx;
             dr.offset = dset_off;
@@ -989,7 +949,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
                                     std::size_t elem_sz) {
         const std::size_t nbytes = static_cast<std::size_t>(NumberOfParticles) * elem_sz;
         std::uint64_t off = 0;
-        if (use_deferred_part && try_query_contiguous_dset(group_id, dname, mtype, nbytes, off)) {
+        if (use_deferred_part &&
+            enzo::h5::try_query_contiguous_dataset(group_id, dname, mtype, nbytes, off)) {
           def_pbatch.flats.push_back(DeferredFlatRead{def_pfidx, off, nbytes, dst, 0});
           return;
         }

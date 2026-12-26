@@ -79,6 +79,8 @@ enum : int {
   kStarIndivSidecarNbx,
   kStarChemHeaderNbx,
   kIndivStarMustRefineNbx,
+  kUfgFlux,
+  kUfgProject,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

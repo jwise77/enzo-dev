@@ -27,6 +27,7 @@
 
 #include <stdio.h>
 #include <algorithm>
+#include <unordered_map>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
@@ -1193,18 +1194,65 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
         }
       }
-      for (iterate = 0; iterate < PotentialIterations; iterate++) {
-        const bool do_avg = (iterate > 0);
+      struct MultiRankPotExCtx {
+        enzo::grav::LevelPotentialExchangePlan *plan;
+        int level;
+        Real *h_send;
+        Real *d_send;
+        Real *h_recv;
+        Real *d_recv;
+      };
+      MultiRankPotExCtx ex_ctx{&pot_plan, level, h_send, d_send, h_recv, d_recv};
+      auto between_cb = [](void *vctx, int outer_it) -> int {
+        auto *c = static_cast<MultiRankPotExCtx *>(vctx);
+        const bool do_avg = (outer_it > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
-        if (nloc_pot > 0) {
-          if (grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime) ==
-              FAIL) {
-            ENZO_FAIL("Error in grid::SolveForPotentialBatch.\n");
+        return enzo::grav::ExchangeAndApplyPotentialFacesDevice(
+            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv);
+      };
+
+      const bool can_use_persistent_multi_iter =
+          (MetaData->TopGridRank == 3 && PotentialIterations >= 1 &&
+           enzo::grav::QueryPersistentMultigridTeams() > 0);
+      if (can_use_persistent_multi_iter) {
+        std::unordered_map<grid *, int> grid_to_slot;
+        grid_to_slot.reserve(static_cast<std::size_t>(std::max(1, nloc_pot)) * 2u);
+        for (int idx = 0; idx < nloc_pot; ++idx) {
+          grid_to_slot[batch_pot_ptrs[static_cast<std::size_t>(idx)]] = idx;
+        }
+        std::vector<std::uint8_t> patch_ov(static_cast<std::size_t>(std::max(1, nloc_pot)), 0U);
+        for (grid *dg : pot_plan.local_dest_grids) {
+          auto it = grid_to_slot.find(dg);
+          if (it != grid_to_slot.end()) {
+            patch_ov[static_cast<std::size_t>(it->second)] = 1U;
           }
         }
-        if (enzo::grav::ExchangeAndApplyPotentialFacesDevice(pot_plan, do_avg, level, h_send,
-                                                             d_send, h_recv, d_recv) == FAIL) {
-          ENZO_FAIL("Error in ExchangeAndApplyPotentialFacesDevice.\n");
+        for (grid *dg : pot_plan.recv_dest_grids) {
+          auto it = grid_to_slot.find(dg);
+          if (it != grid_to_slot.end()) {
+            patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+          }
+        }
+        if (enzo::grav::SolveForPotentialIterativeBatchWithExchange(
+                (nloc_pot > 0) ? batch_pot_ptrs.data() : nullptr, nloc_pot, level, EvaluateTime,
+                PotentialIterations, between_cb, &ex_ctx,
+                (nloc_pot > 0) ? patch_ov.data() : nullptr) == FAIL) {
+          ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchWithExchange.\n");
+        }
+      } else {
+        for (iterate = 0; iterate < PotentialIterations; iterate++) {
+          const bool do_avg = (iterate > 0);
+          CopyPotentialFieldAverage = do_avg ? 2 : 1;
+          if (nloc_pot > 0) {
+            if (grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level,
+                                             EvaluateTime) == FAIL) {
+              ENZO_FAIL("Error in grid::SolveForPotentialBatch.\n");
+            }
+          }
+          if (enzo::grav::ExchangeAndApplyPotentialFacesDevice(pot_plan, do_avg, level, h_send,
+                                                               d_send, h_recv, d_recv) == FAIL) {
+            ENZO_FAIL("Error in ExchangeAndApplyPotentialFacesDevice.\n");
+          }
         }
       }
       if (CopyGravPotential && nloc_pot > 0) {

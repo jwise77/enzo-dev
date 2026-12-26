@@ -1455,6 +1455,63 @@ void test_auto_subgrid_extrema_params_and_roundtrip() {
   }
 }
 
+void test_discrete_gpu_compute_heavy_vs_launch_bound_scoping() {
+  // Verify discrete GPU single-rank concentration respects work ceiling (I3):
+  // launch-bound levels (<=50 ms) concentrate onto 1 rank (active_target_ranks == 1),
+  // while compute-heavy levels (>>50 ms) scale across multiple GPUs instead of
+  // unconditionally serializing P-1 ranks.
+  auto topo_gpu = enzo::topo::BuildSyntheticTopology(1, 1, 1, 1, 4,
+                                                     /*rank_vram=*/16.0e9, /*node_ram=*/128.0e9);
+  topo_gpu.gpu_active = true;
+  enzo::lb::LoadBalanceConfig cfg;
+  enzo::lb::SetDefaultLoadBalanceConfig(cfg);
+  cfg.cost_model = 0;
+  const enzo::topo::TierCommModel comm = enzo::topo::MakeDefaultCalibratedPriorModel();
+  const std::vector<double> base_mem(4, 2.0e9), base_nmem(1, 8.0e9), zero_debt(4, 0.0);
+
+  auto run_case = [&](double per_grid_work_sec, enzo::lb::AssignmentTelemetry &telem_out) -> int {
+    std::vector<enzo::lb::GridBalanceItem> items(16);
+    for (int g = 0; g < 16; ++g) {
+      auto &it = items[static_cast<std::size_t>(g)];
+      it.hkey = static_cast<std::uint64_t>(g + 1) << 40;
+      it.work_sec = per_grid_work_sec;
+      it.mem_bytes = 8.0 * 1024.0 * 1024.0;
+      it.parent_comm_bytes = 256.0 * 1024.0;
+      it.parent_msg_phases = 2;
+      it.current_proc = 0;
+      it.parent_proc = 0;
+      it.root_subtree_proc = 0;
+      it.old_proc = 0;
+    }
+    int out_p[16] = {};
+    enzo::lb::ComputeTopologyAwareAssignment(items.data(), 16, nullptr, 0, 2, topo_gpu, comm,
+                                             base_mem.data(), base_nmem.data(), zero_debt.data(), 2,
+                                             cfg, out_p, &telem_out);
+    bool used[4] = {false, false, false, false};
+    int occ = 0;
+    for (int g = 0; g < 16; ++g) {
+      if (out_p[g] >= 0 && out_p[g] < 4 && !used[out_p[g]]) {
+        used[out_p[g]] = true;
+        ++occ;
+      }
+    }
+    return occ;
+  };
+
+  // Launch-bound: 16 * 0.5 ms = 8 ms <= 50 ms -> concentrates onto 1 GPU on discrete builds.
+  enzo::lb::AssignmentTelemetry telem_tiny{};
+  const int occ_tiny = run_case(5.0e-4, telem_tiny);
+  if (!enzo::target::unified_memory_compiled()) {
+    CHECK(telem_tiny.active_target_ranks == 1);
+    CHECK(occ_tiny == 1);
+  }
+  // Compute-heavy: 16 * 50 ms = 800 ms >> 50 ms -> scales across multiple GPUs.
+  enzo::lb::AssignmentTelemetry telem_heavy{};
+  const int occ_heavy = run_case(5.0e-2, telem_heavy);
+  CHECK(telem_heavy.active_target_ranks > 1);
+  CHECK(occ_heavy > 1);
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1485,6 +1542,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_kalman_warmstart_database();
   test_asymmetric_sibling_edges_symmetrization();
   test_auto_subgrid_extrema_params_and_roundtrip();
+  test_discrete_gpu_compute_heavy_vs_launch_bound_scoping();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",
