@@ -1457,8 +1457,7 @@ class RankParticleRebinAccess {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (should_classify_on_device(store, state.min_level)) {
       state.ran_on_device = true;
-      const bool keep_ms_on_device =
-          (!enzo::target::unified_memory_compiled() && NumberOfProcessors == 1);
+      const bool keep_ms_on_device = !enzo::target::unified_memory_compiled();
       state.dst_loc_idx.resize(static_cast<std::size_t>(n_suf));
       if (keep_ms_on_device) {
         state.mass_scale.clear();
@@ -1950,6 +1949,7 @@ class RankParticleRebinAccess {
             const Real *d_vz =
                 (ndim > 2 && store.d_vel_[2] != nullptr) ? (store.d_vel_[2] + sb) : nullptr;
             const Real *d_m = store.d_mass_ + sb;
+            const Real *d_ms_dev = static_cast<const Real *>(state.d_mass_scale_owned);
             const PINT *d_id = store.d_id_ + sb;
             const int *d_tp = store.d_type_ + sb;
             static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 4,
@@ -1962,8 +1962,8 @@ class RankParticleRebinAccess {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for is_device_ptr(                               \
-        d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, \
-            d_a2, d_a3)
+        d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp,   \
+            d_a0, d_a1, d_a2, d_a3)
 #endif
             for (int r = 0; r < n_rem; ++r) {
               const int s = d_rem_slots[r];
@@ -1974,7 +1974,7 @@ class RankParticleRebinAccess {
               w.vel[0] = d_vx[s];
               w.vel[1] = (ndim > 1 && d_vy != nullptr) ? d_vy[s] : Real(0);
               w.vel[2] = (ndim > 2 && d_vz != nullptr) ? d_vz[s] : Real(0);
-              w.mass = d_m[s];
+              w.mass = (d_ms_dev != nullptr) ? (d_m[s] * d_ms_dev[s]) : d_m[s];
               w.id = d_id[s];
               w.type = d_tp[s];
               if (nattr > 0 && d_a0 != nullptr) {
@@ -1994,10 +1994,13 @@ class RankParticleRebinAccess {
             send_slab.sync_d2h(min_lvl, enzo::target::FieldGroupIndex::kParticles);
             const ParticleWirePOD *h_wire =
                 (send_slab.host_ptr() != nullptr) ? send_slab.host_ptr() : send_slab.device_ptr();
+            const bool host_scale_mass = (state.d_mass_scale_owned == nullptr);
             for (int r = 0; r < n_rem; ++r) {
               const int s = h_rem_slots[static_cast<std::size_t>(r)];
               ParticleWirePOD w = h_wire[r];
-              w.mass *= state.mass_scale[static_cast<std::size_t>(s)];
+              if (host_scale_mass) {
+                w.mass *= state.mass_scale[static_cast<std::size_t>(s)];
+              }
               w.dst_loc_idx = state.dst_loc_idx[static_cast<std::size_t>(s)];
               w.morton_key =
                   state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
@@ -2583,7 +2586,7 @@ class RankParticleRebinAccess {
         const std::size_t g2_bytes =
             static_cast<std::size_t>(ndim + 1 + nattr) * align256_offset(n_new_sz * sizeof(Real)) +
             align256_offset(n_new_sz * sizeof(int));
-        if (n_old > 0 && n_recv == 0 && enzo::target::gpu_active() &&
+        if ((n_old > 0 || n_recv > 0) && enzo::target::gpu_active() &&
             g1_bytes <= kMaxFusedTempBytes && g2_bytes <= kMaxFusedTempBytes) {
           Coord *d_px = store.d_pos_[0] + sb;
           Coord *d_py =
@@ -2639,25 +2642,48 @@ class RankParticleRebinAccess {
             if (nattr > 2) off += real_stride;
             auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
 
+            if (n_old > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                  \
         d_lp, d_ms, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,   \
             t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
-            for (int s = 0; s < n_old; ++s) {
-              const int dst = d_lp[s];
-              if (dst >= 0) {
-                t_px[dst] = d_px[s];
-                if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
-                if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
-                t_id[dst] = d_id[s];
-                t_vx[dst] = d_vx[s];
-                if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
-                if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
-                t_m[dst] = d_m[s] * d_ms[s];
-                t_tp[dst] = d_tp[s];
-                if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
-                if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
-                if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
-                if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+              for (int s = 0; s < n_old; ++s) {
+                const int dst = d_lp[s];
+                if (dst >= 0) {
+                  t_px[dst] = d_px[s];
+                  if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
+                  if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
+                  t_id[dst] = d_id[s];
+                  t_vx[dst] = d_vx[s];
+                  if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
+                  if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
+                  t_m[dst] = d_m[s] * d_ms[s];
+                  t_tp[dst] = d_tp[s];
+                  if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
+                  if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
+                  if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
+                  if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+                }
+              }
+            }
+            if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
+        d_rp, d_rw, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+              for (int r = 0; r < n_recv; ++r) {
+                const int dst = d_rp[r];
+                const ParticleWirePOD w = d_rw[r];
+                t_px[dst] = w.pos[0];
+                if (ndim > 1 && t_py != nullptr) t_py[dst] = w.pos[1];
+                if (ndim > 2 && t_pz != nullptr) t_pz[dst] = w.pos[2];
+                t_id[dst] = w.id;
+                t_vx[dst] = w.vel[0];
+                if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
+                if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                t_m[dst] = w.mass;
+                t_tp[dst] = w.type;
+                if (nattr > 0 && t_a0 != nullptr) t_a0[dst] = w.attr[0];
+                if (nattr > 1 && t_a1 != nullptr) t_a1[dst] = w.attr[1];
+                if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
+                if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
               }
             }
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                  \
@@ -2691,15 +2717,29 @@ class RankParticleRebinAccess {
               auto *t_pz = (ndim > 2) ? reinterpret_cast<Coord *>(base + off) : nullptr;
               if (ndim > 2) off += coord_stride;
               auto *t_id = reinterpret_cast<PINT *>(base + off);
+              if (n_old > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_lp, d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
-              for (int s = 0; s < n_old; ++s) {
-                const int dst = d_lp[s];
-                if (dst >= 0) {
-                  t_px[dst] = d_px[s];
-                  if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
-                  if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
-                  t_id[dst] = d_id[s];
+                for (int s = 0; s < n_old; ++s) {
+                  const int dst = d_lp[s];
+                  if (dst >= 0) {
+                    t_px[dst] = d_px[s];
+                    if (ndim > 1 && d_py != nullptr) t_py[dst] = d_py[s];
+                    if (ndim > 2 && d_pz != nullptr) t_pz[dst] = d_pz[s];
+                    t_id[dst] = d_id[s];
+                  }
+                }
+              }
+              if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_rp, d_rw, t_px, t_py, t_pz, t_id)
+                for (int r = 0; r < n_recv; ++r) {
+                  const int dst = d_rp[r];
+                  const ParticleWirePOD w = d_rw[r];
+                  t_px[dst] = w.pos[0];
+                  if (ndim > 1 && t_py != nullptr) t_py[dst] = w.pos[1];
+                  if (ndim > 2 && t_pz != nullptr) t_pz[dst] = w.pos[2];
+                  t_id[dst] = w.id;
                 }
               }
 #pragma omp target teams distribute parallel for thread_limit(256) \
@@ -2730,21 +2770,40 @@ class RankParticleRebinAccess {
               auto *t_a2 = (nattr > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
               if (nattr > 2) off += real_stride;
               auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
+              if (n_old > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                  \
         d_lp, d_ms, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m,    \
             t_tp, t_a0, t_a1, t_a2, t_a3)
-              for (int s = 0; s < n_old; ++s) {
-                const int dst = d_lp[s];
-                if (dst >= 0) {
-                  t_vx[dst] = d_vx[s];
-                  if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
-                  if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
-                  t_m[dst] = d_m[s] * d_ms[s];
-                  t_tp[dst] = d_tp[s];
-                  if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
-                  if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
-                  if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
-                  if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+                for (int s = 0; s < n_old; ++s) {
+                  const int dst = d_lp[s];
+                  if (dst >= 0) {
+                    t_vx[dst] = d_vx[s];
+                    if (ndim > 1 && d_vy != nullptr) t_vy[dst] = d_vy[s];
+                    if (ndim > 2 && d_vz != nullptr) t_vz[dst] = d_vz[s];
+                    t_m[dst] = d_m[s] * d_ms[s];
+                    t_tp[dst] = d_tp[s];
+                    if (nattr > 0 && d_a0 != nullptr) t_a0[dst] = d_a0[s];
+                    if (nattr > 1 && d_a1 != nullptr) t_a1[dst] = d_a1[s];
+                    if (nattr > 2 && d_a2 != nullptr) t_a2[dst] = d_a2[s];
+                    if (nattr > 3 && d_a3 != nullptr) t_a3[dst] = d_a3[s];
+                  }
+                }
+              }
+              if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
+        d_rp, d_rw, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3)
+                for (int r = 0; r < n_recv; ++r) {
+                  const int dst = d_rp[r];
+                  const ParticleWirePOD w = d_rw[r];
+                  t_vx[dst] = w.vel[0];
+                  if (ndim > 1 && t_vy != nullptr) t_vy[dst] = w.vel[1];
+                  if (ndim > 2 && t_vz != nullptr) t_vz[dst] = w.vel[2];
+                  t_m[dst] = w.mass;
+                  t_tp[dst] = w.type;
+                  if (nattr > 0 && t_a0 != nullptr) t_a0[dst] = w.attr[0];
+                  if (nattr > 1 && t_a1 != nullptr) t_a1[dst] = w.attr[1];
+                  if (nattr > 2 && t_a2 != nullptr) t_a2[dst] = w.attr[2];
+                  if (nattr > 3 && t_a3 != nullptr) t_a3[dst] = w.attr[3];
                 }
               }
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(                  \
