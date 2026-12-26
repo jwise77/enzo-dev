@@ -332,6 +332,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       // traffic by ~80-90% compared to a full SFC re-partition from scratch.
       std::vector<double> s1_item_w(static_cast<std::size_t>(n_act), 0.0);
       std::vector<double> s1_load(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<double> s1_coarse_load(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<double> s1_fine_load(static_cast<std::size_t>(nranks), 0.0);
       std::vector<double> s1_mem(static_cast<std::size_t>(nranks), 0.0);
       if (base_rank_mem_bytes != nullptr) {
         for (int r = 0; r < nranks; ++r) {
@@ -354,6 +356,11 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         }
         s1_item_w[static_cast<std::size_t>(a)] = eff_w;
         s1_load[static_cast<std::size_t>(hp)] += eff_w;
+        if (grids[g].geom.level <= 3) {
+          s1_coarse_load[static_cast<std::size_t>(hp)] += eff_w;
+        } else {
+          s1_fine_load[static_cast<std::size_t>(hp)] += eff_w;
+        }
         sum_s1_work += eff_w;
         rank_grids[static_cast<std::size_t>(hp)].push_back(a);
       }
@@ -372,7 +379,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       }
 
       const double target_s1 = sum_s1_work / static_cast<double>(nranks);
-      const double hi_thresh = 1.25 * target_s1;
+      const double hi_thresh = 1.15 * target_s1;
       std::vector<std::uint8_t> moved_flag(static_cast<std::size_t>(n_act), 0);
       std::vector<std::uint8_t> rank_exhausted(static_cast<std::size_t>(nranks), 0);
       std::vector<double> nbr_affinity(static_cast<std::size_t>(nranks), 0.0);
@@ -417,9 +424,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           }
           const auto &it = items[static_cast<std::size_t>(a)];
           const double wa = s1_item_w[static_cast<std::size_t>(a)];
-          if (!(wa > 0.0) || wa < std::max(0.05 * target_s1, 0.02 * excess)) {
+          if (!(wa > 0.0) || wa < std::max(0.015 * target_s1, 0.02 * excess)) {
             continue;
           }
+          const bool is_coarse_a = (grids[act_fids[static_cast<std::size_t>(a)]].geom.level <= 3);
           if (++tested > 48) {
             break;
           }
@@ -456,7 +464,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                 comm_model.gamma(tier) * it.saved_old_bytes + 0.05 * comm_model.alpha(tier);
             const double aff_bonus =
                 0.25 * comm_model.gamma(std::max(1, tier)) * nbr_affinity[static_cast<std::size_t>(q)];
-            const double score = new_q + t1_pen - aff_bonus;
+            const double b_load = is_coarse_a ? s1_coarse_load[static_cast<std::size_t>(q)]
+                                              : s1_fine_load[static_cast<std::size_t>(q)];
+            const double score = new_q + 0.50 * b_load + t1_pen - aff_bonus;
             if (score < cand_score) {
               cand_score = score;
               cand_q = q;
@@ -488,6 +498,15 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         act_assigned[static_cast<std::size_t>(best_a)] = best_q;
         s1_load[static_cast<std::size_t>(p_hi)] -= wa_mv;
         s1_load[static_cast<std::size_t>(best_q)] += wa_mv;
+        if (grids[act_fids[static_cast<std::size_t>(best_a)]].geom.level <= 3) {
+          s1_coarse_load[static_cast<std::size_t>(p_hi)] =
+              std::max(0.0, s1_coarse_load[static_cast<std::size_t>(p_hi)] - wa_mv);
+          s1_coarse_load[static_cast<std::size_t>(best_q)] += wa_mv;
+        } else {
+          s1_fine_load[static_cast<std::size_t>(p_hi)] =
+              std::max(0.0, s1_fine_load[static_cast<std::size_t>(p_hi)] - wa_mv);
+          s1_fine_load[static_cast<std::size_t>(best_q)] += wa_mv;
+        }
         s1_mem[static_cast<std::size_t>(best_q)] += it.mem_bytes;
         auto &src_vec = rank_grids[static_cast<std::size_t>(p_hi)];
         auto it_rm = std::find(src_vec.begin(), src_vec.end(), best_a);

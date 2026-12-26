@@ -702,7 +702,7 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
       // while keeping big clusters (`n_leaves > 12`) at `0.45` and the top-level root cluster at
       // `0.78` so packet count stays tight and Step-1 RestartPhotons stays fast.
       const int n_leaves = nd.last - nd.first + 1;
-      const double collapse_ratio = (rep_p > 0) ? ((n_leaves <= 12) ? 0.18 : 0.45) : 0.78;
+      const double collapse_ratio = (rep_p > 0) ? ((n_leaves <= 24) ? 0.18 : 0.45) : 0.78;
       if (alpha * pn.raw_cr <= parent_floor * 1.05 ||
           (alpha * nd.raw_cr <= child_floor && nd.eff_r_merge >= 0.92 * pn.eff_r_merge) ||
           nd.eff_r_merge >= collapse_ratio * pn.eff_r_merge) {
