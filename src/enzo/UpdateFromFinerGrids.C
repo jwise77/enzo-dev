@@ -88,9 +88,16 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   {
     enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_FLUX, level);
 
-    /* -------------- FIRST PASS ----------------- */
+    const bool used_allranks_gpu_flux =
+        FluxCorrection && enzo::level::LevelPipeline::DeviceOffloadActive() &&
+        enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
+            level, Grids, NumberOfGrids, NumberOfSubgrids, SubgridFluxesEstimate, SUBlingList,
+            MetaData);
 
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    if (!used_allranks_gpu_flux) {
+      /* -------------- FIRST PASS ----------------- */
+
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     CommunicationReceiveIndex = 0;
     if (NumberOfProcessors > 1 && FluxCorrection) {
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -225,10 +232,11 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
       }
     }
 
-    /* -------------- THIRD PASS ----------------- */
+      /* -------------- THIRD PASS ----------------- */
 
-    if (NumberOfProcessors > 1)
-      CommunicationReceiveHandler(SubgridFluxesEstimate, NumberOfSubgrids, FALSE, MetaData);
+      if (NumberOfProcessors > 1)
+        CommunicationReceiveHandler(SubgridFluxesEstimate, NumberOfSubgrids, FALSE, MetaData);
+    }  // if (!used_allranks_gpu_flux)
   }
   LCAPERF_STOP("GetProjectedBoundaryFluxes");
 
@@ -242,9 +250,14 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   {
     enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_PROJ, level);
 
-    /* -------------- FIRST PASS ----------------- */
+    const bool used_allranks_gpu_proj =
+        enzo::level::LevelPipeline::DeviceOffloadActive() &&
+        grid::ExchangeAndProjectSolutionToParentDevice(level, Grids, NumberOfGrids);
 
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    if (!used_allranks_gpu_proj) {
+      /* -------------- FIRST PASS ----------------- */
+
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     CommunicationReceiveIndex = 0;
     if (NumberOfProcessors > 1) {
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -352,10 +365,11 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
       }
     }
 
-    /* -------------- THIRD PASS ----------------- */
+      /* -------------- THIRD PASS ----------------- */
 
-    if (NumberOfProcessors > 1)
-      CommunicationReceiveHandler();
+      if (NumberOfProcessors > 1)
+        CommunicationReceiveHandler();
+    }  // if (!used_allranks_gpu_proj)
   }
   LCAPERF_STOP("ProjectSolutionToParentGrid");
 
