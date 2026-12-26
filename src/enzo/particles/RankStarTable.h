@@ -208,6 +208,12 @@ class RankStarTable {
   std::int64_t global_mbh_count() const noexcept { return global_mbh_count_; }
   void set_global_mbh_count(std::int64_t v) noexcept { global_mbh_count_ = v; }
 
+  // Globally-symmetric dirty flag for G_TotalNumberOfStars / G_MinStarLifetime so
+  // StarParticleInitialize skips redundant per-substep MPI_Allreduce barriers when
+  // no collective star birth, feedback activation, merge, or removal occurred.
+  bool global_summary_dirty() const noexcept { return global_summary_dirty_; }
+  void set_global_summary_dirty(bool v) noexcept { global_summary_dirty_ = v; }
+
  private:
   RankStarTable() = default;
 
@@ -228,6 +234,7 @@ class RankStarTable {
   std::unordered_map<PINT, int> id_to_idx_;
   PINT last_merge_checked_next_id_ = -1;
   std::int64_t global_mbh_count_ = 0;
+  bool global_summary_dirty_ = true;
   std::uint64_t last_grid_layout_epoch_ = 0u;
   std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
 };

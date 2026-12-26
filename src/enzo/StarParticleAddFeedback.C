@@ -135,11 +135,19 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   }
 
-  if (NumberOfProcessors == 1 && !any_eligible &&
-      !(MBHFeedback == 1 && MBHFeedbackThermalRadius < 0)) {
+  const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
+  int loc_fb_flags[2] = {any_eligible ? 1 : 0, shell_search_slots.empty() ? 0 : 1};
+  int glb_fb_flags[2] = {loc_fb_flags[0], loc_fb_flags[1]};
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(loc_fb_flags, glb_fb_flags, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_fb_flags[0] == 0 && !need_mbh_recal) {
     LCAPERF_STOP("StarParticleAddFeedback");
     return SUCCESS;
   }
+  table.set_global_summary_dirty(true);
 
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   Real cell_width_lvl = static_cast<Real>(0);
@@ -151,7 +159,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   }
 
   // 1. Optional constant-mass MBH thermal radius recalibration (gated on globally identical params).
-  if (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
+  if (need_mbh_recal) {
     const std::size_t nm = mbh_recal_slots.size();
     std::vector<Real> m_rad(nm);
     std::vector<double> m_ed(nm), m_emd(nm), m_ete(nm);
@@ -184,13 +192,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   }
 
   // 2. Batched 1-pass K=16 radial shell search for FORMATION and COLOR_FIELD spheres.
-  int loc_has_shells = shell_search_slots.empty() ? 0 : 1;
-  int glb_has_shells = loc_has_shells;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&loc_has_shells, &glb_has_shells, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
-#endif
+  const int glb_has_shells = glb_fb_flags[1];
   if (glb_has_shells != 0) {
     const std::size_t ns = shell_search_slots.size();
     std::vector<double> cum_mass(ns, 0.0);

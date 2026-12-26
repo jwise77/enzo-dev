@@ -35,8 +35,11 @@ static const char *kProfNames[PROF_COUNT] = {
     "EL_Other",    "RH_MoveUp",  "RH_Collect", "RH_FlagDep", "RH_FindSub",   "RH_Interp",
     "RH_CopyOld",  "RH_Other",   "INIT_TOTAL", "IO_DUMP",    "EL_Dt",        "EL_Sib",
     "EL_StarIF",   "EL_Flux",    "RT_Restart", "RT_Total",   "RT_Transport", "RT_LW",
-    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup", "RT_OvTear",  "RT_OvBcast",   "RT_InitFin",
-    "RT_TempFlds", "RT_SuperSrc", "Grackle",    "DEV_H2D",    "DEV_D2H",      "DEV_Alloc"};
+    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup", "RT_OvPlan",  "RT_OvT1",      "RT_OvT2",
+    "RT_OvTear",   "RT_OvBcast",  "RT_TrWalk",  "RT_TrAsync", "RT_TrMerge",   "RT_TrT2Red",
+    "RT_TrRed",    "RT_InitFin",  "RT_TempFlds","RT_SuperSrc","Star_Init",    "Star_Cnt",
+    "Star_FB",     "Star_AccDth", "RH_Share",   "RH_LB",      "Grackle",      "DEV_H2D",
+    "DEV_D2H",     "DEV_Alloc"};
 
 bool profile_enabled() {
   if (g_prof_enabled < 0) {

@@ -45,6 +45,10 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#ifdef TRANSFER
+#include "rt/RTLoadBalanceOverlay.h"
+#include "mpi/EnzoMpiAsyncRT.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -750,6 +754,37 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
   }
   enzo_omp::profile_report();
+#ifdef TRANSFER
+  if (enzo_omp::profile_enabled()) {
+    enzo::rt::RTLoadBalanceOverlay::instance().PrintProfileSummary();
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      const auto &as = enzo::mpi::global_async_rt_stats();
+      long long loc_c[8] = {as.issend_msgs,      as.issend_pkts,  as.mrecv_msgs,
+                            as.mrecv_pkts,       as.ibarriers_started, as.iallred_completed,
+                            as.consensus_kdone,  as.step_iters};
+      long long sum_c[8] = {};
+      MPI_Reduce(loc_c, sum_c, 8, MPI_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+      double loc_t[4] = {as.t_post_s, as.t_poll_s, as.t_ibarrier_wait_s, as.t_iallred_wait_s};
+      double sum_t[4] = {};
+      MPI_Reduce(loc_t, sum_t, 4, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+      if (MyProcessorNumber == ROOT_PROCESSOR && sum_c[7] > 0) {
+        const double inv_p = 1.0 / static_cast<double>(NumberOfProcessors);
+        std::printf(
+            "[RT_ASYNC_SUM] avg_rank: sends=%.0f (pkts=%.0f, %.1f/msg) recvs=%.0f "
+            "ibarriers=%.0f iallred=%.0f kdone=%.0f iters=%.0f | t_post=%.3fs t_poll=%.3fs "
+            "t_ibar=%.3fs t_iall=%.3fs\n",
+            sum_c[0] * inv_p, sum_c[1] * inv_p,
+            (sum_c[0] > 0) ? (static_cast<double>(sum_c[1]) / static_cast<double>(sum_c[0])) : 0.0,
+            sum_c[2] * inv_p, sum_c[4] * inv_p, sum_c[5] * inv_p, sum_c[6] * inv_p,
+            sum_c[7] * inv_p, sum_t[0] * inv_p, sum_t[1] * inv_p, sum_t[2] * inv_p,
+            sum_t[3] * inv_p);
+        std::fflush(stdout);
+      }
+    }
+#endif
+  }
+#endif
   enzo::lb5diag::flush_all();
 
   /* If we are running problem 23, TestGravity, then check the results. */

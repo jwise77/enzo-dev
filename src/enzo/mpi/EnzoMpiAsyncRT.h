@@ -113,6 +113,26 @@ enum class ConsensusStatus {
 };
 
 #ifdef USE_MPI
+struct AsyncRTProfStats {
+  long long issend_msgs = 0;
+  long long issend_pkts = 0;
+  long long mrecv_msgs = 0;
+  long long mrecv_pkts = 0;
+  long long ibarriers_started = 0;
+  long long iallred_completed = 0;
+  long long consensus_kdone = 0;
+  long long step_iters = 0;
+  double t_post_s = 0.0;
+  double t_poll_s = 0.0;
+  double t_ibarrier_wait_s = 0.0;
+  double t_iallred_wait_s = 0.0;
+};
+
+inline AsyncRTProfStats &global_async_rt_stats() noexcept {
+  static AsyncRTProfStats s;
+  return s;
+}
+
 class PhotonAsyncSession {
  public:
   static constexpr std::size_t kMaxPacketsPerSend = 100000;
@@ -133,11 +153,16 @@ class PhotonAsyncSession {
   std::size_t active_send_count() const noexcept { return active_sends_.size(); }
   bool in_consensus() const noexcept { return phase_ != ConsensusPhase::kIdle; }
 
-  void note_local_work() noexcept { work_since_ibarrier_ = true; }
+  void note_local_work() noexcept { work_since_snap_ = true; }
 
   void reset_for_reuse() noexcept {
     finalize_pending();
-    work_since_ibarrier_ = false;
+    work_since_snap_ = false;
+    sent_msgs_ = 0;
+    recvd_msgs_ = 0;
+    prev_clean_ = false;
+    prev_clean_sent_ = -1;
+    reap_tick_ = 0;
   }
 
   void reap_sends() {
@@ -185,6 +210,8 @@ class PhotonAsyncSession {
       reap_sends();
       return;
     }
+    const double tp0 = MPI_Wtime();
+    auto &st = global_async_rt_stats();
     active_peers_.clear();
     for (const RemotePhotonPacket &rp : outgoing) {
       const int dst = static_cast<int>(rp.ToProcessor);
@@ -211,13 +238,18 @@ class PhotonAsyncSession {
         std::vector<GroupPhotonList> send_buf = pop_send_buf();
         send_buf.swap(vec);
         MPI_Request req = MPI_REQUEST_NULL;
-        const int rc = MPI_Issend(send_buf.data(), enzo::mpi_count(send_buf.size()), pkt_type_, dst,
-                                  tag_, comm_, &req);
+        // Eager non-blocking MPI_Isend (zero rendezvous ACK overhead; global termination
+        // is guaranteed by Mattern double-snapshot sent/received message-count consensus).
+        const int rc = MPI_Isend(send_buf.data(), enzo::mpi_count(send_buf.size()), pkt_type_, dst,
+                                 tag_, comm_, &req);
         if (rc != MPI_SUCCESS) {
-          ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Issend failed.\n");
+          ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Isend failed.\n");
         }
+        st.issend_msgs += 1;
+        st.issend_pkts += static_cast<long long>(send_buf.size());
+        sent_msgs_ += 1;
         active_sends_.push_back({std::move(send_buf), req});
-        work_since_ibarrier_ = true;
+        work_since_snap_ = true;
       } else {
         std::size_t off = 0;
         while (off < vec.size()) {
@@ -228,19 +260,25 @@ class PhotonAsyncSession {
                           vec.begin() + static_cast<std::ptrdiff_t>(off + chunk));
           MPI_Request req = MPI_REQUEST_NULL;
           const int rc =
-              MPI_Issend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
+              MPI_Isend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
           if (rc != MPI_SUCCESS) {
-            ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Issend failed.\n");
+            ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Isend failed.\n");
           }
+          st.issend_msgs += 1;
+          st.issend_pkts += static_cast<long long>(chunk);
+          sent_msgs_ += 1;
           active_sends_.push_back({std::move(send_buf), req});
-          work_since_ibarrier_ = true;
+          work_since_snap_ = true;
           off += chunk;
         }
         vec.clear();
       }
     }
     active_peers_.clear();
-    reap_sends();
+    if (active_sends_.size() > 32u) {
+      reap_sends();
+    }
+    st.t_post_s += (MPI_Wtime() - tp0);
   }
 
   template <typename PacketFn>
@@ -248,15 +286,23 @@ class PhotonAsyncSession {
     if (nranks_ <= 1) {
       return 0;
     }
+    const double tp0 = MPI_Wtime();
+    auto &st = global_async_rt_stats();
+    long long msgs = 0;
     const std::size_t total_recvd = poll_improbe_mrecv<GroupPhotonList>(
         MPI_ANY_SOURCE, tag_, comm_, pkt_type_, recv_tmp_,
         [&](int /*src*/, const GroupPhotonList *data, std::size_t count) {
+          ++msgs;
           for (std::size_t i = 0; i < count; ++i) {
             on_packet(data[i]);
           }
         });
+    st.mrecv_msgs += msgs;
+    st.mrecv_pkts += static_cast<long long>(total_recvd);
+    recvd_msgs_ += msgs;
+    st.t_poll_s += (MPI_Wtime() - tp0);
     if (total_recvd > 0) {
-      work_since_ibarrier_ = true;
+      work_since_snap_ = true;
     }
     return total_recvd;
   }
@@ -270,54 +316,58 @@ class PhotonAsyncSession {
       return local_has_work ? ConsensusStatus::kContinue : ConsensusStatus::kDone;
     }
 
-    reap_sends();
+    auto &st = global_async_rt_stats();
+    st.step_iters += 1;
+    // Throttle MPI_Testsome reaping to avoid hammering UCX locks on every spin iteration.
+    if (!active_sends_.empty() && ((++reap_tick_ & 31u) == 0u || active_sends_.size() > 64u)) {
+      reap_sends();
+    }
     const std::size_t recvd = poll_incoming(on_packet);
-    const bool busy = local_has_work || recvd > 0 || !active_sends_.empty();
+    const bool busy = local_has_work || recvd > 0;
     if (busy) {
-      work_since_ibarrier_ = true;
+      work_since_snap_ = true;
     }
 
-    // Never drop or block on an in-flight collective request; advance it with MPI_Test.
-    if (phase_ == ConsensusPhase::kIbarrier) {
-      int done = 0;
-      if (MPI_Test(&barrier_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
-        ENZO_FAIL("PhotonAsyncSession: MPI_Test on Ibarrier failed.\n");
-      }
-      if (done) {
-        reap_sends();
-        const std::size_t post_bar = poll_incoming(on_packet);
-        send_flags_[0] =
-            (work_since_ibarrier_ || local_has_work || post_bar > 0 || !active_sends_.empty()) ? 1
-                                                                                               : 0;
-        send_flags_[1] = (local_err != 0) ? 1 : 0;
-        recv_flags_[0] = 0;
-        recv_flags_[1] = 0;
-        if (MPI_Iallreduce(send_flags_, recv_flags_, 2, MPI_INT, MPI_MAX, comm_, &reduce_req_) !=
-            MPI_SUCCESS) {
-          ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce failed.\n");
-        }
-        phase_ = ConsensusPhase::kIallreduce;
-      }
-      return ConsensusStatus::kContinue;
-    }
-
+    // Mattern double-snapshot count-based termination over a single non-blocking MPI_Iallreduce
+    // of [sent_msgs, recvd_msgs, work_since_snap, local_err] (ZERO MPI_Ibarrier!).
+    // `prev_clean_` and `prev_clean_sent_` are ONLY updated from globally identical `recv_counts_`
+    // so all ranks transition to `kDone` on the exact same collective round.
     if (phase_ == ConsensusPhase::kIallreduce) {
+      const double tw0 = MPI_Wtime();
       int done = 0;
       if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
         ENZO_FAIL("PhotonAsyncSession: MPI_Test on Iallreduce failed.\n");
       }
       if (done) {
+        st.iallred_completed += 1;
         phase_ = ConsensusPhase::kIdle;
-        // Exit decision MUST come strictly from globally agreed recv_flags_ so
-        // all ranks transition symmetrically (prevents asymmetric Ibarrier deadlock).
-        if (recv_flags_[1] != 0) {
+        if (recv_counts_[3] != 0) {
+          st.t_iallred_wait_s += (MPI_Wtime() - tw0);
           return ConsensusStatus::kError;
         }
-        if (recv_flags_[0] == 0) {
+        const bool clean = (recv_counts_[0] == recv_counts_[1]) && (recv_counts_[2] == 0);
+        if (clean && prev_clean_ && recv_counts_[0] == prev_clean_sent_) {
+          prev_clean_ = false;
+          prev_clean_sent_ = -1;
+          // Every sent message has already been Mrecv'd; wait out local send completion cleanly.
+          for (ActiveSend &s : active_sends_) {
+            if (s.req != MPI_REQUEST_NULL) {
+              MPI_Wait(&s.req, MPI_STATUS_IGNORE);
+            }
+            s.buf.clear();
+            if (free_send_bufs_.size() < 256u) {
+              free_send_bufs_.push_back(std::move(s.buf));
+            }
+          }
+          active_sends_.clear();
+          st.consensus_kdone += 1;
+          st.t_iallred_wait_s += (MPI_Wtime() - tw0);
           return ConsensusStatus::kDone;
         }
-        work_since_ibarrier_ = (local_has_work || !active_sends_.empty());
+        prev_clean_ = clean;
+        prev_clean_sent_ = recv_counts_[0];
       }
+      st.t_iallred_wait_s += (MPI_Wtime() - tw0);
       return ConsensusStatus::kContinue;
     }
 
@@ -325,11 +375,20 @@ class PhotonAsyncSession {
     if (busy) {
       return ConsensusStatus::kContinue;
     }
-    work_since_ibarrier_ = false;
-    if (MPI_Ibarrier(comm_, &barrier_req_) != MPI_SUCCESS) {
-      ENZO_FAIL("PhotonAsyncSession: MPI_Ibarrier failed.\n");
+    send_counts_[0] = sent_msgs_;
+    send_counts_[1] = recvd_msgs_;
+    send_counts_[2] = work_since_snap_ ? 1ll : 0ll;
+    send_counts_[3] = (local_err != 0) ? 1ll : 0ll;
+    work_since_snap_ = false;
+    recv_counts_[0] = 0;
+    recv_counts_[1] = 0;
+    recv_counts_[2] = 0;
+    recv_counts_[3] = 0;
+    if (MPI_Iallreduce(send_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, comm_,
+                       &reduce_req_) != MPI_SUCCESS) {
+      ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce failed.\n");
     }
-    phase_ = ConsensusPhase::kIbarrier;
+    phase_ = ConsensusPhase::kIallreduce;
     return ConsensusStatus::kContinue;
   }
 
@@ -388,9 +447,14 @@ class PhotonAsyncSession {
   ConsensusPhase phase_ = ConsensusPhase::kIdle;
   MPI_Request barrier_req_ = MPI_REQUEST_NULL;
   MPI_Request reduce_req_ = MPI_REQUEST_NULL;
-  int send_flags_[2] = {0, 0};
-  int recv_flags_[2] = {0, 0};
-  bool work_since_ibarrier_ = false;
+  long long send_counts_[4] = {0, 0, 0, 0};
+  long long recv_counts_[4] = {0, 0, 0, 0};
+  long long sent_msgs_ = 0;
+  long long recvd_msgs_ = 0;
+  long long prev_clean_sent_ = -1;
+  bool prev_clean_ = false;
+  bool work_since_snap_ = false;
+  unsigned int reap_tick_ = 0;
 };
 #endif  // USE_MPI
 

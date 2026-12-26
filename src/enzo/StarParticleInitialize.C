@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "ErrorExceptions.h"
+#include "EnzoOpenMP.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -39,6 +40,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   }
 
   LCAPERF_START("StarParticleInitialize");
+  enzo_omp::ScopedProfile prof_star_init(enzo_omp::PROF_STAR_INIT, ThisLevel);
 
   if (MetaData->FirstTimestepAfterRestart || ThisLevel == 0) {
     MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
@@ -64,8 +66,11 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     }
   }
 
-  if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) == FAIL) {
-    ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
+  if (MetaData->FirstTimestepAfterRestart || ThisLevel == 0 || table.global_summary_dirty()) {
+    if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) ==
+        FAIL) {
+      ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
+    }
   }
   if (MetaData->FirstTimestepAfterRestart) {
     enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);

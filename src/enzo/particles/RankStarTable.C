@@ -1427,6 +1427,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
   }
 #endif
 
+  global_summary_dirty_ = true;
   enzo::stars::InvalidateStarCache();
   return SUCCESS;
 }
@@ -1558,6 +1559,7 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
   G_TotalNumberOfStars = static_cast<int>(global_count);
   minStarLifetime = global_min_life;
   table.set_global_mbh_count(global_mbh_count);
+  table.set_global_summary_dirty(false);
   return SUCCESS;
 }
 

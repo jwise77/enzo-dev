@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "EnzoDebugFlag.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTiming.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
@@ -279,8 +280,11 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   const PINT prev_nop = NumberOfOtherParticles;
   const PINT prev_next_id = NextParticleID;
   const double t_lb_star_bar0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
-  CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
-                                       TotalStarParticleCountPrevious);
+  {
+    enzo_omp::ScopedProfile prof_star_cnt(enzo_omp::PROF_STAR_CNT, level);
+    CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
+                                         TotalStarParticleCountPrevious);
+  }
   if (LoadBalancing == 5) {
     enzo::lb::RecordSubcycleStarBarrierSec(level,
                                            std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
@@ -317,14 +321,19 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   /* 1. Multi-grid spherical feedback & formation shell calibration */
   std::vector<std::uint8_t> local_added_feedback;
-  if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
-    return FAIL;
+  {
+    enzo_omp::ScopedProfile prof_star_fb(enzo_omp::PROF_STAR_FB, level);
+    if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
+      return FAIL;
+    }
   }
 
   /* 2. Local accretion rates, numerical Bondi calibration, and angular momentum accretion */
-  if (StarParticleAccretion(MetaData, LevelArray, level) == FAIL) {
-    return FAIL;
-  }
+  {
+    enzo_omp::ScopedProfile prof_star_ad(enzo_omp::PROF_STAR_ACCDTH, level);
+    if (StarParticleAccretion(MetaData, LevelArray, level) == FAIL) {
+      return FAIL;
+    }
 
   /* Diagnostic sink mass total when debug_all_ranks() is enabled */
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel &&
@@ -350,9 +359,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     return FAIL;
   }
 
-  /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
-  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback) == FAIL) {
-    return FAIL;
+    /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
+    if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback) == FAIL) {
+      return FAIL;
+    }
   }
 
   /* 5. Activate newly formed stars that reached threshold mass & mirror dirty records in O(1) */

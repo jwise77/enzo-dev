@@ -656,11 +656,13 @@ bool RTLoadBalanceOverlay::IsLocalTransportGridPtr(const grid *g, int my_proc) c
   if (!active_ || g == nullptr) {
     return false;
   }
-  auto it = ptr_to_fid_.find(g);
-  if (it == ptr_to_fid_.end()) {
-    return false;
+#ifdef TRANSFER
+  const int fid = g->GetRTGridFlatID();
+  if (fid >= 0 && fid < total_grids_ && flat_grids_[static_cast<std::size_t>(fid)] == g) {
+    return IsLocalTransportGrid(fid, my_proc);
   }
-  return IsLocalTransportGrid(it->second, my_proc);
+#endif
+  return false;
 }
 
 bool RTLoadBalanceOverlay::IsSecondaryReplica(int flat_id, int my_proc) const noexcept {
@@ -743,7 +745,6 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
   flat_levels_.clear();
   flat_grid_nums_.clear();
   home_procs_.clear();
-  ptr_to_fid_.clear();
 
   int tot = 0;
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -759,7 +760,6 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
   flat_levels_.reserve(static_cast<std::size_t>(tot));
   flat_grid_nums_.reserve(static_cast<std::size_t>(tot));
   home_procs_.reserve(static_cast<std::size_t>(tot));
-  ptr_to_fid_.reserve(static_cast<std::size_t>(tot) * 2u);
 
   int fid = 0;
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -775,7 +775,6 @@ void RTLoadBalanceOverlay::FlattenHierarchy(HierarchyEntry **Grids[], const int 
       flat_levels_.push_back(l);
       flat_grid_nums_.push_back(gi);
       home_procs_.push_back(g->ReturnProcessorNumber());
-      ptr_to_fid_.emplace(g, fid);
     }
   }
 }
@@ -788,6 +787,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     std::vector<CoalescedEmitter> &out_local_emitters) {
 #ifdef TRANSFER
   const double t_ov_setup0 = enzo_omp::profile_wtime();
+  ++prof_setup_calls_;
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
   FlattenHierarchy(Grids, nGrids);
@@ -807,39 +807,6 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   if (RadiativeTransferLoadBalance <= 0 || NumberOfProcessors <= 1 || total_grids_ <= 0) {
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
-  }
-
-  // Gather per-grid observed scalar segment counts + HasRadiation flags across all ranks.
-  struct GridObsWirePOD {
-    std::uint64_t ray_segments = 0;
-    std::uint8_t has_rad = 0;
-    std::uint8_t pad[7] = {};
-  };
-  std::vector<unsigned long long> loc_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
-  for (int fid = 0; fid < total_grids_; ++fid) {
-    grid *g = flat_grids_[static_cast<std::size_t>(fid)];
-    if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
-      const unsigned long long seg =
-          static_cast<unsigned long long>(g->GetRTRaySegmentsLastStep()) & ((1ull << 62) - 1ull);
-      const unsigned long long rad = (g->RadiationPresent() == TRUE) ? (1ull << 62) : 0ull;
-      loc_seg_pack[static_cast<std::size_t>(fid)] = seg | rad;
-    }
-  }
-  std::vector<unsigned long long> glb_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
-#ifdef USE_MPI
-  MPI_Allreduce(loc_seg_pack.data(), glb_seg_pack.data(), total_grids_, MPI_UNSIGNED_LONG_LONG,
-                MPI_MAX, MPI_COMM_WORLD);
-#else
-  glb_seg_pack = loc_seg_pack;
-#endif
-
-  std::vector<std::uint64_t> prior_segs(static_cast<std::size_t>(total_grids_), 0);
-  std::vector<std::uint8_t> prior_rad(static_cast<std::size_t>(total_grids_), 0);
-  for (int fid = 0; fid < total_grids_; ++fid) {
-    const unsigned long long v = glb_seg_pack[static_cast<std::size_t>(fid)];
-    prior_segs[static_cast<std::size_t>(fid)] =
-        static_cast<std::uint64_t>(v & ((1ull << 62) - 1ull));
-    prior_rad[static_cast<std::size_t>(fid)] = ((v >> 62) != 0ull) ? 1 : 0;
   }
 
   // Allgather compact source priors across ranks so every rank computes the identical deterministic
@@ -901,7 +868,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   all_priors = loc_priors;
 #endif
 
-  // Build per-grid geometries, byte budgets, and predicted segment / coupled costs.
+  // Build per-grid geometries and deterministic rank-identical per-level geometry hashes.
   std::vector<RTGridGeomPOD> geoms(static_cast<std::size_t>(total_grids_));
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
@@ -924,25 +891,79 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                               static_cast<Coord>(gm.active_dims[0]));
   }
 
-  Real dom_w[3] = {Real(1), Real(1), Real(1)};
-  for (int d = 0; d < 3; ++d) {
-    dom_w[d] = static_cast<Real>(DomainRightEdge[d] - DomainLeftEdge[d]);
+  auto fnv_mix_u64 = [](std::uint64_t h, std::uint64_t v) noexcept -> std::uint64_t {
+    h ^= v;
+    return h * 1099511628211ull;
+  };
+  auto fnv_mix_double = [&](std::uint64_t h, double d) noexcept -> std::uint64_t {
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &d, sizeof(bits));
+    return fnv_mix_u64(h, bits);
+  };
+
+  std::array<std::uint64_t, MAX_DEPTH_OF_HIERARCHY> lvl_geom_hash{};
+  std::uint64_t plan_key = 14695981039346656037ull;
+  plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(total_grids_));
+  {
+    int fc = 0;
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      std::uint64_t lh = 14695981039346656037ull;
+      lh = fnv_mix_u64(lh, static_cast<std::uint64_t>(nGrids[l]));
+      for (int k = 0; k < nGrids[l]; ++k, ++fc) {
+        const RTGridGeomPOD &gm = geoms[static_cast<std::size_t>(fc)];
+        for (int d = 0; d < 3; ++d) {
+          lh = fnv_mix_u64(lh, static_cast<std::uint64_t>(gm.active_dims[d]));
+          lh = fnv_mix_double(lh, static_cast<double>(gm.left_edge[d]));
+          lh = fnv_mix_double(lh, static_cast<double>(gm.right_edge[d]));
+        }
+        plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(
+                                             home_procs_[static_cast<std::size_t>(fc)]));
+      }
+      lvl_geom_hash[static_cast<std::size_t>(l)] = lh;
+      plan_key = fnv_mix_u64(plan_key, lh);
+    }
   }
-  std::vector<double> pred_segs;
-  EstimatePredictedRaySegments(geoms.data(), total_grids_, prior_segs.data(), prior_rad.data(),
-                               all_priors.empty() ? nullptr : all_priors.data(),
-                               static_cast<int>(all_priors.size()),
-                               RadiativeTransferInitialHEALPixLevel, RadiativeTransferRaysPerCell,
-                               static_cast<Coord>(RadiativeTransferRayMaximumLength), dom_w,
-                               RadiativeTransferPeriodicBoundary != FALSE, pred_segs);
+  plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(all_priors.size()));
+  for (const RTSourcePriorPOD &sp : all_priors) {
+    plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(sp.host_grid));
+  }
+  const int exp_substeps =
+      (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime)
+          ? std::clamp(static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
+                                                  static_cast<double>(dtPhoton))),
+                       1, 64)
+          : 1;
+  plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(RadiativeTransferLoadBalance));
+  plan_key =
+      fnv_mix_u64(plan_key, static_cast<std::uint64_t>(RadiativeTransferLoadBalanceMaxReplicas));
+  plan_key =
+      fnv_mix_u64(plan_key, static_cast<std::uint64_t>(RadiativeTransferLoadBalanceCostModel));
+  plan_key = fnv_mix_double(plan_key, static_cast<double>(RadiativeTransferLoadBalanceHysteresis));
+  plan_key = fnv_mix_u64(plan_key, static_cast<std::uint64_t>(exp_substeps));
 
-  const bool det_lb = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
-  const bool gpu_on = enzo::target::gpu_active();
-  const RTCostKalman &kalman = GlobalRTCostKalman();
-  const bool coupled_on = (RadiativeTransferCoupledRateSolver != FALSE);
+  // Resolve canonical baryon FieldType[] schema only when needed (skip on cached inactive hit).
+  const int max_plan_reuse = (cached_plan_valid_ && !cached_plan_.active) ? 12 : 8;
+  const bool can_reuse_plan = cached_plan_valid_ && cached_plan_had_prior_segs_ &&
+                              (RadiativeTransferLoadBalanceHysteresis > 0.0) &&
+                              (plan_key == cached_plan_key_) &&
+                              (plan_reuse_count_ < max_plan_reuse);
+  if (can_reuse_plan && !cached_plan_.active) {
+    plan_ = cached_plan_;
+    ++plan_reuse_count_;
+    ++prof_plan_reused_;
+    if (enzo_omp::profile_enabled()) {
+      enzo_omp::profile_add(enzo_omp::PROF_RT_OV_PLAN, 0,
+                            std::max(0.0, enzo_omp::profile_wtime() - t_ov_setup0));
+    }
+    prof_sum_nact_ += plan_.active_rt_grids;
+    if (measured_overlay_overhead_sec_ > kDefaultMinHysteresisBenefitSec) {
+      measured_overlay_overhead_sec_ =
+          std::max(kDefaultMinHysteresisBenefitSec, measured_overlay_overhead_sec_ * 0.99);
+    }
+    out_local_emitters = std::move(home_emitters);
+    return SUCCESS;
+  }
 
-  // Resolve canonical baryon FieldType[] schema across all ranks (safe even when a rank owns 0
-  // grids or when non-owned AMR proxy grids have NumberOfBaryonFields == 0!).
   canonical_nbf_ = 0;
   canonical_ft_.fill(FieldUndefined);
   for (int fid = 0; fid < total_grids_; ++fid) {
@@ -982,107 +1003,178 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   }
 #endif
 
-  const Tier1FieldSelection t1_sel =
-      select_tier1_compact_fields(canonical_ft_.data(), canonical_nbf_);
-  std::array<int, 12> t2_abs{}, t2_acc{};
-  int n_t2_abs = 0, n_t2_acc = 0;
-  select_tier2_fields(canonical_ft_.data(), canonical_nbf_, t2_abs, n_t2_abs, t2_acc, n_t2_acc);
+  if (can_reuse_plan) {
+    plan_ = cached_plan_;
+    ++plan_reuse_count_;
+    ++prof_plan_reused_;
+  } else {
+    // Gather per-grid observed scalar segment counts + HasRadiation flags across all ranks.
+    std::vector<unsigned long long> loc_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
+    for (int fid = 0; fid < total_grids_; ++fid) {
+      grid *g = flat_grids_[static_cast<std::size_t>(fid)];
+      if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
+        const unsigned long long seg =
+            static_cast<unsigned long long>(g->GetRTRaySegmentsLastStep()) & ((1ull << 62) - 1ull);
+        const unsigned long long rad = (g->RadiationPresent() == TRUE) ? (1ull << 62) : 0ull;
+        loc_seg_pack[static_cast<std::size_t>(fid)] = seg | rad;
+      }
+    }
+    std::vector<unsigned long long> glb_seg_pack(static_cast<std::size_t>(total_grids_), 0ull);
+#ifdef USE_MPI
+    MPI_Allreduce(loc_seg_pack.data(), glb_seg_pack.data(), total_grids_, MPI_UNSIGNED_LONG_LONG,
+                  MPI_MAX, MPI_COMM_WORLD);
+#else
+    glb_seg_pack = loc_seg_pack;
+#endif
 
-  const int n_mut_return =
-      (coupled_on ? (1 + (DualEnergyFormalism ? 1 : 0) + (MultiSpecies >= 1 ? 6 : 0) +
-                     (MultiSpecies >= 2 ? 3 : 0) + (MultiSpecies >= 3 ? 3 : 0))
-                  : 0) +
-      n_t2_acc;
+    std::vector<std::uint64_t> prior_segs(static_cast<std::size_t>(total_grids_), 0);
+    std::vector<std::uint8_t> prior_rad(static_cast<std::size_t>(total_grids_), 0);
+    bool any_prior_seg = false;
+    for (int fid = 0; fid < total_grids_; ++fid) {
+      const unsigned long long v = glb_seg_pack[static_cast<std::size_t>(fid)];
+      prior_segs[static_cast<std::size_t>(fid)] =
+          static_cast<std::uint64_t>(v & ((1ull << 62) - 1ull));
+      if (prior_segs[static_cast<std::size_t>(fid)] > 0) {
+        any_prior_seg = true;
+      }
+      prior_rad[static_cast<std::size_t>(fid)] = ((v >> 62) != 0ull) ? 1 : 0;
+    }
 
-  std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
+    Real dom_w[3] = {Real(1), Real(1), Real(1)};
+    for (int d = 0; d < 3; ++d) {
+      dom_w[d] = static_cast<Real>(DomainRightEdge[d] - DomainLeftEdge[d]);
+    }
+    std::vector<double> pred_segs;
+    EstimatePredictedRaySegments(geoms.data(), total_grids_, prior_segs.data(), prior_rad.data(),
+                                 all_priors.empty() ? nullptr : all_priors.data(),
+                                 static_cast<int>(all_priors.size()),
+                                 RadiativeTransferInitialHEALPixLevel, RadiativeTransferRaysPerCell,
+                                 static_cast<Coord>(RadiativeTransferRayMaximumLength), dom_w,
+                                 RadiativeTransferPeriodicBoundary != FALSE, pred_segs);
+
+    const bool det_lb = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
+    const bool gpu_on = enzo::target::gpu_active();
+    const RTCostKalman &kalman = GlobalRTCostKalman();
+    const bool coupled_on = (RadiativeTransferCoupledRateSolver != FALSE);
+
+    const Tier1FieldSelection t1_sel =
+        select_tier1_compact_fields(canonical_ft_.data(), canonical_nbf_);
+    std::array<int, 12> t2_abs{}, t2_acc{};
+    int n_t2_abs = 0, n_t2_acc = 0;
+    select_tier2_fields(canonical_ft_.data(), canonical_nbf_, t2_abs, n_t2_abs, t2_acc, n_t2_acc);
+
+    const int n_mut_return =
+        (coupled_on ? (1 + (DualEnergyFormalism ? 1 : 0) + (MultiSpecies >= 1 ? 6 : 0) +
+                       (MultiSpecies >= 2 ? 3 : 0) + (MultiSpecies >= 3 ? 3 : 0))
+                    : 0) +
+        n_t2_acc;
+
+    std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
 #endif
-  for (int fid = 0; fid < total_grids_; ++fid) {
-    RTGridPlanInput &pi = plan_inputs[static_cast<std::size_t>(fid)];
-    pi.geom = geoms[static_cast<std::size_t>(fid)];
-    FLOAT center[MAX_DIMENSION] = {};
-    for (int d = 0; d < 3; ++d) {
-      center[d] = FLOAT(0.5) * (pi.geom.left_edge[d] + pi.geom.right_edge[d]);
-    }
-    pi.hkey = HilbertKey3D_U64(center, 3);
-    pi.home_proc = home_procs_[static_cast<std::size_t>(fid)];
-    HierarchyEntry *he = flat_entries_[static_cast<std::size_t>(fid)];
-    if (he->ParentGrid != nullptr && he->ParentGrid->GridData != nullptr) {
-      auto pit = ptr_to_fid_.find(he->ParentGrid->GridData);
-      if (pit != ptr_to_fid_.end()) {
-        pi.parent_flat_id = pit->second;
+    for (int fid = 0; fid < total_grids_; ++fid) {
+      RTGridPlanInput &pi = plan_inputs[static_cast<std::size_t>(fid)];
+      pi.geom = geoms[static_cast<std::size_t>(fid)];
+      FLOAT center[MAX_DIMENSION] = {};
+      for (int d = 0; d < 3; ++d) {
+        center[d] = FLOAT(0.5) * (pi.geom.left_edge[d] + pi.geom.right_edge[d]);
       }
-    }
-    const double seg = pred_segs[static_cast<std::size_t>(fid)];
-    const double n_act = static_cast<double>(pi.geom.active_cells());
-    const bool has_rad = (seg > 0.0 || prior_rad[static_cast<std::size_t>(fid)] != 0);
-    pi.t_transport_sec = kalman.PredictTransportSec(seg, det_lb, gpu_on);
-    pi.t_coupled_sec = kalman.PredictCoupledSec(n_act, has_rad, coupled_on, det_lb, gpu_on);
-
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
-                       act);
-    const double act_real_b = static_cast<double>(act) * sizeof(Real);
-    const double pad_real_b =
-        static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
-
-    pi.tier1_setup_bytes =
-        static_cast<double>(t1_sel.wire_setup_compact_slots.size()) * act_real_b +
-        static_cast<double>(gsz) * sizeof(std::int32_t);
-    pi.tier1_return_bytes = static_cast<double>(n_mut_return) * act_real_b;
-    pi.tier1_mem_bytes = static_cast<double>(t1_sel.compact_nbf + 3) * pad_real_b +
-                         static_cast<double>(gsz) * sizeof(grid *);
-    pi.tier2_absorber_bytes = static_cast<double>(std::max(1, n_t2_abs)) * act_real_b;
-    pi.tier2_reduce_bytes = static_cast<double>(std::max(2, n_t2_acc)) * act_real_b;
-    pi.tier2_mem_bytes = static_cast<double>(n_t2_abs + n_t2_acc) * pad_real_b;
-  }
-
-  // Build 100% rank-independent multi-level sibling ray-flux edges across active grids!
-  // NOTE: Do NOT call `grid::FastSiblingLocatorFindSiblings` here because it skips grid pairs
-  // where neither grid is owned by `MyProcessorNumber`, which would produce rank-divergent graphs!
-  std::vector<RTRayFluxEdge> flux_edges;
-  if (MetaData != nullptr) {
-    const bool allow_per = (RadiativeTransferPeriodicBoundary != FALSE);
-    bool per_axis[3] = {false, false, false};
-    for (int d = 0; d < 3; ++d) {
-      per_axis[d] = allow_per && (MetaData->LeftFaceBoundaryCondition[d] == periodic ||
-                                  MetaData->RightFaceBoundaryCondition[d] == periodic);
-    }
-    // Use tight per-level bounding boxes with 32^3 bins + OpenMP so zoom-in AMR levels
-    // (e.g. 117k L5 grids concentrated in 10% of the box) avoid O(N_bin^2) serial collisions.
-    constexpr int kBinDim = 32;
-    constexpr int kNumBins = kBinDim * kBinDim * kBinDim;
-    std::vector<std::vector<int>> bins(kNumBins);
-
-    int fid_cursor = 0;
-    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      const int ng = nGrids[l];
-      if (ng <= 1) {
-        fid_cursor += ng;
-        continue;
-      }
-      std::vector<int> lvl_fids;
-      lvl_fids.reserve(static_cast<std::size_t>(ng));
-      for (int k = 0; k < ng; ++k) {
-        const int fid = fid_cursor + k;
-        if (plan_inputs[static_cast<std::size_t>(fid)].t_transport_sec +
-                plan_inputs[static_cast<std::size_t>(fid)].t_coupled_sec >
-            0.0) {
-          lvl_fids.push_back(fid);
+      pi.hkey = HilbertKey3D_U64(center, 3);
+      pi.home_proc = home_procs_[static_cast<std::size_t>(fid)];
+      HierarchyEntry *he = flat_entries_[static_cast<std::size_t>(fid)];
+      if (he->ParentGrid != nullptr && he->ParentGrid->GridData != nullptr) {
+        const int pfid = he->ParentGrid->GridData->GetRTGridFlatID();
+        if (pfid >= 0 && pfid < total_grids_ &&
+            flat_grids_[static_cast<std::size_t>(pfid)] == he->ParentGrid->GridData) {
+          pi.parent_flat_id = pfid;
         }
       }
-      const std::size_t n_lvl = lvl_fids.size();
-      if (n_lvl >= 2) {
+      const double seg = pred_segs[static_cast<std::size_t>(fid)];
+      const double n_act = static_cast<double>(pi.geom.active_cells());
+      const bool has_rad = (seg > 0.0 || prior_rad[static_cast<std::size_t>(fid)] != 0);
+      pi.t_transport_sec = kalman.PredictTransportSec(seg, det_lb, gpu_on);
+      pi.t_coupled_sec = kalman.PredictCoupledSec(n_act, has_rad, coupled_on, det_lb, gpu_on);
+
+      int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
+      get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
+                         act);
+      const double act_real_b = static_cast<double>(act) * sizeof(Real);
+      const double pad_real_b =
+          static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
+
+      pi.tier1_setup_bytes =
+          static_cast<double>(t1_sel.wire_setup_compact_slots.size()) * act_real_b +
+          static_cast<double>(gsz) * sizeof(std::int32_t);
+      pi.tier1_return_bytes = static_cast<double>(n_mut_return) * act_real_b;
+      pi.tier1_mem_bytes = static_cast<double>(t1_sel.compact_nbf + 3) * pad_real_b +
+                           static_cast<double>(gsz) * sizeof(grid *);
+      pi.tier2_absorber_bytes = static_cast<double>(std::max(1, n_t2_abs)) * act_real_b;
+      pi.tier2_reduce_bytes = static_cast<double>(std::max(2, n_t2_acc)) * act_real_b;
+      pi.tier2_mem_bytes = static_cast<double>(n_t2_abs + n_t2_acc) * pad_real_b;
+    }
+
+    // Build 100% rank-independent multi-level sibling ray-flux edges across active grids,
+    // reusing per-level geometric adjacency whenever a level's grids are unchanged!
+    std::vector<RTRayFluxEdge> flux_edges;
+    if (MetaData != nullptr) {
+      const bool allow_per = (RadiativeTransferPeriodicBoundary != FALSE);
+      bool per_axis[3] = {false, false, false};
+      for (int d = 0; d < 3; ++d) {
+        per_axis[d] = allow_per && (MetaData->LeftFaceBoundaryCondition[d] == periodic ||
+                                    MetaData->RightFaceBoundaryCondition[d] == periodic);
+      }
+      constexpr int kBinDim = 32;
+      constexpr int kNumBins = kBinDim * kBinDim * kBinDim;
+      std::vector<std::vector<int>> bins;
+
+      int fid_cursor = 0;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        const int ng = nGrids[l];
+        if (ng <= 1) {
+          fid_cursor += ng;
+          continue;
+        }
+        CachedLevelFluxAdj &cadj = cached_level_adj_[static_cast<std::size_t>(l)];
+        if (cadj.valid && cadj.num_grids == ng &&
+            cadj.geom_hash == lvl_geom_hash[static_cast<std::size_t>(l)]) {
+          ++prof_edge_lvl_hits_;
+          flux_edges.reserve(flux_edges.size() + cadj.pairs.size());
+          for (const CachedLevelAdjPair &pr : cadj.pairs) {
+            const int fu = fid_cursor + pr.u_local;
+            const int fv = fid_cursor + pr.v_local;
+            if ((plan_inputs[static_cast<std::size_t>(fu)].t_transport_sec +
+                 plan_inputs[static_cast<std::size_t>(fu)].t_coupled_sec) > 0.0 &&
+                (plan_inputs[static_cast<std::size_t>(fv)].t_transport_sec +
+                 plan_inputs[static_cast<std::size_t>(fv)].t_coupled_sec) > 0.0) {
+              const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
+              const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
+              const double est_cross_b =
+                  0.25 * ((seg_u + seg_v) / pr.linear_cells) * sizeof(GroupPhotonList);
+              flux_edges.push_back({fu, fv, std::max(pr.face_b, est_cross_b)});
+            }
+          }
+          fid_cursor += ng;
+          continue;
+        }
+
+        ++prof_edge_lvl_misses_;
+        if (bins.empty()) {
+          bins.resize(kNumBins);
+        } else {
+          for (auto &b : bins) {
+            b.clear();
+          }
+        }
         double lvl_lo[3], lvl_hi[3];
         {
-          const RTGridGeomPOD &g0 = plan_inputs[static_cast<std::size_t>(lvl_fids[0])].geom;
+          const RTGridGeomPOD &g0 = geoms[static_cast<std::size_t>(fid_cursor)];
           for (int d = 0; d < 3; ++d) {
             lvl_lo[d] = static_cast<double>(g0.left_edge[d]);
             lvl_hi[d] = static_cast<double>(g0.right_edge[d]);
           }
-          for (std::size_t idx = 1; idx < n_lvl; ++idx) {
-            const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(lvl_fids[idx])].geom;
+          for (int k = 1; k < ng; ++k) {
+            const RTGridGeomPOD &gm = geoms[static_cast<std::size_t>(fid_cursor + k)];
             for (int d = 0; d < 3; ++d) {
               lvl_lo[d] = std::min(lvl_lo[d], static_cast<double>(gm.left_edge[d]));
               lvl_hi[d] = std::max(lvl_hi[d], static_cast<double>(gm.right_edge[d]));
@@ -1092,9 +1184,6 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
         double lvl_span[3];
         for (int d = 0; d < 3; ++d) {
           lvl_span[d] = lvl_hi[d] - lvl_lo[d];
-        }
-        for (auto &b : bins) {
-          b.clear();
         }
         auto bin_range = [&](double lo, double hi, int dim, int &b0, int &b1) {
           const double org = lvl_lo[dim];
@@ -1106,8 +1195,8 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           b0 = std::clamp(static_cast<int>(std::floor(((lo - org) / w) * kBinDim)), 0, kBinDim - 1);
           b1 = std::clamp(static_cast<int>(std::floor(((hi - org) / w) * kBinDim)), 0, kBinDim - 1);
         };
-        for (std::size_t idx = 0; idx < n_lvl; ++idx) {
-          const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(lvl_fids[idx])].geom;
+        for (int k = 0; k < ng; ++k) {
+          const RTGridGeomPOD &gm = geoms[static_cast<std::size_t>(fid_cursor + k)];
           int b0[3], b1[3];
           for (int d = 0; d < 3; ++d) {
             bin_range(static_cast<double>(gm.left_edge[d]), static_cast<double>(gm.right_edge[d]),
@@ -1116,14 +1205,14 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           for (int bz = b0[2]; bz <= b1[2]; ++bz) {
             for (int by = b0[1]; by <= b1[1]; ++by) {
               for (int bx = b0[0]; bx <= b1[0]; ++bx) {
-                bins[(bz * kBinDim + by) * kBinDim + bx].push_back(static_cast<int>(idx));
+                bins[(bz * kBinDim + by) * kBinDim + bx].push_back(k);
               }
             }
           }
         }
 
-        const int nthr = (n_lvl >= 256) ? std::max(1, enzo_omp::max_threads()) : 1;
-        std::vector<std::vector<RTRayFluxEdge>> thr_edges(static_cast<std::size_t>(nthr));
+        const int nthr = (ng >= 256) ? std::max(1, enzo_omp::max_threads()) : 1;
+        std::vector<std::vector<CachedLevelAdjPair>> thr_pairs(static_cast<std::size_t>(nthr));
 #ifdef _OPENMP
 #pragma omp parallel num_threads(nthr)
 #endif
@@ -1133,14 +1222,13 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
 #else
           const int tid = 0;
 #endif
-          auto &my_edges = thr_edges[static_cast<std::size_t>(tid)];
-          std::vector<int> seen_stamp(n_lvl, -1);
+          auto &my_pairs = thr_pairs[static_cast<std::size_t>(tid)];
+          std::vector<int> seen_stamp(static_cast<std::size_t>(ng), -1);
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 64)
 #endif
-          for (std::size_t ia = 0; ia < n_lvl; ++ia) {
-            const int fu = lvl_fids[ia];
-            const RTGridGeomPOD &gu = plan_inputs[static_cast<std::size_t>(fu)].geom;
+          for (int ia = 0; ia < ng; ++ia) {
+            const RTGridGeomPOD &gu = geoms[static_cast<std::size_t>(fid_cursor + ia)];
             const double pad = 0.5 * static_cast<double>(gu.dx);
             const double linear_cells =
                 std::max(4.0, std::cbrt(static_cast<double>(gu.active_cells())));
@@ -1164,13 +1252,11 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
               for (int by = q0[1]; by <= q1[1]; ++by) {
                 for (int bx = q0[0]; bx <= q1[0]; ++bx) {
                   for (int ib : bins[(bz * kBinDim + by) * kBinDim + bx]) {
-                    if (ib <= static_cast<int>(ia) ||
-                        seen_stamp[static_cast<std::size_t>(ib)] == static_cast<int>(ia)) {
+                    if (ib <= ia || seen_stamp[static_cast<std::size_t>(ib)] == ia) {
                       continue;
                     }
-                    seen_stamp[static_cast<std::size_t>(ib)] = static_cast<int>(ia);
-                    const int fv = lvl_fids[static_cast<std::size_t>(ib)];
-                    const RTGridGeomPOD &gv = plan_inputs[static_cast<std::size_t>(fv)].geom;
+                    seen_stamp[static_cast<std::size_t>(ib)] = ia;
+                    const RTGridGeomPOD &gv = geoms[static_cast<std::size_t>(fid_cursor + ib)];
                     bool touches = true;
                     for (int d = 0; d < 3; ++d) {
                       const double lu = static_cast<double>(gu.left_edge[d]) - pad;
@@ -1189,12 +1275,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                       }
                     }
                     if (touches) {
-                      const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
-                      const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
-                      const double est_cross_b =
-                          0.25 * ((seg_u + seg_v) / linear_cells) * sizeof(GroupPhotonList);
-                      my_edges.push_back(
-                          {std::min(fu, fv), std::max(fu, fv), std::max(face_b, est_cross_b)});
+                      my_pairs.push_back({ia, ib, linear_cells, face_b});
                     }
                   }
                 }
@@ -1202,80 +1283,103 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
             }
           }
         }
-        const std::size_t prev_sz = flux_edges.size();
+        cadj.pairs.clear();
         for (int t = 0; t < nthr; ++t) {
-          flux_edges.insert(flux_edges.end(), thr_edges[static_cast<std::size_t>(t)].begin(),
-                            thr_edges[static_cast<std::size_t>(t)].end());
+          cadj.pairs.insert(cadj.pairs.end(), thr_pairs[static_cast<std::size_t>(t)].begin(),
+                            thr_pairs[static_cast<std::size_t>(t)].end());
         }
-        if (nthr > 1 && flux_edges.size() > prev_sz + 1) {
-          std::sort(flux_edges.begin() + static_cast<std::ptrdiff_t>(prev_sz), flux_edges.end(),
-                    [](const RTRayFluxEdge &a, const RTRayFluxEdge &b) {
-                      if (a.u_flat_id != b.u_flat_id)
-                        return a.u_flat_id < b.u_flat_id;
-                      return a.v_flat_id < b.v_flat_id;
+        if (nthr > 1 && cadj.pairs.size() > 1) {
+          std::sort(cadj.pairs.begin(), cadj.pairs.end(),
+                    [](const CachedLevelAdjPair &a, const CachedLevelAdjPair &b) {
+                      if (a.u_local != b.u_local)
+                        return a.u_local < b.u_local;
+                      return a.v_local < b.v_local;
                     });
         }
+        cadj.geom_hash = lvl_geom_hash[static_cast<std::size_t>(l)];
+        cadj.num_grids = ng;
+        cadj.valid = true;
+
+        flux_edges.reserve(flux_edges.size() + cadj.pairs.size());
+        for (const CachedLevelAdjPair &pr : cadj.pairs) {
+          const int fu = fid_cursor + pr.u_local;
+          const int fv = fid_cursor + pr.v_local;
+          if ((plan_inputs[static_cast<std::size_t>(fu)].t_transport_sec +
+               plan_inputs[static_cast<std::size_t>(fu)].t_coupled_sec) > 0.0 &&
+              (plan_inputs[static_cast<std::size_t>(fv)].t_transport_sec +
+               plan_inputs[static_cast<std::size_t>(fv)].t_coupled_sec) > 0.0) {
+            const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
+            const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
+            const double est_cross_b =
+                0.25 * ((seg_u + seg_v) / pr.linear_cells) * sizeof(GroupPhotonList);
+            flux_edges.push_back({fu, fv, std::max(pr.face_b, est_cross_b)});
+          }
+        }
+        fid_cursor += ng;
       }
-      fid_cursor += ng;
     }
-  }
 
-  const enzo::topo::TopologyInfo &topo = enzo::topo::DiscoverHardwareTopology();
-  enzo::topo::TierCommModel comm_model =
-      det_lb ? enzo::topo::MakeAnalyticalTierCommModel() : enzo::topo::GlobalTierCommModel();
-  double glb_ov_pair[2] = {comm_model.gamma_stage_sec_per_byte,
-                           det_lb ? 0.0 : measured_overlay_overhead_sec_};
+    const enzo::topo::TopologyInfo &topo = enzo::topo::DiscoverHardwareTopology();
+    enzo::topo::TierCommModel comm_model =
+        det_lb ? enzo::topo::MakeAnalyticalTierCommModel() : enzo::topo::GlobalTierCommModel();
+    double glb_ov_pair[2] = {comm_model.gamma_stage_sec_per_byte,
+                             det_lb ? 0.0 : measured_overlay_overhead_sec_};
 #ifdef USE_MPI
-  if (!det_lb && NumberOfProcessors > 1) {
-    MPI_Allreduce(MPI_IN_PLACE, glb_ov_pair, 2, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-  }
+    if (!det_lb && NumberOfProcessors > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, glb_ov_pair, 2, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    }
 #endif
-  comm_model.gamma_stage_sec_per_byte = glb_ov_pair[0];
-  const double sync_overlay_overhead_sec = glb_ov_pair[1];
+    comm_model.gamma_stage_sec_per_byte = glb_ov_pair[0];
+    const double sync_overlay_overhead_sec = glb_ov_pair[1];
 
-  RTLoadBalanceConfig cfg{};
-  cfg.mode = RadiativeTransferLoadBalance;
-  cfg.max_replicas = RadiativeTransferLoadBalanceMaxReplicas;
-  cfg.cost_model = det_lb ? 0 : RadiativeTransferLoadBalanceCostModel;
-  cfg.hysteresis = static_cast<double>(RadiativeTransferLoadBalanceHysteresis);
-  cfg.observed_overlay_overhead_sec = sync_overlay_overhead_sec;
-  if (cfg.hysteresis > 0.0 && 1.25 * sync_overlay_overhead_sec > cfg.min_benefit_sec) {
-    cfg.min_benefit_sec = 1.25 * sync_overlay_overhead_sec;
-  }
-  if (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
-    const double raw_k =
-        std::ceil(static_cast<double>(grid_time - PhotonTime) / static_cast<double>(dtPhoton));
-    cfg.expected_substeps = std::clamp(static_cast<int>(raw_k), 1, 64);
-  } else {
-    cfg.expected_substeps = 1;
+    RTLoadBalanceConfig cfg{};
+    cfg.mode = RadiativeTransferLoadBalance;
+    cfg.max_replicas = RadiativeTransferLoadBalanceMaxReplicas;
+    cfg.cost_model = det_lb ? 0 : RadiativeTransferLoadBalanceCostModel;
+    cfg.hysteresis = static_cast<double>(RadiativeTransferLoadBalanceHysteresis);
+    cfg.observed_overlay_overhead_sec = sync_overlay_overhead_sec;
+    if (cfg.hysteresis > 0.0 && 1.25 * sync_overlay_overhead_sec > cfg.min_benefit_sec) {
+      cfg.min_benefit_sec = 1.25 * sync_overlay_overhead_sec;
+    }
+    cfg.expected_substeps = exp_substeps;
+
+    const int nranks_topo = std::max(1, topo.num_ranks);
+    const int nnodes_topo = std::max(1, topo.num_nodes);
+    std::vector<double> base_rank_mem(static_cast<std::size_t>(nranks_topo), 0.0);
+    std::vector<double> base_node_mem(static_cast<std::size_t>(nnodes_topo), 0.0);
+    for (int fid = 0; fid < total_grids_; ++fid) {
+      int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
+      get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
+                         act);
+      const double pad_real_b =
+          static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
+      const double home_bytes = static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
+                                static_cast<double>(gsz) * sizeof(grid *);
+      const int hp = std::clamp(home_procs_[static_cast<std::size_t>(fid)], 0, nranks_topo - 1);
+      base_rank_mem[static_cast<std::size_t>(hp)] += home_bytes;
+      const int hn = (hp < static_cast<int>(topo.ranks.size()))
+                         ? std::clamp(topo.ranks[hp].node_id, 0, nnodes_topo - 1)
+                         : 0;
+      base_node_mem[static_cast<std::size_t>(hn)] += home_bytes;
+    }
+
+    ComputeATPHRLoadBalancePlan(plan_inputs.data(), total_grids_,
+                                flux_edges.empty() ? nullptr : flux_edges.data(),
+                                static_cast<int>(flux_edges.size()), topo, comm_model,
+                                base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
+
+    cached_plan_ = plan_;
+    cached_plan_key_ = plan_key;
+    cached_plan_valid_ = true;
+    cached_plan_had_prior_segs_ = any_prior_seg;
+    plan_reuse_count_ = 0;
   }
 
-  // Compute deterministic parked home-rank and home-node memory baselines across all ranks so
-  // Stage-1 memory caps and Stage-2 `0.90 * vcap` GPU VRAM headroom include parked home slabs!
-  const int nranks_topo = std::max(1, topo.num_ranks);
-  const int nnodes_topo = std::max(1, topo.num_nodes);
-  std::vector<double> base_rank_mem(static_cast<std::size_t>(nranks_topo), 0.0);
-  std::vector<double> base_node_mem(static_cast<std::size_t>(nnodes_topo), 0.0);
-  for (int fid = 0; fid < total_grids_; ++fid) {
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
-                       act);
-    const double pad_real_b =
-        static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
-    const double home_bytes = static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
-                              static_cast<double>(gsz) * sizeof(grid *);
-    const int hp = std::clamp(home_procs_[static_cast<std::size_t>(fid)], 0, nranks_topo - 1);
-    base_rank_mem[static_cast<std::size_t>(hp)] += home_bytes;
-    const int hn = (hp < static_cast<int>(topo.ranks.size()))
-                       ? std::clamp(topo.ranks[hp].node_id, 0, nnodes_topo - 1)
-                       : 0;
-    base_node_mem[static_cast<std::size_t>(hn)] += home_bytes;
+  if (enzo_omp::profile_enabled()) {
+    enzo_omp::profile_add(enzo_omp::PROF_RT_OV_PLAN, 0,
+                          std::max(0.0, enzo_omp::profile_wtime() - t_ov_setup0));
   }
-
-  ComputeATPHRLoadBalancePlan(plan_inputs.data(), total_grids_,
-                              flux_edges.empty() ? nullptr : flux_edges.data(),
-                              static_cast<int>(flux_edges.size()), topo, comm_model,
-                              base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
+  prof_sum_nact_ += plan_.active_rt_grids;
 
   if (!plan_.active) {
     // Very slowly decay measured overhead when gated off so thrashing stays suppressed
@@ -1288,6 +1392,10 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     return SUCCESS;
   }
 
+  ++prof_active_calls_;
+  prof_sum_t1_moved_ += plan_.tier1_moved_grids;
+  prof_sum_t2_reps_ += plan_.total_secondary_replicas;
+
   active_ = true;
   sm_broadcast_done_ = false;
   for (const RTReplicaGroupPlan &grp : plan_.replica_groups) {
@@ -1296,11 +1404,17 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     }
   }
 
-  if (ApplyTier1Setup(home_emitters, out_local_emitters) == FAIL) {
-    return FAIL;
+  {
+    enzo_omp::ScopedProfile prof_t1(enzo_omp::PROF_RT_OV_T1, 0);
+    if (ApplyTier1Setup(home_emitters, out_local_emitters) == FAIL) {
+      return FAIL;
+    }
   }
-  if (PrepareTier2Structures() == FAIL) {
-    return FAIL;
+  {
+    enzo_omp::ScopedProfile prof_t2(enzo_omp::PROF_RT_OV_T2, 0);
+    if (PrepareTier2Structures() == FAIL) {
+      return FAIL;
+    }
   }
 
   // Also share any emitter hosted on a Tier-2 replicated grid with all secondary replicas of that
@@ -3135,6 +3249,7 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
               rank_tot.data(), NumberOfProcessors, k_rem,
               static_cast<double>(RadiativeTransferLoadBalanceHysteresis))) {
         const bool was_active = active_;
+        cached_plan_valid_ = false;
         if (Teardown(Grids, nGrids) == FAIL) {
           return FAIL;
         }
@@ -3498,6 +3613,13 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 }
 
 void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
+  if (release_shared_arena) {
+    cached_plan_valid_ = false;
+    for (auto &c : cached_level_adj_) {
+      c.valid = false;
+      c.pairs.clear();
+    }
+  }
   if (!active_) {
     if (release_shared_arena) {
       cpu_node_arena_.Release();
@@ -3528,6 +3650,23 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
   active_ = false;
   sm_broadcast_done_ = false;
   plan_ = RTLoadBalancePlan{};
+}
+
+void RTLoadBalanceOverlay::PrintProfileSummary() const {
+  if (prof_setup_calls_ <= 0 || MyProcessorNumber != ROOT_PROCESSOR) {
+    return;
+  }
+  const double inv_calls = 1.0 / static_cast<double>(prof_setup_calls_);
+  const double inv_act =
+      (prof_active_calls_ > 0) ? (1.0 / static_cast<double>(prof_active_calls_)) : 0.0;
+  std::printf(
+      "[RT_OV_SUM] calls=%lld active=%lld plan_reused=%lld avg_nact=%.1f avg_t1_moved=%.1f "
+      "avg_t2_reps=%.1f edge_lvl_hits=%lld edge_lvl_misses=%lld\n",
+      prof_setup_calls_, prof_active_calls_, prof_plan_reused_,
+      static_cast<double>(prof_sum_nact_) * inv_calls,
+      static_cast<double>(prof_sum_t1_moved_) * inv_act,
+      static_cast<double>(prof_sum_t2_reps_) * inv_act, prof_edge_lvl_hits_, prof_edge_lvl_misses_);
+  std::fflush(stdout);
 }
 
 }  // namespace enzo::rt

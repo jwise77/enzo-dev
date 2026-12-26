@@ -209,6 +209,7 @@ class RTLoadBalanceOverlay {
   // `ProcessorNumber = home_proc[g]`.
   int Teardown(HierarchyEntry **Grids[], const int *nGrids);
   void TeardownIfActive(bool release_shared_arena = false) noexcept;
+  void PrintProfileSummary() const;
 
   const NodeSharedArena &cpu_shared_arena() const noexcept { return cpu_node_arena_; }
 
@@ -292,7 +293,35 @@ class RTLoadBalanceOverlay {
   std::vector<int> flat_levels_;
   std::vector<int> flat_grid_nums_;
   std::vector<int> home_procs_;
-  std::unordered_map<const grid *, int> ptr_to_fid_;
+
+  struct CachedLevelAdjPair {
+    int u_local = 0;
+    int v_local = 0;
+    double linear_cells = 4.0;
+    double face_b = 0.0;
+  };
+  struct CachedLevelFluxAdj {
+    std::uint64_t geom_hash = 0;
+    int num_grids = 0;
+    bool valid = false;
+    std::vector<CachedLevelAdjPair> pairs;
+  };
+  std::array<CachedLevelFluxAdj, 64> cached_level_adj_{};
+
+  std::uint64_t cached_plan_key_ = 0;
+  bool cached_plan_valid_ = false;
+  bool cached_plan_had_prior_segs_ = false;
+  int plan_reuse_count_ = 0;
+  RTLoadBalancePlan cached_plan_;
+
+  long long prof_setup_calls_ = 0;
+  long long prof_plan_reused_ = 0;
+  long long prof_active_calls_ = 0;
+  long long prof_sum_nact_ = 0;
+  long long prof_sum_t1_moved_ = 0;
+  long long prof_sum_t2_reps_ = 0;
+  long long prof_edge_lvl_hits_ = 0;
+  long long prof_edge_lvl_misses_ = 0;
 
   RTLoadBalancePlan plan_;
   std::unordered_map<int, Tier1PrimarySavedState> tier1_primary_states_;
