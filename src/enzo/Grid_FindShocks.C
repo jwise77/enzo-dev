@@ -474,8 +474,8 @@ int grid::FindVelShocks() {
   int ke = GridEndIndex[2];
 
   int i, j, k, index, tempi = 0, posti = 0, prei = 0;
-  Real Csound, centervelx, centervely, centervelz, veljumpmag, v1jump, v2jump, v3jump, gradvx,
-      gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
+  Real Csound, centervelx = 0.0, centervely = 0.0, centervelz = 0.0, veljumpmag, v1jump, v2jump,
+               v3jump, gradvx, gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
   Real num;
 
   enzo::ScratchScope scratch;

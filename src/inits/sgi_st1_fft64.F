@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 #ifdef ALTIX
 
@@ -104,7 +105,7 @@
 
 #else
 
-! Fallback stub compiled when ALTIX is undefined: aborts via stop_all_cpus
+! Fallback stub compiled when ALTIX is undefined: aborts via ERROR_MESSAGE
 ! if the SGI Altix stride-1 FFT backend is invoked on another platform.
       subroutine sgi_st1(x, n1, idir)
 
@@ -115,7 +116,7 @@
         CMPLX_PREC :: x(n1)
 
         write(0,'("SGI stride 1 FFT error")')
-        call stop_all_cpus
+        ERROR_MESSAGE
 
         return
       end

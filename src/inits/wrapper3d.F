@@ -1,4 +1,5 @@
 #include "../enzo/fortran.def"
+#include "../enzo/error.def"
 
 ! Purpose: Compute an in-place 3D complex FFT using cache-friendly stride-1 1D transforms
 !   interleaved with cyclic `rotate3d` axis permutations across all three dimensions.
@@ -6,7 +7,7 @@
 ! Inputs/Outputs: `x(n1,n2,n3)` (inout complex grid), `rank` (must be 3), `n1`/`n2`/`n3`
 !   (grid extents), `dir` (transform direction sign), `method` (external 1D FFT).
 ! Preconditions: Serial CPU routine; allocates at most one rotated scratch array (`y` or `z`)
-!   at a time and calls `stop_all_cpus` if `rank /= 3`.
+!   at a time and aborts via ERROR_MESSAGE if `rank /= 3`.
       subroutine wrapper3d(x, rank, n1, n2, n3, dir, method)
 
         implicit none
@@ -26,7 +27,7 @@
 
         if( rank /= 3 ) then
           write(0,*) '3D wrapper rank != 3'
-          call stop_all_cpus
+          ERROR_MESSAGE
         end if
 
 !     Pass 1: stride-1 1D FFTs along axis 1 of `x(n1,n2,n3)`

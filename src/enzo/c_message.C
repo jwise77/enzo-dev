@@ -21,7 +21,6 @@
 #include <cstddef>
 #include <stdio.h>
 #include <stdlib.h>
-#include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
 //----------------------------------------------------------------------
@@ -31,15 +30,17 @@ int static warning_count = 0;
 // Report a fatal Enzo error with source file, line number, and MPI rank (0 in
 // serial) to stdout, flush output, and abort via MPI_Abort or exit(-1).
 void c_error(const char *sourcefile, int linenumber) {
-#ifdef USE_MPI
-#endif
-  int error_code;
-
-#ifdef USE_MPI
-  int id;
-  MPI_Comm_rank(MPI_COMM_WORLD, &id);
-#else
   std::int32_t id = 0;
+#ifdef USE_MPI
+  int mpi_init = 0;
+  int mpi_final = 0;
+  MPI_Initialized(&mpi_init);
+  MPI_Finalized(&mpi_final);
+  if (mpi_init && !mpi_final) {
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    id = rank;
+  }
 #endif
 
   enzo::print("==================\n");
@@ -47,27 +48,31 @@ void c_error(const char *sourcefile, int linenumber) {
   enzo::print("==================\n");
   fflush(stdout);
 
-  error_code = -1;
+  int error_code = -1;
 #ifdef USE_MPI
-  MPI_Abort(MPI_COMM_WORLD, error_code);
-#else
-  exit(error_code);
+  if (mpi_init && !mpi_final) {
+    MPI_Abort(MPI_COMM_WORLD, error_code);
+  }
 #endif
+  exit(error_code);
 }
 
 // Increment warning_count and print a non-fatal warning line with source file,
 // line number, and MPI rank (0 in serial) to stdout, then flush output.
 void c_warning(const char *sourcefile, int linenumber) {
-#ifdef USE_MPI
-#endif
-
   ++warning_count;
 
-#ifdef USE_MPI
-  int id;
-  MPI_Comm_rank(MPI_COMM_WORLD, &id);
-#else
   std::int32_t id = 0;
+#ifdef USE_MPI
+  int mpi_init = 0;
+  int mpi_final = 0;
+  MPI_Initialized(&mpi_init);
+  MPI_Finalized(&mpi_final);
+  if (mpi_init && !mpi_final) {
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    id = rank;
+  }
 #endif
 
   enzo::print("--- ENZO WARNING #{} ---   {}: {}   node {}\n", warning_count, sourcefile,

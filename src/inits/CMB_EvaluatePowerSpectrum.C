@@ -220,7 +220,8 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
         while (enzo::fscan_values(fptr, dummy) == 1) {
           CMBFastNumberOfPoints[i]++;
-          fgets(char_dummy, MAX_LINE_LENGTH, fptr);
+          if (fgets(char_dummy, MAX_LINE_LENGTH, fptr) == NULL)
+            break;
         }
 
         if (debug)
@@ -246,7 +247,8 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
                   CMBFastTransferFunction[i][1][j] +
               (OmegaBaryonNow) / OmegaMatterNow * CMBFastTransferFunction[i][2][j];
           CMBFastWaveNumber[i][j++] *= HubbleConstantNow;
-          fgets(char_dummy, MAX_LINE_LENGTH, fptr);  // get rid of rest of line
+          if (fgets(char_dummy, MAX_LINE_LENGTH, fptr) == NULL)  // get rid of rest of line
+            break;
         }
 
         if (j != CMBFastNumberOfPoints[i]) {
