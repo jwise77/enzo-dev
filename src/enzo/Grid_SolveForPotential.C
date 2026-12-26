@@ -170,6 +170,7 @@ int grid::SolveForPotentialBatchWithRHS(grid *Grids[], Real *const rhs_ptrs[], c
     act_tols[nb] = tols[g];
     ++nb;
   }
+  // Collect locally owned 3D grids up to kMaxBatch and delegate to MultigridSolverBatch.
   if (nb == 0) {
     return SUCCESS;
   }
@@ -613,6 +614,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
 
     // Step 2: Preserve collective exchange symmetry even when this rank has zero local patches.
     const int nb = static_cast<int>(active_grids.size());
+    // Collect locally owned 3D grids up to kMaxBatch and delegate to MultigridSolverBatch.
     if (nb == 0) {
       if (between_iters_cb != nullptr) {
         for (int it = 0; it < NumIterations; ++it) {

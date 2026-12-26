@@ -1633,6 +1633,91 @@ void test_review_regressions_substeps_twotier_and_collapse() {
   ss_mgr.Clear();
 }
 
+// Verifies enzo::staging::add_padded_* / or_padded_u8_* interior-only semantics
+// (ghost zones untouched) and NodeSharedArena POSIX /dev/shm / MPI_Win_allocate_shared
+// collective write-to-reader visibility.
+void test_staging_padded_reduction_and_shm_arena() {
+  const int dims[3] = {10, 8, 6};
+  const int start[3] = {2, 2, 1};
+  const int act[3] = {6, 4, 4};
+  const std::size_t full_sz = static_cast<std::size_t>(dims[0] * dims[1] * dims[2]);
+  const std::size_t act_sz = static_cast<std::size_t>(act[0] * act[1] * act[2]);
+
+  std::vector<enzo::Real> src(full_sz, enzo::Real(0));
+  std::vector<enzo::Real> dst_pad(full_sz, enzo::Real(10));
+  std::vector<enzo::Real> dst_tight(act_sz, enzo::Real(5));
+  std::vector<std::uint8_t> m_src(full_sz, 0);
+  std::vector<std::uint8_t> m_pad(full_sz, 0x04u);
+  std::vector<std::uint8_t> m_tight(act_sz, 0x02u);
+
+  for (int k = 0; k < dims[2]; ++k) {
+    for (int j = 0; j < dims[1]; ++j) {
+      for (int i = 0; i < dims[0]; ++i) {
+        const std::size_t idx = static_cast<std::size_t>((k * dims[1] + j) * dims[0] + i);
+        src[idx] = enzo::Real(1.0 + i + j * 10 + k * 100);
+        m_src[idx] = static_cast<std::uint8_t>((i + j + k) & 1 ? 0x01u : 0x08u);
+      }
+    }
+  }
+
+  enzo::staging::add_padded_interior_3d(src.data(), dims, start, act, dst_pad.data());
+  enzo::staging::add_padded_to_tight_3d(src.data(), dims, start, act, dst_tight.data());
+  enzo::staging::or_padded_u8_interior_3d(m_src.data(), dims, start, act, m_pad.data());
+  enzo::staging::or_padded_u8_to_tight_3d(m_src.data(), dims, start, act, m_tight.data());
+
+  // Confirm ghost cells stayed untouched while interior cells accumulated accurately.
+  for (int k = 0; k < dims[2]; ++k) {
+    for (int j = 0; j < dims[1]; ++j) {
+      for (int i = 0; i < dims[0]; ++i) {
+        const std::size_t idx = static_cast<std::size_t>((k * dims[1] + j) * dims[0] + i);
+        const bool in_act = (i >= start[0] && i < start[0] + act[0] && j >= start[1] &&
+                             j < start[1] + act[1] && k >= start[2] && k < start[2] + act[2]);
+        if (in_act) {
+          CHECK(std::fabs(static_cast<double>(dst_pad[idx] - (enzo::Real(10) + src[idx]))) <
+                1.0e-5);
+          CHECK(m_pad[idx] == static_cast<std::uint8_t>(0x04u | m_src[idx]));
+          const int ti = i - start[0];
+          const int tj = j - start[1];
+          const int tk = k - start[2];
+          const std::size_t tidx = static_cast<std::size_t>((tk * act[1] + tj) * act[0] + ti);
+          CHECK(std::fabs(static_cast<double>(dst_tight[tidx] - (enzo::Real(5) + src[idx]))) <
+                1.0e-5);
+          CHECK(m_tight[tidx] == static_cast<std::uint8_t>(0x02u | m_src[idx]));
+        } else {
+          CHECK(dst_pad[idx] == enzo::Real(10));
+          CHECK(m_pad[idx] == 0x04u);
+        }
+      }
+    }
+  }
+
+  // Verify NodeSharedArena lifecycle and intra-node visibility.
+  enzo::rt::NodeSharedArena arena;
+#ifdef USE_MPI
+  const auto &topo = enzo::mpi::Topology::ensure_initialized();
+  void *ptr = arena.EnsureCollective(4096, topo.node_comm());
+  CHECK(ptr != nullptr);
+  if (topo.node_rank() == 0) {
+    auto *words = static_cast<std::uint64_t *>(ptr);
+    words[0] = 0xDEADBEEFCAFEBABEull;
+    words[7] = static_cast<std::uint64_t>(topo.node_size());
+  }
+  arena.SyncWriteToReaders(topo.node_comm());
+  if (arena.using_mpi_shared_win()) {
+    const auto *words = static_cast<const std::uint64_t *>(ptr);
+    CHECK(words[0] == 0xDEADBEEFCAFEBABEull);
+    CHECK(words[7] == static_cast<std::uint64_t>(topo.node_size()));
+  }
+  arena.Release();
+  CHECK(arena.base_ptr() == nullptr);
+#else
+  void *ptr = arena.EnsureCollective(4096);
+  CHECK(ptr != nullptr);
+  arena.Release();
+  CHECK(arena.base_ptr() == nullptr);
+#endif
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -1658,6 +1743,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_synthetic_64gpu_starburst_atphr_planner();
   test_node_shared_arena_and_live_evolve_photons_parity();
   test_review_regressions_substeps_twotier_and_collapse();
+  test_staging_padded_reduction_and_shm_arena();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

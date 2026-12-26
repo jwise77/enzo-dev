@@ -3471,8 +3471,8 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   if (!recv_reqs.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
-  prolong_host_parent_boundary_items(flat_recvs, parent_recv_buf.data(), /*is_remote=*/true,
-                                     target, sbc_max_t);
+  prolong_host_parent_boundary_items(flat_recvs, parent_recv_buf.data(), /*is_remote=*/true, target,
+                                     sbc_max_t);
   if (!send_reqs.empty()) {
     MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
   }

@@ -1512,6 +1512,62 @@ void test_discrete_gpu_compute_heavy_vs_launch_bound_scoping() {
   CHECK(occ_heavy > 1);
 }
 
+// Verifies CPU Stage-0 anchored shedding (!gpu_prefers_concentrate), PeerPhaseHist
+// overflow handling (> 6 distinct phase masks), and O(deg) Crux-Lite checks with
+// asymmetric sibling edge weights.
+void test_stage0_anchored_shedding_and_asymmetric_crux() {
+  const auto topo = enzo::topo::BuildSyntheticTopology(1, 2, 2, 1, 2);  // 4 nodes x 2 ranks = 8
+  const auto comm = enzo::topo::MakeAnalyticalTierCommModel();
+  enzo::lb::LoadBalanceConfig cfg;
+  enzo::lb::SetDefaultLoadBalanceConfig(cfg);
+  cfg.cost_model = 1;
+  cfg.imbalance_tolerance = 0.05;
+
+  constexpr int kNG = 24;
+  std::vector<enzo::lb::GridBalanceItem> items(kNG);
+  std::vector<enzo::lb::SiblingCommEdge> edges;
+  for (int g = 0; g < kNG; ++g) {
+    items[g].hkey = static_cast<std::uint64_t>(g + 1) << 48;
+    items[g].work_sec = (g < 10) ? 0.08 : 0.005;
+    items[g].mem_bytes = 256.0 * 1024.0;
+    // Overload rank 0 with 10 heavy grids; spread remaining 14 lightly across ranks 1..7.
+    items[g].current_proc = (g < 10) ? 0 : (1 + (g % 7));
+    items[g].old_proc = items[g].current_proc;
+    // Assign > 6 distinct parent ranks + asymmetric sibling edges to trigger PeerPhaseHist
+    // overflow bins and Crux-Lite symmetrization.
+    items[g].parent_proc = g % 8;
+    items[g].parent_msg_phases = 1 + (g % 7);
+    items[g].parent_comm_bytes = 32.0 * 1024.0;
+    items[g].root_subtree_proc = (g < 10) ? 0 : (g % 8);
+    items[g].sib_edge_begin = static_cast<int>(edges.size());
+    if (g + 1 < kNG) {
+      edges.push_back(enzo::lb::SiblingCommEdge{g + 1, 128.0 * 1024.0});
+    }
+    if (g > 2 && g % 3 == 0) {
+      edges.push_back(enzo::lb::SiblingCommEdge{g - 2, 64.0 * 1024.0});
+    }
+    items[g].sib_edge_end = static_cast<int>(edges.size());
+  }
+
+  const std::vector<double> rmem(8, 0.0), nmem(4, 0.0), debt(8, 0.0);
+  std::vector<int> out_p(kNG, -1);
+  enzo::lb::AssignmentTelemetry tel{};
+  enzo::lb::ComputeTopologyAwareAssignment(
+      items.data(), kNG, edges.data(), static_cast<int>(edges.size()), 3, topo, comm, rmem.data(),
+      nmem.data(), debt.data(), 4, cfg, out_p.data(), &tel);
+
+  int on_rank0 = 0;
+  for (int g = 0; g < kNG; ++g) {
+    CHECK(out_p[g] >= 0 && out_p[g] < 8);
+    if (out_p[g] == 0) {
+      ++on_rank0;
+    }
+  }
+  // Overloaded rank 0 must shed excess heavy grids cleanly across peers.
+  CHECK(on_rank0 < 6);
+  CHECK(tel.active_target_ranks >= 4);
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1543,6 +1599,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_asymmetric_sibling_edges_symmetrization();
   test_auto_subgrid_extrema_params_and_roundtrip();
   test_discrete_gpu_compute_heavy_vs_launch_bound_scoping();
+  test_stage0_anchored_shedding_and_asymmetric_crux();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

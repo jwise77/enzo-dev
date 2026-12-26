@@ -79,8 +79,7 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
       const int nloc = static_cast<int>(local_grids.size());
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) \
-    reduction(min : dtMin) private(dtGrid)
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : dtMin) private(dtGrid)
 #endif
       for (grid1 = 0; grid1 < nloc; grid1++) {
         exc_guard.run([&]() -> int {

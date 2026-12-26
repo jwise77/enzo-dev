@@ -176,6 +176,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
+      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
       if (hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const std::size_t gi = static_cast<std::size_t>(grid1);
@@ -186,6 +187,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
+      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
       if (hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const int beg = ce.offsets[static_cast<std::size_t>(grid1)];

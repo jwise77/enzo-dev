@@ -159,6 +159,7 @@ void OpenHierarchyReadStream(const char *hierarchyname, HierarchyReadStream &out
     if (wire_size < 0) {
       ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname);
     }
+    // Broadcast byte payload and verify fmemopen succeeded on every rank before returning.
     if (wire_size > 0) {
       if (MyProcessorNumber != ROOT_PROCESSOR) {
         out.mem_buf.resize(static_cast<std::size_t>(wire_size));

@@ -393,10 +393,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       for (double nm : s1_node_mem) {
         node_mem_cap_base = std::max(node_mem_cap_base, nm);
       }
-      const double node_mem_limit =
-          (base_node_mem_bytes != nullptr && node_mem_cap_base > 0.0)
-              ? (lb_cfg.node_memory_headroom * node_mem_cap_base)
-              : 0.0;
+      const double node_mem_limit = (base_node_mem_bytes != nullptr && node_mem_cap_base > 0.0)
+                                        ? (lb_cfg.node_memory_headroom * node_mem_cap_base)
+                                        : 0.0;
+      // Seed each active grid on its home rank, capping replicated super-grid transport load.
       for (int a = 0; a < n_act; ++a) {
         const int g = act_fids[static_cast<std::size_t>(a)];
         const int hp = items[static_cast<std::size_t>(a)].current_proc;
@@ -433,6 +433,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       std::vector<int> touched_ranks;
       touched_ranks.reserve(32);
 
+      // Iteratively shed one heavy grid at a time from the most overloaded rank (> 1.15x).
       const int max_moves = std::min(n_act, 4 * nranks + n_act / 2);
       for (int mv = 0; mv < max_moves; ++mv) {
         int p_hi = -1;
@@ -483,6 +484,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                 flat_edges[static_cast<std::size_t>(ei)].comm_bytes;
           }
 
+          // Score feasible destinations balancing load, memory caps, tier cost, and flux affinity.
           int cand_q = -1;
           double cand_score = 1.0e300;
           const int p_node =
@@ -508,6 +510,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                 continue;
               }
             }
+            // Apply tier comm cost, migration penalty, and ray-flux affinity bonus.
             const int tier = enzo::topo::RankPairTierDistance(topo, p_hi, q);
             const double t1_pen =
                 comm_model.gamma(tier) * it.saved_old_bytes + 0.05 * comm_model.alpha(tier);
@@ -536,6 +539,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             best_q = cand_q;
           }
         }
+        // Commit best shedding move and update per-rank load, memory, and grid lists.
         if (best_a < 0 || best_q < 0 || !(best_gain > 1.0e-12)) {
           rank_exhausted[static_cast<std::size_t>(p_hi)] = 1;
           continue;
@@ -709,10 +713,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           }
           const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
           // Apply intra-node shared-memory cost discount only when runtime SHM is verified.
-          const double eff_pen_bytes =
-              (cpu_shm_node_avail && q_node_id == prim_node_id)
-                  ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))
-                  : t2_bytes;
+          const double eff_pen_bytes = (cpu_shm_node_avail && q_node_id == prim_node_id)
+                                           ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))
+                                           : t2_bytes;
           // Anti-stacking penalty spreads secondary replicas across distinct ranks.
           const double stack_pen =
               0.40 * w_trans_cap * static_cast<double>(rank_sec_count[static_cast<std::size_t>(q)]);
@@ -757,9 +760,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
                   : ((cpu_shm_node_avail ? 0.05 : 1.0) * std::max(0.0, gi.tier2_reduce_bytes));
           // Same-node replicas incur only intra-node fan-out/reduction bytes.
           if (node_already_present) {
-            const double comp_gain =
-                1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
-                       gi.t_transport_sec / static_cast<double>(cur_r + 1));
+            const double comp_gain = 1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
+                                            gi.t_transport_sec / static_cast<double>(cur_r + 1));
             const double marginal_comm = comm_model.gamma(std::min(2, tier)) * intra_fan_bytes;
             if (marginal_comm >= comp_gain) {
               break;

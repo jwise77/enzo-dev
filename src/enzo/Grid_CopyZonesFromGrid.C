@@ -720,6 +720,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
         }
       }
     }
+    // Drain outbound sends after inbound face scattering finishes.
     if (!send_reqs.empty()) {
       MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
     }
@@ -940,6 +941,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
               in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
   }
+  // Drain outbound sends after inbound face scattering finishes.
   if (!send_reqs.empty()) {
     MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
   }

@@ -79,6 +79,7 @@ void accumulate_grid_lw_separable(const std::vector<enzo::rt::LETSourceProxyPOD>
   CalcT *dz2 = scratch.alloc<CalcT>(np_s * nz_s);
   CalcT *kdr2 = scratch.alloc<CalcT>(np_s);
 
+  // Precompute separable 1D minimum-image squared distances per source proxy.
   const CalcT dil_r2 = static_cast<CalcT>(dil_r2_d);
   for (int p = 0; p < n_prx; ++p) {
     const auto &st = proxies[static_cast<std::size_t>(p)];
@@ -109,6 +110,7 @@ void accumulate_grid_lw_separable(const std::vector<enzo::rt::LETSourceProxyPOD>
     }
   }
 
+  // Sweep active 3D rows in parallel, accumulating separable 1/r^2 LW fluxes with SIMD.
   [[maybe_unused]] const bool par_rows =
       (lw_inner_nt > 1 && nz_act * ny_act >= 64 && active_cells >= 8192);
 #ifdef _OPENMP
@@ -122,8 +124,7 @@ void accumulate_grid_lw_separable(const std::vector<enzo::rt::LETSourceProxyPOD>
 #endif
     for (int kk = 0; kk < nz_act; ++kk) {
       for (int jj = 0; jj < ny_act; ++jj) {
-        const std::size_t base =
-            enzo::geo::grid_offset_3d(gs0, gs1 + jj, gs2 + kk, gdim0, gdim1);
+        const std::size_t base = enzo::geo::grid_offset_3d(gs0, gs1 + jj, gs2 + kk, gdim0, gdim1);
         Real *dst = kdiss_field + base;
         if (can_overwrite_first) {
           for (int ii = 0; ii < nx_act; ++ii)
@@ -639,8 +640,8 @@ int grid::AddH2DissociationFromSources(void) {
           const double max_dw =
               enzo::max(static_cast<double>(dw0),
                         enzo::max(static_cast<double>(dw1), static_cast<double>(dw2)));
-          bool use_fp32 = (sizeof(Real) == 4 && max_dw < 1.0e15 && dil_r2_d > 1.0e-28 &&
-                           dil_r2_d < 1.0e28);
+          bool use_fp32 =
+              (sizeof(Real) == 4 && max_dw < 1.0e15 && dil_r2_d > 1.0e-28 && dil_r2_d < 1.0e28);
           if (use_fp32) {
             for (const auto &st : grid_proxies) {
               const double kv = st.kdr2_lw;
@@ -651,148 +652,148 @@ int grid::AddH2DissociationFromSources(void) {
             }
           }
           if (use_fp32) {
-            accumulate_grid_lw_separable<float>(
-                grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act, gs0, gs1, gs2, gdim0, gdim1,
-                per0, per1, per2, dw0, dw1, dw2, dil_r2_d, can_overwrite_first, lw_inner_nt,
-                active_cells, kdiss_field);
+            accumulate_grid_lw_separable<float>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
+                                                gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2, dw0,
+                                                dw1, dw2, dil_r2_d, can_overwrite_first,
+                                                lw_inner_nt, active_cells, kdiss_field);
           } else {
-            accumulate_grid_lw_separable<double>(
-                grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act, gs0, gs1, gs2, gdim0, gdim1,
-                per0, per1, per2, dw0, dw1, dw2, dil_r2_d, can_overwrite_first, lw_inner_nt,
-                active_cells, kdiss_field);
+            accumulate_grid_lw_separable<double>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
+                                                 gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2, dw0,
+                                                 dw1, dw2, dil_r2_d, can_overwrite_first,
+                                                 lw_inner_nt, active_cells, kdiss_field);
           }
           kdissH2IActiveNonZero = TRUE;
         } else {
           // Map flat brick index bi to active-region box bounds and prune the LET.
           auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
-          const int bz = bi / (nbx * nby);
-          const int rem = bi - bz * (nbx * nby);
-          const int by = rem / nbx;
-          const int bx = rem - by * nbx;
+            const int bz = bi / (nbx * nby);
+            const int rem = bi - bz * (nbx * nby);
+            const int by = rem / nbx;
+            const int bx = rem - by * nbx;
 
-          const int i0 = bx * kTile;
-          const int j0 = by * kTile;
-          const int k0 = bz * kTile;
-          const int bnx = std::min(kTile, nx_act - i0);
-          const int bny = std::min(kTile, ny_act - j0);
-          const int bnz = std::min(kTile, nz_act - k0);
+            const int i0 = bx * kTile;
+            const int j0 = by * kTile;
+            const int k0 = bz * kTile;
+            const int bnx = std::min(kTile, nx_act - i0);
+            const int bny = std::min(kTile, ny_act - j0);
+            const int bnz = std::min(kTile, nz_act - k0);
 
-          const Coord bleft[3] = {cle0[gs0 + i0], cle1[gs1 + j0], cle2[gs2 + k0]};
-          const Coord bright[3] = {cle0[gs0 + i0 + bnx - 1] + cw0, cle1[gs1 + j0 + bny - 1] + cw1,
-                                   cle2[gs2 + k0 + bnz - 1] + cw2};
+            const Coord bleft[3] = {cle0[gs0 + i0], cle1[gs1 + j0], cle2[gs2 + k0]};
+            const Coord bright[3] = {cle0[gs0 + i0 + bnx - 1] + cw0, cle1[gs1 + j0 + bny - 1] + cw1,
+                                     cle2[gs2 + k0 + bnz - 1] + cw2};
 
-          tile_proxies.clear();
-          let.collect_for_box(bleft, bright, tile_proxies);
+            tile_proxies.clear();
+            let.collect_for_box(bleft, bright, tile_proxies);
 
-          // Initialize L1-resident <=512-cell stack accumulator (zeroed or existing values).
-          Real tile_acc[kTile * kTile * kTile];
-          const int bcells = bnx * bny * bnz;
-          if (can_overwrite_first) {
-            for (int idx_c = 0; idx_c < bcells; ++idx_c) {
-              tile_acc[idx_c] = Real(0.0);
+            // Initialize L1-resident <=512-cell stack accumulator (zeroed or existing values).
+            Real tile_acc[kTile * kTile * kTile];
+            const int bcells = bnx * bny * bnz;
+            if (can_overwrite_first) {
+              for (int idx_c = 0; idx_c < bcells; ++idx_c) {
+                tile_acc[idx_c] = Real(0.0);
+              }
+            } else {
+              for (int kk = 0; kk < bnz; ++kk) {
+                for (int jj = 0; jj < bny; ++jj) {
+                  const std::size_t base = enzo::geo::grid_offset_3d(gs0 + i0, gs1 + j0 + jj,
+                                                                     gs2 + k0 + kk, gdim0, gdim1);
+                  Real *dst = tile_acc + (kk * bny + jj) * bnx;
+                  for (int ii = 0; ii < bnx; ++ii) {
+                    dst[ii] = kdiss_field[base + static_cast<std::size_t>(ii)];
+                  }
+                }
+              }
             }
-          } else {
+
+            // Cache brick cell-center coordinates on stack before looping over LET proxies.
+            FLOAT cx[kTile], cy[kTile], cz[kTile];
+            for (int ii = 0; ii < bnx; ++ii) {
+              cx[ii] = cle0[gs0 + i0 + ii] + FLOAT(0.5) * cw0;
+            }
+            for (int jj = 0; jj < bny; ++jj) {
+              cy[jj] = cle1[gs1 + j0 + jj] + FLOAT(0.5) * cw1;
+            }
+            for (int kk = 0; kk < bnz; ++kk) {
+              cz[kk] = cle2[gs2 + k0 + kk] + FLOAT(0.5) * cw2;
+            }
+
+            // Precompute separable double-precision squared periodic distances per proxy.
+            double ddr2_x[kTile], ddr2_y[kTile], ddr2_z[kTile];
+            for (const auto &st : tile_proxies) {
+              for (int ii = 0; ii < bnx; ++ii) {
+                FLOAT dr = fabs(cx[ii] - st.px);
+                if (per0)
+                  dr = enzo::min(dr, dw0 - dr);
+                const double d_d = static_cast<double>(dr);
+                ddr2_x[ii] = d_d * d_d;
+              }
+              for (int jj = 0; jj < bny; ++jj) {
+                FLOAT dr = fabs(cy[jj] - st.py);
+                if (per1)
+                  dr = enzo::min(dr, dw1 - dr);
+                const double d_d = static_cast<double>(dr);
+                ddr2_y[jj] = d_d * d_d;
+              }
+              for (int kk = 0; kk < bnz; ++kk) {
+                FLOAT dr = fabs(cz[kk] - st.pz);
+                if (per2)
+                  dr = enzo::min(dr, dw2 - dr);
+                const double d_d = static_cast<double>(dr);
+                ddr2_z[kk] = d_d * d_d;
+              }
+              // Accumulate softened 1/r^2 LW flux across the brick with inner SIMD.
+              const double kdr2_d = st.kdr2_lw;
+              for (int kk = 0; kk < bnz; ++kk) {
+                const double z2 = ddr2_z[kk];
+                for (int jj = 0; jj < bny; ++jj) {
+                  const double r2_yz = ddr2_y[jj] + z2;
+                  Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                  for (int ii = 0; ii < bnx; ++ii) {
+                    acc_row[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + ddr2_x[ii], dil_r2_d);
+                  }
+                }
+              }
+            }
+
+            // Store completed brick once to avoid repeated read-modify-write traffic.
             for (int kk = 0; kk < bnz; ++kk) {
               for (int jj = 0; jj < bny; ++jj) {
                 const std::size_t base =
                     enzo::geo::grid_offset_3d(gs0 + i0, gs1 + j0 + jj, gs2 + k0 + kk, gdim0, gdim1);
-                Real *dst = tile_acc + (kk * bny + jj) * bnx;
+                const Real *src = tile_acc + (kk * bny + jj) * bnx;
                 for (int ii = 0; ii < bnx; ++ii) {
-                  dst[ii] = kdiss_field[base + static_cast<std::size_t>(ii)];
+                  kdiss_field[base + static_cast<std::size_t>(ii)] = src[ii];
                 }
               }
             }
-          }
+          };
 
-          // Cache brick cell-center coordinates on stack before looping over LET proxies.
-          FLOAT cx[kTile], cy[kTile], cz[kTile];
-          for (int ii = 0; ii < bnx; ++ii) {
-            cx[ii] = cle0[gs0 + i0 + ii] + FLOAT(0.5) * cw0;
-          }
-          for (int jj = 0; jj < bny; ++jj) {
-            cy[jj] = cle1[gs1 + j0 + jj] + FLOAT(0.5) * cw1;
-          }
-          for (int kk = 0; kk < bnz; ++kk) {
-            cz[kk] = cle2[gs2 + k0 + kk] + FLOAT(0.5) * cw2;
-          }
-
-          // Precompute separable double-precision squared periodic distances per proxy.
-          double ddr2_x[kTile], ddr2_y[kTile], ddr2_z[kTile];
-          for (const auto &st : tile_proxies) {
-            for (int ii = 0; ii < bnx; ++ii) {
-              FLOAT dr = fabs(cx[ii] - st.px);
-              if (per0)
-                dr = enzo::min(dr, dw0 - dr);
-              const double d_d = static_cast<double>(dr);
-              ddr2_x[ii] = d_d * d_d;
-            }
-            for (int jj = 0; jj < bny; ++jj) {
-              FLOAT dr = fabs(cy[jj] - st.py);
-              if (per1)
-                dr = enzo::min(dr, dw1 - dr);
-              const double d_d = static_cast<double>(dr);
-              ddr2_y[jj] = d_d * d_d;
-            }
-            for (int kk = 0; kk < bnz; ++kk) {
-              FLOAT dr = fabs(cz[kk] - st.pz);
-              if (per2)
-                dr = enzo::min(dr, dw2 - dr);
-              const double d_d = static_cast<double>(dr);
-              ddr2_z[kk] = d_d * d_d;
-            }
-            // Accumulate softened 1/r^2 LW flux across the brick with inner SIMD.
-            const double kdr2_d = st.kdr2_lw;
-            for (int kk = 0; kk < bnz; ++kk) {
-              const double z2 = ddr2_z[kk];
-              for (int jj = 0; jj < bny; ++jj) {
-                const double r2_yz = ddr2_y[jj] + z2;
-                Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-                for (int ii = 0; ii < bnx; ++ii) {
-                  acc_row[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + ddr2_x[ii], dil_r2_d);
-                }
-              }
-            }
-          }
-
-          // Store completed brick once to avoid repeated read-modify-write traffic.
-          for (int kk = 0; kk < bnz; ++kk) {
-            for (int jj = 0; jj < bny; ++jj) {
-              const std::size_t base =
-                  enzo::geo::grid_offset_3d(gs0 + i0, gs1 + j0 + jj, gs2 + k0 + kk, gdim0, gdim1);
-              const Real *src = tile_acc + (kk * bny + jj) * bnx;
-              for (int ii = 0; ii < bnx; ++ii) {
-                kdiss_field[base + static_cast<std::size_t>(ii)] = src[ii];
-              }
-            }
-          }
-        };
-
-        // Parallelize across bricks with lock-free thread-local proxy scratch buffers.
-        if (par_bricks) {
+          // Parallelize across bricks with lock-free thread-local proxy scratch buffers.
+          if (par_bricks) {
 #ifdef _OPENMP
 #pragma omp parallel
 #endif
-          {
-            std::vector<enzo::rt::LETSourceProxyPOD> thr_proxies;
-            thr_proxies.reserve(256);
+            {
+              std::vector<enzo::rt::LETSourceProxyPOD> thr_proxies;
+              thr_proxies.reserve(256);
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
+              for (int bi = 0; bi < total_bricks; ++bi) {
+                eval_brick(bi, thr_proxies);
+              }
+            }
+          } else {
+            std::vector<enzo::rt::LETSourceProxyPOD> tile_proxies;
+            tile_proxies.reserve(256);
             for (int bi = 0; bi < total_bricks; ++bi) {
-              eval_brick(bi, thr_proxies);
+              eval_brick(bi, tile_proxies);
             }
           }
-        } else {
-          std::vector<enzo::rt::LETSourceProxyPOD> tile_proxies;
-          tile_proxies.reserve(256);
-          for (int bi = 0; bi < total_bricks; ++bi) {
-            eval_brick(bi, tile_proxies);
-          }
-        }
-        kdissH2IActiveNonZero = TRUE;
+          kdissH2IActiveNonZero = TRUE;
         }
       } else {
         // Exact theta_LW == 0.0 mode: preserve exact point-source summation order across all ranks.

@@ -1128,9 +1128,8 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   remote_essential_nodes_.clear();
 
 #ifdef USE_MPI
-  const bool use_direct_leaf_allgather =
-      (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
-       global_source_count_ <= 1024);
+  const bool use_direct_leaf_allgather = (collective_exchange && NumberOfProcessors > 1 &&
+                                          global_source_count_ > 0 && global_source_count_ <= 1024);
   if (use_direct_leaf_allgather) {
     // Fast direct-leaf path for moderate global source counts (<= 1024):
     // compact 4-band leaf POD preserving exact Coord precision and canonical sort_id.

@@ -1140,10 +1140,10 @@ static int AssembleGravitatingMassFieldLevel(const PrepareGravityLevelCtx &ctx) 
               for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
                 grid *sib = SiblingList[g1].GridList[s2];
                 if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-                  if (Grids[g1]->GridData->CheckForOverlap(
-                          sib, MetaData->LeftFaceBoundaryCondition,
-                          MetaData->RightFaceBoundaryCondition,
-                          &grid::CopyOverlappingMassField) == FAIL) {
+                  if (Grids[g1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                           MetaData->RightFaceBoundaryCondition,
+                                                           &grid::CopyOverlappingMassField) ==
+                      FAIL) {
                     return FAIL;
                   }
                 }
@@ -1535,6 +1535,7 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
               rhs_pool_base + pot_rhs_off[static_cast<std::size_t>(idx)];
         }
       }
+      // Build per-grid RHS slices in parallel from the shared ScratchScope pool.
       if (nloc_pot == 1 && pot_rhs_ptrs[0] != nullptr) {
         enzo_omp::ScopedNestedGuard rhs_guard(1, pot_max_t);
         Grids[local_pot_grids[0]]->GridData->PreparePotentialRHS(EvaluateTime, pot_rhs_ptrs[0],

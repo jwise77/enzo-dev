@@ -27,16 +27,16 @@ static unsigned long long g_prof_bytes[PROF_COUNT];
 static int g_prof_enabled = -1;
 
 static const char *kProfNames[PROF_COUNT] = {
-    "PDF_DepPart", "PDF_PGMF1",  "PDF_PGMF2a", "PDF_PGMF2b", "PDF_COMF",     "PDF_L0Pot",
-    "PDF_Pot",     "EL_Grav",    "EL_SAB",     "EL_Hydro",   "EL_Cool",      "EL_PartPush",
-    "EL_Star",     "EL_PhysOth", "SBC_Parent", "SBC_Sib",    "UFG_Flux",     "UFG_Proj",
-    "EL_Other",    "RH_MoveUp",  "RH_Collect", "RH_FlagDep", "RH_FindSub",   "RH_Interp",
-    "RH_CopyOld",  "RH_Other",   "INIT_TOTAL", "IO_DUMP",    "EL_Dt",        "EL_Sib",
-    "EL_StarIF",   "EL_Flux",    "RT_Restart", "RT_Total",   "RT_Transport", "RT_LW",
-    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup", "RT_OvPlan",  "RT_OvT1",     "RT_OvT2",
-    "RT_OvTear",   "RT_OvBcast",  "RT_TrWalk",  "RT_TrAsync", "RT_TrMerge",  "RT_TrT2Red",
-    "RT_TrRed",    "RT_InitFin",  "RT_TempFlds","RT_SuperSrc","RH_Share",    "RH_LB",
-    "Grackle",     "DEV_H2D",     "DEV_D2H",    "DEV_Alloc"};
+    "PDF_DepPart", "PDF_PGMF1",   "PDF_PGMF2a",  "PDF_PGMF2b",  "PDF_COMF",     "PDF_L0Pot",
+    "PDF_Pot",     "EL_Grav",     "EL_SAB",      "EL_Hydro",    "EL_Cool",      "EL_PartPush",
+    "EL_Star",     "EL_PhysOth",  "SBC_Parent",  "SBC_Sib",     "UFG_Flux",     "UFG_Proj",
+    "EL_Other",    "RH_MoveUp",   "RH_Collect",  "RH_FlagDep",  "RH_FindSub",   "RH_Interp",
+    "RH_CopyOld",  "RH_Other",    "INIT_TOTAL",  "IO_DUMP",     "EL_Dt",        "EL_Sib",
+    "EL_StarIF",   "EL_Flux",     "RT_Restart",  "RT_Total",    "RT_Transport", "RT_LW",
+    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup",  "RT_OvPlan",   "RT_OvT1",      "RT_OvT2",
+    "RT_OvTear",   "RT_OvBcast",  "RT_TrWalk",   "RT_TrAsync",  "RT_TrMerge",   "RT_TrT2Red",
+    "RT_TrRed",    "RT_InitFin",  "RT_TempFlds", "RT_SuperSrc", "RH_Share",     "RH_LB",
+    "Grackle",     "DEV_H2D",     "DEV_D2H",     "DEV_Alloc"};
 
 // Evaluates ENZO_OMP_PROFILE purely locally (zero MPI so lazy calls inside
 // ScopedProfile constructors or OpenMP regions can never deadlock).
@@ -160,6 +160,7 @@ void profile_report() {
     loc_calls[s] = calls;
   }
 
+  // Reduce per-section totals (sum/min/max) onto rank 0 for the summary tables.
   double sum_tot[PROF_COUNT];
   double min_tot[PROF_COUNT];
   double max_tot[PROF_COUNT];

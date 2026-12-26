@@ -455,6 +455,7 @@ struct IncrementalPartitionState {
     std::vector<std::size_t> touched_mig;
     std::vector<std::size_t> touched_par;
 
+    // Initializes scratch arrays on first use or resets only previously touched peer slots.
     void prepare(std::size_t pp) {
       if (sib_counts.size() < pp) {
         sib_counts.assign(pp, 0);
@@ -596,9 +597,8 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      const std::size_t idx =
-          static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
-          static_cast<std::size_t>(q);
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(q);
       int &slot = flat_sib_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta_edges);
@@ -641,9 +641,8 @@ struct IncrementalPartitionState {
     int old_ph = 0;
     int new_ph = 0;
     if (use_flat_peers) {
-      const std::size_t idx =
-          static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
-          static_cast<std::size_t>(par_p);
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(par_p);
       old_ph = flat_par_max_phase[idx];
       if (old_ph == 0 && delta <= 0) {
         return;
@@ -691,9 +690,8 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      const std::size_t idx =
-          static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
-          static_cast<std::size_t>(old_p);
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(old_p);
       int &slot = flat_mig_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta);
@@ -1442,21 +1440,21 @@ void RunStage0AnchoredShedding(TopologyAssignWorkspace &ws, double eff_tol_mult,
 
   std::vector<std::vector<int>> anch_rgrids(static_cast<std::size_t>(P));
   for (int g = 0; g < num_grids; ++g) {
-    anch_rgrids[static_cast<std::size_t>(anch_state.proc[static_cast<std::size_t>(g)])]
-        .push_back(g);
+    anch_rgrids[static_cast<std::size_t>(anch_state.proc[static_cast<std::size_t>(g)])].push_back(
+        g);
   }
   for (int r = 0; r < P; ++r) {
     auto &vg = anch_rgrids[static_cast<std::size_t>(r)];
     if (vg.size() > 1) {
-      std::sort(vg.begin(), vg.end(), [&](int a, int b) {
-        return items[a].work_sec > items[b].work_sec;
-      });
+      std::sort(vg.begin(), vg.end(),
+                [&](int a, int b) { return items[a].work_sec > items[b].work_sec; });
     }
   }
   std::vector<std::uint8_t> anch_exhausted(static_cast<std::size_t>(P), 0);
   std::vector<int> shed_cands;
   shed_cands.reserve(32);
   const int max_shed = std::min(num_grids / 4, 2 * P);
+  // Identify the most overloaded rank above eff_tol_mult and top 3 lightest peers.
   for (int step = 0; step < max_shed; ++step) {
     int p_hi = -1;
     double hi_crit = eff_tol_mult * anch_mean_load;
@@ -1483,6 +1481,7 @@ void RunStage0AnchoredShedding(TopologyAssignWorkspace &ws, double eff_tol_mult,
     if (p_hi < 0) {
       break;
     }
+    // Select up to 3 lightest peer ranks and top candidate grids on p_hi.
     const auto &rg = anch_rgrids[static_cast<std::size_t>(p_hi)];
     const int hi_node = topo.ranks[static_cast<std::size_t>(p_hi)].node_id;
     int best_g = -1;
@@ -1516,6 +1515,7 @@ void RunStage0AnchoredShedding(TopologyAssignWorkspace &ws, double eff_tol_mult,
           }
         }
       }
+      // Deduplicate candidate destination ranks before evaluating memory caps and trial moves.
       std::sort(shed_cands.begin(), shed_cands.end());
       shed_cands.erase(std::unique(shed_cands.begin(), shed_cands.end()), shed_cands.end());
 
@@ -1546,6 +1546,7 @@ void RunStage0AnchoredShedding(TopologyAssignWorkspace &ws, double eff_tol_mult,
       anch_exhausted[static_cast<std::size_t>(p_hi)] = 1;
       continue;
     }
+    // Commit best overload-relieving move and update rank grid lists.
     anch_state.move_grid(best_g, best_dst);
     auto &src_v = anch_rgrids[static_cast<std::size_t>(p_hi)];
     auto it_rm = std::find(src_v.begin(), src_v.end(), best_g);
@@ -1922,6 +1923,7 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
       Partition1DPainters(sorted_work.data() + spec.h_beg, n_sub, perm_caps.data(), n_dom,
                           perm_ends.data());
       double tot_c = 0.0;
+      // Write winning permutation spans back into spec.spans_by_dom.
       int pprev = 0;
       for (int k = 0; k < n_dom; ++k) {
         const int e = perm_ends[static_cast<std::size_t>(k)];
@@ -1952,6 +1954,7 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
       }
     } while (std::next_permutation(perm.begin(), perm.end()));
 
+    // Write winning permutation spans back into spec.spans_by_dom.
     int pprev = 0;
     for (int k = 0; k < n_dom; ++k) {
       const int e = best_ends[static_cast<std::size_t>(k)];
@@ -2971,10 +2974,9 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
         ++anch_moved_cnt;
       }
     }
-    const double extra_moved_frac = std::max(0, sfc_moved_cnt - anch_moved_cnt) /
-                                    static_cast<double>(std::max(1, num_grids));
-    const double req_gain_mult =
-        (extra_moved_frac > 0.15) ? (1.0 - 0.08 * extra_moved_frac) : 1.0;
+    const double extra_moved_frac =
+        std::max(0, sfc_moved_cnt - anch_moved_cnt) / static_cast<double>(std::max(1, num_grids));
+    const double req_gain_mult = (extra_moved_frac > 0.15) ? (1.0 - 0.08 * extra_moved_frac) : 1.0;
     if (state.objective() >= req_gain_mult * anch_state.objective()) {
       std::copy(anch_state.proc.begin(), anch_state.proc.end(), ws.out_proc);
       if (ws.telemetry_out != nullptr) {
@@ -3133,8 +3135,8 @@ void ComputeTopologyAwareAssignment(
       anch_mean_load > 0.0 && cur_anch_crit <= eff_tol_mult * anch_mean_load) {
     std::copy(ws.anch_state.proc.begin(), ws.anch_state.proc.end(), out_proc);
     if (telemetry_out != nullptr) {
-      populate_telemetry(ws.anch_state, anch_occupied, /*kept_hysteresis=*/true,
-                         ws.anch_shed_moves, 0, *telemetry_out);
+      populate_telemetry(ws.anch_state, anch_occupied, /*kept_hysteresis=*/true, ws.anch_shed_moves,
+                         0, *telemetry_out);
     }
     return;
   }

@@ -371,8 +371,10 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
       fb_inv_w[d] = (span > static_cast<FLOAT>(0)) ? (static_cast<FLOAT>(kFbGrid) / span)
                                                    : static_cast<FLOAT>(0);
     }
+    // Insert every subgrid into all overlapping 16^3 spatial fallback cells.
     const int n_buckets =
-        (rank_ndim == 1) ? kFbGrid : ((rank_ndim == 2) ? kFbGrid * kFbGrid : kFbGrid * kFbGrid * kFbGrid);
+        (rank_ndim == 1) ? kFbGrid
+                         : ((rank_ndim == 2) ? kFbGrid * kFbGrid : kFbGrid * kFbGrid * kFbGrid);
     fb_head.assign(static_cast<std::size_t>(n_buckets), -1);
     fb_next.reserve(static_cast<std::size_t>(num_subgrids) * 2u);
     fb_sg.reserve(static_cast<std::size_t>(num_subgrids) * 2u);
@@ -381,12 +383,14 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
       int lo[3] = {0, 0, 0};
       int hi[3] = {0, 0, 0};
       for (int d = 0; d < rank_ndim; ++d) {
-        lo[d] = std::clamp(
-            static_cast<int>((box_le[base + static_cast<std::size_t>(d)] - fb_min[d]) * fb_inv_w[d]),
-            0, kFbGrid - 1);
-        hi[d] = std::clamp(
-            static_cast<int>((box_re[base + static_cast<std::size_t>(d)] - fb_min[d]) * fb_inv_w[d]),
-            0, kFbGrid - 1);
+        lo[d] =
+            std::clamp(static_cast<int>((box_le[base + static_cast<std::size_t>(d)] - fb_min[d]) *
+                                        fb_inv_w[d]),
+                       0, kFbGrid - 1);
+        hi[d] =
+            std::clamp(static_cast<int>((box_re[base + static_cast<std::size_t>(d)] - fb_min[d]) *
+                                        fb_inv_w[d]),
+                       0, kFbGrid - 1);
       }
       for (int iz = lo[2]; iz <= hi[2]; ++iz) {
         for (int iy = lo[1]; iy <= hi[1]; ++iy) {
@@ -402,6 +406,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     }
   };
 
+  // Map query position into its fallback bucket and test candidate boxes.
   auto locate_covering_sg_fast = [&](const Coord pos[3]) -> int {
     if ((chaining_mesh != nullptr && ptr_to_sg != nullptr) || num_subgrids <= 32) {
       return locate_covering_sg(pos);
@@ -917,6 +922,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       }
     }
 
+    // Count local active stars/APs only for dirty (uncached) subgrids.
     const int n_dirty = static_cast<int>(dirty_sgs.size());
     if (n_dirty > 0) {
       std::vector<std::int64_t> loc_stars, loc_aps;
@@ -942,6 +948,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         CountLocalActiveRecordsInBoxes(rank_ndim_bisect, dirty_le, dirty_re, n_dirty, fine_level,
                                        nullptr, nullptr, loc_stars, loc_aps);
       }
+      // Reduce dirty subgrid counts globally and cache by monotonic GridInstanceID.
       std::vector<std::int64_t> dirty_counts(4u * static_cast<std::size_t>(n_dirty), 0);
       const bool have_leaf =
           need_subgrid_rebin &&
@@ -1166,6 +1173,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
           weight;
     };
 
+    // Histogram suffix particles into parent-cell bins (OpenMP-parallel when large).
     if (need_subgrid_rebin && classify_state.valid && classify_state.suffix_count > 0) {
       auto &store = enzo::particles::RankParticleStore::instance();
       store.require_on_host(classify_state.min_level, enzo::target::AccessMode::kReadOnly);
@@ -1176,8 +1184,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const int max_t = enzo_omp::max_threads();
       if (max_t > 1 && n_suf >= 16384 && n_hbins > 0 && n_hbins <= 65536) {
         enzo::ScratchScope hist_scratch;
-        double *thr_hists = hist_scratch.alloc_zeroed<double>(
-            static_cast<std::size_t>(max_t) * static_cast<std::size_t>(n_hbins));
+        double *thr_hists = hist_scratch.alloc_zeroed<double>(static_cast<std::size_t>(max_t) *
+                                                              static_cast<std::size_t>(n_hbins));
 #ifdef _OPENMP
 #pragma omp parallel num_threads(max_t)
 #endif
@@ -1191,6 +1199,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
+          // Map each suffix particle inside a pending split box into its thread-local bin.
           for (int rel = 0; rel < n_suf; ++rel) {
             const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
             if (sg < 0 || sg >= n_sub) {
@@ -1212,9 +1221,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
             }
             const Coord x = h_view.pos[d][classify_state.suffix_begin + rel];
             const double frac = static_cast<double>((x - gle) / width);
-            const int bin = std::clamp(
-                static_cast<int>(frac * static_cast<double>(ps.n_parent_cells)), 0,
-                ps.n_parent_cells - 1);
+            const int bin =
+                std::clamp(static_cast<int>(frac * static_cast<double>(ps.n_parent_cells)), 0,
+                           ps.n_parent_cells - 1);
             my_hist[static_cast<std::size_t>(hist_offsets[k]) + static_cast<std::size_t>(bin)] +=
                 cfg.particle_weight;
           }
@@ -1740,6 +1749,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     std::vector<int> edge_begin(static_cast<std::size_t>(num_subgrids), 0);
     std::vector<int> edge_end(static_cast<std::size_t>(num_subgrids), 0);
 
+    // Flatten per-subgrid OpenMP edge lists back into deterministic CSR order.
     if (num_subgrids >= 64) {
       std::vector<std::vector<SiblingCommEdge>> per_sg_edges(
           static_cast<std::size_t>(num_subgrids));
@@ -1779,6 +1789,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
       }
     } else {
+      // Serial CSR sibling-edge extraction for small subgrid counts (< 64).
       std::vector<int> seen_stamp(static_cast<std::size_t>(num_subgrids), 0);
       std::vector<int> cand_neighbors;
       cand_neighbors.reserve(64);

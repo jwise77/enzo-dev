@@ -28,6 +28,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "FastSiblingLocator.h"
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -90,6 +91,7 @@ bool compute_host_mass_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[
       }
     }
   }
+  // Compute cell-index overlap bounds and source/destination strides.
   int start[3] = {0, 0, 0};
   int dim_n[3] = {1, 1, 1};
   int start_other[3] = {0, 0, 0};
@@ -133,10 +135,12 @@ bool compute_host_mass_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[
 // spans per peer rank inside pooled SendRecvSlabPair<Real> buffers, posts
 // irecv_large receives, packs outbound faces with OpenMP, and posts isend_large.
 // Caller must invoke wait_and_apply() after local work to complete transfers.
-void HostMassOverlapExchange::build_and_start(
-    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] int NumberOfGrids,
-    [[maybe_unused]] SiblingGridList *SiblingList, [[maybe_unused]] TopGridData *MetaData,
-    [[maybe_unused]] HostMassOverlapOp op, [[maybe_unused]] int mpi_tag) {
+void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *Grids[],
+                                              [[maybe_unused]] int NumberOfGrids,
+                                              [[maybe_unused]] SiblingGridList *SiblingList,
+                                              [[maybe_unused]] TopGridData *MetaData,
+                                              [[maybe_unused]] HostMassOverlapOp op,
+                                              [[maybe_unused]] int mpi_tag) {
 #ifdef USE_MPI
   op_ = op;
   send_reqs_.clear();
@@ -222,6 +226,7 @@ void HostMassOverlapExchange::build_and_start(
     send_spans.push_back({kv.first, peer_off, total_send_elems_ - peer_off});
   }
 
+  // Group inbound overlaps by destination grid so OpenMP unpacking is conflict-free.
   std::unordered_map<grid *, std::size_t> dst_idx;
   std::vector<std::vector<RecvItem>> items_by_dst;
   std::vector<PeerSpan> recv_spans;
@@ -264,6 +269,7 @@ void HostMassOverlapExchange::build_and_start(
 
   // Step 3: Allocate pooled host slabs, post irecv_large, pack, and post isend_large.
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  // Allocate pooled slabs and launch non-blocking receives before packing sends.
   if (total_recv_elems_ > 0) {
     recv_slab_ = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems_, /*on_dev=*/false);
     recv_reqs_.reserve(recv_spans.size());
@@ -292,10 +298,9 @@ void HostMassOverlapExchange::build_and_start(
         const std::size_t sk =
             static_cast<std::size_t>(k + rs.box.so2) * static_cast<std::size_t>(rs.box.odim1);
         for (int j = 0; j < rs.box.d1; ++j) {
-          const std::size_t sidx =
-              (sk + static_cast<std::size_t>(j + rs.box.so1)) *
-                  static_cast<std::size_t>(rs.box.odim0) +
-              static_cast<std::size_t>(rs.box.so0);
+          const std::size_t sidx = (sk + static_cast<std::size_t>(j + rs.box.so1)) *
+                                       static_cast<std::size_t>(rs.box.odim0) +
+                                   static_cast<std::size_t>(rs.box.so0);
           std::memcpy(dst + out_off, rs.src_ptr + sidx, row_bytes);
           out_off += static_cast<std::size_t>(rs.box.d0);
         }
@@ -349,14 +354,15 @@ void HostMassOverlapExchange::wait_and_apply() {
             }
           }
         } else {
+          // Additive PMF accumulation preserves ascending peer/overlap summation order.
           for (int k = 0; k < it.d2; ++k) {
             const std::size_t dk =
                 static_cast<std::size_t>(k + it.s2) * static_cast<std::size_t>(rd.tdim1);
             for (int j = 0; j < it.d1; ++j) {
-              Real *dst_row = rd.dst_ptr +
-                              (dk + static_cast<std::size_t>(j + it.s1)) *
-                                  static_cast<std::size_t>(rd.tdim0) +
-                              static_cast<std::size_t>(it.s0);
+              Real *dst_row =
+                  rd.dst_ptr +
+                  (dk + static_cast<std::size_t>(j + it.s1)) * static_cast<std::size_t>(rd.tdim0) +
+                  static_cast<std::size_t>(it.s0);
               const Real *src_row = src + in_off;
               for (int i = 0; i < d0; ++i) {
                 dst_row[i] += src_row[i];

@@ -86,6 +86,8 @@ inline std::uint64_t subling_fnv_bytes(std::uint64_t h, const void *ptr,
   return h;
 }
 
+// Computes an FNV-1a hash over grid count, edge bytes, and optional parent links
+// to validate cached per-level SUBling lists without losing FLOAT precision.
 inline std::uint64_t compute_subling_level_hash(HierarchyEntry **Grids, int N, int top_rank,
                                                 bool include_parent_links) noexcept {
   std::uint64_t h = 14695981039346656037ull;
@@ -103,7 +105,8 @@ inline std::uint64_t compute_subling_level_hash(HierarchyEntry **Grids, int N, i
       h = subling_fnv_bytes(h, &re[d], sizeof(re[d]));
     }
     if (include_parent_links) {
-      const std::uintptr_t child_ptr = reinterpret_cast<std::uintptr_t>(Grids[g]->NextGridNextLevel);
+      const std::uintptr_t child_ptr =
+          reinterpret_cast<std::uintptr_t>(Grids[g]->NextGridNextLevel);
       h = subling_fnv_bytes(h, &child_ptr, sizeof(child_ptr));
     }
   }
@@ -178,7 +181,8 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   std::uint64_t khash = 0;
   if (use_cache) {
     chash = compute_subling_level_hash(Grids, NumberOfGrids, MetaData->TopGridRank, true);
-    khash = compute_subling_level_hash(ChildGrids, NumberOfChildGrids, MetaData->TopGridRank, false);
+    khash =
+        compute_subling_level_hash(ChildGrids, NumberOfChildGrids, MetaData->TopGridRank, false);
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
     bool hit = ce.valid && ce.rank == MetaData->TopGridRank && ce.coarse_hash == chash &&
                ce.child_hash == khash &&
@@ -196,13 +200,15 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     if (hit) {
       for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
         const std::size_t gi = static_cast<std::size_t>(grid1);
-        if (ce.coarse_entries[gi] != Grids[grid1] || ce.coarse_grids[gi] != Grids[grid1]->GridData ||
+        if (ce.coarse_entries[gi] != Grids[grid1] ||
+            ce.coarse_grids[gi] != Grids[grid1]->GridData ||
             ce.coarse_instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID()) {
           hit = false;
           break;
         }
       }
     }
+    // Validate cached hierarchy pointers, GridInstanceIDs, and boundary conditions.
     if (hit) {
       for (grid1 = 0; grid1 < NumberOfChildGrids; ++grid1) {
         const std::size_t gi = static_cast<std::size_t>(grid1);
