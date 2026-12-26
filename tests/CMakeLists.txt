@@ -532,6 +532,20 @@ target_sources(test_hp_sensor_and_halos PRIVATE
     ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
     ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
 )
+add_executable(test_hp_quantile_and_hot_shock unit/test_hp_quantile_and_hot_shock.C)
+target_link_libraries(test_hp_quantile_and_hot_shock PRIVATE enzo_lib)
+add_test(NAME test_hp_quantile_and_hot_shock COMMAND test_hp_quantile_and_hot_shock)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_hp_quantile_and_hot_shock_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_hp_quantile_and_hot_shock>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_hp_quantile_and_hot_shock_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
 
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
@@ -570,6 +584,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_individual_stars PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_fuv_pe_heating PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_pop3_nsm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_hp_quantile_and_hot_shock PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
@@ -582,5 +597,6 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_multi_gpu_pdf_rh_parity.C
         unit/test_rk_mhd_single_source_parity.C
         unit/test_rk_accuracy_and_convergence.C
+        unit/test_hp_quantile_and_hot_shock.C
     )
 endif()

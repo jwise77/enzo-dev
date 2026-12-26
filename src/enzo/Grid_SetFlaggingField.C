@@ -85,13 +85,17 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
   // Evaluate hp-adaptivity smoothness and truncation metrics when gradient/shock criteria run.
   bool hp_suppress_smooth = false;
   bool hp_cap_shock = false;
+  bool hp_hot_shock_active = false;
   if (HPParams.enabled != 0) {
     bool has_grad_or_shock = false;
+    bool has_grad_or_shock_131415 = false;
     for (int m = 0; m < MAX_FLAGGING_METHODS; ++m) {
       const int cm = CellFlaggingMethod[m];
       if (cm == 1 || cm == 3 || cm == 9 || cm == 14 || cm == 15) {
         has_grad_or_shock = true;
-        break;
+      }
+      if (cm == 1 || cm == 3 || cm == 14 || cm == 15) {
+        has_grad_or_shock_131415 = true;
       }
     }
     if (has_grad_or_shock) {
@@ -101,11 +105,39 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
       hp_suppress_smooth = (SmoothnessMetric < HPParams.smooth_threshold) &&
                            (TruncationErrorMetric > HPParams.trunc_high_threshold) &&
                            (level >= HPParams.suppress_h_min_level);
-      hp_cap_shock = (SmoothnessMetric > HPParams.shock_threshold) &&
+      hp_cap_shock = (MaxSmoothnessMetric > HPParams.shock_threshold) &&
                      (HPParams.shock_h_refine_max_level >= 0) &&
                      (level >= HPParams.shock_h_refine_max_level);
+      hp_hot_shock_active =
+          has_grad_or_shock_131415 && (HPParams.shock_h_refine_max_level >= 0) &&
+          (HPParams.shock_h_refine_hot_max_level > HPParams.shock_h_refine_max_level) &&
+          (level >= HPParams.shock_h_refine_max_level) &&
+          (level < HPParams.shock_h_refine_hot_max_level);
     }
   }
+  // Helper to run hot-shock refinement once, before exclusion filters (100/101) and Step 3.
+  bool hp_hot_shock_done = false;
+  auto run_hot_shock_if_needed = [&]() {
+    if (!hp_hot_shock_active || hp_hot_shock_done) {
+      return;
+    }
+    hp_hot_shock_done = true;
+    if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+    if (FlaggingField == NULL) {
+      this->ClearFlaggingField();
+    } else if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+    }
+    const int hot_flagged = this->FlagCellsToBeRefinedByShocks(/*hot_shock_mode=*/true);
+    if (hot_flagged < 0) {
+      ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByShocks (hot_shock_mode).");
+    }
+    NumberOfFlaggedCells = (NumberOfFlaggedCells == INT_UNDEFINED)
+                               ? hot_flagged
+                               : enzo::max(NumberOfFlaggedCells, hot_flagged);
+  };
 
   // Step 2: Dispatch each active CellFlaggingMethod and exclusion filters (100-101).
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -396,6 +428,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
 
           /* Must be done last ... */
         case 100:
+          run_hot_shock_if_needed();
           if (enzo::target::gpu_active()) {
             this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
           }
@@ -405,6 +438,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
           break;
 
         case 101:
+          run_hot_shock_if_needed();
           if (enzo::target::gpu_active()) {
             this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
           }
@@ -425,6 +459,8 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
                     CellFlaggingMethod[method], NumberOfFlaggedCells);
     }
   }  // ENDFOR methods
+
+  run_hot_shock_if_needed();
 
   // Step 3: Apply must-refine particle AND-mask at MustRefineParticlesRefineToLevel.
   // When MustRefineParticlesCreateParticles > 0 on that level, cells are only refined

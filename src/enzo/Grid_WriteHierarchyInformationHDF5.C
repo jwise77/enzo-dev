@@ -155,11 +155,13 @@ int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, i
 
     if (enzo::hp::HasNonDefaultHPParams(HPParams) || LocalReconstructionOrder >= 0 ||
         ActiveGhostZones != NumberOfGhostZones || EffectiveGhostZones != NumberOfGhostZones ||
-        SmoothnessMetric > Real(0.0) || TruncationErrorMetric > Real(0.0)) {
+        SmoothnessMetric > Real(0.0) || MaxSmoothnessMetric > Real(0.0) ||
+        TruncationErrorMetric > Real(0.0)) {
       HDF5_WriteAttribute(group_id, "LocalReconstructionOrder", LocalReconstructionOrder, log_fptr);
       HDF5_WriteAttribute(group_id, "ActiveGhostZones", ActiveGhostZones, log_fptr);
       HDF5_WriteAttribute(group_id, "EffectiveGhostZones", EffectiveGhostZones, log_fptr);
       HDF5_WriteAttribute(group_id, "SmoothnessMetric", SmoothnessMetric, log_fptr);
+      HDF5_WriteAttribute(group_id, "MaxSmoothnessMetric", MaxSmoothnessMetric, log_fptr);
       HDF5_WriteAttribute(group_id, "TruncationErrorMetric", TruncationErrorMetric, log_fptr);
     }
   }

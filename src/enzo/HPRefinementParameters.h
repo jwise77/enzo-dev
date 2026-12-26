@@ -56,8 +56,14 @@ struct HPRefinementParams {
   int impedance_buffer_layers = 1;   /* HPImpedanceBufferLayers (PR 6C) */
   int suppress_h_min_level = 0;      /* HPSuppressHMinLevel (PR 6C) */
   int shock_h_refine_max_level = -1; /* HPShockHRefineMaxLevel (<0 = max level; PR 6C) */
+  int shock_h_refine_hot_max_level = -1; /* HPShockHRefineHotMaxLevel (<0 = disabled) */
+  int cell_shock_fallback = 0;           /* HPCellShockFallback (0/1): PLM on shocked faces */
+  int shock_hot_require_metals = 0;      /* HPShockHotRequireMetals (0/1): Z/rho > enriched */
   Real shock_threshold = Real(0.45);
   Real smooth_threshold = Real(0.18);
+  Real smooth_quantile = Real(1.0);        /* HPSmoothQuantile in (0.5, 1.0]; 1.0 = max */
+  Real shock_hot_min_temp = Real(3.0e4);   /* HPShockHotMinTemp [K] for deep hot shocks */
+  Real shock_hot_min_vel_jump = Real(0.0); /* HPShockHotMinVelJump [km/s], 0 = disabled */
   Real trunc_high_threshold = Real(1.0e-3);
   Real trunc_low_threshold = Real(1.0e-4);
   Real hydro_cost_fraction = Real(-1.0); /* <0: auto 1.0 pure hydro, 0.35 w/ chemistry */
