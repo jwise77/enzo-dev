@@ -557,7 +557,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       // Step 4: Unified Euler (1-stage) and Runge-Kutta (RK2 / SSPRK3) hydro
       // evolution, including gravity and acceleration BCs on stage 0.
 
-      const enzo::lb::WallTimer lb_hydro_timer(LoadBalancing == 5 || diag_on);
+      double t_lb_hydro_accum = 0.0;
       const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod)
                                        ? ((TimeStepping == 3) ? 3 : ((TimeStepping == 1) ? 1 : 2))
                                        : 1;
@@ -577,6 +577,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           }
 
           {
+            enzo::lb::ScopedAccumTimer lb_hydro_s0_timer(LoadBalancing == 5 || diag_on,
+                                                         t_lb_hydro_accum);
             if (enzo::target::gpu_active()) {
               for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
                 grid *g = Grids[g1]->GridData;
@@ -655,6 +657,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           }
         } else {
           // Subsequent RK2/SSPRK3 stages reuse stage-0 gravity and overlap halos.
+          enzo::lb::ScopedAccumTimer lb_hydro_s1_timer(LoadBalancing == 5 || diag_on,
+                                                       t_lb_hydro_accum);
           enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
           if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                   stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
@@ -665,7 +669,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           }
         }
       }  // end unified hydro/RK stages
-      const double t_lb_hydro_sec = lb_hydro_timer.elapsed();
+      const double t_lb_hydro_sec = t_lb_hydro_accum;
 
       if (MCTracerParams.Enabled) {
         if (enzo::mctp::AdvectLevelMCTracers(LevelArray, MetaData, Exterior, level,

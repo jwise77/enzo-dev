@@ -701,7 +701,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       /* Share the new grids among processors. */
 
       tt0 = ReturnWallTime();
-      CommunicationShareGrids(GridHierarchyPointer, grids, MoveParticles);
+      {
+        enzo_omp::ScopedProfile prof_rh_share(enzo_omp::PROF_RH_SHARE, i + 1);
+        CommunicationShareGrids(GridHierarchyPointer, grids, MoveParticles);
+      }
       tt1 = ReturnWallTime();
       RHperf[5] += tt1 - tt0;
 
@@ -743,8 +746,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
       if (lb5_active && NumberOfProcessors > 1) {
         tt0 = ReturnWallTime();
-        enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
-                                               need_subgrid_rebin, subgrid_classify_state);
+        {
+          enzo_omp::ScopedProfile prof_rh_bis(enzo_omp::PROF_RH_LB, i + 1);
+          enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
+                                                 need_subgrid_rebin, subgrid_classify_state);
+        }
         tt1 = ReturnWallTime();
         RHperf[13] += tt1 - tt0;
       }
@@ -799,13 +805,16 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       bool lb5_any_moved = false;
       if (lb5_active && subgrids > 0) {
         tt0 = ReturnWallTime();
-        if (enzo::lb::SolveTopologyLoadBalanceLevel(
-                LevelArray, TempLevelArray[i + 1], MetaData, SubgridHierarchyPointer, subgrids, i,
-                ChainingMesh, subgrid_classify_state, lb5_pre_place, lb5_target_procs,
-                lb5_any_moved) == FAIL) {
-          FastSiblingLocatorFinalize(&ChainingMesh);
-          clear_lb5_pre_rebuild();
-          return FAIL;
+        {
+          enzo_omp::ScopedProfile prof_rh_lb(enzo_omp::PROF_RH_LB, i + 1);
+          if (enzo::lb::SolveTopologyLoadBalanceLevel(
+                  LevelArray, TempLevelArray[i + 1], MetaData, SubgridHierarchyPointer, subgrids, i,
+                  ChainingMesh, subgrid_classify_state, lb5_pre_place, lb5_target_procs,
+                  lb5_any_moved) == FAIL) {
+            FastSiblingLocatorFinalize(&ChainingMesh);
+            clear_lb5_pre_rebuild();
+            return FAIL;
+          }
         }
         tt1 = ReturnWallTime();
         RHperf[13] += tt1 - tt0;
