@@ -420,8 +420,11 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
       if (!rs->IsActiveParticle) {
         continue;
       }
-      if (eval_photon_time < rs->CreationTime ||
-          eval_photon_time > rs->CreationTime + rs->LifeTime || rs->EnergyBins <= 0) {
+      const Real eval_t_real = static_cast<Real>(eval_photon_time);
+      if (eval_t_real < rs->CreationTime ||
+          eval_photon_time >
+              static_cast<FLOAT>(rs->CreationTime) + static_cast<FLOAT>(rs->LifeTime) ||
+          rs->EnergyBins <= 0) {
         continue;
       }
       ap_q_s.resize(static_cast<std::size_t>(rs->EnergyBins));

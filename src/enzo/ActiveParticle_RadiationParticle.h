@@ -149,7 +149,7 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    */
   static int RadiationNumSources, RadiationSEDNumberOfBins;
   static Real *RadiationEnergyBins, *RadiationSED, RadiationLifetime;
-  static Real RadiationPhotonsPerSecond;
+  static double RadiationPhotonsPerSecond;
   static InitData *Root;
   static bool FixedInSpace;
   /*

@@ -271,6 +271,12 @@ void TestConservativeProlongationIssue259() {
   Real child_vx_block[8] = {};
   Real sum_rho = 0;
   Real sum_mom = 0;
+  const Real tol_bound =
+      (sizeof(Real) == 4) ? static_cast<Real>(50.0) * enzo::real_epsilon : Real(1e-12);
+  const Real tol_cons =
+      (sizeof(Real) == 4) ? static_cast<Real>(20.0) * enzo::real_epsilon : Real(1e-14);
+  const Real tol_match =
+      (sizeof(Real) == 4) ? static_cast<Real>(50.0) * enzo::real_epsilon : Real(1e-13);
   for (int k1 = 0; k1 < 2; ++k1) {
     const Real oz = (k1 == 0) ? Real(-0.25) : Real(0.25);
     for (int j1 = 0; j1 < 2; ++j1) {
@@ -288,13 +294,16 @@ void TestConservativeProlongationIssue259() {
         child_vx_block[c] = (pbar_raw + ox * pxx_raw + oy * pxy_raw + oz * pxz_raw) / child_rho[c];
         sum_rho += child_rho[c];
         sum_mom += pc;
-        CheckTrue(std::fabs(child_vx_slope[c]) <= Real(0.761518) + Real(1e-12),
+        CheckTrue(std::fabs(child_vx_slope[c]) <= Real(0.761518) + tol_bound,
                   "child velocity bounded by parent stencil max");
       }
     }
   }
-  CheckTrue(std::fabs(sum_rho / Real(8.0) - rho_bar) < Real(1e-14), "exact mass conservation");
-  CheckTrue(std::fabs(sum_mom / Real(8.0) - px_bar) < Real(1e-14), "exact momentum conservation");
+  CheckTrue(std::fabs(sum_rho / Real(8.0) - rho_bar) < tol_cons * enzo::max(Real(1.0), rho_bar),
+            "exact mass conservation");
+  CheckTrue(
+      std::fabs(sum_mom / Real(8.0) - px_bar) < tol_cons * enzo::max(Real(1.0), std::fabs(px_bar)),
+      "exact momentum conservation");
 
   const int pdim[3] = {3, 3, 3};
   const int pts[3] = {2, 2, 2};
@@ -303,7 +312,7 @@ void TestConservativeProlongationIssue259() {
   enzo::prolong::limit_conservative_prolonged_specific_grid(3, px_p, rho_p, pdim, pts, ref,
                                                             child_vx_block, tdim);
   for (int c = 0; c < 8; ++c) {
-    CheckTrue(std::fabs(child_vx_slope[c] - child_vx_block[c]) < Real(1e-13),
+    CheckTrue(std::fabs(child_vx_slope[c] - child_vx_block[c]) < tol_match,
               "GPU slope limiter matches host block limiter");
   }
 
@@ -317,7 +326,7 @@ void TestConservativeProlongationIssue259() {
   const Real vy_lim = gamma * Real(0.76);
   const Real eint_lim = E_bar - Real(0.5) * (vx_lim * vx_lim + vy_lim * vy_lim);
   CheckTrue(gamma > Real(0.0) && gamma < Real(1.0), "gamma in (0, 1) for supersonic non-DEF void");
-  CheckTrue(eint_lim >= Real(1.0e-4) - Real(1e-14), "non-DEF child internal energy >= floor");
+  CheckTrue(eint_lim >= Real(1.0e-4) - tol_cons, "non-DEF child internal energy >= floor");
 }
 
 }  // namespace

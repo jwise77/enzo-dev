@@ -43,7 +43,7 @@ int ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins = INT_UNDEFIN
 Real *ActiveParticleType_RadiationParticle::RadiationEnergyBins = NULL;
 Real *ActiveParticleType_RadiationParticle::RadiationSED = NULL;
 Real ActiveParticleType_RadiationParticle::RadiationLifetime = FLOAT_UNDEFINED;
-Real ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond = FLOAT_UNDEFINED;
+double ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond = FLOAT_UNDEFINED;
 bool ActiveParticleType_RadiationParticle::FixedInSpace = TRUE;
 //Redshift
 Real CR = 0.0;
@@ -153,7 +153,8 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
 
 #ifdef TRANSFER
   if (any_node_active && CallEvolvePhotons) {
-    const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+    const double len_u = static_cast<double>(LengthUnits);
+    const double LConv = static_cast<double>(TimeUnits) / (len_u * len_u * len_u);
     for (ActiveParticleType *base_ap : local_rps) {
       if (base_ap != nullptr && base_ap->IsARadiationSource(Time)) {
         auto *ThisParticle = static_cast<ActiveParticleType_RadiationParticle *>(base_ap);

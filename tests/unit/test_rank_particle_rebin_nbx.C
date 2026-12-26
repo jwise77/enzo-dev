@@ -98,7 +98,9 @@ inline std::uint32_t ref_morton30(const Coord pos[3], grid &g) noexcept {
   for (int d = 0; d < 3; ++d) {
     const int adim = g.GetGridEndIndex(d) - g.GetGridStartIndex(d) + 1;
     const Coord cw = g.GetCellWidthSafe(d);
-    int idx = static_cast<int>((pos[d] - g.GetGridLeftEdge(d)) / cw);
+    const Real inv_dx = static_cast<Real>(Coord(1.0) / cw);
+    const Real rel = static_cast<Real>(pos[d] - g.GetGridLeftEdge(d)) * inv_dx;
+    int idx = static_cast<int>(rel);
     if (idx < 0) {
       idx = 0;
     } else if (idx >= adim) {

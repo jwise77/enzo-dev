@@ -1996,9 +1996,10 @@ int SuperSourceManager::BuildFromGlobalRadiationSources(LevelHierarchyEntry *Lev
   }
 
   std::vector<RawEmitterInput> raw_list;
+  const Real phot_t_real = static_cast<Real>(PhotonTime);
   for (RadiationSourceEntry *rs = GlobalRadiationSources->NextSource; rs != nullptr;
        rs = rs->NextSource) {
-    if (ProblemType != 50 && rs->CreationTime > PhotonTime) {
+    if (ProblemType != 50 && rs->CreationTime > phot_t_real) {
       continue;
     }
     grid *hg = nullptr;

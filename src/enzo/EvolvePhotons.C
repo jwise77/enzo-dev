@@ -238,7 +238,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (!valid_host) {
       RS->GridID = INT_UNDEFINED;
       RS->GridLevel = INT_UNDEFINED;
-      if (!(RS->CreationTime > PhotonTime && ProblemType == 50)) {
+      if (!(RS->CreationTime > static_cast<Real>(PhotonTime) && ProblemType == 50)) {
         int found_lvl = INT_UNDEFINED;
         int found_gid = INT_UNDEFINED;
         if (find_finest_local_host(RS->Position, 0, found_lvl, found_gid)) {
@@ -290,7 +290,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     ThinGridList *cur_gl = RS_GridList->NextGrid;
     while (cur_rs != NULL && cur_gl != NULL) {
       grid *host_g = cur_gl->ThisGrid;
-      if (host_g != NULL && !(ProblemType != 50 && cur_rs->CreationTime > PhotonTime)) {
+      if (host_g != NULL &&
+          !(ProblemType != 50 && cur_rs->CreationTime > static_cast<Real>(PhotonTime))) {
         if (cur_rs->EnergyBins > enzo::rt::kMaxInlineEmitterBins) {
           out_has_many_bins = true;
         }

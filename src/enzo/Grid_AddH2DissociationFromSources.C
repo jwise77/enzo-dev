@@ -212,8 +212,10 @@ int grid::AddH2DissociationFromSources(void) {
 
   auto add_global_radiation_sources = [&]() {
     RadiationSourceEntry *RS;
+    const Real phot_t_real = static_cast<Real>(PhotonTime);
     for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
-      if (PhotonTime < RS->CreationTime || PhotonTime > RS->CreationTime + RS->LifeTime)
+      if (phot_t_real < RS->CreationTime ||
+          PhotonTime > static_cast<FLOAT>(RS->CreationTime) + static_cast<FLOAT>(RS->LifeTime))
         continue;
       for (int ebin = 0; ebin < RS->EnergyBins; ebin++) {
         Real IRSED = 0.0, LWSED = 0.0;

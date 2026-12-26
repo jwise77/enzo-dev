@@ -43,12 +43,11 @@ int grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
 
   /* get units */
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  double MassUnits;
+  double MassUnits = 1.0;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               this->Time) == FAIL) {
+               &MassUnits, this->Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits");
   }
-  MassUnits = DensityUnits * LengthUnits * LengthUnits * LengthUnits;  // mass unit
 
   /* Is this grid on the edge of the domain */
   int GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];

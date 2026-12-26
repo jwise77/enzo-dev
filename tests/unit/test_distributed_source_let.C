@@ -272,7 +272,7 @@ struct EnabledTestAPRegistry {
       RadiationEnergyInBin[1] = Real(12.8);
       RadiationBinSED[0] = Real(0.5);
       RadiationBinSED[1] = Real(0.5);
-      PhotonsPerSecond = Real(1.0e50);
+      PhotonsPerSecond = 1.0e50;
       RadiationSourcesFileName = const_cast<char *>(rad_fname);
 
       char rp_name[] = "RadiationParticle";
@@ -495,8 +495,10 @@ void test_distributed_source_let_accuracy_and_empty_ranks() {
     std::vector<RefStar> all_ref;
     all_ref.reserve(48);
 
-    const double h2_sigma = 3.71e-18 * GlobalTimeUnits / (GlobalLengthUnits * GlobalLengthUnits);
-    const double dil_r = 4.848e-6 * enzo::phys::pc_cm / GlobalLengthUnits;
+    const double len_u_ref = static_cast<double>(GlobalLengthUnits);
+    const double time_u_ref = static_cast<double>(GlobalTimeUnits);
+    const double h2_sigma = 3.71e-18 * time_u_ref / (len_u_ref * len_u_ref);
+    const double dil_r = 4.848e-6 * enzo::phys::pc_cm / len_u_ref;
     const double dil_r2 = dil_r * dil_r;
 
     const Coord centers[4][3] = {
@@ -739,12 +741,13 @@ void test_distributed_source_let_accuracy_and_empty_ranks() {
     };
     std::vector<MultiBandRef> refs;
 
-    const double unit_sig = GlobalTimeUnits / (GlobalLengthUnits * GlobalLengthUnits);
+    const double len_u_ref = static_cast<double>(GlobalLengthUnits);
+    const double time_u_ref = static_cast<double>(GlobalTimeUnits);
+    const double unit_sig = time_u_ref / (len_u_ref * len_u_ref);
     const double h2_sig = 3.71e-18 * unit_sig;
     const double inv_4pi = 1.0 / (4.0 * enzo::phys::pi);
-    const double lconv =
-        GlobalTimeUnits / (GlobalLengthUnits * GlobalLengthUnits * GlobalLengthUnits);
-    const double dil_r = 4.848e-6 * enzo::phys::pc_cm / GlobalLengthUnits;
+    const double lconv = time_u_ref / (len_u_ref * len_u_ref * len_u_ref);
+    const double dil_r = 4.848e-6 * enzo::phys::pc_cm / len_u_ref;
     const double dil_r2 = dil_r * dil_r;
     auto ir_sig_fn = [&](double e_ev) {
       const double x = e_ev / 0.74;
@@ -880,7 +883,8 @@ void test_distributed_source_let_accuracy_and_empty_ranks() {
 #endif
     check(glb_compressed_g3 == 1,
           "C-1: mixed LW+IR cluster closed into multipole super-sources on distant Grid 3");
-    check(glb_err[0] < 0.01 && glb_err[1] < 0.01 && glb_err[2] < 0.01,
+    check(std::isfinite(glb_err[0]) && std::isfinite(glb_err[1]) && std::isfinite(glb_err[2]) &&
+              glb_err[0] < 0.01 && glb_err[1] < 0.01 && glb_err[2] < 0.01,
           "C-1: per-band multipole COMs bound error < 1% across kdissH2I, kphHM, and kdissH2II");
 
     DeleteGlobalRadiationSources();
