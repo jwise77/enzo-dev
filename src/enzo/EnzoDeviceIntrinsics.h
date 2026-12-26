@@ -69,6 +69,7 @@ struct CooperativeBarrierState {
 #define ENZO_DEV_NO_UNROLL
 #endif
 
+// Device-callable L2-coherent loads/stores, fast division, barriers, and warp reductions.
 ENZO_BEGIN_DECLARE_TARGET
 
 // ---------------------------------------------------------------------------
@@ -101,6 +102,8 @@ ENZO_DEV_ALWAYS_INLINE T load_coherent(const T *p) noexcept {
 #endif
 }
 
+// L1-bypassing L2-coherent store for 4- or 8-byte scalars (`st.volatile` on NVPTX, relaxed
+// atomic store on AMDGCN) paired with `load_coherent()` across persistent `grid_barrier()`.
 template <typename T>
 ENZO_DEV_ALWAYS_INLINE void store_coherent(T *p, T val) noexcept {
 #if defined(__NVPTX__)
@@ -140,6 +143,8 @@ ENZO_DEV_ALWAYS_INLINE int fast_q15_idx(int n, std::uint32_t frac) noexcept {
                           15);
 }
 
+// Unflattens row-major 3D index `flat` into `(i, j, k)` using precomputed `FastDiv32`
+// reciprocals `fd1` (divisor `d1`) and `fpl` (divisor `plane = d1 * d2`) to avoid div ops.
 ENZO_DEV_ALWAYS_INLINE void unflatten_3d_fast(int flat, int d1, int plane, const FastDiv32 &fd1,
                                               const FastDiv32 &fpl, int &i, int &j,
                                               int &k) noexcept {
@@ -174,6 +179,7 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(int *bar_cnt, int *bar_epoch, int n_tea
     ++epoch;
     return;
   }
+// Team leader (`tid == 0`) executes sense-reversing global arrival via `membar.gl` + atomics.
 #if defined(__NVPTX__)
   if (tid == 0) {
     asm volatile("membar.gl;" : : : "memory");
@@ -190,6 +196,7 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(int *bar_cnt, int *bar_epoch, int n_tea
     }
     asm volatile("membar.gl;" : : : "memory");
   }
+// Portable release-acquire atomic barrier fallback for AMDGCN and host builds.
 #else
   if (tid == 0) {
     __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -205,6 +212,7 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(int *bar_cnt, int *bar_epoch, int n_tea
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
   }
 #endif
+  // Advance caller-local barrier epoch and release follower lanes from the team barrier.
   ++epoch;
   team_barrier();
 }
@@ -243,6 +251,7 @@ template <typename ScalarT>
 ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, ScalarT loc_a,
                                                  ScalarT loc_b, int tid, int actual_nth,
                                                  ScalarT &out_a, ScalarT &out_b) noexcept {
+// NVPTX two-stage warp-shuffle butterfly for 4-byte scalars on warp-multiple teams <= 1024.
 #if defined(__NVPTX__)
   if constexpr (sizeof(ScalarT) == 4) {
     if (actual_nth >= 32 && (actual_nth & 31) == 0 && actual_nth <= 1024) {
@@ -256,6 +265,7 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, Sca
         t_b[warp] = static_cast<ScalarT>(s_b);
       }
       team_barrier();
+      // Second stage aggregates per-warp partial sums from `t_a`/`t_b` inside warp 0.
       if (tid < 32) {
         const float w_a =
             warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_a[tid]) : 0.0f);
@@ -270,6 +280,7 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, Sca
     }
   }
 #endif
+  // Portable shared-memory two-phase fold (`ENZO_DEV_NO_UNROLL` limits register usage).
   t_a[tid] = loc_a;
   t_b[tid] = loc_b;
   team_barrier();
@@ -285,6 +296,7 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, Sca
     t_b[tid] = s_b;
   }
   team_barrier();
+  // Final lane-0 sum over up to 32 folded partial sums into `(out_a, out_b)`.
   if (tid == 0) {
     const int nlanes = (actual_nth < 32) ? actual_nth : 32;
     ScalarT s_a = ScalarT(0);
@@ -314,6 +326,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
     return;
   }
   const std::int32_t my_lane = warp_lane_id();
+  // Full-warp butterfly checks uniform `item_idx` (`id_min == id_max`) for 1 atomic/warp.
   if (active == 0xFFFFFFFFu) {
     std::int32_t vmax = static_cast<std::int32_t>(lane_val);
     std::int32_t id_min = item_idx;
@@ -343,6 +356,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
       return;
     }
   }
+  // Partial or mixed-item warps: leader scans active lanes and flushes 1 atomic per run.
   const std::int32_t leader = __builtin_ctz(active);
   const std::int32_t v_self = static_cast<std::int32_t>(lane_val);
   std::uint32_t rem = active;
@@ -370,12 +384,14 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
       }
     }
   }
+  // Flush the trailing segmented run after draining all bits in `active`.
   if (my_lane == leader && cur_id >= 0 && cur_max > 0) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
     d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
   }
+// Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
 #ifdef _OPENMP
@@ -402,6 +418,7 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
   const std::int32_t my_lane = warp_lane_id();
   std::int32_t vmax = static_cast<std::int32_t>(lane_val);
   std::int32_t best_lane = my_lane;
+  // Full-warp argmax butterfly tracks `(vmax, best_lane)` with lowest-lane tie-breaking.
   if (active == 0xFFFFFFFFu) {
     for (int offset = 16; offset >= 1; offset >>= 1) {
       const std::int32_t other_v = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, offset, 31);
@@ -420,6 +437,7 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
     }
     return;
   }
+  // Partial-warp fallback: leader walks active lanes via `shfl.sync.idx` for strict max.
   const std::int32_t leader = __builtin_ctz(active);
   std::uint32_t rem = active;
   std::int32_t win_v = 0;
@@ -440,6 +458,7 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
 #endif
     d_counts[win_id] += static_cast<std::uint32_t>(win_v);
   }
+// Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
 #ifdef _OPENMP

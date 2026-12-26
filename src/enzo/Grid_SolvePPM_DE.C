@@ -33,9 +33,44 @@
 #include "ppm/PpmTypes.h"
 #include "EnzoScratchPool.h"
 
+// =========================================================================
+// grid::SolvePPM_DE
+//
+// Purpose:
+//   Advances the compressible Euler equations for this grid over one hydro
+//   timestep using directional-split PPM (Colella & Woodward 1984) and
+//   dual-energy formalism, saving subgrid conservation fluxes.
+//
+// Governing Discretization & Units:
+//   Delegates to SolvePPM_DE_SingleSource unless ReconstructionMethod != PPM
+//   or ForceLegacyFortranPPM() requests the legacy slice-sweep path. All
+//   grid fields, Pressure, and CellWidthTemp are in code units at Time;
+//   MinimumSupportEnergyCoefficient enforces the Jeans pressure support
+//   floor inside ComputePressure when configured.
+//
+// Algorithm Steps:
+//   Step 1: Optionally dispatch to SolvePPM_DE_SingleSource; otherwise sync
+//           kBaryons (read/write), kAccel (read-only), and MC-tracer flux
+//           host buffers on the owning MPI rank.
+//   Step 2: Allocate a zeroed ScratchScope Pressure array and compute
+//           cell-centered pressure across the full padded grid dimensions.
+//   Step 3: Perform Strang-rotated 1D sweeps (x, y, z starting at
+//           CycleNumber % GridRank), parallelizing transverse slices across
+//           enzo_omp::inner_threads() when inner_nt > 1 and max_dim >= 4.
+//   Step 4: Reconcile any captured exception or earliest failing slice
+//           outside the OpenMP region and recompute polytropic energy/P
+//           consistency when EOSType > 0.
+//
+// MPI / OpenMP / GPU Invariants:
+//   Executes on host memory after explicit RequireOnHost synchronization.
+//   ParallelExceptionGuard prevents exceptions from escaping OpenMP, and
+//   critical-section tracking records the minimum failing slice index for
+//   deterministic ENZO_VFAIL reporting.
+// =========================================================================
 int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                       Real *CellWidthTemp[], std::int64_t GridGlobalStart[], int GravityOn,
                       int NumberOfColours, int colnum[], Real MinimumSupportEnergyCoefficient) {
+  // Step 1: Prefer single-source PPM path unless legacy Fortran sweeps are requested.
   if (ReconstructionMethod == PPM && !enzo::ppm::ForceLegacyFortranPPM()) {
     return this->SolvePPM_DE_SingleSource(CycleNumber, NumberOfSubgrids, SubgridFluxes,
                                           CellWidthTemp, GridGlobalStart, GravityOn,
@@ -60,7 +95,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
 
   ixyz = CycleNumber % GridRank;
 
-  // compute pressure
+  // Step 2: Compute cell-centered pressure in a pooled ScratchScope workspace.
   int size = 1;
   for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -71,6 +106,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
     return FAIL;
   }
 
+  // Step 3: Run Strang-rotated directional sweeps across transverse slices in parallel.
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   [[maybe_unused]] const int max_sweep_dim =
       enzo::max(GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));
@@ -170,6 +206,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
       }  // ENDIF z-direction
     }  // ENDFOR n
   }
+  // Step 4: Propagate any OpenMP failure deterministically and sync polytropic EOS state.
   if (exc_guard.check_or_rethrow() == FAIL) {
     return FAIL;
   }

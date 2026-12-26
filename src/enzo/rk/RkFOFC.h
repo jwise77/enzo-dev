@@ -23,10 +23,15 @@
 
 namespace enzo::rk::hp {
 
+/* GPU target-resident scalar helper region (device/host callable, no local storage). */
 ENZO_BEGIN_DECLARE_TARGET
 
-/* Returns true if provisional conservative state violates positivity or finiteness.
-   Handles barotropic EOS (eos_type > 0 && eos_type != 6), gamma <= 1.0, CRModel, and Phi. */
+/* Returns true if a provisional conservative RK state violates positivity or finiteness,
+   triggering a posteriori first-order LLF flux correction (FOFC) on adjacent faces.
+   Inputs (code units): mass density D_prov, momentum S1..S3_prov, total energy Tau_prov,
+   magnetic field B1..B3_prov, Dedner Phi_prov, CR energy Ecr_prov, volumetric internal
+   energy Eint_prov, floors rho_floor/p_floor, and adiabatic index gamma; flags is_mhd,
+   cr_model, dual_energy, eos_type. Pure device/host scalar check; no MPI/shared state. */
 template <typename T>
 inline bool is_provisional_state_troubled(T D_prov, T S1_prov, T S2_prov, T S3_prov, T Tau_prov,
                                           T B1_prov, T B2_prov, T B3_prov, T Phi_prov, T Ecr_prov,
@@ -75,6 +80,7 @@ inline bool is_provisional_state_troubled(T D_prov, T S1_prov, T S2_prov, T S3_p
   return false;
 }
 
+/* End GPU target-resident FOFC scalar helper region. */
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::rk::hp

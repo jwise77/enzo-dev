@@ -35,7 +35,10 @@ struct BrickView {
   std::int32_t *d_err_flag = nullptr;
 };
 
+// OpenMP target region for device-side atomic error latching.
 ENZO_BEGIN_DECLARE_TARGET
+// Atomically records a nonzero error code into err_ptr (if non-null) from CPU or GPU threads.
+// Uses atomic write (last nonzero writer wins) to avoid data races without locking.
 inline void latch_device_error(std::int32_t *err_ptr, std::int32_t code) noexcept {
   if (err_ptr != nullptr && code != 0) {
 #ifdef _OPENMP
@@ -81,6 +84,9 @@ inline OffloadCallable<K> wrap_offload_callable(const K &k) noexcept {
 #endif
 }  // namespace detail
 
+// Dispatches kernel(i) for i in [0, n) using 32-bit indices on the active OpenMP GPU target
+// when allowed, or on CPU threads when n >= policy.min_parallel_work and not already parallel.
+// KernelT must be trivially copyable (POD structs and raw pointers only).
 template <typename KernelT>
 inline void parallel_for_1d(int n, [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
   static_assert(std::is_trivially_copyable_v<KernelT>,
@@ -111,6 +117,9 @@ inline void parallel_for_1d(int n, [[maybe_unused]] ExecPolicy policy, KernelT k
   }
 }
 
+// 64-bit index overload of parallel_for_1d for loops exceeding 32-bit INT_MAX elements.
+// Shares the same OpenMP target offload and CPU static-schedule fallback rules as the int form.
+// KernelT must be trivially copyable (POD structs and raw pointers only).
 template <typename KernelT>
 inline void parallel_for_1d(std::int64_t n, [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
   static_assert(std::is_trivially_copyable_v<KernelT>,
@@ -141,6 +150,9 @@ inline void parallel_for_1d(std::int64_t n, [[maybe_unused]] ExecPolicy policy, 
   }
 }
 
+// Reduces min(kernel(i)) over i in [0, n) starting from identity_val (returns identity_val if
+// n <= 0). Runs grid-stride workers on the GPU when active and allowed, else static OpenMP CPU
+// reduction. KernelT must be trivially copyable and ScalarT must be arithmetic.
 template <typename ScalarT, typename KernelT>
 inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]] ExecPolicy policy,
                                    KernelT kernel) {
@@ -152,6 +164,7 @@ inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]]
     return acc;
   }
 
+  // GPU grid-stride reduction caps concurrency at 8192 workers to amortize atomic/tree combine.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
@@ -176,6 +189,7 @@ inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]]
   }
 #endif
 
+  // CPU fallback avoids nested teams and serializes small loops below policy.min_parallel_work.
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) reduction(min : acc) \
@@ -190,6 +204,9 @@ inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]]
   return acc;
 }
 
+// Reduces max(kernel(i)) over i in [0, n) starting from identity_val (returns identity_val if
+// n <= 0). Runs grid-stride workers on the GPU when active and allowed, else static OpenMP CPU
+// reduction. KernelT must be trivially copyable and ScalarT must be arithmetic.
 template <typename ScalarT, typename KernelT>
 inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]] ExecPolicy policy,
                                    KernelT kernel) {
@@ -201,6 +218,7 @@ inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]]
     return acc;
   }
 
+  // GPU grid-stride reduction caps concurrency at 8192 workers to amortize atomic/tree combine.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
@@ -225,6 +243,7 @@ inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]]
   }
 #endif
 
+  // CPU fallback avoids nested teams and serializes small loops below policy.min_parallel_work.
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(static) reduction(max : acc) \
@@ -239,6 +258,9 @@ inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]]
   return acc;
 }
 
+// Sums kernel(i) over i in [0, n) from identity_zero (returns identity_zero if n <= 0).
+// Dispatches capped grid-stride GPU workers when active and allowed, else static OpenMP CPU
+// reduction. KernelT must be trivially copyable and ScalarT must be arithmetic.
 template <typename ScalarT, typename KernelT>
 inline ScalarT parallel_reduce_sum(int n, ScalarT identity_zero, [[maybe_unused]] ExecPolicy policy,
                                    KernelT kernel) {
@@ -280,6 +302,9 @@ inline ScalarT parallel_reduce_sum(int n, ScalarT identity_zero, [[maybe_unused]
   return acc;
 }
 
+// Executes a brick-batched kernel over batch.num_bricks using one GPU team per brick
+// (exec_team) or dynamic-scheduled CPU threads with cacheline-aligned per-thread scratch
+// (exec_cpu_simd). BrickKernelT must be trivially copyable and ScratchT trivially defaultable.
 template <typename ScratchT, typename BrickKernelT>
 inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy policy,
                            BrickKernelT kernel) {
@@ -292,6 +317,7 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
     return;
   }
 
+  // GPU path maps one OpenMP team to each brick descriptor with pre-mapped device pointers.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
@@ -308,6 +334,7 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
   }
 #endif
 
+  // CPU path allocates one cacheline-aligned scratch per thread to avoid false sharing.
   const BrickDescriptor *h_bricks = batch.h_bricks;
   std::int32_t *h_err = batch.h_err_flag;
 #ifdef _OPENMP

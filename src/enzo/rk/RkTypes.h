@@ -62,6 +62,9 @@ struct RkEqLayout {
   int ieint = -1;
 };
 
+// Builds flat equation and primitive slot indices for HD_RK/MHD_RK from feature flags and
+// species/color counts (use_cr requires is_mhd). Returned POD is constexpr and safe to copy
+// into RkStageParams without device globals.
 inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, bool cr_model,
                                               int nspecies = 0, int ncolor = 0,
                                               int nspecies_renorm = 0) noexcept {
@@ -110,7 +113,10 @@ struct RkStageWeights {
   int final_stage = 1;
 };
 
+// OpenMP target region for SSP-RK stage weight lookup (no device globals).
 ENZO_BEGIN_DECLARE_TARGET
+// Returns SSP-RK stage coefficients (c1, c2, flux_coef), gravity abscissa when in [0, 1], and
+// final_stage index for Euler (1), SSP-RK2 Heun (2, default), or SSP-RK3 Shu-Osher (3).
 inline constexpr RkStageWeights rk_stage_weights(int time_stepping, int stage) noexcept {
   if (time_stepping == 3) {
     /* Shu-Osher 3-stage, 3rd-order SSP-RK3 (flux weights: 1/6, 1/6, 2/3). */
@@ -333,6 +339,8 @@ struct NonIdealMHDParams {
   double time_units = 1.0;
 };
 
+// Returns whether halo-exchange / interior-kernel overlap is enabled, caching the first read
+// of ENZO_HALO_OVERLAP on the host (defaults to true unless set to '0').
 inline bool HaloOverlapEnabled() noexcept {
   static const bool enabled = []() {
     const char *env = std::getenv("ENZO_HALO_OVERLAP");

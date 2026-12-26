@@ -85,6 +85,9 @@ inline Real plm_point(Real vm1, Real v, Real vp1, Real theta) noexcept {
   return v + Real(0.5) * hp::plm_slope_limited(vm1, v, vp1, theta);
 }
 
+/* Computes the limited PLM slope for swept primitive slot `field_idx` (`0`=rho, `1`=P/eint,
+   `2..4`=velocity) in code units. Caps density slopes at `0.5*rho_c`, pressure/energy slopes at
+   `p_or_e_c/(1+gamma)`, and velocity slopes at `2*cs` via ideal or general EOS sound speed. */
 inline Real cons_plm_limited_slope(Real vm1, Real v, Real vp1, int field_idx, Real rho_c,
                                    Real p_or_e_c, const RkStageParams &sp) noexcept {
   Real dv = plm_slope(vm1, v, vp1, sp.theta_limiter);
@@ -150,6 +153,10 @@ struct MHDSideState {
 
 constexpr int kMaxRkCoreEq = 12;
 
+/* Builds a swept 1D hydro primitive/EOS state, conserved vector U, physical flux F, and
+   acoustic characteristic speeds (lm, lp) = vx -/+ cs in code units. Uses an ideal-gas fast
+   path when `eos_type == 0 && gamma > 1` and delegates non-ideal/isothermal EOS modes to
+   `enzo::eos::eval`. Pure-value, zero-allocation kernel safe inside target regions. */
 inline HydroSideState build_hydro_side_state(const Real prim[kMaxRkCoreEq], Real U[kMaxRkCoreEq],
                                              Real F[kMaxRkCoreEq],
                                              const RkStageParams &sp) noexcept {
@@ -184,6 +191,7 @@ inline HydroSideState build_hydro_side_state(const Real prim[kMaxRkCoreEq], Real
     etot_vol = s.rho * (s.eint + Real(0.5) * v2);
   }
 
+  /* Pack swept conserved state and normal flux; optional dual-energy slot advects rho*eint. */
   U[eq.iD] = s.rho;
   U[eq.iS1] = s.rho * s.vx;
   U[eq.iS2] = s.rho * s.vy;
@@ -207,6 +215,10 @@ inline HydroSideState build_hydro_side_state(const Real prim[kMaxRkCoreEq], Real
   return s;
 }
 
+/* Builds an enthalpy-form Dedner MHD swept state, conserved vector U, physical flux F, and
+   fast magnetosonic speeds (lm, lp) = vx -/+ cf in code units for LLF/HLL solvers. Stores
+   specific total energy `s.etot` (unlike the total-pressure builder) and adds cosmic-ray
+   pressure and effective sound-speed stiffness when `cr_model` is enabled. */
 inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
                                                   Real U[kMaxRkCoreEq], Real F[kMaxRkCoreEq],
                                                   const RkStageParams &sp) noexcept {
@@ -229,6 +241,7 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
 
+  /* Ideal-gas enthalpy h = e + p/rho fast path, or general EOS fallback; etot is specific. */
   Real h = Real(0.0);
   if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
     s.p = prim[1];
@@ -252,6 +265,7 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   s.etot = s.eint + Real(0.5) * v2 + Real(0.5) * s.B2 / s.rho;
   Real cs2 = s.cs * s.cs;
 
+  /* Populate conserved MHD/GLM/CR slots before computing physical fluxes. */
   U[eq.iD] = s.rho;
   U[eq.iS1] = s.rho * s.vx;
   U[eq.iS2] = s.rho * s.vy;
@@ -268,6 +282,7 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
     U[eq.iCR] = s.Ecr;
   }
 
+  /* F[iBx] stays zero here; Dedner GLM normal-field/psi terms apply in apply_dedner_glm_flux. */
   F[eq.iD] = s.rho * s.vx;
   F[eq.iS1] = U[eq.iS1] * s.vx + s.p + Real(0.5) * s.B2 - s.Bx * s.Bx;
   F[eq.iS2] = U[eq.iS2] * s.vx - s.Bx * s.By;
@@ -292,6 +307,10 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   return s;
 }
 
+/* Builds a total-pressure-form Dedner MHD swept state, conserved vector U, physical flux F,
+   and fast magnetosonic speeds (lm, lp) = vx -/+ cf in code units for HLLD. Stores volumetric
+   total energy `etot` and total pressure `pt = p + 0.5*B^2 (+ Pcr)` to match Miyoshi & Kusano
+   (2005) jump relations. Pure-value kernel safe inside target regions. */
 inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCoreEq],
                                                         Real U[kMaxRkCoreEq], Real F[kMaxRkCoreEq],
                                                         const RkStageParams &sp) noexcept {
@@ -314,6 +333,7 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
 
+  /* Evaluate gas EOS and fast magnetosonic speed including optional CR effective stiffness. */
   if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
     s.p = prim[1];
     const Real inv_rho = Real(1.0) / s.rho;
@@ -338,6 +358,7 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   const Real disc = enzo::max(Real(0.0), (gp + s.B2) * (gp + s.B2) - Real(4.0) * gp * s.Bx * s.Bx);
   s.cf = enzo::sqrt((gp + s.B2 + enzo::sqrt(disc)) / (Real(2.0) * s.rho));
 
+  /* Pack volumetric conserved state U and physical flux F; GLM owns F[iBx] and F[iPhi]. */
   U[eq.iD] = s.rho;
   U[eq.iS1] = s.rho * s.vx;
   U[eq.iS2] = s.rho * s.vy;
@@ -374,6 +395,9 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   return s;
 }
 
+/* Applies the Dedner et al. (2002) GLM 2x2 Riemann flux at hyperbolic cleaning speed `c_h`
+   for (Bn, Phi) in code units. `accumulate_bx=true` adds `bx_glm` onto HLL/LLF dissipative Bx
+   flux; `false` overwrites it for HLLD. Falls back to centered `bn_star` when `c_h == 0`. */
 inline void apply_dedner_glm_flux(Real flux[kMaxRkCoreEq], const Real Ul[kMaxRkCoreEq],
                                   const Real Ur[kMaxRkCoreEq], const RkStageParams &sp,
                                   bool accumulate_bx) noexcept {
@@ -402,6 +426,10 @@ struct HLLDStarSide {
   Real etot_s = Real(0.0);
 };
 
+/* Computes one Miyoshi & Kusano (2005, JCP 208, 315, eqs. 43-48) HLLD single-star state
+   between fast wave `S` and contact `S_M` for shared interface normal field `Bx` and star
+   total pressure `pt_s` (code units). Falls back to the outer transverse state at near-zero
+   denominators or switch-on/parallel-shock degeneracies. */
 inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Real S_M, Real Bx,
                                            Real pt_s, const RkStageParams &sp) noexcept {
   HLLDStarSide st{};
@@ -413,6 +441,7 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
   const Real rho_ds = side.rho * (S - side.vx) * dS;
   const Real denom = rho_ds - Bx * Bx;
   const Real denom_scale = enzo::max(enzo::abs(rho_ds), Bx * Bx);
+  /* Guard switch-on / parallel-shock degeneracies where rho*(S-vx)*(S-S_M) approaches Bx^2. */
   if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * enzo::max(denom_scale, Real(1.0))) ||
       ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
        (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
@@ -440,6 +469,9 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
   return st;
 }
 
+/* Packs an HLLD star or double-star state at contact speed `S_M` and normal field `Bx` into
+   conserved vector `U` (volumetric `etot`, specific `eint` scaled by `rho`, optional `Phi`
+   and `Ecr` slots). Pure-value helper called inside `solve_riemann_mhd`. */
 inline void fill_hlld_conserved(Real U[kMaxRkCoreEq], Real rho, Real S_M, Real vy, Real vz,
                                 Real etot, Real eint, Real Bx, Real By, Real Bz, Real Phi, Real Ecr,
                                 const RkEqLayout &eq) noexcept {
@@ -484,6 +516,10 @@ inline void compute_hydro_wave_speeds(const HydroSideState &sl, const HydroSideS
   }
 }
 
+/* Solves the 1D swept hydrodynamic Riemann problem for LLF, Einfeldt/Batten HLL, or exact
+   Rankine-Hugoniot HLLC (Toro et al. 1994; Batten et al. 1997) in code units. Reads swept
+   primitives `priml`/`primr` and writes conserved interface flux `flux[0..neq-1]`. Returns 0
+   on success or 1 on non-positive denominator / NaN mass flux to trigger fallback. */
 inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
                                Real flux[kMaxRkCoreEq], const RkStageParams &sp,
                                int solver_mode) noexcept {
@@ -509,6 +545,7 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   Real S_r = Real(0.0);
   compute_hydro_wave_speeds(sl, sr, Ul[eq.iEtot], Ur[eq.iEtot], sp, S_l, S_r);
 
+  /* HLL two-wave flux from Roe/Einfeldt signal speeds; central average if ap + am <= 0. */
   if (solver_mode == HLL) {
     const Real ap = enzo::max(Real(0.0), S_r);
     const Real am = enzo::max(Real(0.0), -S_l);
@@ -555,6 +592,7 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   const Real S_m = (p_l_term - p_r_term) * inv_mom;
   const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
 
+  /* Combine F_K + S_K*(U_*K - U_K) analytically using s_l/s_r and s_m without forming U_*. */
   if (S_m >= Real(0.0)) {
     const Real inv_d = Real(1.0) / (S_m - S_l);
     const Real s_l = S_m * inv_d;
@@ -584,6 +622,26 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   return (flux[eq.iD] != flux[eq.iD]) ? 1 : 0;
 }
 
+/* Purpose:
+     Solves the 1D swept Dedner MHD Riemann problem (LLF, HLL, or 5-wave HLLD) in code units
+     from reconstructed left/right swept primitives `priml`/`primr` into `flux[0..neq-1]`.
+     Returns 0 on success or 1 on degenerate denominators / NaN energy or mass flux.
+
+   Governing Physics & References:
+     HLLD implements the Miyoshi & Kusano (2005, JCP 208, 315) jump relations across fast
+     waves (S_L, S_R), Alfven waves (S_L*, S_R*), and contact (S_M). Following Mignone &
+     Tzeferacos (2010, JCP 229, 2117, eq. 19), both outer states use the shared GLM interface
+     normal field B_n* so monopole flux jumps vanish across all five MHD waves.
+
+   Algorithm Steps:
+     Step 1: Dispatch LLF/HLL on enthalpy-form side states and overlay Dedner GLM flux.
+     Step 2: Build HLLD side states with shared B_n* and short-circuit supersonic faces.
+     Step 3: Compute S_M, total star pressure pt_s, and single-star (U_*) fluxes.
+     Step 4: Compute rotational double-star (U_**) state and assemble inner-wave fluxes.
+
+   Residency & Invariants:
+     Pure-value, zero-allocation GPU-safe kernel inside `ENZO_BEGIN_DECLARE_TARGET`. Original
+     outer Bx values are preserved in Ul/Ur so `apply_dedner_glm_flux` sees the true jump. */
 inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
                              Real flux[kMaxRkCoreEq], const RkStageParams &sp,
                              int solver_mode) noexcept {
@@ -593,6 +651,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   Real Fl[kMaxRkCoreEq] = {};
   Real Fr[kMaxRkCoreEq] = {};
 
+  /* Step 1: LLF/HLL enthalpy-form path; Phi slot is filled by apply_dedner_glm_flux. */
   if (solver_mode == LLF || solver_mode == HLL) {
     const MHDSideState sl = build_mhd_side_state_enthalpy(priml, Ul, Fl, sp);
     const MHDSideState sr = build_mhd_side_state_enthalpy(primr, Ur, Fr, sp);
@@ -607,6 +666,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
         flux[f] = Real(0.5) * (Fl[f] + Fr[f] - a0 * (Ur[f] - Ul[f]));
       }
     } else {
+      /* Two-wave HLL average; central flux guard prevents division by zero. */
       const Real denom = ap + am;
       if (denom <= Real(0.0)) {
         for (int f = 0; f < eq.neq; ++f) {
@@ -630,7 +690,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
   }
 
-  /* HLLD (Miyoshi & Kusano 2005) with Dedner GLM consistent interface B_n*
+  /* Step 2: HLLD (Miyoshi & Kusano 2005) with Dedner GLM consistent interface B_n*
      (Mignone & Tzeferacos 2010, JCP 229, 2117, eq. 19): both left and right states
      share the GLM Riemann normal field B_n* so Rankine-Hugoniot jumps hold across
      all 5 HLLD waves without monopole flux mismatch. */
@@ -677,6 +737,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     return 0;
   }
 
+  /* Step 3: Contact speed S_M, star total pressure pt_s, and single-star U_* states. */
   const Real denom_sm = (S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho;
   if (!(denom_sm > Real(0.0))) {
     return 1;
@@ -698,6 +759,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   const Real S_ls = S_M - enzo::abs(Bx) / sqrt_rho_ls;
   const Real S_rs = S_M + enzo::abs(Bx) / sqrt_rho_rs;
 
+  /* Single-star regions (S_L <= 0 <= S_L* or S_R* <= 0 <= S_R); passive CR scales by dS. */
   Real Us[kMaxRkCoreEq] = {};
   if ((S_l <= Real(0.0) && S_ls >= Real(0.0)) || (S_rs <= Real(0.0) && S_r >= Real(0.0))) {
     const bool is_left = (S_l <= Real(0.0) && S_ls >= Real(0.0));
@@ -722,6 +784,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
   }
 
+  /* Step 4: Rotational double-star U_** jump across S_L* / S_R* weighted by sqrt(rho_*). */
   const Real rho_savg = sqrt_rho_ls + sqrt_rho_rs;
   if (!(rho_savg > Real(0.0))) {
     return 1;
@@ -739,6 +802,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
                      rho_savg;
   const Real Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
 
+  /* Inner double-star flux F_K + S_* U_** - (S_* - S) U_* - S U_K; sign follows sgn(Bx). */
   Real Uss[kMaxRkCoreEq] = {};
   if ((S_ls <= Real(0.0) && S_M >= Real(0.0)) || (S_M <= Real(0.0) && S_rs >= Real(0.0))) {
     const bool is_left = (S_ls <= Real(0.0) && S_M >= Real(0.0));
@@ -798,6 +862,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
   const Real vy = v_glob[kRkCyclicMap[axis][1]];
   const Real vz = v_glob[kRkCyclicMap[axis][2]];
 
+  /* Recover specific internal energy from dual-energy slot or by subtracting global KE. */
   Real eint = Real(0.0);
   if (eq.dual_energy) {
     eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
@@ -807,6 +872,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
         etot - Real(0.5) * (v_glob[0] * v_glob[0] + v_glob[1] * v_glob[1] + v_glob[2] * v_glob[2]);
   }
 
+  /* MHD branch: permute B, subtract B^2/(2*rho) when !dual_energy, then apply EOS/floor. */
   const Real p_floor_base = effective_p_floor(sp);
   if (eq.is_mhd) {
     const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
@@ -822,6 +888,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
       eint -=
           Real(0.5) * (b_glob[0] * b_glob[0] + b_glob[1] * b_glob[1] + b_glob[2] * b_glob[2]) / rho;
     }
+    /* Convert internal energy to pressure (or keep eint if gamma <= 1) and enforce floor. */
     Real p_or_e = eint;
     Real p_floor = gd.min_coeff * rho;
     if (sp.eos_p.eos_type > 0) {
@@ -847,6 +914,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
       out[9] = load_bf(slab, fs, gd.bf_map[eq.iCR], cell);
     }
   } else {
+    /* Hydro branch: convert eint to pressure (or retain eint) and enforce floor. */
     Real p_or_e = eint;
     Real p_floor = gd.min_coeff * rho;
     if (sp.eos_p.eos_type > 0) {
@@ -915,6 +983,9 @@ inline int load_swept_core_cons(const RkGridDesc &gd, std::size_t cell, int axis
   return ncons;
 }
 
+/* Converts pointwise de-averaged conserved swept state `u` (from `rk_apply_transverse_deavg`)
+   back into primitive swept state `w` in code units, clamping density at `small_rho` and
+   pressure/energy at the active EOS floor. Dual of `load_swept_core_cons`. */
 inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &gd,
                                   const RkStageParams &sp, Real w[kMaxRkCoreEq]) noexcept {
   const auto &eq = sp.eq;
@@ -935,6 +1006,7 @@ inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &
     }
     eint = u[1] * inv_rho - ke - me;
   }
+  /* Map conserved energy to pressure (or eint for gamma <= 1) and copy MHD/GLM/CR slots. */
   Real p_or_e = eint;
   Real p_floor = gd.min_coeff * rho;
   const Real p_floor_base = effective_p_floor(sp);
@@ -975,6 +1047,10 @@ inline int clamp_populated_pos(int pos, int g_lo, int g_hi) noexcept {
   return (pos < g_lo) ? g_lo : ((pos > g_hi) ? g_hi : pos);
 }
 
+/* Reconstructs cell-averaged conserved swept states from a 6-cell stencil centered on face
+   `f_idx` (`c_l = f_idx + start - 1`), clamped to populated ghost bounds `[g_lo, g_hi]`.
+   Writes left/right face averages into `ul`/`ur` and returns `ncons`. Marked `ENZO_NOINLINE`
+   to bound register pressure on 4th-order GPU transverse paths. */
 ENZO_NOINLINE inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std::size_t base_cell,
                                                        std::size_t s_axis, int axis, int f_idx,
                                                        const RkStageParams &sp, int recon,
@@ -1054,6 +1130,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
     p_ext[7] = tmp_hi[1];
     v_ext[7] = tmp_hi[2];
 
+    /* Restrict neighbor flattening shift when eff_g < 4 avoids unpopulated guard cells. */
     const Real ft_l =
         hp::cw84_flattening_factor(p_ext[1], p_ext[2], p_ext[4], p_ext[5], v_ext[2], v_ext[4]);
     const Real ft_r =
@@ -1073,6 +1150,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                  : enzo::max(ft_r, (p_ext[5] < p_ext[3]) ? ft_rp1 : ft_l);
   }
 
+  /* CW84 contact steepening eta only runs in pressure-primitive mode (`uses_p`). */
   Real steep_l = Real(0.0);
   Real steep_r = Real(0.0);
   if (recon == PPM && sp.ppm_steepening != 0 && uses_p) {
@@ -1082,6 +1160,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                                   ps[4][1], sp.gamma);
   }
 
+  /* Component-wise path applies contact steepening solely to density (f == 0). */
   const Real p_floor_eff = effective_p_floor(sp);
   if (!do_char) {
     for (int f = 0; f < nc; ++f) {
@@ -1095,6 +1174,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                                 dummy_l, primr[f], sp.theta_limiter, sr_f);
     }
   } else {
+    /* Hydro 5-wave characteristic projection (Stone et al. 2008) in cell-local eigenbasis. */
     if (!eq.is_mhd) {
       for (int side = 0; side < 2; ++side) {
         const int off = side;
@@ -1108,6 +1188,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                                         enzo::max(p0, enzo::max(ps[off + 3][1], ps[off + 4][1])));
         const Real v2_c =
             ps[ctr][2] * ps[ctr][2] + ps[ctr][3] * ps[ctr][3] + ps[ctr][4] * ps[ctr][4];
+        /* Hypersonic WENO safeguard: revert to bounded primitive recon if P < 1e-3*rho*v^2. */
         if ((recon == WENO3 || recon == WENO5) && p_st_max < Real(1.0e-3) * rho0 * v2_c) {
           for (int f = 0; f < 5; ++f) {
             Real qp = Real(0.0), qm = Real(0.0);
@@ -1127,6 +1208,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
           out[1] = enzo::max(out[1], p_floor_eff);
           continue;
         }
+        /* Project stencil deltas onto 5-wave characteristic variables; defer flattening. */
         const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
         Real w_st[5][5] = {};
         for (int m = 0; m < 5; ++m) {
@@ -1146,6 +1228,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         Real dWm[5] = {};
         hp::hd_char5_to_prim(wp, rho0, cs0, dWp);
         hp::hd_char5_to_prim(wm, rho0, cs0, dWm);
+        /* Map characteristic slots {0,4,1,2,3} back to {rho,P,vn,vt1,vt2} and limit. */
         const int map_c[5] = {0, 4, 1, 2, 3};
         if (recon == PLM) {
           for (int f = 0; f < 5; ++f) {
@@ -1168,6 +1251,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
             out[f] = (side == 0) ? qp : qm;
           }
         } else {
+          /* PPM/PPM5 path: steepen contact on density (f == 0), then monotonicity & flatten. */
           for (int f = 0; f < 5; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             Real qp = q_c + dWp[map_c[f]];
@@ -1213,6 +1297,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
           hp::glm_prim_to_char2(ps[k][5] - ps[ctr][5], ps[k][8] - ps[ctr][8], sp.c_h, wm_st[m],
                                 wp_st[m]);
         }
+        /* Reconstruct 7 MHD waves and 2 decoupled GLM (Bn, Phi) waves at speed c_h. */
         Real w_plus[7] = {}, w_minus[7] = {};
         for (int c = 0; c < 7; ++c) {
           hp::reconstruct_scalar_hp(recon, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
@@ -1234,6 +1319,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                                 dBn_p,  dWp[5], dWp[6], dPhi_p};
         const Real dm_all[9] = {dWm[0], dWm[4], dWm[1], dWm[2], dWm[3],
                                 dBn_m,  dWm[5], dWm[6], dPhi_m};
+        /* Apply primitive-space monotonicity/bounds and CW84 flattening across 9 slots. */
         if (recon == PLM) {
           for (int f = 0; f < 9; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
@@ -1255,6 +1341,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
             out[f] = (side == 0) ? qp : qm;
           }
         } else {
+          /* PPM/PPM5 applies contact steepening solely to density before limiting/flatten. */
           for (int f = 0; f < 9; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             Real qp = q_c + dp_all[f];
@@ -1274,6 +1361,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         }
         out[0] = enzo::max(out[0], sp.small_rho);
         out[1] = enzo::max(out[1], p_floor_eff);
+        /* Reconstruct cosmic-ray energy density as scalar outside 7+2 MHD/GLM eigenbasis. */
         if (eq.cr_model) {
           Real cr1 = Real(0.0), cr2 = Real(0.0);
           hp::reconstruct_scalar_hp(recon, ps[off][9], ps[off + 1][9], ps[off + 2][9],
@@ -1380,6 +1468,7 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
   const Real El = pl * inv_gm1 + Real(0.5) * rl * (uxl * uxl + uyl * uyl + uzl * uzl);
   const Real Er = pr * inv_gm1 + Real(0.5) * rr * (uxr * uxr + uyr * uyr + uzr * uzr);
 
+  /* Populate scalarized HydroSideState descriptors for SROA wave-speed computation. */
   HydroSideState sl{};
   sl.rho = rl;
   sl.p = pl;
@@ -1406,6 +1495,7 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
   Real S_r = Real(0.0);
   compute_hydro_wave_speeds(sl, sr, El, Er, sp, S_l, S_r);
 
+  /* Two-wave HLL branch; central average guards ap + am <= 0, fEint kept 0 if !DE. */
   if (riemann == HLL) {
     const Real ap = enzo::max(Real(0.0), S_r);
     const Real am = enzo::max(Real(0.0), -S_l);
@@ -1474,6 +1564,7 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
   const Real S_m = (p_l_term - p_r_term) * inv_mom;
   const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
 
+  /* Upwinded HLLC flux combining F_K + S_K*(U_*K - U_K) without materializing U_*. */
   if (S_m >= Real(0.0)) {
     const Real inv_d = Real(1.0) / (S_m - S_l);
     const Real s_l = S_m * inv_d;
@@ -1519,6 +1610,7 @@ inline void load_swept_ideal_mhd9(const RkGridDesc &gd, std::size_t cell, int ax
       load_bf(slab, fs, gd.bf_map[eq.iBz], cell),
   };
   const Real phi = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
+  /* Subtract KE (+ magnetic energy if !dual_energy), floor P, and permute into swept frame. */
   Real eint = Real(0.0);
   if (eq.dual_energy) {
     eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
@@ -1598,6 +1690,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
     pl_eff[5] = bn_star;
     pr_eff[5] = bn_star;
   }
+  /* HLL keeps outer Bx for jump dissipation; HLLD shares GLM bn_star (Mignone 2010 eq. 19). */
   const MHDSideState sl = build_mhd_ideal_side_reg(pl_eff, sp.gamma);
   const MHDSideState sr = build_mhd_ideal_side_reg(pr_eff, sp.gamma);
 
@@ -1617,6 +1710,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
   const Real flBz = sl.vx * sl.Bz - sl.vz * sl.Bx;
   const Real frBz = sr.vx * sr.Bz - sr.vz * sr.Bx;
 
+  /* Compile-time pruned HLL path; fBx carries only diffusive jump + bx_glm. */
   if constexpr (RiemannMode == HLL) {
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
     const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
@@ -1681,6 +1775,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
 
+    /* Compute contact speed S_M, star total pressure pt_s, and single-star states. */
     const Real denom_sm = (S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho;
     if (!(denom_sm > Real(0.0))) {
       return 1;
@@ -1702,6 +1797,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
     const Real S_ls = S_M - enzo::abs(Bx) / sqrt_rho_ls;
     const Real S_rs = S_M + enzo::abs(Bx) / sqrt_rho_rs;
 
+    /* Single-star wave region (S_l <= 0 <= S_ls or S_rs <= 0 <= S_r), scalar SROA form. */
     if ((S_l <= Real(0.0) && S_ls >= Real(0.0)) || (S_rs <= Real(0.0) && S_r >= Real(0.0))) {
       const bool is_left = (S_l <= Real(0.0) && S_ls >= Real(0.0));
       const MHDSideState &side = is_left ? sl : sr;
@@ -1721,6 +1817,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
 
+    /* Rotational double-star (U_**) jump across Alfven waves weighted by sqrt(rho_*). */
     const Real rho_savg = sqrt_rho_ls + sqrt_rho_rs;
     if (!(rho_savg > Real(0.0))) {
       return 1;
@@ -1740,6 +1837,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
         inv_savg;
     const Real Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
 
+    /* Double-star flux F_K + S_* U_** - (S_* - S) U_* - S U_K; returns 1 on NaN/wave error. */
     if ((S_ls <= Real(0.0) && S_M >= Real(0.0)) || (S_M <= Real(0.0) && S_rs >= Real(0.0))) {
       const bool is_left = (S_ls <= Real(0.0) && S_M >= Real(0.0));
       const MHDSideState &side = is_left ? sl : sr;
@@ -1768,6 +1866,9 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
   }
 }
 
+/* Loads floored ideal-gas thermal pressure (`eos_type == 0, gamma > 1`) at `cell` in code
+   units without fetching full swept primitive vectors (used on guard cells for CW84 shock
+   flattening). Template parameter `IsMHD` deducts `B^2/(2*rho)` when `!dual_energy`. */
 template <bool IsMHD>
 inline Real load_swept_ideal_pressure(const RkGridDesc &gd, std::size_t cell,
                                       const RkStageParams &sp, Real p_floor_base) noexcept {
@@ -2219,6 +2320,7 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
   Real priml[kMaxRkCoreEq] = {};
   Real primr[kMaxRkCoreEq] = {};
 
+  /* Dispatch ZERO (forced on fallback), conservative-slope PLM, plain PLM, or HP recon. */
   if (recon == ZERO) {
     load_swept_core_prim(gd, clamped_cell(iprim), axis, sp, priml);
     load_swept_core_prim(gd, clamped_cell(iprim + 1), axis, sp, primr);
@@ -2237,6 +2339,7 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
       dv_l[f] = cons_plm_limited_slope(pm1[f], p0[f], pp1[f], f, p0[0], p0[1], sp);
       dv_r[f] = cons_plm_limited_slope(p0[f], pp1[f], pp2[f], f, pp1[0], pp1[1], sp);
     }
+    /* Weight velocity slopes by opposing density ratio to keep momentum slopes consistent. */
     for (int f = 0; f < 2; ++f) {
       priml[f] = p0[f] + Real(0.5) * dv_l[f];
       primr[f] = pp1[f] - Real(0.5) * dv_r[f];
@@ -2256,6 +2359,7 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
       priml[1] = enzo::max(priml[1], pf);
       primr[1] = enzo::max(primr[1], pf);
     }
+    /* Plain component-wise PLM without characteristic projection; enforce rho/P floors. */
   } else if (recon == PLM && sp.use_char_proj == 0) {
     Real pm1[kMaxRkCoreEq] = {};
     Real p0[kMaxRkCoreEq] = {};
@@ -2284,6 +2388,9 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
   return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out);
 }
 
+/* Returns linearized slab index shifted by `(o1, o2)` along transverse axes `(t1_a, t2_a)`,
+   clamped to `[0, dims[a]-1]` for each active axis `a < gd.rank`. Pure-value stencil helper
+   for 4th-order transverse face-quadrature evaluations. */
 inline std::size_t rk_transverse_base_at(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                          int t1_a, int t2_a, int o1, int o2) noexcept {
   int c0 = base_i;
@@ -2304,6 +2411,7 @@ inline std::size_t rk_transverse_base_at(const RkGridDesc &gd, int base_i, int b
       c2 = v;
     }
   }
+  /* Clamp and apply second transverse offset o2 before linearizing (c0, c1, c2). */
   if (t2_a < gd.rank) {
     int v = (t2_a == 0 ? c0 : (t2_a == 1 ? c1 : c2)) + o2;
     if (v < 0) {
@@ -2325,6 +2433,9 @@ inline std::size_t rk_transverse_base_at(const RkGridDesc &gd, int base_i, int b
          static_cast<std::size_t>(c0);
 }
 
+/* Applies positivity-limited 4th-order transverse de-averaging `U_pt = <U> - (th/24)*Lap`
+   (Buchmuller & Helzel 2014; Felker & Stone 2018) in code units. Reverts the whole vector
+   to `<U>` if ideal/isothermal specific internal energy drops below `e_floor`. */
 inline void rk_apply_transverse_deavg(const Real uc[kMaxRkCoreEq], const Real lap[kMaxRkCoreEq],
                                       int ncons, Real th, Real e_floor, const RkStageParams &sp,
                                       Real upt[kMaxRkCoreEq]) noexcept {
@@ -2355,6 +2466,10 @@ inline void rk_apply_transverse_deavg(const Real uc[kMaxRkCoreEq], const Real la
   }
 }
 
+/* Evaluates pointwise Riemann flux `F^pt` at transverse offset `(o1, o2)` by reconstructing
+   conserved face averages on a 5-point cross stencil, de-averaging with positivity limiter
+   `transverse_positivity_theta`, converting to primitives, and solving the Riemann problem.
+   Marked `ENZO_NOINLINE` to cap register pressure on GPU transverse kernels. */
 ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j,
                                                     int base_k, int axis, int t1_a, int t2_a,
                                                     std::size_t s_axis, int f_idx,
@@ -2381,6 +2496,7 @@ ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int ba
       lap_r[f] += (u2r[f] - Real(2.0) * ucr[f] + u1r[f]);
     }
   }
+  /* Add second transverse Laplacian term, then de-average targeting >= 0.1*rho_c. */
   if (t2_a < gd.rank) {
     Real u1l[kMaxRkCoreEq] = {}, u1r[kMaxRkCoreEq] = {};
     Real u2l[kMaxRkCoreEq] = {}, u2r[kMaxRkCoreEq] = {};
@@ -2434,6 +2550,7 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &g
   Real fm2[kMaxRkCoreEq] = {}, fp2[kMaxRkCoreEq] = {};
   int err = rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
                                        sp, e_floor, 0, 0, fc);
+  /* Evaluate transverse neighbor fluxes (`n_t` maps t2_a into fm1/fp1 in 2D) and re-average. */
   int n_t = 0;
   if (t1_a < gd.rank) {
     err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
@@ -2482,6 +2599,7 @@ inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t
         static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
     return load_species_frac(slab, fs, bf, f_dens, c);
   }
+  /* Upwind-centered 5-cell WENO3/WENO5/PPM5 stencil for passive scalar mass fraction. */
   if (use_hp_sp) {
     const int c_ctr = (f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1);
     const int ldim = gd.dims[axis];
@@ -2560,6 +2678,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
                                 static_cast<std::size_t>(base_i);
   const int iprim = f_idx + gd.start[axis] - 1;
 
+  /* Renormalize species mass fractions to unity when sum > 0; colours stay un-renormalized. */
   if (eq.nspecies > 0) {
     Real sum = Real(0.0);
     for (int s = 0; s < eq.nspecies; ++s) {
@@ -2615,6 +2734,7 @@ inline Real compute_cw84_lapidus_diffc(const RkGridDesc &gd, const RkStageParams
   const int f_vn = gd.bf_map[v_eq[axis]];
   Real diff = load_bf(slab, fs, f_vn, ig_l_out) - load_bf(slab, fs, f_vn, ig_r_out);
 
+  /* Add transverse velocity-difference terms weighted by 0.25*dx_axis/dx_ta for multi-D. */
   const int coords[3] = {base_i, base_j, base_k};
   for (int step = 1; step <= 2; ++step) {
     const int ta = (axis + step) % 3;
@@ -2658,6 +2778,7 @@ ENZO_NOINLINE inline void apply_cw84_lapidus_flux_strided(const RkGridDesc &gd,
   const int f_v2 = gd.bf_map[eq.ivy];
   const int f_v3 = gd.bf_map[eq.ivz];
   const int f_te = gd.bf_map[eq.ietot];
+  /* Accumulate diffusive momentum, energy, dual-energy, and passive fluxes in SoA layout. */
   flux_dst[static_cast<std::size_t>(eq.iS1) * flux_stride] +=
       diffc * (rl * load_bf(slab, fs, f_v1, ig_l) - rr * load_bf(slab, fs, f_v1, ig_r));
   if (f_v2 >= 0) {
@@ -2693,6 +2814,28 @@ inline bool has_any_rk_source_terms(const RkStageParams &sp) noexcept {
          (eq.is_mhd && sp.comoving != 0) || (sp.has_driving != 0) || (sp.has_shearing != 0);
 }
 
+/* Purpose:
+     Accumulates non-hyperbolic cell-centered source increments `dt * S` into `dU_all` at
+     `du_offset + cell_active_idx` (field stride `active_size`) in code units before
+     `update_prim_cell`.
+
+   Governing Physics & Discretizations:
+     Covers dual-energy `-p * div(v) * dt` (4th-order `deriv_4th_centered` for WENO5/PPM5 with
+     transverse Laplacian, else 2nd-order centered), cosmic-ray advection/PdV/Alfven streaming
+     heating, curvilinear curvature terms (spherical HD_RK vs cylindrical MHD_RK), gas drag,
+     gravity, comoving MHD expansion (`-0.5*(da/dt)/a`), turbulent driving (with `0.5*dt*a^2`
+     work correction), and shearing-box Coriolis/tidal shear. Spherical HD_RK omits `/a` and
+     the `min_coeff` floor to match legacy `Grid_SourceTerms.C`.
+
+   Algorithm Steps:
+     Step 1: Load cell primitives/metrics and apply dual-energy PdV work `-p * div(v) * dt`.
+     Step 2: Apply cosmic-ray advection, PdV exchange, and Alfven streaming heating (MHD_RK).
+     Step 3: Apply spherical (HD_RK) or cylindrical (MHD_RK) geometric momentum sources.
+     Step 4: Apply gas drag, gravity, comoving B expansion, driving, and shearing-box terms.
+
+   Residency & Invariants:
+     Pure-value, zero-allocation GPU-safe kernel. Writes are disjoint per active cell while
+     neighbor reads access immutable `baryon_slab` / `accel_slab` buffers. */
 inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
                                     const RkStageParams &sp, Real *dU_all,
                                     std::size_t cell_active_idx) noexcept {
@@ -2709,6 +2852,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
   Real *dU_base = dU_all + gd.du_offset + cell_active_idx;
 
+  /* Step 1: Load field indices, local primitive state, and grid metrics (code/comoving). */
   const int f_d = gd.bf_map[eq.iden];
   const int f_te = gd.bf_map[eq.ietot];
   const int f_ge = eq.dual_energy ? gd.bf_map[eq.ieint] : -1;
@@ -2734,6 +2878,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   const FLOAT dy = (gd.rank > 1) ? gd.cell_width[1] : FLOAT(1.0);
   const FLOAT dz = (gd.rank > 2) ? gd.cell_width[2] : FLOAT(1.0);
 
+  /* Dual-energy PdV work: Cartesian / MHD_RK uses 4th-order or 2nd-order centered div(v). */
   if (eq.dual_energy) {
     if (sp.coordinate == 0 || eq.is_mhd) {
       const bool use_4th_div = (sp.use_transverse_lap != 0) &&
@@ -2763,6 +2908,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
                                              load_bf(slab, fs, f_v3, igrid + 2 * plane), Real(1.0));
         }
       } else {
+        /* 2nd-order centered div(v) fallback for low-order / fallback / nghost < 2 stages. */
         const FLOAT dtdx = FLOAT(0.5) * dt / dx / a;
         const FLOAT dtdy = (gd.rank > 1) ? (FLOAT(0.5) * dt / dy / a) : FLOAT(0.0);
         const FLOAT dtdz = (gd.rank > 2) ? (FLOAT(0.5) * dt / dz / a) : FLOAT(0.0);
@@ -2820,7 +2966,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     }
   }
 
-  /* Cosmic-ray advection, PdV, and streaming heating (MHD_RK only). */
+  /* Step 2: Cosmic-ray advection, PdV, and streaming heating (MHD_RK only). */
   if (eq.is_mhd && eq.cr_model) {
     const Real dtdx = static_cast<Real>(FLOAT(0.5) * dt / dx / a);
     const Real dtdy = (gd.rank > 1) ? static_cast<Real>(FLOAT(0.5) * dt / dy / a) : Real(0.0);
@@ -2842,6 +2988,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
       divVdt +=
           dtdz * (load_bf(slab, fs, f_v3, igrid + plane) - load_bf(slab, fs, f_v3, igrid - plane));
     }
+    /* Couple CR advection/PdV and streaming heating |v_A . grad(Ecr)| scaled by factor. */
     const Real cr_gm1 = sp.cr_gamma - Real(1.0);
     const Real ecr_c = load_bf(slab, fs, f_cr, igrid);
     dU_base[static_cast<std::size_t>(eq.iCR) * du_stride] +=
@@ -2865,7 +3012,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     }
   }
 
-  /* Spherical (HD_RK) / Cylindrical (MHD_RK) geometric momentum sources. */
+  /* Step 3: Spherical (HD_RK) / Cylindrical (MHD_RK) geometric momentum sources. */
   if (!eq.is_mhd && sp.coordinate == 1) {
     const Real x = static_cast<Real>(gd.left_edge[0] + (FLOAT(i) + FLOAT(0.5)) * dx);
     const Real half_pi = Real(1.57079632679489661923);
@@ -2902,7 +3049,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     dU_base[static_cast<std::size_t>(eq.iS3) * du_stride] += -dtxinv * rho * vx * vz;
   }
 
-  /* Gas drag (MHD_RK only). */
+  /* Step 4: Gas drag (MHD_RK only). */
   if (eq.is_mhd && sp.has_gas_drag) {
     const Real gdc = sp.gas_drag_coeff;
     dU_base[static_cast<std::size_t>(eq.iS1) * du_stride] -= dt * gdc * vx * rho;
@@ -3017,6 +3164,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real etot = slab[static_cast<std::size_t>(f_te) * fs + igrid];
   const Real eint = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0.0);
 
+  /* Shu-Osher SSP-RK convex combination; bail out (return 1) on non-positive or NaN D_new. */
   const Real c1 = sp.c1;
   const Real omc1 = Real(1.0) - c1;
   const Real c2 = sp.c2;
@@ -3048,6 +3196,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     return 1;
   }
 
+  /* Update MHD induction fields and apply Dedner exponential damping `gd.phi_damp` to Phi. */
   Real bx_new = Real(0.0), by_new = Real(0.0), bz_new = Real(0.0);
   Real b2_over_rho = Real(0.0);
   if (eq.is_mhd) {
@@ -3073,6 +3222,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     slab[static_cast<std::size_t>(f_phi) * fs + igrid] = phi_new * gd.phi_damp;
     b2_over_rho = (bx_new * bx_new + by_new * by_new + bz_new * bz_new) / D_new;
 
+    /* Floor cosmic-ray energy density on NaN or underflow below `cr_dens_floor`. */
     if (eq.cr_model) {
       const int f_cr = gd.bf_map[eq.iCR];
       const Real ecr_new = c1 * old_slab[static_cast<std::size_t>(f_cr) * ofs + igrid] +
@@ -3144,6 +3294,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     etot_new = ei_b + Real(0.5) * v2 + Real(0.5) * b2_over_rho;
   }
 
+  /* Commit core baryon fields before dual-energy sync (barotropic EOS refreshed above). */
   slab[static_cast<std::size_t>(f_d) * fs + igrid] = D_new;
   slab[static_cast<std::size_t>(f_v1) * fs + igrid] = vx_new;
   if (f_v2 >= 0) {
@@ -3178,6 +3329,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     if (etot_sync != etot_sync) {
       return 1;
     }
+    /* Write synchronized energies; trigger MHD fallback (or revert HD) if eint_sync < 0. */
     slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_sync;
     slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_sync;
 
@@ -3246,6 +3398,9 @@ inline Real compute_resistivity_cell(const NonIdealGridDesc &gd, std::size_t igr
   return static_cast<Real>(eta_cgs * np.inv_res_units);
 }
 
+/* Computes kinematic viscosity `nu` in code units at cell `(i, j, igrid)`. Uses constant
+   `np.viscosity_coeff` when `use_viscosity == 1`, or Shakura-Sunyaev `alpha*cs^2/Omega`
+   centered at `(0.5, 0.5)` with inner radius clamp `rmin = 0.5*dx[0]`. */
 inline Real compute_viscosity_cell(const NonIdealGridDesc &gd, int i, int j, std::size_t igrid,
                                    const NonIdealMHDParams &np) noexcept {
   if (np.use_viscosity == 1) {
@@ -3262,6 +3417,7 @@ inline Real compute_viscosity_cell(const NonIdealGridDesc &gd, int i, int j, std
   if (R < rmin) {
     R = rmin;
   }
+  /* Load cell fields and evaluate EOS sound speed for Keplerian Omega denominator. */
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
   const Real rho = slab[static_cast<std::size_t>(gd.dens) * fs + igrid];
@@ -3289,6 +3445,9 @@ inline Real compute_viscosity_cell(const NonIdealGridDesc &gd, int i, int j, std
              : Real(0.0);
 }
 
+/* Computes centered second derivatives `d2b{x,y,z}{0,1,2}` and squared current density
+   `|curl B|^2` (`j2_buf`) in code units at active cell `n` for explicit Ohmic resistivity.
+   Disjoint writes per cell `n`; inactive axes (rank < 3) are zeroed. */
 inline void resistivity_stencil_cell(const NonIdealGridDesc &gd, int n, int ax, int ay, int d0,
                                      int plane, Real *slab, std::size_t fs, double *d2bx0,
                                      double *d2bx1, double *d2bx2, double *d2by0, double *d2by1,
@@ -3309,6 +3468,7 @@ inline void resistivity_stencil_cell(const NonIdealGridDesc &gd, int n, int ax, 
   const Real dBydx = Real(0.5) * (b2[ig + 1] - b2[ig - 1]) / gd.dx[0];
   const Real dBzdx = Real(0.5) * (b3[ig + 1] - b3[ig - 1]) / gd.dx[0];
   Real dBxdy = Real(0.0), dBzdy = Real(0.0), dBxdz = Real(0.0), dBydz = Real(0.0);
+  /* Populate y/z second derivatives and curl components (zeroed for inactive axes). */
   if (gd.rank > 1) {
     d2bx1[n] = (b1[ig + d0] - Real(2.0) * b1[ig] + b1[ig - d0]) * gd.inv_dx2[1];
     d2by1[n] = (b2[ig + d0] - Real(2.0) * b2[ig] + b2[ig - d0]) * gd.inv_dx2[1];
@@ -3337,6 +3497,9 @@ inline void resistivity_stencil_cell(const NonIdealGridDesc &gd, int n, int ax, 
   j2_buf[n] = static_cast<double>(jx * jx + jy * jy + jz * jz);
 }
 
+/* Applies explicit Ohmic diffusion `dB = rdt * eta * lap(B)` at active cell `n` in code
+   units. Adds exact discrete magnetic-energy change `d_mag` plus Joule heating
+   `rdt * eta * |J|^2 / rho` to `TotalEnergy` (and Joule term to `GasEnergy` if dual-energy). */
 inline void resistivity_update_cell(const NonIdealGridDesc &gd, int n, int ax, int ay, int d0,
                                     int plane, Real rdt, Real *slab, std::size_t fs,
                                     const double *eta_buf, const double *d2bx0, const double *d2bx1,
@@ -3370,6 +3533,9 @@ inline void resistivity_update_cell(const NonIdealGridDesc &gd, int n, int ax, i
   }
 }
 
+/* Evaluates ambipolar drift field proxy `D = (A / rho^1.5) * [(J x B) x B]` and `|J x B|^2`
+   (`jcb2`) in code units at expanded 1-cell-halo index `m`, written at slab offset `ig`.
+   Precomputed read-only input for the curl update in `ambipolar_update_cell`. */
 inline void ambipolar_D_cell(const NonIdealGridDesc &gd, int m, int ex, int ey, int jmp, int kmp,
                              int d0, int plane, double A, const Real *slab, std::size_t fs,
                              double *D0, double *D1, double *D2, double *jcb2) noexcept {
@@ -3405,6 +3571,9 @@ inline void ambipolar_D_cell(const NonIdealGridDesc &gd, int m, int ex, int ey, 
   jcb2[ig] = cx * cx + cy * cy + cz * cz;
 }
 
+/* Advances `B` by explicit ambipolar curl `dB = rdt * (curl D)` in code units at active cell
+   `n`. Updates `TotalEnergy` with exact discrete magnetic change `d_mag` plus ion-neutral
+   heating `rdt * (A / rho^2.5) * |J x B|^2` (also added to `GasEnergy` under dual-energy). */
 inline void ambipolar_update_cell(const NonIdealGridDesc &gd, int n, int ax, int ay, int d0,
                                   int plane, Real rdt, double A, Real *slab, std::size_t fs,
                                   const double *D0, const double *D1, const double *D2,
@@ -3442,6 +3611,9 @@ inline void ambipolar_update_cell(const NonIdealGridDesc &gd, int n, int ax, int
   }
 }
 
+/* Computes axial (`0..2`) and mixed cross (`3..4`) second velocity derivatives stored with
+   planar stride `n_act`, plus viscous dissipation function `phi_buf = 2*S_ij^2 - (2/3)*(div v)^2`
+   at active cell `n` in code units. Disjoint writes per active cell; safe for GPU offload. */
 inline void viscosity_stencil_cell(const NonIdealGridDesc &gd, int n, int n_act, int ax, int ay,
                                    int d0, int plane, const Real *slab, std::size_t fs,
                                    double *phi_buf, double *d2vx, double *d2vy,
@@ -3463,6 +3635,7 @@ inline void viscosity_stencil_cell(const NonIdealGridDesc &gd, int n, int n_act,
   const Real wx = Real(0.5) * (v3[ig + 1] - v3[ig - 1]) / gd.dx[0];
   Real uy = Real(0.0), vy = Real(0.0), wy = Real(0.0);
   Real uz = Real(0.0), vz = Real(0.0), wz = Real(0.0);
+  /* Populate y-axis axial derivatives and xy cross derivatives (slot 3); zero in 1D. */
   if (gd.rank > 1) {
     d2vx[1 * n_act + n] = (v1[ig + d0] - Real(2.0) * v1[ig] + v1[ig - d0]) * gd.inv_dx2[1];
     d2vy[1 * n_act + n] = (v2[ig + d0] - Real(2.0) * v2[ig] + v2[ig - d0]) * gd.inv_dx2[1];
@@ -3481,6 +3654,7 @@ inline void viscosity_stencil_cell(const NonIdealGridDesc &gd, int n, int n_act,
     d2vx[3 * n_act + n] = 0.0;
     d2vy[3 * n_act + n] = 0.0;
   }
+  /* Populate z-axis axial and xz/yz cross derivatives (zero if < 3D), then phi_buf[n]. */
   if (gd.rank > 2) {
     d2vx[2 * n_act + n] = (v1[ig + plane] - Real(2.0) * v1[ig] + v1[ig - plane]) * gd.inv_dx2[2];
     d2vy[2 * n_act + n] = (v2[ig + plane] - Real(2.0) * v2[ig] + v2[ig - plane]) * gd.inv_dx2[2];
@@ -3515,6 +3689,10 @@ inline void viscosity_stencil_cell(const NonIdealGridDesc &gd, int n, int n_act,
                                    (vz + wy) * (vz + wy) - (Real(2.0) / Real(3.0)) * div_v * div_v);
 }
 
+/* Advances velocity via explicit compressible Navier-Stokes diffusion
+   `dv = rdt * nu * [lap(v) + (1/3)*grad(div v)]` in code units at active cell `n`. Adds
+   exact discrete kinetic change `d_ke` and viscous heating `rdt * nu * phi_buf[n]` to
+   `TotalEnergy` (and viscous term to `GasEnergy` under dual-energy). */
 inline void viscosity_update_cell(const NonIdealGridDesc &gd, int n, int n_act, int ax, int ay,
                                   int d0, int plane, Real rdt, Real *slab, std::size_t fs,
                                   const double *visc_buf, const double *phi_buf, const double *d2vx,
@@ -3545,6 +3723,7 @@ inline void viscosity_update_cell(const NonIdealGridDesc &gd, int n, int n_act, 
   slab[static_cast<std::size_t>(gd.v1) * fs + ig] = vx_o + dvx;
   slab[static_cast<std::size_t>(gd.v2) * fs + ig] = vy_o + dvy;
   slab[static_cast<std::size_t>(gd.v3) * fs + ig] = vz_o + dvz;
+  /* Exact discrete kinetic-energy increment plus viscous dissipation heating. */
   const Real d_ke = vx_o * dvx + Real(0.5) * dvx * dvx + vy_o * dvy + Real(0.5) * dvy * dvy +
                     vz_o * dvz + Real(0.5) * dvz * dvz;
   const Real d_eint = rdt * nu * static_cast<Real>(phi_buf[n]);

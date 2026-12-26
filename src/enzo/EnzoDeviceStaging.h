@@ -57,6 +57,8 @@ class StagingPack {
   StagingPack(StagingPack &&) = delete;
   StagingPack &operator=(StagingPack &&) = delete;
 
+  // Reserves count trivially copyable elements at the current cursor and advances total_bytes_
+  // to the next 128-byte boundary for aligned device slab access.
   template <typename T>
   Slice<T> reserve(std::size_t count) noexcept {
     static_assert(std::is_trivially_copyable_v<T>, "StagingPack slices must be trivially copyable");
@@ -74,6 +76,7 @@ class StagingPack {
     return reserve<T>(vec.size());
   }
 
+  // Reserves an untyped byte range and pads total_bytes_ up to a 128-byte boundary.
   Slice<std::uint8_t> reserve_bytes(std::size_t bytes) noexcept {
     if (bytes == 0) {
       return Slice<std::uint8_t>{0, 0, 0};
@@ -108,6 +111,7 @@ class StagingPack {
     return reinterpret_cast<T *>(stage_->host() + s.offset);
   }
 
+  // Returns the typed device address for slice s, routing to host memory under unified memory.
   template <typename T>
   T *device_ptr(const Slice<T> &s) const noexcept {
     if (s.bytes == 0 || !stage_.has_value()) {
@@ -164,6 +168,7 @@ class StagingPack {
     return slices;
   }
 
+  // Copies only slice s from the staged host buffer to device at offset s.offset.
   template <typename T>
   void upload_slice(
       const Slice<T> &s, int level = 0,
@@ -174,6 +179,7 @@ class StagingPack {
     stage_->upload_slice(s.offset, s.bytes, level, group);
   }
 
+  // Copies only slice s from device back into the staged host buffer at offset s.offset.
   template <typename T>
   void download_slice(
       const Slice<T> &s, int level = 0,
@@ -184,6 +190,7 @@ class StagingPack {
     stage_->download_slice(s.offset, s.bytes, level, group);
   }
 
+  // Downloads count elements of slice s from device and copies them into caller buffer dst.
   template <typename T>
   void download_into(
       const Slice<T> &s, T *dst, std::size_t count, int level = 0,
@@ -196,6 +203,7 @@ class StagingPack {
     std::memcpy(dst, stage_->host() + s.offset, nbytes);
   }
 
+  // Downloads a single element from slice s (device-to-host) and returns it by value.
   template <typename T>
   T download_scalar(
       const Slice<T> &s, int level = 0,
@@ -243,6 +251,7 @@ class ScopedTypedStage {
     return ScopedTypedStage(h_src_bytes, count, level, group);
   }
 
+  // Downloads up to count elements (clamped to the staged allocation size) into h_dst_bytes.
   void download_to(
       void *h_dst_bytes, std::size_t count, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
@@ -258,6 +267,7 @@ class ScopedTypedStage {
     return (bytes_ > 0 && stage_.has_value()) ? reinterpret_cast<T *>(stage_->host()) : nullptr;
   }
 
+  // Returns the typed device base pointer, aliasing host_ptr() under unified memory.
   T *device_ptr() const noexcept {
     if (bytes_ == 0 || !stage_.has_value()) {
       return nullptr;
@@ -271,6 +281,7 @@ class ScopedTypedStage {
   std::size_t bytes() const noexcept { return bytes_; }
 
  private:
+  // Allocates count staging elements, copies h_src_bytes into the host buffer, and uploads.
   ScopedTypedStage(const void *h_src_bytes, std::size_t count, int level,
                    enzo::target::FieldGroupIndex group)
       : ScopedTypedStage(count) {
@@ -305,6 +316,7 @@ class ScopedDeviceSlab {
   ScopedDeviceSlab(ScopedDeviceSlab &&other) noexcept
       : d_ptr_(std::exchange(other.d_ptr_, nullptr)), bytes_(std::exchange(other.bytes_, 0)) {}
 
+  // Transfers ownership of the pooled device slab, releasing any previously held allocation.
   ScopedDeviceSlab &operator=(ScopedDeviceSlab &&other) noexcept {
     if (this != &other) {
       release();
@@ -314,6 +326,8 @@ class ScopedDeviceSlab {
     return *this;
   }
 
+  // Ensures a 128-byte aligned pooled slab of exactly align128(bytes), reallocating only when
+  // the aligned size changes. Optionally zeroes the slab and routes through host pool on USM.
   void *allocate(std::size_t bytes, bool zero_fill = false) {
     if (bytes == 0) {
       release();
@@ -333,6 +347,7 @@ class ScopedDeviceSlab {
     return d_ptr_;
   }
 
+  // Zero-fills the entire allocated slab via memset (USM) or device_pool::zero_device_slab.
   void zero() noexcept {
     if (d_ptr_ == nullptr || bytes_ == 0) {
       return;
@@ -344,6 +359,7 @@ class ScopedDeviceSlab {
     }
   }
 
+  // Uploads up to bytes_ from h_src (using memmove on USM to tolerate overlapping addresses).
   void upload_from(const void *h_src, std::size_t copy_bytes, int level = 0,
                    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) {
     if (d_ptr_ == nullptr || h_src == nullptr || copy_bytes == 0) {
@@ -359,6 +375,7 @@ class ScopedDeviceSlab {
     }
   }
 
+  // Downloads up to bytes_ into h_dst (using memmove on USM to tolerate overlapping addresses).
   void download_to(
       void *h_dst, std::size_t copy_bytes, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
@@ -375,6 +392,7 @@ class ScopedDeviceSlab {
     }
   }
 
+  // Returns the held slab to the host (USM) or device memory pool and clears size metadata.
   void release() noexcept {
     if (d_ptr_ != nullptr) {
       if (enzo::target::unified_memory_compiled()) {
@@ -414,6 +432,9 @@ class PersistentDeviceBuffer {
   PersistentDeviceBuffer(const PersistentDeviceBuffer &) = delete;
   PersistentDeviceBuffer &operator=(const PersistentDeviceBuffer &) = delete;
 
+  // Ensures the persistent slab holds at least align128(bytes), reusing the allocation
+  // monotonically when capacity is sufficient and freeing/reallocating only on growth.
+  // Routes through host slabs under unified memory; returns nullptr if allocation fails.
   void *ensure_bytes(std::size_t bytes) {
     if (bytes == 0) {
       return d_ptr_;
@@ -440,6 +461,7 @@ class PersistentDeviceBuffer {
     return d_ptr_;
   }
 
+  // Ensures capacity for bytes and uploads h_src (memmove on USM, tracked H2D on discrete).
   void upload(const void *h_src, std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) {
     if (bytes == 0 || h_src == nullptr) {
@@ -458,6 +480,7 @@ class PersistentDeviceBuffer {
     }
   }
 
+  // Ensures capacity for bytes and zeroes that leading range on host (USM) or discrete device.
   void zero(std::size_t bytes) {
     if (bytes == 0) {
       return;
@@ -473,6 +496,7 @@ class PersistentDeviceBuffer {
     }
   }
 
+  // Explicitly returns the persistent slab to its owning pool and resets capacity_ to zero.
   void release() noexcept {
     if (d_ptr_ != nullptr) {
       if (enzo::target::unified_memory_compiled()) {
@@ -519,6 +543,7 @@ inline void append_pod_bytes(std::vector<std::uint8_t> &buf, const T &val) {
   std::memcpy(buf.data() + off, &val, sizeof(T));
 }
 
+// Appends count trivially copyable elements as raw bytes, avoiding unaligned pointer casts.
 template <typename T>
 inline void append_array_bytes(std::vector<std::uint8_t> &buf, const T *arr, std::size_t count) {
   static_assert(std::is_trivially_copyable_v<T>,
@@ -532,6 +557,7 @@ inline void append_array_bytes(std::vector<std::uint8_t> &buf, const T *arr, std
   std::memcpy(buf.data() + off, arr, bytes);
 }
 
+// Deserializes one trivially copyable value if within limit; otherwise returns zero-init T.
 template <typename T>
 inline T read_pod_bytes(const std::uint8_t *buf, std::size_t &cursor, std::size_t limit) noexcept {
   static_assert(std::is_trivially_copyable_v<T>, "read_pod_bytes requires trivially copyable T");
@@ -579,6 +605,9 @@ inline void pack_subbox_3d_bytes(const T *padded_src, const int dims[3], const i
   }
 }
 
+// Scatters a tightly packed 3D sub-box byte stream (row-major x-fastest, size sub_dims)
+// into the padded 3D destination array padded_dst of dimensions dims starting at start_idx.
+// Copies contiguous x-rows with memcpy; silently returns on null pointers or non-positive dims.
 template <typename T>
 inline void unpack_subbox_3d_bytes(const std::uint8_t *tight_src, const int dims[3],
                                    const int start_idx[3], const int sub_dims[3],
@@ -619,6 +648,9 @@ inline void pack_subbox_3d(const T *padded_src, const int dims[3], const int sta
                           reinterpret_cast<std::uint8_t *>(tight_dst));
 }
 
+// Accumulates (+=) a tightly packed 3D sub-box tight_src of size sub_dims into padded_dst
+// (dimensions dims) at offset start_idx using SIMD-vectorized restricted row pointers.
+// Silently returns on null pointers or non-positive sub-box/x-y dimensions.
 template <typename T>
 inline void add_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
                           const int sub_dims[3], T *padded_dst) noexcept {
@@ -655,6 +687,9 @@ inline void add_subbox_3d(const T *tight_src, const int dims[3], const int start
   }
 }
 
+// Bitwise-ORs (|=) a tightly packed 3D sub-box tight_src of size sub_dims into padded_dst
+// (dimensions dims) at offset start_idx; used for bitmask and flag plane merges.
+// Silently returns on null pointers or non-positive sub-box/x-y dimensions.
 template <typename T>
 inline void or_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
                          const int sub_dims[3], T *padded_dst) noexcept {
@@ -692,6 +727,13 @@ namespace detail {
 
 enum class SubboxDeviceOp : int { kUnpack = 0, kPack = 1, kAdd = 2, kOr = 3 };
 
+// Single-source 3D sub-box transfer dispatcher for pack, unpack, additive (+=), and
+// bitwise-OR (|=) operations between a padded slab (stride dim0, dim1, offset gs0..gs2)
+// and a tightly packed sub-box of extent (nx, ny, nz).
+// Inputs/outputs: d_padded_ro/d_tight_mut are used for kPack; d_padded_mut/d_tight_ro for
+// kUnpack, kAdd, and kOr. All pointers must be device-resident when gpu_active() is true.
+// Uses compile-time Op branching so each instantiated target kernel has zero dead checks
+// and launches 256-thread teams capped at INT_MAX; falls back to OpenMP CPU otherwise.
 template <SubboxDeviceOp Op, typename T>
 inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
                                       [[maybe_unused]] const T *d_padded_ro,
@@ -710,6 +752,7 @@ inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
       return;
     }
   }
+  // Widen strides and offsets to int64_t to prevent overflow on large 3D slabs.
   const std::int64_t nx64 = static_cast<std::int64_t>(nx);
   const std::int64_t nxy = nx64 * static_cast<std::int64_t>(ny);
   const std::int64_t nact = nxy * static_cast<std::int64_t>(nz);
@@ -720,6 +763,7 @@ inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
   const std::int64_t g2 = static_cast<std::int64_t>(gs2);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // GPU offload path: flatten active 3D indices into 256-thread teams with INT_MAX cap.
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
     const std::int64_t raw_teams = (nact + 255) / 256;
@@ -758,6 +802,7 @@ inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
   }
 #endif
 
+// Host fallback executes the same flattened index mapping under static OpenMP scheduling.
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif

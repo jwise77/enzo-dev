@@ -430,6 +430,8 @@ class grid {
   int ReadAllFluxes(hid_t grid_node);
   int ReadFluxGroup(hid_t top_group, fluxes *fluxgroup);
 
+  // Transfer ownership of SubgridFluxStorage to *fluxgroup and null out the grid pointer.
+  // Writes NumberOfSubgrids; returns -1 on non-owning ranks and 0 on the owning rank.
   int FillFluxesFromStorage(int *ThisNumberOfSubgrids, fluxes ***fluxgroup) {
     *ThisNumberOfSubgrids = this->NumberOfSubgrids;
     *fluxgroup = this->SubgridFluxStorage;
@@ -518,6 +520,7 @@ class grid {
 
   /* Return, set level of this grid */
   int GetLevel() { return GridLevel; };
+  // Set the AMR refinement level (0 = root); returns FAIL if level < 0 without modifying state.
   int SetLevel(int level) {
     if (level >= 0) {
       GridLevel = level;
@@ -1448,6 +1451,7 @@ gradient force to gravitational force for one-zone collapse test. */
    dim within the cartesian processor grid
    (1-based, i.e. {1 1 1} defines a single-processor layout) */
   int GetProcessorLayout(int Dimension) { return ProcLayout[Dimension]; }
+  // Set the 1-based MPI rank count (> 0) along Dimension in ProcLayout; logs on invalid input.
   void SetProcessorLayout(int Dimension, int procs) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorLayout: invalid Dimension.\n");
@@ -1461,6 +1465,7 @@ gradient force to gravitational force for one-zone collapse test. */
    within the cartesian processor grid defined in ProcLayout
    (0-based, i.e. {0 0 0} defines the 1st proc in each dimension) */
   int GetProcessorLocation(int Dimension) { return ProcLocation[Dimension]; }
+  // Set this grid's 0-based Cartesian rank coordinate along Dimension; logs on invalid input.
   void SetProcessorLocation(int Dimension, int location) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorLocation: invalid Dimension.\n");
@@ -1475,6 +1480,8 @@ gradient force to gravitational force for one-zone collapse test. */
      Get... returns the {left=0,right=1} neighbor grid ID in a given dim
      Set... provides access to set neighbor information into the grid */
   int GetProcessorNeighbors(int Dimension, int LR) { return ProcNeighbors[Dimension][LR]; }
+  // Set the neighbor grid ID (not MPI rank) on face LR (0=left, 1=right) along Dimension.
+  // Logs to stderr and leaves ProcNeighbors unchanged on out-of-range inputs.
   void SetProcessorNeighbors(int Dimension, int LR, int NBid) {
     if (Dimension < 0 || Dimension > MAX_DIMENSION)
       enzo::print(stderr, "SetProcessorNeighbors: invalid Dimension.\n");
@@ -1660,6 +1667,8 @@ iveParticles;
     *Count += NumberOfParticles;
   }
 
+  // Sum ParticleMass * dx^3 (code mass) over local PARTICLE_TYPE_MUST_REFINE particles.
+  // Assumes cubic cells of width CellWidth[0][0]; returns 0 on non-owning ranks.
   Real ReturnTotalSinkMass() {
     Real total = 0;
     double dx3 = CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
@@ -1748,6 +1757,9 @@ iveParticles;
     LoadBalanceGpuWarpSubsteps = 0u;
     LoadBalanceSubsphereCells = 0;
   }
+  // Seed this child grid's per-timer ObservedCost and EstimatedCost by scaling Parent's
+  // recorded and estimated costs linearly by total grid cell count (including ghost zones).
+  // Stores FLOAT_UNDEFINED for timers with non-positive parent cost; owning rank only.
   void SetParentCost(grid *Parent) {
     if (MyProcessorNumber == ProcessorNumber) {
       const Real parent_size = static_cast<Real>(Parent->GetGridSize());
@@ -1966,6 +1978,7 @@ iveParticles;
   Real *AccessOldBaryonField(int field) { return OldBaryonField[field]; }
   const Real *AccessOldBaryonField(int field) const { return OldBaryonField[field]; }
   Real *const *AccessBaryonFieldArray() { return BaryonField; }
+  // Return the first BaryonField slot matching field type ftype, or -1 if absent.
   int FindBaryonFieldIndex(int ftype) const noexcept {
     for (int f = 0; f < NumberOfBaryonFields; ++f) {
       if (FieldType[f] == ftype) {
@@ -1986,6 +1999,10 @@ iveParticles;
       ParticleAttribute[a][i] = val;
     }
   }
+  // Overwrite slot i across all non-null SoA particle arrays and mark cached star-scan flags
+  // dirty. Inputs: mass (code mass density per cell), num (64-bit global ID), type (particle
+  // enum), pos/vel (code units, length GridRank), and attr (up to min(n_attr, nattr) entries).
+  // Caller ensures i is in bounds, host residency, and dirty marking for active device mirrors.
   void SetParticleAt(int i, Real mass, PINT num, int type, const FLOAT pos[], const Real vel[],
                      const Real attr[], int n_attr) noexcept {
     if (ParticleMass != NULL) {
@@ -2449,6 +2466,8 @@ iveParticles;
   int AppendForcingToBaryonFields();
   int DetachForcingFromBaryonFields();
   int RemoveForcingFromBaryonFields();
+  // Allocate and zero-initialize the 128B-padded baryon slab for NumberOfBaryonFields fields.
+  // Returns SUCCESS as a no-op on non-owning ranks, or FAIL if BaryonField[0] is already set.
   int AllocateAndZeroBaryonField() {
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
@@ -2492,6 +2511,7 @@ iveParticles;
     return ptr != NULL && OldMHDFieldSlab_ != NULL && ptr >= OldMHDFieldSlab_ &&
            ptr < OldMHDFieldSlabEnd_;
   }
+  // Return true if ptr aliases any non-null RandomForcingField slot so slab teardown skips it.
   bool IsRandomForcingAlias(const Real *ptr) const noexcept {
     if (ptr == NULL)
       return false;
@@ -2576,6 +2596,8 @@ iveParticles;
                               int *type, Real *attr[]) noexcept;
   void UnbindParticleStoreSlice() noexcept;
   void DetachFromParticleStoreForStandaloneRebind() noexcept;
+  // Return true if ptr falls within [ParticleSlab_, ParticleSlabEnd_), or unconditionally true
+  // when particle arrays are views into a rank-level particle store slice.
   bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
     if (IsStoreBackedParticleSlice())
       return true;
@@ -2609,6 +2631,9 @@ iveParticles;
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);
   void StageBaryonSubsetToHost(const int *field_indices, int count);
   void CommitBaryonSubsetFromHost(const int *field_indices, int count);
+  // Mark field group idx modified on host so subsequent device reads sync from host memory.
+  // Clears zero-field tracking masks for kBaryons and forwards store-backed particle and
+  // particle-acceleration slices to the rank-level store dirty markers.
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
     if (idx == enzo::target::FieldGroupIndex::kBaryons) {
       ZeroBaryonFieldMask_ = 0;
@@ -2624,6 +2649,8 @@ iveParticles;
     }
     DeviceState_.mark_host_dirty(idx);
   }
+  // Mark field group idx modified on device so subsequent host reads pull updates back.
+  // Forwards store-backed particle and particle-accel slices to rank-level store markers.
   void MarkDeviceDirty(enzo::target::FieldGroupIndex idx) noexcept {
     if (idx == enzo::target::FieldGroupIndex::kParticles && IsStoreBackedParticleSlice()) {
       this->MarkStoreParticlesDeviceDirty();
@@ -2777,6 +2804,8 @@ iveParticles;
     return static_cast<std::uint8_t *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticles));
   }
+  // Return device pointer to particle position component dim (code coords, 0..GridRank-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   FLOAT *GetDeviceParticlePosition(int dim) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticlePosition(dim);
@@ -2785,6 +2814,8 @@ iveParticles;
       return NULL;
     return reinterpret_cast<FLOAT *>(base + ParticlePosOffsetBytes_[dim]);
   }
+  // Return device pointer to particle velocity component dim (code units, 0..GridRank-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   Real *GetDeviceParticleVelocity(int dim) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticleVelocity(dim);
@@ -2811,6 +2842,8 @@ iveParticles;
     std::uint8_t *base = GetDeviceParticleSlab();
     return (base != NULL) ? reinterpret_cast<int *>(base + ParticleTypeOffsetBytes_) : NULL;
   }
+  // Return device pointer to particle attribute attr (0..ParticleSlabNumAttributes_-1),
+  // routing store-backed slices to the rank-level store; returns NULL if absent/out of range.
   Real *GetDeviceParticleAttribute(int attr) const noexcept {
     if (IsStoreBackedParticleSlice())
       return GetStoreDeviceParticleAttribute(attr);
@@ -2823,6 +2856,8 @@ iveParticles;
     return static_cast<Real *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticleAccel));
   }
+  // Return device pointer to particle acceleration component dim (code units) using stride
+  // ParticleAccelStride_, or from the rank-level store if slice-backed; NULL if absent/invalid.
   Real *GetDeviceParticleAcceleration(int dim) const noexcept {
     if (ParticleAccelIsStoreSlice_)
       return GetStoreDeviceParticleAcceleration(dim);
@@ -3052,6 +3087,8 @@ iveParticles;
   // Flag cells that overlap a subgrid (used for analysis).
   int FlagRefinedCells(grid *Subgrid);
 
+  // Return TRUE if [GridLeftEdge, GridRightEdge) strictly overlaps [LeftEdge, RightEdge) on
+  // all GridRank axes (code coords); touching faces return FALSE.
   inline int IsInVolume(float *LeftEdge, float *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3060,6 +3097,7 @@ iveParticles;
     }
     return TRUE;
   }
+  // Double-precision overload: TRUE on strict box overlap in code coords (FALSE if touching).
   inline int IsInVolume(double *LeftEdge, double *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3068,6 +3106,7 @@ iveParticles;
     }
     return TRUE;
   }
+  // Extended-precision overload: TRUE on strict box overlap in code coords (FALSE if touching).
   inline int IsInVolume(long double *LeftEdge, long double *RightEdge) {
     for (int i = 0; i < GridRank; i++) {
       if ((GridLeftEdge[i] >= RightEdge[i]) || (GridRightEdge[i] <= LeftEdge[i])) {
@@ -3226,6 +3265,7 @@ iveParticles;
   int NeighborIndices(int index, int vi[]);
   int NeighborVertexIndices(int index, int vi[]);
 
+  // Release and null out all allocated vertex-centered InterpolatedField streaming buffers.
   void DeleteInterpolatedFields() {
     int i;
     for (i = 0; i < NumberOfBaryonFields; i++)

@@ -55,6 +55,7 @@ bool &legacy_fortran_flag() noexcept {
   return flag;
 }
 
+// Begin pure-value GPU target-resident PPM workspace indices and sweep helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
 /* 26 scalar 3D workspace slots per cell (reused cleanly across sweep stages). */
@@ -94,6 +95,8 @@ static_assert(kWsP0 + 4 == kWsP4 && kWsP4 < kWsPres + kWsTotalFields,
 static_assert(kWsP0 > kWsDiff && kWsP3 < kWsDf,
               "d_col_f alias must not overlap live kWsPres/kWsFlat/kWsDiff/kWsDf..kWsDfOrig");
 
+// Unpacks a flat grid-local cell index into (ix, iy, iz) using unsigned 32-bit div/mod
+// (cheaper than 64-bit div on GPUs; requires per-grid cell counts < 2^32).
 inline void unpack_cell_coords_32(std::size_t cell, int nx, int ny, int &ix, int &iy,
                                   int &iz) noexcept {
   const std::uint32_t c32 = static_cast<std::uint32_t>(cell);
@@ -127,6 +130,8 @@ inline int find_grid_index(const std::size_t *offsets, int ngrids, std::size_t i
       enzo::batch::upper_bound_segment(offsets, static_cast<std::size_t>(ngrids), idx));
 }
 
+// Maps sweep direction `dir` and component (0=normal u, 1=v, 2=w) to its baryon velocity
+// field index via cyclic permutation (dir + comp) % 3.
 inline int dir_vel_field(const enzo::eos::FieldIndexBundle &fb, int dir, int comp) noexcept {
   /* comp 0 = normal u, 1 = transverse v, 2 = transverse w */
   const int axis = (dir + comp) % 3;
@@ -166,6 +171,7 @@ inline std::size_t cell_index_3d(int ix, int iy, int iz, int nx, int ny) noexcep
          static_cast<std::size_t>(ix);
 }
 
+// Clones batch-shared sweep parameters and overrides per-grid `dt`, `rank`, and `gravity_on`.
 inline PpmSweepParams make_grid_sweep_params(const PpmSweepParams &base, Real dt, int rank,
                                              int gravity_on) noexcept {
   PpmSweepParams out = base;
@@ -175,6 +181,8 @@ inline PpmSweepParams make_grid_sweep_params(const PpmSweepParams &base, Real dt
   return out;
 }
 
+// Gathers the 12 reconstructed hydro parabola states (kWsP0..kWsP11) for global batch cell
+// `gcell` from the flat SoA 3D workspace.
 inline PpmHydroParabolas load_parabolas(const Real *ws, std::size_t total_cells,
                                         std::size_t gcell) noexcept {
   PpmHydroParabolas p{};
@@ -193,6 +201,8 @@ inline PpmHydroParabolas load_parabolas(const Real *ws, std::size_t total_cells,
   return p;
 }
 
+// Scatters the 12 reconstructed hydro parabola states into SoA slots kWsP0..kWsP11 for
+// global batch cell `gcell`.
 inline void store_parabolas(Real *ws, std::size_t total_cells, std::size_t gcell,
                             const PpmHydroParabolas &p) noexcept {
   ws[kWsP0 * total_cells + gcell] = p.dl;
@@ -209,6 +219,8 @@ inline void store_parabolas(Real *ws, std::size_t total_cells, std::size_t gcell
   ws[kWsP11 * total_cells + gcell] = p.ger;
 }
 
+// Returns symmetric transverse velocity difference across interface `cell - 1/2` at
+// transverse stride offset `t_off` cells for `calcdiss` divergence weighting.
 inline Real transverse_vel_diff(const Real *bslab, std::size_t fstride, int vel_f, std::size_t cell,
                                 std::size_t s_dir, std::size_t s_t, std::size_t t_off) noexcept {
   const std::size_t cm = cell - t_off * s_t;
@@ -220,6 +232,10 @@ inline Real transverse_vel_diff(const Real *bslab, std::size_t fstride, int vel_
   return (vm0 + vmm) - (vp0 + vpm);
 }
 
+// Computes the Colella-Woodward `calcdiss` mode-1 artificial diffusion coefficient at
+// interface `i_s - 1/2` (kKparam = 0.1 times positive multi-D velocity convergence in code
+// velocity units). `cw_all` holds per-axis cell widths; `v_on`/`w_on` mask active transverse
+// velocity axes. Pure host/device helper with no shared-memory writes.
 inline Real compute_calcdiss_diff1(const PpmGridDesc &gd, const Real *cw_all, int dir, int ix,
                                    int iy, int iz, std::size_t cell, std::size_t cell_m1, int u_f,
                                    int v_f, int w_f, bool v_on, bool w_on) noexcept {
@@ -266,6 +282,10 @@ inline Real compute_calcdiss_diff1(const PpmGridDesc &gd, const Real *cw_all, in
   return kKparam * enzo::max(Real(0.0), diff);
 }
 
+// Computes the Colella-Woodward `calcdiss` mode-2 temporary divergence term
+// `kNu1 * max(0, div u)` (`kNu1 = 2.0`) over longitudinal stencil `[i_s-2, i_s+1]` and
+// transverse offset 2 (code velocity units). Used before the signed pressure-jump cap in
+// Stage 1b and CPU diffusion precomputation; pure host/device helper.
 inline Real compute_calcdiss_difftemp2(const PpmGridDesc &gd, const Real *cw_all, int dir, int ix,
                                        int iy, int iz, std::size_t cell, std::size_t cell_m2,
                                        std::size_t cell_p1, int u_f, int v_f, int w_f, bool v_on,
@@ -292,6 +312,7 @@ inline Real compute_calcdiss_difftemp2(const PpmGridDesc &gd, const Real *cw_all
   const Real *dy_s = cw_all + gd_cw_offset(gd, t1_axis);
   const Real *dz_s = cw_all + gd_cw_offset(gd, t2_axis);
 
+  // Add mesh-ratio-weighted transverse convergence from active t1 and t2 axes (offset 2).
   const int dim_t1 = gd_dim(gd, t1_axis);
   if (dim_t1 > 1 && t1 > 1 && t1 < dim_t1 - 2 && v_on) {
     const Real vdiff2 = transverse_vel_diff(bslab, fstride, v_f, cell, s_dir, s_t1, 2);
@@ -313,6 +334,8 @@ inline Real compute_calcdiss_difftemp2(const PpmGridDesc &gd, const Real *cw_all
   return enzo::max(Real(0.0), kNu1 * dt_val);
 }
 
+// Reconstructs left/right parabola edge values for one variable under conservative
+// reconstruction using precomputed characteristic slopes and mesh coefficients `ic0`/`icp`.
 inline PpmParabolaLR reconstruct_cons_parabola(Real q_m1, Real q_0, Real q_p1, Real dq_m1,
                                                Real dq_0, Real dq_p1, const PpmInterpCoeff &ic0,
                                                const PpmInterpCoeff &icp, int ppm_flattening,
@@ -322,6 +345,8 @@ inline PpmParabolaLR reconstruct_cons_parabola(Real q_m1, Real q_0, Real q_p1, R
       icp.c3 * q_0 + icp.c4 * q_p1 + icp.c5 * dq_0 + icp.c6 * dq_p1, ppm_flattening, fv);
 }
 
+// Adapts `PpmInterpCoeff` neighbor triplets to `ppm_reconstruct_scalar_cell` for primitive
+// parabolic reconstruction with optional contact steepening and flattening.
 inline PpmParabolaLR reconstruct_prim_parabola(Real q_m2, Real q_m1, Real q_0, Real q_p1, Real q_p2,
                                                const PpmInterpCoeff &icm, const PpmInterpCoeff &ic0,
                                                const PpmInterpCoeff &icp, int ppm_steepening,
@@ -331,6 +356,9 @@ inline PpmParabolaLR reconstruct_prim_parabola(Real q_m2, Real q_m1, Real q_0, R
                                      icp.c5, icp.c6, ppm_steepening, stv, ppm_flattening, fv);
 }
 
+// Persists Riemann interface fluxes, advection velocity, and passive-colour weights/scales
+// to global batch index `idx` in SoA workspace `ws`. When `save_df_orig` is true, snapshots
+// `r.df` into `kWsDfOrig` so Stage 3b fallback checks use unmodified primary mass fluxes.
 inline void store_riemann_ws(Real *ws, std::size_t total_cells, std::size_t idx,
                              const PpmInterfaceHydro &st, const PpmRiemannOut &r,
                              bool save_df_orig) noexcept {
@@ -359,6 +387,9 @@ inline Real ppm_colour_sound_speed(Real p, Real d, const PpmSweepParams &sp) noe
   return (sp.pressure_free == 1) ? sp.tiny_val : enzo::sqrt(sp.gamma * p / d);
 }
 
+// Computes the passive-colour characteristic CFL fraction `w_arg` from precomputed sound
+// speed `cs` (`u + cs` for left outgoing state when `u <= 0`, `-(u - cs)` for right when
+// `u >= 0`), flagging `use_cs` when acoustic tracing is active.
 inline PpmColourWaveCfl ppm_colour_wave_cfl_with_cs(bool is_left, Real u, Real cs, Real dt,
                                                     Real dx2i) noexcept {
   const bool use_cs = is_left ? (u <= Real(0.0)) : (u >= Real(0.0));
@@ -369,6 +400,8 @@ inline PpmColourWaveCfl ppm_colour_wave_cfl_with_cs(bool is_left, Real u, Real c
   return PpmColourWaveCfl{dt * u * dx2i, false};
 }
 
+// Lazy `ppm_colour_wave_cfl_with_cs` variant that evaluates `cs` from pressure and density
+// only when the upwind direction selects the acoustic branch.
 inline PpmColourWaveCfl ppm_colour_wave_cfl_cell(bool is_left, Real u, const Real *bslab,
                                                  std::size_t fstride, int dens_f,
                                                  const Real *pres_g, std::size_t cell, Real dt,
@@ -390,6 +423,9 @@ struct PpmSubBox {
   int sz[3];
 };
 
+// Computes the grid-local 3D bounding box for sweep `dir`, spanning `[start+lo_off,
+// end+hi_off]` clamped to `[0, dims-1]` along `dir`. Completed sweep axes `prune0`/`prune1`
+// are trimmed to active cells; returns an empty box if `dir` is inactive on `gd`.
 inline PpmSubBox ppm_sweep_subbox(const PpmGridDesc &gd, int dir, int prune0, int prune1,
                                   int lo_off, int hi_off) noexcept {
   PpmSubBox b{};
@@ -413,6 +449,8 @@ inline PpmSubBox ppm_sweep_subbox(const PpmGridDesc &gd, int dir, int prune0, in
   return b;
 }
 
+// Unpacks a flat 32-bit element index within `PpmSubBox b` into grid-local (ix, iy, iz)
+// using unsigned 32-bit arithmetic. Returns false for padded tail elements beyond the box.
 inline bool ppm_unpack_subbox(const PpmSubBox &b, std::int32_t elem, int &ix, int &iy,
                               int &iz) noexcept {
   const std::int32_t bxy = b.sz[0] * b.sz[1];
@@ -512,6 +550,8 @@ template <int kRiemann = -1>
   }
 }
 
+// Maps flat subgrid-face index `foff` along `dir` to global batch cell indices `l_idx` and
+// `r_idx` corresponding to `sf.lface` and `sf.rface` within grid `gd`.
 inline void subface_lr_cells(const PpmSubgridFaceDesc &sf, const PpmGridDesc &gd, int dir,
                              std::size_t foff, std::size_t &l_idx, std::size_t &r_idx) noexcept {
   const int nfi = sf.fiend - sf.fistart + 1;
@@ -560,8 +600,13 @@ ENZO_NOINLINE void eval_interface_riemann_fallback_noinline(
                                      -kSixth, steepen, steep_val, flatten, flat_val);
 }
 
+// End GPU target-resident device helpers before host parameter construction.
 ENZO_END_DECLARE_TARGET
 
+// Populates batch-shared `PpmSweepParams` from Enzo globals and batch `calcdiss` controls,
+// translating `RiemannSolver` enum values into pure-value kernel IDs. Sets precision-aware
+// `twoshock_tol` (1e-6 FP32, 1e-14 FP64), `color_floor_val = 1e-35`, and
+// `min_color_val = 1e-5 * tiny_number`. Host-only; copied to device in `meta_pack`.
 PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep) noexcept {
   PpmSweepParams sp{};
   sp.gamma = Gamma;
@@ -621,6 +666,7 @@ struct ENZO_CACHELINE_ALIGNED CpuPpmLineScratch {
   Real *de_prod = nullptr, *col_dq = nullptr;
   std::size_t cap = 0;
 
+  // Grows the contiguous 59-field 1D pencil buffer to `n` cells and rebinds typed pointers.
   void ensure(std::size_t n) {
     if (cap >= n) {
       return;
@@ -673,6 +719,10 @@ inline void cpu_reconstruct_scalar_line_uniform(enzo::RestrictPtr<const Real> q,
   }
 }
 
+// Non-uniform-grid counterpart to `cpu_reconstruct_scalar_line_uniform`. Computes each
+// cell's monotonized slope once over `[is-2, ie+2]` via precomputed `c1..c6` coefficients,
+// then builds flattened left/right parabola edges over `[is-1, ie+1]` with SIMD loops.
+// Caller must supply non-aliasing 1D pencil buffers.
 inline void cpu_reconstruct_scalar_line_general(
     enzo::RestrictPtr<const Real> q, enzo::RestrictPtr<Real> dq, enzo::RestrictPtr<Real> ql,
     enzo::RestrictPtr<Real> qr, enzo::RestrictPtr<const Real> c1, enzo::RestrictPtr<const Real> c2,
@@ -700,6 +750,9 @@ inline void cpu_reconstruct_scalar_line_general(
   }
 }
 
+// Evaluates characteristic interface states and Riemann fluxes at interface `i` (between
+// cells `i-1` and `i`) within thread-local pencil scratch `sc`, saving hydro fluxes,
+// `u_adv`, and passive-colour scaling/weights. `force_hll=true` runs HLL for fallback.
 inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, int i, int is,
                                        const PpmSweepParams &sp, bool force_hll) noexcept {
   const PpmHydroParabolas pm{sc.dl[i - 1], sc.dr[i - 1], sc.pl[i - 1],  sc.pr[i - 1],
@@ -731,6 +784,34 @@ inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, in
   sc.col_wr[i] = r.col_wr;
 }
 
+// Executes a complete 1D PPM_DE directional sweep along pencil `(t1_coord, t2_coord)` of
+// grid `gd` on CPU using pure-value kernels from `PpmKernels.h`.
+//
+// Governing discretization (Colella & Woodward 1984; Enzo PPM_DE): applies `calcdiss`
+// flattening/diffusion, piecewise-parabolic reconstruction (primitive or conservative
+// characteristic slopes with optional contact steepening), characteristic tracing and
+// Riemann solve (TwoShock/HLL/HLLC with cell-local HLL fallback on negative updated density
+// or negative total energy), upwind passive-colour advection, conservative Eulerian update
+// with gravity source, and `pgas2d_dual` dual-energy synchronization.
+//
+// Algorithm steps (matching inline `Step k:` markers below):
+//   Step 1: Gather 1D pencil from `baryon_slab`/`pres_grid`/`diff_grid` and compute
+//           `calcdiss` flattening weights.
+//   Step 2: Build interpolation coefficients (fast uniform-dx fill or general mesh ratios).
+//   Step 3: Reconstruct parabolic left/right hydro states (conservative or primitive).
+//   Step 4: Solve interface Riemann problems over `[is, ie+1]` with optional HLL fallback.
+//   Step 5: Precompute intersecting subgrid faces, hoist sound speed/CFL fractions, advect
+//           passive colour fields, and save colour `SubgridFluxes`.
+//   Step 6: Apply conservative Eulerian update over `[is, ie]` and record error flag.
+//   Step 7: Synchronize dual energy (`pgas2d_dual`) over `[is-3, ie+3]`.
+//   Step 8: Scatter updated hydro fields (and `e`/`ge` over `[is-3, ie+3]`) plus active
+//           MC tracer density fluxes.
+//   Step 9: Save hydro `SubgridFluxes` reusing the precomputed intersecting-face table.
+//
+// Thread safety & invariants: each `(g, t1, t2)` task owns disjoint active cells along
+// `dir` and private `CpuPpmLineScratch`, reads immutable precomputed `pres_grid` and
+// `diff_grid` snapshots, and returns `FAIL` if any active cell yields negative density or
+// energy error status. All quantities are in Enzo code units.
 int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnum_all,
                      const Real *pres_grid, const Real *diff_grid,
                      const PpmSubgridFaceDesc *subfaces, int n_subfaces, int dir, int t1_coord,
@@ -761,6 +842,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   base_c[t2_axis] = t2_coord;
   const std::size_t base_cell = cell_index_3d(base_c[0], base_c[1], base_c[2], nx, ny);
 
+  // Size thread-local pencil scratch (+4 guard cells) and bind source field pointers.
   sc.ensure(static_cast<std::size_t>(nline) + 4);
 
   const Real *d_src = bslab + static_cast<std::size_t>(gd.fb.dens) * fstride + base_cell;
@@ -779,6 +861,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   const Real *p_src = pres_grid + base_cell;
   const Real *diff_src = (diff_grid != nullptr) ? (diff_grid + base_cell) : nullptr;
 
+  // Fast contiguous memcpy gather for unit-stride x-pencils; zero inactive optional fields.
   if (stride_dir == 1) {
     const std::size_t nbytes = static_cast<std::size_t>(nline) * sizeof(Real);
     std::memcpy(sc.d, d_src, nbytes);
@@ -812,6 +895,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
     std::fill_n(sc.flat, nline, Real(0.0));
   } else {
+    // Strided gather for y- and z-pencils (stride_dir = nx or nx*ny).
     for (int i = 0; i < nline; ++i) {
       const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
       sc.d[i] = d_src[off];
@@ -827,7 +911,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 1. calcdiss flattening (diffcoef was precomputed read-only across all pencils) */
+  /* Step 1: calcdiss flattening (diffcoef was precomputed read-only across all pencils) */
   if (sp.ppm_flattening != 0) {
     for (int i = is - 1; i <= ie + 1; ++i) {
       int ism = i, isp = i;
@@ -860,7 +944,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 2. Interpolation coefficients (fast uniform-dx path avoids ~15 divs/cell on AMR grids) */
+  /* Step 2: Interpolation coefficients (fast uniform-dx path avoids ~15 divs/cell) */
   bool uniform_dx = true;
   const Real dx0 = dx[0];
   for (int i = 1; i < nline; ++i) {
@@ -886,6 +970,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       std::fill_n(sc.c6 + (is - 2), n_coef, -kSixth);
     }
   } else {
+    // Non-uniform mesh: clamp stencil indices at grid boundaries for endpoint ratios.
     for (int i = is - 2; i <= ie + 2; ++i) {
       const int i_m2 = (i >= 2) ? (i - 2) : 0;
       const int i_p1 = (i + 1 < nline) ? (i + 1) : (nline - 1);
@@ -902,7 +987,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 3. Parabolic reconstruction */
+  /* Step 3: Parabolic reconstruction */
   if (sp.cons_rec == 1) {
     for (int i = is - 2; i <= ie + 2; ++i) {
       const PpmPrimSlope5 sl =
@@ -916,6 +1001,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       sc.dw[i] = sl.dw;
       sc.dp[i] = sl.dp;
     }
+    // Assemble 5-field conservative parabolas with optional density contact steepening.
     for (int i = is - 1; i <= ie + 1; ++i) {
       const Real fv = sc.flat[i];
       Real dl_v = sc.c3[i] * sc.d[i - 1] + sc.c4[i] * sc.d[i] + sc.c5[i] * sc.dd[i - 1] +
@@ -934,6 +1020,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       sc.dl[i] = dp_lr.ql;
       sc.dr[i] = dp_lr.qr;
 
+      // Reconstruct pressure and velocity components without contact steepening.
       const PpmInterpCoeff ic0{sc.c1[i], sc.c2[i], sc.c3[i],   sc.c4[i],
                                sc.c5[i], sc.c6[i], sc.dx2i[i], sc.dxdt2[i]};
       const PpmInterpCoeff icp{sc.c1[i + 1], sc.c2[i + 1], sc.c3[i + 1],   sc.c4[i + 1],
@@ -962,6 +1049,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       sc.wl[i] = wp_lr.ql;
       sc.wr[i] = wp_lr.qr;
     }
+    // Internal energy ge always uses scalar primitive reconstruction under dual energy.
     if (sp.dual_energy == 1) {
       if (uniform_dx) {
         cpu_reconstruct_scalar_line_uniform(sc.ge, sc.col_dq, sc.gel, sc.ger, sc.flat, is, ie,
@@ -976,6 +1064,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       std::fill_n(sc.ger + (is - 1), ie - is + 3, Real(0.0));
     }
   } else {
+    // Primitive reconstruction path: specialize uniform vs non-uniform grid stencils.
     if (uniform_dx) {
       constexpr Real kHalf = Real(0.5);
       constexpr Real kSixth = Real(1.0) / Real(6.0);
@@ -991,6 +1080,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       for (int i = is - 2; i <= ie + 2; ++i) {
         dd_a[i] = ppm_monotonized_slope(d_a[i - 1], d_a[i], d_a[i + 1], kHalf, kHalf);
       }
+      // Uniform density parabola edges with optional contact steepening and flattening.
       for (int i = is - 1; i <= ie + 1; ++i) {
         const Real dm1 = d_a[i - 1];
         const Real d0 = d_a[i];
@@ -1009,6 +1099,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         dl_a[i] = dp_lr.ql;
         dr_a[i] = dp_lr.qr;
       }
+      // Remaining primitive fields share uniform-dx single-pass slope reconstruction.
       cpu_reconstruct_scalar_line_uniform(sc.p, sc.dp, sc.pl, sc.pr, sc.flat, is, ie,
                                           sp.ppm_flattening);
       cpu_reconstruct_scalar_line_uniform(sc.u, sc.du, sc.ul, sc.ur, sc.flat, is, ie,
@@ -1025,6 +1116,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         std::fill_n(sc.ger + (is - 1), ie - is + 3, Real(0.0));
       }
     } else {
+      // Non-uniform primitive path using precomputed `c1..c6` mesh coefficients.
       enzo::RestrictPtr<const Real> d_a = sc.d;
       enzo::RestrictPtr<const Real> p_a = sc.p;
       enzo::RestrictPtr<const Real> flat_a = sc.flat;
@@ -1037,6 +1129,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       for (int i = is - 2; i <= ie + 2; ++i) {
         dd_a[i] = ppm_monotonized_slope(d_a[i - 1], d_a[i], d_a[i + 1], sc.c1[i], sc.c2[i]);
       }
+      // Non-uniform density parabola edges with optional contact steepening.
       for (int i = is - 1; i <= ie + 1; ++i) {
         const Real dm1 = d_a[i - 1];
         const Real d0 = d_a[i];
@@ -1056,6 +1149,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         dl_a[i] = dp_lr.ql;
         dr_a[i] = dp_lr.qr;
       }
+      // Remaining primitive fields use general non-uniform slope reconstruction.
       cpu_reconstruct_scalar_line_general(sc.p, sc.dp, sc.pl, sc.pr, sc.c1, sc.c2, sc.c3, sc.c4,
                                           sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
       cpu_reconstruct_scalar_line_general(sc.u, sc.du, sc.ul, sc.ur, sc.c1, sc.c2, sc.c3, sc.c4,
@@ -1075,12 +1169,12 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 4. Interface states + Riemann solver */
+  /* Step 4: Interface states + Riemann solver */
   for (int i = is; i <= ie + 1; ++i) {
     cpu_eval_interface_riemann(sc, dx, i, is, sp, false);
   }
 
-  /* 4b. RiemannSolverFallback to HLL if any active cell yields dnu <= 0 */
+  /* Step 4b: RiemannSolverFallback to HLL if any active cell yields dnu <= 0 */
   if (sp.riemann_fallback != 0 && sp.riemann_solver != kPpmRiemannHLL) {
     for (int i = is; i <= ie; ++i) {
       if (sc.d[i] + sc.df[i] - sc.df[i + 1] <= Real(0.0) || sc.e[i] < Real(0.0)) {
@@ -1114,7 +1208,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 5. Passive colour advection + SubgridFluxes colour save (before u/d/p are overwritten).
+  /* Step 5: Passive colour advection + SubgridFluxes colour save (before u/d/p overwrite).
      Hoist sound speed and characteristic CFL fractions out of the per-colour loop so
      sqrt/div run once per cell instead of once per colour field (10-15x fewer sqrt/div!). */
   if (gd.ncolors > 0) {
@@ -1144,6 +1238,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       cfl_r_a[i] = ppm_colour_wave_cfl_with_cs(false, u_a[i], cs_a[i], sp.dt, dx2i_a[i]).w_arg;
     }
   }
+  // Alias restrict pointers once outside the colour loop for SIMD codegen.
   enzo::RestrictPtr<const Real> u_c_a = sc.u;
   enzo::RestrictPtr<const Real> cfl_l_c = sc.col_cfl_l;
   enzo::RestrictPtr<const Real> cfl_r_c = sc.col_cfl_r;
@@ -1167,6 +1262,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       }
       col_in = sc.col;
     }
+    // Reconstruct colour parabola and evaluate weighted left/right characteristic fluxes.
     if (uniform_dx) {
       cpu_reconstruct_scalar_line_uniform(col_in, coldq_c, coll_c, colr_c, sc.flat, is, ie,
                                           sp.ppm_flattening);
@@ -1188,6 +1284,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       const Real colrs_v = enzo::max(col_r_avg * col_sr_c[i], sp.color_floor_val);
       colf_c[i] = col_wl_c[i] * colls_v + col_wr_c[i] * colrs_v;
     }
+    // Conservative colour update clamped at `min_color_val` (unit-stride SIMD fast path).
     if (stride_dir == 1) {
       Real *c_dst = c_ptr;
 #ifdef _OPENMP
@@ -1229,7 +1326,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 6. Conservative Eulerian update */
+  /* Step 6: Conservative Eulerian update */
   std::int32_t line_err = 0;
   for (int i = is; i <= ie; ++i) {
     const PpmCellUpdateOut upd = ppm_euler_update_cell(
@@ -1247,7 +1344,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     sc.ge[i] = upd.ge;
   }
 
-  /* 7. Dual-energy sync (pgas2d_dual over [is - 3, ie + 3]) */
+  /* Step 7: Dual-energy sync (pgas2d_dual over [is - 3, ie + 3]) */
   if (sp.dual_energy == 1) {
     const int i_lo = enzo::max(int(0), is - 3);
     const int i_hi = enzo::min(nline - 1, ie + 3);
@@ -1265,7 +1362,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 8. Scatter updated fields back to BaryonSlab (including [is-3..ie+3] for e, ge) */
+  /* Step 8: Scatter updated fields back to BaryonSlab (including [is-3..ie+3] for e, ge) */
   Real *d_dst = bslab + static_cast<std::size_t>(gd.fb.dens) * fstride + base_cell;
   Real *e_dst = bslab + static_cast<std::size_t>(gd.fb.te) * fstride + base_cell;
   Real *u_dst = bslab + static_cast<std::size_t>(u_f) * fstride + base_cell;
@@ -1295,7 +1392,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 8b. Save active-bounding interface density fluxes for Monte Carlo tracers. */
+  /* Step 8b: Save active-bounding interface density fluxes for Monte Carlo tracers. */
   if (gd.mctp_mass_flux[dir] != nullptr) {
     const int t1_ax = (dir == 0) ? 1 : ((dir == 1) ? 2 : 0);
     const int t2_ax = (dir == 0) ? 2 : ((dir == 1) ? 0 : 1);
@@ -1311,7 +1408,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 9. SubgridFluxes hydro save on host (reusing precomputed hit_sf_idx table) */
+  /* Step 9: SubgridFluxes hydro save on host (reusing precomputed hit_sf_idx table) */
   if (n_subfaces > 0 && (n_hit_sf > 0 || hit_sf_overflow)) {
     auto save_hydro_subface = [&](int s, std::size_t foff) {
       const PpmSubgridFaceDesc &sf = subfaces[s];
@@ -1324,6 +1421,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       };
       write_f(gd.fb.dens, sc.df[sf.lface], sc.df[sf.rface]);
       write_f(gd.fb.te, sc.ef[sf.lface], sc.ef[sf.rface]);
+      // Save normal momentum unconditionally; transverse components only on active axes.
       for (int axis = 0; axis < 3; ++axis) {
         const int comp = (axis - dir + 3) % 3;
         if (comp == 0 || gd.active[axis] > 1) {
@@ -1336,6 +1434,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         write_f(gd.fb.ge, sc.gef[sf.lface], sc.gef[sf.rface]);
       }
     };
+    // Use cached intersection indices unless >32 subgrid faces crossed this pencil.
     if (!hit_sf_overflow) {
       for (int h = 0; h < n_hit_sf; ++h) {
         save_hydro_subface(hit_sf_idx[h], hit_sf_foff[h]);
@@ -1369,6 +1468,7 @@ void SetForceLegacyFortranPPM(bool force) noexcept {
 
 }  // namespace enzo::ppm
 
+// Single-grid convenience wrapper delegating to `grid::SolvePPM_DE_Batch` with count 1.
 int grid::SolvePPM_DE_SingleSource(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                                    Real *CellWidthTemp[], std::int64_t GridGlobalStart[],
                                    int GravityOn, int NumberOfColours, int colnum[],
@@ -1424,6 +1524,7 @@ struct PpmSweepTilePlan {
   PpmTileSlot s5_128[MAX_DIMENSION];
   PpmTileSlot s6_256[MAX_DIMENSION];
 
+  // Applies `fn` to all five active-subbox tile-offset slots for sweep steps `< max_rank`.
   template <typename Fn>
   void for_each_slot(int max_rank, Fn &&fn) {
     for (int step = 0; step < max_rank; ++step) {
@@ -1465,6 +1566,9 @@ struct PpmBatchHostPlan {
   int max_ncolors = 0;
   bool any_active_dir[MAX_DIMENSION] = {false, false, false};
 
+  // Resets host-side descriptor vectors and counters while retaining allocations across
+  // sub-batches. Seeds `h_cell_offsets` with leading 0 and reserves heuristic capacities
+  // for cell widths (64/grid) and colour field indices (24/grid).
   void clear_and_reserve(int num_grids) {
     h_descs.clear();
     active_grids.clear();
@@ -1587,6 +1691,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
     }
     g->ReturnFieldType(ft_buf);
 
+    // Memoize field-index bundle per distinct `(nbf, FieldType[])` signature across grids.
     if (!field_memo.matches(nbf, ft_buf)) {
       PpmFieldLayout fl{};
       if (g->IdentifyPhysicalQuantities(fl.DensNum, fl.GENum, fl.Vel1Num, fl.Vel2Num, fl.Vel3Num,
@@ -1611,6 +1716,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
               HeIINum = fl.HeIINum, HeIIINum = fl.HeIIINum, H2INum = fl.H2INum,
               H2IINum = fl.H2IINum;
 
+    // Reuse CGS unit conversion factors across grids sharing identical `g_time`.
     const FLOAT g_time = g->ReturnTime();
     if (MultiSpecies > 1 || EOSType > 0) {
       if (!have_cached_units || g_time != cached_units_time) {
@@ -1625,6 +1731,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
     const Real DensityUnits = c_DensityUnits, TemperatureUnits = c_TemperatureUnits,
                VelocityUnits = c_VelocityUnits;
 
+    // Enforce target residency (device vs host) for baryon and optional accel slabs.
     const int grav_on = (GravityOnPerGrid != nullptr) ? GravityOnPerGrid[gidx] : 0;
     const bool has_accel = (grav_on != 0 && g->HasAccelerationField(0));
     if (use_gpu) {
@@ -1653,6 +1760,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
       max_rank = gd.rank;
     }
 
+    // Compute per-axis active spans, total cell counts, and uniform-dx flags.
     std::size_t gcells = 1;
     for (int d = 0; d < MAX_DIMENSION; ++d) {
       gd.dims[d] = (d < rank) ? g->GetGridDimension(d) : 1;
@@ -1690,6 +1798,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
       }
     }
 
+    // Populate field-index bundle and CGS/EOS parameters for `ppm_compute_pressure_cell`.
     gd.fb.dens = DensNum;
     gd.fb.ge = GENum;
     gd.fb.te = TENum;
@@ -1715,6 +1824,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
                                                           static_cast<double>(VelocityUnits),
                                                           TemperatureUnits, min_sup, CRModel);
 
+    // Flatten per-grid passive colour field indices into the batch `h_colnum_all` table.
     const int nc = (NumberOfColoursPerGrid != nullptr) ? NumberOfColoursPerGrid[gidx] : 0;
     gd.ncolors = nc;
     gd.color_offset = static_cast<int>(h_colnum_all.size());
@@ -1731,6 +1841,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
       gd.subgrid_offset[d] = static_cast<int>(h_subfaces[d].size());
       gd.subgrid_count[d] = 0;
     }
+    // Ensure subgrid flux slab residency and record per-axis face descriptors.
     for (int s = 0; s < nsub; ++s) {
       fluxes *sf = SubgridFluxesPerGrid[gidx][s];
       if (sf == nullptr) {
@@ -1748,6 +1859,7 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
         sf->FluxHostValid = true;
         sf->FluxDeviceValid = false;
       }
+      // Convert global subgrid face bounds to grid-local indices along each sweep axis.
       for (int d = 0; d < rank; ++d) {
         const int idim = (d == 0) ? 1 : 0;
         const int jdim = (d == 2) ? 1 : 2;
@@ -1847,6 +1959,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
     std::vector<Real> &dt_tmp = cpu_diff_ptr[tid].dt_tmp;
     std::vector<Real> &sig_tmp = cpu_diff_ptr[tid].sig_tmp;
     std::vector<Real> &kap_tmp = cpu_diff_ptr[tid].kap_tmp;
+    // Each (grid, t1, t2) pencil writes disjoint diffusion entries along `dir`.
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
@@ -1872,6 +1985,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
       for (int i = 0; i < nline; ++i) {
         diff_dst[static_cast<std::size_t>(i) * stride_dir] = Real(0.0);
       }
+      // Mode 1: velocity-divergence diffusion coefficient across interface `i - 1/2`.
       if (base_sp.ppm_diffusion == 1) {
         for (int i = is; i <= ie + 1; ++i) {
           int c[3] = {base_c[0], base_c[1], base_c[2]};
@@ -1881,6 +1995,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
           diff_dst[static_cast<std::size_t>(i) * stride_dir] = compute_calcdiss_diff1(
               gd, cw_ptr, dir, c[0], c[1], c[2], cell, cell_m1, u_f, v_f, w_f, v_on, w_on);
         }
+        // Mode 2: shock-steepened diffusion (`kNu2 = 0.1`, `kNu3 = 0.2333`) with pressure cap.
       } else if (base_sp.ppm_diffusion == 2) {
         constexpr Real kNu2 = Real(0.1);
         constexpr Real kNu3 = Real(0.2333);
@@ -1894,6 +2009,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
         const std::size_t fstride = gd.baryon_stride;
         const Real *p_src = pres_all + gd.cell_offset + base_cell;
         const Real *dx = cw_ptr + gd.cw_offset[dir];
+        // Evaluate `sigma`, `kappa`, and 4-cell `difftemp2` over `[is-1, ie+1]`.
         for (int i = is - 1; i <= ie + 1; ++i) {
           int c[3] = {base_c[0], base_c[1], base_c[2]};
           c[dir] = i;
@@ -1910,6 +2026,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
               p_src[static_cast<std::size_t>(dp_pos ? (i + 2) : (i - 2)) * stride_dir];
           const Real p_isp =
               p_src[static_cast<std::size_t>(dp_pos ? (i - 2) : (i + 2)) * stride_dir];
+          // Upwind `calcdiss` steepening indicators and divergence term on cell `i`.
           const PpmFlatTempOut ft = ppm_calcdiss_flattemp_cell(
               load_field_safe(bslab, fstride, gd.fb.dens, cm2),
               load_field_safe(bslab, fstride, gd.fb.dens, cp2),
@@ -1931,6 +2048,7 @@ void precompute_ppm_cpu_sweep_diffusion(const PpmBatchHostPlan &plan, const CpuS
           dt_tmp[i] = compute_calcdiss_difftemp2(gd, cw_ptr, dir, c[0], c[1], c[2], c0, cm2, cp1,
                                                  u_f, v_f, w_f, v_on, w_on);
         }
+        // Pad endpoint `dt_tmp` ghosts and form signed pressure-gradient-capped coefficient.
         dt_tmp[is - 2] = dt_tmp[is - 1];
         dt_tmp[ie + 2] = dt_tmp[ie + 1];
         for (int i = is; i <= ie + 1; ++i) {
@@ -1975,6 +2093,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
 
   compute_ppm_cpu_initial_pressure(plan, pres_all, nt_max);
 
+  // Allocate reusable thread-local slice task list and diffusion/line scratch buffers.
   thread_local std::vector<CpuSliceTask> tasks;
   int any_fail = 0;
 
@@ -1999,6 +2118,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   CpuDiffLineScratch *const cpu_diff_ptr =
       (base_sp.ppm_diffusion != 0) ? cpu_diff_tls.data() : nullptr;
 
+  // Execute directional sweeps in cyclic `(ixyz + step) % max_rank` order.
   const PpmGridDesc *const descs_ptr = h_descs.data();
   const Real *const cw_ptr = plan.h_cw_all.data();
   const int *const colnum_ptr = plan.h_colnum_all.data();
@@ -2034,6 +2154,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
     const CpuSliceTask *const tasks_ptr = tasks.data();
     const PpmSubgridFaceDesc *const sf_dir_ptr = h_subfaces[dir].data();
 
+    // Snapshot artificial diffusion read-only before launching concurrent pencil updates.
     if (base_sp.ppm_diffusion != 0) {
       precompute_ppm_cpu_sweep_diffusion(plan, tasks_ptr, ntasks, dir, pres_all, diff_all,
                                          cpu_diff_ptr, nt_max);
@@ -2051,6 +2172,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
       const std::size_t tid = 0;
 #endif
       CpuPpmLineScratch &sc = cpu_line_ptr[tid];
+      // Run independent 1D pencils in parallel; aggregate failures after region exit.
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
@@ -2075,6 +2197,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
     }
   }
 
+  // Refresh pressure snapshot after sweeps when using non-ideal equations of state.
   if (EOSType > 0) {
     for (int g = 0; g < ng; ++g) {
       active_grids[g]->ComputePressure(active_grids[g]->ReturnTime(),
@@ -2139,6 +2262,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         },
         kTile);
   };
+  // Emit per-step tile prefix sums sized to active subboxes (plus 1/3-cell stencils).
   for (int step = 0; step < max_rank; ++step) {
     const int dir = (ixyz + step) % max_rank;
     if (!any_active_dir[dir]) {
@@ -2180,6 +2304,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     }
   }
   ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(meta_pack); });
+  // Allocate single staging slab, populate host staging image, and issue one H2D copy.
   meta_pack.allocate();
   meta_pack.copy_in(sl_descs, h_descs);
   meta_pack.copy_in(sl_offs, h_cell_offsets);
@@ -2199,6 +2324,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     }
   }
   ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(meta_pack); });
+  // Upload packed metadata and bind device pointers across descriptors and tile tables.
   meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   ctx.d_descs = meta_pack.device_ptr(sl_descs);
@@ -2233,6 +2359,8 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   }
 }
 
+// Returns pooled 3D hydro and optional passive-colour device workspace slabs to
+// `enzo::device_pool` and clears their pointers and tracked byte sizes.
 void release_ppm_gpu_workspaces(PpmGpuDeviceContext &ctx) noexcept {
   if (ctx.d_col_ws != nullptr) {
     enzo::device_pool::free_device_slab(ctx.d_col_ws, ctx.col_ws_bytes);
@@ -2309,6 +2437,7 @@ void launch_ppm_gpu_stage1_dissipation(const PpmBatchHostPlan &plan, PpmGpuDevic
       if (i_s < is - 1 || i_s > ie + 1) {
         continue;
       }
+      // Resolve longitudinal stencil neighbors and pressure-gradient sign for `calcdiss`.
       const std::size_t s_dir = axis_stride(dir, nx, ny);
       const Real *bslab = gd.baryon_slab;
       const std::size_t fstride = gd.baryon_stride;
@@ -2341,6 +2470,7 @@ void launch_ppm_gpu_stage1_dissipation(const PpmBatchHostPlan &plan, PpmGpuDevic
       }
       const Real p_is_v = (sgn1 > 0) ? pp2 : pm2;
 
+      // Evaluate `flattemp`, `sigma`, `kappa`, and optional mode-2 `difftemp2` term.
       const PpmFlatTempOut ft = ppm_calcdiss_flattemp_cell(
           load_field_safe(bslab, fstride, gd.fb.dens, cm2),
           load_field_safe(bslab, fstride, gd.fb.dens, cp2),
@@ -2387,6 +2517,7 @@ void launch_ppm_gpu_stage1_dissipation(const PpmBatchHostPlan &plan, PpmGpuDevic
     const int ie = gd_end(gd, dir);
     const std::size_t s_dir = axis_stride(dir, nx, ny);
 
+    // Finalize upwind flattening weight `flat_v` over `[is-1, ie+1]` (0 elsewhere).
     Real flat_v = Real(0.0);
     if (bsp.ppm_flattening != 0 && i_s >= is - 1 && i_s <= ie + 1) {
       const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
@@ -2402,6 +2533,7 @@ void launch_ppm_gpu_stage1_dissipation(const PpmBatchHostPlan &plan, PpmGpuDevic
     }
     d_ws[kWsFlat * total_cells + idx] = flat_v;
 
+    // Finalize interface diffusion coefficient (mode 1 direct, mode 2 pressure-capped).
     Real diff_v = Real(0.0);
     if (bsp.ppm_diffusion == 1 && i_s >= is && i_s <= ie + 1) {
       const int u_f = dir_vel_field(gd.fb, dir, 0);
@@ -2470,6 +2602,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       if (i_s < is - 2 || i_s > ie + 2) {
         continue;
       }
+      // Load longitudinal neighbors and mesh interpolation weights for characteristic slopes.
       const std::size_t s_dir = axis_stride(dir, nx, ny);
       const Real *bslab = gd.baryon_slab;
       const std::size_t fstride = gd.baryon_stride;
@@ -2489,6 +2622,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                                     ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
                                     : ppm_compute_interp_coeff(dx_s[dx_m2_i], dx_s[i_s - 1],
                                                                dx_s[i_s], dx_s[dx_p1_i], gd.dt);
+      // Project primitive slopes into characteristic basis and stash in `kWsDf..kWsWf`.
       const PpmPrimSlope5 sl = ppm_char_slope_cell(
           load_field_safe(bslab, fstride, gd.fb.dens, cm1),
           load_field_safe(bslab, fstride, gd.fb.dens, cell),
@@ -2533,6 +2667,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       if (i_s < is - 1 || i_s > ie + 1) {
         continue;
       }
+      // Resolve mesh coefficients `ic0`/`icp` and flattening weight for Pass 2b.
       const std::size_t s_dir = axis_stride(dir, nx, ny);
       const Real *bslab = gd.baryon_slab;
       const std::size_t fstride = gd.baryon_stride;
@@ -2558,6 +2693,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                                                                dx_s[i_s + 1], dx_s[i_s + 2], gd.dt);
       const Real fv = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
 
+      // Read characteristic slopes from `kWsDf..kWsWf` and steepen density contact.
       const Real *dd_g = d_ws + kWsDf * total_cells + gd.cell_offset;
       const Real *du_g = d_ws + kWsEf * total_cells + gd.cell_offset;
       const Real *dv_g = d_ws + kWsUf * total_cells + gd.cell_offset;
@@ -2578,12 +2714,14 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
         dl_v = (Real(1.0) - stv) * dl_v + stv * (d_m1 + Real(0.5) * dd_g[cm1]);
         dr_v = (Real(1.0) - stv) * dr_v + stv * (d_p1 - Real(0.5) * dd_g[cp1]);
       }
+      // Enforce monotonicity/flattening on density parabola before packing `out`.
       PpmHydroParabolas out{};
       const PpmParabolaLR dp_lr =
           ppm_mono_flat_check(d_m1, d_0, d_p1, dl_v, dr_v, bsp.ppm_flattening, fv);
       out.dl = dp_lr.ql;
       out.dr = dp_lr.qr;
 
+      // Reconstruct pressure and velocity parabola edges from characteristic slopes.
       const PpmParabolaLR pp_lr =
           reconstruct_cons_parabola(pres_g[cm1], pres_g[cell], pres_g[cp1], dp_g[cm1], dp_g[cell],
                                     dp_g[cp1], ic0, icp, bsp.ppm_flattening, fv);
@@ -2613,6 +2751,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       out.wl = wp_lr.ql;
       out.wr = wp_lr.qr;
 
+      // Reconstruct internal energy `ge` primitively under dual energy and scatter all 12.
       if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
         const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
         const PpmInterpCoeff icm = (gd.uniform_dx[dir] != 0)
@@ -2645,6 +2784,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
             if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
               return;
             }
+            // Compute cell indices, velocity field indices, and active transverse flags.
             const PpmSweepParams &bsp = *d_base_sp;
             const int nx = gd.dims[0];
             const int ny = gd.dims[1];
@@ -2660,6 +2800,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
             const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
             const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
 
+            // Omit flattening/steepening branches at compile time when `kClean` is true.
             const std::size_t cm2 = cell - 2 * s_dir;
             const std::size_t cm1 = cell - s_dir;
             const std::size_t cp1 = cell + s_dir;
@@ -2683,6 +2824,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
               }
             }
 
+            // Reconstruct density, pressure, and normal velocity without live coeff structs.
             PpmHydroParabolas out{};
             const PpmParabolaLR dp_lr = reconstruct_prim_parabola_uniform(
                 d_m2, d_m1, d_0, d_p1, d_p2, steep_flag, stv, flat_flag, fv);
@@ -2704,6 +2846,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
             out.ul = up_lr.ql;
             out.ur = up_lr.qr;
 
+            // Reconstruct active transverse velocities `v` and `w`.
             if (v_on) {
               const PpmParabolaLR vp_lr = reconstruct_prim_parabola_uniform(
                   load_field_safe(bslab, fstride, v_f, cm2),
@@ -2724,6 +2867,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
               out.wl = wp_lr.ql;
               out.wr = wp_lr.qr;
             }
+            // Reconstruct dual-energy `ge` parabola and write all 12 slots to `d_ws`.
             if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
               const PpmParabolaLR gep = reconstruct_prim_parabola_uniform(
                   load_field_safe(bslab, fstride, gd.fb.ge, cm2),
@@ -2766,6 +2910,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       if (i_s < is - 1 || i_s > ie + 1) {
         continue;
       }
+      // Load field bases and active transverse velocity masks for general primitive pass.
       const std::size_t s_dir = axis_stride(dir, nx, ny);
       const Real *bslab = gd.baryon_slab;
       const std::size_t fstride = gd.baryon_stride;
@@ -2782,6 +2927,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       const std::size_t cp1 = cell + s_dir;
       const std::size_t cp2 = cell + 2 * s_dir;
 
+      // Compute triplet of mesh interpolation coefficients and contact steepening factor.
       const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
       const bool is_unif = (gd.uniform_dx[dir] != 0);
       const PpmInterpCoeff ic0 = is_unif
@@ -2812,6 +2958,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                                   dx_s[i_s + 2], bsp.gamma, bsp.tiny_val)
               : Real(0.0);
 
+      // Reconstruct density (steepened), pressure, and normal velocity parabolas.
       PpmHydroParabolas out{};
       const PpmParabolaLR dp_lr =
           reconstruct_prim_parabola(d_m2, d_m1, d_0, d_p1, d_p2, icm, ic0, icp, bsp.ppm_steepening,
@@ -2833,6 +2980,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
       out.ul = up_lr.ql;
       out.ur = up_lr.qr;
 
+      // Reconstruct active transverse velocity parabolas.
       if (v_on) {
         const PpmParabolaLR vp_lr = reconstruct_prim_parabola(
             load_field_safe(bslab, fstride, v_f, cm2), load_field_safe(bslab, fstride, v_f, cm1),
@@ -2851,6 +2999,7 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
         out.wl = wp_lr.ql;
         out.wr = wp_lr.qr;
       }
+      // Reconstruct dual-energy `ge` parabola and write all 12 slots to `d_ws`.
       if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
         const PpmParabolaLR gep =
             reconstruct_prim_parabola(load_field_safe(bslab, fstride, gd.fb.ge, cm2),
@@ -2885,6 +3034,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   enzo::staging::StagingPack &meta_pack = ctx.meta_pack;
   const auto sl_fb = ctx.sl_fb;
 
+  // Specialize kernel template on Riemann solver to trim dead branches and register pressure.
   const bool do_fb_stage =
       (base_sp.riemann_fallback != 0 && base_sp.riemann_solver != kPpmRiemannHLL);
   std::int32_t *d_fb_flag = do_fb_stage ? d_fb_flag_base : nullptr;
@@ -2912,6 +3062,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                   d_fb_flag);
         });
   };
+  // Dispatch compile-time specialized primary Riemann kernel (fallback flag set atomically).
   if (base_sp.riemann_solver == kPpmRiemannTwoShock) {
     launch_stage3(std::integral_constant<int, kPpmRiemannTwoShock>{});
   } else if (base_sp.riemann_solver == kPpmRiemannHLLC) {
@@ -2948,6 +3099,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
           const int is = gd_start(gd, dir);
           const int ie = gd_end(gd, dir);
           const std::size_t s_dir = axis_stride(dir, nx, ny);
+          // Load unmodified primary mass flux snapshot from `kWsDfOrig` for positivity test.
           const std::size_t cm1 = cell - s_dir;
           const std::size_t idx_m1 = idx - s_dir;
           const Real *bslab = gd.baryon_slab;
@@ -2955,6 +3107,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
           const Real *df_orig = d_ws + kWsDfOrig * total_cells;
           const Real df_c = df_orig[idx];
 
+          // Trigger HLL fallback if either adjacent cell yields non-positive density or e < 0.
           bool trigger = false;
           if (i_s > is) {
             const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
@@ -3034,6 +3187,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
                 return;
               }
+              // Zero flux for all chunk colours when both Riemann upwind weights vanish.
               const PpmSweepParams &bsp = *d_base_sp;
               const int nx = gd.dims[0];
               const int ny = gd.dims[1];
@@ -3054,6 +3208,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               const Real dx2i = Real(0.5) / d_cw[gd_cw_offset(gd, dir)];
               const int u_f = dir_vel_field(gd.fb, dir, 0);
 
+              // Single-sided upwind fast path: compute char weights once across all colours.
               if (kUpwindOnly || (need_l != need_r)) {
                 const std::size_t q_cell = need_l ? (cell - s_dir) : cell;
                 const std::size_t q_idx = need_l ? (idx - s_dir) : idx;
@@ -3075,6 +3230,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                 const std::size_t qp1 = q_cell + s_dir;
                 const std::size_t qp2 = q_cell + 2 * s_dir;
 
+                // Apply shared characteristic weights across each colour field in this chunk.
                 for (int lc = 0; lc < lc_end; ++lc) {
                   const int cf = d_colnum[gd.color_offset + c0 + lc];
                   const Real *c_arr =
@@ -3088,6 +3244,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                   d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
                 }
               } else {
+                // Two-sided HLL/HLLC branch: evaluate both left and right CFL fractions once.
                 if constexpr (!kUpwindOnly) {
                   const std::size_t cm1 = cell - s_dir;
                   const std::size_t idx_m1 = idx - s_dir;
@@ -3113,6 +3270,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                   const std::size_t cm2 = cell - 2 * s_dir;
                   const std::size_t cp1 = cell + s_dir;
                   const std::size_t cp2 = cell + 2 * s_dir;
+                  // Reconstruct left/right adjacent parabolas and blend weighted colour flux.
                   for (int lc = 0; lc < lc_end; ++lc) {
                     const int cf = d_colnum[gd.color_offset + c0 + lc];
                     const Real *c_arr =
@@ -3139,6 +3297,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               }
             });
       };
+      // TwoShock without HLL fallback has mutually exclusive left/right upwind weights.
       if (base_sp.riemann_solver == kPpmRiemannTwoShock && !run_fb_stage) {
         launch_pass4ab_uniform(std::true_type{});
       } else {
@@ -3165,6 +3324,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
         if (i_s < gd_start(gd, dir) || i_s > gd_end(gd, dir) + 1) {
           continue;
         }
+        // Short-circuit inactive interfaces where both colour weights are identically zero.
         const int lc_end = enzo::min<int>(nchunk, gd.ncolors - c0);
         const Real col_wl = d_ws[kWsColWl * total_cells + idx];
         const Real col_wr = d_ws[kWsColWr * total_cells + idx];
@@ -3213,6 +3373,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
           }
         }
 
+        // Precompute right-side characteristic CFL fraction and non-uniform mesh coeffs.
         Real wr_arg = Real(0.0);
         Real col_sr = Real(0.0);
         Real fv_p = Real(0.0);
@@ -3244,6 +3405,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
         const std::size_t cp1 = cell + s_dir;
         const std::size_t cp2 = cell + 2 * s_dir;
 
+        // Evaluate left and/or right characteristic-averaged colour flux for each field.
         for (int lc = 0; lc < lc_end; ++lc) {
           const int cf = d_colnum[gd.color_offset + c0 + lc];
           const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
@@ -3268,6 +3430,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
             const Real colls_v = enzo::max(col_l_avg * col_sl, bsp.color_floor_val);
             flux_v += col_wl * colls_v;
           }
+          // Add right-side contribution using acoustic or advective tracing branch.
           if (need_r) {
             const Real c_p2 = c_arr[cp2];
             const PpmParabolaLR cp_p =
@@ -3319,6 +3482,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
             continue;
           }
         }
+        // Apply conservative colour flux divergence on active cells with minimum floor.
         const int i_s = coord_along(dir, ix, iy, iz);
         if (i_s < gd_start(gd, dir) || i_s > gd_end(gd, dir)) {
           continue;
@@ -3334,6 +3498,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
         }
       }
 
+      // Record chunk colour fluxes onto device-resident subgrid boundary faces.
       const std::size_t n_fe = total_face_elems[dir];
       const int n_sf = static_cast<int>(h_subfaces[dir].size());
       if (n_fe > 0 && n_sf > 0) {
@@ -3385,6 +3550,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSweepTilePlan &tiles = ctx.tiles;
 
+  // Prune longitudinal stencil padding on the final sweep when no later axis reads it.
   const int s5_lo_off = is_last_pruned ? 0 : -3;
   const int s5_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s5 = tiles.s5_128[step].ntiles();
@@ -3409,6 +3575,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
         Real d_cur = load_field_safe(bslab, fstride, gd.fb.dens, cell);
         Real e_cur = load_field_safe(bslab, fstride, gd.fb.te, cell);
 
+        // Update active cells conservatively; padded ghost cells only cache `d*e` below.
         if (i_s >= gd_start(gd, dir) && i_s <= gd_end(gd, dir)) {
           const std::size_t s_dir = axis_stride(dir, nx, ny);
           const std::size_t idx_p1 = idx + s_dir;
@@ -3429,6 +3596,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
                   : Real(0.0);
           const Real dx_i = d_cw[gd_cw_offset(gd, dir) + i_s];
           const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
+          // Apply Eulerian flux divergence + gravity source and record any negative error.
           const PpmCellUpdateOut upd = ppm_euler_update_cell(
               d_cur, e_cur, u_old, v_old, w_old, ge_old, gr_v, dx_i,
               d_ws[kWsDf * total_cells + idx], d_ws[kWsDf * total_cells + idx_p1],
@@ -3459,6 +3627,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
             bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
           }
 
+          // Record active-bounding interface density fluxes for Monte Carlo tracers.
           if (gd.mctp_mass_flux[dir] != nullptr) {
             const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
             const bool y_ok = (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
@@ -3471,6 +3640,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
             }
           }
 
+          // Fuse single-chunk passive colour update to avoid an extra full-grid HBM pass.
           if (d_fused_col_f != nullptr) {
             for (int lc = 0; lc < gd.ncolors; ++lc) {
               const int cf = d_colnum[gd.color_offset + lc];
@@ -3505,6 +3675,7 @@ void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpu
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSweepTilePlan &tiles = ctx.tiles;
 
+  // Use full [is-3, ie+3] span unless final pruned sweep only needs active cell sync.
   const int s6_lo_off = is_last_pruned ? 0 : -3;
   const int s6_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s6 = tiles.s6_256[step].ntiles();
@@ -3541,6 +3712,7 @@ void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpu
         const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
         const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
 
+        // Read post-Stage-5 state and neighboring `d*e` snapshots stored in `kWsDfOrig`.
         const Real d_c = load_field_safe(bslab, fstride, gd.fb.dens, cell);
         const Real e_c = load_field_safe(bslab, fstride, gd.fb.te, cell);
         const Real ge_c = load_field_safe(bslab, fstride, gd.fb.ge, cell);
@@ -3549,6 +3721,7 @@ void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpu
         const Real w_c = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
         Real de_m1 = d_ws[kWsDfOrig * total_cells + idx_m1];
         Real de_p1 = d_ws[kWsDfOrig * total_cells + idx_p1];
+        // On pruned final sweeps, read untouched outer-boundary `d*e` directly from slab.
         if (is_last_pruned) {
           if (i_s == is_dir && i_s > i_lo) {
             const std::size_t cm1 = cell - s_dir;
@@ -3584,6 +3757,7 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSubgridFaceDesc *d_sfd = ctx.d_subfaces[dir];
   std::size_t *d_sfo = ctx.d_subface_offs[dir];
+  // Write hydro (and optional fused colour) left/right boundary fluxes on device.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
         d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp) firstprivate(n_sf, n_fe)
@@ -3603,6 +3777,7 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
     write_device_subface_flux(sf, foff, r_off, gd.fb.te, d_ws[kWsEf * total_cells + l_idx],
                               d_ws[kWsEf * total_cells + r_idx]);
 
+    // Save normal momentum unconditionally; transverse components only on active axes.
     for (int axis = 0; axis < 3; ++axis) {
       const int comp = (axis - dir + 3) % 3;
       if (comp == 0 || gd.active[axis] > 1) {
@@ -3703,6 +3878,7 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
   const std::size_t ws_cell_cap =
       enzo::max<std::size_t>(1, ws_budget / (kWsTotalFields * sizeof(Real)));
 
+  // Sum local cell count and peak colour count to cap chunk size for workspace + colours.
   int max_cols_all = 0;
   all_cells_out = 0;
   for (int gidx = 0; gidx < AllNumberOfGrids; ++gidx) {
@@ -3734,6 +3910,11 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
 
 }  // namespace
 
+// Top-level batched driver for single-source CPU/GPU 3D `PPM_DE` hydrodynamics.
+// Slices caller-provided per-grid pointer arrays into VRAM-bounded contiguous sub-batches
+// when GPU offload is active and `all_cells > chunk_cell_cap`, preventing managed-memory
+// spill on large AMR levels while keeping CPU calls in a single pass. All quantities are
+// in Enzo code units; returns `FAIL` if any sub-batch reports negative density or energy.
 int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int CycleNumber,
                             const int *AllNumberOfSubgridsPerGrid,
                             fluxes *const *const *AllSubgridFluxesPerGrid,
@@ -3746,6 +3927,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     return SUCCESS;
   }
 
+  // Build a non-owning sub-batch view covering `[offset, offset + count)`.
   auto make_subbatch_slice = [&](int offset, int count) -> PpmSubbatchInput {
     PpmSubbatchInput in{};
     in.Grids = AllGrids + offset;
@@ -3768,6 +3950,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     return in;
   };
 
+  // Partition multi-grid GPU launches into VRAM-safe contiguous sub-batches.
   const bool use_gpu = enzo::target::gpu_active();
   if (use_gpu && AllNumberOfGrids > 1) {
     std::size_t all_cells = 0;
@@ -3794,6 +3977,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
           chunk_cells += gc;
           ++end;
         }
+        // Dispatch chunk once adding the next local grid would exceed `chunk_cell_cap`.
         if (run_ppm_subbatch(make_subbatch_slice(start, end - start), CycleNumber, use_gpu) ==
             FAIL) {
           return FAIL;

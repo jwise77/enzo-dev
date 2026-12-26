@@ -39,6 +39,9 @@
 
 namespace enzo::amr {
 
+// Frees host metadata slab and (on non-unified GPU builds) device metadata slab back to
+// `enzo::device_pool`, then resets all patch/brick descriptors, error latches, and counts.
+// Precondition: no active kernel or async transfer may reference this batch's device pointers.
 void BrickBatch::release() noexcept {
   if (d_meta_buf_ != nullptr && !enzo::target::unified_memory_compiled()) {
     enzo::device_pool::free_device_slab(d_meta_buf_, meta_bytes_);
@@ -62,6 +65,9 @@ void BrickBatch::release() noexcept {
   on_device_ = false;
 }
 
+// Packs `patches`, `bricks`, and a zeroed 32-bit error latch into one alignment-padded host
+// slab (`meta_bytes_` bytes), mirroring it to device memory when `use_device` is true.
+// Releases any prior allocation first; unified-memory builds alias `d_meta_buf_` to host.
 void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
                                  const std::vector<enzo::exec::BrickDescriptor> &bricks,
                                  bool use_device) {
@@ -90,6 +96,7 @@ void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
   std::memcpy(h_bricks_, bricks.data(), bricks.size() * sizeof(enzo::exec::BrickDescriptor));
   *h_err_flag_ = 0;
 
+  // Mirror packed metadata slab to device (aliased under unified memory).
   if (use_device) {
     if (enzo::target::unified_memory_compiled()) {
       d_meta_buf_ = h_meta_buf_;
@@ -104,9 +111,27 @@ void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
   }
 }
 
+// Builds a uniform virtual-brick execution batch over MPI-local grids in
+// `grids[0..num_grids-1]`, packing patch descriptors, brick descriptors, and an error latch
+// into one coalesced metadata slab for `BrickBatch` kernel and reduction launches.
+//
+// Each patch's active `[start, end]` interior (or `[0, dims - 1]` when `include_ghosts` is
+// true) is tiled into axis-aligned `(i0, j0, k0, ni, nj, nk)` bricks clamped to >= 1 cell
+// with no inter-brick halo copies. Lengths (`left_edge`, `cell_width`, `gmf_cell_size`) are
+// in Enzo code units; `gmf_offset` is in integer cell indices.
+//
+// Algorithm steps:
+//   1. Determine GPU eligibility, clamp brick extents, and reserve patch storage.
+//   2. Filter MPI-local grids and enforce host/device residency for read and write masks.
+//   3. Populate `PatchDescriptor` geometry, slab pointers, and physical/species indices.
+//   4. Tile each patch into 3D bricks, accumulate cell counts, and upload packed metadata.
+//
+// MPI / OpenMP / GPU invariants: host-only setup skipping null or remote grids; computes
+// `ro_only = read_mask & ~write_mask` so writable field groups stay write-accessible.
 void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32_t read_mask,
                                   std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                                   BrickShape shape, bool allow_gpu, bool include_ghosts) {
+  // Step 1: Resolve device eligibility, clamp brick extents, and reserve patch descriptors.
   const bool use_dev = allow_gpu && enzo::target::gpu_active();
   const int bx = enzo::max(shape.bx, int(1));
   const int by = enzo::max(shape.by, int(1));
@@ -124,6 +149,7 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       continue;
     }
 
+    // Step 2: Enforce host/device residency; avoid downgrading written groups to read-only.
     const std::uint32_t ro_only = read_mask & ~write_mask;
     if (use_dev) {
       if (ro_only != enzo::target::kNone) {
@@ -141,6 +167,7 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       }
     }
 
+    // Step 3: Populate patch geometry, code-unit coordinates, and gravitating-mass offsets.
     PatchDescriptor pd;
     pd.grid_index = gidx;
     pd.rank = g->GetGridRank();
@@ -173,6 +200,7 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       }
     }
 
+    // Bind device or host slab pointers matching `use_dev` residency selected above.
     if (use_dev) {
       pd.baryon_slab = g->GetDeviceBaryonSlab();
       pd.old_baryon_slab = g->GetDeviceOldBaryonSlab();
@@ -189,6 +217,7 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       pd.flagging_field = g->GetFlaggingFieldHost();
     }
 
+    // Populate canonical baryon, cosmic-ray, and MultiSpecies field-index bundle entries.
     if (pd.num_fields > 0) {
       int d_num = 0, ge_num = 0, v1_num = 0, v2_num = 0, v3_num = 0, te_num = 0;
       int b1_num = 0, b2_num = 0, b3_num = 0, phi_num = 0;
@@ -228,6 +257,7 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       }
     }
 
+    // Step 4: Tile active interior (or full ghosted box) into 3D bricks and track totals.
     const int patch_id = static_cast<int>(patches.size());
     patches.push_back(pd);
 
@@ -266,6 +296,9 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
   total_cells_ = tot_cells;
 }
 
+// Extracts raw `grid *` pointers from `entries[0..num_grids-1]` (using `nullptr` for null
+// entries) and delegates brick partitioning and metadata upload to `build_from_grids`.
+// Masks, `write_mode`, `shape`, `allow_gpu`, and `include_ghosts` match `build_from_grids`.
 void BrickBatch::build_from_hierarchy(HierarchyEntry *const *entries, int num_grids,
                                       std::uint32_t read_mask, std::uint32_t write_mask,
                                       enzo::target::AccessMode write_mode, BrickShape shape,
@@ -279,6 +312,9 @@ void BrickBatch::build_from_hierarchy(HierarchyEntry *const *entries, int num_gr
                    include_ghosts);
 }
 
+// Returns the 32-bit error latch written by batched brick kernels (0 if unallocated/clean).
+// Performs a synchronous D2H copy of one `std::int32_t` on discrete-GPU builds; call only
+// after the producing kernel has synchronized.
 std::int32_t BrickBatch::fetch_error() const {
   if (h_err_flag_ == nullptr) {
     return 0;
@@ -292,6 +328,8 @@ std::int32_t BrickBatch::fetch_error() const {
   return *h_err_flag_;
 }
 
+// Resets the 32-bit error latch to 0 on host and, on non-unified GPU builds, pushes the
+// cleared word synchronously via H2D before launching the next brick kernel.
 void BrickBatch::clear_error() {
   if (h_err_flag_ == nullptr) {
     return;
@@ -305,6 +343,10 @@ void BrickBatch::clear_error() {
 
 namespace {
 
+// Computes the 3D index overlap between `dst` (shifted by periodic `EdgeOffset` in code
+// length units) and `src` for boundary field group `target`, filling `out` with slab start
+// indices, overlap extents, and field-major `total_elems`. Returns false if `target` has no
+// fields or shifted bounding boxes do not overlap. Host-only setup helper.
 bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
                                 BoundaryFieldTarget target, HaloCopyBlock &out) {
   const int rank = dst->GetGridRank();
@@ -313,6 +355,7 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
     return false;
   }
 
+  // Trim unused outer ghost layers when HPParams requests it, then reject disjoint boxes.
   FLOAT grid_left[MAX_DIMENSION];
   FLOAT grid_right[MAX_DIMENSION];
   int lo_idx[MAX_DIMENSION] = {0, 0, 0};
@@ -335,6 +378,7 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
     }
   }
 
+  // Map source grid bounds into `dst`'s integer cell frame (`nint` snaps aligned faces).
   int start[3] = {0, 0, 0};
   int start_other[3] = {0, 0, 0};
   int dim_box[3] = {1, 1, 1};
@@ -359,6 +403,7 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
     }
   }
 
+  // Intersect inclusive 3D cell ranges and translate the overlap origin back to `src`.
   int ov_lo[3] = {0, 0, 0};
   int ov_hi[3] = {0, 0, 0};
   if (!enzo::geo::intersect_boxes_3d(dst_lo, dst_hi, src_in_dst_lo, src_in_dst_hi, ov_lo, ov_hi)) {
@@ -375,6 +420,7 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
     }
   }
 
+  // Populate descriptor geometry and total field-major element count for buffer sizing.
   out.src_dim0 = src_dims[0];
   out.src_dim1 = src_dims[1];
   out.dst_dim0 = dst_dims[0];
@@ -394,6 +440,10 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
   return out.total_elems > 0;
 }
 
+// Enumerates periodic image shifts via `enumerate_periodic_images_3d` for `dst`'s outer
+// cell-left bounds (code length units) against `src`, invoking `cb(HaloCopyBlock &)` for
+// each non-empty overlap. Suppresses the zero shift on self-pairs (`dst == src`) so only
+// genuine periodic wraps are copied.
 template <typename CallbackT>
 void enumerate_periodic_overlaps(grid *dst, grid *src,
                                  const boundary_type LeftFaceBoundaryCondition[],
@@ -419,6 +469,22 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
 
 enum class HaloTransferMode { kPack, kUnpack, kLocalD2D };
 
+// Single-source batched halo transfer engine handling MPI send packing (`kPack`), MPI recv
+// unpacking (`kUnpack`), and local sibling copies (`kLocalD2D`) across host OpenMP and GPU
+// OpenMP-target execution.
+//
+// Super-buffer layout is contiguous field-major `[f][k][j][i]` starting at `blk.buf_offset`
+// (in `Real` elements); grid slabs advance by `src_stride` / `dst_stride` per field.
+//
+// Algorithm steps:
+//   1. GPU path: stage `h_blocks` via `StagingPack` and launch one 256-thread team per
+//      block using `unflatten_3d_plane` for coalesced cell-strided copies.
+//   2. CPU fallback: stream contiguous x-rows via `std::memcpy` in `run_one_block`.
+//   3. CPU parallelism: run `kPack` across all blocks (disjoint buffer slices), and group
+//      `kUnpack`/`kLocalD2D` by `dst_slab` pointer so each destination has one writer thread.
+//
+// OpenMP / GPU invariants: `kLocalD2D` ignores `super_buf_ptr`; slab pointers embedded in
+// `h_blocks` must be device-resident when `on_device` is true.
 template <HaloTransferMode Mode>
 void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *super_buf_ptr,
                          bool on_device) {
@@ -431,6 +497,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     }
   }
 
+// Step 1: GPU offload path stages block descriptors and runs one 256-thread team per block.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
     const std::size_t nblk = static_cast<std::size_t>(num_blocks);
@@ -445,6 +512,8 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     constexpr int kHaloTPB = 256;
     const std::int64_t total_threads =
         static_cast<std::int64_t>(num_blocks) * static_cast<std::int64_t>(kHaloTPB);
+    // Explicit 1D team/lane flatten maps each team to one `HaloCopyBlock` with register-safe
+    // scalar descriptors across the cell-strided loop.
 #pragma omp target teams distribute parallel for num_teams(num_blocks) num_threads(kHaloTPB) \
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev)                       \
     is_device_ptr(d_blocks, sbuf) firstprivate(num_blocks, total_threads)
@@ -460,11 +529,13 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
       const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
       const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
       const int nf = blk.num_fields;
+      // Cell-strided loop unflattens `(i, j, k)` once and copies all fields with hoisted strides.
       for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
         std::uint32_t i = 0;
         std::uint32_t j = 0;
         std::uint32_t k = 0;
         enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
+        // Dispatch pack, unpack, or direct D2D slab copy using local slab/stride aliases.
         if constexpr (Mode == HaloTransferMode::kPack) {
           const std::size_t scell = enzo::geo::grid_offset_3d(
               static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
@@ -476,6 +547,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
             dst_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell] =
                 src_slab[static_cast<std::size_t>(f) * sstride + scell];
           }
+          // Unpack received super-buffer slice into destination grid slab.
         } else if constexpr (Mode == HaloTransferMode::kUnpack) {
           const std::size_t dcell = enzo::geo::grid_offset_3d(
               static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
@@ -509,6 +581,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
   }
 #endif
 
+  // Step 2: CPU fallback streams contiguous x-rows via `std::memcpy` per field/plane.
   auto run_one_block = [&](const HaloCopyBlock &blk) {
     const std::size_t row_bytes = static_cast<std::size_t>(blk.dim0) * sizeof(Real);
     std::size_t buf_idx = 0;
@@ -528,6 +601,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
                 blk.src_start0, j + blk.src_start1, k + blk.src_start2, blk.src_dim0, blk.src_dim1);
             std::memcpy(super_buf_ptr + blk.buf_offset + buf_idx, sfield + sbase, row_bytes);
             buf_idx += static_cast<std::size_t>(blk.dim0);
+            // Unpack received super-buffer slice into destination grid slab.
           } else if constexpr (Mode == HaloTransferMode::kUnpack) {
             const std::size_t dbase = enzo::geo::grid_offset_3d(
                 blk.dst_start0, j + blk.dst_start1, k + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
@@ -545,6 +619,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     }
   };
 
+  // Step 3: Select lock-free parallelization preserving canonical destination write order.
   if constexpr (Mode == HaloTransferMode::kPack) {
     // Disjoint buf_offset slices: safe to parallelize across all send blocks.
 #ifdef _OPENMP
@@ -608,6 +683,10 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool 
 namespace {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+// Launches an asynchronous `nowait` OpenMP target kernel executing local D2D halo copies
+// from device-resident `d_blocks[0..num_blocks-1]`, chained on `depend(inout : *dep_tok)`.
+// Precondition: caller must run `taskwait depend(in : *dep_tok)` before freeing `d_blocks`
+// or reading updated destination halo cells.
 void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_blocks,
                                         std::uint8_t *dep_tok) noexcept {
   if (num_blocks <= 0 || d_blocks == nullptr || dep_tok == nullptr) {
@@ -636,6 +715,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
     const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
     const Real *src_slab = blk.src_slab;
     Real *dst_slab = blk.dst_slab;
+    // Cell-strided loop unflattens `(i, j, k)` once and copies all fields with hoisted strides.
     for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
       std::uint32_t i = 0;
       std::uint32_t j = 0;
@@ -685,6 +765,9 @@ struct SiblingHaloSessionImpl {
   std::vector<MPI_Request> requests;
 #endif
 
+  // Synchronizes any pending async GPU D2D task on `local_dep_tok`, frees device block
+  // metadata, cancels and waits on uncompleted MPI requests, releases slab pairs, and
+  // returns the borrowed host scratch pool slot. Safe to call repeatedly (`noexcept`).
   void release() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (async_local_pending) {
@@ -726,6 +809,8 @@ SiblingHaloSession::~SiblingHaloSession() noexcept {
   release();
 }
 
+// Synchronizes and destroys the owned `SiblingHaloSessionImpl`, resetting `impl_` to null.
+// Safe to call on an already-released or default-constructed session.
 void SiblingHaloSession::release() noexcept {
   if (impl_ != nullptr) {
     auto *p = static_cast<SiblingHaloSessionImpl *>(impl_);
@@ -735,6 +820,8 @@ void SiblingHaloSession::release() noexcept {
   }
 }
 
+// Returns true when this session is active and still holds unwaited MPI halo requests
+// (`USE_MPI` builds only; always returns false without MPI).
 bool SiblingHaloSession::has_inflight_mpi() const noexcept {
 #ifdef USE_MPI
   if (impl_ != nullptr) {
@@ -745,9 +832,34 @@ bool SiblingHaloSession::has_inflight_mpi() const noexcept {
   return false;
 }
 
+// Opens an RAII coalesced sibling halo exchange session over `Grids[StartGrid..EndGrid-1]`
+// for boundary field group `target`, decoupling local D2D copies from non-blocking MPI so
+// callers can overlap computation between `begin()` and `finish()`.
+//
+// Outgoing and incoming blocks per peer rank are coalesced into contiguous field-major
+// `SendRecvSlabPair<Real>` super-buffers (`[f][k][j][i]` order), eliminating per-grid MPI
+// message overhead while keeping remote transfers deterministic.
+//
+// Algorithm steps:
+//   1. Allocate session state, select field-group mask (`kBaryons`/`kAccel`), and bind
+//      host or device slab/stride accessors.
+//   2. Single-rank GPU fast path: discover local overlaps in parallel without hash sets,
+//      defer RT/Kdiss dirty flags until after the loop, promote only written destinations
+//      to `kReadWrite`, and launch local D2D copies (optionally async `nowait`).
+//   3. General host/multi-rank path: bucket overlaps into local, send-by-peer, and
+//      recv-by-peer lists with deduplicated GPU residency transitions.
+//   4. Under `USE_MPI`, sort peers canonically, compute contiguous `PeerSpan` offsets, and
+//      borrow the singleton host scratch pool when uncontended on CPU.
+//   5. Post non-blocking MPI transfers (P2P `irecv_large`/`isend_large` on host; device pack,
+//      D2H sync, and `exchange_peer_spans_collective_async` on GPU).
+//   6. Run local D2D sibling copies synchronously or via async `nowait` GPU offload.
+//
+// MPI / OpenMP / GPU invariants: defers `Mark*Dirty()` mutations past OpenMP discovery to
+// prevent data races; returns `SUCCESS` or raises `ENZO_FAIL` on null non-empty MPI slabs.
 int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                               SiblingGridList SiblingList[], TopGridData *MetaData, int level,
                               [[maybe_unused]] bool async_local_d2d, BoundaryFieldTarget target) {
+  // Step 1: Reset prior state, bind target field-group mask, and select slab accessors.
   release();
   auto *st = new SiblingHaloSessionImpl();
   impl_ = st;
@@ -765,6 +877,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   };
   auto get_stride = [&](grid *g) -> int { return g->GetBoundaryTargetStride(target); };
 
+  // Lightweight records linking discovered overlap blocks to owning grids before slab binding.
   struct PendingLocal {
     grid *dst;
     grid *src;
@@ -780,6 +893,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   // and MPI staging, snapshot RT dirty flags before the parallel region, discover sibling
   // overlap blocks in parallel into reentrant local storage, and request kReadWrite only on
   // modified destination grids while pure-source sibling grids request kReadOnly.
+  // Step 2: Fast single-rank GPU path skipping hash sets and MPI super-buffer staging.
   if (nranks == 1 && on_dev) {
     const int ngrids = std::max(0, EndGrid - StartGrid);
     const int nthr = (ngrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;
@@ -829,6 +943,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 #endif
                                     });
       }
+      // Record destination write/RT markers in disjoint per-grid slots indexed by `didx`.
       if (wrote_any) {
         dst_has_write[didx] = 1;
       }
@@ -842,6 +957,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 #endif
     }
 
+    // Apply deferred dirty markers serially and request `kReadWrite` only on modified grids.
     for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
       const std::size_t didx = static_cast<std::size_t>(g1 - StartGrid);
       grid *dst = Grids[g1]->GridData;
@@ -861,6 +977,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       }
     }
 
+    // Flatten thread-local lists and ensure pure-source slabs are device-valid (`kReadOnly`).
     std::size_t tot_blk = 0;
     for (int t = 0; t < nthr; ++t) {
       tot_blk += thr_pending[static_cast<std::size_t>(t)].size();
@@ -881,6 +998,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         }
       }
     }
+    // Dispatch local D2D copies asynchronously (`nowait`) when enabled and slab alloc succeeds.
     if (!st->local_blocks.empty()) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
       if (async_local_d2d) {
@@ -908,6 +1026,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     return SUCCESS;
   }
 
+  // Step 3: General host/multi-rank path reuses static scratch buffers (non-reentrant).
   static std::vector<PendingLocal> local_pending;
   static std::vector<std::vector<PendingRemote>> send_by_peer;
   static std::vector<std::vector<PendingRemote>> recv_by_peer;
@@ -935,6 +1054,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         continue;
       }
 
+      // Classify periodic overlaps into self-local, outgoing-send, or incoming-recv buckets.
       enumerate_periodic_overlaps(
           dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
           target, [&](HaloCopyBlock &blk) {
@@ -964,6 +1084,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
                 }
               }
 #endif
+              // Outgoing peer block: pack from local source and defer GPU residency to set loop.
             } else if (src_proc == MyProcessorNumber) {
               auto &vec = send_by_peer[static_cast<std::size_t>(dst_proc)];
               if (vec.empty()) {
@@ -1002,6 +1123,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
   }
 
+  // Issue deduplicated GPU residency transitions, then bind slab pointers for local copies.
   if (on_dev) {
     for (grid *g : read_grids) {
       if (write_grids.find(g) != write_grids.end()) {
@@ -1028,6 +1150,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
   }
 
+// Step 4: Sort peer ranks canonically for deterministic super-buffer and collective layouts.
 #ifdef USE_MPI
   constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
@@ -1062,6 +1185,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     send_spans.push_back({peer, peer_off, total_send_elems - peer_off});
   }
 
+  // Lay out incoming peer spans and guard against null destination slabs before allocation.
   std::vector<PeerSpan> recv_spans;
   std::size_t total_recv_elems = 0;
   recv_spans.reserve(recv_peers.size());
@@ -1082,6 +1206,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     recv_spans.push_back({peer, peer_off, total_recv_elems - peer_off});
   }
 
+  // Borrow singleton host scratch pool when uncontended on CPU to avoid vector churn.
   if (!on_dev && !host_halo_scratch_pool().in_use) {
     auto &pool = host_halo_scratch_pool();
     pool.in_use = true;
@@ -1101,6 +1226,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
   }
 
+  // Step 5: Post non-blocking MPI exchanges using P2P on host or cached collectives on GPU.
   if (!on_dev) {
     // Post non-blocking P2P receives before packing so inbound messages match immediately
     // with zero collective/neighborhood overhead on empty ranks.
@@ -1124,6 +1250,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       st->send_slab.sync_d2h(0, st->xfer_grp);
     }
 
+    // Key cached `MPI_Ineighbor_alltoallv` topology on slot, level, fields, ghost depth.
     const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
                                       : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
     const int key_nfields =
@@ -1148,6 +1275,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   }
 #endif
 
+  // Step 6: Execute local D2D copies overlapped with in-flight MPI (async when requested).
   if (!st->local_blocks.empty()) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (async_local_d2d && on_dev) {
@@ -1175,6 +1303,10 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   return SUCCESS;
 }
 
+// Synchronizes any pending async GPU D2D copy (`local_dep_tok`), waits for all in-flight
+// MPI requests (`MPI_Waitall`), uploads the received super-buffer H2D on GPU builds, and
+// unpacks remote halo blocks into destination slabs before releasing session resources.
+// Safe to call when no session is active; always returns `SUCCESS`.
 int SiblingHaloSession::finish() {
   if (impl_ == nullptr) {
     return SUCCESS;
@@ -1207,6 +1339,9 @@ int SiblingHaloSession::finish() {
   return SUCCESS;
 }
 
+// Synchronous wrapper running `SiblingHaloSession::begin(..., async_local_d2d=false)`
+// followed immediately by `finish()` for boundary field group `target` on AMR `level`.
+// Returns `FAIL` if `begin()` fails, otherwise the status returned by `finish()`.
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                   SiblingGridList SiblingList[], TopGridData *MetaData, int level,
                                   BoundaryFieldTarget target) {

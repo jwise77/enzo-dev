@@ -44,6 +44,8 @@ inline bool in_parallel() {
 #endif
 }
 
+// Returns the inner-loop OpenMP thread budget: full max threads outside a parallel region,
+// or g_inner_threads configured by ScopedNestedGuard when called inside one.
 inline int inner_threads() {
 #ifdef _OPENMP
   if (!omp_in_parallel()) {
@@ -199,6 +201,9 @@ class ScopedProfile {
 // exiting the parallel region via check_or_rethrow().
 class ParallelExceptionGuard {
  public:
+  // Invokes fn() inside an OpenMP region without letting exceptions escape; returns FAIL early
+  // once any thread has failed. Captures the first EnzoFatalException or std::exception message
+  // under mtx_ and marks failed_ with release ordering for check_or_rethrow().
   template <typename Fn>
   int run(Fn &&fn) noexcept {
     if (failed_.load(std::memory_order_relaxed)) {
@@ -240,6 +245,8 @@ class ParallelExceptionGuard {
 
   bool failed() const noexcept { return failed_.load(std::memory_order_acquire); }
 
+  // Call on the master thread after exiting the parallel region: re-throws the first captured
+  // exception (or wraps std_msg_ in EnzoFatalException), otherwise returns FAIL or SUCCESS.
   int check_or_rethrow() const {
     if (captured_.has_value()) {
       throw *captured_;

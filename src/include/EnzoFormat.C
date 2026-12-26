@@ -20,6 +20,7 @@ std::string vformat_impl(std::string_view fmt, ENZO_FMT_NS::format_args args) {
 #endif
 }
 
+// Formats type-erased args and writes the non-empty result to fp (no-op if fp is null).
 void vprint_impl(std::FILE *fp, std::string_view fmt, ENZO_FMT_NS::format_args args) {
   if (fp == nullptr) {
     return;
@@ -48,6 +49,7 @@ struct BoundedCharIter {
   BoundedCharIter &operator*() noexcept { return *this; }
   BoundedCharIter &operator++() noexcept { return *this; }
   BoundedCharIter operator++(int) noexcept { return *this; }
+  // Appends one character if buffer space remains, silently truncating beyond capacity.
   BoundedCharIter &operator=(char c) noexcept {
     if (state->rem > 0) {
       *state->out++ = c;
@@ -58,6 +60,8 @@ struct BoundedCharIter {
   }
 };
 
+// Formats type-erased args into buf[0..size-1], reserving one byte for NUL termination.
+// Returns the number of characters written excluding the trailing NUL (0 if buf is null/empty).
 std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fmt,
                                 ENZO_FMT_NS::format_args args) {
   if (buf == nullptr || size == 0) {
@@ -75,6 +79,8 @@ std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fm
 
 }  // namespace detail
 
+// Overlap-safe bounded copy from src into dst[0..cap-1] via memmove, always NUL-terminating
+// when cap > 0. Treats null src as empty string and returns copied byte count excluding NUL.
 std::size_t copy_str(char *dst, std::size_t cap, const char *src) {
   if (dst == nullptr || cap == 0) {
     return 0;
@@ -92,6 +98,9 @@ std::size_t copy_str(char *dst, std::size_t cap, const char *src) {
   return n;
 }
 
+// Overlap-safe bounded append of src onto dst[0..cap-1] via memmove. Repairs unterminated dst
+// by writing NUL at cap-1 and returns the resulting string length excluding the trailing NUL.
+// Null src leaves dst unchanged and returns the current length.
 std::size_t append_str(char *dst, std::size_t cap, const char *src) {
   if (dst == nullptr || cap == 0) {
     return 0;

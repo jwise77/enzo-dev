@@ -17,6 +17,8 @@ const char *skip_ws(const char *p) noexcept {
   return p;
 }
 
+// Matches leading whitespace, exact parameter name, optional whitespace, and '='. On success,
+// sets value_out to the first non-whitespace byte after '=' and returns true.
 bool match_param_name(const char *line, std::string_view name, const char *&value_out) noexcept {
   if (line == nullptr) {
     return false;
@@ -38,6 +40,9 @@ bool match_param_name(const char *line, std::string_view name, const char *&valu
   return true;
 }
 
+// Matches `name[idx] = value` with signed base-10 integer index parsing and ERANGE checking.
+// On success, stores idx_out and points value_out to the first non-whitespace byte after '='.
+// Rejects malformed brackets, missing '=', or out-of-range long long indices without logging.
 bool match_indexed_param_name(const char *line, std::string_view name, std::ptrdiff_t &idx_out,
                               const char *&value_out) noexcept {
   if (line == nullptr) {
@@ -77,6 +82,8 @@ void warn_indexed_oob(std::string_view name, std::ptrdiff_t idx, std::size_t max
               name, idx, max_count - 1);
 }
 
+// Parses a boolean token ("true", "false", or base-10 integer where nonzero is true) after
+// leading whitespace. Advances next_out past the consumed token and returns false on failure.
 bool parse_bool_token(const char *p, bool &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -104,6 +111,8 @@ bool parse_bool_token(const char *p, bool &out, const char *&next_out) noexcept 
   return true;
 }
 
+// Parses a signed 64-bit decimal integer (optional leading '+') via std::from_chars.
+// Returns false on empty input, overflow, or invalid digits; advances next_out on success.
 bool parse_i64_token(const char *p, std::int64_t &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -126,6 +135,8 @@ bool parse_i64_token(const char *p, std::int64_t &out, const char *&next_out) no
   return true;
 }
 
+// Parses an unsigned 64-bit decimal integer (allowing an optional leading '+') via from_chars.
+// Returns false on empty input, overflow, or invalid digits; advances next_out on success.
 bool parse_u64_token(const char *p, std::uint64_t &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -148,6 +159,8 @@ bool parse_u64_token(const char *p, std::uint64_t &out, const char *&next_out) n
   return true;
 }
 
+// Parses a finite 32-bit float via strtof, rejecting NaN/Inf and nonzero ERANGE overflows while
+// permitting exact underflow to 0.0f. Advances next_out past the parsed token on success.
 bool parse_f32_token(const char *p, float &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -164,6 +177,8 @@ bool parse_f32_token(const char *p, float &out, const char *&next_out) noexcept 
   return true;
 }
 
+// Parses a finite 64-bit double via strtod, rejecting NaN/Inf and nonzero ERANGE overflow while
+// permitting exact underflow to 0.0. Advances next_out past the parsed token on success.
 bool parse_f64_token(const char *p, double &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -180,6 +195,8 @@ bool parse_f64_token(const char *p, double &out, const char *&next_out) noexcept
   return true;
 }
 
+// Parses a finite long double via strtold, rejecting NaN/Inf and nonzero ERANGE overflows while
+// permitting exact underflow to 0.0L. Advances next_out past the parsed token on success.
 bool parse_f128_token(const char *p, long double &out, const char *&next_out) noexcept {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -196,6 +213,8 @@ bool parse_f128_token(const char *p, long double &out, const char *&next_out) no
   return true;
 }
 
+// Reads the next whitespace-delimited token from p into std::string out, returning false on
+// empty input or trailing newline. Advances next_out to the delimiter following the token.
 bool parse_string_token(const char *p, std::string &out, const char *&next_out) {
   p = skip_ws(p);
   if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
@@ -213,6 +232,9 @@ bool parse_string_token(const char *p, std::string &out, const char *&next_out) 
   return true;
 }
 
+// Copies the next whitespace-delimited token from p into buf[0..buf_size-1] with NUL
+// termination. Returns false if buf is null/empty, no token exists, or len >= buf_size.
+// Advances next_out past the consumed token on success.
 bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
                       const char *&next_out) noexcept {
   if (buf == nullptr || buf_size == 0) {
@@ -239,6 +261,9 @@ bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
   return true;
 }
 
+// Reads one whitespace-delimited token from stream fp into tok, pushing back the terminating
+// whitespace byte via ungetc so callers can continue mid-line without over-reading.
+// Returns false on null fp or EOF before any non-whitespace byte.
 bool read_file_token(std::FILE *fp, std::string &tok) {
   tok.clear();
   if (fp == nullptr) {
@@ -375,6 +400,8 @@ std::string format_param_value(const std::string &val) {
 
 }  // namespace detail
 
+// Matches `name = token` on line and copies the token into buf[0..buf_size-1].
+// Returns 1 on success and 0 on mismatch or insufficient buffer capacity.
 int read_param_str(const char *line, std::string_view name, char *buf,
                    std::size_t buf_size) noexcept {
   const char *val = nullptr;
@@ -385,6 +412,9 @@ int read_param_str(const char *line, std::string_view name, char *buf,
   return detail::parse_cstr_token(val, buf, buf_size, next) ? 1 : 0;
 }
 
+// Reads lines up to 4095 bytes from fp (skipping blanks) and parses `name = token` into buf.
+// Restores stream position via fsetpos on mismatch or EOF to match fscanf failure semantics.
+// Returns 1 on success and 0 otherwise.
 int fscan_param_str(std::FILE *fp, std::string_view name, char *buf,
                     std::size_t buf_size) noexcept {
   if (fp == nullptr || buf == nullptr || buf_size == 0) {
@@ -440,6 +470,9 @@ void ParamSection::write_if_set(std::string_view name, const char *val) {
   }
 }
 
+// Emits buffered section banner (if title_ is non-empty) and all recorded entries aligned on
+// '=' to fp_. Marks flushed_ unconditionally and emits nothing if already flushed, fp_ is null,
+// or no entries were written.
 void ParamSection::flush() {
   if (flushed_ || fp_ == nullptr || entries_.empty()) {
     flushed_ = true;

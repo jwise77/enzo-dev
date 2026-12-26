@@ -59,6 +59,8 @@ inline MPI_Datatype mpi_type() noexcept {
     static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::mpi_type<T>()");
 }
 
+// Narrow an integer count n to 32-bit MPI int, aborting on negative values or INT_MAX
+// overflow to prevent silent wraparound in MPI calls. Host-only (requires USE_MPI).
 template <typename T>
 inline int mpi_count(T n) noexcept {
   if constexpr (std::is_signed_v<T>) {
@@ -103,6 +105,10 @@ inline hid_t hdf5_mem_type() noexcept {
     static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::hdf5_mem_type<T>()");
 }
 
+// Map an in-memory integer or floating-point type T (cv-qualifiers stripped) to its canonical
+// big-endian HDF5 on-disk datatype for cross-endian checkpoint portability. long double uses
+// H5T_NATIVE_LDOUBLE because no portable big-endian extended-precision HDF5 type exists.
+// Host-only (!USE_HDF4 && !ENZO_NO_HDF5); fails at compile time for unsupported T.
 template <typename T>
 inline hid_t hdf5_file_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -157,6 +163,10 @@ inline int numpy_type() noexcept {
 #endif
 
 #if defined(USE_LIBYT) && defined(YT_INT)
+// Map a C++ integer or floating-point type T (cv-qualifiers stripped) to libyt's yt_dtype
+// enumerator for in-situ Python field registration. Dispatches std::int64_t between YT_LONG
+// (LP64) and YT_LONGLONG (LLP64) to match libyt's ABI. Host-only (USE_LIBYT && YT_INT);
+// fails at compile time for unsupported T.
 template <typename T>
 inline yt_dtype libyt_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -180,6 +190,10 @@ inline yt_dtype libyt_type() noexcept {
   }
 }
 
+// Register a named array of len user parameters val of type T with the matching libyt
+// yt_set_UserParameter* C API call and return its status code. Down-casts long double entries
+// into a temporary double buffer because libyt has no extended-precision setter, and selects
+// Long vs LongLong for std::int64_t by platform type identity. Host-only (USE_LIBYT && YT_INT).
 template <typename T>
 inline int set_libyt_user_param(const char *name, int len, T *val) {
   using U = std::remove_cv_t<T>;
@@ -210,6 +224,7 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
 
 // --- Precision-Preserving Math Helpers ---
 
+// Device-callable inline math helpers exported to OpenMP target offload regions.
 ENZO_BEGIN_DECLARE_TARGET
 
 template <typename A, typename B>
@@ -269,6 +284,8 @@ inline T modf(T x, T *iptr) noexcept {
   return std::modf(x, iptr);
 }
 
+// Precision-preserving square-root wrapper for host and OpenMP target device code. Casts
+// integral inputs to double while preserving float, double, or long double precision.
 template <typename T>
 inline auto sqrt(T x) noexcept {
   if constexpr (std::is_integral_v<T>) {
@@ -278,6 +295,9 @@ inline auto sqrt(T x) noexcept {
   }
 }
 
+// Precision-preserving power wrapper for host and OpenMP target device code. Promotes
+// integral operands to double and casts both operands to one common floating-point type
+// (float, double, or long double) to avoid ambiguous or unintended double promotion.
 template <typename X, typename Y>
 inline auto pow(X x, Y y) noexcept {
   using PX = std::conditional_t<std::is_integral_v<X>, double, X>;

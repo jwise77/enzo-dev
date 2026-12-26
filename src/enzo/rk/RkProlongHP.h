@@ -33,11 +33,13 @@
 
 namespace enzo::rk::hp {
 
+// OpenMP target region for single-source CPU/GPU prolongation kernels (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
 /* Computes monotone edge values (al, ar) inside coarse cell c using either
    FourthOrderPPM5 (Mignone 2014 + positivity-preserving extremum limiter)
-   or FifthOrderWENOZ (Borges et al. 2008 + monotonicity bound). */
+   or FifthOrderWENOZ (Borges et al. 2008 + monotonicity bound). All values
+   are in code units; safe on host CPU and OpenMP target GPU threads. */
 template <typename T>
 inline void prolong_reconstruct_edges(int interp_method, T qm2, T qm1, T q0, T qp1, T qp2, T &al,
                                       T &ar) noexcept {
@@ -160,6 +162,7 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
   const int ncy = (rank >= 2) ? (cd1 / ry) : 1;
   const int ncz = (rank >= 3) ? (cdim[2] / rz) : 1;
 
+  // Clamp 2-cell stencil lookups only at buffer edges for unpadded callers.
   auto clamp_idx = [](int v, int hi) noexcept { return (v < 0) ? 0 : ((v >= hi) ? (hi - 1) : v); };
   auto pat = [&](int i, int j, int k) noexcept -> T {
     const int ii = clamp_idx(i, pd0);
@@ -171,6 +174,7 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
                   static_cast<std::size_t>(ii)];
   };
 
+  // Fixed stack buffers keep r <= 8, r^3 <= 64 in GPU registers/local memory (no heap).
   constexpr int kMaxR = 8;
   const bool fast_stack = (rx <= kMaxR && ry <= kMaxR && rz <= kMaxR && rx * ry * rz <= 64);
   const int sub_count = rx * ry * rz;
@@ -196,6 +200,7 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
             prolong_1d_subcell_deltas(interp_method, pat(pi, pj, pk - 2), pat(pi, pj, pk - 1), q0,
                                       pat(pi, pj, pk + 1), pat(pi, pj, pk + 2), rz, dz_b);
           }
+          // Add zero-mean mixed cross slopes on active 2D planes to preserve diagonal accuracy.
           T dxy = T(0.0), dxz = T(0.0), dyz = T(0.0);
           if (rank >= 2 && rx > 1 && ry > 1) {
             dxy = prolong_mixed_cross(pat(pi - 1, pj - 1, pk), pat(pi - 1, pj, pk),
@@ -215,6 +220,7 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
                                       pat(pi, pj, pk + 1), pat(pi, pj + 1, pk - 1),
                                       pat(pi, pj + 1, pk), pat(pi, pj + 1, pk + 1));
           }
+          // Combine 1D deltas and [-0.5, 0.5] cross terms; subcell sum remains zero.
           const T irx = T(1.0) / static_cast<T>(rx);
           const T iry = T(1.0) / static_cast<T>(ry);
           const T irz = T(1.0) / static_cast<T>(rz);
@@ -229,6 +235,7 @@ inline void prolong_field_hp(int rank, const T *parent, const int pdim[3], const
               }
             }
           }
+          // Scan local 3^rank parent stencil for the conservative positivity lower bound.
           T lo_bound = floor_val;
           if (apply_floor) {
             T q_min_loc = q0;

@@ -180,6 +180,9 @@ inline Real fortran_sign(Real mag, Real s) noexcept {
   return (s >= Real(0.0)) ? enzo::abs(mag) : -enzo::abs(mag);
 }
 
+// Builds PPM parabolic interpolation and CFL coefficients for a uniform cell
+// spacing `dx` (code length) and timestep `dt` (code time).
+// Pure-value device-offloadable helper; no host globals or allocations.
 inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
   PpmInterpCoeff c{};
   c.c1 = Real(0.5);
@@ -194,6 +197,9 @@ inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
   return c;
 }
 
+// Builds Colella & Woodward (1984) eqs. 1.7-1.9 parabolic interpolation
+// coefficients on a non-uniform 4-cell stencil (`dx_m2..dx_p1`, code length)
+// with timestep `dt` (code time). Pure-value device-offloadable helper.
 inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0, Real dx_p1,
                                                Real dt) noexcept {
   PpmInterpCoeff c{};
@@ -215,10 +221,16 @@ inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0
   return c;
 }
 
+// Evaluates thermal gas pressure (code units) at flat cell index `cell` in
+// SoA baryon slab `bslab` with field stride `fstride`, delegating EOS logic to
+// enzo::eos::compute_cell_pressure. Pure-value device-offloadable helper;
+// caller guarantees `bslab` resides on the active execution space.
 inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride, std::size_t cell,
                                       const enzo::eos::FieldIndexBundle &fb,
                                       const enzo::eos::EOSParams &ep, int problem_type,
                                       int self_gravity) noexcept {
+  // Gather density, energies, and active velocity/B/CR slots into registers so
+  // the EOS helper stays scalarized with zero per-cell scratch allocations.
   const Real rho = bslab[static_cast<std::size_t>(fb.dens) * fstride + cell];
   const Real te =
       (fb.te >= 0) ? bslab[static_cast<std::size_t>(fb.te) * fstride + cell] : Real(0.0);
@@ -245,6 +257,8 @@ inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride, st
                       ? bslab[static_cast<std::size_t>(fb.cr) * fstride + cell]
                       : Real(0.0);
 
+  // Accumulate non-H2 particle number density (0.25*He + H + e-) and H2
+  // number density (0.5*(H2I+H2II)) in code-scaled mass-fraction units.
   Real num_dens = Real(0.0);
   Real n_h2 = Real(0.0);
   if (ep.multi_species > 1 && fb.de >= 0 && fb.hi >= 0 && fb.hii >= 0 && fb.hei >= 0 &&
@@ -262,6 +276,8 @@ inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride, st
   Real pres =
       enzo::eos::compute_cell_pressure(rho, te, ge, vx, vy, vz, bx, by, bz, cr, num_dens, n_h2, ep);
 
+  // For collapsing-cloud test problems 60/61 with self-gravity, apply the
+  // log10(rho)-linear polytropic gamma ramp anchored at rho=10^8, capped at 1.4.
   if ((problem_type == 60 || problem_type == 61) && self_gravity == 1) {
     const Real g1 =
         enzo::min(ep.gamma + (enzo::log10(rho) - Real(8.0)) * Real(0.3999) / Real(2.5), Real(1.4));
@@ -283,12 +299,18 @@ inline Real ppm_wflag(Real p_m1, Real p_p1, Real u_m1, Real u_p1) noexcept {
   return (qb > Real(0.33) && u_m1 > u_p1) ? Real(1.0) : Real(0.0);
 }
 
+// Computes CW84 shock-flattening parameter `flattemp` plus `sigma`/`kappa`
+// diagnostics for artificial diffusion (port of calcdiss.F). Inputs are
+// 5-cell stencil density, pressure, total energy, and normal velocity in code
+// units (`d_ism`/`d_isp`, `p_is`/`p_isp`, `u_ism`/`u_isp` are shifted shock
+// upwind/downwind samples). Pure-value device-offloadable kernel.
 inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_ism, Real d_isp,
                                                  Real p_m2, Real p_m1, Real p_p1, Real p_p2,
                                                  Real p_is, Real p_isp, Real e_m2, Real e_m1,
                                                  Real e_p1, Real e_p2, Real u_m1, Real u_p1,
                                                  Real u_ism, Real u_isp, Real gamma, Real tiny_val,
                                                  int iflatten, int idiff) noexcept {
+  // CW84 Appendix eq. A.1-A.2 dimensionless shock-detection thresholds.
   constexpr Real kEpsilon = Real(0.33);
   constexpr Real kKappa1 = Real(2.0);
   constexpr Real kKappa2 = Real(0.01);
@@ -300,6 +322,8 @@ inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_is
   PpmFlatTempOut out{Real(0.0), Real(0.0), Real(0.0)};
   const Real wf = ppm_wflag(p_m1, p_p1, u_m1, u_p1);
 
+  // Modes 1 and 2: standard CW84 pressure-ratio flattening; mode 2 also caps
+  // flattening by the acoustic-impedance shock-steepness factor `kap`.
   if (iflatten == 1) {
     Real qa;
     if (enzo::abs(p_p2 - p_m2) / enzo::min(p_p2, p_m2) < kEpsilon) {
@@ -322,6 +346,9 @@ inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_is
     out.flattemp = enzo::min(wf * om, kap);
   }
 
+  // Mode 3 or idiff==2: Bryan/Enzo extended flattening using max(dp, de)
+  // steepness `omega_tilde`, shock strength `sigma`, and shock-frame speed
+  // contrast `ZE` against post-shock sound speed `cj2s`.
   if (iflatten == 3 || idiff == 2) {
     const Real dp1 = p_p1 - p_m1;
     const Real dp2 = p_p2 - p_m2;
@@ -369,6 +396,10 @@ inline Real ppm_monotonized_slope(Real q_m1, Real q_0, Real q_p1, Real c1, Real 
   return Real(0.0);
 }
 
+// Applies CW84 eq. 1.10 parabolic monotonization, shock flattening by
+// `flat_val` in [0, 1], and Athena-style neighbor-interval clamping to the
+// cell edge states `(ql, qr)` around cell average `q_0` (code units).
+// Pure-value device-offloadable helper.
 inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql, Real qr,
                                          int iflatten, Real flat_val) noexcept {
   const Real temp1 = (qr - q_0) * (q_0 - ql);
@@ -398,6 +429,11 @@ inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql
   return PpmParabolaLR{ql, qr};
 }
 
+// Computes CW84 eqs. 1.14-1.17 contact-discontinuity steepening weight in
+// [0, 1] from 5-cell density `d`, pressure `p`, and spacing `dx` stencils
+// (code units). Triggers only where density changes curvature across a steep
+// jump while relative pressure jump stays below `0.1 * gamma * |dd|/d_min`.
+// Pure-value device-offloadable helper.
 inline Real ppm_steepen_coeff(Real d_m2, Real d_m1, Real d_0, Real d_p1, Real d_p2, Real p_m1,
                               Real p_p1, Real dx_m2, Real dx_m1, Real dx_0, Real dx_p1, Real dx_p2,
                               Real gamma, Real tiny_val) noexcept {
@@ -428,6 +464,10 @@ inline Real ppm_steepen_coeff(Real d_m2, Real d_m1, Real d_0, Real d_p1, Real d_
   return (Real(0.1) * gamma * qa >= qb) ? s2 : Real(0.0);
 }
 
+// Reconstructs left/right cell-edge values for one scalar field using
+// 5-cell CW84 parabolic interpolation with precomputed stencil coefficients
+// `c1..c6`, optional contact steepening (`isteep`), and flattening/monotone
+// limiting via ppm_mono_flat_check. Pure-value device-offloadable helper.
 inline PpmParabolaLR ppm_reconstruct_scalar_cell(Real q_m2, Real q_m1, Real q_0, Real q_p1,
                                                  Real q_p2, Real c1_m1, Real c2_m1, Real c1_0,
                                                  Real c2_0, Real c1_p1, Real c2_p1, Real c3_0,
@@ -454,6 +494,9 @@ struct PpmPrimSlope5 {
   Real dd, du, dv, dw, dp;
 };
 
+// Applies TVD slope limiting to a single characteristic difference using
+// one-sided (`qm`, `qp`), centered (`qc`), and van Leer harmonic (`qv`)
+// slopes, returning zero across extrema. Pure-value device-offloadable helper.
 inline Real ppm_mono_char(Real qm, Real qp, Real qc, Real qv) noexcept {
   if (qm * qp > Real(0.0)) {
     const Real t1 = enzo::min(enzo::abs(qm), enzo::abs(qp));
@@ -463,11 +506,19 @@ inline Real ppm_mono_char(Real qm, Real qp, Real qc, Real qv) noexcept {
   return Real(0.0);
 }
 
+// Computes TVD-limited slopes for all 5 primitive hydro variables by
+// projecting differences onto the Eulerian characteristic basis (port of
+// intprim.F + calc_eigen.F), limiting in characteristic space with optional
+// Waagan (2009) U-reconstruction positivity bounds, and mapping back to
+// primitive slopes `(dd, du, dv, dw, dp)` in code units. `c1, c2` are
+// non-uniform stencil weights and `dxdt2 = 0.5 * dt / dx` (from interp coeff).
+// Pure-value device-offloadable kernel; zero heap or scratch allocations.
 inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_m1, Real u_0,
                                          Real u_p1, Real v_m1, Real v_0, Real v_p1, Real w_m1,
                                          Real w_0, Real w_p1, Real p_m1, Real p_0, Real p_p1,
                                          Real c1, Real c2, Real dxdt2, Real gamma, Real tiny_val,
                                          int ipresfree, int iposrec) noexcept {
+  // One-sided, centered, and van Leer harmonic primitive differences.
   const Real dp_p = d_p1 - d_0;
   const Real dp_m = d_0 - d_m1;
   const Real dp_c = c1 * dp_p + c2 * dp_m;
@@ -498,6 +549,7 @@ inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_
   const Real pp_v =
       (pp_p * pp_m > Real(0.0)) ? (Real(2.0) * pp_p * pp_m / (pp_m + pp_p)) : Real(0.0);
 
+  // Sound speed and left-eigenvector scaling factors (floor cs in dust mode).
   Real cs = enzo::sqrt(gamma * p_0 / d_0);
   if (ipresfree == 1) {
     cs = tiny_val;
@@ -604,6 +656,32 @@ inline void ppm_upwind_char_weights(bool need_l, bool use_cs, Real w_arg, Real c
   b_r = a_r * col_s;
 }
 
+// PURPOSE:
+//   Constructs time-centered left and right primitive Riemann states at cell
+//   interface i-1/2 from cell-averaged states, parabolic edge reconstructions
+//   (`pm`, `pp`), and gravity accelerations (`gr_m`, `gr_p`) in code units
+//   (port of inteuler.F + intpos.F).
+//
+// GOVERNING EQUATIONS:
+//   Colella & Woodward (1984, JCP 54, 174) eqs. 3.5-3.7: averages the
+//   reconstructed parabola over each characteristic domain of dependence
+//   (u - cs, u, u + cs) and applies incoming Riemann-invariant wave
+//   corrections beta_{+,-,0} with midpoint gravity coupling 0.25*dt*(g_m+g_p).
+//
+// ALGORITHM:
+//   Step 1: Compute cell sound speeds and signed CFL travel fractions.
+//   Step 2: Average primitive parabolas along u+/-cs and u characteristics.
+//   Step 3: Apply Waagan W-reconstruction positivity bounds (intpos.F) when
+//           cons_rec == 0 and pos_rec == 1.
+//   Step 4: Evaluate u+/-cs averages for p and u and Lagrangian impedances.
+//   Step 5: Accumulate incoming wave corrections beta_{p,m,0} with gravity.
+//   Step 6: Form final interface states, colour density scaling factors,
+//           dual-energy strong-shock fallback, and tiny_val/pressure-free caps.
+//
+// RESIDENCY & INVARIANTS:
+//   Pure-value ENZO_BEGIN_DECLARE_TARGET kernel; returns POD by value with
+//   zero scratch or heap allocation. `col_scale_{l,r}` preserves exact
+//   inteuler.F passive-colour scaling across dual-energy fallback reversions.
 inline PpmInterfaceHydro ppm_compute_interface_states(
     /* Cell i-1 */
     Real d_m, Real p_m, Real u_m, Real v_m, Real w_m, Real ge_m, Real gr_m, Real dx2i_m,
@@ -613,6 +691,8 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
     Real dxdt2_p, const PpmHydroParabolas &pp,
     /* Flags / index for intpos */
     int i_idx, int is_idx, const PpmSweepParams &sp) noexcept {
+  // Step 1: Sound speeds (floored in pressure-free mode) and characteristic
+  // Courant numbers scaled by dx2i = 0.5 / dx.
   Real cs_m = enzo::sqrt(sp.gamma * p_m / d_m);
   Real cs_p = enzo::sqrt(sp.gamma * p_p / d_p);
   if (sp.pressure_free == 1) {
@@ -631,6 +711,8 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   const Real c0_p = sp.dt * u_p * dx2i_p;
   const Real cp_p = sp.dt * (u_p + cs_p) * dx2i_p;
 
+  // Step 2: Baseline domain-of-dependence averages along fastest incoming
+  // acoustic waves (char1_m, char2_p) and contact waves (c0_m, c0_p).
   Real dla = ppm_char_avg_left(d_m, pm.dl, pm.dr, char1_m);
   Real dra = ppm_char_avg_right_pos(d_p, pp.dl, pp.dr, char2_p);
   Real dl0 = ppm_char_avg_left(d_m, pm.dl, pm.dr, c0_m);
@@ -662,7 +744,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
     ger0 = ppm_char_avg_right(ge_p, pp.gel, pp.ger, c0_p);
   }
 
-  /* intpos.F (W-reconstruction positivity limiting when iconsrec == 0 && iposrec == 1) */
+  // Step 3: intpos.F W-reconstruction positivity limiting (cons_rec == 0 && pos_rec == 1).
   if (sp.cons_rec == 0 && sp.pos_rec == 1) {
     const Real dd_p = pp.dr - pp.dl;
     if (dd_p > Real(0.5) * d_p) {
@@ -691,7 +773,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
     }
   }
 
-  /* Characteristic domain-of-dependence averages for p and u (CW84 eq. 3.5) */
+  // Step 4: Characteristic domain-of-dependence averages for p and u (CW84 eq. 3.5).
   const Real plm = ppm_char_avg_left(p_m, pm.pl, pm.pr, cm_m);
   const Real prm = ppm_char_avg_right(p_p, pp.pl, pp.pr, cm_p);
   const Real plp = ppm_char_avg_left(p_m, pm.pl, pm.pr, cp_m);
@@ -707,7 +789,8 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   const Real cra = enzo::sqrt(enzo::max(sp.gamma * pra * dra, Real(0.0)));
   const Real crainv = Real(1.0) / cra;
 
-  /* Left side wave corrections (CW84 eq. 3.7) */
+  // Step 5: Left/right incoming wave corrections beta_{p,m,0} (CW84 eq. 3.7),
+  // with midpoint gravity source and outgoing characteristics zeroed.
   Real betalp = (ula - ulp) + (pla - plp) * clainv;
   Real betalm = (ula - ulm) - (pla - plm) * clainv;
   Real betal0 = (pla - pl0) * clainv * clainv + Real(1.0) / dla - Real(1.0) / dl0;
@@ -725,7 +808,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   if (c0_m <= Real(0.0))
     betal0 = Real(0.0);
 
-  /* Right side wave corrections */
+  // Right-side wave corrections mirror the left side for negative wave speeds.
   Real betarp = (ura - urp) + (pra - prp) * crainv;
   Real betarm = (ura - urm) - (pra - prm) * crainv;
   Real betar0 = (pra - pr0) * crainv * crainv + Real(1.0) / dra - Real(1.0) / dr0;
@@ -743,6 +826,8 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   if (c0_p >= Real(0.0))
     betar0 = Real(0.0);
 
+  // Step 6: Assemble corrected Riemann states and upwind passive scalars by
+  // local flow sign (contact-wave average when advecting into the interface).
   PpmInterfaceHydro out{};
   out.pls = pla + (betalp + betalm) * cla * cla;
   out.prs = pra + (betarp + betarm) * cra * cra;
@@ -807,6 +892,11 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
 
 /* ---------- Riemann Solvers: TwoShock, HLL, HLLC ---------- */
 
+// Solves the interface Riemann problem via the CW84 two-shock secant
+// iteration (port of twoshock.F + flux_twoshock.F). Returns dt/dx-scaled
+// conserved fluxes, advection velocity `u_adv`, and passive-colour upwind
+// weights `col_wl`/`col_wr` (code units); adds Lapidus diffusion `diffc`
+// when `ppm_diffusion != 0`. Pure-value device-offloadable kernel.
 inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
                                           Real e_p, Real u_m, Real u_p, Real v_m, Real v_p,
                                           Real w_m, Real w_p, Real ge_m, Real ge_p, Real diffc,
@@ -824,6 +914,8 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
     st_pls = pmin;
     st_prs = pmin;
   } else {
+    // Acoustic initial guess for star-region pressure p* before up to 7
+    // two-shock Newton-Raphson iterations converging to `twoshock_tol`.
     const Real cl = enzo::sqrt(sp.gamma * st_pls * st.dls);
     const Real cr = enzo::sqrt(sp.gamma * st_prs * st.drs);
     Real ps = (cr * st_pls + cl * st_prs + cr * cl * (st.uls - st.urs)) / (cr + cl);
@@ -904,6 +996,8 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
     ub = u0;
   }
 
+  // Upwind transverse velocities and gas energy by interface speed ub, then
+  // add optional CW84 artificial diffusion using cell-center jumps.
   const Real vb = (ub > Real(0.0)) ? st.vls : st.vrs;
   const Real wb = (ub > Real(0.0)) ? st.wls : st.wrs;
   const Real geb = (ub > Real(0.0)) ? st.gels : st.gers;
@@ -932,6 +1026,7 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
     }
   }
 
+  // Scale fluxes by dt/dx and set one-sided passive-colour advection weights.
   const Real qc = sp.dt / dx_i;
   PpmRiemannOut out{};
   out.df = qc * dub;
@@ -951,10 +1046,16 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
   return out;
 }
 
+// HLL two-wave approximate Riemann solver (port of flux_hll.F) using
+// Roe-averaged plus single-sided Einfeldt wave-speed bounds `(bm, bp)`.
+// Returns dt/dx-scaled conserved fluxes, advection speed `u_adv` (dual-energy
+// mode only), and passive-colour weights `col_wl`/`col_wr` (code units);
+// optionally adds CW84 diffusion `diffc`. Pure-value device-offloadable kernel.
 inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
                                      Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
                                      Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
                                      const PpmSweepParams &sp) noexcept {
+  // Roe-averaged velocity and enthalpy yielding Einfeldt signal speeds.
   const Real g1 = sp.gamma - Real(1.0);
   const Real g1i = Real(1.0) / g1;
 
@@ -978,6 +1079,7 @@ inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real
   const Real csl = enzo::min(st.uls - csl0, vroe1 - cs);
   const Real csr = enzo::max(st.urs + csr0, vroe1 + cs);
 
+  // Clamp wave speeds to zero for upwind-consistent HLL weights sl + sr = 1.
   const Real bm = enzo::min(csl, Real(0.0));
   const Real bp = enzo::max(csr, Real(0.0));
   const Real bm0 = st.uls - bm;
@@ -1000,6 +1102,7 @@ inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real
   const Real efl = el * bm0 + st.pls * st.uls;
   const Real efr = er * bp0 + st.prs * st.urs;
 
+  // Optional CW84 diffusion from cell-center differences, then dt/dx scaling.
   Real diffd = Real(0.0), diffuu = Real(0.0), diffuv = Real(0.0), diffuw = Real(0.0),
        diffue = Real(0.0), diffuge = Real(0.0);
   if (sp.ppm_diffusion != 0) {
@@ -1034,10 +1137,16 @@ inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real
   return out;
 }
 
+// HLLC three-wave Riemann solver (port of flux_hllc.F) restoring the contact
+// wave `cw` and star pressure `cp` on top of Einfeldt wave bounds `(bm, bp)`.
+// Returns dt/dx-scaled conserved fluxes, advection speed `u_adv` (dual-energy
+// mode only), and passive-colour weights `col_wl`/`col_wr` (code units);
+// optionally adds CW84 diffusion `diffc`. Pure-value device-offloadable kernel.
 inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
                                       Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
                                       Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
                                       const PpmSweepParams &sp) noexcept {
+  // Roe-averaged state and Einfeldt bounding acoustic wave speeds.
   const Real g1 = sp.gamma - Real(1.0);
   const Real g1i = Real(1.0) / g1;
 
@@ -1064,6 +1173,8 @@ inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Rea
   const Real bm = enzo::min(csl, Real(0.0));
   const Real bp = enzo::max(csr, Real(0.0));
 
+  // Contact wave speed `cw`, star-region pressure `cp`, and upwind state
+  // weights `(sl, sr, sm)` using the compact Toro/Batten HLLC flux form.
   const Real tl = st.pls - (csl - st.uls) * st.dls * st.uls;
   const Real tr = st.prs - (csr - st.urs) * st.drs * st.urs;
   const Real dl = st.dls * (csl - st.uls);
@@ -1083,6 +1194,7 @@ inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Rea
   }
   cp = enzo::max(cp, Real(0.0));
 
+  // Left/right shifted fluxes and optional CW84 cell-center diffusion.
   const Real dubl = st.dls * st.uls;
   const Real dubr = st.drs * st.urs;
   const Real bm0 = st.uls - bm;
@@ -1111,6 +1223,8 @@ inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Rea
     }
   }
 
+  // Scale fluxes by dt/dx and add contact-wave pressure work (`sm * cp` in
+  // normal momentum, `sm * cp * cw` in total energy).
   const Real qc = sp.dt / dx_i;
   PpmRiemannOut out{};
   out.df = qc * (sl * dfl + sr * dfr + diffd);
@@ -1132,6 +1246,9 @@ inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Rea
   return out;
 }
 
+// Dispatches interface flux evaluation to TwoShock, HLL, or HLLC according to
+// `sp.riemann_solver`, returning zero fluxes for unrecognized enum values.
+// Pure-value device-offloadable wrapper.
 inline PpmRiemannOut ppm_solve_riemann(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
                                        Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
                                        Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
@@ -1201,6 +1318,11 @@ inline PpmCellUpdateOut ppm_euler_update_cell(Real d_old, Real e_old, Real u_old
   return out;
 }
 
+// Synchronizes advected internal energy `ge_c` against total-minus-kinetic
+// energy `ge1` using Bryan et al. (1995) thresholds `eta1` and `eta2` with
+// neighbor total-energy densities `de_m1`/`de_p1` (port of pgas2d_dual.F).
+// Floors specific internal energy at `min_pressure` and returns consistent
+// `(e_out, ge_c, p_out)` in code units. Pure-value device-offloadable helper.
 inline PpmDualSyncOut ppm_dual_energy_sync_cell(Real d_c, Real e_c, Real ge_c, Real u_c, Real v_c,
                                                 Real w_c, Real de_m1, Real de_p1,
                                                 const PpmSweepParams &sp) noexcept {

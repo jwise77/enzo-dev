@@ -24,8 +24,11 @@
 
 namespace enzo::geo {
 
+// Device-callable 3D indexing, periodic wrapping, and box-intersection helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
+// Decodes a flat row-major index `flat` into `(i, j, k)` using precomputed row extent `nx`
+// and plane area `nxy = nx * ny` to avoid redundant multiplication in device inner loops.
 template <typename IntT>
 inline void unflatten_3d_plane(IntT flat, IntT nx, IntT nxy, IntT &i, IntT &j, IntT &k) noexcept {
   k = flat / nxy;
@@ -62,7 +65,8 @@ inline CoordT wrap_domain_coord(CoordT x, CoordT dom_lo, CoordT dom_hi, CoordT w
   return x;
 }
 
-// Shifts `x` by an integer multiple of `width` so it lies in the nearest periodic image to `anchor`.
+// Shifts `x` by an integer multiple of `width` so it lies in the nearest periodic image
+// to `anchor`.
 template <typename CoordT>
 inline CoordT unwrap_near_anchor(CoordT x, CoordT anchor, CoordT width) noexcept {
   if (!(width > CoordT(0))) {
@@ -128,12 +132,13 @@ inline bool intersect_boxes_3d(const CoordT a_lo[3], const CoordT a_hi[3], const
   return true;
 }
 
+// End device-callable 3D geometry helper region.
 ENZO_END_DECLARE_TARGET
 
-// Enumerates periodic domain shifts (up to 27 images in 3D, 9 in 2D, 3 in 1D)
-// for a destination box `[dst_left, dst_right]` that extends outside the domain
-// along periodic axes. Invokes `cb(const FLOAT offset[MAX_DIMENSION])` for each
-// active shift (and for zero shift first when `include_zero_shift == true`).
+// Enumerates periodic domain shifts (up to 27 images in 3D, 9 in 2D, 3 in 1D) for a
+// destination box `[dst_left, dst_right]` extending beyond `[dom_left, dom_right]` (all in
+// code length units) along periodic axes. Invokes `cb(const FLOAT offset[MAX_DIMENSION])`
+// on host for each active shift, emitting the zero shift first if `include_zero_shift`.
 template <typename CallbackT>
 inline void enumerate_periodic_images_3d(int rank, const FLOAT dst_left[], const FLOAT dst_right[],
                                          const boundary_type left_bc[],
@@ -145,6 +150,7 @@ inline void enumerate_periodic_images_3d(int rank, const FLOAT dst_left[], const
     cb(offset);
   }
 
+  // Record periodic face crossings: `2*dim` enables `+L` shift, `2*dim + 1` enables `-L`.
   bool bcheck[2 * MAX_DIMENSION];
   FLOAT domain_w[MAX_DIMENSION];
   for (int dim = 0; dim < rank; ++dim) {
@@ -158,6 +164,7 @@ inline void enumerate_periodic_images_3d(int rank, const FLOAT dst_left[], const
     domain_w[dim] = FLOAT(0.0);
   }
 
+  // Scan `[-1, 1]^rank` neighbor shifts, skipping `(0, 0, 0)` (already emitted if enabled).
   const int kdim = (rank > 2) ? 1 : 0;
   const int jdim = (rank > 1) ? 1 : 0;
   for (int k = -kdim; k <= kdim; ++k) {

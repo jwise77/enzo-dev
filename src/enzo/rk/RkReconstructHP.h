@@ -100,6 +100,7 @@ inline void ppm_enforce_prim_monotonicity(T qm2, T qm1, T q0, T qp1, T qp2, T &q
     }
     return;
   }
+  // Colella & Sekora (2008) 5-point curvature check preserves genuine smooth extrema.
   const T d2_c = qm1 - T(2.0) * q0 + qp1;
   const T d2_l = qm2 - T(2.0) * qm1 + q0;
   const T d2_r = q0 - T(2.0) * qp1 + qp2;
@@ -118,6 +119,7 @@ inline void ppm_enforce_prim_monotonicity(T qm2, T qm1, T q0, T qp1, T qp2, T &q
       return;
     }
   }
+  // Outside smooth extrema (or near positivity loss), clamp faces and re-limit the parabola.
   q_plus = enzo::min(hi_r, enzo::max(lo_r, q_plus));
   q_minus = enzo::min(hi_l, enzo::max(lo_l, q_minus));
   if ((q_plus - q0) * (q0 - q_minus) <= T(0.0)) {
@@ -148,6 +150,7 @@ inline void weno_enforce_prim_bounds(T qm2, T qm1, T q0, T qp1, T qp2, T &q_plus
   if (q_plus >= lo_r && q_plus <= hi_r && q_minus >= lo_l && q_minus <= hi_l) {
     return;
   }
+  // Colella & Sekora (2008) 5-point curvature check preserves genuine smooth extrema.
   const T d2_c = qm1 - T(2.0) * q0 + qp1;
   const T d2_l = qm2 - T(2.0) * qm1 + q0;
   const T d2_r = q0 - T(2.0) * qp1 + qp2;
@@ -166,6 +169,7 @@ inline void weno_enforce_prim_bounds(T qm2, T qm1, T q0, T qp1, T qp2, T &q_plus
       return;
     }
   }
+  // Outside smooth extrema (or near positivity loss), clamp faces to neighbor bounds.
   q_plus = enzo::min(hi_r, enzo::max(lo_r, q_plus));
   q_minus = enzo::min(hi_l, enzo::max(lo_l, q_minus));
 }
@@ -209,6 +213,9 @@ inline void weno3_cell(T qm1, T q0, T qp1, T &q_face_plus_left, T &q_face_minus_
   q_face_minus_right = (a0m * s0m + a1m * s1m) / (a0m + a1m);
 }
 
+// 5-point WENO3-Z cell reconstruction in code units using curvature-aware smoothness indicators
+// beta_k = d_k^2 + (1/12) d2_k^2 and O(h^6) tau. Outputs left state at i+1/2 (q_face_plus_left)
+// and right state at i-1/2 (q_face_minus_right); register-only for CPU and OpenMP target GPU.
 template <typename T>
 inline void weno3_cell(T qm2, T qm1, T q0, T qp1, T qp2, T &q_face_plus_left,
                        T &q_face_minus_right) noexcept {
@@ -510,6 +517,8 @@ inline void ppm_cell(T qm2, T qm1, T q0, T qp1, T qp2, T flat_f, T steep_eta, T 
   q_face_plus_left = ar;
 }
 
+// 5th-order PPM5 reconstruction (Mignone 2014) in code units with extremum-preserving limiting
+// and CW84 shock flattening weight flat_f in [0, 1]. Register-only on CPU/OpenMP target GPU.
 template <typename T>
 inline void ppm5_cell(T qm2, T qm1, T q0, T qp1, T qp2, T flat_f, T &q_face_plus_left,
                       T &q_face_minus_right) noexcept {
@@ -540,6 +549,8 @@ inline void hd_prim_to_char5(const T dW[5], T rho, T cs, T w[5]) noexcept {
   w[4] = T(0.5) * (p_term + v_term); /* fast+ */
 }
 
+// Inverse 5-wave adiabatic hydro projection (Stone et al. 2008 Eq. A13) mapping characteristic
+// weights w[5] back to primitive deltas dW[5] = [rho, vn, vt1, vt2, P] in code units.
 template <typename T>
 inline void hd_char5_to_prim(const T w[5], T rho, T cs, T dW[5]) noexcept {
   const T cs2 = cs * cs;
@@ -572,6 +583,9 @@ struct MhdEigen7 {
   T sbx = T(1.0);
 };
 
+// Precomputes 7-wave adiabatic MHD speeds, renormalization weights (af, as), and transverse
+// magnetic unit vectors from primitive state (rho, p, bx, by, bz) and gamma in code units.
+// Guards B_perp -> 0 and cf = cs degeneracies; register-only for CPU and OpenMP target GPU.
 template <typename T>
 inline MhdEigen7<T> make_mhd_eigen7(T rho, T p, T bx, T by, T bz, T gamma) noexcept {
   MhdEigen7<T> e{};
@@ -621,6 +635,9 @@ inline MhdEigen7<T> make_mhd_eigen7(T rho, T p, T bx, T by, T bz, T gamma) noexc
   return e;
 }
 
+// Projects 7 primitive deltas dW = [rho, vn, vt1, vt2, P, Bt1, Bt2] in code units onto MHD
+// characteristic amplitudes w = [f-, A-, s-, S, s+, A+, f+] (Stone et al. 2008 Eqs. A14-A18).
+// Uses precomputed MhdEigen7 e with zero matrix storage; CPU/OpenMP target GPU safe.
 template <typename T>
 inline void mhd_prim_to_char7(const T dW[7], const MhdEigen7<T> &e, T w[7]) noexcept {
   const T inv_2a2 = T(0.5) / e.a2;
@@ -645,6 +662,9 @@ inline void mhd_prim_to_char7(const T dW[7], const MhdEigen7<T> &e, T w[7]) noex
   w[5] = T(0.5) * (b_cross_dv - e.sbx * e.inv_sqrt_rho * b_cross_db);
 }
 
+// Maps 7 MHD characteristic amplitudes w = [f-, A-, s-, S, s+, A+, f+] back to primitive deltas
+// dW = [rho, vn, vt1, vt2, P, Bt1, Bt2] in code units via precomputed MhdEigen7 e.
+// Register-only closed form safe on host CPU and OpenMP target GPU threads.
 template <typename T>
 inline void mhd_char7_to_prim(const T w[7], const MhdEigen7<T> &e, T dW[7]) noexcept {
   const T fp = w[0] + w[6];
@@ -679,6 +699,8 @@ inline void glm_prim_to_char2(T dBn, T dPhi, T c_h, T &wm, T &wp) noexcept {
   }
 }
 
+// Inverse decoupled 2-wave Dedner GLM projection mapping (wm, wp) back to (dBn, dPhi) in code
+// units using hyperbolic divergence-cleaning speed c_h (identity fallback when c_h <= 0).
 template <typename T>
 inline void glm_char2_to_prim(T wm, T wp, T c_h, T &dBn, T &dPhi) noexcept {
   if (c_h > T(0.0)) {

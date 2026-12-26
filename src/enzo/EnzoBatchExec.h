@@ -37,6 +37,9 @@ inline void append_batch_tiles(std::vector<BatchTile> &tiles, std::int32_t item_
   }
 }
 
+// Builds a flat vector of `(item_idx, elem_start)` tiles of width `tile_size` covering
+// `[0, count_fn(i))` for each item in `[0, num_items)`. Pre-reserves estimated capacity to
+// minimize reallocations; items with `count_fn(i) <= 0` emit no tiles.
 template <typename CountFn>
 inline std::vector<BatchTile> build_batch_tiles(std::size_t num_items, CountFn &&count_fn,
                                                 std::int64_t tile_size = 256) {
@@ -56,6 +59,8 @@ inline std::vector<BatchTile> build_batch_tiles(std::size_t num_items, CountFn &
   return tiles;
 }
 
+// Appends the cumulative `int32_t` tile count for one item of length `elem_count` (ceiling
+// division by `tile_size`), seeding the leading `0` offset when `tile_offs` is empty.
 inline void append_tile_offset(std::vector<std::int32_t> &tile_offs, std::int64_t elem_count,
                                std::int64_t tile_size = 256) {
   if (tile_offs.empty()) {
@@ -67,6 +72,8 @@ inline void append_tile_offset(std::vector<std::int32_t> &tile_offs, std::int64_
   tile_offs.push_back(prev + nt);
 }
 
+// Builds the length-`(num_items + 1)` exclusive prefix-sum array of `int32_t` tile counts
+// across `count_fn(0..num_items-1)` using tile width `tile_size`.
 template <typename CountFn>
 inline std::vector<std::int32_t> build_tile_offsets(std::size_t num_items, CountFn &&count_fn,
                                                     std::int64_t tile_size = 256) {
@@ -79,10 +86,12 @@ inline std::vector<std::int32_t> build_tile_offsets(std::size_t num_items, Count
   return offs;
 }
 
+// Device-callable prefix-sum segment lookup helper.
 ENZO_BEGIN_DECLARE_TARGET
 
-// Binary search in monotonically non-decreasing `prefix[0..n_seg]` to locate
-// segment `s` in `[0, n_seg)` satisfying `prefix[s] <= idx < prefix[s + 1]`.
+// Binary search in monotonically non-decreasing `prefix[0..n_seg]` to locate segment `s`
+// in `[0, n_seg)` satisfying `prefix[s] <= idx < prefix[s + 1]`. Precondition: `n_seg >= 1`
+// and `prefix[0] <= idx < prefix[n_seg]`; target-safe for OpenMP offload regions.
 template <typename OffsetT>
 inline std::size_t upper_bound_segment(const OffsetT *prefix, std::size_t n_seg,
                                        OffsetT idx) noexcept {
@@ -311,9 +320,11 @@ inline void for_each_tiled_batch(const BatchTile *d_tiles, std::size_t num_tiles
   }
 }
 
+// Device-callable atomic queue-compaction and 32-bit bitmask helpers.
 ENZO_BEGIN_DECLARE_TARGET
 
-// Target-safe atomic slot claim for two-pass or single-pass work-queue compaction.
+// Target-safe atomic post-increment slot claim returning the unique 0-based index for
+// two-pass or single-pass work-queue compaction across concurrent CPU or GPU threads.
 template <typename CountT>
 inline CountT atomic_claim_slot(CountT *counter) noexcept {
   CountT slot = 0;
@@ -343,10 +354,12 @@ inline std::uint32_t popcount32(std::uint32_t x) noexcept {
   return (((x + (x >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24;
 }
 
+// End device-callable queue-compaction and bitmask region.
 ENZO_END_DECLARE_TARGET
 
-// Segmented prefix-sum dispatch: maps each global work item `w` in `[0, total_work)`
-// to `(seg_idx, w - prefix[seg_idx])` via `upper_bound_segment`.
+// Segmented prefix-sum dispatch mapping each global work item `w` in `[0, total_work)` to
+// `(seg_idx, w - prefix[seg_idx])` via `upper_bound_segment`. `d_prefix[0..n_seg]` must be
+// device-resident when GPU offload is active; `KernelT` must be `TriviallyCopyable`.
 template <typename OffsetT, typename KernelT>
 inline void for_each_segmented(const OffsetT *d_prefix, std::size_t n_seg, OffsetT total_work,
                                KernelT kernel) {

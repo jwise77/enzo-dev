@@ -42,14 +42,28 @@ constexpr int log2_pow2(int v) noexcept {
   return s;
 }
 
-// Runs a 1D complex-to-complex FFT of sign `sign_val` (-1 forward, +1 inverse)
-// along `axis in {0, 1, 2}` of complex buffer `d_in` (interleaved re/im).
-// On exit `d_in` points to the transformed buffer (swapped with `d_out` on
-// odd-stage multi-pass ping-pong paths). `max_team_threads` optionally caps the
-// team thread count in the `axis_n <= 512` single-pass kernel (default 256).
+// Runs a 1D complex-to-complex radix-2 FFT of sign `sign_val` (-1 forward, +1 inverse) along
+// `axis` (`0`, `1`, or `2`) of a 3D interleaved `(re, im)` volume `d_in[n2][n1][n0]` with
+// power-of-two extent `axis_n`.
+//
+// Discretization / twiddle factors:
+//   - Single-pass path (`2 <= axis_n <= 512`): in-place Cooley-Tukey DIT inside team-private
+//     arrays `s_re[512]` / `s_im[512]` using `W_m^q = exp(i * sign_val * pi * q / m)`.
+//   - Multi-pass path (`axis_n > 512`): Stockham auto-sort ping-pong stages reading
+//     `(b, b + half_n)` and writing `(2*k + q, 2*k + q + m)` with `q = b & (m - 1)`.
+//
+// Algorithm steps:
+//   1. Compute axis strides, bit-shift/mask factors, and FFT line geometry.
+//   2. Execute the team-shared single-pass Cooley-Tukey FFT when `axis_n <= 512`.
+//   3. Otherwise run `log2(axis_n)` Stockham ping-pong stages, swapping `d_in`/`d_out`.
+//
+// GPU / OpenMP invariants: `d_in` and `d_out` must be device-resident when `gpu_active()` is
+// true; on exit `d_in` points to the transformed buffer (swapped on odd stage counts in
+// Step 3). `max_team_threads` caps team size in Step 2 (default 256).
 inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2, int axis,
                                      Real sign_val, [[maybe_unused]] int dev,
                                      int max_team_threads = 256) {
+  // Step 1: Precompute axis strides and power-of-two shift/mask factors for line decoding.
   const int axis_n = (axis == 0) ? n0 : ((axis == 1) ? n1 : n2);
   const std::size_t n_tot =
       static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1) * static_cast<std::size_t>(n2);
@@ -70,7 +84,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
   const std::size_t mask_o0 = static_cast<std::size_t>(n_other0 - 1);
   const Real pi_val = static_cast<Real>(pi);
 
-  // Fast single-launch team-shared 1D Cooley-Tukey radix-2 FFT for power-of-two
+  // Step 2: Fast single-launch team-shared 1D Cooley-Tukey radix-2 FFT for power-of-two
   // axes <= 512: executes all log2(axis_n) butterfly stages inside team-private
   // shared memory (512 * 2 * sizeof(Real): 4 KiB in FP32, 8 KiB in FP64),
   // requiring 1 global-memory pass instead of log2(N) ping-pong passes.
@@ -99,6 +113,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
         {
           const int tid = omp_get_thread_num();
           const int nth = omp_get_num_threads();
+          // Bit-reversed load into team-private shared arrays via strided butterfly loop.
           auto bit_rev = [log2_n](int x) noexcept -> int {
             int r = 0;
             for (int k = 0; k < log2_n; ++k) {
@@ -118,6 +133,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
           }
 #pragma omp barrier
 
+          // Cooley-Tukey radix-2 stages: `m` doubles butterfly half-span each barrier phase.
           for (int m = 1; m < axis_n; m <<= 1) {
             const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
             for (int bb = tid; bb < half_n; bb += nth) {
@@ -141,6 +157,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
 #pragma omp barrier
           }
 
+          // Store transformed line back to interleaved global buffer in natural order.
           for (int bb = tid; bb < half_n; bb += nth) {
             const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
             const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
@@ -154,6 +171,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
       return;
     }
 #endif
+    // Host fallback matching the GPU team-shared Cooley-Tukey bit-reversal and stage order.
     for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
       Real s_re[512];
       Real s_im[512];
@@ -171,6 +189,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
         const int tid = 0;
         const int nth = 1;
 #endif
+        // Bit-reversed load into team-private arrays on CPU fallback.
         auto bit_rev = [log2_n](int x) noexcept -> int {
           int r = 0;
           for (int k = 0; k < log2_n; ++k) {
@@ -192,6 +211,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
 #pragma omp barrier
 #endif
 
+        // Cooley-Tukey radix-2 stages synchronized across team threads between spans.
         for (int m = 1; m < axis_n; m <<= 1) {
           const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
           for (int bb = tid; bb < half_n; bb += nth) {
@@ -217,6 +237,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
 #endif
         }
 
+        // Write natural-order interleaved `(re, im)` output back to `data`.
         for (int bb = tid; bb < half_n; bb += nth) {
           const std::size_t in0 = base + static_cast<std::size_t>(bb) * stride_axis;
           const std::size_t in1 = base + static_cast<std::size_t>(bb + half_n) * stride_axis;
@@ -230,7 +251,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
     return;
   }
 
-  // Multi-pass Stockham auto-sort radix-2 fallback for axis_n > 512.
+  // Step 3: Multi-pass Stockham auto-sort radix-2 fallback for axis_n > 512.
   // At stage half-span `m`, butterfly `b` reads (b, b + half_n) and writes
   // (2*k + q, 2*k + q + m) where `q = b mod m` and `k = b - q`.
   for (int m = 1; m < axis_n; m <<= 1) {
@@ -242,6 +263,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
     is_device_ptr(src, dst) firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, \
                                              ang_step, stride_axis, stride_o0, stride_o1)
+      // Device Stockham butterfly stage: one thread per pair across all 1D lines.
       for (std::size_t idx = 0; idx < n_bf; ++idx) {
         const std::size_t line_id = idx >> sh_bf;
         const int b = static_cast<int>(idx & mask_bf);
@@ -249,6 +271,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
         const std::size_t o0 = line_id & mask_o0;
         const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
 
+        // Stockham auto-sort input/output scatter offsets and twiddle `exp(i*q*ang_step)`.
         const int q = b & (m - 1);
         const int k = b - q;
         const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
@@ -279,6 +302,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
+      // Host Stockham stage loop mirrors the device auto-sort butterfly indexing verbatim.
       for (std::size_t idx = 0; idx < n_bf; ++idx) {
         const std::size_t line_id = idx >> sh_bf;
         const int b = static_cast<int>(idx & mask_bf);
@@ -311,6 +335,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
         dst[2u * out1 + 1u] = ui - ti;
       }
     }
+    // Swap ping-pong buffers so `d_in` always holds the latest stage output on exit.
     Real *tmp = d_in;
     d_in = d_out;
     d_out = tmp;

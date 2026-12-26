@@ -49,6 +49,8 @@
 
 namespace enzo::rk {
 
+// Releases pooled device/host slabs and resets session metadata after draining any pending
+// async overlap task tied to `async_dep_tok`. Host-only; idempotent and safe when inactive.
 void RkOverlapSession::release() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (async_pending && async_dep_tok != nullptr) {
@@ -95,6 +97,8 @@ ENZO_END_DECLARE_TARGET
 static_assert(kMaxCorePlusSpecies >= enzo::rk::kMaxRkCoreEq + 11,
               "kMaxCorePlusSpecies must fit core RK equations + MultiSpecies == 3");
 
+// Returns the primordial species count included in RK mass-fraction renormalization
+// (5/8/11 for MultiSpecies 1/2/3, 0 otherwise). Host-only mirror of RkKernels.h layout.
 inline int compute_species_renorm_count_host() noexcept {
   switch (MultiSpecies) {
     case 1:
@@ -108,6 +112,11 @@ inline int compute_species_renorm_count_host() noexcept {
   }
 }
 
+// Builds an immutable per-stage RkStageParams snapshot in code units for CPU or GPU dispatch.
+// `ref_time` is the stage evaluation epoch (code time) for EOS lookup; `ppm_*` are grid-level
+// PPM knobs, and `recon_override >= 0` overrides global ReconstructionMethod. When
+// `fallback > 0`, forces ZERO reconstruction, LLF fluxes, and a full Euler step on final_stage.
+// Host-only; call once per stage or reconstruction bucket before launching sweeps or kernels.
 RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int ppm_diff,
                                  int ppm_flat, int ppm_steep, int recon_override = -1) {
   RkStageParams sp{};
@@ -157,6 +166,7 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.use_shock_flat =
       (fallback == 0 && (HPParams.use_ppm_flattening != 0 || sp.ppm_flattening != 0)) ? 1 : 0;
 
+  // Copy runtime geometry, source-term enables, and shearing-box flags from global state.
   sp.coordinate = static_cast<int>(Coordinate);
   sp.comoving = ComovingCoordinates ? 1 : 0;
   sp.flux_correction = FluxCorrection ? 1 : 0;
@@ -174,6 +184,7 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.shearing_other_dir = ShearingOtherDirection;
   sp.cr_heating = CRHeating ? 1 : 0;
   sp.multispecies = MultiSpecies;
+  // Cache EOS floors and Dedner GLM damping ratio (C_h / C_p)^2 (dimensionless) in code units.
   sp.gamma = Gamma;
   sp.theta_limiter = Theta_Limiter;
   sp.small_rho = DensityFloor;
@@ -204,9 +215,26 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   return sp;
 }
 
+// Populates a POD RkGridDesc and collects AMR subgrid flux-register descriptors for one grid.
+//
+// Evaluates cosmological expansion factors (a, dadt) at the midpoint epoch Time + 0.5*dt and
+// the Dedner GLM damping factor exp(-c2 * dt * (C_h / C_p)^2) in code units. Validates that
+// grid passive-scalar counts match the cached stage layout before binding SoA baryon, old,
+// acceleration, and MCTP mass-flux slabs.
+//
+// Algorithm steps:
+//   Step 1: Populate grid geometry, active/flux extents, expansion factor, and GLM damping.
+//   Step 2: Resolve core, MHD/CR, species, passive-scalar, and driving field indices.
+//   Step 3: Bind host or device SoA slabs via RequireOnDevice / RequireOnHost.
+//   Step 4: Stage rank-local Monte Carlo tracer face mass-flux buffers when MCTP is active.
+//   Step 5: Pack AMR subgrid flux face descriptors matching Grid_SaveSubgridFluxes.C.
+//
+// Residency & invariants: `on_device` controls host vs device slab binding and lazy
+// FluxDeviceSlab residency. Absent Vel2/Vel3 on 1D/2D grids map to -1 (never 0 / Density).
 bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_device, RkGridDesc &gd,
                         std::vector<RkSubgridFaceDesc> subfaces_out[3], int grid_desc_idx, int nsub,
                         fluxes *const *sflux) {
+  // Step 1: Populate grid extents, active/flux dimensions, and code-unit cell geometry.
   gd = RkGridDesc{};
   for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
     gd.bf_map[i] = -1;
@@ -233,6 +261,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
   }
   gd.dt = g->ReturnTimeStep();
 
+  // Evaluate expansion factor at t + 0.5*dt and GLM parabolic damping in code units.
   FLOAT a = FLOAT(1.0), dadt = FLOAT(0.0);
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(g->ReturnTime() + FLOAT(0.5) * gd.dt, &a, &dadt) == FAIL) {
@@ -253,6 +282,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
                                                     static_cast<double>(gd.dt) * sp.ch_over_cp_sq))
                        : Real(1.0);
 
+  // Step 2: Resolve core hydro/MHD/CR field indices through shared PhysicsContext builder.
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = is_mhd;
@@ -282,6 +312,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     }
   }
 
+  // Record primordial species indices and verify passive-scalar layout matches stage cache.
   int nf = sp.eq.neq;
   if (MultiSpecies) {
     gd.de_idx = ctx.species.De;
@@ -301,6 +332,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
       gd.hdi_idx = ctx.species.HDI;
     }
   }
+  // Verify passive-scalar count matches stage layout and populate driving-field indices.
   int passive_slots[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   int nsp_chk = 0;
   int ncol_chk = 0;
@@ -328,6 +360,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.drive_map[2] = d3;
   }
 
+  // Step 3: Bind baryon, old-baryon, and optional acceleration slabs for target residency.
   const bool has_acc = (sp.has_gravity_src != 0) && (g->HasAccelerationField(0) != false);
   gd.has_accel = has_acc ? 1 : 0;
 
@@ -356,6 +389,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.accel_stride = has_acc ? static_cast<std::size_t>(g->GetAccelFieldStride()) : 0;
   }
 
+  // Step 4: Prepare per-axis Monte Carlo tracer mass-flux buffers; zero on stage 0/fallback.
   if (enzo::mctp::RankMCTracerStore::instance().is_active()) {
     const bool zero_mctp = (sp.stage == 0 || sp.fallback != 0);
     for (int d = 0; d < gd.rank; ++d) {
@@ -367,7 +401,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     }
   }
 
-  /* Pack subgrid flux face descriptors (matches Grid_SaveSubgridFluxes.C exactly). */
+  // Step 5: Pack subgrid flux face descriptors (matches Grid_SaveSubgridFluxes.C exactly).
   if (FluxCorrection && nsub > 0 && sflux != nullptr) {
     for (int axis = 0; axis < gd.rank; ++axis) {
       gd.subface_offset[axis] = static_cast<int>(subfaces_out[axis].size());
@@ -388,6 +422,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
           fd.end[d] = 0;
           fd.fdim[d] = 1;
         }
+        // Convert global subgrid bounds to local flux offsets and compute right-face delta.
         for (int d = 0; d < gd.rank; ++d) {
           const std::int64_t g_off =
               enzo::nint<std::int64_t>((gd.left_edge[d] - DomainLeftEdge[d]) / gd.cell_width[d]);
@@ -408,6 +443,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
         }
         fd.right_flux_offset = r_off;
         fd.right_axis_idx = fd.start[axis] + right_axis_delta;
+        // Bind lazy device slab offset or host Left/RightFluxes base pointer for this axis.
         if (on_device) {
           RequireFluxesOnDevice(sf, gd.rank, gd.nbf, enzo::target::AccessMode::kReadWrite);
           fd.left_base = (sf->FluxDeviceSlab != nullptr)
@@ -440,6 +476,8 @@ inline int find_segment_rk(const std::size_t *offs, int nseg, std::size_t idx) n
       enzo::batch::upper_bound_segment(offs, static_cast<std::size_t>(nseg), idx));
 }
 
+// Returns true if 0-based active cell (ai, aj, ak) lies at least `stencil_r` cells inside
+// every active grid face (eligible for async kInteriorOnly overlap execution).
 inline bool is_interior_cell_rk(const RkGridDesc &gd, int ai, int aj, int ak,
                                 int stencil_r) noexcept {
   const int c[3] = {ai, aj, ak};
@@ -451,6 +489,9 @@ inline bool is_interior_cell_rk(const RkGridDesc &gd, int ai, int aj, int ak,
   return true;
 }
 
+// Returns true if face `(axis, f_idx, t1, t2)` borders at least one active cell inset by
+// `stencil_r` along all active axes. `f_idx` is 0-based active face index; `t1`/`t2` are
+// padded transverse cell indices. Used to filter the async kInteriorOnly face pass.
 inline bool is_face_for_interior_cells(const RkGridDesc &gd, int axis, int f_idx, int t1, int t2,
                                        int stencil_r) noexcept {
   const int n_act = gd.active[axis];
@@ -501,6 +542,8 @@ inline bool is_face_strictly_interior_only(const RkGridDesc &gd, int axis, int f
 }
 #endif
 
+// ENZO_NOINLINE wrapper keeping species-flux register live ranges out of GPU face kernels
+// so NVPTX SROA stays spill-free in compute_one_rk_face(_fast).
 ENZO_NOINLINE inline void eval_interface_species_flux_outofline(const RkGridDesc &gd, int base_i,
                                                                 int base_j, int base_k, int axis,
                                                                 int f_idx, const RkStageParams &sp,
@@ -559,6 +602,10 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
   }
 }
 
+// General host/device RK face-flux evaluator supporting transverse WENO5/PPM5 Laplacian,
+// conservative PLM, CR, non-ideal EOS, and fallback. Stores `eq.neq` core fluxes, passive
+// species/colors, and optional CW84 Lapidus diffusion in SoA `d_flux` (code units); atomically
+// latches `*d_grid_fail_slot = 1` on Riemann failure without aborting inside target regions.
 inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, int axis, int f_idx,
                                 int t1, int t2, Real *d_flux,
                                 std::int32_t *d_grid_fail_slot) noexcept {
@@ -579,6 +626,7 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
           (static_cast<std::size_t>(fcoord[1]) +
            static_cast<std::size_t>(gd.flux_dims[1]) * static_cast<std::size_t>(fcoord[2]));
 
+  // Dispatch transverse-Laplacian path only for 2D/3D WENO5/PPM5 outside fallback mode.
   Real core_flux[kMaxRkCoreEq] = {};
   const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
                          (sp.recon == WENO5 || sp.recon == PPM5);
@@ -607,6 +655,10 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
   }
 }
 
+// Computes face-area ratios (geofacl, geofacr) and comoving CFL prefactor dt / (a * dx_axis)
+// in code units. `scale_d` keeps FLOAT precision for MHD cancellation; `scale_r` is Real for
+// HD. Handles Cartesian, spherical HD (coordinate == 1), and cylindrical MHD (coordinate == 2).
+// `i`, `j` are padded cell indices; `gd.a` is evaluated at t + 0.5*dt.
 inline void compute_axis_geo_factors(const RkGridDesc &gd, const RkStageParams &sp, int axis, int i,
                                      int j, Real &geofacl, Real &geofacr, FLOAT &scale_d,
                                      Real &scale_r) noexcept {
@@ -617,6 +669,7 @@ inline void compute_axis_geo_factors(const RkGridDesc &gd, const RkStageParams &
   scale_d = dtdx_d;
   scale_r = static_cast<Real>(dtdx_d);
 
+  // Spherical HD (coordinate == 1): r^2 and sin(theta) face-area scaling at padded (i, j).
   if (!eq.is_mhd && sp.coordinate == 1) {
     if (axis == 0) {
       const FLOAT xl = gd.left_edge[0] + FLOAT(i) * gd.cell_width[0];
@@ -637,6 +690,7 @@ inline void compute_axis_geo_factors(const RkGridDesc &gd, const RkStageParams &
       const FLOAT yc = gd.left_edge[1] + (FLOAT(j) + FLOAT(0.5)) * gd.cell_width[1];
       scale_r = static_cast<Real>(dtdx_d / (xc * std::sin(yc)));
     }
+    // Cylindrical MHD (coordinate == 2): radial r ratio and azimuthal 1/r inverse cell metric.
   } else if (eq.is_mhd && sp.coordinate == 2) {
     if (axis == 0) {
       const FLOAT xl = gd.left_edge[0] + FLOAT(i) * gd.cell_width[0];
@@ -651,6 +705,10 @@ inline void compute_axis_geo_factors(const RkGridDesc &gd, const RkStageParams &
   }
 }
 
+// Accumulates -dt/(a*dx) * (geofacr * F_R - geofacl * F_L) from SoA `d_flux` into `d_du`
+// for padded cell (i, j, k) at `active_idx`, overwriting on axis 0 and subtracting on axis > 0.
+// Also accumulates sp.flux_coef-scaled MCTP mass fluxes (including the outer end[axis] face).
+// MHD performs the flux difference times `scale_d` in FLOAT before narrowing to Real.
 inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams &sp, int axis,
                                        int i, int j, int k, std::size_t active_idx,
                                        const Real *d_flux, Real *d_du) noexcept {
@@ -679,6 +737,7 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
   Real scale_r = Real(0.0);
   compute_axis_geo_factors(gd, sp, axis, i, j, geofacl, geofacr, scale_d, scale_r);
 
+  // Apply geometric flux difference from SoA d_flux into d_du (FLOAT-accurate for MHD).
   for (int f = 0; f < eq.ntotal; ++f) {
     const Real fl = fbase[static_cast<std::size_t>(f) * fstride + iflux];
     const Real fr = fbase[static_cast<std::size_t>(f) * fstride + iflux + f_off];
@@ -691,6 +750,7 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
     }
   }
 
+  // Accumulate density flux into MCTP face buffer; add upper end[axis] face on last cell.
   if (gd.mctp_mass_flux[axis] != nullptr) {
     Real *mf = gd.mctp_mass_flux[axis];
     const Real fl_d = fbase[static_cast<std::size_t>(eq.iD) * fstride + iflux];
@@ -716,6 +776,9 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
   }
 }
 
+// Projects one flat subgrid-face element `iflux` from SoA `d_flux` into paired AMR coarse-fine
+// registers `sf.left_base` / `sf.right_base` (scaled by sp.flux_coef * sf.dtdx, code units).
+// Host/device safe; disjoint `iflux` indices execute without atomics across GPU threads.
 inline void accumulate_subgrid_face_cell(const RkGridDesc &gd, const RkSubgridFaceDesc &sf,
                                          const RkStageParams &sp, const Real *d_flux,
                                          std::size_t iflux) noexcept {
@@ -775,6 +838,7 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
   const int f_te = gd.bf_map[eq.ietot];
   const int f_ge = eq.dual_energy ? gd.bf_map[eq.ieint] : -1;
 
+  // Load old (t^n) and current stage primitive states at padded cell `igrid`.
   const Real rho_o = old_slab[static_cast<std::size_t>(f_d) * ofs + igrid];
   const Real vx_o = old_slab[static_cast<std::size_t>(f_v1) * ofs + igrid];
   const Real vy_o = (f_v2 >= 0) ? old_slab[static_cast<std::size_t>(f_v2) * ofs + igrid] : Real(0);
@@ -790,6 +854,7 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
   const Real te = slab[static_cast<std::size_t>(f_te) * fs + igrid];
   const Real ge = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0);
 
+  // Form provisional conserved state U* = c1*U_old + (1 - c1)*U_cur + c2*dU.
   const Real c1 = sp.c1;
   const Real omc1 = Real(1.0) - c1;
   const Real c2 = sp.c2;
@@ -809,6 +874,7 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
                              c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
                           : Real(0.0);
 
+  // Include MHD magnetic, Dedner Phi, and cosmic-ray provisional states before positivity test.
   Real B1_p = Real(0.0), B2_p = Real(0.0), B3_p = Real(0.0);
   Real Phi_p = Real(0.0), Ecr_p = Real(0.0);
   if (eq.is_mhd) {
@@ -842,6 +908,23 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
              : 0;
 }
 
+// Applies a posteriori First-Order Flux Correction (FOFC) at one face touching a troubled
+// cell by replacing the high-order flux F_HO with first-order LLF flux F_LLF in place.
+//
+// Governing update (Clain et al. 2011; Dumbser et al. 2014): computes dF = F_LLF - F_HO and
+// applies -geofacr*dt/(a*dx)*dF to the left cell and +geofacl*dt/(a*dx)*dF to the right cell,
+// keeping conservation exact across cells, MCTP face mass fluxes, and AMR flux registers.
+//
+// Algorithm steps:
+//   Step 1: Evaluate F_HO, F_LLF, renormalized species fluxes, and optional Lapidus term.
+//   Step 2: Atomically add core + species delta dF to left (f_idx - 1) and right (f_idx) cells.
+//   Step 3: Update Monte Carlo tracer face mass flux if MCTP is active.
+//   Step 4: Update overlapping AMR coarse-fine subgrid flux registers atomically.
+//   Step 5: Stream non-renormalized passive colors one scalar register at a time.
+//
+// GPU/OpenMP invariants: core + primordial species use a fixed kMaxCorePlusSpecies stack
+// array (0 B extra local memory from MAX_NUMBER_OF_BARYON_FIELDS); shared cells and subfaces
+// use `#pragma omp atomic update` for race-free concurrent face corrections.
 inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
                                   const RkStageParams &sp_lo, int axis, int f_idx, int t1, int t2,
                                   Real *dU_all, const RkSubgridFaceDesc *axis_subfaces) noexcept {
@@ -858,6 +941,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   const int n_core_sp = eq.neq + eq.nspecies;
   Real flx_hi[kMaxCorePlusSpecies] = {};
   Real flx_lo[kMaxCorePlusSpecies] = {};
+  // Step 1: Evaluate F_HO (with optional transverse stencil) and first-order F_LLF.
   const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
                          (sp.recon == WENO5 || sp.recon == PPM5);
   if (use_trans) {
@@ -880,6 +964,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo_cs, flx_lo[eq.iD],
                                 flx_lo, 1);
   }
+  // Save pre-Lapidus density flux for passive-color advection and compute CW84 diffusion coeff.
   const Real fd_hi_pre = flx_hi[eq.iD];
   std::size_t lap_ig_l = 0, lap_ig_r = 0;
   Real lap_diffc = Real(0.0);
@@ -895,6 +980,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     df_cs[f] = flx_lo[f] - flx_hi[f];
   }
 
+  // Step 2: Apply core + species delta dF atomically to left/right adjacent active cells.
   const int act_x = gd.active[0];
   const int act_y = gd.active[1];
   const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
@@ -941,7 +1027,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
       dubase_r[static_cast<std::size_t>(f) * du_stride] += sc_r * df_cs[f];
     }
   }
-  /* Keep Monte Carlo tracer face mass fluxes consistent with FOFC-corrected density flux. */
+  // Step 3: Keep Monte Carlo tracer face mass fluxes consistent with FOFC density flux.
   if (gd.mctp_mass_flux[axis] != nullptr) {
     int fc_pad[3] = {0, 0, 0};
     fc_pad[axis] = gd.start[axis] + f_idx;
@@ -973,7 +1059,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     gd.mctp_mass_flux[axis][ig_face] += dmf;
   }
 
-  /* Keep AMR subgrid flux registers consistent with the FOFC-corrected face flux. */
+  // Step 4: Keep AMR subgrid flux registers consistent with the FOFC-corrected face flux.
   const bool do_subface =
       (sp.flux_correction != 0 && axis_subfaces != nullptr && gd.subface_count[axis] > 0);
   int fc[3] = {0, 0, 0};
@@ -994,6 +1080,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
           fc[t2_a] > sf.end[t2_a]) {
         continue;
       }
+      // Map matching grid face into subface register index and atomically apply dF delta.
       int lo[3] = {fc[0] - sf.start[0], fc[1] - sf.start[1], fc[2] - sf.start[2]};
       lo[axis] = 0;
       const std::size_t iflux =
@@ -1023,9 +1110,8 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
     }
   }
 
-  /* Stream non-renormalized passive colours one scalar register at a time (0 stack arrays),
-     using the pre-Lapidus density flux `fd_hi_pre` and updating both cells and AMR flux registers
-     from a single `df_c` evaluation per colour. */
+  // Step 5: Stream passive colors one register at a time (zero stack arrays), reusing
+  // pre-Lapidus density flux `fd_hi_pre` and updating cells plus AMR flux registers per color.
   for (int c_i = 0; c_i < eq.ncolor; ++c_i) {
     const int f = n_core_sp + c_i;
     const int bf = gd.bf_map[f];
@@ -1050,6 +1136,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
 #endif
       dubase_r[static_cast<std::size_t>(f) * du_stride] += sc_r * df_c;
     }
+    // Apply per-color delta dF = f_lo - f_hi to matching AMR subgrid flux registers.
     if (do_subface && bf >= 0) {
       const int nsf = gd.subface_count[axis];
       const RkSubgridFaceDesc *slist = axis_subfaces + gd.subface_offset[axis];
@@ -1067,6 +1154,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
             fc[t2_a] > sf.end[t2_a]) {
           continue;
         }
+        // Compute flat subface register index and atomically add color flux correction.
         int lo[3] = {fc[0] - sf.start[0], fc[1] - sf.start[1], fc[2] - sf.start[2]};
         lo[axis] = 0;
         const std::size_t iflux =
@@ -1091,6 +1179,7 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
   }
 }
 
+// End shared host/device target helper declarations; host-only CPU rolling-row engine follows.
 ENZO_END_DECLARE_TARGET
 
 /* ---------- High-Performance Stride-1 Rolling-Row CPU Engine ---------- */
@@ -1099,9 +1188,23 @@ ENZO_END_DECLARE_TARGET
    x for all three sweep axes (x, y, z), reconstructing each cell once, and
    eliminating 3D Flux3D scratch buffers on host. */
 
-/* Computes cell pressure slab over [idx_beg, idx_end) (stride-1 AVX2, safe inside OMP). */
+// Precomputes cell pressure (or specific internal energy when gamma <= 1) over flat padded
+// range [idx_beg, idx_end) in code units before stride-1 X/Y/Z CPU sweeps.
+//
+// Physics & floors: ideal-gas hydro evaluates p = max((gamma - 1) * rho * eint, pf), using
+// DualEnergyFormalism GasEnergy when enabled and subtracting 0.5*B^2/rho in non-DE MHD.
+// MinimumPressureSupport contributes min_coeff * (gamma - 1) * rho^2 to `pf`; barotropic
+// EOS routes through enzo::eos::eval.
+//
+// Algorithm steps:
+//   Step 1: Bind baryon field base pointers and effective pressure floor.
+//   Step 2: Run specialized branch-free ideal-gas HD loops (DE, 1D, 2D, 3D).
+//   Step 3: Fall back to general path for MHD, barotropic EOS, or gamma <= 1.
+//
+// Threading precondition: callers pass disjoint [idx_beg, idx_end) slices inside OpenMP.
 void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp, Real *p_slab,
                                    int idx_beg, int idx_end) noexcept {
+  // Step 1: Resolve baryon field base pointers and base pressure floor in code units.
   const auto &eq = sp.eq;
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
@@ -1119,6 +1222,7 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
                          : nullptr;
   const Real p_fl_base = effective_p_floor(sp);
 
+  // Step 2: Ideal-gas hydro fast path specialized by DE/rank so inner loops stay branch-free.
   if (!eq.is_mhd && sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
     const Real gm1 = sp.gamma - Real(1.0);
     const Real min_c_gm1 = gd.min_coeff * gm1;
@@ -1142,6 +1246,7 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
       }
       return;
     }
+    // 2D/3D ideal-gas KE subtraction without DualEnergyFormalism (unit-stride AVX2).
     if (vy_p != nullptr && vz_p == nullptr) {
       for (int idx = idx_beg; idx < idx_end; ++idx) {
         const Real r = rho_p[idx];
@@ -1169,7 +1274,7 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
     }
   }
 
-  /* General path: MHD, barotropic EOS, or gamma <= 1. */
+  // Step 3: General path for MHD, barotropic EOS, or isothermal gamma <= 1.
   const Real *bx_p =
       eq.is_mhd ? (slab + static_cast<std::size_t>(gd.bf_map[eq.iBx]) * fs) : nullptr;
   const Real *by_p =
@@ -1206,6 +1311,24 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
   }
 }
 
+// Reconstructs left/right face states (ql_out, qr_out) for one stride-1 rolling row of
+// `n_cells` cells across ZERO, PLM, PPM, WENO3, WENO5, and PPM5 in code units.
+//
+// Physics & discretization: supports primitive reconstruction and Stone et al. (2008)
+// closed-form 5-wave HD / 7+2-wave Dedner GLM-MHD characteristic projection, CW84 contact
+// steepening and shock flattening, monotonicity/bound enforcement, and density/pressure
+// (or specific-energy) floor clamping.
+//
+// Algorithm steps:
+//   Step 1: Handle ZERO piecewise-constant shortcut without limiter overhead.
+//   Step 2: Run primitive-space PLM/PPM/WENO3/WENO5/PPM5 and floor rho/p.
+//   Step 3: Project HD transverse shear waves and PLM 3-wave characteristic slopes.
+//   Step 4: Run high-order coupled 3-wave HD with hypersonic primitive pre-scan.
+//   Step 5: Run Dedner MHD 7+2-wave characteristic projection and optional CR scalar.
+//
+// Host/OpenMP invariants: consumes thread-local unit-stride row pointers; detects absent
+// transverse velocity aliasing against `zero_row`; pre-scans for cold hypersonic stencils
+// (p < 1e-3 * rho * v^2) so typical rows execute branch-free AVX2 loops.
 template <int Recon, bool UseChar, bool IsMHD>
 void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq],
                          const Real *const pm1[kMaxRkCoreEq], const Real *const p0[kMaxRkCoreEq],
@@ -1219,6 +1342,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       uses_p ? effective_p_floor(sp) : (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30));
   const Real theta = sp.theta_limiter;
 
+  // Step 1: First-order ZERO piecewise-constant states (no slope limiting or floors needed).
   if constexpr (Recon == ZERO) {
     for (int f = 0; f < nc; ++f) {
       const Real *src = p0[f];
@@ -1233,6 +1357,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     return;
   }
 
+  // Step 2: Primitive-space reconstruction across PLM, PPM, WENO3, WENO5, and PPM5.
   if constexpr (!UseChar) {
     if constexpr (Recon == PLM) {
       for (int f = 0; f < nc; ++f) {
@@ -1261,6 +1386,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           hp::ppm_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], fl, st, ql[i], qr[i]);
         }
       }
+      // WENO3 primitive reconstruction blends reconstructed faces toward cell average by fl.
     } else if constexpr (Recon == WENO3) {
       for (int f = 0; f < nc; ++f) {
         const Real *sm2 = pm2[f];
@@ -1279,6 +1405,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           }
         }
       }
+      // WENO-Z5 primitive reconstruction with optional CW84 shock flattening.
     } else if constexpr (Recon == WENO5) {
       for (int f = 0; f < nc; ++f) {
         const Real *sm2 = pm2[f];
@@ -1312,6 +1439,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         }
       }
     }
+    // Enforce density and pressure (or specific-energy) positivity floors on face states.
     Real *ql0 = ql_out[0], *qr0 = qr_out[0];
     Real *ql1 = ql_out[1], *qr1 = qr_out[1];
     for (int i = 0; i < n_cells; ++i) {
@@ -1323,7 +1451,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     return;
   }
 
-  /* Characteristic-projected path (Stone et al. 2008 closed-form 5-wave HD / 7+2-wave MHD). */
+  // Step 3: Characteristic-projected path (Stone et al. 2008 5-wave HD / 7+2-wave MHD).
   if constexpr (!IsMHD) {
     const Real gamma = sp.gamma;
     const Real *r0 = p0[0], *p_0 = p0[1], *vx0 = p0[2], *vy0 = p0[3], *vz0 = p0[4];
@@ -1363,6 +1491,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           ql[i] = qp;
           qr[i] = qm;
         }
+        // WENO3/WENO5/PPM5 shear limiting with primitive-bound enforcement and flattening.
       } else if constexpr (Recon == WENO3) {
         for (int i = 0; i < n_cells; ++i) {
           Real qp = Real(0.0), qm = Real(0.0);
@@ -1390,6 +1519,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           qr[i] = qm;
         }
       } else if constexpr (Recon == PPM5) {
+        // PPM5 shear parabola clamped to primitive extrema before shock flattening.
         for (int i = 0; i < n_cells; ++i) {
           Real qp = Real(0.0), qm = Real(0.0);
           hp::ppm5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], Real(0.0), qp, qm);
@@ -1407,6 +1537,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     reconstruct_shear(pm2[3], vym1, vy0, vyp1, pp2[3], has_vy, ql3, qr3);
     reconstruct_shear(pm2[4], vzm1, vz0, vzp1, pp2[4], has_vz, ql4, qr4);
 
+    // HD PLM characteristic projection for coupled acoustic (w0, w4) and entropy (w1) waves.
     if constexpr (Recon == PLM) {
       for (int i = 0; i < n_cells; ++i) {
         const Real rho = enzo::max(r0[i], small_rho);
@@ -1431,6 +1562,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         const Real w4 = hp::plm_slope_limited(-Real(0.5) * (pt_l + vt_l), Real(0.0),
                                               Real(0.5) * (pt_r + vt_r), theta);
 
+        // Back-project limited wave slopes to primitive space and enforce monotonicity.
         const Real half_dr =
             hp::plm_enforce_prim_monotonicity(rm1[i], r0[i], rp1[i], Real(0.5) * (w0 + w1 + w4));
         const Real half_du = hp::plm_enforce_prim_monotonicity(vxm1[i], vx0[i], vxp1[i],
@@ -1451,8 +1583,8 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     const Real *rm2 = pm2[0], *p_m2 = pm2[1], *vxm2 = pm2[2];
     const Real *rp2 = pp2[0], *p_p2 = pp2[1], *vxp2 = pp2[2];
     const bool has_steep_hd = (Recon == PPM && steep_row != nullptr);
-    /* Pre-scan once per row for cold pressureless hypersonic stencils (WENO3/WENO5 only)
-       so normal rows execute a branch-free, AVX2-vectorizable loop. */
+    // Step 4: Pre-scan for cold hypersonic stencils (WENO3/WENO5) so normal rows stay
+    // branch-free and AVX2-vectorizable across coupled 3-wave characteristic projection.
     bool row_has_hypersonic = false;
     if constexpr (Recon == WENO3 || Recon == WENO5) {
       for (int i = 0; i < n_cells; ++i) {
@@ -1484,6 +1616,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           const Real v2_c = vx_c * vx_c + vy0[i] * vy0[i] + vz0[i] * vz0[i];
           use_prim_hypersonic = (p_st_max < Real(1.0e-3) * rho * v2_c);
         }
+        // Fall back to primitive WENO when stencil pressure is negligible relative to rho*v^2.
         if constexpr (kCheckHyp && (Recon == WENO3 || Recon == WENO5)) {
           if (use_prim_hypersonic) {
             if constexpr (Recon == WENO3) {
@@ -1498,6 +1631,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           }
         }
         if (!use_prim_hypersonic) {
+          // Project 5-point primitive differences into acoustic/entropy waves around cell i.
           const Real inv_rho = Real(1.0) / rho;
           const Real cs2 = enzo::max(gamma * p_c * inv_rho, Real(1.0e-30));
           const Real cs = enzo::sqrt(cs2);
@@ -1520,6 +1654,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           const Real w4_m2 = Real(0.5) * (ptm2 + vtm2), w4_m1 = Real(0.5) * (ptm1 + vtm1);
           const Real w4_p1 = Real(0.5) * (ptp1 + vtp1), w4_p2 = Real(0.5) * (ptp2 + vtp2);
 
+          // Reconstruct characteristic increments (w0, w1, w4) with selected high-order scheme.
           Real w0p = Real(0.0), w0m = Real(0.0);
           Real w1p = Real(0.0), w1m = Real(0.0);
           Real w4p = Real(0.0), w4m = Real(0.0);
@@ -1554,6 +1689,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           qp2 = vx_c + cs_over_rho * (w4p - w0p);
           qm2 = vx_c + cs_over_rho * (w4m - w0m);
         }
+        // Apply CW84 contact steepening, primitive bounds/monotonicity, and shock flattening.
         if constexpr (kHasSteep) {
           const Real st =
               hp::ppm_steepen_eta(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], p_m1[i], p_p1[i], gamma);
@@ -1590,6 +1726,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         qr2[i] = qm2;
       }
     };
+    // Dispatch compile-time specialization over (flat, steep, hypersonic) row traits.
     auto dispatch_fs = [&](auto hyp_tag) noexcept {
       if (flat_row == nullptr) {
         if (has_steep_hd) {
@@ -1613,7 +1750,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     return;
   }
 
-  /* Dedner MHD 7+2-wave characteristic projection. */
+  // Step 5: Dedner MHD 7+2-wave characteristic projection (7 MHD + 2 GLM Bn/Phi waves).
   const Real gamma = sp.gamma;
   for (int i = 0; i < n_cells; ++i) {
     const Real rho_c = p0[0][i];
@@ -1646,6 +1783,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       hp::glm_prim_to_char2(src_s[m][5][i] - p0[5][i], src_s[m][8][i] - p0[8][i], sp.c_h, wm_st[m],
                             wp_st[m]);
     }
+    // Reconstruct 7 MHD + 2 GLM wave families, then transform increments back to primitives.
     Real w_plus[7], w_minus[7];
     for (int c = 0; c < 7; ++c) {
       hp::reconstruct_scalar_hp(Recon, w_st[0][c], w_st[1][c], Real(0.0), w_st[3][c], w_st[4][c],
@@ -1663,6 +1801,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     hp::glm_char2_to_prim(wm_p, wp_p, sp.c_h, dBn_p, dPhi_p);
     hp::glm_char2_to_prim(wm_m, wp_m, sp.c_h, dBn_m, dPhi_m);
 
+    // Enforce reconstruction-specific monotonicity/bounds, floors, and optional CR scalar.
     const Real dp_all[9] = {dWp[0], dWp[4], dWp[1], dWp[2], dWp[3], dBn_p, dWp[5], dWp[6], dPhi_p};
     const Real dm_all[9] = {dWm[0], dWm[4], dWm[1], dWm[2], dWm[3], dBn_m, dWm[5], dWm[6], dPhi_m};
     if constexpr (Recon == PLM) {
@@ -1685,6 +1824,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         ql_out[f][i] = qp;
         qr_out[f][i] = qm;
       }
+      // PPM/PPM5 path: optional density contact steepening, monotonicity, and flattening.
     } else {
       for (int f = 0; f < 9; ++f) {
         const Real q_c = (f == 1) ? p_c : p0[f][i];
@@ -1717,6 +1857,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
   }
 }
 
+// Dispatches runtime `(recon, do_char, is_mhd)` to the matching compile-time
+// `reconstruct_row_cpu<Recon, UseChar, IsMHD>` specialization so inner loops remain free of
+// reconstruction-method branches. Unknown `recon` values fall back to ZERO.
 void dispatch_reconstruct_row_cpu(
     int recon, bool do_char, bool is_mhd, int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq],
     const Real *const pm1[kMaxRkCoreEq], const Real *const p0[kMaxRkCoreEq],
@@ -1743,6 +1886,7 @@ void dispatch_reconstruct_row_cpu(
       }
     }
   };
+  // Route runtime reconstruction enum through integral_constant tags for full inlining.
   switch (recon) {
     case PLM:
       run_for_recon(std::integral_constant<int, PLM>{});
@@ -1788,6 +1932,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
     Real *fe = flx_out[eq.iEtot];
     Real *fge = eq.dual_energy ? flx_out[eq.iEint] : nullptr;
 
+    // HLLC ideal-gas solver: compute Roe-averaged sound speed and wave-speed bounds S_l/S_r.
     if (riemann == HLLC) {
       int err = 0;
       for (int i = 0; i < n_faces; ++i) {
@@ -1817,6 +1962,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
         const Real S_l = enzo::min(vx_l - cs_l, v_roe - cs_roe);
         const Real S_r = enzo::max(vx_r + cs_r, v_roe + cs_roe);
 
+        // Supersonic left (S_l >= 0) or right (S_r <= 0) pure upwind flux states.
         if (S_l >= Real(0.0)) {
           const Real m_l = r_l * vx_l;
           fd[i] = m_l;
@@ -1838,6 +1984,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
             fge[i] = p_r * inv_gm1 * vx_r;
           }
         } else {
+          // Subsonic star region: compute contact speed S_m and p_star; latch invalid denom.
           const Real vf_l = vx_l - S_l;
           const Real vf_r = vx_r - S_r;
           const Real mom_l = r_l * vf_l;
@@ -1853,6 +2000,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
           const Real S_m = (p_l_term - p_r_term) * inv_mom;
           const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
 
+          // Select left-star (S_m >= 0) or right-star (S_m < 0) HLLC interface flux.
           if (S_m >= Real(0.0)) {
             const Real inv_d = Real(1.0) / (S_m - S_l);
             const Real s_l = S_m * inv_d;
@@ -1889,6 +2037,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
       return err;
     }
 
+    // HLL ideal-gas solver: Roe-averaged wave speeds ap >= 0 and am >= 0.
     if (riemann == HLL) {
       for (int i = 0; i < n_faces; ++i) {
         const Real r_l = rl[i], p_l = pl[i], vx_l = vxl[i], vy_l = vyl[i], vz_l = vzl[i];
@@ -1916,6 +2065,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
         const Real am = enzo::max(Real(0.0), -enzo::min(vx_l - cs_l, v_roe - cs_roe));
         const Real denom = ap + am;
 
+        // Centered average when both wave speeds vanish; otherwise standard HLL diffusive flux.
         const Real ml = r_l * vx_l, mr = r_r * vx_r;
         if (denom <= Real(0.0)) {
           fd[i] = Real(0.5) * (ml + mr);
@@ -2045,6 +2195,7 @@ void apply_cw84_lapidus_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, i
   const Real *ge_b = (f_ge >= 0) ? (slab + static_cast<std::size_t>(f_ge) * fs) : nullptr;
   const Real *vel_b[3] = {v1_b, v2_b, v3_b};
 
+  // Bind left/right padded cell rows flanking the contiguous sweep-axis face line.
   const int i0 = (axis == 0) ? (gd.start[0] - 1) : gd.start[0];
   const int j0 = (axis == 1) ? (face_idx_yz + gd.start[1] - 1) : row_j;
   const int k0 = (axis == 2) ? (face_idx_yz + gd.start[2] - 1) : row_k;
@@ -2094,6 +2245,7 @@ void apply_cw84_lapidus_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, i
     c_t2 = Real(0.25) * static_cast<Real>(gd.cell_width[axis] / gd.cell_width[t2_a]);
   }
 
+  // Bind output flux row pointers before entering the face-compression trigger loop.
   Real *fd = flx_out[eq.iD];
   Real *fs1 = flx_out[eq.iS1];
   Real *fs2 = flx_out[eq.iS2];
@@ -2113,6 +2265,7 @@ void apply_cw84_lapidus_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, i
     if (!(diff > Real(0.0))) {
       continue;
     }
+    // CW84 Lapidus diffusion: diffc = 0.1 * max(0, -div(v)*dx) across conserved fields.
     const Real diffc = Real(0.1) * diff;
     const Real rl = rho_l[m];
     const Real rr = rho_r[m];
@@ -2166,6 +2319,7 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
                           static_cast<std::size_t>(s0);
   const std::size_t a0 = static_cast<std::size_t>(act_x * (aj + act_y * ak));
 
+  // Bind unit-stride active row views across current, old-baryon, and dU slabs.
   Real *d_cur = slab + static_cast<std::size_t>(f_d) * fs + ig0;
   Real *v1_cur = slab + static_cast<std::size_t>(f_v1) * fs + ig0;
   Real *v2_cur = (f_v2 >= 0) ? (slab + static_cast<std::size_t>(f_v2) * fs + ig0) : nullptr;
@@ -2190,6 +2344,7 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
   const Real omc1 = Real(1.0) - c1;
   const Real c2 = sp.c2;
 
+  // Compile-time velocity-rank specialization with non-positive density and NaN energy check.
   auto run_row = [&](auto has_v2_tag, auto has_v3_tag) noexcept -> int {
     constexpr bool kV2 = decltype(has_v2_tag)::value;
     constexpr bool kV3 = decltype(has_v3_tag)::value;
@@ -2285,6 +2440,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                           ? (slab + static_cast<std::size_t>(gd.bf_map[eq.iCR]) * fs)
                           : nullptr;
 
+  // Permute velocity/B-field pointers into sweep frame (absent components use zero_row).
   auto bind_swept_ptrs = [&](int axis, std::size_t base_off,
                              const Real *out[kMaxRkCoreEq]) noexcept {
     out[0] = bf_rho + base_off;
@@ -2401,6 +2557,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           pp2[f] = is_z ? p0[f] : (p0[f] + 2);
         }
 
+        // Compute CW84 shock flattening stencil along x, clamped to populated ghost bounds.
         if (do_flat) {
           int g_lo_x = 0, g_hi_x = d0 - 1;
           populated_axis_bounds(gd, 0, g_lo_x, g_hi_x);
@@ -2434,6 +2591,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                     : enzo::max(ft_x[m + 1], (pr_at(m + 1) < pr_at(m - 1)) ? ft_x[m + 2] : ft_x[m]);
           }
         }
+        // Characteristic HD evaluates contact steepening inline; precompute here otherwise.
         if (do_steep && !(do_char && !eq.is_mhd)) {
           const Real *dr = p0[0];
           const Real *pr = p0[1];
@@ -2467,6 +2625,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           apply_cw84_lapidus_row_cpu(gd, sp, 0, n_faces, j, k, 0, flx_a);
         }
 
+        // Overwrite dU along axis 0 with -dt/(a*dx) * dF (FLOAT precision on MHD).
         const std::size_t row_du = static_cast<std::size_t>(act_x * (aj + act_y * ak));
         for (int f = 0; f < ntot; ++f) {
           if ((f == eq.iS2 && bf_vel[1] == nullptr) || (f == eq.iS3 && bf_vel[2] == nullptr)) {
@@ -2498,6 +2657,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           }
         }
 
+        // Accumulate axis-0 AMR subgrid face registers under critical guard across rows.
         if (sp.flux_correction && !subfaces[0].empty()) {
 #ifdef _OPENMP
 #pragma omp critical(rk_subface_accum)
@@ -2547,6 +2707,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       populated_axis_bounds(gd, axis, g_lo_a, g_hi_a);
       const int eff_ga = (gd.eff_nghost > 0) ? gd.eff_nghost : s_start;
 
+      // Evaluate unit-stride CW84 flattening factor for one transverse Y/Z slice.
       auto compute_ft_yz = [&](int k_coord, int j_coord, int dir_pos, Real *dst) noexcept {
         const int c_m2 = clamp_populated_pos(dir_pos - 2, g_lo_a, g_hi_a);
         const int c_m1 = clamp_populated_pos(dir_pos - 1, g_lo_a, g_hi_a);
@@ -2611,6 +2772,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                   static_cast<std::size_t>(d0) +
               static_cast<std::size_t>(gd.start[0]);
 
+          // Bind 5-point rolling stencil pointers clamped to populated axis bounds.
           const Real *p0[kMaxRkCoreEq] = {}, *pm1[kMaxRkCoreEq] = {}, *pm2[kMaxRkCoreEq] = {};
           const Real *pp1[kMaxRkCoreEq] = {}, *pp2[kMaxRkCoreEq] = {};
           bind_swept_ptrs(axis, row_cell, p0);
@@ -2637,6 +2799,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
             pp2[f] = is_z ? p0[f] : (base_f + off_p2);
           }
 
+          // Advance 3-row flattening window and optionally evaluate PPM contact steepening.
           if (do_flat) {
             if (pos + 3 <= g_hi_a) {
               compute_ft_yz((axis == 1) ? outer : (pos + 1), (axis == 1) ? (pos + 1) : outer,
@@ -2669,6 +2832,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           dispatch_reconstruct_row_cpu(recon, do_char, eq.is_mhd != 0, act_x, nc, pm2, pm1, p0, pp1,
                                        pp2, fl_row, steep_buf, ql_curr, qr_p, sp);
 
+          // Solve Riemann, species, and Lapidus fluxes at face between ql_prev and qr_p.
           const int local_f = pos - pos_lo;
           if (local_f >= 0) {
             const int f_idx = pos - s_start;
@@ -2693,6 +2857,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                                          (axis == 1) ? outer : 0, f_idx, flx_curr);
             }
 
+            // Subtract axis-1/2 flux difference into dU and accumulate MCTP face mass flux.
             if (local_f > 0) {
               const int aj_du = (axis == 1) ? (f_idx - 1) : (outer - gd.start[1]);
               const int ak_du = (axis == 1) ? (outer - gd.start[2]) : (f_idx - 1);
@@ -2716,6 +2881,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                 }
               }
 
+              // Accumulate MCTP density mass flux on left face (and right face at s_end).
               if (gd.mctp_mass_flux[axis] != nullptr) {
                 const int j_du = gd.start[1] + aj_du;
                 const int k_du = gd.start[2] + ak_du;
@@ -2739,6 +2905,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
               }
             }
 
+            // Update Y/Z AMR coarse-fine flux registers; first tile includes lower seam face.
             if (sp.flux_correction && !subfaces[axis].empty() && (first_tile || local_f > 0)) {
               const int o_act = outer - outer_start;
 #ifdef _OPENMP
@@ -2758,6 +2925,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                 const int base_iflux = (axis == 1)
                                            ? ((o_act - sf.start[2]) * sf.fdim[1] * sf.fdim[0])
                                            : ((o_act - sf.start[1]) * sf.fdim[0]);
+                // Stream mapped fields along x into left/right subface flux register rows.
                 for (int rf = 0; rf < ntot; ++rf) {
                   const int bf = gd.bf_map[rf];
                   if (bf < 0 || bf >= sf.nbf) {
@@ -2780,6 +2948,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
               }
             }
 
+            // Rotate rolling flux row buffers (current becomes previous for next face).
             Real **tmp_f = flx_prev;
             flx_prev = flx_curr;
             flx_curr = tmp_f;
@@ -2810,6 +2979,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
             run_yz_tile(outer_start, s_start + aj_lo, s_start + aj_hi - 1, tile == 0);
           }
         }
+        // 3D Y-sweep or Z-sweep: parallelize across outer transverse index `outer`.
       } else {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
@@ -2820,6 +2990,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       }
     }
 
+    // Optional fused ideal-gas primitive update reuses the same intra-grid OpenMP team.
     if (do_ideal_update && err_flag == 0) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
@@ -2887,6 +3058,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       (sp.use_transverse_lap == 0 || gd.rank < 2 || (eff_recon != WENO5 && eff_recon != PPM5)) &&
       (sp.cons_plm == 0) && (sp.nghost >= min_ghost) && (gd.eff_nghost >= min_ghost);
 
+  // Determine eligibility for fast Cartesian rolling sweeps, cell sources, and fused update.
   const bool has_cell_sources =
       (sp.eq.dual_energy != 0) || (is_mhd && sp.eq.cr_model != 0) || (sp.coordinate != Cartesian) ||
       (is_mhd && sp.has_gas_drag != 0) ||
@@ -2911,6 +3083,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     if (fuse_ideal_update) {
       return SUCCESS;
     }
+    // General fallback path (non-Cartesian, transverse WENO5/PPM5, cons PLM, or thin halos).
   } else {
     std::memset(dU_buf, 0,
                 static_cast<std::size_t>(sp.eq.ntotal) * static_cast<std::size_t>(gd.active_size) *
@@ -2943,6 +3116,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       if (err_f != 0) {
         return FAIL;
       }
+      // Accumulate axis flux divergence into dU_buf and update AMR coarse-fine flux registers.
 #ifdef _OPENMP
 #pragma omp parallel for if (use_slow_omp) collapse(2) schedule(static)
 #endif
@@ -2987,6 +3161,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       dU_ptrs[static_cast<std::size_t>(f)] =
           dU_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(gd.active_size);
     }
+    // SGS turbulence model: compute filtered fields, Jacobians, and mixed subgrid terms.
     if (UseSGSModel) {
       if (SGSFilterWidth > 1.0) {
         if (g->SGSUtil_FilterFields() == FAIL) {
@@ -3006,6 +3181,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
         if (SGSNeedMixedFilteredQuantities && g->SGSUtil_ComputeMixedFilteredQuantities() == FAIL) {
           return FAIL;
         }
+        // Unfiltered SGS path: compute velocity and B-field Jacobians on baryon slab.
       } else {
         Real *bf_v1 =
             gd.baryon_slab + static_cast<std::size_t>(gd.bf_map[sp.eq.ivx]) * gd.baryon_stride;
@@ -3039,6 +3215,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
         return FAIL;
       }
     }
+    // Magnetic supernova feedback: convert pc radius to code length and deposit dB/dUtot.
     if (is_mhd && UseMagneticSupernovaFeedback) {
       Real denu = 1, lenu = 1, tempu = 1, tu = 1, velu = 1;
       if (GetUnits(&denu, &lenu, &tempu, &tu, &velu, g->ReturnTime()) == FAIL) {
@@ -3055,6 +3232,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
           (gd.rank > 2)
               ? static_cast<int>((sn_radius - Real(0.5) * gd.cell_width[2]) / gd.cell_width[2])
               : 0;
+      // Stamp each active supernova kernel clipped to this grid's active cell bounds.
       for (auto &sn : g->MagneticSupernovaList) {
         const int ci = static_cast<int>((sn.getPosition()[0] - gd.left_edge[0]) / gd.cell_width[0]);
         const int cj =
@@ -3094,7 +3272,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     }
   }
 
-  /* Optional a posteriori First-Order Flux Correction (Clain et al. 2011; Dumbser et al. 2014). */
+  // Optional a posteriori First-Order Flux Correction (Clain et al. 2011; Dumbser et al. 2014).
   if (sp.use_fofc != 0 && sp.fallback == 0) {
     int any_troubled = 0;
     std::int32_t *troubled =
@@ -3115,6 +3293,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
         }
       }
     }
+    // Apply first-order LLF flux delta (F_LLF - F_HO) on every face touching a troubled cell.
     if (any_troubled != 0) {
       RkStageParams sp_lo = sp;
       sp_lo.fallback = 1;
@@ -3133,6 +3312,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
           for (int o1 = 0; o1 < nt1; ++o1) {
             const int t1 = gd.start[t1_a] + o1;
             const int t2 = gd.start[t2_a] + o2;
+            // Test left/right neighbor flags in `troubled` and apply FOFC face delta.
             for (int f_idx = 0; f_idx < n_faces; ++f_idx) {
               int cl[3] = {0, 0, 0};
               cl[axis] = f_idx - 1;
@@ -3160,6 +3340,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     }
   }
 
+  // Finalize stage primitive variables (fast ideal-gas row loop or general cell updater).
   int fail_flag = 0;
   if (use_fast_update) {
     fail_flag = update_prim_ideal_hydro_cpu(gd, sp, dU_buf);
@@ -3197,6 +3378,10 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
   return SUCCESS;
 }
 
+// Updates global CurrentMaximumDensity across rank-local grids when density-triggered outputs
+// or stopping conditions are active. Uses a device-resident reduction(max) when `on_device`
+// is true and metal-enriched stopping is disabled (avoiding D2H field copies); otherwise
+// delegates to UpdateMaxDensityDiagnosticsHost. Density is in code units.
 void update_max_density_diagnostics_batch(grid *const grids[], int ngrids,
                                           [[maybe_unused]] bool on_device) {
   if (OutputOnDensity != 1 && StopFirstTimeAtDensity <= 0.0 &&
@@ -3219,6 +3404,7 @@ void update_max_density_diagnostics_batch(grid *const grids[], int ngrids,
       if (d_slab == nullptr || dens_f < 0) {
         continue;
       }
+      // Reduce padded density slab directly on device to avoid D2H staging of baryon fields.
       const Real *d_rho = d_slab + static_cast<std::size_t>(dens_f) *
                                        static_cast<std::size_t>(g->GetBaryonFieldStride());
       const int sz = g->GetGridSize();
@@ -3336,6 +3522,7 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
     if (sp.riemann != HLL && sp.riemann != HLLC) {
       return false;
     }
+    // Pure HD characteristic-projected specialized kernels (HLL/HLLC selected internally).
     if (sp.use_char_proj != 0) {
       switch (sp.recon) {
         case PLM:
@@ -3367,6 +3554,7 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
           return false;
       }
     }
+    // Pure HD primitive-space specialized kernels (higher-order schemes share generic tag).
     switch (sp.recon) {
       case PLM:
         launch_gpu_rk_faces_spec<false, PLM, -1, false>(dev, ng, axis, mode_filter, stencil_r,
@@ -3388,6 +3576,7 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
       default:
         return false;
     }
+    // Dedner MHD specialized HLL and HLLD kernels (primitive-space reconstruction only).
   } else {
     if (sp.use_char_proj != 0) {
       return false;
@@ -3405,6 +3594,7 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
                                                        d_grid_fail, dep_tok);
         return true;
       }
+      // MHD HLLD kernels dispatch each reconstruction order to its own specialized template.
     } else if (sp.riemann == HLLD) {
       switch (sp.recon) {
         case PLM:
@@ -3465,6 +3655,7 @@ void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
                                       d_descs, d_flux_offs, d_flux, d_grid_fail, dep_tok)) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail) nowait depend(inout : *dep_tok)
+      // Decode flat concatenated flux-cell index into (grid, axis face, padded transverse).
       for (std::size_t idx = 0; idx < total_fc; ++idx) {
         const int g = find_segment_rk(d_flux_offs, ng, idx);
         const RkGridDesc &gd = d_descs[g];
@@ -3493,6 +3684,7 @@ void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
       }
     }
 
+    // Async interior-only divergence accumulation chained on the same `dep_tok` stream.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_flux) nowait depend(inout : *dep_tok)
     for (std::size_t idx = 0; idx < total_ac; ++idx) {
@@ -3601,6 +3793,10 @@ void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
   }
 }
 
+// Launches the GPU cell-source kernel applying `apply_cell_source_terms` into pooled `d_du`
+// over flat grid-concatenated active cells (located via `find_segment_rk`). `mode_filter`:
+// 0 = full grid, 1 = async interior-only chained on `dep_tok`, 2 = sync boundary complement.
+// No-op when `has_any_rk_source_terms` reports no active source terms for the stage.
 void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
                            std::uint8_t *dep_tok) noexcept {
   if (!has_any_rk_source_terms(sess.stage_params)) {
@@ -3616,6 +3812,7 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
   Real *d_du = sess.d_du;
   const std::size_t total_ac = sess.total_active_cells;
 
+  // Async interior-only source pass chained via `dep_tok` to hide halo communication latency.
   if (mode_filter == 1 && dep_tok != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_du_offs, d_du) nowait depend(inout : *dep_tok)
@@ -3638,6 +3835,7 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
     return;
   }
 
+  // Synchronous full pass (mode 0) or boundary complement skipping interior cells (mode 2).
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_du_offs, d_du)
   for (std::size_t idx = 0; idx < total_ac; ++idx) {
@@ -3658,6 +3856,10 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
   }
 }
 
+// Launches the GPU primitive update (`update_prim_cell`) over all concatenated active cells
+// in `sess`, atomically latching negative-density or NaN failures per grid into `d_grid_fail`.
+// Downloads only the `ng`-element int32_t latch vector into `h_grid_fail_out` and sets
+// `*h_any_fail_out` without copying baryon fields back to the host.
 void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fail_out,
                                     std::int32_t *h_grid_fail_out) noexcept {
   const int dev = enzo::target::target_device();
@@ -3670,6 +3872,7 @@ void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fai
   std::int32_t *d_grid_fail = reinterpret_cast<std::int32_t *>(d_meta_b + sess.off_grid_fail);
   const std::size_t total_ac = sess.total_active_cells;
 
+  // Decode flat active-cell index into padded (i, j, k) and latch per-grid failure atomically.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_grid_fail)
   for (std::size_t idx = 0; idx < total_ac; ++idx) {
@@ -3709,6 +3912,21 @@ void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fai
   *h_any_fail_out = any_fail;
 }
 
+// Allocates and uploads a pooled GPU session for one RK sub-batch and stage.
+//
+// Layout & alignment: packs RkStageParams, RkGridDesc[], active/flux prefix-sum offset tables,
+// per-axis RkSubgridFaceDesc[], flags, and per-grid failure latches into a single 64B-aligned
+// pinned host/device metadata slab (`h_meta`/`d_meta`). `stencil_r` covers reconstruction,
+// transverse-Laplacian, and FOFC halo reach.
+//
+// Algorithm steps:
+//   Step 1: Build stage parameters and compute stencil radius `stencil_r`.
+//   Step 2: Populate device grid descriptors and accumulate prefix-sum cell/flux offsets.
+//   Step 3: Compute 64B-aligned metadata layout and allocate pooled device/host slabs.
+//   Step 4: Pack host metadata and upload via one H2D copy into `sess.d_meta`.
+//
+// Residency & cleanup: stages grid slabs and lazy FluxDeviceSlab on device; releases all
+// partial pool allocations and returns false on any allocation failure.
 bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                          int ngrids, int level, int stage, int fallback, RkOverlapSession &sess,
                          int recon_override = -1) {
@@ -3717,6 +3935,7 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
     return true;
   }
 
+  // Step 1: Build immutable stage parameters and compute interior-overlap stencil radius.
   const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
   const FLOAT ref_time = grids[0]->ReturnTime() + stage_when * grids[0]->ReturnTimeStep();
   const RkStageParams sp =
@@ -3732,6 +3951,7 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
                        : ((sp.recon == WENO3) ? 3 : ((sp.recon == PLM) ? 2 : 1));
   sess.num_grids = ngrids;
 
+  // Step 2: Populate device grid descriptors and build prefix-sum active/flux offset tables.
   sess.h_descs.resize(static_cast<std::size_t>(ngrids));
   std::vector<RkSubgridFaceDesc> subfaces[3];
   std::vector<std::size_t> active_cell_offs(static_cast<std::size_t>(ngrids) + 1, 0);
@@ -3762,6 +3982,7 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   sess.du_bytes = tot_ac * static_cast<std::size_t>(sp.eq.ntotal) * sizeof(Real);
   sess.flux_bytes = tot_fc * static_cast<std::size_t>(sp.eq.ntotal) * sizeof(Real);
 
+  // Step 3: Compute 64B-aligned packed metadata offsets and allocate pooled slabs.
   std::size_t cursor = 0;
   sess.off_params = cursor;
   cursor += align_up_64(sizeof(RkStageParams));
@@ -3798,6 +4019,7 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
     return false;
   }
 
+  // Step 4: Pack host metadata snapshot and upload to device in a single H2D transfer.
   std::uint8_t *hm = static_cast<std::uint8_t *>(sess.h_meta);
   std::memset(hm, 0, sess.meta_bytes);
   std::memcpy(hm + sess.off_params, &sp, sizeof(RkStageParams));
@@ -3819,10 +4041,28 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   return true;
 }
 
+// Executes one VRAM-bounded GPU RK sub-batch across `kFull`, `kInteriorOnly`, or
+// `kBoundaryAndUpdate` overlap modes, optional FOFC correction, and selective retry.
+//
+// Overlap & FOFC invariants: `kInteriorOnly` queues async `target nowait` kernels chained on
+// `dep_tok` and leaves `sess` active; `kBoundaryAndUpdate` drains `taskwait` before finishing
+// seam/boundary cells and AMR subgrid registers. When `use_fofc` is active outside fallback,
+// provisional states are flagged in `d_mask` and F_LLF - F_HO deltas apply only at faces
+// touching troubled cells.
+//
+// Algorithm steps:
+//   Step 1: Prepare or resume session and determine maximum active grid rank in sub-batch.
+//   Step 2: Dispatch interior-only async pass or sync boundary/full face + source passes.
+//   Step 3: Run optional GPU a posteriori FOFC mask reduction and face-delta corrections.
+//   Step 4: Run primitive update and check per-grid atomic failure latches.
+//   Step 5: On failure (fallback == 0), restore only failing grids D2D and retry with LLF.
+//
+// Residency: releases `sess` on completion of `kFull`/`kBoundaryAndUpdate` or on any error.
 int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                      int ngrids, int level, int stage, int fallback, RkRegionMode mode,
                      std::uint8_t *dep_tok, RkOverlapSession *session_ptr,
                      int recon_override = -1) {
+  // Step 1: Prepare a new GPU session unless resuming an active async overlap session.
   RkOverlapSession local_sess;
   RkOverlapSession &sess = (session_ptr != nullptr) ? *session_ptr : local_sess;
 
@@ -3842,6 +4082,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     }
   }
 
+  // Step 2: Launch async interior-only overlap pass (defers update to kBoundaryAndUpdate).
   if (mode == RkRegionMode::kInteriorOnly) {
     sess.async_dep_tok = dep_tok;
     sess.async_pending = (dep_tok != nullptr);
@@ -3869,6 +4110,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     launch_gpu_rk_sources(sess, /*mode_filter=*/0, nullptr);
   }
 
+  // Step 3: Optional GPU a posteriori FOFC check into pooled `d_mask` (int32_t per cell).
   int any_fail = 0;
   std::vector<std::int32_t> grid_fail(static_cast<std::size_t>(sess.num_grids), 0);
   if (sess.stage_params.use_fofc != 0 && fallback == 0 && sess.total_active_cells > 0) {
@@ -3890,6 +4132,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
           reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_du_offs);
       Real *d_du = sess.d_du;
       const std::size_t total_ac = sess.total_active_cells;
+      // Scan provisional conserved state across all active cells and OR troubled flags.
       int any_troubled = 0;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_mask) reduction(| : any_troubled)
@@ -3912,6 +4155,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         d_mask[idx] = t;
         any_troubled |= t;
       }
+      // Build first-order LLF fallback parameters and correct faces touching troubled cells.
       if (any_troubled != 0) {
         RkStageParams sp_lo = sess.stage_params;
         sp_lo.fallback = 1;
@@ -3948,6 +4192,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
             if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
               continue;
             }
+            // Test left/right neighbor flags in `d_mask` and apply conservative FOFC delta.
             const int f_idx = fcoords[axis];
             const int ax = gd.active[0];
             const int ay = gd.active[1];
@@ -3973,8 +4218,10 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
       enzo::device_pool::free_device_slab(d_mask, mask_bytes);
     }
   }
+  // Step 4: Update primitive variables on GPU and download per-grid atomic failure latches.
   launch_gpu_rk_update_and_check(sess, &any_fail, grid_fail.data());
 
+  // Step 5: On failure outside fallback, revert only failing grids D2D and retry with LLF.
   if (any_fail != 0) {
     if (fallback > 0) {
       sess.release();
@@ -4011,6 +4258,8 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
 }
 #endif
 
+// Runs one grid on the host CPU solver; on failure reverts OldBaryonField to BaryonField,
+// zeroes attached AMR subgrid flux registers, and retries with zero-order LLF `sp_fb`.
 int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStageParams &sp_fb,
                                int stage, int level, int nsub, fluxes *const *sf) {
   if (run_single_grid_cpu(g, sp, level, nsub, sf) == FAIL) {
@@ -4031,6 +4280,23 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
 
 }  // namespace enzo::rk
 
+// Public batched entry point for HD_RK and MHD_RK time integration (stages 0 and 1).
+//
+// Execution routing & bucketing: groups rank-local active baryon grids by effective
+// `LocalReconstructionOrder` (heterogeneous orders require `RkRegionMode::kFull`). When GPU
+// offload is active without host-only SGS, magnetic-SN, or final-stage stellar-wind hooks,
+// partitions each bucket into VRAM-budgeted sub-batches targeting 50% of free VRAM (64 MiB
+// floor). Otherwise runs CPU grids via outer grid-level OpenMP (when b_count >= max_nt or
+// small grids) or intra-grid fused OpenMP, guarded against escaping C++ exceptions.
+//
+// Algorithm steps:
+//   Step 1: Filter rank-local grids with baryon fields and detect heterogeneous recon orders.
+//   Step 2: Define bucket dispatcher covering VRAM-budgeted GPU and OpenMP CPU paths.
+//   Step 3: Execute single uniform bucket or loop over the 6 reconstruction-order buckets.
+//   Step 4: Refresh global CurrentMaximumDensity once when `final_stage` completes.
+//
+// MPI/OpenMP invariants: processes only `MyProcessorNumber` grids; `ParallelExceptionGuard`
+// marshals exceptions out of OpenMP parallel regions before reporting failure.
 int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                          const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                          [[maybe_unused]] int region_mode, [[maybe_unused]] std::uint8_t *dep_tok,
@@ -4041,7 +4307,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
   [[maybe_unused]] const auto mode = static_cast<enzo::rk::RkRegionMode>(region_mode);
   [[maybe_unused]] auto *session_ptr = static_cast<enzo::rk::RkOverlapSession *>(session_void);
 
-  /* Gather rank-local active baryon grids. */
+  // Step 1: Gather rank-local active baryon grids.
   std::vector<grid *> loc_grids;
   std::vector<int> loc_nsub;
   std::vector<fluxes *const *> loc_sflux;
@@ -4082,6 +4348,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
       (UseSGSModel != 0) || (is_mhd && UseMagneticSupernovaFeedback != 0) ||
       (is_mhd && stage == final_stage && StellarWindFeedback != 0);
 
+  // Step 2: Dispatch one homogeneous reconstruction bucket across GPU sub-batches or CPU OMP.
   auto dispatch_bucket = [&](grid *const *b_grids, const int *b_nsub, fluxes *const *const *b_sflux,
                              int b_count, int b_recon) -> int {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -4125,6 +4392,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
       return SUCCESS;
     }
 #endif
+    // Build nominal and LLF-fallback stage parameter snapshots for CPU bucket execution.
     const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
     const FLOAT ref_time = b_grids[0]->ReturnTime() + stage_when * b_grids[0]->ReturnTimeStep();
     const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
@@ -4163,6 +4431,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     return (any_cpu_fail != 0) ? FAIL : SUCCESS;
   };
 
+  // Step 3: Route uniform batch directly or partition mixed-order patches into 6 buckets.
   if (mixed_orders && mode != enzo::rk::RkRegionMode::kFull) {
     ENZO_FAIL(
         "SolveRK2_Batch: mixed LocalReconstructionOrder is only supported with "
@@ -4174,6 +4443,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     if (rc == FAIL) {
       return FAIL;
     }
+    // Partition heterogeneous patches into deterministic order buckets matching kReconBuckets.
   } else {
     constexpr int kReconBuckets[6] = {ZERO, PLM, PPM, WENO3, WENO5, PPM5};
     std::vector<grid *> bg;
@@ -4200,6 +4470,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     }
   }
 
+  // Step 4: Refresh density-trigger diagnostics once after completing the final RK stage.
   const bool ran_gpu =
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
       enzo::target::gpu_active() && !force_cpu;

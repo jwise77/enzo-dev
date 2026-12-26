@@ -24,6 +24,10 @@
 #include "EnzoTiming.h"
 #include "rk/RkTypes.h"
 
+// Zeroes AMR subgrid boundary flux buffers on the owning MPI rank. Batches
+// device-slab clears via `ScopedBatchZero` (flushed once after the loop) and
+// updates `FluxDeviceValid`/`FluxHostValid` coherence flags independently so
+// host-only or device-only slabs are never prematurely allocated or synced.
 void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
   if (ProcessorNumber != MyProcessorNumber || SubgridFluxes == nullptr) {
     return;
@@ -60,6 +64,9 @@ void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
   batch_zero.flush();
 }
 
+// First stage (predictor) of hydro RK2 for this grid on the owning MPI rank.
+// Stores `SubgridFluxes`, allocates/zeroes device-preferred flux slabs (when
+// GPU is active and SGS is disabled), and delegates to `grid::SolveRK2_Batch`.
 int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                               ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
@@ -76,6 +83,9 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int
                               static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr);
 }
 
+// Second stage (corrector) of hydro RK2 for this grid on the owning MPI rank,
+// reusing subgrid flux storage prepared by RungeKutta2_1stStep via
+// `grid::SolveRK2_Batch` (`stage = 1`).
 int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                               ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
@@ -87,6 +97,10 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int
                               static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr);
 }
 
+// First stage (predictor) of Dedner MHD RK2 for this grid on the owning MPI
+// rank. Records `SubgridFluxes`, allocates/zeroes flux slabs (preferring GPU
+// when SGS and magnetic SN feedback are off), and invokes `grid::SolveRK2_Batch`
+// (`stage = 0`) under the "MHDRK2" timer scope.
 int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                          ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
@@ -108,6 +122,9 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int leve
   return ret;
 }
 
+// Second stage (corrector) of Dedner MHD RK2 for this grid on the owning MPI
+// rank, delegating `stage = 1` to `grid::SolveRK2_Batch` under the "MHDRK2"
+// timer scope and reusing flux buffers allocated in MHDRK2_1stStep.
 int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                          ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {

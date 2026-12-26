@@ -23,10 +23,12 @@
 
 namespace enzo::rk::hp {
 
+// OpenMP target region for 4th-order transverse FV quadrature operators (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
 /* Computes the positivity limiter theta in [0, 1] such that
-   val_c - (theta / 24) * lap >= floor_target. */
+   val_c - (theta / 24) * lap >= floor_target (all inputs in code units).
+   Register-only scalar helper safe on host CPU and OpenMP target GPU threads. */
 template <typename T>
 inline T transverse_positivity_theta(T val_c, T lap, T floor_target) noexcept {
   const T delta = T(1.0 / 24.0) * lap;

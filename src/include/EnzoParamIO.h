@@ -35,6 +35,9 @@ bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
                       const char *&next_out) noexcept;
 bool read_file_token(std::FILE *fp, std::string &tok);
 
+// Dispatches scalar token parsing by type T with range-checked narrowing for signed/unsigned
+// integer types narrower than 64 bits and underlying-type recursion for enums. Returns false on
+// parse failure or integer overflow; advances next_out past the consumed token on success.
 template <typename T>
 inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noexcept {
   if constexpr (std::is_same_v<T, bool>) {
@@ -50,6 +53,7 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     }
     out = narrowed;
     return true;
+    // Unsigned integers use u64 parsing followed by round-trip cast to reject narrowing overflow.
   } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T>) {
     std::uint64_t tmp = 0;
     if (!parse_u64_token(p, tmp, next_out)) {
@@ -61,6 +65,7 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     }
     out = narrowed;
     return true;
+    // Floating-point and enum branches preserve finite checks and enum underlying integer range.
   } else if constexpr (std::is_same_v<T, float>) {
     return parse_f32_token(p, out, next_out);
   } else if constexpr (std::is_same_v<T, double>) {
@@ -79,6 +84,7 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
   }
 }
 
+// Parses one token (std::string or scalar T) at p and advances p only on success.
 template <typename T>
 inline bool parse_one_arg(const char *&p, T &out) {
   const char *next = nullptr;
@@ -397,6 +403,7 @@ inline void write_param_full(std::FILE *fp, std::string_view name, const T &val)
   enzo::print(fp, "{} = {}\n", name, enzo::full_prec(val));
 }
 
+// Writes `name = arr[0] ... arr[count-1]` to fp (emits empty RHS when arr is null).
 template <typename T>
 inline void write_param_array(std::FILE *fp, std::string_view name, const T *arr,
                               std::size_t count) {
@@ -443,6 +450,7 @@ inline void write_param_indexed_full(std::FILE *fp, std::string_view name, IdxT 
   enzo::print(fp, "{}[{}] = {}\n", name, idx, enzo::full_prec(val));
 }
 
+// Writes `name[idx] = arr[0] ... arr[count-1]` to fp (emits empty RHS when arr is null).
 template <typename IdxT, typename T>
 inline void write_param_indexed_array(std::FILE *fp, std::string_view name, IdxT idx, const T *arr,
                                       std::size_t count) {
@@ -492,6 +500,7 @@ class ParamSection {
     entries_.emplace_back(std::string(name), enzo::format("{}", enzo::full_prec(val)));
   }
 
+  // Buffers `name = arr[0] ... arr[count-1]` for aligned emission on flush (empty RHS if null).
   template <typename T>
   void write_array(std::string_view name, const T *arr, std::size_t count) {
     std::string rhs;
@@ -511,6 +520,7 @@ class ParamSection {
     write_array(name, arr, N);
   }
 
+  // Buffers space-separated multi-argument values under key name for aligned emission on flush.
   template <typename... Args>
   void write_multi(std::string_view name, const Args &...args) {
     std::string rhs;
@@ -544,6 +554,7 @@ class ParamSection {
                           enzo::format("{}", enzo::full_prec(val)));
   }
 
+  // Buffers `name[idx] = arr[0] ... arr[count-1]` for aligned flush emission (empty if null).
   template <typename IdxT, typename T>
   void write_indexed_array(std::string_view name, IdxT idx, const T *arr, std::size_t count) {
     std::string rhs;

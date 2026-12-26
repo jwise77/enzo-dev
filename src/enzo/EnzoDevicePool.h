@@ -142,6 +142,9 @@ struct VramInfoCache {
     return info_call_count.load(std::memory_order_relaxed);
   }
 
+  // Returns cached GPU free/total bytes when valid, or invokes refresh_fn under info_mtx.
+  // Re-checks cached_info_ns after locking so threads serialized on a concurrent miss reuse
+  // the newly refreshed reading instead of issuing redundant driver memory queries.
   template <typename RefreshFn>
   bool query_cached(std::size_t need_bytes, std::size_t &free_bytes, std::size_t &total_bytes,
                     std::int64_t now_ns, RefreshFn &&refresh_fn) noexcept {
@@ -190,6 +193,8 @@ void *alloc_host_slab(std::size_t bytes);
 void free_host_slab(void *ptr, std::size_t bytes) noexcept;
 void pin_host_slab(const void *ptr) noexcept;
 
+// Zeroes count host elements using static OpenMP parallel loops above 16,384 elements to
+// establish NUMA first-touch page placement; falls back to memset for small or nested calls.
 template <typename T>
 inline void zero_host_slab_numa(T *ptr, std::size_t count) noexcept {
   if (ptr == nullptr || count == 0) {

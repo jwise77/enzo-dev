@@ -33,14 +33,41 @@
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(ENZO_OMP_OFFLOAD_TU)
+// Purpose: Enforce OpenMP unified-shared-memory semantics for offload translation units and
+// provide Enzo's target-offload contract (alignment, field-group bitmasks, residency enums,
+// and thread-safe device runtime selection) within namespace enzo::target.
+//
+// Contract & Design: `omp requires unified_shared_memory` must appear at file scope only in
+// translation units compiled with ENZO_OMP_OFFLOAD_TU so pointer-sharing rules match device
+// codegen without perturbing plain host TUs. Slab helpers enforce 128-byte coalesced GPU
+// alignment (kSlabAlignBytes). RuntimeState uses atomics for lock-free hot reads paired with
+// a mutex guarding cold initialization and mode updates.
+//
+// Layout / Steps:
+//   Step 1: Device-resident 128B slab alignment helpers (ENZO_BEGIN_DECLARE_TARGET).
+//   Step 2: Device mode, field-group bitmask, access mode, and residency enums.
+//   Step 3: Compile-time offload and unified-memory capability predicates.
+//   Step 4: Internal RuntimeState storage, ASCII env parsing, and mode application.
+//   Step 5: Mutex-guarded public initialization, mode overrides, and mode-name helpers.
+//   Step 6: Lock-free public device-active and device-index query accessors.
+//
+// Residency & Thread-Safety Invariants: MPI ranks local to a node map round-robin onto
+// visible devices (local_mpi_rank % num_devices). OMP_TARGET_OFFLOAD=disabled overrides
+// ENZO_DEVICE_MODE to kCpu for coherent CPU fallback, while kHostTargetTest routes target
+// regions onto the initial host device without requiring GPU hardware. Release stores in
+// apply_runtime_mode synchronize with acquire loads on hot query paths.
 ENZO_OMP_PRAGMA(omp requires unified_shared_memory)
 #endif
 
 namespace enzo::target {
 
+// Step 1: Device-resident 128B alignment helpers for coalesced GPU SoA slab allocations.
+// ENZO_BEGIN_DECLARE_TARGET exports slab math to OpenMP target device images.
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr std::size_t kSlabAlignBytes = 128;
 
+// Returns element stride guaranteeing 128B alignment; falls back to kSlabAlignBytes elements
+// when elem_size does not evenly divide kSlabAlignBytes (e.g., non-power-of-two structs).
 constexpr std::size_t slab_elem_alignment(std::size_t elem_size) noexcept {
   return (elem_size == 0)                     ? 1
          : (kSlabAlignBytes % elem_size == 0) ? (kSlabAlignBytes / elem_size)
@@ -57,6 +84,7 @@ constexpr std::size_t align_up_bytes(std::size_t bytes) noexcept {
 }
 ENZO_END_DECLARE_TARGET
 
+// Step 2: Execution modes and bitmask flags for residency-tracked simulation field groups.
 enum class DeviceMode : std::uint8_t {
   kAuto = 0,
   kGpu = 1,
@@ -83,6 +111,7 @@ enum FieldGroup : std::uint32_t {
   kAllFields = 0x3FFFu,
 };
 
+// Dense 0-based indices matching FieldGroup bits (1u << idx) for fixed-size state arrays.
 enum class FieldGroupIndex : std::size_t {
   kBaryons = 0,
   kOldBaryons = 1,
@@ -107,6 +136,7 @@ constexpr std::uint32_t field_group_bit(FieldGroupIndex idx) noexcept {
   return 1u << static_cast<std::size_t>(idx);
 }
 
+// Access intent and host/device coherence states governing lazy slab transfers.
 enum class AccessMode : std::uint8_t {
   kReadOnly = 0,
   kReadWrite = 1,
@@ -120,6 +150,7 @@ enum class Residency : std::uint8_t {
   kBothValid = 3,
 };
 
+// Step 3: Compile-time predicates distinguishing OpenMP offload and USM builds.
 inline constexpr bool offload_compiled() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   return true;
@@ -138,6 +169,8 @@ inline constexpr bool unified_memory_compiled() noexcept {
 
 namespace detail {
 
+// Step 4: Internal atomic device state, ASCII env parsing, and mutex-guarded init.
+// Release stores on cold writes pair with acquire loads on lock-free hot queries.
 struct RuntimeState {
   std::atomic<bool> initialized{false};
   std::atomic<bool> gpu_active{false};
@@ -153,6 +186,7 @@ inline RuntimeState &runtime_state() noexcept {
   return state;
 }
 
+// Locale-independent ASCII case-insensitive equality for environment-variable parsing.
 inline bool iequals_ascii(const char *a, const char *b) noexcept {
   if (a == nullptr || b == nullptr) {
     return false;
@@ -167,6 +201,7 @@ inline bool iequals_ascii(const char *a, const char *b) noexcept {
   return *a == '\0' && *b == '\0';
 }
 
+// Reads OMP_TARGET_OFFLOAD (disabled forces CPU) before ENZO_DEVICE_MODE; warns on bad values.
 inline DeviceMode parse_env_device_mode() noexcept {
   const char *omp_offload = std::getenv("OMP_TARGET_OFFLOAD");
   if (omp_offload != nullptr && iequals_ascii(omp_offload, "disabled")) {
@@ -192,6 +227,7 @@ inline DeviceMode parse_env_device_mode() noexcept {
   return DeviceMode::kAuto;
 }
 
+// Function-local statics prevent static initialization order hazards across header TUs.
 inline std::mutex &runtime_state_mutex() noexcept {
   static std::mutex mtx;
   return mtx;
@@ -202,6 +238,8 @@ inline std::atomic<bool> &runtime_initialized_flag() noexcept {
   return flag;
 }
 
+// Applies mode, maps local_mpi_rank round-robin onto n_dev, and updates OpenMP default device.
+// kHostTargetTest routes target regions onto host_dev to test offload paths on CPU.
 inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_rank) noexcept {
   const char *omp_offload = std::getenv("OMP_TARGET_OFFLOAD");
   if (omp_offload != nullptr && iequals_ascii(omp_offload, "disabled")) {
@@ -218,6 +256,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
   int tgt_dev = host_dev;
   bool active = false;
 
+  // kCpu disables offload; kGpu/kAuto enable GPU offload only when at least one device exists.
   switch (mode) {
     case DeviceMode::kCpu:
       active = false;
@@ -229,6 +268,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
       tgt_dev = host_dev;
       omp_set_default_device(host_dev);
       break;
+    // Explicit GPU mode warns and falls back to native CPU OpenMP when no device is visible.
     case DeviceMode::kGpu:
       if (n_dev > 0) {
         active = true;
@@ -256,6 +296,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
       }
       break;
   }
+  // Publish device IDs and active flag with release semantics before marking initialized.
   st.host_device.store(host_dev, std::memory_order_release);
   st.num_devices.store(n_dev, std::memory_order_release);
   st.target_device.store(tgt_dev, std::memory_order_release);
@@ -269,6 +310,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
   runtime_initialized_flag().store(true, std::memory_order_release);
 }
 
+// Double-checked lazy init so device queries remain valid before explicit runtime startup.
 inline void ensure_initialized() noexcept {
   if (!runtime_initialized_flag().load(std::memory_order_acquire)) {
     std::lock_guard<std::mutex> lock(runtime_state_mutex());
@@ -280,6 +322,8 @@ inline void ensure_initialized() noexcept {
 
 }  // namespace detail
 
+// Step 5: Cold-path public runtime initialization, mode overrides, and mode inspection.
+// Serialized via runtime_state_mutex; local_mpi_rank < 0 keeps the prior bound rank.
 inline void initialize_device_runtime(int local_mpi_rank = 0) noexcept {
   std::lock_guard<std::mutex> lock(detail::runtime_state_mutex());
   detail::RuntimeState &st = detail::runtime_state();
@@ -299,6 +343,7 @@ inline DeviceMode device_mode() noexcept {
   return detail::runtime_state().mode.load(std::memory_order_acquire);
 }
 
+// Returns the canonical lowercase label matching ENZO_DEVICE_MODE (fallback "auto").
 inline const char *device_mode_name(DeviceMode mode) noexcept {
   switch (mode) {
     case DeviceMode::kAuto:
@@ -317,6 +362,8 @@ inline const char *device_mode_name() noexcept {
   return device_mode_name(device_mode());
 }
 
+// Step 6: Hot-path device status and device-index queries (false/0 when offload is disabled).
+// Acquire loads synchronize with release stores in apply_runtime_mode after lazy init.
 inline bool gpu_active() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
@@ -335,6 +382,7 @@ inline int num_devices() noexcept {
 #endif
 }
 
+// Initial host and selected target device indices for explicit OpenMP device clauses.
 inline int host_device() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
