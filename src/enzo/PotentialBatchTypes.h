@@ -249,7 +249,15 @@ int MultigridSolverPersistentDevice(int num_patches, Real *const d_RHS_in[], Rea
                                     const PotDestDesc *h_pot_dests, int num_pot_dests,
                                     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
                                     int max_pot_shell, Real *out_norms = nullptr,
-                                    Real *out_means = nullptr);
+                                    Real *out_means = nullptr,
+                                    int (*between_iters_cb)(void *, int) = nullptr,
+                                    void *between_iters_ctx = nullptr,
+                                    const std::uint8_t *h_patch_has_overlap = nullptr);
+
+int SolveForPotentialIterativeBatchWithExchange(
+    grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime, int NumIterations,
+    int (*between_iters_cb)(void *, int), void *between_iters_ctx,
+    const std::uint8_t *h_patch_has_overlap);
 
 }  // namespace enzo::grav
 

@@ -34,8 +34,10 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
@@ -468,66 +470,91 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       enzo::mpi::SendRecvSlabPair<Real>::borrow(h_recv, d_recv, plan.total_recv_elems, true);
   std::vector<MPI_Request> requests;
 
-  // 1) Pack all outbound boundary faces in 1 batched GPU kernel + 1 D2H.
-  if (!plan.send_faces.empty() && plan.total_send_elems > 0) {
-    int max_face_elems = 0;
-    for (const PotFacePackDesc &fd : plan.send_faces) {
-      const int n = fd.d0 * fd.d1 * fd.d2;
-      if (n > max_face_elems) {
-        max_face_elems = n;
+  const bool use_direct_p2p = (NumberOfProcessors <= 4);
+  if (use_direct_p2p) {
+    requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
+    for (const auto &rs : plan.recv_spans) {
+      std::size_t rem = rs.count;
+      std::size_t off = rs.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(recv_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kPotFaceTag,
+                  MPI_COMM_WORLD, &req);
+        requests.push_back(req);
+        off += chunk;
+        rem -= chunk;
       }
     }
-    const int nfaces = static_cast<int>(plan.send_faces.size());
-    const std::size_t desc_bytes = plan.send_faces.size() * sizeof(PotFacePackDesc);
-    const PotFacePackDesc *d_faces = nullptr;
-    PotFacePackDesc *d_faces_alloc = nullptr;
-    const bool usm = enzo::target::unified_memory_compiled();
-    if (usm) {
-      d_faces = plan.send_faces.data();
-    } else {
-      d_faces_alloc =
-          static_cast<PotFacePackDesc *>(enzo::device_pool::alloc_device_slab(desc_bytes));
-      enzo::device_pool::memcpy_h2d(d_faces_alloc, plan.send_faces.data(), desc_bytes, level,
-                                    enzo::target::FieldGroupIndex::kCount);
-      d_faces = d_faces_alloc;
-    }
-    Real *out_buf = send_slab.device_ptr();
-    enzo::exec::ExecPolicy pol;
-    pol.allow_gpu = true;
-    const std::int64_t stride_face = static_cast<std::int64_t>(max_face_elems);
-    enzo::exec::parallel_for_1d(
-        static_cast<std::int64_t>(nfaces) * stride_face, pol, [=](std::int64_t w) {
-          const int fi = static_cast<int>(w / stride_face);
-          const int idx = static_cast<int>(w - static_cast<std::int64_t>(fi) * stride_face);
-          const PotFacePackDesc fd = d_faces[fi];
-          const int plane = fd.d0 * fd.d1;
-          const int tot = plane * fd.d2;
-          if (idx >= tot || fd.d_src == nullptr) {
-            return;
-          }
-          const int k = idx / plane;
-          const int rem = idx - k * plane;
-          const int j = rem / fd.d0;
-          const int i = rem - j * fd.d0;
-          const std::size_t sidx =
-              (static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1) +
-               static_cast<std::size_t>(j + fd.so1)) *
-                  static_cast<std::size_t>(fd.odim0) +
-              static_cast<std::size_t>(i + fd.so0);
-          out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
-        });
-    if (d_faces_alloc != nullptr) {
-      enzo::device_pool::free_device_slab(d_faces_alloc, desc_bytes);
+  }
+
+  // 1) Pack all outbound boundary faces in 1 compact tile-offset GPU kernel + 1 D2H.
+  if (!plan.send_faces.empty() && plan.total_send_elems > 0) {
+    const std::size_t nfaces = plan.send_faces.size();
+    const auto h_toffs = enzo::batch::build_tile_offsets(
+        nfaces,
+        [&](std::size_t fi) {
+          const PotFacePackDesc &fd = plan.send_faces[fi];
+          return static_cast<std::int64_t>(fd.d0) * static_cast<std::int64_t>(fd.d1) *
+                 static_cast<std::int64_t>(fd.d2);
+        },
+        256);
+    if (h_toffs.back() > 0) {
+      enzo::staging::StagingPack fpack;
+      const auto s_f = fpack.reserve<PotFacePackDesc>(plan.send_faces);
+      const auto s_o = fpack.reserve<std::int32_t>(h_toffs);
+      fpack.allocate();
+      fpack.copy_in(s_f, plan.send_faces);
+      fpack.copy_in(s_o, h_toffs);
+      fpack.upload(level, enzo::target::FieldGroupIndex::kCount);
+      const PotFacePackDesc *d_faces = fpack.device_ptr(s_f);
+      const std::int32_t *d_toffs = fpack.device_ptr(s_o);
+      Real *out_buf = send_slab.device_ptr();
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, nfaces, h_toffs.back(), [=](std::int32_t fi, std::int32_t idx) {
+            const PotFacePackDesc fd = d_faces[fi];
+            const int plane = fd.d0 * fd.d1;
+            const int tot = plane * fd.d2;
+            if (idx >= tot || fd.d_src == nullptr) {
+              return;
+            }
+            const int k = idx / plane;
+            const int rem = idx - k * plane;
+            const int j = rem / fd.d0;
+            const int i = rem - j * fd.d0;
+            const std::size_t sidx =
+                (static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1) +
+                 static_cast<std::size_t>(j + fd.so1)) *
+                    static_cast<std::size_t>(fd.odim0) +
+                static_cast<std::size_t>(i + fd.so0);
+            out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+          });
     }
     send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
   }
 
-  // 2) Launch coalesced MPI-3 neighborhood exchange (MPI_Ineighbor_alltoallv).
-  const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kPotentialFace, level, 1,
-                                              0};
-  enzo::mpi::exchange_peer_spans_collective_async(nb_key, send_slab.mpi_ptr(), plan.send_spans,
-                                                  recv_slab.mpi_ptr(), plan.recv_spans, mpi_real,
-                                                  kPotFaceTag, MPI_COMM_WORLD, requests);
+  // 2) Launch coalesced MPI exchange (direct P2P for small rank counts, neighborhood collective otherwise).
+  if (use_direct_p2p) {
+    for (const auto &ss : plan.send_spans) {
+      std::size_t rem = ss.count;
+      std::size_t off = ss.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Isend(send_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, ss.peer, kPotFaceTag,
+                  MPI_COMM_WORLD, &req);
+        requests.push_back(req);
+        off += chunk;
+        rem -= chunk;
+      }
+    }
+  } else {
+    const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kPotentialFace, level,
+                                                1, 0};
+    enzo::mpi::exchange_peer_spans_collective_async(nb_key, send_slab.mpi_ptr(), plan.send_spans,
+                                                    recv_slab.mpi_ptr(), plan.recv_spans, mpi_real,
+                                                    kPotFaceTag, MPI_COMM_WORLD, requests);
+  }
 
   // 3) Overlap rank-local shell copies on GPU while MPI super-buffers are in flight.
   if (!plan.local_dests.empty()) {

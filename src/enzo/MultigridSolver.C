@@ -1722,7 +1722,10 @@ int MultigridSolverPersistentDevice(
     [[maybe_unused]] const PotDestDesc *h_pot_dests, [[maybe_unused]] int num_pot_dests,
     [[maybe_unused]] const PotOverlapDesc *h_pot_overlaps, [[maybe_unused]] int num_pot_overlaps,
     [[maybe_unused]] int max_pot_shell, [[maybe_unused]] Real *out_norms,
-    [[maybe_unused]] Real *out_means) {
+    [[maybe_unused]] Real *out_means,
+    [[maybe_unused]] int (*between_iters_cb)(void *, int),
+    [[maybe_unused]] void *between_iters_ctx,
+    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap) {
   if (num_patches <= 0 || num_pot_iters <= 0) {
     return SUCCESS;
   }
@@ -1836,6 +1839,14 @@ int MultigridSolverPersistentDevice(
     }
   }
 
+  if (h_patch_has_overlap != nullptr) {
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_patch_has_overlap[p] != 0) {
+        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
+      }
+    }
+  }
+
   /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
      - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
        full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
@@ -1891,8 +1902,8 @@ int MultigridSolverPersistentDevice(
                                   num_pot_overlaps > 0 && h_pot_overlaps != nullptr &&
                                   !h_shell_tiles.empty());
   const bool use_persistent_schwarz =
-      (num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 && num_light > 0 &&
-       all_pot_dests_matched && nt > 0 && nt <= 128);
+      (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
+       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= 128);
   const int n_persist = use_persistent_schwarz ? std::min(nt, num_light) : 0;
 
   thread_local std::vector<int> h_persist_patches;
@@ -2479,7 +2490,8 @@ int MultigridSolverPersistentDevice(
   const bool has_pot_shell =
       use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
                                  d_shell_tiles != nullptr && !h_shell_tiles.empty());
-  const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
+  const int outer_launches =
+      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
   bool any_heavy_has_shell = false;
   for (int hp = 0; hp < num_heavy; ++hp) {
     if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
@@ -2572,7 +2584,15 @@ int MultigridSolverPersistentDevice(
     }
 
     /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
-    if (has_pot_shell) {
+    if (between_iters_cb != nullptr) {
+#if !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
+      if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
+        enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+        return FAIL;
+      }
+    } else if (has_pot_shell) {
       if (num_heavy > 0) {
         /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)

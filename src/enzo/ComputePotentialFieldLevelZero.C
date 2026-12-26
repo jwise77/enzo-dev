@@ -126,17 +126,18 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList Sib
       ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
     }
 
-  /* Device-resident periodic 3D cuFFT fast path on single-rank GPU:
+  /* Device-resident periodic 3D GPU Stockham FFT fast path (single-rank and multi-rank):
      keeps GravitatingMassField and PotentialField (including periodic ghost zones)
-     100% resident on GPU with 0 B D2H/H2D and skips CPU FFT + sibling ghost copy. */
-  if (MetaData->GravityBoundary == TopGridPeriodic && NumberOfProcessors == 1 &&
-      MetaData->TopGridRank == 3) {
+     resident on GPU with zero CPU FFT and zero L0 CopyPotentialField sibling sync. */
+  if (MetaData->GravityBoundary == TopGridPeriodic && MetaData->TopGridRank == 3) {
     const Real gpu_coef = static_cast<Real>(GravitationalConstant / a);
     if (EnzoComputePotentialLevelZeroGpuFFT(MetaData, Grids, NumberOfGrids, gpu_coef)) {
       delete[] InitialRegion;
       if (CopyGravPotential) {
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          Grids[grid1]->GridData->CopyPotentialToBaryonField();
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            Grids[grid1]->GridData->CopyPotentialToBaryonField();
+          }
         }
       }
       return SUCCESS;
