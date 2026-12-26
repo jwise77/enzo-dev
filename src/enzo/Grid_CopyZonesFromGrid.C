@@ -440,8 +440,10 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
 
     constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-    std::vector<MPI_Request> requests;
-    requests.reserve(recv_spans.size() + send_spans.size());
+    std::vector<MPI_Request> recv_reqs;
+    std::vector<MPI_Request> send_reqs;
+    recv_reqs.reserve(recv_spans.size());
+    send_reqs.reserve(send_spans.size());
 
     // 1) Post all MPI_Irecv first so incoming rendezvous matches immediately.
     for (const auto &rs : recv_spans) {
@@ -450,7 +452,7 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
       MPI_Request req = MPI_REQUEST_NULL;
       MPI_Irecv(recv_ptr + rs.offset, enzo::mpi_count(rs.count), mpi_real, rs.peer, kCopyOldTag,
                 MPI_COMM_WORLD, &req);
-      requests.push_back(req);
+      recv_reqs.push_back(req);
     }
 
     // 2) Parallel OpenMP pack of outbound sub-boxes (with field-chunk splitting on small levels).
@@ -524,15 +526,16 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
       MPI_Request req = MPI_REQUEST_NULL;
       MPI_Isend(send_ptr + ss.offset, enzo::mpi_count(ss.count), mpi_real, ss.peer, kCopyOldTag,
                 MPI_COMM_WORLD, &req);
-      requests.push_back(req);
+      send_reqs.push_back(req);
     }
 
     // 4) Overlap rank-local OpenMP copies while MPI is in flight.
     run_local_host_copies();
 
-    // 5) Wait for all P2P transfers, then unpack grouped by destination grid in parallel.
-    if (!requests.empty()) {
-      MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+    // 5) Wait ONLY on inbound receives first, unpack grouped by destination grid in parallel
+    //    overlapped with draining outbound sends, then complete send requests.
+    if (!recv_reqs.empty()) {
+      MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
     }
     if (!flat_unpacks.empty() && recv_ptr != nullptr) {
       const int nu = static_cast<int>(flat_unpacks.size());
@@ -624,6 +627,9 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
           }
         }
       }
+    }
+    if (!send_reqs.empty()) {
+      MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
     }
     return SUCCESS;
 #else

@@ -843,56 +843,18 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
        eval_photon_time == cached_photon_time_ && req_theta == theta_lw_)
           ? 1
           : 0;
-#ifdef USE_MPI
-  if (collective_exchange && NumberOfProcessors > 1) {
-    int global_hit = local_cache_hit;
-    MPI_Allreduce(&local_cache_hit, &global_hit, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-    local_cache_hit = global_hit;
-  }
-#endif
-  if (local_cache_hit != 0) {
-    return SUCCESS;
-  }
 
-  for (int d = 0; d < 3; ++d) {
-    dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
-    per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
-  }
-
-  gather_local_luminous_sources(eval_photon_time);
-
-  local_nodes_.clear();
-  leaf_perm_.resize(local_leaves_.size());
-  for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
-    leaf_perm_[i] = static_cast<int>(i);
-  }
-  if (!local_leaves_.empty()) {
-    Coord lo_min[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
-    Coord hi_max[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
-    for (std::size_t i = 1; i < local_leaves_.size(); ++i) {
-      for (int d = 0; d < 3; ++d) {
-        lo_min[d] = std::min(lo_min[d], local_leaves_[i].pos[d]);
-        hi_max[d] = std::max(hi_max[d], local_leaves_[i].pos[d]);
-      }
-    }
-    Coord max_span = static_cast<Coord>(1.0e-12);
+  // Gather rank-local luminous sources BEFORE the single fused metadata Allgather whenever this
+  // rank missed cache so cache-hit check, global source count, IR flag, and Allgatherv counts
+  // complete in ONE collective instead of three.
+  if (local_cache_hit == 0) {
     for (int d = 0; d < 3; ++d) {
-      max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+      dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
     }
-    const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
-    Coord root_c[3];
-    Coord root_h[3];
-    for (int d = 0; d < 3; ++d) {
-      root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
-      root_h[d] = half_cube;
-    }
-    std::vector<int> scratch(local_leaves_.size());
-    local_nodes_.reserve(local_leaves_.size() * 2);
-    build_octree_recursive(leaf_perm_, scratch, 0, static_cast<int>(local_leaves_.size()), root_c,
-                           root_h, 0);
+    gather_local_luminous_sources(eval_photon_time);
   }
 
-  remote_essential_nodes_.clear();
   int local_has_ir = 0;
   for (const auto &lf : local_leaves_) {
     if (lf.kdr2_hm > 0.0 || lf.kdr2_h2ii > 0.0) {
@@ -900,51 +862,111 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       break;
     }
   }
+  const int my_cnt = static_cast<int>(local_leaves_.size());
+  std::vector<int> icnts;
 
-  std::int64_t loc_meta[2] = {static_cast<std::int64_t>(local_leaves_.size()),
-                              static_cast<std::int64_t>(local_has_ir)};
-  std::int64_t glb_meta[2] = {loc_meta[0], loc_meta[1]};
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1) {
-    MPI_Allreduce(loc_meta, glb_meta, 2, enzo::mpi_type<std::int64_t>(), MPI_SUM, MPI_COMM_WORLD);
-  }
+    int my_meta[3] = {local_cache_hit, my_cnt, local_has_ir};
+    std::vector<int> all_meta(static_cast<std::size_t>(NumberOfProcessors) * 3u, 0);
+    MPI_Allgather(my_meta, 3, MPI_INT, all_meta.data(), 3, MPI_INT, MPI_COMM_WORLD);
+    int global_hit = 1;
+    int glb_cnt = 0;
+    int glb_ir = 0;
+    icnts.resize(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      const std::size_t base = static_cast<std::size_t>(r) * 3u;
+      if (all_meta[base] == 0) {
+        global_hit = 0;
+      }
+      icnts[static_cast<std::size_t>(r)] = all_meta[base + 1u];
+      glb_cnt += all_meta[base + 1u];
+      if (all_meta[base + 2u] != 0) {
+        glb_ir = 1;
+      }
+    }
+    if (global_hit != 0) {
+      return SUCCESS;
+    }
+    global_source_count_ = glb_cnt;
+    global_has_ir_or_h2ii_ = (glb_ir != 0);
+  } else
 #endif
-  global_source_count_ = static_cast<int>(glb_meta[0]);
-  global_has_ir_or_h2ii_ = (glb_meta[1] > 0);
+  {
+    if (local_cache_hit != 0) {
+      return SUCCESS;
+    }
+    global_source_count_ = my_cnt;
+    global_has_ir_or_h2ii_ = (local_has_ir != 0);
+  }
+
+  const bool use_direct_leaf_allgather =
+      (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
+       global_source_count_ <= 1024);
+  if (local_cache_hit == 0 || local_nodes_.empty()) {
+    local_nodes_.clear();
+    leaf_perm_.resize(local_leaves_.size());
+    for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
+      leaf_perm_[i] = static_cast<int>(i);
+    }
+    if (!local_leaves_.empty()) {
+      Coord lo_min[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+      Coord hi_max[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+      for (std::size_t i = 1; i < local_leaves_.size(); ++i) {
+        for (int d = 0; d < 3; ++d) {
+          lo_min[d] = std::min(lo_min[d], local_leaves_[i].pos[d]);
+          hi_max[d] = std::max(hi_max[d], local_leaves_[i].pos[d]);
+        }
+      }
+      Coord max_span = static_cast<Coord>(1.0e-12);
+      for (int d = 0; d < 3; ++d) {
+        max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+      }
+      const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
+      Coord root_c[3];
+      Coord root_h[3];
+      for (int d = 0; d < 3; ++d) {
+        root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
+        root_h[d] = half_cube;
+      }
+      std::vector<int> scratch(local_leaves_.size());
+      local_nodes_.reserve(local_leaves_.size() * 2);
+      build_octree_recursive(leaf_perm_, scratch, 0, static_cast<int>(local_leaves_.size()), root_c,
+                             root_h, 0);
+    }
+  }
+
+  remote_essential_nodes_.clear();
 
 #ifdef USE_MPI
-  if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
-      global_source_count_ <= 1024) {
-    // Fast direct-leaf path for moderate global source counts (<= 1024, <= ~120 KiB total):
-    // one Allgatherv avoids exchanging up to 73*P top-tree summaries and two SparseExchangeNBX
-    // (MPI_Ibarrier) rounds on every RT substep while feeding exact leaves into the merged BH tree.
-    const int my_cnt = static_cast<int>(local_leaves_.size());
-    std::vector<TopTreeSummaryWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
+  if (use_direct_leaf_allgather) {
+    // Fast direct-leaf path for moderate global source counts (<= 1024):
+    // compact 64-byte leaf POD + single Allgatherv (counts already gathered above!).
+    struct DirectLeafWirePOD {
+      Coord pos[3];
+      double kdr2_lw;
+      double kdr2_hm;
+      double kdr2_h2ii;
+      PINT sort_id;
+      std::int32_t owner_rank;
+      std::int32_t local_ord;
+    };
+    std::vector<DirectLeafWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
     for (int i = 0; i < my_cnt; ++i) {
       const auto &lf = local_leaves_[static_cast<std::size_t>(i)];
-      TopTreeSummaryWirePOD w{};
+      DirectLeafWirePOD w{};
       for (int d = 0; d < 3; ++d) {
-        w.com[d] = lf.pos[d];
-        w.com_lw[d] = lf.pos[d];
-        w.com_hm[d] = lf.pos[d];
-        w.com_h2ii[d] = lf.pos[d];
+        w.pos[d] = lf.pos[d];
       }
-      w.eff_size = static_cast<Real>(0.0);
       w.kdr2_lw = lf.kdr2_lw;
       w.kdr2_hm = lf.kdr2_hm;
       w.kdr2_h2ii = lf.kdr2_h2ii;
-      w.single_sort_id = lf.sort_id;
+      w.sort_id = lf.sort_id;
       w.owner_rank = MyProcessorNumber;
-      w.node_idx = lf.local_ord;
-      for (int c = 0; c < 8; ++c) {
-        w.children[c] = -1;
-      }
-      w.is_terminal_in_full_tree = 1U;
+      w.local_ord = lf.local_ord;
       my_wire[static_cast<std::size_t>(i)] = w;
     }
-    const MPI_Datatype sum_dt = enzo::mpi::contiguous_type<TopTreeSummaryWirePOD>();
-    std::vector<int> icnts(static_cast<std::size_t>(NumberOfProcessors), 0);
-    MPI_Allgather(&my_cnt, 1, MPI_INT, icnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    const MPI_Datatype leaf_dt = enzo::mpi::contiguous_type<DirectLeafWirePOD>();
     std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
     int glb_tot = 0;
     for (int r = 0; r < NumberOfProcessors; ++r) {
@@ -952,9 +974,9 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       glb_tot += icnts[static_cast<std::size_t>(r)];
     }
     if (glb_tot > 0) {
-      std::vector<TopTreeSummaryWirePOD> all_wire(static_cast<std::size_t>(glb_tot));
-      MPI_Allgatherv(my_cnt > 0 ? my_wire.data() : nullptr, my_cnt, sum_dt, all_wire.data(),
-                     icnts.data(), displs.data(), sum_dt, MPI_COMM_WORLD);
+      std::vector<DirectLeafWirePOD> all_wire(static_cast<std::size_t>(glb_tot));
+      MPI_Allgatherv(my_cnt > 0 ? my_wire.data() : nullptr, my_cnt, leaf_dt, all_wire.data(),
+                     icnts.data(), displs.data(), leaf_dt, MPI_COMM_WORLD);
       remote_essential_nodes_.reserve(static_cast<std::size_t>(glb_tot));
       for (const auto &sw : all_wire) {
         if (sw.owner_rank == MyProcessorNumber) {
@@ -962,18 +984,18 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
         }
         LETRemoteNode rn{};
         for (int d = 0; d < 3; ++d) {
-          rn.com[d] = sw.com[d];
-          rn.com_lw[d] = sw.com_lw[d];
-          rn.com_hm[d] = sw.com_hm[d];
-          rn.com_h2ii[d] = sw.com_h2ii[d];
+          rn.com[d] = sw.pos[d];
+          rn.com_lw[d] = sw.pos[d];
+          rn.com_hm[d] = sw.pos[d];
+          rn.com_h2ii[d] = sw.pos[d];
         }
-        rn.eff_size = sw.eff_size;
+        rn.eff_size = static_cast<Real>(0.0);
         rn.kdr2_lw = sw.kdr2_lw;
         rn.kdr2_hm = sw.kdr2_hm;
         rn.kdr2_h2ii = sw.kdr2_h2ii;
-        rn.sort_id = sw.single_sort_id;
+        rn.sort_id = sw.sort_id;
         rn.src_rank = sw.owner_rank;
-        rn.src_ord = sw.node_idx;
+        rn.src_ord = sw.local_ord;
         remote_essential_nodes_.push_back(rn);
       }
     }
