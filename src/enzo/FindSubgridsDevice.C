@@ -262,9 +262,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   FLOAT cached_jlsq = FLOAT(0.0);
 
   const grid *schema_grid = nullptr;
-  std::int8_t c_dens = -1, c_ge = -1, c_te = -1, c_v1 = -1, c_v2 = -1, c_v3 = -1;
-  std::int8_t c_de = -1, c_hi = -1, c_hii = -1, c_hei = -1, c_heii = -1, c_heiii = -1;
-  std::int8_t c_hm = -1, c_h2i = -1, c_h2ii = -1, c_metal = -1;
+  std::int16_t c_dens = -1, c_ge = -1, c_te = -1, c_v1 = -1, c_v2 = -1, c_v3 = -1;
+  std::int16_t c_de = -1, c_hi = -1, c_hii = -1, c_hei = -1, c_heii = -1, c_heiii = -1;
+  std::int16_t c_hm = -1, c_h2i = -1, c_h2ii = -1, c_metal = -1;
 
   bool any_static_region_at_lvl = false;
   if (do_static) {
@@ -381,38 +381,38 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           if (g->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n) == FAIL) {
             ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
           }
-          c_dens = static_cast<std::int8_t>(d_n);
-          c_ge = static_cast<std::int8_t>(ge_n);
-          c_te = static_cast<std::int8_t>(te_n);
-          c_v1 = static_cast<std::int8_t>(v1_n);
-          c_v2 = static_cast<std::int8_t>(v2_n);
-          c_v3 = static_cast<std::int8_t>(v3_n);
+          c_dens = static_cast<std::int16_t>(d_n);
+          c_ge = static_cast<std::int16_t>(ge_n);
+          c_te = static_cast<std::int16_t>(te_n);
+          c_v1 = static_cast<std::int16_t>(v1_n);
+          c_v2 = static_cast<std::int16_t>(v2_n);
+          c_v3 = static_cast<std::int16_t>(v3_n);
           if (JeansRefinementColdTemperature <= 0.0 && MultiSpecies > 0) {
             int de_n = -1, hi_n = -1, hii_n = -1, hei_n = -1, heii_n = -1, heiii_n = -1;
             int hm_n = -1, h2i_n = -1, h2ii_n = -1, di_n = -1, dii_n = -1, hdi_n = -1;
             g->IdentifySpeciesFields(de_n, hi_n, hii_n, hei_n, heii_n, heiii_n, hm_n, h2i_n, h2ii_n,
                                      di_n, dii_n, hdi_n);
-            c_de = static_cast<std::int8_t>(de_n);
-            c_hi = static_cast<std::int8_t>(hi_n);
-            c_hii = static_cast<std::int8_t>(hii_n);
-            c_hei = static_cast<std::int8_t>(hei_n);
-            c_heii = static_cast<std::int8_t>(heii_n);
-            c_heiii = static_cast<std::int8_t>(heiii_n);
-            c_hm = static_cast<std::int8_t>(hm_n);
-            c_h2i = static_cast<std::int8_t>(h2i_n);
-            c_h2ii = static_cast<std::int8_t>(h2ii_n);
+            c_de = static_cast<std::int16_t>(de_n);
+            c_hi = static_cast<std::int16_t>(hi_n);
+            c_hii = static_cast<std::int16_t>(hii_n);
+            c_hei = static_cast<std::int16_t>(hei_n);
+            c_heii = static_cast<std::int16_t>(heii_n);
+            c_heiii = static_cast<std::int16_t>(heiii_n);
+            c_hm = static_cast<std::int16_t>(hm_n);
+            c_h2i = static_cast<std::int16_t>(h2i_n);
+            c_h2ii = static_cast<std::int16_t>(h2ii_n);
             int mf = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
             if (mf == -1) {
               mf = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
             }
-            c_metal = static_cast<std::int8_t>(mf);
+            c_metal = static_cast<std::int16_t>(mf);
           }
         } else if (run_m2) {
           const int df = FindField(Density, g->FieldType, g->NumberOfBaryonFields);
           if (df < 0) {
             ENZO_FAIL("Cannot find density.\n");
           }
-          c_dens = static_cast<std::int8_t>(df);
+          c_dens = static_cast<std::int16_t>(df);
         }
         schema_grid = g;
       }
@@ -702,12 +702,17 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
             hit_val = (out_f != 0) ? 1 : 0;
           }
 #if defined(__NVPTX__)
-          hit_val = enzo::device::warp_reduce_sum_i32(hit_val);
-          if (enzo::device::warp_lane_id() == 0 && hit_val > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-            d_counts[grid_idx] += hit_val;
+          const std::uint32_t active = enzo::device::warp_active_mask();
+          const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
+          if (hit_mask != 0u) {
+            const std::uint32_t peer_mask =
+                enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
+            const std::uint32_t same_hits = peer_mask & hit_mask;
+            const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
+            if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
+              enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx],
+                                                 __builtin_popcount(same_hits));
+            }
           }
 #else
           if (hit_val != 0) {

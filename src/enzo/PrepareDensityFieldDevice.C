@@ -1493,6 +1493,20 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       if (cur->GravitatingMassFieldParticlesCellSize <= FLOAT(0.0)) {
         cur->InitializeGravitatingMassFieldParticles(RefineBy);
       }
+      for (int s = 0; s < SiblingList[g1].NumberOfSiblings; ++s) {
+        grid *sg = SiblingList[g1].GridList[s];
+        if (sg == nullptr) {
+          continue;
+        }
+        if (sg->ProcessorNumber == MyProcessorNumber &&
+            sg->GetDeviceGravitatingMassFieldParticles() == nullptr) {
+          sg->RequireOnDevice(enzo::target::kGravMassParticles,
+                              enzo::target::AccessMode::kReadOnly);
+        }
+        if (sg->GravitatingMassFieldParticlesCellSize <= FLOAT(0.0)) {
+          sg->InitializeGravitatingMassFieldParticles(RefineBy);
+        }
+      }
     }
 
     if (!SelfGravityGasOff) {
@@ -2028,6 +2042,19 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
       }
       if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
         cur->InitializeGravitatingMassField(RefineBy);
+      }
+      for (int s = 0; s < SiblingList[g1].NumberOfSiblings; ++s) {
+        grid *sg = SiblingList[g1].GridList[s];
+        if (sg == nullptr) {
+          continue;
+        }
+        if (sg->ProcessorNumber == MyProcessorNumber &&
+            sg->GetDeviceGravitatingMassField() == nullptr) {
+          sg->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+        }
+        if (sg->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+          sg->InitializeGravitatingMassField(RefineBy);
+        }
       }
     }
     const int n_thr = enzo_omp::max_threads();

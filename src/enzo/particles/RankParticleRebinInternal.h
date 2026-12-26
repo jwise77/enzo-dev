@@ -507,6 +507,24 @@ void launch_gpu_pack_remote_wire(int beff, int clen, int n_in, int G, int my_pro
                                  ParticleWirePOD *d_wire, const int *d_dst, const Real *d_ms,
                                  const std::uint32_t *d_mk, const DeviceParticleChannels &ch);
 
+void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb,
+                                          const int *d_rem_slots, ParticleWirePOD *d_wire,
+                                          const Real *d_ms_dev, const DeviceParticleChannels &ch);
+
+void launch_gpu_identity_single_grid_update(int n_in, int sb, int sg_val, std::int8_t gl_val,
+                                            const Real *d_ms, const DeviceParticleChannels &ch);
+
+void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_suffix, int ndim,
+                                      int nattr, const int *d_lp, const Real *d_ms, const int *d_rp,
+                                      const ParticleWirePOD *d_rw,
+                                      const DeviceParticleChannels &ch);
+
+bool launch_gpu_fill_grid_level_meta(int sb, int n_new_suffix, int prefix_grids,
+                                     int suffix_store_grids, int min_lvl,
+                                     const std::vector<int> &h_rel_offs,
+                                     const std::vector<std::int8_t> &h_grid_lvls,
+                                     const DeviceParticleChannels &ch);
+
 // Runs Stage A scatter, 2-tier Morton radix sort, fused gather permute, and
 // sparse non-DM host metadata extraction. Returns true if host non-DM
 // kinematics were synced without full-slab D2H.

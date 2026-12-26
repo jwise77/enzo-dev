@@ -1077,6 +1077,18 @@ void RankParticleStore::bind_single_grid_view(int local_grid_idx) noexcept {
   const int begin = grid_offsets_[static_cast<std::size_t>(local_grid_idx)];
   const int end = grid_offsets_[static_cast<std::size_t>(local_grid_idx + 1)];
   const int count = end - begin;
+  const int glvl = grid_geom_[static_cast<std::size_t>(local_grid_idx)].level;
+  const bool unpermuted =
+      (glvl >= 0 && glvl < MAX_DEPTH_OF_HIERARCHY && host_grid_idx_unpermuted_[glvl]);
+
+  if (unpermuted) {
+    // Keep store-backed slice identity (`local_grid_idx`, `count`) intact while
+    // leaving per-grid host pointers null so interleaved channels cannot be
+    // dereferenced as contiguous per-grid ranges before permutation completes.
+    g->BindParticleStoreSlice(local_grid_idx, begin, count, rank_ndim_, num_attrs_, nullptr,
+                              nullptr, nullptr, nullptr, nullptr, nullptr);
+    return;
+  }
 
   Coord *pos_slice[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   Real *vel_slice[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
@@ -1267,7 +1279,6 @@ void RankParticleStore::sync_host_grid_meta_level_locked(int level) noexcept {
       }
     }
   }
-  host_grid_idx_unpermuted_[level] = false;
   host_grid_meta_dirty_[level] = false;
 }
 
@@ -1286,6 +1297,12 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
   const int prefix_grids = level_first_grid_[clamped_min];
 
   for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    if (host_grid_idx_unpermuted_[lvl]) {
+      ENZO_VFAIL(
+          "RankParticleStore::unbind_to_standalone_slabs: level {} particle channels are "
+          "unpermuted (deferred_top_permute active); permute before unbinding.\n",
+          lvl);
+    }
     const enzo::target::Residency res = level_residency(lvl);
     const bool dev_only = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
                           res == enzo::target::Residency::kDeviceValid;

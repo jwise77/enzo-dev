@@ -385,7 +385,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
                                                 void *between_iters_ctx,
                                                 const std::uint8_t *h_patch_has_overlap) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  if (enzo::target::gpu_active() && NumberOfGrids >= 1 && NumIterations >= 1 &&
+  if (enzo::target::gpu_active() && NumberOfGrids >= 0 && NumIterations >= 1 &&
       QueryPersistentMultigridTeams() > 0) {
     std::vector<grid *> active_grids;
     std::vector<int> sizes;

@@ -33,6 +33,22 @@ namespace {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+template <int kIdx>
+inline Real wire_attr_get([[maybe_unused]] const ParticleWirePOD &w) noexcept {
+  if constexpr (kIdx < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) {
+    return w.attr[kIdx];
+  } else {
+    return Real(0);
+  }
+}
+
+template <int kIdx>
+inline void wire_attr_set([[maybe_unused]] ParticleWirePOD &w, [[maybe_unused]] Real v) noexcept {
+  if constexpr (kIdx < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) {
+    w.attr[kIdx] = v;
+  }
+}
+
 #if defined(__NVPTX__)
 // Single-warp exclusive scan over a 1024-bin histogram owned by one 32-lane warp.
 inline void radix10_exclusive_scan_warp(int lane, int *my_hist) noexcept {
@@ -834,6 +850,16 @@ inline void big_batched_unpack_team_body(int blk, int tid, int total_warps,
 
 ENZO_END_DECLARE_TARGET
 
+template <int kIdx>
+inline Real *attr_channel_at([[maybe_unused]] const DeviceParticleChannels &ch,
+                             [[maybe_unused]] int sb, [[maybe_unused]] int nattr) noexcept {
+  if constexpr (kIdx < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) {
+    return (nattr > kIdx && ch.attr[kIdx] != nullptr) ? (ch.attr[kIdx] + sb) : nullptr;
+  } else {
+    return nullptr;
+  }
+}
+
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 
 struct MortonSortPlan {
@@ -1049,6 +1075,8 @@ void run_gpu_gather_permute_channels(
     [[maybe_unused]] const Real *d_ms, [[maybe_unused]] const ParticleWirePOD *d_rw,
     [[maybe_unused]] const int *d_ro, [[maybe_unused]] const std::int8_t *d_gl,
     [[maybe_unused]] int *d_ndm_cnt, [[maybe_unused]] NonDmSlotPOD *d_ndm_inl) {
+  static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
+                "Extend fused attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const int dev = enzo::target::target_device();
   const int sb = prm.sb;
@@ -1069,10 +1097,13 @@ void run_gpu_gather_permute_channels(
   Real *d_m = ch.mass + sb;
   PINT *d_id = ch.id + sb;
   int *d_tp = ch.type + sb;
-  Real *d_a0 = (nattr > 0) ? (ch.attr[0] + sb) : nullptr;
-  Real *d_a1 = (nattr > 1) ? (ch.attr[1] + sb) : nullptr;
-  Real *d_a2 = (nattr > 2) ? (ch.attr[2] + sb) : nullptr;
-  Real *d_a3 = (nattr > 3) ? (ch.attr[3] + sb) : nullptr;
+  Real *d_a0 = attr_channel_at<0>(ch, sb, nattr);
+  Real *d_a1 = attr_channel_at<1>(ch, sb, nattr);
+  Real *d_a2 = attr_channel_at<2>(ch, sb, nattr);
+  Real *d_a3 = attr_channel_at<3>(ch, sb, nattr);
+  Real *d_a4 = attr_channel_at<4>(ch, sb, nattr);
+  Real *d_a5 = attr_channel_at<5>(ch, sb, nattr);
+  Real *d_a6 = attr_channel_at<6>(ch, sb, nattr);
   int *d_lg_dst = ch.local_grid_idx + sb;
   std::int8_t *d_lv_dst = ch.level + sb;
 
@@ -1121,11 +1152,21 @@ void run_gpu_gather_permute_channels(
     if (nattr > 2)
       off += real_stride;
     auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
+    if (nattr > 3)
+      off += real_stride;
+    auto *t_a4 = (nattr > 4) ? reinterpret_cast<Real *>(base + off) : nullptr;
+    if (nattr > 4)
+      off += real_stride;
+    auto *t_a5 = (nattr > 5) ? reinterpret_cast<Real *>(base + off) : nullptr;
+    if (nattr > 5)
+      off += real_stride;
+    auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
 
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(   \
-        d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, \
-            d_a2, d_a3, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2,  \
-            t_a3, d_ndm_cnt, d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
+    is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp,     \
+                      d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx,     \
+                      t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ndm_cnt, \
+                      d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
     for (int dst = 0; dst < n_new_in; ++dst) {
       const int item = d_stage_a[dst];
       PINT id_v = 0;
@@ -1155,6 +1196,12 @@ void run_gpu_gather_permute_channels(
           t_a2[dst] = d_a2[item];
         if (nattr > 3 && d_a3 != nullptr)
           t_a3[dst] = d_a3[item];
+        if (nattr > 4 && d_a4 != nullptr)
+          t_a4[dst] = d_a4[item];
+        if (nattr > 5 && d_a5 != nullptr)
+          t_a5[dst] = d_a5[item];
+        if (nattr > 6 && d_a6 != nullptr)
+          t_a6[dst] = d_a6[item];
       } else {
         const ParticleWirePOD &w = d_rw[item - n_old_in];
         t_px[dst] = (px_v = w.pos[0]);
@@ -1171,22 +1218,29 @@ void run_gpu_gather_permute_channels(
         t_m[dst] = w.mass;
         t_tp[dst] = (tp_v = w.type);
         if (nattr > 0 && t_a0 != nullptr)
-          t_a0[dst] = w.attr[0];
+          t_a0[dst] = wire_attr_get<0>(w);
         if (nattr > 1 && t_a1 != nullptr)
-          t_a1[dst] = w.attr[1];
+          t_a1[dst] = wire_attr_get<1>(w);
         if (nattr > 2 && t_a2 != nullptr)
-          t_a2[dst] = w.attr[2];
+          t_a2[dst] = wire_attr_get<2>(w);
         if (nattr > 3 && t_a3 != nullptr)
-          t_a3[dst] = w.attr[3];
+          t_a3[dst] = wire_attr_get<3>(w);
+        if (nattr > 4 && t_a4 != nullptr)
+          t_a4[dst] = wire_attr_get<4>(w);
+        if (nattr > 5 && t_a5 != nullptr)
+          t_a5[dst] = wire_attr_get<5>(w);
+        if (nattr > 6 && t_a6 != nullptr)
+          t_a6[dst] = wire_attr_get<6>(w);
       }
       record_non_dm_particle_device(dst, tp_v, id_v, px_v, py_v, pz_v, vx_v, vy_v, vz_v, d_ndm_cnt,
                                     d_ndm_inl);
     }
 
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(      \
-        d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_px, t_py,   \
-            t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, d_ro, d_gl, d_lg_dst, \
-            d_lv_dst) firstprivate(n_new_in, ndim, nattr, ng_suf, pref_g)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
+    is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,     \
+                      d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, \
+                      t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ro, d_gl, d_lg_dst, d_lv_dst)          \
+    firstprivate(n_new_in, ndim, nattr, ng_suf, pref_g)
     for (int i = 0; i < n_new_in; ++i) {
       d_px[i] = t_px[i];
       if (ndim > 1 && d_py != nullptr)
@@ -1209,6 +1263,12 @@ void run_gpu_gather_permute_channels(
         d_a2[i] = t_a2[i];
       if (nattr > 3 && d_a3 != nullptr)
         d_a3[i] = t_a3[i];
+      if (nattr > 4 && d_a4 != nullptr)
+        d_a4[i] = t_a4[i];
+      if (nattr > 5 && d_a5 != nullptr)
+        d_a5[i] = t_a5[i];
+      if (nattr > 6 && d_a6 != nullptr)
+        d_a6[i] = t_a6[i];
       const int rg = static_cast<int>(
           enzo::batch::upper_bound_segment(d_ro, static_cast<std::size_t>(ng_suf), i));
       d_lg_dst[i] = pref_g + rg;
@@ -1289,11 +1349,20 @@ void run_gpu_gather_permute_channels(
     if (nattr > 2)
       off2 += real_stride;
     auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off2) : nullptr;
+    if (nattr > 3)
+      off2 += real_stride;
+    auto *t_a4 = (nattr > 4) ? reinterpret_cast<Real *>(base + off2) : nullptr;
+    if (nattr > 4)
+      off2 += real_stride;
+    auto *t_a5 = (nattr > 5) ? reinterpret_cast<Real *>(base + off2) : nullptr;
+    if (nattr > 5)
+      off2 += real_stride;
+    auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off2) : nullptr;
 
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
-    is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp,      \
-                      d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, \
-                      d_ndm_cnt, d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(   \
+        d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, \
+            d_a2, d_a3, d_a4, d_a5, d_a6, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3,  \
+            t_a4, t_a5, t_a6, d_ndm_cnt, d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
     for (int dst = 0; dst < n_new_in; ++dst) {
       const int item = d_stage_a[dst];
       int tp_v = PARTICLE_TYPE_DARK_MATTER;
@@ -1314,6 +1383,12 @@ void run_gpu_gather_permute_channels(
           t_a2[dst] = d_a2[item];
         if (nattr > 3 && d_a3 != nullptr)
           t_a3[dst] = d_a3[item];
+        if (nattr > 4 && d_a4 != nullptr)
+          t_a4[dst] = d_a4[item];
+        if (nattr > 5 && d_a5 != nullptr)
+          t_a5[dst] = d_a5[item];
+        if (nattr > 6 && d_a6 != nullptr)
+          t_a6[dst] = d_a6[item];
       } else {
         const ParticleWirePOD &w = d_rw[item - n_old_in];
         t_vx[dst] = (vx_v = w.vel[0]);
@@ -1324,13 +1399,19 @@ void run_gpu_gather_permute_channels(
         t_m[dst] = w.mass;
         t_tp[dst] = (tp_v = w.type);
         if (nattr > 0 && t_a0 != nullptr)
-          t_a0[dst] = w.attr[0];
+          t_a0[dst] = wire_attr_get<0>(w);
         if (nattr > 1 && t_a1 != nullptr)
-          t_a1[dst] = w.attr[1];
+          t_a1[dst] = wire_attr_get<1>(w);
         if (nattr > 2 && t_a2 != nullptr)
-          t_a2[dst] = w.attr[2];
+          t_a2[dst] = wire_attr_get<2>(w);
         if (nattr > 3 && t_a3 != nullptr)
-          t_a3[dst] = w.attr[3];
+          t_a3[dst] = wire_attr_get<3>(w);
+        if (nattr > 4 && t_a4 != nullptr)
+          t_a4[dst] = wire_attr_get<4>(w);
+        if (nattr > 5 && t_a5 != nullptr)
+          t_a5[dst] = wire_attr_get<5>(w);
+        if (nattr > 6 && t_a6 != nullptr)
+          t_a6[dst] = wire_attr_get<6>(w);
       }
       if (tp_v != PARTICLE_TYPE_DARK_MATTER) {
         record_non_dm_particle_device(dst, tp_v, d_id[dst], d_px[dst],
@@ -1339,10 +1420,10 @@ void run_gpu_gather_permute_channels(
                                       vy_v, vz_v, d_ndm_cnt, d_ndm_inl);
       }
     }
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                \
-    is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, t_vx, t_vy, t_vz, t_m, \
-                      t_tp, t_a0, t_a1, t_a2, t_a3, d_ro, d_gl, d_lg_dst, d_lv_dst)           \
-    firstprivate(n_new_in, ndim, nattr, ng_suf, pref_g)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
+    is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_vx,     \
+                      t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ro, d_gl, \
+                      d_lg_dst, d_lv_dst) firstprivate(n_new_in, ndim, nattr, ng_suf, pref_g)
     for (int i = 0; i < n_new_in; ++i) {
       d_vx[i] = t_vx[i];
       if (ndim > 1 && d_vy != nullptr)
@@ -1359,6 +1440,12 @@ void run_gpu_gather_permute_channels(
         d_a2[i] = t_a2[i];
       if (nattr > 3 && d_a3 != nullptr)
         d_a3[i] = t_a3[i];
+      if (nattr > 4 && d_a4 != nullptr)
+        d_a4[i] = t_a4[i];
+      if (nattr > 5 && d_a5 != nullptr)
+        d_a5[i] = t_a5[i];
+      if (nattr > 6 && d_a6 != nullptr)
+        d_a6[i] = t_a6[i];
       const int rg = static_cast<int>(
           enzo::batch::upper_bound_segment(d_ro, static_cast<std::size_t>(ng_suf), i));
       d_lg_dst[i] = pref_g + rg;
@@ -1570,6 +1657,8 @@ void launch_gpu_pack_remote_wire(
     [[maybe_unused]] int *d_rprocs, [[maybe_unused]] ParticleWirePOD *d_wire,
     [[maybe_unused]] const int *d_dst, [[maybe_unused]] const Real *d_ms,
     [[maybe_unused]] const std::uint32_t *d_mk, [[maybe_unused]] const DeviceParticleChannels &ch) {
+  static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
+                "Extend device attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const int dev = enzo::target::target_device();
   const Coord *d_px = ch.pos[0];
@@ -1581,14 +1670,17 @@ void launch_gpu_pack_remote_wire(
   const Real *d_m = ch.mass;
   const PINT *d_id = ch.id;
   const int *d_tp = ch.type;
-  const Real *d_a0 = (nattr > 0) ? ch.attr[0] : nullptr;
-  const Real *d_a1 = (nattr > 1) ? ch.attr[1] : nullptr;
-  const Real *d_a2 = (nattr > 2) ? ch.attr[2] : nullptr;
-  const Real *d_a3 = (nattr > 3) ? ch.attr[3] : nullptr;
+  const Real *d_a0 = attr_channel_at<0>(ch, 0, nattr);
+  const Real *d_a1 = attr_channel_at<1>(ch, 0, nattr);
+  const Real *d_a2 = attr_channel_at<2>(ch, 0, nattr);
+  const Real *d_a3 = attr_channel_at<3>(ch, 0, nattr);
+  const Real *d_a4 = attr_channel_at<4>(ch, 0, nattr);
+  const Real *d_a5 = attr_channel_at<5>(ch, 0, nattr);
+  const Real *d_a6 = attr_channel_at<6>(ch, 0, nattr);
 
-#pragma omp target teams distribute parallel for thread_limit(64) device(dev)                  \
-    is_device_ptr(d_roffs, d_gprocs, d_glvls, d_rprocs, d_wire, d_dst, d_ms, d_mk, d_px, d_py, \
-                      d_pz, d_vx, d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3)         \
+#pragma omp target teams distribute parallel for thread_limit(64) device(dev) is_device_ptr(     \
+        d_roffs, d_gprocs, d_glvls, d_rprocs, d_wire, d_dst, d_ms, d_mk, d_px, d_py, d_pz, d_vx, \
+            d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6)               \
     firstprivate(beff, clen, n_in, G, my_proc, n_procs, ndim, nattr, do_mk)
   for (int b = 0; b < beff; ++b) {
     int out_idx = d_roffs[b];
@@ -1616,13 +1708,19 @@ void launch_gpu_pack_remote_wire(
         w.id = d_id[s];
         w.type = d_tp[s];
         if (nattr > 0 && d_a0 != nullptr)
-          w.attr[0] = d_a0[s];
+          wire_attr_set<0>(w, d_a0[s]);
         if (nattr > 1 && d_a1 != nullptr)
-          w.attr[1] = d_a1[s];
+          wire_attr_set<1>(w, d_a1[s]);
         if (nattr > 2 && d_a2 != nullptr)
-          w.attr[2] = d_a2[s];
+          wire_attr_set<2>(w, d_a2[s]);
         if (nattr > 3 && d_a3 != nullptr)
-          w.attr[3] = d_a3[s];
+          wire_attr_set<3>(w, d_a3[s]);
+        if (nattr > 4 && d_a4 != nullptr)
+          wire_attr_set<4>(w, d_a4[s]);
+        if (nattr > 5 && d_a5 != nullptr)
+          wire_attr_set<5>(w, d_a5[s]);
+        if (nattr > 6 && d_a6 != nullptr)
+          wire_attr_set<6>(w, d_a6[s]);
         w.dst_loc_idx = dl;
         w.morton_key = (do_mk != 0 && d_mk != nullptr) ? d_mk[s] : 0u;
         w.pre_rebuild_level = static_cast<std::int32_t>(d_glvls[dl]);
@@ -1807,6 +1905,685 @@ bool run_gpu_index_permute_and_non_dm(
   enzo::device_pool::memcpy_d2h(non_dm_target.h_type + prm.sb, ch.type + prm.sb,
                                 n_new_sz * sizeof(int), prm.min_level, grp);
   did_full_id_type_d2h_out = true;
+#endif
+  return false;
+}
+
+namespace {
+
+template <typename T>
+void permute_local_channel_device(T *d_tmp, const T *d_src_base, const int *d_perm_dst,
+                                  int n_old) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    if (enzo::target::unified_memory_compiled()) {
+#pragma omp target teams distribute parallel for thread_limit(256)
+      for (int s = 0; s < n_old; ++s) {
+        const int dst = d_perm_dst[s];
+        if (dst >= 0) {
+          d_tmp[dst] = d_src_base[s];
+        }
+      }
+      return;
+    }
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_tmp, d_src_base, d_perm_dst)
+    for (int s = 0; s < n_old; ++s) {
+      const int dst = d_perm_dst[s];
+      if (dst >= 0) {
+        d_tmp[dst] = d_src_base[s];
+      }
+    }
+    return;
+  }
+#endif
+  for (int s = 0; s < n_old; ++s) {
+    const int dst = d_perm_dst[s];
+    if (dst >= 0) {
+      d_tmp[dst] = d_src_base[s];
+    }
+  }
+}
+
+void permute_scaled_mass_device(Real *d_tmp, const Real *d_src_base, const Real *d_scale,
+                                const int *d_perm_dst, int n_old) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    if (enzo::target::unified_memory_compiled()) {
+#pragma omp target teams distribute parallel for thread_limit(256)
+      for (int s = 0; s < n_old; ++s) {
+        const int dst = d_perm_dst[s];
+        if (dst >= 0) {
+          d_tmp[dst] = d_src_base[s] * d_scale[s];
+        }
+      }
+      return;
+    }
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_tmp, d_src_base, d_scale, d_perm_dst)
+    for (int s = 0; s < n_old; ++s) {
+      const int dst = d_perm_dst[s];
+      if (dst >= 0) {
+        d_tmp[dst] = d_src_base[s] * d_scale[s];
+      }
+    }
+    return;
+  }
+#endif
+  for (int s = 0; s < n_old; ++s) {
+    const int dst = d_perm_dst[s];
+    if (dst >= 0) {
+      d_tmp[dst] = d_src_base[s] * d_scale[s];
+    }
+  }
+}
+
+}  // namespace
+
+void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb,
+                                          const int *d_rem_slots, ParticleWirePOD *d_wire,
+                                          const Real *d_ms_dev, const DeviceParticleChannels &ch) {
+  static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
+                "Extend device attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
+  if (n_rem <= 0) {
+    return;
+  }
+  const Coord *d_px = ch.pos[0] + sb;
+  const Coord *d_py = (ndim > 1 && ch.pos[1] != nullptr) ? (ch.pos[1] + sb) : nullptr;
+  const Coord *d_pz = (ndim > 2 && ch.pos[2] != nullptr) ? (ch.pos[2] + sb) : nullptr;
+  const Real *d_vx = ch.vel[0] + sb;
+  const Real *d_vy = (ndim > 1 && ch.vel[1] != nullptr) ? (ch.vel[1] + sb) : nullptr;
+  const Real *d_vz = (ndim > 2 && ch.vel[2] != nullptr) ? (ch.vel[2] + sb) : nullptr;
+  const Real *d_m = ch.mass + sb;
+  const PINT *d_id = ch.id + sb;
+  const int *d_tp = ch.type + sb;
+  const Real *d_a0 = attr_channel_at<0>(ch, sb, nattr);
+  const Real *d_a1 = attr_channel_at<1>(ch, sb, nattr);
+  const Real *d_a2 = attr_channel_at<2>(ch, sb, nattr);
+  const Real *d_a3 = attr_channel_at<3>(ch, sb, nattr);
+  const Real *d_a4 = attr_channel_at<4>(ch, sb, nattr);
+  const Real *d_a5 = attr_channel_at<5>(ch, sb, nattr);
+  const Real *d_a6 = attr_channel_at<6>(ch, sb, nattr);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for is_device_ptr(                                   \
+        d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp, d_a0, \
+            d_a1, d_a2, d_a3, d_a4, d_a5, d_a6)
+#endif
+  for (int r = 0; r < n_rem; ++r) {
+    const int s = d_rem_slots[r];
+    ParticleWirePOD w{};
+    w.pos[0] = d_px[s];
+    w.pos[1] = (ndim > 1 && d_py != nullptr) ? d_py[s] : Coord(0);
+    w.pos[2] = (ndim > 2 && d_pz != nullptr) ? d_pz[s] : Coord(0);
+    w.vel[0] = d_vx[s];
+    w.vel[1] = (ndim > 1 && d_vy != nullptr) ? d_vy[s] : Real(0);
+    w.vel[2] = (ndim > 2 && d_vz != nullptr) ? d_vz[s] : Real(0);
+    w.mass = (d_ms_dev != nullptr) ? (d_m[s] * d_ms_dev[s]) : d_m[s];
+    w.id = d_id[s];
+    w.type = d_tp[s];
+    if (nattr > 0 && d_a0 != nullptr) {
+      wire_attr_set<0>(w, d_a0[s]);
+    }
+    if (nattr > 1 && d_a1 != nullptr) {
+      wire_attr_set<1>(w, d_a1[s]);
+    }
+    if (nattr > 2 && d_a2 != nullptr) {
+      wire_attr_set<2>(w, d_a2[s]);
+    }
+    if (nattr > 3 && d_a3 != nullptr) {
+      wire_attr_set<3>(w, d_a3[s]);
+    }
+    if (nattr > 4 && d_a4 != nullptr) {
+      wire_attr_set<4>(w, d_a4[s]);
+    }
+    if (nattr > 5 && d_a5 != nullptr) {
+      wire_attr_set<5>(w, d_a5[s]);
+    }
+    if (nattr > 6 && d_a6 != nullptr) {
+      wire_attr_set<6>(w, d_a6[s]);
+    }
+    d_wire[r] = w;
+  }
+}
+
+void launch_gpu_identity_single_grid_update([[maybe_unused]] int n_in, [[maybe_unused]] int sb,
+                                            [[maybe_unused]] int sg_val,
+                                            [[maybe_unused]] std::int8_t gl_val,
+                                            [[maybe_unused]] const Real *d_ms,
+                                            [[maybe_unused]] const DeviceParticleChannels &ch) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_in <= 0) {
+    return;
+  }
+  Real *d_m = ch.mass + sb;
+  int *d_lg_dst = ch.local_grid_idx + sb;
+  std::int8_t *d_lv_dst = ch.level + sb;
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_m, d_ms, d_lg_dst, d_lv_dst) firstprivate(n_in, sg_val, gl_val)
+  for (int i = 0; i < n_in; ++i) {
+    d_m[i] *= d_ms[i];
+    d_lg_dst[i] = sg_val;
+    d_lv_dst[i] = gl_val;
+  }
+#endif
+}
+
+void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_suffix, int ndim,
+                                      int nattr, const int *d_lp, const Real *d_ms, const int *d_rp,
+                                      const ParticleWirePOD *d_rw,
+                                      const DeviceParticleChannels &ch) {
+  static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
+                "Extend fused attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
+  if (n_new_suffix <= 0) {
+    return;
+  }
+  const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  const std::size_t max_temp = max_fused_temp_bytes();
+  const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
+  const std::size_t real_stride = align256_offset(n_new_sz * sizeof(Real));
+  const std::size_t pint_stride = align256_offset(n_new_sz * sizeof(PINT));
+  const std::size_t int_stride = align256_offset(n_new_sz * sizeof(int));
+  const std::size_t g1_bytes = static_cast<std::size_t>(ndim) * coord_stride + pint_stride;
+  const std::size_t g2_bytes =
+      static_cast<std::size_t>(ndim + 1 + nattr) * real_stride + int_stride;
+  if ((n_old > 0 || n_recv > 0) && enzo::target::gpu_active() && g1_bytes <= max_temp &&
+      g2_bytes <= max_temp) {
+    Coord *d_px = ch.pos[0] + sb;
+    Coord *d_py = (ndim > 1 && ch.pos[1] != nullptr) ? (ch.pos[1] + sb) : nullptr;
+    Coord *d_pz = (ndim > 2 && ch.pos[2] != nullptr) ? (ch.pos[2] + sb) : nullptr;
+    Real *d_vx = ch.vel[0] + sb;
+    Real *d_vy = (ndim > 1 && ch.vel[1] != nullptr) ? (ch.vel[1] + sb) : nullptr;
+    Real *d_vz = (ndim > 2 && ch.vel[2] != nullptr) ? (ch.vel[2] + sb) : nullptr;
+    Real *d_m = ch.mass + sb;
+    PINT *d_id = ch.id + sb;
+    int *d_tp = ch.type + sb;
+    Real *d_a0 = attr_channel_at<0>(ch, sb, nattr);
+    Real *d_a1 = attr_channel_at<1>(ch, sb, nattr);
+    Real *d_a2 = attr_channel_at<2>(ch, sb, nattr);
+    Real *d_a3 = attr_channel_at<3>(ch, sb, nattr);
+    Real *d_a4 = attr_channel_at<4>(ch, sb, nattr);
+    Real *d_a5 = attr_channel_at<5>(ch, sb, nattr);
+    Real *d_a6 = attr_channel_at<6>(ch, sb, nattr);
+
+    if (g1_bytes + g2_bytes <= max_temp) {
+      enzo::staging::ScopedDeviceSlab d_all(g1_bytes + g2_bytes);
+      auto *base = d_all.as<std::uint8_t>();
+      std::size_t off = 0;
+      auto *t_px = reinterpret_cast<Coord *>(base + off);
+      off += coord_stride;
+      auto *t_py = (ndim > 1) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+      if (ndim > 1)
+        off += coord_stride;
+      auto *t_pz = (ndim > 2) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+      if (ndim > 2)
+        off += coord_stride;
+      auto *t_id = reinterpret_cast<PINT *>(base + off);
+      off += pint_stride;
+      auto *t_vx = reinterpret_cast<Real *>(base + off);
+      off += real_stride;
+      auto *t_vy = (ndim > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (ndim > 1)
+        off += real_stride;
+      auto *t_vz = (ndim > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (ndim > 2)
+        off += real_stride;
+      auto *t_m = reinterpret_cast<Real *>(base + off);
+      off += real_stride;
+      auto *t_tp = reinterpret_cast<int *>(base + off);
+      off += int_stride;
+      auto *t_a0 = (nattr > 0) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 0)
+        off += real_stride;
+      auto *t_a1 = (nattr > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 1)
+        off += real_stride;
+      auto *t_a2 = (nattr > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 2)
+        off += real_stride;
+      auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 3)
+        off += real_stride;
+      auto *t_a4 = (nattr > 4) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 4)
+        off += real_stride;
+      auto *t_a5 = (nattr > 5) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 5)
+        off += real_stride;
+      auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
+
+      if (n_old > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256)                                 \
+    is_device_ptr(d_lp, d_ms, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1,     \
+                      d_a2, d_a3, d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, \
+                      t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
+        for (int s = 0; s < n_old; ++s) {
+          const int dst = d_lp[s];
+          if (dst >= 0) {
+            t_px[dst] = d_px[s];
+            if (ndim > 1 && d_py != nullptr)
+              t_py[dst] = d_py[s];
+            if (ndim > 2 && d_pz != nullptr)
+              t_pz[dst] = d_pz[s];
+            t_id[dst] = d_id[s];
+            t_vx[dst] = d_vx[s];
+            if (ndim > 1 && d_vy != nullptr)
+              t_vy[dst] = d_vy[s];
+            if (ndim > 2 && d_vz != nullptr)
+              t_vz[dst] = d_vz[s];
+            t_m[dst] = d_m[s] * d_ms[s];
+            t_tp[dst] = d_tp[s];
+            if (nattr > 0 && d_a0 != nullptr)
+              t_a0[dst] = d_a0[s];
+            if (nattr > 1 && d_a1 != nullptr)
+              t_a1[dst] = d_a1[s];
+            if (nattr > 2 && d_a2 != nullptr)
+              t_a2[dst] = d_a2[s];
+            if (nattr > 3 && d_a3 != nullptr)
+              t_a3[dst] = d_a3[s];
+            if (nattr > 4 && d_a4 != nullptr)
+              t_a4[dst] = d_a4[s];
+            if (nattr > 5 && d_a5 != nullptr)
+              t_a5[dst] = d_a5[s];
+            if (nattr > 6 && d_a6 != nullptr)
+              t_a6[dst] = d_a6[s];
+          }
+        }
+      }
+      if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_rp, d_rw, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, \
+                      t_a2, t_a3, t_a4, t_a5, t_a6)
+        for (int r = 0; r < n_recv; ++r) {
+          const int dst = d_rp[r];
+          const ParticleWirePOD w = d_rw[r];
+          t_px[dst] = w.pos[0];
+          if (ndim > 1 && t_py != nullptr)
+            t_py[dst] = w.pos[1];
+          if (ndim > 2 && t_pz != nullptr)
+            t_pz[dst] = w.pos[2];
+          t_id[dst] = w.id;
+          t_vx[dst] = w.vel[0];
+          if (ndim > 1 && t_vy != nullptr)
+            t_vy[dst] = w.vel[1];
+          if (ndim > 2 && t_vz != nullptr)
+            t_vz[dst] = w.vel[2];
+          t_m[dst] = w.mass;
+          t_tp[dst] = w.type;
+          if (nattr > 0 && t_a0 != nullptr)
+            t_a0[dst] = wire_attr_get<0>(w);
+          if (nattr > 1 && t_a1 != nullptr)
+            t_a1[dst] = wire_attr_get<1>(w);
+          if (nattr > 2 && t_a2 != nullptr)
+            t_a2[dst] = wire_attr_get<2>(w);
+          if (nattr > 3 && t_a3 != nullptr)
+            t_a3[dst] = wire_attr_get<3>(w);
+          if (nattr > 4 && t_a4 != nullptr)
+            t_a4[dst] = wire_attr_get<4>(w);
+          if (nattr > 5 && t_a5 != nullptr)
+            t_a5[dst] = wire_attr_get<5>(w);
+          if (nattr > 6 && t_a6 != nullptr)
+            t_a6[dst] = wire_attr_get<6>(w);
+        }
+      }
+#pragma omp target teams distribute parallel for thread_limit(256)                                 \
+    is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,     \
+                      d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, \
+                      t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
+      for (int i = 0; i < n_new_suffix; ++i) {
+        d_px[i] = t_px[i];
+        if (ndim > 1 && d_py != nullptr)
+          d_py[i] = t_py[i];
+        if (ndim > 2 && d_pz != nullptr)
+          d_pz[i] = t_pz[i];
+        d_id[i] = t_id[i];
+        d_vx[i] = t_vx[i];
+        if (ndim > 1 && d_vy != nullptr)
+          d_vy[i] = t_vy[i];
+        if (ndim > 2 && d_vz != nullptr)
+          d_vz[i] = t_vz[i];
+        d_m[i] = t_m[i];
+        d_tp[i] = t_tp[i];
+        if (nattr > 0 && d_a0 != nullptr)
+          d_a0[i] = t_a0[i];
+        if (nattr > 1 && d_a1 != nullptr)
+          d_a1[i] = t_a1[i];
+        if (nattr > 2 && d_a2 != nullptr)
+          d_a2[i] = t_a2[i];
+        if (nattr > 3 && d_a3 != nullptr)
+          d_a3[i] = t_a3[i];
+        if (nattr > 4 && d_a4 != nullptr)
+          d_a4[i] = t_a4[i];
+        if (nattr > 5 && d_a5 != nullptr)
+          d_a5[i] = t_a5[i];
+        if (nattr > 6 && d_a6 != nullptr)
+          d_a6[i] = t_a6[i];
+      }
+      return;
+    }
+
+    // Two-chunk 4-launch fused permutation bounded by max_fused_temp_bytes.
+    enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
+    auto *base = d_chunk.as<std::uint8_t>();
+    {
+      std::size_t off = 0;
+      auto *t_px = reinterpret_cast<Coord *>(base + off);
+      off += coord_stride;
+      auto *t_py = (ndim > 1) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+      if (ndim > 1)
+        off += coord_stride;
+      auto *t_pz = (ndim > 2) ? reinterpret_cast<Coord *>(base + off) : nullptr;
+      if (ndim > 2)
+        off += coord_stride;
+      auto *t_id = reinterpret_cast<PINT *>(base + off);
+      if (n_old > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_lp, d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
+        for (int s = 0; s < n_old; ++s) {
+          const int dst = d_lp[s];
+          if (dst >= 0) {
+            t_px[dst] = d_px[s];
+            if (ndim > 1 && d_py != nullptr)
+              t_py[dst] = d_py[s];
+            if (ndim > 2 && d_pz != nullptr)
+              t_pz[dst] = d_pz[s];
+            t_id[dst] = d_id[s];
+          }
+        }
+      }
+      if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_rp, d_rw, t_px, t_py, t_pz, t_id)
+        for (int r = 0; r < n_recv; ++r) {
+          const int dst = d_rp[r];
+          const ParticleWirePOD w = d_rw[r];
+          t_px[dst] = w.pos[0];
+          if (ndim > 1 && t_py != nullptr)
+            t_py[dst] = w.pos[1];
+          if (ndim > 2 && t_pz != nullptr)
+            t_pz[dst] = w.pos[2];
+          t_id[dst] = w.id;
+        }
+      }
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_px, d_py, d_pz, d_id, t_px, t_py, t_pz, t_id)
+      for (int i = 0; i < n_new_suffix; ++i) {
+        d_px[i] = t_px[i];
+        if (ndim > 1 && d_py != nullptr)
+          d_py[i] = t_py[i];
+        if (ndim > 2 && d_pz != nullptr)
+          d_pz[i] = t_pz[i];
+        d_id[i] = t_id[i];
+      }
+    }
+    {
+      std::size_t off = 0;
+      auto *t_vx = reinterpret_cast<Real *>(base + off);
+      off += real_stride;
+      auto *t_vy = (ndim > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (ndim > 1)
+        off += real_stride;
+      auto *t_vz = (ndim > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (ndim > 2)
+        off += real_stride;
+      auto *t_m = reinterpret_cast<Real *>(base + off);
+      off += real_stride;
+      auto *t_tp = reinterpret_cast<int *>(base + off);
+      off += int_stride;
+      auto *t_a0 = (nattr > 0) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 0)
+        off += real_stride;
+      auto *t_a1 = (nattr > 1) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 1)
+        off += real_stride;
+      auto *t_a2 = (nattr > 2) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 2)
+        off += real_stride;
+      auto *t_a3 = (nattr > 3) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 3)
+        off += real_stride;
+      auto *t_a4 = (nattr > 4) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 4)
+        off += real_stride;
+      auto *t_a5 = (nattr > 5) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (nattr > 5)
+        off += real_stride;
+      auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
+      if (n_old > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_lp, d_ms, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, \
+                      d_a6, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
+        for (int s = 0; s < n_old; ++s) {
+          const int dst = d_lp[s];
+          if (dst >= 0) {
+            t_vx[dst] = d_vx[s];
+            if (ndim > 1 && d_vy != nullptr)
+              t_vy[dst] = d_vy[s];
+            if (ndim > 2 && d_vz != nullptr)
+              t_vz[dst] = d_vz[s];
+            t_m[dst] = d_m[s] * d_ms[s];
+            t_tp[dst] = d_tp[s];
+            if (nattr > 0 && d_a0 != nullptr)
+              t_a0[dst] = d_a0[s];
+            if (nattr > 1 && d_a1 != nullptr)
+              t_a1[dst] = d_a1[s];
+            if (nattr > 2 && d_a2 != nullptr)
+              t_a2[dst] = d_a2[s];
+            if (nattr > 3 && d_a3 != nullptr)
+              t_a3[dst] = d_a3[s];
+            if (nattr > 4 && d_a4 != nullptr)
+              t_a4[dst] = d_a4[s];
+            if (nattr > 5 && d_a5 != nullptr)
+              t_a5[dst] = d_a5[s];
+            if (nattr > 6 && d_a6 != nullptr)
+              t_a6[dst] = d_a6[s];
+          }
+        }
+      }
+      if (n_recv > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
+        d_rp, d_rw, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
+        for (int r = 0; r < n_recv; ++r) {
+          const int dst = d_rp[r];
+          const ParticleWirePOD w = d_rw[r];
+          t_vx[dst] = w.vel[0];
+          if (ndim > 1 && t_vy != nullptr)
+            t_vy[dst] = w.vel[1];
+          if (ndim > 2 && t_vz != nullptr)
+            t_vz[dst] = w.vel[2];
+          t_m[dst] = w.mass;
+          t_tp[dst] = w.type;
+          if (nattr > 0 && t_a0 != nullptr)
+            t_a0[dst] = wire_attr_get<0>(w);
+          if (nattr > 1 && t_a1 != nullptr)
+            t_a1[dst] = wire_attr_get<1>(w);
+          if (nattr > 2 && t_a2 != nullptr)
+            t_a2[dst] = wire_attr_get<2>(w);
+          if (nattr > 3 && t_a3 != nullptr)
+            t_a3[dst] = wire_attr_get<3>(w);
+          if (nattr > 4 && t_a4 != nullptr)
+            t_a4[dst] = wire_attr_get<4>(w);
+          if (nattr > 5 && t_a5 != nullptr)
+            t_a5[dst] = wire_attr_get<5>(w);
+          if (nattr > 6 && t_a6 != nullptr)
+            t_a6[dst] = wire_attr_get<6>(w);
+        }
+      }
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_vx, \
+                      t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6)
+      for (int i = 0; i < n_new_suffix; ++i) {
+        d_vx[i] = t_vx[i];
+        if (ndim > 1 && d_vy != nullptr)
+          d_vy[i] = t_vy[i];
+        if (ndim > 2 && d_vz != nullptr)
+          d_vz[i] = t_vz[i];
+        d_m[i] = t_m[i];
+        d_tp[i] = t_tp[i];
+        if (nattr > 0 && d_a0 != nullptr)
+          d_a0[i] = t_a0[i];
+        if (nattr > 1 && d_a1 != nullptr)
+          d_a1[i] = t_a1[i];
+        if (nattr > 2 && d_a2 != nullptr)
+          d_a2[i] = t_a2[i];
+        if (nattr > 3 && d_a3 != nullptr)
+          d_a3[i] = t_a3[i];
+        if (nattr > 4 && d_a4 != nullptr)
+          d_a4[i] = t_a4[i];
+        if (nattr > 5 && d_a5 != nullptr)
+          d_a5[i] = t_a5[i];
+        if (nattr > 6 && d_a6 != nullptr)
+          d_a6[i] = t_a6[i];
+      }
+    }
+    return;
+  }
+#endif
+
+  // Per-channel fallback when VRAM cap is exceeded or offload is disabled.
+  const std::size_t max_chan_bytes =
+      n_new_sz * std::max({sizeof(Coord), sizeof(Real), sizeof(PINT), sizeof(int)});
+  enzo::staging::ScopedDeviceSlab d_tmp_slab(max_chan_bytes);
+  void *d_tmp_raw = d_tmp_slab.raw();
+
+  for (int d = 0; d < ndim; ++d) {
+    {
+      auto *d_tmp = static_cast<Coord *>(d_tmp_raw);
+      if (n_old > 0) {
+        permute_local_channel_device<Coord>(d_tmp, ch.pos[d] + sb, d_lp, n_old);
+      }
+      if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+        for (int r = 0; r < n_recv; ++r) {
+          d_tmp[d_rp[r]] = d_rw[r].pos[d];
+        }
+      }
+      enzo::device_pool::memcpy_d2d(ch.pos[d] + sb, d_tmp, n_new_sz * sizeof(Coord));
+    }
+    {
+      auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+      if (n_old > 0) {
+        permute_local_channel_device<Real>(d_tmp, ch.vel[d] + sb, d_lp, n_old);
+      }
+      if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+        for (int r = 0; r < n_recv; ++r) {
+          d_tmp[d_rp[r]] = d_rw[r].vel[d];
+        }
+      }
+      enzo::device_pool::memcpy_d2d(ch.vel[d] + sb, d_tmp, n_new_sz * sizeof(Real));
+    }
+  }
+  {
+    auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+    if (n_old > 0) {
+      permute_scaled_mass_device(d_tmp, ch.mass + sb, d_ms, d_lp, n_old);
+    }
+    if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+      for (int r = 0; r < n_recv; ++r) {
+        d_tmp[d_rp[r]] = d_rw[r].mass;
+      }
+    }
+    enzo::device_pool::memcpy_d2d(ch.mass + sb, d_tmp, n_new_sz * sizeof(Real));
+  }
+  {
+    auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
+    if (n_old > 0) {
+      permute_local_channel_device<PINT>(d_tmp, ch.id + sb, d_lp, n_old);
+    }
+    if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+      for (int r = 0; r < n_recv; ++r) {
+        d_tmp[d_rp[r]] = d_rw[r].id;
+      }
+    }
+    enzo::device_pool::memcpy_d2d(ch.id + sb, d_tmp, n_new_sz * sizeof(PINT));
+  }
+  {
+    auto *d_tmp = static_cast<int *>(d_tmp_raw);
+    if (n_old > 0) {
+      permute_local_channel_device<int>(d_tmp, ch.type + sb, d_lp, n_old);
+    }
+    if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+      for (int r = 0; r < n_recv; ++r) {
+        d_tmp[d_rp[r]] = d_rw[r].type;
+      }
+    }
+    enzo::device_pool::memcpy_d2d(ch.type + sb, d_tmp, n_new_sz * sizeof(int));
+  }
+  for (int a = 0; a < nattr; ++a) {
+    auto *d_tmp = static_cast<Real *>(d_tmp_raw);
+    if (n_old > 0) {
+      permute_local_channel_device<Real>(d_tmp, ch.attr[a] + sb, d_lp, n_old);
+    }
+    if (n_recv > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_tmp, d_rp, d_rw)
+#endif
+      for (int r = 0; r < n_recv; ++r) {
+        d_tmp[d_rp[r]] = d_rw[r].attr[a];
+      }
+    }
+    enzo::device_pool::memcpy_d2d(ch.attr[a] + sb, d_tmp, n_new_sz * sizeof(Real));
+  }
+}
+
+bool launch_gpu_fill_grid_level_meta([[maybe_unused]] int sb, [[maybe_unused]] int n_new_suffix,
+                                     [[maybe_unused]] int prefix_grids,
+                                     [[maybe_unused]] int suffix_store_grids,
+                                     [[maybe_unused]] int min_lvl,
+                                     [[maybe_unused]] const std::vector<int> &h_rel_offs,
+                                     [[maybe_unused]] const std::vector<std::int8_t> &h_grid_lvls,
+                                     [[maybe_unused]] const DeviceParticleChannels &ch) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
+    enzo::staging::StagingPack fpack;
+    const auto s_ro = fpack.reserve(h_rel_offs);
+    const auto s_gl = fpack.reserve(h_grid_lvls);
+    fpack.allocate();
+    fpack.copy_in(s_ro, h_rel_offs);
+    fpack.copy_in(s_gl, h_grid_lvls);
+    fpack.upload(min_lvl, enzo::target::FieldGroupIndex::kParticles);
+    const int *d_ro = fpack.device_ptr(s_ro);
+    const std::int8_t *d_gl = fpack.device_ptr(s_gl);
+    int *d_lg_dst = ch.local_grid_idx + sb;
+    std::int8_t *d_lv_dst = ch.level + sb;
+    const int ng_suf = suffix_store_grids;
+    const int pref_g = prefix_grids;
+    const int n_fill = n_new_suffix;
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_ro, d_gl, d_lg_dst, d_lv_dst) firstprivate(ng_suf, pref_g, n_fill)
+    for (int dst = 0; dst < n_fill; ++dst) {
+      int lo = 0;
+      int hi = ng_suf;
+      while (lo + 1 < hi) {
+        const int mid = lo + ((hi - lo) >> 1);
+        if (d_ro[mid] <= dst) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      d_lg_dst[dst] = pref_g + lo;
+      d_lv_dst[dst] = d_gl[lo];
+    }
+    return true;
+  }
 #endif
   return false;
 }

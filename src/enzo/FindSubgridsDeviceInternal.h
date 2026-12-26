@@ -57,12 +57,12 @@ struct FlagGridDesc {
   FLOAT jl_sq = FLOAT(0.0);
   FLOAT cle0 = FLOAT(0.0), cle1 = FLOAT(0.0), cle2 = FLOAT(0.0);
   FLOAT cw0 = FLOAT(1.0), cw1 = FLOAT(1.0), cw2 = FLOAT(1.0);
-  std::int8_t dens_f = -1, ge_f = -1, te_f = -1;
-  std::int8_t v1_f = -1, v2_f = -1, v3_f = -1;
-  std::int8_t de_f = -1, hi_f = -1, hii_f = -1;
-  std::int8_t hei_f = -1, heii_f = -1, heiii_f = -1;
-  std::int8_t hm_f = -1, h2i_f = -1, h2ii_f = -1;
-  std::int8_t metal_f = -1;
+  std::int16_t dens_f = -1, ge_f = -1, te_f = -1;
+  std::int16_t v1_f = -1, v2_f = -1, v3_f = -1;
+  std::int16_t de_f = -1, hi_f = -1, hii_f = -1;
+  std::int16_t hei_f = -1, heii_f = -1, heiii_f = -1;
+  std::int16_t hm_f = -1, h2i_f = -1, h2ii_f = -1;
+  std::int16_t metal_f = -1;
   std::uint8_t skip_k1 = 0;
   std::uint8_t pad[3] = {0, 0, 0};
 };

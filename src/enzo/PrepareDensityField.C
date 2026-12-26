@@ -1211,14 +1211,16 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
             *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv);
       };
 
-      bool used_persistent_multi_iter = false;
-      if (nloc_pot > 0 && enzo::grav::QueryPersistentMultigridTeams() > 0) {
+      const bool can_use_persistent_multi_iter =
+          (MetaData->TopGridRank == 3 && PotentialIterations >= 1 &&
+           enzo::grav::QueryPersistentMultigridTeams() > 0);
+      if (can_use_persistent_multi_iter) {
         std::unordered_map<grid *, int> grid_to_slot;
-        grid_to_slot.reserve(static_cast<std::size_t>(nloc_pot) * 2u);
+        grid_to_slot.reserve(static_cast<std::size_t>(std::max(1, nloc_pot)) * 2u);
         for (int idx = 0; idx < nloc_pot; ++idx) {
           grid_to_slot[batch_pot_ptrs[static_cast<std::size_t>(idx)]] = idx;
         }
-        std::vector<std::uint8_t> patch_ov(static_cast<std::size_t>(nloc_pot), 0U);
+        std::vector<std::uint8_t> patch_ov(static_cast<std::size_t>(std::max(1, nloc_pot)), 0U);
         for (grid *dg : pot_plan.local_dest_grids) {
           auto it = grid_to_slot.find(dg);
           if (it != grid_to_slot.end()) {
@@ -1232,12 +1234,12 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
         }
         if (enzo::grav::SolveForPotentialIterativeBatchWithExchange(
-                batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
-                between_cb, &ex_ctx, patch_ov.data()) == SUCCESS) {
-          used_persistent_multi_iter = true;
+                (nloc_pot > 0) ? batch_pot_ptrs.data() : nullptr, nloc_pot, level, EvaluateTime,
+                PotentialIterations, between_cb, &ex_ctx,
+                (nloc_pot > 0) ? patch_ov.data() : nullptr) == FAIL) {
+          ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchWithExchange.\n");
         }
-      }
-      if (!used_persistent_multi_iter) {
+      } else {
         for (iterate = 0; iterate < PotentialIterations; iterate++) {
           const bool do_avg = (iterate > 0);
           CopyPotentialFieldAverage = do_avg ? 2 : 1;

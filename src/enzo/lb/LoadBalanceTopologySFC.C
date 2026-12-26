@@ -7,6 +7,8 @@
 
 #include "lb/LoadBalanceTopologySFC.h"
 
+#include "EnzoTarget.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1273,13 +1275,16 @@ void ComputeTopologyAwareAssignment(
       std::max(1.0 + std::max(0.0, cfg.imbalance_tolerance), discrete_floor);
   const int req_occ = (num_grids < 4 * P) ? std::max(1, (target_min_occ * 3) / 4) : target_min_occ;
 
-  // On discrete GPUs, fine AMR levels with <=1024 small grids (<=2 GiB total) suffer severe
-  // cross-rank PCIe/MPI latency and lose persistent single-launch Schwarz multigrid when
-  // reshuffled away from their parent ranks; scoping to M_active=1 lets the migration-amortized
-  // anchor gate preserve 100% parent-child co-location (zero cross-rank cuts) on disjoint subtrees.
+  // On discrete GPUs, launch-bound fine AMR levels with <=1024 small grids (<=2 GiB total,
+  // <=50 ms total level compute) suffer severe cross-rank PCIe/MPI latency and lose persistent
+  // single-launch Schwarz multigrid when reshuffled away from their parent ranks; scoping to
+  // M_active=1 lets the migration-amortized anchor gate preserve 100% parent-child co-location
+  // (zero cross-rank cuts) on disjoint subtrees while letting compute-heavy or USM levels scale.
   constexpr double kMaxGpuConcMemBytes = 2048.0 * 1024.0 * 1024.0;
+  constexpr double kMaxGpuLaunchBoundWorkSec = 0.050;
   const bool gpu_launch_bound_conc =
-      (topo.gpu_active && P > 1 && num_grids <= 1024 && total_lvl_mem <= kMaxGpuConcMemBytes);
+      (topo.gpu_active && !enzo::target::unified_memory_compiled() && P > 1 && num_grids <= 1024 &&
+       total_lvl_mem <= kMaxGpuConcMemBytes && total_work_sec <= kMaxGpuLaunchBoundWorkSec);
   const bool gpu_prefers_concentrate = (topo.gpu_active && anch_occupied > 1 &&
                                         (gpu_launch_bound_conc || total_work_sec < anch_crit));
   if (!gpu_prefers_concentrate && anch_occupied >= req_occ && anch_state.all_caps_satisfied() &&

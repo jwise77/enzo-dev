@@ -40,6 +40,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "EnzoTarget.h"
+#include "HilbertCurve3D.h"
 #include "RepartitionRootGrids.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -266,9 +267,10 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &m
 }
 
 bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids, int max_gid,
+                                          const enzo::topo::TopologyInfo &hw_topo,
                                           std::vector<int> &assigned_proc) {
   if (RepartitionRootGridsOnRestart != TRUE || !enzo::target::gpu_active() ||
-      NumberOfProcessors != 2 || max_gid <= 1) {
+      NumberOfProcessors < 2 || max_gid <= 1) {
     return false;
   }
 
@@ -309,7 +311,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
   enzo::io::ComputeOptimalRootGridLayout(top_dims, /*gpu_mode=*/true, NumberOfProcessors,
                                          NumberOfCores, OptimalRootGridsPerComputeUnit, layout);
   const int n_bricks = layout[0] * layout[1] * layout[2];
-  if (n_bricks < 2 || n_bricks > 16 || (n_bricks % 2) != 0) {
+  if (n_bricks < NumberOfProcessors) {
     return false;
   }
 
@@ -429,99 +431,238 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     return false;
   }
 
-  // Exact search over balanced (n_bricks/2 vs n_bricks/2) brick partitions with brick 0 on rank 0.
-  const int half = n_bricks / 2;
   constexpr double kWeights[kBuckets] = {2.00, 0.25, 0.15, 0.12, 0.10};
-  double best_score = std::numeric_limits<double>::infinity();
-  std::uint32_t best_mask = 0u;
+  const bool per_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      IsDomainPeriodicAxis(1),
+      IsDomainPeriodicAxis(2),
+  };
+  auto brick_pos_nbr = [&](int b, int d) noexcept -> int {
+    const int ix = b % layout[0];
+    const int iy = (b / layout[0]) % layout[1];
+    const int iz = b / (layout[0] * layout[1]);
+    if (d == 0) {
+      if (layout[0] <= 1 || (ix + 1 >= layout[0] && !per_axis[0])) {
+        return -1;
+      }
+      return ((ix + 1) % layout[0]) + layout[0] * (iy + layout[1] * iz);
+    }
+    if (d == 1) {
+      if (layout[1] <= 1 || (iy + 1 >= layout[1] && !per_axis[1])) {
+        return -1;
+      }
+      return ix + layout[0] * (((iy + 1) % layout[1]) + layout[1] * iz);
+    }
+    if (layout[2] <= 1 || (iz + 1 >= layout[2] && !per_axis[2])) {
+      return -1;
+    }
+    return ix + layout[0] * (iy + layout[1] * ((iz + 1) % layout[2]));
+  };
+
+  std::vector<int> brick_proc(static_cast<std::size_t>(n_bricks), 0);
   double best_imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
   int best_cuts = 0;
 
-  const std::uint32_t limit = 1u << static_cast<unsigned>(n_bricks);
-  for (std::uint32_t mask = 1u; mask < limit; mask += 2u) {
-    if (__builtin_popcount(mask) != half) {
-      continue;
+  if (NumberOfProcessors == 2 && n_bricks <= 16 && (n_bricks % 2) == 0) {
+    // Exact search over balanced (n_bricks/2 vs n_bricks/2) brick partitions with brick 0 on
+    // rank 0.
+    const int half = n_bricks / 2;
+    double best_score = std::numeric_limits<double>::infinity();
+    std::uint32_t best_mask = 0u;
+    const std::uint32_t limit = 1u << static_cast<unsigned>(n_bricks);
+    for (std::uint32_t mask = 1u; mask < limit; mask += 2u) {
+      if (__builtin_popcount(mask) != half) {
+        continue;
+      }
+      double score = 0.0;
+      double imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+      for (int bk = 0; bk < kBuckets; ++bk) {
+        if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
+          continue;
+        }
+        double s0 = 0.0;
+        for (int b = 0; b < n_bricks; ++b) {
+          if ((mask & (1u << static_cast<unsigned>(b))) != 0u) {
+            s0 += b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
+          }
+        }
+        const double s1 = tot_work[static_cast<std::size_t>(bk)] - s0;
+        imb[bk] = std::max(s0, s1) / (0.5 * tot_work[static_cast<std::size_t>(bk)]);
+        score += kWeights[bk] * imb[bk];
+      }
+      int cut_faces = 0;
+      int cut_touch[kBuckets] = {0, 0, 0, 0, 0};
+      for (int b = 0; b < n_bricks; ++b) {
+        if ((mask & (1u << static_cast<unsigned>(b))) == 0u) {
+          continue;
+        }
+        for (int d = 0; d < 3; ++d) {
+          const int nb = brick_pos_nbr(b, d);
+          if (nb >= 0 && nb != b && (mask & (1u << static_cast<unsigned>(nb))) == 0u) {
+            ++cut_faces;
+            for (int bk = 0; bk < kBuckets; ++bk) {
+              cut_touch[bk] += face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
+                               face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
+            }
+          }
+        }
+      }
+      const double comm_pen =
+          0.010 * static_cast<double>(cut_faces) + 0.00003 * static_cast<double>(cut_touch[0]) +
+          0.0003 * static_cast<double>(cut_touch[1]) + 0.0015 * static_cast<double>(cut_touch[2]) +
+          ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
+      score += comm_pen;
+      if (score < best_score) {
+        best_score = score;
+        best_mask = mask;
+        best_cuts = cut_faces;
+        for (int bk = 0; bk < kBuckets; ++bk) {
+          best_imb[bk] = imb[bk];
+        }
+      }
     }
-    double score = 0.0;
-    double imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+    if (best_mask == 0u) {
+      return false;
+    }
+    const int r0 = (hw_topo.topo_to_mpi_rank.size() >= 2u) ? hw_topo.topo_to_mpi_rank[0] : 0;
+    const int r1 = (hw_topo.topo_to_mpi_rank.size() >= 2u) ? hw_topo.topo_to_mpi_rank[1] : 1;
+    for (int b = 0; b < n_bricks; ++b) {
+      brick_proc[static_cast<std::size_t>(b)] =
+          ((best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? r0 : r1;
+    }
+  } else {
+    // General P >= 2 brick partitioner: order target bricks along the 63-bit 3D Hilbert curve
+    // for spatial locality and split into P non-empty contiguous segments via Painter's
+    // binary-search partition on combined multi-level AMR work, mapped onto hardware topology.
+    std::vector<std::pair<std::uint64_t, int>> h_bricks(static_cast<std::size_t>(n_bricks));
+    std::vector<double> b_scalar_w(static_cast<std::size_t>(n_bricks), 0.0);
+    for (int b = 0; b < n_bricks; ++b) {
+      const int ix = b % layout[0];
+      const int iy = (b / layout[0]) % layout[1];
+      const int iz = b / (layout[0] * layout[1]);
+      const double uc[3] = {
+          (static_cast<double>(ix) + 0.5) / static_cast<double>(layout[0]),
+          (static_cast<double>(iy) + 0.5) / static_cast<double>(layout[1]),
+          (static_cast<double>(iz) + 0.5) / static_cast<double>(layout[2]),
+      };
+      h_bricks[static_cast<std::size_t>(b)] = {HilbertKey3D_UnitU64(uc), b};
+      double w = 1.0e-3;
+      for (int bk = 0; bk < kBuckets; ++bk) {
+        if (tot_work[static_cast<std::size_t>(bk)] > 0.0) {
+          w += kWeights[bk] * (b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)] /
+                               tot_work[static_cast<std::size_t>(bk)]);
+        }
+      }
+      b_scalar_w[static_cast<std::size_t>(b)] = w;
+    }
+    std::sort(h_bricks.begin(), h_bricks.end());
+
+    double lo = 0.0;
+    double hi = 0.0;
+    for (int i = 0; i < n_bricks; ++i) {
+      const double w =
+          b_scalar_w[static_cast<std::size_t>(h_bricks[static_cast<std::size_t>(i)].second)];
+      lo = std::max(lo, w);
+      hi += w;
+    }
+    auto can_split = [&](double cap) noexcept -> bool {
+      int segs = 1;
+      double cur = 0.0;
+      for (int i = 0; i < n_bricks; ++i) {
+        const double w =
+            b_scalar_w[static_cast<std::size_t>(h_bricks[static_cast<std::size_t>(i)].second)];
+        if (cur > 0.0 && cur + w > cap) {
+          ++segs;
+          cur = w;
+        } else {
+          cur += w;
+        }
+      }
+      return segs <= NumberOfProcessors;
+    };
+    for (int it = 0; it < 50; ++it) {
+      const double mid = 0.5 * (lo + hi);
+      if (can_split(mid)) {
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+
+    int cur_seg = 0;
+    double cur_w = 0.0;
+    for (int i = 0; i < n_bricks; ++i) {
+      const int rem_bricks = n_bricks - i;
+      const int rem_segs = NumberOfProcessors - cur_seg;
+      const int b = h_bricks[static_cast<std::size_t>(i)].second;
+      const double w = b_scalar_w[static_cast<std::size_t>(b)];
+      if (cur_w > 0.0 && cur_seg + 1 < NumberOfProcessors &&
+          (cur_w + w > hi || rem_bricks < rem_segs)) {
+        ++cur_seg;
+        cur_w = 0.0;
+      }
+      const int dst_p = (static_cast<std::size_t>(cur_seg) < hw_topo.topo_to_mpi_rank.size())
+                            ? hw_topo.topo_to_mpi_rank[static_cast<std::size_t>(cur_seg)]
+                            : cur_seg;
+      brick_proc[static_cast<std::size_t>(b)] = dst_p;
+      cur_w += w;
+    }
+
+    // Evaluate multi-level imbalance and periodicity-aware cut faces across all P ranks.
+    std::vector<std::array<double, kBuckets>> r_work(static_cast<std::size_t>(NumberOfProcessors),
+                                                     std::array<double, kBuckets>{});
+    for (int b = 0; b < n_bricks; ++b) {
+      const int p = brick_proc[static_cast<std::size_t>(b)];
+      for (int bk = 0; bk < kBuckets; ++bk) {
+        r_work[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)] +=
+            b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
+      }
+      for (int d = 0; d < 3; ++d) {
+        const int nb = brick_pos_nbr(b, d);
+        if (nb >= 0 && nb != b && brick_proc[static_cast<std::size_t>(nb)] != p) {
+          ++best_cuts;
+        }
+      }
+    }
     for (int bk = 0; bk < kBuckets; ++bk) {
       if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
         continue;
       }
-      double s0 = 0.0;
-      for (int b = 0; b < n_bricks; ++b) {
-        if ((mask & (1u << static_cast<unsigned>(b))) != 0u) {
-          s0 += b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
-        }
+      double max_r = 0.0;
+      for (int p = 0; p < NumberOfProcessors; ++p) {
+        max_r = std::max(max_r, r_work[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)]);
       }
-      const double s1 = tot_work[static_cast<std::size_t>(bk)] - s0;
-      imb[bk] = std::max(s0, s1) / (0.5 * tot_work[static_cast<std::size_t>(bk)]);
-      score += kWeights[bk] * imb[bk];
+      best_imb[bk] = max_r / (tot_work[static_cast<std::size_t>(bk)] /
+                              static_cast<double>(NumberOfProcessors));
     }
-    int cut_faces = 0;
-    int cut_touch[kBuckets] = {0, 0, 0, 0, 0};
-    for (int b = 0; b < n_bricks; ++b) {
-      if ((mask & (1u << static_cast<unsigned>(b))) == 0u) {
-        continue;
-      }
-      const int ix = b % layout[0];
-      const int iy = (b / layout[0]) % layout[1];
-      const int iz = b / (layout[0] * layout[1]);
-      const int nbrs[3] = {
-          ((ix + 1) % layout[0]) + layout[0] * (iy + layout[1] * iz),
-          ix + layout[0] * (((iy + 1) % layout[1]) + layout[1] * iz),
-          ix + layout[0] * (iy + layout[1] * ((iz + 1) % layout[2])),
-      };
-      for (int d = 0; d < 3; ++d) {
-        const int nb = nbrs[d];
-        if (nb != b && (mask & (1u << static_cast<unsigned>(nb))) == 0u) {
-          ++cut_faces;
-          for (int bk = 0; bk < kBuckets; ++bk) {
-            cut_touch[bk] += face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
-                             face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
-          }
-        }
-      }
-    }
-    const double comm_pen =
-        0.010 * static_cast<double>(cut_faces) + 0.00003 * static_cast<double>(cut_touch[0]) +
-        0.0003 * static_cast<double>(cut_touch[1]) + 0.0015 * static_cast<double>(cut_touch[2]) +
-        ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
-    score += comm_pen;
-    if (score < best_score) {
-      best_score = score;
-      best_mask = mask;
-      best_cuts = cut_faces;
-      for (int bk = 0; bk < kBuckets; ++bk) {
-        best_imb[bk] = imb[bk];
-      }
-    }
-  }
-
-  if (best_mask == 0u) {
-    return false;
   }
 
   assigned_proc.assign(static_cast<std::size_t>(max_gid), 0);
-  double rmem[2] = {0.0, 0.0};
+  std::vector<double> rmem(static_cast<std::size_t>(NumberOfProcessors), 0.0);
   for (int b = 0; b < n_bricks; ++b) {
-    const int p = ((best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? 0 : 1;
-    rmem[p] += b_mem[static_cast<std::size_t>(b)];
+    const int p = brick_proc[static_cast<std::size_t>(b)];
+    rmem[static_cast<std::size_t>(p)] += b_mem[static_cast<std::size_t>(b)];
   }
   for (int gid = 1; gid <= max_gid; ++gid) {
     const int b = root_brick[static_cast<std::size_t>(gid)];
-    const int p = (b >= 0 && (best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? 0 : 1;
+    const int p = (b >= 0) ? brick_proc[static_cast<std::size_t>(b)] : 0;
     assigned_proc[static_cast<std::size_t>(gid - 1)] = p;
   }
 
+  double min_rmem = rmem[0];
+  double max_rmem = rmem[0];
+  for (int p = 1; p < NumberOfProcessors; ++p) {
+    min_rmem = std::min(min_rmem, rmem[static_cast<std::size_t>(p)]);
+    max_rmem = std::max(max_rmem, rmem[static_cast<std::size_t>(p)]);
+  }
   const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
   enzo::print(
-      "InitialLoadBalanceHierarchy(brick-aligned {}x{}x{}): redistributed {} grids across 2 ranks "
+      "InitialLoadBalanceHierarchy(brick-aligned {}x{}x{}): redistributed {} grids across {} ranks "
       "(est mem {:.2f}..{:.2f} GiB, parent-child cuts 0%, L1..L5+ imb "
       "{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}, cut_faces={}).\n",
-      layout[0], layout[1], layout[2], n_present, std::min(rmem[0], rmem[1]) * inv_gib,
-      std::max(rmem[0], rmem[1]) * inv_gib, best_imb[0], best_imb[1], best_imb[2], best_imb[3],
-      best_imb[4], best_cuts);
+      layout[0], layout[1], layout[2], n_present, NumberOfProcessors, min_rmem * inv_gib,
+      max_rmem * inv_gib, best_imb[0], best_imb[1], best_imb[2], best_imb[3], best_imb[4],
+      best_cuts);
   return true;
 }
 
@@ -562,7 +703,7 @@ int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOu
     }
 
     if (ok && max_gid > 1) {
-      if (try_brick_aligned_initial_assignment(grids, max_gid, assigned_proc)) {
+      if (try_brick_aligned_initial_assignment(grids, max_gid, hw_topo, assigned_proc)) {
         NumberOfGridsOut = max_gid;
       } else {
         std::vector<enzo::lb::InitialHierarchyGridMeta> solver_grids(

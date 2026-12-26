@@ -1093,75 +1093,96 @@ void ReadL0BaryonsParallelPread(FileHandleCache &fcache,
             [](const PreadBaryonJob &a, const PreadBaryonJob &b) {
               return (a.file_idx != b.file_idx) ? (a.file_idx < b.file_idx) : (a.offset < b.offset);
             });
-  std::vector<int> fds(pread_paths.size(), -1);
-  for (std::size_t i = 0; i < pread_paths.size(); ++i) {
-    fds[i] = ::open(pread_paths[i].c_str(), O_RDONLY);
-    if (fds[i] < 0) {
-      for (std::size_t j = 0; j < i; ++j) {
-        if (fds[j] >= 0) {
-          ::close(fds[j]);
-        }
-      }
-      ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for parallel pread\n", pread_paths[i]);
-    }
-  }
 
+  constexpr std::size_t kMaxOpenFds = 256;
   int io_err = 0;
-  const int njobs = static_cast<int>(baryon_jobs.size());
+  std::size_t job_beg = 0;
+  for (std::size_t f_beg = 0; f_beg < pread_paths.size() && io_err == 0; f_beg += kMaxOpenFds) {
+    const std::size_t f_end = std::min(pread_paths.size(), f_beg + kMaxOpenFds);
+    std::size_t job_end = job_beg;
+    while (job_end < baryon_jobs.size() &&
+           static_cast<std::size_t>(baryon_jobs[job_end].file_idx) < f_end) {
+      ++job_end;
+    }
+    if (job_end == job_beg) {
+      continue;
+    }
+
+    std::vector<int> fds(f_end - f_beg, -1);
+    for (std::size_t ji = job_beg; ji < job_end; ++ji) {
+      const std::size_t rel = static_cast<std::size_t>(baryon_jobs[ji].file_idx) - f_beg;
+      if (fds[rel] >= 0) {
+        continue;
+      }
+      fds[rel] = ::open(pread_paths[f_beg + rel].c_str(), O_RDONLY);
+      if (fds[rel] < 0) {
+        for (int fd : fds) {
+          if (fd >= 0) {
+            ::close(fd);
+          }
+        }
+        ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for parallel pread\n",
+                   pread_paths[f_beg + rel]);
+      }
+    }
+
+    const int nwin = static_cast<int>(job_end - job_beg);
 #ifdef _OPENMP
-#pragma omp parallel if (njobs > 1)
+#pragma omp parallel if (nwin > 1)
 #endif
-  {
-    std::vector<Real> t_buf;
+    {
+      std::vector<Real> t_buf;
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
 #endif
-    for (int ji = 0; ji < njobs; ++ji) {
-      if (io_err != 0) {
-        continue;
-      }
-      const PreadBaryonJob &job = baryon_jobs[static_cast<std::size_t>(ji)];
-      const std::size_t n_elems = job.total_bytes / sizeof(Real);
-      if (t_buf.size() < n_elems) {
-        t_buf.resize(n_elems);
-      }
-      if (!enzo::h5::pread_all(fds[static_cast<std::size_t>(job.file_idx)], t_buf.data(),
-                               job.total_bytes, job.offset)) {
+      for (int wi = 0; wi < nwin; ++wi) {
+        if (io_err != 0) {
+          continue;
+        }
+        const PreadBaryonJob &job = baryon_jobs[job_beg + static_cast<std::size_t>(wi)];
+        const std::size_t n_elems = job.total_bytes / sizeof(Real);
+        if (t_buf.size() < n_elems) {
+          t_buf.resize(n_elems);
+        }
+        const int fd = fds[static_cast<std::size_t>(job.file_idx) - f_beg];
+        if (!enzo::h5::pread_all(fd, t_buf.data(), job.total_bytes, job.offset)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        io_err = 1;
-        continue;
-      }
-      const std::size_t sx = static_cast<std::size_t>(job.src_dims[0]);
-      const std::size_t sy = static_cast<std::size_t>(job.src_dims[1]);
-      const std::size_t dx = static_cast<std::size_t>(g_dims[0]);
-      const std::size_t dy = static_cast<std::size_t>(g_dims[1]);
-      for (const BaryonScatterTarget &t : job.targets) {
-        const std::size_t row_bytes = static_cast<std::size_t>(t.cnt[0]) * sizeof(Real);
-        const std::size_t s_i0 = static_cast<std::size_t>(t.rel_st[0] + job.src_ghost[0]);
-        const std::size_t s_j0 = static_cast<std::size_t>(t.rel_st[1] + job.src_ghost[1]);
-        const std::size_t s_k0 = static_cast<std::size_t>(t.rel_st[2] + job.src_ghost[2]);
-        const std::size_t d_i0 = static_cast<std::size_t>(t.dst_st[0]);
-        const std::size_t d_j0 = static_cast<std::size_t>(t.dst_st[1]);
-        const std::size_t d_k0 = static_cast<std::size_t>(t.dst_st[2]);
-        for (int kk = 0; kk < t.cnt[2]; ++kk) {
-          const std::size_t sk_off = (s_k0 + static_cast<std::size_t>(kk)) * sy;
-          const std::size_t dk_off = (d_k0 + static_cast<std::size_t>(kk)) * dy;
-          for (int jj = 0; jj < t.cnt[1]; ++jj) {
-            const Real *src_row =
-                t_buf.data() + (sk_off + s_j0 + static_cast<std::size_t>(jj)) * sx + s_i0;
-            Real *dst_row = t.dst + (dk_off + d_j0 + static_cast<std::size_t>(jj)) * dx + d_i0;
-            std::memcpy(dst_row, src_row, row_bytes);
+          io_err = 1;
+          continue;
+        }
+        const std::size_t sx = static_cast<std::size_t>(job.src_dims[0]);
+        const std::size_t sy = static_cast<std::size_t>(job.src_dims[1]);
+        const std::size_t dx = static_cast<std::size_t>(g_dims[0]);
+        const std::size_t dy = static_cast<std::size_t>(g_dims[1]);
+        for (const BaryonScatterTarget &t : job.targets) {
+          const std::size_t row_bytes = static_cast<std::size_t>(t.cnt[0]) * sizeof(Real);
+          const std::size_t s_i0 = static_cast<std::size_t>(t.rel_st[0] + job.src_ghost[0]);
+          const std::size_t s_j0 = static_cast<std::size_t>(t.rel_st[1] + job.src_ghost[1]);
+          const std::size_t s_k0 = static_cast<std::size_t>(t.rel_st[2] + job.src_ghost[2]);
+          const std::size_t d_i0 = static_cast<std::size_t>(t.dst_st[0]);
+          const std::size_t d_j0 = static_cast<std::size_t>(t.dst_st[1]);
+          const std::size_t d_k0 = static_cast<std::size_t>(t.dst_st[2]);
+          for (int kk = 0; kk < t.cnt[2]; ++kk) {
+            const std::size_t sk_off = (s_k0 + static_cast<std::size_t>(kk)) * sy;
+            const std::size_t dk_off = (d_k0 + static_cast<std::size_t>(kk)) * dy;
+            for (int jj = 0; jj < t.cnt[1]; ++jj) {
+              const Real *src_row =
+                  t_buf.data() + (sk_off + s_j0 + static_cast<std::size_t>(jj)) * sx + s_i0;
+              Real *dst_row = t.dst + (dk_off + d_j0 + static_cast<std::size_t>(jj)) * dx + d_i0;
+              std::memcpy(dst_row, src_row, row_bytes);
+            }
           }
         }
       }
     }
-  }
-  for (int fd : fds) {
-    if (fd >= 0) {
-      ::close(fd);
+    for (int fd : fds) {
+      if (fd >= 0) {
+        ::close(fd);
+      }
     }
+    job_beg = job_end;
   }
   if (io_err != 0) {
     ENZO_FAIL("RepartitionRootGrids: parallel pread failed during L0 baryon read.\n");
@@ -1373,102 +1394,126 @@ void RouteAndAssignL0ParticlesParallelPread(
   }
 
   if (!part_jobs.empty()) {
-    std::vector<int> fds(pread_paths.size(), -1);
-    for (std::size_t i = 0; i < pread_paths.size(); ++i) {
-      fds[i] = ::open(pread_paths[i].c_str(), O_RDONLY);
-      if (fds[i] < 0) {
-        for (std::size_t j = 0; j < i; ++j) {
-          if (fds[j] >= 0) {
-            ::close(fds[j]);
-          }
-        }
-        ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for particle pread\n",
-                   pread_paths[i]);
-      }
-    }
+    std::sort(part_jobs.begin(), part_jobs.end(), [](const PreadPartJob &a, const PreadPartJob &b) {
+      return (a.file_idx != b.file_idx) ? (a.file_idx < b.file_idx) : (a.pos_off[0] < b.pos_off[0]);
+    });
+
+    constexpr std::size_t kMaxOpenFds = 256;
     int io_err = 0;
-    const int npj = static_cast<int>(part_jobs.size());
+    std::size_t job_beg = 0;
+    for (std::size_t f_beg = 0; f_beg < pread_paths.size() && io_err == 0; f_beg += kMaxOpenFds) {
+      const std::size_t f_end = std::min(pread_paths.size(), f_beg + kMaxOpenFds);
+      std::size_t job_end = job_beg;
+      while (job_end < part_jobs.size() &&
+             static_cast<std::size_t>(part_jobs[job_end].file_idx) < f_end) {
+        ++job_end;
+      }
+      if (job_end == job_beg) {
+        continue;
+      }
+
+      std::vector<int> fds(f_end - f_beg, -1);
+      for (std::size_t ji = job_beg; ji < job_end; ++ji) {
+        const std::size_t rel = static_cast<std::size_t>(part_jobs[ji].file_idx) - f_beg;
+        if (fds[rel] >= 0) {
+          continue;
+        }
+        fds[rel] = ::open(pread_paths[f_beg + rel].c_str(), O_RDONLY);
+        if (fds[rel] < 0) {
+          for (int fd : fds) {
+            if (fd >= 0) {
+              ::close(fd);
+            }
+          }
+          ENZO_VFAIL("RepartitionRootGrids: failed opening '{}' for particle pread\n",
+                     pread_paths[f_beg + rel]);
+        }
+      }
+
+      const int nwin = static_cast<int>(job_end - job_beg);
 #ifdef _OPENMP
-#pragma omp parallel if (npj > 1)
+#pragma omp parallel if (nwin > 1)
 #endif
-    {
-      std::vector<FLOAT> px, py, pz;
-      std::vector<Real> vx, vy, vz, pm;
-      std::vector<PINT> pid;
-      std::vector<int> ptype;
-      std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+      {
+        std::vector<FLOAT> px, py, pz;
+        std::vector<Real> vx, vy, vz, pm;
+        std::vector<PINT> pid;
+        std::vector<int> ptype;
+        std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-      for (int ji = 0; ji < npj; ++ji) {
-        if (io_err != 0) {
-          continue;
-        }
-        const PreadPartJob &pj = part_jobs[static_cast<std::size_t>(ji)];
-        const int fd = fds[static_cast<std::size_t>(pj.file_idx)];
-        const std::size_t n = static_cast<std::size_t>(pj.npart);
-        px.resize(n);
-        py.resize(n);
-        pz.resize(n);
-        vx.resize(n);
-        vy.resize(n);
-        vz.resize(n);
-        pm.resize(n);
-        pid.resize(n);
-        ptype.assign(n, 0);
-        bool ok =
-            enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
-            enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
-            enzo::h5::pread_all(fd, pz.data(), n * sizeof(FLOAT), pj.pos_off[2]) &&
-            enzo::h5::pread_all(fd, vx.data(), n * sizeof(Real), pj.vel_off[0]) &&
-            enzo::h5::pread_all(fd, vy.data(), n * sizeof(Real), pj.vel_off[1]) &&
-            enzo::h5::pread_all(fd, vz.data(), n * sizeof(Real), pj.vel_off[2]) &&
-            enzo::h5::pread_all(fd, pm.data(), n * sizeof(Real), pj.mass_off) &&
-            enzo::h5::pread_all(fd, pid.data(), n * sizeof(PINT), pj.pid_off) &&
-            (!pj.has_type || enzo::h5::pread_all(fd, ptype.data(), n * sizeof(int), pj.type_off));
-        for (int a = 0; ok && a < n_attr; ++a) {
-          if (pj.has_attr[a]) {
-            pattr[a].resize(n);
-            ok = enzo::h5::pread_all(fd, pattr[a].data(), n * sizeof(Real), pj.attr_off[a]);
-          } else {
-            pattr[a].assign(n, static_cast<Real>(0));
+        for (int wi = 0; wi < nwin; ++wi) {
+          if (io_err != 0) {
+            continue;
           }
-        }
-        if (!ok) {
+          const PreadPartJob &pj = part_jobs[job_beg + static_cast<std::size_t>(wi)];
+          const int fd = fds[static_cast<std::size_t>(pj.file_idx) - f_beg];
+          const std::size_t n = static_cast<std::size_t>(pj.npart);
+          px.resize(n);
+          py.resize(n);
+          pz.resize(n);
+          vx.resize(n);
+          vy.resize(n);
+          vz.resize(n);
+          pm.resize(n);
+          pid.resize(n);
+          ptype.assign(n, 0);
+          bool ok =
+              enzo::h5::pread_all(fd, px.data(), n * sizeof(FLOAT), pj.pos_off[0]) &&
+              enzo::h5::pread_all(fd, py.data(), n * sizeof(FLOAT), pj.pos_off[1]) &&
+              enzo::h5::pread_all(fd, pz.data(), n * sizeof(FLOAT), pj.pos_off[2]) &&
+              enzo::h5::pread_all(fd, vx.data(), n * sizeof(Real), pj.vel_off[0]) &&
+              enzo::h5::pread_all(fd, vy.data(), n * sizeof(Real), pj.vel_off[1]) &&
+              enzo::h5::pread_all(fd, vz.data(), n * sizeof(Real), pj.vel_off[2]) &&
+              enzo::h5::pread_all(fd, pm.data(), n * sizeof(Real), pj.mass_off) &&
+              enzo::h5::pread_all(fd, pid.data(), n * sizeof(PINT), pj.pid_off) &&
+              (!pj.has_type || enzo::h5::pread_all(fd, ptype.data(), n * sizeof(int), pj.type_off));
+          for (int a = 0; ok && a < n_attr; ++a) {
+            if (pj.has_attr[a]) {
+              pattr[a].resize(n);
+              ok = enzo::h5::pread_all(fd, pattr[a].data(), n * sizeof(Real), pj.attr_off[a]);
+            } else {
+              pattr[a].assign(n, static_cast<Real>(0));
+            }
+          }
+          if (!ok) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          io_err = 1;
-          continue;
-        }
-        auto &dst_bins = routed_by_dm[static_cast<std::size_t>(pj.dm_order)];
-        for (std::size_t si = 0; si < n; ++si) {
-          FLOAT ppos[3] = {px[si], py[si], pz[si]};
-          const int gidx = wrap_and_tile(ppos);
-          if (!brick_meta[static_cast<std::size_t>(gidx)].local) {
+            io_err = 1;
             continue;
           }
-          RoutedParticle rp{};
-          rp.pos[0] = ppos[0];
-          rp.pos[1] = ppos[1];
-          rp.pos[2] = ppos[2];
-          rp.vel[0] = vx[si];
-          rp.vel[1] = vy[si];
-          rp.vel[2] = vz[si];
-          rp.mass = pm[si];
-          rp.num = pid[si];
-          rp.type = ptype[si];
-          for (int a = 0; a < n_attr; ++a) {
-            rp.attr[a] = pattr[a][si];
+          auto &dst_bins = routed_by_dm[static_cast<std::size_t>(pj.dm_order)];
+          for (std::size_t si = 0; si < n; ++si) {
+            FLOAT ppos[3] = {px[si], py[si], pz[si]};
+            const int gidx = wrap_and_tile(ppos);
+            if (!brick_meta[static_cast<std::size_t>(gidx)].local) {
+              continue;
+            }
+            RoutedParticle rp{};
+            rp.pos[0] = ppos[0];
+            rp.pos[1] = ppos[1];
+            rp.pos[2] = ppos[2];
+            rp.vel[0] = vx[si];
+            rp.vel[1] = vy[si];
+            rp.vel[2] = vz[si];
+            rp.mass = pm[si];
+            rp.num = pid[si];
+            rp.type = ptype[si];
+            for (int a = 0; a < n_attr; ++a) {
+              rp.attr[a] = pattr[a][si];
+            }
+            dst_bins[static_cast<std::size_t>(gidx)].push_back(rp);
           }
-          dst_bins[static_cast<std::size_t>(gidx)].push_back(rp);
         }
       }
-    }
-    for (int fd : fds) {
-      if (fd >= 0) {
-        ::close(fd);
+      for (int fd : fds) {
+        if (fd >= 0) {
+          ::close(fd);
+        }
       }
+      job_beg = job_end;
     }
     if (io_err != 0) {
       ENZO_FAIL("RepartitionRootGrids: parallel pread failed during L0 particle read.\n");

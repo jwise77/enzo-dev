@@ -70,6 +70,7 @@
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#include "FindSubgridsDeviceInternal.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 
@@ -854,6 +855,76 @@ int test_shell_face_atomic_and_warp_match() {
   return 0;
 }
 
+int test_tiled_warp_grid_counting_and_flag_desc() {
+  // Verify FlagGridDesc supports >127 baryon fields without int8_t truncation (I6).
+  enzo::amr::subgrid_detail::FlagGridDesc fd{};
+  fd.dens_f = 200;
+  fd.metal_f = 300;
+  REQUIRE(fd.dens_f == 200);
+  REQUIRE(fd.metal_f == 300);
+
+  // Verify tile-aligned `for_each_tile_offsets_batch<256>` + active-mask warp_match_any_i32
+  // counting across 23 heterogeneous grids with non-warp/non-tile sizes (C2).
+  const std::vector<int> nacts = {1,   7,   19,  31,  32,  33,  63,  64,  65, 127, 128, 129,
+                                  255, 256, 257, 300, 511, 512, 513, 777, 17, 41,  99};
+  const int ngrids = static_cast<int>(nacts.size());
+  const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
+      nacts.size(), [&](std::size_t i) -> std::int64_t { return nacts[i]; }, 256);
+
+  enzo::staging::StagingPack pack;
+  const auto s_nacts = pack.reserve(nacts);
+  const auto s_toffs = pack.reserve(h_toffs);
+  const auto s_counts = pack.reserve<int>(static_cast<std::size_t>(ngrids));
+  pack.allocate();
+  pack.copy_in(s_nacts, nacts);
+  pack.copy_in(s_toffs, h_toffs);
+  pack.zero_in(s_counts);
+  pack.upload();
+
+  const int *d_nacts = pack.device_ptr(s_nacts);
+  const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
+  int *d_counts = pack.device_ptr(s_counts);
+
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, static_cast<std::size_t>(ngrids), h_toffs.back(),
+      [d_nacts, d_counts](std::int32_t grid_idx, std::int32_t aidx) noexcept {
+        const int hit_val = (aidx < d_nacts[grid_idx] && ((aidx + grid_idx) % 3 == 0)) ? 1 : 0;
+#if defined(__NVPTX__)
+        const std::uint32_t active = enzo::device::warp_active_mask();
+        const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
+        if (hit_mask != 0u) {
+          const std::uint32_t peer_mask =
+              enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
+          const std::uint32_t same_hits = peer_mask & hit_mask;
+          const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
+          if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
+            enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx], __builtin_popcount(same_hits));
+          }
+        }
+#else
+        if (hit_val != 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          d_counts[grid_idx] += 1;
+        }
+#endif
+      });
+
+  std::vector<int> h_counts(static_cast<std::size_t>(ngrids), 0);
+  pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(ngrids));
+  for (int g = 0; g < ngrids; ++g) {
+    int expected = 0;
+    for (int a = 0; a < nacts[static_cast<std::size_t>(g)]; ++a) {
+      if ((a + g) % 3 == 0) {
+        ++expected;
+      }
+    }
+    REQUIRE(h_counts[static_cast<std::size_t>(g)] == expected);
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -890,6 +961,9 @@ int main() {
     return rc;
   }
   if ((rc = test_shell_face_atomic_and_warp_match()) != 0) {
+    return rc;
+  }
+  if ((rc = test_tiled_warp_grid_counting_and_flag_desc()) != 0) {
     return rc;
   }
 
