@@ -748,8 +748,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     enzo::print("Time     = {:9f}   CycleNumber = {:6d}    Wallclock   = {:9f}\n", MetaData.Time,
                 MetaData.CycleNumber, MetaData.CPUTime);
     enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
-    enzo_omp::profile_report();
   }
+  enzo_omp::profile_report();
   enzo::lb5diag::flush_all();
 
   /* If we are running problem 23, TestGravity, then check the results. */

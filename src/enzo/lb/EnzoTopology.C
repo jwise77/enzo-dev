@@ -1318,8 +1318,9 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
   MPI_Comm world = mpi_topo.world();
 
   constexpr std::size_t kSmallBytes = 64;
-  constexpr std::size_t kLargeBytes = 1048576;  // 1 MiB concurrent contended probe
-  constexpr double kCalibrationBudgetSec = 0.0045;
+  constexpr std::size_t kLargeBytes = 262144;  // 256 KiB saturates NDR IB cleanly within budget
+  constexpr double kCalibrationBudgetSec = 0.050;
+  constexpr int kMaxPairsPerNodeInterNode = 4;  // bounded representative pairs per node pair
 
   const double calib_t0 = ReturnWallTime();
   const bool use_dev_slab = topo.gpu_active;
@@ -1342,9 +1343,9 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
       break;
     }
 
-    // Build deterministic disjoint partner map across all ranks for tier d.
-    // For inter-node tiers (d >= 3), pair entire nodes so all local ranks exchange concurrently,
-    // capturing shared-NIC and PCIe root-complex contention directly (RT-8).
+    // Build deterministic disjoint partner map across representative ranks for tier d.
+    // Using bounded representative pairs per node pair avoids cold-QP storms across hundreds
+    // of ranks while still measuring realistic per-tier latency and bandwidth.
     std::vector<int> partner(static_cast<std::size_t>(P), -1);
     int pair_count = 0;
 
@@ -1352,7 +1353,8 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
       for (int nid = 0; nid < topo.num_nodes; ++nid) {
         const int rb = topo.node_rank_offsets[static_cast<std::size_t>(nid)];
         const int re = topo.node_rank_offsets[static_cast<std::size_t>(nid) + 1u];
-        for (int i = rb; i < re; ++i) {
+        int node_pairs = 0;
+        for (int i = rb; i < re && node_pairs < kMaxPairsPerNodeInterNode; ++i) {
           const int ru = topo.node_ranks[static_cast<std::size_t>(i)];
           if (partner[static_cast<std::size_t>(ru)] >= 0) {
             continue;
@@ -1364,6 +1366,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
               partner[static_cast<std::size_t>(ru)] = rv;
               partner[static_cast<std::size_t>(rv)] = ru;
               ++pair_count;
+              ++node_pairs;
               break;
             }
           }
@@ -1394,7 +1397,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
           if (RankPairTierDistance(topo, rep_a, rep_b) == d) {
             node_used[static_cast<std::size_t>(na)] = 1;
             node_used[static_cast<std::size_t>(nb)] = 1;
-            const int n_pair = std::min(rea - rba, reb - rbb);
+            const int n_pair = std::min({rea - rba, reb - rbb, kMaxPairsPerNodeInterNode});
             for (int k = 0; k < n_pair; ++k) {
               const int ru =
                   topo.node_ranks[static_cast<std::size_t>(rba) + static_cast<std::size_t>(k)];
@@ -1427,10 +1430,12 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
         }
       }
       MPI_Barrier(world);
-      double local_dt = 0.0;
+      double local_dt = -1.0;
       if (peer >= 0) {
-        const double t0 = ReturnWallTime();
-        for (int it = 0; it < n_timed; ++it) {
+        const int ns = std::max(1, n_timed);
+        std::vector<double> samples(static_cast<std::size_t>(ns), 0.0);
+        for (int it = 0; it < ns; ++it) {
+          const double t0 = ReturnWallTime();
           MPI_Request reqs[2] = {MPI_REQUEST_NULL, MPI_REQUEST_NULL};
           send_buf.sync_h2d(0);
           MPI_Irecv(recv_buf.mpi_ptr(), static_cast<int>(nbytes), MPI_BYTE, peer,
@@ -1439,22 +1444,38 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
                     enzo::mpi::Tag::kTopologyCalibrate, world, &reqs[1]);
           MPI_Waitall(2, reqs, MPI_STATUSES_IGNORE);
           recv_buf.sync_d2h(0);
+          samples[static_cast<std::size_t>(it)] = std::max(0.0, ReturnWallTime() - t0);
         }
-        local_dt = (ReturnWallTime() - t0) / static_cast<double>(std::max(1, n_timed));
+        std::sort(samples.begin(), samples.end());
+        // Lower-quartile / trimmed-median per pair rejects OS scheduling spikes cleanly.
+        local_dt = samples[static_cast<std::size_t>(ns / 3)];
       }
-      double max_dt = 0.0;
-      MPI_Allreduce(&local_dt, &max_dt, 1, MPI_DOUBLE, MPI_MAX, world);
-      return max_dt;
+      std::vector<double> all_dts(static_cast<std::size_t>(P), -1.0);
+      MPI_Allgather(&local_dt, 1, MPI_DOUBLE, all_dts.data(), 1, MPI_DOUBLE, world);
+      std::vector<double> valid_dts;
+      valid_dts.reserve(static_cast<std::size_t>(pair_count) * 2u);
+      for (double v : all_dts) {
+        if (v > 0.0 && std::isfinite(v)) {
+          valid_dts.push_back(v);
+        }
+      }
+      if (valid_dts.empty()) {
+        return 0.0;
+      }
+      std::sort(valid_dts.begin(), valid_dts.end());
+      // Deterministic global median across participating ranks (never raw MPI_MAX).
+      return valid_dts[valid_dts.size() / 2u];
     };
 
-    const double lat_sec = run_concurrent_exchange(kSmallBytes, /*n_warmup=*/1, /*n_timed=*/2);
-    const double bw_sec = run_concurrent_exchange(kLargeBytes, /*n_warmup=*/1, /*n_timed=*/1);
+    const double lat_sec = run_concurrent_exchange(kSmallBytes, /*n_warmup=*/6, /*n_timed=*/9);
+    const double bw_sec = run_concurrent_exchange(kLargeBytes, /*n_warmup=*/4, /*n_timed=*/7);
 
     if (lat_sec > 0.0 && bw_sec > 0.0) {
-      model.alpha_sec[static_cast<std::size_t>(d)] = std::clamp(lat_sec, 1.0e-7, 5.0e-2);
+      // Sanity-clamp latency to [0.1 us, 2 ms] and inverse-BW to [2e-12, 5e-9] s/B (>= 200 MB/s).
+      model.alpha_sec[static_cast<std::size_t>(d)] = std::clamp(lat_sec, 1.0e-7, 2.0e-3);
       const double net_bw_sec = std::max(0.0, bw_sec - lat_sec);
       measured_gamma_total[d] =
-          std::clamp(net_bw_sec / static_cast<double>(kLargeBytes), 2.0e-12, 1.0e-7);
+          std::clamp(net_bw_sec / static_cast<double>(kLargeBytes), 2.0e-12, 5.0e-9);
       tier_measured[d] = true;
     }
   }
@@ -1538,11 +1559,15 @@ void SyncTierCommStagingRate(TierCommModel &model) {
   double glob_g = loc_g;
 #ifdef USE_MPI
   auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
-  if (mpi_topo.world_size() > 1) {
-    MPI_Allreduce(&loc_g, &glob_g, 1, MPI_DOUBLE, MPI_MAX, mpi_topo.world());
+  const int P = mpi_topo.world_size();
+  if (P > 1) {
+    std::vector<double> all_g(static_cast<std::size_t>(P), loc_g);
+    MPI_Allgather(&loc_g, 1, MPI_DOUBLE, all_g.data(), 1, MPI_DOUBLE, mpi_topo.world());
+    std::sort(all_g.begin(), all_g.end());
+    glob_g = all_g[static_cast<std::size_t>(P / 2)];
   }
 #endif
-  model.gamma_stage_sec_per_byte = std::clamp(glob_g, 1.0e-12, 1.0e-7);
+  model.gamma_stage_sec_per_byte = std::clamp(glob_g, 1.0e-12, 5.0e-9);
   EnforceTierModelMonotonicity(model);
 }
 

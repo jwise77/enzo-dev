@@ -138,8 +138,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   /* Lazily materialize SubgridMarker only when EvolvePhotons actually executes
      (coalesces dozens of intermediate RebuildHierarchy invalidations into one pass). */
-  if (EnsureSubgridMarkerValid(*MetaData, LevelArray) == FAIL) {
-    ENZO_FAIL("Error in EnsureSubgridMarkerValid.\n");
+  {
+    enzo_omp::ScopedProfile prof_rt_sgm(enzo_omp::PROF_RT_SGM, level);
+    if (EnsureSubgridMarkerValid(*MetaData, LevelArray) == FAIL) {
+      ENZO_FAIL("Error in EnsureSubgridMarkerValid.\n");
+    }
   }
 
   /* Declarations */
@@ -407,6 +410,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
 #endif
     if (!overlay_initialized) {
+      enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
       if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
         const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
         if (rt_overlay.SetupForEvolvePhotons(Grids, nGrids, MetaData, local_raw_sources, GridTime,
@@ -433,6 +437,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       }
       overlay_initialized = true;
     } else {
+      enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
       const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
       if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources,
                                             sources_changed_this_step, local_emitters) == FAIL) {
@@ -490,26 +495,29 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     START_PERF();
     int rt_status = SUCCESS;
     const int n_all_loc = static_cast<int>(AllLocalGrids.size());
-    if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-      rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc,
-                                                               retain_lw_step);
-    } else {
-      enzo_omp::ParallelExceptionGuard rt_exc;
+    {
+      enzo_omp::ScopedProfile prof_rt_init(enzo_omp::PROF_RT_INIT, level);
+      if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+        rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc,
+                                                                 retain_lw_step);
+      } else {
+        enzo_omp::ParallelExceptionGuard rt_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++) {
-        if (rt_exc.run([&]() {
-              return AllLocalGrids[gi]->InitializeRadiativeTransferFields(retain_lw_step);
-            }) == FAIL) {
+        for (int gi = 0; gi < n_all_loc; gi++) {
+          if (rt_exc.run([&]() {
+                return AllLocalGrids[gi]->InitializeRadiativeTransferFields(retain_lw_step);
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
+            rt_status = FAIL;
+          }
+        }
+        if (rt_exc.check_or_rethrow() == FAIL) {
           rt_status = FAIL;
         }
-      }
-      if (rt_exc.check_or_rethrow() == FAIL) {
-        rt_status = FAIL;
       }
     }
     if (rt_status == FAIL) {
@@ -520,71 +528,74 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     /* create temporary temperature fields in parallel over AllLocalGrids */
 
     const bool dev_moray_temp = MorayCanComputeTempOnDevice();
-    if (RadiationXRayComptonHeating && !dev_moray_temp) {
-      rt_status = SUCCESS;
-      enzo_omp::ParallelExceptionGuard comp_exc;
+    {
+      enzo_omp::ScopedProfile prof_rt_temp(enzo_omp::PROF_RT_TEMP, level);
+      if (RadiationXRayComptonHeating && !dev_moray_temp) {
+        rt_status = SUCCESS;
+        enzo_omp::ParallelExceptionGuard comp_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++) {
-        if (comp_exc.run([&]() {
-              return AllLocalGrids[gi]->InitializeTemperatureFieldForComptonHeating();
-            }) == FAIL) {
+        for (int gi = 0; gi < n_all_loc; gi++) {
+          if (comp_exc.run([&]() {
+                return AllLocalGrids[gi]->InitializeTemperatureFieldForComptonHeating();
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          rt_status = FAIL;
+            rt_status = FAIL;
+          }
+        }
+        if (comp_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+          ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
         }
       }
-      if (comp_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
-        ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
-      }
-    }
-    /* Initialize Temperature Field for H2 shielding approximation */
-    if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
-      rt_status = SUCCESS;
-      enzo_omp::ParallelExceptionGuard h2s_exc;
+      /* Initialize Temperature Field for H2 shielding approximation */
+      if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
+        rt_status = SUCCESS;
+        enzo_omp::ParallelExceptionGuard h2s_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++) {
-        if (h2s_exc.run([&]() {
-              return AllLocalGrids[gi]->InitializeTemperatureFieldForH2Shield();
-            }) == FAIL) {
+        for (int gi = 0; gi < n_all_loc; gi++) {
+          if (h2s_exc.run([&]() {
+                return AllLocalGrids[gi]->InitializeTemperatureFieldForH2Shield();
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          rt_status = FAIL;
+            rt_status = FAIL;
+          }
+        }
+        if (h2s_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+          ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
         }
       }
-      if (h2s_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
-        ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
-      }
-    }
 
 #if USE_H2II_LOOKUP
-    /* Initialize Temperature Field for H2II cross section approximation */
-    if (enzo::rt::NeedsH2IIRadiationField()) {
-      rt_status = SUCCESS;
-      enzo_omp::ParallelExceptionGuard h2ii_exc;
+      /* Initialize Temperature Field for H2II cross section approximation */
+      if (enzo::rt::NeedsH2IIRadiationField()) {
+        rt_status = SUCCESS;
+        enzo_omp::ParallelExceptionGuard h2ii_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++) {
-        if (h2ii_exc.run([&]() {
-              return AllLocalGrids[gi]->InitializeTemperatureFieldForH2IICrossSection();
-            }) == FAIL) {
+        for (int gi = 0; gi < n_all_loc; gi++) {
+          if (h2ii_exc.run([&]() {
+                return AllLocalGrids[gi]->InitializeTemperatureFieldForH2IICrossSection();
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          rt_status = FAIL;
+            rt_status = FAIL;
+          }
+        }
+        if (h2ii_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+          ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
         }
       }
-      if (h2ii_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
-        ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
-      }
-    }
 #endif
+    }
 
     for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
       FieldsToInterpolate[i] = FALSE;
@@ -596,6 +607,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     /* Broadcast thin read-only interior absorbers to any active Tier-2 secondary replicas */
     if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
+      enzo_omp::ScopedProfile prof_rt_bcast(enzo_omp::PROF_RT_OV_BCAST, level);
       const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
       if (rt_overlay.BroadcastTier2AbsorbersForSubstep(Grids, nGrids) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep.\n");
@@ -609,6 +621,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     /* Build (or reuse substep-cached) flat Morton/LBVH SuperSourceTable */
     START_PERF();
     if (RadiativeTransferSourceClustering == TRUE) {
+      enzo_omp::ScopedProfile prof_rt_ss(enzo_omp::PROF_RT_SS, level);
       grid_replicated_mask.assign(static_cast<std::size_t>(std::max(1, total_flat_grids)), 0);
       if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
         for (int fid = 0; fid < total_flat_grids; ++fid) {
@@ -630,26 +643,29 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     /* Emit initial HEALPix rays (sub-cell coalesced + parallax-aware 48-cone Tier-2 sharded) */
     START_PERF();
-    if (global_many_bins != 0 && !rt_overlay.is_active()) {
-      RS = GlobalRadiationSources->NextSource;
-      TempGridList = RS_GridList->NextGrid;
-      while (RS != NULL) {
-        if (TempGridList->ThisGrid != NULL)
-          TempGridList->ThisGrid->Shine(RS);
-        TempGridList = TempGridList->NextGrid;
-        RS = RS->NextSource;
-      }
-    } else {
-      const enzo_rt::SuperSourceTable *ss_ptr =
-          (RadiativeTransferSourceClustering == TRUE && ss_mgr.valid()) ? &ss_mgr.current_table()
-                                                                        : nullptr;
-      const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-      if (rt_overlay.EmitSubstepPhotons(Grids, nGrids, local_emitters, ss_ptr) == FAIL) {
-        ENZO_FAIL("Error in RTLoadBalanceOverlay::EmitSubstepPhotons.\n");
-      }
-      if (enzo::lb5diag::enabled()) {
-        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_EMIT, level,
-                                     ReturnWallTime() - diag_rt0);
+    {
+      enzo_omp::ScopedProfile prof_rt_emit(enzo_omp::PROF_RT_OV_BCAST, level);
+      if (global_many_bins != 0 && !rt_overlay.is_active()) {
+        RS = GlobalRadiationSources->NextSource;
+        TempGridList = RS_GridList->NextGrid;
+        while (RS != NULL) {
+          if (TempGridList->ThisGrid != NULL)
+            TempGridList->ThisGrid->Shine(RS);
+          TempGridList = TempGridList->NextGrid;
+          RS = RS->NextSource;
+        }
+      } else {
+        const enzo_rt::SuperSourceTable *ss_ptr =
+            (RadiativeTransferSourceClustering == TRUE && ss_mgr.valid()) ? &ss_mgr.current_table()
+                                                                          : nullptr;
+        const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+        if (rt_overlay.EmitSubstepPhotons(Grids, nGrids, local_emitters, ss_ptr) == FAIL) {
+          ENZO_FAIL("Error in RTLoadBalanceOverlay::EmitSubstepPhotons.\n");
+        }
+        if (enzo::lb5diag::enabled()) {
+          enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_EMIT, level,
+                                       ReturnWallTime() - diag_rt0);
+        }
       }
     }
     END_PERF(2);
@@ -993,6 +1009,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     /* Update 2-state RLS/Kalman RT cost predictor and check mid-loop breakout re-tiering */
     if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
+      enzo_omp::ScopedProfile prof_rt_tear(enzo_omp::PROF_RT_OV_TEAR, level);
       bool retiered = false;
       const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
       if (rt_overlay.RecordSubstepTimingsAndMaybeRetier(
@@ -1027,6 +1044,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   /* 1-shot Tier-1 / Tier-2 overlay teardown once at EvolvePhotons exit */
   if (rt_overlay.is_active()) {
+    enzo_omp::ScopedProfile prof_rt_tear(enzo_omp::PROF_RT_OV_TEAR, level);
     const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
     if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {
       ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown.\n");

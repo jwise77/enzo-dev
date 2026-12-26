@@ -4,8 +4,13 @@
 /
 ************************************************************************/
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+#include <algorithm>
 #include <cstdlib>
 #include <cstdio>
+#include <vector>
 #include "macros_and_parameters.h"
 #include "fortran.def"
 #include "EnzoDevicePool.h"
@@ -30,7 +35,8 @@ static const char *kProfNames[PROF_COUNT] = {
     "EL_Other",    "RH_MoveUp",  "RH_Collect", "RH_FlagDep", "RH_FindSub",   "RH_Interp",
     "RH_CopyOld",  "RH_Other",   "INIT_TOTAL", "IO_DUMP",    "EL_Dt",        "EL_Sib",
     "EL_StarIF",   "EL_Flux",    "RT_Restart", "RT_Total",   "RT_Transport", "RT_LW",
-    "RT_Coupled",  "Grackle",    "DEV_H2D",    "DEV_D2H",    "DEV_Alloc"};
+    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup", "RT_OvTear",  "RT_OvBcast",   "RT_InitFin",
+    "RT_TempFlds", "RT_SuperSrc", "Grackle",    "DEV_H2D",    "DEV_D2H",      "DEV_Alloc"};
 
 bool profile_enabled() {
   if (g_prof_enabled < 0) {
@@ -112,6 +118,55 @@ void profile_report() {
   if (!profile_enabled()) {
     return;
   }
+  int my_rank = 0;
+  int nranks = 1;
+#ifdef USE_MPI
+  int mpi_init = 0;
+  int mpi_fin = 0;
+  MPI_Initialized(&mpi_init);
+  MPI_Finalized(&mpi_fin);
+  if (mpi_init && !mpi_fin) {
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &nranks);
+  }
+#endif
+
+  double loc_tot[PROF_COUNT];
+  long long loc_calls[PROF_COUNT];
+  for (int s = 0; s < PROF_COUNT; ++s) {
+    double tot = 0.0;
+    long long calls = 0;
+    for (int lv = 0; lv < kProfMaxLevels; ++lv) {
+      tot += g_prof_time[s][lv];
+      calls += g_prof_calls[s][lv];
+    }
+    loc_tot[s] = tot;
+    loc_calls[s] = calls;
+  }
+
+  double sum_tot[PROF_COUNT];
+  double min_tot[PROF_COUNT];
+  double max_tot[PROF_COUNT];
+  long long max_calls[PROF_COUNT];
+  for (int s = 0; s < PROF_COUNT; ++s) {
+    sum_tot[s] = loc_tot[s];
+    min_tot[s] = loc_tot[s];
+    max_tot[s] = loc_tot[s];
+    max_calls[s] = loc_calls[s];
+  }
+#ifdef USE_MPI
+  if (nranks > 1) {
+    MPI_Reduce(loc_tot, sum_tot, PROF_COUNT, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_tot, min_tot, PROF_COUNT, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_tot, max_tot, PROF_COUNT, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_calls, max_calls, PROF_COUNT, MPI_LONG_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+  }
+#endif
+
+  if (my_rank != 0) {
+    return;
+  }
+
   std::printf("[OMP_PROF] %-14s %8s %8s %8s %8s %8s %8s %8s %8s %9s\n", "Section", "Total", "L0",
               "L1", "L2", "L3", "L4", "L5", "L6+", "Calls");
   double grand_tot = 0.0;
@@ -142,6 +197,19 @@ void profile_report() {
   std::printf("[OMP_PROF] %-14s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f\n", "SUM_SECTIONS",
               grand_tot, lvl_tot[0], lvl_tot[1], lvl_tot[2], lvl_tot[3], lvl_tot[4], lvl_tot[5],
               lvl_tot[6]);
+  if (nranks > 1) {
+    std::printf("[OMP_PROF_ALL] %-14s %8s %8s %8s %7s %9s\n", "Section", "Mean", "Min", "Max",
+                "Max/Mn", "MaxCalls");
+    for (int s = 0; s < PROF_COUNT; ++s) {
+      if (max_calls[s] == 0) {
+        continue;
+      }
+      const double mean = sum_tot[s] / static_cast<double>(nranks);
+      const double ratio = (mean > 1.0e-6) ? (max_tot[s] / mean) : 1.0;
+      std::printf("[OMP_PROF_ALL] %-14s %8.3f %8.3f %8.3f %7.2f %9lld\n", kProfNames[s], mean,
+                  min_tot[s], max_tot[s], ratio, max_calls[s]);
+    }
+  }
   long long h2d_calls = 0, d2h_calls = 0, alloc_calls = 0;
   for (int lv = 0; lv < kProfMaxLevels; lv++) {
     h2d_calls += g_prof_calls[PROF_DEV_H2D][lv];

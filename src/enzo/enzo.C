@@ -744,6 +744,14 @@ int MAIN_NAME(int argc, char *argv[]) {
           hw_topo.num_groups, hw_topo.gpu_active ? 1 : 0,
           enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg), lb_cfg.pre_place_rebuild,
           lb_cfg.imbalance_tolerance, cm.calibrated ? 1 : 0);
+      enzo::print(
+          "CalibrateTopologyTiers: alpha_us=[{:.2f}, {:.2f}, {:.2f}, {:.2f}, {:.2f}], "
+          "gamma_stage={:.2e}, bw_GBs=[{:.2f}, {:.2f}, {:.2f}, {:.2f}, {:.2f}]\n",
+          cm.alpha(1) * 1.0e6, cm.alpha(2) * 1.0e6, cm.alpha(3) * 1.0e6, cm.alpha(4) * 1.0e6,
+          cm.alpha(5) * 1.0e6, cm.gamma_stage_sec_per_byte,
+          1.0e-9 / std::max(1.0e-15, cm.gamma(1)), 1.0e-9 / std::max(1.0e-15, cm.gamma(2)),
+          1.0e-9 / std::max(1.0e-15, cm.gamma(3)), 1.0e-9 / std::max(1.0e-15, cm.gamma(4)),
+          1.0e-9 / std::max(1.0e-15, cm.gamma(5)));
     }
   }
 
