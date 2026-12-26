@@ -786,6 +786,195 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
   return SUCCESS;
 }
 
+HostPotentialExchangeSession::~HostPotentialExchangeSession() noexcept { finalize(); }
+
+void HostPotentialExchangeSession::finalize() noexcept {
+#ifdef USE_MPI
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (!finalized) {
+    for (MPI_Request &req : recv_reqs_) {
+      if (req != MPI_REQUEST_NULL) {
+        MPI_Request_free(&req);
+      }
+    }
+    for (MPI_Request &req : send_reqs_) {
+      if (req != MPI_REQUEST_NULL) {
+        MPI_Request_free(&req);
+      }
+    }
+  }
+  recv_reqs_.clear();
+  send_reqs_.clear();
+#endif
+  plan_ = nullptr;
+  h_send_ = nullptr;
+  h_recv_ = nullptr;
+  has_sends_ = false;
+  has_recvs_ = false;
+  recvs_started_ = false;
+}
+
+void HostPotentialExchangeSession::init(LevelPotentialExchangePlan &plan,
+                                        [[maybe_unused]] int level, std::vector<Real> &h_send,
+                                        std::vector<Real> &h_recv) {
+  finalize();
+  plan_ = &plan;
+  h_send_ = &h_send;
+  h_recv_ = &h_recv;
+#ifdef USE_MPI
+  has_sends_ = !plan.send_spans.empty() && plan.total_send_elems > 0;
+  has_recvs_ = !plan.recv_spans.empty() && plan.total_recv_elems > 0;
+  if (has_sends_ && h_send.size() < plan.total_send_elems) {
+    h_send.resize(plan.total_send_elems);
+  }
+  if (has_recvs_ && h_recv.size() < plan.total_recv_elems) {
+    h_recv.resize(plan.total_recv_elems);
+  }
+  constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  if (has_recvs_) {
+    recv_reqs_.reserve(plan.recv_spans.size());
+    for (const auto &rs : plan.recv_spans) {
+      std::size_t rem = rs.count;
+      std::size_t off = rs.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Recv_init(h_recv.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kPotFaceTag,
+                      MPI_COMM_WORLD, &req);
+        recv_reqs_.push_back(req);
+        off += chunk;
+        rem -= chunk;
+      }
+    }
+  }
+  if (has_sends_) {
+    send_reqs_.reserve(plan.send_spans.size());
+    for (const auto &ss : plan.send_spans) {
+      std::size_t rem = ss.count;
+      std::size_t off = ss.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Send_init(h_send.data() + off, enzo::mpi_count(chunk), mpi_real, ss.peer, kPotFaceTag,
+                      MPI_COMM_WORLD, &req);
+        send_reqs_.push_back(req);
+        off += chunk;
+        rem -= chunk;
+      }
+    }
+  }
+#endif
+}
+
+void HostPotentialExchangeSession::start_receives() {
+#ifdef USE_MPI
+  if (!recv_reqs_.empty() && !recvs_started_) {
+    const bool prof_on = enzo_omp::profile_enabled();
+    const double t0 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+    MPI_Startall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data());
+    recvs_started_ = true;
+    if (prof_on) {
+      GlobalPotHostProfStats().t_pack_s += (enzo_omp::profile_wtime() - t0);
+    }
+  }
+#endif
+}
+
+int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
+  if (plan_ == nullptr) {
+    return SUCCESS;
+  }
+  const bool prof_on = enzo_omp::profile_enabled();
+  auto &ps = GlobalPotHostProfStats();
+  if (prof_on) {
+    ps.exch_calls += 1;
+  }
+#ifdef USE_MPI
+  const double tp0 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (!recv_reqs_.empty() && !recvs_started_) {
+    MPI_Startall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data());
+    recvs_started_ = true;
+  }
+  if (has_sends_) {
+    const int nfaces = static_cast<int>(plan_->send_faces.size());
+    Real *send_base = h_send_->data();
+#ifdef _OPENMP
+#pragma omp parallel for if (nfaces >= 2 && plan_->total_send_elems >= 4096u) schedule(dynamic, 1)
+#endif
+    for (int fi = 0; fi < nfaces; ++fi) {
+      const PotFacePackDesc &fd = plan_->send_faces[static_cast<std::size_t>(fi)];
+      if (fd.d_src == nullptr) {
+        continue;
+      }
+      Real *dst = send_base + fd.buf_off;
+      const std::size_t row_bytes = static_cast<std::size_t>(fd.d0) * sizeof(Real);
+      std::size_t out_off = 0;
+      for (int k = 0; k < fd.d2; ++k) {
+        const std::size_t sk =
+            static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1);
+        for (int j = 0; j < fd.d1; ++j) {
+          const std::size_t sidx =
+              (sk + static_cast<std::size_t>(j + fd.so1)) * static_cast<std::size_t>(fd.odim0) +
+              static_cast<std::size_t>(fd.so0);
+          std::memcpy(dst + out_off, fd.d_src + sidx, row_bytes);
+          out_off += static_cast<std::size_t>(fd.d0);
+        }
+      }
+    }
+    if (!send_reqs_.empty()) {
+      MPI_Startall(static_cast<int>(send_reqs_.size()), send_reqs_.data());
+    }
+  }
+  const double tp1 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) {
+    ps.t_pack_s += (tp1 - tp0);
+  }
+
+  // Overlap rank-local potential shell copies while P2P MPI transfers are in flight.
+  if (!plan_->local_dests.empty()) {
+    apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
+  }
+  const double tp2 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) {
+    ps.t_local_s += (tp2 - tp1);
+  }
+
+  // Complete inbound receives first and immediately apply received boundary faces while outbound
+  // send requests finish draining in parallel.
+  if (!recv_reqs_.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
+    recvs_started_ = false;
+  }
+  const double tp3 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) {
+    ps.t_wait_s += (tp3 - tp2);
+  }
+
+  if (has_recvs_ && !plan_->recv_dests.empty()) {
+    apply_pot_dests_host(plan_->recv_dests, plan_->recv_overlaps, do_avg, h_recv_->data(),
+                         &plan_->recv_ov_buf_off);
+  }
+  const double tp4 = prof_on ? enzo_omp::profile_wtime() : 0.0;
+  if (prof_on) {
+    ps.t_apply_s += (tp4 - tp3);
+  }
+
+  if (!send_reqs_.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs_.size()), send_reqs_.data(), MPI_STATUSES_IGNORE);
+    if (prof_on) {
+      ps.t_wait_s += (enzo_omp::profile_wtime() - tp4);
+    }
+  }
+#else
+  if (!plan_->local_dests.empty()) {
+    apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
+  }
+#endif
+  return SUCCESS;
+}
+
 }  // namespace enzo::grav
 
 void grid::BeginCopyPotentialBatch() {

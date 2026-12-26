@@ -425,6 +425,10 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // If we need to read the parameter file as a restart file, do it now
 
+  const double startup_prof_t0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
+  double startup_prof_t_read = 0.0;
+  double startup_prof_t_ingest = 0.0;
+
   if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project || velanyl ||
       WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly ||
       WriteDustTemperatureOnly) {
@@ -482,6 +486,8 @@ int MAIN_NAME(int argc, char *argv[]) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Successfully read ParameterFile {}.\n", ParameterFile);
     }
+    const double startup_prof_t1 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
+    startup_prof_t_read = startup_prof_t1 - startup_prof_t0;
 
     AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
     SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
@@ -494,6 +500,9 @@ int MAIN_NAME(int argc, char *argv[]) {
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
+    if (enzo_omp::profile_enabled()) {
+      startup_prof_t_ingest = enzo_omp::profile_wtime() - startup_prof_t1;
+    }
   }
 
   // Information dump
@@ -756,9 +765,26 @@ int MAIN_NAME(int argc, char *argv[]) {
   }
 
   // Call the main evolution routine
+  const double startup_prof_t_evolve0 =
+      enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
   if (enzo_omp::profile_enabled()) {
-    enzo_omp::profile_add(enzo_omp::PROF_INIT_TOTAL, 0,
-                          enzo_omp::profile_wtime() - omp_prof_init_t0);
+    const double t_init_rt = startup_prof_t_evolve0 - omp_prof_init_t0;
+    enzo_omp::profile_add(enzo_omp::PROF_INIT_TOTAL, 0, t_init_rt);
+#ifdef USE_MPI
+    double loc_st[3] = {startup_prof_t_read, startup_prof_t_ingest, t_init_rt};
+    double max_st[3] = {0.0, 0.0, 0.0};
+    MPI_Reduce(loc_st, max_st, 3, MPI_DOUBLE, MPI_MAX, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print("[STARTUP_PROF] max_rank: read_all={:.3f}s ingest={:.3f}s init_rt_topo={:.3f}s "
+                  "(r0: {:.3f}s / {:.3f}s / {:.3f}s)\n",
+                  max_st[0], max_st[1], max_st[2], loc_st[0], loc_st[1], loc_st[2]);
+    }
+#else
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print("[STARTUP_PROF] read_all={:.3f}s ingest={:.3f}s init_rt_topo={:.3f}s\n",
+                  startup_prof_t_read, startup_prof_t_ingest, t_init_rt);
+    }
+#endif
   }
   if (debug)
     enzo::print(stderr, "INITIALDT ::::::::::: {:16.8e}\n", Initialdt);

@@ -50,6 +50,120 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *
 #define TOLERANCE 2.0e-6
 #define MAX_ITERATION 20
 
+int grid::PreparePotentialRHS(FLOAT PotentialTime, Real *out_rhs, Real &out_tol) {
+  if (MyProcessorNumber != ProcessorNumber || GravitatingMassField == NULL || out_rhs == NULL) {
+    return SUCCESS;
+  }
+
+  if (PotentialTime < 0) {
+    PotentialTime = Time + 0.5 * dtFixed;
+  }
+  FLOAT a = 1, dadt;
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(PotentialTime, &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+    }
+  }
+
+  int size = 1;
+  Real InverseVolumeElement = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
+    size *= GravitatingMassFieldDimension[dim];
+    InverseVolumeElement *= (GravitatingMassFieldDimension[dim] - 1);
+  }
+  Real tol_dim = TOLERANCE * enzo::pow(0.1, 3 - GridRank);
+  out_tol = enzo::max(sqrt(Real(size)) * Real(1e-6), tol_dim);
+
+  const Real Constant =
+      GravitationalConstant * InverseVolumeElement * enzo::pow(GravitatingMassFieldCellSize, 2) / a;
+
+  if (enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+  }
+
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 8192) num_threads(inner_nt) schedule(static)
+#endif
+  for (int i = 0; i < size; i++) {
+    out_rhs[i] = GravitatingMassField[i] * Constant;
+  }
+  return SUCCESS;
+}
+
+int grid::SolveForPotentialWithRHS(int level, Real *rhs, Real tol_dim) {
+  if (MyProcessorNumber != ProcessorNumber || GravitatingMassField == NULL || rhs == NULL) {
+    return SUCCESS;
+  }
+  LCAPERF_START("grid_SolveForPotential");
+  START_GRID_TIMER;
+  const int GravitySmooth = 0;
+  Real norm = huge_number, mean = norm;
+  if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
+                      GravitySmooth, tol_dim, MAX_ITERATION) == FAIL) {
+    ENZO_FAIL("Error in MultigridDriver.\n");
+  }
+  LCAPERF_STOP("grid_SolveForPotential");
+  END_GRID_TIMER(0);
+  return SUCCESS;
+}
+
+int grid::SolveForPotentialBatchWithRHS(grid *Grids[], Real *const rhs_ptrs[], const Real tols[],
+                                        int NumberOfGrids, int level) {
+  static constexpr int kMaxBatch = 32;
+  if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
+    for (int g = 0; g < NumberOfGrids; g++) {
+      if (Grids[g]->SolveForPotentialWithRHS(level, rhs_ptrs[g], tols[g]) == FAIL) {
+        return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+
+  int nb = 0;
+  grid *active_grids[kMaxBatch];
+  Real *act_rhs[kMaxBatch];
+  Real *act_sol[kMaxBatch];
+  Real act_tols[kMaxBatch];
+  int dims[kMaxBatch][MAX_DIMENSION];
+
+  for (int g = 0; g < NumberOfGrids; g++) {
+    grid *cur = Grids[g];
+    if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL ||
+        rhs_ptrs[g] == NULL) {
+      continue;
+    }
+    if (cur->GridRank != 3) {
+      for (int gg = 0; gg < NumberOfGrids; gg++) {
+        if (Grids[gg]->SolveForPotentialWithRHS(level, rhs_ptrs[gg], tols[gg]) == FAIL) {
+          return FAIL;
+        }
+      }
+      return SUCCESS;
+    }
+    for (int d = 0; d < 3; d++) {
+      dims[nb][d] = cur->GravitatingMassFieldDimension[d];
+    }
+    active_grids[nb] = cur;
+    act_rhs[nb] = rhs_ptrs[g];
+    act_sol[nb] = cur->PotentialField;
+    act_tols[nb] = tols[g];
+    nb++;
+  }
+
+  if (nb == 0) {
+    return SUCCESS;
+  }
+  if (nb == 1) {
+    return active_grids[0]->SolveForPotentialWithRHS(level, act_rhs[0], act_tols[0]);
+  }
+  if (MultigridSolverBatch(nb, act_rhs, act_sol, dims, act_tols, MAX_ITERATION) == FAIL) {
+    ENZO_FAIL("Error in MultigridSolverBatch.\n");
+  }
+  return SUCCESS;
+}
+
 int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   /* Return if this grid is not on this processor. */
 

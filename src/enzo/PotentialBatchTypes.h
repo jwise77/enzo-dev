@@ -253,6 +253,33 @@ PotHostProfStats &GlobalPotHostProfStats() noexcept;
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                        std::vector<Real> &h_send, std::vector<Real> &h_recv);
 
+class HostPotentialExchangeSession {
+ public:
+  HostPotentialExchangeSession() = default;
+  ~HostPotentialExchangeSession() noexcept;
+
+  HostPotentialExchangeSession(const HostPotentialExchangeSession &) = delete;
+  HostPotentialExchangeSession &operator=(const HostPotentialExchangeSession &) = delete;
+
+  void init(LevelPotentialExchangePlan &plan, int level, std::vector<Real> &h_send,
+            std::vector<Real> &h_recv);
+  void start_receives();
+  int exchange_and_apply(bool do_avg);
+  void finalize() noexcept;
+
+ private:
+  LevelPotentialExchangePlan *plan_ = nullptr;
+  std::vector<Real> *h_send_ = nullptr;
+  std::vector<Real> *h_recv_ = nullptr;
+  bool has_sends_ = false;
+  bool has_recvs_ = false;
+  bool recvs_started_ = false;
+#ifdef USE_MPI
+  std::vector<MPI_Request> recv_reqs_;
+  std::vector<MPI_Request> send_reqs_;
+#endif
+};
+
 int QueryPersistentMultigridTeams() noexcept;
 
 int MultigridSolverPersistentDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],

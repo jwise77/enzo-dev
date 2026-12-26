@@ -971,31 +971,42 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         }
       }
       {
-        enzo_omp::ScopedNestedGuard nested_guard(NumberOfGrids, 1);
-        enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu_pdf) schedule(dynamic, 1)
-#endif
+        std::vector<int> local_comf_grids;
+        local_comf_grids.reserve(static_cast<std::size_t>(
+            NumberOfProcessors > 1 ? (NumberOfGrids / NumberOfProcessors + 16) : NumberOfGrids));
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-            continue;
-          exc_guard.run([&]() -> int {
-            for (int s2 = 0; s2 < SiblingList[grid1].NumberOfSiblings; s2++) {
-              grid *sib = SiblingList[grid1].GridList[s2];
-              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-                if (Grids[grid1]->GridData->CheckForOverlap(
-                        sib, MetaData->LeftFaceBoundaryCondition,
-                        MetaData->RightFaceBoundaryCondition,
-                        &grid::CopyOverlappingMassField) == FAIL) {
-                  return FAIL;
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+              SiblingList[grid1].NumberOfSiblings > 0) {
+            local_comf_grids.push_back(grid1);
+          }
+        }
+        const int nloc_comf = static_cast<int>(local_comf_grids.size());
+        if (nloc_comf > 0) {
+          enzo_omp::ScopedNestedGuard nested_guard(nloc_comf, 1);
+          enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc_comf > 1 && !use_gpu_pdf) schedule(dynamic, 1)
+#endif
+          for (int idx = 0; idx < nloc_comf; idx++) {
+            const int g1 = local_comf_grids[static_cast<std::size_t>(idx)];
+            exc_guard.run([&]() -> int {
+              for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
+                grid *sib = SiblingList[g1].GridList[s2];
+                if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+                  if (Grids[g1]->GridData->CheckForOverlap(
+                          sib, MetaData->LeftFaceBoundaryCondition,
+                          MetaData->RightFaceBoundaryCondition,
+                          &grid::CopyOverlappingMassField) == FAIL) {
+                    return FAIL;
+                  }
                 }
               }
-            }
-            return SUCCESS;
-          });
-        }
-        if (exc_guard.check_or_rethrow() == FAIL) {
-          return FAIL;
+              return SUCCESS;
+            });
+          }
+          if (exc_guard.check_or_rethrow() == FAIL) {
+            return FAIL;
+          }
         }
       }
 
@@ -1240,20 +1251,102 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
       static std::vector<Real> pot_send_buf;
       static std::vector<Real> pot_recv_buf;
+      static std::vector<Real> pot_rhs_cache;
+
+      // Precompute scaled RHS (`GravitatingMassField * Constant`) ONCE across all
+      // `PotentialIterations` (saves 90% of RHS scaling & expansion-factor calls).
+      std::vector<int> g1_to_loc(static_cast<std::size_t>(NumberOfGrids), -1);
+      std::vector<std::size_t> pot_rhs_off(static_cast<std::size_t>(nloc_pot), 0);
+      std::vector<Real *> pot_rhs_ptrs(static_cast<std::size_t>(nloc_pot), nullptr);
+      std::vector<Real> pot_rhs_tol(static_cast<std::size_t>(nloc_pot), Real(0.0));
+      std::size_t total_rhs_elems = 0;
+      for (int idx = 0; idx < nloc_pot; ++idx) {
+        const int g1 = local_pot_grids[static_cast<std::size_t>(idx)];
+        g1_to_loc[static_cast<std::size_t>(g1)] = idx;
+        grid *pg = Grids[g1]->GridData;
+        const int psz = pg->ReturnGravitatingMassFieldDimension(0) *
+                        pg->ReturnGravitatingMassFieldDimension(1) *
+                        pg->ReturnGravitatingMassFieldDimension(2);
+        pot_rhs_off[static_cast<std::size_t>(idx)] = total_rhs_elems;
+        if (psz > 0 && pg->ReturnGravitatingMassFieldCellSize() > FLOAT(0.0)) {
+          total_rhs_elems += static_cast<std::size_t>(psz);
+        }
+      }
+      if (pot_rhs_cache.size() < total_rhs_elems) {
+        pot_rhs_cache.resize(total_rhs_elems);
+      }
+      {
+        const double t_rhs0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
+        for (int idx = 0; idx < nloc_pot; ++idx) {
+          grid *pg = Grids[local_pot_grids[static_cast<std::size_t>(idx)]]->GridData;
+          const int psz = pg->ReturnGravitatingMassFieldDimension(0) *
+                          pg->ReturnGravitatingMassFieldDimension(1) *
+                          pg->ReturnGravitatingMassFieldDimension(2);
+          if (psz > 0 && pg->ReturnGravitatingMassFieldCellSize() > FLOAT(0.0)) {
+            pot_rhs_ptrs[static_cast<std::size_t>(idx)] =
+                pot_rhs_cache.data() + pot_rhs_off[static_cast<std::size_t>(idx)];
+          }
+        }
+        if (nloc_pot == 1 && pot_rhs_ptrs[0] != nullptr) {
+          enzo_omp::ScopedNestedGuard rhs_guard(1, pot_max_t);
+          Grids[local_pot_grids[0]]->GridData->PreparePotentialRHS(EvaluateTime, pot_rhs_ptrs[0],
+                                                                   pot_rhs_tol[0]);
+        } else if (nloc_pot > 1) {
+          const int rhs_outer = (nloc_pot < pot_max_t) ? nloc_pot : pot_max_t;
+          enzo_omp::ScopedNestedGuard rhs_guard(rhs_outer, 1);
+          enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (rhs_outer > 1) schedule(dynamic, 1)
+#endif
+          for (int idx = 0; idx < nloc_pot; ++idx) {
+            if (pot_rhs_ptrs[static_cast<std::size_t>(idx)] != nullptr) {
+              exc_guard.run([&]() -> int {
+                return Grids[local_pot_grids[static_cast<std::size_t>(idx)]]
+                    ->GridData->PreparePotentialRHS(EvaluateTime,
+                                                    pot_rhs_ptrs[static_cast<std::size_t>(idx)],
+                                                    pot_rhs_tol[static_cast<std::size_t>(idx)]);
+              });
+            }
+          }
+          if (exc_guard.check_or_rethrow() == FAIL) {
+            return FAIL;
+          }
+        }
+        if (enzo_omp::profile_enabled()) {
+          enzo::grav::GlobalPotHostProfStats().t_mg_s += (enzo_omp::profile_wtime() - t_rhs0);
+        }
+      }
+
+      enzo::grav::HostPotentialExchangeSession pot_session;
+      pot_session.init(pot_plan, level, pot_send_buf, pot_recv_buf);
+
       for (iterate = 0; iterate < PotentialIterations; ++iterate) {
         const bool do_avg = (iterate > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
         const bool first_iter = (iterate == 0);
+
+        // Pre-post persistent MPI_Irecv BEFORE multigrid so early neighbor sends land directly
+        // in expected receive buffers without UCX unexpected-message queue overhead.
+        pot_session.start_receives();
+
         const double t_mg0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
         if (use_pot_batch && (first_iter || all_batch_have_overlap)) {
-          grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
+          grid::SolveForPotentialBatchWithRHS(batch_pot_ptrs.data(), pot_rhs_ptrs.data(),
+                                              pot_rhs_tol.data(), nloc_pot, level);
         } else {
           const std::vector<int> &h_list = first_iter ? heavy_pot_grids : heavy_pot_iter;
           const std::vector<int> &l_list = first_iter ? light_pot_grids : light_pot_iter;
           if (!h_list.empty()) {
             enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
             for (int g1 : h_list) {
-              Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+              const int loc = g1_to_loc[static_cast<std::size_t>(g1)];
+              if (loc >= 0 && pot_rhs_ptrs[static_cast<std::size_t>(loc)] != nullptr) {
+                Grids[g1]->GridData->SolveForPotentialWithRHS(
+                    level, pot_rhs_ptrs[static_cast<std::size_t>(loc)],
+                    pot_rhs_tol[static_cast<std::size_t>(loc)]);
+              } else {
+                Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+              }
             }
           }
           const int nlight_cur = static_cast<int>(l_list.size());
@@ -1266,7 +1359,14 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
             for (int idx = 0; idx < nlight_cur; ++idx) {
               exc_guard.run([&]() -> int {
-                return Grids[l_list[idx]]->GridData->SolveForPotential(level, EvaluateTime);
+                const int g1 = l_list[static_cast<std::size_t>(idx)];
+                const int loc = g1_to_loc[static_cast<std::size_t>(g1)];
+                if (loc >= 0 && pot_rhs_ptrs[static_cast<std::size_t>(loc)] != nullptr) {
+                  return Grids[g1]->GridData->SolveForPotentialWithRHS(
+                      level, pot_rhs_ptrs[static_cast<std::size_t>(loc)],
+                      pot_rhs_tol[static_cast<std::size_t>(loc)]);
+                }
+                return Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
               });
             }
             if (exc_guard.check_or_rethrow() == FAIL) {
@@ -1277,9 +1377,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         if (enzo_omp::profile_enabled()) {
           enzo::grav::GlobalPotHostProfStats().t_mg_s += (enzo_omp::profile_wtime() - t_mg0);
         }
-        if (enzo::grav::ExchangeAndApplyPotentialFacesHost(pot_plan, do_avg, level, pot_send_buf,
-                                                           pot_recv_buf) == FAIL) {
-          ENZO_FAIL("Error in ExchangeAndApplyPotentialFacesHost.\n");
+        if (pot_session.exchange_and_apply(do_avg) == FAIL) {
+          ENZO_FAIL("Error in HostPotentialExchangeSession::exchange_and_apply.\n");
         }
       }
       if (CopyGravPotential) {
