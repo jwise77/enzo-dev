@@ -16,6 +16,10 @@
 #include <cstdint>
 #include <vector>
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
@@ -198,6 +202,36 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                        std::vector<Real> &h_send, std::vector<Real> &h_recv);
+
+// Persistent MPI_Recv_init / MPI_Send_init halo exchange session for host
+// multi-iteration Poisson solves. Pre-posting receives before multigrid
+// overlaps neighbor arrivals with V-cycles and avoids unexpected-message queues.
+class HostPotentialExchangeSession {
+ public:
+  HostPotentialExchangeSession() = default;
+  ~HostPotentialExchangeSession() noexcept;
+
+  HostPotentialExchangeSession(const HostPotentialExchangeSession &) = delete;
+  HostPotentialExchangeSession &operator=(const HostPotentialExchangeSession &) = delete;
+
+  void init(LevelPotentialExchangePlan &plan, int level, std::vector<Real> &h_send,
+            std::vector<Real> &h_recv);
+  void start_receives();
+  int exchange_and_apply(bool do_avg);
+  void finalize() noexcept;
+
+ private:
+  LevelPotentialExchangePlan *plan_ = nullptr;
+  std::vector<Real> *h_send_ = nullptr;
+  std::vector<Real> *h_recv_ = nullptr;
+  bool has_sends_ = false;
+  bool has_recvs_ = false;
+  bool recvs_started_ = false;
+#ifdef USE_MPI
+  std::vector<MPI_Request> recv_reqs_;
+  std::vector<MPI_Request> send_reqs_;
+#endif
+};
 
 int QueryPersistentMultigridTeams() noexcept;
 

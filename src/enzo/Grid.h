@@ -1254,6 +1254,10 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Gravity: Allocate and make initial guess for PotentialField. */
 
   int SolveForPotential(int level, FLOAT PotentialTime = -1);
+  int PreparePotentialRHS(FLOAT PotentialTime, Real *out_rhs, Real &out_tol);
+  int SolveForPotentialWithRHS(int level, Real *rhs, Real tol_dim);
+  static int SolveForPotentialBatchWithRHS(grid *Grids[], Real *const rhs_ptrs[], const Real tols[],
+                                           int NumberOfGrids, int level);
   static int SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level,
                                     FLOAT PotentialTime = -1);
   static int SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,

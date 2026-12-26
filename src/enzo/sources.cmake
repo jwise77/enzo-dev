@@ -707,6 +707,7 @@ set(ENZO_CORE_SOURCES
     pop3_maker.F
     pop3_properties.F
     PotentialFieldExchangeDevice.C
+    PrepareDensityFieldHostExchange.C
     power_of_2.F
     prefort2.F
     PrepareDensityField.C

@@ -532,15 +532,17 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
 
     constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-    std::vector<MPI_Request> requests;
-    requests.reserve(recv_spans.size() + send_spans.size());
+    std::vector<MPI_Request> recv_reqs;
+    std::vector<MPI_Request> send_reqs;
+    recv_reqs.reserve(recv_spans.size());
+    send_reqs.reserve(send_spans.size());
 
     // 1) Post all large-count-safe MPI_Irecv first so incoming rendezvous matches immediately.
     for (const auto &rs : recv_spans) {
       if (rs.count == 0)
         continue;
       enzo::mpi::irecv_large(recv_ptr + rs.offset, rs.count, mpi_real, rs.peer, kCopyOldTag,
-                             MPI_COMM_WORLD, requests);
+                             MPI_COMM_WORLD, recv_reqs);
     }
 
     // 2) Parallel OpenMP pack of outbound sub-boxes (with field-chunk splitting on small levels).
@@ -613,15 +615,15 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       if (ss.count == 0)
         continue;
       enzo::mpi::isend_large(send_ptr + ss.offset, ss.count, mpi_real, ss.peer, kCopyOldTag,
-                             MPI_COMM_WORLD, requests);
+                             MPI_COMM_WORLD, send_reqs);
     }
 
     // 4) Overlap rank-local OpenMP copies while MPI is in flight.
     run_local_host_copies();
 
-    // 5) Wait for all P2P transfers, then unpack grouped by destination grid in parallel.
-    if (!requests.empty()) {
-      MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+    // 5) Wait on inbound receives first so parallel unpacking overlaps outbound send drain.
+    if (!recv_reqs.empty()) {
+      MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
     }
     if (!flat_unpacks.empty() && recv_ptr != nullptr) {
       const int nu = static_cast<int>(flat_unpacks.size());
@@ -717,6 +719,9 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           }
         }
       }
+    }
+    if (!send_reqs.empty()) {
+      MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
     }
     return SUCCESS;
 #else
@@ -841,13 +846,15 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
 
   constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  std::vector<MPI_Request> requests;
-  requests.reserve(send_spans.size() + recv_spans.size());
+  std::vector<MPI_Request> recv_reqs;
+  std::vector<MPI_Request> send_reqs;
+  recv_reqs.reserve(recv_spans.size());
+  send_reqs.reserve(send_spans.size());
 
   // 1) Pre-post non-blocking receives before GPU pack+D2H so inbound transfers progress early.
   for (const auto &rs : recv_spans) {
     enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, requests);
+                           kCopyOldTag, MPI_COMM_WORLD, recv_reqs);
   }
 
   // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
@@ -888,7 +895,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
   // 3) Post coalesced P2P send requests.
   for (const auto &ss : send_spans) {
     enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, requests);
+                           kCopyOldTag, MPI_COMM_WORLD, send_reqs);
   }
 
   // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
@@ -896,9 +903,9 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
-  // 5) Wait, upload 1 coalesced recv buffer, and scatter into destination kBaryons on GPU.
-  if (!requests.empty()) {
-    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  // 5) Wait on inbound receives first, upload and scatter overlapped with outbound send drain.
+  if (!recv_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
   if (h_utoffs.back() > 0 && recv_slab.bytes() > 0) {
     recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
@@ -932,6 +939,9 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
               in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
+  }
+  if (!send_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
   }
 #else
   if (local_count > 0 && local_pairs != NULL) {
