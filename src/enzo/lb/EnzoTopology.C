@@ -1467,6 +1467,12 @@ TierCommModel &GlobalTierCommModel() noexcept {
 void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
                             bool allow_mpi_pingpong) {
   if (!allow_mpi_pingpong || topo.num_ranks <= 1) {
+    if (topo.gpu_active && !enzo::target::unified_memory_compiled() && !model.calibrated) {
+      // Discrete GPU cross-rank phases pay GPU pack/unpack launch + PCIe D2H/H2D
+      // staging + MPI latency (~150-250 us/phase, ~4 GB/s round-trip PCIe).
+      model.alpha_sec = {0.0, 1.5e-4, 2.0e-4, 2.5e-4, 3.0e-4, 3.5e-4};
+      model.gamma_stage_sec_per_byte = 2.5e-10;
+    }
     EnforceTierModelMonotonicity(model);
     return;
   }

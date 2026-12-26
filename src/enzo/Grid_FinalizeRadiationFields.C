@@ -37,6 +37,7 @@
 #include "phys_constants.h"
 #include "EnzoOpenMP.h"
 #include "star/IndividualStarParams.h"
+#include "LevelHierarchy.h"
 
 #ifdef TRANSFER
 namespace {
@@ -739,5 +740,99 @@ int grid::CountRadiationCells(void) {
       ncells++;
 
   return ncells;
+}
+
+// Batched single-launch GPU scan across all hierarchy levels to identify the
+// deepest level containing any cell with kphHI > 1.
+int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
+  if (!enzo::target::gpu_active() || LevelArray == nullptr) {
+    return -1;
+  }
+  struct RadCountDesc {
+    const Real *d_kph = nullptr;
+    int size = 0;
+    int level = 0;
+    int pad = 0;
+  };
+  std::vector<RadCountDesc> h_rdescs;
+  std::vector<std::int32_t> h_rtoffs;
+  h_rtoffs.push_back(0);
+  int max_level = -1;
+  int kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, gammaNum = 0;
+  int kphHMNum = 0, kdissH2IINum = 0;
+
+  // Collect device kphHI field pointers for local grids with active radiation
+  // across all hierarchy levels into a flat tiled descriptor list.
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    for (LevelHierarchyEntry *Temp = LevelArray[l]; Temp != nullptr;
+         Temp = Temp->NextGridThisLevel) {
+      grid *g = Temp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+          !(g->RadiationPresent() || g->ReturnRTFieldsDirty())) {
+        continue;
+      }
+      if (g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                             kphHMNum, kdissH2IINum) == FAIL ||
+          kphHINum < 0) {
+        continue;
+      }
+      const int sz = g->GetGridSize();
+      if (sz <= 0) {
+        continue;
+      }
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *d_slab = g->GetDeviceBaryonSlab();
+      if (d_slab == nullptr) {
+        continue;
+      }
+      const Real *d_kph = d_slab + static_cast<std::int64_t>(kphHINum) *
+                                       static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      h_rdescs.push_back(RadCountDesc{d_kph, sz, l, 0});
+      enzo::batch::append_tile_offset(h_rtoffs, sz, 256);
+    }
+  }
+  if (h_rdescs.empty() || h_rtoffs.back() <= 0) {
+    return -1;
+  }
+
+  // Stage descriptors, tile prefix offsets, and per-level hit flags in one
+  // aligned H2D upload, then scan all radiation-active cells in a single launch.
+  std::vector<std::int32_t> h_hits(MAX_DEPTH_OF_HIERARCHY, 0);
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve(h_rdescs);
+  const auto s_toffs = pack.reserve(h_rtoffs);
+  const auto s_hits = pack.reserve(h_hits);
+  pack.allocate();
+  pack.copy_in(s_descs, h_rdescs);
+  pack.copy_in(s_toffs, h_rtoffs);
+  pack.zero_in(s_hits);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
+  auto *d_hits = pack.device_ptr(s_hits);
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, h_rdescs.size(), h_rtoffs.back(),
+      [d_descs, d_hits](std::int32_t gidx, std::int32_t cidx) noexcept {
+        const RadCountDesc gd = d_descs[gidx];
+        if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          d_hits[gd.level] = 1;
+        }
+      });
+
+  pack.download_into(s_hits, h_hits.data(), h_hits.size(), 0,
+                     enzo::target::FieldGroupIndex::kCount);
+  // Collect device kphHI field pointers for local grids with active radiation
+  // across all hierarchy levels into a flat tiled descriptor list.
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    if (h_hits[static_cast<std::size_t>(l)] != 0) {
+      max_level = l;
+      break;
+    }
+  }
+  return max_level;
 }
 #endif /* TRANSFER */

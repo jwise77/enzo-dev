@@ -129,8 +129,9 @@ inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::si
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
-#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) \
-    is_device_ptr(toffs) firstprivate(fn, nthr, num_items)
+#pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile) \
+    dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)                           \
+    firstprivate(fn, nthr, num_items)
     for (std::size_t wi = 0; wi < nthr; ++wi) {
       const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
       const std::int32_t tid = static_cast<std::int32_t>(wi - static_cast<std::size_t>(bid) *
@@ -237,8 +238,9 @@ inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCou
     const int dev = enzo::target::target_device();
     const auto fn_cnt = enzo::exec::detail::wrap_offload_callable(count_of);
     const auto fn_eval = enzo::exec::detail::wrap_offload_callable(eval_fn);
-#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) is_device_ptr( \
-        d_descs, d_toffs) reduction(min : acc) firstprivate(fn_cnt, fn_eval, nthr, num_items)
+#pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile)       \
+    dist_schedule(static, kTile) device(dev) is_device_ptr(d_descs, d_toffs) reduction(min : acc) \
+    firstprivate(fn_cnt, fn_eval, nthr, num_items)
     for (std::size_t wi = 0; wi < nthr; ++wi) {
       const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
       const std::int32_t tid = static_cast<std::int32_t>(wi - static_cast<std::size_t>(bid) *
@@ -297,9 +299,11 @@ inline void for_each_tiled_batch(const BatchTile *d_tiles, std::size_t num_tiles
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
+    const int nteams =
+        static_cast<int>((num_tiles < static_cast<std::size_t>(INT32_MAX)) ? num_tiles : INT32_MAX);
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
-#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) is_device_ptr(dt) \
-    firstprivate(fn, nthr)
+#pragma omp target teams distribute parallel for num_teams(nteams) thread_limit(kTile) \
+    dist_schedule(static, kTile) device(dev) is_device_ptr(dt) firstprivate(fn, nthr)
     for (std::size_t wi = 0; wi < nthr; ++wi) {
       const std::size_t bid = wi / static_cast<std::size_t>(kTile);
       const std::int32_t tid =

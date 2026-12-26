@@ -268,7 +268,7 @@ class RankStarTable {
   // RankParticleStore re-binning or load-balance slice moves.
   void migrate_with_particles(LevelHierarchyEntry *LevelArray[], int min_level,
                               const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
-                              bool do_mpi_exchange);
+                              bool do_mpi_exchange, bool host_special_kinematics_synced = false);
 
   // Batch retirement (passive demotion) and true deletion (or legacy tiny_number disabling when
   // StarParticleTrueDeletion == FALSE). Executes at most 1 24-byte MPI_Allreduce across all

@@ -1295,7 +1295,7 @@ void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
 void RankStarTable::migrate_with_particles(
     LevelHierarchyEntry *LevelArray[], int min_level,
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
-    [[maybe_unused]] bool do_mpi_exchange) {
+    [[maybe_unused]] bool do_mpi_exchange, bool host_special_kinematics_synced) {
   collect_local_grids(LevelArray);
 
   std::map<int, std::vector<StarRecordPOD>> peer_sends;
@@ -1458,7 +1458,8 @@ void RankStarTable::migrate_with_particles(
       }
       // Refresh host kinematics directly, or point-read special slot when device-valid.
       if (new_lvl >= min_level) {
-        if (store.level_residency(new_lvl) != enzo::target::Residency::kDeviceValid) {
+        if (host_special_kinematics_synced ||
+            store.level_residency(new_lvl) != enzo::target::Residency::kDeviceValid) {
           for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
             rec.pos[d] = hv.pos[d][slot];
             rec.vel[d] = hv.vel[d][slot];

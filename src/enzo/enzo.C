@@ -674,6 +674,10 @@ int MAIN_NAME(int argc, char *argv[]) {
   // Step 3: Initialize a fresh run, radiative transfer, script hooks, and MHD-CT energy mode.
 
   PrintMemoryUsage("Call initialize");
+  if (restart && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    enzo::particles::RankParticleStore::instance().require_on_device(
+        0, enzo::target::AccessMode::kReadOnly);
+  }
   double omp_prof_init_t0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
 
   if (!restart) {
@@ -695,6 +699,10 @@ int MAIN_NAME(int argc, char *argv[]) {
       enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
       enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
                                                                                          &MetaData);
+      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+        enzo::particles::RankParticleStore::instance().require_on_device(
+            0, enzo::target::AccessMode::kReadOnly);
+      }
       enzo::particles::RankStarChemicalTable::instance().reconcile_after_initial_partition();
       if (MCTracerParams.Enabled) {
         if (enzo::mctp::RankMCTracerStore::instance().seed_initial_tracers(LevelArray, MetaData) ==

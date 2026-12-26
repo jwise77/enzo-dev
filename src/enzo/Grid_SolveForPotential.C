@@ -279,7 +279,6 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
 
     // Compute time-centered a(t) and Poisson RHS scaling for each local 3D patch.
     std::size_t total_rhs_elems = 0;
-    // Step 2: Gather local 3D grids and compute per-grid RHS constants and tolerances.
     for (int g = 0; g < NumberOfGrids; g++) {
       grid *cur = Grids[g];
       if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
@@ -412,6 +411,149 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
   return grid::SolveForPotentialBatch(Grids, NumberOfGrids, level, PotentialTime);
 }
 
+namespace enzo::grav {
+
+/*
+ * Purpose:
+ *   Runs all NumIterations Schwarz multigrid iterations on the GPU via
+ *   MultigridSolverPersistentDevice, invoking between_iters_cb between iterations
+ *   to perform cross-rank and local potential boundary shell exchanges.
+ *
+ * Physics & Discretization:
+ *   Computes time-centered comoving expansion factor a(t), Poisson RHS scaling
+ *   GravitationalConstant * InverseVolumeElement * dx^2 / a, and per-patch
+ *   tolerance max(sqrt(sz)*1e-6, TOLERANCE) across local 3D grids.
+ *
+ * Algorithm Steps:
+ *   Step 1: Collect local 3D grids, compute RHS scaling/tolerances, and record
+ *           per-patch overlap flags (h_patch_has_overlap) to skip redundant solves.
+ *   Step 2: If this rank owns zero local patches, still invoke between_iters_cb
+ *           for all NumIterations to preserve MPI collective symmetry.
+ *   Step 3: Allocate one aligned device RHS slab, ensure kGravMass/kPotential
+ *           GPU residency, and execute MultigridSolverPersistentDevice.
+ *
+ * MPI / GPU Residency:
+ *   Requires OpenMP GPU offload with persistent teams enabled and 3D grids;
+ *   returns FAIL to trigger caller fallback when preconditions are not met.
+ */
+int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
+                                                FLOAT PotentialTime, int NumIterations,
+                                                int (*between_iters_cb)(void *, int),
+                                                void *between_iters_ctx,
+                                                const std::uint8_t *h_patch_has_overlap) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  // Step 1: Collect local 3D grids and compute per-patch RHS scaling and overlap masks.
+  if (enzo::target::gpu_active() && NumberOfGrids >= 0 && NumIterations >= 1 &&
+      QueryPersistentMultigridTeams() > 0) {
+    std::vector<grid *> active_grids;
+    std::vector<int> sizes;
+    std::vector<Real> constants;
+    std::vector<Real> tols;
+    std::vector<std::array<int, MAX_DIMENSION>> dims_vec;
+    std::vector<std::uint8_t> active_ov;
+    active_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+    sizes.reserve(static_cast<std::size_t>(NumberOfGrids));
+    constants.reserve(static_cast<std::size_t>(NumberOfGrids));
+    tols.reserve(static_cast<std::size_t>(NumberOfGrids));
+    dims_vec.reserve(static_cast<std::size_t>(NumberOfGrids));
+    active_ov.reserve(static_cast<std::size_t>(NumberOfGrids));
+
+    // Compute time-centered a(t), aligned RHS sizes, and per-patch overlap indicators.
+    std::size_t total_rhs_elems = 0;
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      grid *cur = Grids[g];
+      if (MyProcessorNumber != cur->ReturnProcessorNumber() ||
+          cur->GetGravitatingMassFieldHost() == NULL) {
+        continue;
+      }
+      if (cur->GetGridRank() != 3) {
+        return FAIL;
+      }
+      FLOAT ptime =
+          (PotentialTime < 0) ? (cur->ReturnTime() + 0.5 * cur->ReturnTimeStep()) : PotentialTime;
+      FLOAT a = 1, dadt;
+      if (ComovingCoordinates) {
+        if (CosmologyComputeExpansionFactor(ptime, &a, &dadt) == FAIL) {
+          ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+        }
+      }
+      int sz = 1;
+      Real inv_vol = 1;
+      std::array<int, MAX_DIMENSION> gd{};
+      for (int d = 0; d < 3; ++d) {
+        gd[static_cast<std::size_t>(d)] = cur->ReturnGravitatingMassFieldDimension(d);
+        sz *= gd[static_cast<std::size_t>(d)];
+        inv_vol *= (gd[static_cast<std::size_t>(d)] - 1);
+      }
+      Real tol_dim = enzo::max(sqrt(Real(sz)) * Real(1e-6), Real(TOLERANCE));
+      active_grids.push_back(cur);
+      sizes.push_back(sz);
+      constants.push_back(GravitationalConstant * inv_vol *
+                          enzo::pow(cur->ReturnGravitatingMassFieldCellSize(), 2) / a);
+      tols.push_back(tol_dim);
+      dims_vec.push_back(gd);
+      active_ov.push_back((h_patch_has_overlap != nullptr) ? h_patch_has_overlap[g] : 1U);
+      total_rhs_elems +=
+          enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
+    }
+
+    // Step 2: Preserve collective exchange symmetry even when this rank has zero local patches.
+    const int nb = static_cast<int>(active_grids.size());
+    if (nb == 0) {
+      if (between_iters_cb != nullptr) {
+        for (int it = 0; it < NumIterations; ++it) {
+          if (between_iters_cb(between_iters_ctx, it) == FAIL) {
+            return FAIL;
+          }
+        }
+      }
+      return SUCCESS;
+    }
+
+    // Step 3: Allocate aligned device RHS slab, ensure residency, and run persistent multigrid.
+    const std::size_t rhs_data_bytes = enzo::target::align_up_bytes(total_rhs_elems * sizeof(Real));
+    auto *d_slab_raw =
+        static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(rhs_data_bytes));
+    Real *d_rhs_all = reinterpret_cast<Real *>(d_slab_raw);
+
+    std::vector<MGRhsScaleDesc> scale_slots(static_cast<std::size_t>(nb));
+    std::vector<Real *> d_rhs_ptrs(static_cast<std::size_t>(nb));
+    std::vector<Real *> d_sol_ptrs(static_cast<std::size_t>(nb));
+    std::vector<int> raw_dims(static_cast<std::size_t>(nb) * MAX_DIMENSION);
+    std::size_t off = 0;
+
+    for (int b = 0; b < nb; ++b) {
+      grid *cur = active_grids[static_cast<std::size_t>(b)];
+      const int sz = sizes[static_cast<std::size_t>(b)];
+      cur->EnsurePotentialSlab(sz, false);
+      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      cur->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+      Real *d_rhs = d_rhs_all + off;
+      scale_slots[static_cast<std::size_t>(b)] = {cur->GetDeviceGravitatingMassField(), d_rhs,
+                                                  constants[static_cast<std::size_t>(b)], sz};
+      d_rhs_ptrs[static_cast<std::size_t>(b)] = d_rhs;
+      d_sol_ptrs[static_cast<std::size_t>(b)] = cur->GetDevicePotentialField();
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        raw_dims[static_cast<std::size_t>(b) * MAX_DIMENSION + d] =
+            dims_vec[static_cast<std::size_t>(b)][static_cast<std::size_t>(d)];
+      }
+      off += enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
+    }
+
+    const int ret = MultigridSolverPersistentDevice(
+        nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
+        reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(), MAX_ITERATION,
+        NumIterations, scale_slots.data(), nullptr, 0, nullptr, 0, 0, nullptr, nullptr,
+        between_iters_cb, between_iters_ctx, active_ov.data());
+    enzo::device_pool::free_device_slab(d_slab_raw, rhs_data_bytes);
+    return ret;
+  }
+#endif
+  return FAIL;
+}
+
+}  // namespace enzo::grav
+
 /*
  * Purpose:
  *   Solves Poisson's equation for a batch of up to kMaxBatch (32) grids using
@@ -508,6 +650,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   Real *sol_ptrs[kMaxBatch];
   std::size_t off = 0;
   for (int b = 0; b < nb; b++) {
+    // Step 3: Ensure host residency and compute scaled Poisson RHS in parallel.
     if (enzo::target::gpu_active()) {
       active_grids[b]->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       active_grids[b]->RequireOnHost(enzo::target::kPotential,

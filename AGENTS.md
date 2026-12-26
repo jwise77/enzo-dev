@@ -1,5 +1,18 @@
 # Enzo Repository Agent & Developer Guidelines (`AGENTS.md`)
 
+## Repository Default Branch, Git Base Refs, & Isolated Worktrees (`enzo4` & `.worktrees/`)
+
+- **Default Branch (`enzo4` / `origin/enzo4`)**: `enzo4` is the default GitHub branch for all Enzo 4.0 development. Branch new work from `enzo4`, target pull requests to `enzo4`, and pass `--base origin/enzo4` (never `origin/main` or `upstream/main`) to diff-scoped format, lint, comment-audit, and code-review tools (`scripts/enzo-lint.sh`, `scripts/audit_comments_and_lengths.py`, `scripts/verify_comment_only_diff.py`).
+- **Refreshing `origin/HEAD` in Existing Clones**: If `git branch -r` still reports `origin/HEAD -> origin/main`, refresh the local symbolic ref once with `git remote set-head origin -a`.
+- **Frozen Enzo 2.6 Archive Refs (`legacy/enzo-main`, `origin/main`, `upstream/main`)**: `legacy/enzo-main` (together with `origin/main` and `upstream/main` from `enzo-project/enzo-dev`) preserves the historical pre-4.0 Enzo 2.6 fork point (`7409c9a3e`). Do not open Enzo 4.0 pull requests against `main` or `upstream/main`.
+- **Mandatory Isolated Git Worktrees (`.worktrees/<slug>`)**:
+  - Keep the primary repository checkout (where `.git` is a directory) clean and parked on `enzo4` so concurrent sessions, builds, and reviews never collide.
+  - **Never** edit tracked files, switch the primary checkout to a feature branch (`git switch` / `git checkout`), commit, or run CMake/Make builds or test suites directly in the primary workspace root (mechanically blocked by `.agents/hooks.json`).
+  - Before editing files, compiling, or running tests, create or reuse an isolated git worktree under `.worktrees/<branch-slug>` (e.g., `git worktree add -b <branch> .worktrees/<slug> origin/enzo4` or `git worktree add .worktrees/<slug> <existing-branch>`), place all build directories inside `.worktrees/<slug>/build*`, and commit from that worktree.
+  - Only read-only queries (`read_file`, `git --no-optional-locks ...`), repository/worktree management (`git fetch`, `git worktree`, `git push`, `gh pr`, `git switch enzo4`, `git merge --ff-only`), and shared untracked `reports/` artifacts are permitted in the primary workspace root.
+
+---
+
 ## 1. Zero Compiler Warnings Policy (Mandatory)
 
 **No compiler warnings are allowed anywhere in Enzo.** Every pull request and commit must compile with **zero warnings** across C, C++, and Fortran in optimized `Release` (`-O3`) builds with `-Wall` enabled.
@@ -184,9 +197,9 @@ Enzo enforces consistent formatting with a **100-character line limit** across a
 - Normal Enzo builds never require `clang-format`, `clang-tidy`, `cpplint`, `fprettify`, `findent`, or `fortitude`; `cmake/EnzoLint.cmake` registers targets only for tools installed on the host.
 - Format or verify modified files before pushing (enforced on PRs by the CircleCI `format-check` job across both C/C++/CUDA and Fortran):
   ```bash
-  ./scripts/enzo-lint.sh format-check --base origin/main
-  ./scripts/enzo-lint.sh format --base origin/main
-  ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/main
+  ./scripts/enzo-lint.sh format-check --base origin/enzo4
+  ./scripts/enzo-lint.sh format --base origin/enzo4
+  ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/enzo4
   # Restrict to one language family if needed:
   ./scripts/enzo-lint.sh format-check --lang fortran --all
   ./scripts/enzo-lint.sh lint --lang fortran --all
@@ -207,7 +220,33 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ---
 
-## 6. Inline Commenting, Routine Documentation, & Maximum Routine Length Policy
+## 6. Layered GPU/OpenMP Abstraction, Clean Main Drivers, & General Optimization Policy
+
+Enzo's GPU offload and performance work (`refactor/gpu-cleanup`, its multi-round reviews, and subsequent tuning ports) establishes strict boundaries between high-level simulation drivers, reusable hardware/MPI abstractions, and simulation-general optimizations:
+
+### Zero Low-Level Code in Main Enzo Drivers & Orchestration Routines
+- Top-level drivers and hierarchy, level, or grid coordinators (`enzo.C`, `EvolveHierarchy.C`, `EvolveLevel.C`, `RebuildHierarchy.C`, `SetBoundaryConditions.C`, `UpdateFromFinerGrids.C`, `PrepareDensityField.C`, `ComputePotentialFieldLevelZero.C`, `MultigridSolver.C`, `RankParticleRebin.C`, and `Grid_*.C` physics entry points) must express high-level physical and algorithmic flow only.
+- Never embed raw `#pragma omp target` directives, inline PTX, `__nvvm_*` or SIMD intrinsics, warp shuffle/ballot loops, manual staging byte-offset pointer arithmetic, or ad-hoc `MPI_Isend`/`MPI_Irecv` tag plumbing inside main Enzo routines.
+- Isolate target offload launches and low-level batch mechanics inside dedicated `*Device.C` / `*Internal.h` translation units (registered in both `ENZO_SOURCES` and `ENZO_OMP_OFFLOAD_SOURCES`) behind clean domain-level interfaces (`EnzoLevelPipeline`, `BrickBatch`, `RankParticleStore`, etc.).
+
+### Mandatory Reuse of Shared GPU/OpenMP/MPI Abstraction Layers (Zero Code Bloat)
+- **Residency & Pool Management (`EnzoTarget.h`, `EnzoDevicePool.h`, `GridDeviceState.h`)**: Manage host/device coherency exclusively via `RequireOnHost` / `RequireOnDevice` (`kReadOnly`, `kReadWrite`, `kWriteOverwrite`). Place `RequireOnHost` strictly *after* early GPU dispatch returns; never mutate fields in-place after `kReadOnly`; never swap raw `new[]` pointers into slab-owned `BaryonField[]`; materialize pending host zero masks before slab resize or repack; synchronize or zero device tail bytes on slab growth; and keep `ENZO_OMP_UNIFIED_MEMORY` delegation coherent.
+- **Aligned Staging & Persistent Scratch (`EnzoDeviceStaging.h`, `EnzoScratchPool.h`)**: Use `StagingPack` (128B/256B-aligned multi-slice H2D/D2H packing; never pack unaligned 32-bit arrays directly ahead of 64-bit scalars, structs, or pointers), `ScopedDeviceSlab`, `PersistentDeviceBuffer`, and thread-local `enzo::ScratchScope` (`alloc_zeroed<T>` when accumulating or conditionally writing; zero function-`static` mutable vectors in OpenMP or MPI paths).
+- **Portable Device Intrinsics (`EnzoDeviceIntrinsics.h`)**: Centralize all warp shuffles, ballots, value matching (`warp_match_any_i32`), device atomics (`atomic_fetch_add_i32`), volatile coherent loads/stores, and cross-SM cooperative `grid_barrier` in `EnzoDeviceIntrinsics.h` with `[[maybe_unused]]`-clean host stubs and architecture-portable device paths (e.g., shuffle+ballot emulation of `match.any.sync` for pre-Volta SM < 7.0 GPUs, active-mask and explicit full-team launch geometry avoiding Independent Thread Scheduling partial-warp deadlocks on SM >= 7.0, and `ld.volatile` / `bar.sync` + `membar.gl` for cross-SM visibility).
+- **Single-Source Execution & Tiled Batch Dispatch (`EnzoExec.h`, `EnzoBatchExec.h`)**: Dispatch 1D kernels and reductions via `enzo::exec::parallel_for_1d` / `parallel_reduce_*` and heterogeneous multi-grid work via `for_each_tiled_batch`, `for_each_tile_offsets_batch`, and `for_each_segmented` (`upper_bound_segment`) using `std::int64_t` flattened work counts. Outline `#pragma omp target` regions inside free function templates taking POD `ENZO_BEGIN_DECLARE_TARGET` functors (never `[&]`-capturing generic lambdas or struct-returning prvalue member expressions in map clauses), and declare all device-referenced `inline constexpr` constants inside `ENZO_BEGIN_DECLARE_TARGET ... ENZO_END_DECLARE_TARGET`.
+- **Shared Geometry, Stencils, Chemistry, & Deterministic MPI (`EnzoBoxGeometry.h`, `EnzoHollowShell3D.h`, `EnzoProlongationKernels.h`, `EnzoCICPrimitives.h`, `EnzoMorton3D.h`, `EnzoEOS.h`, `EnzoChemicalRegistry.h`, `include/EnzoMpiTags.h`, `mpi/EnzoMpiExchange.h`, `mpi/EnzoMpiSparseNBX.h`)**: Reuse 27-image periodic enumeration, ghost-shell face decoding (`HollowShell3D::decode_with_face`), prolongation/CIC stencils, canonical `EnzoChemicalRegistry` field resolution (no manual species `switch` ladders), collision-free `enzo::mpi::Tag` constants (never overload `MPI_SENDREGION_TAG`), `SendRecvSlabPair<T>` with 64-bit-safe `irecv_large`/`isend_large`, and dual-communicator epoch-isolated `SparseExchangeNBX` flattened in ascending `src_rank` order.
+
+### Simulation-General & Hardware-Portable Optimization Policy (With Structural AMR Regime Adaptivity)
+- **No benchmark-, deck-, or SKU-specific overfitting**: Optimizations must apply broadly across Enzo simulation types and hardware generations rather than targeting one problem deck, fixed grid resolution, rank count, or CPU/GPU model. Never hardcode fixed VRAM scratch caps tuned to a single large GPU (query `enzo::device_pool::query_vram_info` dynamically with bounded fallbacks for smaller GPUs), fixed SM/team array limits too small for modern GPUs, 3D-only / periodic-only / ideal-gas-only assumptions, or approximations that alter physics thresholds (e.g., preserve sub-Kelvin `0 < JeansRefinementColdTemperature < 1 K`, exact 3-way CPU/GPU/FOFC reconstruction limiters, and post-solve `CopyPotentialToBaryonField`).
+- **Optimize for common structural multi-scale regimes via scale-free runtime dispatch**: Fast paths for structural edge cases common across simulations—such as the deepest AMR levels having far fewer grids, smaller patches, or sparser particle subsets than coarse ancestor levels—are encouraged when selected by scale-free runtime predicates and backed by single-source math (e.g., 1-warp subtree Berger-Rigoutsos splitting for small patches alongside wave-BFS reductions for large grids; 2-tier 1-warp medium vs. multi-warp large Morton radix sorts; dynamic atomic work-stealing across uneven multigrid patch depths; sparse inline non-DM particle metadata sync plus lazy host grid/level materialization avoiding bulk dark-matter PCIe D2H traffic; and contiguous HDF5 parallel POSIX `pread_all` with automatic `H5Dread` fallback).
+
+### Collective MPI Symmetry, Cache Invalidation, & Verification Discipline
+- Every MPI collective and any fast-path or pre-flight guard preceding a collective must depend strictly on **globally rank-symmetric predicates** (never skip or enter a collective based on rank-local grid/pair counts or node-local `node_size()`).
+- Wrap throwing host OpenMP grid loops in `enzo_omp::ParallelExceptionGuard` and nested outer loops in `enzo_omp::ScopedNestedGuard`; include hierarchy entry pointers and `grid::~grid()` invalidation in spatial cache fingerprints to prevent allocator ABA bugs; and ensure unit tests invoke production helpers directly rather than testing copied re-implementations.
+
+---
+
+## 7. Inline Commenting, Routine Documentation, & Maximum Routine Length Policy
 
 ### Maximum Routine Length (`<= 1,000` Non-Comment Code Lines)
 - **No routine across C/C++/CUDA or Fortran may exceed 1,000 non-comment, non-blank code lines.**

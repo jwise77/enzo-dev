@@ -47,8 +47,8 @@ struct ExtBCFaceTable {
 // domain faces on non-MHDCT GPU builds, applies ghost-zone updates directly on device
 // (flipping normal velocity sign under reflection); otherwise falls back to OpenMP-
 // parallel Exterior->SetExternalBoundary on host. Face-centered MHDCT magnetic fields
-// are set via SetMagneticBoundary as plain vectors, and single-rank periodic particles
-// wrap directly on device.
+// are set via SetMagneticBoundary as plain vectors, and periodic particles wrap
+// directly on device along each periodic axis.
 //
 // Algorithm steps:
 //   Step 1: Dispatch problem-specific exterior inflow callbacks and compute GridOffset.
@@ -58,9 +58,9 @@ struct ExtBCFaceTable {
 //   Step 5: Apply MHDCT magnetic boundaries and wrap/update particle boundaries.
 //
 // Residency & invariants: No-op on non-owning ranks. Device path keeps kBaryons and
-// single-rank periodic kParticles resident on GPU; host fallback syncs via
-// RequireOnHost and guards exceptions so none escape OpenMP regions. Disabled device
-// baryon fast-path under OOC_BOUNDARY.
+// periodic kParticles resident on GPU; host fallback syncs via RequireOnHost and
+// guards exceptions so none escape OpenMP regions. Disabled device baryon fast-path
+// under OOC_BOUNDARY.
 int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
   int dim, field;
 
@@ -181,8 +181,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                   uniform = false;
               }
             }
-            // Check uniformity on the y-face slice (dim == 1).
           } else if (dim == 1) {
+            // Check uniformity on the y-face slice (dim == 1).
             for (int k = 0; k < GridDimension[2] && uniform; k++) {
               for (int i = 0; i < GridDimension[0] && uniform; i++) {
                 const int bidx =
@@ -194,8 +194,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                   uniform = false;
               }
             }
-            // Check uniformity on the z-face slice (dim == 2).
           } else {
+            // Check uniformity on the z-face slice (dim == 2).
             for (int j = 0; j < GridDimension[1] && uniform; j++) {
               for (int i = 0; i < GridDimension[0] && uniform; i++) {
                 const int bidx =
@@ -279,8 +279,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
-                  // Left y-face: mirror around s1 or clamp to s1.
                 } else if (dim == 1) {
+                  // Left y-face: mirror around s1 or clamp to s1.
                   const int k = rem / (d0 * ng);
                   const int rem2 = rem - k * d0 * ng;
                   const int j = rem2 / d0;
@@ -293,8 +293,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(sj) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
-                  // Left z-face: mirror around s2 or clamp to s2.
                 } else {
+                  // Left z-face: mirror around s2 or clamp to s2.
                   const int k = rem / (d0 * d1);
                   const int rem2 = rem - k * d0 * d1;
                   const int j = rem2 / d0;
@@ -344,8 +344,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
-                  // Right y-face: mirror around e1 or clamp to e1.
                 } else if (dim == 1) {
+                  // Right y-face: mirror around e1 or clamp to e1.
                   const int k = rem / (d0 * ng);
                   const int rem2 = rem - k * d0 * ng;
                   const int jj = rem2 / d0;
@@ -359,8 +359,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(sj) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
-                  // Right z-face: mirror around e2 or clamp to e2.
                 } else {
+                  // Right z-face: mirror around e2 or clamp to e2.
                   const int k = rem / (d0 * d1);
                   const int rem2 = rem - k * d0 * d1;
                   const int j = rem2 / d0;
@@ -443,10 +443,12 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   }  // if(UseMHDCT)
 
-  // Step 5: Handle particles (device wrap for single-rank periodic, else host).
+  // Step 5: Handle particles (device wrap along periodic axes, else host fallback).
+  /* Now we handle the particles (if any). */
+
   if (NumberOfParticles > 0) {
-    if (enzo::target::gpu_active() && NumberOfProcessors == 1 &&
-        Exterior->BoundaryRank == GridRank && Exterior->ParticleBoundaryType == periodic) {
+    if (enzo::target::gpu_active() && Exterior->BoundaryRank == GridRank &&
+        Exterior->ParticleBoundaryType == periodic) {
       this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
       FLOAT *dx = this->GetDeviceParticlePosition(0);
       FLOAT *dy = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
@@ -458,25 +460,29 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
         const FLOAT dr1 = DomainRightEdge[1];
         const FLOAT dl2 = DomainLeftEdge[2];
         const FLOAT dr2 = DomainRightEdge[2];
-        const int rank = GridRank;
+        const bool per0 = IsDomainPeriodicAxis(0);
+        const bool per1 = (GridRank > 1) && IsDomainPeriodicAxis(1);
+        const bool per2 = (GridRank > 2) && IsDomainPeriodicAxis(2);
+        // Wrap particle coordinates modulo domain width on each periodic axis.
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
         enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int p) {
-          if (dx[p] < dl0)
-            dx[p] += (dr0 - dl0);
-          if (dx[p] > dr0)
-            dx[p] -= (dr0 - dl0);
-          // Periodic wrap on y and z axes when active.
-          if (rank > 1 && dy != nullptr) {
+          if (per0) {
+            if (dx[p] < dl0)
+              dx[p] += (dr0 - dl0);
+            if (dx[p] >= dr0)
+              dx[p] -= (dr0 - dl0);
+          }
+          if (per1 && dy != nullptr) {
             if (dy[p] < dl1)
               dy[p] += (dr1 - dl1);
-            if (dy[p] > dr1)
+            if (dy[p] >= dr1)
               dy[p] -= (dr1 - dl1);
           }
-          if (rank > 2 && dz != nullptr) {
+          if (per2 && dz != nullptr) {
             if (dz[p] < dl2)
               dz[p] += (dr2 - dl2);
-            if (dz[p] > dr2)
+            if (dz[p] >= dr2)
               dz[p] -= (dr2 - dl2);
           }
         });

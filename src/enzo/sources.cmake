@@ -199,6 +199,7 @@ set(ENZO_CORE_SOURCES
     FindField.C
     FindSubgrids.C
     FindSubgridsDevice.C
+    FindSubgridsSubtreeDevice.C
     flow.C
     flux_hll.F
     flux_twoshock.F
@@ -954,6 +955,7 @@ set(ENZO_CORE_SOURCES
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleRebinDevice.C
     particles/RankParticleKernels.C
     particles/HierarchyAABBIndex.C
     particles/RankStarChemicalTable.C
@@ -1093,6 +1095,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     ComputePotentialFieldLevelZeroDevice.C
     EnzoDevicePool.C
     FindSubgridsDevice.C
+    FindSubgridsSubtreeDevice.C
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
     Grid_CheckForExternalReflections.C
@@ -1134,6 +1137,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleRebinDevice.C
     particles/RankParticleKernels.C
     particles/DistributedSphereEngine.C
     mctp/MCTracerAdvect.C

@@ -75,13 +75,16 @@ struct HollowShell3D {
     return static_cast<std::int32_t>(total - hole);
   }
 
-  // Bijectively decodes compact linear index idx in [0, count()) into 3D coordinates
-  // (i, j, k) across Z slabs, Y slabs, and X pillars of the hollow shell (or full
-  // row-major unflatten when has_hole() is false). Target-offloadable.
-  inline void decode(std::int32_t idx, int &i, int &j, int &k) const noexcept {
+  // Decodes a compact shell index into `(i, j, k)` and returns the 6-bit face
+  // mask identifying which outer slab owns the cell:
+  //   bit 0 (1): -z, bit 1 (2): +z, bit 2 (4): -y,
+  //   bit 3 (8): +y, bit 4 (16): -x, bit 5 (32): +x.
+  // When `!has_hole()`, sets `fbit = 0x3F`.
+  inline void decode_with_face(std::int32_t idx, int &i, int &j, int &k, int &fbit) const noexcept {
     const int plane = dim0 * dim1;
     if (!has_hole()) {
       enzo::geo::unflatten_3d_plane(static_cast<int>(idx), dim0, plane, i, j, k);
+      fbit = 0x3F;
       return;
     }
     const int nz_lo = hz0;
@@ -100,7 +103,9 @@ struct HollowShell3D {
       // 1. Z slabs: full (x, y) planes outside k in [hz0, hz1].
       int kz = 0;
       enzo::geo::unflatten_3d_plane(s, dim0, plane, i, j, kz);
-      k = (kz < nz_lo) ? kz : (hz1 + 1 + (kz - nz_lo));
+      const bool lo = (kz < nz_lo);
+      k = lo ? kz : (hz1 + 1 + (kz - nz_lo));
+      fbit = lo ? 1 : 2;
     } else if (s < n_z + n_y) {
       // 2. Y slabs: full x rows outside j in [hy0, hy1] within interior k in [hz0, hz1].
       const int r = s - n_z;
@@ -109,7 +114,9 @@ struct HollowShell3D {
       int kk = 0;
       enzo::geo::unflatten_3d_plane(r, dim0, slab_y, i, kk, jy);
       k = hz0 + kk;
-      j = (jy < ny_lo) ? jy : (hy1 + 1 + (jy - ny_lo));
+      const bool lo = (jy < ny_lo);
+      j = lo ? jy : (hy1 + 1 + (jy - ny_lo));
+      fbit = lo ? 4 : 8;
     } else {
       // 3. X pillars: remaining x strips outside i in [hx0, hx1] in interior (y, z).
       const int r = s - n_z - n_y;
@@ -120,8 +127,15 @@ struct HollowShell3D {
       enzo::geo::unflatten_3d_plane(r, ny_mid, slab_x, jj, kk, ix);
       k = hz0 + kk;
       j = hy0 + jj;
-      i = (ix < nx_lo) ? ix : (hx1 + 1 + (ix - nx_lo));
+      const bool lo = (ix < nx_lo);
+      i = lo ? ix : (hx1 + 1 + (ix - nx_lo));
+      fbit = lo ? 16 : 32;
     }
+  }
+
+  inline void decode(std::int32_t idx, int &i, int &j, int &k) const noexcept {
+    int fbit = 0;
+    decode_with_face(idx, i, j, k, fbit);
   }
 
   ENZO_END_DECLARE_TARGET

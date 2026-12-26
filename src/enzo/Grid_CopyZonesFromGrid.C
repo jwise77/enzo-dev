@@ -190,8 +190,8 @@ int grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
                               StartOther + 2, Start, Start + 1, Start + 2);
     }
   }
-#ifdef TRANSFER
   // Step 4: Propagate RT and H2 dissociation dirty flags to the destination.
+#ifdef TRANSFER
   if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation)
     this->MarkRTFieldsDirty();
   if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero)
@@ -271,12 +271,12 @@ struct CopyZoneBoxDesc {
 //           parallel without racing on shared (dst, field) slices.
 //   Step 8: On GPU, bucket remote pairs by sorted peer rank, require kBaryons
 //           on device, and allocate SendRecvSlabPair staging buffers.
-//   Step 9: Pack outbound sub-boxes on GPU via StagingPack and
-//           for_each_tiled_batch<256>, followed by one coalesced D2H sync.
-//   Step 10: Post coalesced P2P transfers overlapped with rank-local device
+//   Step 9: Pre-post MPI_Irecv spans, pack outbound sub-boxes on GPU via
+//           StagingPack and for_each_tile_offsets_batch<256>, and sync D2H.
+//   Step 10: Post coalesced P2P sends overlapped with rank-local device
 //            copies (CopyZonesFromOldGridsBatchDevice).
 //   Step 11: Wait, upload one coalesced H2D receive buffer, and scatter into
-//            destination kBaryons slabs via for_each_tiled_batch<256>.
+//            destination kBaryons slabs via for_each_tile_offsets_batch<256>.
 //
 // Concurrency and residency: host send/recv vectors are function-static and
 // single-threaded (host main thread only). OpenMP tasks isolate disjoint
@@ -535,8 +535,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     std::vector<MPI_Request> requests;
     requests.reserve(recv_spans.size() + send_spans.size());
 
-    // Step 3: Post all large-count-safe MPI_Irecv first so incoming rendezvous
-    // messages match immediately.
+    // 1) Post all large-count-safe MPI_Irecv first so incoming rendezvous matches immediately.
     for (const auto &rs : recv_spans) {
       if (rs.count == 0)
         continue;
@@ -544,8 +543,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
                              MPI_COMM_WORLD, requests);
     }
 
-    // Step 4: Pack outbound sub-boxes in parallel with OpenMP, splitting fields
-    // on small levels and zero-filling null source field pointers.
+    // 2) Parallel OpenMP pack of outbound sub-boxes (with field-chunk splitting on small levels).
     if (!flat_packs.empty() && send_ptr != nullptr) {
       struct PackSlice {
         int pi;
@@ -572,10 +570,10 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           pslices.push_back({pi, 0, rc.nbf, rc.elems});
         }
       }
+      // Copy contiguous x-rows into field-major send segments via std::memcpy.
       const int nps = static_cast<int>(pslices.size());
       const RawXrankCopy *packs_ptr = flat_packs.data();
       const PackSlice *pslices_ptr = pslices.data();
-      // Copy contiguous x-rows into field-major send segments via std::memcpy.
 #ifdef _OPENMP
 #pragma omp parallel for if (nps > 1) schedule(dynamic, 1)
 #endif
@@ -610,7 +608,7 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       }
     }
 
-    // Step 5: Post all large-count-safe MPI_Isend spans.
+    // 3) Post all large-count-safe MPI_Isend.
     for (const auto &ss : send_spans) {
       if (ss.count == 0)
         continue;
@@ -618,11 +616,10 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
                              MPI_COMM_WORLD, requests);
     }
 
-    // Step 6: Overlap rank-local OpenMP copies while MPI transfers are in flight.
+    // 4) Overlap rank-local OpenMP copies while MPI is in flight.
     run_local_host_copies();
 
-    // Step 7: Wait for P2P completion, then group receives by destination grid
-    // (tie-broken by original index) and unpack disjoint (dst, field) slices.
+    // 5) Wait for all P2P transfers, then unpack grouped by destination grid in parallel.
     if (!requests.empty()) {
       MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
     }
@@ -679,12 +676,12 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           utasks.push_back({gi, 0, nbf});
         }
       }
+      // Scatter contiguous x-rows from field-major receive segments into dst.
       const int nut = static_cast<int>(utasks.size());
       const RawXrankCopy *unpacks_ptr = flat_unpacks.data();
       const int *dst_order_ptr = dst_order.data();
       const int *group_offs_ptr = group_offs.data();
       const UnpackTask *utasks_ptr = utasks.data();
-      // Scatter contiguous x-rows from field-major receive segments into dst.
 #ifdef _OPENMP
 #pragma omp parallel for if (nut > 1) schedule(dynamic, 1)
 #endif
@@ -699,9 +696,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           const std::size_t row_bytes = static_cast<std::size_t>(rc.d0) * sizeof(Real);
           const std::size_t bsz = static_cast<std::size_t>(rc.d0) *
                                   static_cast<std::size_t>(rc.d1) * static_cast<std::size_t>(rc.d2);
-          // Skip null destination slots and copy x-rows with std::size_t
-          // offsets to prevent overflow on large slabs.
           for (int f = ut.f0; f < ut.f1; ++f) {
+            // Skip null destination slots and copy x-rows with std::size_t offsets.
             Real *df = rc.dst->BaryonField[f];
             if (df == nullptr)
               continue;
@@ -729,9 +725,9 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
 #endif
   }
 
-#ifdef USE_MPI
   // Step 8: GPU path -- delegate directly when no remote pairs exist; otherwise
   // bucket cross-rank pairs by ascending peer rank for deterministic span layout.
+#ifdef USE_MPI
   if (remote_count <= 0 || remote_pairs == NULL || NumberOfProcessors <= 1) {
     if (local_count > 0 && local_pairs != NULL) {
       return CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
@@ -763,7 +759,6 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     RawXrankCopy rc{src,      dst,      StartOther[0], StartOther[1], StartOther[2], Start[0],
                     Start[1], Start[2], Dim[0],        Dim[1],        Dim[2],        nbf,
                     elems,    0};
-    // Insert into peer-ordered maps and propagate TRANSFER dirty flags eagerly.
     if (sp == MyProcessorNumber) {
       send_by_peer[dp].push_back(rc);
     } else {
@@ -777,13 +772,15 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     }
   }
 
-  // Build device pack/unpack descriptors and 256-cell BatchTile lists while
-  // ensuring each participating grid's kBaryons slab is resident on device.
+  // Build device pack/unpack descriptors and cumulative 256-element tile offsets
+  // while ensuring each participating grid's kBaryons slab is resident on device.
   std::vector<enzo::grav_xrank::PeerSpan> send_spans, recv_spans;
   std::vector<XrankPackDesc> h_packs;
-  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<std::int32_t> h_ptoffs;
+  h_ptoffs.push_back(0);
   std::vector<XrankUnpackDesc> h_unpacks;
-  std::vector<enzo::batch::BatchTile> h_utiles;
+  std::vector<std::int32_t> h_utoffs;
+  h_utoffs.push_back(0);
   std::size_t total_send = 0, total_recv = 0;
 
   for (auto &kv : send_by_peer) {
@@ -805,15 +802,13 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       pd.box = pd.plane * rc.d2;
       pd.nbf = rc.nbf;
       pd.buf_off = total_send;
-      const int pi = static_cast<int>(h_packs.size());
       h_packs.push_back(pd);
-      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
-                                      static_cast<std::int32_t>(pd.box));
+      enzo::batch::append_tile_offset(h_ptoffs, static_cast<std::int64_t>(rc.elems), 256);
       total_send += rc.elems;
     }
     send_spans.push_back({kv.first, peer_off, total_send - peer_off});
   }
-  // Register receive-side XrankUnpackDesc descriptors and 256-cell tiles in
+  // Register receive-side XrankUnpackDesc descriptors and tile offsets in
   // matching ascending peer order before allocating device staging slabs.
   for (auto &kv : recv_by_peer) {
     const std::size_t peer_off = total_recv;
@@ -834,10 +829,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
       ud.box = ud.plane * rc.d2;
       ud.nbf = rc.nbf;
       ud.buf_off = total_recv;
-      const int ui = static_cast<int>(h_unpacks.size());
       h_unpacks.push_back(ud);
-      enzo::batch::append_batch_tiles(h_utiles, static_cast<std::int32_t>(ui),
-                                      static_cast<std::int32_t>(ud.box));
+      enzo::batch::append_tile_offset(h_utoffs, static_cast<std::int64_t>(rc.elems), 256);
       total_recv += rc.elems;
     }
     recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
@@ -849,85 +842,95 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
   constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
 
-  // Step 9: Pack all outbound sub-boxes directly from device kBaryons into
-  // send_slab and perform one coalesced D2H sync.
-  if (!h_ptiles.empty() && send_slab.bytes() > 0) {
+  // 1) Pre-post non-blocking receives before GPU pack+D2H so inbound transfers progress early.
+  for (const auto &rs : recv_spans) {
+    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
+                           kCopyOldTag, MPI_COMM_WORLD, requests);
+  }
+
+  // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
+  if (h_ptoffs.back() > 0 && send_slab.bytes() > 0) {
     enzo::staging::StagingPack ppack;
     const auto s_p = ppack.reserve(h_packs);
-    const auto s_t = ppack.reserve(h_ptiles);
+    const auto s_t = ppack.reserve(h_ptoffs);
     ppack.allocate();
     ppack.copy_in(s_p, h_packs);
-    ppack.copy_in(s_t, h_ptiles);
+    ppack.copy_in(s_t, h_ptoffs);
     ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_p = ppack.device_ptr(s_p);
     const auto *d_t = ppack.device_ptr(s_t);
     Real *out_buf = send_slab.device_ptr();
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t, h_ptiles.size(),
-        [d_p, out_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t, h_packs.size(), h_ptoffs.back(),
+        [d_p, out_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
           const XrankPackDesc pd = d_p[desc_idx];
-          const int cell_idx = static_cast<int>(cell_idx_i32);
-          if (cell_idx >= pd.box || pd.src_slab == nullptr)
+          const std::uint32_t box = static_cast<std::uint32_t>(pd.box);
+          const std::uint32_t total = box * static_cast<std::uint32_t>(pd.nbf);
+          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+          if (elem >= total || pd.src_slab == nullptr)
             return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, pd.d0, pd.plane, i, j, k);
+          const std::uint32_t f = elem / box;
+          const std::uint32_t cell_idx = elem - f * box;
+          std::uint32_t i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(pd.d0),
+                                        static_cast<std::uint32_t>(pd.plane), i, j, k);
           const std::size_t si0 =
-              enzo::geo::grid_offset_3d(i + pd.s0, j + pd.s1, k + pd.s2, pd.sdim0, pd.sdim1);
-          const std::size_t bsz = static_cast<std::size_t>(pd.box);
-          for (int f = 0; f < pd.nbf; ++f) {
-            out_buf[pd.buf_off + static_cast<std::size_t>(f) * bsz +
-                    static_cast<std::size_t>(cell_idx)] =
-                pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
-          }
+              enzo::geo::grid_offset_3d(static_cast<int>(i) + pd.s0, static_cast<int>(j) + pd.s1,
+                                        static_cast<int>(k) + pd.s2, pd.sdim0, pd.sdim1);
+          out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
+              pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
         });
     send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
   }
 
-  // Step 10: Post coalesced P2P requests and overlap rank-local device copies.
-  enzo::mpi::post_peer_spans_p2p_async(send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(),
-                                       recv_spans, mpi_real, kCopyOldTag, MPI_COMM_WORLD, requests);
+  // 3) Post coalesced P2P send requests.
+  for (const auto &ss : send_spans) {
+    enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
+                           kCopyOldTag, MPI_COMM_WORLD, requests);
+  }
 
+  // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
-  // Step 11: Wait, upload one coalesced recv buffer, and scatter into
-  // destination kBaryons slabs on device.
+  // 5) Wait, upload 1 coalesced recv buffer, and scatter into destination kBaryons on GPU.
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
-  if (!h_utiles.empty() && recv_slab.bytes() > 0) {
+  if (h_utoffs.back() > 0 && recv_slab.bytes() > 0) {
     recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     enzo::staging::StagingPack upack;
     const auto s_u = upack.reserve(h_unpacks);
-    const auto s_t = upack.reserve(h_utiles);
+    const auto s_t = upack.reserve(h_utoffs);
     upack.allocate();
     upack.copy_in(s_u, h_unpacks);
-    upack.copy_in(s_t, h_utiles);
+    upack.copy_in(s_t, h_utoffs);
     upack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_u = upack.device_ptr(s_u);
     const auto *d_t = upack.device_ptr(s_t);
     const Real *in_buf = recv_slab.device_ptr();
-    // Each thread handles one overlapping cell across all fields using 64-bit
-    // slab strides, keeping device writes coalesced inside each 256-cell tile.
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t, h_utiles.size(),
-        [d_u, in_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t, h_unpacks.size(), h_utoffs.back(),
+        [d_u, in_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
           const XrankUnpackDesc ud = d_u[desc_idx];
-          const int cell_idx = static_cast<int>(cell_idx_i32);
-          if (cell_idx >= ud.box || ud.dst_slab == nullptr)
+          const std::uint32_t box = static_cast<std::uint32_t>(ud.box);
+          const std::uint32_t total = box * static_cast<std::uint32_t>(ud.nbf);
+          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+          if (elem >= total || ud.dst_slab == nullptr)
             return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, ud.d0, ud.plane, i, j, k);
+          const std::uint32_t f = elem / box;
+          const std::uint32_t cell_idx = elem - f * box;
+          std::uint32_t i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(ud.d0),
+                                        static_cast<std::uint32_t>(ud.plane), i, j, k);
           const std::size_t di0 =
-              enzo::geo::grid_offset_3d(i + ud.ds0, j + ud.ds1, k + ud.ds2, ud.ddim0, ud.ddim1);
-          const std::size_t bsz = static_cast<std::size_t>(ud.box);
-          for (int f = 0; f < ud.nbf; ++f) {
-            ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
-                in_buf[ud.buf_off + static_cast<std::size_t>(f) * bsz +
-                       static_cast<std::size_t>(cell_idx)];
-          }
+              enzo::geo::grid_offset_3d(static_cast<int>(i) + ud.ds0, static_cast<int>(j) + ud.ds1,
+                                        static_cast<int>(k) + ud.ds2, ud.ddim0, ud.ddim1);
+          ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
+              in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
   }
 #else
@@ -983,8 +986,8 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   h_toffs.push_back(0);
 
   {
-    enzo::device_pool::ScopedBatchH2D batch_h2d;
     // Step 3: Filter rank-local 3D pairs and compute src/dst overlap extents.
+    enzo::device_pool::ScopedBatchH2D batch_h2d;
     for (int p = 0; p < count; ++p) {
       grid *src = pairs[p].src;
       grid *dst = pairs[p].dst;
@@ -1089,12 +1092,12 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
     batch_h2d.flush();
   }
 
+  // Step 4: Upload descriptors once and launch a single tiled kernel copying
+  // all fields per cell with 64-bit slab strides.
   if (h_boxes.empty() || h_toffs.back() <= 0) {
     return SUCCESS;
   }
 
-  // Step 4: Upload descriptors once and launch a single tiled kernel copying
-  // all fields per cell with 64-bit slab strides.
   enzo::staging::StagingPack pack;
   const auto s_boxes = pack.reserve<CopyZoneBoxDesc>(h_boxes);
   const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
@@ -1187,6 +1190,8 @@ int grid::CopyAccelerationZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DI
 int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
                             enzo::amr::BoundaryFieldTarget target) {
   // Step 1: Return early if neither grid is local or target has no fields.
+  /* Return if this doesn't involve us. */
+
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -1227,7 +1232,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   bool isShearing = (ShearingBoundaryDirection != -1 && (shiftNeg || shiftPos));
 
-  // Step 2: Compute the left and right edges of this grid (including ghost zones).
+  /* Compute the left and right edges of this grid (including ghost zones). */
 
   FLOAT GridLeft[MAX_DIMENSION];
   FLOAT GridRight[MAX_DIMENSION];
@@ -1316,6 +1321,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
   FLOAT val1 = -9999;
   FLOAT val2 = -9999;
 
+  // Step 6: Linearly interpolate sheared fields on host along
+  // ShearingVelocityDirection and apply the +-delta velocity jump.
   if (isShearing) {
     a = (CellLeftEdge[ShearingVelocityDirection][Start[ShearingVelocityDirection]] +
          EdgeOffset[ShearingVelocityDirection] -
@@ -1343,7 +1350,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   const bool can_direct_recv = !isShearing && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod));
 
-  // Step 3: If posting a receive, record callback metadata in ExchangeContext.
+  /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
@@ -1388,8 +1395,6 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Step 4: Ensure acceleration slab exists and look up baryon field indices
-  // required for shearing-boundary energy subtraction and velocity shifts.
   if (accel_mode && AccelerationField[0] == NULL) {
     this->AllocateAccelSlab(this->GetGridSize(), true);
   }
@@ -1414,8 +1419,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
     }
   }
 
-  // Step 5: Copy non-shearing cell-centered fields via a flat GPU kernel or
-  // CPU copy3drel.
+  /* Copy zones */
 
   int addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
   int velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
@@ -1453,6 +1457,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
         OtherGrid->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
         const Real *src_slab = OtherGrid->GetDeviceBoundaryTargetSlab(target);
         const int src_stride = OtherGrid->GetBoundaryTargetStride(target);
+        // Use std::size_t for field*stride so multi-field slab offsets never wrap 32-bit int.
         if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
@@ -1591,8 +1596,6 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
               }
             }
 
-            // Blend stencil endpoints (b = 1 - a, a) and apply the Lees-Edwards
-            // velocity offset +-delta along ShearingVelocityDirection.
             this_field[thisindex] = static_cast<Real>(b * val1 + a * val2);
 
             if (!accel_mode && FieldType[field] == velocityTypes[ShearingVelocityDirection]) {
@@ -1646,9 +1649,15 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
   }
 
   if (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod)) {
-    // Step 7: Copy staggered face-centered magnetic fields on host.
-    // The +1 extent along each component's normal axis copies the right-edge
-    // face (e.g., Bzf at z=1) to preserve divergence-free periodicity. dcc.
+    //
+    // Face Centered Magnetic Field
+    //
+
+    // set up some Magnetic Field properties
+    // The DimToAdd business controlls whether or not to add the first active
+    // face centered field.  (i.e., Bzf(z=0) on the z boundary.)
+    // Only the right edge, face centered field (i.e. Bzf(z=1) on the z face) is coppied
+    // for boundary calls.  This ensures correct periodicity. dcc.
 
     int MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
 
@@ -1691,8 +1700,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
     /* Clean up if we have transfered data. */
   }  //UseMHDCT
 
-  // Step 8: Release temporary fields transferred from another rank (skipped for
-  // ExchangeContext-owned direct_recv_buf) and propagate TRANSFER dirty flags.
+  /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != OtherGrid->ProcessorNumber &&
       !(CommunicationDirection == COMMUNICATION_RECEIVE && can_direct_recv)) {

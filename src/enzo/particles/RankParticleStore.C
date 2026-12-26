@@ -414,6 +414,12 @@ void RankParticleStore::shutdown() noexcept {
   num_local_grids_ = 0;
   accel_num_comp_ = 0;
   has_device_appends_ = false;
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    host_grid_meta_dirty_[l] = false;
+    host_grid_idx_unpermuted_[l] = false;
+  }
   has_tombstones_ = false;
   lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
   has_prev_deleted_output_time_ = false;
@@ -564,6 +570,12 @@ void RankParticleStore::free_all_buffers() noexcept {
   d_append_capacity_ = 0;
   d_append_is_device_slab_ = false;
   has_device_appends_ = false;
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    host_grid_meta_dirty_[l] = false;
+    host_grid_idx_unpermuted_[l] = false;
+  }
 
   capacity_ = 0;
   dev_capacity_ = 0;
@@ -1188,6 +1200,18 @@ void RankParticleStore::bind_single_grid_view(int local_grid_idx) noexcept {
   const int begin = grid_offsets_[static_cast<std::size_t>(local_grid_idx)];
   const int end = grid_offsets_[static_cast<std::size_t>(local_grid_idx + 1)];
   const int count = end - begin;
+  const int glvl = grid_geom_[static_cast<std::size_t>(local_grid_idx)].level;
+  const bool unpermuted =
+      (glvl >= 0 && glvl < MAX_DEPTH_OF_HIERARCHY && host_grid_idx_unpermuted_[glvl]);
+
+  if (unpermuted) {
+    // Keep store-backed slice identity (`local_grid_idx`, `count`) intact while
+    // leaving per-grid host pointers null so interleaved channels cannot be
+    // dereferenced as contiguous per-grid ranges before permutation completes.
+    g->BindParticleStoreSlice(local_grid_idx, begin, count, rank_ndim_, num_attrs_, nullptr,
+                              nullptr, nullptr, nullptr, nullptr, nullptr);
+    return;
+  }
 
   Coord *pos_slice[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   Real *vel_slice[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
@@ -1320,10 +1344,17 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
 // particle IDs into special_id_to_slot_. Clears the table first when covering the full
 // store [0, num_particles_).
 void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end_slot) {
-  if (begin_slot <= 0 && end_slot >= num_particles_) {
+  const bool full_rebuild = (begin_slot <= 0 && end_slot >= num_particles_);
+  if (full_rebuild) {
     special_id_to_slot_.clear();
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = true;
+  } else {
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = false;
   }
   if (h_id_ == nullptr || h_type_ == nullptr) {
+    host_non_dm_slots_valid_ = false;
     return;
   }
   const int lo = std::max(0, begin_slot);
@@ -1334,7 +1365,56 @@ void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end
     if (pid >= 0 && pid != INT_UNDEFINED && is_special_indexed_particle_type(pt)) {
       special_id_to_slot_.upsert(pid, s);
     }
+    if (host_non_dm_slots_valid_ && pt != PARTICLE_TYPE_DARK_MATTER) {
+      if (host_non_dm_slots_.size() < 4096u) {
+        host_non_dm_slots_.push_back(s);
+      } else {
+        host_non_dm_slots_.clear();
+        host_non_dm_slots_valid_ = false;
+      }
+    }
   }
+}
+
+// Materializes host `h_local_grid_idx_` and `h_level_` for `level` lazily.
+// When `host_grid_idx_unpermuted_[level]` is set (zero-permute in-place collapse
+// across multiple base grids), downloads authoritative `d_local_grid_idx_` from
+// the device rather than synthesizing monotonic `grid_offsets_` ranges.
+void RankParticleStore::sync_host_grid_meta_level_locked(int level) noexcept {
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || !host_grid_meta_dirty_[level]) {
+    return;
+  }
+  if (h_local_grid_idx_ != nullptr && h_level_ != nullptr) {
+    const int begin = level_offsets_[level];
+    const int end = level_offsets_[level + 1];
+    const int count = end - begin;
+    const std::int8_t lv = static_cast<std::int8_t>(level);
+    if (host_grid_idx_unpermuted_[level]) {
+      if (count > 0 && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+          d_local_grid_idx_ != nullptr) {
+        enzo::device_pool::memcpy_d2h(h_local_grid_idx_ + begin, d_local_grid_idx_ + begin,
+                                      static_cast<std::size_t>(count) * sizeof(int), level,
+                                      enzo::target::FieldGroupIndex::kParticles);
+      }
+      if (count > 0) {
+        std::memset(h_level_ + begin, static_cast<unsigned char>(lv),
+                    static_cast<std::size_t>(count));
+      }
+    } else {
+      const int gbeg = std::max(0, level_first_grid_[level]);
+      const int gend = std::min(num_local_grids_, level_first_grid_[level + 1]);
+      for (int g = gbeg; g < gend; ++g) {
+        const int pb = grid_offsets_[static_cast<std::size_t>(g)];
+        const int pe = grid_offsets_[static_cast<std::size_t>(g + 1)];
+        if (pe > pb) {
+          std::fill(h_local_grid_idx_ + pb, h_local_grid_idx_ + pe, g);
+          std::memset(h_level_ + pb, static_cast<unsigned char>(lv),
+                      static_cast<std::size_t>(pe - pb));
+        }
+      }
+    }
+  }
+  host_grid_meta_dirty_[level] = false;
 }
 
 // ============================================================================
@@ -1377,6 +1457,12 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
 
   // Step 2: Materialize each owned store-backed grid into a standalone D2D or host slab.
   for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+    if (host_grid_idx_unpermuted_[lvl]) {
+      ENZO_VFAIL(
+          "RankParticleStore::unbind_to_standalone_slabs: level {} particle channels are "
+          "unpermuted (deferred_top_permute active); permute before unbinding.\n",
+          lvl);
+    }
     const enzo::target::Residency res = level_residency(lvl);
     const bool dev_only = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
                           res == enzo::target::Residency::kDeviceValid;
@@ -1448,19 +1534,29 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
     // Step 3: Clear suffix level residency and collapse offsets onto the kept prefix.
     level_residency_[lvl] = enzo::target::Residency::kUnallocated;
     accel_residency_[lvl] = enzo::target::Residency::kUnallocated;
+    host_grid_meta_dirty_[lvl] = false;
+    host_grid_idx_unpermuted_[lvl] = false;
     ++level_kinematics_epoch_[lvl];
     level_offsets_[lvl + 1] = prefix_particles;
     level_first_grid_[lvl + 1] = prefix_grids;
   }
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
   ++grid_layout_epoch_;
 
-  // Step 4: Prune special-ID hash entries and staged mutations in unbound suffix slots.
+  // Prune special-ID hash table entries and staged mutations belonging to unbound suffix slots.
   if (clamped_min == 0) {
     special_id_to_slot_.clear();
     {
       std::lock_guard<std::mutex> mut_lk(mutation_mtx_);
       append_buffer_.clear();
       has_device_appends_ = false;
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        host_grid_meta_dirty_[l] = false;
+        host_grid_idx_unpermuted_[l] = false;
+      }
       has_tombstones_ = false;
       lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
     }
@@ -1581,7 +1677,8 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
     }
   }
 
-  // Step 2: Materialize already-bound suffix grids so re-ingest never reads aliased slabs.
+  // If any grids at >= clamped_min are already bound to this store, materialize them first
+  // so re-ingesting at clamped_min is idempotent and never reads from aliased slices.
   bool any_already_bound = false;
   for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY && !any_already_bound; ++lvl) {
     for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
@@ -1599,7 +1696,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
   const int prefix_particles = level_offsets_[clamped_min];
   const int prefix_grids = level_first_grid_[clamped_min];
 
-  // Step 3: Count suffix grids and particles once to allocate host slabs in a single grow.
+  // Count total suffix local grids and particles to size capacity once without intermediate copies.
   int suffix_grids = 0;
   std::int64_t suffix_particles64 = 0;
   for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
@@ -1646,6 +1743,12 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       std::lock_guard<std::mutex> mut_lk(mutation_mtx_);
       append_buffer_.clear();
       has_device_appends_ = false;
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        host_grid_meta_dirty_[l] = false;
+        host_grid_idx_unpermuted_[l] = false;
+      }
       has_tombstones_ = false;
       lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
     }
@@ -1836,6 +1939,8 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
     // Update level residency and upload CSR routing metadata for device-ingested levels.
     const int lvl_count = particle_cursor - level_offsets_[lvl];
     accel_residency_[lvl] = enzo::target::Residency::kUnallocated;
+    host_grid_meta_dirty_[lvl] = false;
+    host_grid_idx_unpermuted_[lvl] = false;
     if (lvl_count <= 0) {
       level_residency_[lvl] = enzo::target::Residency::kUnallocated;
     } else if (enzo::target::unified_memory_compiled()) {
@@ -1927,7 +2032,7 @@ void RankParticleStore::refresh_grid_global_ids() noexcept {
 }
 
 // ============================================================================
-// Global Particle ID Synchronization & Per-Grid Deletion Deltas
+// Monotonic 64-Bit NextParticleID & Per-Grid Deletion Deltas
 // ============================================================================
 
 // Computes a globally consistent monotonic NextParticleID via MPI_Allreduce(MPI_MAX)
@@ -2101,6 +2206,7 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
   if (!pending_device_mirrors_.empty()) {
     flush_pending_device_mirrors_locked();
   }
+  sync_host_grid_meta_level_locked(level);
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
   const int count = end - begin;
@@ -2178,11 +2284,18 @@ void RankParticleStore::require_level_on_host_locked(int level, enzo::target::Ac
   if (!pending_device_mirrors_.empty()) {
     flush_pending_device_mirrors_locked();
   }
+  sync_host_grid_meta_level_locked(level);
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
   const int count = end - begin;
   if (count <= 0) {
     return;
+  }
+  if (mode != enzo::target::AccessMode::kReadOnly ||
+      (!is_host_valid_state(level_residency_[level]) &&
+       is_device_valid_state(level_residency_[level]))) {
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = false;
   }
 
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
@@ -2515,6 +2628,8 @@ void RankParticleStore::mark_deleted_slot_locked(int global_slot,
   }
   h_type_[global_slot] = kDeletedParticleType;
   h_mass_[global_slot] = FLOAT_UNDEFINED;
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
   has_tombstones_ = true;
   lowest_mutated_level_ = std::min(lowest_mutated_level_, std::max(0, lvl));
 
@@ -2650,8 +2765,8 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     has_device_appends_ = false;
   }
 
-  // Step 2: Scan host-valid levels >= min_level for legacy negative-mass or
-  // FLOAT_UNDEFINED deletion markers (e.g. from sink_maker or RemoveMergedParticles).
+  // Also scan levels >= min_level on host-valid levels for legacy in-place FLOAT_UNDEFINED markers
+  // (e.g. sink_maker / RemoveMergedParticles marking ParticleMass[i] = FLOAT_UNDEFINED).
   const int eff_min = std::max(0, std::min(min_level, lowest_mutated_level_));
   if (eff_min < MAX_DEPTH_OF_HIERARCHY && h_mass_ != nullptr && h_type_ != nullptr) {
     for (int l = eff_min; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -2693,8 +2808,8 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     }
   }
 
-  // Detect whether any suffix level is discrete-device-resident with appends and zero
-  // tombstones so we can splice directly on GPU without a D2H+H2D bounce of pos/vel/mass.
+  // Zero-D2H-bounce discrete GPU splice path when suffix has appends, zero tombstones, and at
+  // least one suffix level is currently discrete-device-resident (avoiding D2H+H2D of pos/vel/mass).
   bool any_dev_only_suffix = false;
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() && !has_tombstones_ &&
       (dev_app_n > 0 || !append_buffer_.empty())) {
@@ -2860,8 +2975,12 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
         level_residency_[lvl] = (lvl_end > level_offsets_[lvl])
                                     ? enzo::target::Residency::kDeviceValid
                                     : enzo::target::Residency::kUnallocated;
+        host_grid_meta_dirty_[lvl] = false;
+        host_grid_idx_unpermuted_[lvl] = false;
         ++level_kinematics_epoch_[lvl];
       }
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
       level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_total;
       num_particles_ = new_total;
     }
@@ -2893,7 +3012,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     return;
   }
 
-  // Step 5: Merge any drained device appends into append_buffer_ for host compaction.
+  // Merge any drained device appends into append_buffer_ for host compaction.
   for (std::int32_t i = 0; i < dev_app_n; ++i) {
     const DeviceAppendRecordPOD &rec = dev_recs[i];
     StagedParticle sp{};
@@ -2959,7 +3078,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     new_suffix_total += survive + append_counts[rel];
   }
 
-  // Step 6: Fast in-place host compaction when suffix only lost tombstones (zero appends).
+  // Fast in-place compaction if total suffix size did not grow AND zero appends exist.
   if (total_appends == 0) {
     std::lock_guard<std::mutex> res_lock(residency_mtx_);
     int dst = prefix_particles;
@@ -3008,7 +3127,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     grid_offsets_[static_cast<std::size_t>(num_local_grids_)] = dst;
     num_particles_ = dst;
   } else {
-    // Step 7: General splice + compaction using pooled scratch buffers.
+    // General splice + compaction using pooled scratch buffers.
     const int new_total = prefix_particles + new_suffix_total;
     ensure_host_capacity(std::max(new_total, 1));
 
@@ -3128,7 +3247,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     }
   }
 
-  // Step 8: Refresh special-ID hash table entries for [prefix_particles, num_particles_).
+  // Refresh special-ID hash table entries for [prefix_particles, num_particles_).
   if (flush_lvl == 0) {
     special_id_to_slot_.clear();
     rebuild_special_table_from_range(0, num_particles_);
@@ -3452,7 +3571,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   const enzo::target::Residency res = level_residency_[lvl];
   const int na = std::min(3, num_attrs_);
 
-  // Step 2: Check cached host values to skip no-op mirrors with zero memory traffic.
+  // Check cached host values when host is valid to skip no-op mirrors with zero memory traffic.
   if (is_host_valid_state(res)) {
     bool changed = (h_mass_[slot] != code_mass) || (h_type_[slot] != ptype);
     for (int a = 0; a < na && !changed; ++a) {
@@ -3491,7 +3610,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
     }
   }
 
-  // Step 3: Update host shadow slot unconditionally and refresh special-ID table entry.
+  // Update host shadow slot unconditionally.
   for (int d = 0; d < rank_ndim_; ++d) {
     if (pos != nullptr) {
       h_pos_[d][slot] = pos[d];
@@ -3502,6 +3621,17 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   }
   h_mass_[slot] = code_mass;
   h_type_[slot] = ptype;
+  if (host_non_dm_slots_valid_ && ptype != PARTICLE_TYPE_DARK_MATTER) {
+    if (std::find(host_non_dm_slots_.begin(), host_non_dm_slots_.end(), slot) ==
+        host_non_dm_slots_.end()) {
+      if (host_non_dm_slots_.size() < 4096u) {
+        host_non_dm_slots_.push_back(slot);
+      } else {
+        host_non_dm_slots_.clear();
+        host_non_dm_slots_valid_ = false;
+      }
+    }
+  }
   for (int a = 0; a < na; ++a) {
     if (attrs != nullptr) {
       h_attr_[a][slot] = attrs[a];
@@ -3509,7 +3639,8 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   }
   register_special_slot(identifier, slot, ptype);
 
-  // Step 4: Queue a coalesced compact patch when the owning level is discrete-resident.
+  // If this level is currently device-resident on a discrete GPU, queue a compact 64-byte patch
+  // (coalesced in-place per slot so no two GPU threads race on the same slot).
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
       is_device_valid_state(res)) {
     PendingMirrorPatchPOD patch{};
@@ -3561,34 +3692,9 @@ void RankParticleStore::flush_pending_device_mirrors_locked() {
 }
 
 // ============================================================================
-// write_and_clear_deleted_particles
-//
-// Purpose:
-//   Gathers all MPI ranks' accumulated DeletedParticleRecordPOD entries onto
-//   ROOT_PROCESSOR, sorts them chronologically by (death_time, id), and writes
-//   a single <output_basename>.deleted_particles HDF5 archive per output before
-//   clearing deleted_ledger_.
-//
-// Units & Error Conventions:
-//   Stores birth/death times, positions, velocities, mass, and lifetime in
-//   code units, stellar_mass_msun in solar masses, and metallicity as a mass
-//   fraction, alongside CGS unit attributes from GetUnits at meta_data.Time.
-//   Note that h5utilities attribute helpers return 0 on success (non-zero on
-//   error), whereas write_1d_hdf5_dataset returns SUCCESS/FAIL.
-//
-// MPI Invariant:
-//   Checks local and global 32-bit MPI_Gatherv limits, writes exclusively on
-//   ROOT_PROCESSOR, and broadcasts root_ok via MPI_Bcast so all ranks fail
-//   collectively on HDF5 errors.
-//
-// Algorithm Steps:
-//   Step 1: Reduce global deleted count, track output times, and exit if empty.
-//   Step 2: Gather records to ROOT_PROCESSOR and sort by (death_time, id).
-//   Step 3: Create HDF5 archive and write unit/time/legend scalar attributes.
-//   Step 4: Transpose AoS records into contiguous SoA column vectors.
-//   Step 5: Write all 1D HDF5 datasets and close the archive.
-//   Step 6: Broadcast root write status and raise ENZO_VFAIL on error.
+// Single-File-Per-Output Deleted-Particle HDF5 Archive (<name>.deleted_particles)
 // ============================================================================
+
 int RankParticleStore::write_and_clear_deleted_particles(const char *output_basename,
                                                          const TopGridData &meta_data) {
   // Step 1: Reduce global record count across MPI ranks and update output-time bracket.
@@ -3916,7 +4022,7 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
                                  enzo::hdf5_mem_type<Real>(), hnp, h_attr_[a]);
     }
   } else {
-    // Step 5: Fallback pack when TempTopGrid assembled a combined root grid outside store.
+    // Fallback pack when TempTopGrid assembled a combined root grid outside RankParticleStore.
     enzo::ScratchScope scratch;
     const std::size_t sz = static_cast<std::size_t>(std::max(total_np, 1));
     Coord *cbuf = scratch.alloc<Coord>(sz);
@@ -4201,7 +4307,7 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
   num_local_grids_ = g_cursor;
   ++grid_layout_epoch_;
 
-  // Step 3: Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles.
+  // Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles group.
   const char *dir_prefix_ptr = restart_dir_prefix.empty() ? nullptr : restart_dir_prefix.c_str();
   for (auto &[fname, targets] : by_file) {
     const std::string resolved = resolve_sibling_cpu_path(dir_prefix_ptr, fname);
@@ -4420,7 +4526,7 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
     bind_single_grid_view(g);
   }
 
-  // Step 8: Fallback type inference when ParticleTypeInFile == FALSE (grid helper).
+  // Fallback type inference when ParticleTypeInFile == FALSE (uses bound grid->ReturnParticleType).
   if (ParticleTypeInFile != TRUE) {
     for (int g = 0; g < num_local_grids_; ++g) {
       grid *gp = local_grids_[static_cast<std::size_t>(g)];
@@ -4436,6 +4542,10 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
     rebuild_special_table_from_range(0, num_particles_);
   }
 
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    host_grid_meta_dirty_[l] = false;
+    host_grid_idx_unpermuted_[l] = false;
+  }
   free_temp_levels();
   return SUCCESS;
 }
@@ -4448,6 +4558,9 @@ void RankParticleStore::snapshot_pre_rebuild_levels() {
   if (!initialized_ || num_particles_ <= 0 || h_level_ == nullptr) {
     pre_rebuild_level_.clear();
     return;
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    sync_host_grid_meta_level_locked(l);
   }
   // h_level_ is always maintained authoritative on host; never D2H-bounce full particle levels.
   pre_rebuild_level_.assign(h_level_, h_level_ + num_particles_);

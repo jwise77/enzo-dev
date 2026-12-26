@@ -167,6 +167,11 @@ struct LevelPipeline {
   static bool UpdateFromFinerGridsFluxLevelDevice(
       HierarchyEntry *Grids[], const int *local_flux_grids, int nloc_flux, int NumberOfSubgrids[],
       fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
+  static bool UpdateFromFinerGridsFluxLevelDeviceAllRanks(int level, HierarchyEntry *Grids[],
+                                                          int NumberOfGrids, int NumberOfSubgrids[],
+                                                          fluxes **SubgridFluxesEstimate[],
+                                                          LevelHierarchyEntry *SUBlingList[],
+                                                          TopGridData *MetaData);
 
   static void ScanNewStarParticleCandidatesDevice(grid *const *grids, int ngrids,
                                                   std::uint8_t *out_status);
@@ -180,6 +185,10 @@ struct LevelPipeline {
                                           const std::uint32_t *&d_bits_out,
                                           std::int64_t *per_grid_word_off_out);
   static void ReleaseDevicePMFFBitmask() noexcept;
+
+  static bool ExchangeSubgridMarkerFromParentLevel(HierarchyEntry **Grids[],
+                                                   const int *NumberOfGrids, const char *UpdateMask,
+                                                   int level);
 };
 
 }  // namespace enzo::level

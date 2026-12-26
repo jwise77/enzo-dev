@@ -50,10 +50,76 @@ hid_t openH5File(const char *filename);
 nativeTypeId h5Type2NativeType(const hid_t h5type);
 
 #ifdef __cplusplus
+#include <cerrno>
 #include <cstddef>
+#include <cstdint>
+#include <unistd.h>
 #include <vector>
 
 namespace enzo::h5 {
+
+// Reads exactly `nbytes` starting at `offset` from POSIX descriptor `fd`,
+// retrying short reads and EINTR interruptions.
+inline bool pread_all(int fd, void *buf, std::size_t nbytes, std::uint64_t offset) noexcept {
+  auto *p = static_cast<std::uint8_t *>(buf);
+  std::size_t done = 0;
+  while (done < nbytes) {
+    const ssize_t rc = ::pread(fd, p + done, nbytes - done, static_cast<off_t>(offset + done));
+    if (rc > 0) {
+      done += static_cast<std::size_t>(rc);
+    } else if (rc < 0 && errno == EINTR) {
+      continue;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Queries the file byte offset of a contiguous native-type HDF5 dataset.
+// Checks link existence first so optional missing datasets emit no HDF5 errors.
+// Sets `*exists_out` (when non-null) to report whether the link exists.
+inline bool try_query_contiguous_dataset(hid_t loc_id, const char *dset_name, hid_t mem_type,
+                                         std::size_t expected_bytes, std::uint64_t &offset_out,
+                                         bool *exists_out = nullptr) noexcept {
+  if (exists_out != nullptr) {
+    *exists_out = false;
+  }
+  if (H5Lexists(loc_id, dset_name, H5P_DEFAULT) <= 0) {
+    return false;
+  }
+  if (exists_out != nullptr) {
+    *exists_out = true;
+  }
+  const hid_t dset_id = H5Dopen2(loc_id, dset_name, H5P_DEFAULT);
+  if (dset_id < 0) {
+    return false;
+  }
+  bool ok = false;
+  const hid_t dcpl = H5Dget_create_plist(dset_id);
+  const bool is_contig = (dcpl >= 0 && H5Pget_layout(dcpl) == H5D_CONTIGUOUS);
+  if (dcpl >= 0) {
+    H5Pclose(dcpl);
+  }
+  if (is_contig) {
+    const haddr_t off = H5Dget_offset(dset_id);
+    if (off != HADDR_UNDEF) {
+      const hsize_t sz = H5Dget_storage_size(dset_id);
+      if (sz == static_cast<hsize_t>(expected_bytes)) {
+        const hid_t dtype = H5Dget_type(dset_id);
+        if (dtype >= 0) {
+          if (H5Tequal(dtype, mem_type) > 0) {
+            offset_out = static_cast<std::uint64_t>(off);
+            ok = true;
+          }
+          H5Tclose(dtype);
+        }
+      }
+    }
+  }
+  H5Dclose(dset_id);
+  return ok;
+}
 
 // Create and write a 1D HDF5 dataset named name with count elements (file_type
 // on disk, mem_type in memory) under loc_id; skips H5Dwrite when count == 0 or

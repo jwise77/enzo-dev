@@ -120,6 +120,8 @@ struct MGPersistentCtrl {
   int persist_beg[kMaxPersistentTeams] = {};
   int persist_shell_end[kMaxPersistentTeams] = {};
   int persist_all_end[kMaxPersistentTeams] = {};
+  int work_idx[32] = {};
+  int team_cur_k[kMaxPersistentTeams] = {};
   enzo::grav::MGRhsScaleDesc *rhs_scales = nullptr;
   enzo::grav::PotDestDesc *pot_dests = nullptr;
   enzo::grav::PotOverlapDesc *pot_overlaps = nullptr;
@@ -721,6 +723,16 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
 //   Fixed stack arrays `ks_r[4]` / `ks_b[4]` require nsweeps <= 4.
 // kFuseMode: 0 = smooth only, 1 = smooth + fused dep=0 defect, 2 = smooth + fused dep=0 norm
 template <bool CoherentL2 = false, int kFuseMode = 0>
+// 3-plane temporal wavefront RBGS:
+//   Each 7-point RBGS sweep depends on planes (k-1, k, k+1), with Black trailing
+//   Red by 1 plane and sweep `s+1` trailing sweep `s` by 3 planes so all active
+//   planes remain L1-hot inside one team:
+//     - Red   of sweep s updates k = step_k - 3*s
+//     - Black of sweep s updates k = step_k - 3*s - 1
+//     - Fused defect/norm (kFuseMode != 0) evaluates completed k_fin =
+//       step_k - 3*(nsweeps - 1) - 2.
+//   Fixed stack arrays `ks_r[4]` / `ks_b[4]` require nsweeps <= 4.
+// kFuseMode: 0 = smooth only, 1 = smooth + fused dep=0 defect, 2 = smooth + fused dep=0 norm
 ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd, int dep,
                                                      int nsweeps, bool zero_bdy, int tid,
                                                      int stride, Real &out_sq,
@@ -1016,8 +1028,14 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
         On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
         (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
         step == -1 first so patches already within tol skip the V-cycle entirely. */
+  const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
+
+  /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
+        On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
+        (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
+        step == -1 first so patches already within tol skip the V-cycle entirely. */
   const int start_step =
-      (d_ctrl->pot_dests == nullptr || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
+      (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
   bool converged = false;
 #pragma clang loop unroll(disable)
   for (int step = start_step; step < max_it + 200; ++step) {
@@ -1581,8 +1599,9 @@ int QueryPersistentMultigridTeams() noexcept {
 // Purpose:
 //   Persistent GPU multigrid driver solving a batch of 3D Poisson patches in
 //   device memory, optionally fusing RHS scaling (rhs = gmf * c) and multi-iteration
-//   Schwarz potential boundary shell exchanges into one cooperative kernel or
-//   concurrent light/heavy OpenMP target streams.
+//   Schwarz potential boundary shell exchanges (either in-kernel via pot_dests or
+//   via host callback between_iters_cb with h_patch_has_overlap masks) into one
+//   cooperative kernel or concurrent light/heavy OpenMP target streams.
 //
 // Governing equations & solver schedule:
 //   Solves denom * Laplacian_7pt(sol) = rhs with denom = (d1-1)*(d2-1)*(d3-1) via
@@ -1593,11 +1612,15 @@ int QueryPersistentMultigridTeams() noexcept {
 //
 // Algorithm steps:
 //   Step 1: Build coarsening pyramids and FastDiv32 descriptors per patch.
-//   Step 2: Match shell-overlap destinations and build compact shell copy tiles.
-//   Step 3: Partition LPT-sorted light/heavy queues and optional Schwarz team bins.
+//   Step 2: Match shell-overlap destinations (or h_patch_has_overlap) and build
+//           compact shell copy tiles.
+//   Step 3: Partition LPT-sorted light/heavy queues and optional Schwarz/grid-stride
+//           persistent team bins.
 //   Step 4: Build 256-thread heavy tiles, allocate coalesced slab, upload metadata.
-//   Step 5: Define target launch lambdas for shell, light, heavy, and norm phases.
-//   Step 6: Run persistent Schwarz loop or concurrent light/heavy outer loop.
+//   Step 5: Define target launch lambdas for shell, light (including atomic
+//           work-stealing grid-stride mode), heavy, and norm phases.
+//   Step 6: Run persistent Schwarz loop or concurrent light/heavy outer loop
+//           (invoking between_iters_cb between iterations when provided).
 //   Step 7: Download convergence flags and norms, free slab, and check convergence.
 //
 // Residency & concurrency invariants:
@@ -1614,7 +1637,9 @@ int MultigridSolverPersistentDevice(
     [[maybe_unused]] const PotDestDesc *h_pot_dests, [[maybe_unused]] int num_pot_dests,
     [[maybe_unused]] const PotOverlapDesc *h_pot_overlaps, [[maybe_unused]] int num_pot_overlaps,
     [[maybe_unused]] int max_pot_shell, [[maybe_unused]] Real *out_norms,
-    [[maybe_unused]] Real *out_means) {
+    [[maybe_unused]] Real *out_means, [[maybe_unused]] int (*between_iters_cb)(void *, int),
+    [[maybe_unused]] void *between_iters_ctx,
+    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap) {
   if (num_patches <= 0 || num_pot_iters <= 0) {
     return SUCCESS;
   }
@@ -1675,9 +1700,8 @@ int MultigridSolverPersistentDevice(
     }
   }
 
-  /* Step 2: Mark patches whose potential boundary is actually modified by sibling
-     CopyPotentialField, and build compact tiled dispatch descriptors for
-     launch_copy_pot_shell. */
+  /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
+     and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
   struct PotShellTile {
     int dest_idx;
     int start_sh;
@@ -1715,8 +1739,15 @@ int MultigridSolverPersistentDevice(
     }
   }
 
-  /* Step 3: Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD
-     GPU multigrid:
+  if (h_patch_has_overlap != nullptr) {
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_patch_has_overlap[p] != 0) {
+        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
+      }
+    }
+  }
+
+  /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
      - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
        full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
      - Heavy patches (size[0] > heavy_cell_threshold && fine_bottom > 0): compact 256-thread
@@ -1771,13 +1802,17 @@ int MultigridSolverPersistentDevice(
       (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
        h_pot_overlaps != nullptr && !h_shell_tiles.empty());
   const bool use_persistent_schwarz =
-      (num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 && num_light > 0 &&
-       all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams);
-  const int n_persist = use_persistent_schwarz ? std::min(nt, num_light) : 0;
+      (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
+       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams);
+  const bool use_grid_stride_light =
+      (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 && num_light > nt &&
+       nt > 0 && nt <= kMaxPersistentTeams);
+  const bool use_persist_bins = use_persistent_schwarz || use_grid_stride_light;
+  const int n_persist = use_persist_bins ? std::min(nt, num_light) : 0;
 
   thread_local std::vector<int> h_persist_patches;
   h_persist_patches.clear();
-  if (use_persistent_schwarz) {
+  if (use_persist_bins) {
     thread_local std::vector<std::vector<int>> team_sh;
     thread_local std::vector<std::vector<int>> team_ns;
     team_sh.resize(static_cast<std::size_t>(n_persist));
@@ -1840,8 +1875,7 @@ int MultigridSolverPersistentDevice(
     h_ctrl.team_frac[norm_tpp] = 32768u;
   }
 
-  /* Step 4: Build compact 256-thread work tiles for heavy patches (zero padding waste,
-     zero int-div). */
+  /* Build compact 256-thread work tiles for heavy patches (zero padding waste, zero int-div). */
   thread_local std::vector<MGWorkTile> h_heavy_rhs_tiles;
   thread_local std::vector<MGWorkTile> h_relax_tiles[kMaxGpuMGDepth];
   thread_local std::vector<MGWorkTile> h_cell_tiles[kMaxGpuMGDepth];
@@ -1891,7 +1925,7 @@ int MultigridSolverPersistentDevice(
   }
 
   /* Coalesce pyramid workspace + disjoint light/heavy scratch + norms into ONE device slab. */
-  const int light_scr_teams = use_persistent_schwarz ? n_persist : num_light;
+  const int light_scr_teams = use_persist_bins ? n_persist : num_light;
   const std::size_t pyramid_bytes = enzo::target::align_up_bytes(total_ws_elems * sizeof(Real));
   const std::size_t light_scr_bytes =
       (light_scr_teams > 0)
@@ -2094,8 +2128,63 @@ int MultigridSolverPersistentDevice(
     }
   };
 
-  // One 512-thread team per light patch; raw_id guard prevents double execution.
+  // Launch light patches via dynamic atomic work-stealing grid-stride teams when
+  // num_light > nt with external exchange, or 1 team per active patch otherwise.
   auto launch_light_patches = [&](int outer_it) {
+    if (use_grid_stride_light) {
+      const int total_threads = n_persist * kLightTPB;
+      const int pit_base = outer_it;
+      const int active_light = (pit_base == 0) ? num_light : num_light_shell;
+      if (active_light <= 0) {
+        return;
+      }
+      ENZO_MG_TARGET_DEP(
+          light_dep_tok,
+          teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB)
+              thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
+                  device(dev) is_device_ptr(d_ctrl)
+                      firstprivate(total_threads, pit_base, n_persist, active_light))
+      for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
+        const int actual_nth = omp_get_num_threads();
+        const int team_id = omp_get_team_num();
+        const int tid = omp_get_thread_num();
+        if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
+          continue;
+        }
+        if (pit_base < 32) {
+          // Dynamic atomic work-stealing across LPT-ordered patches eliminates SM tail imbalance.
+          const int *plist = (pit_base == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
+#pragma clang loop unroll(disable)
+          for (;;) {
+            if (tid == 0) {
+              d_ctrl->team_cur_k[team_id] =
+                  enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[pit_base], 1);
+            }
+            mg_team_sync();
+            const int k = d_ctrl->team_cur_k[team_id];
+            if (k >= active_light) {
+              break;
+            }
+            const int p = plist[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+            mg_team_sync();
+          }
+        } else {
+          // Fallback to static LPT-packed team bins when pit_base exceeds work_idx[32] capacity.
+          const int beg = d_ctrl->persist_beg[team_id];
+          const int end_k = (pit_base == 0) ? d_ctrl->persist_all_end[team_id]
+                                            : d_ctrl->persist_shell_end[team_id];
+#pragma clang loop unroll(disable)
+          for (int k = beg; k < end_k; ++k) {
+            const int p = d_ctrl->persist_patches[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+            mg_team_sync();
+          }
+        }
+      }
+      return;
+    }
+    // Standard 1-team-per-patch launch; raw_id guard prevents double execution.
     const int active_light = (outer_it == 0) ? num_light : num_light_shell;
     if (active_light <= 0) {
       return;
@@ -2376,7 +2465,8 @@ int MultigridSolverPersistentDevice(
   const bool has_pot_shell =
       use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
                                  d_shell_tiles != nullptr && !h_shell_tiles.empty());
-  const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
+  const int outer_launches =
+      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
   bool any_heavy_has_shell = false;
   for (int hp = 0; hp < num_heavy; ++hp) {
     if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
@@ -2472,7 +2562,15 @@ int MultigridSolverPersistentDevice(
       }
 
       /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
-      if (has_pot_shell) {
+      if (between_iters_cb != nullptr) {
+#if !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
+        if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
+          enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+          return FAIL;
+        }
+      } else if (has_pot_shell) {
         if (num_heavy > 0) {
         /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
@@ -2652,8 +2750,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
-  /* Step 3: Per-depth max interior / full cell count across patches for uniform 2D
-     launch. */
+  /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
   int max_cells_at_depth[kMaxGpuMGDepth] = {};
   int max_int_at_depth[kMaxGpuMGDepth] = {};
   for (int d = 0; d < kMaxGpuMGDepth; ++d) {
@@ -2983,7 +3080,7 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     return any_active;
   };
 
-  /* Step 4: Main V-cycle iteration loop (multi-launch fallback path) */
+  /* Main V-cycle iteration loop (multi-launch fallback path) */
   bool any_active = true;
   int iter = 0;
   int repeat = 0;
@@ -3133,7 +3230,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   }
 #endif
 
-  /* Step 2: Compute dimensions and depth of V-cycle. */
+  /* Compute dimensions and depth of V-cycle. */
 
   int depth = 0;
   for (depth = 0; depth < MAX_DEPTH; depth++) {
@@ -3208,7 +3305,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
     ws_ptr += Size[depth + 1];
   }
 
-  /* Step 3: Dispatch 3D C++ OpenMP/serial V-cycles (unless 4S/6S), then iterate. */
+  /* Iterate to convergence */
 
   int iter = 0;
   Real tol_check = 2 * tolerance;

@@ -33,6 +33,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "EnzoLevelPipeline.h"
 #include "BrickBatch.h"
 #include "typedefs.h"
@@ -58,6 +59,8 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 namespace enzo::amr {
 bool ExchangeAndInterpolateParentBoundariesHost(HierarchyEntry *Grids[], int NumberOfGrids,
                                                 int level, BoundaryFieldTarget target);
+bool ExchangeAndInterpolateParentBoundariesDevice(HierarchyEntry *Grids[], int NumberOfGrids,
+                                                  int level, BoundaryFieldTarget target);
 }  // namespace enzo::amr
 
 /*
@@ -133,11 +136,14 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
 
       LCAPERF_START("SetBC_Parent");
 
-      const bool used_coalesced_parent_host =
-          (level > 0) && enzo::amr::ExchangeAndInterpolateParentBoundariesHost(Grids, NumberOfGrids,
-                                                                               level, target);
+      const bool used_coalesced_parent =
+          (level > 0) &&
+          (enzo::target::gpu_active() ? enzo::amr::ExchangeAndInterpolateParentBoundariesDevice(
+                                            Grids, NumberOfGrids, level, target)
+                                      : enzo::amr::ExchangeAndInterpolateParentBoundariesHost(
+                                            Grids, NumberOfGrids, level, target));
 
-      if (!used_coalesced_parent_host) {
+      if (!used_coalesced_parent) {
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         CommunicationReceiveIndex = 0;
 

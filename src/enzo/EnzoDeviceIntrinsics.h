@@ -223,19 +223,144 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(CooperativeBarrierState &st, int n_team
 }
 
 // ---------------------------------------------------------------------------
-// Warp-level primitives and reductions (NVPTX SM >= 7.0 ITS safe)
+// Relaxed 32-bit atomic fetch-add for dynamic GPU work-stealing queues.
 // ---------------------------------------------------------------------------
+ENZO_DEV_ALWAYS_INLINE int atomic_fetch_add_i32(int *ptr, int val) noexcept {
 #if defined(__NVPTX__)
+  int old_val = 0;
+  asm volatile("atom.add.s32 %0, [%1], %2;" : "=r"(old_val) : "l"(ptr), "r"(val) : "memory");
+  return old_val;
+#elif defined(__AMDGCN__) || defined(__GNUC__) || defined(__clang__)
+  return __atomic_fetch_add(ptr, val, __ATOMIC_RELAXED);
+#else
+  int old_val = 0;
+#ifdef _OPENMP
+#pragma omp atomic capture
+#endif
+  {
+    old_val = *ptr;
+    *ptr += val;
+  }
+  return old_val;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Warp-level primitives and reductions (NVPTX SM >= 6.1 safe, with host stubs)
+// ---------------------------------------------------------------------------
 ENZO_DEV_ALWAYS_INLINE std::uint32_t warp_active_mask() noexcept {
+#if defined(__NVPTX__)
   std::uint32_t mask = 0u;
   asm volatile("activemask.b32 %0;" : "=r"(mask));
   return mask;
+#else
+  return 1u;
+#endif
 }
 
 ENZO_DEV_ALWAYS_INLINE std::int32_t warp_lane_id() noexcept {
+#if defined(__NVPTX__)
   return __nvvm_read_ptx_sreg_laneid();
+#else
+  return 0;
+#endif
 }
 
+ENZO_DEV_ALWAYS_INLINE void warp_sync([[maybe_unused]] std::uint32_t mask = 0xFFFFFFFFu) noexcept {
+#if defined(__NVPTX__)
+  __nvvm_bar_warp_sync(mask);
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_shfl_idx_i32([[maybe_unused]] std::uint32_t mask,
+                                                      std::int32_t val,
+                                                      [[maybe_unused]] int src_lane,
+                                                      [[maybe_unused]] int width = 32) noexcept {
+#if defined(__NVPTX__)
+  return __nvvm_shfl_sync_idx_i32(mask, val, src_lane, width - 1);
+#else
+  return val;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_shfl_up_i32([[maybe_unused]] std::uint32_t mask,
+                                                     std::int32_t val, [[maybe_unused]] int delta,
+                                                     [[maybe_unused]] int width = 32) noexcept {
+#if defined(__NVPTX__)
+  const int clamp = ((32 - width) << 8);
+  return __nvvm_shfl_sync_up_i32(mask, val, delta, clamp);
+#else
+  return val;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_shfl_bfly_i32([[maybe_unused]] std::uint32_t mask,
+                                                       std::int32_t val,
+                                                       [[maybe_unused]] int lane_mask,
+                                                       [[maybe_unused]] int width = 32) noexcept {
+#if defined(__NVPTX__)
+  return __nvvm_shfl_sync_bfly_i32(mask, val, lane_mask, width - 1);
+#else
+  return val;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE std::uint32_t warp_ballot_nz([[maybe_unused]] std::uint32_t mask,
+                                                    int pred) noexcept {
+#if defined(__NVPTX__)
+  return static_cast<std::uint32_t>(__nvvm_vote_ballot_sync(mask, pred != 0));
+#else
+  return (pred != 0) ? 1u : 0u;
+#endif
+}
+
+// Returns a bitmask of active lanes in `mask` holding the same integer `val`.
+// Uses hardware `match.any.sync` on Volta+ (SM >= 7.0) and a uniform O(unique)
+// shuffle+ballot loop on Pascal (SM < 7.0) so sm_61 compiles and runs safely.
+ENZO_DEV_ALWAYS_INLINE std::uint32_t warp_match_any_i32(
+    std::uint32_t mask, [[maybe_unused]] std::int32_t val) noexcept {
+#if defined(__NVPTX__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  return static_cast<std::uint32_t>(__nvvm_match_any_sync_i32(mask, val));
+#elif defined(__NVPTX__)
+  std::uint32_t rem = mask;
+  std::uint32_t peers = 0u;
+  while (rem != 0u) {
+    const int src = __builtin_ctz(rem);
+    const std::int32_t sv = __nvvm_shfl_sync_idx_i32(mask, val, src, 31);
+    const std::uint32_t eq = static_cast<std::uint32_t>(__nvvm_vote_ballot_sync(mask, sv == val));
+    if (sv == val) {
+      peers = eq;
+    }
+    rem &= ~eq;
+  }
+  return peers;
+#else
+  return (mask != 0u) ? 1u : 0u;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_reduce_sum_i32(
+    std::int32_t val, [[maybe_unused]] std::uint32_t mask = 0xFFFFFFFFu) noexcept {
+#if defined(__NVPTX__)
+  for (int off = 16; off >= 1; off >>= 1) {
+    val += __nvvm_shfl_sync_bfly_i32(mask, val, off, 31);
+  }
+#endif
+  return val;
+}
+
+ENZO_DEV_ALWAYS_INLINE std::uint32_t warp_reduce_or_u32(
+    std::uint32_t val, [[maybe_unused]] std::uint32_t mask = 0xFFFFFFFFu) noexcept {
+#if defined(__NVPTX__)
+  for (int off = 16; off >= 1; off >>= 1) {
+    val |= static_cast<std::uint32_t>(
+        __nvvm_shfl_sync_bfly_i32(mask, static_cast<std::int32_t>(val), off, 31));
+  }
+#endif
+  return val;
+}
+
+#if defined(__NVPTX__)
 ENZO_DEV_ALWAYS_INLINE float warp_reduce_sum_f32_full(float val) noexcept {
   for (int off = 16; off >= 1; off >>= 1) {
     val += __nvvm_shfl_sync_bfly_f32(0xFFFFFFFFu, val, off, 31);
