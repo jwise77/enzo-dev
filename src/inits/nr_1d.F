@@ -1,3 +1,7 @@
+!     1D complex-to-complex power-of-2 FFT wrapper around Numerical Recipes
+!     fourn. Aliases x(n1) (CMPLX_PREC) as 2*n1 R_PREC values via c_loc;
+!     requires rank == 1 and n2 == n3 == 1. Leaves x unscaled when dir == -1
+!     and normalizes x by 1/n1 otherwise.
       subroutine nr_1d(x, rank, n1, n2, n3, dir)
 
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer

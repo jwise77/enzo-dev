@@ -27,6 +27,11 @@ static float *r2list;
 
 static float searchmin[3], searchmax[3];
 
+/* Finds the `desngb` nearest neighbors to query coordinate `xyz[0..2]` (code length
+ * units) in the octree, returning their squared search radius `h2max` along with
+ * 0-based arrays `*ngblistback` (1-based particle indices) and `*r2listback`. If
+ * `hguess <= 0`, estimates an initial radius from the deepest octree cell with > 200
+ * particles and expands iteratively until `desngb` neighbors lie inside `sr`. */
 float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, float **r2listback) {
 #define SECFACTOR 1.2
 #ifndef PI
@@ -61,6 +66,7 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
     sr = th->len * pow((3.0 / (4 * PI) * SECFACTOR) * desngb / ((float)(th->count)), 1.0 / 3);
   }
 
+  // Expand spherical search box until at least desngb candidates are collected.
   do {
     for (k = 0; k < 3; k++) {
       searchmin[k] = xyz[k] - sr;
@@ -80,6 +86,7 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
       continue;
     }
 
+    // Compute squared distances and select the desngb-th smallest radius via selectb.
     for (i = 0; i < numngb; i++) {
       ind = ngblist[i];
       dx = P[ind].Pos[0] - xyz[0];
@@ -106,6 +113,10 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
   return h2max;
 }
 
+/* Recursively traverses the neighbor octree from `node`, appending 1-based particle
+ * indices within the axis-aligned box `[searchmin, searchmax]` to `ngblist[0..numngb-1]`.
+ * Subtrees wholly outside the box are pruned; wholly enclosed subtrees emit their
+ * linked-list particle chain directly without per-particle coordinate checks. */
 void ngb_treesearch(struct NGB_NODE *node) {
   int k, p;
   struct NGB_NODE *nn;
@@ -150,6 +161,9 @@ void ngb_treesearch(struct NGB_NODE *node) {
   }
 }
 
+/* Allocates `maxnodes` octree nodes (`nodes`) and `(npart + 1)`-element particle-chain
+ * and query scratch arrays (`next`, `ngblist`, `r2list`) for neighbor searches. Exits
+ * immediately on allocation failure. */
 void ngb_treeallocate(int npart, int maxnodes) /* usually maxnodes=2*npart is suffiecient */
 {
   int bytes;
@@ -190,9 +204,20 @@ void ngb_treefree(void) {
   free(nodes);
 }
 
-void ngb_treebuild(int Npart)
-/* packs the particles 0...Npart-1 in tree */
-{
+/* Builds an octree over particles P[1..Npart] (code length units) for fast O(log N)
+ * neighbor queries in density and subgroup finding.
+ *
+ * Each internal node maintains a linked list of descendant particles via `first` and
+ * `next[]` so fully enclosed subtrees can be emitted in O(count) time during queries.
+ *
+ * Step 1: Compute global bounding cube enclosing P[1..Npart] (padded by 1.0001).
+ * Step 2: Initialize the root octree node with particle 1.
+ * Step 3: Insert particles 2..Npart, subdividing leaf cells and updating linked lists.
+ * Step 4: Precompute axis-aligned bounding boxes [xmin, xmax] for tree pruning.
+ *
+ * Requires at least 2 particles and prior ngb_treeallocate; aborts via MPI_Abort if
+ * Npart < 2 or if node count reaches MaxNodes. */
+void ngb_treebuild(int Npart) {
   int i, j, k, subp, subi, p, ni, subnode, fak;
   float xmin[3], xmax[3], len;
   struct NGB_NODE *nfree, *th, *nn;
@@ -209,6 +234,7 @@ void ngb_treebuild(int Npart)
 
   N = Npart;
 
+  // Step 1: Compute global bounding cube enclosing P[1..Npart] (padded by 1.0001).
   for (j = 0; j < 3; j++)
     xmin[j] = xmax[j] = P[1].Pos[j];
 
@@ -225,7 +251,7 @@ void ngb_treebuild(int Npart)
 
   len *= 1.0001;
 
-  /* insert particle 1 in root node */
+  // Step 2: Initialize the root octree node with particle 1.
 
   nfree = nodes;
 
@@ -245,8 +271,8 @@ void ngb_treebuild(int Npart)
 
   next[1] = -1;
 
-  for (i = 2; i <= Npart; i++) /* insert all other particles */
-  {
+  // Step 3: Insert particles 2..Npart, subdividing leaf cells and updating linked lists.
+  for (i = 2; i <= Npart; i++) {
     th = nodes;
 
     while (1) {
@@ -316,6 +342,7 @@ void ngb_treebuild(int Npart)
       }
     }
 
+    // Determine target octant for particle i and splice i into the cell's linked list.
     for (j = 0, subi = 0, fak = 1; j < 3; j++, fak <<= 1)
       if (P[i].Pos[j] > th->center[j])
         subi += fak;
@@ -330,6 +357,7 @@ void ngb_treebuild(int Npart)
     next[i] = next[p];
     next[p] = i;
 
+    // Initialize new leaf node for particle i and advance node pool.
     for (j = 0; j < 8; j++)
       nfree->suns[j] = 0;
 
@@ -358,6 +386,7 @@ void ngb_treebuild(int Npart)
     }
   }
 
+  // Step 4: Precompute axis-aligned bounding boxes [xmin, xmax] for tree pruning.
   for (ni = 0, th = nodes; ni < numnodes; ni++, th++) {
     for (k = 0; k < 3; k++) {
       th->xmin[k] = th->center[k] - th->len / 2;

@@ -7,6 +7,11 @@
 #include "nrsrc/nrutil.h"
 #include "proto.h"
 
+/* Computes SPH kernel-smoothed local mass densities Density[1..NumInGroup] (in code
+ * mass / length^3 units) for all particles in the active FOF group. For each particle,
+ * ngb_treefind locates the DesDensityNgb nearest neighbors to set the smoothing length
+ * h = sqrt(h2), and particle masses are summed with the tabulated cubic spline kernel.
+ * Executed serially per group; rank 0 prints percentage progress to stdout. */
 void density(void) {
   float *r2list;
   int *ngblist;
@@ -60,6 +65,9 @@ void density(void) {
     enzo::print("\ndone.\n");
 }
 
+/* Tabulates the normalized 3D cubic spline SPH kernel W(u) (8/pi normalization) and
+ * its radial derivative dW/du on KERNEL_TABLE + 1 uniform bins in u = r / h over [0, 1]
+ * into KernelRad, Kernel, and KernelDer. */
 void set_sph_kernel(void) {
   int i;
 

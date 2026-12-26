@@ -27,6 +27,34 @@
 
 int intpow(int base, int exponent);
 
+/*
+ * Parses an inits parameter file and resolves subgrid coordinate mappings.
+ *
+ * Purpose:
+ *   Reads grid, particle, refinement, and output filename keys from fptr into
+ *   Parameters, derives fine-level box dimensions, translates fractional or
+ *   top-grid recentering coordinates, and computes top-grid index bounds.
+ *
+ * Parameters & Coordinate Frames:
+ *   When MaximumInitialRefinementLevel is set, MaxDims is computed as
+ *   RootGridDims * RefineBy^MaximumInitialRefinementLevel. Fractional
+ *   NewCenterFloat in [0, 1] maps to fine-grid NewCenter index shifted by -1.
+ *   StartIndexInNewCenterTopGridSystem and EndIndexInNewCenterTopGridSystem
+ *   are mapped using MoveBy = NewCenter - (MaxDims/2 - 1) into periodic-wrapped
+ *   fine-grid StartIndex and GridDims/ParticleDims.
+ *
+ * Algorithm:
+ *   Step 1: Read parameter lines sequentially and populate parmstruct fields.
+ *   Step 2: Derive MaxDims from RootGridDims and MaximumInitialRefinementLevel.
+ *   Step 3: Populate default MaxDims, WaveNumberCutoff, and inactive-axis sizes.
+ *   Step 4: Convert fractional NewCenterFloat [0, 1] to fine-grid NewCenter.
+ *   Step 5: Map recentered top-grid subgrid bounds to fine StartIndex and dims.
+ *   Step 6: Compute top-grid Starts/Ends and mask unused-axis bounds.
+ *
+ * Validation:
+ *   Returns FAIL if NewCenterFloat conflicts with NewCenter, lies outside
+ *   [0, 1], omits RootGridDims, or MaxDims conflicts with refinement settings.
+ */
 int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
   char line[MAX_LINE_LENGTH];
   int dim, ret;
@@ -36,7 +64,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
   if (debug)
     enzo::print("Reading parameter file\n");
 
-  // Read until out of lines
+  // Step 1: Read parameter lines sequentially and populate parmstruct fields.
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
@@ -73,6 +101,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
                             Parameters->MaximumInitialRefinementLevel);
     ret += enzo::read_param(line, "AutomaticSubgridBuffer", Parameters->AutomaticSubgridBuffer);
 
+    // Parse output dataset path strings (reallocated on each matched key).
     if (enzo::read_param_str(line, "ParticlePositionName", dummy, MAX_LINE_LENGTH) == 1)
       Parameters->ParticlePositionName = dummy;
     if (enzo::read_param_str(line, "ParticleVelocityName", dummy, MAX_LINE_LENGTH) == 1)
@@ -123,8 +152,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
     enzo::print("Check: Parameters->TopGridEnd[{}] = {}\n", dim, Parameters->TopGridEnd[dim]);
   }
 
-  /* If MaximumInitialRefinementLevel is being used, then set MaxDims and
-     root grid dims. */
+  // Step 2: Derive MaxDims from RootGridDims and MaximumInitialRefinementLevel.
 
   if (Parameters->MaximumInitialRefinementLevel != INT_UNDEFINED) {
     /* Set RootGridDims so that NewCenterFloat will work. */
@@ -157,7 +185,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
 
   }  // end: if using AutomaticSubgridGeneration
 
-  // Set parameters that were left undefined
+  // Step 3: Populate default MaxDims, WaveNumberCutoff, and inactive-axis sizes.
 
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->MaxDims[dim] == INT_UNDEFINED)
@@ -173,7 +201,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
     Parameters->GridDims[dim] = 1;
   }
 
-  // If NewCenterFloat was set, then set NewCenter
+  // Step 4: Convert fractional NewCenterFloat [0, 1] to fine-grid NewCenter.
 
   int SetNewCenter = FALSE;
 
@@ -204,8 +232,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
     enzo::print("Setting NewCenter = {} {} {}\n", Parameters->NewCenter[0],
                 Parameters->NewCenter[1], Parameters->NewCenter[2]);
 
-  /* If Start/EndIndexInNewCenterTopGridSystem was set, then use it to
-     set StartIndex and GridDims. */
+  // Step 5: Map recentered top-grid subgrid bounds to fine StartIndex and dims.
 
   for (dim = 0; dim < Parameters->Rank; dim++) {
     enzo::print("Parameters->StartIndexInNewCenterTopGridSystem[{}] = {}\n", dim,
@@ -214,6 +241,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
                 Parameters->EndIndexInNewCenterTopGridSystem[dim]);
   }
 
+  // Convert each active dimension when StartIndexInNewCenterTopGridSystem is set.
   int SetWithNewSystem = FALSE;
 
   for (dim = 0; dim < Parameters->Rank; dim++)
@@ -230,6 +258,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
           MoveBy;
       Parameters->StartIndex[dim] =
           (Parameters->StartIndex[dim] + Parameters->MaxDims[dim]) % Parameters->MaxDims[dim];
+      // Scale top-grid index span to fine grid and particle array dimensions.
       if (Parameters->InitializeGrids)
         Parameters->GridDims[dim] = (Parameters->EndIndexInNewCenterTopGridSystem[dim] -
                                      Parameters->StartIndexInNewCenterTopGridSystem[dim] + 1) *
@@ -252,10 +281,9 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
                 Parameters->ParticleDims[1], Parameters->ParticleDims[2]);
   }
 
-  // StartIndexInNewCenterTopGridSystem and EndIndexInNewCenterTopGridSystem
-  // are not normally used after this point.  With the new parallel nested
-  // subrid I/O I borrow these to pass the location of a subgrid in the top
-  // grid to the ring code and ultimately to enzo.
+  // Step 6: Compute top-grid Starts/Ends and mask unused-axis bounds.
+  // StartIndex/EndIndexInNewCenterTopGridSystem remain intact here for
+  // parallel nested subgrid I/O in ring and enzo.
 
   for (dim = 0; dim < Parameters->Rank; dim++) {
     enzo::print("Parameters->StartIndexInNewCenterTopGridSystem[{}] = {}\n", dim,

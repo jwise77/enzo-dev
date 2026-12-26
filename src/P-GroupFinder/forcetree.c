@@ -28,6 +28,8 @@ static int First;
 
 static float knlrad[KERNEL_TABLE + 1], knlpot[KERNEL_TABLE + 1];
 
+/* Allocates MaxNodes Barnes-Hut tree nodes and precomputes the softened potential
+ * lookup table via force_setkernel; aborts via MPI_Abort on allocation failure. */
 void force_treeallocate(int maxnodes) {
   int bytes;
 
@@ -286,6 +288,8 @@ int force_treebuild(int first, int len, float thetamax) {
   return numnodestotal;
 }
 
+/* Links Barnes-Hut tree nodes in depth-first preorder via node->next pointers so
+ * force_treeevaluate_potential can traverse the octree iteratively without recursion. */
 void force_setupnonrecursive(struct NODE *no) {
   int i;
   struct NODE *nn;
@@ -300,6 +304,10 @@ void force_setupnonrecursive(struct NODE *no) {
       force_setupnonrecursive(nn);
 }
 
+/* Evaluates the unscaled gravitational potential *pot (in code mass / length units;
+ * caller multiplies by G) at position pos[0..2] via non-recursive Barnes-Hut octree
+ * traversal. Uses Plummer-equivalent spline softening h = 2.8 * epsilon and tabulated
+ * kernel knlpot for r < h, falling back to -mass / r beyond h or outside opening criterion. */
 void force_treeevaluate_potential(double *pos, float *pot, float epsilon) {
   struct NODE *no;
   int p, ii;
@@ -365,6 +373,8 @@ void force_treeevaluate_potential(double *pos, float *pot, float epsilon) {
   }
 }
 
+/* Tabulates the Hernquist & Katz (1989) cubic-spline gravitational softening potential
+ * kernel W_pot(u) across KERNEL_TABLE + 1 bins in u = r / (2.8 * epsilon) over [0, 1]. */
 void force_setkernel(void) {
   int i;
   float u;

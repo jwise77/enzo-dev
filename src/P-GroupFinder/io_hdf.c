@@ -19,6 +19,9 @@
 #include "allvars.h"
 #include "proto.h"
 
+/* Reads nPart floating-point elements from HDF4 SDS dataset `label` in file `sd_id`,
+ * inspects the on-disk precision (32-, 64-, or 128-bit float), and allocates and
+ * populates `*data` as C double. Calls MPI_Finalize and exits if `label` is missing. */
 void ReadParticleField_FLOAT64(int32 sd_id, char *label, int nPart, double **data) {
   char buf1[200];
   int n;
@@ -82,6 +85,9 @@ void ReadParticleField_FLOAT64(int32 sd_id, char *label, int nPart, double **dat
 
 /************************************************************************/
 
+/* Reads nPart floating-point elements from HDF4 SDS dataset `label` in file `sd_id`,
+ * inspects the on-disk precision (32-, 64-, or 128-bit float), and allocates and
+ * populates `*data` as C float. Calls MPI_Finalize and exits if `label` is missing. */
 void ReadParticleField_FLOAT32(int32 sd_id, char *label, int nPart, float **data) {
   char buf1[200];
   int n;
@@ -145,6 +151,9 @@ void ReadParticleField_FLOAT32(int32 sd_id, char *label, int nPart, float **data
 
 /************************************************************************/
 
+/* Reads nPart 32-bit integer elements from HDF4 SDS dataset `label` in file `sd_id`
+ * into a newly allocated `*data` array. Calls MPI_Finalize and exits on missing dataset
+ * or unsupported 64-bit integer SDS types. */
 void ReadParticleField_INT(int32 sd_id, char *label, int nPart, int **data) {
   char buf1[200];
   int n;

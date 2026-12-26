@@ -34,6 +34,34 @@ void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag, R
 
 #define NUMBER_OF_BINS 18
 
+/*
+ * Computes radial gas clumping factor profiles in spherical overdensity shells.
+ *
+ * Purpose:
+ *   Measures the gas clumping factor C = <rho^2> / <rho>^2 as a function of
+ *   enclosed overdensity delta (matching Mathieson et al. cluster diagnostics)
+ *   and writes the radial profile and r_500 mean clumping to <Name>.ClumpingFactor.
+ *
+ * Physics & Units:
+ *   Radii and volumes are in code length units. Gas cells carry positive
+ *   ParticleDensity while collisionless particles carry negative values so
+ *   total enclosed mass sums |ParticleDensity * ParticleVolume|. For comoving
+ *   runs, the mean-to-critical density ratio Omega_m(z) / E^2(z) converts code
+ *   overdensity to critical-density overdensity delta across NUMBER_OF_BINS (18)
+ *   logarithmic thresholds delta_j = 10^(4.3 - 0.2*j).
+ *
+ * Algorithm:
+ *   Step 1: Allocate particle/cell radial sample buffers.
+ *   Step 2: Traverse hierarchy levels and collect gas cells and DM particles.
+ *   Step 3: Sort collected samples radially outward via quicksort.
+ *   Step 4: Compute cosmological mean-to-critical density ratio at output time.
+ *   Step 5: Bin gas clumping moments across logarithmic overdensity thresholds.
+ *   Step 6: Compute shell-averaged clumping factors and write profile output.
+ *
+ * Residency:
+ *   Executes on the analysis hierarchy where LevelArray grids reside locally;
+ *   the caller writes <Name>.ClumpingFactor directly from the collected arrays.
+ */
 int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                         int NumberOfGridPoints, int NumberOfParticles,
                                         FLOAT SphereCenter[], Real SphereRadius, char *Name) {
@@ -53,7 +81,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
     //    float MaxExpansionRate = 1;
   }
 
-  /* First, allocate space. */
+  /* Step 1: Allocate particle/cell radial sample buffers. */
 
   Real *ParticleRadius, *ParticleDensity, *ParticleVolume;
   int TotalNumber = NumberOfGridPoints + NumberOfParticles;
@@ -66,7 +94,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
     return FAIL;
   }
 
-  /* Next, loop through hierarchy and collect particles & grid points. */
+  /* Step 2: Traverse hierarchy levels and collect gas cells and DM particles. */
 
   LevelHierarchyEntry *Temp;
   int ParticleCount = 0;
@@ -88,14 +116,14 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
   if (debug)
     enzo::print("TotalNumberOfParticles = {} ParticleCount = {}\n", TotalNumber, ParticleCount);
 
-  /* Sort particles by radius. */
+  /* Step 3: Sort collected samples radially outward via quicksort. */
 
   Real *DragList[2];
   DragList[0] = ParticleDensity;
   DragList[1] = ParticleVolume;
   QuickSortAndDragFloat(ParticleRadius, 0, TotalNumber - 1, 2, DragList);
 
-  /* Compute ratio of mean density to crital density. */
+  /* Step 4: Compute cosmological mean-to-critical density ratio at output time. */
 
   FLOAT a = 1, dadt, CurrentRedshift = 0;
   Real OmegaCurvatureNow = 0.0, Esquared, MeanToCriticalDensityRatio = 1;
@@ -114,7 +142,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
     MeanToCriticalDensityRatio = OmegaMatterNow * pow(1.0 + CurrentRedshift, 3) / Esquared;
   }
 
-  /* Compute run of density as a function of radius. */
+  /* Step 5: Bin gas clumping moments across logarithmic overdensity thresholds. */
 
   Real BinDelta[NUMBER_OF_BINS], BinRadius[NUMBER_OF_BINS], BinDensity[NUMBER_OF_BINS],
       BinDensity2[NUMBER_OF_BINS], BinVolume[NUMBER_OF_BINS];
@@ -151,7 +179,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
     }
   }
 
-  /* Compute and output clumping factors. */
+  /* Step 6: Compute shell-averaged clumping factors and write profile output. */
 
   enzo::copy_str(ClumpingName, Name);
   enzo::append_str(ClumpingName, ".ClumpingFactor");

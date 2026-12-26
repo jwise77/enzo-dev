@@ -14,25 +14,34 @@
 
 !=======================================================================
 !//////////////////////////  FUNCTION PS_FUNC  \\\\\\\\\\\\\\\\\\\\\\\\\
-
+!  Purpose: Evaluates the generalized cosmological matter power
+!  spectrum P(k) (Mpc^3) at comoving wavenumber k (Mpc^-1) for initial
+!  conditions generation.
+!
+!  Governing physics & spectrum modes (ispectrum):
+!    1: BBKS (Bardeen et al. 1986) CDM transfer function with Sugiyama
+!       (1995, ApJS 100, 281) / Peacock & Dodds (1994, MNRAS 267, 1020)
+!       baryon-corrected shape parameter gamma (T_CMB = 2.726 K).
+!    2: CHDM (1 massive neutrino, Ma 1996 eq. 11) multiplying BBKS cold
+!       spectrum by neutrino free-streaming suppression.
+!    3: Scale-free power law P(k) = psnorm * k**psindex * growth_factor**2.
+!    4: Tabulated ASCII spectrum (dummy, k, P(k) skipping '#' lines;
+!       linearly interpolated in k, zero outside table bounds).
+!    5: CHDM (2 equal-mass neutrinos, Ma 1996; halves gamma_nu).
+!    6: Deprecated BBKS CDM spectrum using caller-supplied fixed gamma.
+!
+!  Algorithm steps:
+!    Step 1: Enforce low-k spectral cutoff (k < kcutoff -> 0).
+!    Step 2: Dispatch on ispectrum (1..6) and scale by growth_factor**2.
+!    Step 3: Abort on unrecognized ispectrum.
+!
+!  Residency: Serial CPU function; ispectrum=4 uses SAVE table state and
+!  prompts stdin on first call (not thread-safe).
+!  written by: Greg Bryan (May, 1996); modified: Robert Harkness (2003)
+!-----------------------------------------------------------------------
       R_PREC function psfunc(k, ispectrum, omega0, hub, omega_nu,
      &                  omega_lam, psindex, omegab0, z, gamma,
      &                  psnorm, growth_factor, kcutoff)
-
-!  written by: Greg Bryan
-!  date:       May, 1996
-!  modified:   Robert Harkness
-!  date:       November, 2003
-!
-!  PURPOSE: Generalized power spectrum function
-!
-!  INPUT:
-!    k        - wavenumber (in Mpc^-1)
-!    (also from cosmo_parm, including:
-!    ipower_spectrum - indicates which function to use)
-!
-!  OUTPUT:
-!    ps_func  - spectral density (Mpc^3)
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -70,12 +79,14 @@
         save npoints, kvalue, power, first_call
 
 
-!     Below the spectral cutoff (if present), set power to zero
+!     Step 1: Enforce low-k spectral cutoff (if present)
 
         if (k .lt. kcutoff) then
           psfunc = 0.0_RKIND
           return
         endif
+
+!     Step 2: Dispatch on ispectrum to evaluate P(k) at redshift z
 
         if (ispectrum .eq. 1) then
 
@@ -260,6 +271,8 @@
           return
 
         else
+
+!     Step 3: Reject unrecognized spectrum types
 
           write(0,*) 'PSFUNC: unrecognized ispectrum:', ispectrum
           stop

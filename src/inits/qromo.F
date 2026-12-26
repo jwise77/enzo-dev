@@ -68,14 +68,14 @@
       end
 
 
+!-----------------------------------------------------------------------
+!  Polynomial interpolation/extrapolation (Neville's algorithm) of
+!  degree n-1 through tabulated points (xa(1:n), ya(1:n)) at x.
+!  Inputs: xa, ya (length n <= nmax=10), target x (arbitrary units).
+!  Outputs: interpolated value y and error estimate dy. Aborts if two
+!  input abscissae xa are identical. Pure local routine.
+!-----------------------------------------------------------------------
       subroutine polint(xa,ya,n,x,y,dy)
-
-!     this is a routine for polynomial interpolation or
-!     extrapolation. geven arrays xa and ya, each of lenth
-!     n, and value x, this routine will return a value y,
-!     and an error estimator dy. if p(x) is the polynomial
-!     of degree n-1 such that p(xa_j) = ya_j, j = 1,...,n, then
-!     the returned value y = p(x).
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -174,17 +174,15 @@
       end
 
 
+!-----------------------------------------------------------------------
+!  Computes the n-th refinement stage of the extended midpoint rule on
+!  open interval (aa, bb) using the coordinate map t = 1/x, allowing
+!  semi-infinite limits (aa and bb must share the same nonzero sign).
+!  Inputs: external funk, limits aa, bb, stage n >= 1. Outputs: refined
+!  integral s (do not modify s between sequential calls n=1,2,...).
+!  Uses SAVE state it; serial CPU only (not thread-safe).
+!-----------------------------------------------------------------------
       subroutine midinf(funk,aa,bb,s,n)
-
-
-!     this subroutine is an exact replacement for "midpnt",
-!     i.e. returns as "s" the n-th stage of refinement of the
-!     integral of "func" from aa to bb, except that the function
-!     is evaluated at evenly spaced points in 1/x rather than
-!     in x. this allows the upper limit bb to be as large and
-!     positive as the computer allows, or the lower limit aa
-!     to be as large and negative, but not both. aa and bb must
-!     have the same sign.
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -240,17 +238,15 @@
       end
 
 
+!-----------------------------------------------------------------------
+!  Computes the n-th refinement stage of the extended midpoint rule for
+!  integrating func over open interval (a, b), adding (2/3)*3^(n-1)
+!  interior points on each sequential stage n = 2, 3, ...
+!  Inputs: external func, limits a, b, stage n >= 1. Outputs: refined
+!  integral s (preserve s between sequential calls). Uses SAVE state it;
+!  serial CPU only (not thread-safe).
+!-----------------------------------------------------------------------
       subroutine midpnt(func,a,b,s,n)
-
-
-!     this routine computes the n-th stage of refinement of an
-!     extended midpoint rule. "func" is input as the name of the
-!     function to be integrated between limits a and b, also input.
-!     when called with n = 1, the routine returns as "s" the crudest
-!     estimate of integral. subsequent calls with n = 2,3,... (in that
-!     sequential order) will improve the accuracy of "s" by adding
-!     (2/3)*3^{n-1} additional interior points. "s" should not be
-!     modified between sequential calls.
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -304,12 +300,15 @@
       end
 
 
+!-----------------------------------------------------------------------
+!  Extended midpoint quadrature replacement for midpnt handling an
+!  integrable inverse-square-root singularity at lower endpoint aa via
+!  substitution x = sqrt(t - aa) (dt = 2*x*dx).
+!  Inputs: external funk, limits aa < bb, stage n >= 1. Outputs: refined
+!  integral s (preserve s between sequential calls). Uses SAVE state it;
+!  serial CPU only (not thread-safe).
+!-----------------------------------------------------------------------
       subroutine midsql(funk,aa,bb,s,n)
-
-
-!     this routine is an exact replacement for midpnt except that it
-!     allows for an inverse square-root singularity int the integrand
-!     at the lower limit aa
 
         implicit none
 #include "../enzo/fortran_types.def"
@@ -373,11 +372,15 @@
       end
 
 
+!-----------------------------------------------------------------------
+!  Extended midpoint quadrature replacement for midpnt handling an
+!  integrable inverse-square-root singularity at upper endpoint bb via
+!  substitution x = sqrt(bb - t) (dt = -2*x*dx).
+!  Inputs: external funk, limits aa < bb, stage n >= 1. Outputs: refined
+!  integral s (preserve s between sequential calls). Uses SAVE state it;
+!  serial CPU only (not thread-safe).
+!-----------------------------------------------------------------------
       subroutine midsqu(funk,aa,bb,s,n)
-
-c     this routine is an exact replacement for midpnt except that it
-c     allows for an inverse square-root singularity int the integrand
-c     at the upper limit bb
 
         implicit none
 #include "../enzo/fortran_types.def"

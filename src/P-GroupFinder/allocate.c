@@ -7,6 +7,9 @@
 #include "allvars.h"
 #include "proto.h"
 
+/* Allocates the per-rank particle array P for Nslab[ThisTask] + Nshadow[ThisTask]
+ * particles (local slab plus periodic boundary shadow zones) and shifts the base
+ * pointer by -1 to expose 1-based indexing P[1..n] expected by downstream solvers. */
 void allocate_memory(void) {
   int n;
 

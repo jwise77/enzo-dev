@@ -30,6 +30,13 @@ extern "C" void FORTRAN_NAME(prefort)(FLOAT *data, FLOAT *work, int *dim1, int *
 extern "C" void FORTRAN_NAME(fortfft)(void *data, int *ndim, int *dim1, int *dim2, int *dim3,
                                       int *isign);
 
+/*
+ * C wrapper for the Fortran Singleton FFT routines (prefort and fortfft).
+ * Transforms buffer in place for Rank in 1..3 with declared dimensions
+ * DimensionReal[] and active dimensions Dimension[], negating direction around
+ * Fortran calls to match Enzo's FFT sign convention. Allocates temporary complex
+ * storage (2 * size FLOATs) when type == REAL_TO_COMPLEX. Returns SUCCESS/FAIL.
+ */
 int FastFourierTransformPrepareComplex(FLOAT *buffer, int Rank, int DimensionReal[],
                                        int Dimension[], int direction, int type) {
   int dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];

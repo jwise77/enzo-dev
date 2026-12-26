@@ -20,6 +20,8 @@ the input and output routines. */
 
 #define MAX_ROOT_ITTR 32
 
+// Reports elapsed user CPU time (*puSecond, *puMicro) since the prior call
+// via getrusage(0, &ru) and updates kd->uSecond and kd->uMicro in place.
 void kdTime(KD kd, int *puSecond, int *puMicro) {
   struct rusage ru;
 
@@ -34,6 +36,8 @@ void kdTime(KD kd, int *puSecond, int *puMicro) {
   kd->uMicro = ru.ru_utime.tv_usec;
 }
 
+// Allocates a kdContext structure via *pkd, asserts non-null, and sets the
+// leaf bucket target size nBucket. Returns 1.
 int kdInit(KD *pkd, int nBucket) {
   KD kd;
 
@@ -90,6 +94,8 @@ int kdMedianJst(KD kd, int d, int l, int u) {
   return (m);
 }
 
+// Writes the componentwise union bounding box of k-d nodes p1 and p2 into
+// pOut->bnd. Safe when pOut aliases either input node.
 void kdCombine(KDN *p1, KDN *p2, KDN *pOut) {
   int j;
 
@@ -108,6 +114,9 @@ void kdCombine(KDN *p1, KDN *p2, KDN *pOut) {
   }
 }
 
+// Recursively tightens bounding boxes bottom-up from node iCell (1-based heap
+// indexing in kd->kdNodes). Internal nodes (iDim != -1) combine child bounds
+// via kdCombine; leaves compute tight bounds over particles [pLower, pUpper].
 void kdUpPass(KD kd, int iCell) {
   KDN *c;
   int l, u, pj, j;
@@ -137,6 +146,11 @@ void kdUpPass(KD kd, int iCell) {
   }
 }
 
+// Builds a balanced binary k-d tree in place over kd->p[0..nActive-1] using
+// heap-indexed nodes (ROOT = 1, nSplit internal nodes, nNodes = 2 * nSplit)
+// until leaf sizes do not exceed kd->nBucket. Iteratively selects each node's
+// widest axis, partitions particles around the median via kdMedianJst, marks
+// leaves with iDim = -1, and calls kdUpPass to tighten all bounding boxes.
 int kdBuildTree(KD kd) {
   int l, n, i, d, m, j, ct;
   KDN *c;

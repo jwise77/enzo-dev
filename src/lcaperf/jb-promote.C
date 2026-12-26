@@ -17,6 +17,15 @@
 
 #include "jb.h"
 
+//----------------------------------------------------------------------
+// Purpose: Promote specified global key-value pairs from the input jbPerf
+//   stream on `stdin` into per-record attributes on `stdout`.
+// Inputs: `argv[1..argc-1]` list of global variable names to promote;
+//   reads jbPerf records from `stdin`.
+// Outputs: Updated globals, expanded attribute header, and augmented
+//   records written to `stdout`.
+// Residency: Serial CLI filter; single-pass stream processing.
+//----------------------------------------------------------------------
 int main(int argc, char **argv)
 
 {

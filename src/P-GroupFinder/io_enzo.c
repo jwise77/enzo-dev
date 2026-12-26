@@ -25,6 +25,11 @@
 #include "allvars.h"
 #include "proto.h"
 
+/* Redistributes locally staged particles from Pbuf_local into the rank-local 1-based
+ * particle array P[1..Nlocal] via MPI_Alltoall and MPI_Alltoallv according to each
+ * particle's assigned x-slab index. Allocates P (including shadow padding) first via
+ * allocate_memory, sets Nlocal to the received count, and frees staging buffers
+ * (Pbuf_local, Nslab_local, NtoLeft_local, NtoRight_local, and NpartInGrids). */
 void enzoLoadPositions(char *fname, int files) {
   int i, TotalLocal, TotalRecv, ptype_size;
   int *Nslab_recv, *disp_recv, *disp_local;
@@ -81,6 +86,19 @@ void enzoLoadPositions(char *fname, int files) {
 
 /************************************************************************/
 
+/* Reads Enzo simulation parameters and the .hierarchy metadata for snapshot fname to
+ * initialize domain geometry, unit conversions, and total grid/particle counts.
+ *
+ * Parses cosmological parameters (BoxSize in Mpc/h converted to kpc/h, Omega,
+ * OmegaLambda, Time = 1/(1+z)), derives EnzoMassUnit, EnzoTimeUnit, and RhoCritical0,
+ * and restricts the analysis subvolume to the finest StaticRefineRegion if present.
+ *
+ * Step 1: Parse cosmology, unit, and static-refinement parameters from parameter file.
+ * Step 2: Compute Enzo-to-Gadget mass/time/box-size conversions and scale BoxSize.
+ * Step 3: Parse .hierarchy to count grids, particles in region, and NpartInGrids.
+ *
+ * Collective on MPI_COMM_WORLD (all ranks read the text files identically; rank 0
+ * prints diagnostics). Returns the total grid count (NumFiles) and NpartInGrids. */
 int enzoFindFiles(char *fname) {
   FILE *fptr;
   char hFilename[MAX_FILE_LENGTH], line[1024];
@@ -91,7 +109,7 @@ int enzoFindFiles(char *fname) {
   int inside, dim, staticLevel = -1, finestStaticLevel = -1, TempInt = 0;
   int TopGrid[3] = {0, 0, 0};
 
-  /*********** Get parameters from parameter file ***********/
+  // Step 1: Parse cosmology, unit, and static-refinement parameters from parameter file.
 
   if (!(fptr = fopen(fname, "r"))) {
     enzo::print(stderr, "enzoFindFiles: Error opening file {}\n", fname);
@@ -140,7 +158,7 @@ int enzoFindFiles(char *fname) {
 
   fclose(fptr);
 
-  /********** Convert to GADGET units **********/
+  // Step 2: Compute Enzo-to-Gadget mass/time/box-size conversions and scale BoxSize.
 
   // rho_crit * omega_M * (comoving_boxsize / rootgrid_reso)^3
   EnzoMassUnit = Omega * (3.0 * pow(HUBBLE * HubbleConstantNow, 2) / 8.0 / PI / GRAVITY) *
@@ -173,7 +191,7 @@ int enzoFindFiles(char *fname) {
   if (finestStaticLevel != -1)
     BoxSize *= (rightEdge[0] - leftEdge[0]);
 
-  /******* Get number of files and particles from .hierarchy file *******/
+  // Step 3: Parse .hierarchy to count grids, particles in region, and NpartInGrids.
 
   enzo::format_to_buf(hFilename, "{}.hierarchy", fname);
   NumPart = 0;
@@ -239,6 +257,22 @@ int enzoFindFiles(char *fname) {
 
 /************************************************************************/
 
+/* Reads Enzo grid particle datasets in parallel across MPI ranks, converts quantities
+ * to Gadget code units, counts per-slab and boundary-zone particles, and stages local
+ * particles in Pbuf_local sorted by destination slab.
+ *
+ * Grids within [leftEdge, rightEdge] are distributed round-robin by index (i % NTask).
+ * Positions are rescaled to [0, BoxSize] kpc/h, velocities to internal km/s units, and
+ * particle masses are divided by 8^level[i] to undo Enzo's AMR cell-volume normalization.
+ *
+ * Step 1: Allocate slab counters, staging buffer Pbuf_local, and per-grid arrays.
+ * Step 2: Parse .hierarchy to determine each grid's AMR level, region, and HDF5 path.
+ * Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF4 or HDF5).
+ * Step 4: Convert coordinates/velocities/masses to Gadget units and assign x-slabs.
+ * Step 5: Reduce slab/boundary counts across ranks, compute shadows, and sort by slab.
+ *
+ * Collective on MPI_COMM_WORLD via MPI_Allreduce; assumes enzoFindFiles populated
+ * NpartInGrids, BoxSize, leftEdge/rightEdge, and EnzoMassUnit/EnzoVelocityUnit. */
 void enzoCountLocalParticles(char *fname, int files) {
   FILE *fptr;
   char buf[MAX_FILE_LENGTH], line[1024];
@@ -280,6 +314,7 @@ void enzoCountLocalParticles(char *fname, int files) {
   herr_t error;
 #endif
 
+  // Step 1: Allocate slab counters, staging buffer Pbuf_local, and per-grid arrays.
   ptype_size = sizeof(struct particle_data);
 
   TotalLocal = 0;
@@ -315,7 +350,7 @@ void enzoCountLocalParticles(char *fname, int files) {
     Nslab[i] = Nshadow[i] = Noffset[i] = NtoLeft[i] = NtoRight[i] = Nslab_local[i] =
         NtoLeft_local[i] = NtoRight_local[i] = 0;
 
-  /******** Get particle counts and levels in each grid ********/
+  // Step 2: Parse .hierarchy to determine each grid's AMR level, region, and HDF5 path.
 
   enzo::format_to_buf(buf, "{}.hierarchy", fname);
   if (!(fptr = fopen(buf, "r"))) {
@@ -375,6 +410,7 @@ void enzoCountLocalParticles(char *fname, int files) {
     fflush(stdout);
   }
 
+  // Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF4 or HDF5).
   const int progress_step = (files >= 20) ? (files / 20) : 1;
   for (i = 0; i < files; i++) {
     if (i % progress_step == 0 && ThisTask == 0) {
@@ -405,6 +441,7 @@ void enzoCountLocalParticles(char *fname, int files) {
       ReadParticleField_INT(sd_id, ParticleTypeLabel, NpartInGrids[i], &ptype);
 #endif
 
+    // Read 64-bit positions, 32-bit velocities/masses, and IDs from Packed AMR HDF5 group.
 #ifdef USE_HDF5
     enzo::format_to_buf(buf, "Grid{:08d}", i + 1);
     if (filename == NULL || filename[i] == NULL || filename[i][0] == '\0') {
@@ -433,6 +470,7 @@ void enzoCountLocalParticles(char *fname, int files) {
       ReadParticleFieldHDF5_INT(group_id, ParticleTypeLabel, NpartInGrids[i], &ptype);
 #endif
 
+    // Step 4: Convert coordinates/velocities/masses to Gadget units and assign x-slabs.
     for (n = 0; n < NpartInGrids[i]; n++) {
       // Sometimes when pos = 1, it's deposited in slab = NTask,
       // which doesn't exist.  To avoid this, change pos to zero.
@@ -513,6 +551,7 @@ void enzoCountLocalParticles(char *fname, int files) {
   free(level);
   free(inside);
 
+  // Step 5: Reduce slab/boundary counts across ranks, compute shadows, and sort by slab.
   MPI_Allreduce(Nslab_local, Nslab, NTask, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(NtoLeft_local, NtoLeft, NTask, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(NtoRight_local, NtoRight, NTask, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
@@ -547,6 +586,7 @@ void enzoCountLocalParticles(char *fname, int files) {
 
 /************************************************************************/
 
+/* qsort comparator ordering staged particle_data entries by ascending destination slab. */
 int compare_slab(const void *a, const void *b) {
   struct particle_data *ia = (struct particle_data *)a;
   struct particle_data *ib = (struct particle_data *)b;

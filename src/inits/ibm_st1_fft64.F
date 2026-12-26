@@ -4,6 +4,9 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+c     1D stride-1 single-precision complex FFT via IBM ESSL scft (SP2).
+c     x(n1) is transformed in place. Negates idir to ESSL jdir (jdir == 1
+c     unscaled; else scales by 1/n1). Serial host init+exec wrapper.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none
@@ -30,7 +33,7 @@
         i0 = 0
         i1 = 1
 
-! SCFT
+c     Size ESSL scft aux1/aux2 buffers using SP2 threshold (n1 <= 8192).
 
         if( n1 <= 8192 ) then
           naux1 = 20000
@@ -47,6 +50,7 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Scale inverse pass (jdir /= 1) by 1/n1; then run init and exec calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -73,6 +77,9 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+c     1D stride-1 double-precision complex FFT via IBM ESSL dcft (SP2).
+c     x(n1) is transformed in place. Negates idir to ESSL jdir (jdir == 1
+c     unscaled; else scales by 1/n1). Serial host init+exec wrapper.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none
@@ -99,7 +106,7 @@
         i0 = 0
         i1 = 1
 
-! DCFT
+c     Size ESSL dcft aux1/aux2 buffers using SP2 threshold (n1 <= 2048).
 
         if( n1 <= 2048 ) then
           naux1 = 20000
@@ -116,6 +123,7 @@
         allocate ( aux1(naux1) )
         allocate ( aux2(naux2) )
 
+c     Scale inverse pass (jdir /= 1) by 1/n1; then run init and exec calls.
         factor = 1._RKIND/REAL(n1,RKIND)
 
         if( jdir == 1 ) then
@@ -139,6 +147,7 @@
 
 #else
 
+c     Dummy stride-1 IBM ESSL FFT stub when SP2 is undefined; aborts all ranks.
       subroutine ibm_st1(x, n1, idir)
 
         implicit none

@@ -1,33 +1,22 @@
 c=======================================================================
 c///////////////////////  SUBROUTINE PREFORT  \\\\\\\\\\\\\\\\\\\\\\\\\\
+c  Prepares real or half-complex packed buffer(rdim1, rdim2, rdim3)
+c  for a complex-to-complex 1D-3D FFT via fortfft, using complex
+c  scratch tempbuffer(2*dim1, dim2, dim3).
 c
+c  Inputs/Outputs:
+c    buffer      - real field (isign = -1) or packed half-complex modes
+c                  1..dim1/2+1 (isign /= -1); overwritten in place.
+c                  Requires rdim1 >= dim1 + 2 for Nyquist mode storage.
+c    tempbuffer  - complex workspace of 2*dim1*dim2*dim3 R_PREC words.
+c    dim1,2,3    - logical transform dimensions; rdim1,2,3 - array dims.
+c    rank        - transform dimensionality (1..3); isign - direction
+c                  (-1 forward real->complex, else inverse complex->real).
+c
+c  written by: Robert Harkness (May, 2003)
+c-----------------------------------------------------------------------
       subroutine prefort(buffer, tempbuffer, dim1, dim2, dim3,
      &                   rdim1, rdim2, rdim3, rank, isign)
-c
-c  PREPARES THE REAL/CMPLX_PREC BUFFER FOR A CALL TO FORTRAN CMPLX_PREC FFT
-c
-c     written by: Robert Harkness
-c     date:       May, 2003
-c     modified1:
-c
-c  PURPOSE:
-c
-c  INPUTS:
-c     buffer      - real or CMPLX_PREC array to be transformed
-c     tempbuffer  - temporary buffer of size 2*dim1*dim2*dim3
-c     dim1,2,3    - dimension of transform
-c     rdim1,2,3   - declared dimension of buffer
-c     rank        - number of dimensions to be used in transform
-c     isign       - direction of transform
-c
-c  OUTPUTS:
-c     buffer      - transformed array
-c
-c  LOCALS:
-c
-c  EXTERNALS:
-c
-c  LOCALS:
 c-----------------------------------------------------------------------
         use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer
         implicit NONE

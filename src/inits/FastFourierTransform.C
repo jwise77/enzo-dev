@@ -38,6 +38,13 @@ int FastFourierTransformIBMMATH(FLOAT *buffer, int Rank, int DimensionReal[], in
 int FastFourierTransformPrepareComplex(FLOAT *buffer, int Rank, int DimensionReal[],
                                        int Dimension[], int direction, int type);
 
+/*
+ * Dispatches an in-place 1D-3D forward (+1) or inverse (-1) FFT on buffer.
+ * Uses vendor SGI/SUN/IBM math libraries when enabled at compile time, or
+ * falls back to FastFourierTransformPrepareComplex (Singleton Fortran FFT).
+ * DimensionReal[] gives the padded stride and Dimension[] the active grid size;
+ * type selects REAL_TO_COMPLEX or COMPLEX_TO_COMPLEX. Returns SUCCESS or FAIL.
+ */
 int FastFourierTransform(FLOAT *buffer, int Rank, int DimensionReal[], int Dimension[],
                          int direction, int type) {
 #if defined(IRIS4) && defined(SGI_MATH)

@@ -51,6 +51,9 @@
 
 #define MAX_BINS 200
 
+// Packs columns [start_col, start_col + num_cols) across all MAX_BINS rows of
+// arr into a contiguous buffer, sums across MPI ranks onto ROOT_PROCESSOR via
+// CommunicationSumValues, and writes the reduced slice back into arr.
 static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], int start_col, int num_cols) {
   std::vector<FLOAT> buf(static_cast<std::size_t>(MAX_BINS) * static_cast<std::size_t>(num_cols));
   for (int bin = 0; bin < MAX_BINS; bin++) {
@@ -94,10 +97,44 @@ void my_exit(int status);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
+// Computes spherically averaged radial profiles, virial properties, optional
+// disk and vertical profiles, and Kennicutt-Schmidt summary tables from an
+// Enzo AMR snapshot.
+//
+// Governing Physics & Equations:
+//   - Critical density: rho_crit = 2.78e11 * h^2 * E(z)^2 [M_sun / Mpc^3],
+//     where E(z)^2 = Omega_m (1+z)^3 + Omega_k (1+z)^2 + Omega_Lambda.
+//   - Unset virial_dens (< 0) uses Bryan & Norman (1998) spherical top-hat
+//     collapse fits for flat (Omega_k < 1e-4) or open (Omega_Lambda < 1e-4)
+//     cosmologies; T_vir follows the Bryan & Norman (1998) M-T-z scaling with
+//     mu = 1.22 below 1e13 M_sun and mu = 0.59 above.
+//   - Relaxation time uses Binney & Tremaine eq. (8-71). Gas and DM spin
+//     parameters evaluate l * sqrt(0.5) * v_rms / (G M) in Mpc-km/s units.
+//   - Radial bins span [InnerEdge, OuterEdge] logarithmically in code length
+//     (bin 0 starts at 0); ProfileRadius2 uses linear spacing for vertical
+//     profiles. Negative profile weights mark annulus/slab-area sentinels.
+//
+// Algorithm Steps:
+//   Step 1: Initialize MPI, parse CLI paths, and load AMR hierarchy/params.
+//   Step 2: Compute expansion factor, critical density, virial_dens, BoxSize.
+//   Step 3: Sync parent times, apply boundary conditions, and zero subgrids.
+//   Step 4: Find peak density if unset, build radii, and refine halo center.
+//   Step 5: Compute bulk velocities and Bryan & Norman virial temperature.
+//   Step 6: Accumulate, reduce, normalize, and derive radial profiles.
+//   Step 7: Compute single-bin rvir averages, spins, and optional clumping.
+//   Step 8: Optionally accumulate disk projections, HDF4 images, and vertical.
+//   Step 9: On root, write profile tables and optional K-S summary files.
+//
+// MPI / Conservation Notes:
+//   Profile and centroid reductions use CommunicationAllSumValues across all
+//   ranks; disk/vertical slices (cols 100..105 and 150..155 via
+//   SumProfileSlice) and images reduce onto ROOT_PROCESSOR only. Note the
+//   single-bin rvir reduction passes MAX_BINS entries (matching MAX_PROFILES
+//   when both equal 200). Serial host execution; no OpenMP or GPU offload.
 int main(int argc, char *argv[]) {
   CommunicationInitialize(&argc, &argv);
 
-  /* Main declarations */
+  // Step 1: Initialize MPI state, parse CLI paths, and declare hierarchy data.
 
   TopGridData MetaData;
   HierarchyEntry TopGrid;
@@ -168,7 +205,8 @@ int main(int argc, char *argv[]) {
     //    float MaxExpansionRate = 1;
   }
 
-  /* From the time, compute the current redshift. */
+  // Step 2: Compute expansion factor, redshift, critical density, and
+  // Bryan & Norman (1998) virial_dens when unset.
 
   FLOAT a = 1, dadt, CurrentRedshift = 0.0;
   Real OmegaCurvatureNow = 0.0, Esquared, critical_density = 1.0;
@@ -234,12 +272,14 @@ int main(int argc, char *argv[]) {
     BoxSize = LengthUnits / Mpc;
   }
 
+  // Convert comoving Mpc cutoffs to code length before scaling BoxSize to
+  // proper Mpc via a / (1 + InitialRedshift).
   FLOAT InnerEdge = parameters.rinner / BoxSize, OuterEdge = parameters.router / BoxSize;
 
   BoxSize *= a / (1 + InitialRedshift);
 
-  /* ------------------------------------------------------------ */
-  /* Set the boundary conditions.                                 */
+  // Step 3: Set per-level boundary conditions via FastSiblingLocator, syncing
+  // parent grid times first so ghost-zone interpolation uses matching epochs.
 
   if (debug)
     enzo::print("->setting BCs\n");
@@ -308,8 +348,8 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  /* ------------------------------------------------------------ */
-  /* Loop over centers. */
+  // Step 4: Loop over target centers; locate peak density if unset, build
+  // radial bins, and iteratively refine the halo centroid inside rvir.
 
   FLOAT Center[MAX_DIMENSION];
   for (int center = 0; center < NumberOfCenters; center++) {
@@ -486,8 +526,8 @@ int main(int argc, char *argv[]) {
 
     mvir = pow(rvir * BoxSize, 3) * 4.0 / 3.0 * pi * critical_density * parameters.virial_dens;
 
-    /* ------------------------------------------------------------ */
-    /* Calculate the mean velocity. */
+    // Step 5: Compute mass-weighted bulk velocity for gas [0], DM [1], and
+    // total [2] within MeanVelocityVirialFraction * rvir.
 
     for (i = 0; i < MAX_DIMENSION; i++) {
       MeanVelocity[i][0] = 0;
@@ -537,8 +577,8 @@ int main(int argc, char *argv[]) {
     if (parameters.ColdTemperatureCutoffVirialFraction > 0)
       parameters.ColdTemperatureCutoff = parameters.ColdTemperatureCutoffVirialFraction * Tvir;
 
-    /* ------------------------------------------------------------ */
-    /* Calculate profiles. */
+    // Step 6: Accumulate, MPI-all-sum, normalize, and derive radial profiles
+    // (cumulative mass, overdensity, T_dyn, T_relax, X-ray, clumping).
 
     for (i = 0; i < MAX_PROFILES; i++) {
       for (j = 0; j < MAX_BINS; j++) {
@@ -672,8 +712,8 @@ int main(int argc, char *argv[]) {
     }
     ProfileName[88] = "cumulative clumping factor";
 
-    /* ------------------------------------------------------------ */
-    /* Compute properties averaged over rvir. */
+    // Step 7: Accumulate single-bin averages within rvir, compute gas and DM
+    // spin parameters, and optionally evaluate the clumping factor.
 
     FLOAT RvirRadius[2], RvirValue[1][MAX_PROFILES], RvirWeight[1][MAX_PROFILES];
 
@@ -768,8 +808,9 @@ int main(int argc, char *argv[]) {
         my_exit(EXIT_FAILURE);
       }
 
-    /* ------------------------------------------------------------ */
-    /* If requested, compute disk properties. */
+    // Step 8: If requested, compute disk profiles, 6-plane HDF4 projections
+    // (gas 0..2, star 3..5), and vertical profiles. Note SumProfileSlice
+    // reduces 6 columns each for 100..105 and 150..155 onto root only.
 
     if (rvir > 0 && parameters.ComputeDiskInformation) {
       /* Allocate space. */
@@ -918,15 +959,9 @@ int main(int argc, char *argv[]) {
 
     }  //end: if (rvir > 0 && parameters.ComputeDiskInformation)
 
-    /* ------------------------------------------------------------ */
-    /* Output the data: naming convention:
-       file 0: Name
-       file 1: Name.Inertial
-       file 2: Name.Species
-       file 3: Name.DarkMatter
-       file 4: Name.StarParticles
-       file 5: Name.Disk            
-       file 6: Name.Vertical */
+    // Step 9: On ROOT_PROCESSOR, write profile tables and optional K-S files.
+    // Naming convention: file 0 = Name, 1 = .Inertial, 2 = .Species,
+    // 3 = .DarkMatter, 4 = .StarParticles, 5 = .Disk, 6 = .Vertical.
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 #define NUMBER_OF_FILES 7
@@ -1230,6 +1265,12 @@ void my_exit(int status) {
   exit(status);
 }
 
+// Computes the virial radius rvir (overdensity parameters->virial_dens) and
+// r500 (overdensity 500) in code-length units relative to critical_density
+// [M_sun / Mpc^3] using cumulative gas + DM + star mass across all AMR levels.
+// Resets ProfileValue/ProfileWeight/ProfileName, calls AddToRadialProfile, and
+// MPI-all-sums across ranks. Scans inward from OuterEdge and log-log
+// interpolates crossings; exits via my_exit if OuterEdge is too small.
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
                       Real critical_density, Real BoxSize, FLOAT *Center, FLOAT OuterEdge,
                       FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfPoints,

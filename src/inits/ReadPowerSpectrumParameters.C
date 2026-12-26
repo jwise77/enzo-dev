@@ -20,6 +20,13 @@
 #include "EnzoParamIO.h"
 #include "PowerSpectrumParameters.h"
 
+/* Initialize global power-spectrum defaults (PowerSpectrumParameters.h,
+ * including kmin = 1e-3 Mpc^-1, kmax = 1e5 Mpc^-1, RandomSeed = -123456789,
+ * and NULL filename/table pointers) and parse matching key-value pairs from
+ * open stream fptr via enzo::read_param / read_param_str. Warns to stderr for
+ * unrecognized non-comment lines containing "PowerSpectrum" and "=", validates
+ * RandomSeed <= -1 (returning FAIL otherwise), and leaves fptr at EOF.
+ * Serial; filename buffers allocated via new[] live until process exit. */
 int ReadPowerSpectrumParameters(FILE *fptr) {
   int i;
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];

@@ -1,34 +1,19 @@
 c=======================================================================
-c////////////////////////  SUBROUTINE FOURN  \\\\\\\\\\\\\\\\\\\\\\\\\\\
+c  SUBROUTINE FOURN - N-dimensional power-of-2 complex FFT (Numerical Recipes)
 c
-      subroutine fourn(data, nn, ndim, isign)
+c  PURPOSE: Replaces DATA in place by its NDIM-dimensional unnormalized discrete
+c    Fourier transform for ISIGN = +1, or its inverse transform times product(NN)
+c    for ISIGN = -1. Each dimension length in NN(1:NDIM) MUST be a power of 2;
+c    DATA is a real R_PREC array of length 2*product(NN) storing interleaved
+c    (real, imag) pairs in Fortran column-major CMPLX_PREC layout.
 c
-c  PERFORM A CMPLX_PREC-CMPLX_PREC N-DIMENSIONAL FFT
-c
-c   written by: Numerical Recipes
-c   data:
-c   modified1:
-c
-c  PURPOSE:  Replaces DATA by its NDIM-dimensional discrete Fourier transform
-c      if ISIGN is 1.  NN is an integer(kind=4) array of length NDIM, containing
-c      the lengths of each dimension (number of CMPLX_PREC values), which
-c      MUST all be powers of 2.  DATA is a real array of length twice the
-c      product of these lengths, in which the data are stored as in a
-c      multidimensional CMPLX_PREC FORTRAN array.  If ISIGN in input as -1,
-c      DATA is replaced by its inverse transform times the product of the
-c      lengths of all dimensions.
-c
-c  INPUTS:
-c    nn    - an integer(kind=4) array of length NDIM, containing the lengths of
-c          each dimension
-c    data  - data to be transformed
-c    ndim  - number of dimensions
-c    isign - +1 is forward, -1 is inverse
-c
-c  OUTPUTS:
-c    data  - transformed array
-c
+c  INPUTS/OUTPUTS:
+c    data  - interleaved complex R_PREC array transformed in place
+c    nn    - integer(kind=4) array of length ndim with power-of-2 axis sizes
+c    ndim  - number of transform dimensions
+c    isign - +1 forward transform, -1 inverse transform (both unnormalized)
 c-----------------------------------------------------------------------
+      subroutine fourn(data, nn, ndim, isign)
         implicit NONE
 #include "../enzo/fortran_types.def"
 c

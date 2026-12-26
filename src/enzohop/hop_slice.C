@@ -27,9 +27,10 @@ variables initialized */
   return s;
 }
 
-void free_tags(Slice *s)
-/* Free the tag vector */
-{
+/* Free 1-based tag and true-ID vectors s->ntag[1..numlist] and
+ * s->ID[1..numlist] (S. Skory) if allocated, and null both pointers. Assumes
+ * s->ID shares s->ntag's allocation lifetime. */
+void free_tags(Slice *s) {
   if (s->ntag != NULL) {
     free_ivector(s->ntag, 1, s->numlist);
     s->ntag = NULL;
@@ -39,9 +40,11 @@ void free_tags(Slice *s)
   return;
 }
 
-void free_data(Slice *s)
-/* Free all the data vectors */
-{
+/* Free all particle kinematic storage in Slice s: optional raw s->pid via
+ * free() and each non-NULL 1-based float vector (px, py, pz, vx, vy, vz over
+ * 1..s->numlist) via free_vector(). Sets every freed pointer to NULL so
+ * repeated cleanup calls are safe. */
+void free_data(Slice *s) {
   if (s->pid != NULL) {
     free(s->pid);
     s->pid = NULL;
@@ -85,10 +88,10 @@ void free_slice(Slice *s)
 
 /* =================================================================== */
 
-int f77write(FILE *f, void *p, int len)
-/* len is number of bytes to be written from p[0..len-1] */
-/* Return 0 if successful, 1 if not */
-{
+/* Write len raw bytes from p[0..len-1] to f as a Fortran unformatted
+ * sequential record bracketed by matching SIZE_OF_INT byte-count delimiters.
+ * Returns 0 on success, or 1 on negative len or any fwrite failure. */
+int f77write(FILE *f, void *p, int len) {
   if (fwrite(&len, SIZE_OF_INT, 1, f) != 1)
     return 1;
   if (len < 0 || fwrite(p, 1, (size_t)len, f) != (size_t)len)
@@ -98,13 +101,11 @@ int f77write(FILE *f, void *p, int len)
   return 0;
 }
 
-int f77read(FILE *f, void *p, int maxbytes)
-/* Read a FORTRAN style block from the given file */
-/* maxbytes is the amount of space the pointer p points to */
-/* Space must be allocated to read the whole block into p */
-/* Return amount read, scream if there's a problem */
-/* Reading is done ZERO-OFFSET */
-{
+/* Read a Fortran unformatted sequential record from f into caller-allocated
+ * 0-based buffer p of capacity maxbytes. Checks 0 <= size <= maxbytes and
+ * matching leading/trailing SIZE_OF_INT delimiters (warns if smaller than
+ * maxbytes; aborts via myerror on mismatch or I/O error). Returns byte count. */
+int f77read(FILE *f, void *p, int maxbytes) {
   int size, size2;
   if (fread(&size, SIZE_OF_INT, 1, f) != 1)
     myerror("f77read(): Error reading begin delimiter.");
@@ -131,9 +132,9 @@ Univ. Press */
 
 #ifdef NOT_USED
 
-float *vector(long nl, long nh)
-/* allocate a float vector with subscript range v[nl..nh] */
-{
+/* Allocate a Numerical Recipes float vector addressable as v[nl..nh] with
+ * NR_END padding; aborts via myerror on failure. Release with free_vector. */
+float *vector(long nl, long nh) {
   float *v;
 
   v = (float *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(float)));
@@ -142,9 +143,9 @@ float *vector(long nl, long nh)
   return v - nl + NR_END;
 }
 
-int *ivector(long nl, long nh)
-/* allocate an int vector with subscript range v[nl..nh] */
-{
+/* Allocate a Numerical Recipes int vector addressable as v[nl..nh] with
+ * NR_END padding; aborts via myerror on failure. Release with free_ivector. */
+int *ivector(long nl, long nh) {
   int *v;
 
   v = (int *)malloc((size_t)((nh - nl + 1 + NR_END) * sizeof(int)));
@@ -220,9 +221,11 @@ skip the header */
   return 0;
 }
 
-void normalizedata(Slice *s, int conp, int conv)
-/* Put raw data into comoving h^-1 kpc and km/s units */
-{
+/* Scale 1-based kinematic arrays in Slice s from raw file units into
+ * physical analysis units: multiplies px/py/pz[1..numlist] by s->boxsize
+ * (comoving h^-1 kpc) when conp != 0, and multiplies vx/vy/vz[1..numlist] by
+ * s->velscale (peculiar velocity in km/s) when conv != 0. */
+void normalizedata(Slice *s, int conp, int conv) {
   int j;
   float velnorm;
   if (conp) {
@@ -247,12 +250,13 @@ void normalizedata(Slice *s, int conp, int conv)
 
 /* ================================================================ */
 
-int read_alldata(FILE *f, FILE *ftag, Slice *s, int conp, int conv)
-/* Read all the data, including the tags if ftag!=NULL. */
-/* Store positions and velocities unless conp or conv = 0 */
-/* Assume that the data file header has been skipped, but read the
-tag file header. */
-{
+/* Read all s->numblocks Fortran-formatted position and velocity blocks from f
+ * (assuming the data header was already skipped) into 1-based Slice arrays
+ * of length s->numpart. Uses a scratch buffer to skip positions (conp == 0)
+ * or velocities (conv == 0), warns and ignores non-NULL s->pid, normalizes
+ * stored arrays via normalizedata(), and reads the full tag file (including
+ * header) via readalltags() when ftag != NULL. Always returns 0. */
+int read_alldata(FILE *f, FILE *ftag, Slice *s, int conp, int conv) {
   int block;
   float *dummylist;
 
@@ -320,15 +324,13 @@ tag file header. */
   return 0;
 }
 
-int read_partdata(FILE *f, FILE *ftag, Slice *s)
-/* Read one block (128k particles) of data into Slice s.  Allocate needed
-storage, erasing and freeing previous storage. */
-/* This cannot be done with s->pid!=NULL, so s->pid is ignored and s->numlist
-is reset to BLOCKSIZE */
-/* Unlike other routines, this stores both positions and velocities in
-all cases (since the storage requirements are already small */
-/* If ftag==NULL, don't read the tag file.  Otherwise do read it. */
-{
+/* Read one s->numperblock-particle block of Fortran-formatted positions and
+ * velocities into Slice s, always storing both. Reallocates 1-based arrays
+ * (and resets s->offset = 0) when absent or resized; otherwise overwrites in
+ * place and advances s->offset += s->numlist. Warns and ignores non-NULL
+ * s->pid, reads headerless tags via readtag() when ftag != NULL, normalizes
+ * positions/velocities via normalizedata(), and returns 0. */
+int read_partdata(FILE *f, FILE *ftag, Slice *s) {
   if (s->pid != NULL)
     mywarn("Non-trivial pid[] not supported with incremental reads");
   /* If we need to reallocate memory, do it.  Otherwise, just write over */
@@ -392,10 +394,10 @@ and the number of groups.  These must be skipped before calling this routine. */
   return 0;
 }
 
-int skiptagheader(FILE *f, Slice *s)
-/* Read the first 8 bytes from the tag file.  Check that the first int equals
-the number of particles.  Return the second, which is the number of groups */
-{
+/* Read the leading two SIZE_OF_INT values (numpart, numgroups) from tag file
+ * f, verify numpart matches nonzero s->numpart (aborting via myerror if not),
+ * record s->numgroups, and return numgroups. */
+int skiptagheader(FILE *f, Slice *s) {
   int dummy[2];
   if (fread(&dummy, SIZE_OF_INT, 2, f) != 2)
     myerror("Error in reading tag file.");
@@ -405,10 +407,11 @@ the number of particles.  Return the second, which is the number of groups */
   return dummy[1];
 }
 
-int readalltags(FILE *f, Slice *s)
-/* Read the whole tag file.  Allocate memory as needed */
-/* Return the number of groups */
-{
+/* Read the two-int tag header (numpart, numgroups) and s->numpart group tags
+ * from f into 1-based s->ntag[1..numpart]. Reallocates s->ntag and s->ID if
+ * absent or resized (leaving s->ID unpopulated), verifies numpart matches
+ * s->numpart, stores s->numgroups, and returns numgroups. */
+int readalltags(FILE *f, Slice *s) {
   int dummy[2];
   if (s->ntag == NULL || s->numlist != s->numpart) {
     if (s->ntag != NULL) {

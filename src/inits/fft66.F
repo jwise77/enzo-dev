@@ -112,6 +112,7 @@ c  determine the factors of n
         nfac(m+1)=k
         if(k .ne. 1) m=m+1
         go to 80
+c  extract remaining prime factors: square factors before square-free core
    40   if(k-(k/4)*4 .ne. 0) go to 50
         m=m+1
         nfac(m)=2
@@ -124,6 +125,7 @@ c  determine the factors of n
         k=k/j
    70   j=((j+1)/2)*2+1
         if(j .le. k) go to 60
+c  mirror square factors after the square-free core for permutation
    80   if(kt .eq. 0) go to 100
         j=kt
    90   m=m+1
@@ -152,6 +154,7 @@ c  transform for factor of 2 (including rotation factor)
         kk=kk-nn
         if(kk .le. jc) go to 210
         if(kk .gt. kspan) go to 800
+c  twiddle-rotated radix-2 pass with trig recurrence renormalization
   220   c1=1.0-cd
         s1=sd
   230   k2=kk+kspan
@@ -221,6 +224,7 @@ c  transform for factor of 4
         bjm=b(k1)-b(k3)
         b(kk)=bkp+bjp
         bjp=bkp-bjp
+c  apply sign-dependent radix-4 combination and optional twiddle product
         if(isn .lt. 0) go to 450
         akp=akm-bjm
         akm=akm+bjm
@@ -235,6 +239,7 @@ c  transform for factor of 4
         b(k3)=akm*s3+bkm*c3
         kk=k3+kspan
         if(kk .le. nt) go to 420
+c  advance radix-4 twiddle angles via recurrence and renormalize
   440   c2=c1-(cd*c1+sd*s1)
         s1=(sd*c1-cd*s1)+s1
         c1=2._RKIND-(c2**2+s1**2)
@@ -283,6 +288,7 @@ c  transform for factor of 5 (optional code)
         bb=b(kk)
         a(kk)=aa+akp+ajp
         b(kk)=bb+bkp+bjp
+c  form radix-5 conjugate butterfly outputs using c72, s72, c2, s2
         ak=akp*c72+ajp*c2+aa
         bk=bkp*c72+bjp*c2+bb
         aj=akm*s72+ajm*s2
@@ -326,6 +332,7 @@ c  transform for odd factors
         sk(k)=-sk(j)
         j=j+1
         if(j .lt. k) go to 630
+c  fold input into symmetric and antisymmetric pairs for factor jf
   640   k1=kk
         k2=kk+kspnn
         aa=a(kk)
@@ -350,6 +357,7 @@ c  transform for odd factors
         k1=kk
         k2=kk+kspnn
         j=1
+c  evaluate length-jf DFT using half-angle cos/sin tables ck and sk
   660   k1=k1+kspan
         k2=k2-kspan
         jj=j
@@ -534,6 +542,7 @@ c  reorder a and b, following the permutation cycles
         bt(k2)=b(k1)
         k1=k1-inc
         if(k1 .ne. kk) go to 928
+c  shift array slices along negative-marked cycle perm back to slot j
   932   k1=kk+kspan
         k2=k1-jc*(k+np(k))
         k=-np(k)

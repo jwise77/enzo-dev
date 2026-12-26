@@ -31,6 +31,19 @@ struct io_header_1 {
 #define BUFSIZE 10000
 #define SKIP fread(&dummy, sizeof(dummy), 1, fd);
 
+/* Streams Gadget-1 Fortran-unformatted snapshot file(s) (`fname` or `fname.<i>`) and
+ * scatters particles via nonblocking MPI slab exchange into P[1..Nlocal].
+ *
+ * Allocates P via allocate_memory and invokes enzo::mpi::fof::scatter_input_slabs_nbx,
+ * which reads snapshot blocks in lockstep streams and routes each particle to the MPI
+ * rank owning its x-slab (BoxSize / NTask).
+ *
+ * Step 1: Allocate P and launch the NBX slab-scatter callback over all snapshot files.
+ * Step 2: Open per-field FILE streams and seek past preceding Fortran record blocks.
+ * Step 3: Stream particle records for all 6 types, compute slab index, and emit.
+ * Step 4: Close all open snapshot streams for the current file.
+ *
+ * Collective on MPI_COMM_WORLD; only rank 0 reads files inside the scatter callback. */
 void loadpositions(char *fname, int files) {
   FILE *fd, *fdvel, *fdPID, *fdmass, *fdu, *fdrho, *fdmfs = NULL, *fdsfr = NULL, *fdclouds = NULL;
   char buf[200];
@@ -39,6 +52,7 @@ void loadpositions(char *fname, int files) {
   float pos[3], vel[3], mass, intenergy, rho;
   float mfs, sfr, mclouds;
 
+  // Step 1: Allocate P and launch the NBX slab-scatter callback over all snapshot files.
   allocate_memory();
   struct particle_data *local_p0 =
       (P != NULL && (Nslab[ThisTask] + Nshadow[ThisTask]) > 0) ? &P[1] : NULL;
@@ -59,6 +73,7 @@ void loadpositions(char *fname, int files) {
           enzo::print("reading `{}' ...\n", buf);
           fflush(stdout);
 
+          // Step 2: Open per-field FILE streams and seek past preceding Fortran record blocks.
           fdvel = fopen(buf, "r");
           fread(&dummy, sizeof(dummy), 1, fdvel);
           fread(&header1, sizeof(header1), 1, fdvel);
@@ -297,6 +312,7 @@ void loadpositions(char *fname, int files) {
             fread(&dummy, sizeof(dummy), 1, fdclouds);
           }
 
+          // Step 3: Stream particle records for all 6 types, compute slab index, and emit.
           fread(&dummy, sizeof(dummy), 1, fd);
           fread(&header1, sizeof(header1), 1, fd);
           fread(&dummy, sizeof(dummy), 1, fd);
@@ -314,6 +330,7 @@ void loadpositions(char *fname, int files) {
               } else
                 intenergy = rho = 0;
 
+              // Read per-particle mass when header1.mass[k] == 0 and optional SFR fields.
               if (header1.mass[k] > 0)
                 mass = header1.mass[k];
               else
@@ -329,6 +346,7 @@ void loadpositions(char *fname, int files) {
               } else
                 mfs = sfr = mclouds = 0;
 
+              // Pack particle_data record, assign x-slab index, and emit to NBX scatter.
               struct particle_data part{};
               for (j = 0; j < 3; j++) {
                 part.Pos[j] = static_cast<double>(pos[j]);
@@ -349,6 +367,7 @@ void loadpositions(char *fname, int files) {
           }
           fread(&dummy, sizeof(dummy), 1, fd);
 
+          // Step 4: Close all open snapshot streams for the current file.
           fclose(fd);
           fclose(fdvel);
           fclose(fdPID);
@@ -365,6 +384,9 @@ void loadpositions(char *fname, int files) {
       });
 }
 
+/* Probes Gadget-1 snapshot `fname.0` (multi-file) or `fname` (single-file) to read
+ * header1, populate global NumPart, BoxSize, Omega, OmegaLambda, and Time, and
+ * return the snapshot file count. Exits if neither snapshot path can be opened. */
 int find_files(char *fname) {
   FILE *fd;
   char buf[200], buf1[200];
@@ -396,6 +418,7 @@ int find_files(char *fname) {
     return header1.num_files;
   }
 
+  // Fallback to single-file snapshot path when fname.0 is absent.
   if ((fd = fopen(buf1, "r"))) {
     fread(&dummy, sizeof(dummy), 1, fd);
     fread(&header1, sizeof(header1), 1, fd);
@@ -425,6 +448,9 @@ int find_files(char *fname) {
   return 0;
 }
 
+/* Counts per-slab (Nslab) and boundary-buffer (NtoLeft, NtoRight) particles across
+ * all Gadget-1 snapshot files on rank 0, broadcasts counts via MPI_Bcast, and computes
+ * periodic shadow-zone counts (Nshadow) and global particle offsets (Noffset). */
 void count_local_particles(char *fname, int files) {
   FILE *fd;
   char buf[200];
@@ -441,6 +467,7 @@ void count_local_particles(char *fname, int files) {
   for (i = 0; i < NTask; i++)
     Nslab[i] = Nshadow[i] = Noffset[i] = NtoLeft[i] = NtoRight[i] = 0;
 
+  // Rank 0 scans particle positions across all snapshot files to bin x-slabs.
   if (ThisTask == 0) {
     for (i = 0; i < files; i++) {
       if (files > 1)
@@ -461,6 +488,7 @@ void count_local_particles(char *fname, int files) {
       fread(&header1, sizeof(header1), 1, fd);
       fread(&dummy, sizeof(dummy), 1, fd);
 
+      // Classify each particle into slab [0, NTask) and check SearchRadius slab borders.
       fread(&dummy, sizeof(dummy), 1, fd);
       for (k = 0; k < 6; k++) {
         for (n = 0; n < header1.npart[k]; n++) {
@@ -484,6 +512,7 @@ void count_local_particles(char *fname, int files) {
     }
   }
 
+  // Broadcast slab/boundary counts and accumulate periodic left/right shadow counts.
   MPI_Bcast(Nslab, NTask, MPI_INT, 0, MPI_COMM_WORLD);
   MPI_Bcast(NtoLeft, NTask, MPI_INT, 0, MPI_COMM_WORLD);
   MPI_Bcast(NtoRight, NTask, MPI_INT, 0, MPI_COMM_WORLD);

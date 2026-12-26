@@ -19,6 +19,12 @@
 
 #include "jb.h"
 
+// Purpose: Streaming CLI formatter (`stdin` -> `stdout`) that projects selected region,
+//   attribute, or counter fields into space-delimited columns for plotting tools.
+// Inputs/Outputs: Accepts field names on `argv[1..argc-1]`; reads globals, header, and
+//   records from `stdin` and writes one unheadered, unsorted row per record to `stdout`.
+// Preconditions: Serial single-process tool; exits with status 1 if any requested field
+//   name is absent from the input header.
 int main(int argc, char **argv)
 
 {

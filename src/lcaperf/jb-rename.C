@@ -19,6 +19,14 @@
 
 #include "jb.h"
 
+//----------------------------------------------------------------------
+// Purpose: Rename globals, attributes, counters, and augmented-region
+//   tokens in a jbPerf stream read from `stdin` and write to `stdout`.
+// Inputs: `argv[1..argc-1]` pairs of `<old-name> <new-name>` mappings;
+//   exits with status 1 if zero or an odd number of arguments is given.
+// Outputs: Remapped jbPerf globals, header, and records on `stdout`.
+// Residency: Serial CLI filter; single-pass stream processing.
+//----------------------------------------------------------------------
 int main(int argc, char **argv) {
   vector<int> filtered_counter_indices;
   map<string, string> Globals;
@@ -54,9 +62,7 @@ int main(int argc, char **argv) {
     map_name[argv[i]] = argv[i + 1];
   }
 
-  //--------------------------------------------------------------------
-  // Globals
-  //--------------------------------------------------------------------
+  // Step 1: Parse global definitions and apply configured name mappings.
 
   // Read Globals
 
@@ -78,9 +84,7 @@ int main(int argc, char **argv) {
 
   jb_print_globals(Globals_new);
 
-  //--------------------------------------------------------------------
-  // Header
-  //--------------------------------------------------------------------
+  // Step 2: Parse the schema header and rename matching attributes/counters.
 
   // Read Header
 
@@ -108,9 +112,7 @@ int main(int argc, char **argv) {
 
   jb_print_header(Attribute_names, Counter_names, Counter_types);
 
-  //--------------------------------------------------------------------
-  // Records
-  //--------------------------------------------------------------------
+  // Step 3: Stream records and remap any matching tokens in augregion.
 
   while (jb_read_next_record(fp, num_attributes, num_counters, augregion, counters)) {
     // Split augregion --> augregion_split

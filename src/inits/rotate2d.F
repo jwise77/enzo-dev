@@ -1,4 +1,9 @@
 #include "../enzo/fortran.def"
+!-----------------------------------------------------------------------
+!  Out-of-place cache-blocked 2D complex transpose y(j, i) = x(i, j)
+!  permuting x(n1, n2) to y(n2, n1) so 1D FFT passes run at unit stride.
+!  Uses square tile target bs = 64; pure local array kernel.
+!-----------------------------------------------------------------------
       subroutine rotate2d(x,n1,n2,y)
 
         implicit none

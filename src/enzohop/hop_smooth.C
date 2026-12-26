@@ -24,6 +24,12 @@ the case of equal mass particles. */
 
 #define IMARK 1 /* All particles are marked to be included */
 
+/* Allocate and initialize an SMX smoothing context for k-d tree kd using
+ * nSmooth <= kd->nActive neighbors and periodic box periods fPeriod[3] (code
+ * length units). Allocates the loser-tree priority queue pq, squared search
+ * radii pfBall2, inclusion flags iMark, and gather lists sized
+ * nSmooth + RESMOOTH_SAFE, then zeros fDensity and iHop on active particles.
+ * Single-threaded initialization; returns 1 on success. */
 int smInit(SMX *psmx, KD kd, int nSmooth, float *fPeriod) {
   SMX smx;
   PQ_STATIC;
@@ -69,6 +75,12 @@ void smFinish(SMX smx) {
   free(smx);
 }
 
+/* Incremental periodic k-nearest-neighbor search around position ri[3] (code
+ * length units) starting from the enclosing k-d tree leaf bucket and pruning
+ * sibling subtrees via INTERSECT under period smx->fPeriod. Replaces the
+ * farthest entry at smx->pqHead whenever an unmarked particle (iMark == 0)
+ * lies within current squared radius fBall2, shrinking fBall2 in place and
+ * recording periodic image shifts (ax, ay, az). Modifies smx state serially. */
 void smBallSearch(SMX smx, float fBall2, float *ri) {
   KDN *c;
   PARTICLE *p;
@@ -162,6 +174,11 @@ void smBallSearch(SMX smx, float fBall2, float *ri) {
   smx->pqHead = pq;
 }
 
+/* Fixed-radius periodic ball gather around position ri[3] (code length units)
+ * over squared radius fBall2. Traverses the full k-d tree from ROOT with
+ * INTERSECT image shifts (sx, sy, sz), appending neighbor indices and squared
+ * distances to smx->pList and smx->fList. Asserts nCnt <= smx->nListSize and
+ * returns the gathered neighbor count nCnt. Serial, mutates smx scratch. */
 int smBallGather(SMX smx, float fBall2, float *ri) {
   KDN *c;
   PARTICLE *p;
@@ -212,6 +229,28 @@ int smBallGather(SMX smx, float fBall2, float *ri) {
   return (nCnt);
 }
 
+/* Adaptive k-nearest-neighbor smoothing driver (Stadel, SMOOTH v2.0.1) that
+ * finds each active particle's nSmooth closest periodic neighbors and invokes
+ * fncSmooth(smx, pi, nCnt, pList, fList) with squared distances fList (code
+ * length^2).
+ *
+ * Uses a binary loser-tree max-priority queue (PQ_BUILD/PQ_REPLACE) bounded
+ * by the farthest neighbor distance fKey = (2h)^2. After finishing particle
+ * pi, the search jumps to the nearest unprocessed particle still inside the
+ * queue so consecutive queries reuse nearly the same neighborhood and keep
+ * periodic image offsets (ax, ay, az) aligned.
+ *
+ * Algorithm:
+ *   Step 1: Initialize pfBall2 sentinel/unprocessed markers, clear iMark,
+ *           and seed queue slots with particles 0..nSmooth-1.
+ *   Step 2: For each iteration, either reload the queue from the local k-d
+ *           leaf bucket of the next unprocessed particle pNext, or shift the
+ *           previous particle's queue offsets and rebuild distances for pin.
+ *   Step 3: Tighten the queue via smBallSearch, store pfBall2[pi] = h_max^2,
+ *           pack the nSmooth-1 interior neighbors into pList/fList, pick the
+ *           nearest unprocessed neighbor pin, and invoke fncSmooth.
+ *
+ * Serial execution; mutates smx workspace and pfBall2[0..nActive] in place. */
 void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   KDN *c;
   PARTICLE *p;
@@ -221,6 +260,7 @@ void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   int pi, pin, pj, pNext, nCnt, nSmooth;
   float dx, dy, dz, x, y, z, h2, ax, ay, az;
 
+  /* Step 1: Mark active particles unprocessed (-1) and seed queue slots. */
   for (pi = 0; pi < smx->kd->nActive; ++pi) {
     if (IMARK)
       smx->pfBall2[pi] = -1.0;
@@ -235,9 +275,6 @@ void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   c = smx->kd->kdNodes;
   p = smx->kd->p;
   nSmooth = smx->nSmooth;
-  /*
-	 ** Initialize Priority Queue.
-	 */
   pin = 0;
   pNext = 1;
   ax = 0.0;
@@ -250,6 +287,7 @@ void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
     pq->ay = ay;
     pq->az = az;
   }
+  /* Step 2: Advance to the next unprocessed particle and rebuild the PQ. */
   while (1) {
     if (smx->pfBall2[pin] >= 0) {
       /*
@@ -327,12 +365,10 @@ void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
       ay = 0.0;
       az = 0.0;
     }
+    /* Step 3: Search neighbors, record pfBall2, pick pin, and smooth pi. */
     smBallSearch(smx, smx->pqHead->fKey, p[pi].r);
     smx->pfBall2[pi] = smx->pqHead->fKey;
-    /*
-		 ** Pick next particle, 'pin'.
-		 ** Create fList and pList for function 'fncSmooth'.
-		 */
+    /* Pack fList/pList excluding pqHead and select nearest undone pin. */
     pin = pi;
     nCnt = 0;
     h2 = smx->pqHead->fKey;
@@ -355,6 +391,9 @@ void smSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   }
 }
 
+/* Fixed-radius re-smoothing pass invoking fncSmooth on each active particle
+ * using its precomputed squared radius smx->pfBall2[pi] via smBallGather.
+ * Serial execution; requires smSmooth to have populated smx->pfBall2 first. */
 void smReSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   PARTICLE *p;
   int pi, nSmooth;
@@ -372,6 +411,11 @@ void smReSmooth(SMX smx, void (*fncSmooth)(SMX, int, int, int *, float *)) {
   }
 }
 
+/* Gather-form 3D cubic-spline (M4) kernel density estimate for particle pi
+ * from nSmooth neighbors in pList with squared distances fList (code
+ * length^2). Sets h = 0.5 * sqrt(pfBall2[pi]) so ih2 = 1/h^2 and normalizes
+ * by 1 / (pi * h^3), storing density (code mass / length^3) in
+ * p[pi].fDensity. Uses p[pj].fMass if DIFFERENT_MASSES else shared kd->fMass. */
 void smDensity(SMX smx, int pi, int nSmooth, int *pList, float *fList) {
   float ih2, r2, rs, fDensity;
   int i, pj;
@@ -395,6 +439,11 @@ void smDensity(SMX smx, int pi, int nSmooth, int *pList, float *fList) {
   smx->kd->p[pi].fDensity = M_1_PI * sqrt(ih2) * ih2 * fDensity;
 }
 
+/* Symmetrized 3D cubic-spline (M4) kernel density accumulation matching
+ * smDensity (ih2 = 4 / pfBall2[pi] = 1/h^2, half-weight 0.5 / (pi * h^3)).
+ * Adds symmetric contributions (code mass / length^3) to both p[pi].fDensity
+ * and each neighbor p[pj].fDensity; callers must zero fDensity before the
+ * sweep and visit all active particles before reading densities. */
 void smDensitySym(SMX smx, int pi, int nSmooth, int *pList, float *fList) {
   float fNorm, ih2, r2, rs;
   int i, pj;

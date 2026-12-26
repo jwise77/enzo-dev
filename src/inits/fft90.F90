@@ -162,6 +162,8 @@ module singleton
 
 contains
 
+  ! Generic 1D wrapper returning a copy transformed by fftn (unitary scaling).
+  ! Note: optional dim is currently ignored and omitted from the fftn call.
   function fft1d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:), intent(in) :: array
@@ -181,6 +183,8 @@ contains
 
   end function fft1d
 
+  ! Generic 2D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft2d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :), intent(in) :: array
@@ -200,6 +204,8 @@ contains
 
   end function fft2d
 
+  ! Generic 3D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft3d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :), intent(in) :: array
@@ -220,6 +226,8 @@ contains
 
   end function fft3d
 
+  ! Generic 4D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft4d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :), intent(in) :: array
@@ -240,6 +248,8 @@ contains
 
   end function fft4d
 
+  ! Generic 5D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft5d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :), intent(in) :: array
@@ -261,6 +271,8 @@ contains
 
   end function fft5d
 
+  ! Generic 6D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft6d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :, :), intent(in) :: array
@@ -282,6 +294,8 @@ contains
 
   end function fft6d
 
+  ! Generic 7D wrapper copying array and calling fftn with unitary scaling.
+  ! Optional dim selects axes; inv selects inverse; stat reports alloc errors.
   function fft7d(array, dim, inv, stat) result(ft)
     !--- formal parameters
     complex(fftkind), dimension(:, :, :, :, :, :, :), intent(in) :: array
@@ -303,6 +317,11 @@ contains
 
   end function fft7d
 
+  ! In-place multivariate complex FFT using Singleton's mixed-radix algorithm.
+  ! Inputs: contiguous array(*), full logical shape(:), optional axis subset
+  ! dim(:), inverse flag inv (default .false.), optional allocation status stat.
+  ! Output: array scaled by 1/sqrt(product(shape(d))) along transformed axes;
+  ! serial host routine (no copy-in-copy-out only if array is contiguous).
   subroutine fftn(array, shape, dim, inv, stat)
     !--- formal parameters
     complex(fftkind), dimension(*), intent(inout) :: array
@@ -348,6 +367,26 @@ contains
 
   end subroutine fftn
 
+  ! Purpose:
+  !   Execute one 1D mixed-radix Singleton FFT pass along a single axis of a
+  !   contiguous flattened multidimensional complex array in place.
+  !
+  ! Algorithm and reference:
+  !   R. C. Singleton (1968), Stanford Research Institute mixed-radix FFT with
+  !   dynamic temporary storage (adapted from Mark Olesen and John Beale's C
+  !   translation). Supports arbitrary prime factors using specialized kernels
+  !   for 2, 3, 4, and 5 plus a general odd-factor DFT using sine/cosine tables.
+  !
+  ! Algorithm steps:
+  !   Step 1: Set exponential sign constants (inv) and stride geometry (nt, ns, jc).
+  !   Step 2: Factorize npass into symmetric square factors and square-free core.
+  !   Step 3: Size and allocate scratch arrays (ctmp, sine, cosine, perm).
+  !   Step 4: Run butterfly transform passes and two-stage in-place permutation.
+  !
+  ! Preconditions:
+  !   array(1:ntotal) must be contiguous host memory; nspan/npass gives the
+  !   element stride along the active axis. Serial execution; propagates
+  !   allocation failures via stat when present.
   subroutine fftradix(array, ntotal, npass, nspan, inv, stat)
     !--- formal parameters
     integer(fftintk), intent(in) :: ntotal, npass, nspan
@@ -373,6 +412,7 @@ contains
     intrinsic MAXVAL, MOD, PRESENT, ISHFT, BIT_SIZE, SIN, COS, &
       CMPLX, real, AIMAG
 
+    ! Step 1: Set sign conventions for inverse/forward pass and stride geometry.
     if (npass <= 1) return
 
     c72 = cos72
@@ -395,6 +435,7 @@ contains
     radf = pi2*jc
     pi2 = pi2*2.0_fftkind  !-- use 2 PI from here on
 
+    ! Step 2: Factorize npass into mirrored square factors and square-free core.
     call factorize
 
     maxfactor = maxval(factor(:nfactor))
@@ -404,6 +445,8 @@ contains
       nperm = nfactor + 1
     end if
 
+    ! Step 3: Allocate workspace sized to maxfactor and permutation length nperm.
+    ! Propagate allocation failures through stat when the caller provides it.
     if (present(stat)) then
       allocate (ctmp(maxfactor), stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
@@ -411,6 +454,7 @@ contains
       if (stat /= 0) return
       allocate (cosine(maxfactor), stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
+      ! Step 4: Execute butterfly stages and two-stage in-place permutation.
       call transform
       deallocate (sine, stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
@@ -434,6 +478,10 @@ contains
 
   contains
 
+    ! Factorize host variable npass into factor(1:nfactor) with mirrored square
+    ! factors (kt pairs) bracketing the square-free core so permute can reorder
+    ! results in two stages. Reads npass; writes factor, nfactor, kt in host
+    ! scope. Serial internal helper of fftradix.
     subroutine factorize
       nfactor = 0
       k = npass
@@ -454,6 +502,7 @@ contains
         jj = j*j
         if (jj > k) exit
       end do
+      ! Extract remaining factors: place square factors before square-free core.
       if (k <= 4) then
         kt = nfactor
         factor(nfactor + 1) = k
@@ -476,6 +525,7 @@ contains
           if (j > k) exit
         end do
       end if
+      ! Mirror the kt square factors after the square-free core.
       if (kt > 0) then
         j = kt
         do
@@ -487,10 +537,30 @@ contains
       end if
     end subroutine factorize
 
-    subroutine transform  !-- compute fourier transform
+    ! Purpose:
+    !   Apply Singleton's decimation-in-frequency mixed-radix butterfly passes
+    !   across factor(1:nfactor) on host array(1:nt) in place, advancing
+    !   twiddle factors by trigonometric recurrence with norm renormalization.
+    !
+    ! Governing kernels:
+    !   Uses specialized radix-2, radix-4, radix-3, and radix-5 butterflies
+    !   plus a general odd-prime DFT kernel using precomputed half-angle
+    !   cosine/sine tables cached for repeated factor jf.
+    !
+    ! Algorithm steps:
+    !   Step 1: Compute base twiddle increment (sd, cd) and dispatch factor(ii).
+    !   Step 2: Apply factor-2 or factor-4 butterflies (with fused twiddles).
+    !   Step 3: Apply factor-3, factor-5, or general odd-prime butterflies.
+    !   Step 4: Multiply odd-factor stages (except final) by twiddle rotations.
+    !
+    ! Residency and invariants:
+    !   Serial internal helper sharing fftradix workspace (ctmp, sine, cosine);
+    !   array must remain contiguous host memory of length ntotal.
+    subroutine transform
       ii = 0
       jf = 0
       do
+        ! Step 1: Compute base twiddle increment (sd, cd) for factor(ii).
         sd = radf/kspan
         cd = sin(sd)
         cd = 2.0_fftkind*cd*cd
@@ -498,6 +568,7 @@ contains
         kk = 1
         ii = ii + 1
 
+        ! Step 2: Apply radix-2 or radix-4 butterflies with fused twiddles.
         select case (factor(ii))
         case (2)
           !-- transform for factor of 2 (including rotation factor)
@@ -516,6 +587,7 @@ contains
             if (kk > jc) exit
           end do
           if (kk > kspan) return
+          ! Twiddle-rotated radix-2 pass with trig recurrence renormalization.
           do
             c1 = 1.0_fftkind - cd
             s1 = sd
@@ -586,6 +658,7 @@ contains
                 if (kk > nt) exit
               end do
 
+              ! Advance twiddle recurrence and renormalize to suppress drift.
               c2 = c1 - (cd*c1 + sd*s1)
               s1 = sd*c1 - cd*s1 + s1
               c1 = 2.0_fftkind - (c2*c2 + s1*s1)
@@ -610,6 +683,7 @@ contains
           ispan = kspan
           kspan = kspan/k
 
+          ! Step 3: Odd-factor butterflies (radix-3, radix-5, general odd).
           select case (k)
           case (3)  !-- transform for factor of 3 (optional code)
             do
@@ -661,6 +735,7 @@ contains
             end do
 
           case default
+            ! Precompute half-angle cosine/sine tables when odd factor changes.
             if (k /= jf) then
               jf = k
               s1 = pi2/k
@@ -679,6 +754,7 @@ contains
                 if (j >= k) exit
               end do
             end if
+            ! Fold input pairs into symmetric/antisymmetric sums in ctmp.
             do
               do
                 k1 = kk
@@ -698,6 +774,7 @@ contains
                   if (k1 >= k2) exit
                 end do
                 array(kk) = ck
+                ! Evaluate length-jf DFT from folded pairs and trig tables.
                 k1 = kk
                 k2 = kk + ispan
                 j = 1
@@ -731,7 +808,7 @@ contains
             end do
 
           end select
-          !--  multiply by rotation factor (except for factors of 2 and 4)
+          ! Step 4: Multiply by twiddle rotation (skipped for factors 2 and 4).
           if (ii == nfactor) return
           kk = jc + 1
           do
@@ -753,6 +830,7 @@ contains
                 kk = kk - nt + kspan
                 if (kk > ispan) exit
               end do
+              ! Advance twiddle recurrence and renormalize to suppress drift.
               c2 = c1 - (cd*c1 + sd*s1)
               s1 = s1 + sd*c1 - cd*s1
               c1 = 2.0_fftkind - (c2*c2 + s1*s1)
@@ -769,9 +847,27 @@ contains
       end do
     end subroutine transform
 
+    ! Purpose:
+    !   Reorder the mixed-radix FFT output in host array(1:nt) from scrambled
+    !   digit-reversed order back to natural index order in place.
+    !
+    ! Algorithm (Singleton 1968 two-stage permutation):
+    !   Stage 1 swaps indices generated by the symmetric square factor pairs
+    !   (kt pairs stored in factor), using dedicated single-variate or
+    !   multivariate stride loops. Stage 2 follows permutation cycles of the
+    !   square-free core (negating visited perm entries) using ctmp scratch.
+    !
+    ! Algorithm steps:
+    !   Step 1: Build symmetric stride table perm and swap square-factor slots.
+    !   Step 2: Compute mixed-radix mapping table for the square-free core.
+    !   Step 3: Mark permutation cycles > 1 by negating visited perm entries.
+    !   Step 4: Shift array blocks along each cycle through scratch buffer ctmp.
+    !
+    ! Residency and invariants:
+    !   Serial internal helper mutating fftradix's array, perm, factor, and
+    !   ctmp in place; assumes ctmp holds at least maxfactor elements.
     subroutine permute
-      !--  permute the results to normal order---done in two stages
-      !--  permutation for square factors of n
+      ! Step 1: Build square-factor stride table and swap symmetric slots.
       perm(1) = ns
       if (kt > 0) then
         k = kt + kt + 1
@@ -867,7 +963,7 @@ contains
       if (ishft(kt, 1) + 1 >= nfactor) return
 
       ispan = perm(kt + 1)
-      !-- permutation for square-free factors of n
+      ! Step 2: Compute permutation map for the square-free core factors.
       j = nfactor - kt
       factor(j + 1) = 1
       do
@@ -895,7 +991,7 @@ contains
         end do
         perm(j) = jj
       end do
-      !--  determine the permutation cycles of length greater than 1
+      ! Step 3: Trace permutation cycles > 1 by negating visited perm entries.
       j = 0
       do
         do
@@ -916,7 +1012,7 @@ contains
           if (j == nn) exit  !-- exit infinite loop
         end if
       end do
-      !--  reorder a and b, following the permutation cycles
+      ! Step 4: Reorder array elements along each traced permutation cycle.
       do
         j = k3 + 1
         nt = nt - ispan
@@ -942,6 +1038,7 @@ contains
               k1 = k1 - 1
               if (k1 == kk) exit
             end do
+            ! Shift cycle slices through ctmp back into slot j.
             do
               k1 = kk + kspan
               k2 = k1 - jc*(k + perm(k))

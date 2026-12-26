@@ -301,10 +301,12 @@ void initgrouplist(Grouplist *g)
   return;
 }
 
-void readtags(Slice *s, Grouplist *g, char *fname)
-/* Read the tag file named fname into s->ntag[] */
-/* Groups need not be sorted, but must be numbered from 0 to ngroups-1 */
-{
+/* Read binary tag file fname into 1-based arrays s->ntag[1..numlist] and
+ * s->ID[1..numlist] (true simulation particle IDs, added by S. Skory). The
+ * file stores SIZE_OF_INT counts (npart, ngroups) followed by npart tags and
+ * npart IDs; groups need not be sorted but must be numbered 0..ngroups-1.
+ * Aborts via myerror on open or header read failure. */
+void readtags(Slice *s, Grouplist *g, char *fname) {
   FILE *f;
 
   if ((f = fopen(fname, "r")) == NULL)
@@ -330,12 +332,12 @@ void readtags(Slice *s, Grouplist *g, char *fname)
 
 #define MAXBLOCK 65536 /* Read the file 256k at a time */
 
-void densitycut(Slice *s, char *fname, float densthresh)
-/* Read the density file and change the tag on any particle with density
-less than densthresh to -1, thus removing them from groups */
-/* This will leave some groups with no particles, which is fine */
-/* We read the file in segments, so as to reduce memory consumption */
-{
+/* Read binary density file fname (leading SIZE_OF_INT npart followed by npart
+ * float densities in normalized code units) in MAXBLOCK-float (256 KiB)
+ * chunks to bound memory usage. Sets s->ntag[1..npart] to -1 wherever
+ * density < densthresh, leaving any emptied groups in place for regrouping.
+ * Warns via mywarn if npart != s->numpart; aborts via myerror on I/O errors. */
+void densitycut(Slice *s, char *fname, float densthresh) {
   FILE *f;
   int j, numread, npart, block; /* block was a float by mistake */
   float density[MAXBLOCK];
@@ -388,10 +390,12 @@ void writegmerge(Slice *s, Grouplist *gl, char *fname, float pt, float mt)
   return;
 }
 
-void readgmerge(Slice *s, Grouplist *gl, char *fname)
-/* Read the translation between old groups and new groups, ASCII */
-/* Also, set up gl->list for translation */
-{
+/* Read ASCII .gmerge translation file fname mapping old group indices
+ * 0..ngroups-1 to merged group IDs in gl->list[j].idmerge. Header holds
+ * npart, ngroups, nnewgroups, and two unused threshold floats (pt, mt).
+ * Verifies npart == s->numpart and sequential indices, replaces gl->list via
+ * malloc, and leaves gr->npart set to -1. Aborts via myerror on failure. */
+void readgmerge(Slice *s, Grouplist *gl, char *fname) {
   FILE *f;
   int j, dummy;
   Group *gr;
@@ -644,10 +648,10 @@ new number of groups. */
   return;
 }
 
-void writetags(Slice *s, Grouplist *gl, char *fname)
-/* Write s->ntag to file */
-/* If fname==NULL, write to stdout */
-{
+/* Write binary tag file fname (or stdout if fname == NULL): SIZE_OF_INT
+ * counts (numpart, ngroups), 1-based tags s->ntag[1..numlist], and 1-based
+ * true particle IDs s->ID[1..numlist] (S. Skory). Closes stream f on exit. */
+void writetags(Slice *s, Grouplist *gl, char *fname) {
   FILE *f;
 
   if (fname != NULL) {
@@ -665,11 +669,11 @@ void writetags(Slice *s, Grouplist *gl, char *fname)
   return;
 }
 
-void writetagsf77(Slice *s, Grouplist *gl, char *fname)
-/* Write s->ntag to file */
-/* If fname==NULL, write to stdout */
-/* Use a format readable for FORTRAN unformatted read commands */
-{
+/* Write 1-based group tags s->ntag[1..numlist] to fname (or stdout if NULL)
+ * as two Fortran unformatted sequential records bracketed by SIZE_OF_INT
+ * byte-count delimiters: an 8-byte (numpart, ngroups) header followed by
+ * numlist * SIZE_OF_INT tag values. Omits s->ID; closes stream f on exit. */
+void writetagsf77(Slice *s, Grouplist *gl, char *fname) {
   FILE *f;
   int dummy;
   if (fname != NULL) {
@@ -775,6 +779,8 @@ typedef struct index_struct {
   int index;
 } *ptrindex;
 
+/* qsort comparator ordering struct index_struct entries ascending by value;
+ * returns -1, 1, or 0 for less-than, greater-than, or equal values. */
 int cmp_index_regroup(const void *a, const void *b) {
   if (((ptrindex)a)->value < ((ptrindex)b)->value)
     return -1;
@@ -784,12 +790,11 @@ int cmp_index_regroup(const void *a, const void *b) {
     return 0;
 }
 
-void make_index_table(int n, float *fvect, int *index)
-/* Given a vector of floats fvect[1..n], construct a index table index[1..n]
-so that index[j] contains the ID number of the jth lowest element.
-Storage for index[] should be declared externally */
-/* This isn't fast, but it takes a tiny fraction of the runtime */
-{
+/* Build 1-based ascending index table index[1..n] for caller-allocated float
+ * vector fvect[1..n] so index[j] gives the 1-based position of the j-th
+ * lowest element. Sorts a temporary (value, index) copy via qsort; caller
+ * must pre-allocate index[1..n]. */
+void make_index_table(int n, float *fvect, int *index) {
   int j;
   ptrindex sortvect;
 

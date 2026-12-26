@@ -1,7 +1,3 @@
-/*
-   This is just a C wrapper for drand48() called from Fortran code.
-*/
-
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -10,19 +6,22 @@
 extern "C" FLOAT FORTRAN_NAME(ran1)(int *idim);
 
 /*
+  Fortran-to-C symbol-mangling conventions across supported platforms:
   amd    trailing underscore_            nec    trailing underscore_
   dec    trailing underscore_            sgi    trailing underscore_
   intel  trailing underscore_            sun    trailing underscore_
   linux  trailing underscore_
- 
+
   hp     NO trailing underscore          cray   NO trailing underscore
   ibm    NO trailing underscore
- 
+
   Cray uses UPPERCASE names.
 */
 
 #if defined(IRIS4) || defined(SUN) || defined(COMPAQ) || defined(IA64) || defined(LINUX) || \
     defined(NEC) || defined(CRAYX1) || defined(XT3)
+/* Return a uniform variate in [0, 1) from drand48 (irangen=0) or ran1 (irangen=1)
+   for Fortran callers; aborts via exit(EXIT_FAILURE) on unknown irangen. */
 extern "C" FLOAT enzo_ranf_(int *irangen)
 #endif
 

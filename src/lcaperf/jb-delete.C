@@ -19,6 +19,12 @@
 
 #include "jb.h"
 
+// Purpose: Streaming CLI filter (`stdin` -> `stdout`) that deletes named globals,
+//   attributes, and counters from an lcaperf stream while retaining the region name.
+// Inputs/Outputs: Reads `argv[1..argc-1]` names to strip; echoes filtered globals, header,
+//   and records (`augregion_split[0]` preserved) to `stdout`.
+// Preconditions: Serial single-process tool; exits 1 if no names are given. Deleting
+//   attributes can collapse distinct augmented regions into duplicates.
 int main(int argc, char **argv) {
   vector<int> filtered_counter_indices;
   map<string, string> Globals;

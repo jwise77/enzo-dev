@@ -38,6 +38,14 @@ int AutomaticSubgridGeneration(parmstruct *Parameters);
 int CosmologyReadParameters(FILE *fptr);
 int ReadPowerSpectrumParameters(FILE *fptr);
 
+/* Entry point for the serial Enzo initial-conditions generator (inits).
+ * Parses CLI paths for ParameterFile and optional SubGridParameterFile, loads
+ * base, cosmology, power-spectrum, and optional subgrid parameters, normalizes
+ * the power spectrum to sigma8 at z = 0, writes PowerSpectrum_z=0.out and
+ * PowerSpectrum_z=<int(InitialRedshift)>.out (leaving the initial-redshift
+ * table active), and dispatches GenerateRealization or
+ * AutomaticSubgridGeneration. Returns FAIL on parameter-order/read errors or
+ * terminates via exit(EXIT_SUCCESS / EXIT_FAILURE). */
 int main(int argc, char *argv[]) {
   // Initialize
 

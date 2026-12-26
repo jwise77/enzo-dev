@@ -22,10 +22,15 @@
 
 void PrintUsage(char *myname);
 
+/*
+ * Parses command-line flags and positional arguments for enzohop.
+ * Reads -d (debug), -s (include stars, clearing *nostars), and -p (packed HDF,
+ * clearing *nopacked), followed by HopDensityThreshold (overdensity threshold)
+ * and *inputfilename (borrowed from argv). Returns 0 on success, 1 on an
+ * unknown flag, or exits via PrintUsage if argc != 2.
+ */
 int InterpretCommandLine(int argc, char *argv[], char *myname, int *debug, int *nostars,
                          int *nopacked, char *inputfilename[], float *HopDensityThreshold) {
-  // Interpret command-line arguments
-
   char c;
 
   while (--argc > 0 && (*++argv)[0] == '-')
@@ -37,7 +42,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int *debug, int *
           *debug = 1;
           break;
 
-          // debug
+          // Include star particles
 
         case 's':
           *nostars = 0;

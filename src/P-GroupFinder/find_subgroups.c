@@ -8,6 +8,22 @@
 #include "forcetree.h"
 #include "proto.h"
 
+/* Identifies gravitationally distinct density-excursion subgroups in the active FOF
+ * group using the SUBFIND algorithm (Springel et al. 2001, MNRAS 328, 726).
+ *
+ * Particles are traversed in descending order of local SPH Density. For each particle,
+ * up to the two closest denser neighbors within DesLinkNgb define whether it seeds a
+ * new density peak, attaches to an existing subgroup, or bridges multiple subgroups at
+ * a saddle point (recording binary merger nodes in GroupTree when both branches have
+ * at least DesLinkNgb particles).
+ *
+ * Step 1: Sort particle indices by ascending Density and iterate from peak to saddle.
+ * Step 2: Inspect up to two closest denser neighbors to count distinct subgroup heads.
+ * Step 3: Create a new subgroup peak, attach to one subgroup, or merge at a saddle point.
+ *
+ * Runs locally on the caller rank's active FOF group (P[1..NumInGroup], Density, and
+ * Head/Tail/Next/Len/Node linked lists); aborts via MPI_Abort on missing Head or node
+ * overflow (AnzNodes >= MaxNodes). */
 void find_subgroups(void) {
   float *r2list;
   int *ngblist;
@@ -17,7 +33,7 @@ void find_subgroups(void) {
   int ndiff;
   int deb;
 
-  /* sort densities */
+  // Step 1: Sort particle indices by ascending Density and iterate from peak to saddle.
   indexx(NumInGroup, Density, Index);
 
   listofdifferent = ivector(0, DesLinkNgb);
@@ -42,7 +58,7 @@ void find_subgroups(void) {
 
     sort2_flt_int(DesLinkNgb, r2list - 1, ngblist - 1);
 
-    /* ok, let's first see how many different groups there are */
+    // Step 2: Inspect up to two closest denser neighbors to count distinct subgroup heads.
 
     for (k = 0, ndiff = 0, deb = 0; k < DesLinkNgb; k++) {
       ind = ngblist[k];
@@ -73,6 +89,7 @@ void find_subgroups(void) {
         break;
     }
 
+    // Step 3: Create a new subgroup peak, attach to one subgroup, or merge at a saddle point.
     if (ndiff == 0) /* this appears to be a lonely maximum -> new group */
     {
       Head[Index[i]] = Tail[Index[i]] = Index[i];

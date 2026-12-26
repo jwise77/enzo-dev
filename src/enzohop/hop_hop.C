@@ -51,7 +51,11 @@ void binOutDensity(SMX smx, FILE *fp);
 void binInDensity(SMX smx, FILE *fp);
 void outGroupMerge(SMX smx, FILE *fp);
 
-/* void main(int argc,char **argv) */
+// Executes the serial HOP pipeline (Eisenstein & Hut 1998) on prepared KD
+// particles in a unit periodic cube (fPeriod = 1.0): builds the k-d tree,
+// computes neighbor densities (default nDens = nHop = 64, nMerge = 4), finds
+// densest neighbors, groups and sorts halos, hashes inter-group boundaries,
+// restores particle order, and writes output_hop.{den,gbound,hop}.
 void hop_main(KD kd) {
   /*	KD kd; */
   SMX smx;
@@ -264,18 +268,13 @@ sorting below */
 
 /* ----------------------------------------------------------------- */
 
-void FindGroups(SMX smx)
-/* Number the maxima. Trace each particle uphill to a maximum. */
-/* The local maxima were stored as in iHop as -1-ID (negative numbers);
-now we will store group number as positive numbers (1..n) in the same spot */
-/* Zero is left as an error condition */
-/* The particles MUST be left in the BuildTree order, for that is how the
-iHop tracing is done */
-/* Allocate space for densestingroup, from 0 to nGroups
-(inclusive) and store the particle number of the maxima, which is the
-densest particle in the group.  Ditto for nmembers[], the number of
-particles in the group */
-{
+// Numbers local density maxima (where iHop == -1 - j) as groups 1..nGroups
+// (0 reserved as error sentinel) and traces each remaining particle uphill to
+// assign the terminal group ID to its entire lineage. Requires particles to
+// remain in kdBuildTree order so iHop indices stay valid. Allocates
+// smx->densestingroup[0..nGroups] (storing iOrder of each peak) and
+// smx->nmembers[0..nGroups].
+void FindGroups(SMX smx) {
   int j, ng, current, localmax;
   PARTICLE *p;
 
@@ -327,12 +326,12 @@ particles in the group */
 
 /* ----------------------------------------------------------------- */
 
-void SortGroups(SMX smx)
-/* Renumber the groups in order of number of members. */
-/* Move the group numbering from unit offset to zero offset */
-/* Move error condition (group=0) to (group=-1) */
-/* Store the number of members and most dense particle in each group */
-{
+// Renumbers groups from unit-offset to zero-offset (0..nGroups-1) in
+// descending member count via make_rank_table; maps error/unassigned group 0
+// to particle label -1 and stores its count at nmembers[nGroups]. Reorders
+// smx->densestingroup and smx->nmembers in place (retaining the indx buffer
+// as the new smx->densestingroup array).
+void SortGroups(SMX smx) {
   int j, *indx, *irank, *ip;
   PARTICLE *p;
   void make_rank_table(int n, int *ivect, int *rank);
@@ -414,11 +413,13 @@ ready to go. */
 
 /* ----------------------------------------------------------------- */
 
-void smMergeHash(SMX smx, int pi, int nSmooth, int *pList, float *fList)
-/* Look at the list for groups which are not that of the particle */
-/* If found, and if density is high enough, then mark it as a boundary */
-/* by recording it in the hash table */
-{
+// Scans up to nMerge + 1 nearest neighbors of particle pi (sorting via 1-based
+// ssort when BallGather returns extra neighbors) for particles belonging to
+// a different assigned group. Inserts or updates canonical pair (g1 < g2) in
+// the open-addressed hash table smx->hash using key ((g1 + 1) * g2) %
+// nHashLength (max 1000 linear probes), retaining the highest average
+// boundary density 0.5 * (rho_pi + rho_neighbor).
+void smMergeHash(SMX smx, int pi, int nSmooth, int *pList, float *fList) {
   int j, group;
   float averdensity;
   int g1, g2, count;
@@ -486,13 +487,11 @@ void smMergeHash(SMX smx, int pi, int nSmooth, int *pList, float *fList)
 
 /* ----------------------------------------------------------------- */
 
-void ReSizeSMX(SMX smx, int nSmooth)
-/* Set a new smoothing length, resizing the arrays which depend on this,
-but leaving the particle information intact. */
-/* However, because we won't always have resized pfBall2 (the search
-radius) correctly, we won't reduce the size of the fList and pList
-arrays */
-{
+// Updates smx->nSmooth and rebuilds the priority queue PQ for the new length
+// while preserving particle data. Grows fList and pList (with RESMOOTH_SAFE
+// padding) only when increasing nSmooth, because pfBall2 may remain larger
+// than needed for the reduced count.
+void ReSizeSMX(SMX smx, int nSmooth) {
   PQ_STATIC;
   if (nSmooth > smx->nSmooth) { /* We're increasing the size */
     smx->nListSize = nSmooth + RESMOOTH_SAFE;
@@ -547,10 +546,10 @@ routines */
   return;
 }
 
-void binOutHop(SMX smx, FILE *fp)
-/* Write Group tag for each particle.  Particles should be ordered. */
-/* Binary file: nActive, nGroups, list of Groups */
-{
+// Writes binary group membership file: nActive, nGroups, iHop[nActive],
+// followed by real particle IDs iID[nActive] appended by S. Skory in the same
+// order. Particles must already be restored via kdOrder.
+void binOutHop(SMX smx, FILE *fp) {
   int j, dummy;
   /* FILE *blahfp = fopen("Part-PreMergeGroup.txt","w"); */ /* S Skory */
 
@@ -577,10 +576,9 @@ void binOutHop(SMX smx, FILE *fp)
 
 /* ----------------------------------------------------------------- */
 
-void binOutDensity(SMX smx, FILE *fp)
-/* Write the density for each particle.  Particles should be ordered. */
-/* Binary file: nActive, list of Densities */
-{
+// Writes binary density file: integer nActive followed by fDensity[nActive]
+// floats. Particles must already be restored via kdOrder.
+void binOutDensity(SMX smx, FILE *fp) {
   int j, dummy;
 
   dummy = smx->kd->nActive;
@@ -592,10 +590,9 @@ void binOutDensity(SMX smx, FILE *fp)
 
 /* ----------------------------------------------------------------- */
 
-void binInDensity(SMX smx, FILE *fp)
-/* Read in the densities for each particle.  Particles should be ordered. */
-/* Binary file: nActive, list of Densities */
-{
+// Reads binary density file (integer nActive asserted against kd->nActive,
+// followed by fDensity[nActive] floats) into ordered kd->p particles.
+void binInDensity(SMX smx, FILE *fp) {
   int j, dummy;
 
   if (fread(&dummy, SIZE_OF_INT, 1, fp) != 1) {
@@ -613,11 +610,10 @@ void binInDensity(SMX smx, FILE *fp)
 
 /* ----------------------------------------------------------------- */
 
-void outGroupMerge(SMX smx, FILE *fp)
-/* Write an ASCII file with information on the groups and group merging */
-/* Start the boundary list with the only ### line */
-/* Groups should be ordered before calling this (else densities will be wrong)*/
-{
+// Writes ASCII group summary and inter-group boundary list (.gbound),
+// separating the two sections with the sole "###" header line. Particles
+// must already be restored via kdOrder so densestingroup[j] indexes kd->p.
+void outGroupMerge(SMX smx, FILE *fp) {
   int j, den;
   Boundary *hp;
 
@@ -654,6 +650,7 @@ typedef struct index_struct {
   int index;
 } *ptrindex;
 
+// qsort comparator ordering struct index_struct entries by ascending value.
 int cmp_index(const void *a, const void *b) {
   if (((ptrindex)a)->value < ((ptrindex)b)->value)
     return -1;
@@ -663,14 +660,10 @@ int cmp_index(const void *a, const void *b) {
     return 0;
 }
 
-void make_rank_table(int n, int *ivect, int *rank)
-/* Given a vector of integers ivect[1..n], construct a rank table rank[1..n]
-so that rank[j] contains the ordering of element j, with rank[j]=n indicating
-that the jth element was the highest, and rank[j]=1 indicating that it
-was the lowest.  Storage for rank[] should be declared externally */
-/* I don't think this routine is particularly fast, but it's a
-miniscule fraction of the runtime */
-{
+// Constructs 1-based rank table rank[1..n] from integer vector ivect[1..n],
+// assigning rank = 1 to the smallest entry and rank = n to the largest.
+// Caller supplies pre-allocated storage for rank[1..n].
+void make_rank_table(int n, int *ivect, int *rank) {
   int j;
   ptrindex sortvect;
 

@@ -22,10 +22,14 @@
 
 void PrintUsage(char *myname);
 
+/*
+ * Parses command-line options and the input parameter file path for inits.
+ * Handles -d (enables global debug) and -s <file> (heap-allocates
+ * *SubGridParameterFile), then sets *ParameterFile to the sole remaining
+ * positional argument. Returns SUCCESS or FAIL on bad flags; exits on bad argc.
+ */
 int InterpretCommandLine(int argc, char *argv[], char *myname, char *ParameterFile[],
                          char *SubGridParameterFile[]) {
-  // Interpret command-line arguments
-
   char c;
 
   while (--argc > 0 && (*++argv)[0] == '-')
@@ -37,7 +41,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, char *ParameterFi
           debug = TRUE;
           break;
 
-          // debug
+          // Subgrid parameter file
 
         case 's':
           if (--argc > 0) {

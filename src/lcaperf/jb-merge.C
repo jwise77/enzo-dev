@@ -22,6 +22,35 @@
 
 #include "jb.h"
 
+//----------------------------------------------------------------------
+// Purpose: Entry point for `jb-merge`, combining multiple jbPerf profile
+//   files on disk into one merged profile stream on stdout.
+//
+// Merging & Promotion Semantics:
+//   Global key-value pairs that remain identical across every input file
+//   are preserved as globals. Any global whose value differs between inputs
+//   is erased from the global table and promoted to a per-record attribute.
+//   If at least one global is promoted, input records are assumed disjoint
+//   and streamed directly as each file is read; otherwise, records sharing
+//   an augmented region key are accumulated in memory and counter values
+//   are combined via `jb_counters_merge` (preserving `*` wildcards and
+//   marking value conflicts as `#`). Missing attributes or counters in a
+//   subset of files are filled with `*`.
+//
+// Algorithm Steps:
+//   Step 1: Scan all input files to classify globals and build unified
+//     attribute and counter schemas.
+//   Step 2: Determine whether records are disjoint from promoted globals.
+//   Step 3: Write the surviving global key-value section to stdout.
+//   Step 4: Write the unified attribute and counter header to stdout.
+//   Step 5: Re-read each input file, remap attributes/counters into the
+//     unified order, and either stream records immediately or merge them.
+//   Step 6: Emit merged records from the accumulation map when non-disjoint.
+//
+// Residency & Preconditions:
+//   Serial CLI utility; expects one or more readable jbPerf file paths in
+//   `argv[1..argc-1]`. Exits with status 1 when given no file arguments.
+//----------------------------------------------------------------------
 int main(int argc, char **argv) {
   int i;
 
@@ -70,9 +99,8 @@ int main(int argc, char **argv) {
 
   bool are_disjoint = false;
 
-  //------------------------------------------------------------------------
-  // READ GLOBALS AND HEADER RECORD
-  //------------------------------------------------------------------------
+  // Step 1: Scan all input files to classify globals and build unified
+  // attribute and counter schemas.
 
   size_t ifile = 0;
   for (ifile = 0; ifile < infiles.size(); ifile++) {
@@ -137,21 +165,16 @@ int main(int argc, char **argv) {
     jb_file_close(fp);
   }
 
-  //------------------------------------------------------------------------
-  // DETERMINE WHETHER RECORDS ARE DISJOINT OR NOT (SEE ASSUMPTIONS IN HEADER COMMENT!)
-  //------------------------------------------------------------------------
+  // Step 2: Determine whether records are disjoint from promoted globals.
+  // Disjointness requires every input file to carry distinct promoted values.
 
   are_disjoint = (new_promoted_attributes.size() != 0);
 
-  //------------------------------------------------------------------------
-  // WRITE GLOBAL RECORD
-  //------------------------------------------------------------------------
+  // Step 3: Write the surviving global key-value section to stdout.
 
   jb_print_globals(new_globals);
 
-  //------------------------------------------------------------------------
-  // WRITE HEADER RECORD
-  //------------------------------------------------------------------------
+  // Step 4: Write the unified attribute and counter header to stdout.
 
   Attribute_names.clear();
 
@@ -177,9 +200,8 @@ int main(int argc, char **argv) {
 
   jb_print_header(Attribute_names, Counter_names, Counter_types);
 
-  //------------------------------------------------------------------------
-  // READ DATA RECORDS
-  //------------------------------------------------------------------------
+  // Step 5: Re-read each input file, remap attributes and counters into
+  // the unified schema order, and either stream or accumulate records.
 
   new_records.clear();
 
@@ -282,9 +304,7 @@ int main(int argc, char **argv) {
 
   }  // for files
 
-  //------------------------------------------------------------------------
-  // WRITE DATA RECORDS
-  //------------------------------------------------------------------------
+  // Step 6: Emit merged records from the accumulation map when non-disjoint.
 
   if (!are_disjoint) {
     for (map<string, vecstr>::iterator augregion = new_records.begin();

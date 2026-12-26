@@ -5,6 +5,10 @@
 #ifdef CONFIG_BFLOAT_4
 
 
+! Single-precision (CONFIG_BFLOAT_4) SGI Altix SCSL 1D stride-1 complex FFT.
+! Transforms x(n1) in place using ccfft: i0 = 0 initializes table/work, then
+! i1 = idir executes the pass with scale = 1 (idir = -1, forward) or 1/n1
+! (inverse). Serial host-only backend; no MPI, OpenMP, or GPU offload.
       subroutine sgi_st1(x, n1, idir)
 
         implicit none
@@ -25,7 +29,7 @@
 
         isys(0) = 1
         m1 = n1
-!     SGI is backwards: inverse = 1
+!     SGI convention: inverse = 1; jdir is unused (i1 = idir is passed).
         jdir = -idir
         i0 = 0
         i1 = idir
@@ -50,6 +54,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+! Double-precision (CONFIG_BFLOAT_8) SGI Altix SCSL 1D stride-1 complex FFT.
+! Transforms x(n1) in place using zzfft: i0 = 0 initializes table/work, then
+! i1 = idir executes the pass with scale = 1 (idir = -1, forward) or 1/n1
+! (inverse). Serial host-only backend; no MPI, OpenMP, or GPU offload.
       subroutine sgi_st1(x, n1, idir)
 
         implicit none
@@ -70,7 +78,7 @@
 
         isys(0) = 1
         m1 = n1
-!     SGI is backwards: inverse = 1
+!     SGI convention: inverse = 1; jdir is unused (i1 = idir is passed).
         jdir = -idir
         i0 = 0
         i1 = idir
@@ -96,6 +104,8 @@
 
 #else
 
+! Fallback stub compiled when ALTIX is undefined: aborts via stop_all_cpus
+! if the SGI Altix stride-1 FFT backend is invoked on another platform.
       subroutine sgi_st1(x, n1, idir)
 
         implicit none

@@ -46,28 +46,48 @@ int TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm, int 
 FLOAT TFmdm_onek_mpc(FLOAT kk);
 FLOAT TF98_onek_mpc(FLOAT kk);
 
+/* Evaluate the linear matter power spectrum P(k) (Mpc^3) at comoving
+ * wavenumber k (Mpc^-1) for Species (0 = total matter, 1 = CDM, 2 = baryon;
+ * species differ only for PowerSpectrumType == 20).
+ *
+ * Dispatches on global PowerSpectrumType using cosmological globals from
+ * CosmologyParameters.h and PowerSpectrumParameters.h:
+ *   - Types < 10 (0..9): Fortran psfunc analytical/BBKS spectra (comment
+ *     labels this 1-10, though the branch condition is strictly < 10).
+ *   - Types 11, 12: Eisenstein & Hu MDM transfer fit (TFmdm_onek_mpc) with
+ *     1 or 2 degenerate neutrino species; P(k) = Norm * k^n_s * (D * T)^2.
+ *   - Types 13, 14: Warm Dark Matter suppression [1 + (alpha * k)^2]^(-10)
+ *     (Bode, Ostriker & Turok 2001) multiplying Eisenstein & Hu (13) or
+ *     psfunc type 1 (14).
+ *   - Type 15: Eisenstein & Hu (1998) baryon-oscillation fit (TF98_onek_mpc).
+ *   - Type 20: CMBFAST tabular transfer functions (PSFileName[0] at z = 0,
+ *     PSFileName[1] at z = zinit) converted from k/h to k = (k/h)*h, spline-
+ *     interpolated, clamped to T = 1 below k_min, and log-log extrapolated
+ *     above k_max; omits GrowthFactor because input tables encode epoch z.
+ *
+ * Algorithm:
+ *   Step 1: Dispatch analytical spectra (< 10) via Fortran psfunc.
+ *   Step 2: Evaluate Eisenstein & Hu MDM fits (11, 12).
+ *   Step 3: Evaluate WDM-suppressed spectra (13, 14).
+ *   Step 4: Evaluate Eisenstein & Hu (1998) BAO fit (15).
+ *   Step 5: Lazy-load CMBFAST tables (20), build splines, and interpolate.
+ *   Step 6: Abort on unrecognized PowerSpectrumType.
+ *
+ * Not thread-safe: type 20 caches static spline arrays on first call.
+ * Exits with EXIT_FAILURE on unsupported parameters or table read errors. */
 FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
-  /* Species indicates which p.s. to use:
-     0 - total (mean) p.s.
-     1 - CDM
-     2 - baryon */
-
   int i, j, Table, n1;
   FLOAT psval, dummy, x0, x1, y0, y1;
   FILE *fptr;
 
-  /* ------------------------------------------------------------------------
-     1-10) The first 10 types are reserved for use in the generalized routine
-     psfunc. */
+  /* Step 1: Types < 10 dispatch to generalized Fortran routine psfunc. */
 
   if (PowerSpectrumType < 10)
     psval = FORTRAN_NAME(psfunc)(&k, &PowerSpectrumType, &OmegaMatterNow, &HubbleConstantNow,
                                  &OmegaHDMNow, &OmegaLambdaNow, &PrimordialIndex, &OmegaBaryonNow,
                                  &Redshift, &Gamma, &Normalization, &GrowthFactor, &kcutoff);
 
-  /* ------------------------------------------------------------------------
-     11) This is the Eisenstein & Hu fitting function with 1 neutrino
-     12)   (with two neutrinos). */
+  /* Step 2: Eisenstein & Hu MDM fitting function (1 or 2 neutrinos). */
 
   else if (PowerSpectrumType == 11 || PowerSpectrumType == 12) {
     // Error check
@@ -97,10 +117,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
   }
 
-  /* -----------------------------------------------------------------
-     Warm Dark Matter - use modified Eisenstein & Hu with
-     one neutrino species!
-     ----------------------------------------------------------------- */
+  /* Step 3: Warm Dark Matter modifier on Eisenstein & Hu (1 neutrino). */
   else if (PowerSpectrumType == 13) {
     /* Error check. */
 
@@ -134,10 +151,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
   }
 
-  /* -----------------------------------------------------------------
-     Warm Dark Matter - Equivalent to PowerSpectrumType = 1, but
-     using the WDM power spectrum modifier.
-     ----------------------------------------------------------------- */
+  /* Step 3b: Warm Dark Matter modifier on psfunc PowerSpectrumType = 1. */
 
   else if (PowerSpectrumType == 14) {
     int WDMPSType = 1;  // corresponds to power spec. type #1
@@ -155,8 +169,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
   }
 
-  /* ------------------------------------------------------------------------
-     15) This is the Eisenstein & Hu (1998) fitting function that includes the baryonic oscillations. */
+  /* Step 4: Eisenstein & Hu (1998) fitting function with BAO wiggles. */
 
   else if (PowerSpectrumType == 15) {
     // Error check
@@ -185,8 +198,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
   }
 
-  /* ------------------------------------------------------------------------
-     20) Read in transfer function from CMBFAST. */
+  /* Step 5: Load CMBFAST tables once and spline-interpolate T(k). */
 
   else if (PowerSpectrumType == 20) {
     if (!CMBFastAlreadyInput) {
@@ -293,8 +305,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
 
   }  // end: if (PowerSpectrumType == 20)
 
-  /* ------------------------------------------------------------------------
-     Unidentified. */
+  /* Step 6: Reject unrecognized PowerSpectrumType values. */
 
   else {
     enzo::print(stderr, "PowerSpectrumType = {} unknown.\n", PowerSpectrumType);

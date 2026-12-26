@@ -1,4 +1,9 @@
 #include "../enzo/fortran.def"
+!-----------------------------------------------------------------------
+!  Emergency termination helper for inits FFT wrappers: under USE_MPI,
+!  logs calling rank to stderr and calls MPI_Abort with rank-encoded
+!  error code -(8000000 + id); otherwise calls exit.
+!-----------------------------------------------------------------------
       subroutine stop_all_cpus
 
         implicit none

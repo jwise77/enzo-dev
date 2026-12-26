@@ -2,6 +2,10 @@
 
 #include "macros_and_parameters.h"
 
+/*
+ * Prints n FLOAT values from array x to log_fptr in rows of m columns
+ * using fixed-width scientific notation (%12.4e) for diagnostic dumps.
+ */
 void fcol(FLOAT *x, int n, int m, FILE *log_fptr) {
   int nrow, mrow;
   int i, j;

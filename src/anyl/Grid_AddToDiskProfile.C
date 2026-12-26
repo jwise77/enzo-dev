@@ -33,6 +33,35 @@
 
 void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size);
 
+// Accumulates disk-plane radial profiles (gas columns 100..107, star columns
+// 110..116) and six 2D surface-density projections (DiskImage[0..2] for gas,
+// [3..5] for stars) for one grid around SphereCenter.
+//
+// Governing Physics & Units:
+//   - Code density and velocity convert to M_sun / Mpc^3 and km/s via GetUnits
+//     at grid Time; BoxSize is proper Mpc (ComovingBoxSize/h * a/(1+z_i) when
+//     comoving, else LengthUnits/Mpc) and CellVolume is proper Mpc^3.
+//   - Gas selection requires non-masked cells (subgrid marker == 0), density
+//     >= LowerDensityCutoff [M_sun / Mpc^3], and temperature <=
+//     ColdTemperatureCutoff [K]. Zeus face-centered velocities are averaged.
+//   - Star particles (ParticleType == 2, DM skipped) use MeanVelocity[][1] as
+//     bulk velocity and estimate instantaneous SFR surface density (col 116)
+//     from the Cen & Ostriker (star_maker7) law with t_dyn,min = 1e6 yr and
+//     f_ej = 0.8 when xv2 < 12 and host-cell gas meets LowerDensityCutoff.
+//   - Surface-density slots (106, 114, 116) set ProfileWeight = -1 as an
+//     annulus-area sentinel resolved by AnalyzeCluster on root.
+//
+// Algorithm Steps:
+//   Step 1: Skip non-owning ranks and grids outside the sphere AABB.
+//   Step 2: Compute unit conversions, proper BoxSize, and uniform CellVolume.
+//   Step 3: Construct orthonormal in-disk basis (axis0, axis1) from DiskVector.
+//   Step 4: Bin dense cold gas cells into cols 100..107 and DiskImage[0..2].
+//   Step 5: Bin star particles into cols 110..116 and DiskImage[3..5].
+//
+// MPI / Residency:
+//   Serial host execution on the grid's owning MPI rank (ProcessorNumber)
+//   only; caller performs cross-rank reductions. Offsets wrap positive deltas
+//   against DomainWidth via min(delta, DomainWidth - delta).
 int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
                            FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfBins,
                            FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
@@ -40,7 +69,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
                            const char *ProfileName[MAX_PROFILES],
                            AnalyzeClusterParameters *parameters, Real *DiskVector,
                            FLOAT *DiskImage[], int DiskImageSize, Real DiskRadius) {
-  /* Return if the data is not on this processor. */
+  // Step 1: Return early if this grid lives on another MPI rank.
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -70,7 +99,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
         SphereCenter[dim] + SphereRadius < GridLeftEdge[dim])
       return SUCCESS;
 
-  /* Find the units if we are using comoving coordinates. */
+  // Step 2: Compute unit conversions to M_sun/Mpc^3 and km/s (comoving/proper).
 
   Real DensityConversion = 1, VelocityConversion = 1;
 
@@ -120,7 +149,8 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
   }
 
-  /* Compute two vectors which are perpindicular to the disk vector. */
+  // Step 3: Build orthonormal basis vectors (axis0, axis1) perpendicular to
+  // DiskVector via spherical angles (theta, phi) and cross product.
 
   Real theta, phi, axis0[3], axis1[3], tang[3], plane[3], pi = 3.14159;
   theta = atan(sqrt(DiskVector[0] * DiskVector[0] + DiskVector[1] * DiskVector[1]) /
@@ -142,7 +172,8 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
   enzo::print("{:g} {:g} {:g}\n", DiskVector[0]*axis0[0]+DiskVector[1]*axis0[1]+DiskVector[2]*axis0[2], DiskVector[0]*axis1[0]+DiskVector[1]*axis1[1]+DiskVector[2]*axis1[2], axis1[0]*axis0[0]+axis1[1]*axis0[1]+axis1[2]*axis0[2]);
 #endif
 
-  /* Find fields: density, total energy, velocity1-3. */
+  // Step 4: Identify baryon/species fields, compute temperature, and bin dense
+  // cold gas cells into disk profiles (100..107) and images (0..2).
 
   if (NumberOfBaryonFields > 0) {
     int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
@@ -340,7 +371,8 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
 
   }  // end: if (NumberOfBaryonFields > 0)
 
-  /* Loop over particles. */
+  // Step 5: Bin star particles (ParticleType == 2) into cols 110..116,
+  // Cen-Ostriker SFR (116), and stellar projections DiskImage[3..5].
 
   dely = delz = 0;
   int StarParticle;
@@ -543,6 +575,10 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
   return SUCCESS;
 }
 
+// Bilinearly deposits surface density [M_sun / Mpc^2] at fractional pixel
+// coordinates (x, y) into the flattened Size x Size row-major array Image
+// using Cloud-In-Cell weights. Pixels are centered at i + 0.5; returns early
+// if (i, j) lies outside [0, Size) and clamps upper indices to Size - 1.
 void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size) {
   int i, j, ip1, jp1;
   Real dx, dy;

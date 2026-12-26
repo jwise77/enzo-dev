@@ -1,3 +1,8 @@
+!-----------------------------------------------------------------------
+!  1D complex FFT driver wrapping Singleton's fft66 on interleaved
+!  real/imaginary array a(2*n) of length n complex elements (isn = +/-2).
+!  dir == -1 computes unnormalized forward FFT; else inverse scaled 1/n.
+!-----------------------------------------------------------------------
       subroutine s66_st1( a, n, dir )
 
         implicit none

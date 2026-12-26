@@ -4,6 +4,10 @@
 
 #ifdef CONFIG_BFLOAT_4
 
+!     1D stride-1 single-precision complex FFT via Cray XT3 ACML (`cfft1d`).
+!     Inputs/outputs: x(n1) (CMPLX_PREC, transformed in place), n1 (length),
+!     idir (-1 forward, +1 inverse). Initializes work(5*n1+100) then rescales
+!     x by sqrt(n1) for idir == -1 or 1/sqrt(n1) otherwise to match Enzo norm.
       subroutine acml_st1(x, n1, idir)
 
         implicit none
@@ -47,6 +51,10 @@
 
 #ifdef CONFIG_BFLOAT_8
 
+!     1D stride-1 double-precision complex FFT via Cray XT3 ACML (`zfft1d`).
+!     Inputs/outputs: x(n1) (CMPLX_PREC, transformed in place), n1 (length),
+!     idir (-1 forward, +1 inverse). Initializes work(5*n1+100), checks info,
+!     and rescales x by sqrt(n1) (idir == -1) or 1/sqrt(n1) (otherwise).
       subroutine acml_st1(x, n1, idir)
 
         implicit none
@@ -93,6 +101,8 @@
 
 #else
 
+!     Fallback stub for 1D ACML stride-1 FFT when compiled without -DXT3;
+!     logs an error to unit 0 and aborts all MPI ranks via stop_all_cpus.
       subroutine acml_st1(x, n1, idir)
 
         implicit none
