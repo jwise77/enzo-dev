@@ -153,6 +153,48 @@ class PhotonAsyncSession {
         }
         MPI_Bcast(&leader_size_, 1, MPI_INT, 0, node_comm_);
         use_hier_term_ = (leader_size_ > 1 && nranks_ > leader_size_);
+        if (node_size_ > 1 && (use_hier_term_ || leader_size_ == 1)) {
+          const MPI_Aint alloc_bytes =
+              (node_rank_ == 0)
+                  ? static_cast<MPI_Aint>(sizeof(ShmTermHeader) +
+                                          static_cast<std::size_t>(node_size_) *
+                                              sizeof(ShmTermSlot))
+                  : static_cast<MPI_Aint>(0);
+          void *local_ptr = nullptr;
+          int win_ok = (MPI_Win_allocate_shared(alloc_bytes, 1, MPI_INFO_NULL, node_comm_,
+                                                &local_ptr, &shm_win_) == MPI_SUCCESS)
+                           ? 1
+                           : 0;
+          void *base_ptr = nullptr;
+          if (win_ok != 0) {
+            MPI_Aint qsz = 0;
+            int disp = 1;
+            if (MPI_Win_shared_query(shm_win_, 0, &qsz, &disp, &base_ptr) != MPI_SUCCESS ||
+                base_ptr == nullptr ||
+                qsz < static_cast<MPI_Aint>(sizeof(ShmTermHeader) +
+                                            static_cast<std::size_t>(node_size_) *
+                                                sizeof(ShmTermSlot))) {
+              win_ok = 0;
+            }
+          }
+          int all_ok = win_ok;
+          MPI_Allreduce(&win_ok, &all_ok, 1, MPI_INT, MPI_MIN, comm_);
+          if (all_ok != 0) {
+            shm_hdr_ = static_cast<ShmTermHeader *>(base_ptr);
+            shm_slots_ = reinterpret_cast<ShmTermSlot *>(static_cast<char *>(base_ptr) +
+                                                         sizeof(ShmTermHeader));
+            if (node_rank_ == 0) {
+              std::memset(base_ptr, 0,
+                          sizeof(ShmTermHeader) +
+                              static_cast<std::size_t>(node_size_) * sizeof(ShmTermSlot));
+            }
+            MPI_Barrier(node_comm_);
+            use_shm_node_term_ = true;
+          } else if (shm_win_ != MPI_WIN_NULL) {
+            MPI_Win_free(&shm_win_);
+            shm_win_ = MPI_WIN_NULL;
+          }
+        }
       }
     }
     peer_buckets_.resize(static_cast<std::size_t>(std::max(1, nranks_)));
@@ -164,6 +206,10 @@ class PhotonAsyncSession {
     int finalized = 0;
     MPI_Finalized(&finalized);
     if (!finalized) {
+      if (shm_win_ != MPI_WIN_NULL) {
+        MPI_Win_free(&shm_win_);
+        shm_win_ = MPI_WIN_NULL;
+      }
       if (leader_comm_ != MPI_COMM_NULL) {
         MPI_Comm_free(&leader_comm_);
         leader_comm_ = MPI_COMM_NULL;
@@ -429,6 +475,46 @@ class PhotonAsyncSession {
     };
 
     if (phase_ == ConsensusPhase::kNodeReduce) {
+      if (use_shm_node_term_) {
+        if (node_rank_ == 0) {
+          if (__atomic_load_n(&shm_hdr_->arrive_count, __ATOMIC_ACQUIRE) ==
+              static_cast<std::int64_t>(node_size_)) {
+            node_counts_[0] = 0;
+            node_counts_[1] = 0;
+            node_counts_[2] = 0;
+            node_counts_[3] = 0;
+            for (int r = 0; r < node_size_; ++r) {
+              const ShmTermSlot &sl = shm_slots_[r];
+              node_counts_[0] += sl.counts[0];
+              node_counts_[1] += sl.counts[1];
+              node_counts_[2] += sl.counts[2];
+              node_counts_[3] += sl.counts[3];
+            }
+            __atomic_store_n(&shm_hdr_->arrive_count, std::int64_t(0), __ATOMIC_RELAXED);
+            if (leader_size_ <= 1) {
+              for (int k = 0; k < 4; ++k) {
+                recv_counts_[k] = node_counts_[k];
+                shm_hdr_->global_counts[k] = node_counts_[k];
+              }
+              __atomic_store_n(&shm_hdr_->done_epoch, my_shm_epoch_, __ATOMIC_RELEASE);
+              return finish_snapshot();
+            }
+            if (MPI_Iallreduce(node_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, leader_comm_,
+                               &reduce_req_) != MPI_SUCCESS) {
+              ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce on leader_comm failed.\n");
+            }
+            phase_ = ConsensusPhase::kLeaderReduce;
+          }
+        } else {
+          if (__atomic_load_n(&shm_hdr_->done_epoch, __ATOMIC_ACQUIRE) >= my_shm_epoch_) {
+            for (int k = 0; k < 4; ++k) {
+              recv_counts_[k] = shm_hdr_->global_counts[k];
+            }
+            return finish_snapshot();
+          }
+        }
+        return ConsensusStatus::kContinue;
+      }
       int done = 0;
       if (MPI_Test(&reduce_req_, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
         ENZO_FAIL("PhotonAsyncSession: MPI_Test on node Ireduce failed.\n");
@@ -457,6 +543,13 @@ class PhotonAsyncSession {
         ENZO_FAIL("PhotonAsyncSession: MPI_Test on leader Iallreduce failed.\n");
       }
       if (done) {
+        if (use_shm_node_term_) {
+          for (int k = 0; k < 4; ++k) {
+            shm_hdr_->global_counts[k] = recv_counts_[k];
+          }
+          __atomic_store_n(&shm_hdr_->done_epoch, my_shm_epoch_, __ATOMIC_RELEASE);
+          return finish_snapshot();
+        }
         if (MPI_Ibcast(recv_counts_, 4, MPI_LONG_LONG, 0, node_comm_, &reduce_req_) !=
             MPI_SUCCESS) {
           ENZO_FAIL("PhotonAsyncSession: MPI_Ibcast on node_comm (root) failed.\n");
@@ -507,7 +600,44 @@ class PhotonAsyncSession {
     recv_counts_[1] = 0;
     recv_counts_[2] = 0;
     recv_counts_[3] = 0;
-    if (use_hier_term_) {
+    if (use_shm_node_term_) {
+      ShmTermSlot &my_sl = shm_slots_[node_rank_];
+      my_sl.counts[0] = send_counts_[0];
+      my_sl.counts[1] = send_counts_[1];
+      my_sl.counts[2] = send_counts_[2];
+      my_sl.counts[3] = send_counts_[3];
+      ++my_shm_epoch_;
+      const std::int64_t arrived =
+          __atomic_add_fetch(&shm_hdr_->arrive_count, std::int64_t(1), __ATOMIC_ACQ_REL);
+      phase_ = ConsensusPhase::kNodeReduce;
+      if (node_rank_ == 0 && arrived == static_cast<std::int64_t>(node_size_)) {
+        node_counts_[0] = 0;
+        node_counts_[1] = 0;
+        node_counts_[2] = 0;
+        node_counts_[3] = 0;
+        for (int r = 0; r < node_size_; ++r) {
+          const ShmTermSlot &sl = shm_slots_[r];
+          node_counts_[0] += sl.counts[0];
+          node_counts_[1] += sl.counts[1];
+          node_counts_[2] += sl.counts[2];
+          node_counts_[3] += sl.counts[3];
+        }
+        __atomic_store_n(&shm_hdr_->arrive_count, std::int64_t(0), __ATOMIC_RELAXED);
+        if (leader_size_ <= 1) {
+          for (int k = 0; k < 4; ++k) {
+            recv_counts_[k] = node_counts_[k];
+            shm_hdr_->global_counts[k] = node_counts_[k];
+          }
+          __atomic_store_n(&shm_hdr_->done_epoch, my_shm_epoch_, __ATOMIC_RELEASE);
+          return finish_snapshot();
+        }
+        if (MPI_Iallreduce(node_counts_, recv_counts_, 4, MPI_LONG_LONG, MPI_SUM, leader_comm_,
+                           &reduce_req_) != MPI_SUCCESS) {
+          ENZO_FAIL("PhotonAsyncSession: MPI_Iallreduce on leader_comm failed.\n");
+        }
+        phase_ = ConsensusPhase::kLeaderReduce;
+      }
+    } else if (use_hier_term_) {
       node_counts_[0] = 0;
       node_counts_[1] = 0;
       node_counts_[2] = 0;
@@ -568,11 +698,25 @@ class PhotonAsyncSession {
     MPI_Request req = MPI_REQUEST_NULL;
   };
 
+  struct alignas(64) ShmTermHeader {
+    std::int64_t arrive_count;
+    std::int64_t done_epoch;
+    long long global_counts[4];
+  };
+
+  struct alignas(64) ShmTermSlot {
+    long long counts[4];
+  };
+
   int tag_ = MPI_PHOTONGROUP_TAG;
   MPI_Comm comm_ = MPI_COMM_WORLD;
   MPI_Comm term_comm_ = MPI_COMM_NULL;
   MPI_Comm node_comm_ = MPI_COMM_NULL;
   MPI_Comm leader_comm_ = MPI_COMM_NULL;
+  MPI_Win shm_win_ = MPI_WIN_NULL;
+  ShmTermHeader *shm_hdr_ = nullptr;
+  ShmTermSlot *shm_slots_ = nullptr;
+  std::int64_t my_shm_epoch_ = 0;
   MPI_Datatype pkt_type_ = MPI_DATATYPE_NULL;
   int my_rank_ = 0;
   int nranks_ = 1;
@@ -580,6 +724,7 @@ class PhotonAsyncSession {
   int node_size_ = 1;
   int leader_size_ = 1;
   bool use_hier_term_ = false;
+  bool use_shm_node_term_ = false;
 
   std::vector<ActiveSend> active_sends_;
   std::vector<std::vector<GroupPhotonList>> free_send_bufs_;
