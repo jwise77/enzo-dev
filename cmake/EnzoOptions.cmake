@@ -104,6 +104,13 @@ else()
     message(FATAL_ERROR "Invalid ENZO_PARTICLES value '${ENZO_PARTICLES}'. Must be 32, 64, or 128.")
 endif()
 
+if (ENZO_PARTICLES LESS ENZO_PRECISION)
+    message(FATAL_ERROR
+        "Invalid precision configuration: ENZO_PARTICLES (${ENZO_PARTICLES}) must be >= "
+        "ENZO_PRECISION (${ENZO_PRECISION}); 32-bit coordinates/particles with 64-bit "
+        "baryon fields are not supported.")
+endif()
+
 if (ENZO_IO_PRECISION EQUAL 32)
     list(APPEND ENZO_COMPILE_DEFINITIONS IO_32)
 elseif (ENZO_IO_PRECISION EQUAL 64)
@@ -209,7 +216,7 @@ if (ENZO_OMP_OFFLOAD)
         message(FATAL_ERROR
             "ENZO_OMP_OFFLOAD=ON is incompatible with ENZO_PARTICLES=128 "
             "(accelerators lack native 128-bit/80-bit long double execution units; "
-            "use ENZO_PARTICLES=64 or 32).")
+            "use ENZO_PARTICLES=64, or ENZO_PRECISION=32 with ENZO_PARTICLES=32).")
     endif()
     list(APPEND ENZO_COMPILE_DEFINITIONS ENZO_OMP_OFFLOAD)
     if (ENZO_OMP_UNIFIED_MEMORY)
