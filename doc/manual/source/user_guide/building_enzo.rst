@@ -58,6 +58,14 @@ latest changes, you can update the code as follows:
     ~/enzo $ git merge
     Already up to date.
 
+.. note::
+   For Enzo 4.0 development, ``enzo4`` is the default GitHub branch (fresh ``git clone``
+   checkouts start on ``enzo4`` automatically), while the historical Enzo 2.6 lineage is
+   preserved on ``legacy/enzo-main`` (and upstream ``enzo-project/enzo-dev`` ``main``). In
+   an existing local clone created prior to the default-branch switch, refresh your remote
+   ``HEAD`` pointer and switch branches with ``git remote set-head origin -a`` and
+   ``git switch enzo4``.
+
 This covers the basics, but for more information about interacting with the
 git version control system please peruse the :ref:`developers_guide`,
 and any git tutorial such as `this one <https://git-scm.com/docs/gittutorial>`_.

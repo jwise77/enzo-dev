@@ -1,5 +1,18 @@
 # Enzo Repository Agent & Developer Guidelines (`AGENTS.md`)
 
+## Repository Default Branch, Git Base Refs, & Isolated Worktrees (`enzo4` & `.worktrees/`)
+
+- **Default Branch (`enzo4` / `origin/enzo4`)**: `enzo4` is the default GitHub branch for all Enzo 4.0 development. Branch new work from `enzo4`, target pull requests to `enzo4`, and pass `--base origin/enzo4` (never `origin/main` or `upstream/main`) to diff-scoped format, lint, comment-audit, and code-review tools (`scripts/enzo-lint.sh`, `scripts/audit_comments_and_lengths.py`, `scripts/verify_comment_only_diff.py`).
+- **Refreshing `origin/HEAD` in Existing Clones**: If `git branch -r` still reports `origin/HEAD -> origin/main`, refresh the local symbolic ref once with `git remote set-head origin -a`.
+- **Frozen Enzo 2.6 Archive Refs (`legacy/enzo-main`, `origin/main`, `upstream/main`)**: `legacy/enzo-main` (together with `origin/main` and `upstream/main` from `enzo-project/enzo-dev`) preserves the historical pre-4.0 Enzo 2.6 fork point (`7409c9a3e`). Do not open Enzo 4.0 pull requests against `main` or `upstream/main`.
+- **Mandatory Isolated Git Worktrees (`.worktrees/<slug>`)**:
+  - Keep the primary repository checkout (where `.git` is a directory) clean and parked on `enzo4` so concurrent sessions, builds, and reviews never collide.
+  - **Never** edit tracked files, switch the primary checkout to a feature branch (`git switch` / `git checkout`), commit, or run CMake/Make builds or test suites directly in the primary workspace root (mechanically blocked by `.agents/hooks.json`).
+  - Before editing files, compiling, or running tests, create or reuse an isolated git worktree under `.worktrees/<branch-slug>` (e.g., `git worktree add -b <branch> .worktrees/<slug> origin/enzo4` or `git worktree add .worktrees/<slug> <existing-branch>`), place all build directories inside `.worktrees/<slug>/build*`, and commit from that worktree.
+  - Only read-only queries (`read_file`, `git --no-optional-locks ...`), repository/worktree management (`git fetch`, `git worktree`, `git push`, `gh pr`, `git switch enzo4`, `git merge --ff-only`), and shared untracked `reports/` artifacts are permitted in the primary workspace root.
+
+---
+
 ## 1. Zero Compiler Warnings Policy (Mandatory)
 
 **No compiler warnings are allowed anywhere in Enzo.** Every pull request and commit must compile with **zero warnings** across C, C++, and Fortran in optimized `Release` (`-O3`) builds with `-Wall` enabled.
@@ -158,9 +171,9 @@ Enzo enforces consistent formatting with a **100-character line limit** across a
 - Normal Enzo builds never require `clang-format`, `clang-tidy`, `cpplint`, `fprettify`, `findent`, or `fortitude`; `cmake/EnzoLint.cmake` registers targets only for tools installed on the host.
 - Format or verify modified files before pushing (enforced on PRs by the CircleCI `format-check` job across both C/C++/CUDA and Fortran):
   ```bash
-  ./scripts/enzo-lint.sh format-check --base origin/main
-  ./scripts/enzo-lint.sh format --base origin/main
-  ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/main
+  ./scripts/enzo-lint.sh format-check --base origin/enzo4
+  ./scripts/enzo-lint.sh format --base origin/enzo4
+  ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/enzo4
   # Restrict to one language family if needed:
   ./scripts/enzo-lint.sh format-check --lang fortran --all
   ./scripts/enzo-lint.sh lint --lang fortran --all

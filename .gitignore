@@ -63,3 +63,4 @@ Make.mach.claire-linux
 *__test_standard.py
 run/test_output/
 .worktrees/
+reports/
