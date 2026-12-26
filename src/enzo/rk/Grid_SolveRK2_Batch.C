@@ -165,6 +165,9 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
   sp.use_shock_flat =
       (fallback == 0 && (HPParams.use_ppm_flattening != 0 || sp.ppm_flattening != 0)) ? 1 : 0;
+  sp.low_mach_fix = (fallback == 0) ? HighOrderParams.riemann_low_mach_fix : 0;
+  sp.low_mach_ceiling = HighOrderParams.riemann_low_mach_ceiling;
+  sp.carbuncle_fix = (fallback == 0) ? HighOrderParams.riemann_carbuncle_fix : 0;
 
   // Copy runtime geometry, source-term enables, and shearing-box flags from global state.
   sp.coordinate = static_cast<int>(Coordinate);
@@ -1914,10 +1917,11 @@ void dispatch_reconstruct_row_cpu(
 }
 
 /* Vectorizable stride-1 Riemann flux evaluation over n_faces faces.
-   Writes directly to globally-unpermuted flux row pointers flx_out[0..neq-1]. */
+   Writes directly to globally-unpermuted flux row pointers flx_out[0..neq-1].
+   Optional carb_alpha[0..n_faces-1] blends HLLC/HLLD smoothly toward HLL on shocks. */
 int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreEq],
                          const Real *const qr[kMaxRkCoreEq], Real *const flx_out[kMaxRkCoreEq],
-                         const RkStageParams &sp) noexcept {
+                         const RkStageParams &sp, const Real *carb_alpha = nullptr) noexcept {
   const auto &eq = sp.eq;
   const int riemann = (sp.fallback > 0) ? LLF : sp.riemann;
 
@@ -1939,6 +1943,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
     // HLLC ideal-gas solver: compute Roe-averaged sound speed and wave-speed bounds S_l/S_r.
     if (riemann == HLLC) {
       int err = 0;
+      const bool use_lm = (sp.low_mach_fix != 0);
       for (int i = 0; i < n_faces; ++i) {
         const Real r_l = rl[i], p_l = pl[i], vx_l = vxl[i], vy_l = vyl[i], vz_l = vzl[i];
         const Real r_r = rr[i], p_r = pr[i], vx_r = vxr[i], vy_r = vyr[i], vz_r = vzr[i];
@@ -2002,7 +2007,19 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
           const Real p_l_term = p_l + mom_l * vx_l;
           const Real p_r_term = p_r - mom_r * vx_r;
           const Real S_m = (p_l_term - p_r_term) * inv_mom;
-          const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+          Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+          if (use_lm) {
+            const Real dvx = vx_r - vx_l;
+            const Real dvy = vy_r - vy_l;
+            const Real dvz = vz_r - vz_l;
+            const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+            const Real v_max = enzo::max(enzo::sqrt(vx_l * vx_l + vy_l * vy_l + vz_l * vz_l),
+                                         enzo::sqrt(vx_r * vx_r + vy_r * vy_r + vz_r * vz_r));
+            const Real c_max = enzo::max(cs_l, cs_r);
+            const Real phi = low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max,
+                                                      sp.low_mach_ceiling);
+            p_star = low_mach_contact_pressure(mom_l, mom_r, p_l, p_r, dvx, phi, inv_mom);
+          }
 
           // Select left-star (S_m >= 0) or right-star (S_m < 0) HLLC interface flux.
           if (S_m >= Real(0.0)) {
@@ -2011,7 +2028,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
             const Real s_m = -S_l * inv_d;
             const Real fd_v = s_l * mom_l;
             fd[i] = fd_v;
-            fs_n[i] = s_l * (mom_l * vx_l + p_l) + s_m * p_star;
+            fs_n[i] = use_lm ? (fd_v * S_m + p_star) : (s_l * (mom_l * vx_l + p_l) + s_m * p_star);
             fs_t1[i] = fd_v * vy_l;
             fs_t2[i] = fd_v * vz_l;
             fe[i] = s_l * (el_vol * vf_l + p_l * vx_l) + s_m * p_star * S_m;
@@ -2025,7 +2042,7 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
             const Real m1_r = r_r * vf_r;
             const Real fd_v = s_r * m1_r;
             fd[i] = fd_v;
-            fs_n[i] = s_r * (m1_r * vx_r + p_r) + s_m * p_star;
+            fs_n[i] = use_lm ? (fd_v * S_m + p_star) : (s_r * (m1_r * vx_r + p_r) + s_m * p_star);
             fs_t1[i] = fd_v * vy_r;
             fs_t2[i] = fd_v * vz_r;
             fe[i] = s_r * (er_vol * vf_r + p_r * vx_r) + s_m * p_star * S_m;
@@ -2035,6 +2052,53 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
           }
           if (fd[i] != fd[i]) {
             err = 1;
+          }
+        }
+        // Optional multidimensional shock carbuncle guard: blend smoothly toward HLL.
+        if (carb_alpha != nullptr && carb_alpha[i] > Real(0.0)) {
+          const Real alpha = carb_alpha[i];
+          const Real oma = Real(1.0) - alpha;
+          const Real ap = enzo::max(Real(0.0), S_r);
+          const Real am = enzo::max(Real(0.0), -S_l);
+          const Real denom = ap + am;
+          const Real ml = r_l * vx_l, mr = r_r * vx_r;
+          Real hD = Real(0.0), hSn = Real(0.0), hSt1 = Real(0.0), hSt2 = Real(0.0);
+          Real hE = Real(0.0), hGe = Real(0.0);
+          if (denom <= Real(0.0)) {
+            hD = Real(0.5) * (ml + mr);
+            hSn = Real(0.5) * (ml * vx_l + p_l + mr * vx_r + p_r);
+            hSt1 = Real(0.5) * (ml * vy_l + mr * vy_r);
+            hSt2 = Real(0.5) * (ml * vz_l + mr * vz_r);
+            hE = Real(0.5) * ((el_vol + p_l) * vx_l + (er_vol + p_r) * vx_r);
+            if (fge != nullptr) {
+              hGe = Real(0.5) * (p_l * inv_gm1 * vx_l + p_r * inv_gm1 * vx_r);
+            }
+          } else {
+            // Compute HLL diffusive flux for shock-blended faces, then mix with HLLC flux.
+            const Real inv_d = Real(1.0) / denom;
+            const Real ap_am = ap * am;
+            hD = (ap * ml + am * mr - ap_am * (r_r - r_l)) * inv_d;
+            hSn = (ap * (ml * vx_l + p_l) + am * (mr * vx_r + p_r) - ap_am * (mr - ml)) * inv_d;
+            hSt1 =
+                (ap * (ml * vy_l) + am * (mr * vy_r) - ap_am * (r_r * vy_r - r_l * vy_l)) * inv_d;
+            hSt2 =
+                (ap * (ml * vz_l) + am * (mr * vz_r) - ap_am * (r_r * vz_r - r_l * vz_l)) * inv_d;
+            hE = (ap * (el_vol + p_l) * vx_l + am * (er_vol + p_r) * vx_r -
+                  ap_am * (er_vol - el_vol)) *
+                 inv_d;
+            if (fge != nullptr) {
+              const Real gel_v = p_l * inv_gm1;
+              const Real ger_v = p_r * inv_gm1;
+              hGe = (ap * gel_v * vx_l + am * ger_v * vx_r - ap_am * (ger_v - gel_v)) * inv_d;
+            }
+          }
+          fd[i] = oma * fd[i] + alpha * hD;
+          fs_n[i] = oma * fs_n[i] + alpha * hSn;
+          fs_t1[i] = oma * fs_t1[i] + alpha * hSt1;
+          fs_t2[i] = oma * fs_t2[i] + alpha * hSt2;
+          fe[i] = oma * fe[i] + alpha * hE;
+          if (fge != nullptr) {
+            fge[i] = oma * fge[i] + alpha * hGe;
           }
         }
       }
@@ -2141,7 +2205,8 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
       priml[f] = ql[f][i];
       primr[f] = qr[f][i];
     }
-    err |= eval_core_flux_from_prims(priml, primr, axis, sp, riemann, core_flux);
+    err |= eval_core_flux_from_prims(priml, primr, axis, sp, riemann, core_flux,
+                                     (carb_alpha != nullptr) ? carb_alpha[i] : Real(0.0));
     for (int f = 0; f < eq.neq; ++f) {
       flx_out[f][i] = core_flux[f];
     }
@@ -2386,6 +2451,73 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
   return run_row(std::false_type{}, std::false_type{});
 }
 
+// Precomputes a 1D row of multidimensional shock carbuncle HLL blending weights alpha in [0, 1]
+// matching RkKernels.h compute_carbuncle_hll_alpha using the precomputed pressure slab.
+void compute_carbuncle_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, const Real *p_slab,
+                               const Real *const bf_vel[3], int axis, int n_faces, int row_j,
+                               int row_k, int face_idx_yz, Real *alpha_out) noexcept {
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const std::size_t strides[3] = {std::size_t(1), static_cast<std::size_t>(d0),
+                                  static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1)};
+  const Real p_fl = effective_p_floor(sp);
+  int g_lo_n = 0, g_hi_n = gd.dims[axis] - 1;
+  populated_axis_bounds(gd, axis, g_lo_n, g_hi_n);
+  int g_lo_t[2] = {0, 0}, g_hi_t[2] = {0, 0};
+  int ta_arr[2] = {(axis + 1) % 3, (axis + 2) % 3};
+  for (int s = 0; s < 2; ++s) {
+    if (ta_arr[s] < gd.rank && gd.dims[ta_arr[s]] > 1) {
+      populated_axis_bounds(gd, ta_arr[s], g_lo_t[s], g_hi_t[s]);
+    }
+  }
+  for (int m = 0; m < n_faces; ++m) {
+    int coords[3] = {(axis == 0) ? 0 : (gd.start[0] + m), (axis == 1) ? 0 : row_j,
+                     (axis == 2) ? 0 : row_k};
+    const int c_l = ((axis == 0) ? m : face_idx_yz) + gd.start[axis] - 1;
+    coords[axis] = clamp_populated_pos(c_l, g_lo_n, g_hi_n);
+    const std::size_t idx_l = (static_cast<std::size_t>(coords[2]) * static_cast<std::size_t>(d1) +
+                               static_cast<std::size_t>(coords[1])) *
+                                  static_cast<std::size_t>(d0) +
+                              static_cast<std::size_t>(coords[0]);
+    coords[axis] = clamp_populated_pos(c_l + 1, g_lo_n, g_hi_n);
+    const std::size_t idx_r = (static_cast<std::size_t>(coords[2]) * static_cast<std::size_t>(d1) +
+                               static_cast<std::size_t>(coords[1])) *
+                                  static_cast<std::size_t>(d0) +
+                              static_cast<std::size_t>(coords[0]);
+    // Check normal-axis jump and compression, then scan transverse H-stencil neighbors.
+    const Real p_l = p_slab[idx_l];
+    const Real p_r = p_slab[idx_r];
+    Real r_max = pressure_jump_ratio(p_l, p_r, p_fl);
+    bool compressing = (bf_vel[axis] != nullptr) && (bf_vel[axis][idx_r] < bf_vel[axis][idx_l]);
+    // Evaluate +/-1 transverse pressure jumps and compression on both sides of the face.
+    for (int s = 0; s < 2; ++s) {
+      const int ta = ta_arr[s];
+      if (ta >= gd.rank || gd.dims[ta] <= 1) {
+        continue;
+      }
+      const int ct = coords[ta];
+      const int ct_m = clamp_populated_pos(ct - 1, g_lo_t[s], g_hi_t[s]);
+      const int ct_p = clamp_populated_pos(ct + 1, g_lo_t[s], g_hi_t[s]);
+      const std::ptrdiff_t dm =
+          static_cast<std::ptrdiff_t>(ct_m - ct) * static_cast<std::ptrdiff_t>(strides[ta]);
+      const std::ptrdiff_t dp =
+          static_cast<std::ptrdiff_t>(ct_p - ct) * static_cast<std::ptrdiff_t>(strides[ta]);
+      const std::size_t lm = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_l) + dm);
+      const std::size_t lp = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_l) + dp);
+      const std::size_t rm = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_r) + dm);
+      const std::size_t rp = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_r) + dp);
+      r_max = enzo::max(r_max, enzo::max(pressure_jump_ratio(p_slab[lm], p_l, p_fl),
+                                         pressure_jump_ratio(p_slab[lp], p_l, p_fl)));
+      r_max = enzo::max(r_max, enzo::max(pressure_jump_ratio(p_slab[rm], p_r, p_fl),
+                                         pressure_jump_ratio(p_slab[rp], p_r, p_fl)));
+      if (!compressing && bf_vel[ta] != nullptr) {
+        compressing = (bf_vel[ta][lp] < bf_vel[ta][lm]) || (bf_vel[ta][rp] < bf_vel[ta][rm]);
+      }
+    }
+    alpha_out[m] = carbuncle_blend_weight(r_max, compressing);
+  }
+}
+
 /* Computes 1D-sweep fluxes and immediately accumulates -dt/(a*dx)*dF into dU_buf
    with 100% stride-1 innermost x loops across all three axes (no 3D Flux3D buffer).
    When do_ideal_update is true, fuses the ideal-gas primitive update into the same
@@ -2418,6 +2550,8 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       ((recon == PPM && sp.ppm_flattening != 0) ||
        ((recon == WENO3 || recon == WENO5 || recon == PPM5) && sp.use_shock_flat != 0));
   const bool do_steep = (sp.fallback == 0) && uses_p && (recon == PPM && sp.ppm_steepening != 0);
+  const bool do_carbuncle = (sp.fallback == 0) && (sp.carbuncle_fix != 0) && (gd.rank > 1) &&
+                            (sp.riemann == HLLC || sp.riemann == HLLD);
 
   /* Shared grid-level scratch (allocated once on outer ScratchScope). */
   Real *p_slab = sc.alloc<Real>(static_cast<std::size_t>(gd.total_size));
@@ -2496,6 +2630,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
         tsc.alloc<Real>(static_cast<std::size_t>(ntot) * static_cast<std::size_t>(row_cap));
     Real *flat_buf = do_flat ? tsc.alloc<Real>(static_cast<std::size_t>(row_cap) * 4) : nullptr;
     Real *steep_buf = do_steep ? tsc.alloc<Real>(static_cast<std::size_t>(row_cap)) : nullptr;
+    Real *carb_buf = do_carbuncle ? tsc.alloc<Real>(static_cast<std::size_t>(row_cap)) : nullptr;
 
     Real *ql_a[kMaxRkCoreEq] = {}, *ql_b[kMaxRkCoreEq] = {}, *qr_p[kMaxRkCoreEq] = {};
     for (int f = 0; f < nc; ++f) {
@@ -2615,7 +2750,10 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           ql_face[f] = ql_a[f];
           qr_face[f] = qr_p[f] + 1;
         }
-        if (eval_riemann_row_cpu(n_faces, 0, ql_face, qr_face, flx_a, sp) != 0) {
+        if (do_carbuncle) {
+          compute_carbuncle_row_cpu(gd, sp, p_slab, bf_vel, 0, n_faces, j, k, 0, carb_buf);
+        }
+        if (eval_riemann_row_cpu(n_faces, 0, ql_face, qr_face, flx_a, sp, carb_buf) != 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -2845,7 +2983,12 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
               ql_face[f] = ql_prev[f];
               qr_face[f] = qr_p[f];
             }
-            if (eval_riemann_row_cpu(act_x, axis, ql_face, qr_face, flx_curr, sp) != 0) {
+            if (do_carbuncle) {
+              compute_carbuncle_row_cpu(gd, sp, p_slab, bf_vel, axis, act_x,
+                                        (axis == 1) ? 0 : outer, (axis == 1) ? outer : 0, f_idx,
+                                        carb_buf);
+            }
+            if (eval_riemann_row_cpu(act_x, axis, ql_face, qr_face, flx_curr, sp, carb_buf) != 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -3306,6 +3449,8 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       sp_lo.use_transverse_lap = 0;
       sp_lo.use_char_proj = 0;
       sp_lo.ppm_diffusion = 0;
+      sp_lo.low_mach_fix = 0;
+      sp_lo.carbuncle_fix = 0;
       for (int axis = 0; axis < gd.rank; ++axis) {
         const int t1_a = (axis + 1) % 3;
         const int t2_a = (axis + 2) % 3;

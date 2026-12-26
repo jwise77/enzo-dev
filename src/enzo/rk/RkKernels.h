@@ -153,6 +153,49 @@ struct MHDSideState {
 
 constexpr int kMaxRkCoreEq = 12;
 
+/* ---------- All-Speed Low-Mach & Carbuncle-Guard Riemann Helpers ---------- */
+
+// Computes the low-Mach acoustic pressure-jump dissipation scaling factor phi in (0, 1].
+// Mode 1 uses the Galilean-invariant 3D velocity-jump indicator max(|v_R - v_L|/c_max, 1e-3);
+// mode 2 uses lab-frame max(|v_L|, |v_R|)/c_max. Returns 1.0 when disabled or non-positive.
+template <typename T>
+inline T low_mach_pressure_factor(int mode, T dv_mag, T v_max, T c_max, T ma_limit) noexcept {
+  if (mode == 0 || !(c_max > T(0.0)) || !(ma_limit > T(0.0))) {
+    return T(1.0);
+  }
+  const T ma_raw = (mode == 1) ? enzo::max(dv_mag / c_max, T(1.0e-3)) : (v_max / c_max);
+  return enzo::min(T(1.0), ma_raw / ma_limit);
+}
+
+// Computes symmetric pressure-jump ratio |p_a - p_b| / min(p_a, p_b) with floor protection.
+template <typename T>
+inline T pressure_jump_ratio(T p_a, T p_b, T p_floor) noexcept {
+  const T pa = enzo::max(p_a, p_floor);
+  const T pb = enzo::max(p_b, p_floor);
+  const T p_min = enzo::min(pa, pb);
+  return (p_min > T(0.0)) ? (enzo::abs(pa - pb) / p_min) : T(0.0);
+}
+
+// Maps maximum local pressure-jump ratio r_max = max(|dp| / p_min) to a smooth HLL blending
+// weight alpha in [0, 1] on compressing shock stencils. Returns 0.0 for smooth flows,
+// constant-pressure contacts, and rarefactions; saturates at 1.0 for p_max / p_min >= 5.
+template <typename T>
+inline T carbuncle_blend_weight(T r_max, bool compressing) noexcept {
+  constexpr T kJumpStart = T(0.5);
+  constexpr T kInvJumpSpan = T(1.0) / T(3.5);
+  if (!compressing || !(r_max > kJumpStart)) {
+    return T(0.0);
+  }
+  return enzo::min(T(1.0), (r_max - kJumpStart) * kInvJumpSpan);
+}
+
+// Evaluates impedance-weighted contact pressure with optional low-Mach scaling phi in (0, 1].
+template <typename T>
+inline T low_mach_contact_pressure(T z_l, T z_r, T p_l, T p_r, T du_normal, T phi,
+                                   T inv_zsum) noexcept {
+  return (z_r * p_l + z_l * p_r - phi * z_l * z_r * du_normal) * inv_zsum;
+}
+
 /* Builds a swept 1D hydro primitive/EOS state, conserved vector U, physical flux F, and
    acoustic characteristic speeds (lm, lp) = vx -/+ cs in code units. Uses an ideal-gas fast
    path when `eos_type == 0 && gamma > 1` and delegates non-ideal/isothermal EOS modes to
@@ -590,15 +633,30 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   const Real p_l_term = sl.p + mom_l * sl.vx;
   const Real p_r_term = sr.p - mom_r * sr.vx;
   const Real S_m = (p_l_term - p_r_term) * inv_mom;
-  const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+  Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+  if (sp.low_mach_fix != 0) {
+    const Real dvx = sr.vx - sl.vx;
+    const Real dvy = sr.vy - sl.vy;
+    const Real dvz = sr.vz - sl.vz;
+    const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+    const Real v_max = enzo::max(enzo::sqrt(sl.vx * sl.vx + sl.vy * sl.vy + sl.vz * sl.vz),
+                                 enzo::sqrt(sr.vx * sr.vx + sr.vy * sr.vy + sr.vz * sr.vz));
+    const Real c_max = enzo::max(sl.cs, sr.cs);
+    const Real phi =
+        low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max, sp.low_mach_ceiling);
+    p_star = low_mach_contact_pressure(mom_l, mom_r, sl.p, sr.p, dvx, phi, inv_mom);
+  }
 
   /* Combine F_K + S_K*(U_*K - U_K) analytically using s_l/s_r and s_m without forming U_*. */
   if (S_m >= Real(0.0)) {
     const Real inv_d = Real(1.0) / (S_m - S_l);
     const Real s_l = S_m * inv_d;
     const Real s_m = -S_l * inv_d;
-    flux[eq.iD] = s_l * mom_l;
-    flux[eq.iS1] = s_l * (mom_l * sl.vx + sl.p) + s_m * p_star;
+    const Real fd_v = s_l * mom_l;
+    flux[eq.iD] = fd_v;
+    /* Use p_star directly for LM-HLLC so scaled pressure jump is not cancelled by identity. */
+    flux[eq.iS1] = (sp.low_mach_fix != 0) ? (fd_v * S_m + p_star)
+                                          : (s_l * (mom_l * sl.vx + sl.p) + s_m * p_star);
     flux[eq.iS2] = s_l * mom_l * sl.vy;
     flux[eq.iS3] = s_l * mom_l * sl.vz;
     flux[eq.iEtot] = s_l * (Ul[eq.iEtot] * vf_l + sl.p * sl.vx) + s_m * p_star * S_m;
@@ -610,8 +668,10 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
     const Real s_r = -S_m * inv_d;
     const Real s_m = S_r * inv_d;
     const Real m1_r = sr.rho * vf_r;
-    flux[eq.iD] = s_r * m1_r;
-    flux[eq.iS1] = s_r * (m1_r * sr.vx + sr.p) + s_m * p_star;
+    const Real fd_v = s_r * m1_r;
+    flux[eq.iD] = fd_v;
+    flux[eq.iS1] = (sp.low_mach_fix != 0) ? (fd_v * S_m + p_star)
+                                          : (s_r * (m1_r * sr.vx + sr.p) + s_m * p_star);
     flux[eq.iS2] = s_r * m1_r * sr.vy;
     flux[eq.iS3] = s_r * m1_r * sr.vz;
     flux[eq.iEtot] = s_r * (Ur[eq.iEtot] * vf_r + sr.p * sr.vx) + s_m * p_star * S_m;
@@ -745,9 +805,23 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   const Real inv_sm = Real(1.0) / denom_sm;
   const Real S_M =
       ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) * inv_sm;
-  const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
-                     sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
-                    inv_sm;
+  Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
+               sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
+              inv_sm;
+  if (sp.low_mach_fix != 0) {
+    const Real z_l = (sl.vx - S_l) * sl.rho;
+    const Real z_r = (S_r - sr.vx) * sr.rho;
+    const Real dvx = sr.vx - sl.vx;
+    const Real dvy = sr.vy - sl.vy;
+    const Real dvz = sr.vz - sl.vz;
+    const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+    const Real v_max = enzo::max(enzo::sqrt(sl.vx * sl.vx + sl.vy * sl.vy + sl.vz * sl.vz),
+                                 enzo::sqrt(sr.vx * sr.vx + sr.vy * sr.vy + sr.vz * sr.vz));
+    const Real c_max = enzo::max(sl.cf, sr.cf);
+    const Real phi =
+        low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max, sp.low_mach_ceiling);
+    pt_s = low_mach_contact_pressure(z_l, z_r, sl.pt, sr.pt, dvx, phi, inv_sm);
+  }
 
   const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
   const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
@@ -779,6 +853,9 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
       if (f != eq.iPhi) {
         flux[f] = F_side[f] + S * (Us[f] - U_side[f]);
       }
+    }
+    if (sp.low_mach_fix != 0) {
+      flux[eq.iS1] = flux[eq.iD] * S_M + pt_s - Bx * Bx;
     }
     apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
     return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
@@ -827,6 +904,9 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
       if (f != eq.iPhi) {
         flux[f] = F_side[f] + S_star * Uss[f] - (S_star - S) * Us[f] - S * U_side[f];
       }
+    }
+    if (sp.low_mach_fix != 0) {
+      flux[eq.iS1] = flux[eq.iD] * S_M + pt_s - Bx * Bx;
     }
     apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
     return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
@@ -1387,14 +1467,25 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
 }
 
 /* Solves the Riemann problem on reconstructed swept primitives and unpermutes vector flux
-   components back into the global (x, y, z) frame. */
+   components back into the global (x, y, z) frame. When carb_alpha > 0 on HLLC/HLLD, blends
+   smoothly toward HLL: (1 - alpha) * F_contact + alpha * F_HLL. */
 inline int eval_core_flux_from_prims(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
                                      int axis, const RkStageParams &sp, int riemann,
-                                     Real flux_out[kMaxRkCoreEq]) noexcept {
+                                     Real flux_out[kMaxRkCoreEq],
+                                     Real carb_alpha = Real(0.0)) noexcept {
   const auto &eq = sp.eq;
   Real swept_flux[kMaxRkCoreEq] = {};
-  const int err = eq.is_mhd ? solve_riemann_mhd(priml, primr, swept_flux, sp, riemann)
-                            : solve_riemann_hydro(priml, primr, swept_flux, sp, riemann);
+  int err = eq.is_mhd ? solve_riemann_mhd(priml, primr, swept_flux, sp, riemann)
+                      : solve_riemann_hydro(priml, primr, swept_flux, sp, riemann);
+  if (carb_alpha > Real(0.0) && (riemann == HLLC || riemann == HLLD)) {
+    Real hll_flux[kMaxRkCoreEq] = {};
+    err |= eq.is_mhd ? solve_riemann_mhd(priml, primr, hll_flux, sp, HLL)
+                     : solve_riemann_hydro(priml, primr, hll_flux, sp, HLL);
+    const Real oma = Real(1.0) - carb_alpha;
+    for (int f = 0; f < eq.neq; ++f) {
+      swept_flux[f] = oma * swept_flux[f] + carb_alpha * hll_flux[f];
+    }
+  }
   flux_out[eq.iD] = swept_flux[eq.iD];
   const int s_idx[3] = {eq.iS1, eq.iS2, eq.iS3};
   flux_out[eq.iS1] = swept_flux[s_idx[kRkInvCyclicMap[axis][0]]];
@@ -1563,7 +1654,19 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
   const Real p_l_term = pl + mom_l * uxl;
   const Real p_r_term = pr - mom_r * uxr;
   const Real S_m = (p_l_term - p_r_term) * inv_mom;
-  const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+  Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+  if (sp.low_mach_fix != 0) {
+    const Real dvx = uxr - uxl;
+    const Real dvy = uyr - uyl;
+    const Real dvz = uzr - uzl;
+    const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+    const Real v_max = enzo::max(enzo::sqrt(uxl * uxl + uyl * uyl + uzl * uzl),
+                                 enzo::sqrt(uxr * uxr + uyr * uyr + uzr * uzr));
+    const Real c_max = enzo::max(csl, csr);
+    const Real phi =
+        low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max, sp.low_mach_ceiling);
+    p_star = low_mach_contact_pressure(mom_l, mom_r, pl, pr, dvx, phi, inv_mom);
+  }
 
   /* Upwinded HLLC flux combining F_K + S_K*(U_*K - U_K) without materializing U_*. */
   if (S_m >= Real(0.0)) {
@@ -1571,7 +1674,7 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
     const Real s_l = S_m * inv_d;
     const Real s_m = -S_l * inv_d;
     fD = s_l * mom_l;
-    fS1 = s_l * (mom_l * uxl + pl) + s_m * p_star;
+    fS1 = (sp.low_mach_fix != 0) ? (fD * S_m + p_star) : (s_l * (mom_l * uxl + pl) + s_m * p_star);
     fS2 = s_l * mom_l * uyl;
     fS3 = s_l * mom_l * uzl;
     fEtot = s_l * (El * vf_l + pl * uxl) + s_m * p_star * S_m;
@@ -1582,7 +1685,7 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
     const Real s_m = S_r * inv_d;
     const Real m1_r = rr * vf_r;
     fD = s_r * m1_r;
-    fS1 = s_r * (m1_r * uxr + pr) + s_m * p_star;
+    fS1 = (sp.low_mach_fix != 0) ? (fD * S_m + p_star) : (s_r * (m1_r * uxr + pr) + s_m * p_star);
     fS2 = s_r * m1_r * uyr;
     fS3 = s_r * m1_r * uzr;
     fEtot = s_r * (Er * vf_r + pr * uxr) + s_m * p_star * S_m;
@@ -1784,9 +1887,23 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
     const Real inv_sm = Real(1.0) / denom_sm;
     const Real S_M =
         ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) * inv_sm;
-    const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
-                       sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
-                      inv_sm;
+    Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
+                 sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
+                inv_sm;
+    if (sp.low_mach_fix != 0) {
+      const Real z_l = (sl.vx - S_l) * sl.rho;
+      const Real z_r = (S_r - sr.vx) * sr.rho;
+      const Real dvx = sr.vx - sl.vx;
+      const Real dvy = sr.vy - sl.vy;
+      const Real dvz = sr.vz - sl.vz;
+      const Real dv_mag = enzo::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+      const Real v_max = enzo::max(enzo::sqrt(sl.vx * sl.vx + sl.vy * sl.vy + sl.vz * sl.vz),
+                                   enzo::sqrt(sr.vx * sr.vx + sr.vy * sr.vy + sr.vz * sr.vz));
+      const Real c_max = enzo::max(sl.cf, sr.cf);
+      const Real phi =
+          low_mach_pressure_factor(sp.low_mach_fix, dv_mag, v_max, c_max, sp.low_mach_ceiling);
+      pt_s = low_mach_contact_pressure(z_l, z_r, sl.pt, sr.pt, dvx, phi, inv_sm);
+    }
 
     const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
     const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
@@ -1805,7 +1922,9 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       const HLLDStarSide &st = is_left ? ls : rs;
       const Real S = is_left ? S_l : S_r;
       fD = (is_left ? flD : frD) + S * (st.rho_s - side.rho);
-      fS1 = (is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx);
+      fS1 = (sp.low_mach_fix != 0)
+                ? (fD * S_M + pt_s - Bx * Bx)
+                : ((is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx));
       fS2 = (is_left ? flS2 : frS2) + S * (st.rho_s * st.vy_s - side.rho * side.vy);
       fS3 = (is_left ? flS3 : frS3) + S * (st.rho_s * st.vz_s - side.rho * side.vz);
       fEtot = (is_left ? flEtot : frEtot) + S * (st.etot_s - side.etot);
@@ -1849,7 +1968,9 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       const Real etot_ss = is_left ? (ls.etot_s - sqrt_rho_ls * (ls.Bv_s - Bv_ss) * sgn_bx)
                                    : (rs.etot_s + sqrt_rho_rs * (rs.Bv_s - Bv_ss) * sgn_bx);
       fD = (is_left ? flD : frD) + S * (st.rho_s - side.rho);
-      fS1 = (is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx);
+      fS1 = (sp.low_mach_fix != 0)
+                ? (fD * S_M + pt_s - Bx * Bx)
+                : ((is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx));
       fS2 = (is_left ? flS2 : frS2) + S_star * (st.rho_s * vy_ss) - dS * (st.rho_s * st.vy_s) -
             S * (side.rho * side.vy);
       fS3 = (is_left ? flS3 : frS3) + S_star * (st.rho_s * vz_ss) - dS * (st.rho_s * st.vz_s) -
@@ -1895,6 +2016,98 @@ inline Real load_swept_ideal_pressure(const RkGridDesc &gd, std::size_t cell,
   const Real gm1 = sp.gamma - Real(1.0);
   const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
   return enzo::max(gm1 * rho * eint, p_floor);
+}
+
+/* Loads floored thermal pressure at `cell` for multidimensional carbuncle sensing across
+   ideal-gas and general EOS modes (Hydro or Dedner MHD). */
+inline Real load_cell_pressure_carbuncle(const RkGridDesc &gd, std::size_t cell,
+                                         const RkStageParams &sp, Real p_floor_base) noexcept {
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
+    return sp.eq.is_mhd ? load_swept_ideal_pressure<true>(gd, cell, sp, p_floor_base)
+                        : load_swept_ideal_pressure<false>(gd, cell, sp, p_floor_base);
+  }
+  Real tmp[kMaxRkCoreEq] = {};
+  load_swept_core_prim(gd, cell, 0, sp, tmp);
+  return prim_uses_pressure(sp) ? enzo::max(tmp[1], p_floor_base) : p_floor_base;
+}
+
+/* Computes the multidimensional shock pressure-jump HLLC/HLLD -> HLL blending weight
+   alpha in [0, 1] at face `f_idx` along `axis` (Nishikawa & Kitamura 2008; Sanders et al.
+   1998 H-correction). Returns 0 immediately when disabled, in 1D, or in fallback mode so
+   default runs perform zero transverse neighbor loads. */
+ENZO_NOINLINE inline Real compute_carbuncle_hll_alpha(const RkGridDesc &gd, int base_i, int base_j,
+                                                      int base_k, int axis, int f_idx,
+                                                      const RkStageParams &sp) noexcept {
+  if (sp.carbuncle_fix == 0 || gd.rank <= 1 || sp.fallback != 0) {
+    return Real(0.0);
+  }
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const std::size_t strides[3] = {std::size_t(1), static_cast<std::size_t>(d0),
+                                  static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1)};
+  int coords[3] = {base_i, base_j, base_k};
+  const int c_l = f_idx + gd.start[axis] - 1;
+  int g_lo_n = 0, g_hi_n = gd.dims[axis] - 1;
+  populated_axis_bounds(gd, axis, g_lo_n, g_hi_n);
+  coords[axis] = clamp_populated_pos(c_l, g_lo_n, g_hi_n);
+  const std::size_t idx_l = (static_cast<std::size_t>(coords[2]) * static_cast<std::size_t>(d1) +
+                             static_cast<std::size_t>(coords[1])) *
+                                static_cast<std::size_t>(d0) +
+                            static_cast<std::size_t>(coords[0]);
+  coords[axis] = clamp_populated_pos(c_l + 1, g_lo_n, g_hi_n);
+  const std::size_t idx_r = (static_cast<std::size_t>(coords[2]) * static_cast<std::size_t>(d1) +
+                             static_cast<std::size_t>(coords[1])) *
+                                static_cast<std::size_t>(d0) +
+                            static_cast<std::size_t>(coords[0]);
+
+  const Real p_fl = effective_p_floor(sp);
+  const Real p_l = load_cell_pressure_carbuncle(gd, idx_l, sp, p_fl);
+  const Real p_r = load_cell_pressure_carbuncle(gd, idx_r, sp, p_fl);
+  Real r_max = pressure_jump_ratio(p_l, p_r, p_fl);
+
+  // Check compression across the normal face first, then scan transverse H-stencil edges.
+  const auto &eq = sp.eq;
+  const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const int f_vn = v_fields[axis];
+  bool compressing =
+      (f_vn >= 0) && (load_bf(slab, fs, f_vn, idx_r) < load_bf(slab, fs, f_vn, idx_l));
+
+  // Scan +/-1 neighbors on each active transverse axis so Quirk-type shocks trigger HLL.
+  for (int step = 1; step <= 2; ++step) {
+    const int ta = (axis + step) % 3;
+    if (ta >= gd.rank || gd.dims[ta] <= 1) {
+      continue;
+    }
+    int g_lo_t = 0, g_hi_t = gd.dims[ta] - 1;
+    populated_axis_bounds(gd, ta, g_lo_t, g_hi_t);
+    const int ct = coords[ta];
+    const int ct_m = clamp_populated_pos(ct - 1, g_lo_t, g_hi_t);
+    const int ct_p = clamp_populated_pos(ct + 1, g_lo_t, g_hi_t);
+    const std::ptrdiff_t dm =
+        static_cast<std::ptrdiff_t>(ct_m - ct) * static_cast<std::ptrdiff_t>(strides[ta]);
+    const std::ptrdiff_t dp =
+        static_cast<std::ptrdiff_t>(ct_p - ct) * static_cast<std::ptrdiff_t>(strides[ta]);
+    const std::size_t lm = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_l) + dm);
+    const std::size_t lp = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_l) + dp);
+    const std::size_t rm = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_r) + dm);
+    const std::size_t rp = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(idx_r) + dp);
+    const Real p_lm = load_cell_pressure_carbuncle(gd, lm, sp, p_fl);
+    const Real p_lp = load_cell_pressure_carbuncle(gd, lp, sp, p_fl);
+    const Real p_rm = load_cell_pressure_carbuncle(gd, rm, sp, p_fl);
+    const Real p_rp = load_cell_pressure_carbuncle(gd, rp, sp, p_fl);
+    r_max = enzo::max(r_max, enzo::max(pressure_jump_ratio(p_lm, p_l, p_fl),
+                                       pressure_jump_ratio(p_lp, p_l, p_fl)));
+    r_max = enzo::max(r_max, enzo::max(pressure_jump_ratio(p_rm, p_r, p_fl),
+                                       pressure_jump_ratio(p_rp, p_r, p_fl)));
+    const int f_vt = v_fields[ta];
+    if (!compressing && f_vt >= 0) {
+      compressing = (load_bf(slab, fs, f_vt, lp) < load_bf(slab, fs, f_vt, lm)) ||
+                    (load_bf(slab, fs, f_vt, rp) < load_bf(slab, fs, f_vt, rm));
+    }
+  }
+  return carbuncle_blend_weight(r_max, compressing);
 }
 
 /* Compile-time specialized 1D interface flux evaluator for ideal-gas Hydro (`IsMHD=false`,
@@ -2244,9 +2457,27 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
   if constexpr (!IsMHD) {
     Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
     Real fEtot = Real(0.0), fEint = Real(0.0);
-    const int err = solve_riemann_hydro_ideal_reg(priml[0], priml[1], priml[2], priml[3], priml[4],
-                                                  primr[0], primr[1], primr[2], primr[3], primr[4],
-                                                  sp, riemann, fD, fS1, fS2, fS3, fEtot, fEint);
+    int err = solve_riemann_hydro_ideal_reg(priml[0], priml[1], priml[2], priml[3], priml[4],
+                                            primr[0], primr[1], primr[2], primr[3], primr[4], sp,
+                                            riemann, fD, fS1, fS2, fS3, fEtot, fEint);
+    if (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0 && riemann == HLLC) {
+      const Real alpha = compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp);
+      if (alpha > Real(0.0)) {
+        Real hD = Real(0.0), hS1 = Real(0.0), hS2 = Real(0.0), hS3 = Real(0.0);
+        Real hEtot = Real(0.0), hEint = Real(0.0);
+        err |= solve_riemann_hydro_ideal_reg(priml[0], priml[1], priml[2], priml[3], priml[4],
+                                             primr[0], primr[1], primr[2], primr[3], primr[4], sp,
+                                             HLL, hD, hS1, hS2, hS3, hEtot, hEint);
+        const Real oma = Real(1.0) - alpha;
+        fD = oma * fD + alpha * hD;
+        fS1 = oma * fS1 + alpha * hS1;
+        fS2 = oma * fS2 + alpha * hS2;
+        fS3 = oma * fS3 + alpha * hS3;
+        fEtot = oma * fEtot + alpha * hEtot;
+        fEint = oma * fEint + alpha * hEint;
+      }
+    }
+    // Unpermute swept Hydro momentum fluxes into global (x, y, z) components.
     flux_out[0] = fD;
     if (axis == 0) {
       flux_out[1] = fS1;
@@ -2271,8 +2502,32 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
     Real fEtot = Real(0.0), fEint = Real(0.0);
     Real fBx = Real(0.0), fBy = Real(0.0), fBz = Real(0.0), fPhi = Real(0.0);
-    const int err = solve_riemann_mhd_ideal_reg<RiemannMode>(priml, primr, sp, fD, fS1, fS2, fS3,
-                                                             fEtot, fEint, fBx, fBy, fBz, fPhi);
+    int err = solve_riemann_mhd_ideal_reg<RiemannMode>(priml, primr, sp, fD, fS1, fS2, fS3, fEtot,
+                                                       fEint, fBx, fBy, fBz, fPhi);
+    if constexpr (RiemannMode == HLLD) {
+      if (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0) {
+        const Real alpha = compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp);
+        if (alpha > Real(0.0)) {
+          Real hD = Real(0.0), hS1 = Real(0.0), hS2 = Real(0.0), hS3 = Real(0.0);
+          Real hEtot = Real(0.0), hEint = Real(0.0);
+          Real hBx = Real(0.0), hBy = Real(0.0), hBz = Real(0.0), hPhi = Real(0.0);
+          err |= solve_riemann_mhd_ideal_reg<HLL>(priml, primr, sp, hD, hS1, hS2, hS3, hEtot, hEint,
+                                                  hBx, hBy, hBz, hPhi);
+          const Real oma = Real(1.0) - alpha;
+          fD = oma * fD + alpha * hD;
+          fS1 = oma * fS1 + alpha * hS1;
+          fS2 = oma * fS2 + alpha * hS2;
+          fS3 = oma * fS3 + alpha * hS3;
+          fEtot = oma * fEtot + alpha * hEtot;
+          fEint = oma * fEint + alpha * hEint;
+          fBx = oma * fBx + alpha * hBx;
+          fBy = oma * fBy + alpha * hBy;
+          fBz = oma * fBz + alpha * hBz;
+          fPhi = oma * fPhi + alpha * hPhi;
+        }
+      }
+    }
+    // Unpermute swept momentum and magnetic-field fluxes back into global (x, y, z) slots.
     flux_out[0] = fD;
     if (axis == 0) {
       flux_out[1] = fS1;
@@ -2405,7 +2660,12 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     reconstruct_interface_prims_hp(gd, base_cell, s_axis, axis, f_idx, sp, recon, priml, primr);
   }
 
-  return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out);
+  const Real carb_alpha =
+      (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0 &&
+       (riemann == HLLC || riemann == HLLD))
+          ? compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp)
+          : Real(0.0);
+  return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out, carb_alpha);
 }
 
 /* Returns linearized slab index shifted by `(o1, o2)` along transverse axes `(t1_a, t2_a)`,
@@ -2541,7 +2801,12 @@ ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int ba
   Real wptl[kMaxRkCoreEq] = {}, wptr[kMaxRkCoreEq] = {};
   cons_to_swept_prim_pt(uptl, gd, sp, wptl);
   cons_to_swept_prim_pt(uptr, gd, sp, wptr);
-  return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out);
+  const Real carb_alpha =
+      (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0 &&
+       (riemann == HLLC || riemann == HLLD))
+          ? compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp)
+          : Real(0.0);
+  return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out, carb_alpha);
 }
 
 /* 4th-order Buchmuller & Helzel (2014) / Felker & Stone (2018) transverse FV face flux:

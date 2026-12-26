@@ -871,6 +871,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ConservativeReconstruction = 0;
   TimeStepping = 2;  // SSP-RK2 default
   enzo::hp::SetDefaultHPParams(HPParams);
+  HighOrderParams = enzo::hydro::HighOrderSolverParams{};
   EOSType = 0;
   EOSCriticalDensity = 1e-13;
   EOSGamma = 1.667;

@@ -18,6 +18,7 @@
 
 #include "macros_and_parameters.h"
 #include "EnzoFormat.h"
+#include "EnzoParamIO.h"
 #include "EnzoTarget.h"
 #include "ErrorExceptions.h"
 #include "typedefs.h"
@@ -498,6 +499,82 @@ class DeprecationTracker {
   bool seen_[static_cast<int>(DeprecatedParamId::kCount)] = {};
   std::vector<DeprecatedParamId> order_;
 };
+
+/* ---------- High-Order Riemann & Accuracy Solver Parameters ---------- */
+
+/* Single-point POD configuration for opt-in all-speed / carbuncle-guarded RK Riemann
+   solvers (PR 2). All fields default to off so legacy decks remain bit-exact. */
+struct HighOrderSolverParams {
+  int riemann_low_mach_fix = 0;              /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
+  Real riemann_low_mach_ceiling = Real(0.3); /* RiemannLowMachCeiling in (0, 1] */
+  int riemann_carbuncle_fix = 0;             /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
+};
+
+// Return true if any field in p differs from default HighOrderSolverParams values; used by
+// WriteHighOrderSolverParams to omit the parameter section when all defaults hold.
+inline bool HasNonDefaultHighOrderParams(const HighOrderSolverParams &p) noexcept {
+  const HighOrderSolverParams d{};
+  return p.riemann_low_mach_fix != d.riemann_low_mach_fix ||
+         p.riemann_low_mach_ceiling != d.riemann_low_mach_ceiling ||
+         p.riemann_carbuncle_fix != d.riemann_carbuncle_fix;
+}
+
+// Parse a single parameter-file line for RiemannLowMach* / RiemannCarbuncleFix keys into p.
+// Returns true if at least one parameter key matched; host-only startup/restart I/O.
+inline bool ReadHighOrderSolverParamLine(const char *line, HighOrderSolverParams &p) {
+  int ret = 0;
+  ret += enzo::read_param(line, "RiemannLowMachFix", p.riemann_low_mach_fix);
+  ret += enzo::read_param(line, "RiemannLowMachCeiling", p.riemann_low_mach_ceiling);
+  ret += enzo::read_param(line, "RiemannCarbuncleFix", p.riemann_carbuncle_fix);
+  return ret > 0;
+}
+
+// Validate HighOrderSolverParams value ranges and optional solver compatibility
+// (hydro_method/riemann_solver >= 0). Aborts via ENZO_VFAIL on invalid or NaN inputs.
+// Host-only startup/restart setup.
+inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hydro_method = -1,
+                                          int riemann_solver = -1) {
+  if (p.riemann_low_mach_fix < 0 || p.riemann_low_mach_fix > 2) {
+    ENZO_VFAIL("RiemannLowMachFix must be 0 (off), 1 (Galilean), or 2 (lab-frame); got {}.\n",
+               p.riemann_low_mach_fix);
+  }
+  if (!(p.riemann_low_mach_ceiling > Real(0.0) && p.riemann_low_mach_ceiling <= Real(1.0))) {
+    ENZO_VFAIL("RiemannLowMachCeiling must lie in (0, 1]; got {}.\n", p.riemann_low_mach_ceiling);
+  }
+  if (p.riemann_carbuncle_fix != 0 && p.riemann_carbuncle_fix != 1) {
+    ENZO_VFAIL("RiemannCarbuncleFix must be 0 or 1; got {}.\n", p.riemann_carbuncle_fix);
+  }
+  if (hydro_method >= 0 && riemann_solver >= 0) {
+    const bool valid_hllc = (hydro_method == HD_RK && riemann_solver == HLLC);
+    const bool valid_hlld = (hydro_method == MHD_RK && riemann_solver == HLLD);
+    if (p.riemann_low_mach_fix != 0 && !valid_hllc && !valid_hlld) {
+      ENZO_VFAIL(
+          "RiemannLowMachFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
+          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
+          "{}, RiemannSolver = {}.\n",
+          p.riemann_low_mach_fix, hydro_method, riemann_solver);
+    }
+    if (p.riemann_carbuncle_fix != 0 && !valid_hllc && !valid_hlld) {
+      ENZO_VFAIL(
+          "RiemannCarbuncleFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
+          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
+          "{}, RiemannSolver = {}.\n",
+          p.riemann_carbuncle_fix, hydro_method, riemann_solver);
+    }
+  }
+}
+
+// Write the [High-Order Riemann Solvers] parameter block to fp when
+// HasNonDefaultHighOrderParams(p) holds; no-op for defaults. Host-only checkpoint I/O.
+inline void WriteHighOrderSolverParams(FILE *fp, const HighOrderSolverParams &p) {
+  if (!HasNonDefaultHighOrderParams(p)) {
+    return;
+  }
+  enzo::ParamSection sec(fp, "High-Order Riemann Solvers");
+  sec.write("RiemannLowMachFix", p.riemann_low_mach_fix);
+  sec.write("RiemannLowMachCeiling", p.riemann_low_mach_ceiling);
+  sec.write("RiemannCarbuncleFix", p.riemann_carbuncle_fix);
+}
 
 }  // namespace enzo::hydro
 

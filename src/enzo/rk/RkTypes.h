@@ -155,6 +155,8 @@ struct RkStageParams {
   int use_transverse_lap = 0; /* HPUseTransverseLaplacian (4th-order FV) */
   int use_fofc = 0;           /* HPUseFOFC (a posteriori first-order flux correction) */
   int use_shock_flat = 0;     /* HPUseShockFlattening (CW84 flattening in WENO3/5 & PPM5) */
+  int low_mach_fix = 0;       /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
+  int carbuncle_fix = 0;      /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -174,6 +176,7 @@ struct RkStageParams {
   Real flux_coef = Real(0.5);
   Real gamma = Real(5.0 / 3.0);
   Real theta_limiter = Real(1.5);
+  Real low_mach_ceiling = Real(0.3); /* RiemannLowMachCeiling in (0, 1] */
   Real small_rho = Real(1.0e-20);
   Real small_t = Real(1.0);
   Real p_floor = Real(1.0e-20);
