@@ -650,7 +650,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       if (lb5_active && NumberOfProcessors > 1) {
         tt0 = ReturnWallTime();
         enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
-                                               need_subgrid_rebin, subgrid_classify_state);
+                                               need_subgrid_rebin, subgrid_classify_state,
+                                               TempLevelArray[i + 1]);
         tt1 = ReturnWallTime();
         RHperf[13] += tt1 - tt0;
       }

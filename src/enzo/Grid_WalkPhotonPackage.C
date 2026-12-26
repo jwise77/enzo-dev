@@ -2392,6 +2392,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   };
 #endif
   double cpu_walk_compute_sec = 0.0;
+  static int s_rt_xray_step = 0;
+  ++s_rt_xray_step;
+  static const bool s_rt_xray_env = enzo::mpi::env_flag_enabled("ENZO_RT_XRAY", false);
+  const bool do_rt_xray = (s_rt_xray_env && NumberOfProcessors > 1 && s_rt_xray_step <= 3);
+  int xray_round = 0;
+  double xray_round_t0 = do_rt_xray ? enzo_omp::profile_wtime() : 0.0;
+  double xray_round_walk_s = 0.0;
+  int xray_round_walk_calls = 0;
+  double xray_round_rays = 0.0;
   for (;;) {
     std::size_t n_active = g_queue_a.size();
 
@@ -3200,6 +3209,11 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }  // omp parallel
       const double dt_walk = std::max(0.0, enzo_omp::profile_wtime() - t_walk0);
       cpu_walk_compute_sec += dt_walk;
+      if (do_rt_xray) {
+        xray_round_walk_s += dt_walk;
+        ++xray_round_walk_calls;
+        xray_round_rays += static_cast<double>(g_queue_a.size());
+      }
       if (enzo_omp::profile_enabled()) {
         enzo_omp::profile_add(enzo_omp::PROF_RT_TR_WALK, 0, dt_walk);
       }
@@ -3242,6 +3256,59 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
       if (!active_drained) {
         continue;
+      }
+      if (do_rt_xray) {
+        const double r_wall = std::max(0.0, enzo_omp::profile_wtime() - xray_round_t0);
+        double loc_max[3] = {r_wall, xray_round_walk_s, static_cast<double>(xray_round_walk_calls)};
+        double glb_max[3] = {};
+        double loc_sum[3] = {xray_round_walk_s, (xray_round_walk_calls > 0) ? 1.0 : 0.0,
+                             xray_round_rays};
+        double glb_sum[3] = {};
+        MPI_Reduce(loc_max, glb_max, 3, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+        MPI_Reduce(loc_sum, glb_sum, 3, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          std::printf(
+              "[RT_XRAY] step=%d rd=%2d wall=%.2fms max_walk=%.2fms mean_walk=%.2fms "
+              "act_ranks=%.0f/%d max_calls=%.0f\n",
+              s_rt_xray_step, xray_round, glb_max[0] * 1e3, glb_max[1] * 1e3,
+              (glb_sum[0] / static_cast<double>(NumberOfProcessors)) * 1e3, glb_sum[1],
+              NumberOfProcessors, glb_max[2]);
+        }
+        // Identify the hottest rank and its top local grids on Step 3!
+        if (s_rt_xray_step == 3 && (xray_round == 0 || xray_round >= 5)) {
+          struct {
+            double val;
+            int rank;
+          } in_ml = {xray_round_walk_s, MyProcessorNumber}, out_ml = {0.0, 0};
+          MPI_Allreduce(&in_ml, &out_ml, 1, MPI_DOUBLE_INT, MPI_MAXLOC, MPI_COMM_WORLD);
+          if (MyProcessorNumber == out_ml.rank && out_ml.val > 0.005) {
+            std::vector<std::pair<std::uint64_t, int>> top_g;
+            for (int fid = 0; fid < total_grids; ++fid) {
+              if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) continue;
+              std::uint64_t seg = 0;
+              for (int t = 0; t < rt_max_t; ++t) seg += g_thr_states[t].ray_seg_counts[fid];
+              if (seg > 0) top_g.emplace_back(seg, fid);
+            }
+            std::sort(top_g.begin(), top_g.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+            std::printf("[RT_XRAY_HOT] step=3 rd=%d rank=%d walk=%.2fms n_touched=%zu top:",
+                        xray_round, MyProcessorNumber, out_ml.val * 1e3, top_g.size());
+            for (std::size_t k = 0; k < std::min<std::size_t>(5, top_g.size()); ++k) {
+              const int fid = top_g[k].second;
+              const int reps = overlay_active ? rt_overlay.ReplicaCount(fid) : 1;
+              const int is_sec = grid_ctx[fid].is_secondary_replica ? 1 : 0;
+              std::printf(" (fid=%d L%d seg=%llu reps=%d sec=%d)", fid, grid_ctx[fid].level,
+                          static_cast<unsigned long long>(top_g[k].first), reps, is_sec);
+            }
+            std::printf("\n");
+            std::fflush(stdout);
+          }
+        }
+        ++xray_round;
+        xray_round_t0 = enzo_omp::profile_wtime();
+        xray_round_walk_s = 0.0;
+        xray_round_walk_calls = 0;
+        xray_round_rays = 0.0;
       }
       if (any_err) {
         break;
@@ -3331,6 +3398,48 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 #ifdef USE_MPI
       if (use_async_rt_cpu) {
         rt_cpu_session->reset_for_reuse();
+        // Shard newly merged rays on Tier-2 replicated super-grids across all secondary replicas
+        // by HEALPix base cone48 BEFORE walking, so secondary replicas execute Round 1..N merged
+        // rays in parallel with primary_proc instead of serializing 100% of them on primary_proc!
+        if (overlay_active && rt_overlay.has_tier2_replicas() && !g_queue_a.empty()) {
+          outgoing_remote.clear();
+          const std::size_t n_merged_loc = g_queue_a.size();
+          const PhotonSoAConstView mv = g_queue_a.const_view();
+          PhotonSoAView dst_v = g_queue_a.view();
+          std::size_t keep = 0;
+          for (std::size_t ri = 0; ri < n_merged_loc; ++ri) {
+            const int dfid = static_cast<int>(mv.GridFlatID[ri]);
+            if (dfid >= 0 && dfid < total_grids && rt_overlay.ReplicaCount(dfid) > 1) {
+              PhotonRaySlot slot;
+              slot.load(mv, ri);
+              const int dst_p =
+                  ResolveRemotePacketDestRank(slot, dfid, grid_ctx[dfid], FALSE, ray_table);
+              if (dst_p != MyProcessorNumber) {
+                RemotePhotonPacket rp;
+                rp.ToProcessor = dst_p;
+                rp.pkt.PausedPhoton = FALSE;
+                rp.pkt.ToLevel = grid_ctx[dfid].level;
+                rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                rp.pkt.buffer.pack_from(slot);
+                outgoing_remote.push_back(rp);
+                continue;
+              }
+            }
+            if (keep != ri) {
+              PhotonRaySlot slot;
+              slot.load(mv, ri);
+              slot.store(dst_v, keep);
+            }
+            ++keep;
+          }
+          if (keep < n_merged_loc) {
+            g_queue_a.set_size_unchecked(keep);
+          }
+          if (!outgoing_remote.empty()) {
+            rt_cpu_session->post_outgoing(outgoing_remote);
+            outgoing_remote.clear();
+          }
+        }
       }
 #endif
       continue;

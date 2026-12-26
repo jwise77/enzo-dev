@@ -364,11 +364,10 @@ struct IncrementalPartitionState {
   std::vector<double> node_mem;
 
   struct PeerPhaseHist {
-    std::array<std::pair<int, int>, 4> inline_bins{};
+    std::array<std::pair<int, int>, 6> inline_bins{};
     int n_inline = 0;
-    std::vector<std::pair<int, int>> overflow;  // rarely used (>4 distinct phase counts)
 
-    bool empty() const noexcept { return n_inline == 0 && overflow.empty(); }
+    bool empty() const noexcept { return n_inline == 0; }
 
     int max_phases() const noexcept {
       int m = 0;
@@ -378,15 +377,10 @@ struct IncrementalPartitionState {
           m = inline_bins[static_cast<std::size_t>(i)].first;
         }
       }
-      for (const auto &kv : overflow) {
-        if (kv.second > 0 && kv.first > m) {
-          m = kv.first;
-        }
-      }
       return m;
     }
 
-    int update(int phases, int delta) {
+    int update(int phases, int delta) noexcept {
       for (int i = 0; i < n_inline; ++i) {
         if (inline_bins[static_cast<std::size_t>(i)].first == phases) {
           const int nv = std::max(0, inline_bins[static_cast<std::size_t>(i)].second + delta);
@@ -400,35 +394,66 @@ struct IncrementalPartitionState {
           return max_phases();
         }
       }
-      for (auto it = overflow.begin(); it != overflow.end(); ++it) {
-        if (it->first == phases) {
-          it->second = std::max(0, it->second + delta);
-          if (it->second == 0) {
-            overflow.erase(it);
-          }
-          return max_phases();
-        }
-      }
-      if (delta > 0) {
-        if (n_inline < 4) {
-          inline_bins[static_cast<std::size_t>(n_inline++)] = {phases, delta};
-        } else {
-          overflow.emplace_back(phases, delta);
-        }
+      if (delta > 0 && n_inline < 6) {
+        inline_bins[static_cast<std::size_t>(n_inline++)] = {phases, delta};
       }
       return max_phases();
     }
   };
 
+  struct FlatPeerScratch {
+    std::vector<int> sib_counts;
+    std::vector<int> mig_counts;
+    std::vector<int> par_max_phase;
+    std::vector<PeerPhaseHist> par_hists;
+    std::vector<std::size_t> touched_sib;
+    std::vector<std::size_t> touched_mig;
+    std::vector<std::size_t> touched_par;
+
+    void prepare(std::size_t pp) {
+      if (sib_counts.size() < pp) {
+        sib_counts.assign(pp, 0);
+        mig_counts.assign(pp, 0);
+        par_max_phase.assign(pp, 0);
+        par_hists.assign(pp, PeerPhaseHist{});
+        touched_sib.clear();
+        touched_mig.clear();
+        touched_par.clear();
+        return;
+      }
+      for (std::size_t idx : touched_sib) {
+        sib_counts[idx] = 0;
+      }
+      for (std::size_t idx : touched_mig) {
+        mig_counts[idx] = 0;
+      }
+      for (std::size_t idx : touched_par) {
+        par_max_phase[idx] = 0;
+        par_hists[idx].n_inline = 0;
+      }
+      touched_sib.clear();
+      touched_mig.clear();
+      touched_par.clear();
+    }
+  };
+
+  static FlatPeerScratch &flat_peer_scratch(int slot) noexcept {
+    static thread_local FlatPeerScratch s_ws[2];
+    return s_ws[slot & 1];
+  }
+
   // Sparse peer active-edge & involutive parent-phase counters (< 8 MB even at P = 512 ranks),
-  // backed by flat P x P tables when P <= kFlatPeerLimit (zero hash overhead up to 512 ranks).
+  // backed by reusable thread_local flat P x P tables with O(touched) clearing when P <= 512.
   static constexpr int kFlatPeerLimit = 512;
   bool use_flat_peers = false;
   int flat_stride = 0;
-  std::vector<int> flat_sib_counts;
-  std::vector<int> flat_mig_counts;
-  std::vector<int> flat_par_max_phase;
-  std::vector<PeerPhaseHist> flat_par_hists;
+  int *flat_sib_counts = nullptr;
+  int *flat_mig_counts = nullptr;
+  int *flat_par_max_phase = nullptr;
+  PeerPhaseHist *flat_par_hists = nullptr;
+  std::vector<std::size_t> *flat_touched_sib = nullptr;
+  std::vector<std::size_t> *flat_touched_mig = nullptr;
+  std::vector<std::size_t> *flat_touched_par = nullptr;
   std::vector<std::unordered_map<int, int>> sib_peer_counts;
   std::vector<std::unordered_map<int, PeerPhaseHist>> par_peer_hists;
   std::vector<std::unordered_map<int, int>> mig_peer_counts;
@@ -521,9 +546,13 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      int &slot = flat_sib_counts[static_cast<std::size_t>(p * flat_stride + q)];
+      const std::size_t idx = static_cast<std::size_t>(p * flat_stride + q);
+      int &slot = flat_sib_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta_edges);
+      if (old_cnt == 0 && new_cnt > 0) {
+        flat_touched_sib->push_back(idx);
+      }
       slot = new_cnt;
     } else {
       auto &mp = sib_peer_counts[static_cast<std::size_t>(p)];
@@ -562,6 +591,9 @@ struct IncrementalPartitionState {
       if (old_ph == 0 && delta <= 0) {
         return;
       }
+      if (old_ph == 0 && delta > 0) {
+        flat_touched_par->push_back(idx);
+      }
       new_ph = flat_par_hists[idx].update(phases, delta);
       flat_par_max_phase[idx] = new_ph;
     } else {
@@ -597,9 +629,13 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      int &slot = flat_mig_counts[static_cast<std::size_t>(p * flat_stride + old_p)];
+      const std::size_t idx = static_cast<std::size_t>(p * flat_stride + old_p);
+      int &slot = flat_mig_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta);
+      if (old_cnt == 0 && new_cnt > 0) {
+        flat_touched_mig->push_back(idx);
+      }
       slot = new_cnt;
     } else {
       auto &mp = mig_peer_counts[pi];
@@ -649,7 +685,7 @@ struct IncrementalPartitionState {
             int n_edges, int sib_phases, const enzo::topo::TopologyInfo &in_topo,
             const enzo::topo::TierCommModel &in_comm, const double *base_rank_mem,
             const double *base_node_mem, const double *debt_in, int k_reb, double r_cap,
-            double n_cap, const int *init_proc) {
+            double n_cap, const int *init_proc, int scratch_slot = 0) {
     items = in_items;
     num_grids = n_grids;
     sib_edges = in_edges;
@@ -714,18 +750,26 @@ struct IncrementalPartitionState {
     flat_stride = P;
     if (use_flat_peers) {
       const std::size_t pp = static_cast<std::size_t>(P) * static_cast<std::size_t>(P);
-      flat_sib_counts.assign(pp, 0);
-      flat_mig_counts.assign(pp, 0);
-      flat_par_max_phase.assign(pp, 0);
-      flat_par_hists.assign(pp, PeerPhaseHist{});
+      FlatPeerScratch &ws = flat_peer_scratch(scratch_slot);
+      ws.prepare(pp);
+      flat_sib_counts = ws.sib_counts.data();
+      flat_mig_counts = ws.mig_counts.data();
+      flat_par_max_phase = ws.par_max_phase.data();
+      flat_par_hists = ws.par_hists.data();
+      flat_touched_sib = &ws.touched_sib;
+      flat_touched_mig = &ws.touched_mig;
+      flat_touched_par = &ws.touched_par;
       sib_peer_counts.clear();
       par_peer_hists.clear();
       mig_peer_counts.clear();
     } else {
-      flat_sib_counts.clear();
-      flat_mig_counts.clear();
-      flat_par_max_phase.clear();
-      flat_par_hists.clear();
+      flat_sib_counts = nullptr;
+      flat_mig_counts = nullptr;
+      flat_par_max_phase = nullptr;
+      flat_par_hists = nullptr;
+      flat_touched_sib = nullptr;
+      flat_touched_mig = nullptr;
+      flat_touched_par = nullptr;
       sib_peer_counts.assign(static_cast<std::size_t>(P), {});
       par_peer_hists.assign(static_cast<std::size_t>(P), {});
       mig_peer_counts.assign(static_cast<std::size_t>(P), {});
@@ -1983,7 +2027,8 @@ void ComputeTopologyAwareAssignment(
   IncrementalPartitionState state;
   state.init(items, num_grids, sib_edges, num_sib_edges, sibling_exchange_phases_per_subcycle, topo,
              comm_model, base_rank_mem_bytes, base_node_mem_bytes, rank_straggler_debt_sec,
-             expected_subcycles_per_rebuild, rank_cap, node_cap, init_assign.data());
+             expected_subcycles_per_rebuild, rank_cap, node_cap, init_assign.data(),
+             /*scratch_slot=*/1);
 
   // Maintain per-rank weight-sorted grid lists for O(log(N/P)) 2-opt partner lookup (RT-11).
   std::vector<std::vector<std::pair<double, int>>> rank_sorted(static_cast<std::size_t>(P));

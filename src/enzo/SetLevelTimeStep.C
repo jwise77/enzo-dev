@@ -12,6 +12,7 @@
 /
 ************************************************************************/
 
+#include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -60,12 +61,22 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
     if (enzo::target::gpu_active()) {
       dtMin = grid::ComputeTimeStepBatched(Grids, NumberOfGrids, level);
     } else {
+      std::vector<grid *> local_grids;
+      local_grids.reserve(static_cast<std::size_t>(
+          NumberOfProcessors > 1 ? (NumberOfGrids / NumberOfProcessors + 16) : NumberOfGrids));
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        grid *gd = Grids[grid1]->GridData;
+        if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+          local_grids.push_back(gd);
+        }
+      }
+      const int nloc = static_cast<int>(local_grids.size());
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1) \
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) \
     reduction(min : dtMin) private(dtGrid)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        dtGrid = Grids[grid1]->GridData->ComputeTimeStep();
+      for (grid1 = 0; grid1 < nloc; grid1++) {
+        dtGrid = local_grids[static_cast<std::size_t>(grid1)]->ComputeTimeStep();
         if (dtGrid < dtMin)
           dtMin = dtGrid;
       }

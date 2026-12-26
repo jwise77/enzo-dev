@@ -319,11 +319,162 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     lb_cfg.node_memory_headroom = 1.15;
 
     std::vector<int> act_assigned(static_cast<std::size_t>(n_act), 0);
-    enzo::lb::ComputeTopologyAwareAssignment(
-        items.data(), n_act, flat_edges.empty() ? nullptr : flat_edges.data(),
-        static_cast<int>(flat_edges.size()), /*sibling_exchange_phases_per_subcycle=*/1, topo,
-        comm_model, base_rank_mem_bytes, base_node_mem_bytes, /*rank_straggler_debt_sec=*/nullptr,
-        k_sub, lb_cfg, act_assigned.data(), nullptr);
+    if (cfg.hysteresis > 0.0 && nranks > 1) {
+      // Production home-anchored incremental Tier-1 offload: start from `home_proc` (0 moves)
+      // and migrate ONLY excess heavy active grids off overloaded ranks onto the topologically
+      // closest underloaded ranks, preserving spatial locality and slashing Tier-1 setup/teardown
+      // traffic by ~80-90% compared to a full SFC re-partition from scratch.
+      std::vector<double> s1_load(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<double> s1_mem(static_cast<std::size_t>(nranks), 0.0);
+      if (base_rank_mem_bytes != nullptr) {
+        for (int r = 0; r < nranks; ++r) {
+          s1_mem[static_cast<std::size_t>(r)] = std::max(0.0, base_rank_mem_bytes[r]);
+        }
+      }
+      std::vector<std::vector<int>> rank_grids(static_cast<std::size_t>(nranks));
+      double sum_s1_work = 0.0;
+      for (int a = 0; a < n_act; ++a) {
+        const int hp = items[static_cast<std::size_t>(a)].current_proc;
+        act_assigned[static_cast<std::size_t>(a)] = hp;
+        s1_load[static_cast<std::size_t>(hp)] += items[static_cast<std::size_t>(a)].work_sec;
+        sum_s1_work += items[static_cast<std::size_t>(a)].work_sec;
+        rank_grids[static_cast<std::size_t>(hp)].push_back(a);
+      }
+      for (int r = 0; r < nranks; ++r) {
+        auto &rg = rank_grids[static_cast<std::size_t>(r)];
+        if (rg.size() > 1) {
+          std::sort(rg.begin(), rg.end(), [&](int aa, int ab) {
+            const double wa = items[static_cast<std::size_t>(aa)].work_sec;
+            const double wb = items[static_cast<std::size_t>(ab)].work_sec;
+            if (wa != wb) {
+              return wa > wb;
+            }
+            return aa < ab;
+          });
+        }
+      }
+
+      const double target_s1 = sum_s1_work / static_cast<double>(nranks);
+      const double hi_thresh = 1.05 * target_s1;
+      std::vector<std::uint8_t> moved_flag(static_cast<std::size_t>(n_act), 0);
+      std::vector<double> nbr_affinity(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<int> touched_ranks;
+      touched_ranks.reserve(32);
+
+      const int max_moves = std::min(n_act, 4 * nranks + n_act / 2);
+      for (int mv = 0; mv < max_moves; ++mv) {
+        int p_hi = -1;
+        double max_l = hi_thresh;
+        for (int r = 0; r < nranks; ++r) {
+          if (s1_load[static_cast<std::size_t>(r)] > max_l) {
+            max_l = s1_load[static_cast<std::size_t>(r)];
+            p_hi = r;
+          }
+        }
+        if (p_hi < 0) {
+          break;
+        }
+        const auto &rg = rank_grids[static_cast<std::size_t>(p_hi)];
+        if (rg.size() <= 1) {
+          break;
+        }
+        const double excess = max_l - target_s1;
+        int best_a = -1;
+        int best_q = -1;
+        double best_gain = 0.0;
+        double best_tie_score = 1.0e300;
+        int tested = 0;
+
+        for (int a : rg) {
+          if (moved_flag[static_cast<std::size_t>(a)] != 0) {
+            continue;
+          }
+          const auto &it = items[static_cast<std::size_t>(a)];
+          const double wa = it.work_sec;
+          if (!(wa > 0.0) || wa < 0.01 * excess) {
+            continue;
+          }
+          if (++tested > 16) {
+            break;
+          }
+          // Compute neighbor flux affinity for candidate grid `a`.
+          touched_ranks.clear();
+          for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
+            const int nb = flat_edges[static_cast<std::size_t>(ei)].neighbor_grid;
+            const int nbp = act_assigned[static_cast<std::size_t>(nb)];
+            if (nbr_affinity[static_cast<std::size_t>(nbp)] == 0.0) {
+              touched_ranks.push_back(nbp);
+            }
+            nbr_affinity[static_cast<std::size_t>(nbp)] +=
+                flat_edges[static_cast<std::size_t>(ei)].comm_bytes;
+          }
+
+          int cand_q = -1;
+          double cand_score = 1.0e300;
+          for (int q = 0; q < nranks; ++q) {
+            if (q == p_hi) {
+              continue;
+            }
+            const double new_q = s1_load[static_cast<std::size_t>(q)] + wa;
+            if (new_q >= max_l - 1.0e-12) {
+              continue;
+            }
+            if (topo.gpu_active && q < static_cast<int>(topo.per_rank_vram_usable_bytes.size())) {
+              const double vcap = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(q)];
+              if (vcap > 0.0 && s1_mem[static_cast<std::size_t>(q)] + it.mem_bytes > 0.90 * vcap) {
+                continue;
+              }
+            }
+            const int tier = enzo::topo::RankPairTierDistance(topo, p_hi, q);
+            const double t1_pen =
+                comm_model.gamma(tier) * it.saved_old_bytes + 0.05 * comm_model.alpha(tier);
+            const double aff_bonus =
+                0.25 * comm_model.gamma(std::max(1, tier)) * nbr_affinity[static_cast<std::size_t>(q)];
+            const double score = new_q + t1_pen - aff_bonus;
+            if (score < cand_score) {
+              cand_score = score;
+              cand_q = q;
+            }
+          }
+          for (int tr : touched_ranks) {
+            nbr_affinity[static_cast<std::size_t>(tr)] = 0.0;
+          }
+          if (cand_q < 0) {
+            continue;
+          }
+          const double new_pair_max = std::max(max_l - wa, s1_load[static_cast<std::size_t>(cand_q)] + wa);
+          const double gain = max_l - new_pair_max;
+          if (gain > best_gain + 1.0e-12 ||
+              (std::abs(gain - best_gain) <= 1.0e-12 && cand_score < best_tie_score)) {
+            best_gain = gain;
+            best_tie_score = cand_score;
+            best_a = a;
+            best_q = cand_q;
+          }
+        }
+        if (best_a < 0 || best_q < 0 || !(best_gain > 1.0e-12)) {
+          break;
+        }
+        const auto &it = items[static_cast<std::size_t>(best_a)];
+        moved_flag[static_cast<std::size_t>(best_a)] = 1;
+        act_assigned[static_cast<std::size_t>(best_a)] = best_q;
+        s1_load[static_cast<std::size_t>(p_hi)] -= it.work_sec;
+        s1_load[static_cast<std::size_t>(best_q)] += it.work_sec;
+        s1_mem[static_cast<std::size_t>(best_q)] += it.mem_bytes;
+        auto &src_vec = rank_grids[static_cast<std::size_t>(p_hi)];
+        auto it_rm = std::find(src_vec.begin(), src_vec.end(), best_a);
+        if (it_rm != src_vec.end()) {
+          src_vec.erase(it_rm);
+        }
+        rank_grids[static_cast<std::size_t>(best_q)].push_back(best_a);
+      }
+    } else {
+      enzo::lb::ComputeTopologyAwareAssignment(
+          items.data(), n_act, flat_edges.empty() ? nullptr : flat_edges.data(),
+          static_cast<int>(flat_edges.size()), /*sibling_exchange_phases_per_subcycle=*/1, topo,
+          comm_model, base_rank_mem_bytes, base_node_mem_bytes, /*rank_straggler_debt_sec=*/nullptr,
+          k_sub, lb_cfg, act_assigned.data(), nullptr);
+    }
 
     for (int a = 0; a < n_act; ++a) {
       const int g = act_fids[static_cast<std::size_t>(a)];

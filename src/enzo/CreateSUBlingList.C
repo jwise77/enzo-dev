@@ -36,6 +36,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -53,6 +57,57 @@
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
+namespace {
+
+struct LevelSUBlingCacheEntry {
+  bool valid = false;
+  int rank = 0;
+  std::uint64_t coarse_hash = 0;
+  std::uint64_t child_hash = 0;
+  boundary_type left_bc[MAX_DIMENSION] = {};
+  boundary_type right_bc[MAX_DIMENSION] = {};
+  std::vector<grid *> coarse_grids;
+  std::vector<grid *> child_grids;
+  std::vector<int> pairs;  // [2*i] = CoarseGrid, [2*i+1] = SUBling
+};
+
+static std::array<LevelSUBlingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_subling_cache;
+
+inline std::uint64_t subling_fnv_mix(std::uint64_t h, std::uint64_t v) noexcept {
+  h ^= v;
+  return h * 1099511628211ull;
+}
+
+inline std::uint64_t compute_subling_level_hash(HierarchyEntry **Grids, int N, int top_rank,
+                                                bool include_parent_links) noexcept {
+  std::uint64_t h = 14695981039346656037ull;
+  h = subling_fnv_mix(h, static_cast<std::uint64_t>(N));
+  for (int g = 0; g < N; ++g) {
+    grid *gd = Grids[g]->GridData;
+    int r = top_rank;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT le[MAX_DIMENSION] = {};
+    FLOAT re[MAX_DIMENSION] = {};
+    gd->ReturnGridInfo(&r, dims, le, re);
+    for (int d = 0; d < r; ++d) {
+      h = subling_fnv_mix(h, static_cast<std::uint64_t>(dims[d]));
+      double ld = static_cast<double>(le[d]);
+      double rd = static_cast<double>(re[d]);
+      std::uint64_t lb = 0, rb = 0;
+      std::memcpy(&lb, &ld, sizeof(lb));
+      std::memcpy(&rb, &rd, sizeof(rb));
+      h = subling_fnv_mix(h, lb);
+      h = subling_fnv_mix(h, rb);
+    }
+    if (include_parent_links) {
+      h = subling_fnv_mix(h, reinterpret_cast<std::uintptr_t>(Grids[g]->NextGridNextLevel));
+    }
+  }
+  return h;
+}
+
+}  // namespace
+
 int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList) {
   int i, grid1, grid2, othergrid_id, count;
@@ -69,7 +124,73 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   if (FluxCorrection == 0) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       (*SUBlingList)[grid1] = NULL;
+    delete[] Grids;
+    delete[] ChildGrids;
     return SUCCESS;
+  }
+
+  // Exact pointer + geometry-hash per-level cache: avoids redundant MPI_Allgather/Allgatherv
+  // across unchanged subcycles (especially with RebuildHierarchyCycleSkip > 1).
+  const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
+  std::uint64_t chash = 0;
+  std::uint64_t khash = 0;
+  if (use_cache) {
+    chash = compute_subling_level_hash(Grids, NumberOfGrids, MetaData->TopGridRank, true);
+    khash = compute_subling_level_hash(ChildGrids, NumberOfChildGrids, MetaData->TopGridRank, false);
+    LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
+    bool hit = ce.valid && ce.rank == MetaData->TopGridRank && ce.coarse_hash == chash &&
+               ce.child_hash == khash && static_cast<int>(ce.coarse_grids.size()) == NumberOfGrids &&
+               static_cast<int>(ce.child_grids.size()) == NumberOfChildGrids;
+    if (hit) {
+      for (int d = 0; d < MetaData->TopGridRank; ++d) {
+        if (ce.left_bc[d] != MetaData->LeftFaceBoundaryCondition[d] ||
+            ce.right_bc[d] != MetaData->RightFaceBoundaryCondition[d]) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+        if (ce.coarse_grids[static_cast<std::size_t>(grid1)] != Grids[grid1]->GridData) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      for (grid1 = 0; grid1 < NumberOfChildGrids; ++grid1) {
+        if (ce.child_grids[static_cast<std::size_t>(grid1)] != ChildGrids[grid1]->GridData) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+        (*SUBlingList)[grid1] = NULL;
+      }
+      const int npairs = static_cast<int>(ce.pairs.size() / 2u);
+      for (i = 0; i < npairs; ++i) {
+        const int CoarseGrid = ce.pairs[static_cast<std::size_t>(2 * i)];
+        const int SUBling = ce.pairs[static_cast<std::size_t>(2 * i + 1)];
+        if ((*SUBlingList)[CoarseGrid] != NULL) {
+          LastEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
+          (*SUBlingList)[CoarseGrid]->NextGridThisLevel = new LevelHierarchyEntry;
+          NextEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
+        } else {
+          LastEntry = NULL;
+          (*SUBlingList)[CoarseGrid] = new LevelHierarchyEntry;
+          NextEntry = (*SUBlingList)[CoarseGrid];
+        }
+        NextEntry->GridHierarchyEntry = ChildGrids[SUBling];
+        NextEntry->GridData = ChildGrids[SUBling]->GridData;
+        NextEntry->NextGridThisLevel = LastEntry;
+      }
+      delete[] Grids;
+      delete[] ChildGrids;
+      return SUCCESS;
+    }
   }
 
   /************************************************************************
@@ -153,14 +274,11 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
     int SendCount;
 
-    enzo::mpi::AsyncAllgather<int> count_gather;
-    count_gather.start(&LocalNumberOfSUBlings, 1, SharedListCount, MPI_COMM_WORLD);
-
-    /* Overlap head-pointer initialization with count gather. */
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       (*SUBlingList)[grid1] = NULL;
 
-    count_gather.wait();
+    MPI_Allgather(&LocalNumberOfSUBlings, 1, enzo::mpi_type<int>(), SharedListCount, 1,
+                  enzo::mpi_type<int>(), MPI_COMM_WORLD);
 
     /* Create a global displacement array and get all SUBling IDs across
      processors.  Remember that we're passing 2 integers (coarse grid ID
@@ -188,6 +306,27 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
 #endif /* USE_MPI */
   }  // ENDELSE (NumberOfProcessors == 1)
+
+  if (use_cache) {
+    LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
+    ce.valid = true;
+    ce.rank = MetaData->TopGridRank;
+    ce.coarse_hash = chash;
+    ce.child_hash = khash;
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
+      ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];
+    }
+    ce.coarse_grids.resize(static_cast<std::size_t>(NumberOfGrids));
+    for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+      ce.coarse_grids[static_cast<std::size_t>(grid1)] = Grids[grid1]->GridData;
+    }
+    ce.child_grids.resize(static_cast<std::size_t>(NumberOfChildGrids));
+    for (grid1 = 0; grid1 < NumberOfChildGrids; ++grid1) {
+      ce.child_grids[static_cast<std::size_t>(grid1)] = ChildGrids[grid1]->GridData;
+    }
+    ce.pairs.assign(GlobalSUBlingIDs, GlobalSUBlingIDs + 2 * TotalNumberOfSUBlings);
+  }
 
   /*****************************************************************/
   /* Create the SUBlingList now that we have all of the SUBlingIDs */

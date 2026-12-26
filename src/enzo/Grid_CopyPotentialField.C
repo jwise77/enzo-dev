@@ -300,6 +300,9 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
 
     auto process_src = [&](grid *src) {
       const int src_proc = src->ReturnProcessorNumber();
+      if (dst_proc != MyProcessorNumber && src_proc != MyProcessorNumber) {
+        return;
+      }
       const FLOAT cle_lo[3] = {dst->GetCellLeftEdge(0, 0), dst->GetCellLeftEdge(1, 0),
                                dst->GetCellLeftEdge(2, 0)};
       const FLOAT cle_hi[3] = {dst->GetCellLeftEdge(0, dst->GetGridDimension(0) - 1),

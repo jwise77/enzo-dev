@@ -70,19 +70,6 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   //  printf("ShareGrids (%" ISYM"): NumberOfGrids = %" ISYM" GridsToSend = %" ISYM"\n",
   //	 MyProcessorNumber, NumberOfGrids, GridsToSend);
 
-  /* Start non-blocking count gather overlapped with SendList allocation and packing. */
-
-#ifdef USE_MPI
-  int *SharedListCount = new int[NumberOfProcessors];
-  int *MPI_SharedListCount = new int[NumberOfProcessors];
-  int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
-  enzo::mpi::AsyncAllgather<int> count_gather;
-#ifdef MPI_INSTRUMENTATION
-  starttime = MPI_Wtime();
-#endif
-  count_gather.start(&GridsToSend, 1, SharedListCount, MPI_COMM_WORLD);
-#endif
-
   /* Allocate an array of packed subgrids and fill it out. */
 
   int Counter = 0;
@@ -120,11 +107,19 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
 #ifdef USE_MPI
 
+  int *SharedListCount = new int[NumberOfProcessors];
+  int *MPI_SharedListCount = new int[NumberOfProcessors];
+  int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
+#ifdef MPI_INSTRUMENTATION
+  starttime = MPI_Wtime();
+#endif
+
   /* Thread-safe registered MPI data type for PackedGrid. */
   const MPI_Datatype MPI_PackedGrid = enzo::mpi::contiguous_type<PackedGrid>();
 
-  /* Wait for count gather started before SendList packing. */
-  count_gather.wait();
+  /* Blocking MPI_Allgather (uses fast coll/tuned rather than libnbc MPI_Iallgather). */
+  MPI_Allgather(&GridsToSend, 1, enzo::mpi_type<int>(), SharedListCount, 1, enzo::mpi_type<int>(),
+                MPI_COMM_WORLD);
 
   /* Allocate buffers and generated displacement list. */
 

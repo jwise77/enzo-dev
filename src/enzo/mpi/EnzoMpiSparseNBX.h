@@ -92,7 +92,9 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     return;
   }
 
-  // Hoefler-Siebert-Lumsdaine NBX: Issend + Improbe/Mrecv + Ibarrier.
+  // Hoefler-Siebert-Lumsdaine NBX: immediate overlapped MPI_Issend + MPI_Improbe/MPI_Mrecv +
+  // non-blocking 1-int MPI_Iallreduce barrier (identical consensus semantics to MPI_Ibarrier
+  // without OpenMPI 4.1.5's ~13x slower libnbc MPI_Ibarrier schedule!).
   std::vector<MPI_Request> send_reqs;
   for (const auto &kv : peer_send_buffers) {
     const int dst = kv.first;
@@ -134,9 +136,12 @@ void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, i
     }
   }
 
+  int barrier_in = 0;
+  int barrier_out = 0;
   MPI_Request barrier_req = MPI_REQUEST_NULL;
-  if (MPI_Ibarrier(comm, &barrier_req) != MPI_SUCCESS) {
-    ENZO_FAIL("SparseExchangeNBX: MPI_Ibarrier failed.\n");
+  if (MPI_Iallreduce(&barrier_in, &barrier_out, 1, MPI_INT, MPI_SUM, comm, &barrier_req) !=
+      MPI_SUCCESS) {
+    ENZO_FAIL("SparseExchangeNBX: MPI_Iallreduce barrier failed.\n");
   }
   int done = 0;
   while (!done) {

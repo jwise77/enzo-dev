@@ -73,7 +73,8 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state);
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 LevelHierarchyEntry *OldFineLevel = nullptr);
 
 // Computes LoadBalancing = 5 processor assignment & inherited stiffness (eta, P) for
 // SubgridHierarchyPointer[0..num_subgrids-1] on `fine_level = parent_level + 1` using the

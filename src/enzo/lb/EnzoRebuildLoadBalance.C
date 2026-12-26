@@ -618,7 +618,8 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state) {
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 [[maybe_unused]] LevelHierarchyEntry *OldFineLevel) {
   const int fine_level = parent_level + 1;
   if (NumberOfProcessors <= 1 || LevelArray == nullptr || LevelArray[fine_level] == nullptr) {
     return 0;
@@ -635,6 +636,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
   const double sum_base_mem = std::accumulate(base_rank_mem.begin(), base_rank_mem.end(), 0.0);
 
+  const int rank_ndim_bisect =
+      std::clamp((MetaData != nullptr) ? MetaData->TopGridRank : 3, 1, MAX_DIMENSION);
+
   int total_splits = 0;
   constexpr int kMaxBisectPasses = 3;
 
@@ -650,8 +654,6 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     // Gather global leaf, CIC, leaf-star, and leaf-AP counts per subgrid to make 100%
     // rank-identical split decisions across all processors (including active star/sink clusters).
-    const int rank_ndim_bisect =
-        std::clamp((MetaData != nullptr) ? MetaData->TopGridRank : 3, 1, MAX_DIMENSION);
     std::vector<FLOAT> bis_le(static_cast<std::size_t>(n_sub) * MAX_DIMENSION,
                               static_cast<FLOAT>(0));
     std::vector<FLOAT> bis_re(static_cast<std::size_t>(n_sub) * MAX_DIMENSION,
