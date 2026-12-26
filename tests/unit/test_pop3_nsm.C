@@ -67,9 +67,11 @@
 #undef EXTERN
 
 #include "EnzoChemicalRegistry.h"
+#include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
 #include "EnzoHydroConfig.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "StarTypeDescriptors.h"
 #include "particles/DistributedSphereEngine.h"
@@ -540,6 +542,7 @@ void test_individual_pop3_binary_lifecycle_and_conservation() {
   auto integrate_field_msun = [&](field_type ft) -> double {
     double loc = 0.0;
     if (MyProcessorNumber == 0) {
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const int fi = gd->FindBaryonFieldIndex(ft);
       if (fi >= 0) {
         const Real *f = gd->AccessBaryonField(fi);
@@ -570,6 +573,7 @@ void test_individual_pop3_binary_lifecycle_and_conservation() {
   auto integrate_energy_erg = [&]() -> double {
     double loc = 0.0;
     if (MyProcessorNumber == 0) {
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
       const Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
       const int nx = gd->GetGridDimension(0);
@@ -994,6 +998,7 @@ void test_classic_pop3_binary_lifecycle() {
   auto integrate_msun = [&](field_type ft) -> double {
     double loc = 0.0;
     if (MyProcessorNumber == 0) {
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const int fi = gd->FindBaryonFieldIndex(ft);
       if (fi >= 0) {
         const Real *f = gd->AccessBaryonField(fi);
@@ -1922,6 +1927,8 @@ void test_review_regressions_and_maker() {
             "Maker binary test: RunIndividualStarMakerOnGrid succeeded");
       check(n_created >= 1, "Maker binary test: formed at least one Pop III binary particle");
 
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
       double gas_after_msun = 0.0;
       for (int k = gd->GetGridStartIndex(2); k <= gd->GetGridEndIndex(2); ++k) {
         for (int j = gd->GetGridStartIndex(1); j <= gd->GetGridEndIndex(1); ++j) {
@@ -1981,6 +1988,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   NumberOfProcessors = 1;
 #endif
 
+  enzo::target::initialize_device_runtime(MyProcessorNumber);
+
   test_binary_sampling_and_dtd();
   test_rprocess_abundance_pattern();
   test_binary_radiation_rates();
@@ -1988,6 +1997,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_classic_pop3_binary_lifecycle();
   test_mpi_migration_and_hdf5_restart();
   test_review_regressions_and_maker();
+
+  enzo::device_pool::shutdown();
 
   int total_failures = g_failures;
 #ifdef USE_MPI

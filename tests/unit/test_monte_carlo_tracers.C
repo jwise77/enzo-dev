@@ -73,6 +73,9 @@
 #include "mctp/MCTracerKernels.h"
 #include "mctp/MonteCarloTracerTypes.h"
 #include "mctp/RankMCTracerStore.h"
+#ifdef USE_MPI
+#include "mpi/EnzoMpiNeighborhood.h"
+#endif
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 int AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -105,6 +108,9 @@ void clear_level_array(LevelHierarchyEntry *LevelArray[]) {
     }
     LevelArray[lvl] = nullptr;
   }
+#ifdef USE_MPI
+  enzo::mpi::invalidate_level_neighborhood_plans();
+#endif
 }
 
 void setup_hydro_grid(grid &g, int proc, int gid, const int active_dims[3], const FLOAT left[3],
