@@ -3373,14 +3373,20 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     return item.total_elems > 0;
   };
 
-  std::vector<RemoteParentItem> local_items;
-  local_items.reserve(static_cast<std::size_t>(NumberOfGrids));
+  static std::vector<RemoteParentItem> local_items;
+  local_items.clear();
 
   const int nranks = std::max(1, NumberOfProcessors);
-  std::vector<std::vector<RemoteParentItem>> send_by_peer(static_cast<std::size_t>(nranks));
-  std::vector<std::vector<RemoteParentItem>> recv_by_peer(static_cast<std::size_t>(nranks));
-  std::vector<int> send_peers;
-  std::vector<int> recv_peers;
+  static std::vector<std::vector<RemoteParentItem>> send_by_peer;
+  static std::vector<std::vector<RemoteParentItem>> recv_by_peer;
+  if (static_cast<int>(send_by_peer.size()) < nranks) {
+    send_by_peer.resize(static_cast<std::size_t>(nranks));
+    recv_by_peer.resize(static_cast<std::size_t>(nranks));
+  }
+  static std::vector<int> send_peers;
+  static std::vector<int> recv_peers;
+  send_peers.clear();
+  recv_peers.clear();
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *child = Grids[g1]->GridData;
@@ -3424,31 +3430,37 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     std::size_t offset = 0;
     std::size_t count = 0;
   };
-  std::vector<PeerSpan> send_spans;
-  std::vector<RemoteParentItem> flat_sends;
+  static std::vector<PeerSpan> send_spans;
+  static std::vector<RemoteParentItem> flat_sends;
+  send_spans.clear();
+  flat_sends.clear();
   std::size_t total_send_elems = 0;
-  send_spans.reserve(send_peers.size());
   for (int p : send_peers) {
     const std::size_t p_off = total_send_elems;
-    for (RemoteParentItem &it : send_by_peer[static_cast<std::size_t>(p)]) {
+    auto &vec = send_by_peer[static_cast<std::size_t>(p)];
+    for (RemoteParentItem &it : vec) {
       it.buf_offset = total_send_elems;
       total_send_elems += it.total_elems;
       flat_sends.push_back(it);
     }
+    vec.clear();
     send_spans.push_back({p, p_off, total_send_elems - p_off});
   }
 
-  std::vector<PeerSpan> recv_spans;
-  std::vector<RemoteParentItem> flat_recvs;
+  static std::vector<PeerSpan> recv_spans;
+  static std::vector<RemoteParentItem> flat_recvs;
+  recv_spans.clear();
+  flat_recvs.clear();
   std::size_t total_recv_elems = 0;
-  recv_spans.reserve(recv_peers.size());
   for (int p : recv_peers) {
     const std::size_t p_off = total_recv_elems;
-    for (RemoteParentItem &it : recv_by_peer[static_cast<std::size_t>(p)]) {
+    auto &vec = recv_by_peer[static_cast<std::size_t>(p)];
+    for (RemoteParentItem &it : vec) {
       it.buf_offset = total_recv_elems;
       total_recv_elems += it.total_elems;
       flat_recvs.push_back(it);
     }
+    vec.clear();
     recv_spans.push_back({p, p_off, total_recv_elems - p_off});
   }
 
@@ -3461,8 +3473,10 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     s_parent_recv_buf.resize(total_recv_elems);
   }
 
-  std::vector<MPI_Request> reqs;
-  reqs.reserve(send_spans.size() + recv_spans.size());
+  static std::vector<MPI_Request> recv_reqs;
+  static std::vector<MPI_Request> send_reqs;
+  recv_reqs.clear();
+  send_reqs.clear();
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = MPI_SENDREGION_TAG;
 
@@ -3475,7 +3489,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       MPI_Request req = MPI_REQUEST_NULL;
       MPI_Irecv(s_parent_recv_buf.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kTag,
                 MPI_COMM_WORLD, &req);
-      reqs.push_back(req);
+      recv_reqs.push_back(req);
       off += chunk;
       rem -= chunk;
     }
@@ -3581,7 +3595,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       MPI_Request req = MPI_REQUEST_NULL;
       MPI_Isend(s_parent_send_buf.data() + off, enzo::mpi_count(chunk), mpi_real, ss.peer, kTag,
                 MPI_COMM_WORLD, &req);
-      reqs.push_back(req);
+      send_reqs.push_back(req);
       off += chunk;
       rem -= chunk;
     }
@@ -3715,11 +3729,22 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   run_prolong_items(local_items, nullptr, /*is_remote=*/false);
 
 #ifdef USE_MPI
-  // 4) Wait for all parent slices and prolong remote children with full 8-thread saturation.
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  // 4) Wait ONLY on inbound receives first, immediately prolong remote children overlapped
+  //    with draining outbound sends, then complete outbound send requests.
+  if (!recv_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
   run_prolong_items(flat_recvs, s_parent_recv_buf.data(), /*is_remote=*/true);
+  if (!send_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
+  }
+#else
+  for (int p : send_peers) {
+    send_by_peer[static_cast<std::size_t>(p)].clear();
+  }
+  for (int p : recv_peers) {
+    recv_by_peer[static_cast<std::size_t>(p)].clear();
+  }
 #endif  // USE_MPI
 
   return true;

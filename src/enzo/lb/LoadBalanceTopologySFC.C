@@ -1264,8 +1264,8 @@ void ComputeTopologyAwareAssignment(
     for (int step = 0; step < max_shed; ++step) {
       int p_hi = -1;
       double hi_crit = eff_tol_mult * anch_mean_load;
-      int light_ranks[2] = {-1, -1};
-      double light_vals[2] = {1.0e300, 1.0e300};
+      int light_ranks[3] = {-1, -1, -1};
+      double light_vals[3] = {1.0e300, 1.0e300, 1.0e300};
       for (int r = 0; r < P; ++r) {
         const double rc = anch_state.rank_eff_crit(r);
         if (anch_exhausted[static_cast<std::size_t>(r)] == 0 &&
@@ -1273,16 +1273,15 @@ void ComputeTopologyAwareAssignment(
           hi_crit = rc;
           p_hi = r;
         }
-        if (rc < light_vals[1]) {
-          if (rc < light_vals[0]) {
-            light_vals[1] = light_vals[0];
-            light_ranks[1] = light_ranks[0];
-            light_vals[0] = rc;
-            light_ranks[0] = r;
-          } else {
-            light_vals[1] = rc;
-            light_ranks[1] = r;
+        if (rc < light_vals[2]) {
+          int pos = 2;
+          while (pos > 0 && rc < light_vals[pos - 1]) {
+            light_vals[pos] = light_vals[pos - 1];
+            light_ranks[pos] = light_ranks[pos - 1];
+            --pos;
           }
+          light_vals[pos] = rc;
+          light_ranks[pos] = r;
         }
       }
       if (p_hi < 0) {
@@ -1294,13 +1293,13 @@ void ComputeTopologyAwareAssignment(
       int best_dst = -1;
       double best_pair_crit = hi_crit * (1.0 - 1.0e-4);
       double best_comm_tie = 1.0e300;
-      const int max_try_g = std::min<int>(6, static_cast<int>(rg.size()));
+      const int max_try_g = std::min<int>(10, static_cast<int>(rg.size()));
       for (int gi = 0; gi < max_try_g; ++gi) {
         const int g = rg[static_cast<std::size_t>(gi)];
         const GridBalanceItem &it = items[g];
         const double mg = std::max(0.0, it.mem_bytes);
         shed_cands.clear();
-        for (int li = 0; li < 2; ++li) {
+        for (int li = 0; li < 3; ++li) {
           if (light_ranks[li] >= 0 && light_ranks[li] != p_hi) {
             shed_cands.push_back(light_ranks[li]);
           }

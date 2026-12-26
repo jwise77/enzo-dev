@@ -803,6 +803,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   int total_splits = 0;
   bool classify_dirty = false;
   constexpr int kMaxBisectPasses = 3;
+  // Cache global [leaf, cic, star, ap] counts across passes keyed by proxy `grid*` so passes 1..2
+  // only count and MPI_Allreduce the newly created split halves (and use int32 to halve traffic).
+  std::unordered_map<const grid *, std::array<std::int32_t, 4>> known_counts;
 
   for (int pass = 0; pass < kMaxBisectPasses; ++pass) {
     ++rb_prof().bisect_passes;
@@ -821,44 +824,100 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                               static_cast<FLOAT>(0));
     std::vector<FLOAT> bis_re(static_cast<std::size_t>(n_sub) * MAX_DIMENSION,
                               static_cast<FLOAT>(0));
+    std::vector<int> dirty_sgs;
+    dirty_sgs.reserve(static_cast<std::size_t>(n_sub));
     for (int sg = 0; sg < n_sub; ++sg) {
+      grid *g = lhes[static_cast<std::size_t>(sg)]->GridData;
       int r = rank_ndim_bisect;
       int dims[MAX_DIMENSION] = {1, 1, 1};
       FLOAT le[MAX_DIMENSION] = {};
       FLOAT re[MAX_DIMENSION] = {};
-      lhes[static_cast<std::size_t>(sg)]->GridData->ReturnGridInfo(&r, dims, le, re);
+      g->ReturnGridInfo(&r, dims, le, re);
       const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
       for (int d = 0; d < rank_ndim_bisect; ++d) {
         bis_le[base + static_cast<std::size_t>(d)] = le[d];
         bis_re[base + static_cast<std::size_t>(d)] = re[d];
       }
+      if (known_counts.find(g) == known_counts.end()) {
+        dirty_sgs.push_back(sg);
+      }
     }
-    const double tb_cnt0 = ReturnWallTime();
-    std::vector<std::int64_t> loc_stars, loc_aps;
-    CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
-                                   nullptr, loc_stars, loc_aps);
-    rb_prof().t_bis_count += std::max(0.0, ReturnWallTime() - tb_cnt0);
+
+    const int n_dirty = static_cast<int>(dirty_sgs.size());
+    if (n_dirty > 0) {
+      const double tb_cnt0 = ReturnWallTime();
+      std::vector<std::int64_t> loc_stars, loc_aps;
+      if (n_dirty == n_sub) {
+        CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
+                                       nullptr, loc_stars, loc_aps);
+      } else {
+        std::vector<FLOAT> dirty_le(static_cast<std::size_t>(n_dirty) * MAX_DIMENSION,
+                                    static_cast<FLOAT>(0));
+        std::vector<FLOAT> dirty_re(static_cast<std::size_t>(n_dirty) * MAX_DIMENSION,
+                                    static_cast<FLOAT>(0));
+        for (int di = 0; di < n_dirty; ++di) {
+          const std::size_t sbase = static_cast<std::size_t>(dirty_sgs[static_cast<std::size_t>(di)]) *
+                                    MAX_DIMENSION;
+          const std::size_t dbase = static_cast<std::size_t>(di) * MAX_DIMENSION;
+          for (int d = 0; d < rank_ndim_bisect; ++d) {
+            dirty_le[dbase + static_cast<std::size_t>(d)] =
+                bis_le[sbase + static_cast<std::size_t>(d)];
+            dirty_re[dbase + static_cast<std::size_t>(d)] =
+                bis_re[sbase + static_cast<std::size_t>(d)];
+          }
+        }
+        CountLocalActiveRecordsInBoxes(rank_ndim_bisect, dirty_le, dirty_re, n_dirty, fine_level,
+                                       nullptr, nullptr, loc_stars, loc_aps);
+      }
+      rb_prof().t_bis_count += std::max(0.0, ReturnWallTime() - tb_cnt0);
+
+      auto clamp_i32 = [](std::int64_t v) noexcept -> std::int32_t {
+        return static_cast<std::int32_t>(
+            std::clamp<std::int64_t>(v, 0, std::numeric_limits<std::int32_t>::max()));
+      };
+      std::vector<std::int32_t> dirty_counts(4u * static_cast<std::size_t>(n_dirty), 0);
+      const bool have_leaf =
+          need_subgrid_rebin &&
+          static_cast<int>(classify_state.subgrid_local_particle_counts.size()) == n_sub;
+      const bool have_cic =
+          have_leaf &&
+          static_cast<int>(classify_state.subgrid_local_cic_particle_counts.size()) == n_sub;
+      for (int di = 0; di < n_dirty; ++di) {
+        const std::size_t diu = static_cast<std::size_t>(di);
+        const std::size_t sgu = static_cast<std::size_t>(dirty_sgs[diu]);
+        if (have_leaf) {
+          dirty_counts[4u * diu] = clamp_i32(classify_state.subgrid_local_particle_counts[sgu]);
+          dirty_counts[4u * diu + 1u] =
+              have_cic ? clamp_i32(classify_state.subgrid_local_cic_particle_counts[sgu]) : 0;
+        }
+        dirty_counts[4u * diu + 2u] = clamp_i32(loc_stars[diu]);
+        dirty_counts[4u * diu + 3u] = clamp_i32(loc_aps[diu]);
+      }
+#ifdef USE_MPI
+      const double tb_ar0 = ReturnWallTime();
+      MPI_Allreduce(MPI_IN_PLACE, dirty_counts.data(), 4 * n_dirty, MPI_INT32_T, MPI_SUM,
+                    MPI_COMM_WORLD);
+      rb_prof().t_bis_allred += std::max(0.0, ReturnWallTime() - tb_ar0);
+#endif
+      for (int di = 0; di < n_dirty; ++di) {
+        const std::size_t diu = static_cast<std::size_t>(di);
+        const grid *g = lhes[static_cast<std::size_t>(dirty_sgs[diu])]->GridData;
+        known_counts[g] = {dirty_counts[4u * diu], dirty_counts[4u * diu + 1u],
+                           dirty_counts[4u * diu + 2u], dirty_counts[4u * diu + 3u]};
+      }
+    }
 
     std::vector<std::int64_t> part_counts(4u * static_cast<std::size_t>(n_sub), 0);
     for (int sg = 0; sg < n_sub; ++sg) {
       const std::size_t sgu = static_cast<std::size_t>(sg);
-      if (need_subgrid_rebin &&
-          static_cast<int>(classify_state.subgrid_local_particle_counts.size()) == n_sub) {
-        part_counts[4u * sgu] = classify_state.subgrid_local_particle_counts[sgu];
-        part_counts[4u * sgu + 1u] =
-            (static_cast<int>(classify_state.subgrid_local_cic_particle_counts.size()) == n_sub)
-                ? classify_state.subgrid_local_cic_particle_counts[sgu]
-                : 0;
+      const auto it = known_counts.find(lhes[sgu]->GridData);
+      if (it != known_counts.end()) {
+        part_counts[4u * sgu] = it->second[0];
+        part_counts[4u * sgu + 1u] = it->second[1];
+        part_counts[4u * sgu + 2u] = it->second[2];
+        part_counts[4u * sgu + 3u] = it->second[3];
       }
-      part_counts[4u * sgu + 2u] = loc_stars[sgu];
-      part_counts[4u * sgu + 3u] = loc_aps[sgu];
     }
-#ifdef USE_MPI
-    const double tb_ar0 = ReturnWallTime();
-    MPI_Allreduce(MPI_IN_PLACE, part_counts.data(), 4 * n_sub, MPI_INT64_T, MPI_SUM,
-                  MPI_COMM_WORLD);
-    rb_prof().t_bis_allred += std::max(0.0, ReturnWallTime() - tb_ar0);
-#endif
 
     const int eff_cm = EffectiveLoadBalanceCostModel(cfg);
     const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);
@@ -1002,17 +1061,17 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       hist_offsets[k + 1u] = hist_offsets[k] + to_split[k].n_parent_cells;
     }
-    std::vector<double> hist_bins(static_cast<std::size_t>(hist_offsets.back()), 0.0);
+    std::vector<float> hist_bins(static_cast<std::size_t>(hist_offsets.back()), 0.0f);
     std::vector<int> sg_to_split(static_cast<std::size_t>(n_sub), -1);
     std::vector<int> split_sgs_with_stars;
     std::vector<int> split_sgs_with_aps;
     for (std::size_t k = 0; k < to_split.size(); ++k) {
       const int sg = to_split[k].sg;
       sg_to_split[static_cast<std::size_t>(sg)] = static_cast<int>(k);
-      if (loc_stars[static_cast<std::size_t>(sg)] > 0) {
+      if (part_counts[4u * static_cast<std::size_t>(sg) + 2u] > 0) {
         split_sgs_with_stars.push_back(static_cast<int>(k));
       }
-      if (loc_aps[static_cast<std::size_t>(sg)] > 0) {
+      if (part_counts[4u * static_cast<std::size_t>(sg) + 3u] > 0) {
         split_sgs_with_aps.push_back(static_cast<int>(k));
       }
     }
@@ -1031,7 +1090,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const int bin = std::clamp(static_cast<int>(frac * static_cast<double>(ps.n_parent_cells)), 0,
                                  ps.n_parent_cells - 1);
       hist_bins[static_cast<std::size_t>(hist_offsets[k]) + static_cast<std::size_t>(bin)] +=
-          weight;
+          static_cast<float>(weight);
     };
 
     if (need_subgrid_rebin && classify_state.valid && classify_state.suffix_count > 0) {
@@ -1042,10 +1101,11 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const int n_suf = classify_state.suffix_count;
       const int n_hbins = static_cast<int>(hist_bins.size());
       const int max_t = enzo_omp::max_threads();
+      const float pw_f = static_cast<float>(cfg.particle_weight);
       if (max_t > 1 && n_suf >= 16384 && n_hbins > 0 && n_hbins <= 65536) {
-        std::vector<double> thr_hists(static_cast<std::size_t>(max_t) *
-                                          static_cast<std::size_t>(n_hbins),
-                                      0.0);
+        std::vector<float> thr_hists(static_cast<std::size_t>(max_t) *
+                                         static_cast<std::size_t>(n_hbins),
+                                     0.0f);
 #ifdef _OPENMP
 #pragma omp parallel num_threads(max_t)
 #endif
@@ -1054,7 +1114,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #ifdef _OPENMP
           tid = omp_get_thread_num();
 #endif
-          double *my_hist =
+          float *my_hist =
               thr_hists.data() + static_cast<std::size_t>(tid) * static_cast<std::size_t>(n_hbins);
 #ifdef _OPENMP
 #pragma omp for schedule(static)
@@ -1084,11 +1144,11 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                 static_cast<int>(frac * static_cast<double>(ps.n_parent_cells)), 0,
                 ps.n_parent_cells - 1);
             my_hist[static_cast<std::size_t>(hist_offsets[k]) + static_cast<std::size_t>(bin)] +=
-                cfg.particle_weight;
+                pw_f;
           }
         }
         for (int t = 0; t < max_t; ++t) {
-          const double *my_hist =
+          const float *my_hist =
               thr_hists.data() + static_cast<std::size_t>(t) * static_cast<std::size_t>(n_hbins);
           for (int b = 0; b < n_hbins; ++b) {
             hist_bins[static_cast<std::size_t>(b)] += my_hist[b];
@@ -1186,7 +1246,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     }
 #ifdef USE_MPI
     if (!hist_bins.empty()) {
-      MPI_Allreduce(MPI_IN_PLACE, hist_bins.data(), static_cast<int>(hist_bins.size()), MPI_DOUBLE,
+      MPI_Allreduce(MPI_IN_PLACE, hist_bins.data(), static_cast<int>(hist_bins.size()), MPI_FLOAT,
                     MPI_SUM, MPI_COMM_WORLD);
     }
 #endif
@@ -1286,6 +1346,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
         return ng;
       };
 
+      known_counts.erase(old_g);
       grid *grid_a = make_proxy_grid(dims_a, le_a, re_a);
       grid *grid_b = make_proxy_grid(dims_b, le_b, re_b);
       delete old_g;

@@ -2537,39 +2537,65 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       (!gpu_on && all_nodes_shared_win_ok_) ? static_cast<char *>(cpu_node_arena_.base_ptr())
                                             : nullptr;
   // Reset secondary replica rate accumulators & flags at the start of every substep.
-  for (auto &kv : tier2_sec_states_) {
-    Tier2SecondaryState &sec = kv.second;
-    sec.ray_touched = false;
-    sec.kdiss_touched = false;
-    sec.has_temp_h2_shield = false;
-    sec.has_temp_compton = false;
-    sec.ray_segments = 0;
-    if (gpu_on) {
-      const std::size_t acc_off = static_cast<std::size_t>(sec.n_abs_fields + 2) *
-                                  static_cast<std::size_t>(sec.d_field_stride) * sizeof(enzo::Real);
-      const std::size_t acc_bytes = static_cast<std::size_t>(sec.n_acc_fields) *
-                                    static_cast<std::size_t>(sec.d_field_stride) *
-                                    sizeof(enzo::Real);
-      if (acc_bytes > 0 && sec.d_slab != nullptr) {
-        enzo::device_pool::zero_device_slab(static_cast<char *>(sec.d_slab) + acc_off, acc_bytes);
-      }
-      if (sec.d_ifront_mask != nullptr && sec.d_ifront_bytes > 0) {
-        enzo::device_pool::zero_device_slab(sec.d_ifront_mask, sec.d_ifront_bytes);
-      }
-    } else if (shm_reset_base != nullptr) {
-      const std::size_t acc_bytes =
-          static_cast<std::size_t>(std::max(1, sec.n_acc_fields)) *
-          static_cast<std::size_t>(sec.grid_size) * sizeof(enzo::Real);
-      std::memset(shm_reset_base + sec.shm_acc_offset, 0, acc_bytes);
-      if (track_ifront_bcast) {
-        std::memset(shm_reset_base + sec.shm_ifront_offset, 0,
-                    static_cast<std::size_t>(sec.grid_size));
+  // When using `/dev/shm`, untouched slabs on subsequent substeps (`sm_broadcast_done_ == true`)
+  // are already all-zero, so skip redundant zeroing and parallelize the touched slabs with OpenMP.
+  if (shm_reset_base != nullptr && !tier2_sec_states_.empty()) {
+    std::vector<Tier2SecondaryState *> reset_list;
+    reset_list.reserve(tier2_sec_states_.size());
+    for (auto &kv : tier2_sec_states_) {
+      reset_list.push_back(&kv.second);
+    }
+    const int n_rst = static_cast<int>(reset_list.size());
+    const bool first_substep = !sm_broadcast_done_;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_rst >= 2) schedule(dynamic, 1)
+#endif
+    for (int ri = 0; ri < n_rst; ++ri) {
+      Tier2SecondaryState &sec = *reset_list[static_cast<std::size_t>(ri)];
+      const bool need_zero = first_substep || sec.ray_touched || sec.kdiss_touched;
+      sec.ray_touched = false;
+      sec.kdiss_touched = false;
+      sec.has_temp_h2_shield = false;
+      sec.has_temp_compton = false;
+      sec.ray_segments = 0;
+      if (need_zero) {
+        const std::size_t acc_bytes =
+            static_cast<std::size_t>(std::max(1, sec.n_acc_fields)) *
+            static_cast<std::size_t>(sec.grid_size) * sizeof(enzo::Real);
+        std::memset(shm_reset_base + sec.shm_acc_offset, 0, acc_bytes);
+        if (track_ifront_bcast) {
+          std::memset(shm_reset_base + sec.shm_ifront_offset, 0,
+                      static_cast<std::size_t>(sec.grid_size));
+        }
       }
       ShmReplicaRedMeta zero_m{};
       std::memcpy(shm_reset_base + sec.shm_red_meta_offset, &zero_m, sizeof(zero_m));
-    } else {
-      std::fill(sec.host_acc_slab.begin(), sec.host_acc_slab.end(), enzo::Real(0));
-      std::fill(sec.host_ifront_mask.begin(), sec.host_ifront_mask.end(), std::uint8_t(0));
+    }
+  } else {
+    for (auto &kv : tier2_sec_states_) {
+      Tier2SecondaryState &sec = kv.second;
+      sec.ray_touched = false;
+      sec.kdiss_touched = false;
+      sec.has_temp_h2_shield = false;
+      sec.has_temp_compton = false;
+      sec.ray_segments = 0;
+      if (gpu_on) {
+        const std::size_t acc_off = static_cast<std::size_t>(sec.n_abs_fields + 2) *
+                                    static_cast<std::size_t>(sec.d_field_stride) *
+                                    sizeof(enzo::Real);
+        const std::size_t acc_bytes = static_cast<std::size_t>(sec.n_acc_fields) *
+                                      static_cast<std::size_t>(sec.d_field_stride) *
+                                      sizeof(enzo::Real);
+        if (acc_bytes > 0 && sec.d_slab != nullptr) {
+          enzo::device_pool::zero_device_slab(static_cast<char *>(sec.d_slab) + acc_off, acc_bytes);
+        }
+        if (sec.d_ifront_mask != nullptr && sec.d_ifront_bytes > 0) {
+          enzo::device_pool::zero_device_slab(sec.d_ifront_mask, sec.d_ifront_bytes);
+        }
+      } else {
+        std::fill(sec.host_acc_slab.begin(), sec.host_acc_slab.end(), enzo::Real(0));
+        std::fill(sec.host_ifront_mask.begin(), sec.host_ifront_mask.end(), std::uint8_t(0));
+      }
     }
   }
 
@@ -3428,14 +3454,31 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
     }
     cpu_node_arena_.SyncWriteToReaders(mpi_topo.node_comm());
 
-    // Zero-copy intra-node reduction directly from `/dev/shm`!
+    // Zero-copy intra-node reduction directly from `/dev/shm`, parallelized with OpenMP!
     // 1) Same-node primaries reduce all same-node secondary slots directly into `BaryonField` (0 MPI!)
     // 2) Remote-node leaders sum all same-node secondary slots directly from `/dev/shm` into 1
     //    inter-node packet per remote primary!
-    for (const Tier2ShmGroupLayout &lay : tier2_shm_layouts_) {
+    std::vector<std::size_t> my_shm_lays;
+    my_shm_lays.reserve(tier2_shm_layouts_.size());
+    for (std::size_t li = 0; li < tier2_shm_layouts_.size(); ++li) {
+      const Tier2ShmGroupLayout &lay = tier2_shm_layouts_[li];
       if (lay.local_sec_slots.empty()) {
         continue;
       }
+      if (lay.primary_proc == MyProcessorNumber ||
+          (lay.prim_node != my_node && lay.rep_rank_on_my_node == MyProcessorNumber)) {
+        my_shm_lays.push_back(li);
+      }
+    }
+    const int n_my_lays = static_cast<int>(my_shm_lays.size());
+    std::vector<IncomingReplicaContrib> my_aggs(static_cast<std::size_t>(n_my_lays));
+    std::vector<std::uint8_t> has_agg(static_cast<std::size_t>(n_my_lays), 0);
+
+#ifdef _OPENMP
+#pragma omp parallel for if (n_my_lays > 1) schedule(dynamic, 1)
+#endif
+    for (int mi = 0; mi < n_my_lays; ++mi) {
+      const Tier2ShmGroupLayout &lay = tier2_shm_layouts_[my_shm_lays[static_cast<std::size_t>(mi)]];
       const std::size_t gsz = static_cast<std::size_t>(lay.grid_size);
       const std::size_t act = static_cast<std::size_t>(lay.active_cells);
       if (lay.primary_proc == MyProcessorNumber) {
@@ -3444,14 +3487,18 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
         const int nbf = g->ReturnNumberOfBaryonFields();
         g->ReturnFieldType(ft);
         int acc_slots[12];
-        for (int k = 0; k < lay.n_acc_fields && k < n_acc_ref; ++k) {
+        const int nk_eff = std::min(lay.n_acc_fields, n_acc_ref);
+        for (int k = 0; k < nk_eff; ++k) {
           acc_slots[k] = FindField(acc_ft[static_cast<std::size_t>(k)], ft, nbf);
         }
         const int if_off = (track_ifront && cpu_primary_ifront_masks != nullptr &&
                             cpu_primary_ifront_offsets != nullptr)
                                ? cpu_primary_ifront_offsets[lay.flat_id]
                                : -1;
-        for (const Tier2ShmSecSlot &ss : lay.local_sec_slots) {
+        std::vector<std::size_t> active_slots;
+        active_slots.reserve(lay.local_sec_slots.size());
+        for (std::size_t si = 0; si < lay.local_sec_slots.size(); ++si) {
+          const Tier2ShmSecSlot &ss = lay.local_sec_slots[si];
           ShmReplicaRedMeta m{};
           std::memcpy(&m, shm_base + ss.red_meta_offset, sizeof(m));
           g->AddRTRaySegmentsLastStep(m.ray_segments);
@@ -3465,24 +3512,39 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
           if (m.kdiss_touched != 0) {
             g->MarkKdissH2IDirty();
           }
-          const auto *src_acc = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
-          for (int k = 0; k < lay.n_acc_fields && k < n_acc_ref; ++k) {
+          active_slots.push_back(si);
+        }
+        if (!active_slots.empty()) {
+          [[maybe_unused]] const bool par_fields =
+              (n_my_lays == 1 && nk_eff > 1 && lay.active_cells >= 2048);
+#ifdef _OPENMP
+#pragma omp parallel for if (par_fields) schedule(static)
+#endif
+          for (int k = 0; k < nk_eff; ++k) {
             const int sl = acc_slots[k];
-            if (sl >= 0 && g->BaryonField[sl] != nullptr) {
+            if (sl < 0 || g->BaryonField[sl] == nullptr) {
+              continue;
+            }
+            for (std::size_t si : active_slots) {
+              const Tier2ShmSecSlot &ss = lay.local_sec_slots[si];
+              const auto *src_acc = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
               add_padded_interior_3d(src_acc + static_cast<std::size_t>(k) * gsz, lay.dims,
                                      lay.start_idx, lay.active_dims, g->BaryonField[sl]);
             }
           }
           if (if_off >= 0 && static_cast<std::size_t>(if_off + lay.grid_size) <=
                                  cpu_primary_ifront_masks->size()) {
-            const auto *src_if =
-                reinterpret_cast<const std::uint8_t *>(shm_base + ss.ifront_offset);
-            or_padded_u8_interior_3d(src_if, lay.dims, lay.start_idx, lay.active_dims,
-                                     cpu_primary_ifront_masks->data() + if_off);
+            for (std::size_t si : active_slots) {
+              const Tier2ShmSecSlot &ss = lay.local_sec_slots[si];
+              const auto *src_if =
+                  reinterpret_cast<const std::uint8_t *>(shm_base + ss.ifront_offset);
+              or_padded_u8_interior_3d(src_if, lay.dims, lay.start_idx, lay.active_dims,
+                                       cpu_primary_ifront_masks->data() + if_off);
+            }
           }
         }
-      } else if (lay.prim_node != my_node && lay.rep_rank_on_my_node == MyProcessorNumber) {
-        IncomingReplicaContrib agg{};
+      } else {
+        IncomingReplicaContrib &agg = my_aggs[static_cast<std::size_t>(mi)];
         agg.flat_id = lay.flat_id;
         agg.replica_slot = lay.local_sec_slots.front().replica_slot;
         agg.primary_proc = lay.primary_proc;
@@ -3528,6 +3590,12 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
             }
           }
         }
+        has_agg[static_cast<std::size_t>(mi)] = 1;
+      }
+    }
+    for (int mi = 0; mi < n_my_lays; ++mi) {
+      if (has_agg[static_cast<std::size_t>(mi)] != 0) {
+        const IncomingReplicaContrib &agg = my_aggs[static_cast<std::size_t>(mi)];
         append_contrib_to_buf(peer_sends[agg.primary_proc], agg);
       }
     }
