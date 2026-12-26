@@ -434,6 +434,170 @@ int grid::AddH2DissociationFromSources(void) {
         }
         const bool use_grid_proxies = (total_bricks > 1 && grid_proxies.size() <= 48u);
 
+        if (use_grid_proxies && !grid_proxies.empty()) {
+          // Direct grid-level SIMD fast path: precompute 1D ddr2[x/y/z] ONCE per proxy
+          // across the full grid instead of repeating per 8x8x8 brick (up to 64x less setup),
+          // and vectorize over full contiguous `nx_act` rows!
+          const int n_prx = static_cast<int>(grid_proxies.size());
+          const bool dil_f_ok = (sizeof(Real) == 4 && dil_r2_d > 1.0e-30 && dil_r2_d < 1.0e30);
+          const float dil_r2_f = static_cast<float>(dil_r2_d);
+          std::vector<FLOAT> cx(static_cast<std::size_t>(nx_act));
+          std::vector<FLOAT> cy(static_cast<std::size_t>(ny_act));
+          std::vector<FLOAT> cz(static_cast<std::size_t>(nz_act));
+          for (int ii = 0; ii < nx_act; ++ii) cx[ii] = cle0[gs0 + ii] + FLOAT(0.5) * cw0;
+          for (int jj = 0; jj < ny_act; ++jj) cy[jj] = cle1[gs1 + jj] + FLOAT(0.5) * cw1;
+          for (int kk = 0; kk < nz_act; ++kk) cz[kk] = cle2[gs2 + kk] + FLOAT(0.5) * cw2;
+
+          bool all_f_ok = dil_f_ok;
+          if (all_f_ok) {
+            for (int p = 0; p < n_prx; ++p) {
+              const double kv = grid_proxies[static_cast<std::size_t>(p)].kdr2_lw;
+              if (!(kv > 1.0e-30 && kv < 1.0e30)) {
+                all_f_ok = false;
+                break;
+              }
+            }
+          }
+
+          if (all_f_ok) {
+            std::vector<float> fx(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(nx_act));
+            std::vector<float> fy(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(ny_act));
+            std::vector<float> fz(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(nz_act));
+            std::vector<float> fk(static_cast<std::size_t>(n_prx));
+            for (int p = 0; p < n_prx; ++p) {
+              const auto &st = grid_proxies[static_cast<std::size_t>(p)];
+              fk[static_cast<std::size_t>(p)] = static_cast<float>(st.kdr2_lw);
+              float *px_row = fx.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nx_act);
+              float *py_row = fy.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(ny_act);
+              float *pz_row = fz.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nz_act);
+              for (int ii = 0; ii < nx_act; ++ii) {
+                FLOAT dr = fabs(cx[ii] - st.px);
+                if (per0) dr = enzo::min(dr, dw0 - dr);
+                const float df = static_cast<float>(dr);
+                px_row[ii] = df * df;
+              }
+              for (int jj = 0; jj < ny_act; ++jj) {
+                FLOAT dr = fabs(cy[jj] - st.py);
+                if (per1) dr = enzo::min(dr, dw1 - dr);
+                const float df = static_cast<float>(dr);
+                py_row[jj] = df * df;
+              }
+              for (int kk = 0; kk < nz_act; ++kk) {
+                FLOAT dr = fabs(cz[kk] - st.pz);
+                if (per2) dr = enzo::min(dr, dw2 - dr);
+                const float df = static_cast<float>(dr);
+                pz_row[kk] = df * df;
+              }
+            }
+            [[maybe_unused]] const bool par_rows =
+                (lw_inner_nt > 1 && nz_act * ny_act >= 64 && active_cells >= 8192);
+#ifdef _OPENMP
+#pragma omp parallel if (par_rows)
+#endif
+            {
+              std::vector<Real> row_acc(static_cast<std::size_t>(nx_act));
+#ifdef _OPENMP
+#pragma omp for collapse(2) schedule(static)
+#endif
+              for (int kk = 0; kk < nz_act; ++kk) {
+                for (int jj = 0; jj < ny_act; ++jj) {
+                  const std::size_t base =
+                      enzo::geo::grid_offset_3d(gs0, gs1 + jj, gs2 + kk, gdim0, gdim1);
+                  Real *dst = kdiss_field + base;
+                  if (can_overwrite_first) {
+                    for (int ii = 0; ii < nx_act; ++ii) row_acc[ii] = Real(0.0);
+                  } else {
+                    for (int ii = 0; ii < nx_act; ++ii) row_acc[ii] = dst[ii];
+                  }
+                  for (int p = 0; p < n_prx; ++p) {
+                    const float r2_yz =
+                        fy[static_cast<std::size_t>(p) * static_cast<std::size_t>(ny_act) + jj] +
+                        fz[static_cast<std::size_t>(p) * static_cast<std::size_t>(nz_act) + kk];
+                    const float kdr2_f = fk[static_cast<std::size_t>(p)];
+                    const float *px_row =
+                        fx.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nx_act);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                    for (int ii = 0; ii < nx_act; ++ii) {
+                      const float r2 = r2_yz + px_row[ii];
+                      const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
+                      row_acc[ii] += static_cast<Real>(kdr2_f / r2c);
+                    }
+                  }
+                  for (int ii = 0; ii < nx_act; ++ii) dst[ii] = row_acc[ii];
+                }
+              }
+            }
+          } else {
+            std::vector<double> dx2(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(nx_act));
+            std::vector<double> dy2(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(ny_act));
+            std::vector<double> dz2(static_cast<std::size_t>(n_prx) * static_cast<std::size_t>(nz_act));
+            for (int p = 0; p < n_prx; ++p) {
+              const auto &st = grid_proxies[static_cast<std::size_t>(p)];
+              double *px_row = dx2.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nx_act);
+              double *py_row = dy2.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(ny_act);
+              double *pz_row = dz2.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nz_act);
+              for (int ii = 0; ii < nx_act; ++ii) {
+                FLOAT dr = fabs(cx[ii] - st.px);
+                if (per0) dr = enzo::min(dr, dw0 - dr);
+                const double dd = static_cast<double>(dr);
+                px_row[ii] = dd * dd;
+              }
+              for (int jj = 0; jj < ny_act; ++jj) {
+                FLOAT dr = fabs(cy[jj] - st.py);
+                if (per1) dr = enzo::min(dr, dw1 - dr);
+                const double dd = static_cast<double>(dr);
+                py_row[jj] = dd * dd;
+              }
+              for (int kk = 0; kk < nz_act; ++kk) {
+                FLOAT dr = fabs(cz[kk] - st.pz);
+                if (per2) dr = enzo::min(dr, dw2 - dr);
+                const double dd = static_cast<double>(dr);
+                pz_row[kk] = dd * dd;
+              }
+            }
+            [[maybe_unused]] const bool par_rows =
+                (lw_inner_nt > 1 && nz_act * ny_act >= 64 && active_cells >= 8192);
+#ifdef _OPENMP
+#pragma omp parallel if (par_rows)
+#endif
+            {
+              std::vector<Real> row_acc(static_cast<std::size_t>(nx_act));
+#ifdef _OPENMP
+#pragma omp for collapse(2) schedule(static)
+#endif
+              for (int kk = 0; kk < nz_act; ++kk) {
+                for (int jj = 0; jj < ny_act; ++jj) {
+                  const std::size_t base =
+                      enzo::geo::grid_offset_3d(gs0, gs1 + jj, gs2 + kk, gdim0, gdim1);
+                  Real *dst = kdiss_field + base;
+                  if (can_overwrite_first) {
+                    for (int ii = 0; ii < nx_act; ++ii) row_acc[ii] = Real(0.0);
+                  } else {
+                    for (int ii = 0; ii < nx_act; ++ii) row_acc[ii] = dst[ii];
+                  }
+                  for (int p = 0; p < n_prx; ++p) {
+                    const double r2_yz =
+                        dy2[static_cast<std::size_t>(p) * static_cast<std::size_t>(ny_act) + jj] +
+                        dz2[static_cast<std::size_t>(p) * static_cast<std::size_t>(nz_act) + kk];
+                    const double kdr2_d = grid_proxies[static_cast<std::size_t>(p)].kdr2_lw;
+                    const double *px_row =
+                        dx2.data() + static_cast<std::size_t>(p) * static_cast<std::size_t>(nx_act);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                    for (int ii = 0; ii < nx_act; ++ii) {
+                      row_acc[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + px_row[ii], dil_r2_d);
+                    }
+                  }
+                  for (int ii = 0; ii < nx_act; ++ii) dst[ii] = row_acc[ii];
+                }
+              }
+            }
+          }
+          kdissH2IActiveNonZero = TRUE;
+        } else {
         auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
           const int bz = bi / (nbx * nby);
           const int rem = bi - bz * (nbx * nby);
@@ -585,7 +749,8 @@ int grid::AddH2DissociationFromSources(void) {
             eval_brick(bi, tile_proxies);
           }
         }
-        kdissH2IActiveNonZero = TRUE;
+          kdissH2IActiveNonZero = TRUE;
+        }
       } else {
         // Exact theta_LW == 0.0 mode: preserve exact point-source summation order across all ranks.
         ensure_ddr2();

@@ -897,7 +897,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   const bool overlay_active = rt_overlay.is_active();
 
   const double t_rt_ctx0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
-  std::vector<RTGridCtx> grid_ctx(static_cast<std::size_t>(total_grids));
+  static std::vector<RTGridCtx> grid_ctx;
+  if (static_cast<int>(grid_ctx.size()) < total_grids) {
+    grid_ctx.resize(static_cast<std::size_t>(total_grids));
+  }
+  static std::vector<int> local_fids;
+  static std::vector<int> local_valid_fids;
+  local_fids.clear();
+  local_valid_fids.clear();
+  const bool need_all_geom = enzo::target::gpu_active();
   {
     int fid = 0;
     for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
@@ -915,24 +923,23 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             overlay_active && rt_overlay.IsSecondaryReplica(fid, MyProcessorNumber);
         ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
         ctx.valid = false;
-        if (g->ProcessorNumber == MyProcessorNumber) {
-          g->SetRTRaySegmentsLastStep(0);
+        if (ctx.is_local) {
+          local_fids.push_back(fid);
+          if (g->ProcessorNumber == MyProcessorNumber) {
+            g->SetRTRaySegmentsLastStep(0);
+          }
         }
       }
     }
 
-    std::atomic<int> ctx_err(0);
-#ifdef _OPENMP
-#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 32) schedule(static)
-#endif
-    for (int fid = 0; fid < total_grids; fid++) {
+    auto populate_grid_ctx = [&](int fid, std::atomic<int> &ctx_err) {
       RTGridCtx &ctx = grid_ctx[fid];
       grid *g = ctx.g;
       if (g->GridRank != 3) {
-        continue;
+        return;
       }
-      // Always populate geometry & cell width `dx0` across ALL global grids (local + remote +
-      // secondary replicas) so canonical coarse-fine `RegridPaused` always knows `dst_dx0`!
+      // Populate geometry & cell width `dx0` for local grids (and all global grids on GPU
+      // so canonical coarse-fine device `RegridPaused` knows `dst_dx0`).
       for (int d = 0; d < 3; d++) {
         ctx.GridDimension[d] = g->GridDimension[d];
         ctx.GridStartIndex[d] = g->GridStartIndex[d];
@@ -960,8 +967,16 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       ctx.use_thr_buf = (rt_max_t > 1 && ctx.size <= 524288);
 
       if (!ctx.is_local || MultiSpecies < 1) {
-        continue;
+        return;
       }
+
+      ctx.rpres[0] = ctx.rpres[1] = ctx.rpres[2] = nullptr;
+      ctx.ray_segments = nullptr;
+      ctx.temp_h2_shield = nullptr;
+      ctx.temp_compton = nullptr;
+#if USE_H2II_LOOKUP
+      ctx.temp_h2ii = nullptr;
+#endif
 
       if (ctx.is_secondary_replica) {
         if (!enzo::target::gpu_active()) {
@@ -992,17 +1007,17 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         } else {
           ctx.valid = true;
         }
-        continue;
+        return;
       }
 
       if (g->NumberOfBaryonFields == 0) {
-        continue;
+        return;
       }
 
       int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
       if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
         ctx_err.store(1, std::memory_order_relaxed);
-        continue;
+        return;
       }
       int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
           H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
@@ -1058,22 +1073,34 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 #endif
       ctx.subgrid_marker = g->SubgridMarker;
       ctx.valid = true;
+    };
+
+    std::atomic<int> ctx_err(0);
+    if (need_all_geom) {
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 32) schedule(static)
+#endif
+      for (int fid = 0; fid < total_grids; fid++) {
+        populate_grid_ctx(fid, ctx_err);
+      }
+    } else {
+      const int nloc_f = static_cast<int>(local_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && nloc_f >= 32) schedule(static)
+#endif
+      for (int li = 0; li < nloc_f; li++) {
+        populate_grid_ctx(local_fids[static_cast<std::size_t>(li)], ctx_err);
+      }
     }
     if (ctx_err.load(std::memory_order_relaxed) != 0) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
     }
   }
 
-  std::vector<int> local_fids;
-  std::vector<int> local_valid_fids;
-  local_fids.reserve(static_cast<std::size_t>(total_grids / std::max(1, NumberOfProcessors) + 64));
-  local_valid_fids.reserve(local_fids.capacity());
-  for (int fid = 0; fid < total_grids; ++fid) {
-    if (grid_ctx[fid].is_local) {
-      local_fids.push_back(fid);
-      if (grid_ctx[fid].valid) {
-        local_valid_fids.push_back(fid);
-      }
+  local_valid_fids.reserve(local_fids.size());
+  for (int fid : local_fids) {
+    if (grid_ctx[fid].valid) {
+      local_valid_fids.push_back(fid);
     }
   }
 
@@ -3510,12 +3537,25 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
   const double t_red0 = enzo_omp::profile_wtime();
   /* Single end-of-transport parallel lock-free reduction of per-thread sparse tile buffers */
-  std::vector<int> all_touched_fids;
-  std::vector<uint8_t> touched_seen(static_cast<std::size_t>(total_grids), 0);
-  std::vector<int> contrib_threads;
-  std::vector<ReduceChunk> red_chunks;
-  std::vector<std::uint8_t> sec_ray_touched(static_cast<std::size_t>(total_grids), 0);
-  std::vector<std::uint8_t> sec_kdiss_touched(static_cast<std::size_t>(total_grids), 0);
+  static std::vector<int> all_touched_fids;
+  static std::vector<uint8_t> touched_seen;
+  static std::vector<int> contrib_threads;
+  static std::vector<ReduceChunk> red_chunks;
+  static std::vector<std::uint8_t> sec_ray_touched;
+  static std::vector<std::uint8_t> sec_kdiss_touched;
+  all_touched_fids.clear();
+  contrib_threads.clear();
+  red_chunks.clear();
+  if (static_cast<int>(touched_seen.size()) < total_grids) {
+    touched_seen.assign(static_cast<std::size_t>(total_grids), 0);
+    sec_ray_touched.assign(static_cast<std::size_t>(total_grids), 0);
+    sec_kdiss_touched.assign(static_cast<std::size_t>(total_grids), 0);
+  }
+  for (int fid : local_valid_fids) {
+    touched_seen[static_cast<std::size_t>(fid)] = 0;
+    sec_ray_touched[static_cast<std::size_t>(fid)] = 0;
+    sec_kdiss_touched[static_cast<std::size_t>(fid)] = 0;
+  }
 
   for (int t = 0; t < rt_max_t; t++) {
     ThrRTState &ts = g_thr_states[t];

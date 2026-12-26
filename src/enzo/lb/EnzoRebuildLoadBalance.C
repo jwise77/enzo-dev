@@ -1311,8 +1311,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     bool any_needs_followup_pass = false;
     for (const PendingSplit &ps : to_split) {
-      if (sg_work[static_cast<std::size_t>(ps.sg)] > 1.75 * max_allowed_work ||
-          sg_mem[static_cast<std::size_t>(ps.sg)] > 1.75 * max_allowed_mem) {
+      if (sg_work[static_cast<std::size_t>(ps.sg)] > 1.95 * max_allowed_work ||
+          sg_mem[static_cast<std::size_t>(ps.sg)] > 1.95 * max_allowed_mem) {
         any_needs_followup_pass = true;
         break;
       }
