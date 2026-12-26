@@ -1391,7 +1391,9 @@ void test_review_regressions_and_maker() {
     ip.ot_radiation_mass = Real(8.0);
     PopIIIHeliumIonization = FALSE;
     RadiativeTransferHydrogenOnly = TRUE;
+#ifdef TRANSFER
     RadiativeTransferUseH2Shielding = FALSE;
+#endif
 
     Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
     GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
