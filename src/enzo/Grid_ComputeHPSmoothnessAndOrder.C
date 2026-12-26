@@ -322,14 +322,16 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     std::vector<int> ord_buf(total_grids, -1);
-    std::vector<int> shk_buf(total_grids, 0);
+    std::vector<unsigned int> shk_buf(total_grids, 0u);
     std::size_t k = 0;
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       for (grid *g : levels[static_cast<std::size_t>(lv)]) {
         if (g->ReturnProcessorNumber() == MyProcessorNumber) {
           ord_buf[k] = g->GetLocalReconstructionOrder();
-          const int bit_max = (g->GetMaxSmoothnessMetric() > HPParams.shock_threshold) ? 1 : 0;
-          const int bit_q = (g->GetSmoothnessMetric() > HPParams.shock_threshold) ? 2 : 0;
+          const unsigned int bit_max =
+              (g->GetMaxSmoothnessMetric() > HPParams.shock_threshold) ? 1u : 0u;
+          const unsigned int bit_q =
+              (g->GetSmoothnessMetric() > HPParams.shock_threshold) ? 2u : 0u;
           shk_buf[k] = bit_max | bit_q;
         }
         ++k;
@@ -337,8 +339,8 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     }
     MPI_Allreduce(MPI_IN_PLACE, ord_buf.data(), static_cast<int>(total_grids), MPI_INT, MPI_MAX,
                   MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, shk_buf.data(), static_cast<int>(total_grids), MPI_INT, MPI_BOR,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, shk_buf.data(), static_cast<int>(total_grids), MPI_UNSIGNED,
+                  MPI_BOR, MPI_COMM_WORLD);
     k = 0;
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       for (grid *g : levels[static_cast<std::size_t>(lv)]) {
@@ -349,10 +351,10 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
           g->SetEffectiveGhostZones(g->GetActiveGhostZones());
         }
         if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-          g->SetMaxSmoothnessMetric(((shk_buf[k] & 1) != 0) ? (HPParams.shock_threshold + Real(0.1))
-                                                            : Real(0.0));
-          g->SetSmoothnessMetric(((shk_buf[k] & 2) != 0) ? (HPParams.shock_threshold + Real(0.1))
-                                                         : Real(0.0));
+          g->SetMaxSmoothnessMetric(
+              ((shk_buf[k] & 1u) != 0u) ? (HPParams.shock_threshold + Real(0.1)) : Real(0.0));
+          g->SetSmoothnessMetric(((shk_buf[k] & 2u) != 0u) ? (HPParams.shock_threshold + Real(0.1))
+                                                           : Real(0.0));
         }
         ++k;
       }

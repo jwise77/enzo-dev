@@ -109,10 +109,10 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
                      (HPParams.shock_h_refine_max_level >= 0) &&
                      (level >= HPParams.shock_h_refine_max_level);
       hp_hot_shock_active =
-          has_grad_or_shock_131415 && (HPParams.shock_h_refine_max_level >= 0) &&
+          hp_cap_shock && has_grad_or_shock_131415 &&
           (HPParams.shock_h_refine_hot_max_level > HPParams.shock_h_refine_max_level) &&
-          (level >= HPParams.shock_h_refine_max_level) &&
-          (level < HPParams.shock_h_refine_hot_max_level);
+          (level < HPParams.shock_h_refine_hot_max_level) &&
+          (level >= MustRefineParticlesRefineToLevel || MustRefineParticlesCreateParticles == 0);
     }
   }
   // Helper to run hot-shock refinement once, before exclusion filters (100/101) and Step 3.

@@ -247,28 +247,22 @@ ENZO_DEV_ALWAYS_INLINE int atomic_fetch_add_i32(int *ptr, int val) noexcept {
 
 // IEEE-754 bit-level finiteness test immune to `-fopenmp-target-fast` (`-ffinite-math-only`)
 // optimizations that can fold relational `x != x` checks away on GPU targets.
-// Uses `__builtin_bit_cast` on 32-bit float and 64-bit double exponent masks; falls back to
-// `static_cast<double>` for wider `long double`.
+// Delegates to single-source `enzo::is_finite_bits` in `EnzoTypes.h`.
 template <typename T>
 ENZO_DEV_ALWAYS_INLINE bool is_finite_bits(T val) noexcept {
-  if constexpr (sizeof(T) == 4) {
-    const std::uint32_t bits = __builtin_bit_cast(std::uint32_t, val);
-    return (bits & 0x7F800000u) != 0x7F800000u;
-  } else if constexpr (sizeof(T) == 8) {
-    const std::uint64_t bits = __builtin_bit_cast(std::uint64_t, val);
-    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
-  } else {
-    const double dval = static_cast<double>(val);
-    const std::uint64_t bits = __builtin_bit_cast(std::uint64_t, dval);
-    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
-  }
+  return enzo::is_finite_bits(val);
 }
 
 // Atomic maximum for non-negative finite floating-point scalars (`val >= 0`).
 // Non-negative IEEE-754 bit patterns compare identically to floating-point order, allowing
 // lock-free integer atomic max on NVPTX SM >= 3.5 and CAS fallback on host/other targets.
+// Early-returns on non-finite or `!(val > 0)` inputs (protecting against `-0.0` sign-bit
+// poisoning where `0x80000000` / `0x8000000000000000` would dominate positive bit patterns).
 template <typename T>
 ENZO_DEV_ALWAYS_INLINE void atomic_max_nonneg_real(T *ptr, T val) noexcept {
+  if (!is_finite_bits(val) || !(val > T(0))) {
+    return;
+  }
 #if defined(__NVPTX__)
   if constexpr (sizeof(T) == 4) {
     const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);

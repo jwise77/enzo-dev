@@ -34,7 +34,7 @@
 // MinimumEnergyRatioForRefinement (code units). When hot_shock_mode is true, additionally
 // requires max(T_{i-1}, T_i, T_{i+1}) >= HPParams.shock_hot_min_temp [K], DelVelocity >=
 // HPParams.shock_hot_min_vel_jump [km/s], and (if HPParams.shock_hot_require_metals != 0)
-// local total metal fraction Z_tot / rho > EnrichedMetalFraction (false if no metal fields
+// max(Z_tot / rho across i-1..i+1) > EnrichedMetalFraction (false if no metal fields
 // exist). Host-only via ScratchScope; returns count or -1.
 int grid::FlagCellsToBeRefinedByShocks(bool hot_shock_mode) {
   int i, j, k, index, dim;
@@ -137,9 +137,14 @@ int grid::FlagCellsToBeRefinedByShocks(bool hot_shock_mode) {
                             enzo::max(Temperature[index], Temperature[index + Offset]));
               hot_ok = (t_max >= HPParams.shock_hot_min_temp) && (DelVelocity >= dv_min_code);
               if (hot_ok && HPParams.shock_hot_require_metals != 0) {
-                const Real rho_i = BaryonField[DensNum][index];
-                hot_ok =
-                    (rho_i > Real(0.0)) && ((total_metals[index] / rho_i) > EnrichedMetalFraction);
+                auto z_frac_at = [&](int idx) noexcept -> Real {
+                  const Real r = BaryonField[DensNum][idx];
+                  return (r > Real(0.0)) ? (total_metals[idx] / r) : Real(0.0);
+                };
+                const Real z_max =
+                    enzo::max(z_frac_at(index - Offset),
+                              enzo::max(z_frac_at(index), z_frac_at(index + Offset)));
+                hot_ok = (z_max > EnrichedMetalFraction);
               }
             }
 

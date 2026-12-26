@@ -82,6 +82,25 @@ inline constexpr Coord coord_epsilon = 1e-16L;
 #else
 inline constexpr Coord coord_epsilon = 1e-12;
 #endif
+
+// IEEE-754 bit-level finiteness test immune to `-fopenmp-target-fast` (`-ffinite-math-only`)
+// optimizations that can fold relational `x != x` checks away on GPU targets.
+// Uses `__builtin_bit_cast` on 32-bit float and 64-bit double exponent masks; falls back to
+// `static_cast<double>` for wider `long double`.
+template <typename T>
+inline bool is_finite_bits(T val) noexcept {
+  if constexpr (sizeof(T) == 4) {
+    const std::uint32_t bits = __builtin_bit_cast(std::uint32_t, val);
+    return (bits & 0x7F800000u) != 0x7F800000u;
+  } else if constexpr (sizeof(T) == 8) {
+    const std::uint64_t bits = __builtin_bit_cast(std::uint64_t, val);
+    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
+  } else {
+    const double dval = static_cast<double>(val);
+    const std::uint64_t bits = __builtin_bit_cast(std::uint64_t, dval);
+    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
+  }
+}
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp end declare target
 #endif

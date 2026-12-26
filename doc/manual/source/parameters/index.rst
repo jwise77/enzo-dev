@@ -2054,9 +2054,9 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     hot-shock refinement (0 disables the velocity-jump floor). Must be
     >= 0. Default: 0.0
 ``HPShockHotRequireMetals`` (external)
-    Requires local total metal mass fraction ``Z_tot / rho`` to exceed
-    ``EnrichedMetalFraction`` for deep hot-shock refinement (0 - off,
-    1 - on). Default: 0
+    Requires local total metal mass fraction ``Z_tot / rho`` across
+    ``(i-1, i, i+1)`` to exceed ``EnrichedMetalFraction`` for deep
+    hot-shock refinement (0 - off, 1 - on). Default: 0
 ``HPShockThreshold`` (external)
     Discontinuity sensor threshold above which a patch drops to
     ``PLM`` (``p = 1``) and permits shock *h*-refinement. Must satisfy

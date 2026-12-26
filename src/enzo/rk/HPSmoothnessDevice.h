@@ -88,28 +88,56 @@ inline std::size_t smooth_idx_off(const SmoothnessSensorDesc &d, int i, int j, i
 }
 
 // Evaluate floored effective total pressure P_eff = P_gas + B^2/2 at slab index c.
-inline Real smooth_peff_at(const SmoothnessSensorDesc &d, std::size_t c) noexcept {
-  const Real rho = enzo::max(d.rho[c], d.rho_floor);
+// Sets non_finite = true when any raw primitive, energy, or magnetic input is non-finite.
+inline Real smooth_peff_at(const SmoothnessSensorDesc &d, std::size_t c,
+                           bool &non_finite) noexcept {
+  const Real rho_raw = d.rho[c];
   const Real vx = d.vel[0][c];
   const Real vy = (d.vel[1] != nullptr) ? d.vel[1][c] : Real(0.0);
   const Real vz = (d.vel[2] != nullptr) ? d.vel[2][c] : Real(0.0);
+  if (!enzo::is_finite_bits(rho_raw) || !enzo::is_finite_bits(vx) || !enzo::is_finite_bits(vy) ||
+      !enzo::is_finite_bits(vz)) {
+    non_finite = true;
+    return d.p_floor;
+  }
+  const Real rho = enzo::max(rho_raw, d.rho_floor);
   Real me = Real(0.0);
   if (d.is_mhd != 0) {
     const Real bx = d.b[0][c];
     const Real by = d.b[1][c];
     const Real bz = d.b[2][c];
+    if (!enzo::is_finite_bits(bx) || !enzo::is_finite_bits(by) || !enzo::is_finite_bits(bz)) {
+      non_finite = true;
+      return d.p_floor;
+    }
     me = Real(0.5) * (bx * bx + by * by + bz * bz);
   }
+  // Compute thermal gas pressure from dual-energy internal energy, total energy, or isothermal floor.
   Real p_gas = Real(0.0);
   if (d.ge != nullptr && d.gm1 > Real(0.0)) {
-    p_gas = d.gm1 * rho * enzo::max(d.ge[c], Real(0.0));
+    const Real ge_raw = d.ge[c];
+    if (!enzo::is_finite_bits(ge_raw) || (d.te != nullptr && !enzo::is_finite_bits(d.te[c]))) {
+      non_finite = true;
+      return d.p_floor;
+    }
+    p_gas = d.gm1 * rho * enzo::max(ge_raw, Real(0.0));
   } else if (d.gm1 > Real(0.0)) {
+    const Real te_raw = d.te[c];
+    if (!enzo::is_finite_bits(te_raw)) {
+      non_finite = true;
+      return d.p_floor;
+    }
     const Real ke = Real(0.5) * (vx * vx + vy * vy + vz * vz);
-    p_gas = d.gm1 * enzo::max(rho * (d.te[c] - ke) - me, Real(0.0));
+    p_gas = d.gm1 * enzo::max(rho * (te_raw - ke) - me, Real(0.0));
   } else {
     p_gas = rho * d.t_floor;
   }
-  return enzo::max(p_gas + me, d.p_floor);
+  const Real p_tot = p_gas + me;
+  if (!enzo::is_finite_bits(p_tot)) {
+    non_finite = true;
+    return d.p_floor;
+  }
+  return enzo::max(p_tot, d.p_floor);
 }
 
 // Compare high-order (WENO5-Z/PPM5) vs. 2nd-order van Leer PLM left state on a 5-pt stencil.
@@ -135,12 +163,13 @@ inline Real smooth_check_trunc(const SmoothnessSensorDesc &d, const Real *arr, i
 }
 
 // Route s_cell into [0, kSmoothHistBins - 1]; non-finite or negative values go to bin 255 as 1.0.
+// Canonicalizes -0.0 to +0.0 to keep unsigned bit-order atomic maxes exact.
 inline int smooth_bin_and_clamp(Real s_cell, Real &val_out) noexcept {
   if (!enzo::device::is_finite_bits(s_cell) || !(s_cell >= Real(0.0))) {
     val_out = Real(1.0);
     return kSmoothHistBins - 1;
   }
-  val_out = enzo::min(s_cell, Real(1.0));
+  val_out = (s_cell > Real(0.0)) ? enzo::min(s_cell, Real(1.0)) : Real(0.0);
   int b = static_cast<int>(val_out * static_cast<Real>(kSmoothHistBins));
   if (b < 0) {
     b = 0;
@@ -167,15 +196,17 @@ inline void eval_smooth_cell(const SmoothnessSensorDesc &d, int i, int j, int k,
     const std::size_t cp1 = smooth_idx_off(d, i, j, k, axis, 1);
     const std::size_t cp2 = smooth_idx_off(d, i, j, k, axis, 2);
 
+    bool axis_non_finite = false;
     const Real l_rho =
         lohner_indicator_5pt(d.rho[cm2], d.rho[cm1], d.rho[c], d.rho[cp1], d.rho[cp2], d.rho_floor);
-    const Real pm2 = smooth_peff_at(d, cm2);
-    const Real pm1 = smooth_peff_at(d, cm1);
-    const Real p0 = smooth_peff_at(d, c);
-    const Real pp1 = smooth_peff_at(d, cp1);
-    const Real pp2 = smooth_peff_at(d, cp2);
+    const Real pm2 = smooth_peff_at(d, cm2, axis_non_finite);
+    const Real pm1 = smooth_peff_at(d, cm1, axis_non_finite);
+    const Real p0 = smooth_peff_at(d, c, axis_non_finite);
+    const Real pp1 = smooth_peff_at(d, cp1, axis_non_finite);
+    const Real pp2 = smooth_peff_at(d, cp2, axis_non_finite);
     const Real l_p = lohner_indicator_5pt(pm2, pm1, p0, pp1, pp2, d.p_floor);
 
+    // Combine Lohner density/pressure, CW84 shock, and ionization-front indicators per axis.
     const Real *va = d.vel[axis];
     Real cw_shock = Real(0.0);
     if (va != nullptr) {
@@ -183,13 +214,20 @@ inline void eval_smooth_cell(const SmoothnessSensorDesc &d, int i, int j, int k,
     }
     Real ion_jump = Real(0.0);
     if (d.hii != nullptr) {
-      const Real x_l = d.hii[cm1] / enzo::max(d.rho[cm1], d.rho_floor);
-      const Real x_r = d.hii[cp1] / enzo::max(d.rho[cp1], d.rho_floor);
-      if (enzo::abs(x_r - x_l) > Real(0.3)) {
-        ion_jump = Real(1.0);
+      if (!enzo::is_finite_bits(d.hii[cm1]) || !enzo::is_finite_bits(d.hii[c]) ||
+          !enzo::is_finite_bits(d.hii[cp1])) {
+        axis_non_finite = true;
+      } else {
+        const Real x_l = d.hii[cm1] / enzo::max(d.rho[cm1], d.rho_floor);
+        const Real x_r = d.hii[cp1] / enzo::max(d.rho[cp1], d.rho_floor);
+        if (!enzo::is_finite_bits(x_l) || !enzo::is_finite_bits(x_r) ||
+            enzo::abs(x_r - x_l) > Real(0.3)) {
+          ion_jump = Real(1.0);
+        }
       }
     }
-    Real s_axis = enzo::max(enzo::max(l_rho, l_p), enzo::max(cw_shock, ion_jump));
+    Real s_axis = axis_non_finite ? Real(1.0)
+                                  : enzo::max(enzo::max(l_rho, l_p), enzo::max(cw_shock, ion_jump));
     if (!enzo::device::is_finite_bits(s_axis) || !(s_axis >= Real(0.0))) {
       s_axis = Real(1.0);
     }

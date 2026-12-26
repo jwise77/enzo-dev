@@ -127,6 +127,10 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
     ENZO_VFAIL("HPShockHRefineHotMaxLevel must be >= -1 (got {}).\n",
                p.shock_h_refine_hot_max_level);
   }
+  if (p.shock_h_refine_hot_max_level >= 0 && p.shock_h_refine_max_level < 0) {
+    ENZO_VFAIL("HPShockHRefineHotMaxLevel ({}) requires HPShockHRefineMaxLevel >= 0 (got {}).\n",
+               p.shock_h_refine_hot_max_level, p.shock_h_refine_max_level);
+  }
   if (p.shock_h_refine_hot_max_level >= 0 && p.shock_h_refine_max_level >= 0 &&
       p.shock_h_refine_hot_max_level < p.shock_h_refine_max_level) {
     ENZO_VFAIL(

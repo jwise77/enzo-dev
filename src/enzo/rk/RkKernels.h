@@ -2668,10 +2668,14 @@ inline bool rk_face_shock_triggered(const RkGridDesc &gd, std::size_t base_cell,
      3. Evaluate pointwise Riemann flux F^pt at center and transverse neighbors.
      4. Re-average F^pt -> <F> = F^pt + 1/24 * sum_perp d2(F^pt).
    When sp.cell_shock_fallback != 0 and any evaluated transverse stencil face triggers shock
-   fallback, suppresses the (1/24)*sum_perp d2(F^pt) re-averaging term (returns fc). */
+   fallback, suppresses both Step-2 transverse de-averaging and Step-4 flux re-averaging by
+   delegating to 1D eval_interface_core_flux (with primitive PLM demotion on shocked c_l/c_l+1). */
 ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
     const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,
     const RkStageParams &sp, Real flux_out[kMaxRkCoreEq], bool *force_plm_out = nullptr) noexcept {
+  if (force_plm_out != nullptr) {
+    *force_plm_out = false;
+  }
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -2681,6 +2685,35 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
                                  : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
   const int t1_a = (axis + 1) % 3;
   const int t2_a = (axis + 2) % 3;
+
+  // Test the transverse cross before any point-flux evaluation so shocked faces skip all 5
+  // transverse reconstructions and delegate cleanly to 1D eval_interface_core_flux.
+  if (sp.cell_shock_fallback != 0) {
+    bool shock_any = rk_face_shock_triggered(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 0), s_axis, axis,
+        f_idx, sp);
+    if (!shock_any && t1_a < gd.rank) {
+      shock_any = rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, -1, 0),
+                      s_axis, axis, f_idx, sp) ||
+                  rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 1, 0),
+                      s_axis, axis, f_idx, sp);
+    }
+    if (!shock_any && t2_a < gd.rank) {
+      shock_any = rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, -1),
+                      s_axis, axis, f_idx, sp) ||
+                  rk_face_shock_triggered(
+                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 1),
+                      s_axis, axis, f_idx, sp);
+    }
+    if (shock_any) {
+      return eval_interface_core_flux(gd, base_i, base_j, base_k, axis, f_idx, sp, flux_out,
+                                      force_plm_out);
+    }
+  }
+
   const Real e_floor =
       (sp.eos_p.eos_type == 0) ? (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30)) : sp.p_floor;
 
@@ -2689,23 +2722,9 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
   Real fm2[kMaxRkCoreEq] = {}, fp2[kMaxRkCoreEq] = {};
   int err = rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
                                        sp, e_floor, 0, 0, fc);
-  bool shock_any = false;
-  if (sp.cell_shock_fallback != 0) {
-    shock_any = rk_face_shock_triggered(
-        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 0), s_axis, axis,
-        f_idx, sp);
-  }
   /* Evaluate transverse neighbor fluxes (`n_t` maps t2_a into fm1/fp1 in 2D) and re-average. */
   int n_t = 0;
   if (t1_a < gd.rank) {
-    if (sp.cell_shock_fallback != 0 && !shock_any) {
-      shock_any = rk_face_shock_triggered(
-                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, -1, 0),
-                      s_axis, axis, f_idx, sp) ||
-                  rk_face_shock_triggered(
-                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 1, 0),
-                      s_axis, axis, f_idx, sp);
-    }
     err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
                                       sp, e_floor, -1, 0, fm1);
     err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
@@ -2713,15 +2732,6 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
     ++n_t;
   }
   if (t2_a < gd.rank) {
-    // Check second transverse pair for shock fallback before evaluating point fluxes.
-    if (sp.cell_shock_fallback != 0 && !shock_any) {
-      shock_any = rk_face_shock_triggered(
-                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, -1),
-                      s_axis, axis, f_idx, sp) ||
-                  rk_face_shock_triggered(
-                      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, 0, 1),
-                      s_axis, axis, f_idx, sp);
-    }
     if (n_t == 0) {
       err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
                                         sp, e_floor, 0, -1, fm1);
@@ -2734,18 +2744,8 @@ ENZO_NOINLINE inline int eval_interface_core_flux_transverse(
                                         sp, e_floor, 0, 1, fp2);
     }
   }
-  // Return center point flux when any stencil face triggers shock fallback, else re-average.
-  if (force_plm_out != nullptr) {
-    *force_plm_out = shock_any;
-  }
-  if (shock_any) {
-    for (int f = 0; f < eq.neq; ++f) {
-      flux_out[f] = fc[f];
-    }
-  } else {
-    for (int f = 0; f < eq.neq; ++f) {
-      flux_out[f] = hp::reaverage_face_flux_scalar(gd.rank, fc[f], fm1[f], fp1[f], fm2[f], fp2[f]);
-    }
+  for (int f = 0; f < eq.neq; ++f) {
+    flux_out[f] = hp::reaverage_face_flux_scalar(gd.rank, fc[f], fm1[f], fp1[f], fm2[f], fp2[f]);
   }
   return err;
 }
