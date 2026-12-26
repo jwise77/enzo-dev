@@ -220,7 +220,13 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   }
 
   const double w_trans_target = total_trans_sec / static_cast<double>(nranks);
-  const double w_trans_cap = eta_rep * w_trans_target;
+  // On CPU with multi-rank nodes, POSIX /dev/shm handles same-node Tier-2 broadcast and reduction
+  // with zero MPI/IB traffic, so use a tighter cap (0.35x) for same-node replication while keeping
+  // cross-node replication strictly gated to genuinely huge grids (> 0.65x mean rank transport).
+  const bool cpu_shm_node_avail = (!topo.gpu_active && topo.num_ranks > topo.num_nodes);
+  const double w_trans_cap =
+      (cpu_shm_node_avail ? std::min(eta_rep, 0.35) : eta_rep) * w_trans_target;
+  const double w_xnode_thresh = 0.65 * w_trans_target;
   const int r_max = (cfg.max_replicas > 0) ? std::min({nranks, kMaxTier2Replicas, cfg.max_replicas})
                                            : std::min(nranks, kMaxTier2Replicas);
 
@@ -614,12 +620,19 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           std::max(0.0, gi.tier2_absorber_bytes) + std::max(0.0, gi.tier2_reduce_bytes);
       const int prim_node_id =
           (prim_p < static_cast<int>(topo.ranks.size())) ? topo.ranks[prim_p].node_id : 0;
+      const bool same_node_only =
+          (cpu_shm_node_avail && cfg.hysteresis > 0.0 && gi.t_transport_sec <= w_xnode_thresh);
 
       for (int slot = 1; slot < desired_r; ++slot) {
         int best_q = -1;
         double best_score = 1.0e300;
         for (int q = 0; q < nranks; ++q) {
           if (taken[static_cast<std::size_t>(q)] != 0) {
+            continue;
+          }
+          const int q_node_id =
+              (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+          if (same_node_only && q_node_id != prim_node_id) {
             continue;
           }
           if (topo.gpu_active && q < static_cast<int>(topo.per_rank_vram_usable_bytes.size())) {
@@ -630,8 +643,6 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
           }
           const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
-          const int q_node_id =
-              (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
           const double eff_pen_bytes =
               (!topo.gpu_active && q_node_id == prim_node_id)
                   ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))

@@ -3142,7 +3142,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
 #ifdef _OPENMP
 #pragma omp barrier
-#pragma omp single
+#pragma omp master
 #endif
           {
             const std::size_t raw_next = next_count.load(std::memory_order_relaxed);
@@ -3215,6 +3215,36 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               }
             }
 
+#ifdef USE_MPI
+            // Pipeline non-blocking MPI_Isends between split waves when substantial local work
+            // remains so downstream ranks begin walking Wave 1 immediately instead of stalling!
+            if (use_async_rt_cpu && n_active >= 64u) {
+              std::size_t rem_tot = 0;
+              for (int t = 0; t < nthr; ++t) {
+                rem_tot += g_thr_states[t].remote_out.size();
+              }
+              if (rem_tot >= 64u) {
+                outgoing_remote.clear();
+                outgoing_remote.reserve(rem_tot);
+                for (int t = 0; t < nthr; ++t) {
+                  if (!g_thr_states[t].remote_out.empty()) {
+                    outgoing_remote.insert(outgoing_remote.end(),
+                                           g_thr_states[t].remote_out.begin(),
+                                           g_thr_states[t].remote_out.end());
+                    g_thr_states[t].remote_out.clear();
+                  }
+                }
+                if (RadiativeTransferSourceClustering) {
+                  enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+                }
+                if (!outgoing_remote.empty()) {
+                  rt_cpu_session->post_outgoing(outgoing_remote);
+                  outgoing_remote.clear();
+                }
+              }
+            }
+#endif
+
             if (n_active > 0) {
               if (nthr < rt_max_t && n_active >= 8u) {
                 escalate_nthr = true;
@@ -3227,7 +3257,10 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             }
             shared_cursor.store(0, std::memory_order_relaxed);
             next_count.store(0, std::memory_order_relaxed);
-          }  // omp single (implicit barrier)
+          }  // omp master
+#ifdef _OPENMP
+#pragma omp barrier
+#endif
         }  // while (n_active > 0 && !escalate_nthr)
       }  // omp parallel
       }  // while (n_active > 0) escalation loop
