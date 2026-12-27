@@ -25,7 +25,7 @@ bool HasNonDefaultHPParams(const HPRefinementParams &p) noexcept {
          p.mid_scheme != d.mid_scheme || p.high_scheme != d.high_scheme ||
          p.use_transverse_laplacian != d.use_transverse_laplacian ||
          p.use_char_projection != d.use_char_projection || p.use_fofc != d.use_fofc ||
-         p.use_ppm_flattening != d.use_ppm_flattening ||
+         p.use_species_fofc != d.use_species_fofc || p.use_ppm_flattening != d.use_ppm_flattening ||
          p.use_high_order_prolong != d.use_high_order_prolong ||
          p.trim_active_ghosts != d.trim_active_ghosts ||
          p.impedance_buffer_layers != d.impedance_buffer_layers ||
@@ -54,6 +54,7 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
   ret += enzo::read_param(line, "HPUseTransverseLaplacian", p.use_transverse_laplacian);
   ret += enzo::read_param(line, "HPCharacteristicProjection", p.use_char_projection);
   ret += enzo::read_param(line, "HPUseFOFC", p.use_fofc);
+  ret += enzo::read_param(line, "HPUseSpeciesFOFC", p.use_species_fofc);
   ret += enzo::read_param(line, "HPUseShockFlattening", p.use_ppm_flattening);
   ret += enzo::read_param(line, "HPUseHighOrderProlongation", p.use_high_order_prolong);
   ret += enzo::read_param(line, "HPTrimActiveGhostZones", p.trim_active_ghosts);
@@ -82,8 +83,8 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
 void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zones,
                                   int hydro_method, int recon_method) {
   const bool is_rk = (hydro_method == HD_RK || hydro_method == MHD_RK);
-  const bool high_order_recon =
-      is_rk && (recon_method == WENO3 || recon_method == WENO5 || recon_method == PPM5);
+  const bool high_order_recon = is_rk && (recon_method == WENO3 || recon_method == WENO5 ||
+                                          recon_method == PPM5 || recon_method == MP5);
 
   if (p.use_transverse_laplacian != 0 && p.use_transverse_laplacian != 1) {
     ENZO_VFAIL("HPUseTransverseLaplacian must be 0 or 1 (got {}).\n", p.use_transverse_laplacian);
@@ -94,6 +95,12 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   }
   if (p.use_fofc != 0 && p.use_fofc != 1) {
     ENZO_VFAIL("HPUseFOFC must be 0 or 1 (got {}).\n", p.use_fofc);
+  }
+  if (p.use_species_fofc != 0 && p.use_species_fofc != 1) {
+    ENZO_VFAIL("HPUseSpeciesFOFC must be 0 or 1 (got {}).\n", p.use_species_fofc);
+  }
+  if (p.use_species_fofc != 0 && p.use_fofc == 0) {
+    ENZO_FAIL("HPUseSpeciesFOFC = 1 requires HPUseFOFC = 1.\n");
   }
   if (p.use_ppm_flattening != 0 && p.use_ppm_flattening != 1) {
     ENZO_VFAIL("HPUseShockFlattening must be 0 or 1 (got {}).\n", p.use_ppm_flattening);
@@ -143,12 +150,12 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   if (p.hydro_cost_fraction > Real(1.0)) {
     ENZO_VFAIL("HPHydroCostFraction must be <= 1.0 (got {}).\n", p.hydro_cost_fraction);
   }
-  // Transverse 4th-order Laplacian requires 5th-order WENO5 or PPM5 when hp is off.
+  // Transverse 4th-order Laplacian requires 5th-order WENO5, PPM5, or MP5 when hp is off.
   if (p.use_transverse_laplacian != 0 && is_rk && recon_method != WENO5 && recon_method != PPM5 &&
-      !p.enabled) {
+      recon_method != MP5 && !p.enabled) {
     ENZO_VFAIL(
-        "HPUseTransverseLaplacian = 1 requires ReconstructionMethod = 4 (WENO5) or 8 (PPM5); "
-        "got {}.\n",
+        "HPUseTransverseLaplacian = 1 requires ReconstructionMethod = 4 (WENO5), 8 (PPM5), or "
+        "9 (MP5); got {}.\n",
         recon_method);
   }
   /* Keep p.hydro_cost_fraction unmodified so HasNonDefaultHPParams stays false for defaults. */
@@ -170,8 +177,9 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
     if (p.mid_scheme != PPM && p.mid_scheme != WENO3) {
       ENZO_VFAIL("HPMidOrderScheme must be 1 (PPM) or 3 (WENO3); got {}.\n", p.mid_scheme);
     }
-    if (p.high_scheme != WENO5 && p.high_scheme != PPM5) {
-      ENZO_VFAIL("HPHighOrderScheme must be 4 (WENO5) or 8 (PPM5); got {}.\n", p.high_scheme);
+    if (p.high_scheme != WENO5 && p.high_scheme != PPM5 && p.high_scheme != MP5) {
+      ENZO_VFAIL("HPHighOrderScheme must be 4 (WENO5), 8 (PPM5), or 9 (MP5); got {}.\n",
+                 p.high_scheme);
     }
     // Enforce ordered smoothness [0, 1] and strictly positive truncation hysteresis bounds.
     if (p.smooth_threshold < Real(0.0) || p.smooth_threshold >= p.shock_threshold ||
@@ -223,6 +231,7 @@ void WriteHPParams(FILE *fp, const HPRefinementParams &p) {
   sec.write("HPUseTransverseLaplacian", p.use_transverse_laplacian);
   sec.write("HPCharacteristicProjection", p.use_char_projection);
   sec.write("HPUseFOFC", p.use_fofc);
+  sec.write("HPUseSpeciesFOFC", p.use_species_fofc);
   sec.write("HPUseShockFlattening", p.use_ppm_flattening);
   sec.write("HPUseHighOrderProlongation", p.use_high_order_prolong);
   sec.write("HPTrimActiveGhostZones", p.trim_active_ghosts);

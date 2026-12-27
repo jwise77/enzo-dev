@@ -57,8 +57,8 @@ void TestVersionAndReservedEnums() {
   CheckEqInt(WENO5, 4, "WENO5=4");
   CheckEqInt(ZERO, 5, "ZERO=5");
   CheckEqInt(Hancock, 6, "Hancock=6");
-  CheckEqInt(PPM5, 8, "PPM5=8 reserved");
-  CheckEqInt(MP5, 9, "MP5=9 reserved");
+  CheckEqInt(PPM5, 8, "PPM5=8");
+  CheckEqInt(MP5, 9, "MP5=9");
 
   /* Riemann solver IDs. */
   CheckEqInt(HLL, 1, "HLL=1");
@@ -144,25 +144,26 @@ void TestValidateSolverConfig() {
   bad_cr.dual_energy = 0;
   CheckTrue(!ValidateSolverConfig(bad_cr).ok, "MHD_RK CR without DE must fail");
 
-  /* PR 6A unlocked higher-order RK reconstructions & SSPRK3. */
-  for (int r : {WENO3, WENO5, PPM5}) {
+  /* PR 6A / PR 3 unlocked higher-order RK reconstructions & SSPRK3. */
+  for (int r : {WENO3, WENO5, PPM5, MP5}) {
     SolverConfigInput ho = hdrk_ok;
     ho.recon = r;
     ho.time_stepping = 3;
-    CheckTrue(ValidateSolverConfig(ho).ok, "HD_RK WENO3/WENO5/PPM5 + SSPRK3 must be valid");
+    CheckTrue(ValidateSolverConfig(ho).ok, "HD_RK WENO3/WENO5/PPM5/MP5 + SSPRK3 must be valid");
     SolverConfigInput hom = mhdrk_ok;
     hom.recon = r;
     hom.time_stepping = 3;
-    CheckTrue(ValidateSolverConfig(hom).ok, "MHD_RK WENO3/WENO5/PPM5 + SSPRK3 must be valid");
+    CheckTrue(ValidateSolverConfig(hom).ok, "MHD_RK WENO3/WENO5/PPM5/MP5 + SSPRK3 must be valid");
   }
 
-  /* Remaining reserved IDs must still emit explicit errors. */
+  /* Non-RK solvers must reject MP5. */
   {
-    SolverConfigInput res = hdrk_ok;
-    res.recon = MP5;
-    auto vr = ValidateSolverConfig(res);
-    CheckTrue(!vr.ok && vr.message.find("reserved") != std::string::npos,
-              "Reserved MP5 must fail with reserved message");
+    SolverConfigInput bad_ppm = ppm_ok;
+    bad_ppm.recon = MP5;
+    CheckTrue(!ValidateSolverConfig(bad_ppm).ok, "PPM_DirectEuler MP5 must fail");
+    SolverConfigInput bad_ct = mhdct_ok;
+    bad_ct.recon = MP5;
+    CheckTrue(!ValidateSolverConfig(bad_ct).ok, "MHD_Li MP5 must fail");
   }
   {
     SolverConfigInput res = hdrk_ok;

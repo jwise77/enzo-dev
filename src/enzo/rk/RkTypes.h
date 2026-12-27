@@ -145,7 +145,7 @@ struct RkStageParams {
   int time_stepping = 2; /* 1 = Euler, 2 = SSP-RK2, 3 = SSP-RK3 */
   int stage = 0;         /* 0 .. final_stage */
   int final_stage = 1;
-  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5 */
+  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
   int cons_plm = 0;            /* ConservativeReconstruction modifier for MHD_RK PLM */
   int riemann = HLL;           /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
   int ppm_diffusion = 0;       /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
@@ -154,7 +154,8 @@ struct RkStageParams {
   int use_char_proj = 0;       /* HPCharacteristicProjection (5/7+2-wave) */
   int use_transverse_lap = 0;  /* HPUseTransverseLaplacian (4th-order FV) */
   int use_fofc = 0;            /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 flattening in WENO3/5 & PPM5) */
+  int use_species_fofc = 0;    /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
+  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
   int cell_shock_fallback = 0; /* HPCellShockFallback: cell-local PLM on shocked faces */
   int low_mach_fix = 0;        /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
   int carbuncle_fix = 0;       /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */

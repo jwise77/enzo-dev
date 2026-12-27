@@ -1704,6 +1704,7 @@ General Hydrodynamics Parameters
     5                     3,4          ZERO (piecewise constant)
     6                     6            MUSCL-Hancock (Non Runge-Kutta)
     8                     3,4          PPM5 (5th-order Mignone 2014)
+    9                     3,4          MP5 (5th-order Suresh & Huynh 1997)
     ===================== ============ ===================
 
     Default: 0 (PLM) for ``HydroMethod`` = 3; 1 (PPM) for ``HydroMethod`` = 0
@@ -2039,7 +2040,7 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     (1 - ``PPM``, 3 - ``WENO3``). Default: 1
 ``HPHighOrderScheme`` (external)
     Reconstruction scheme used for high order ``p = 4``
-    (4 - ``WENO5`` / WENO5-Z, 8 - ``PPM5``). Default: 4
+    (4 - ``WENO5`` / WENO5-Z, 8 - ``PPM5``, 9 - ``MP5``). Default: 4
 ``HPUseTransverseLaplacian`` (external)
     Enables fourth-order Buchmüller-Helzel / Felker-Stone transverse
     face-state de-averaging and pointwise flux re-averaging for ``p = 4``
@@ -2055,9 +2056,15 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     troubled cell faces with HLLE/LLF before the stage update) to
     maintain positivity at strong shocks and cavities (0 - off, 1 - on).
     Default: 0
+``HPUseSpeciesFOFC`` (external)
+    Extends *a posteriori* first-order flux correction to trigger on
+    provisional negative or non-finite species and passive color fields
+    (0 - off, 1 - on). Exact zero unenriched cells do not trigger FOFC.
+    Requires ``HPUseFOFC = 1``. Default: 0
 ``HPUseShockFlattening`` (external)
     Enables Colella-Woodward (1984) compressive shock flattening inside
-    ``WENO3``, ``WENO5``, and ``PPM5`` (0 - off, 1 - on). Default: 0
+    ``WENO3``, ``WENO5``, ``PPM5``, and ``MP5`` (0 - off, 1 - on).
+    Default: 0
 ``HPUseHighOrderProlongation`` (external)
     Enables analytical subcell-integral-conservative five-point
     ``FourthOrderPPM5`` / ``FifthOrderWENOZ`` prolongation for smooth
@@ -2089,9 +2096,9 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Default: -1
 ``HPCellShockFallback`` (external)
     Demotes individual shocked stencil cells inside higher-order
-    (``PPM``, ``WENO3``, ``WENO5``, ``PPM5``) RK patches to primitive
-    ``PLM`` reconstruction for core, species/color, and transverse
-    fluxes (0 - off, 1 - on). Default: 0
+    (``PPM``, ``WENO3``, ``WENO5``, ``PPM5``, ``MP5``) RK patches to
+    primitive ``PLM`` reconstruction for core, species/color, and
+    transverse fluxes (0 - off, 1 - on). Default: 0
 ``HPShockHotMinTemp`` (external)
     Minimum local post-shock temperature [K] required across
     ``(i-1, i, i+1)`` for deep hot-shock refinement. Must be >= 0.

@@ -246,7 +246,7 @@ ENZO_BEGIN_DECLARE_TARGET
 inline constexpr hydro_method PPM_DirectEuler = 0, PPM_LagrangeRemap = 1, Zeus_Hydro = 2, HD_RK = 3,
                               MHD_RK = 4, NoHydro = 5, MHD_Li = 6, HydroMethodUndefined = 7;
 
-/* Radiation/geometry/solver enums (PPM5=8, MP5=9, Roe=7, CT_*>=5 reserved for PRs 6A-6E). */
+/* Radiation/geometry/solver enums (Roe=7, CT_*>=5 reserved for future PRs). */
 inline constexpr enum_type iHI = 0, iHeI = 1, iHeII = 2, LW = 3, IR = 4, XRAYS = 5,
                            TRACINGSPECTRUM = 6, H2II = 7, FUVPEHEATING = 8;
 inline constexpr enum_type Cartesian = 0, Spherical = 1, Cylindrical = 2;

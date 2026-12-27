@@ -1208,8 +1208,8 @@ ENZO_NOINLINE inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std
   return ncons;
 }
 
-/* Reconstructs swept core primitive states at face f_idx using PLM, PPM, WENO3, WENO5-Z, or PPM5
-   (with optional Stone et al. 2008 closed-form 5/7+2-wave characteristic projection).
+/* Reconstructs swept core primitive states at face f_idx using PLM, PPM, WENO3, WENO5-Z, PPM5,
+   or MP5 (with optional Stone et al. 2008 closed-form 5/7+2-wave characteristic projection).
    Swept layout from load_swept_core_prim: [0]=rho, [1]=P (or eint when gamma<=1 & eos_type==0),
    [2]=vn, [3]=vt1, [4]=vt2, [5]=Bn, [6]=Bt1, [7]=Bt2, [8]=Phi, [9]=CR. */
 inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t base_cell,
@@ -1231,14 +1231,14 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
   }
 
   const bool uses_p = prim_uses_pressure(sp);
-  const bool do_char =
-      (sp.use_char_proj != 0) &&
-      (recon == PLM || recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5) &&
-      (sp.eos_p.eos_type == 0) && (sp.gamma > Real(1.0));
-  const bool do_flat =
-      ((recon == PPM && sp.ppm_flattening != 0) ||
-       ((recon == WENO3 || recon == WENO5 || recon == PPM5) && sp.use_shock_flat != 0)) &&
-      uses_p;
+  const bool do_char = (sp.use_char_proj != 0) &&
+                       (recon == PLM || recon == PPM || recon == WENO3 || recon == WENO5 ||
+                        recon == PPM5 || recon == MP5) &&
+                       (sp.eos_p.eos_type == 0) && (sp.gamma > Real(1.0));
+  const bool do_flat = ((recon == PPM && sp.ppm_flattening != 0) ||
+                        ((recon == WENO3 || recon == WENO5 || recon == PPM5 || recon == MP5) &&
+                         sp.use_shock_flat != 0)) &&
+                       uses_p;
   Real flat_l = Real(0.0);
   Real flat_r = Real(0.0);
   if (do_flat) {
@@ -1381,6 +1381,19 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
             }
             out[f] = (side == 0) ? qp : qm;
           }
+        } else if (recon == MP5) {
+          for (int f = 0; f < 5; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dWp[map_c[f]];
+            Real qm = q_c + dWm[map_c[f]];
+            hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                        ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
+          }
         } else {
           /* PPM/PPM5 path: steepen contact on density (f == 0), then monotonicity & flatten. */
           for (int f = 0; f < 5; ++f) {
@@ -1471,6 +1484,19 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
             }
             out[f] = (side == 0) ? qp : qm;
           }
+        } else if (recon == MP5) {
+          for (int f = 0; f < 9; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dp_all[f];
+            Real qm = q_c + dm_all[f];
+            hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                        ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
+          }
         } else {
           /* PPM/PPM5 applies contact steepening solely to density before limiting/flatten. */
           for (int f = 0; f < 9; ++f) {
@@ -1508,8 +1534,9 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
   if (force_plm_out != nullptr) {
     *force_plm_out = false;
   }
-  const bool allow_cell_fb = (sp.cell_shock_fallback != 0) &&
-                             (recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5);
+  const bool allow_cell_fb =
+      (sp.cell_shock_fallback != 0) &&
+      (recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5 || recon == MP5);
   if (allow_cell_fb) {
     const Real s_p_floor = uses_p ? p_floor_eff : ((sp.emin > Real(0.0)) ? sp.emin : Real(1.0e-30));
     const bool shock_l = hp::cell_shock_plm_triggered(
@@ -2294,7 +2321,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       }
     }
   } else if constexpr (CharProj && !IsMHD) {
-    /* Lean 6-cell, 5-variable characteristic-projected PPM/WENO3/WENO5/PPM5 for Hydro. */
+    /* Lean 6-cell, 5-variable characteristic-projected PPM/WENO3/WENO5/PPM5/MP5 for Hydro. */
     const int recon_val = (ReconMode >= 0) ? ReconMode : sp.recon;
     const std::size_t cs[6] = {cell_at(c_l - 2), cell_at(c_l - 1), cell_at(c_l),
                                cell_at(c_l + 1), cell_at(c_l + 2), cell_at(c_l + 3)};
@@ -2304,9 +2331,10 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
 
     // Compute CW84 shock flattening coefficients for left (c_l) and right (c_l+1) cells.
-    const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
-                          ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
-                           sp.use_shock_flat != 0));
+    const bool do_flat =
+        ((recon_val == PPM && sp.ppm_flattening != 0) ||
+         ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5 || recon_val == MP5) &&
+          sp.use_shock_flat != 0));
     Real flat_l = Real(0.0);
     Real flat_r = Real(0.0);
     if (do_flat) {
@@ -2407,6 +2435,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
         if constexpr (ReconMode == WENO3 || ReconMode == WENO5) {
           hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
                                        ps[off + 4][f], qp, qm);
+        } else if constexpr (ReconMode == MP5) {
+          hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                      ps[off + 4][f], qp, qm);
         } else if constexpr (ReconMode == PPM || ReconMode == PPM5) {
           if constexpr (ReconMode == PPM) {
             if (f == 0 && steep_s > Real(0.0)) {
@@ -2420,6 +2451,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           if (recon_val == WENO3 || recon_val == WENO5) {
             hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
                                          ps[off + 4][f], qp, qm);
+          } else if (recon_val == MP5) {
+            hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                        ps[off + 4][f], qp, qm);
           } else {
             if (f == 0 && steep_s > Real(0.0)) {
               hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
@@ -2438,7 +2472,8 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
     // Apply cell-local shock PLM fallback on c_l and c_l+1 (zero extra memory loads).
     if (sp.cell_shock_fallback != 0 &&
-        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5)) {
+        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5 ||
+         recon_val == MP5)) {
       const bool shock_l = hp::cell_shock_plm_triggered(
           ps[0][0], ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[0][1], ps[1][1], ps[2][1], ps[3][1],
           ps[4][1], ps[1][2], ps[3][2], sp.small_rho, p_floor_base, sp.cell_shock_threshold);
@@ -2478,9 +2513,10 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
 
     // Evaluate CW84 shock flattening and optional PPM contact steepening on 6-cell stencil.
-    const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
-                          ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
-                           sp.use_shock_flat != 0));
+    const bool do_flat =
+        ((recon_val == PPM && sp.ppm_flattening != 0) ||
+         ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5 || recon_val == MP5) &&
+          sp.use_shock_flat != 0));
     Real flat_l = Real(0.0);
     Real flat_r = Real(0.0);
     if (do_flat) {
@@ -2520,7 +2556,8 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     bool shock_l = false;
     bool shock_r = false;
     if (sp.cell_shock_fallback != 0 &&
-        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5)) {
+        (recon_val == PPM || recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5 ||
+         recon_val == MP5)) {
       shock_l = hp::cell_shock_plm_triggered(rho6[0], rho6[1], rho6[2], rho6[3], rho6[4], p6[0],
                                              p6[1], p6[2], p6[3], p6[4], vn6[1], vn6[3],
                                              sp.small_rho, p_floor_base, sp.cell_shock_threshold);
@@ -3080,8 +3117,9 @@ inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t
   const std::size_t fs = gd.baryon_stride;
   const int f_dens = gd.bf_map[sp.eq.iden];
   const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
-  const bool use_hp_sp = !force_plm && (sp.fallback == 0) &&
-                         (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
+  const bool use_hp_sp =
+      !force_plm && (sp.fallback == 0) &&
+      (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5 || sp.recon == MP5);
 
   if (use_zero) {
     const std::size_t c =
@@ -3089,18 +3127,24 @@ inline Real reconstruct_passive_interface_frac(const RkGridDesc &gd, std::size_t
         static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
     return load_species_frac(slab, fs, bf, f_dens, c);
   }
-  /* Upwind-centered 5-cell WENO3/WENO5/PPM5 stencil for passive scalar mass fraction. */
+  /* Upwind-centered 5-cell WENO3/WENO5/PPM5/MP5 stencil with Zhang-Shu + MP5 limiting. */
   if (use_hp_sp) {
     const int c_ctr = (f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1);
-    const int ldim = gd.dims[axis];
+    int g_lo = 0, g_hi = gd.dims[axis] - 1;
+    populated_axis_bounds(gd, axis, g_lo, g_hi);
     auto s_at = [&](int pos) noexcept {
-      const int cp = (pos < 0) ? 0 : ((pos >= ldim) ? (ldim - 1) : pos);
+      const int cp = clamp_populated_pos(pos, g_lo, g_hi);
       return load_species_frac(slab, fs, bf, f_dens,
                                base_cell + static_cast<std::size_t>(cp) * s_axis);
     };
+    const Real xm2 = s_at(c_ctr - 2);
+    const Real xm1 = s_at(c_ctr - 1);
+    const Real x0 = s_at(c_ctr);
+    const Real xp1 = s_at(c_ctr + 1);
+    const Real xp2 = s_at(c_ctr + 2);
     Real vl = Real(0.0), vr = Real(0.0);
-    hp::reconstruct_scalar_hp(sp.recon, s_at(c_ctr - 2), s_at(c_ctr - 1), s_at(c_ctr),
-                              s_at(c_ctr + 1), s_at(c_ctr + 2), Real(0.0), vl, vr);
+    hp::reconstruct_scalar_hp(sp.recon, xm2, xm1, x0, xp1, xp2, Real(0.0), vl, vr);
+    hp::limit_passive_scalar_cell_zhang_shu(xm2, xm1, x0, xp1, xp2, vl, vr);
     return (f_dens_flux >= Real(0.0)) ? vl : vr;
   }
   if (f_dens_flux >= Real(0.0)) {
@@ -3372,8 +3416,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   if (eq.dual_energy) {
     if (sp.coordinate == 0 || eq.is_mhd) {
       const bool use_4th_div = (sp.use_transverse_lap != 0) &&
-                               (sp.recon == WENO5 || sp.recon == PPM5) && (sp.fallback == 0) &&
-                               (sp.nghost >= 2);
+                               (sp.recon == WENO5 || sp.recon == PPM5 || sp.recon == MP5) &&
+                               (sp.fallback == 0) && (sp.nghost >= 2);
       Real divVdt = Real(0.0);
       if (use_4th_div) {
         const Real dtdx4 = static_cast<Real>(FLOAT(dt) / (dx * a));
@@ -3682,7 +3726,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real vy_new = S2_new / D_new;
   const Real vz_new = S3_new / D_new;
   Real etot_new = Tau_new / D_new;
-  if (etot_new != etot_new) {
+  if (!enzo::is_finite_bits(etot_new)) {
     return 1;
   }
 
@@ -3719,7 +3763,8 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
                            omc1 * slab[static_cast<std::size_t>(f_cr) * fs + igrid] +
                            c2 * du_base[static_cast<std::size_t>(eq.iCR) * du_stride];
       slab[static_cast<std::size_t>(f_cr) * fs + igrid] =
-          (ecr_new < sp.cr_dens_floor || ecr_new != ecr_new) ? sp.cr_dens_floor : ecr_new;
+          (ecr_new < sp.cr_dens_floor || !enzo::is_finite_bits(ecr_new)) ? sp.cr_dens_floor
+                                                                         : ecr_new;
     }
   }
 
@@ -3811,12 +3856,12 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
         eint1 > Real(0.5) * eint_sync) {
       eint_sync = eint1;
     }
-    if (eint_sync != eint_sync) {
+    if (!enzo::is_finite_bits(eint_sync)) {
       return 1;
     }
     eint_sync = enzo::max(eint_sync, sp.emin);
     const Real etot_sync = eint_sync + Real(0.5) * v2 + Real(0.5) * b2_over_rho;
-    if (etot_sync != etot_sync) {
+    if (!enzo::is_finite_bits(etot_sync)) {
       return 1;
     }
     /* Write synchronized energies; trigger MHD fallback (or revert HD) if eint_sync < 0. */
