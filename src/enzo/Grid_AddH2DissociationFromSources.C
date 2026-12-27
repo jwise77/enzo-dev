@@ -56,6 +56,30 @@
 
 namespace {
 
+template <typename CalcT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+void accumulate_lw_row_simd(int nx_act, int n_prx, int jj, int kk, std::size_t nx_s,
+                            std::size_t ny_s, std::size_t nz_s,
+                            enzo::RestrictPtr<const CalcT> dx2,
+                            enzo::RestrictPtr<const CalcT> dy2,
+                            enzo::RestrictPtr<const CalcT> dz2,
+                            enzo::RestrictPtr<const CalcT> kdr2, CalcT dil_r2,
+                            enzo::RestrictPtr<Real> row_acc) noexcept {
+  for (int p = 0; p < n_prx; ++p) {
+    const CalcT r2_yz = dy2[static_cast<std::size_t>(p) * ny_s + jj] +
+                        dz2[static_cast<std::size_t>(p) * nz_s + kk];
+    const CalcT k_val = kdr2[p];
+    const CalcT *__restrict px_row = dx2 + static_cast<std::size_t>(p) * nx_s;
+    for (int ii = 0; ii < nx_act; ++ii) {
+      const CalcT r2 = r2_yz + px_row[ii];
+      const CalcT r2c = (r2 < dil_r2) ? dil_r2 : r2;
+      row_acc[ii] += static_cast<Real>(k_val / r2c);
+    }
+  }
+}
+
 // Host-only separable 1/r^2 LW accumulator over a full active grid using
 // precomputed 1D squared distances per proxy. Parameterized by CalcT (float or
 // double) so a single implementation serves both safe-range FP32 and full FP64
@@ -133,20 +157,8 @@ void accumulate_grid_lw_separable(const std::vector<enzo::rt::LETSourceProxyPOD>
           for (int ii = 0; ii < nx_act; ++ii)
             row_acc[ii] = dst[ii];
         }
-        for (int p = 0; p < n_prx; ++p) {
-          const CalcT r2_yz = dy2[static_cast<std::size_t>(p) * ny_s + jj] +
-                              dz2[static_cast<std::size_t>(p) * nz_s + kk];
-          const CalcT k_val = kdr2[p];
-          const CalcT *px_row = dx2 + static_cast<std::size_t>(p) * nx_s;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-          for (int ii = 0; ii < nx_act; ++ii) {
-            const CalcT r2 = r2_yz + px_row[ii];
-            const CalcT r2c = (r2 < dil_r2) ? dil_r2 : r2;
-            row_acc[ii] += static_cast<Real>(k_val / r2c);
-          }
-        }
+        accumulate_lw_row_simd<CalcT>(nx_act, n_prx, jj, kk, nx_s, ny_s, nz_s, dx2, dy2, dz2, kdr2,
+                                      dil_r2, row_acc);
         for (int ii = 0; ii < nx_act; ++ii)
           dst[ii] = row_acc[ii];
       }
@@ -614,55 +626,63 @@ int grid::AddH2DissociationFromSources(void) {
         const Coord grid_lo[3] = {cle0[gs0], cle1[gs1], cle2[gs2]};
         const Coord grid_hi[3] = {cle0[gs0 + nx_act - 1] + cw0, cle1[gs1 + ny_act - 1] + cw1,
                                   cle2[gs2 + nz_act - 1] + cw2};
-        std::vector<enzo::rt::LETSourceProxyPOD> grid_proxies;
-        if (total_bricks > 1) {
-          grid_proxies.reserve(64);
-          let.collect_for_box(grid_lo, grid_hi, grid_proxies);
-        }
-        const bool use_grid_proxies = (total_bricks > 1 && grid_proxies.size() <= 48u);
+        thread_local std::vector<enzo::rt::LETSourceProxyPOD> grid_proxies;
+        grid_proxies.clear();
+        let.collect_for_box(grid_lo, grid_hi, grid_proxies);
+        const bool use_grid_proxies = (total_bricks == 1 || grid_proxies.size() <= 192u);
 
-        if (use_grid_proxies && !grid_proxies.empty()) {
-          // Direct grid-level SIMD fast path: precompute 1D squared distances once per
-          // proxy across the full grid instead of repeating per 8x8x8 brick.
-          enzo::ScratchScope coord_scratch;
-          FLOAT *cx = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(nx_act));
-          FLOAT *cy = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(ny_act));
-          FLOAT *cz = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(nz_act));
-          for (int ii = 0; ii < nx_act; ++ii)
-            cx[ii] = cle0[gs0 + ii] + FLOAT(0.5) * cw0;
-          for (int jj = 0; jj < ny_act; ++jj)
-            cy[jj] = cle1[gs1 + jj] + FLOAT(0.5) * cw1;
-          for (int kk = 0; kk < nz_act; ++kk)
-            cz[kk] = cle2[gs2 + kk] + FLOAT(0.5) * cw2;
+        if (use_grid_proxies) {
+          if (!grid_proxies.empty()) {
+            // Direct grid-level 512-bit AVX-512 SIMD fast path: precompute 1D squared
+            // distances once per proxy across the full grid instead of repeating per brick.
+            enzo::ScratchScope coord_scratch;
+            FLOAT *cx = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(nx_act));
+            FLOAT *cy = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(ny_act));
+            FLOAT *cz = coord_scratch.alloc<FLOAT>(static_cast<std::size_t>(nz_act));
+            for (int ii = 0; ii < nx_act; ++ii)
+              cx[ii] = cle0[gs0 + ii] + FLOAT(0.5) * cw0;
+            for (int jj = 0; jj < ny_act; ++jj)
+              cy[jj] = cle1[gs1 + jj] + FLOAT(0.5) * cw1;
+            for (int kk = 0; kk < nz_act; ++kk)
+              cz[kk] = cle2[gs2 + kk] + FLOAT(0.5) * cw2;
 
-          // Enable FP32 only when Real is float and all widths/softening/fluxes stay
-          // strictly inside safe non-overflowing, non-subnormal float range.
-          const double max_dw =
-              enzo::max(static_cast<double>(dw0),
-                        enzo::max(static_cast<double>(dw1), static_cast<double>(dw2)));
-          bool use_fp32 =
-              (sizeof(Real) == 4 && max_dw < 1.0e15 && dil_r2_d > 1.0e-28 && dil_r2_d < 1.0e28);
-          if (use_fp32) {
-            for (const auto &st : grid_proxies) {
-              const double kv = st.kdr2_lw;
-              if (kv != 0.0 && !(kv > 1.0e-28 && kv < 1.0e28)) {
-                use_fp32 = false;
-                break;
+            // Enable FP32 only when Real is float and all widths/softening/fluxes stay
+            // strictly inside safe non-overflowing, non-subnormal float range.
+            const double max_dw =
+                enzo::max(static_cast<double>(dw0),
+                          enzo::max(static_cast<double>(dw1), static_cast<double>(dw2)));
+            bool use_fp32 =
+                (sizeof(Real) == 4 && max_dw < 1.0e15 && dil_r2_d > 1.0e-28 && dil_r2_d < 1.0e28);
+            if (use_fp32) {
+              for (const auto &st : grid_proxies) {
+                const double kv = st.kdr2_lw;
+                if (kv != 0.0 && !(kv > 1.0e-28 && kv < 1.0e28)) {
+                  use_fp32 = false;
+                  break;
+                }
+              }
+            }
+            if (use_fp32) {
+              accumulate_grid_lw_separable<float>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
+                                                  gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2,
+                                                  dw0, dw1, dw2, dil_r2_d, can_overwrite_first,
+                                                  lw_inner_nt, active_cells, kdiss_field);
+            } else {
+              accumulate_grid_lw_separable<double>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
+                                                   gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2,
+                                                   dw0, dw1, dw2, dil_r2_d, can_overwrite_first,
+                                                   lw_inner_nt, active_cells, kdiss_field);
+            }
+            kdissH2IActiveNonZero = TRUE;
+          } else if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
+            for (int kk = 0; kk < nz_act; ++kk) {
+              for (int jj = 0; jj < ny_act; ++jj) {
+                const std::size_t base =
+                    enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
+                std::fill_n(kdiss_field + base, static_cast<std::size_t>(nx_act), Real(0.0));
               }
             }
           }
-          if (use_fp32) {
-            accumulate_grid_lw_separable<float>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
-                                                gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2, dw0,
-                                                dw1, dw2, dil_r2_d, can_overwrite_first,
-                                                lw_inner_nt, active_cells, kdiss_field);
-          } else {
-            accumulate_grid_lw_separable<double>(grid_proxies, cx, cy, cz, nx_act, ny_act, nz_act,
-                                                 gs0, gs1, gs2, gdim0, gdim1, per0, per1, per2, dw0,
-                                                 dw1, dw2, dil_r2_d, can_overwrite_first,
-                                                 lw_inner_nt, active_cells, kdiss_field);
-          }
-          kdissH2IActiveNonZero = TRUE;
         } else {
           // Map flat brick index bi to active-region box bounds and prune the LET.
           auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
