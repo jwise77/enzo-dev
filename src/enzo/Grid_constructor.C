@@ -176,6 +176,17 @@ grid::grid() {
   DenseSlopeHostValid_ = false;
   DenseSlopeDevValid_ = false;
   DenseSlopeValid_ = false;
+  for (i = 0; i < 3; i++) {
+    DenseMagSlope0Host_[i] = NULL;
+    DenseMagSlope1Host_[i] = NULL;
+    DenseMagSlope0Dev_[i] = NULL;
+    DenseMagSlope1Dev_[i] = NULL;
+    DenseMagSlopeBytes_[i] = 0;
+    DenseMagSlopeSize_[i] = 0;
+  }
+  DenseMagSlopeHostValid_ = false;
+  DenseMagSlopeDevValid_ = false;
+  DenseMagSlopeValid_ = false;
   // Gravity potential, gravitating mass, acceleration, and flagging field slab descriptors.
   PotentialSlab_ = NULL;
   PotentialSlabEnd_ = NULL;

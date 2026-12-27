@@ -632,6 +632,32 @@ inline int update_staggered_mag_field_ct_cell(const RkGridDesc &gd, const RkStag
       b_acc[bidx] = sp.acc_set_new * b_tilde_new;
     }
   }
+  // Accumulate divergence-free physical-unit CT stage slopes (including -0.5*dadt/a drag).
+  if (sp.record_dense_output != 0 && gd.dense_mag_s0_slab[dimX] != nullptr &&
+      gd.dense_mag_s1_slab[dimX] != nullptr) {
+    const Real d0 = sp.dense_d0;
+    const Real d1 = sp.dense_d1;
+    if (d0 != Real(0.0) || d1 != Real(0.0)) {
+      const Real inv_sq_ast =
+          (sp.comoving != 0) ? static_cast<Real>(FLOAT(1.0) / enzo::sqrt(gd.a_stage)) : Real(1.0);
+      const Real comov_drag =
+          (sp.comoving != 0)
+              ? static_cast<Real>(FLOAT(-0.5) * gd.dadt_stage * gd.dt / gd.a_stage) * b_cur
+              : Real(0.0);
+      const Real db_stage = -inv_sq_ast * curl + comov_drag;
+      if (sp.stage == 0) {
+        gd.dense_mag_s0_slab[dimX][bidx] = d0 * db_stage;
+        gd.dense_mag_s1_slab[dimX][bidx] = d1 * db_stage;
+      } else {
+        if (d0 != Real(0.0)) {
+          gd.dense_mag_s0_slab[dimX][bidx] += d0 * db_stage;
+        }
+        if (d1 != Real(0.0)) {
+          gd.dense_mag_s1_slab[dimX][bidx] += d1 * db_stage;
+        }
+      }
+    }
+  }
   gd.mag_slab[dimX][bidx] = b_new;
   return 0;
 }

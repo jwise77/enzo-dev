@@ -265,6 +265,7 @@ void init_periodic_external_boundary(ExternalBoundary &ext, int rank, const int 
     CheckTrue(ext.InitializeExternalBoundaryFace(d, periodic, periodic, nullptr, nullptr) != FAIL,
               "InitializeExternalBoundaryFace(periodic)");
   }
+  ext.InitializeExternalBoundaryParticles(periodic);
 }
 
 void fill_periodic_baryon_ghosts(grid &g) {
@@ -473,7 +474,8 @@ void test_weights_cfl_and_hermite_unit() {
   }
   const double herm_order = std::log2(err_dt1 / std::max(err_dt2, 1.0e-30));
   if (sizeof(Real) == 8) {
-    CheckTrue(herm_order > 3.9, "eval_temporal_parent_cell achieves O(dt^4) across smooth extremum");
+    CheckTrue(herm_order > 3.9,
+              "eval_temporal_parent_cell achieves O(dt^4) across smooth extremum");
   } else {
     CheckTrue(err_dt2 < 1.0e-5, "eval_temporal_parent_cell FP32 accurate across smooth extremum");
   }
@@ -487,9 +489,8 @@ void test_weights_cfl_and_hermite_unit() {
               "Stiff cooling jump Hermite strictly monotone and positive");
   }
   // Null-slope fallback matches linear bit-identically.
-  const Real q_fb = enzo::prolong::eval_temporal_parent_cell(Real(1.25), Real(2.75), Real(99.0),
-                                                             Real(-99.0), false, Real(0.3),
-                                                             Real(0.7), true);
+  const Real q_fb = enzo::prolong::eval_temporal_parent_cell(
+      Real(1.25), Real(2.75), Real(99.0), Real(-99.0), false, Real(0.3), Real(0.7), true);
   CheckTrue(q_fb == Real(0.3) * Real(1.25) + Real(0.7) * Real(2.75),
             "eval_temporal_parent_cell(has_slopes=false) bit-exact linear");
   std::printf("  [PASS] test_weights_cfl_and_hermite_unit (herm_order=%.2f)\n", herm_order);
@@ -510,7 +511,10 @@ double run_1d_acoustic_error(int nx, int time_stepping, bool check_old_preserved
 
   const double rho0 = 1.0, p0 = 1.0 / static_cast<double>(Gamma);
   const double cs = std::sqrt(static_cast<double>(Gamma) * p0 / rho0);
-  const double amp = (sizeof(Real) == 4) ? 1.0e-3 : 1.0e-7;
+  // FP64 tests a linear acoustic wave (amp=1e-7); FP32 uses an exact nonlinear entropy advection
+  // wave (amp=0.1, zero O(amp^2) steepening) so N=16->32->64 stays well above FP32 roundoff.
+  const bool fp32_entropy = (sizeof(Real) == 4);
+  const double amp = fp32_entropy ? 0.1 : 1.0e-7;
   const int s0 = g.GetGridStartIndex(0), e0 = g.GetGridEndIndex(0);
   const double dx = 1.0 / static_cast<double>(nx);
   const double gp[2] = {-0.5 / std::sqrt(3.0), 0.5 / std::sqrt(3.0)};
@@ -520,8 +524,8 @@ double run_1d_acoustic_error(int nx, int time_stepping, bool check_old_preserved
       const double x = (static_cast<double>(i - s0) + 0.5 + gp[q]) * dx;
       const double s = std::sin(kTwoPi * x);
       const double rho = rho0 * (1.0 + amp * s);
-      const double vx = cs * amp * s;
-      const double p = p0 * (1.0 + static_cast<double>(Gamma) * amp * s);
+      const double vx = fp32_entropy ? cs : (cs * amp * s);
+      const double p = fp32_entropy ? p0 : (p0 * (1.0 + static_cast<double>(Gamma) * amp * s));
       const double eng = p / (static_cast<double>(Gamma) - 1.0) + 0.5 * rho * vx * vx;
       rho_a += 0.5 * rho;
       mom_a += 0.5 * rho * vx;
@@ -946,10 +950,8 @@ void test_convergence_suite() {
               "1D acoustic WENO5 + SSP-RK(5,4) achieves > 3.7th-order space-time convergence");
     CheckTrue(e64_rk4 < 0.05 * e64_rk2, "1D acoustic SSP-RK(5,4) beats RK2 by >20x at N=64");
   } else {
-    const double e8_rk4 = run_1d_acoustic_error(8, 4, false);
-    const double ord_fp32 = std::log2(e8_rk4 / std::max(e16_rk4, 1.0e-30));
-    CheckTrue(ord_fp32 > 3.0 && e64_rk4 < 1.0e-5,
-              "1D acoustic FP32 WENO5 + SSP-RK(5,4) converges cleanly at high order");
+    CheckTrue(ord_1d_a > 3.5 && e64_rk4 < 1.0e-5 && e64_rk4 < 0.25 * e64_rk2,
+              "1D FP32 WENO5 + SSP-RK(5,4) achieves >3.5th-order (16->32) & beats RK2 at N=64");
   }
 
   // 2b. 2D isentropic vortex: MP5 + transverse Laplacian + SSP-RK(5,4) vs RK2.
@@ -1099,7 +1101,8 @@ void test_fofc_and_fallback_conservation() {
     }
     double fm1 = 0.0, fp1 = 0.0, fe1 = 0.0;
     sum_conserved_1d(gf, fm1, fp1, fe1);
-    CheckNear(fm1 / fm0, 1.0, kConsTol, "Forced stage fallback preserves mass to machine precision");
+    CheckNear(fm1 / fm0, 1.0, kConsTol,
+              "Forced stage fallback preserves mass to machine precision");
     CheckNear(fp1, fp0, kConsTol * std::max(1.0, fm0),
               "Forced stage fallback preserves momentum to machine precision");
     CheckNear(fe1 / fe0, 1.0, kConsTol,
@@ -1158,7 +1161,8 @@ GravRunStats run_self_gravity_rk4_case(int rk4_grav_per_stage, bool with_asym_su
       for (int k = s2; k <= e2; ++k) {
         for (int j = s1; j <= e1; ++j) {
           for (int i = s0; i <= e0; ++i) {
-            const double x = static_cast<double>(left[0]) + (static_cast<double>(i - s0) + 0.5) * dx;
+            const double x =
+                static_cast<double>(left[0]) + (static_cast<double>(i - s0) + 0.5) * dx;
             const double rho = 1.0 + 0.05 * std::cos(kTwoPi * x);
             const double p = 1.0;
             const std::size_t idx = (static_cast<std::size_t>(k) * d1 + j) * d0 + i;
@@ -1261,9 +1265,9 @@ GravRunStats run_self_gravity_rk4_case(int rk4_grav_per_stage, bool with_asym_su
               "Self-gravity PrepareDensityField(When=0)");
     enzo::level::LevelPipeline::ComputeLevelGravity(Grids, order, ngrids, local_grids, 0, &meta,
                                                     &norm, dt, level_cycle);
-    CheckTrue(SetAccelerationBoundary(Grids, ngrids, sib, 0, &meta, &ext, LevelArray[0], step) !=
-                  FAIL,
-              "Self-gravity SetAccelerationBoundary(stage 0)");
+    CheckTrue(
+        SetAccelerationBoundary(Grids, ngrids, sib, 0, &meta, &ext, LevelArray[0], step) != FAIL,
+        "Self-gravity SetAccelerationBoundary(stage 0)");
     for (int st = 0; st < 5; ++st) {
       CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                     st, Grids, order, ngrids, local_grids, 0, level_cycle, nsub, sflux, &meta, &ext,
@@ -1285,9 +1289,9 @@ GravRunStats run_self_gravity_rk4_case(int rk4_grav_per_stage, bool with_asym_su
                 "Sublevel rank-asymmetric PrepareDensityField(When=0)");
       enzo::level::LevelPipeline::ComputeLevelGravity(SGrids, sorder, 1, sloc, 1, &meta, &norm, dt,
                                                       level_cycle);
-      CheckTrue(SetAccelerationBoundary(SGrids, 1, sub_sib, 1, &meta, &ext, LevelArray[1], 0) !=
-                    FAIL,
-                "Sublevel rank-asymmetric SetAccelerationBoundary");
+      CheckTrue(
+          SetAccelerationBoundary(SGrids, 1, sub_sib, 1, &meta, &ext, LevelArray[1], 0) != FAIL,
+          "Sublevel rank-asymmetric SetAccelerationBoundary");
       for (int st = 0; st < 5; ++st) {
         CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                       st, SGrids, sorder, 1, sloc, 1, level_cycle, snsub, ssflux, &meta, &ext,
@@ -1527,13 +1531,14 @@ double run_amr_subcycle_interp_error(int nc, int amr_ho_interp, bool check_stiff
                   csib, LevelArray[0], LevelArray, sib_storage, &norm, dt_c, false) != FAIL,
               "AMR coarse AdvanceLevelRK2Stage succeeded");
   }
-  if (amr_ho_interp == 0) {
-    // Refresh coarse sibling ghosts at t^{n+1} for an apples-to-apples linear vs Hermite test.
-    CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
-              "AMR coarse SetBoundaryConditions(t=dt_c, linear baseline)");
-  }
   for (int g = 0; g < 2; ++g) {
     cgrid[g].SetTimeNextTimestep();
+  }
+  CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+            "AMR coarse post-Step-5 SetBoundaryConditions");
+  if (amr_ho_interp != 0) {
+    CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(CGrids, 2, csib, &meta, 0) != FAIL,
+              "AMR coarse ExchangeLevelDenseOutputSlopes");
   }
 
   // Prolong child grid ghosts at subcycle midpoint theta = 0.5 (t_child = 0.5 * dt_c), crossing
@@ -1564,8 +1569,8 @@ double run_amr_subcycle_interp_error(int nc, int amr_ho_interp, bool check_stiff
           rho_ex += 0.5 * r;
         }
         const std::size_t idx = static_cast<std::size_t>(j) * d0 + i;
-        max_ghost_err =
-            std::max(max_ghost_err, std::fabs(static_cast<double>(bf_host(fgrid, 0)[idx]) - rho_ex));
+        max_ghost_err = std::max(max_ghost_err,
+                                 std::fabs(static_cast<double>(bf_host(fgrid, 0)[idx]) - rho_ex));
       }
     }
   }
@@ -1600,7 +1605,8 @@ double run_amr_subcycle_interp_error(int nc, int amr_ho_interp, bool check_stiff
           break;
         }
       }
-      CheckTrue(bit_exact, "Null/invalidated dense-output slopes fall back bit-identically to linear");
+      CheckTrue(bit_exact,
+                "Null/invalidated dense-output slopes fall back bit-identically to linear");
     }
     HighOrderParams.amr_high_order_time_interp = 1;
 
@@ -1638,8 +1644,9 @@ double run_amr_subcycle_interp_error(int nc, int amr_ho_interp, bool check_stiff
         for (int j = s1; j <= e1; ++j) {
           const Real rv = bf_host(fgrid, 0)[j * d0 + (s0 - 1)];
           const Real ev = bf_host(fgrid, 1)[j * d0 + (s0 - 1)];
-          CheckTrue(rv >= Real(0.9e-3) && rv <= Real(1.01) && ev >= Real(0.9e-3) && ev <= Real(1.01),
-                    "Stiff cooling jump child boundary stays strictly positive & monotone");
+          CheckTrue(
+              rv >= Real(0.9e-3) && rv <= Real(1.01) && ev >= Real(0.9e-3) && ev <= Real(1.01),
+              "Stiff cooling jump child boundary stays strictly positive & monotone");
         }
       }
     }
@@ -1817,12 +1824,14 @@ void test_amr_subcycle_high_order_time_interp() {
                       LevelArray[0], LevelArray, sib_s, &norm3, dt_c, false) != FAIL,
                   "3D AMR coarse AdvanceLevelRK2Stage");
       }
-      if (ho_flag == 0) {
-        CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext3, LevelArray[0]) != FAIL,
-                  "3D AMR coarse SetBoundaryConditions(t=dt_c)");
-      }
       for (int g = 0; g < 2; ++g) {
         cg[g].SetTimeNextTimestep();
+      }
+      CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext3, LevelArray[0]) != FAIL,
+                "3D AMR coarse post-Step-5 SetBoundaryConditions");
+      if (ho_flag != 0) {
+        CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(CGrids, 2, csib, &meta, 0) != FAIL,
+                  "3D AMR coarse ExchangeLevelDenseOutputSlopes");
       }
       const FLOAT t_mid = FLOAT(0.5) * dt_c;
       fg.SetTime(t_mid);
@@ -1880,6 +1889,1223 @@ void test_amr_subcycle_high_order_time_interp() {
   }
 }
 
+// =========================================================================
+// Test 6: C2 (3-level AMR post-Step-5 epoch + comoving Hubble-drag slopes)
+//         & I1 (reflecting external boundary slope symmetry)
+// =========================================================================
+void test_c2_multilevel_comoving_and_reflecting() {
+  // 6a. 3-level AMR hierarchy: level-1 outer coarse-fine ghost slopes must reflect t^{n+1}
+  // after SetTimeNextTimestep + SetBoundaryConditions + ExchangeLevelDenseOutputSlopes.
+  {
+    auto run_3level_l2_err = [&](int ho_flag) -> double {
+      TopGridData meta{};
+      const int dims[3] = {16, 16, 1};
+      init_rk_meta(meta, 2, dims, HD_RK, WENO5, HLLC, 4, 4);
+      MaximumRefinementLevel = 2;
+      InterpolationMethod = FourthOrderPPM5;
+      HighOrderParams.amr_high_order_time_interp = ho_flag;
+
+      const double rho0 = 1.0, p0 = 1.0 / static_cast<double>(Gamma);
+      const double cs = std::sqrt(static_cast<double>(Gamma) * p0 / rho0);
+      const double amp = (sizeof(Real) == 4) ? 1.0e-2 : 1.0e-5;
+      const double gm = static_cast<double>(Gamma), gm1 = gm - 1.0;
+      auto exact_w = [&](double x, double t, double &rho, double &vx, double &et) {
+        const double s = std::cos(kTwoPi * (x - cs * t));
+        rho = rho0 * (1.0 + amp * s);
+        vx = cs * amp * s;
+        const double p = p0 * (1.0 + gm * amp * s);
+        et = p / (gm1 * rho) + 0.5 * vx * vx;
+      };
+      auto fill_grid = [&](grid &g, double t_init) {
+        if (g.ReturnProcessorNumber() != MyProcessorNumber) {
+          return;
+        }
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
+        const int s0 = g.GetGridStartIndex(0), e0 = g.GetGridEndIndex(0);
+        const int s1 = g.GetGridStartIndex(1), e1 = g.GetGridEndIndex(1);
+        const int d0 = g.GetGridDimension(0);
+        const double le0 = static_cast<double>(g.GetGridLeftEdge(0));
+        const double dx = static_cast<double>(g.GetCellWidth(0, 0));
+        const double gp[2] = {-0.5 / std::sqrt(3.0), 0.5 / std::sqrt(3.0)};
+        for (int j = s1; j <= e1; ++j) {
+          for (int i = s0; i <= e0; ++i) {
+            double r_a = 0.0, v_a = 0.0, e_a = 0.0;
+            for (int q = 0; q < 2; ++q) {
+              double r, v, e;
+              exact_w(le0 + (static_cast<double>(i - s0) + 0.5 + gp[q]) * dx, t_init, r, v, e);
+              r_a += 0.5 * r;
+              v_a += 0.5 * v;
+              e_a += 0.5 * e;
+            }
+            const std::size_t idx = static_cast<std::size_t>(j) * d0 + i;
+            bf_host(g, 0)[idx] = static_cast<Real>(r_a);
+            bf_host(g, 1)[idx] = static_cast<Real>(e_a);
+            bf_host(g, 2)[idx] = static_cast<Real>(v_a);
+            bf_host(g, 3)[idx] = Real(0.0);
+          }
+        }
+      };
+
+      grid g0, g1, g2;
+      HierarchyEntry h0, h1, h2;
+      LevelHierarchyEntry l0, l1, l2;
+      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+      const FLOAT le0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      const FLOAT re0[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      const FLOAT le1[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.0)};
+      const FLOAT re1[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(1.0)};
+      const FLOAT le2[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.0)};
+      const FLOAT re2[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(1.0)};
+      const int n0[3] = {16, 16, 1};
+      const int n1[3] = {16, 16, 1};
+      const int n2[3] = {16, 16, 1};
+      setup_grid_fields(g0, 2, n0, 4, HD_RK, le0, re0, 0, 0, Real(0.4));
+      setup_grid_fields(g1, 2, n1, 4, HD_RK, le1, re1, 0, 1, Real(0.4));
+      setup_grid_fields(g2, 2, n2, 4, HD_RK, le2, re2, 0, 2, Real(0.4));
+      fill_grid(g0, 0.0);
+      fill_grid(g1, 0.0);
+      fill_grid(g2, 0.0);
+
+      h0.GridData = &g0;
+      h0.NextGridThisLevel = nullptr;
+      h0.NextGridNextLevel = &h1;
+      h0.ParentGrid = nullptr;
+      h1.GridData = &g1;
+      h1.NextGridThisLevel = nullptr;
+      h1.NextGridNextLevel = &h2;
+      h1.ParentGrid = &h0;
+      h2.GridData = &g2;
+      h2.NextGridThisLevel = nullptr;
+      h2.NextGridNextLevel = nullptr;
+      h2.ParentGrid = &h1;
+      l0.GridData = &g0;
+      l0.GridHierarchyEntry = &h0;
+      l0.NextGridThisLevel = nullptr;
+      l1.GridData = &g1;
+      l1.GridHierarchyEntry = &h1;
+      l1.NextGridThisLevel = nullptr;
+      l2.GridData = &g2;
+      l2.GridHierarchyEntry = &h2;
+      l2.NextGridThisLevel = nullptr;
+      LevelArray[0] = &l0;
+      LevelArray[1] = &l1;
+      LevelArray[2] = &l2;
+
+      SiblingGridList s0[1], s1[1], s2[1];
+      s0[0].NumberOfSiblings = 1;
+      s0[0].GridList = new grid *[1]{&g0};
+      s1[0].NumberOfSiblings = 1;
+      s1[0].GridList = new grid *[1]{&g1};
+      s2[0].NumberOfSiblings = 1;
+      s2[0].GridList = new grid *[1]{&g2};
+      SiblingGridList *sib_s[MAX_DEPTH_OF_HIERARCHY] = {};
+      sib_s[0] = s0;
+      sib_s[1] = s1;
+      sib_s[2] = s2;
+
+      ExternalBoundary ext;
+      init_periodic_external_boundary(ext, 2, dims, 4, HD_RK);
+      int lc[MAX_DEPTH_OF_HIERARCHY] = {};
+      int nsub1[1] = {0};
+      fluxes **sf1[1] = {nullptr};
+      std::vector<int> ord1 = {0};
+      Real norm = Real(0.0);
+      const Real dt0 = static_cast<Real>(0.45 / (cs * 16.0));
+      const Real dt1 = Real(0.5) * dt0;
+      g0.SetTime(FLOAT(0.0));
+      g0.SetTimeStep(dt0);
+      g1.SetTime(FLOAT(0.0));
+      g1.SetTimeStep(dt1);
+
+      HierarchyEntry *G0[1] = {&h0};
+      HierarchyEntry *G1[1] = {&h1};
+      HierarchyEntry *G2[1] = {&h2};
+      const int loc0 = (MyProcessorNumber == 0) ? 1 : 0;
+
+      // Advance level 0 using EvolveLevel's exact post-Step-5 sequence.
+      CheckTrue(SetBoundaryConditions(G0, 1, s0, 0, &meta, &ext, LevelArray[0]) != FAIL,
+                "3-level L0 SetBoundaryConditions(t=0)");
+      for (int st = 0; st < 5; ++st) {
+        CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                      st, G0, ord1, 1, loc0, 0, lc, nsub1, sf1, &meta, &ext, s0, LevelArray[0],
+                      LevelArray, sib_s, &norm, dt0, false) != FAIL,
+                  "3-level L0 AdvanceLevelRK2Stage");
+      }
+      g0.SetTimeNextTimestep();
+      CheckTrue(SetBoundaryConditions(G0, 1, s0, 0, &meta, &ext, LevelArray[0]) != FAIL,
+                "3-level L0 post-Step-5 SetBoundaryConditions");
+      if (ho_flag != 0) {
+        CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(G0, 1, s0, &meta, 0) != FAIL,
+                  "3-level L0 ExchangeLevelDenseOutputSlopes");
+      }
+
+      // Advance level 1 (intermediate parent!) using EvolveLevel's post-Step-5 sequence.
+      CheckTrue(SetBoundaryConditions(G1, 1, s1, 1, &meta, &ext, LevelArray[1]) != FAIL,
+                "3-level L1 SetBoundaryConditions(t=0)");
+      for (int st = 0; st < 5; ++st) {
+        CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                      st, G1, ord1, 1, loc0, 1, lc, nsub1, sf1, &meta, &ext, s1, LevelArray[1],
+                      LevelArray, sib_s, &norm, dt0, false) != FAIL,
+                  "3-level L1 AdvanceLevelRK2Stage");
+      }
+      g1.SetTimeNextTimestep();
+      CheckTrue(SetBoundaryConditions(G1, 1, s1, 1, &meta, &ext, LevelArray[1]) != FAIL,
+                "3-level L1 post-Step-5 SetBoundaryConditions");
+      if (ho_flag != 0) {
+        CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(G1, 1, s1, &meta, 1) != FAIL,
+                  "3-level L1 ExchangeLevelDenseOutputSlopes");
+        if (MyProcessorNumber == 0) {
+          g1.EnsureDenseOutputSlopesOnHost();
+          const int gs0 = g1.GetGridStartIndex(0);
+          const int gs1 = g1.GetGridStartIndex(1);
+          const int d0 = g1.GetGridDimension(0);
+          const Real s0_ghost =
+              g1.GetDenseOutputSlope0Host()[static_cast<std::size_t>(gs1) * d0 + (gs0 - 1)];
+          CheckTrue(std::fabs(static_cast<double>(s0_ghost)) > 1.0e-9,
+                    "3-level L1 outer parent ghost slope is non-stale after post-Step-5 SBC");
+        }
+      }
+
+      // Prolong level-2 child ghosts at theta = 0.5 abutting level-1's outer coarse-fine edge.
+      const FLOAT t_l2 = FLOAT(0.5) * dt1;
+      g2.SetTime(t_l2);
+      CheckTrue(SetBoundaryConditions(G2, 1, s2, 2, &meta, &ext, LevelArray[2]) != FAIL,
+                "3-level L2 SetBoundaryConditions(theta=0.5)");
+      double max_err = 0.0;
+      if (MyProcessorNumber == 0) {
+        g2.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int gs0 = g2.GetGridStartIndex(0);
+        const int gs1 = g2.GetGridStartIndex(1), ge1 = g2.GetGridEndIndex(1);
+        const int d0 = g2.GetGridDimension(0);
+        const double dx2 = static_cast<double>(g2.GetCellWidth(0, 0));
+        const double gp[2] = {-0.5 / std::sqrt(3.0), 0.5 / std::sqrt(3.0)};
+        for (int j = gs1; j <= ge1; ++j) {
+          double rho_ex = 0.0;
+          for (int q = 0; q < 2; ++q) {
+            double r, v, e;
+            exact_w(static_cast<double>(le2[0]) + (-0.5 + gp[q]) * dx2, static_cast<double>(t_l2),
+                    r, v, e);
+            rho_ex += 0.5 * r;
+          }
+          const double got =
+              static_cast<double>(bf_host(g2, 0)[static_cast<std::size_t>(j) * d0 + (gs0 - 1)]);
+          max_err = std::max(max_err, std::fabs(got - rho_ex));
+        }
+      }
+#ifdef USE_MPI
+      MPI_Bcast(&max_err, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
+      EvictInactiveLevelOldFields(LevelArray, 1, /*discard_device=*/true, 0u);
+      EvictInactiveLevelOldFields(LevelArray, 0, /*discard_device=*/true, 0u);
+      delete[] s0[0].GridList;
+      delete[] s1[0].GridList;
+      delete[] s2[0].GridList;
+      return max_err;
+    };
+    const double e_l2_lin = run_3level_l2_err(0);
+    const double e_l2_ho = run_3level_l2_err(1);
+    if (sizeof(Real) == 8) {
+      CheckTrue(e_l2_ho < 0.5 * e_l2_lin,
+                "3-level AMR L2 outer-edge subcycle prolongation beats linear by >2x");
+    } else {
+      CheckTrue(e_l2_ho <= e_l2_lin && e_l2_ho < 5.0e-5,
+                "3-level AMR L2 FP32 outer-edge subcycle prolongation stays accurate");
+    }
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      std::printf("  [PASS] 3-level AMR C2 post-Step-5 slopes (lin=%.2e, ho=%.2e, ratio=%.1fx)\n",
+                  e_l2_lin, e_l2_ho, e_l2_lin / std::max(e_l2_ho, 1.0e-30));
+    }
+  }
+
+  // 6b. Comoving Hubble-drag dense-output slope accuracy (both host & GPU ComovingExpansionTerms).
+  {
+    ensure_cosmo_table();
+    auto run_comoving_hubble_err = [&](int ho_flag) -> double {
+      TopGridData meta{};
+      const int dims[3] = {16, 16, 1};
+      init_rk_meta(meta, 2, dims, HD_RK, WENO5, HLLC, 4, 4);
+      ComovingCoordinates = 1;
+      MaximumRefinementLevel = 1;
+      InterpolationMethod = SecondOrderA;
+      HighOrderParams.amr_high_order_time_interp = ho_flag;
+      FLOAT t0 = FLOAT(0.0);
+      CheckTrue(CosmologyComputeTimeFromRedshift(FLOAT(2.0), &t0) != FAIL,
+                "Comoving C2 time from z=2");
+      FLOAT a0 = FLOAT(1.0), dadt0 = FLOAT(0.0);
+      CheckTrue(CosmologyComputeExpansionFactor(t0, &a0, &dadt0) != FAIL, "Comoving C2 a(t0)");
+
+      // Homogeneous Hubble decay: rho=1, v(t) = v0 * (a0/a(t)), e(t) = e0 * (a0/a(t))^2.
+      const double v0 = 0.5;
+      const double e_int0 = 0.25;
+      const double e0 = e_int0 + 0.5 * v0 * v0;
+      grid cg, fg;
+      HierarchyEntry che, fhe;
+      LevelHierarchyEntry clhe, flhe;
+      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+      const FLOAT le0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      const FLOAT re0[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      const FLOAT fle[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.0)};
+      const FLOAT fre[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(1.0)};
+      const int nact[3] = {16, 16, 1};
+      setup_grid_fields(cg, 2, nact, 4, HD_RK, le0, re0, 0, 0, Real(0.4));
+      setup_grid_fields(fg, 2, nact, 4, HD_RK, fle, fre, 0, 1, Real(0.4));
+      if (MyProcessorNumber == 0) {
+        const int sz = cg.GetGridSize();
+        for (int i = 0; i < sz; ++i) {
+          bf_host(cg, 0)[i] = Real(1.0);
+          bf_host(cg, 1)[i] = static_cast<Real>(e0);
+          bf_host(cg, 2)[i] = static_cast<Real>(v0);
+          bf_host(cg, 3)[i] = Real(0.0);
+        }
+      }
+      che.GridData = &cg;
+      che.NextGridThisLevel = nullptr;
+      che.NextGridNextLevel = &fhe;
+      che.ParentGrid = nullptr;
+      fhe.GridData = &fg;
+      fhe.NextGridThisLevel = nullptr;
+      fhe.NextGridNextLevel = nullptr;
+      fhe.ParentGrid = &che;
+      clhe.GridData = &cg;
+      clhe.GridHierarchyEntry = &che;
+      clhe.NextGridThisLevel = nullptr;
+      flhe.GridData = &fg;
+      flhe.GridHierarchyEntry = &fhe;
+      flhe.NextGridThisLevel = nullptr;
+      LevelArray[0] = &clhe;
+      LevelArray[1] = &flhe;
+
+      SiblingGridList csib[1], fsib[1];
+      csib[0].NumberOfSiblings = 1;
+      csib[0].GridList = new grid *[1]{&cg};
+      fsib[0].NumberOfSiblings = 1;
+      fsib[0].GridList = new grid *[1]{&fg};
+      SiblingGridList *sib_s[MAX_DEPTH_OF_HIERARCHY] = {};
+      sib_s[0] = csib;
+      sib_s[1] = fsib;
+
+      ExternalBoundary ext;
+      init_periodic_external_boundary(ext, 2, dims, 4, HD_RK);
+      HierarchyEntry *CGrids[1] = {&che};
+      HierarchyEntry *FGrids[1] = {&fhe};
+      int lc[MAX_DEPTH_OF_HIERARCHY] = {};
+      int nsub1[1] = {0};
+      fluxes **sf1[1] = {nullptr};
+      std::vector<int> ord1 = {0};
+      Real norm = Real(0.0);
+      const Real dt_c = static_cast<Real>(0.25 * static_cast<double>(a0 / dadt0));
+      cg.SetTime(t0);
+      cg.SetTimeStep(dt_c);
+      const int loc0 = (MyProcessorNumber == 0) ? 1 : 0;
+
+      CheckTrue(SetBoundaryConditions(CGrids, 1, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+                "Comoving C2 SetBoundaryConditions(t0)");
+      for (int st = 0; st < 5; ++st) {
+        CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                      st, CGrids, ord1, 1, loc0, 0, lc, nsub1, sf1, &meta, &ext, csib,
+                      LevelArray[0], LevelArray, sib_s, &norm, dt_c, false) != FAIL,
+                  "Comoving C2 AdvanceLevelRK2Stage");
+      }
+      cg.SetTimeNextTimestep();
+      if (enzo::target::gpu_active()) {
+        enzo::level::LevelPipeline::ApplyLevelComovingExpansion(CGrids, 1);
+      } else if (MyProcessorNumber == 0) {
+        CheckTrue(cg.ComovingExpansionTerms() != FAIL, "Comoving C2 ComovingExpansionTerms");
+      }
+      CheckTrue(SetBoundaryConditions(CGrids, 1, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+                "Comoving C2 post-Step-5 SetBoundaryConditions");
+      if (ho_flag != 0) {
+        CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(CGrids, 1, csib, &meta, 0) != FAIL,
+                  "Comoving C2 ExchangeLevelDenseOutputSlopes");
+      }
+
+      const FLOAT t_mid = t0 + FLOAT(0.5) * dt_c;
+      FLOAT a_mid = FLOAT(1.0), dummy = FLOAT(0.0);
+      CheckTrue(CosmologyComputeExpansionFactor(t_mid, &a_mid, &dummy) != FAIL,
+                "Comoving C2 a(t_mid)");
+      const double v_exact = v0 * static_cast<double>(a0 / a_mid);
+      const double e_exact = e0 * std::pow(static_cast<double>(a0 / a_mid), 2);
+      fg.SetTime(t_mid);
+      CheckTrue(SetBoundaryConditions(FGrids, 1, fsib, 1, &meta, &ext, LevelArray[1]) != FAIL,
+                "Comoving C2 fine SetBoundaryConditions(t_mid)");
+
+      double err = 0.0;
+      if (MyProcessorNumber == 0) {
+        fg.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int gs0 = fg.GetGridStartIndex(0), gs1 = fg.GetGridStartIndex(1);
+        const int d0 = fg.GetGridDimension(0);
+        const std::size_t idx = static_cast<std::size_t>(gs1) * d0 + (gs0 - 1);
+        const double v_err = std::fabs(static_cast<double>(bf_host(fg, 2)[idx]) - v_exact);
+        const double e_err = std::fabs(static_cast<double>(bf_host(fg, 1)[idx]) - e_exact);
+        err = std::max(v_err, e_err);
+      }
+#ifdef USE_MPI
+      MPI_Bcast(&err, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
+      EvictInactiveLevelOldFields(LevelArray, 0, /*discard_device=*/true, 0u);
+      delete[] csib[0].GridList;
+      delete[] fsib[0].GridList;
+      ComovingCoordinates = 0;
+      return err;
+    };
+    const double e_com_lin = run_comoving_hubble_err(0);
+    const double e_com_ho = run_comoving_hubble_err(1);
+    CheckTrue(e_com_ho < 0.1 * e_com_lin,
+              "Comoving Hubble-drag dense slopes reduce temporal error by >10x vs linear");
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      std::printf("  [PASS] Comoving Hubble-drag C2 slopes (lin=%.2e, ho=%.2e, ratio=%.1fx)\n",
+                  e_com_lin, e_com_ho, e_com_lin / std::max(e_com_ho, 1.0e-30));
+    }
+  }
+
+  // 6c. Reflecting external boundary mirroring of dense-output slopes (I1).
+  {
+    TopGridData meta{};
+    const int dims[3] = {16, 8, 1};
+    init_rk_meta(meta, 2, dims, HD_RK, WENO5, HLLC, 4, 4);
+    meta.LeftFaceBoundaryCondition[0] = reflecting;
+    meta.RightFaceBoundaryCondition[0] = reflecting;
+    MaximumRefinementLevel = 1;
+    HighOrderParams.amr_high_order_time_interp = 1;
+
+    grid g0;
+    HierarchyEntry h0;
+    LevelHierarchyEntry l0;
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+    const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    setup_grid_fields(g0, 2, dims, 4, HD_RK, le, re, 0, 0, Real(0.4));
+    if (MyProcessorNumber == 0) {
+      const int s0 = g0.GetGridStartIndex(0), e0 = g0.GetGridEndIndex(0);
+      const int s1 = g0.GetGridStartIndex(1), e1 = g0.GetGridEndIndex(1);
+      const int d0 = g0.GetGridDimension(0);
+      const double dx = 1.0 / 16.0;
+      const double gm1 = static_cast<double>(Gamma) - 1.0;
+      for (int j = s1; j <= e1; ++j) {
+        for (int i = s0; i <= e0; ++i) {
+          const double x = (static_cast<double>(i - s0) + 0.5) * dx;
+          const double rho = 1.0 + 0.05 * std::cos(kTwoPi * x);
+          const double vx = 0.1 * std::sin(kTwoPi * x);
+          const double p = 1.0 + 0.05 * std::cos(kTwoPi * x);
+          const std::size_t idx = static_cast<std::size_t>(j) * d0 + i;
+          bf_host(g0, 0)[idx] = static_cast<Real>(rho);
+          bf_host(g0, 1)[idx] = static_cast<Real>(p / (gm1 * rho) + 0.5 * vx * vx);
+          bf_host(g0, 2)[idx] = static_cast<Real>(vx);
+          bf_host(g0, 3)[idx] = Real(0.0);
+        }
+      }
+    }
+    h0.GridData = &g0;
+    h0.NextGridThisLevel = nullptr;
+    h0.NextGridNextLevel = nullptr;
+    h0.ParentGrid = nullptr;
+    l0.GridData = &g0;
+    l0.GridHierarchyEntry = &h0;
+    l0.NextGridThisLevel = nullptr;
+    LevelArray[0] = &l0;
+    SiblingGridList sib[1];
+    sib[0].NumberOfSiblings = 1;
+    sib[0].GridList = new grid *[1]{&g0};
+    SiblingGridList *sib_s[MAX_DEPTH_OF_HIERARCHY] = {};
+    sib_s[0] = sib;
+
+    ExternalBoundary ext;
+    ext.Prepare(&g0);
+    boundary_type lbc[MAX_DIMENSION] = {reflecting, periodic, periodic};
+    boundary_type rbc[MAX_DIMENSION] = {reflecting, periodic, periodic};
+    ext.InitializeExternalBoundaryFace(0, lbc[0], rbc[0], nullptr, nullptr);
+    ext.InitializeExternalBoundaryFace(1, lbc[1], rbc[1], nullptr, nullptr);
+    HierarchyEntry *G0[1] = {&h0};
+    int lc[MAX_DEPTH_OF_HIERARCHY] = {};
+    int nsub1[1] = {0};
+    fluxes **sf1[1] = {nullptr};
+    std::vector<int> ord1 = {0};
+    Real norm = Real(0.0);
+    const Real dt = Real(0.01);
+    g0.SetTime(FLOAT(0.0));
+    g0.SetTimeStep(dt);
+    const int loc0 = (MyProcessorNumber == 0) ? 1 : 0;
+
+    CheckTrue(SetBoundaryConditions(G0, 1, sib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "Reflecting I1 SetBoundaryConditions(t=0)");
+    for (int st = 0; st < 5; ++st) {
+      CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                    st, G0, ord1, 1, loc0, 0, lc, nsub1, sf1, &meta, &ext, sib, LevelArray[0],
+                    LevelArray, sib_s, &norm, dt, false) != FAIL,
+                "Reflecting I1 AdvanceLevelRK2Stage");
+    }
+    g0.SetTimeNextTimestep();
+    CheckTrue(SetBoundaryConditions(G0, 1, sib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "Reflecting I1 post-Step-5 SetBoundaryConditions");
+    CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(G0, 1, sib, &meta, 0) != FAIL,
+              "Reflecting I1 ExchangeLevelDenseOutputSlopes");
+
+    if (MyProcessorNumber == 0) {
+      g0.EnsureDenseOutputSlopesOnHost();
+      const Real *sl0 = g0.GetDenseOutputSlope0Host();
+      const Real *sl1 = g0.GetDenseOutputSlope1Host();
+      const std::size_t ds = static_cast<std::size_t>(g0.GetDenseOutputSlopeStride());
+      const int s0 = g0.GetGridStartIndex(0), e0 = g0.GetGridEndIndex(0);
+      const int s1 = g0.GetGridStartIndex(1);
+      const int d0 = g0.GetGridDimension(0);
+      const std::size_t row = static_cast<std::size_t>(s1) * static_cast<std::size_t>(d0);
+      // Verify scalar density slope mirrors evenly and normal velocity slope mirrors oddly.
+      for (int off = 0; off < 3; ++off) {
+        const std::size_t lg = row + static_cast<std::size_t>(s0 - 1 - off);
+        const std::size_t li = row + static_cast<std::size_t>(s0 + off);
+        const std::size_t rg = row + static_cast<std::size_t>(e0 + 1 + off);
+        const std::size_t ri = row + static_cast<std::size_t>(e0 - off);
+        CheckNear(static_cast<double>(sl0[lg]), static_cast<double>(sl0[li]), kConsTol,
+                  "Reflecting I1 left ghost S0(rho) == +interior");
+        CheckNear(static_cast<double>(sl1[rg]), static_cast<double>(sl1[ri]), kConsTol,
+                  "Reflecting I1 right ghost S1(rho) == +interior");
+        CheckNear(static_cast<double>(sl0[std::size_t(2) * ds + lg]),
+                  -static_cast<double>(sl0[std::size_t(2) * ds + li]), kConsTol,
+                  "Reflecting I1 left ghost S0(vx) == -interior");
+        CheckNear(static_cast<double>(sl1[std::size_t(2) * ds + rg]),
+                  -static_cast<double>(sl1[std::size_t(2) * ds + ri]), kConsTol,
+                  "Reflecting I1 right ghost S1(vx) == -interior");
+      }
+      CheckTrue(std::fabs(static_cast<double>(sl0[std::size_t(2) * ds + row + s0])) > 1.0e-6,
+                "Reflecting I1 interior vx slope is non-trivial");
+    }
+    EvictInactiveLevelOldFields(LevelArray, 0, /*discard_device=*/true, 0u);
+    delete[] sib[0].GridList;
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      std::printf("  [PASS] Reflecting boundary I1 slope symmetry\n");
+    }
+  }
+}
+
+// =========================================================================
+// Test 7: C3 — RK4 self-gravity particle midpoint centering (t^{n+1/2}) &
+//         post-step parent (AccelerationField, PotentialField) endpoint (t^{n+1})
+// =========================================================================
+void test_c3_rk4_gravity_midpoint_and_endpoint() {
+  for (int per_stage : {0, 1}) {
+    TopGridData meta{};
+    const int dims[3] = {16, 16, 16};
+    init_rk_meta(meta, 3, dims, HD_RK, WENO5, HLLC, 4, 4);
+    SelfGravity = 1;
+    GravitationalConstant = Real(4.0 * kPi);
+    HighOrderParams.rk4_gravity_per_stage = per_stage;
+    HighOrderParams.conservative_grav_energy = 1;
+    MaximumRefinementLevel = 1;
+
+    // Match Test 4's 2-grid level-0 decomposition so GreensRegion(2) stays consistent.
+    const int ngrids = 2;
+    grid cg[2], fg;
+    HierarchyEntry che[2], fhe;
+    LevelHierarchyEntry clhe[2], flhe;
+    HierarchyEntry *CGrids[2] = {&che[0], &che[1]};
+    HierarchyEntry *FGrids[1] = {&fhe};
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+    LevelArray[0] = &clhe[0];
+    LevelArray[1] = &flhe;
+
+    const double dx = 1.0 / 16.0;
+    const double gm1 = static_cast<double>(Gamma) - 1.0;
+    // Drive the moving gravitational potential with drifting Lagrangian DM particles (1 per cell)
+    // plus uniform low-density hydro gas and 6 stationary massless tracer particles on cg[0],
+    // avoiding Eulerian dep_grid_cic upwind phase error so C3 endpoint/midpoint tolerances stay
+    // strictly tighter than the 0.065 stale-c_4 bug.
+    const int n_dm = 8 * 16 * 16;
+    const int n_tracer = 6;
+    const double dm_vy = 0.5;
+    std::vector<double> dm_y0[2];
+    int loc0 = 0;
+    for (int g = 0; g < ngrids; ++g) {
+      const int proc = (NumberOfProcessors > 1) ? (g % NumberOfProcessors) : 0;
+      const FLOAT le[3] = {FLOAT(0.5 * g), FLOAT(0.0), FLOAT(0.0)};
+      const FLOAT re[3] = {FLOAT(0.5 * (g + 1)), FLOAT(1.0), FLOAT(1.0)};
+      const int nact[3] = {8, 16, 16};
+      setup_grid_fields(cg[g], 3, nact, 4, HD_RK, le, re, proc, 0, Real(0.3));
+      cg[g].SetGravityParameters(TopGridPeriodic);
+      const int ntot_p = n_dm + ((g == 0) ? n_tracer : 0);
+      if (proc == MyProcessorNumber) {
+        ++loc0;
+        const int s0 = cg[g].GetGridStartIndex(0), e0 = cg[g].GetGridEndIndex(0);
+        const int s1 = cg[g].GetGridStartIndex(1), e1 = cg[g].GetGridEndIndex(1);
+        const int s2 = cg[g].GetGridStartIndex(2), e2 = cg[g].GetGridEndIndex(2);
+        const int d0 = cg[g].GetGridDimension(0), d1 = cg[g].GetGridDimension(1);
+        const double rho_g = 1.0e-3;
+        const double p_g = 0.01;
+        const Real et_g = static_cast<Real>(p_g / (gm1 * rho_g));
+        for (int k = s2; k <= e2; ++k) {
+          for (int j = s1; j <= e1; ++j) {
+            for (int i = s0; i <= e0; ++i) {
+              const std::size_t idx = (static_cast<std::size_t>(k) * d1 + j) * d0 + i;
+              bf_host(cg[g], 0)[idx] = static_cast<Real>(rho_g);
+              bf_host(cg[g], 1)[idx] = et_g;
+              bf_host(cg[g], 2)[idx] = Real(0.0);
+              bf_host(cg[g], 3)[idx] = Real(0.0);
+              bf_host(cg[g], 4)[idx] = Real(0.0);
+            }
+          }
+        }
+        // Populate 3D cell-centered drifting DM lattice + 6 massless tracer particles on cg[0].
+        cg[g].AllocateNewParticles(ntot_p);
+        dm_y0[g].resize(static_cast<std::size_t>(n_dm));
+        int pid = 0;
+        const PINT id_base = (g == 0) ? 1 : (n_dm + n_tracer + 1);
+        for (int k = 0; k < 16; ++k) {
+          for (int j = 0; j < 16; ++j) {
+            const double yc = (static_cast<double>(j) + 0.5) * dx;
+            const double mp = 1.0 + 0.2 * std::cos(kTwoPi * yc);
+            for (int i = 0; i < 8; ++i) {
+              const double xc = static_cast<double>(le[0]) + (static_cast<double>(i) + 0.5) * dx;
+              const double zc = (static_cast<double>(k) + 0.5) * dx;
+              dm_y0[g][static_cast<std::size_t>(pid)] = yc;
+              cg[g].GetParticlePositionHost(0)[pid] = static_cast<FLOAT>(xc);
+              cg[g].GetParticlePositionHost(1)[pid] = static_cast<FLOAT>(yc);
+              cg[g].GetParticlePositionHost(2)[pid] = static_cast<FLOAT>(zc);
+              cg[g].GetParticleVelocityHost(0)[pid] = Real(0.0);
+              cg[g].GetParticleVelocityHost(1)[pid] = static_cast<Real>(dm_vy);
+              cg[g].GetParticleVelocityHost(2)[pid] = Real(0.0);
+              cg[g].GetParticleMassHost()[pid] = static_cast<Real>(mp);
+              cg[g].GetParticleNumberHost()[pid] = id_base + static_cast<PINT>(pid);
+              cg[g].GetParticleTypeHost()[pid] = PARTICLE_TYPE_DARK_MATTER;
+              ++pid;
+            }
+          }
+        }
+        if (g == 0) {
+          for (int p = 0; p < n_tracer; ++p) {
+            const int ti = n_dm + p;
+            const FLOAT yp = FLOAT(0.12) + FLOAT(0.14) * static_cast<FLOAT>(p);
+            cg[0].GetParticlePositionHost(0)[ti] = FLOAT(0.25);
+            cg[0].GetParticlePositionHost(1)[ti] = yp;
+            cg[0].GetParticlePositionHost(2)[ti] = FLOAT(0.5);
+            cg[0].GetParticleVelocityHost(0)[ti] = Real(0.0);
+            cg[0].GetParticleVelocityHost(1)[ti] = Real(0.0);
+            cg[0].GetParticleVelocityHost(2)[ti] = Real(0.0);
+            cg[0].GetParticleMassHost()[ti] = Real(1.0e-12);
+            cg[0].GetParticleNumberHost()[ti] = id_base + static_cast<PINT>(ti);
+            cg[0].GetParticleTypeHost()[ti] = PARTICLE_TYPE_DARK_MATTER;
+          }
+        }
+      }
+      cg[g].SetNumberOfParticles(ntot_p);
+      che[g].GridData = &cg[g];
+      che[g].NextGridThisLevel = (g + 1 < ngrids) ? &che[g + 1] : nullptr;
+      che[g].NextGridNextLevel = nullptr;
+      che[g].ParentGrid = nullptr;
+      clhe[g].GridData = &cg[g];
+      clhe[g].GridHierarchyEntry = &che[g];
+      clhe[g].NextGridThisLevel = (g + 1 < ngrids) ? &clhe[g + 1] : nullptr;
+    }
+
+    const FLOAT fle[3] = {FLOAT(0.0), FLOAT(0.25), FLOAT(0.25)};
+    const FLOAT fre[3] = {FLOAT(0.25), FLOAT(0.75), FLOAT(0.75)};
+    const int n1[3] = {8, 16, 16};
+    setup_grid_fields(fg, 3, n1, 4, HD_RK, fle, fre, 0, 1, Real(0.3));
+    fg.SetGravityParameters(SubGridIsolated);
+    fhe.GridData = &fg;
+    fhe.NextGridThisLevel = nullptr;
+    fhe.NextGridNextLevel = nullptr;
+    fhe.ParentGrid = &che[0];
+    // Keep che[0].NextGridNextLevel = nullptr during level-0 gravity solves so un-evolved
+    // child fg does not carve a static rho=0 hole in level-0 PrepareDensityField.
+    che[0].NextGridNextLevel = nullptr;
+    flhe.GridData = &fg;
+    flhe.GridHierarchyEntry = &fhe;
+    flhe.NextGridThisLevel = nullptr;
+
+    SiblingGridList csib[2], fsib[1];
+    for (int g = 0; g < ngrids; ++g) {
+      csib[g].NumberOfSiblings = 2;
+      csib[g].GridList = new grid *[2]{&cg[0], &cg[1]};
+    }
+    fsib[0].NumberOfSiblings = 1;
+    fsib[0].GridList = new grid *[1]{&fg};
+    SiblingGridList *sib_s[MAX_DEPTH_OF_HIERARCHY] = {};
+    sib_s[0] = csib;
+    sib_s[1] = fsib;
+
+    ExternalBoundary ext;
+    init_periodic_external_boundary(ext, 3, dims, 4, HD_RK);
+    int lc[MAX_DEPTH_OF_HIERARCHY] = {};
+    int nsub2[2] = {0, 0};
+    fluxes **sf2[2] = {nullptr, nullptr};
+    std::vector<int> ord2 = {0, 1};
+    Real norm = Real(0.0);
+    const Real dt = Real(0.004);
+    for (int g = 0; g < ngrids; ++g) {
+      cg[g].SetTime(FLOAT(0.0));
+      cg[g].SetTimeStep(dt);
+    }
+    fg.SetTime(FLOAT(0.5) * dt);
+    fg.SetTimeStep(Real(0.5) * dt);
+
+    CheckTrue(SetBoundaryConditions(CGrids, ngrids, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "C3 SetBoundaryConditions(t=0)");
+    CheckTrue(PrepareDensityField(LevelArray, 0, &meta, FLOAT(0.0), sib_s) != FAIL,
+              "C3 PrepareDensityField(When=0)");
+    enzo::level::LevelPipeline::ComputeLevelGravity(CGrids, ord2, ngrids, loc0, 0, &meta, &norm, dt,
+                                                    lc);
+    CheckTrue(
+        SetAccelerationBoundary(CGrids, ngrids, csib, 0, &meta, &ext, LevelArray[0], 0) != FAIL,
+        "C3 SetAccelerationBoundary(t=0)");
+
+    // Record t^n tracer particle & baryon y-acceleration on cg[0] before stage 0.
+    std::vector<double> pacc_t0(static_cast<std::size_t>(n_tracer), 0.0);
+    std::vector<double> gacc_t0;
+    if (MyProcessorNumber == 0) {
+      cg[0].RequireOnHost(enzo::target::kParticleAccel | enzo::target::kAccel,
+                          enzo::target::AccessMode::kReadOnly);
+      for (int p = 0; p < n_tracer; ++p) {
+        pacc_t0[static_cast<std::size_t>(p)] =
+            static_cast<double>(cg[0].GetParticleAccelerationHost(1)[n_dm + p]);
+      }
+      gacc_t0.resize(static_cast<std::size_t>(cg[0].GetGridSize()));
+      for (int i = 0; i < cg[0].GetGridSize(); ++i) {
+        gacc_t0[static_cast<std::size_t>(i)] =
+            static_cast<double>(cg[0].GetAccelerationFieldHost(1)[i]);
+      }
+    }
+
+    // Capture stage-1 gravity in per_stage=0 to verify exact post-stage-4 restoration/midpoint.
+    std::vector<double> pacc_st1(static_cast<std::size_t>(n_tracer), 0.0);
+    std::vector<double> gacc_st1;
+    for (int st = 0; st < 5; ++st) {
+      CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                    st, CGrids, ord2, ngrids, loc0, 0, lc, nsub2, sf2, &meta, &ext, csib,
+                    LevelArray[0], LevelArray, sib_s, &norm, dt, false) != FAIL,
+                "C3 AdvanceLevelRK2Stage");
+      if (per_stage == 0 && st == 1 && MyProcessorNumber == 0) {
+        cg[0].RequireOnHost(enzo::target::kParticleAccel | enzo::target::kAccel,
+                            enzo::target::AccessMode::kReadOnly);
+        for (int p = 0; p < n_tracer; ++p) {
+          pacc_st1[static_cast<std::size_t>(p)] =
+              static_cast<double>(cg[0].GetParticleAccelerationHost(1)[n_dm + p]);
+        }
+        gacc_st1.resize(static_cast<std::size_t>(cg[0].GetGridSize()));
+        for (int i = 0; i < cg[0].GetGridSize(); ++i) {
+          gacc_st1[static_cast<std::size_t>(i)] =
+              static_cast<double>(cg[0].GetAccelerationFieldHost(1)[i]);
+        }
+      }
+    }
+
+    // Record post-stage-4 tracer ParticleAcceleration & parent AccelerationField on cg[0].
+    std::vector<double> pacc_post(static_cast<std::size_t>(n_tracer), 0.0);
+    std::vector<double> gacc_post;
+    if (MyProcessorNumber == 0) {
+      cg[0].RequireOnHost(enzo::target::kParticleAccel | enzo::target::kAccel,
+                          enzo::target::AccessMode::kReadOnly);
+      for (int p = 0; p < n_tracer; ++p) {
+        pacc_post[static_cast<std::size_t>(p)] =
+            static_cast<double>(cg[0].GetParticleAccelerationHost(1)[n_dm + p]);
+      }
+      gacc_post.resize(static_cast<std::size_t>(cg[0].GetGridSize()));
+      for (int i = 0; i < cg[0].GetGridSize(); ++i) {
+        gacc_post[static_cast<std::size_t>(i)] =
+            static_cast<double>(cg[0].GetAccelerationFieldHost(1)[i]);
+      }
+    }
+
+    // Advance parent Time to t^{n+1} and prolong child acceleration boundary at t_child = 0.5*dt.
+    for (int g = 0; g < ngrids; ++g) {
+      cg[g].SetTimeNextTimestep();
+    }
+    CheckTrue(SetAccelerationBoundary(FGrids, 1, fsib, 1, &meta, &ext, LevelArray[1], 0) != FAIL,
+              "C3 child SetAccelerationBoundary(t=0.5*dt)");
+    double child_ay_mid = 0.0;
+    if (MyProcessorNumber == 0) {
+      fg.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      const int s0 = fg.GetGridStartIndex(0), s1 = fg.GetGridStartIndex(1),
+                s2 = fg.GetGridStartIndex(2);
+      const int d0 = fg.GetGridDimension(0), d1 = fg.GetGridDimension(1);
+      child_ay_mid = static_cast<double>(
+          fg.GetAccelerationFieldHost(1)[(static_cast<std::size_t>(s2) * d1 + s1) * d0 + (s0 - 1)]);
+    }
+
+    // Helper: shift massive DM particle y-positions to exact t_eval and solve reference gravity.
+    auto solve_exact_dm_gravity = [&](double t_eval) {
+      for (int g = 0; g < ngrids; ++g) {
+        if (cg[g].ReturnProcessorNumber() == MyProcessorNumber) {
+          cg[g].RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+          FLOAT *py = cg[g].GetParticlePositionHost(1);
+          for (int pid = 0; pid < n_dm; ++pid) {
+            double y_new = dm_y0[g][static_cast<std::size_t>(pid)] + dm_vy * t_eval;
+            y_new -= std::floor(y_new);
+            py[pid] = static_cast<FLOAT>(y_new);
+          }
+        }
+      }
+      CheckTrue(SetBoundaryConditions(CGrids, ngrids, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+                "C3 ref SetBoundaryConditions");
+      CheckTrue(PrepareDensityField(LevelArray, 0, &meta, FLOAT(0.0), sib_s) != FAIL,
+                "C3 ref PrepareDensityField(When=0)");
+      enzo::level::LevelPipeline::ComputeLevelGravity(CGrids, ord2, ngrids, loc0, 0, &meta, &norm,
+                                                      dt, lc);
+      CheckTrue(
+          SetAccelerationBoundary(CGrids, ngrids, csib, 0, &meta, &ext, LevelArray[0], 1) != FAIL,
+          "C3 ref SetAccelerationBoundary");
+    };
+
+    // Reference 1: exact t^{n+1/2} gravity (for tracer midpoint & child prolongation check).
+    solve_exact_dm_gravity(0.5 * static_cast<double>(dt));
+    std::vector<double> pacc_true_mid(static_cast<std::size_t>(n_tracer), 0.0);
+    if (MyProcessorNumber == 0) {
+      cg[0].RequireOnHost(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
+      for (int p = 0; p < n_tracer; ++p) {
+        pacc_true_mid[static_cast<std::size_t>(p)] =
+            static_cast<double>(cg[0].GetParticleAccelerationHost(1)[n_dm + p]);
+      }
+    }
+    // Prolong exact t^{n+1/2} parent AccelerationField onto fg (fg.Time == cg.Time => theta=1).
+    for (int g = 0; g < ngrids; ++g) {
+      cg[g].SetTime(FLOAT(0.5) * dt);
+    }
+    CheckTrue(SetAccelerationBoundary(FGrids, 1, fsib, 1, &meta, &ext, LevelArray[1], 0) != FAIL,
+              "C3 ref child SetAccelerationBoundary(exact t^{n+1/2})");
+    double child_ay_true_mid = 0.0;
+    if (MyProcessorNumber == 0) {
+      fg.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      const int s0 = fg.GetGridStartIndex(0), s1 = fg.GetGridStartIndex(1),
+                s2 = fg.GetGridStartIndex(2);
+      const int d0 = fg.GetGridDimension(0), d1 = fg.GetGridDimension(1);
+      child_ay_true_mid = static_cast<double>(
+          fg.GetAccelerationFieldHost(1)[(static_cast<std::size_t>(s2) * d1 + s1) * d0 + (s0 - 1)]);
+    }
+
+    // Reference 2: exact t^{n+1} gravity (for parent AccelerationField endpoint check).
+    for (int g = 0; g < ngrids; ++g) {
+      cg[g].SetTime(static_cast<FLOAT>(dt));
+    }
+    solve_exact_dm_gravity(static_cast<double>(dt));
+
+    if (MyProcessorNumber == 0) {
+      cg[0].RequireOnHost(enzo::target::kParticleAccel | enzo::target::kAccel,
+                          enzo::target::AccessMode::kReadOnly);
+      const double exact_tol = (sizeof(Real) == 4) ? 1.0e-4 : 1.0e-11;
+      const double c1 = static_cast<double>(enzo::rk::rk_stage_weights(4, 1).when);
+      double max_p_mid_err = 0.0;
+      double max_p_end_diff = 0.0;
+      for (int p = 0; p < n_tracer; ++p) {
+        const std::size_t pu = static_cast<std::size_t>(p);
+        const double a0 = pacc_t0[pu];
+        const double a1 = static_cast<double>(cg[0].GetParticleAccelerationHost(1)[n_dm + p]);
+        max_p_mid_err = std::max(max_p_mid_err, std::fabs(pacc_post[pu] - pacc_true_mid[pu]));
+        max_p_end_diff = std::max(max_p_end_diff, std::fabs(a1 - pacc_true_mid[pu]));
+        if (per_stage == 0) {
+          const double a_mid_exact = 0.5 * (a0 + pacc_st1[pu]);
+          CheckNear(pacc_post[pu], a_mid_exact, exact_tol,
+                    "C3 per_stage=0 ParticleAcceleration == exact 0.5*(F^n + F^pred)");
+        }
+      }
+      // Strictly tight midpoint check (< 2% of half-step shift vs ~100% un-centered bug).
+      CheckTrue(max_p_end_diff > 1.0e-4, "C3 moving gravity wave has non-trivial temporal change");
+      CheckTrue(max_p_mid_err < 0.02 * max_p_end_diff,
+                "C3 ParticleAcceleration after stage 4 is centered at t^{n+1/2}");
+
+      // Verify post-stage-4 parent AccelerationField is at t^{n+1} (NOT left at c_4 = 0.93501).
+      const int s0 = cg[0].GetGridStartIndex(0);
+      const int s1 = cg[0].GetGridStartIndex(1), e1 = cg[0].GetGridEndIndex(1);
+      const int s2 = cg[0].GetGridStartIndex(2);
+      const int d0 = cg[0].GetGridDimension(0), d1 = cg[0].GetGridDimension(1);
+      double max_g_end_err = 0.0;
+      double max_g_delta = 0.0;
+      for (int j = s1; j <= e1; ++j) {
+        const std::size_t idx = (static_cast<std::size_t>(s2) * d1 + j) * d0 + s0;
+        const double g0_v = gacc_t0[idx];
+        const double g1_v = static_cast<double>(cg[0].GetAccelerationFieldHost(1)[idx]);
+        max_g_end_err = std::max(max_g_end_err, std::fabs(gacc_post[idx] - g1_v));
+        max_g_delta = std::max(max_g_delta, std::fabs(g1_v - g0_v));
+        if (per_stage == 0) {
+          // Stage-1 AccelerationField holds (1 - c_1)*F^n + c_1*F^pred; recover exact F^pred.
+          const double g_pred = (gacc_st1[idx] - (1.0 - c1) * g0_v) / c1;
+          CheckNear(gacc_post[idx], g_pred, exact_tol,
+                    "C3 per_stage=0 parent AccelerationField restored to exact F^pred (not c_4)");
+        }
+      }
+      // Strictly tighter (>3x to >6x) than the stale c_4 = 0.93501 bug (0.065 * dG).
+      const double g_tol = (per_stage == 0) ? 0.02 : 0.01;
+      CheckTrue(max_g_end_err < g_tol * max_g_delta,
+                "C3 parent AccelerationField after stage 4 is at t^{n+1} (not c_4)");
+      // Strictly tighter than the stale c_4 child prolongation error (0.5 * 0.065 = 0.0325 * dG).
+      const double child_err = std::fabs(child_ay_mid - child_ay_true_mid);
+      CheckTrue(child_err < 0.02 * max_g_delta,
+                "C3 child SetAccelerationBoundary matches exact t^{n+1/2} reference");
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        std::printf(
+            "  [PASS] test_c3_rk4_gravity (per_stage=%d, p_mid_err/shift=%.4f, "
+            "g_end_err/dG=%.4f, child_err/dG=%.4f)\n",
+            per_stage, max_p_mid_err / std::max(max_p_end_diff, 1.0e-30),
+            max_g_end_err / std::max(max_g_delta, 1.0e-30),
+            child_err / std::max(max_g_delta, 1.0e-30));
+      }
+    }
+    delete[] csib[0].GridList;
+    delete[] csib[1].GridList;
+    delete[] fsib[0].GridList;
+  }
+}
+
+// =========================================================================
+// Test 8: C4 — RK-UCT MHD_Li (CT_FourthOrder) AMR subcycle dense-output
+//         prolongation (staggered + cell-centered, 1-rank & 2-rank MPI)
+// =========================================================================
+void test_c4_mhd_ct_amr_subcycle_mpi() {
+  auto run_ct_amr = [&](int ho_flag, double &divb_child_out, double &baryon_err_out) -> double {
+    TopGridData meta{};
+    const int nc = 12;
+    const int dims[3] = {nc, nc, nc};
+    init_rk_meta(meta, 3, dims, MHD_Li, WENO5, HLLD, 4, 4);
+    MHD_CT_Method = CT_FourthOrder;
+    MaximumRefinementLevel = 1;
+    InterpolationMethod = SecondOrderA;
+    HighOrderParams.amr_high_order_time_interp = ho_flag;
+
+    // 3D oblique circularly polarized Alfven wave in the x-y plane (kx = ky = 2*pi, kz = 0).
+    const double rho0 = 1.0, p0 = 0.1, b_par = 1.0;
+    const double b_perp = (sizeof(Real) == 4) ? 0.1 : 0.05;
+    const double angle = std::atan(1.0);  // 45 degrees (kx = ky = 2*pi)
+    const double ca = std::cos(angle), sa = std::sin(angle);
+    const double k_mag = kTwoPi * std::sqrt(2.0);
+    const double v_a = b_par / std::sqrt(rho0);
+    const double omega = k_mag * v_a;
+    const double gm1 = static_cast<double>(Gamma) - 1.0;
+
+    auto eval_alfven = [&](double x, double y, double t, double &vx, double &vy, double &vz,
+                           double &bx, double &by, double &bz, double &et) {
+      const double phase = kTwoPi * (x + y) - omega * t;
+      const double bp = b_perp * std::sin(phase);
+      const double bz_v = b_perp * std::cos(phase);
+      // For right-going Alfven wave (phase = k.x - omega*t), dv = -dB / sqrt(rho).
+      const double v_perp = -bp / std::sqrt(rho0);
+      vz = -bz_v / std::sqrt(rho0);
+      vx = -v_perp * sa;
+      vy = v_perp * ca;
+      bx = b_par * ca - bp * sa;
+      by = b_par * sa + bp * ca;
+      bz = bz_v;
+      et = p0 / (gm1 * rho0) + 0.5 * (vx * vx + vy * vy + vz * vz) +
+           0.5 * (bx * bx + by * by + bz * bz) / rho0;
+    };
+
+    // Split coarse level into 2 grids across ranks 0 & 1; put child on rank 0 with parent on rank 1
+    // (cg[1]) so -np 2 directly exercises cross-rank owner pre-blending in CommunicationSendRegion.
+    grid cg[2], fg;
+    HierarchyEntry che[2], fhe;
+    LevelHierarchyEntry clhe[2], flhe;
+    HierarchyEntry *CGrids[2] = {&che[0], &che[1]};
+    HierarchyEntry *FGrids[1] = {&fhe};
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {};
+    LevelArray[0] = &clhe[0];
+    LevelArray[1] = &flhe;
+
+    auto init_ct_coarse = [&](double t_eval) {
+      const double dx = 1.0 / static_cast<double>(nc);
+      const double gp[2] = {-0.5 / std::sqrt(3.0), 0.5 / std::sqrt(3.0)};
+      for (int g = 0; g < 2; ++g) {
+        if (cg[g].ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        cg[g].RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                            enzo::target::AccessMode::kWriteOverwrite);
+        const int s0 = cg[g].GetGridStartIndex(0), e0 = cg[g].GetGridEndIndex(0);
+        const int s1 = cg[g].GetGridStartIndex(1), e1 = cg[g].GetGridEndIndex(1);
+        const int s2 = cg[g].GetGridStartIndex(2), e2 = cg[g].GetGridEndIndex(2);
+        const int d0 = cg[g].GetGridDimension(0), d1 = cg[g].GetGridDimension(1);
+        const double le0 = static_cast<double>(cg[g].GetGridLeftEdge(0));
+        const double le1 = static_cast<double>(cg[g].GetGridLeftEdge(1));
+        for (int k = s2; k <= e2; ++k) {
+          for (int j = s1; j <= e1; ++j) {
+            for (int i = s0; i <= e0; ++i) {
+              double vx_a = 0.0, vy_a = 0.0, vz_a = 0.0;
+              double bx_a = 0.0, by_a = 0.0, bz_a = 0.0, et_a = 0.0;
+              for (int qy = 0; qy < 2; ++qy) {
+                for (int qx = 0; qx < 2; ++qx) {
+                  const double x = le0 + (static_cast<double>(i - s0) + 0.5 + gp[qx]) * dx;
+                  const double y = le1 + (static_cast<double>(j - s1) + 0.5 + gp[qy]) * dx;
+                  double vx, vy, vz, bx, by, bz, et;
+                  eval_alfven(x, y, t_eval, vx, vy, vz, bx, by, bz, et);
+                  vx_a += 0.25 * vx;
+                  vy_a += 0.25 * vy;
+                  vz_a += 0.25 * vz;
+                  bx_a += 0.25 * bx;
+                  by_a += 0.25 * by;
+                  bz_a += 0.25 * bz;
+                  et_a += 0.25 * et;
+                }
+              }
+              const std::size_t idx = (static_cast<std::size_t>(k) * d1 + j) * d0 + i;
+              bf_host(cg[g], 0)[idx] = static_cast<Real>(rho0);
+              bf_host(cg[g], 1)[idx] = static_cast<Real>(et_a);
+              bf_host(cg[g], 2)[idx] = static_cast<Real>(vx_a);
+              bf_host(cg[g], 3)[idx] = static_cast<Real>(vy_a);
+              bf_host(cg[g], 4)[idx] = static_cast<Real>(vz_a);
+              bf_host(cg[g], 5)[idx] = static_cast<Real>(bx_a);
+              bf_host(cg[g], 6)[idx] = static_cast<Real>(by_a);
+              bf_host(cg[g], 7)[idx] = static_cast<Real>(bz_a);
+            }
+          }
+        }
+        // Initialize staggered faces via exact vector potential Az so discrete div(B) == 0.
+        auto az_pot = [&](double x, double y) -> double {
+          const double phase = kTwoPi * (x + y) - omega * t_eval;
+          return b_par * (ca * y - sa * x) + (b_perp / k_mag) * std::cos(phase);
+        };
+        Real *bx_f = cg[g].GetMagneticFieldHost(0);
+        Real *by_f = cg[g].GetMagneticFieldHost(1);
+        Real *bz_f = cg[g].GetMagneticFieldHost(2);
+        const int bxd0 = cg[g].GetMagneticDim(0, 0), bxd1 = cg[g].GetMagneticDim(0, 1);
+        const int byd0 = cg[g].GetMagneticDim(1, 0), byd1 = cg[g].GetMagneticDim(1, 1);
+        const int bzd0 = cg[g].GetMagneticDim(2, 0), bzd1 = cg[g].GetMagneticDim(2, 1);
+        for (int k = s2; k <= e2; ++k) {
+          for (int j = s1; j <= e1; ++j) {
+            const double y0 = le1 + static_cast<double>(j - s1) * dx;
+            const double y1 = y0 + dx;
+            for (int i = s0; i <= e0 + 1; ++i) {
+              const double xf = le0 + static_cast<double>(i - s0) * dx;
+              bx_f[(static_cast<std::size_t>(k) * bxd1 + j) * bxd0 + i] =
+                  static_cast<Real>((az_pot(xf, y1) - az_pot(xf, y0)) / dx);
+            }
+          }
+          for (int j = s1; j <= e1 + 1; ++j) {
+            const double yf = le1 + static_cast<double>(j - s1) * dx;
+            for (int i = s0; i <= e0; ++i) {
+              const double x0 = le0 + static_cast<double>(i - s0) * dx;
+              const double x1 = x0 + dx;
+              by_f[(static_cast<std::size_t>(k) * byd1 + j) * byd0 + i] =
+                  static_cast<Real>(-(az_pot(x1, yf) - az_pot(x0, yf)) / dx);
+            }
+          }
+        }
+        for (int k = s2; k <= e2 + 1; ++k) {
+          for (int j = s1; j <= e1; ++j) {
+            for (int i = s0; i <= e0; ++i) {
+              double bz_a = 0.0;
+              for (int qy = 0; qy < 2; ++qy) {
+                for (int qx = 0; qx < 2; ++qx) {
+                  const double x = le0 + (static_cast<double>(i - s0) + 0.5 + gp[qx]) * dx;
+                  const double y = le1 + (static_cast<double>(j - s1) + 0.5 + gp[qy]) * dx;
+                  bz_a += 0.25 * b_perp * std::cos(kTwoPi * (x + y) - omega * t_eval);
+                }
+              }
+              bz_f[(static_cast<std::size_t>(k) * bzd1 + j) * bzd0 + i] = static_cast<Real>(bz_a);
+            }
+          }
+        }
+      }
+    };
+
+    int local_c = 0;
+    for (int g = 0; g < 2; ++g) {
+      const int proc = (NumberOfProcessors > 1) ? (g % NumberOfProcessors) : 0;
+      const FLOAT le[3] = {FLOAT(0.5 * g), FLOAT(0.0), FLOAT(0.0)};
+      const FLOAT re[3] = {FLOAT(0.5 * (g + 1)), FLOAT(1.0), FLOAT(1.0)};
+      const int nact[3] = {nc / 2, nc, nc};
+      setup_grid_fields(cg[g], 3, nact, 4, MHD_Li, le, re, proc, 0, Real(0.4));
+      if (proc == MyProcessorNumber) {
+        ++local_c;
+      }
+      che[g].GridData = &cg[g];
+      che[g].NextGridThisLevel = (g == 0) ? &che[1] : nullptr;
+      che[g].NextGridNextLevel = nullptr;
+      che[g].ParentGrid = nullptr;
+      clhe[g].GridData = &cg[g];
+      clhe[g].GridHierarchyEntry = &che[g];
+      clhe[g].NextGridThisLevel = (g == 0) ? &clhe[1] : nullptr;
+    }
+    init_ct_coarse(0.0);
+
+    const FLOAT fle[3] = {FLOAT(0.5), FLOAT(0.25), FLOAT(0.25)};
+    const FLOAT fre[3] = {FLOAT(0.75), FLOAT(0.5), FLOAT(0.5)};
+    const int fnact[3] = {nc / 2, nc / 2, nc / 2};
+    setup_grid_fields(fg, 3, fnact, 4, MHD_Li, fle, fre, /*proc=*/0, /*level=*/1, Real(0.4));
+    fhe.GridData = &fg;
+    fhe.ParentGrid = &che[1];
+    fhe.NextGridThisLevel = nullptr;
+    fhe.NextGridNextLevel = nullptr;
+    che[1].NextGridNextLevel = &fhe;
+    flhe.GridData = &fg;
+    flhe.GridHierarchyEntry = &fhe;
+    flhe.NextGridThisLevel = nullptr;
+
+    SiblingGridList csib[2], fsib[1];
+    for (int g = 0; g < 2; ++g) {
+      csib[g].NumberOfSiblings = 2;
+      csib[g].GridList = new grid *[2]{&cg[0], &cg[1]};
+    }
+    fsib[0].NumberOfSiblings = 1;
+    fsib[0].GridList = new grid *[1]{&fg};
+    SiblingGridList *sib_s[MAX_DEPTH_OF_HIERARCHY] = {};
+    sib_s[0] = csib;
+    sib_s[1] = fsib;
+
+    ExternalBoundary ext;
+    init_periodic_external_boundary(ext, 3, dims, 4, MHD_Li);
+    int lc[MAX_DEPTH_OF_HIERARCHY] = {};
+    int nsub2[2] = {0, 0};
+    fluxes **sf2[2] = {nullptr, nullptr};
+    std::vector<int> ord2 = {0, 1};
+    Real norm = Real(0.0);
+    const Real dt_c = static_cast<Real>(0.35 / (v_a * static_cast<double>(nc)));
+    for (int g = 0; g < 2; ++g) {
+      cg[g].SetTime(FLOAT(0.0));
+      cg[g].SetTimeStep(dt_c);
+    }
+
+    CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "C4 MHD-CT coarse SetBoundaryConditions(t=0)");
+    for (int st = 0; st < 5; ++st) {
+      CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                    st, CGrids, ord2, 2, local_c, 0, lc, nsub2, sf2, &meta, &ext, csib,
+                    LevelArray[0], LevelArray, sib_s, &norm, dt_c, false) != FAIL,
+                "C4 MHD-CT coarse AdvanceLevelRK2Stage");
+    }
+    for (int g = 0; g < 2; ++g) {
+      cg[g].SetTimeNextTimestep();
+    }
+    CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "C4 MHD-CT coarse post-Step-5 SetBoundaryConditions");
+    if (ho_flag != 0) {
+      CheckTrue(enzo::amr::ExchangeLevelDenseOutputSlopes(CGrids, 2, csib, &meta, 0) != FAIL,
+                "C4 MHD-CT coarse ExchangeLevelDenseOutputSlopes");
+    }
+
+    const FLOAT t_mid = FLOAT(0.5) * dt_c;
+    fg.SetTime(t_mid);
+    CheckTrue(SetBoundaryConditions(FGrids, 1, fsib, 1, &meta, &ext, LevelArray[1]) != FAIL,
+              "C4 MHD-CT fine SetBoundaryConditions(theta=0.5)");
+
+    // Snapshot prolonged child staggered Bx/By/Bz and cell-centered Bfield1, and measure |div(B)|.
+    std::vector<Real> got_bx_f, got_by_f, got_bz_f, got_b1_c;
+    double divb_ghost = 0.0;
+    if (MyProcessorNumber == 0) {
+      fg.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                       enzo::target::AccessMode::kReadOnly);
+      got_bx_f.assign(fg.GetMagneticFieldHost(0),
+                      fg.GetMagneticFieldHost(0) + fg.GetMagneticSize(0));
+      got_by_f.assign(fg.GetMagneticFieldHost(1),
+                      fg.GetMagneticFieldHost(1) + fg.GetMagneticSize(1));
+      got_bz_f.assign(fg.GetMagneticFieldHost(2),
+                      fg.GetMagneticFieldHost(2) + fg.GetMagneticSize(2));
+      got_b1_c.assign(bf_host(fg, 5), bf_host(fg, 5) + fg.GetGridSize());
+      const int s0 = fg.GetGridStartIndex(0);
+      const int s1 = fg.GetGridStartIndex(1), e1 = fg.GetGridEndIndex(1);
+      const int s2 = fg.GetGridStartIndex(2), e2 = fg.GetGridEndIndex(2);
+      const int bxd0 = fg.GetMagneticDim(0, 0), bxd1 = fg.GetMagneticDim(0, 1);
+      const int byd0 = fg.GetMagneticDim(1, 0), byd1 = fg.GetMagneticDim(1, 1);
+      const int bzd0 = fg.GetMagneticDim(2, 0), bzd1 = fg.GetMagneticDim(2, 1);
+      const double inv_dx = 1.0 / static_cast<double>(fg.GetCellWidth(0, 0));
+      const double inv_dy = 1.0 / static_cast<double>(fg.GetCellWidth(1, 0));
+      const double inv_dz = 1.0 / static_cast<double>(fg.GetCellWidth(2, 0));
+      for (int k = s2; k <= e2; ++k) {
+        for (int j = s1; j <= e1; ++j) {
+          // Check ghost cells [s0-3, s0-2] whose surrounding faces all belong to the prolonged
+          // ghost shell (excluding the uninitialized active child face at i = s0).
+          for (int i = s0 - 3; i <= s0 - 2; ++i) {
+            const double div =
+                (static_cast<double>(
+                     got_bx_f[(static_cast<std::size_t>(k) * bxd1 + j) * bxd0 + (i + 1)]) -
+                 static_cast<double>(
+                     got_bx_f[(static_cast<std::size_t>(k) * bxd1 + j) * bxd0 + i])) *
+                    inv_dx +
+                (static_cast<double>(
+                     got_by_f[(static_cast<std::size_t>(k) * byd1 + (j + 1)) * byd0 + i]) -
+                 static_cast<double>(
+                     got_by_f[(static_cast<std::size_t>(k) * byd1 + j) * byd0 + i])) *
+                    inv_dy +
+                (static_cast<double>(
+                     got_bz_f[(static_cast<std::size_t>(k + 1) * bzd1 + j) * bzd0 + i]) -
+                 static_cast<double>(
+                     got_bz_f[(static_cast<std::size_t>(k) * bzd1 + j) * bzd0 + i])) *
+                    inv_dz;
+            divb_ghost = std::max(divb_ghost, std::fabs(div));
+          }
+        }
+      }
+    }
+
+    // Compute exact spatial prolongation reference at t_mid (same_time = true).
+    init_ct_coarse(static_cast<double>(t_mid));
+    for (int g = 0; g < 2; ++g) {
+      cg[g].SetTime(t_mid);
+    }
+    CheckTrue(SetBoundaryConditions(CGrids, 2, csib, 0, &meta, &ext, LevelArray[0]) != FAIL,
+              "C4 MHD-CT exact-ref coarse SetBoundaryConditions");
+    CheckTrue(SetBoundaryConditions(FGrids, 1, fsib, 1, &meta, &ext, LevelArray[1]) != FAIL,
+              "C4 MHD-CT exact-ref fine SetBoundaryConditions");
+
+    double mag_err = 0.0;
+    double cell_err = 0.0;
+    if (MyProcessorNumber == 0) {
+      fg.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                       enzo::target::AccessMode::kReadOnly);
+      const int s0 = fg.GetGridStartIndex(0);
+      const int s1 = fg.GetGridStartIndex(1), e1 = fg.GetGridEndIndex(1);
+      const int s2 = fg.GetGridStartIndex(2), e2 = fg.GetGridEndIndex(2);
+      const int d0 = fg.GetGridDimension(0), d1 = fg.GetGridDimension(1);
+      const int bxd0 = fg.GetMagneticDim(0, 0), bxd1 = fg.GetMagneticDim(0, 1);
+      const int byd0 = fg.GetMagneticDim(1, 0), byd1 = fg.GetMagneticDim(1, 1);
+      const Real *ref_bx = fg.GetMagneticFieldHost(0);
+      const Real *ref_by = fg.GetMagneticFieldHost(1);
+      const Real *ref_b1 = bf_host(fg, 5);
+      for (int k = s2; k <= e2; ++k) {
+        for (int j = s1; j <= e1; ++j) {
+          const std::size_t bx_idx = (static_cast<std::size_t>(k) * bxd1 + j) * bxd0 + (s0 - 1);
+          const std::size_t by_idx = (static_cast<std::size_t>(k) * byd1 + j) * byd0 + (s0 - 1);
+          const std::size_t c_idx = (static_cast<std::size_t>(k) * d1 + j) * d0 + (s0 - 1);
+          mag_err = std::max(mag_err, std::fabs(static_cast<double>(got_bx_f[bx_idx]) -
+                                                static_cast<double>(ref_bx[bx_idx])));
+          mag_err = std::max(mag_err, std::fabs(static_cast<double>(got_by_f[by_idx]) -
+                                                static_cast<double>(ref_by[by_idx])));
+          cell_err = std::max(cell_err, std::fabs(static_cast<double>(got_b1_c[c_idx]) -
+                                                  static_cast<double>(ref_b1[c_idx])));
+        }
+      }
+    }
+#ifdef USE_MPI
+    MPI_Bcast(&mag_err, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&cell_err, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&divb_ghost, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
+    EvictInactiveLevelOldFields(LevelArray, 0, /*discard_device=*/true, 0u);
+    if (ho_flag != 0) {
+      for (int g = 0; g < 2; ++g) {
+        if (cg[g].ReturnProcessorNumber() == MyProcessorNumber) {
+          CheckTrue(!cg[g].HasValidDenseMagSlopes(),
+                    "C4 EvictInactiveLevelOldFields clears HasValidDenseMagSlopes");
+          CheckTrue(cg[g].GetDeviceDenseOutputSlopeBytes() == 0u,
+                    "C4 EvictInactiveLevelOldFields frees staggered mag slope VRAM");
+        }
+      }
+    }
+    delete[] csib[0].GridList;
+    delete[] csib[1].GridList;
+    delete[] fsib[0].GridList;
+    divb_child_out = divb_ghost;
+    baryon_err_out = cell_err;
+    return mag_err;
+  };
+
+  double divb_lin = 0.0, divb_ho = 0.0;
+  double cell_lin = 0.0, cell_ho = 0.0;
+  const double mag_lin = run_ct_amr(0, divb_lin, cell_lin);
+  const double mag_ho = run_ct_amr(1, divb_ho, cell_ho);
+  CheckTrue(divb_ho <= kDivBTol, "C4 MHD-CT prolonged child ghosts preserve |div(B)| <= tol");
+  if (sizeof(Real) == 8) {
+    CheckTrue(mag_ho < 0.05 * mag_lin,
+              "C4 MHD-CT staggered magnetic Hermite beats linear by >20x (1- & 2-rank MPI)");
+    CheckTrue(cell_ho < 0.05 * cell_lin,
+              "C4 MHD-CT cell-centered Bfield Hermite beats linear by >20x (1- & 2-rank MPI)");
+  } else {
+    CheckTrue(mag_ho < 0.1 * mag_lin && cell_ho < 0.1 * cell_lin,
+              "C4 MHD-CT FP32 staggered & cell-centered Hermite beats linear by >10x");
+  }
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    std::printf(
+        "  [PASS] test_c4_mhd_ct_amr_subcycle_mpi (mag: %.2e->%.2e [%.1fx], cell: %.2e->%.2e "
+        "[%.1fx], divB=%.2e, ranks=%d)\n",
+        mag_lin, mag_ho, mag_lin / std::max(mag_ho, 1.0e-30), cell_lin, cell_ho,
+        cell_lin / std::max(cell_ho, 1.0e-30), divb_ho, NumberOfProcessors);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1899,11 +3125,34 @@ int main(int argc, char **argv) {
                 NumberOfProcessors, enzo::target::gpu_active() ? 1 : 0, sizeof(Real));
   }
 
-  test_weights_cfl_and_hermite_unit();
-  test_convergence_suite();
-  test_fofc_and_fallback_conservation();
-  test_self_gravity_rk4_schedules();
-  test_amr_subcycle_high_order_time_interp();
+  const char *only = std::getenv("ENZO_RK4_TEST_FILTER");
+  auto want = [&](const char *name) {
+    return (only == nullptr || *only == '\0' || std::strstr(name, only) != nullptr);
+  };
+  if (want("weights")) {
+    test_weights_cfl_and_hermite_unit();
+  }
+  if (want("convergence")) {
+    test_convergence_suite();
+  }
+  if (want("fofc")) {
+    test_fofc_and_fallback_conservation();
+  }
+  if (want("gravity_sched")) {
+    test_self_gravity_rk4_schedules();
+  }
+  if (want("amr_subcycle")) {
+    test_amr_subcycle_high_order_time_interp();
+  }
+  if (want("c2")) {
+    test_c2_multilevel_comoving_and_reflecting();
+  }
+  if (want("c3")) {
+    test_c3_rk4_gravity_midpoint_and_endpoint();
+  }
+  if (want("c4")) {
+    test_c4_mhd_ct_amr_subcycle_mpi();
+  }
 
   int global_failures = g_failures;
   enzo::device_pool::shutdown();

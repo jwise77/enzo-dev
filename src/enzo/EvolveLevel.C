@@ -93,6 +93,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "BrickBatch.h"
 #include "EnzoLevelPipeline.h"
 #include "rk/RkTypes.h"
 #ifdef TRANSFER
@@ -963,6 +964,15 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                             LevelArray[level]);
 
+      if (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method) &&
+          HighOrderParams.amr_high_order_time_interp != 0 && TimeStepping >= 2 &&
+          level < MaximumRefinementLevel) {
+        if (enzo::amr::ExchangeLevelDenseOutputSlopes(Grids, NumberOfGrids, SiblingList, MetaData,
+                                                      level) == FAIL) {
+          return FAIL;
+        }
+      }
+
       int any_cleaned = 0;
       enzo::mpi::AsyncReduction<int> clean_red;
       if (UsePoissonDivergenceCleaning != 0) {
@@ -1005,6 +1015,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         if (any_cleaned > 0) {
           SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level]);
+          if (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method) &&
+              HighOrderParams.amr_high_order_time_interp != 0 && TimeStepping >= 2 &&
+              level < MaximumRefinementLevel) {
+            if (enzo::amr::ExchangeLevelDenseOutputSlopes(Grids, NumberOfGrids, SiblingList,
+                                                          MetaData, level) == FAIL) {
+              return FAIL;
+            }
+          }
         }
       }
 

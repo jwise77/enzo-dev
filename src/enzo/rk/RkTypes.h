@@ -497,6 +497,7 @@ struct RkGridDesc {
   int ct_emf_pad = 1;
   FLOAT a_n = FLOAT(1.0);
   FLOAT a_stage = FLOAT(1.0);
+  FLOAT dadt_stage = FLOAT(0.0);
   FLOAT a_cur = FLOAT(1.0);
   FLOAT a_next = FLOAT(1.0);
   Real *mag_slab[3] = {nullptr, nullptr, nullptr};
@@ -507,6 +508,8 @@ struct RkGridDesc {
   Real *dense_s0_slab = nullptr;
   Real *dense_s1_slab = nullptr;
   std::size_t dense_stride = 0;
+  Real *dense_mag_s0_slab[3] = {nullptr, nullptr, nullptr};
+  Real *dense_mag_s1_slab[3] = {nullptr, nullptr, nullptr};
   std::size_t ct_emf_offset[3] = {0, 0, 0};
   std::size_t ct_estage_offset[3] = {0, 0, 0};
 };
