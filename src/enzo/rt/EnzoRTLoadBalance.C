@@ -277,31 +277,61 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   // -------------------------------------------------------------------------
   std::vector<int> cand_primary = out_plan.primary_proc;
   if (n_act >= 2) {
-    std::vector<std::vector<enzo::lb::SiblingCommEdge>> adj(static_cast<std::size_t>(n_act));
-    auto add_undirected_edge = [&](int au, int av, double bytes) {
-      if (au < 0 || av < 0 || au == av || !(bytes > 0.0)) {
-        return;
-      }
-      auto upsert = [](std::vector<enzo::lb::SiblingCommEdge> &lst, int nbr, double b) {
-        for (auto &e : lst) {
-          if (e.neighbor_grid == nbr) {
-            e.comm_bytes += b;
-            return;
-          }
-        }
-        lst.push_back({nbr, b});
-      };
-      upsert(adj[static_cast<std::size_t>(au)], av, bytes);
-      upsert(adj[static_cast<std::size_t>(av)], au, bytes);
-    };
+    // Build CSR adjacency directly into a flat array (zero per-grid heap allocations).
+    static std::vector<int> csr_deg;
+    static std::vector<int> csr_off;
+    static std::vector<int> csr_cur;
+    static std::vector<enzo::lb::SiblingCommEdge> flat_edges;
+    csr_deg.assign(static_cast<std::size_t>(n_act), 0);
 
     if (edges != nullptr && num_edges > 0) {
       for (int e = 0; e < num_edges; ++e) {
         const int u = edges[e].u_flat_id;
         const int v = edges[e].v_flat_id;
-        if (u >= 0 && u < num_grids && v >= 0 && v < num_grids) {
-          add_undirected_edge(fid_to_act[static_cast<std::size_t>(u)],
-                              fid_to_act[static_cast<std::size_t>(v)], edges[e].ray_comm_bytes);
+        if (u >= 0 && u < num_grids && v >= 0 && v < num_grids && edges[e].ray_comm_bytes > 0.0) {
+          const int au = fid_to_act[static_cast<std::size_t>(u)];
+          const int av = fid_to_act[static_cast<std::size_t>(v)];
+          if (au >= 0 && av >= 0 && au != av) {
+            csr_deg[static_cast<std::size_t>(au)] += 1;
+            csr_deg[static_cast<std::size_t>(av)] += 1;
+          }
+        }
+      }
+    }
+    for (int a = 0; a < n_act; ++a) {
+      const int g = act_fids[static_cast<std::size_t>(a)];
+      const int pf = grids[g].parent_flat_id;
+      if (pf >= 0 && pf < num_grids) {
+        const int pa = fid_to_act[static_cast<std::size_t>(pf)];
+        if (pa >= 0 && pa != a) {
+          csr_deg[static_cast<std::size_t>(a)] += 1;
+          csr_deg[static_cast<std::size_t>(pa)] += 1;
+        }
+      }
+    }
+
+    csr_off.resize(static_cast<std::size_t>(n_act) + 1u);
+    int total_dir_edges = 0;
+    for (int a = 0; a < n_act; ++a) {
+      csr_off[static_cast<std::size_t>(a)] = total_dir_edges;
+      total_dir_edges += csr_deg[static_cast<std::size_t>(a)];
+    }
+    csr_off[static_cast<std::size_t>(n_act)] = total_dir_edges;
+    csr_cur.assign(csr_off.begin(), csr_off.begin() + n_act);
+    flat_edges.resize(static_cast<std::size_t>(total_dir_edges));
+
+    if (edges != nullptr && num_edges > 0) {
+      for (int e = 0; e < num_edges; ++e) {
+        const int u = edges[e].u_flat_id;
+        const int v = edges[e].v_flat_id;
+        const double b = edges[e].ray_comm_bytes;
+        if (u >= 0 && u < num_grids && v >= 0 && v < num_grids && b > 0.0) {
+          const int au = fid_to_act[static_cast<std::size_t>(u)];
+          const int av = fid_to_act[static_cast<std::size_t>(v)];
+          if (au >= 0 && av >= 0 && au != av) {
+            flat_edges[static_cast<std::size_t>(csr_cur[static_cast<std::size_t>(au)]++)] = {av, b};
+            flat_edges[static_cast<std::size_t>(csr_cur[static_cast<std::size_t>(av)]++)] = {au, b};
+          }
         }
       }
     }
@@ -312,18 +342,19 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       const int pf = grids[g].parent_flat_id;
       if (pf >= 0 && pf < num_grids) {
         const int pa = fid_to_act[static_cast<std::size_t>(pf)];
-        if (pa >= 0) {
-          const double face_rays =
-              6.0 * std::cbrt(static_cast<double>(grids[g].geom.active_cells())) *
-              std::cbrt(static_cast<double>(grids[g].geom.active_cells())) * 96.0;
-          add_undirected_edge(a, pa, face_rays);
+        if (pa >= 0 && pa != a) {
+          const double lc = std::cbrt(static_cast<double>(grids[g].geom.active_cells()));
+          const double face_rays = 6.0 * lc * lc * 96.0;
+          flat_edges[static_cast<std::size_t>(csr_cur[static_cast<std::size_t>(a)]++)] = {
+              pa, face_rays};
+          flat_edges[static_cast<std::size_t>(csr_cur[static_cast<std::size_t>(pa)]++)] = {
+              a, face_rays};
         }
       }
     }
 
     // Cap transport weights under Tier-2 so Stage 1 balances residual post-replication
     // work rather than scattering super-grids; amortize setup/return bytes over k_sub.
-    std::vector<enzo::lb::SiblingCommEdge> flat_edges;
     std::vector<enzo::lb::GridBalanceItem> items(static_cast<std::size_t>(n_act));
     for (int a = 0; a < n_act; ++a) {
       const int g = act_fids[static_cast<std::size_t>(a)];
@@ -353,11 +384,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       // Amortize 1-shot Tier-1 overlay transfer across `k_sub` substeps inside the solver!
       it.saved_old_bytes = t1_bytes / static_cast<double>(k_sub);
       it.full_baryon_bytes = it.saved_old_bytes;
-      it.sib_edge_begin = static_cast<int>(flat_edges.size());
-      for (const auto &ed : adj[static_cast<std::size_t>(a)]) {
-        flat_edges.push_back(ed);
-      }
-      it.sib_edge_end = static_cast<int>(flat_edges.size());
+      it.sib_edge_begin = csr_off[static_cast<std::size_t>(a)];
+      it.sib_edge_end = csr_off[static_cast<std::size_t>(a) + 1u];
     }
 
     enzo::lb::LoadBalanceConfig lb_cfg{};

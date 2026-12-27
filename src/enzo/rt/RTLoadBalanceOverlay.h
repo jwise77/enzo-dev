@@ -367,6 +367,7 @@ class RTLoadBalanceOverlay {
   bool all_nodes_shared_win_ok_ = true;
   int total_grids_ = 0;
   int canonical_nbf_ = 0;
+  bool canonical_schema_cached_ = false;
   std::array<int, 128> canonical_ft_{};
   std::vector<grid *> flat_grids_;
   std::vector<HierarchyEntry *> flat_entries_;

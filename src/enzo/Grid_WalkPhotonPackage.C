@@ -215,6 +215,7 @@ struct RTGridCtx {
   Real *ray_segments = nullptr;
   grid *const *subgrid_marker = nullptr;
   bool use_thr_buf = false;
+  bool all_self_marker = false;
 };
 
 // 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
@@ -953,6 +954,18 @@ struct MorayTransportStepCtx {
   std::vector<RemotePhotonPacket> outgoing_remote;
   std::int32_t any_err = 0;
 
+  // Persistent CPU tile-reduction scratch buffers (avoid per-substep heap churn).
+  std::vector<int> red_all_touched_fids;
+  std::vector<std::uint8_t> red_touched_seen;
+  std::vector<int> red_contrib_threads;
+  std::vector<std::uint8_t> red_sec_ray_touched;
+  std::vector<std::uint8_t> red_sec_kdiss_touched;
+  std::vector<std::uint8_t> red_primary_ifront_masks;
+  std::vector<int> red_primary_ifront_offsets;
+  std::vector<int> red_ifront_fids;
+  std::vector<std::uint8_t> red_ifront_seen;
+  std::vector<int> red_ifront_contrib_threads;
+
   // Mark a SuperSource node and its ancestor chain as tainted by an off-rank ray
   // so eager rank-local wavefront flushes never fire ahead of remote children.
   void taint_remote_super_source(std::int32_t sid) noexcept {
@@ -1299,6 +1312,7 @@ struct MorayTransportPhaseAccess {
           ctx.is_secondary_replica =
               overlay_active && rt_overlay.IsSecondaryReplica(fid, MyProcessorNumber);
           ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
+          ctx.all_self_marker = (he->NextGridNextLevel == NULL);
           ctx.valid = false;
           if (ctx.is_local) {
             step.local_fids.push_back(fid);
@@ -3229,6 +3243,7 @@ struct MorayTransportPhaseAccess {
                     }
                     grid *cur_grid = ctx.g;
                     grid *const *const SubgridMarker = ctx.subgrid_marker;
+                    const bool all_self_marker = ctx.all_self_marker;
 
                     /* Patch entry: compute initial voxel (gidx) & cell_left without CellLeftEdge */
                     FLOAT r[3], cell_left[3];
@@ -3270,7 +3285,7 @@ struct MorayTransportPhaseAccess {
                            gidx[1] < ctx.GridStartIndex[1] || gidx[1] > ctx.GridEndIndex[1] ||
                            gidx[2] < ctx.GridStartIndex[2] || gidx[2] > ctx.GridEndIndex[2]);
 
-                      if (init_out_act || SubgridMarker[init_cindex] != cur_grid) {
+                      if (init_out_act || (!all_self_marker && SubgridMarker[init_cindex] != cur_grid)) {
                         if (++zero_step_hops > 16) {
                           ray_alive = false;
                           break;
@@ -3327,6 +3342,9 @@ struct MorayTransportPhaseAccess {
                     const double rp_v0 = rp_ray_scale * rd.dir_vec[0];
                     const double rp_v1 = rp_ray_scale * rd.dir_vec[1];
                     const double rp_v2 = rp_ray_scale * rd.dir_vec[2];
+                    const Real rp_v0_r = static_cast<Real>(rp_v0);
+                    const Real rp_v1_r = static_cast<Real>(rp_v1);
+                    const Real rp_v2_r = static_cast<Real>(rp_v2);
                     const Real stop_flux_k = enzo::max(
                         static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega)),
                         bg_flux_k);
@@ -3355,7 +3373,7 @@ struct MorayTransportPhaseAccess {
                           (static_cast<unsigned>(dda.gidx[0] - gs0) > len0) |
                           (static_cast<unsigned>(dda.gidx[1] - gs1) > len1) |
                           (static_cast<unsigned>(dda.gidx[2] - gs2) > len2);
-                      if (out_act || SubgridMarker[dda.cindex] != cur_grid) {
+                      if (out_act || (!all_self_marker && SubgridMarker[dda.cindex] != cur_grid)) {
                         cur_ray.Radius = dda.s_curr;
                         const bool use_periodic_exit =
                             (out_act && cur_grid->GravityBoundaryType != SubGridIsolated &&
@@ -3503,11 +3521,10 @@ struct MorayTransportPhaseAccess {
                                                 (ddr * col_scale_d[col_sp]));
                           if (has_rpres_tile && dP_tot > Real(0.0) &&
                               oldr >= cur_ray.SourcePositionDiff) {
-                            const double rp_f = static_cast<double>(dP_tot) *
-                                                static_cast<double>(Real(1.0) / density[index]);
-                            cell[rp_slot_u] += static_cast<Real>(rp_f * rp_v0);
-                            cell[rp_slot_u + 1] += static_cast<Real>(rp_f * rp_v1);
-                            cell[rp_slot_u + 2] += static_cast<Real>(rp_f * rp_v2);
+                            const Real rp_f = dP_tot / density[index];
+                            cell[rp_slot_u] += rp_f * rp_v0_r;
+                            cell[rp_slot_u + 1] += rp_f * rp_v1_r;
+                            cell[rp_slot_u + 2] += rp_f * rp_v2_r;
                           }
                         } else {
                           FLOAT thisDensity = FLOAT(0.0);
@@ -4308,12 +4325,17 @@ struct MorayTransportPhaseAccess {
 
     // Step 1: Collect touched grids and finished packages across OpenMP workers.
     const double t_red0 = enzo_omp::profile_wtime();
-    std::vector<int> all_touched_fids;
-    std::vector<uint8_t> touched_seen(static_cast<std::size_t>(total_grids), 0);
-    std::vector<int> contrib_threads;
+    auto &all_touched_fids = step.red_all_touched_fids;
+    auto &touched_seen = step.red_touched_seen;
+    auto &contrib_threads = step.red_contrib_threads;
+    auto &sec_ray_touched = step.red_sec_ray_touched;
+    auto &sec_kdiss_touched = step.red_sec_kdiss_touched;
+    all_touched_fids.clear();
+    touched_seen.assign(static_cast<std::size_t>(total_grids), 0);
+    contrib_threads.clear();
     std::vector<ReduceChunk> red_chunks;
-    std::vector<std::uint8_t> sec_ray_touched(static_cast<std::size_t>(total_grids), 0);
-    std::vector<std::uint8_t> sec_kdiss_touched(static_cast<std::size_t>(total_grids), 0);
+    sec_ray_touched.assign(static_cast<std::size_t>(total_grids), 0);
+    sec_kdiss_touched.assign(static_cast<std::size_t>(total_grids), 0);
 
     for (int t = 0; t < rt_max_t; t++) {
       ThrRTState &ts = g_thr_states[t];
@@ -4444,26 +4466,33 @@ struct MorayTransportPhaseAccess {
     /* Record lock-free per-grid scalar ray-segment totals and reduce Tier-2 secondary replicas
      strictly BEFORE computing MaximumkphIfront / IndexOfMaximumkph! */
     const bool has_tier2_cpu = overlay_active && rt_overlay.has_tier2_replicas();
-    std::vector<std::uint8_t> cpu_primary_ifront_masks;
-    std::vector<int> cpu_primary_ifront_offsets;
+    auto &cpu_primary_ifront_masks = step.red_primary_ifront_masks;
+    auto &cpu_primary_ifront_offsets = step.red_primary_ifront_offsets;
     if (has_tier2_cpu && track_ifront) {
       cpu_primary_ifront_offsets.assign(static_cast<std::size_t>(total_grids), -1);
+      std::vector<int> prim_t2_fids;
       std::size_t tot_if = 0;
       for (int fid : step.local_valid_fids) {
         if (!grid_ctx[fid].is_secondary_replica && rt_overlay.ReplicaCount(fid) > 1) {
           cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)] = static_cast<int>(tot_if);
+          prim_t2_fids.push_back(fid);
           tot_if += static_cast<std::size_t>(grid_ctx[fid].size);
         }
       }
       cpu_primary_ifront_masks.assign(tot_if, 0);
-      for (int t = 0; t < rt_max_t; ++t) {
-        for (int fid : g_thr_states[t].ifront_touched_fids) {
-          const int off = cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)];
-          if (off >= 0) {
+      const int n_pt2 = static_cast<int>(prim_t2_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && n_pt2 >= 2) schedule(dynamic, 1)
+#endif
+      for (int pi = 0; pi < n_pt2; ++pi) {
+        const int fid = prim_t2_fids[static_cast<std::size_t>(pi)];
+        const int off = cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)];
+        std::uint8_t *dst_m = cpu_primary_ifront_masks.data() + off;
+        const int sz = grid_ctx[fid].size;
+        for (int t = 0; t < rt_max_t; ++t) {
+          if (g_thr_states[t].ifront_off[fid] != kRTNoSlot) {
             const std::uint8_t *src_m =
                 g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[fid];
-            std::uint8_t *dst_m = cpu_primary_ifront_masks.data() + off;
-            const int sz = grid_ctx[fid].size;
             for (int c = 0; c < sz; ++c) {
               dst_m[c] |= src_m[c];
             }
@@ -4473,32 +4502,42 @@ struct MorayTransportPhaseAccess {
     }
 
     // Step 3: Sum thread ray segments, OR secondary I-front masks, and run Tier-2 fan-in.
-    std::vector<std::uint8_t> sec_ifront_tmp;
-    for (int fid : step.local_valid_fids) {
-      std::uint64_t sum_seg = 0ull;
-      for (int t = 0; t < rt_max_t; ++t) {
-        sum_seg += g_thr_states[t].ray_seg_counts[static_cast<std::size_t>(fid)];
-      }
-      if (grid_ctx[fid].is_secondary_replica) {
-        const std::uint8_t *if_ptr = nullptr;
-        if (track_ifront && sec_ray_touched[fid] != 0) {
-          sec_ifront_tmp.assign(static_cast<std::size_t>(grid_ctx[fid].size), 0);
-          for (int t = 0; t < rt_max_t; ++t) {
-            if (g_thr_states[t].ifront_off[fid] != kRTNoSlot) {
-              const std::uint8_t *src_m =
-                  g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[fid];
-              for (int c = 0; c < grid_ctx[fid].size; ++c) {
-                sec_ifront_tmp[static_cast<std::size_t>(c)] |= src_m[c];
+    const int n_lvf = static_cast<int>(step.local_valid_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel if (rt_max_t > 1 && n_lvf >= 64)
+#endif
+    {
+      std::vector<std::uint8_t> sec_ifront_tmp;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+      for (int li = 0; li < n_lvf; ++li) {
+        const int fid = step.local_valid_fids[static_cast<std::size_t>(li)];
+        std::uint64_t sum_seg = 0ull;
+        for (int t = 0; t < rt_max_t; ++t) {
+          sum_seg += g_thr_states[t].ray_seg_counts[static_cast<std::size_t>(fid)];
+        }
+        if (grid_ctx[fid].is_secondary_replica) {
+          const std::uint8_t *if_ptr = nullptr;
+          if (track_ifront && sec_ray_touched[fid] != 0) {
+            sec_ifront_tmp.assign(static_cast<std::size_t>(grid_ctx[fid].size), 0);
+            for (int t = 0; t < rt_max_t; ++t) {
+              if (g_thr_states[t].ifront_off[fid] != kRTNoSlot) {
+                const std::uint8_t *src_m =
+                    g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[fid];
+                for (int c = 0; c < grid_ctx[fid].size; ++c) {
+                  sec_ifront_tmp[static_cast<std::size_t>(c)] |= src_m[c];
+                }
               }
             }
+            if_ptr = sec_ifront_tmp.data();
           }
-          if_ptr = sec_ifront_tmp.data();
+          rt_overlay.NoteSecondaryReplicaTouched(fid, sec_ray_touched[fid] != 0,
+                                                 sec_kdiss_touched[fid] != 0, sum_seg, if_ptr,
+                                                 grid_ctx[fid].size);
+        } else {
+          grid_ctx[fid].g->SetRTRaySegmentsLastStep(sum_seg);
         }
-        rt_overlay.NoteSecondaryReplicaTouched(fid, sec_ray_touched[fid] != 0,
-                                               sec_kdiss_touched[fid] != 0, sum_seg, if_ptr,
-                                               grid_ctx[fid].size);
-      } else {
-        grid_ctx[fid].g->SetRTRaySegmentsLastStep(sum_seg);
       }
     }
 
@@ -4519,8 +4558,12 @@ struct MorayTransportPhaseAccess {
 
     /* Step 4: Unified post-reduction I-front maximum across all CPU paths (matching GPU). */
     if (track_ifront) {
-      std::vector<int> all_ifront_fids;
-      std::vector<uint8_t> ifront_seen(static_cast<std::size_t>(total_grids), 0);
+      auto &all_ifront_fids = step.red_ifront_fids;
+      auto &ifront_seen = step.red_ifront_seen;
+      auto &ifront_contrib_threads = step.red_ifront_contrib_threads;
+      all_ifront_fids.clear();
+      ifront_seen.assign(static_cast<std::size_t>(total_grids), 0);
+      ifront_contrib_threads.clear();
       for (int t = 0; t < rt_max_t; t++) {
         for (int fid : g_thr_states[t].ifront_touched_fids) {
           if (!grid_ctx[fid].is_secondary_replica && ifront_seen[fid] == 0) {
@@ -4538,7 +4581,6 @@ struct MorayTransportPhaseAccess {
           }
         }
       }
-      std::vector<int> ifront_contrib_threads;
       std::vector<ReduceChunk> ifront_chunks;
       for (int fid : all_ifront_fids) {
         const int c_begin = static_cast<int>(ifront_contrib_threads.size());
