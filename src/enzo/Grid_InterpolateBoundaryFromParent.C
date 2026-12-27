@@ -3178,15 +3178,18 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
                                             coef2, recv_is_preblended);
       // Sync ghost cell-centered B1..B3 with prolonged staggered MagneticField before sibling
       // copies, shifting specific TotalEnergy so parent-prolonged low-beta ghost cells preserve
-      // thermal pressure when DualEnergyFormalism == 0.
-      const bool preserve_te = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ||
-                               (MHDCTUseSpecificEnergy != FALSE);
-      if (this->CenterMagneticFieldGhostOnly(preserve_te) == FAIL) {
-        ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
-      }
-      if (DualEnergyFormalism) {
-        if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
-          ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
+      // thermal pressure when DualEnergyFormalism == 0 (skipped for legacy
+      // ProperNestingBufferZones == 0 non-RK-UCT decks to preserve gold-standard-v18 parity).
+      const bool is_rk_uct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+      if (ProperNestingBufferZones != 0 || is_rk_uct) {
+        const bool preserve_te = is_rk_uct || (MHDCTUseSpecificEnergy != FALSE);
+        if (this->CenterMagneticFieldGhostOnly(preserve_te) == FAIL) {
+          ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
+        }
+        if (DualEnergyFormalism) {
+          if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+            ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
+          }
         }
       }
     }

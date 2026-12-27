@@ -1111,8 +1111,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
         // Re-center cell-centered B1..B3 (preserving thermal energy in low-beta zones when
         // DualEnergyFormalism == 0, or syncing TotalEnergy under DEF) after copying staggered
-        // MagneticField faces from old fine grids over prolonged zones.
-        if (enzo::hydro::is_mhd_ct(HydroMethod) && subgrids > 0) {
+        // MagneticField faces from old fine grids over prolonged zones (skipped for legacy
+        // ProperNestingBufferZones == 0 non-RK-UCT decks to preserve gold-standard-v18 parity).
+        const bool enable_ct_resync = (ProperNestingBufferZones != 0 ||
+                                       enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method));
+        if (enzo::hydro::is_mhd_ct(HydroMethod) && enable_ct_resync && subgrids > 0) {
           const bool preserve_te =
               !DualEnergyFormalism && (enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ||
                                        MHDCTUseSpecificEnergy != FALSE);
@@ -1219,8 +1222,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       /* Populate ghost zones on newly built intermediate level `i + 1` before
          flagging it or prolonging `i + 2` across its sibling seams (and on
          `MaximumRefinementLevel` when HP refinement is active so smoothness
-         sensors read populated sibling halos). */
-      if (LevelArray[i + 1] != NULL && (i + 1 < MaximumRefinementLevel || HPParams.enabled != 0)) {
+         sensors read populated sibling halos). Gated off for legacy
+         `ProperNestingBufferZones == 0` non-HP/non-RK-UCT decks to preserve
+         gold-standard-v18 compatibility. */
+      const bool enable_rebuilt_halos = (ProperNestingBufferZones != 0 || HPParams.enabled != 0 ||
+                                         enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method));
+      if (LevelArray[i + 1] != NULL && enable_rebuilt_halos &&
+          (i + 1 < MaximumRefinementLevel || HPParams.enabled != 0)) {
         PopulateRebuiltIntermediateLevelHalos(LevelArray, i + 1, MetaData);
       }
 
