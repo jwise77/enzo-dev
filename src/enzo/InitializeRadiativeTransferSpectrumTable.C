@@ -21,6 +21,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "RadiativeTransferSpectrumTable.h"
 #include "CosmologyParameters.h"
 
 int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,

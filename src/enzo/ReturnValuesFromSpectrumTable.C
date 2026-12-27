@@ -30,6 +30,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "RadiativeTransferSpectrumTable.h"
 #include "ExternalBoundary.h"
 #include "Fluxes.h"
 #include "GridList.h"

@@ -20,9 +20,9 @@
 #ifndef GLOBAL_DATA_DEFINED__
 #define GLOBAL_DATA_DEFINED__
 
+#include <cstdint>
 #include <stdio.h>
-#include "EnzoHydroConfig.h"
-#include "HPRefinementParameters.h"
+#include "typedefs.h"
 #ifdef MEMORY_POOL
 namespace MPool {
 class MemoryPool;
@@ -779,11 +779,6 @@ EXTERN FLOAT TracerParticleCreationSpacing;
 EXTERN FLOAT TracerParticleCreationLeftEdge[MAX_DIMENSION];
 EXTERN FLOAT TracerParticleCreationRightEdge[MAX_DIMENSION];
 
-/* Parameters governing Monte Carlo tracer particles (arXiv:1305.2195). */
-
-#include "mctp/MonteCarloTracerTypes.h"
-EXTERN enzo::mctp::MonteCarloTracerParameters MCTracerParams;
-
 EXTERN int ParticleTypeInFile;
 EXTERN int OutputParticleTypeGrouping;
 
@@ -876,8 +871,6 @@ EXTERN int RiemannSolverFallback;
 EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
 EXTERN int TimeStepping;
-EXTERN enzo::hp::HPRefinementParams HPParams;
-EXTERN enzo::hydro::HighOrderSolverParams HighOrderParams;
 EXTERN int EOSType;
 EXTERN Real EOSCriticalDensity;
 EXTERN Real EOSGamma;
@@ -998,9 +991,6 @@ struct SuperSourceEntry;
 EXTERN RadiationSourceEntry *GlobalRadiationSources;
 EXTERN SuperSourceEntry *SourceClusteringTree;
 EXTERN SuperSourceEntry *OldSourceClusteringTree;
-
-#include "RadiativeTransferSpectrumTable.h"
-EXTERN RadiativeTransferSpectrumTableType RadiativeTransferSpectrumTable;
 
 #endif /* TRANSFER  */
 
@@ -1215,158 +1205,58 @@ EXTERN Real MagneticSupernovaEnergy;
 /* Rotating Pop III Stars Model */
 EXTERN int PopIIIRotating;
 
-#ifdef TRANSFER
-#include "star/IndividualStarParams.h"
-#endif
-
 namespace enzo::rt {
 
 /* Single-source query helpers for FUV (5.6 - 11.2 eV), IR (< 5.6 eV), and LW (11.2 - 13.6 eV)
    ray-traced vs. optically-thin 1/r^2 Barnes-Hut LET transport modes. Photon transport in
    Moray and DistributedSourceLET depends strictly on photon energy band and these active
-   transport flags rather than on which star or active-particle model emitted the photons. */
-inline bool IsFUVPhotoelectricHeatingEnabled() noexcept {
+   transport flags rather than on which star or active-particle model emitted the photons.
+   Defined in RadiativeTransferInitialize.C when TRANSFER is enabled so global_data.h does
+   not transitively pull star/IndividualStarParams.h into every translation unit. */
 #ifdef TRANSFER
-  return enzo::star::GlobalIndividualStarParams().fuv_heating != 0;
-#else
-  return false;
-#endif
-}
-
-/* Returns true when FUV (5.6 - 11.2 eV) is transported by Moray rays rather than
-   the optically-thin 1/r^2 path; always false when TRANSFER is disabled. */
-inline bool IsRayTracedFUVActive() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (RadiativeTransfer != FALSE) && (p.fuv_heating != 0) && (p.rt_optically_thin_fuv == 0);
-#else
-  return false;
-#endif
-}
-
-/* Returns true when FUV heating uses the optically-thin 1/r^2 solver (either
-   without Moray or with rt_optically_thin_fuv enabled); false without TRANSFER. */
-inline bool IsOpticallyThinFUVActive() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (p.fuv_heating != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_fuv != 0);
-#else
-  return false;
-#endif
-}
-
-/* Returns true when RadiativeTransfer is active and IR (< 5.6 eV) is ray-traced:
-   whenever rt_optically_thin_ir == 0, or (with ir_radiation == 0 and
-   rt_optically_thin_ir != 0) when RadiativeTransferOpticallyThinH2 == FALSE. */
-inline bool IsRayTracedIRActive() noexcept {
-#ifdef TRANSFER
-  if (RadiativeTransfer == FALSE) {
-    return false;
-  }
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  if (p.ir_radiation != 0 || p.rt_optically_thin_ir == 0) {
-    return p.rt_optically_thin_ir == 0;
-  }
-  return RadiativeTransferOpticallyThinH2 == FALSE;
-#else
-  return false;
-#endif
-}
-
-/* Returns true when IR radiation uses the optically-thin 1/r^2 path (either
-   without Moray or with rt_optically_thin_ir enabled); false without TRANSFER. */
-inline bool IsOpticallyThinIRActive() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (p.ir_radiation != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_ir != 0);
-#else
-  return false;
-#endif
-}
-
-/* Returns true when LW (11.2 - 13.6 eV) is treated optically thin, either with
-   Moray (RadiativeTransferOpticallyThinH2) or standalone (lw_radiation != 0). */
-inline bool IsOpticallyThinLWActive() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (RadiativeTransfer != FALSE && RadiativeTransferOpticallyThinH2 != FALSE) ||
-         (RadiativeTransfer == FALSE && p.lw_radiation != 0);
-#else
-  return false;
-#endif
-}
-
-/* Returns true when neither Moray nor FLD runs, yet optically-thin 1/r^2 transport
-   is still required for FUV heating or for LW/IR with MultiSpecies > 1 chemistry. */
-inline bool IsStandaloneOpticallyThinActive() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (RadiativeTransfer == FALSE) && (RadiativeTransferFLD == FALSE) &&
-         ((p.fuv_heating != 0) ||
-          ((p.lw_radiation != 0 || p.ir_radiation != 0) && MultiSpecies > 1));
-#else
-  return false;
-#endif
-}
-
-/* Packs the active RT/optically-thin transport flags, pop3_radiation_model (bits
-   7-9), and blackbody_only (bit 10) into a 64-bit signature for cache invalidation
-   across transport-mode changes; returns 0 when TRANSFER is disabled. */
-inline std::uint64_t OpticallyThinTransportModeSignature() noexcept {
-#ifdef TRANSFER
-  const auto &p = enzo::star::GlobalIndividualStarParams();
-  return (static_cast<std::uint64_t>(RadiativeTransfer != 0) << 0) |
-         (static_cast<std::uint64_t>(RadiativeTransferOpticallyThinH2 != 0) << 1) |
-         (static_cast<std::uint64_t>(p.lw_radiation != 0) << 2) |
-         (static_cast<std::uint64_t>(p.fuv_heating != 0) << 3) |
-         (static_cast<std::uint64_t>(p.ir_radiation != 0) << 4) |
-         (static_cast<std::uint64_t>(p.rt_optically_thin_fuv != 0) << 5) |
-         (static_cast<std::uint64_t>(p.rt_optically_thin_ir != 0) << 6) |
-         (static_cast<std::uint64_t>(p.pop3_radiation_model & 0x7) << 7) |
-         (static_cast<std::uint64_t>(p.blackbody_only != 0) << 10);
-#else
-  return 0;
-#endif
-}
-
-/* Returns true when the H- photodetachment rate field (kphHM / HM_kph) is
-   actually populated by radiative transfer or optically-thin FUV / IR
-   radiation. With optically thin H2 enabled (RadiativeTransferOpticallyThinH2 == TRUE),
-   Moray skips ray-tracing E <= 13.6 eV bands unless IR rays are active, while
-   ProblemType == 50, active-particle sources, and optically thin FUV / IR
-   accumulate 1/r^2 H- and H2+ photoreaction rates. */
-inline bool NeedsHMRadiationField() noexcept {
-#ifdef TRANSFER
-  if (MultiSpecies <= 1 || RadiativeTransferFLD)
-    return false;
-  if (!RadiativeTransfer) {
-    return IsOpticallyThinFUVActive() || IsOpticallyThinIRActive();
-  }
-  return (RadiativeTransferOpticallyThinH2 == FALSE) || (ProblemType == 50) ||
-         (EnabledActiveParticlesCount > 0) || IsOpticallyThinFUVActive() ||
-         IsOpticallyThinIRActive() || IsRayTracedIRActive();
-#else
-  return false;
-#endif
-}
-
-/* Returns true when the H2+ photodissociation rate field (kdissH2II / H2II_kdiss)
-   is actively tracked by radiative transfer. */
-inline bool NeedsH2IIRadiationField() noexcept {
-#ifdef TRANSFER
-  return NeedsHMRadiationField() && (RadiativeTransferH2IIDiss == TRUE);
-#else
-  return false;
-#endif
-}
-
-/* Computes the exact list and count of radiative-transfer / star-feedback baryon
-   fields that RadiativeTransferInitialize will append to grids lacking them.
-   Defined in RadiativeTransferInitialize.C (single source of truth). */
-#ifdef TRANSFER
+bool IsFUVPhotoelectricHeatingEnabled() noexcept;
+bool IsRayTracedFUVActive() noexcept;
+bool IsOpticallyThinFUVActive() noexcept;
+bool IsRayTracedIRActive() noexcept;
+bool IsOpticallyThinIRActive() noexcept;
+bool IsOpticallyThinLWActive() noexcept;
+bool IsStandaloneOpticallyThinActive() noexcept;
+std::uint64_t OpticallyThinTransportModeSignature() noexcept;
+bool NeedsHMRadiationField() noexcept;
+bool NeedsH2IIRadiationField() noexcept;
 int ComputePendingRestartFields(const int *existing_types, int num_existing,
                                 int *out_types = nullptr) noexcept;
 #else
+inline bool IsFUVPhotoelectricHeatingEnabled() noexcept {
+  return false;
+}
+inline bool IsRayTracedFUVActive() noexcept {
+  return false;
+}
+inline bool IsOpticallyThinFUVActive() noexcept {
+  return false;
+}
+inline bool IsRayTracedIRActive() noexcept {
+  return false;
+}
+inline bool IsOpticallyThinIRActive() noexcept {
+  return false;
+}
+inline bool IsOpticallyThinLWActive() noexcept {
+  return false;
+}
+inline bool IsStandaloneOpticallyThinActive() noexcept {
+  return false;
+}
+inline std::uint64_t OpticallyThinTransportModeSignature() noexcept {
+  return 0;
+}
+inline bool NeedsHMRadiationField() noexcept {
+  return false;
+}
+inline bool NeedsH2IIRadiationField() noexcept {
+  return false;
+}
 /* No-TRANSFER stub: fills out_types (if non-null) with FieldUndefined and reports
    zero pending radiative-transfer restart fields. */
 inline int ComputePendingRestartFields(const int *, int, int *out_types = nullptr) noexcept {

@@ -184,4 +184,6 @@ inline const char *attribute_dataset_name(int attr_idx) noexcept {
 
 }  // namespace enzo::mctp
 
+inline enzo::mctp::MonteCarloTracerParameters MCTracerParams;
+
 #endif  // ENZO_MCTP_MONTE_CARLO_TRACER_TYPES_H_

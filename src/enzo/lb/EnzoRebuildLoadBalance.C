@@ -38,6 +38,7 @@
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
+#include "HPRefinementParameters.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"

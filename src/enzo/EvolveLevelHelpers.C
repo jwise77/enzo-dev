@@ -19,6 +19,7 @@
 #include "EnzoTarget.h"
 #include "EvolveLevelHelpers.h"
 #include "global_data.h"
+#include "EnzoHydroConfig.h"
 
 #ifndef NEW_PROBLEM_TYPES
 void RunEventHooks(const char *, HierarchyEntry *[], TopGridData &) {}

@@ -38,6 +38,8 @@
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "EnzoHydroConfig.h"
+#include "HPRefinementParameters.h"
 #include "units.h"
 #include "flowdefs.h"
 #include "Fluxes.h"

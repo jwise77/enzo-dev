@@ -38,6 +38,7 @@
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "mctp/MonteCarloTracerTypes.h"
 #include "units.h"
 #include "flowdefs.h"
 #include "Fluxes.h"

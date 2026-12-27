@@ -326,4 +326,6 @@ void WriteHPParams(FILE *fp, const HPRefinementParams &p);
 
 }  // namespace enzo::hp
 
+inline enzo::hp::HPRefinementParams HPParams;
+
 #endif  // ENZO_HP_REFINEMENT_PARAMETERS_H_

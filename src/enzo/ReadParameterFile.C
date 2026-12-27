@@ -31,6 +31,8 @@
 #include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "HPRefinementParameters.h"
+#include "mctp/MonteCarloTracerTypes.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"

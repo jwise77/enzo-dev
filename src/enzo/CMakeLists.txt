@@ -216,6 +216,7 @@ if (ENZO_UNITY_BUILD)
         RadiatingShockInitialize.C
         SedovBlastInitialize.C
         SphericalInfallInitialize.C
+        Grid_GalaxySimulationInitializeGrid.C
         TestGravitySphereInitialize.C
         ShockPoolInitialize.C
         WavePoolInitialize.C
