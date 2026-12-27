@@ -1690,6 +1690,24 @@ General Hydrodynamics Parameters
     carbuncle and odd-even decoupling instabilities (``0`` = off,
     ``1`` = on). Zero overhead and no transverse stencil loads when
     ``0`` or in 1D. Default: 0
+``ConservativeGravityEnergyFlux`` (external; only if ``HydroMethod`` is 3 or 4)
+    Enables the conservative gravitational energy work formulation of
+    Mullen et al. (2021, ApJS 252, 27) for self-gravity in ``HD_RK``
+    and ``MHD_RK`` (``0`` = off, ``1`` = on). Replaces the cell-centered
+    self-gravity work source with face-paired mass-flux potential
+    differences across flux divergence sweeps, a posteriori FOFC
+    corrections, and coarse-fine AMR refluxing so total discrete energy
+    (hydro/MHD plus gravitational potential energy) is conserved on
+    static potentials. Non-self-gravity accelerations remain handled by
+    subtracting the self-gravity potential gradient. Default: 0
+``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3 or 4)
+    Enables well-balanced hydrostatic pressure reconstruction following
+    Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK`` and ``MHD_RK``
+    (``0`` = off, ``1`` = on). Decomposes stencil pressures around a
+    local trapezoidal hydrostatic equilibrium profile before limiting
+    and characteristic projection, preserving smooth and discrete
+    hydrostatic atmospheres with orders-of-magnitude smaller spurious
+    velocities. Zero extra memory loads when ``0``. Default: 0
 ``ReconstructionMethod`` (external; only if ``HydroMethod`` is 3 or 4)
     This integer specifies the reconstruction method for the MUSCL solver. Choice of
 

@@ -149,20 +149,24 @@ struct RkStageParams {
   int time_stepping = 2; /* 1 = Euler, 2 = SSP-RK2, 3 = SSP-RK3 */
   int stage = 0;         /* 0 .. final_stage */
   int final_stage = 1;
-  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
-  int cons_plm = 0;            /* ConservativeReconstruction modifier for MHD_RK PLM */
-  int riemann = HLL;           /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
-  int ppm_diffusion = 0;       /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
-  int ppm_flattening = 1;      /* MetaData.PPMFlatteningParameter */
-  int ppm_steepening = 1;      /* MetaData.PPMSteepeningParameter */
-  int use_char_proj = 0;       /* HPCharacteristicProjection (5/7+2-wave) */
-  int use_transverse_lap = 0;  /* HPUseTransverseLaplacian (4th-order FV) */
-  int use_fofc = 0;            /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_species_fofc = 0;    /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
-  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
-  int cell_shock_fallback = 0; /* HPCellShockFallback: cell-local PLM on shocked faces */
-  int low_mach_fix = 0;        /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
-  int carbuncle_fix = 0;       /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
+  int recon = PLM;                    /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
+  int cons_plm = 0;                   /* ConservativeReconstruction modifier for MHD_RK PLM */
+  int riemann = HLL;                  /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
+  int ppm_diffusion = 0;              /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
+  int ppm_flattening = 1;             /* MetaData.PPMFlatteningParameter */
+  int ppm_steepening = 1;             /* MetaData.PPMSteepeningParameter */
+  int use_char_proj = 0;              /* HPCharacteristicProjection (5/7+2-wave) */
+  int use_transverse_lap = 0;         /* HPUseTransverseLaplacian (4th-order FV) */
+  int use_fofc = 0;                   /* HPUseFOFC (a posteriori first-order flux correction) */
+  int use_species_fofc = 0;           /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
+  int use_shock_flat = 0;             /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
+  int cell_shock_fallback = 0;        /* HPCellShockFallback: cell-local PLM on shocked faces */
+  int low_mach_fix = 0;               /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
+  int carbuncle_fix = 0;              /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
+  int conservative_grav_energy = 0;   /* ConservativeGravityEnergyFlux (0/1) */
+  int well_balanced_gravity = 0;      /* WellBalancedGravity (0/1) */
+  int has_non_self_gravity_accel = 0; /* Uniform/PointSource/Disk/External/RadPressure */
+  int grav_diff_type = 1;             /* DIFFERENCE_TYPE_NORMAL (1) for potential gradient */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -247,9 +251,14 @@ struct RkGridDesc {
   int subface_count[3] = {0, 0, 0};
   int nbf = 0;
   int has_accel = 0;
+  int pot_dims[3] = {1, 1, 1};
+  int pot_offset[3] = {0, 0, 0};
+  Real pot_cell_size[3] = {Real(1.0), Real(1.0), Real(1.0)};
   Real *baryon_slab = nullptr;
   const Real *old_baryon_slab = nullptr;
   const Real *accel_slab = nullptr;
+  const Real *pot_slab = nullptr;
+  const Real *old_pot_slab = nullptr;
   Real *mctp_mass_flux[3] = {nullptr, nullptr, nullptr};
 };
 
