@@ -2080,6 +2080,293 @@ void test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine() {
   delete g_root;
 }
 
+// ============================================================================
+// 9. Post-Death Live-Particle Remnant Must-Refine Hold Across Drift & Restart
+// ============================================================================
+void test_post_death_remnant_must_refine_drift_and_restart() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(1.05);
+  ComovingCoordinates = FALSE;
+  GlobalDensityUnits = Real(1.67262171e-24);
+  GlobalLengthUnits = Real(6.17135516e20);  // 200 pc
+  GlobalTimeUnits = Real(3.15576e13);       // 1.0 Myr -> 0.1 Myr = 0.1 code time
+  GlobalMassUnits =
+      static_cast<double>(GlobalDensityUnits) * std::pow(static_cast<double>(GlobalLengthUnits), 3);
+  NumberOfGhostZones = 3;
+
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 1;
+  MultiMetals = 0;
+  NumberOfParticleAttributes = 4;
+  StarParticleCreation = (1 << INDIVIDUAL_STAR);
+  StarParticleFeedback = (1 << INDIVIDUAL_STAR);
+  StarParticleTrueDeletion = TRUE;
+  PopIIISupernovaExplosions = TRUE;
+  RefineBy = 2;
+  MaximumRefinementLevel = 2;
+  MustRefineParticlesCreateParticles = 0;
+  MustRefineParticlesRefineToLevel = 0;
+  CellFlaggingMethod[0] = 8;
+  CellFlaggingMethod[1] = INT_UNDEFINED;
+
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = Coord(0.0);
+    DomainRightEdge[d] = Coord(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+    meta.TopGridDims[d] = 16;
+  }
+
+  auto &chem_cfg = enzo::chem::GlobalConfig();
+  chem_cfg.clear();
+  chem_cfg.pop3_formation = 1;
+
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  params.reset_defaults();
+  params.type2_lower_mass = Real(10.0);
+  params.type2_upper_mass = Real(100.0);
+  params.pisn_lower_mass = Real(500.0);
+  params.pisn_upper_mass = Real(500.0);
+  params.feedback_radius_pc = Real(5.0);
+  params.feedback_overlap_sample = 8;
+  params.refine_to_level = 2;
+  params.refine_buffer_size = 1;
+  params.refine_time_myr = Real(0.1);
+  params.refine_for_radiation = 0;
+
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(3, true, true);
+  schema.add_species(1);
+  schema.add_metals(true);
+
+  auto init_baryons = [&](grid &gd) {
+    gd.ApplyFieldSchema(schema);
+    gd.AllocateGrids();
+    const int sz = gd.GetGridSize();
+    for (int c = 0; c < sz; ++c) {
+      const Real d0 = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Density))[c] = d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(TotalEnergy))[c] = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))[c] = Real(1.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity1))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity2))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity3))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HIDensity))[c] = Real(0.75) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HIIDensity))[c] = Real(1.0e-5) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIDensity))[c] = Real(0.24) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIIDensity))[c] = Real(1.0e-6) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(HeIIIDensity))[c] = Real(1.0e-7) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(ElectronDensity))[c] = Real(1.0e-5) * d0;
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))[c] = Real(1.0e-12) * d0;
+    }
+  };
+
+  HierarchyEntry root_he{};
+  HierarchyEntry sub_he{};
+  root_he.NextGridNextLevel = &sub_he;
+  sub_he.ParentGrid = &root_he;
+
+  grid *g_root = new grid;
+  int root_dims[MAX_DIMENSION] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                                  16 + 2 * NumberOfGhostZones};
+  Coord root_le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+  Coord root_re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+  g_root->SetProcessorNumber(0);
+  g_root->SetGridID(1);
+  g_root->PrepareGrid(3, root_dims, root_le, root_re, 0);
+  g_root->SetTime(Coord(1.05));
+  g_root->SetTimeStep(Real(0.02));
+  if (MyProcessorNumber == 0) {
+    init_baryons(*g_root);
+  }
+  root_he.GridData = g_root;
+
+  const int sub_owner = (1 % NumberOfProcessors);
+  grid *g_sub = new grid;
+  int sub_dims[MAX_DIMENSION] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                                 8 + 2 * NumberOfGhostZones};
+  Coord sub_le[MAX_DIMENSION] = {Coord(0.375), Coord(0.375), Coord(0.375)};
+  Coord sub_re[MAX_DIMENSION] = {Coord(0.625), Coord(0.625), Coord(0.625)};
+  g_sub->SetProcessorNumber(sub_owner);
+  g_sub->SetGridID(1);
+  g_sub->PrepareGrid(3, sub_dims, sub_le, sub_re, 0);
+  g_sub->SetTime(Coord(1.05));
+  g_sub->SetTimeStep(Real(0.01));
+  if (MyProcessorNumber == sub_owner) {
+    init_baryons(*g_sub);
+    g_sub->AllocateNewParticles(1);
+    g_sub->SetNumberOfParticles(1);
+    const double dx_sub = static_cast<double>(g_sub->GetCellWidthSafe(0));
+    const double msun_to_dens = (SolarMass / GlobalMassUnits) / (dx_sub * dx_sub * dx_sub);
+    // Initial death position at root active cell (6,6,6) center (0.40625)^3.
+    const Coord p_pos[3] = {Coord(0.40625), Coord(0.40625), Coord(0.40625)};
+    const Real p_vel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    const Real p_attr[4] = {Real(0.50), Real(0.50), Real(1.0e-12), Real(20.0)};
+    g_sub->SetParticleAt(0, static_cast<Real>(20.0 * msun_to_dens), PINT(9001),
+                         PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII, p_pos, p_vel, p_attr, 4);
+  }
+  sub_he.GridData = g_sub;
+
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  AddLevel(levels, &root_he, 0);
+
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.invalidate_all();
+  aabb.ensure_built(levels, 0, 1);
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+  store.initialize(3, 4);
+  store.ingest_hierarchy(levels, 0);
+
+  auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  chem_tbl.clear();
+  chem_tbl.ensure_schema(chem_cfg);
+  if (MyProcessorNumber == sub_owner) {
+    enzo::particles::StarChemicalEntryHeaderPOD hdr{};
+    hdr.id = PINT(9001);
+    hdr.birth_time = Coord(0.50);
+    hdr.birth_mass_msun = Real(20.0);
+    hdr.metallicity = Real(1.0e-12);
+    hdr.particle_type = PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII;
+    hdr.snia_channel = -1;
+    hdr.pop3_flag = 1U;
+    chem_tbl.upsert_entry(hdr, nullptr, 0);
+  }
+
+  auto &star_tbl = enzo::particles::RankStarTable::instance();
+  star_tbl.clear();
+  check(star_tbl.rebuild_from_restart(levels) == SUCCESS,
+        "RankStarTable enrolls 20 Msun Pop III star for post-death refinement test");
+  G_TotalNumberOfStars = 1;
+
+  std::vector<std::uint8_t> fb_flags;
+  check(StarParticleDeath(levels, &meta, /*level=*/1, fb_flags) == SUCCESS,
+        "First StarParticleDeath arms 20 Msun Pop III SN");
+  check(StarParticleAddFeedback(&meta, levels, /*level=*/1, fb_flags) == SUCCESS,
+        "StarParticleAddFeedback injects 20 Msun Pop III SN on enclosing level 1");
+  check(StarParticleDeath(levels, &meta, /*level=*/1, fb_flags) == SUCCESS,
+        "Second StarParticleDeath demotes 20 Msun Pop III SN to IndividualStarRemnant");
+
+  int alive_after_sn = star_tbl.num_local_stars();
+  int ptype_after_sn = 0;
+  double t_death_stamped = 0.0;
+  if (MyProcessorNumber == sub_owner) {
+    store.require_level_on_host(1, enzo::target::AccessMode::kReadOnly);
+    ptype_after_sn = g_sub->GetParticleTypeHost()[0];
+    t_death_stamped = static_cast<double>(g_sub->GetParticleAttributeHost(0)[0]) +
+                      static_cast<double>(g_sub->GetParticleAttributeHost(1)[0]);
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_alive = alive_after_sn;
+    MPI_Allreduce(&loc_alive, &alive_after_sn, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Bcast(&ptype_after_sn, 1, MPI_INT, sub_owner, MPI_COMM_WORLD);
+    MPI_Bcast(&t_death_stamped, 1, MPI_DOUBLE, sub_owner, MPI_COMM_WORLD);
+  }
+#endif
+  check(alive_after_sn == 0 && ptype_after_sn == PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+        "20 Msun Pop III SN retires out of RankStarTable as PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT");
+  check(std::fabs(t_death_stamped - 1.05) < 1.0e-5,
+        "Remnant stamps birth_time + lifetime == t_death (1.05)");
+
+  // Drift remnant to root active cell (9,9,9) center (0.59375)^3, advance 0.05 Myr (< 0.1 Myr),
+  // and simulate a full checkpoint-restart of RankStarTable.
+  if (MyProcessorNumber == sub_owner) {
+    store.require_level_on_host(1, enzo::target::AccessMode::kReadWrite);
+    g_sub->GetParticlePositionHost(0)[0] = Coord(0.59375);
+    g_sub->GetParticlePositionHost(1)[0] = Coord(0.59375);
+    g_sub->GetParticlePositionHost(2)[0] = Coord(0.59375);
+    store.mark_level_host_dirty(1);
+  }
+  meta.Time = Coord(1.10);
+  g_root->SetTime(Coord(1.10));
+  g_sub->SetTime(Coord(1.10));
+  star_tbl.clear();
+  check(star_tbl.rebuild_from_restart(levels) == SUCCESS,
+        "Simulated restart succeeds with passive remnant inside 0.1 Myr window");
+  int alive_post_restart = star_tbl.num_local_stars();
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int loc_alive = alive_post_restart;
+    MPI_Allreduce(&loc_alive, &alive_post_restart, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  check(alive_post_restart == 0, "Restart keeps passive remnant excluded from RankStarTable");
+
+  check(DepositParticleMassFlaggingField(levels, /*level=*/0, /*AllLocal=*/false) == SUCCESS,
+        "DepositParticleMassFlaggingField succeeds for drifted remnant inside 0.1 Myr window");
+  int old_cell_flagged = 0;
+  int new_cell_flagged = 0;
+  if (MyProcessorNumber == 0) {
+    const int nx = g_root->GetGridDimension(0);
+    const int ny = g_root->GetGridDimension(1);
+    const int gs0 = g_root->GetGridStartIndex(0);
+    const int gs1 = g_root->GetGridStartIndex(1);
+    const int gs2 = g_root->GetGridStartIndex(2);
+    const int old_idx = ((gs2 + 6) * ny + (gs1 + 6)) * nx + (gs0 + 6);
+    const int new_idx = ((gs2 + 9) * ny + (gs1 + 9)) * nx + (gs0 + 9);
+    const Real *pmff = g_root->GetParticleMassFlaggingFieldHost();
+    if (pmff != nullptr) {
+      old_cell_flagged = (pmff[old_idx] > Real(0.0)) ? 1 : 0;
+      new_cell_flagged = (pmff[new_idx] > Real(0.0)) ? 1 : 0;
+    }
+    g_root->DeleteParticleMassFlaggingField();
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&old_cell_flagged, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&new_cell_flagged, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  }
+#endif
+  check(new_cell_flagged == 1 && old_cell_flagged == 0,
+        "Post-death remnant flags drifted live position after restart while inside 0.1 Myr window");
+
+  // Advance past 0.1 Myr hold (t = 1.30 -> age since death = 0.25 Myr > 0.1 Myr): must flag 0.
+  meta.Time = Coord(1.30);
+  g_root->SetTime(Coord(1.30));
+  g_sub->SetTime(Coord(1.30));
+  check(DepositParticleMassFlaggingField(levels, /*level=*/0, /*AllLocal=*/false) == SUCCESS,
+        "DepositParticleMassFlaggingField succeeds after 0.1 Myr remnant window expires");
+  int any_flagged_after_expiry = 0;
+  if (MyProcessorNumber == 0) {
+    const Real *pmff = g_root->GetParticleMassFlaggingFieldHost();
+    if (pmff != nullptr) {
+      for (int c = 0; c < g_root->GetGridSize(); ++c) {
+        if (pmff[c] > Real(0.0)) {
+          any_flagged_after_expiry = 1;
+          break;
+        }
+      }
+    }
+    g_root->DeleteParticleMassFlaggingField();
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&any_flagged_after_expiry, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  }
+#endif
+  check(any_flagged_after_expiry == 0,
+        "Post-death remnant stops flagging once Time - t_death > 0.1 Myr");
+
+  star_tbl.clear();
+  chem_tbl.clear();
+  store.shutdown();
+  aabb.invalidate_all();
+  delete levels[1];
+  delete levels[0];
+  delete g_sub;
+  delete g_root;
+  SetDefaultGlobalValues(meta);
+  params.reset_defaults();
+  chem_cfg.clear();
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -2103,6 +2390,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_individual_star_maker_on_grid();
   test_wd_mass_conservation_and_maker_rng_decorrelation();
   test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine();
+  test_post_death_remnant_must_refine_drift_and_restart();
 
   int global_failures = g_failures;
 #ifdef USE_MPI

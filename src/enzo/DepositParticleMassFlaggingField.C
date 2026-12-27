@@ -45,6 +45,7 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
@@ -83,15 +84,17 @@ bool IsIndividualStarMustRefineActive(int level, int MustRefineMethod) noexcept 
   return (target_level > 0 && level < target_level && level < MaximumRefinementLevel);
 }
 
-// Decides whether an individual star, PopIII star/binary, WD, or neutron-star binary requires
-// must-refine AMR coverage at `time_now` [code time]. Returns true when feedback is active,
-// ionizing radiation is active above `params.radiation_min_mass` [Msun], or an eligible
-// supernova/merger (`mproj` in Msun, `lifetime` in code time) falls within `refine_lead_code`.
+// Decides whether an individual star, PopIII star/binary, WD, remnant, or neutron-star binary
+// requires must-refine AMR coverage at `time_now` [code time]. Returns true when feedback is
+// active, ionizing radiation or massive stellar winds are active, or an eligible
+// supernova/merger/wind endpoint (`mproj` in Msun, `lifetime` in code time) lies within the
+// symmetric `+/- refine_lead_code` window around `birth_time + lifetime`.
 bool ShouldMustRefineIndividualStar(int ptype, int feedback_flag, double mproj, Coord birth_time,
                                     Real lifetime, std::int8_t snia_channel, Coord time_now,
                                     double refine_lead_code,
                                     const enzo::star::IndividualStarParams &params,
-                                    bool is_pop3_binary = false) noexcept {
+                                    bool is_pop3_binary = false, std::uint8_t pop3_flag = 0U,
+                                    std::uint8_t binary_stage = 0U) noexcept {
   const int abs_t = enzo::abs(ptype);
   const bool is_nsb = (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
   if (!enzo::star::IsIndividualStarFamilyType(ptype) && !is_nsb && !is_pop3_binary) {
@@ -108,30 +111,61 @@ bool ShouldMustRefineIndividualStar(int ptype, int feedback_flag, double mproj, 
       time_now <= birth_time + static_cast<Coord>(lifetime)) {
     return true;
   }
-
-  // Check supernova/merger mass channels and compare remaining lifetime against lead window.
-  bool will_sn = false;
-  if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR) {
-    will_sn = (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
-               mproj < static_cast<double>(params.direct_collapse_threshold));
-  } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII && PopIIISupernovaExplosions == TRUE) {
-    will_sn = ((mproj >= static_cast<double>(params.type2_lower_mass) &&
-                mproj <= static_cast<double>(params.type2_upper_mass)) ||
-               (mproj >= static_cast<double>(params.pisn_lower_mass) &&
-                mproj <= static_cast<double>(params.pisn_upper_mass)));
-  } else if (is_pop3_binary) {
-    will_sn = enzo::star::WillPopIIIExplode(mproj, PopIIISupernovaExplosions == TRUE);
-  } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD && snia_channel >= 0) {
-    will_sn = true;
-  } else if (is_nsb) {
-    will_sn = true;
+  if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR && params.stellar_winds != 0 &&
+      mproj > static_cast<double>(params.snii_mass_cutoff) &&
+      time_now <= birth_time + static_cast<Coord>(lifetime)) {
+    return true;
   }
-  if (!will_sn) {
+
+  // Check supernova/merger/wind-endpoint mass channels against the symmetric hold window.
+  bool near_endpoint_eligible = false;
+  if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR) {
+    near_endpoint_eligible =
+        (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
+         mproj < static_cast<double>(params.direct_collapse_threshold)) ||
+        (params.stellar_winds != 0 && mproj >= static_cast<double>(params.wd_min_mass));
+  } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII && PopIIISupernovaExplosions == TRUE) {
+    near_endpoint_eligible = ((mproj >= static_cast<double>(params.type2_lower_mass) &&
+                               mproj <= static_cast<double>(params.type2_upper_mass)) ||
+                              (mproj >= static_cast<double>(params.pisn_lower_mass) &&
+                               mproj <= static_cast<double>(params.pisn_upper_mass)));
+  } else if (is_pop3_binary) {
+    near_endpoint_eligible =
+        enzo::star::WillPopIIIExplode(mproj, PopIIISupernovaExplosions == TRUE);
+  } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
+    if (snia_channel >= 0) {
+      near_endpoint_eligible = true;
+    } else {
+      near_endpoint_eligible =
+          (params.stellar_winds != 0 && mproj >= static_cast<double>(params.wd_min_mass) &&
+           mproj <= static_cast<double>(params.wd_max_mass));
+    }
+  } else if (is_nsb) {
+    near_endpoint_eligible = true;
+    // Post-death remnants stay eligible via SNIa/binary flags, Pop III SN bounds, or Pop II winds.
+  } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT) {
+    if (snia_channel >= 0 ||
+        binary_stage == static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead)) {
+      near_endpoint_eligible = true;
+    } else if (pop3_flag != 0U) {
+      near_endpoint_eligible = (PopIIISupernovaExplosions == TRUE) &&
+                               ((mproj >= static_cast<double>(params.type2_lower_mass) &&
+                                 mproj <= static_cast<double>(params.type2_upper_mass)) ||
+                                (mproj >= static_cast<double>(params.pisn_lower_mass) &&
+                                 mproj <= static_cast<double>(params.pisn_upper_mass)));
+    } else {
+      near_endpoint_eligible = (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
+                                mproj < static_cast<double>(params.direct_collapse_threshold)) ||
+                               (params.stellar_winds != 0 &&
+                                mproj >= static_cast<double>(params.direct_collapse_threshold));
+    }
+  }
+  if (!near_endpoint_eligible) {
     return false;
   }
-  const double time_to_sn =
-      static_cast<double>((birth_time + static_cast<Coord>(lifetime)) - time_now);
-  return time_to_sn <= refine_lead_code;
+  const double dt_from_endpoint =
+      std::abs(static_cast<double>((birth_time + static_cast<Coord>(lifetime)) - time_now));
+  return dt_from_endpoint <= refine_lead_code;
 }
 
 /*
@@ -184,10 +218,11 @@ void CollectLocalIndividualStarRefinementZones(
   // Step 2: Helper emitting `kBoxLinf` refinement boxes for stars passing eligibility checks.
   auto emit_if_needed = [&](int ptype, int feedback_flag, double mproj, Coord birth_time,
                             Real lifetime, std::int8_t snia_channel, const Coord pos[3],
-                            bool is_pop3_binary = false) {
+                            bool is_pop3_binary = false, std::uint8_t pop3_flag = 0U,
+                            std::uint8_t binary_stage = 0U) {
     if (!ShouldMustRefineIndividualStar(ptype, feedback_flag, mproj, birth_time, lifetime,
                                         snia_channel, time_now, refine_lead_code, params,
-                                        is_pop3_binary)) {
+                                        is_pop3_binary, pop3_flag, binary_stage)) {
       return;
     }
     enzo::particles::RefinementZonePOD z{};
@@ -200,9 +235,15 @@ void CollectLocalIndividualStarRefinementZones(
     local_zones_out.push_back(z);
   };
 
-  // Step 3: Read rank-local star records and sidecars once `RankStarTable` is populated.
+  // Step 3: Read rank-local star records and sidecars once `RankStarTable` is populated, then
+  // inspect passive post-death remnants/non-SNIa WDs live in RankParticleStore for the post-death
+  // hold window without keeping them enrolled in RankStarTable.
   const bool nsm_enabled = (enzo::star::GlobalPopIIINSMParams().enabled != 0);
   const auto &table = enzo::particles::RankStarTable::instance();
+  const auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  auto &store = enzo::particles::RankParticleStore::instance();
+  const double mass_units =
+      static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3.0);
   if (table.initial_discovery_done()) {
     const auto &recs = table.records();
     for (int i = 0; i < static_cast<int>(recs.size()); ++i) {
@@ -222,19 +263,177 @@ void CollectLocalIndividualStarRefinementZones(
         mproj = static_cast<double>(sc->secondary_birth_mass_msun);
       }
       const std::int8_t snia_ch = (sc != nullptr) ? sc->snia_channel : static_cast<std::int8_t>(-1);
+      const std::uint8_t pop3_f = (sc != nullptr) ? sc->pop3_flag : 0U;
+      const std::uint8_t bin_st = (sc != nullptr) ? sc->binary_stage : 0U;
       emit_if_needed(r.type, r.feedback_flag, mproj, r.birth_time, r.lifetime, snia_ch, r.pos,
-                     is_pop3_binary);
+                     is_pop3_binary, pop3_f, bin_st);
+    }
+
+    // Scan live passive remnants and WDs across all levels while inside the post-death hold window.
+    if (refine_lead_code > 0.0) {
+      for (int scan_lvl = 0; scan_lvl < MAX_DEPTH_OF_HIERARCHY; ++scan_lvl) {
+        if (LevelArray[scan_lvl] == nullptr) {
+          continue;
+        }
+        bool level_host_synced = false;
+        for (LevelHierarchyEntry *le = LevelArray[scan_lvl]; le != nullptr;
+             le = le->NextGridThisLevel) {
+          grid *g = le->GridData;
+          if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          const int npart = g->ReturnNumberOfParticles();
+          if (npart <= 0) {
+            continue;
+          }
+          const double cell_vol = static_cast<double>(g->GetCellWidthSafe(0)) *
+                                  static_cast<double>(g->GetCellWidthSafe(1)) *
+                                  static_cast<double>(g->GetCellWidthSafe(2));
+          if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
+            const auto hv = store.host_view();
+            const int slice_b = g->GetParticleSliceBegin();
+            if (hv.type == nullptr || hv.id == nullptr || slice_b < 0 ||
+                slice_b + npart > store.num_particles()) {
+              continue;
+            }
+            // Filter host particle types without D2H copies for passive remnants/WDs outside table.
+            const int *type_p = hv.type + slice_b;
+            const PINT *id_p = hv.id + slice_b;
+            std::vector<int> cand_local_idx;
+            for (int pi = 0; pi < npart; ++pi) {
+              const int abs_pt = enzo::abs(type_p[pi]);
+              if ((abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT ||
+                   abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) &&
+                  table.find_index_by_id(id_p[pi]) < 0) {
+                cand_local_idx.push_back(pi);
+              }
+            }
+            if (cand_local_idx.empty()) {
+              continue;
+            }
+            const int ncand = static_cast<int>(cand_local_idx.size());
+            std::vector<int> cand_slots(static_cast<std::size_t>(ncand));
+            for (int c = 0; c < ncand; ++c) {
+              cand_slots[static_cast<std::size_t>(c)] =
+                  slice_b + cand_local_idx[static_cast<std::size_t>(c)];
+            }
+            // Gather full live positions/attributes for sparse candidates and check endpoint window.
+            std::vector<enzo::particles::RankParticleStore::SpecialStarStatePOD> states(
+                static_cast<std::size_t>(ncand));
+            store.read_special_star_states_batch(cand_slots.data(), ncand, states.data());
+            for (int c = 0; c < ncand; ++c) {
+              const auto &st = states[static_cast<std::size_t>(c)];
+              if (!st.valid) {
+                continue;
+              }
+              const int li = cand_local_idx[static_cast<std::size_t>(c)];
+              const Coord btime = (st.num_attrs >= 1) ? static_cast<Coord>(st.attr[0]) : time_now;
+              const Real ltime = (st.num_attrs >= 2) ? st.attr[1] : static_cast<Real>(0);
+              const double dt_ep =
+                  std::abs(static_cast<double>((btime + static_cast<Coord>(ltime)) - time_now));
+              if (dt_ep > refine_lead_code) {
+                continue;
+              }
+              // Resolve progenitor mass and flags from chemical table or lazy host attribute 3.
+              const PINT pid = id_p[li];
+              double mproj = 0.0;
+              std::int8_t snia_ch = -1;
+              std::uint8_t pop3_f = 0U;
+              std::uint8_t bin_st = 0U;
+              if (const auto *ch = chem_tbl.find_header(pid)) {
+                mproj = static_cast<double>(ch->birth_mass_msun);
+                snia_ch = ch->snia_channel;
+                pop3_f = ch->pop3_flag;
+                bin_st = ch->binary_stage;
+              } else {
+                if (!level_host_synced) {
+                  store.require_level_on_host(scan_lvl, enzo::target::AccessMode::kReadOnly);
+                  level_host_synced = true;
+                }
+                const Real *pa3 =
+                    (NumberOfParticleAttributes > 3) ? g->GetParticleAttributeHost(3) : nullptr;
+                if (pa3 != nullptr && pa3[li] > static_cast<Real>(0)) {
+                  mproj = static_cast<double>(pa3[li]);
+                }
+              }
+              if (!(mproj > 0.0)) {
+                mproj = (static_cast<double>(st.mass) * cell_vol * mass_units) / SolarMass;
+              }
+              emit_if_needed(type_p[li], NO_FEEDBACK, mproj, btime, ltime, snia_ch, st.pos,
+                             /*is_pop3_binary=*/false, pop3_f, bin_st);
+            }
+          } else {
+            // Non-store fallback: inspect host grid particle arrays directly for remnants and WDs.
+            const int *pt = g->GetParticleTypeHost();
+            const PINT *pid_arr = g->GetParticleNumberHost();
+            const Real *pm = g->GetParticleMassHost();
+            const FLOAT *px = g->GetParticlePositionHost(0);
+            const FLOAT *py = g->GetParticlePositionHost(1);
+            const FLOAT *pz = g->GetParticlePositionHost(2);
+            const Real *pa0 =
+                (NumberOfParticleAttributes > 0) ? g->GetParticleAttributeHost(0) : nullptr;
+            const Real *pa1 =
+                (NumberOfParticleAttributes > 1) ? g->GetParticleAttributeHost(1) : nullptr;
+            const Real *pa3 =
+                (NumberOfParticleAttributes > 3) ? g->GetParticleAttributeHost(3) : nullptr;
+            if (pt == nullptr || px == nullptr) {
+              continue;
+            }
+            for (int p = 0; p < npart; ++p) {
+              const int abs_pt = enzo::abs(pt[p]);
+              if (abs_pt != PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT &&
+                  abs_pt != PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
+                continue;
+              }
+              if (pid_arr != nullptr && table.find_index_by_id(pid_arr[p]) >= 0) {
+                continue;
+              }
+              const Coord btime = (pa0 != nullptr) ? static_cast<Coord>(pa0[p]) : time_now;
+              const Real ltime = (pa1 != nullptr) ? pa1[p] : static_cast<Real>(0);
+              const double dt_ep =
+                  std::abs(static_cast<double>((btime + static_cast<Coord>(ltime)) - time_now));
+              if (dt_ep > refine_lead_code) {
+                continue;
+              }
+              // Resolve progenitor mass from attribute 3, chemical sidecar, or particle mass.
+              double mproj = (pa3 != nullptr && pa3[p] > static_cast<Real>(0))
+                                 ? static_cast<double>(pa3[p])
+                                 : 0.0;
+              std::int8_t snia_ch = -1;
+              std::uint8_t pop3_f = 0U;
+              std::uint8_t bin_st = 0U;
+              if (pid_arr != nullptr) {
+                if (const auto *ch = chem_tbl.find_header(pid_arr[p])) {
+                  if (ch->birth_mass_msun > static_cast<Real>(0)) {
+                    mproj = static_cast<double>(ch->birth_mass_msun);
+                  }
+                  snia_ch = ch->snia_channel;
+                  pop3_f = ch->pop3_flag;
+                  bin_st = ch->binary_stage;
+                }
+              }
+              if (!(mproj > 0.0) && pm != nullptr) {
+                mproj = (static_cast<double>(pm[p]) * cell_vol * mass_units) / SolarMass;
+              }
+              const Coord ppos[3] = {
+                  px[p],
+                  (py != nullptr) ? py[p] : static_cast<Coord>(0),
+                  (pz != nullptr) ? pz[p] : static_cast<Coord>(0),
+              };
+              emit_if_needed(pt[p], NO_FEEDBACK, mproj, btime, ltime, snia_ch, ppos,
+                             /*is_pop3_binary=*/false, pop3_f, bin_st);
+            }
+          }
+        }
+      }
     }
     return;
   }
 
   // Step 4: Pre-RankStarTable initialization (RefineHierarchyAtStart / multi-pass
   // RebuildHierarchy before StarParticleInitialize): inspect local grid particle arrays across
-  // level..max_depth so stars already placed on child levels keep parent patches refined.
-  auto &store = enzo::particles::RankParticleStore::instance();
-  const double mass_units =
-      static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3.0);
-  for (int scan_lvl = level; scan_lvl < MAX_DEPTH_OF_HIERARCHY; ++scan_lvl) {
+  // 0..max_depth so stars and recent remnants on any level keep parent patches refined.
+  for (int scan_lvl = 0; scan_lvl < MAX_DEPTH_OF_HIERARCHY; ++scan_lvl) {
     if (LevelArray[scan_lvl] == nullptr) {
       continue;
     }
@@ -249,6 +448,7 @@ void CollectLocalIndividualStarRefinementZones(
       }
       const int npart = g->ReturnNumberOfParticles();
       const int *pt = g->GetParticleTypeHost();
+      const PINT *pid_arr = g->GetParticleNumberHost();
       const Real *pm = g->GetParticleMassHost();
       const FLOAT *px = g->GetParticlePositionHost(0);
       const FLOAT *py = g->GetParticlePositionHost(1);
@@ -262,7 +462,7 @@ void CollectLocalIndividualStarRefinementZones(
       const double cell_vol = static_cast<double>(g->GetCellWidthSafe(0)) *
                               static_cast<double>(g->GetCellWidthSafe(1)) *
                               static_cast<double>(g->GetCellWidthSafe(2));
-      // Loop over local particles; use `pa3` birth mass [Msun] or fall back to cell-scaled mass.
+      // Loop over local particles; enrich birth mass/channel/PopIII metadata from chem table.
       for (int p = 0; p < npart; ++p) {
         if (!enzo::star::IsIndividualStarFamilyType(pt[p]) &&
             enzo::abs(pt[p]) != PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
@@ -270,6 +470,19 @@ void CollectLocalIndividualStarRefinementZones(
         }
         double mproj =
             (pa3 != nullptr && pa3[p] > static_cast<Real>(0)) ? static_cast<double>(pa3[p]) : 0.0;
+        std::int8_t snia_ch = -1;
+        std::uint8_t pop3_f = 0U;
+        std::uint8_t bin_st = 0U;
+        if (pid_arr != nullptr) {
+          if (const auto *ch = chem_tbl.find_header(pid_arr[p])) {
+            if (ch->birth_mass_msun > static_cast<Real>(0)) {
+              mproj = static_cast<double>(ch->birth_mass_msun);
+            }
+            snia_ch = ch->snia_channel;
+            pop3_f = ch->pop3_flag;
+            bin_st = ch->binary_stage;
+          }
+        }
         if (!(mproj > 0.0) && pm != nullptr) {
           mproj = (static_cast<double>(pm[p]) * cell_vol * mass_units) / SolarMass;
         }
@@ -280,7 +493,8 @@ void CollectLocalIndividualStarRefinementZones(
             (py != nullptr) ? py[p] : static_cast<Coord>(0),
             (pz != nullptr) ? pz[p] : static_cast<Coord>(0),
         };
-        emit_if_needed(pt[p], NO_FEEDBACK, mproj, btime, ltime, -1, ppos);
+        emit_if_needed(pt[p], NO_FEEDBACK, mproj, btime, ltime, snia_ch, ppos,
+                       /*is_pop3_binary=*/false, pop3_f, bin_st);
       }
     }
   }
