@@ -147,8 +147,15 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.flux_coef = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.flux_coef;
   const int eff_recon = (recon_override >= 0) ? recon_override : ReconstructionMethod;
   sp.recon = (fallback > 0) ? ZERO : eff_recon;
-  sp.cons_plm =
-      (fallback == 0 && is_mhd && eff_recon == PLM && ConservativeReconstruction == 1) ? 1 : 0;
+  sp.conservative_grav_energy = HighOrderParams.conservative_grav_energy;
+  sp.well_balanced_gravity = (fallback == 0) ? HighOrderParams.well_balanced_gravity : 0;
+  // WellBalancedGravity = 1 takes precedence over conserved-variable reconstruction paths
+  // (ConservativeReconstruction = 1 and HPUseTransverseLaplacian = 1) so every smooth and
+  // shocked face uses a consistent hydrostatic primitive reconstruction.
+  sp.cons_plm = (fallback == 0 && sp.well_balanced_gravity == 0 && is_mhd && eff_recon == PLM &&
+                 ConservativeReconstruction == 1)
+                    ? 1
+                    : 0;
   sp.riemann = (fallback > 0) ? LLF : RiemannSolver;
   sp.ppm_diffusion = (!is_mhd && fallback == 0 &&
                       (eff_recon == PLM || eff_recon == PPM || eff_recon == WENO3 ||
@@ -163,10 +170,10 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.use_char_proj = (fallback == 0) ? enzo::hp::effective_char_projection(
                                            HPParams, is_mhd, EOSType, Gamma, eff_recon)
                                      : 0;
-  sp.use_transverse_lap =
-      (fallback == 0 && (eff_recon == WENO5 || eff_recon == PPM5 || eff_recon == MP5))
-          ? HPParams.use_transverse_laplacian
-          : 0;
+  sp.use_transverse_lap = (fallback == 0 && sp.well_balanced_gravity == 0 &&
+                           (eff_recon == WENO5 || eff_recon == PPM5 || eff_recon == MP5))
+                              ? HPParams.use_transverse_laplacian
+                              : 0;
   sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
   sp.use_species_fofc = (fallback == 0 && sp.use_fofc != 0) ? HPParams.use_species_fofc : 0;
   sp.use_shock_flat =
@@ -176,8 +183,6 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.low_mach_fix = (fallback == 0) ? HighOrderParams.riemann_low_mach_fix : 0;
   sp.low_mach_ceiling = HighOrderParams.riemann_low_mach_ceiling;
   sp.carbuncle_fix = (fallback == 0) ? HighOrderParams.riemann_carbuncle_fix : 0;
-  sp.conservative_grav_energy = HighOrderParams.conservative_grav_energy;
-  sp.well_balanced_gravity = (fallback == 0) ? HighOrderParams.well_balanced_gravity : 0;
 
   // Copy runtime geometry, source-term enables, and shearing-box flags from global state.
   sp.coordinate = static_cast<int>(Coordinate);
@@ -1573,6 +1578,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
   if constexpr (!UseChar) {
     if constexpr (Recon == PLM) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
         const Real *sp1 = pp1[f];
@@ -1584,6 +1592,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
     } else if constexpr (Recon == PPM) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1601,6 +1612,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       // WENO3 primitive reconstruction blends reconstructed faces toward cell average by fl.
     } else if constexpr (Recon == WENO3) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1620,6 +1634,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       // WENO-Z5 primitive reconstruction with optional CW84 shock flattening.
     } else if constexpr (Recon == WENO5) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1638,6 +1655,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
     } else if constexpr (Recon == PPM5) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1654,6 +1674,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     } else if constexpr (Recon == MP5) {
       // MP5 monotonic 5th-order primitive reconstruction with optional CW84 flattening.
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];

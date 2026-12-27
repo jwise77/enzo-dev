@@ -191,6 +191,46 @@ inline Real eval_ufg_potential_work_delta(const Real *d_pot, int pdim0, int pdim
   return sgn * (phi_r - phi_l) * d_dens;
 }
 
+// Synchronize post-reflux GasEnergy and TotalEnergy under DualEnergyFormalism. When
+// has_grav_pot is false, preserves legacy restore_total_energy(ge, ...). When has_grav_pot
+// is true (Mullen+21 RK potential-work refluxing), preserves refluxed TotalEnergy + wgrav
+// and syncs GasEnergy = max(te - ke - me, tiny_v) in non-hypersonic cells satisfying the
+// DualEnergyFormalismEta1 criterion (matching RkKernels.h:update_prim_cell), falling back
+// to restore_total_energy(ge, ...) only in cold hypersonic / magnetically dominated cells.
+inline void sync_ufg_dual_energy_cell(Real &te_inout, Real &ge_inout, Real rho1, Real vx, Real vy,
+                                      Real vz, Real bx, Real by, Real bz, int rank, bool use_mhd,
+                                      bool has_grav_pot, Real tiny_v, Real de_eta1,
+                                      const enzo::eos::Params &eos_p) noexcept {
+  const Real ge = (ge_inout < tiny_v) ? tiny_v : ge_inout;
+  if (has_grav_pot) {
+    Real v2 = vx * vx;
+    if (rank > 1) {
+      v2 += vy * vy;
+    }
+    if (rank > 2) {
+      v2 += vz * vz;
+    }
+    const Real me = use_mhd ? enzo::eos::magnetic_specific(rho1, bx, by, bz, true) : Real(0.0);
+    const Real ke_me = Real(0.5) * v2 + me;
+    const Real b2_over_rho = Real(2.0) * me;
+    const Real eint1 = te_inout - ke_me;
+    Real cs_out = Real(0.0);
+    if (eint1 > Real(0.0)) {
+      Real p = Real(0.0), h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0), e_tmp = eint1;
+      enzo::eos::eval(p, rho1, e_tmp, h, cs_out, dpdrho, dpde,
+                      enzo::eos::Mode::FromInternalEnergyRho, eos_p);
+    }
+    const Real cs2 = cs_out * cs_out;
+    if (cs2 > de_eta1 * v2 && (!use_mhd || cs2 > de_eta1 * b2_over_rho) && eint1 > Real(0.5) * ge) {
+      ge_inout = (eint1 < tiny_v) ? tiny_v : eint1;
+      te_inout = ge_inout + ke_me;
+      return;
+    }
+  }
+  ge_inout = ge;
+  te_inout = enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
+}
+
 inline Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off, std::size_t src_face,
                              int src_nf, int side, int fld, int pi, int pj, int pk, int d0, int d1,
                              int rx, int ry, int rz, Real dArea) noexcept {
@@ -911,6 +951,11 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   const int b3_f = B3Num;
   const Real tiny_v = static_cast<Real>(tiny_number);
   const Real min_col = enzo::chem::passive_scalar_floor(tiny_v);
+  const Real de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+  const enzo::eos::Params eos_p =
+      touched_parents.empty()
+          ? enzo::eos::make_params_at_time(EOSType, FLOAT(0.0))
+          : enzo::eos::make_params_at_time(EOSType, touched_parents[0]->ReturnTime());
 
   // Execute each race-free wave sequentially via kUfgTile = 64 tiled batch dispatch.
   for (std::size_t w = 0; w < n_waves; ++w) {
@@ -1031,11 +1076,6 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       }
 
       if (dual_e) {
-        Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
-        if (ge < tiny_v) {
-          ge = tiny_v;
-          d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
-        }
         const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
         const Real vy =
             (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
@@ -1047,8 +1087,10 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
         const Real bz =
             use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
-        d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
-            enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
+        sync_ufg_dual_energy_cell(d_slab[static_cast<std::size_t>(te_f) * fstride + cidx],
+                                  d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx], rho1, vx,
+                                  vy, vz, bx, by, bz, rank, use_mhd, t.d_pot != nullptr, tiny_v,
+                                  de_eta1, eos_p);
       }
 
       for (int f = 0; f < nf_tot; ++f) {
@@ -1405,6 +1447,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
           /* Turn Offset (in dim direction) to Offset (in field array) */
 
+          const int coord_offset = Offset;
           for (i = 0; i < dim; i++)
             Offset *= GridDimension[i];
 
@@ -1597,6 +1640,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const int s1 = Start[1];
               const int s2 = Start[2];
               const int off = Offset;
+              const int coord_off = coord_offset;
               const bool do_left = (CorrectLeftBaryonField != 0);
               const bool do_right = (CorrectRightBaryonField != 0);
               const bool dual_e = (DualEnergyFormalism == TRUE);
@@ -1613,6 +1657,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const int b3_f = B3Num;
               const Real tiny_v = static_cast<Real>(tiny_number);
               const Real min_col = min_color;
+              const Real de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+              const enzo::eos::Params eos_p =
+                  enzo::eos::make_params_at_time(EOSType, this->ReturnTime());
 
               // Assign one thread per left/right face cell pair (idx_l, idx_r) so distinct
               // threads never race on the same BaryonField cell.
@@ -1683,8 +1730,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   if (do_right) {
                     wgrav_r = eval_ufg_potential_work_delta(
                         d_pot, pdim0, pdim1, pdim2, poff0, poff1, poff2,
-                        s0 + ii + ((dim_idx == 0) ? off : 0), s1 + jj + ((dim_idx == 1) ? off : 0),
-                        s2 + kk + ((dim_idx == 2) ? off : 0), dim_idx, 1, sub_i, dr_d);
+                        s0 + ii + ((dim_idx == 0) ? coord_off : 0),
+                        s1 + jj + ((dim_idx == 1) ? coord_off : 0),
+                        s2 + kk + ((dim_idx == 2) ? coord_off : 0), dim_idx, 1, sub_i, dr_d);
                   }
                 }
                 // Compute per-field deltas (adding Mullen+21 TE work) on left/right cells.
@@ -1771,8 +1819,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
-                // Enforce GasEnergy >= tiny_v and reconstruct TotalEnergy from internal,
-                // kinetic, and optional MHD magnetic energy for dual-energy consistency.
+                // Enforce GasEnergy >= tiny_v and synchronize TotalEnergy under DualEnergyFormalism
+                // (preserving Mullen+21 TE + wgrav in non-hypersonic cells via eta1 when d_pot != null).
                 if (dual_e) {
                   for (int side = 0; side < 2; ++side) {
                     if ((side == 0 && !do_left) || (side == 1 && !do_right)) {
@@ -1780,11 +1828,6 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                     }
                     const std::size_t cidx = (side == 0) ? idx_l : idx_r;
                     const Real rho_c = (side == 0) ? rho_l1 : rho_r1;
-                    Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
-                    if (ge < tiny_v) {
-                      ge = tiny_v;
-                      d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx] = ge;
-                    }
                     const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
                     const Real vy = (rank > 1)
                                         ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx]
@@ -1801,9 +1844,10 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                     const Real bz = use_mhd
                                         ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx]
                                         : Real(0.0);
-                    d_slab[static_cast<std::size_t>(te_f) * fstride + cidx] =
-                        enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, rank,
-                                                        use_mhd);
+                    sync_ufg_dual_energy_cell(
+                        d_slab[static_cast<std::size_t>(te_f) * fstride + cidx],
+                        d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx], rho_c, vx, vy, vz,
+                        bx, by, bz, rank, use_mhd, d_pot != nullptr, tiny_v, de_eta1, eos_p);
                   }
                 }
 
@@ -1883,8 +1927,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
        this could be done for the conserved quantities like charge,
        total number density summed over ionization, etc.) */
 
+            const UfgPotInfo pinfo_cpu =
+                (Coordinate == Cartesian) ? query_ufg_potential(this, false) : UfgPotInfo{};
             if (Coordinate == Cartesian) {
-              const UfgPotInfo pinfo_cpu = query_ufg_potential(this, false);
               const int sub_i = (SUBlingGrid != FALSE) ? 1 : 0;
               auto cpu_wgrav = [&](int ci, int cj, int ck, int side, int f_idx,
                                    int rf_idx) -> Real {
@@ -1967,9 +2012,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       }
 
                       const Real wgrav_r = (field == TENum && CorrectRightBaryonField)
-                                               ? cpu_wgrav(i + ((dim == 0) ? Offset : 0),
-                                                           j + ((dim == 1) ? Offset : 0),
-                                                           k + ((dim == 2) ? Offset : 0), 1,
+                                               ? cpu_wgrav(i + ((dim == 0) ? coord_offset : 0),
+                                                           j + ((dim == 1) ? coord_offset : 0),
+                                                           k + ((dim == 2) ? coord_offset : 0), 1,
                                                            FluxIndex, RefinedFluxIndex)
                                                : Real(0.0);
                       /* Apply right-cell flux correction (swapping sides for SUBling faces). */
@@ -2053,10 +2098,10 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                         if (CorrectRightBaryonField &&
                             BaryonField[field][FieldIndex + Offset] <= 0) {
                           const Real undo_w_r = (pinfo_cpu.d_pot != nullptr)
-                                                    ? cpu_wgrav(i + ((dim == 0) ? Offset : 0),
-                                                                j + ((dim == 1) ? Offset : 0),
-                                                                k + ((dim == 2) ? Offset : 0), 1,
-                                                                FluxIndex, RefinedFluxIndex)
+                                                    ? cpu_wgrav(i + ((dim == 0) ? coord_offset : 0),
+                                                                j + ((dim == 1) ? coord_offset : 0),
+                                                                k + ((dim == 2) ? coord_offset : 0),
+                                                                1, FluxIndex, RefinedFluxIndex)
                                                     : Real(0.0);
                           if (SUBlingGrid == FALSE) {
                             if (debug)
@@ -2235,45 +2280,40 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
        energy in corrected faces. */
 
             if (DualEnergyFormalism == TRUE) {
-              Real B2 = 0.0;
-              for (k = Start[2]; k <= End[2]; k++)
+              const bool use_mhd_cpu = (enzo::hydro::is_mhd(HydroMethod) != 0);
+              const bool has_grav_l = (pinfo_cpu.d_pot != nullptr) && (CorrectLeftBaryonField != 0);
+              const bool has_grav_r =
+                  (pinfo_cpu.d_pot != nullptr) && (CorrectRightBaryonField != 0);
+              const Real tiny_v = static_cast<Real>(tiny_number);
+              const Real de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+              const enzo::eos::Params eos_p =
+                  enzo::eos::make_params_at_time(EOSType, this->ReturnTime());
+              for (k = Start[2]; k <= End[2]; k++) {
                 for (j = Start[1]; j <= End[1]; j++) {
                   i1 = (k * GridDimension[1] + j) * GridDimension[0] + Start[0];
                   i2 = i1 + Offset;
                   for (i = Start[0]; i <= End[0]; i++, i1++, i2++) {
-                    BaryonField[GENum][i1] = enzo::max(BaryonField[GENum][i1], tiny_number);
-                    BaryonField[GENum][i2] = enzo::max(BaryonField[GENum][i2], tiny_number);
-                    BaryonField[TENum][i1] = BaryonField[GENum][i1] + 0.5 *
-                                                                          BaryonField[Vel1Num][i1] *
-                                                                          BaryonField[Vel1Num][i1];
-                    BaryonField[TENum][i2] = BaryonField[GENum][i2] + 0.5 *
-                                                                          BaryonField[Vel1Num][i2] *
-                                                                          BaryonField[Vel1Num][i2];
-                    if (GridRank > 1) {
-                      BaryonField[TENum][i1] +=
-                          0.5 * BaryonField[Vel2Num][i1] * BaryonField[Vel2Num][i1];
-                      BaryonField[TENum][i2] +=
-                          0.5 * BaryonField[Vel2Num][i2] * BaryonField[Vel2Num][i2];
-                    }
-                    if (GridRank > 2) {
-                      BaryonField[TENum][i1] +=
-                          0.5 * BaryonField[Vel3Num][i1] * BaryonField[Vel3Num][i1];
-                      BaryonField[TENum][i2] +=
-                          0.5 * BaryonField[Vel3Num][i2] * BaryonField[Vel3Num][i2];
-                    }
-
-                    if (enzo::hydro::is_mhd(HydroMethod)) {
-                      B2 = enzo::pow(BaryonField[B1Num][i1], 2) +
-                           enzo::pow(BaryonField[B2Num][i1], 2) +
-                           enzo::pow(BaryonField[B3Num][i1], 2);
-                      BaryonField[TENum][i1] += 0.5 * B2 / BaryonField[DensNum][i1];
-                      B2 = enzo::pow(BaryonField[B1Num][i2], 2) +
-                           enzo::pow(BaryonField[B2Num][i2], 2) +
-                           enzo::pow(BaryonField[B3Num][i2], 2);
-                      BaryonField[TENum][i2] += 0.5 * B2 / BaryonField[DensNum][i2];
-                    }
+                    const Real vy1 = (GridRank > 1) ? BaryonField[Vel2Num][i1] : Real(0.0);
+                    const Real vz1 = (GridRank > 2) ? BaryonField[Vel3Num][i1] : Real(0.0);
+                    const Real bx1 = use_mhd_cpu ? BaryonField[B1Num][i1] : Real(0.0);
+                    const Real by1 = use_mhd_cpu ? BaryonField[B2Num][i1] : Real(0.0);
+                    const Real bz1 = use_mhd_cpu ? BaryonField[B3Num][i1] : Real(0.0);
+                    sync_ufg_dual_energy_cell(BaryonField[TENum][i1], BaryonField[GENum][i1],
+                                              BaryonField[DensNum][i1], BaryonField[Vel1Num][i1],
+                                              vy1, vz1, bx1, by1, bz1, GridRank, use_mhd_cpu,
+                                              has_grav_l, tiny_v, de_eta1, eos_p);
+                    const Real vy2 = (GridRank > 1) ? BaryonField[Vel2Num][i2] : Real(0.0);
+                    const Real vz2 = (GridRank > 2) ? BaryonField[Vel3Num][i2] : Real(0.0);
+                    const Real bx2 = use_mhd_cpu ? BaryonField[B1Num][i2] : Real(0.0);
+                    const Real by2 = use_mhd_cpu ? BaryonField[B2Num][i2] : Real(0.0);
+                    const Real bz2 = use_mhd_cpu ? BaryonField[B3Num][i2] : Real(0.0);
+                    sync_ufg_dual_energy_cell(BaryonField[TENum][i2], BaryonField[GENum][i2],
+                                              BaryonField[DensNum][i2], BaryonField[Vel1Num][i2],
+                                              vy2, vz2, bx2, by2, bz2, GridRank, use_mhd_cpu,
+                                              has_grav_r, tiny_v, de_eta1, eos_p);
                   }
-                }  // end: loop over faces
+                }
+              }  // end: loop over faces
             }  // end: if (DualEnergyFormalism)
 
             /* Multiply species by density to return from fractional to real

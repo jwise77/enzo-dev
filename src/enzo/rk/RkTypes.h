@@ -258,7 +258,6 @@ struct RkGridDesc {
   const Real *old_baryon_slab = nullptr;
   const Real *accel_slab = nullptr;
   const Real *pot_slab = nullptr;
-  const Real *old_pot_slab = nullptr;
   Real *mctp_mass_flux[3] = {nullptr, nullptr, nullptr};
 };
 

@@ -1698,8 +1698,14 @@ General Hydrodynamics Parameters
     differences across flux divergence sweeps, a posteriori FOFC
     corrections, and coarse-fine AMR refluxing so total discrete energy
     (hydro/MHD plus gravitational potential energy) is conserved on
-    static potentials. Non-self-gravity accelerations remain handled by
-    subtracting the self-gravity potential gradient. Default: 0
+    static potentials. Under ``DualEnergyFormalism = 1`` (with
+    ``RadiativeCooling = 0``), coarse-fine refluxing preserves the
+    updated total energy and synchronizes ``GasEnergy`` in non-hypersonic
+    cells satisfying the ``DualEnergyFormalismEta1`` criterion, falling
+    back to reconstructing ``TotalEnergy`` from ``GasEnergy`` only in
+    cold hypersonic or magnetically dominated cells. Non-self-gravity
+    accelerations remain handled by subtracting the self-gravity
+    potential gradient. Default: 0
 ``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3 or 4)
     Enables well-balanced hydrostatic pressure reconstruction following
     Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK`` and ``MHD_RK``
@@ -1707,7 +1713,12 @@ General Hydrodynamics Parameters
     local trapezoidal hydrostatic equilibrium profile before limiting
     and characteristic projection, preserving smooth and discrete
     hydrostatic atmospheres with orders-of-magnitude smaller spurious
-    velocities. Zero extra memory loads when ``0``. Default: 0
+    velocities. When enabled, ``WellBalancedGravity = 1`` takes
+    precedence over conserved-variable reconstruction options
+    (``HPUseTransverseLaplacian = 1`` and
+    ``ConservativeReconstruction = 1``) so smooth and shocked faces use
+    a consistent well-balanced primitive reconstruction. Zero extra
+    memory loads when ``0``. Default: 0
 ``ReconstructionMethod`` (external; only if ``HydroMethod`` is 3 or 4)
     This integer specifies the reconstruction method for the MUSCL solver. Choice of
 

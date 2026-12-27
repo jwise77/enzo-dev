@@ -67,7 +67,7 @@ inline constexpr bool is_well_balanced_active(const RkGridDesc &gd, const RkStag
 }
 
 // Load gravitational potential at padded baryon cell (i, j, k), mapping via pot_offset and
-// clamping to [0, pot_dims[d] - 1]. Averages old_pot_slab and pot_slab when time-centered.
+// clamping to [0, pot_dims[d] - 1].
 inline Real load_bar_potential(const RkGridDesc &gd, int i, int j, int k) noexcept {
   const int pd0 = gd.pot_dims[0];
   const int pd1 = gd.pot_dims[1];
@@ -82,8 +82,7 @@ inline Real load_bar_potential(const RkGridDesc &gd, int i, int j, int k) noexce
                             static_cast<std::size_t>(py)) *
                                static_cast<std::size_t>(pd0) +
                            static_cast<std::size_t>(px);
-  return (gd.old_pot_slab != nullptr) ? (Real(0.5) * (gd.old_pot_slab[sidx] + gd.pot_slab[sidx]))
-                                      : gd.pot_slab[sidx];
+  return gd.pot_slab[sidx];
 }
 
 // Compute Mullen et al. (2021) face-paired conservative gravitational energy work contribution
@@ -2504,6 +2503,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       load_swept_ideal_hydro5(gd, c2, axis, sp, p_floor_base, q2);
       load_swept_ideal_hydro5(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 5; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
@@ -2525,6 +2527,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       load_swept_ideal_mhd9(gd, c2, axis, sp, p_floor_base, q2);
       load_swept_ideal_mhd9(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 9; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
@@ -3225,11 +3230,15 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     load_swept_core_prim(gd, c1, axis, sp, p0);
     load_swept_core_prim(gd, c2, axis, sp, pp1);
     load_swept_core_prim(gd, c3, axis, sp, pp2);
+    const bool wb_active = is_well_balanced_active(gd, sp, axis);
     for (int f = 0; f < nc; ++f) {
+      if (wb_active && f == 1) {
+        continue;
+      }
       priml[f] = plm_left_state(pm1[f], p0[f], pp1[f], sp.theta_limiter);
       primr[f] = plm_right_state(p0[f], pp1[f], pp2[f], sp.theta_limiter);
     }
-    if (is_well_balanced_active(gd, sp, axis)) {
+    if (wb_active) {
       const Real h_phys = static_cast<Real>(gd.a * gd.cell_width[axis]);
       // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
       const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
@@ -4166,14 +4175,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
                                  static_cast<std::size_t>(pj) * static_cast<std::size_t>(pd0) +
                                  static_cast<std::size_t>(pi);
         auto pot_grad = [&](std::size_t stride, Real cell_sz) noexcept -> Real {
-          const Real g_cur = enzo::accel::compute_potential_gradient_axis(
-              gd.pot_slab, sidx, stride, cell_sz, sp.grav_diff_type);
-          if (gd.old_pot_slab != nullptr) {
-            const Real g_old = enzo::accel::compute_potential_gradient_axis(
-                gd.old_pot_slab, sidx, stride, cell_sz, sp.grav_diff_type);
-            return Real(0.5) * (g_old + g_cur);
-          }
-          return g_cur;
+          return enzo::accel::compute_potential_gradient_axis(gd.pot_slab, sidx, stride, cell_sz,
+                                                              sp.grav_diff_type);
         };
         const Real g_pot_x = pot_grad(std::size_t(1), gd.pot_cell_size[0]);
         const Real g_pot_y = (gd.rank > 1)
