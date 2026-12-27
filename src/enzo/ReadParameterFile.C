@@ -1725,6 +1725,8 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   if (strstr(line, "ChemicalEvolutionTest"))
     ret++;
+  if (strstr(line, "MolecularCloud"))
+    ret++;
 #ifdef TRANSFER
   if (strstr(line, "Radiative"))
     ret++;

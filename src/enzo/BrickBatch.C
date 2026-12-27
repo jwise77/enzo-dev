@@ -118,9 +118,9 @@ void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
 // `grids[0..num_grids-1]`, packing patch descriptors, brick descriptors, and an error latch
 // into one coalesced metadata slab for `BrickBatch` kernel and reduction launches.
 //
-// Each patch's active `[start, end]` interior (or `[0, dims - 1]` when `include_ghosts` is
-// true) is tiled into axis-aligned `(i0, j0, k0, ni, nj, nk)` bricks clamped to >= 1 cell
-// with no inter-brick halo copies. Lengths (`left_edge`, `cell_width`, `gmf_cell_size`) are
+// Each patch's active `[start, end]` interior (or effective halo `[start - eff_g, end + eff_g]`
+// clamped to `[0, dims - 1]` when `include_ghosts` is true) is tiled into axis-aligned
+// `(i0, j0, k0, ni, nj, nk)` bricks clamped to >= 1 cell with no inter-brick halo copies. Lengths (`left_edge`, `cell_width`, `gmf_cell_size`) are
 // in Enzo code units; `gmf_offset` is in integer cell indices.
 //
 // Algorithm steps:
@@ -260,16 +260,22 @@ void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32
       }
     }
 
-    // Step 4: Tile active interior (or full ghosted box) into 3D bricks and track totals.
+    // Step 4: Tile active interior (or populated effective ghost box) into 3D bricks.
     const int patch_id = static_cast<int>(patches.size());
     patches.push_back(pd);
 
-    const int k_start = include_ghosts ? int(0) : pd.start[2];
-    const int k_end = include_ghosts ? (pd.dims[2] - 1) : pd.end[2];
-    const int j_start = include_ghosts ? int(0) : pd.start[1];
-    const int j_end = include_ghosts ? (pd.dims[1] - 1) : pd.end[1];
-    const int i_start = include_ghosts ? int(0) : pd.start[0];
-    const int i_end = include_ghosts ? (pd.dims[0] - 1) : pd.end[0];
+    const int eff_g =
+        (g->GetEffectiveGhostZones() > 0) ? g->GetEffectiveGhostZones() : NumberOfGhostZones;
+    const int k_start =
+        (include_ghosts && pd.rank > 2) ? std::max(0, pd.start[2] - eff_g) : pd.start[2];
+    const int k_end =
+        (include_ghosts && pd.rank > 2) ? std::min(pd.dims[2] - 1, pd.end[2] + eff_g) : pd.end[2];
+    const int j_start =
+        (include_ghosts && pd.rank > 1) ? std::max(0, pd.start[1] - eff_g) : pd.start[1];
+    const int j_end =
+        (include_ghosts && pd.rank > 1) ? std::min(pd.dims[1] - 1, pd.end[1] + eff_g) : pd.end[1];
+    const int i_start = include_ghosts ? std::max(0, pd.start[0] - eff_g) : pd.start[0];
+    const int i_end = include_ghosts ? std::min(pd.dims[0] - 1, pd.end[0] + eff_g) : pd.end[0];
 
     for (int k0 = k_start; k0 <= k_end; k0 += bz) {
       const int nk = enzo::min(bz, k_end - k0 + 1);

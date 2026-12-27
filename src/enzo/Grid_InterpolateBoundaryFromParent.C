@@ -2616,8 +2616,9 @@ void run_host_temp_prolongation_pipeline(
 
     /* Step 3: interpolate density field on one thread (must precede div3d on other fields). */
     if (!accel_mode) {
-      const bool use_hp_dens = (DensInterpolationMethod == FourthOrderPPM5 ||
-                                DensInterpolationMethod == FifthOrderWENOZ);
+      const bool use_hp_dens =
+          !enzo::hydro::is_mhd_ct(HydroMethod) && (DensInterpolationMethod == FourthOrderPPM5 ||
+                                                   DensInterpolationMethod == FifthOrderWENOZ);
 #ifdef _OPENMP
 #pragma omp single
 #endif
@@ -2676,7 +2677,8 @@ void run_host_temp_prolongation_pipeline(
         if (ft == DebugField) {
           std::fill_n(LocalTempField, u_temp, Real(0));
         } else if (accel_mode || ft != Density) {
-          if (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ) {
+          if (!enzo::hydro::is_mhd_ct(HydroMethod) &&
+              (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ)) {
             int p_sub[3] = {0, 0, 0};
             for (int d = 0; d < GridRank; ++d) {
               p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
@@ -2812,7 +2814,7 @@ void run_host_mhd_ct_boundary_prolongation(
 
     delete[] child->MHDParentTemp[field];
     child->MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
-    MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
+    MHDChildTemp[field] = new Real[MHDChildTempSize[field]]();
     std::fill_n(child->MHDParentTemp[field], MHDParentTempSize[field], Real(-10000000.0));
 
     // Blend staggered face field in time via un-limited cubic Hermite (div-free) or combine3d.
@@ -3066,6 +3068,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
     int ParentTempEndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
     int ParentTempSize = 1, TempSize = 1, WorkSize = 1, bad_dim = 0;
     const bool use_hp_prolong =
+        !enzo::hydro::is_mhd_ct(HydroMethod) &&
         (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
     if (!compute_parent_temp_geometry(this, ParentGrid, Refinement, use_hp_prolong, Offset,
                                       ParentStartIndex, ParentTempDim, ParentDim,
@@ -3173,6 +3176,22 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       run_host_mhd_ct_boundary_prolongation(this, ParentGrid, ParentDim, ParentStartIndex,
                                             ParentTempDim, TempDim, Refinement, Offset, coef1,
                                             coef2, recv_is_preblended);
+      // Sync ghost cell-centered B1..B3 with prolonged staggered MagneticField before sibling
+      // copies, shifting specific TotalEnergy so parent-prolonged low-beta ghost cells preserve
+      // thermal pressure when DualEnergyFormalism == 0 (skipped for legacy
+      // ProperNestingBufferZones == 0 non-RK-UCT decks to preserve gold-standard-v18 parity).
+      const bool is_rk_uct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+      if (ProperNestingBufferZones != 0 || is_rk_uct) {
+        const bool preserve_te = is_rk_uct || (MHDCTUseSpecificEnergy != FALSE);
+        if (this->CenterMagneticFieldGhostOnly(preserve_te) == FAIL) {
+          ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
+        }
+        if (DualEnergyFormalism) {
+          if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+            ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
+          }
+        }
+      }
     }
   }
 

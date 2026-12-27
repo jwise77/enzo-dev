@@ -119,6 +119,38 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
   LCAPERF_START("SetBoundaryConditions");
   TIMER_START("SetBoundaryConditions");
 
+  auto apply_level0_external_bcs = [&]() -> int {
+    /* Skip external BCs in accel mode. ProblemTypes 2/3/4/9/31/201 and
+       OOC_BOUNDARY remain serial because they touch shared/OOC state. */
+    if (accel_mode || Exterior == nullptr) {
+      return SUCCESS;
+    }
+    bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
+                              ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
+#ifdef OOC_BOUNDARY
+    safe_parallel_ext = false;
+#endif
+    if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
+#endif
+      for (int g_ext = 0; g_ext < NumberOfGrids; g_ext++) {
+        exc_guard.run(
+            [&]() -> int { return Grids[g_ext]->GridData->SetExternalBoundaryValues(Exterior); });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        return FAIL;
+      }
+    } else {
+      for (int g_ext = 0; g_ext < NumberOfGrids; g_ext++) {
+        CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+        Grids[g_ext]->GridData->SetExternalBoundaryValues(Exterior);
+      }
+    }
+    return SUCCESS;
+  };
+
   for (loop = 0; loop < loopEnd; loop++) {
 #ifdef FORCE_MSG_PROGRESS
     CommunicationBarrier();
@@ -148,33 +180,8 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
         CommunicationReceiveIndex = 0;
 
         if (level == 0) {
-          /* Skip external BCs in accel mode. ProblemTypes 2/3/4/9/31/201 and
-             OOC_BOUNDARY remain serial because they touch shared/OOC state. */
-          if (!accel_mode && Exterior != nullptr) {
-            bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
-                                      ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
-#ifdef OOC_BOUNDARY
-            safe_parallel_ext = false;
-#endif
-            if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
-              enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
-#endif
-              for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-                exc_guard.run([&]() -> int {
-                  return Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
-                });
-              }
-              if (exc_guard.check_or_rethrow() == FAIL) {
-                return FAIL;
-              }
-            } else {
-              for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-                CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-                Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
-              }
-            }
+          if (apply_level0_external_bcs() == FAIL) {
+            return FAIL;
           }
         } else if (NumberOfProcessors > 1) {
           /* Post receives only for owned children whose parent is remote. */
@@ -404,14 +411,27 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
     /* Step 3 (External Reflections): apply when not deferring sibling halos. */
 
     bool has_reflecting_bc = false;
+    bool has_nonperiodic_bc = false;
     for (int dim = 0; dim < MetaData->TopGridRank; dim++) {
       if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
           MetaData->RightFaceBoundaryCondition[dim] == reflecting) {
         has_reflecting_bc = true;
-        break;
+      }
+      if (MetaData->LeftFaceBoundaryCondition[dim] != periodic ||
+          MetaData->RightFaceBoundaryCondition[dim] != periodic) {
+        has_nonperiodic_bc = true;
       }
     }
     if (defer_sibling_session == nullptr) {
+      // Re-apply non-periodic external BCs on multi-grid level 0 after sibling copies so
+      // corner/edge ghost tubes overhanging sibling ghost slabs match single-rank execution.
+      if (level == 0 && !accel_mode && Exterior != nullptr && NumberOfGrids > 1 &&
+          has_nonperiodic_bc) {
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+        if (apply_level0_external_bcs() == FAIL) {
+          return FAIL;
+        }
+      }
       if (has_reflecting_bc) {
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
@@ -437,13 +457,16 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
   }
 
-  // Re-center BaryonField[B1..B3] using the symmetric 4th-order stencil once MagneticField
-  // ghost zones have been refreshed so active boundary cells match across 1-rank and MPI seams.
-  // Restrict to [g_lo + 1, g_hi - 1] on active axes so the outermost ghost ring retains the
-  // symmetric 4th-order values already copied from neighbor interior cells rather than falling
-  // back to 2nd order.
+  // Re-center BaryonField[B1..B3] once MagneticField ghost zones have been refreshed so both
+  // active boundary cells and parent+sibling perimeter ghost cells match across 1-rank and MPI
+  // seams for all RK-UCT / 4th-order CT methods. For CT_FourthOrder, restrict to
+  // [g_lo + 1, g_hi - 1] on active axes so the outermost ghost ring retains the symmetric
+  // 4th-order values copied from neighbor interior cells rather than falling back to 2nd order.
+  // For 2nd-order CT_UCT_HLL/HLLD, re-center all [g_lo, g_hi] cells (faces [g_lo, g_hi + 1]
+  // are all valid).
   if (!accel_mode && defer_sibling_session == nullptr &&
-      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) && MHD_CT_Method == CT_FourthOrder) {
+      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method)) {
+    const bool is_ct4 = (MHD_CT_Method == CT_FourthOrder);
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       grid *g = Grids[grid1]->GridData;
       if (g->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -456,11 +479,33 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
         for (int d = 0; d < rank; ++d) {
           const int g_lo = std::max(0, g->GetGridStartIndex(d) - eff_g);
           const int g_hi = std::min(g->GetGridDimension(d) - 1, g->GetGridEndIndex(d) + eff_g);
-          rec_start[d] = (g_lo + 1 <= g_hi - 1) ? (g_lo + 1) : g_lo;
-          rec_end[d] = (g_lo + 1 <= g_hi - 1) ? (g_hi - 1) : g_hi;
+          if (is_ct4 && g_lo + 1 <= g_hi - 1) {
+            rec_start[d] = g_lo + 1;
+            rec_end[d] = g_hi - 1;
+          } else {
+            rec_start[d] = g_lo;
+            rec_end[d] = g_hi;
+          }
         }
-        if (g->CenterMagneticField(rec_start, rec_end) == FAIL) {
-          ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for CT_FourthOrder.\n");
+        if (level > 0 && !DualEnergyFormalism && !is_ct4) {
+          int act_start[3] = {g->GetGridStartIndex(0), g->GetGridStartIndex(1),
+                              g->GetGridStartIndex(2)};
+          int act_end[3] = {g->GetGridEndIndex(0), g->GetGridEndIndex(1), g->GetGridEndIndex(2)};
+          if (g->CenterMagneticFieldGhostOnly(/*preserve_thermal_energy=*/true) == FAIL ||
+              g->CenterMagneticField(act_start, act_end, /*preserve_thermal_energy=*/false) ==
+                  FAIL) {
+            ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for RK-UCT/CT MHD.\n");
+          }
+        } else {
+          if (g->CenterMagneticField(rec_start, rec_end) == FAIL) {
+            ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for RK-UCT/CT MHD.\n");
+          }
+        }
+        if (level > 0 && DualEnergyFormalism) {
+          if (g->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+            ENZO_FAIL(
+                "SetBoundaryConditions: RestoreEnergyConsistency failed for RK-UCT/CT MHD.\n");
+          }
         }
       }
     }
@@ -482,7 +527,8 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGri
 /*
  * Wrapper that optionally defers sibling halo exchanges into
  * `defer_sibling_session` for overlap with compute. Rejects reflecting domain
- * faces when deferral is active because reflections require completed halos.
+ * faces and non-periodic multi-grid level-0 external boundaries when deferral
+ * is active because post-sibling external BCs/reflections require completed halos.
  */
 int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
                                   SiblingGridList SiblingList[], int level, TopGridData *MetaData,
@@ -496,6 +542,14 @@ int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
         ENZO_FAIL(
             "SetBoundaryConditionsDeferred does not support reflecting boundaries when deferring "
             "sibling halo exchange.\n");
+      }
+      if (level == 0 && NumberOfGrids > 1 && !enzo::amr::is_accel_target(target) &&
+          Exterior != nullptr &&
+          (MetaData->LeftFaceBoundaryCondition[dim] != periodic ||
+           MetaData->RightFaceBoundaryCondition[dim] != periodic)) {
+        ENZO_FAIL(
+            "SetBoundaryConditionsDeferred does not support non-periodic multi-grid level-0 "
+            "external boundaries when deferring sibling halo exchange.\n");
       }
     }
   }

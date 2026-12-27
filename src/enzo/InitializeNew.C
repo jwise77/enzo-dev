@@ -200,6 +200,8 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData, int SetBaryonFields);
 int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                      TopGridData &MetaData, int SetBaryonFields);
+int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData, int SetBaryonFields);
 int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
 int AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
 int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -749,6 +751,10 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   if (ProblemType == 260)
     ret = ChemicalEvolutionTestInitialize(fptr, Outfptr, TopGrid, MetaData);
 
+  // 261) Turbulent rotating/magnetized molecular cloud (MakeCloud / Pasta AMR port)
+  if (ProblemType == 261)
+    ret = MolecularCloudInitialize(fptr, Outfptr, TopGrid, MetaData, 0);
+
   if (ret == INT_UNDEFINED) {
     ENZO_VFAIL("Problem Type {} undefined.\n", ProblemType)
   }
@@ -872,12 +878,13 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
       ProblemType != 20 && ProblemType != 27 && ProblemType != 30 &&
       ProblemType != 31 &&                        // BWO (isolated galaxies)
       ProblemType != 60 && ProblemType != 106 &&  //AK
-      ProblemType != 108)                         //Yuan (Cluster)
+      ProblemType != 108 &&                       //Yuan (Cluster)
+      ProblemType != 261)
     ConvertTotalEnergyToGasEnergy(&TopGrid);
 
   // If using StarParticles, set the number to zero
   // (assuming it hasn't already been set)
-  if (NumberOfStarParticles != 0 && ProblemType != 252 && ProblemType != 260)
+  if (NumberOfStarParticles != 0 && ProblemType != 252 && ProblemType != 260 && ProblemType != 261)
     if (StarParticleCreation || StarParticleFeedback)
       NumberOfStarParticles = 0;
 
@@ -1014,6 +1021,13 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
     if (MHDDecayingRandomFieldInitialize(fptr, Outfptr, TopGrid, MetaData, 1) == FAIL) {
       ENZO_FAIL("Error in MHDDecayingRandomField ReInitialize.\n");
     }
+
+  if (ProblemType == 261) {
+    rewind(fptr);
+    if (MolecularCloudInitialize(fptr, Outfptr, TopGrid, MetaData, 1) == FAIL) {
+      ENZO_FAIL("Error in MolecularCloudInitialize (2nd pass).\n");
+    }
+  }
 
   CommunicationBarrier();
 

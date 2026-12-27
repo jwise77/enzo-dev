@@ -209,7 +209,7 @@ c     degenerate limit where psb = rho*(sa-ua)*(sa-sm) - Bx^2 -> 0.
         R_PREC qa(8),qz(8),qb(8)
         R_PREC eps
         R_PREC ua, v2, b2, pg, pta, sam, sap
-        R_PREC slu, slm, psb, va, vb, vba, vbz
+        R_PREC slu, slm, psb, vb, vba, vbz
         R_PREC rlz, rsm, smb, smr
         R_PREC gamma
 
@@ -253,6 +253,33 @@ c     Bx^2 >= gamma*pg, By ~ Bz ~ 0): clamp transverse field to zero.
           vbz= sm*qb(5)
 
           qz(8)=(slu*qa(8) - pta*ua + ptz*sm + qa(5)*(vb - vbz))/slm
+
+c     Degenerate switch-on / near-zero psb limit outside parallel shock:
+c     avoid division by zero while preserving RH mass/momentum & B_perp.
+        elseif (abs(psb) .le. 1.e2_RKIND * epsilon(1._RKIND) *
+     +      max(abs(qb(1)*slu*slm), qb(5)**2)) then
+
+          if (abs(slm) .gt. 0._RKIND) then
+            rlz = qb(1)*slu/slm
+          else
+            rlz = qb(1)
+          endif
+          qz(1) = rlz
+          qz(2) = rlz*sm
+          qz(3) = rlz*qb(3)
+          qz(4) = rlz*qb(4)
+          qz(5) = qb(5)
+          qz(6) = qb(6)
+          qz(7) = qb(7)
+
+          vba = qb(2)*qb(5) + qb(3)*qb(6) + qb(4)*qb(7)
+          vbz = sm*qz(5) + qb(3)*qz(6) + qb(4)*qz(7)
+
+          if (abs(slm) .gt. 0._RKIND) then
+            qz(8)=(slu*qa(8) - pta*ua + ptz*sm + qa(5)*(vba - vbz))/slm
+          else
+            qz(8) = qa(8)
+          endif
 
         else
 

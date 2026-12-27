@@ -461,6 +461,29 @@ void test_well_balanced_hydrostatic() {
                                                    Real(0.5) * rho5[2] * g5[2] * h)) < kEnergyTol);
   }
 
+  // 1a-ii. Unresolved thermal scale height / low-beta cold gas positivity limiter check.
+  {
+    const Real rho5[5] = {Real(10.0), Real(10.0), Real(10.0), Real(10.0), Real(10.0)};
+    const Real p5[5] = {Real(1.0), Real(1.0), Real(1.0), Real(1.0), Real(1.0)};
+    const Real g5[5] = {Real(-40.0), Real(-40.0), Real(-40.0), Real(-40.0), Real(-40.0)};
+    // Extreme case: |0.5 * rho * g * h| = 20 * p[2] -> phi must vanish (peq_r = peq_l = p[2]).
+    Real dp5[5] = {};
+    Real peq_r = Real(0.0), peq_l = Real(0.0);
+    enzo::rk::hp::build_hydrostatic_dp_stencil(rho5, p5, g5, Real(0.1), dp5, peq_r, peq_l);
+    ENZO_TEST_REQUIRE(std::abs(static_cast<double>(peq_r - p5[2])) < kEnergyTol);
+    ENZO_TEST_REQUIRE(std::abs(static_cast<double>(peq_l - p5[2])) < kEnergyTol);
+    ENZO_TEST_REQUIRE(peq_r > Real(0.0) && peq_l > Real(0.0));
+
+    // Transition regime: g = -0.5625 -> df = -0.28125 (r_face = 0.5625), d4 = -1.125
+    // (r_sten = 1.5) -> phi = 0.5, keeping the entire 5-point stencil strictly positive.
+    const Real g_mid[5] = {Real(-0.5625), Real(-0.5625), Real(-0.5625), Real(-0.5625),
+                           Real(-0.5625)};
+    enzo::rk::hp::build_hydrostatic_dp_stencil(rho5, p5, g_mid, Real(0.1), dp5, peq_r, peq_l);
+    ENZO_TEST_REQUIRE(peq_r >= Real(0.5) * p5[2] && peq_l >= Real(0.5) * p5[2]);
+    ENZO_TEST_REQUIRE(std::abs(static_cast<double>(peq_r - Real(0.859375))) < kEnergyTol);
+    ENZO_TEST_REQUIRE(std::abs(static_cast<double>(peq_l - Real(1.140625))) < kEnergyTol);
+  }
+
   // 1b. 1D hydrostatic equilibrium across recons, CharProj={0,1}, CellShockFallback=1, comoving a=0.5.
   const int recons[] = {PLM, PPM, WENO5, PPM5, MP5};
   for (int is_mhd_i = 0; is_mhd_i < 2; ++is_mhd_i) {

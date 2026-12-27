@@ -541,8 +541,8 @@ Real grid::ComputeTimeStep() {
         fb.h2i = h2i;
         fb.h2ii = h2ii;
       }
-      // HD_RK/MHD_RK sweep ghost cells to match host RK CFL; PPM/Zeus/MHD_Li
-      // restrict to active cells GridStartIndex..GridEndIndex.
+      // HD_RK/MHD_RK sweep populated effective ghost cells to match host RK CFL;
+      // PPM/Zeus/MHD_Li restrict to active cells GridStartIndex..GridEndIndex.
       const enzo::eos::EOSParams ep = make_cfl_eos_params(GridRank, units.TemperatureUnits,
                                                           units.VelocityUnits, units.DensityUnits);
       const int d0 = GridDimension[0];
@@ -550,12 +550,21 @@ Real grid::ComputeTimeStep() {
       const int d2 = GridDimension[2];
       const bool gpu_rk_uct_mhd = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
       const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK || gpu_rk_uct_mhd);
-      const int s0 = full_grid ? 0 : GridStartIndex[0];
-      const int s1 = full_grid ? 0 : GridStartIndex[1];
-      const int s2 = full_grid ? 0 : GridStartIndex[2];
-      const int e0 = full_grid ? (d0 - 1) : GridEndIndex[0];
-      const int e1 = full_grid ? (d1 - 1) : GridEndIndex[1];
-      const int e2 = full_grid ? (d2 - 1) : GridEndIndex[2];
+      const int eff_g = (EffectiveGhostZones > 0) ? EffectiveGhostZones : NumberOfGhostZones;
+      const int s0 = full_grid ? std::max(0, GridStartIndex[0] - eff_g) : GridStartIndex[0];
+      const int e0 = full_grid ? std::min(d0 - 1, GridEndIndex[0] + eff_g) : GridEndIndex[0];
+      const int s1 = (GridRank > 1)
+                         ? (full_grid ? std::max(0, GridStartIndex[1] - eff_g) : GridStartIndex[1])
+                         : 0;
+      const int e1 = (GridRank > 1)
+                         ? (full_grid ? std::min(d1 - 1, GridEndIndex[1] + eff_g) : GridEndIndex[1])
+                         : 0;
+      const int s2 = (GridRank > 2)
+                         ? (full_grid ? std::max(0, GridStartIndex[2] - eff_g) : GridStartIndex[2])
+                         : 0;
+      const int e2 = (GridRank > 2)
+                         ? (full_grid ? std::min(d2 - 1, GridEndIndex[2] + eff_g) : GridEndIndex[2])
+                         : 0;
       const int nx = e0 - s0 + 1;
       const int ny = e1 - s1 + 1;
       const int nz = e2 - s2 + 1;
@@ -886,57 +895,75 @@ Real grid::ComputeTimeStep() {
     const FLOAT dyinv = (GridRank > 1) ? FLOAT(1.0) / dy / a : FLOAT(0.0);
     const FLOAT dzinv = (GridRank > 2) ? FLOAT(1.0) / dz / a : FLOAT(0.0);
     Real dt_temp = Real(1.0e-20);
-    const int n_all = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    const int d0 = GridDimension[0];
+    const int d1 = GridDimension[1];
+    const int d2 = GridDimension[2];
+    const int eff_g = (EffectiveGhostZones > 0) ? EffectiveGhostZones : NumberOfGhostZones;
+    const int s0 = std::max(0, GridStartIndex[0] - eff_g);
+    const int e0 = std::min(d0 - 1, GridEndIndex[0] + eff_g);
+    const int s1 = (GridRank > 1) ? std::max(0, GridStartIndex[1] - eff_g) : 0;
+    const int e1 = (GridRank > 1) ? std::min(d1 - 1, GridEndIndex[1] + eff_g) : 0;
+    const int s2 = (GridRank > 2) ? std::max(0, GridStartIndex[2] - eff_g) : 0;
+    const int e2 = (GridRank > 2) ? std::min(d2 - 1, GridEndIndex[2] + eff_g) : 0;
     const bool has_vy = (MaxVelocityIndex > 1 && Vel2Num > 0);
     const bool has_vz = (MaxVelocityIndex > 2 && Vel3Num > 0);
     // Avoid nested OpenMP and skip thread launch overhead below 8192 cells.
 #ifdef _OPENMP
+    const int n_eff = (e0 - s0 + 1) * (e1 - s1 + 1) * (e2 - s2 + 1);
     const int cfl_inner_nt = enzo_omp::inner_threads();
-#pragma omp parallel for if (!omp_in_parallel() && cfl_inner_nt > 1 && n_all >= 8192) \
-    num_threads(cfl_inner_nt) reduction(max : dt_temp) schedule(static)
+#pragma omp parallel for if (!omp_in_parallel() && cfl_inner_nt > 1 && n_eff >= 8192) \
+    num_threads(cfl_inner_nt) collapse(2) reduction(max : dt_temp) schedule(static)
 #endif
-    for (int n = 0; n < n_all; ++n) {
-      const Real rho = BaryonField[DensNum][n];
-      const Real vx = BaryonField[Vel1Num][n];
-      const Real vy = has_vy ? BaryonField[Vel2Num][n] : Real(0.0);
-      const Real vz = has_vz ? BaryonField[Vel3Num][n] : Real(0.0);
-      const Real bx = is_mhd_rk ? BaryonField[B1Num][n] : Real(0.0);
-      const Real by = is_mhd_rk ? BaryonField[B2Num][n] : Real(0.0);
-      const Real bz = is_mhd_rk ? BaryonField[B3Num][n] : Real(0.0);
-      const Real ge = use_dual ? BaryonField[GENum][n] : Real(0.0);
-      const Real eint =
-          enzo::eos::extract_gas_energy(BaryonField[TENum][n], ge, rho, vx, vy, vz, bx, by, bz, ep);
-      const Real cs = enzo::eos::compute_rk_eos_mode2(rho, eint, ep).cs;
-      Real rate_x = Real(0.0), rate_y = Real(0.0), rate_z = Real(0.0);
-      // MHD_RK includes CR pressure stiffness in the fast magnetosonic speed.
-      if (is_mhd_rk) {
-        Real cs2 = cs * cs;
-        if (CRModel) {
-          const Real pcr = (CRgamma - Real(1.0)) * BaryonField[CRNum][n];
-          cs2 += CRgamma * pcr / rho;
+    for (int kk = s2; kk <= e2; ++kk) {
+      for (int jj = s1; jj <= e1; ++jj) {
+        const std::size_t row_off = (static_cast<std::size_t>(kk) * static_cast<std::size_t>(d1) +
+                                     static_cast<std::size_t>(jj)) *
+                                    static_cast<std::size_t>(d0);
+        for (int ii = s0; ii <= e0; ++ii) {
+          const std::size_t n = row_off + static_cast<std::size_t>(ii);
+          const Real rho = BaryonField[DensNum][n];
+          const Real vx = BaryonField[Vel1Num][n];
+          const Real vy = has_vy ? BaryonField[Vel2Num][n] : Real(0.0);
+          const Real vz = has_vz ? BaryonField[Vel3Num][n] : Real(0.0);
+          const Real bx = is_mhd_rk ? BaryonField[B1Num][n] : Real(0.0);
+          const Real by = is_mhd_rk ? BaryonField[B2Num][n] : Real(0.0);
+          const Real bz = is_mhd_rk ? BaryonField[B3Num][n] : Real(0.0);
+          const Real ge = use_dual ? BaryonField[GENum][n] : Real(0.0);
+          const Real eint = enzo::eos::extract_gas_energy(BaryonField[TENum][n], ge, rho, vx, vy,
+                                                          vz, bx, by, bz, ep);
+          const Real cs = enzo::eos::compute_rk_eos_mode2(rho, eint, ep).cs;
+          Real rate_x = Real(0.0), rate_y = Real(0.0), rate_z = Real(0.0);
+          // MHD_RK includes CR pressure stiffness in the fast magnetosonic speed.
+          if (is_mhd_rk) {
+            Real cs2 = cs * cs;
+            if (CRModel) {
+              const Real pcr = (CRgamma - Real(1.0)) * BaryonField[CRNum][n];
+              cs2 += CRgamma * pcr / rho;
+            }
+            const Real b2 = bx * bx + by * by + bz * bz;
+            rate_x = (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2)) +
+                      enzo::abs(vx)) *
+                     dxinv;
+            if (GridRank > 1)
+              rate_y = (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2)) +
+                        enzo::abs(vy)) *
+                       dyinv;
+            if (GridRank > 2)
+              rate_z = (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2)) +
+                        enzo::abs(vz)) *
+                       dzinv;
+          } else {
+            rate_x = (cs + enzo::abs(vx)) * dxinv;
+            if (GridRank > 1)
+              rate_y = (cs + enzo::abs(vy)) * dyinv;
+            if (GridRank > 2)
+              rate_z = (cs + enzo::abs(vz)) * dzinv;
+          }
+          const Real dt_ltemp = enzo::max(enzo::max(rate_x, rate_y), rate_z);
+          if (dt_ltemp > dt_temp) {
+            dt_temp = dt_ltemp;
+          }
         }
-        const Real b2 = bx * bx + by * by + bz * bz;
-        rate_x =
-            (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2)) + enzo::abs(vx)) *
-            dxinv;
-        if (GridRank > 1)
-          rate_y =
-              (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2)) + enzo::abs(vy)) *
-              dyinv;
-        if (GridRank > 2)
-          rate_z =
-              (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2)) + enzo::abs(vz)) *
-              dzinv;
-      } else {
-        rate_x = (cs + enzo::abs(vx)) * dxinv;
-        if (GridRank > 1)
-          rate_y = (cs + enzo::abs(vy)) * dyinv;
-        if (GridRank > 2)
-          rate_z = (cs + enzo::abs(vz)) * dzinv;
-      }
-      const Real dt_ltemp = enzo::max(enzo::max(rate_x, rate_y), rate_z);
-      if (dt_ltemp > dt_temp) {
-        dt_temp = dt_ltemp;
       }
     }
     const Real eff_cfl = enzo::rk::effective_rk_cfl(CourantSafetyNumber, true, TimeStepping);
@@ -1354,13 +1381,20 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         const int act_e1 = (r > 1) ? gd->GridEndIndex[1] : 0;
         const int act_s2 = (r > 2) ? gd->GridStartIndex[2] : 0;
         const int act_e2 = (r > 2) ? gd->GridEndIndex[2] : 0;
-        // HD_RK sweeps ghosts too; PPM_DirectEuler restricts to active cells.
-        const int s0 = full_grid ? 0 : act_s0;
-        const int e0 = full_grid ? (gd->GridDimension[0] - 1) : act_e0;
-        const int s1 = (r > 1) ? (full_grid ? 0 : act_s1) : 0;
-        const int e1 = (r > 1) ? (full_grid ? (gd->GridDimension[1] - 1) : act_e1) : 0;
-        const int s2 = (r > 2) ? (full_grid ? 0 : act_s2) : 0;
-        const int e2 = (r > 2) ? (full_grid ? (gd->GridDimension[2] - 1) : act_e2) : 0;
+        // HD_RK/MHD_RK/RK-UCT sweep populated effective ghosts; PPM_DirectEuler restricts to
+        // active cells.
+        const int gd_eff_g =
+            (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones : NumberOfGhostZones;
+        const int s0 = full_grid ? std::max(0, act_s0 - gd_eff_g) : act_s0;
+        const int e0 = full_grid ? std::min(gd->GridDimension[0] - 1, act_e0 + gd_eff_g) : act_e0;
+        const int s1 = (r > 1) ? (full_grid ? std::max(0, act_s1 - gd_eff_g) : act_s1) : 0;
+        const int e1 =
+            (r > 1) ? (full_grid ? std::min(gd->GridDimension[1] - 1, act_e1 + gd_eff_g) : act_e1)
+                    : 0;
+        const int s2 = (r > 2) ? (full_grid ? std::max(0, act_s2 - gd_eff_g) : act_s2) : 0;
+        const int e2 =
+            (r > 2) ? (full_grid ? std::min(gd->GridDimension[2] - 1, act_e2 + gd_eff_g) : act_e2)
+                    : 0;
         const int nx = e0 - s0 + 1;
         const int ny = e1 - s1 + 1;
         const int nz = e2 - s2 + 1;
