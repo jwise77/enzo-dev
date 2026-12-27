@@ -33,9 +33,10 @@
 void RunEventHooks(const char *event_name, HierarchyEntry *Grid[], TopGridData &MetaData);
 #endif
 
-// Returns true when `method` uses Runge-Kutta multi-stage time integration.
-inline bool IsRungeKuttaHydro(int method) noexcept {
-  return method == HD_RK || method == MHD_RK;
+// Returns true when `method` (with `ct_method`) uses Runge-Kutta multi-stage time integration,
+// routing HD_RK, MHD_RK, and MHD_Li with UCT/4th-order CT through the unified RK engine.
+inline bool IsRungeKuttaHydro(int method, int ct_method) noexcept {
+  return method == HD_RK || method == MHD_RK || enzo::hydro::is_rk_uct_mhd(method, ct_method);
 }
 
 // Advances a single grid through one flat or Runge-Kutta hydro/MHD stage

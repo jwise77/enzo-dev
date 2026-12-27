@@ -1972,7 +1972,7 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
       ReconstructionMethod = PLM;
   } else if (HydroMethod == MHD_Li) {
     if (RiemannSolver == INT_UNDEFINED)
-      RiemannSolver = HLLD;
+      RiemannSolver = (MHD_CT_Method == CT_UCT_HLL) ? HLL : HLLD;
     if (ReconstructionMethod == INT_UNDEFINED)
       ReconstructionMethod = PLM;
   }
@@ -1982,7 +1982,8 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   }
   if (MetaData.PPMSteepeningParameter == INT_UNDEFINED) {
     const bool rk_uses_ppm =
-        enzo::hydro::is_rk(HydroMethod) &&
+        (enzo::hydro::is_rk(HydroMethod) ||
+         enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method)) &&
         (ReconstructionMethod == PPM || (HPParams.enabled != 0 && HPParams.mid_scheme == PPM &&
                                          HPParams.max_order >= enzo::hp::kOrderMid));
     MetaData.PPMSteepeningParameter = rk_uses_ppm ? 1 : 0;
@@ -1999,6 +2000,8 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
     cfg.interp = InterpolationMethod;
     cfg.cr_model = CRModel;
     cfg.dual_energy = DualEnergyFormalism;
+    cfg.ct_method = MHD_CT_Method;
+    cfg.mhd_ct_use_specific_energy = MHDCTUseSpecificEnergy;
     const auto vr = enzo::hydro::ValidateSolverConfig(cfg);
     if (!vr.ok) {
       ENZO_VFAIL("{}", vr.message);
@@ -2006,8 +2009,9 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   }
 
   enzo::hp::ValidateAndNormalizeHPParams(HPParams, NumberOfGhostZones, HydroMethod,
-                                         ReconstructionMethod);
-  enzo::hydro::ValidateHighOrderSolverParams(HighOrderParams, HydroMethod, RiemannSolver);
+                                         ReconstructionMethod, MHD_CT_Method);
+  enzo::hydro::ValidateHighOrderSolverParams(HighOrderParams, HydroMethod, RiemannSolver,
+                                             MHD_CT_Method);
   if (HPParams.enabled != 0 && HPParams.max_order >= enzo::hp::kOrderMid && TimeStepping == 1) {
     ENZO_FAIL(
         "UseHPRefinement = 1 with HPMaxOrder >= 2 requires TimeStepping = 2 (RK2) or "

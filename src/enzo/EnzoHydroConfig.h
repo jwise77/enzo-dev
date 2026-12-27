@@ -43,6 +43,14 @@ inline constexpr bool is_mhd_ct(hydro_method hm) noexcept {
   return hm == MHD_Li;
 }
 
+inline constexpr bool is_rk_uct_ct_method(int ct_method) noexcept {
+  return ct_method == CT_UCT_HLL || ct_method == CT_UCT_HLLD || ct_method == CT_FourthOrder;
+}
+
+inline constexpr bool is_rk_uct_mhd(int hm, int ct_method) noexcept {
+  return is_mhd_ct(static_cast<hydro_method>(hm)) && is_rk_uct_ct_method(ct_method);
+}
+
 inline constexpr bool is_zeus(hydro_method hm) noexcept {
   return hm == Zeus_Hydro;
 }
@@ -74,6 +82,8 @@ struct SolverConfigInput {
   interpolation_type interp = SecondOrderA;
   int cr_model = 0;
   int dual_energy = 0;
+  int ct_method = CT_Athena_LF;
+  int mhd_ct_use_specific_energy = 1;
 };
 
 struct SolverValidationResult {
@@ -172,7 +182,8 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
           "CR physics can only be used with HydroMethod = 4 (MHD_RK) if "
           "DualEnergyFormalism is turned on!\n");
     }
-    // MHD_Li (constrained transport) requires Cartesian coordinates and PLM/ZERO/Hancock recon.
+    // MHD_Li (constrained transport) requires Cartesian coordinates. Legacy CT methods (0..4)
+    // accept PLM/ZERO/Hancock; RK UCT CT methods (6..8) accept the full RK reconstruction set.
   } else if (is_mhd_ct(cfg.hydro)) {
     if (cfg.coordinate != Cartesian) {
       return fail(
@@ -180,18 +191,66 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "use Coordinate = 0 (Cartesian).\n",
                        cfg.coordinate));
     }
-    if (cfg.recon != PLM && cfg.recon != ZERO && cfg.recon != Hancock) {
-      return fail(
-          enzo::format("ReconstructionMethod = {} is not supported by MHD_Li (HydroMethod = 6); "
-                       "valid values: 0 (PLM), 5 (ZERO), 6 (Hancock).\n",
-                       cfg.recon));
+    if (cfg.ct_method == CT_SG07) {
+      return fail("MHD_CT_Method = 5 (CT_SG07) is reserved and not yet implemented.\n");
     }
-    if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLC &&
-        cfg.riemann != TwoShock && cfg.riemann != HLLD) {
+    if (is_rk_uct_ct_method(cfg.ct_method)) {
+      if (cfg.mhd_ct_use_specific_energy == 0) {
+        return fail(enzo::format("MHD_CT_Method = {} requires MHDCTUseSpecificEnergy = 1.\n",
+                                 cfg.ct_method));
+      }
+      if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
+        return fail(
+            enzo::format("Invalid TimeStepping = {} for MHD_Li with MHD_CT_Method = {} "
+                         "(valid: 1, 2, or 3).\n",
+                         cfg.time_stepping, cfg.ct_method));
+      }
+      if (cfg.recon != ZERO && cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 &&
+          cfg.recon != WENO5 && cfg.recon != PPM5 && cfg.recon != MP5) {
+        return fail(
+            enzo::format("ReconstructionMethod = {} is not supported by MHD_Li with "
+                         "MHD_CT_Method = {}; valid values: 0 (PLM), 1 (PPM), 3 (WENO3), "
+                         "4 (WENO5), 5 (ZERO), 8 (PPM5), 9 (MP5).\n",
+                         cfg.recon, cfg.ct_method));
+      }
+      if (cfg.ct_method == CT_UCT_HLL && cfg.riemann != HLL && cfg.riemann != LLF) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 6 "
+                         "(CT_UCT_HLL); valid values: 1 (HLL), 3 (LLF).\n",
+                         cfg.riemann));
+      }
+      if (cfg.ct_method == CT_UCT_HLLD && cfg.riemann != HLLD) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 7 "
+                         "(CT_UCT_HLLD); valid value: 6 (HLLD).\n",
+                         cfg.riemann));
+      }
+      if (cfg.ct_method == CT_FourthOrder && cfg.riemann != HLL && cfg.riemann != LLF &&
+          cfg.riemann != HLLD) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 8 "
+                         "(CT_FourthOrder); valid values: 1 (HLL), 3 (LLF), 6 (HLLD).\n",
+                         cfg.riemann));
+      }
+      // Legacy CT methods (0..4) accept only PLM/ZERO/Hancock reconstructions.
+    } else if (cfg.ct_method < CT_None || cfg.ct_method > CT_Biermann) {
       return fail(
-          enzo::format("RiemannSolver = {} is not supported by MHD_Li (HydroMethod = 6); "
-                       "valid values: 1 (HLL), 3 (LLF), 4 (HLLC), 5 (TwoShock), 6 (HLLD).\n",
-                       cfg.riemann));
+          enzo::format("Invalid MHD_CT_Method = {} (valid: 0..4 or 6..8).\n", cfg.ct_method));
+    } else {
+      if (cfg.recon != PLM && cfg.recon != ZERO && cfg.recon != Hancock) {
+        return fail(
+            enzo::format("ReconstructionMethod = {} is not supported by legacy MHD_Li "
+                         "(HydroMethod = 6, MHD_CT_Method = {}); valid values: 0 (PLM), 5 (ZERO), "
+                         "6 (Hancock).\n",
+                         cfg.recon, cfg.ct_method));
+      }
+      if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLC &&
+          cfg.riemann != TwoShock && cfg.riemann != HLLD) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li (HydroMethod = 6); "
+                         "valid values: 1 (HLL), 3 (LLF), 4 (HLLC), 5 (TwoShock), 6 (HLLD).\n",
+                         cfg.riemann));
+      }
     }
   }
 
@@ -534,7 +593,7 @@ inline bool ReadHighOrderSolverParamLine(const char *line, HighOrderSolverParams
 // (hydro_method/riemann_solver >= 0). Aborts via ENZO_VFAIL on invalid or NaN inputs.
 // Host-only startup/restart setup.
 inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hydro_method = -1,
-                                          int riemann_solver = -1) {
+                                          int riemann_solver = -1, int ct_method = CT_None) {
   if (p.riemann_low_mach_fix < 0 || p.riemann_low_mach_fix > 2) {
     ENZO_VFAIL("RiemannLowMachFix must be 0 (off), 1 (Galilean), or 2 (lab-frame); got {}.\n",
                p.riemann_low_mach_fix);
@@ -554,35 +613,41 @@ inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hy
   }
   // Check solver-family compatibility when hydro_method and/or riemann_solver are supplied.
   if (hydro_method >= 0) {
-    if (p.conservative_grav_energy != 0 && !is_rk(static_cast<::hydro_method>(hydro_method))) {
+    const bool is_rk_fam =
+        is_rk(static_cast<::hydro_method>(hydro_method)) || is_rk_uct_mhd(hydro_method, ct_method);
+    if (p.conservative_grav_energy != 0 && !is_rk_fam) {
       ENZO_VFAIL(
-          "ConservativeGravityEnergyFlux = {} requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); "
-          "got HydroMethod = {}.\n",
-          p.conservative_grav_energy, hydro_method);
+          "ConservativeGravityEnergyFlux = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or "
+          "6 (MHD_Li) with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} "
+          "(MHD_CT_Method = {}).\n",
+          p.conservative_grav_energy, hydro_method, ct_method);
     }
-    if (p.well_balanced_gravity != 0 && !is_rk(static_cast<::hydro_method>(hydro_method))) {
+    if (p.well_balanced_gravity != 0 && !is_rk_fam) {
       ENZO_VFAIL(
-          "WellBalancedGravity = {} requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); "
-          "got HydroMethod = {}.\n",
-          p.well_balanced_gravity, hydro_method);
+          "WellBalancedGravity = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or 6 (MHD_Li) "
+          "with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} (MHD_CT_Method = {}).\n",
+          p.well_balanced_gravity, hydro_method, ct_method);
     }
   }
   if (hydro_method >= 0 && riemann_solver >= 0) {
     const bool valid_hllc = (hydro_method == HD_RK && riemann_solver == HLLC);
-    const bool valid_hlld = (hydro_method == MHD_RK && riemann_solver == HLLD);
+    const bool valid_hlld = ((hydro_method == MHD_RK || is_rk_uct_mhd(hydro_method, ct_method)) &&
+                             riemann_solver == HLLD);
     if (p.riemann_low_mach_fix != 0 && !valid_hllc && !valid_hlld) {
       ENZO_VFAIL(
           "RiemannLowMachFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
-          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
-          "{}, RiemannSolver = {}.\n",
-          p.riemann_low_mach_fix, hydro_method, riemann_solver);
+          "(HLLC), or HydroMethod = 4 (MHD_RK) / 6 (MHD_Li with MHD_CT_Method in {{6, 7, 8}}) "
+          "with RiemannSolver = 6 (HLLD); got HydroMethod = {}, RiemannSolver = {}, "
+          "MHD_CT_Method = {}.\n",
+          p.riemann_low_mach_fix, hydro_method, riemann_solver, ct_method);
     }
     if (p.riemann_carbuncle_fix != 0 && !valid_hllc && !valid_hlld) {
       ENZO_VFAIL(
           "RiemannCarbuncleFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
-          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
-          "{}, RiemannSolver = {}.\n",
-          p.riemann_carbuncle_fix, hydro_method, riemann_solver);
+          "(HLLC), or HydroMethod = 4 (MHD_RK) / 6 (MHD_Li with MHD_CT_Method in {{6, 7, 8}}) "
+          "with RiemannSolver = 6 (HLLD); got HydroMethod = {}, RiemannSolver = {}, "
+          "MHD_CT_Method = {}.\n",
+          p.riemann_carbuncle_fix, hydro_method, riemann_solver, ct_method);
     }
   }
 }

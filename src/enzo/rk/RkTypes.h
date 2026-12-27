@@ -38,6 +38,7 @@ enum class RkRegionMode : int {
 /* Core equation-slot constants packed into RkStageParams (zero device globals). */
 struct RkEqLayout {
   int is_mhd = 0;
+  int is_mhd_ct = 0;
   int dual_energy = 0;
   int cr_model = 0;
   int neq = 5;
@@ -66,18 +67,23 @@ struct RkEqLayout {
   int ieint = -1;
 };
 
-// Builds flat equation and primitive slot indices for HD_RK/MHD_RK from feature flags and
-// species/color counts (use_cr requires is_mhd). Returned POD is constexpr and safe to copy
-// into RkStageParams without device globals.
+// Builds flat equation and primitive slot indices for HD_RK/MHD_RK/MHD_Li(UCT) from feature
+// flags and species/color counts (use_cr requires is_mhd && !is_mhd_ct). When is_mhd_ct is
+// true, Dedner Phi is omitted (iPhi = -1, neq = 8 base). Returned POD is constexpr and safe
+// to copy into RkStageParams without device globals.
 inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, bool cr_model,
                                               int nspecies = 0, int ncolor = 0,
-                                              int nspecies_renorm = 0) noexcept {
+                                              int nspecies_renorm = 0,
+                                              bool is_mhd_ct = false) noexcept {
   RkEqLayout eq{};
-  const bool use_cr = is_mhd && cr_model;
-  eq.is_mhd = is_mhd ? 1 : 0;
+  const bool eff_mhd = is_mhd || is_mhd_ct;
+  const bool use_cr = eff_mhd && !is_mhd_ct && cr_model;
+  eq.is_mhd = eff_mhd ? 1 : 0;
+  eq.is_mhd_ct = is_mhd_ct ? 1 : 0;
   eq.dual_energy = dual_energy ? 1 : 0;
   eq.cr_model = use_cr ? 1 : 0;
-  eq.neq = (is_mhd ? 9 : 5) + (dual_energy ? 1 : 0) + (use_cr ? 1 : 0);
+  const int mhd_base_eq = is_mhd_ct ? 8 : 9;
+  eq.neq = (eff_mhd ? mhd_base_eq : 5) + (dual_energy ? 1 : 0) + (use_cr ? 1 : 0);
   eq.nspecies = nspecies;
   eq.ncolor = ncolor;
   eq.ntotal = eq.neq + nspecies + ncolor;
@@ -91,10 +97,10 @@ inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, boo
   eq.iEtot = 4;
   eq.iEint = dual_energy ? 5 : -1;
   const int mhd_base = dual_energy ? 6 : 5;
-  eq.iBx = is_mhd ? mhd_base : -1;
-  eq.iBy = is_mhd ? (mhd_base + 1) : -1;
-  eq.iBz = is_mhd ? (mhd_base + 2) : -1;
-  eq.iPhi = is_mhd ? (mhd_base + 3) : -1;
+  eq.iBx = eff_mhd ? mhd_base : -1;
+  eq.iBy = eff_mhd ? (mhd_base + 1) : -1;
+  eq.iBz = eff_mhd ? (mhd_base + 2) : -1;
+  eq.iPhi = (eff_mhd && !is_mhd_ct) ? (mhd_base + 3) : -1;
   eq.iCR = use_cr ? (mhd_base + 4) : -1;
   eq.iden = 0;
   eq.ivx = 1;
@@ -149,20 +155,22 @@ struct RkStageParams {
   int time_stepping = 2; /* 1 = Euler, 2 = SSP-RK2, 3 = SSP-RK3 */
   int stage = 0;         /* 0 .. final_stage */
   int final_stage = 1;
-  int recon = PLM;                    /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
-  int cons_plm = 0;                   /* ConservativeReconstruction modifier for MHD_RK PLM */
-  int riemann = HLL;                  /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
-  int ppm_diffusion = 0;              /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
-  int ppm_flattening = 1;             /* MetaData.PPMFlatteningParameter */
-  int ppm_steepening = 1;             /* MetaData.PPMSteepeningParameter */
-  int use_char_proj = 0;              /* HPCharacteristicProjection (5/7+2-wave) */
-  int use_transverse_lap = 0;         /* HPUseTransverseLaplacian (4th-order FV) */
-  int use_fofc = 0;                   /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_species_fofc = 0;           /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
-  int use_shock_flat = 0;             /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
-  int cell_shock_fallback = 0;        /* HPCellShockFallback: cell-local PLM on shocked faces */
-  int low_mach_fix = 0;               /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
-  int carbuncle_fix = 0;              /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
+  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
+  int cons_plm = 0;            /* ConservativeReconstruction modifier for MHD_RK PLM */
+  int riemann = HLL;           /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
+  int ct_method = CT_None;     /* MHD_CT_Method: CT_UCT_HLL (6), CT_UCT_HLLD (7), CT_FourthOrder */
+  int is_mhd_ct = 0;           /* 1 when running MHD_Li on the single-source RK UCT/CT engine */
+  int ppm_diffusion = 0;       /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
+  int ppm_flattening = 1;      /* MetaData.PPMFlatteningParameter */
+  int ppm_steepening = 1;      /* MetaData.PPMSteepeningParameter */
+  int use_char_proj = 0;       /* HPCharacteristicProjection (5/7+2-wave) */
+  int use_transverse_lap = 0;  /* HPUseTransverseLaplacian (4th-order FV) */
+  int use_fofc = 0;            /* HPUseFOFC (a posteriori first-order flux correction) */
+  int use_species_fofc = 0;    /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
+  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
+  int cell_shock_fallback = 0; /* HPCellShockFallback: cell-local PLM on shocked faces */
+  int low_mach_fix = 0;        /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
+  int carbuncle_fix = 0;       /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
   int conservative_grav_energy = 0;   /* ConservativeGravityEnergyFlux (0/1) */
   int well_balanced_gravity = 0;      /* WellBalancedGravity (0/1) */
   int has_non_self_gravity_accel = 0; /* Uniform/PointSource/Disk/External/RadPressure */
@@ -259,6 +267,23 @@ struct RkGridDesc {
   const Real *accel_slab = nullptr;
   const Real *pot_slab = nullptr;
   Real *mctp_mass_flux[3] = {nullptr, nullptr, nullptr};
+  /* Staggered Constrained Transport fields and padded face-EMF scratch metadata. */
+  int mag_dims[3][3] = {};
+  int mag_size[3] = {0, 0, 0};
+  int elec_dims[3][3] = {};
+  int elec_size[3] = {0, 0, 0};
+  int ct_emf_dims[3][3] = {};
+  int ct_emf_size[3] = {0, 0, 0};
+  int ct_emf_pad = 1;
+  FLOAT a_n = FLOAT(1.0);
+  FLOAT a_stage = FLOAT(1.0);
+  FLOAT a_cur = FLOAT(1.0);
+  FLOAT a_next = FLOAT(1.0);
+  Real *mag_slab[3] = {nullptr, nullptr, nullptr};
+  const Real *old_mag_slab[3] = {nullptr, nullptr, nullptr};
+  Real *elec_slab[3] = {nullptr, nullptr, nullptr};
+  std::size_t ct_emf_offset[3] = {0, 0, 0};
+  std::size_t ct_estage_offset[3] = {0, 0, 0};
 };
 
 struct RkSubgridFaceDesc {

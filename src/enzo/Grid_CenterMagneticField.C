@@ -35,6 +35,7 @@ int grid::CenterMagneticField(int *Start, int *End) {
   //Setting default start & end indicies.  If there's a slicker way to do this, I'm all ears, but I think
   // default setting in C++ must be a static variable.
 
+  const bool custom_bounds = (Start != NULL && End != NULL);
   if (Start == NULL)
     Start = this->GridStartIndex;
   if (End == NULL)
@@ -66,15 +67,49 @@ int grid::CenterMagneticField(int *Start, int *End) {
   if (GridRank < 2)
     Offset[1] = 0;
 
-  for (k = 0; k <= GridDimension[2] - 1; k++)
-    for (j = 0; j <= GridDimension[1] - 1; j++)
-      for (i = 0; i <= GridDimension[0] - 1; i++)
+  const bool use_4th = (MHD_CT_Method == CT_FourthOrder);
+  const int c_lim[3] = {MagneticDims[0][0] - 1, MagneticDims[1][1] - 1, MagneticDims[2][2] - 1};
+  const int eff_g = (EffectiveGhostZones > 0) ? EffectiveGhostZones : NumberOfGhostZones;
+  int g_lo[3] = {0, 0, 0};
+  int g_hi[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
+  for (dim = 0; dim < GridRank; dim++) {
+    const int lo = GridStartIndex[dim] - eff_g;
+    const int hi = GridEndIndex[dim] + eff_g;
+    if (lo > g_lo[dim])
+      g_lo[dim] = lo;
+    if (hi < g_hi[dim])
+      g_hi[dim] = hi;
+  }
+  int loop_lo[3] = {g_lo[0], g_lo[1], g_lo[2]};
+  int loop_hi[3] = {g_hi[0], g_hi[1], g_hi[2]};
+  if (custom_bounds) {
+    for (dim = 0; dim < 3; dim++) {
+      if (Start[dim] > loop_lo[dim])
+        loop_lo[dim] = Start[dim];
+      if (End[dim] < loop_hi[dim])
+        loop_hi[dim] = End[dim];
+    }
+  }
+  for (k = loop_lo[2]; k <= loop_hi[2]; k++)
+    for (j = loop_lo[1]; j <= loop_hi[1]; j++)
+      for (i = loop_lo[0]; i <= loop_hi[0]; i++) {
+        const int coord[3] = {i, j, k};
         for (dim = 0; dim < 3; dim++) {
           indexC = i + GridDimension[0] * (j + GridDimension[1] * k);
           indexB1 = i + MagneticDims[dim][0] * (j + MagneticDims[dim][1] * k);
-          indexB2 = i + MagneticDims[dim][0] * (j + MagneticDims[dim][1] * k) + Offset[dim];
-          BaryonField[BiIndex[dim]][indexC] =
-              0.5 * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]);
+          indexB2 = indexB1 + Offset[dim];
+          if (use_4th && dim < GridRank && coord[dim] - 1 >= g_lo[dim] &&
+              coord[dim] + 2 <= g_hi[dim] + 1 && coord[dim] + 2 <= c_lim[dim]) {
+            BaryonField[BiIndex[dim]][indexC] =
+                (-MagneticField[dim][indexB1 - Offset[dim]] +
+                 Real(13.0) * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]) -
+                 MagneticField[dim][indexB2 + Offset[dim]]) *
+                Real(1.0 / 24.0);
+          } else {
+            BaryonField[BiIndex[dim]][indexC] =
+                0.5 * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]);
+          }
         }
+      }
   return SUCCESS;
 }

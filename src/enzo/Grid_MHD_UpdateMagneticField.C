@@ -8,8 +8,8 @@
 /
 /  PURPOSE: Takes the curl a second time, after UpdateFromFinerGrids
 /           replaces ElectricField with the fine grid data.
-/  Behavior: In order to keep DivB=0 in a cosmological simulation, 
-/            the magnetic field that is advanced is 
+/  Behavior: In order to keep DivB=0 in a cosmological simulation,
+/            the magnetic field that is advanced is
 /            B_{half comoving} = B_{comoving}*sqrt(a).
 /            The rest of enzo stores B_{comoving} in MagneticField and BaryonField[BiNum].
 /            Thus in this routine, the following takes place:
@@ -72,8 +72,12 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
   FLOAT aN = 1, dadtN = 0, aNp1 = 1, dadtNp1 = 0, sqrt_aN = 1.0, inv_sqrt_aN = 1.0,
         inv_sqrt_aNp1 = 1.0;
   FLOAT tN, tNp1;  //t^{N}, t^{N+1}
-  int CurlStart[3] = {0, 0, 0},
-      CurlEnd[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
+  const bool rk_uct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+  int CurlStart[3] = {rk_uct ? GridStartIndex[0] : 0, rk_uct ? GridStartIndex[1] : 0,
+                      rk_uct ? GridStartIndex[2] : 0};
+  int CurlEnd[3] = {rk_uct ? GridEndIndex[0] : (GridDimension[0] - 1),
+                    rk_uct ? GridEndIndex[1] : (GridDimension[1] - 1),
+                    rk_uct ? GridEndIndex[2] : (GridDimension[2] - 1)};
   int i, field;
 
   if (TimeIsBeforeSetLevelTimestep) {
@@ -100,9 +104,26 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
 
   MHD_Curl(CurlStart, CurlEnd, 2);
   if (ComovingCoordinates) {
-    for (field = 0; field < 3; field++) {
-      for (i = 0; i < MagneticSize[field]; i++) {
-        MagneticField[field][i] *= inv_sqrt_aNp1;
+    if (rk_uct) {
+      for (field = 0; field < 3; field++) {
+        if (GridRank == 1 && field == 0) {
+          continue;
+        }
+        const int md0 = MagneticDims[field][0];
+        const int md1 = MagneticDims[field][1];
+        for (int kk = CurlStart[2]; kk <= CurlEnd[2] + MHDAdd[2][field]; kk++) {
+          for (int jj = CurlStart[1]; jj <= CurlEnd[1] + MHDAdd[1][field]; jj++) {
+            for (int ii = CurlStart[0]; ii <= CurlEnd[0] + MHDAdd[0][field]; ii++) {
+              MagneticField[field][ii + md0 * (jj + md1 * kk)] *= inv_sqrt_aNp1;
+            }
+          }
+        }
+      }
+    } else {
+      for (field = 0; field < 3; field++) {
+        for (i = 0; i < MagneticSize[field]; i++) {
+          MagneticField[field][i] *= inv_sqrt_aNp1;
+        }
       }
     }
     for (field = 0; field < 3; field++) {

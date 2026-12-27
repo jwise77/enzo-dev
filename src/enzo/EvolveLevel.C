@@ -558,7 +558,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       // evolution, including gravity and acceleration BCs on stage 0.
 
       double t_lb_hydro_accum = 0.0;
-      const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod)
+      const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod, MHD_CT_Method)
                                        ? ((TimeStepping == 3) ? 3 : ((TimeStepping == 1) ? 1 : 2))
                                        : 1;
       for (int stage = 0; stage < num_hydro_stages; ++stage) {
@@ -593,7 +593,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
             // Dispatch batched RK2 stage or flat PPM; fall back to an OpenMP
             // per-grid loop only for grids not handled by the batched solver.
-            if (IsRungeKuttaHydro(HydroMethod)) {
+            if (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method)) {
               if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
                       stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level,
                       LevelCycleCount, NumberOfSubgrids, SubgridFluxesEstimate, MetaData, Exterior,

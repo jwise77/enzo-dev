@@ -1897,6 +1897,20 @@ Magnetohydrodynamics (CT) Parameters
                 Uses ``CT_AthenaDissipation`` flag.
     3           Gardiner and Stone 2005.  Second order reconstruction using
                 upwind switches
+    6           ``CT_UCT_HLL``: single-source CPU/GPU Runge-Kutta Upwind Constrained
+                Transport with HLL/LLF fluxes (requires ``MHDCTUseSpecificEnergy = 1``).
+                Supports ``ZERO``, ``PLM``, ``PPM``, ``WENO3``, ``WENO5``, ``PPM5``,
+                ``MP5``, and *hp*-refinement.
+    7           ``CT_UCT_HLLD``: single-source CPU/GPU Runge-Kutta Upwind Constrained
+                Transport with HLLD fluxes (requires ``MHDCTUseSpecificEnergy = 1``).
+                Supports ``ZERO``, ``PLM``, ``PPM``, ``WENO3``, ``WENO5``, ``PPM5``,
+                ``MP5``, and *hp*-refinement.
+    8           ``CT_FourthOrder``: single-source CPU/GPU 4th-order Constrained Transport
+                with 4th-order face-to-cell B centering, transverse face B_n de-averaging,
+                4-point face-to-edge EMF interpolation, and longitudinal edge averaging
+                (requires ``MHDCTUseSpecificEnergy = 1`` and at least 4 ghost zones, or
+                5 with ``HPUseFOFC = 1``). Supports ``ZERO``, ``PLM``, ``PPM``,
+                ``WENO3``, ``WENO5``, ``PPM5``, ``MP5``, and *hp*-refinement.
     ========== ==========================================================================
 
     Default: 2

@@ -437,6 +437,35 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
   }
 
+  // Re-center BaryonField[B1..B3] using the symmetric 4th-order stencil once MagneticField
+  // ghost zones have been refreshed so active boundary cells match across 1-rank and MPI seams.
+  // Restrict to [g_lo + 1, g_hi - 1] on active axes so the outermost ghost ring retains the
+  // symmetric 4th-order values already copied from neighbor interior cells rather than falling
+  // back to 2nd order.
+  if (!accel_mode && defer_sibling_session == nullptr &&
+      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) && MHD_CT_Method == CT_FourthOrder) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      grid *g = Grids[grid1]->GridData;
+      if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+        const int rank = g->GetGridRank();
+        const int eff_g =
+            (g->GetEffectiveGhostZones() > 0) ? g->GetEffectiveGhostZones() : NumberOfGhostZones;
+        int rec_start[3] = {0, 0, 0};
+        int rec_end[3] = {g->GetGridDimension(0) - 1, g->GetGridDimension(1) - 1,
+                          g->GetGridDimension(2) - 1};
+        for (int d = 0; d < rank; ++d) {
+          const int g_lo = std::max(0, g->GetGridStartIndex(d) - eff_g);
+          const int g_hi = std::min(g->GetGridDimension(d) - 1, g->GetGridEndIndex(d) + eff_g);
+          rec_start[d] = (g_lo + 1 <= g_hi - 1) ? (g_lo + 1) : g_lo;
+          rec_end[d] = (g_lo + 1 <= g_hi - 1) ? (g_hi - 1) : g_hi;
+        }
+        if (g->CenterMagneticField(rec_start, rec_end) == FAIL) {
+          ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for CT_FourthOrder.\n");
+        }
+      }
+    }
+  }
+
   TIMER_STOP("SetBoundaryConditions");
   LCAPERF_STOP("SetBoundaryConditions");
 
