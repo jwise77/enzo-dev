@@ -754,6 +754,8 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
       return;
     }
     const double t_start = enzo_omp::profile_wtime();
+    const double max_wait = session.using_shm_ring() ? 1.5e-5 : 5.0e-5;
+    const double idle_wait = session.using_shm_ring() ? 8.0e-6 : 2.5e-5;
     int idle_polls = 0;
     while (cnt < min_coalesce_batch && idle_polls < 8) {
       session.reap_sends();
@@ -763,11 +765,14 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
         idle_polls = 0;
       } else {
         ++idle_polls;
-        if (session.active_send_count() == 0 && (enzo_omp::profile_wtime() - t_start) > 2.5e-5) {
+        if (session.active_send_count() == 0 && (enzo_omp::profile_wtime() - t_start) > idle_wait) {
           break;
         }
+#if defined(__x86_64__) || defined(_M_X64)
+        __builtin_ia32_pause();
+#endif
       }
-      if ((enzo_omp::profile_wtime() - t_start) > 5.0e-5) {
+      if ((enzo_omp::profile_wtime() - t_start) > max_wait) {
         break;
       }
     }
@@ -796,6 +801,9 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
       coalesce_small_batch();
       return false;
     }
+#if defined(__x86_64__) || defined(_M_X64)
+    __builtin_ia32_pause();
+#endif
   }
 }
 #endif  // USE_MPI
@@ -1251,7 +1259,9 @@ struct MorayTransportPhaseAccess {
         ctx.Volume_inv = FLOAT(1.0) / ctx.CellVolume;
         ctx.Area_inv = FLOAT(1.0) / static_cast<FLOAT>(ctx.dx2);
         ctx.MinimumPhotonFlux = level_min_flux[ctx.level];
-        ctx.use_thr_buf = (rt_max_t > 1 && ctx.size <= 524288);
+        ctx.use_thr_buf =
+            (rt_max_t > 1 && static_cast<std::size_t>(ctx.size) * static_cast<std::size_t>(rt_max_t) <=
+                                 4194304u);
 
         if (!ctx.is_local || MultiSpecies < 1) {
           return;
@@ -3805,10 +3815,11 @@ struct MorayTransportPhaseAccess {
 
 #ifdef USE_MPI
     const bool use_async_rt_cpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
-    std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_cpu_session;
+    enzo::mpi::PhotonAsyncSession *rt_cpu_session = nullptr;
     if (use_async_rt_cpu) {
-      rt_cpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
-      cpu.async_session = rt_cpu_session.get();
+      rt_cpu_session = &enzo::mpi::persistent_rt_async_session();
+      rt_cpu_session->reset_for_reuse();
+      cpu.async_session = rt_cpu_session;
     }
     auto unpack_cpu_async_pkt = [&](const GroupPhotonList &gp) {
       UnpackAsyncRemotePacket(step, gp);

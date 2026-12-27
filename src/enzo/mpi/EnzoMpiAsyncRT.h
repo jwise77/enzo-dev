@@ -23,6 +23,11 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -189,6 +194,8 @@ class AsyncRTTermBackend {
     std::int64_t arrive_count[2];
     std::int64_t done_epoch;
     long long global_counts[2][3];
+    alignas(64) std::int64_t mpi_overflow_sends;
+    alignas(64) std::int64_t mpi_overflow_recvs;
   };
   static_assert(alignof(ShmTermHeader) >= alignof(std::int64_t),
                 "ShmTermHeader must align 64-bit atomic fields");
@@ -197,7 +204,34 @@ class AsyncRTTermBackend {
     long long counts[2][3];
   };
 
+  struct alignas(64) ShmSpscRingHdr {
+    alignas(64) std::int64_t tail;
+    alignas(64) std::int64_t head;
+  };
+  static_assert(sizeof(ShmSpscRingHdr) == 128, "ShmSpscRingHdr must isolate tail/head cache lines");
+
   static constexpr int kMaxP2pLeaders = 32;
+  static constexpr int kMaxShmRingRanks = 64;
+
+  inline int world_to_node_rank(int world_rank) const noexcept {
+    if (world_rank < 0 || world_rank >= static_cast<int>(world_to_node_rank_.size())) {
+      return -1;
+    }
+    return world_to_node_rank_[static_cast<std::size_t>(world_rank)];
+  }
+
+  inline ShmSpscRingHdr *shm_ring_hdr(int dst_nr, int src_nr) const noexcept {
+    char *base = peer_rx_base_[static_cast<std::size_t>(dst_nr)] +
+                 static_cast<std::size_t>(src_nr) * shm_ring_stride_bytes_;
+    return reinterpret_cast<ShmSpscRingHdr *>(base);
+  }
+
+  inline GroupPhotonList *shm_ring_slots(int dst_nr, int src_nr) const noexcept {
+    char *base = peer_rx_base_[static_cast<std::size_t>(dst_nr)] +
+                 static_cast<std::size_t>(src_nr) * shm_ring_stride_bytes_ +
+                 sizeof(ShmSpscRingHdr);
+    return reinterpret_cast<GroupPhotonList *>(base);
+  }
 
   static AsyncRTTermBackend &instance() noexcept {
     static AsyncRTTermBackend backend;
@@ -237,40 +271,114 @@ class AsyncRTTermBackend {
     use_hier_term_ = (all_leaders_ok != 0 && leader_size_ > 1 && topo.world_size() > leader_size_);
 
     // Allocate the shared-memory intra-node reduction window under
-    // MPI_ERRORS_RETURN so non-shared MPI builds fall back cleanly to MPI.
-    // On asymmetric multi-node jobs, nodes with node_size_ == 1 need no
-    // shared window and report win_ok = 1 so multi-rank nodes still use SHM.
+    // MPI_ERRORS_RETURN (when node_comm is MPI_COMM_TYPE_SHARED), falling back
+    // to Linux POSIX /dev/shm (shm_open + mmap + immediate shm_unlink after
+    // node barrier) when MPI_Win_allocate_shared is unsupported or node_comm
+    // was grouped by hostname (e.g. OpenMPI 4.1.x + osc/ucx).
+    const bool has_posix_shm =
+#ifdef __linux__
+        (access("/dev/shm", R_OK | W_OK | X_OK) == 0);
+#else
+        false;
+#endif
     const bool want_shm =
-        topo.node_comm_is_shared() && node_size_ > 1 && (use_hier_term_ || leader_size_ == 1);
+        (topo.node_comm_is_shared() || has_posix_shm) && node_size_ > 1 &&
+        (use_hier_term_ || leader_size_ == 1);
     int win_ok = (use_hier_term_ && node_size_ == 1) ? 1 : 0;
     void *base_ptr = nullptr;
+    const std::size_t term_total_bytes =
+        sizeof(ShmTermHeader) + static_cast<std::size_t>(node_size_) * sizeof(ShmTermSlot);
     if (want_shm && topo.node_comm() != MPI_COMM_NULL) {
-      const std::size_t total_bytes =
-          sizeof(ShmTermHeader) + static_cast<std::size_t>(node_size_) * sizeof(ShmTermSlot);
-      const MPI_Aint alloc_bytes = (node_rank_ == 0) ? static_cast<MPI_Aint>(total_bytes) : 0;
-      MPI_Errhandler prev_eh = MPI_ERRORS_ARE_FATAL;
-      MPI_Comm_get_errhandler(topo.node_comm(), &prev_eh);
-      MPI_Comm_set_errhandler(topo.node_comm(), MPI_ERRORS_RETURN);
-      void *local_ptr = nullptr;
-      const int arc = MPI_Win_allocate_shared(alloc_bytes, 1, MPI_INFO_NULL, topo.node_comm(),
-                                              &local_ptr, &shm_win_);
-      MPI_Comm_set_errhandler(topo.node_comm(), prev_eh);
-      if (arc == MPI_SUCCESS && shm_win_ != MPI_WIN_NULL) {
-        MPI_Aint qsz = 0;
-        int disp = 1;
-        if (MPI_Win_shared_query(shm_win_, 0, &qsz, &disp, &base_ptr) == MPI_SUCCESS &&
-            base_ptr != nullptr && qsz >= static_cast<MPI_Aint>(total_bytes)) {
-          if (node_rank_ == 0) {
-            std::memset(base_ptr, 0, total_bytes);
-          }
-          if (MPI_Win_lock_all(MPI_MODE_NOCHECK, shm_win_) == MPI_SUCCESS) {
-            win_locked_ = true;
-            MPI_Win_sync(shm_win_);
-            MPI_Barrier(topo.node_comm());
-            win_ok = 1;
+      if (topo.node_comm_is_shared()) {
+        const MPI_Aint alloc_bytes =
+            (node_rank_ == 0) ? static_cast<MPI_Aint>(term_total_bytes) : 0;
+        MPI_Errhandler prev_eh = MPI_ERRORS_ARE_FATAL;
+        MPI_Comm_get_errhandler(topo.node_comm(), &prev_eh);
+        MPI_Comm_set_errhandler(topo.node_comm(), MPI_ERRORS_RETURN);
+        void *local_ptr = nullptr;
+        const int arc = MPI_Win_allocate_shared(alloc_bytes, 1, MPI_INFO_NULL, topo.node_comm(),
+                                                &local_ptr, &shm_win_);
+        MPI_Comm_set_errhandler(topo.node_comm(), prev_eh);
+        if (arc == MPI_SUCCESS && shm_win_ != MPI_WIN_NULL) {
+          MPI_Aint qsz = 0;
+          int disp = 1;
+          if (MPI_Win_shared_query(shm_win_, 0, &qsz, &disp, &base_ptr) == MPI_SUCCESS &&
+              base_ptr != nullptr && qsz >= static_cast<MPI_Aint>(term_total_bytes)) {
+            if (node_rank_ == 0) {
+              std::memset(base_ptr, 0, term_total_bytes);
+            }
+            if (MPI_Win_lock_all(MPI_MODE_NOCHECK, shm_win_) == MPI_SUCCESS) {
+              win_locked_ = true;
+              MPI_Win_sync(shm_win_);
+              MPI_Barrier(topo.node_comm());
+              win_ok = 1;
+            }
           }
         }
       }
+#ifdef __linux__
+      if (win_ok == 0 && has_posix_shm) {
+        if (shm_win_ != MPI_WIN_NULL) {
+          if (win_locked_) {
+            MPI_Win_unlock_all(shm_win_);
+            win_locked_ = false;
+          }
+          MPI_Win_free(&shm_win_);
+          shm_win_ = MPI_WIN_NULL;
+        }
+        char shm_name[96] = {};
+        if (node_rank_ == 0) {
+          std::snprintf(shm_name, sizeof(shm_name), "/enzo_rt_term_%ld_%d",
+                        static_cast<long>(getpid()), topo.world_rank());
+        }
+        MPI_Bcast(shm_name, static_cast<int>(sizeof(shm_name)), MPI_CHAR, 0, topo.node_comm());
+        int fd = -1;
+        void *mapped = MAP_FAILED;
+        int create_ok = 0;
+        if (node_rank_ == 0) {
+          shm_unlink(shm_name);
+          fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
+          if (fd >= 0 && ftruncate(fd, static_cast<off_t>(term_total_bytes)) == 0) {
+            mapped =
+                mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (mapped != MAP_FAILED) {
+              std::memset(mapped, 0, term_total_bytes);
+              create_ok = 1;
+            }
+          }
+          if (fd >= 0) {
+            close(fd);
+          }
+        }
+        MPI_Bcast(&create_ok, 1, MPI_INT, 0, topo.node_comm());
+        int local_map_ok = (node_rank_ == 0) ? create_ok : 0;
+        if (create_ok != 0 && node_rank_ != 0) {
+          fd = shm_open(shm_name, O_RDWR, 0600);
+          if (fd >= 0) {
+            mapped =
+                mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            close(fd);
+            if (mapped != MAP_FAILED) {
+              local_map_ok = 1;
+            }
+          }
+        }
+        MPI_Barrier(topo.node_comm());
+        if (node_rank_ == 0) {
+          shm_unlink(shm_name);
+        }
+        int node_map_ok = local_map_ok;
+        MPI_Allreduce(&local_map_ok, &node_map_ok, 1, MPI_INT, MPI_MIN, topo.node_comm());
+        if (node_map_ok != 0 && mapped != MAP_FAILED) {
+          base_ptr = mapped;
+          term_posix_mmap_ = mapped;
+          term_posix_bytes_ = term_total_bytes;
+          win_ok = 1;
+        } else if (mapped != MAP_FAILED) {
+          munmap(mapped, term_total_bytes);
+        }
+      }
+#endif
     }
     int all_ok = win_ok;
     MPI_Allreduce(&win_ok, &all_ok, 1, MPI_INT, MPI_MIN, topo.world());
@@ -279,18 +387,174 @@ class AsyncRTTermBackend {
       shm_slots_ =
           reinterpret_cast<ShmTermSlot *>(static_cast<char *>(base_ptr) + sizeof(ShmTermHeader));
       use_shm_node_term_ = true;
-    } else if (shm_win_ != MPI_WIN_NULL) {
-      if (win_locked_) {
-        MPI_Win_unlock_all(shm_win_);
-        win_locked_ = false;
+    } else {
+      if (shm_win_ != MPI_WIN_NULL) {
+        if (win_locked_) {
+          MPI_Win_unlock_all(shm_win_);
+          win_locked_ = false;
+        }
+        MPI_Win_free(&shm_win_);
+        shm_win_ = MPI_WIN_NULL;
       }
-      MPI_Win_free(&shm_win_);
-      shm_win_ = MPI_WIN_NULL;
+#ifdef __linux__
+      if (term_posix_mmap_ != nullptr) {
+        munmap(term_posix_mmap_, term_posix_bytes_);
+        term_posix_mmap_ = nullptr;
+        term_posix_bytes_ = 0;
+      }
+#endif
     }
     // Enable 1-hop P2P leader consensus on multi-node jobs (including ppn == 1
     // hybrid MPI+OpenMP runs where node_size_ == 1) when leader_comm_ is small.
     use_p2p_leader_ = (all_leaders_ok != 0 && node_rank_ == 0 && leader_size_ > 1 &&
                        leader_size_ <= kMaxP2pLeaders && leader_comm_ != MPI_COMM_NULL);
+
+    // Allocate NUMA-local lock-free SPSC shared-memory photon rings across intra-node
+    // peers so same-node ray transfers bypass MPI_Isend/MPI_Improbe/UCX completely.
+    const bool want_pkt_ring = use_shm_node_term_ && env_flag_enabled("ENZO_RT_SHM_RING", true) &&
+                               node_size_ > 1 && node_size_ <= kMaxShmRingRanks &&
+                               topo.node_comm() != MPI_COMM_NULL;
+    if (want_pkt_ring) {
+      const std::int64_t cap = (node_size_ <= 32) ? 16384 : 4096;
+      const std::size_t raw_stride =
+          sizeof(ShmSpscRingHdr) + static_cast<std::size_t>(cap) * sizeof(GroupPhotonList);
+      const std::size_t stride = (raw_stride + 63u) & ~static_cast<std::size_t>(63u);
+      const std::size_t loc_bytes = static_cast<std::size_t>(node_size_) * stride;
+
+      int pkt_ok = 0;
+      std::vector<char *> rx_ptrs(static_cast<std::size_t>(node_size_), nullptr);
+      if (shm_win_ != MPI_WIN_NULL) {
+        MPI_Errhandler prev_eh = MPI_ERRORS_ARE_FATAL;
+        MPI_Comm_get_errhandler(topo.node_comm(), &prev_eh);
+        MPI_Comm_set_errhandler(topo.node_comm(), MPI_ERRORS_RETURN);
+        void *local_rx_ptr = nullptr;
+        const int prc = MPI_Win_allocate_shared(static_cast<MPI_Aint>(loc_bytes), 64, MPI_INFO_NULL,
+                                                topo.node_comm(), &local_rx_ptr, &shm_pkt_win_);
+        MPI_Comm_set_errhandler(topo.node_comm(), prev_eh);
+        if (prc == MPI_SUCCESS && shm_pkt_win_ != MPI_WIN_NULL && local_rx_ptr != nullptr) {
+          std::memset(local_rx_ptr, 0, loc_bytes);
+          bool queries_ok = true;
+          for (int p = 0; p < node_size_; ++p) {
+            MPI_Aint qsz = 0;
+            int disp = 1;
+            void *pbase = nullptr;
+            if (MPI_Win_shared_query(shm_pkt_win_, p, &qsz, &disp, &pbase) != MPI_SUCCESS ||
+                pbase == nullptr || qsz < static_cast<MPI_Aint>(loc_bytes)) {
+              queries_ok = false;
+              break;
+            }
+            rx_ptrs[static_cast<std::size_t>(p)] = static_cast<char *>(pbase);
+          }
+          if (queries_ok && MPI_Win_lock_all(MPI_MODE_NOCHECK, shm_pkt_win_) == MPI_SUCCESS) {
+            pkt_win_locked_ = true;
+            MPI_Win_sync(shm_pkt_win_);
+            MPI_Barrier(topo.node_comm());
+            pkt_ok = 1;
+          }
+        }
+      }
+#ifdef __linux__
+      if (pkt_ok == 0 && access("/dev/shm", R_OK | W_OK | X_OK) == 0) {
+        if (shm_pkt_win_ != MPI_WIN_NULL) {
+          if (pkt_win_locked_) {
+            MPI_Win_unlock_all(shm_pkt_win_);
+            pkt_win_locked_ = false;
+          }
+          MPI_Win_free(&shm_pkt_win_);
+          shm_pkt_win_ = MPI_WIN_NULL;
+        }
+        const std::size_t total_pkt_bytes = static_cast<std::size_t>(node_size_) * loc_bytes;
+        char shm_name[96] = {};
+        if (node_rank_ == 0) {
+          std::snprintf(shm_name, sizeof(shm_name), "/enzo_rt_pkt_%ld_%d",
+                        static_cast<long>(getpid()), topo.world_rank());
+        }
+        MPI_Bcast(shm_name, static_cast<int>(sizeof(shm_name)), MPI_CHAR, 0, topo.node_comm());
+        int create_ok = 0;
+        void *mapped = MAP_FAILED;
+        if (node_rank_ == 0) {
+          shm_unlink(shm_name);
+          const int fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
+          if (fd >= 0 && ftruncate(fd, static_cast<off_t>(total_pkt_bytes)) == 0) {
+            mapped = mmap(nullptr, total_pkt_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (mapped != MAP_FAILED) {
+              create_ok = 1;
+            }
+          }
+          if (fd >= 0) {
+            close(fd);
+          }
+        }
+        MPI_Bcast(&create_ok, 1, MPI_INT, 0, topo.node_comm());
+        int local_map_ok = (node_rank_ == 0) ? create_ok : 0;
+        if (create_ok != 0 && node_rank_ != 0) {
+          const int fd = shm_open(shm_name, O_RDWR, 0600);
+          if (fd >= 0) {
+            mapped = mmap(nullptr, total_pkt_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            close(fd);
+            if (mapped != MAP_FAILED) {
+              local_map_ok = 1;
+            }
+          }
+        }
+        // First-touch each rank's own receive rings so tmpfs pages allocate in its NUMA domain!
+        if (local_map_ok != 0 && mapped != MAP_FAILED) {
+          char *my_slice =
+              static_cast<char *>(mapped) + static_cast<std::size_t>(node_rank_) * loc_bytes;
+          std::memset(my_slice, 0, loc_bytes);
+        }
+        MPI_Barrier(topo.node_comm());
+        if (node_rank_ == 0) {
+          shm_unlink(shm_name);
+        }
+        int node_map_ok = local_map_ok;
+        MPI_Allreduce(&local_map_ok, &node_map_ok, 1, MPI_INT, MPI_MIN, topo.node_comm());
+        if (node_map_ok != 0 && mapped != MAP_FAILED) {
+          pkt_posix_mmap_ = mapped;
+          pkt_posix_bytes_ = total_pkt_bytes;
+          for (int p = 0; p < node_size_; ++p) {
+            rx_ptrs[static_cast<std::size_t>(p)] =
+                static_cast<char *>(mapped) + static_cast<std::size_t>(p) * loc_bytes;
+          }
+          pkt_ok = 1;
+        } else if (mapped != MAP_FAILED) {
+          munmap(mapped, total_pkt_bytes);
+        }
+      }
+#endif
+      int node_pkt_ok = pkt_ok;
+      MPI_Allreduce(&pkt_ok, &node_pkt_ok, 1, MPI_INT, MPI_MIN, topo.node_comm());
+      if (node_pkt_ok != 0) {
+        shm_ring_cap_ = cap;
+        shm_ring_stride_bytes_ = stride;
+        peer_rx_base_ = std::move(rx_ptrs);
+        world_to_node_rank_.assign(static_cast<std::size_t>(topo.world_size()), -1);
+        const auto &ngr = topo.node_global_ranks();
+        for (int nr = 0; nr < static_cast<int>(ngr.size()); ++nr) {
+          const int wr = ngr[static_cast<std::size_t>(nr)];
+          if (wr >= 0 && wr < topo.world_size()) {
+            world_to_node_rank_[static_cast<std::size_t>(wr)] = nr;
+          }
+        }
+        use_shm_photon_ring_ = true;
+      } else {
+        if (shm_pkt_win_ != MPI_WIN_NULL) {
+          if (pkt_win_locked_) {
+            MPI_Win_unlock_all(shm_pkt_win_);
+            pkt_win_locked_ = false;
+          }
+          MPI_Win_free(&shm_pkt_win_);
+          shm_pkt_win_ = MPI_WIN_NULL;
+        }
+#ifdef __linux__
+        if (pkt_posix_mmap_ != nullptr) {
+          munmap(pkt_posix_mmap_, pkt_posix_bytes_);
+          pkt_posix_mmap_ = nullptr;
+          pkt_posix_bytes_ = 0;
+        }
+#endif
+      }
+    }
   }
 
   static void finalize_static() noexcept { instance().finalize(); }
@@ -300,6 +564,13 @@ class AsyncRTTermBackend {
     int finalized = 0;
     MPI_Finalized(&finalized);
     if (!finalized) {
+      if (shm_pkt_win_ != MPI_WIN_NULL) {
+        if (pkt_win_locked_) {
+          MPI_Win_unlock_all(shm_pkt_win_);
+          pkt_win_locked_ = false;
+        }
+        MPI_Win_free(&shm_pkt_win_);
+      }
       if (shm_win_ != MPI_WIN_NULL) {
         if (win_locked_) {
           MPI_Win_unlock_all(shm_win_);
@@ -314,13 +585,31 @@ class AsyncRTTermBackend {
         MPI_Comm_free(&term_comm_);
       }
     }
+    shm_pkt_win_ = MPI_WIN_NULL;
     shm_win_ = MPI_WIN_NULL;
+#ifdef __linux__
+    if (pkt_posix_mmap_ != nullptr) {
+      munmap(pkt_posix_mmap_, pkt_posix_bytes_);
+      pkt_posix_mmap_ = nullptr;
+      pkt_posix_bytes_ = 0;
+    }
+    if (term_posix_mmap_ != nullptr) {
+      munmap(term_posix_mmap_, term_posix_bytes_);
+      term_posix_mmap_ = nullptr;
+      term_posix_bytes_ = 0;
+    }
+#endif
     leader_comm_ = MPI_COMM_NULL;
     term_comm_ = MPI_COMM_NULL;
     shm_hdr_ = nullptr;
     shm_slots_ = nullptr;
+    peer_rx_base_.clear();
+    world_to_node_rank_.clear();
+    shm_ring_cap_ = 0;
+    shm_ring_stride_bytes_ = 0;
     use_hier_term_ = false;
     use_shm_node_term_ = false;
+    use_shm_photon_ring_ = false;
     use_p2p_leader_ = false;
     initialized_ = false;
     epoch_ = 0;
@@ -328,19 +617,30 @@ class AsyncRTTermBackend {
 
   bool initialized_ = false;
   bool win_locked_ = false;
+  bool pkt_win_locked_ = false;
   bool use_hier_term_ = false;
   bool use_shm_node_term_ = false;
+  bool use_shm_photon_ring_ = false;
   bool use_p2p_leader_ = false;
   int node_rank_ = 0;
   int node_size_ = 1;
   int leader_rank_ = 0;
   int leader_size_ = 1;
   std::int64_t epoch_ = 0;
+  std::int64_t shm_ring_cap_ = 0;
+  std::size_t shm_ring_stride_bytes_ = 0;
   MPI_Comm term_comm_ = MPI_COMM_NULL;
   MPI_Comm leader_comm_ = MPI_COMM_NULL;
   MPI_Win shm_win_ = MPI_WIN_NULL;
+  MPI_Win shm_pkt_win_ = MPI_WIN_NULL;
+  void *term_posix_mmap_ = nullptr;
+  std::size_t term_posix_bytes_ = 0;
+  void *pkt_posix_mmap_ = nullptr;
+  std::size_t pkt_posix_bytes_ = 0;
   ShmTermHeader *shm_hdr_ = nullptr;
   ShmTermSlot *shm_slots_ = nullptr;
+  std::vector<char *> peer_rx_base_;
+  std::vector<int> world_to_node_rank_;
 };
 
 class PhotonAsyncSession {
@@ -360,10 +660,13 @@ class PhotonAsyncSession {
         leader_send_reqs_.reserve(static_cast<std::size_t>(backend_->leader_size_ - 1));
       }
       my_shm_epoch_ = backend_->epoch_;
+      use_shm_ring_ = (tag_ == MPI_PHOTONGROUP_TAG) && backend_->use_shm_photon_ring_;
     }
     peer_buckets_.resize(static_cast<std::size_t>(std::max(1, nranks_)));
     active_peers_.reserve(static_cast<std::size_t>(std::max(1, nranks_)));
   }
+
+  bool using_shm_ring() const noexcept { return use_shm_ring_; }
 
   ~PhotonAsyncSession() noexcept { finalize_pending(); }
 
@@ -457,13 +760,45 @@ class PhotonAsyncSession {
       }
       return {};
     };
-    // Transmit queued peer buckets via eager MPI_Isend (chunked at kMaxPacketsPerSend).
+    // Transmit queued peer buckets via intra-node lock-free SPSC SHM rings when
+    // available (falling back to MPI_Isend only on ring overflow or inter-node peers).
     const bool any_sent = !active_peers_.empty();
     for (int dst : active_peers_) {
       auto &vec = peer_buckets_[static_cast<std::size_t>(dst)];
-      if (vec.size() <= kMaxPacketsPerSend) {
+      std::size_t off = 0;
+      const int dst_nr = use_shm_ring_ ? backend_->world_to_node_rank(dst) : -1;
+      if (dst_nr >= 0) {
+        auto *hdr = backend_->shm_ring_hdr(dst_nr, backend_->node_rank_);
+        GroupPhotonList *slots = backend_->shm_ring_slots(dst_nr, backend_->node_rank_);
+        const std::int64_t cap = backend_->shm_ring_cap_;
+        const std::int64_t mask = cap - 1;
+        const std::int64_t t = hdr->tail;
+        const std::int64_t h = detail::shm_atomic_load_acquire(hdr->head);
+        const std::int64_t avail = cap - (t - h);
+        const std::size_t n_push =
+            (avail > 0) ? std::min<std::size_t>(vec.size(), static_cast<std::size_t>(avail)) : 0u;
+        if (n_push > 0) {
+          const std::size_t idx0 = static_cast<std::size_t>(t & mask);
+          const std::size_t first = std::min(n_push, static_cast<std::size_t>(cap) - idx0);
+          std::memcpy(slots + idx0, vec.data(), first * sizeof(GroupPhotonList));
+          if (n_push > first) {
+            std::memcpy(slots, vec.data() + first, (n_push - first) * sizeof(GroupPhotonList));
+          }
+          detail::shm_atomic_store_release(hdr->tail, t + static_cast<std::int64_t>(n_push));
+          sent_msgs_ += static_cast<long long>(n_push);
+          off = n_push;
+        }
+        if (off == vec.size()) {
+          vec.clear();
+          continue;
+        }
+      }
+      if (off == 0 && vec.size() <= kMaxPacketsPerSend) {
         std::vector<GroupPhotonList> send_buf = pop_send_buf();
         send_buf.swap(vec);
+        if (dst_nr >= 0) {
+          detail::shm_atomic_fetch_add_acq_rel(backend_->shm_hdr_->mpi_overflow_sends, 1);
+        }
         MPI_Request req = MPI_REQUEST_NULL;
         const int rc = MPI_Isend(send_buf.data(), enzo::mpi_count(send_buf.size()), pkt_type_, dst,
                                  tag_, comm_, &req);
@@ -473,13 +808,15 @@ class PhotonAsyncSession {
         sent_msgs_ += 1;
         active_sends_.push_back({std::move(send_buf), req});
       } else {
-        std::size_t off = 0;
         while (off < vec.size()) {
           const std::size_t chunk =
               (vec.size() - off > kMaxPacketsPerSend) ? kMaxPacketsPerSend : (vec.size() - off);
           std::vector<GroupPhotonList> send_buf = pop_send_buf();
           send_buf.assign(vec.begin() + static_cast<std::ptrdiff_t>(off),
                           vec.begin() + static_cast<std::ptrdiff_t>(off + chunk));
+          if (dst_nr >= 0) {
+            detail::shm_atomic_fetch_add_acq_rel(backend_->shm_hdr_->mpi_overflow_sends, 1);
+          }
           MPI_Request req = MPI_REQUEST_NULL;
           const int rc =
               MPI_Isend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
@@ -502,26 +839,76 @@ class PhotonAsyncSession {
     }
   }
 
-  // Drains all currently queued incoming photon chunks via non-blocking
-  // MPI_Improbe + MPI_Mrecv from MPI_ANY_SOURCE, invoking on_packet per packet
-  // and accounting recvd_msgs_ for Mattern termination. Returns packet count.
+  // Drains all currently queued incoming photon chunks from intra-node SPSC
+  // shared-memory rings and (when inter-node or overflowed) non-blocking
+  // MPI_Improbe + MPI_Mrecv, accounting recvd_msgs_ for Mattern termination.
   template <typename PacketFn>
   std::size_t poll_incoming(PacketFn &&on_packet) {
     if (nranks_ <= 1) {
       return 0;
     }
-    long long msgs = 0;
-    const std::size_t total_recvd = poll_improbe_mrecv<GroupPhotonList>(
-        MPI_ANY_SOURCE, tag_, comm_, pkt_type_, recv_tmp_,
-        [&](int /*src*/, const GroupPhotonList *data, std::size_t count) {
-          ++msgs;
-          for (std::size_t i = 0; i < count; ++i) {
-            on_packet(data[i]);
+    std::size_t total_recvd = 0;
+    if (use_shm_ring_) {
+      const int nsz = backend_->node_size_;
+      const int me = backend_->node_rank_;
+      const std::int64_t cap = backend_->shm_ring_cap_;
+      const std::int64_t mask = cap - 1;
+      std::size_t shm_got = 0;
+      for (int s = 0; s < nsz; ++s) {
+        if (s == me) {
+          continue;
+        }
+        auto *hdr = backend_->shm_ring_hdr(me, s);
+        const std::int64_t h = hdr->head;
+        const std::int64_t t = detail::shm_atomic_load_acquire(hdr->tail);
+        if (t > h) {
+          const std::size_t n = static_cast<std::size_t>(t - h);
+          const GroupPhotonList *slots = backend_->shm_ring_slots(me, s);
+          const std::size_t idx0 = static_cast<std::size_t>(h & mask);
+          const std::size_t first = std::min(n, static_cast<std::size_t>(cap) - idx0);
+          for (std::size_t k = 0; k < first; ++k) {
+            on_packet(slots[idx0 + k]);
           }
-        });
-    if (msgs > 0) {
-      idle_polls_ = 0;
-      recvd_msgs_ += msgs;
+          for (std::size_t k = 0; k < n - first; ++k) {
+            on_packet(slots[k]);
+          }
+          detail::shm_atomic_store_release(hdr->head, t);
+          shm_got += n;
+        }
+      }
+      if (shm_got > 0) {
+        idle_polls_ = 0;
+        recvd_msgs_ += static_cast<long long>(shm_got);
+        total_recvd += shm_got;
+      }
+    }
+    const bool need_mpi_probe =
+        !use_shm_ring_ || (backend_->leader_size_ > 1) ||
+        (detail::shm_atomic_load_acquire(backend_->shm_hdr_->mpi_overflow_sends) !=
+         detail::shm_atomic_load_acquire(backend_->shm_hdr_->mpi_overflow_recvs));
+    if (need_mpi_probe) {
+      long long msgs = 0;
+      long long same_node_msgs = 0;
+      const std::size_t mpi_recvd = poll_improbe_mrecv<GroupPhotonList>(
+          MPI_ANY_SOURCE, tag_, comm_, pkt_type_, recv_tmp_,
+          [&](int src, const GroupPhotonList *data, std::size_t count) {
+            ++msgs;
+            if (use_shm_ring_ && backend_->world_to_node_rank(src) >= 0) {
+              ++same_node_msgs;
+            }
+            for (std::size_t i = 0; i < count; ++i) {
+              on_packet(data[i]);
+            }
+          });
+      if (same_node_msgs > 0) {
+        detail::shm_atomic_fetch_add_acq_rel(backend_->shm_hdr_->mpi_overflow_recvs,
+                                             same_node_msgs);
+      }
+      if (msgs > 0) {
+        idle_polls_ = 0;
+        recvd_msgs_ += msgs;
+        total_recvd += mpi_recvd;
+      }
     }
     return total_recvd;
   }
@@ -651,7 +1038,9 @@ class PhotonAsyncSession {
     if (phase_ == ConsensusPhase::kNodeReduce) {
       // Enter next Mattern snapshot via SHM arrival counter, hierarchical Ireduce, or Iallreduce.
       if (use_shm) {
-        MPI_Win_sync(backend_->shm_win_);
+        if (backend_->shm_win_ != MPI_WIN_NULL) {
+          MPI_Win_sync(backend_->shm_win_);
+        }
         if (backend_->node_rank_ == 0) {
           std::int64_t &arrive_slot = backend_->shm_hdr_->arrive_count[slot_idx];
           if (detail::shm_atomic_load_acquire(arrive_slot) ==
@@ -664,7 +1053,9 @@ class PhotonAsyncSession {
                 backend_->shm_hdr_->global_counts[slot_idx][k] = node_counts_[k];
               }
               detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
-              MPI_Win_sync(backend_->shm_win_);
+              if (backend_->shm_win_ != MPI_WIN_NULL) {
+                MPI_Win_sync(backend_->shm_win_);
+              }
               return finish_snapshot();
             }
             launch_leader_exchange();
@@ -733,7 +1124,9 @@ class PhotonAsyncSession {
             backend_->shm_hdr_->global_counts[slot_idx][k] = recv_counts_[k];
           }
           detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
-          MPI_Win_sync(backend_->shm_win_);
+          if (backend_->shm_win_ != MPI_WIN_NULL) {
+            MPI_Win_sync(backend_->shm_win_);
+          }
           return finish_snapshot();
         }
         if (backend_->node_size_ == 1) {
@@ -791,7 +1184,9 @@ class PhotonAsyncSession {
       my_sl.counts[next_slot][2] = send_counts_[2];
       std::int64_t &arrive_slot = backend_->shm_hdr_->arrive_count[next_slot];
       const std::int64_t arrived = detail::shm_atomic_fetch_add_acq_rel(arrive_slot, 1) + 1;
-      MPI_Win_sync(backend_->shm_win_);
+      if (backend_->shm_win_ != MPI_WIN_NULL) {
+        MPI_Win_sync(backend_->shm_win_);
+      }
       phase_ = ConsensusPhase::kNodeReduce;
       if (backend_->node_rank_ == 0 && arrived == static_cast<std::int64_t>(backend_->node_size_)) {
         sum_shm_node_slots(next_slot);
@@ -802,7 +1197,9 @@ class PhotonAsyncSession {
             backend_->shm_hdr_->global_counts[next_slot][k] = node_counts_[k];
           }
           detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
-          MPI_Win_sync(backend_->shm_win_);
+          if (backend_->shm_win_ != MPI_WIN_NULL) {
+            MPI_Win_sync(backend_->shm_win_);
+          }
           return finish_snapshot();
         }
         launch_leader_exchange();
@@ -896,6 +1293,7 @@ class PhotonAsyncSession {
   int my_rank_ = 0;
   int nranks_ = 1;
   AsyncRTTermBackend *backend_ = nullptr;
+  bool use_shm_ring_ = false;
   std::int64_t my_shm_epoch_ = 0;
   long long leader_send_buf_[3] = {0, 0, 0};
   std::vector<long long> leader_recv_buf_;
@@ -922,6 +1320,33 @@ class PhotonAsyncSession {
   unsigned int reap_tick_ = 0;
   unsigned int idle_polls_ = 0;
 };
+
+// Process-persistent MPI_COMM_WORLD PhotonAsyncSession reused across RT substeps
+// (avoiding per-substep send-buffer teardown/reallocation) and finalized cleanly
+// before MPI_Finalize via register_finalize_callback.
+inline PhotonAsyncSession &persistent_rt_async_session() {
+  struct Holder {
+    PhotonAsyncSession *ptr = nullptr;
+    static void cleanup() noexcept {
+      Holder &h = get();
+      if (h.ptr != nullptr) {
+        h.ptr->finalize_pending();
+        delete h.ptr;
+        h.ptr = nullptr;
+      }
+    }
+    static Holder &get() noexcept {
+      static Holder inst;
+      return inst;
+    }
+  };
+  Holder &h = Holder::get();
+  if (h.ptr == nullptr) {
+    h.ptr = new PhotonAsyncSession(MPI_PHOTONGROUP_TAG, MPI_COMM_WORLD);
+    register_finalize_callback(&Holder::cleanup);
+  }
+  return *h.ptr;
+}
 #endif  // USE_MPI
 
 }  // namespace enzo::mpi
