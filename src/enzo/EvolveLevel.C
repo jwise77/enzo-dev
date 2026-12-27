@@ -110,6 +110,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "CommunicationUtilities.h"
 #include "lb/EnzoCostModel.h"
 #include "mctp/RankMCTracerStore.h"
@@ -1287,7 +1288,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 #else
       false;
 #endif
-  if (!aliases_static_level_zero) {
+  if (!ConsumeBorrowedSiblingList(SiblingList) && !aliases_static_level_zero) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       delete[] SiblingList[grid1].GridList;
     }

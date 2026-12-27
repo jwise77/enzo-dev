@@ -50,6 +50,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiExchange.h"
@@ -2000,8 +2001,10 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     int num_grids = 0;
     ~OwnedSiblingListGuard() {
       if (list != NULL) {
-        for (int g = 0; g < num_grids; ++g) {
-          delete[] list[g].GridList;
+        if (!ConsumeBorrowedSiblingList(list)) {
+          for (int g = 0; g < num_grids; ++g) {
+            delete[] list[g].GridList;
+          }
         }
         delete[] list;
       }

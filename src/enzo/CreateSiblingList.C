@@ -45,6 +45,7 @@ namespace {
 
 struct LevelSiblingCacheEntry {
   bool valid = false;
+  int active_borrows = 0;
   int rank = 0;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
@@ -56,6 +57,7 @@ struct LevelSiblingCacheEntry {
 };
 
 static std::array<LevelSiblingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_level_sib_cache;
+static std::vector<std::pair<SiblingGridList *, int>> g_borrowed_sib_lists;
 
 }  // namespace
 
@@ -72,6 +74,24 @@ void InvalidateCachedSiblingList(int level) noexcept {
   if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
     g_level_sib_cache[static_cast<std::size_t>(level)].valid = false;
   }
+}
+
+// Returns true and releases the borrow counter when `sibling_list` aliases a
+// cached CSR flat buffer (so caller deletes only `sibling_list`, not per-grid arrays).
+bool ConsumeBorrowedSiblingList(SiblingGridList *sibling_list) noexcept {
+  for (std::size_t i = 0; i < g_borrowed_sib_lists.size(); ++i) {
+    if (g_borrowed_sib_lists[i].first == sibling_list) {
+      const int lvl = g_borrowed_sib_lists[i].second;
+      if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
+          g_level_sib_cache[static_cast<std::size_t>(lvl)].active_borrows > 0) {
+        g_level_sib_cache[static_cast<std::size_t>(lvl)].active_borrows -= 1;
+      }
+      g_borrowed_sib_lists[i] = g_borrowed_sib_lists.back();
+      g_borrowed_sib_lists.pop_back();
+      return true;
+    }
+  }
+  return false;
 }
 
 //SetUpSiblingList(Grids, NumberOfGrids,
@@ -138,7 +158,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
   if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
-    if (use_cache) {
+    if (use_cache && g_level_sib_cache[static_cast<std::size_t>(level)].active_borrows == 0) {
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
                  static_cast<int>(ce.grids.size()) == NumberOfGrids;
@@ -163,16 +183,31 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
         }
       }
       // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
+      // Alias flat_sibs directly with zero per-grid allocations when no other borrow is live.
       if (hit) {
-        for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-          const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
-          const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
-          const int nsib = end - beg;
-          SiblingList[grid1].NumberOfSiblings = nsib;
-          SiblingList[grid1].GridList = new grid *[nsib];
-          if (nsib > 0) {
-            memcpy(SiblingList[grid1].GridList, ce.flat_sibs.data() + static_cast<std::size_t>(beg),
-                   static_cast<std::size_t>(nsib) * sizeof(grid *));
+        if (ce.active_borrows == 0) {
+          grid **flat_base = ce.flat_sibs.data();
+          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
+            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
+            const int nsib = end - beg;
+            SiblingList[grid1].NumberOfSiblings = nsib;
+            SiblingList[grid1].GridList = (nsib > 0) ? (flat_base + beg) : nullptr;
+          }
+          ce.active_borrows += 1;
+          g_borrowed_sib_lists.emplace_back(SiblingList, level);
+        } else {
+          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
+            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
+            const int nsib = end - beg;
+            SiblingList[grid1].NumberOfSiblings = nsib;
+            SiblingList[grid1].GridList = new grid *[nsib];
+            if (nsib > 0) {
+              memcpy(SiblingList[grid1].GridList,
+                     ce.flat_sibs.data() + static_cast<std::size_t>(beg),
+                     static_cast<std::size_t>(nsib) * sizeof(grid *));
+            }
           }
         }
         return SUCCESS;
@@ -214,7 +249,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
     FastSiblingLocatorFinalize(&ChainingMesh);
 
-    if (use_cache) {
+    if (use_cache && g_level_sib_cache[static_cast<std::size_t>(level)].active_borrows == 0) {
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       ce.valid = true;
       ce.rank = MetaData->TopGridRank;

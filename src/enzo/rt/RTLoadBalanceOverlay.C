@@ -1598,10 +1598,18 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   };
 
+  const bool single_node_world =
+      (mpi_topo.node_comm() != MPI_COMM_NULL && mpi_topo.node_size() == NumberOfProcessors);
   tier1_shm_slot_by_fid_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), -1);
   if (!gpu_on && !carry_photons && mpi_topo.node_size() > 1 &&
       mpi_topo.node_comm() != MPI_COMM_NULL && canonical_nbf_ > 0) {
     const std::size_t max_fields_u = static_cast<std::size_t>(canonical_nbf_);
+    const Tier1FieldSelection canon_sel =
+        select_tier1_compact_fields(canonical_ft_.data(), canonical_nbf_);
+    const std::size_t max_setup_fields =
+        std::min(max_fields_u, std::max<std::size_t>(1u, canon_sel.wire_setup_orig_slots.size()));
+    const std::size_t max_td_fields =
+        std::min(max_fields_u, std::max<std::size_t>(1u, static_cast<std::size_t>(canon_sel.compact_nbf)));
     std::size_t setup_bytes = 0;
     std::size_t td_bytes = 0;
     for (int fid = 0; fid < total_grids_; ++fid) {
@@ -1631,21 +1639,26 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
           enzo::staging::align128(sm_off_rel + static_cast<std::size_t>(sl.gsz) * sizeof(std::int32_t));
       setup_bytes = enzo::staging::align128(
           sl.setup_off + wire_off_rel +
-          max_fields_u * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
+          max_setup_fields * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
 
       sl.td_off = enzo::staging::align128(td_bytes);
       const std::size_t td_hdr_slots_rel =
           enzo::staging::align128(256u + max_fields_u * sizeof(int));
       td_bytes = enzo::staging::align128(
           sl.td_off + td_hdr_slots_rel +
-          max_fields_u * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
+          max_td_fields * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
 
       tier1_shm_slots_.push_back(sl);
     }
 
     if (!tier1_shm_slots_.empty()) {
       const std::size_t req_shm = std::max(setup_bytes, td_bytes);
-      tier1_shm_arena_.EnsureCollective(req_shm, mpi_topo.node_comm(), /*zero_fill=*/false);
+      const bool already_t1_shm_ready =
+          (single_node_world && tier1_shm_arena_.using_mpi_shared_win() &&
+           tier1_shm_arena_.base_ptr() != nullptr && req_shm <= tier1_shm_arena_.allocated_bytes());
+      if (!already_t1_shm_ready) {
+        tier1_shm_arena_.EnsureCollective(req_shm, mpi_topo.node_comm(), /*zero_fill=*/false);
+      }
       if (tier1_shm_arena_.using_mpi_shared_win() && tier1_shm_arena_.base_ptr() != nullptr) {
         tier1_shm_active_ = true;
         for (std::size_t si = 0; si < tier1_shm_slots_.size(); ++si) {
@@ -1874,7 +1887,9 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         });
   }
 
-  // Step 3b: Collect remaining cross-node / photon-carrying / fallback move tasks for P2P.
+  // Step 3b & 4: Skip cross-node / fallback P2P completely when single-node SHM handled every move.
+  const bool single_node_all_t1_shm = (tier1_shm_active_ && single_node_world);
+  if (!single_node_all_t1_shm) {
   std::map<int, std::vector<std::uint8_t>> peer_sends;
 
   struct Tier1SendTask {
@@ -2190,6 +2205,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         }
         exc_guard.check_or_rethrow();
       });
+  }  // if (!single_node_all_t1_shm)
 #endif  // USE_MPI
 
   // Step 5: Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without
