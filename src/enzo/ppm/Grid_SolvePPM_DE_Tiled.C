@@ -21,6 +21,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -1587,17 +1590,76 @@ inline void cpu_reconstruct_scalar_xstrip(enzo::RestrictPtr<const Real> q,
   }
 }
 
+#if defined(__AVX2__)
+inline void avx2_transpose_8x8_f32(const float *s0, const float *s1, const float *s2,
+                                   const float *s3, const float *s4, const float *s5,
+                                   const float *s6, const float *s7, float *d0,
+                                   std::size_t dst_stride) noexcept {
+  const __m256 r0 = _mm256_loadu_ps(s0);
+  const __m256 r1 = _mm256_loadu_ps(s1);
+  const __m256 r2 = _mm256_loadu_ps(s2);
+  const __m256 r3 = _mm256_loadu_ps(s3);
+  const __m256 r4 = _mm256_loadu_ps(s4);
+  const __m256 r5 = _mm256_loadu_ps(s5);
+  const __m256 r6 = _mm256_loadu_ps(s6);
+  const __m256 r7 = _mm256_loadu_ps(s7);
+
+  const __m256 t0 = _mm256_unpacklo_ps(r0, r1);
+  const __m256 t1 = _mm256_unpackhi_ps(r0, r1);
+  const __m256 t2 = _mm256_unpacklo_ps(r2, r3);
+  const __m256 t3 = _mm256_unpackhi_ps(r2, r3);
+  const __m256 t4 = _mm256_unpacklo_ps(r4, r5);
+  const __m256 t5 = _mm256_unpackhi_ps(r4, r5);
+  const __m256 t6 = _mm256_unpacklo_ps(r6, r7);
+  const __m256 t7 = _mm256_unpackhi_ps(r6, r7);
+
+  const __m256 s_0 = _mm256_shuffle_ps(t0, t2, _MM_SHUFFLE(1, 0, 1, 0));
+  const __m256 s_1 = _mm256_shuffle_ps(t0, t2, _MM_SHUFFLE(3, 2, 3, 2));
+  const __m256 s_2 = _mm256_shuffle_ps(t1, t3, _MM_SHUFFLE(1, 0, 1, 0));
+  const __m256 s_3 = _mm256_shuffle_ps(t1, t3, _MM_SHUFFLE(3, 2, 3, 2));
+  const __m256 s_4 = _mm256_shuffle_ps(t4, t6, _MM_SHUFFLE(1, 0, 1, 0));
+  const __m256 s_5 = _mm256_shuffle_ps(t4, t6, _MM_SHUFFLE(3, 2, 3, 2));
+  const __m256 s_6 = _mm256_shuffle_ps(t5, t7, _MM_SHUFFLE(1, 0, 1, 0));
+  const __m256 s_7 = _mm256_shuffle_ps(t5, t7, _MM_SHUFFLE(3, 2, 3, 2));
+
+  _mm256_storeu_ps(d0 + 0 * dst_stride, _mm256_permute2f128_ps(s_0, s_4, 0x20));
+  _mm256_storeu_ps(d0 + 1 * dst_stride, _mm256_permute2f128_ps(s_1, s_5, 0x20));
+  _mm256_storeu_ps(d0 + 2 * dst_stride, _mm256_permute2f128_ps(s_2, s_6, 0x20));
+  _mm256_storeu_ps(d0 + 3 * dst_stride, _mm256_permute2f128_ps(s_3, s_7, 0x20));
+  _mm256_storeu_ps(d0 + 4 * dst_stride, _mm256_permute2f128_ps(s_0, s_4, 0x31));
+  _mm256_storeu_ps(d0 + 5 * dst_stride, _mm256_permute2f128_ps(s_1, s_5, 0x31));
+  _mm256_storeu_ps(d0 + 6 * dst_stride, _mm256_permute2f128_ps(s_2, s_6, 0x31));
+  _mm256_storeu_ps(d0 + 7 * dst_stride, _mm256_permute2f128_ps(s_3, s_7, 0x31));
+}
+#endif
+
 // Gathers `W` adjacent pencils into contiguous `[i * W + v]` AoSoA layout.
-// For `dir == 0` (x-sweep), transposes `W` consecutive y-rows of length `nline == nx`;
-// for `dir == 1, 2`, copies `W` unit-stride x-lanes per `i` directly via memcpy.
+// For `dir == 0` (x-sweep), transposes `W` consecutive y-rows of length `nline == nx`
+// using AVX2 8x8 tiles when available; for `dir == 1, 2`, copies `W` unit-stride x-lanes.
 template <int W>
 inline void ppm_xstrip_gather(const Real *src, int dir, int nx, std::size_t stride_dir, int nline,
                               Real *dst) noexcept {
   if (dir == 0) {
     const std::size_t row_stride = static_cast<std::size_t>(nx);
+    int i0 = 0;
+#if defined(__AVX2__)
+    if constexpr (sizeof(Real) == 4 && (W == 8 || W == 16)) {
+      for (; i0 + 8 <= nline; i0 += 8) {
+        for (int vb = 0; vb < W; vb += 8) {
+          const float *base = src + static_cast<std::size_t>(vb) * row_stride + i0;
+          avx2_transpose_8x8_f32(base + 0 * row_stride, base + 1 * row_stride,
+                                 base + 2 * row_stride, base + 3 * row_stride,
+                                 base + 4 * row_stride, base + 5 * row_stride,
+                                 base + 6 * row_stride, base + 7 * row_stride,
+                                 dst + static_cast<std::size_t>(i0 * W + vb),
+                                 static_cast<std::size_t>(W));
+        }
+      }
+    }
+#endif
     for (int v = 0; v < W; ++v) {
       const Real *row = src + static_cast<std::size_t>(v) * row_stride;
-      for (int i = 0; i < nline; ++i) {
+      for (int i = i0; i < nline; ++i) {
         dst[static_cast<std::size_t>(i * W + v)] = row[i];
       }
     }
@@ -1619,9 +1681,22 @@ inline void ppm_xstrip_scatter(const Real *src, int dir, int nx, std::size_t str
   }
   if (dir == 0) {
     const std::size_t row_stride = static_cast<std::size_t>(nx);
+    int i0 = i_lo;
+#if defined(__AVX2__)
+    if constexpr (sizeof(Real) == 4 && (W == 8 || W == 16)) {
+      for (; i0 + 8 <= i_hi + 1; i0 += 8) {
+        for (int vb = 0; vb < W; vb += 8) {
+          const float *sbase = src + static_cast<std::size_t>(i0 * W + vb);
+          avx2_transpose_8x8_f32(sbase + 0 * W, sbase + 1 * W, sbase + 2 * W, sbase + 3 * W,
+                                 sbase + 4 * W, sbase + 5 * W, sbase + 6 * W, sbase + 7 * W,
+                                 dst + static_cast<std::size_t>(vb) * row_stride + i0, row_stride);
+        }
+      }
+    }
+#endif
     for (int v = 0; v < W; ++v) {
       Real *row = dst + static_cast<std::size_t>(v) * row_stride;
-      for (int i = i_lo; i <= i_hi; ++i) {
+      for (int i = i0; i <= i_hi; ++i) {
         row[i] = src[static_cast<std::size_t>(i * W + v)];
       }
     }
@@ -2566,6 +2641,164 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
   }
 }
 
+// Vectorized 256-cell chunked DualEnergy ideal-gas + MultiSpecies > 1 H2 pressure kernel
+// matching Grid_ComputePressure.C and ppm_compute_pressure_cell without loading unused te/v*.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+void ppm_pressure_dual_h2_chunk(
+    int n, enzo::RestrictPtr<Real> pressure, enzo::RestrictPtr<const Real> dens,
+    enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> de,
+    enzo::RestrictPtr<const Real> hi, enzo::RestrictPtr<const Real> hii,
+    enzo::RestrictPtr<const Real> he1, enzo::RestrictPtr<const Real> he2,
+    enzo::RestrictPtr<const Real> he3, enzo::RestrictPtr<const Real> h2i,
+    enzo::RestrictPtr<const Real> h2ii, Real gm1, Real inv_gm1, Real tiny_v, Real min_sup_gm1,
+    Real temp_units) noexcept {
+  int any_vib = 0;
+  for (int i = 0; i < n; ++i) {
+    const Real d = dens[i];
+    Real p = gm1 * d * ge[i];
+    if (!(p >= tiny_v)) {
+      p = tiny_v;
+    }
+    const Real min_p = min_sup_gm1 * d * d;
+    if (!(p >= min_p)) {
+      p = min_p;
+    }
+    const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+    const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+    const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+    if (nh2 > Real(1.0e-3) * nd) {
+      any_vib = 1;
+    }
+    const Real gamma1_m1 = (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
+    pressure[i] = p * (gamma1_m1 * inv_gm1);
+  }
+  if (any_vib) {
+    for (int i = 0; i < n; ++i) {
+      const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+      const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+      const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+      if (nh2 > Real(1.0e-3) * nd) {
+        const Real d = dens[i];
+        Real p = gm1 * d * ge[i];
+        if (!(p >= tiny_v)) {
+          p = tiny_v;
+        }
+        const Real min_p = min_sup_gm1 * d * d;
+        if (!(p >= min_p)) {
+          p = min_p;
+        }
+        const Real temp = enzo::max(temp_units * p / (nd + nh2), Real(1.0));
+        const Real x = Real(6100.0) / temp;
+        if (x < Real(10.0)) {
+          const Real ex = enzo::exp(x);
+          const Real exm1 = ex - Real(1.0);
+          const Real gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
+          const Real gamma1_m1 = (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+          pressure[i] = p * (gamma1_m1 * inv_gm1);
+        }
+      }
+    }
+  }
+}
+
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+void ppm_pressure_dual_ideal_chunk(int n, enzo::RestrictPtr<Real> pressure,
+                                   enzo::RestrictPtr<const Real> dens,
+                                   enzo::RestrictPtr<const Real> ge, Real gm1, Real tiny_v,
+                                   Real min_sup_gm1) noexcept {
+  for (int i = 0; i < n; ++i) {
+    const Real d = dens[i];
+    Real p = gm1 * d * ge[i];
+    if (!(p >= tiny_v)) {
+      p = tiny_v;
+    }
+    const Real min_p = min_sup_gm1 * d * d;
+    if (!(p >= min_p)) {
+      p = min_p;
+    }
+    pressure[i] = p;
+  }
+}
+
+inline void ppm_compute_pressure_grid_host(const enzo::ppm::PpmGridDesc &gd, Real *dst,
+                                           std::size_t gcells, int problem_type, int self_gravity,
+                                           [[maybe_unused]] int par_nt = 1) noexcept {
+  const auto &ep = gd.eos_p;
+  const auto &fb = gd.fb;
+  const Real *const bslab = gd.baryon_slab;
+  const std::size_t fstride = gd.baryon_stride;
+  const bool fast_dual_ideal =
+      (ep.equation_of_state == 0 && ep.eos_type == 0 && ep.dual_energy != 0 && ep.use_mhd == 0 &&
+       ep.use_mhd_ct == 0 && ep.hydro_method != Zeus_Hydro && ep.cr_model == 0 &&
+       !((problem_type == 60 || problem_type == 61) && self_gravity == 1) && fb.dens >= 0 &&
+       fb.ge >= 0);
+
+  if (fast_dual_ideal && ep.multi_species > 1 &&
+      enzo::abs(ep.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon && fb.de >= 0 &&
+      fb.hi >= 0 && fb.hii >= 0 && fb.hei >= 0 && fb.heii >= 0 && fb.heiii >= 0 && fb.h2i >= 0 &&
+      fb.h2ii >= 0) {
+    const Real gm1 = ep.gamma - Real(1.0);
+    const Real inv_gm1 = Real(1.0) / gm1;
+    const Real tiny_v = ep.tiny_val;
+    const Real min_sup_gm1 = ep.min_support_coeff * gm1;
+    const Real temp_units = ep.temp_units;
+    const Real *dens_p = bslab + static_cast<std::size_t>(fb.dens) * fstride;
+    const Real *ge_p = bslab + static_cast<std::size_t>(fb.ge) * fstride;
+    const Real *de_p = bslab + static_cast<std::size_t>(fb.de) * fstride;
+    const Real *hi_p = bslab + static_cast<std::size_t>(fb.hi) * fstride;
+    const Real *hii_p = bslab + static_cast<std::size_t>(fb.hii) * fstride;
+    const Real *he1_p = bslab + static_cast<std::size_t>(fb.hei) * fstride;
+    const Real *he2_p = bslab + static_cast<std::size_t>(fb.heii) * fstride;
+    const Real *he3_p = bslab + static_cast<std::size_t>(fb.heiii) * fstride;
+    const Real *h2i_p = bslab + static_cast<std::size_t>(fb.h2i) * fstride;
+    const Real *h2ii_p = bslab + static_cast<std::size_t>(fb.h2ii) * fstride;
+    constexpr std::size_t kChunk = 256u;
+    const std::size_t nchunks = (gcells + kChunk - 1u) / kChunk;
+#ifdef _OPENMP
+#pragma omp parallel for if (par_nt > 1 && gcells >= 32768u) num_threads(par_nt) schedule(static)
+#endif
+    for (std::size_t ch = 0; ch < nchunks; ++ch) {
+      const std::size_t c0 = ch * kChunk;
+      const int n = static_cast<int>(enzo::min(kChunk, gcells - c0));
+      ppm_pressure_dual_h2_chunk(n, dst + c0, dens_p + c0, ge_p + c0, de_p + c0, hi_p + c0,
+                                 hii_p + c0, he1_p + c0, he2_p + c0, he3_p + c0, h2i_p + c0,
+                                 h2ii_p + c0, gm1, inv_gm1, tiny_v, min_sup_gm1, temp_units);
+    }
+    return;
+  }
+
+  if (fast_dual_ideal && ep.multi_species <= 1) {
+    const Real gm1 = ep.gamma - Real(1.0);
+    const Real tiny_v = ep.tiny_val;
+    const Real min_sup_gm1 = ep.min_support_coeff * gm1;
+    const Real *dens_p = bslab + static_cast<std::size_t>(fb.dens) * fstride;
+    const Real *ge_p = bslab + static_cast<std::size_t>(fb.ge) * fstride;
+    constexpr std::size_t kChunk = 256u;
+    const std::size_t nchunks = (gcells + kChunk - 1u) / kChunk;
+#ifdef _OPENMP
+#pragma omp parallel for if (par_nt > 1 && gcells >= 32768u) num_threads(par_nt) schedule(static)
+#endif
+    for (std::size_t ch = 0; ch < nchunks; ++ch) {
+      const std::size_t c0 = ch * kChunk;
+      const int n = static_cast<int>(enzo::min(kChunk, gcells - c0));
+      ppm_pressure_dual_ideal_chunk(n, dst + c0, dens_p + c0, ge_p + c0, gm1, tiny_v, min_sup_gm1);
+    }
+    return;
+  }
+
+#ifdef _OPENMP
+#pragma omp parallel for if (par_nt > 1 && gcells >= 32768u) num_threads(par_nt) schedule(static)
+#endif
+  for (std::size_t cell = 0; cell < gcells; ++cell) {
+    dst[cell] = enzo::ppm::ppm_compute_pressure_cell(bslab, fstride, cell, fb, ep, problem_type,
+                                                     self_gravity);
+  }
+}
+
 // Evaluates initial 3D pressure across all grids in `plan` on the CPU (read-only across sweeps).
 void compute_ppm_cpu_initial_pressure(const PpmBatchHostPlan &plan, Real *pres_all,
                                       [[maybe_unused]] int nt_max) {
@@ -2575,20 +2808,16 @@ void compute_ppm_cpu_initial_pressure(const PpmBatchHostPlan &plan, Real *pres_a
 #ifdef _OPENMP
   const int pres_work_t = static_cast<int>(plan.total_cells / static_cast<std::size_t>(32768));
   const int pres_nt = enzo::max(1, enzo::min(nt_max, pres_work_t));
+#else
+  const int pres_nt = 1;
 #endif
   const PpmGridDesc *const pres_descs_ptr = plan.h_descs.data();
   const std::size_t *const pres_offs_ptr = plan.h_cell_offsets.data();
   if (ng == 1) {
     const PpmGridDesc &gd = pres_descs_ptr[0];
     const std::size_t gcells = pres_offs_ptr[1] - pres_offs_ptr[0];
-#ifdef _OPENMP
-#pragma omp parallel for if (pres_nt > 1 && gcells >= 32768) num_threads(pres_nt) schedule(static)
-#endif
-    for (std::size_t cell = 0; cell < gcells; ++cell) {
-      pres_all[cell] =
-          ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
-                                    base_sp.problem_type, base_sp.self_gravity);
-    }
+    ppm_compute_pressure_grid_host(gd, pres_all, gcells, base_sp.problem_type,
+                                   base_sp.self_gravity, pres_nt);
   } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (pres_nt > 1 && ng >= 2) num_threads(pres_nt) schedule(dynamic, 1)
@@ -2597,10 +2826,8 @@ void compute_ppm_cpu_initial_pressure(const PpmBatchHostPlan &plan, Real *pres_a
       const PpmGridDesc &gd = pres_descs_ptr[g];
       Real *const dst = pres_all + gd.cell_offset;
       const std::size_t gcells = pres_offs_ptr[g + 1] - pres_offs_ptr[g];
-      for (std::size_t cell = 0; cell < gcells; ++cell) {
-        dst[cell] = ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb,
-                                              gd.eos_p, base_sp.problem_type, base_sp.self_gravity);
-      }
+      ppm_compute_pressure_grid_host(gd, dst, gcells, base_sp.problem_type, base_sp.self_gravity,
+                                     1);
     }
   }
 }
@@ -2826,11 +3053,8 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
           pres_vec.resize(gcells);
         }
         Real *const pres_grid = pres_vec.data();
-        for (std::size_t cell = 0; cell < gcells; ++cell) {
-          pres_grid[cell] =
-              ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
-                                        base_sp.problem_type, base_sp.self_gravity);
-        }
+        ppm_compute_pressure_grid_host(gd, pres_grid, gcells, base_sp.problem_type,
+                                       base_sp.self_gravity, 1);
         const PpmSweepParams sp = make_grid_sweep_params(base_sp, gd.dt, gd.rank, gd.gravity_on);
         for (int step = 0; step < max_rank; ++step) {
           const int dir = (ixyz + step) % max_rank;
