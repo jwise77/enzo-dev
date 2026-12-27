@@ -236,6 +236,7 @@ inline void EvaluateFFTCubeVelocity(const TurbulenceCube &cube, double rx, doubl
   const double fy = std::clamp((ry - cube.x_min) * cube.inv_dx, 0.0, max_idx);
   const double fz = std::clamp((rz - cube.x_min) * cube.inv_dx, 0.0, max_idx);
 
+  // Compute lower-corner indices and normalized fractional trilinear weights.
   const int i0 = std::min(static_cast<int>(fx), std::max(0, n - 2));
   const int j0 = std::min(static_cast<int>(fy), std::max(0, n - 2));
   const int k0 = std::min(static_cast<int>(fz), std::max(0, n - 2));
@@ -444,6 +445,8 @@ struct UnitScaleFactors {
   double b_to_code = 1.0;
 };
 
+// Computes multiplicative factors converting user-unit inputs (code, astro,
+// or starforge_classic) into Enzo code units.
 inline UnitScaleFactors ComputeUnitScaleFactors(UnitSystem sys, double length_units_cgs,
                                                 double mass_units_cgs, double density_units_cgs,
                                                 double time_units_cgs,

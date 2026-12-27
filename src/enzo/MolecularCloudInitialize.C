@@ -305,6 +305,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
       cfg.has_explicit_center = true;
       ret += 1;
     }
+    // Parse radial profile, thermodynamics, and molecular weight parameters.
     if (enzo::read_param(line, "MolecularCloudRadius", cfg.radius) == 1) {
       cfg.has_explicit_radius = true;
       ret += 1;
@@ -335,6 +336,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
       ret += 1;
     }
 
+    // Parse rotation, turbulence spectrum, and magnetic field parameters.
     ret += enzo::read_param(line, "MolecularCloudSpin", cfg.spin);
     ret += enzo::read_param(line, "MolecularCloudFKepler", cfg.f_kepler);
     ret += enzo::read_param(line, "MolecularCloudOmegaExponent", cfg.omega_exponent);
@@ -367,6 +369,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
       ret += 1;
     }
 
+    // Parse chemical abundance, metallicity, star-catalog, and AMR keys.
     ret += enzo::read_param(line, "MolecularCloudH2Fraction", cfg.chem_f_H2);
     ret += enzo::read_param(line, "MolecularCloudHIIFraction", cfg.chem_f_HII);
     ret += enzo::read_param(line, "MolecularCloudAmbientHIIFraction", cfg.amb_chem_f_HII);
@@ -529,6 +532,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
         "MolecularCloudInitialize: require non-negative BTurb, Spin, AlphaTurb, "
         "StarMass, and Metallicity.\n");
   }
+  // Validate species fractions, AMR thresholds, MHD compatibility, and stop flags.
   if (!(cfg.chem_f_H2 >= Real(0.0) && cfg.chem_f_H2 <= Real(0.5)) ||
       !(cfg.chem_f_HII >= Real(0.0) && cfg.chem_f_HII <= Real(1.0)) ||
       !(cfg.amb_chem_f_HII >= Real(0.0) && cfg.amb_chem_f_HII <= Real(1.0))) {
@@ -745,6 +749,7 @@ void ReadAndBroadcastStarCatalog(const MolecularCloudConfig &cfg, const CloudUni
               }
             }
           }
+          // Populate star catalog record (optional velocity, type, and Z_solar).
           StarRecord rec{};
           rec.mass = static_cast<Real>(m);
           rec.age = static_cast<Real>(age);
@@ -762,6 +767,7 @@ void ReadAndBroadcastStarCatalog(const MolecularCloudConfig &cfg, const CloudUni
         n_rec = static_cast<int>(stars.size());
       }
     }
+    // Broadcast parsed catalog record count and raw structs to all MPI ranks.
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
       MPI_Bcast(&n_rec, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -781,6 +787,7 @@ void ReadAndBroadcastStarCatalog(const MolecularCloudConfig &cfg, const CloudUni
                   ROOT_PROCESSOR, MPI_COMM_WORLD);
       }
 #endif
+      // Convert star masses, ages, positions, and velocities into code units.
       if (cfg.unit_system != UnitSystem::kCode) {
         const auto sf = enzo::mc::ComputeUnitScaleFactors(
             cfg.unit_system, static_cast<double>(units.length), units.mass,
@@ -861,6 +868,7 @@ CloudKinematics CalibrateCloudKinematicsOnLevel0(HierarchyEntry &TopGrid,
             vr3 *= ramp;
           }
 
+          // Accumulate weighted mass, momentum, and kinetic-energy moments.
           sum[0] += w;
           sum[1] += dm * vt1;
           sum[2] += dm * vt2;
@@ -1038,6 +1046,7 @@ int PopulateMolecularCloudGrid(grid *g, const enzo::init::FieldSchema &schema,
                                            static_cast<Real>(vt2 + vr2),
                                            static_cast<Real>(vt3 + vr3));
 
+        // Populate primordial chemistry and optional metallicity mass fields.
         if (MultiSpecies > 0) {
           const double f_hii_loc =
               static_cast<double>(cfg.amb_chem_f_HII) +
@@ -1161,6 +1170,7 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
   std::vector<std::vector<std::size_t>> ap_per_grid(all_grids.size());
   std::vector<int> grid_levels(all_grids.size(), 0);
 
+  // Assign each star record to its finest enclosing leaf grid (standard or AP).
   for (std::size_t si = 0; si < stars.size(); ++si) {
     int owner_lvl = 0;
     grid *owner = FindFinestContainingGrid(&TopGrid, stars[si].pos, 0, owner_lvl);
@@ -1299,6 +1309,7 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
               }
             }
           }
+          // Assemble birth chemical-entry header and upsert into rank table.
           enzo::particles::StarChemicalEntryHeaderPOD hdr{};
           hdr.id = pid;
           hdr.birth_time = static_cast<Real>(sim_time - sp.age);
