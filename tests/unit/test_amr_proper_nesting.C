@@ -1332,6 +1332,242 @@ void TestShifted2DDmOnlyAndGpuRegressions() {
   }
 }
 
+// Group 8: Non-power-of-2 ProtoSubgrid child-edge preservation and
+// ProperNestingBufferZones == 0 full legacy-compatibility mode.
+void TestNonPow2EdgesAndLegacyCompatMode() {
+  // 8a. Non-power-of-2 (N=75 2D and N=100 1D) exact ProtoSubgrid child-edge preservation.
+  auto verify_non_pow2_edge = [](int rank, int ncell) {
+    TopGridData md{};
+    ResetTestGlobals(md, ncell, (rank > 1) ? ncell : 1, 1, outflow);
+    md.TopGridRank = rank;
+    NumberOfBufferZones = 0;
+    ProperNestingBufferZones = -1;
+    MaximumRefinementLevel = 1;
+    CellFlaggingMethod[0] = 0;
+
+    // Pick a (lo, box_dim) pair where left_edge + box_dim*cw != (lo + box_dim)*cw in IEEE-754.
+    const FLOAT cw = FLOAT(1.0) / static_cast<FLOAT>(ncell);
+    int target_lo = -1;
+    int target_dim = -1;
+    for (int lo = 4; lo < ncell - 10 && target_lo < 0; ++lo) {
+      for (int dim = 4; dim <= ncell - lo - 4; ++dim) {
+        const FLOAT le = static_cast<FLOAT>(lo) * cw;
+        const FLOAT re_proto = le + static_cast<FLOAT>(dim) * cw;
+        const FLOAT re_direct = static_cast<FLOAT>(lo + dim) * cw;
+        if (re_proto != re_direct) {
+          target_lo = lo;
+          target_dim = dim;
+          break;
+        }
+      }
+    }
+    REQUIRE(target_lo >= 0 && target_dim >= 4);
+
+    // Flag exact active box [target_lo .. target_lo + target_dim - 1] via StaticRefineRegion.
+    StaticRefineRegionLevel[0] = 0;
+    for (int d = 0; d < rank; ++d) {
+      StaticRefineRegionLeftEdge[0][d] = static_cast<FLOAT>(target_lo) * cw;
+      StaticRefineRegionRightEdge[0][d] = static_cast<FLOAT>(target_lo + target_dim) * cw;
+    }
+
+    auto *he = new HierarchyEntry;
+    he->ParentGrid = nullptr;
+    he->NextGridThisLevel = nullptr;
+    he->NextGridNextLevel = nullptr;
+    he->GridData = new grid;
+    const int ng = NumberOfGhostZones;
+    int dims[MAX_DIMENSION] = {ncell + 2 * ng, (rank > 1) ? (ncell + 2 * ng) : 1, 1};
+    FLOAT le[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT re[MAX_DIMENSION] = {FLOAT(1.0), (rank > 1) ? FLOAT(1.0) : FLOAT(0.0), FLOAT(0.0)};
+    he->GridData->SetProcessorNumber(0);
+    he->GridData->PrepareGrid(rank, dims, le, re, 0);
+    he->GridData->SetTime(FLOAT(0.0));
+    he->GridData->SetHydroParameters(Real(0.4), 0, 0, 0);
+    he->GridData->SetGravityParameters(TopGridPeriodic);
+    he->GridData->SetTimeStep(Real(0.005));
+    const int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+    he->GridData->SetFieldTypes(rank + 2, ftypes);
+    if (MyProcessorNumber == 0) {
+      he->GridData->AllocateGrids();
+      const int ntot = dims[0] * dims[1] * dims[2];
+      Real *rho = FieldPtr(he->GridData, 0);
+      for (int idx = 0; idx < ntot; ++idx) {
+        rho[idx] = Real(1.0);
+      }
+    }
+
+    HierarchyEntry *grids[1] = {he};
+    std::int64_t total_fc = 0;
+    int flagged_grids = 0;
+    REQUIRE(FindSubgridsLevel(grids, 1, 0, &md, total_fc, flagged_grids) == SUCCESS);
+    if (MyProcessorNumber == 0) {
+      REQUIRE(flagged_grids == 1);
+      REQUIRE(he->NextGridNextLevel != nullptr);
+      REQUIRE(he->NextGridNextLevel->NextGridThisLevel == nullptr);
+      grid *child = he->NextGridNextLevel->GridData;
+      const FLOAT expected_le = static_cast<FLOAT>(target_lo) * cw;
+      const FLOAT expected_re = expected_le + static_cast<FLOAT>(target_dim) * cw;
+      for (int d = 0; d < rank; ++d) {
+        REQUIRE(child->GetGridLeftEdge(d) == expected_le);
+        REQUIRE(child->GetGridRightEdge(d) == expected_re);
+      }
+      delete he->NextGridNextLevel->GridData;
+      delete he->NextGridNextLevel;
+    }
+    delete he->GridData;
+    delete he;
+  };
+  verify_non_pow2_edge(1, 100);
+  verify_non_pow2_edge(2, 75);
+
+  // 8b. ProperNestingBufferZones == 0 skips cross-sibling & periodic flagging halo dilation.
+  {
+    auto run_split_seam = [](int pn_setting, bool &plan_has_halos, bool &tile1_flagged) {
+      TopGridData md{};
+      LevelHierarchyEntry *la[MAX_DEPTH_OF_HIERARCHY];
+      const FLOAT peak[3] = {FLOAT(0.46875), FLOAT(0.5), FLOAT(0.5)};
+      BuildSplitRootHierarchy(md, la, 16, 16, 16, 2, periodic, peak, Real(0.01), Real(0.0));
+      ProperNestingBufferZones = pn_setting;
+      NumberOfBufferZones = 1;
+      MaximumRefinementLevel = 1;
+      CellFlaggingMethod[0] = 2;
+      MinimumMassForRefinement[0] = Real(0.01);
+      MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+
+      // Flag a single active cell on tile 0's right seam (i = ge0, x in [0.4375, 0.5]).
+      HierarchyEntry *tile0 = la[0]->GridHierarchyEntry;
+      HierarchyEntry *tile1 = la[0]->NextGridThisLevel->GridHierarchyEntry;
+      if (tile0->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        grid *g0 = tile0->GridData;
+        const int gd0 = g0->GetGridDimension(0);
+        const int gd1 = g0->GetGridDimension(1);
+        const int ge0 = g0->GetGridEndIndex(0);
+        const int jmid = g0->GetGridStartIndex(1) + 4;
+        const int kmid = g0->GetGridStartIndex(2) + 4;
+        FieldPtr(g0, 0)[(kmid * gd1 + jmid) * gd0 + ge0] = Real(100.0);
+      }
+
+      HierarchyEntry *grids[2] = {tile0, tile1};
+      enzo::amr::LevelFlaggingAndNestingPlan plan;
+      enzo::amr::BuildLevelFlaggingAndNestingPlan(grids, 2, 0, &md, plan);
+      plan_has_halos = plan.has_any_halos();
+      if (pn_setting == 0) {
+        REQUIRE(plan.n_nest == 0);
+        REQUIRE(plan.b_eff == 1);
+        REQUIRE(!plan.has_any_halos());
+        for (const auto &fb : plan.local_forbidden) {
+          REQUIRE(fb.empty());
+        }
+      }
+
+      std::int64_t total_fc = 0;
+      int flagged_grids = 0;
+      REQUIRE(FindSubgridsLevel(grids, 2, 0, &md, total_fc, flagged_grids) == SUCCESS);
+
+      int loc_t1 = (tile1->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+                    tile1->NextGridNextLevel != nullptr)
+                       ? 1
+                       : 0;
+      int glob_t1 = loc_t1;
+#ifdef USE_MPI
+      MPI_Allreduce(&loc_t1, &glob_t1, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+#endif
+      tile1_flagged = (glob_t1 != 0);
+
+      for (int ti = 0; ti < 2; ++ti) {
+        HierarchyEntry *ch = grids[ti]->NextGridNextLevel;
+        while (ch != nullptr) {
+          HierarchyEntry *nx = ch->NextGridThisLevel;
+          delete ch->GridData;
+          delete ch;
+          ch = nx;
+        }
+        grids[ti]->NextGridNextLevel = nullptr;
+      }
+      FreeHierarchyLevels(la, MAX_DEPTH_OF_HIERARCHY - 1);
+    };
+
+    bool halos_pn_neg1 = false, t1_pn_neg1 = false;
+    run_split_seam(-1, halos_pn_neg1, t1_pn_neg1);
+    REQUIRE(halos_pn_neg1);
+    REQUIRE(t1_pn_neg1);
+
+    bool halos_pn0 = true, t1_pn0 = true;
+    run_split_seam(0, halos_pn0, t1_pn0);
+    REQUIRE(!halos_pn0);
+    REQUIRE(!t1_pn0);
+  }
+
+  // 8c. Legacy ghost-ring mass-flag dilation parity when ProperNestingBufferZones == 0
+  // (including CPU vs. GPU parity when ENZO_OMP_OFFLOAD is active).
+  {
+    auto run_ghost_mass_case = [](int pn_setting) -> std::int64_t {
+      TopGridData md{};
+      LevelHierarchyEntry *la[MAX_DEPTH_OF_HIERARCHY];
+      const FLOAT peak[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+      BuildSplitRootHierarchy(md, la, 8, 8, 8, 1, outflow, peak, Real(0.1), Real(0.0));
+      ProperNestingBufferZones = pn_setting;
+      NumberOfBufferZones = 1;
+      MaximumRefinementLevel = 1;
+      CellFlaggingMethod[0] = 2;
+      MinimumMassForRefinement[0] = Real(0.01);
+      MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+
+      HierarchyEntry *root = la[0]->GridHierarchyEntry;
+      if (root->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        grid *g = root->GridData;
+        const int gd0 = g->GetGridDimension(0);
+        const int gd1 = g->GetGridDimension(1);
+        const int gs0 = g->GetGridStartIndex(0);
+        const int gs1 = g->GetGridStartIndex(1);
+        const int gs2 = g->GetGridStartIndex(2);
+        // Active cells have mass 1.0 / 512 = 0.00195 < 0.01; seed a single ghost cell
+        // at (gs0 - 1, gs1 + 3, gs2 + 3) above threshold.
+        FieldPtr(g, 0)[((gs2 + 3) * gd1 + (gs1 + 3)) * gd0 + (gs0 - 1)] = Real(100.0);
+      }
+
+      HierarchyEntry *grids[1] = {root};
+      std::int64_t total_fc = 0;
+      int flagged_grids = 0;
+      REQUIRE(FindSubgridsLevel(grids, 1, 0, &md, total_fc, flagged_grids) == SUCCESS);
+
+      std::int64_t glob_fc = total_fc;
+#ifdef USE_MPI
+      MPI_Allreduce(&total_fc, &glob_fc, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+#endif
+      HierarchyEntry *ch = root->NextGridNextLevel;
+      while (ch != nullptr) {
+        HierarchyEntry *nx = ch->NextGridThisLevel;
+        delete ch->GridData;
+        delete ch;
+        ch = nx;
+      }
+      root->NextGridNextLevel = nullptr;
+      FreeHierarchyLevels(la, MAX_DEPTH_OF_HIERARCHY - 1);
+      return glob_fc;
+    };
+
+    const std::int64_t fc_pn_neg1 = run_ghost_mass_case(-1);
+    const std::int64_t fc_pn0 = run_ghost_mass_case(0);
+    REQUIRE(fc_pn_neg1 == 0);
+    REQUIRE(fc_pn0 == 9);  // 1x3x3 active face patch dilated from (gs0 - 1, gs1 + 3, gs2 + 3)
+
+    if (enzo::target::gpu_active()) {
+      const auto prev_mode = enzo::target::device_mode();
+      enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+      REQUIRE(run_ghost_mass_case(-1) == fc_pn_neg1);
+      REQUIRE(run_ghost_mass_case(0) == fc_pn0);
+      enzo::target::set_device_mode(prev_mode);
+    }
+  }
+
+  if (g_rank == 0) {
+    std::fprintf(
+        stdout,
+        "  [PASS] Group 8: Non-power-of-2 ProtoSubgrid edges & PN=0 legacy-compatibility mode\n");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1356,6 +1592,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestSubcycledConservationAndGhostSync();
   TestCpuVsGpuSubgridParity();
   TestShifted2DDmOnlyAndGpuRegressions();
+  TestNonPow2EdgesAndLegacyCompatMode();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

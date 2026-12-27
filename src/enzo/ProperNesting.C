@@ -616,7 +616,11 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
   }
 
   plan.local_forbidden.resize(plan.local_grid_indices.size());
-  if ((plan.b_eff <= 0 && plan.n_nest <= 0) || plan.local_grid_indices.empty()) {
+  // When ProperNestingBufferZones == 0 (legacy compatibility mode), keep plan.n_nest = 0
+  // and plan.b_eff = max(0, NumberOfBufferZones) while skipping cross-sibling / periodic
+  // flagging halo exchange so dilation remains strictly local to each grid.
+  if (ProperNestingBufferZones == 0 || (plan.b_eff <= 0 && plan.n_nest <= 0) ||
+      plan.local_grid_indices.empty()) {
     return;
   }
 
@@ -879,7 +883,7 @@ int ExchangeLevelFlaggingHalos([[maybe_unused]] const LevelFlaggingAndNestingPla
 int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int loc_ord, grid *g,
                                  const std::vector<std::vector<std::uint8_t>> &raw,
                                  const std::uint8_t *remote_recv_buf, bool do_static, int level,
-                                 std::uint8_t *out_final) {
+                                 std::uint8_t *out_final, const std::uint8_t *legacy_padded_raw) {
   const int rank = plan.rank;
   const int b = plan.b_eff;
   const int nx = plan.local_act_dims[static_cast<std::size_t>(loc_ord)].lo[0];
@@ -902,55 +906,63 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
     const std::size_t p_size = p_plane * static_cast<std::size_t>(pz);
 
     enzo::ScratchScope sc;
-    std::uint8_t *pad = sc.alloc_zeroed<std::uint8_t>(p_size);
-    const std::uint8_t *self_raw = raw[static_cast<std::size_t>(loc_ord)].data();
-    for (int k = 0; k < nz; ++k) {
-      const std::size_t src_z = static_cast<std::size_t>(k * ny * nx);
-      const std::size_t dst_z = static_cast<std::size_t>(k + bz) * p_plane;
-      for (int j = 0; j < ny; ++j) {
-        std::memcpy(pad + dst_z + static_cast<std::size_t>((j + by) * px + bx),
-                    self_raw + src_z + static_cast<std::size_t>(j * nx),
-                    static_cast<std::size_t>(nx));
-      }
-    }
-
-    // Scatter same-rank sibling halo strips into pad.
-    for (const FlagHaloCopyDesc &desc : plan.local_copies) {
-      if (desc.dst_local_ord != loc_ord) {
-        continue;
-      }
-      const int sx = plan.local_act_dims[static_cast<std::size_t>(desc.src_local_ord)].lo[0];
-      const int sy = plan.local_act_dims[static_cast<std::size_t>(desc.src_local_ord)].lo[1];
-      const std::uint8_t *src = raw[static_cast<std::size_t>(desc.src_local_ord)].data();
-      for (int k = 0; k < desc.ext[2]; ++k) {
-        const std::size_t sz_off = static_cast<std::size_t>((desc.src_lo[2] + k) * sy * sx);
-        const std::size_t dz_off = static_cast<std::size_t>(desc.dst_pad_lo[2] + k) * p_plane;
-        for (int j = 0; j < desc.ext[1]; ++j) {
-          std::memcpy(
-              pad + dz_off +
-                  static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px + desc.dst_pad_lo[0]),
-              src + sz_off + static_cast<std::size_t>((desc.src_lo[1] + j) * sx + desc.src_lo[0]),
-              static_cast<std::size_t>(desc.ext[0]));
+    std::uint8_t *pad = nullptr;
+    if (legacy_padded_raw != nullptr) {
+      // Legacy mode (ProperNestingBufferZones == 0): pad is pre-seeded from g->FlaggingField
+      // including ghost-zone flags (e.g., Methods 2/4 mass flags) matching Grid::FlagBufferZones.
+      pad = sc.alloc<std::uint8_t>(p_size);
+      std::memcpy(pad, legacy_padded_raw, p_size);
+    } else {
+      pad = sc.alloc_zeroed<std::uint8_t>(p_size);
+      const std::uint8_t *self_raw = raw[static_cast<std::size_t>(loc_ord)].data();
+      for (int k = 0; k < nz; ++k) {
+        const std::size_t src_z = static_cast<std::size_t>(k * ny * nx);
+        const std::size_t dst_z = static_cast<std::size_t>(k + bz) * p_plane;
+        for (int j = 0; j < ny; ++j) {
+          std::memcpy(pad + dst_z + static_cast<std::size_t>((j + by) * px + bx),
+                      self_raw + src_z + static_cast<std::size_t>(j * nx),
+                      static_cast<std::size_t>(nx));
         }
       }
-    }
 
-    // Scatter received remote MPI sibling halo strips into pad.
-    if (remote_recv_buf != nullptr) {
-      for (const FlagHaloCopyDesc &desc : plan.remote_recvs) {
+      // Scatter same-rank sibling halo strips into pad.
+      for (const FlagHaloCopyDesc &desc : plan.local_copies) {
         if (desc.dst_local_ord != loc_ord) {
           continue;
         }
-        const std::uint8_t *src = remote_recv_buf + desc.buf_offset;
-        std::size_t in_off = 0;
+        const int sx = plan.local_act_dims[static_cast<std::size_t>(desc.src_local_ord)].lo[0];
+        const int sy = plan.local_act_dims[static_cast<std::size_t>(desc.src_local_ord)].lo[1];
+        const std::uint8_t *src = raw[static_cast<std::size_t>(desc.src_local_ord)].data();
         for (int k = 0; k < desc.ext[2]; ++k) {
+          const std::size_t sz_off = static_cast<std::size_t>((desc.src_lo[2] + k) * sy * sx);
           const std::size_t dz_off = static_cast<std::size_t>(desc.dst_pad_lo[2] + k) * p_plane;
           for (int j = 0; j < desc.ext[1]; ++j) {
             std::memcpy(
                 pad + dz_off +
                     static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px + desc.dst_pad_lo[0]),
-                src + in_off, static_cast<std::size_t>(desc.ext[0]));
-            in_off += static_cast<std::size_t>(desc.ext[0]);
+                src + sz_off + static_cast<std::size_t>((desc.src_lo[1] + j) * sx + desc.src_lo[0]),
+                static_cast<std::size_t>(desc.ext[0]));
+          }
+        }
+      }
+
+      // Scatter received remote MPI sibling halo strips into pad.
+      if (remote_recv_buf != nullptr) {
+        for (const FlagHaloCopyDesc &desc : plan.remote_recvs) {
+          if (desc.dst_local_ord != loc_ord) {
+            continue;
+          }
+          const std::uint8_t *src = remote_recv_buf + desc.buf_offset;
+          std::size_t in_off = 0;
+          for (int k = 0; k < desc.ext[2]; ++k) {
+            const std::size_t dz_off = static_cast<std::size_t>(desc.dst_pad_lo[2] + k) * p_plane;
+            for (int j = 0; j < desc.ext[1]; ++j) {
+              std::memcpy(
+                  pad + dz_off +
+                      static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px + desc.dst_pad_lo[0]),
+                  src + in_off, static_cast<std::size_t>(desc.ext[0]));
+              in_off += static_cast<std::size_t>(desc.ext[0]);
+            }
           }
         }
       }

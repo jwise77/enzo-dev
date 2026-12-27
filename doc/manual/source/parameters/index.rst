@@ -1258,8 +1258,11 @@ Hierarchy Control Parameters
     ``max(1, ceil(g_req / RefineBy) + N_slope)`` (for ``RefineBy = 2``:
     4 parent cells for 5th-order prolongation, 3 for PPM/WENO3 with
     ``SecondOrderA``, 2 for RK PLM without FOFC, and 1 for RK ZERO
-    with ``FirstOrderA`` or ``NoHydro``). Setting ``0`` disables
-    proper-nesting enforcement (legacy behavior), and setting a
+    with ``FirstOrderA`` or ``NoHydro``). Setting ``0`` restores full
+    legacy AMR refinement behavior (disabling proper-nesting margins,
+    staircase buffer padding, cross-sibling flagging halo dilation,
+    ghost-stripped mass flagging, and post-restriction sibling boundary
+    refresh) for exact answer-bank reproducibility, and setting a
     positive integer specifies an explicit margin in parent cells.
     When enabled, coarse levels automatically apply a geometric-series
     buffer staircase floor so compact peaks are not choked off by the

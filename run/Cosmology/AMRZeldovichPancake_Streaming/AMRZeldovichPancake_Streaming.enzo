@@ -53,6 +53,7 @@ InterpolationMethod       = 1
 #
 StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 2    // use up to 2 levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 4    // refinement factor
 CellFlaggingMethod        = 2 3    // use mass & shock criteria for refinement 
 MinimumOverDensityForRefinement  = 1.5  // times the initial overdensity

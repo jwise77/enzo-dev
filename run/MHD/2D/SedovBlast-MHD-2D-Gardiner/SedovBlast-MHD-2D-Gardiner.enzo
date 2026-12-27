@@ -38,6 +38,7 @@ MinimumEfficiency           = 0.9
 InterpolationMethod         = 1
 ConservativeInterpolation   = 1
 NumberOfBufferZones         = 3
+ProperNestingBufferZones    = 0
 
 #
 #  set hydro parameters

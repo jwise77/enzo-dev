@@ -525,6 +525,13 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   const bool do_static =
       (MustRefineParticlesCreateParticles != 3 && MustRefineParticlesCreateParticles != 4);
 
+  // In legacy mode (ProperNestingBufferZones == 0) with buffer dilation and mass flagging
+  // (Methods 2 or 4), fall back rank-symmetrically to host FindSubgridsLevel so ghost-zone
+  // mass flags dilate identically to legacy Grid::FlagBufferZones().
+  if (ProperNestingBufferZones == 0 && plan.b_eff > 0 && (run_m2 || need_pmff)) {
+    return false;
+  }
+
   // Gather local grids in exact plan.local_grid_indices order and validate eligibility
   // BEFORE consuming/deleting PMFF or mutating hierarchy pointers.
   const int nloc = static_cast<int>(plan.local_grid_indices.size());

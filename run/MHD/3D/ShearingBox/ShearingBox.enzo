@@ -28,6 +28,7 @@ MinimumEfficiency         = 0.4
 InterpolationMethod         = 4
 ConservativeInterpolation   = 0
 NumberOfBufferZones         = 3
+ProperNestingBufferZones    = 0
 
 
 #

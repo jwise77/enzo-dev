@@ -80,6 +80,7 @@ MinimumEnergyRatioForRefinement = 0.4 // min Egas/Etot for shock refinement
 #RefineRegionLeftEdge            = 0.1 0.1 0.1
 #RefineRegionRightEdge           = 0.9 0.9 0.9
 NumberOfBufferZones = 2
+ProperNestingBufferZones = 0
 MaximumSubgridSize = 900
 MaximumGravityRefinementLevel = 1
 SubgridSizeAutoAdjust = 0

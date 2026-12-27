@@ -19,6 +19,7 @@ MaximumSubgridSize = 32768 #2000
 
 CellFlaggingMethod     = 12
 NumberOfBufferZones    = 0
+ProperNestingBufferZones = 0
 MaximumRefinementLevel    = 1
 RefineBy = 2
 StaticHierarchy = 0

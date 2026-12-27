@@ -41,6 +41,7 @@ PPMSteepeningParameter = 1       // steepening on
 #
 StaticHierarchy           = 0    // static hierarchy
 MaximumRefinementLevel    = 0
+ProperNestingBufferZones  = 0
 #
 #  set some misc global parameters
 #

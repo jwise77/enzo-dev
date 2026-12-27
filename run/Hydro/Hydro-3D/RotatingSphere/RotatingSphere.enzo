@@ -19,6 +19,7 @@ TopGridGravityBoundary = 0  # 1 = Isolated
 StaticHierarchy            = 0 # 0 = AMR, 1 = No AMR
 UnigridTranspose           = 0
 MaximumRefinementLevel     = 2
+ProperNestingBufferZones   = 0
 RefineBy                   = 2
 CellFlaggingMethod = 12
 #MinimumOverDensityForRefinement = 8.0

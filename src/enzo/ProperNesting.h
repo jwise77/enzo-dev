@@ -122,12 +122,14 @@ int ExchangeLevelFlaggingHalos(const LevelFlaggingAndNestingPlan &plan,
                                const std::uint8_t *send_buf, std::uint8_t *recv_buf);
 
 // Runs separable O(N) dilation by plan.b_eff (incorporating local and remote sibling
-// halo strips), RefineRegion masking, optional StaticRefineRegion ORing, and
-// proper-nesting forbidden-box clearing for local grid index loc_ord.
+// halo strips, or legacy ghost-seeded padded flags when legacy_padded_raw != nullptr),
+// RefineRegion masking, optional StaticRefineRegion ORing, and proper-nesting
+// forbidden-box clearing for local grid index loc_ord.
 int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int loc_ord, grid *g,
                                  const std::vector<std::vector<std::uint8_t>> &raw,
                                  const std::uint8_t *remote_recv_buf, bool do_static, int level,
-                                 std::uint8_t *out_final);
+                                 std::uint8_t *out_final,
+                                 const std::uint8_t *legacy_padded_raw = nullptr);
 
 // Post-filters Berger-Rigoutsos candidate child sub-boxes against forbidden notches.
 // If any box intersects a forbidden box, replaces it with (box \ forbidden), shrinks

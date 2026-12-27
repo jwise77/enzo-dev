@@ -70,6 +70,7 @@ RadiativeCooling            = 0        // cooling off
 #
 StaticHierarchy           = 0          // dynamic hierarchy
 MaximumRefinementLevel    = 10         // use up to 10 levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2          // refinement factor
 CellFlaggingMethod        = 2 6        // use baryon mass and Truelove criterion for refinement 
 MinimumEfficiency         = 0.3
