@@ -33,7 +33,7 @@ void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes 
   if (!enzo::hydro::is_active(HydroMethod)) {
     return;
   }
-  if (!IsRungeKuttaHydro(HydroMethod)) {
+  if (!IsRungeKuttaHydro(HydroMethod, MHD_CT_Method)) {
     this_grid->SolveHydroEquations(cycle_number, num_subgrids, subgrid_fluxes, level);
     return;
   }

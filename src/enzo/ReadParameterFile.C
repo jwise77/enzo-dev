@@ -1999,6 +1999,8 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
     cfg.interp = InterpolationMethod;
     cfg.cr_model = CRModel;
     cfg.dual_energy = DualEnergyFormalism;
+    cfg.ct_method = MHD_CT_Method;
+    cfg.mhd_ct_use_specific_energy = MHDCTUseSpecificEnergy;
     const auto vr = enzo::hydro::ValidateSolverConfig(cfg);
     if (!vr.ok) {
       ENZO_VFAIL("{}", vr.message);
@@ -2006,7 +2008,7 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   }
 
   enzo::hp::ValidateAndNormalizeHPParams(HPParams, NumberOfGhostZones, HydroMethod,
-                                         ReconstructionMethod);
+                                         ReconstructionMethod, MHD_CT_Method);
   enzo::hydro::ValidateHighOrderSolverParams(HighOrderParams, HydroMethod, RiemannSolver);
   if (HPParams.enabled != 0 && HPParams.max_order >= enzo::hp::kOrderMid && TimeStepping == 1) {
     ENZO_FAIL(

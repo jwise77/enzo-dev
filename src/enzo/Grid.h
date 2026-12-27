@@ -2685,6 +2685,39 @@ iveParticles;
   Real *GetBaryonSlabHost() const noexcept { return BaryonSlab_; }
   Real *GetOldBaryonSlabHost() const noexcept { return OldBaryonSlab_; }
   Real *GetMHDSlabHost() const noexcept { return MHDFieldSlab_; }
+  Real *GetOldMHDSlabHost() const noexcept { return OldMHDFieldSlab_; }
+  std::size_t GetMHDSlabBytes() const noexcept { return MHDFieldSlabBytes_; }
+  std::size_t GetOldMHDSlabBytes() const noexcept { return OldMHDFieldSlabBytes_; }
+  std::size_t GetMHDFieldOffset(int slot) const noexcept {
+    return (slot >= 0 && slot < 9) ? MHDFieldOffsets_[slot] : 0;
+  }
+  std::size_t GetOldMHDFieldOffset(int slot) const noexcept {
+    return (slot >= 0 && slot < 3) ? OldMHDFieldOffsets_[slot] : 0;
+  }
+  int GetMagneticDim(int field, int axis) const noexcept {
+    return (field >= 0 && field < 3 && axis >= 0 && axis < 3) ? MagneticDims[field][axis] : 1;
+  }
+  int GetMagneticSize(int field) const noexcept {
+    return (field >= 0 && field < 3) ? MagneticSize[field] : 0;
+  }
+  int GetElectricDim(int field, int axis) const noexcept {
+    return (field >= 0 && field < 3 && axis >= 0 && axis < 3) ? ElectricDims[field][axis] : 1;
+  }
+  int GetElectricSize(int field) const noexcept {
+    return (field >= 0 && field < 3) ? ElectricSize[field] : 0;
+  }
+  Real *GetMagneticFieldHost(int field) const noexcept {
+    return (field >= 0 && field < 3) ? MagneticField[field] : NULL;
+  }
+  Real *GetOldMagneticFieldHost(int field) const noexcept {
+    return (field >= 0 && field < 3) ? OldMagneticField[field] : NULL;
+  }
+  Real *GetElectricFieldHost(int field) const noexcept {
+    return (field >= 0 && field < 3) ? ElectricField[field] : NULL;
+  }
+  Real *GetDeviceOldMHDSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kOldMhdCt));
+  }
   Real *GetPotentialFieldHost() const noexcept { return PotentialField; }
   Real *GetGravitatingMassFieldHost() const noexcept { return GravitatingMassField; }
   Real *GetGravitatingMassFieldParticlesHost() const noexcept {

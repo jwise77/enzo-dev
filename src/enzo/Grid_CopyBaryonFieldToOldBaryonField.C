@@ -147,20 +147,35 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     }
   }
 
-  // Face-centered MHD-CT magnetic fields are not stored in BaryonSlab_; copy them on host.
+  // Face-centered MHD-CT magnetic fields: use D2D slab copy for GPU-valid RK UCT/CT runs,
+  // otherwise copy on host to keep legacy MHD_Li bit-exact.
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
     this->EnsureOldMHDSlab();
-    this->RequireOnHost(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
-    for (field = 0; field < 3; field++) {
-      if (MagneticField[field] == NULL)
-        ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
+    const bool mhd_offsets_match = (MHDFieldOffsets_[0] == OldMHDFieldOffsets_[0]) &&
+                                   (MHDFieldOffsets_[1] == OldMHDFieldOffsets_[1]) &&
+                                   (MHDFieldOffsets_[2] == OldMHDFieldOffsets_[2]);
+    const bool d2d_mhd =
+        enzo::target::gpu_active() && enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) &&
+        DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kMhdCt) &&
+        MHDFieldSlab_ != NULL && OldMHDFieldSlab_ != NULL && OldMHDFieldSlabBytes_ > 0 &&
+        mhd_offsets_match && (MHDFieldSlabBytes_ >= OldMHDFieldSlabBytes_);
+    if (d2d_mhd) {
+      this->RequireOnDevice(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
+      enzo::device_pool::memcpy_d2d(this->GetDeviceOldMHDSlab(), this->GetDeviceMHDSlab(),
+                                    OldMHDFieldSlabBytes_);
+    } else {
+      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnHost(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
+      for (field = 0; field < 3; field++) {
+        if (MagneticField[field] == NULL)
+          ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
 
-      for (i = 0; i < MagneticSize[field]; i++) {
-        OldMagneticField[field][i] = MagneticField[field][i];
-      }
+        for (i = 0; i < MagneticSize[field]; i++) {
+          OldMagneticField[field][i] = MagneticField[field][i];
+        }
 
-    }  //for(field < 3;)
+      }  //for(field < 3;)
+    }
   }  //end if(UseMHDCT)
 
   LCAPERF_STOP("grid_CopyBaryonFieldToOldBaryonField");
@@ -184,8 +199,9 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  // Step 1: Dispatch sequentially per grid if GPU offload is inactive or MHD-CT is enabled.
-  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
+  // Step 1: Dispatch sequentially per grid if GPU offload is inactive or legacy MHD-CT is enabled.
+  const bool rk_uct_mhd = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+  if (!enzo::target::gpu_active() || (enzo::hydro::is_mhd_ct(HydroMethod) && !rk_uct_mhd)) {
     // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
     for (int gi = 0; gi < num_grids; ++gi) {
       if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
@@ -252,7 +268,18 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
                 g->AccelFieldStride_ == g->OldAccelFieldStride_ &&
                 static_cast<std::size_t>(g->AccelFieldStride_) == expected_stride;
     }
-    const bool can_batch = d2d_baryons && (!copy_sab || d2d_sab);
+    bool d2d_mhd = false;
+    if (rk_uct_mhd) {
+      g->EnsureOldMHDSlab();
+      const bool mhd_offsets_match = (g->MHDFieldOffsets_[0] == g->OldMHDFieldOffsets_[0]) &&
+                                     (g->MHDFieldOffsets_[1] == g->OldMHDFieldOffsets_[1]) &&
+                                     (g->MHDFieldOffsets_[2] == g->OldMHDFieldOffsets_[2]);
+      d2d_mhd = g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kMhdCt) &&
+                g->MHDFieldSlab_ != nullptr && g->OldMHDFieldSlab_ != nullptr &&
+                g->OldMHDFieldSlabBytes_ > 0 && mhd_offsets_match &&
+                (g->MHDFieldSlabBytes_ >= g->OldMHDFieldSlabBytes_);
+    }
+    const bool can_batch = d2d_baryons && (!copy_sab || d2d_sab) && (!rk_uct_mhd || d2d_mhd);
 
     if (!can_batch) {
       if (g->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
@@ -276,6 +303,13 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       const std::size_t n_elems =
           static_cast<std::size_t>(g->GridRank) * static_cast<std::size_t>(g->OldAccelFieldStride_);
       h_descs.push_back({g->GetDeviceOldAccelSlab(), g->GetDeviceAccelSlab(), n_elems});
+      enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(n_elems),
+                                      static_cast<std::int64_t>(kTileElems));
+    }
+    if (d2d_mhd) {
+      g->RequireOnDevice(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
+      const std::size_t n_elems = g->OldMHDFieldSlabBytes_ / sizeof(Real);
+      h_descs.push_back({g->GetDeviceOldMHDSlab(), g->GetDeviceMHDSlab(), n_elems});
       enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(n_elems),
                                       static_cast<std::int64_t>(kTileElems));
     }

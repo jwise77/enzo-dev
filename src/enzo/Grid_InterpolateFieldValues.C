@@ -249,8 +249,8 @@ void populate_subgrid_desc(grid *child, int nbf, int densfield, const int field_
   sd_out.dual_energy = DualEnergyFormalism ? 1 : 0;
   sd_out.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
 
-  // Resolve conserved-energy, velocity, and MHD field indices for DEF reconciliation.
-  if (sd_out.dual_energy) {
+  // Resolve conserved-energy, velocity, and MHD field indices for DEF or non-DEF MHD checks.
+  if (sd_out.dual_energy || (sd_out.conservative_interp && sd_out.use_mhd)) {
     int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
     if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n) ==
         FAIL) {
@@ -672,7 +672,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                                     ? sd.d_parent[static_cast<std::size_t>(sd.v3_f) * ps + pidx]
                                     : Real(0.0);
             Real emag_bar = Real(0.0);
-            if (sd.use_mhd && rho_bar > Real(0.0)) {
+            if (sd.use_mhd && sd.b1_f >= 0 && sd.b2_f >= 0 && sd.b3_f >= 0 && rho_bar > Real(0.0)) {
               const Real bx = sd.d_parent[static_cast<std::size_t>(sd.b1_f) * ps + pidx];
               const Real by = sd.d_parent[static_cast<std::size_t>(sd.b2_f) * ps + pidx];
               const Real bz = sd.d_parent[static_cast<std::size_t>(sd.b3_f) * ps + pidx];
@@ -707,7 +707,8 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
                                         ? sd.d_child[static_cast<std::size_t>(sd.v3_f) * cs + cu]
                                         : Real(0.0);
                   Real emag_c = Real(0.0);
-                  if (sd.use_mhd && rho_c > Real(0.0)) {
+                  if (sd.use_mhd && sd.b1_f >= 0 && sd.b2_f >= 0 && sd.b3_f >= 0 &&
+                      rho_c > Real(0.0)) {
                     const Real bx = sd.d_child[static_cast<std::size_t>(sd.b1_f) * cs + cu];
                     const Real by = sd.d_child[static_cast<std::size_t>(sd.b2_f) * cs + cu];
                     const Real bz = sd.d_child[static_cast<std::size_t>(sd.b3_f) * cs + cu];
@@ -1894,11 +1895,11 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       const int v2_f = FindField(Velocity2, FieldType, NumberOfBaryonFields);
       const int v3_f = FindField(Velocity3, FieldType, NumberOfBaryonFields);
       if (te_f >= 0 && v1_f >= 0 && MakeFieldConservative(TotalEnergy)) {
-        const bool is_mhd_rk = (HydroMethod == MHD_RK);
-        const int b1_f = is_mhd_rk ? FindField(Bfield1, FieldType, NumberOfBaryonFields) : -1;
-        const int b2_f = is_mhd_rk ? FindField(Bfield2, FieldType, NumberOfBaryonFields) : -1;
-        const int b3_f = is_mhd_rk ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
-        const bool use_mhd_e = is_mhd_rk && b1_f >= 0 && b2_f >= 0 && b3_f >= 0;
+        const bool is_mhd_e = enzo::hydro::is_mhd(HydroMethod);
+        const int b1_f = is_mhd_e ? FindField(Bfield1, FieldType, NumberOfBaryonFields) : -1;
+        const int b2_f = is_mhd_e ? FindField(Bfield2, FieldType, NumberOfBaryonFields) : -1;
+        const int b3_f = is_mhd_e ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
+        const bool use_mhd_e = is_mhd_e && b1_f >= 0 && b2_f >= 0 && b3_f >= 0;
 
         // Compute parent block indexing and strides for non-DEF positivity limiter.
         const int r0 = (GridRank >= 1) ? Refinement[0] : 1;

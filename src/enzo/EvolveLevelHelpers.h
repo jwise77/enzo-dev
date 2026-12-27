@@ -38,6 +38,11 @@ inline bool IsRungeKuttaHydro(int method) noexcept {
   return method == HD_RK || method == MHD_RK;
 }
 
+// Overload including CT_Method so MHD_Li with UCT/4th-order CT routes through the RK engine.
+inline bool IsRungeKuttaHydro(int method, int ct_method) noexcept {
+  return method == HD_RK || method == MHD_RK || enzo::hydro::is_rk_uct_mhd(method, ct_method);
+}
+
 // Advances a single grid through one flat or Runge-Kutta hydro/MHD stage
 // (including stage-1 non-ideal MHD and viscosity source terms).
 void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes *subgrid_fluxes[],

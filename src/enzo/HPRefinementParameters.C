@@ -8,6 +8,7 @@
 
 #include <cstdio>
 
+#include "EnzoHydroConfig.h"
 #include "EnzoParamIO.h"
 #include "ErrorExceptions.h"
 
@@ -81,8 +82,9 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
 // deeper ghost halos. Leaves hydro_cost_fraction untouched at its -1.0 auto sentinel.
 // Preconditions: host-only startup/restart setup; aborts via ENZO_VFAIL on invalid input.
 void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zones,
-                                  int hydro_method, int recon_method) {
-  const bool is_rk = (hydro_method == HD_RK || hydro_method == MHD_RK);
+                                  int hydro_method, int recon_method, int ct_method) {
+  const bool is_rk_uct = enzo::hydro::is_rk_uct_mhd(hydro_method, ct_method);
+  const bool is_rk = (hydro_method == HD_RK || hydro_method == MHD_RK || is_rk_uct);
   const bool high_order_recon = is_rk && (recon_method == WENO3 || recon_method == WENO5 ||
                                           recon_method == PPM5 || recon_method == MP5);
 
@@ -162,8 +164,10 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
 
   if (p.enabled) {
     if (!is_rk) {
-      ENZO_VFAIL("UseHPRefinement = 1 requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); got {}.\n",
-                 hydro_method);
+      ENZO_VFAIL(
+          "UseHPRefinement = 1 requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or 6 (MHD_Li) with "
+          "MHD_CT_Method in {{6, 7, 8}}; got {} (MHD_CT_Method = {}).\n",
+          hydro_method, ct_method);
     }
     if (p.min_order != kOrderPC && p.min_order != kOrderPLM && p.min_order != kOrderMid) {
       ENZO_VFAIL("HPMinOrder must be 0, 1, or 2 (got {}).\n", p.min_order);
@@ -212,6 +216,12 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
                                               p.use_ppm_flattening);
     if (number_of_ghost_zones < req) {
       number_of_ghost_zones = req;
+    }
+  }
+  if (is_rk_uct && ct_method == CT_FourthOrder) {
+    const int ct_req = (p.use_fofc != 0) ? 5 : 4;
+    if (number_of_ghost_zones < ct_req) {
+      number_of_ghost_zones = ct_req;
     }
   }
 }

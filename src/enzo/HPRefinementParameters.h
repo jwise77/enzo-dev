@@ -321,7 +321,7 @@ void SetDefaultHPParams(HPRefinementParams &p) noexcept;
 bool HasNonDefaultHPParams(const HPRefinementParams &p) noexcept;
 bool ReadHPParamLine(const char *line, HPRefinementParams &p);
 void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zones,
-                                  int hydro_method, int recon_method);
+                                  int hydro_method, int recon_method, int ct_method = CT_None);
 void WriteHPParams(FILE *fp, const HPRefinementParams &p);
 
 }  // namespace enzo::hp

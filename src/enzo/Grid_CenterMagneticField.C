@@ -66,15 +66,27 @@ int grid::CenterMagneticField(int *Start, int *End) {
   if (GridRank < 2)
     Offset[1] = 0;
 
+  const bool use_4th = (MHD_CT_Method == CT_FourthOrder);
+  const int c_lim[3] = {MagneticDims[0][0] - 1, MagneticDims[1][1] - 1, MagneticDims[2][2] - 1};
   for (k = 0; k <= GridDimension[2] - 1; k++)
     for (j = 0; j <= GridDimension[1] - 1; j++)
-      for (i = 0; i <= GridDimension[0] - 1; i++)
+      for (i = 0; i <= GridDimension[0] - 1; i++) {
+        const int coord[3] = {i, j, k};
         for (dim = 0; dim < 3; dim++) {
           indexC = i + GridDimension[0] * (j + GridDimension[1] * k);
           indexB1 = i + MagneticDims[dim][0] * (j + MagneticDims[dim][1] * k);
-          indexB2 = i + MagneticDims[dim][0] * (j + MagneticDims[dim][1] * k) + Offset[dim];
-          BaryonField[BiIndex[dim]][indexC] =
-              0.5 * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]);
+          indexB2 = indexB1 + Offset[dim];
+          if (use_4th && dim < GridRank && coord[dim] >= 1 && coord[dim] + 2 <= c_lim[dim]) {
+            BaryonField[BiIndex[dim]][indexC] =
+                (-MagneticField[dim][indexB1 - Offset[dim]] +
+                 Real(13.0) * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]) -
+                 MagneticField[dim][indexB2 + Offset[dim]]) *
+                Real(1.0 / 24.0);
+          } else {
+            BaryonField[BiIndex[dim]][indexC] =
+                0.5 * (MagneticField[dim][indexB1] + MagneticField[dim][indexB2]);
+          }
         }
+      }
   return SUCCESS;
 }

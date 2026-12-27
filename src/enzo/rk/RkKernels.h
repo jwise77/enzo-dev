@@ -26,6 +26,7 @@
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#include "rk/RkCTKernels.h"
 #include "rk/RkFOFC.h"
 #include "rk/RkReconstructHP.h"
 #include "rk/RkTransverseQuad.h"
@@ -341,7 +342,7 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   s.Bx = prim[5];
   s.By = prim[6];
   s.Bz = prim[7];
-  s.Phi = prim[8];
+  s.Phi = eq.is_mhd_ct ? Real(0.0) : prim[8];
   if (eq.cr_model) {
     s.Ecr = prim[9];
     s.Pcr = s.Ecr * (sp.cr_gamma - Real(1.0));
@@ -387,7 +388,9 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   U[eq.iBx] = s.Bx;
   U[eq.iBy] = s.By;
   U[eq.iBz] = s.Bz;
-  U[eq.iPhi] = s.Phi;
+  if (!eq.is_mhd_ct) {
+    U[eq.iPhi] = s.Phi;
+  }
   if (eq.cr_model) {
     U[eq.iCR] = s.Ecr;
   }
@@ -433,7 +436,7 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   s.Bx = prim[5];
   s.By = prim[6];
   s.Bz = prim[7];
-  s.Phi = prim[8];
+  s.Phi = eq.is_mhd_ct ? Real(0.0) : prim[8];
   if (eq.cr_model) {
     s.Ecr = prim[9];
     s.Pcr = s.Ecr * (sp.cr_gamma - Real(1.0));
@@ -480,7 +483,9 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   U[eq.iBx] = s.Bx;
   U[eq.iBy] = s.By;
   U[eq.iBz] = s.Bz;
-  U[eq.iPhi] = s.Phi;
+  if (!eq.is_mhd_ct) {
+    U[eq.iPhi] = s.Phi;
+  }
   if (eq.cr_model) {
     U[eq.iCR] = s.Ecr;
   }
@@ -512,6 +517,10 @@ inline void apply_dedner_glm_flux(Real flux[kMaxRkCoreEq], const Real Ul[kMaxRkC
                                   const Real Ur[kMaxRkCoreEq], const RkStageParams &sp,
                                   bool accumulate_bx) noexcept {
   const auto &eq = sp.eq;
+  if (eq.is_mhd_ct) {
+    flux[eq.iBx] = Real(0.0);
+    return;
+  }
   const Real bx_glm = Ul[eq.iPhi] + Real(0.5) * (Ur[eq.iPhi] - Ul[eq.iPhi]) -
                       Real(0.5) * sp.c_h * (Ur[eq.iBx] - Ul[eq.iBx]);
   if (accumulate_bx) {
@@ -596,7 +605,9 @@ inline void fill_hlld_conserved(Real U[kMaxRkCoreEq], Real rho, Real S_M, Real v
   U[eq.iBx] = Bx;
   U[eq.iBy] = By;
   U[eq.iBz] = Bz;
-  U[eq.iPhi] = Phi;
+  if (!eq.is_mhd_ct) {
+    U[eq.iPhi] = Phi;
+  }
   if (eq.cr_model) {
     U[eq.iCR] = Ecr;
   }
@@ -815,12 +826,13 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
      all 5 HLLD waves without monopole flux mismatch. */
   const Real bx_l_orig = priml[5];
   const Real bx_r_orig = primr[5];
-  const Real phi_l_orig = priml[8];
-  const Real phi_r_orig = primr[8];
-  const Real Bx =
-      (sp.c_h > Real(0.0))
-          ? (Real(0.5) * (bx_l_orig + bx_r_orig) - Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
-          : (Real(0.5) * (bx_l_orig + bx_r_orig));
+  const Real phi_l_orig = eq.is_mhd_ct ? Real(0.0) : priml[8];
+  const Real phi_r_orig = eq.is_mhd_ct ? Real(0.0) : primr[8];
+  const Real Bx = eq.is_mhd_ct
+                      ? bx_l_orig
+                      : ((sp.c_h > Real(0.0)) ? (Real(0.5) * (bx_l_orig + bx_r_orig) -
+                                                 Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
+                                              : (Real(0.5) * (bx_l_orig + bx_r_orig)));
   Real pl_glm[kMaxRkCoreEq] = {};
   Real pr_glm[kMaxRkCoreEq] = {};
   for (int f = 0; f < eq.nprim_core; ++f) {
@@ -1047,7 +1059,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
     out[5] = Bx;
     out[6] = By;
     out[7] = Bz;
-    out[8] = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
+    out[8] = eq.is_mhd_ct ? Real(0.0) : load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
     if (eq.cr_model) {
       out[9] = load_bf(slab, fs, gd.bf_map[eq.iCR], cell);
     }
@@ -1107,7 +1119,7 @@ inline int load_swept_core_cons(const RkGridDesc &gd, std::size_t cell, int axis
     out[5] = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][0]], cell);
     out[6] = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][1]], cell);
     out[7] = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][2]], cell);
-    out[8] = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
+    out[8] = eq.is_mhd_ct ? Real(0.0) : load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
     ncons = 9;
     if (eq.cr_model) {
       out[9] = load_bf(slab, fs, gd.bf_map[eq.iCR], cell);
@@ -1445,8 +1457,10 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                               ps[k][4] - ps[ctr][4], ps[k][1] - p0,         ps[k][6] - ps[ctr][6],
                               ps[k][7] - ps[ctr][7]};
           hp::mhd_prim_to_char7(dW, eig, w_st[m]);
-          hp::glm_prim_to_char2(ps[k][5] - ps[ctr][5], ps[k][8] - ps[ctr][8], sp.c_h, wm_st[m],
-                                wp_st[m]);
+          if (!eq.is_mhd_ct) {
+            hp::glm_prim_to_char2(ps[k][5] - ps[ctr][5], ps[k][8] - ps[ctr][8], sp.c_h, wm_st[m],
+                                  wp_st[m]);
+          }
         }
         /* Reconstruct 7 MHD waves and 2 decoupled GLM (Bn, Phi) waves at speed c_h. */
         Real w_plus[7] = {}, w_minus[7] = {};
@@ -1455,31 +1469,34 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
                                     w_st[4][c], Real(0.0), w_plus[c], w_minus[c], sp.theta_limiter,
                                     Real(0.0));
         }
-        Real wm_p = Real(0.0), wm_m = Real(0.0), wp_p = Real(0.0), wp_m = Real(0.0);
-        hp::reconstruct_scalar_hp(recon, wm_st[0], wm_st[1], wm_st[2], wm_st[3], wm_st[4],
-                                  Real(0.0), wm_p, wm_m, sp.theta_limiter);
-        hp::reconstruct_scalar_hp(recon, wp_st[0], wp_st[1], wp_st[2], wp_st[3], wp_st[4],
-                                  Real(0.0), wp_p, wp_m, sp.theta_limiter);
+        Real dBn_p = Real(0.0), dPhi_p = Real(0.0), dBn_m = Real(0.0), dPhi_m = Real(0.0);
+        if (!eq.is_mhd_ct) {
+          Real wm_p = Real(0.0), wm_m = Real(0.0), wp_p = Real(0.0), wp_m = Real(0.0);
+          hp::reconstruct_scalar_hp(recon, wm_st[0], wm_st[1], wm_st[2], wm_st[3], wm_st[4],
+                                    Real(0.0), wm_p, wm_m, sp.theta_limiter);
+          hp::reconstruct_scalar_hp(recon, wp_st[0], wp_st[1], wp_st[2], wp_st[3], wp_st[4],
+                                    Real(0.0), wp_p, wp_m, sp.theta_limiter);
+          hp::glm_char2_to_prim(wm_p, wp_p, sp.c_h, dBn_p, dPhi_p);
+          hp::glm_char2_to_prim(wm_m, wp_m, sp.c_h, dBn_m, dPhi_m);
+        }
         Real dWp[7] = {}, dWm[7] = {};
         hp::mhd_char7_to_prim(w_plus, eig, dWp);
         hp::mhd_char7_to_prim(w_minus, eig, dWm);
-        Real dBn_p = Real(0.0), dPhi_p = Real(0.0), dBn_m = Real(0.0), dPhi_m = Real(0.0);
-        hp::glm_char2_to_prim(wm_p, wp_p, sp.c_h, dBn_p, dPhi_p);
-        hp::glm_char2_to_prim(wm_m, wp_m, sp.c_h, dBn_m, dPhi_m);
         const Real dp_all[9] = {dWp[0], dWp[4], dWp[1], dWp[2], dWp[3],
                                 dBn_p,  dWp[5], dWp[6], dPhi_p};
         const Real dm_all[9] = {dWm[0], dWm[4], dWm[1], dWm[2], dWm[3],
                                 dBn_m,  dWm[5], dWm[6], dPhi_m};
-        /* Apply primitive-space monotonicity/bounds and CW84 flattening across 9 slots. */
+        const int n_char_f = eq.is_mhd_ct ? 8 : 9;
+        /* Apply primitive-space monotonicity/bounds and CW84 flattening across 8 or 9 slots. */
         if (recon == PLM) {
-          for (int f = 0; f < 9; ++f) {
+          for (int f = 0; f < n_char_f; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             const Real hdq =
                 hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dp_all[f]);
             out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
           }
         } else if (recon == WENO3 || recon == WENO5) {
-          for (int f = 0; f < 9; ++f) {
+          for (int f = 0; f < n_char_f; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             Real qp = q_c + dp_all[f];
             Real qm = q_c + dm_all[f];
@@ -1492,7 +1509,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
             out[f] = (side == 0) ? qp : qm;
           }
         } else if (recon == MP5) {
-          for (int f = 0; f < 9; ++f) {
+          for (int f = 0; f < n_char_f; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             Real qp = q_c + dp_all[f];
             Real qm = q_c + dm_all[f];
@@ -1506,7 +1523,7 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
           }
         } else {
           /* PPM/PPM5 applies contact steepening solely to density before limiting/flatten. */
-          for (int f = 0; f < 9; ++f) {
+          for (int f = 0; f < n_char_f; ++f) {
             const Real q_c = (f == 1) ? p0 : ps[ctr][f];
             Real qp = q_c + dp_all[f];
             Real qm = q_c + dm_all[f];
@@ -1623,7 +1640,9 @@ inline int eval_core_flux_from_prims(const Real priml[kMaxRkCoreEq], const Real 
     flux_out[eq.iBx] = swept_flux[b_idx[kRkInvCyclicMap[axis][0]]];
     flux_out[eq.iBy] = swept_flux[b_idx[kRkInvCyclicMap[axis][1]]];
     flux_out[eq.iBz] = swept_flux[b_idx[kRkInvCyclicMap[axis][2]]];
-    flux_out[eq.iPhi] = swept_flux[eq.iPhi];
+    if (!eq.is_mhd_ct) {
+      flux_out[eq.iPhi] = swept_flux[eq.iPhi];
+    }
     if (eq.cr_model) {
       flux_out[eq.iCR] = swept_flux[eq.iCR];
     }
@@ -2837,6 +2856,13 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
                                    force_plm_out);
   }
 
+  if (eq.is_mhd_ct != 0) {
+    const Real bn_face =
+        ct::load_staggered_face_bn(gd, axis, base_i, base_j, base_k, f_idx,
+                                   sp.ct_method == CT_FourthOrder && sp.fallback == 0);
+    priml[5] = bn_face;
+    primr[5] = bn_face;
+  }
   const Real carb_alpha =
       (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0 &&
        (riemann == HLLC || riemann == HLLD))
@@ -2978,20 +3004,27 @@ ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int ba
   Real wptl[kMaxRkCoreEq] = {}, wptr[kMaxRkCoreEq] = {};
   cons_to_swept_prim_pt(uptl, gd, sp, wptl);
   cons_to_swept_prim_pt(uptr, gd, sp, wptr);
+  // Lock continuous staggered face-normal B_n on CT runs and optional carbuncle blend.
+  int sh[3] = {base_i, base_j, base_k};
+  if (t1_a < gd.rank && gd.dims[t1_a] > 1) {
+    int glo = 0, ghi = gd.dims[t1_a] - 1;
+    populated_axis_bounds(gd, t1_a, glo, ghi);
+    sh[t1_a] = clamp_populated_pos(sh[t1_a] + o1, glo, ghi);
+  }
+  if (t2_a < gd.rank && gd.dims[t2_a] > 1) {
+    int glo = 0, ghi = gd.dims[t2_a] - 1;
+    populated_axis_bounds(gd, t2_a, glo, ghi);
+    sh[t2_a] = clamp_populated_pos(sh[t2_a] + o2, glo, ghi);
+  }
+  if (sp.eq.is_mhd_ct != 0) {
+    const Real bn_pt = ct::load_staggered_face_bn(
+        gd, axis, sh[0], sh[1], sh[2], f_idx, sp.ct_method == CT_FourthOrder && sp.fallback == 0);
+    wptl[5] = bn_pt;
+    wptr[5] = bn_pt;
+  }
   Real carb_alpha = Real(0.0);
   if (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0 &&
       (riemann == HLLC || riemann == HLLD)) {
-    int sh[3] = {base_i, base_j, base_k};
-    if (t1_a < gd.rank && gd.dims[t1_a] > 1) {
-      int glo = 0, ghi = gd.dims[t1_a] - 1;
-      populated_axis_bounds(gd, t1_a, glo, ghi);
-      sh[t1_a] = clamp_populated_pos(sh[t1_a] + o1, glo, ghi);
-    }
-    if (t2_a < gd.rank && gd.dims[t2_a] > 1) {
-      int glo = 0, ghi = gd.dims[t2_a] - 1;
-      populated_axis_bounds(gd, t2_a, glo, ghi);
-      sh[t2_a] = clamp_populated_pos(sh[t2_a] + o2, glo, ghi);
-    }
     carb_alpha = compute_carbuncle_hll_alpha(gd, sh[0], sh[1], sh[2], axis, f_idx, sp);
   }
   return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out, carb_alpha);
@@ -3331,6 +3364,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
             }
           }
           if (theta < Real(1.0)) {
+            // Pull limited species fractions back toward upwind baseline x0.
             theta = enzo::max(Real(0.0), theta);
             for (int s = 0; s < eq.nspecies; ++s) {
               const int f = eq.neq + s;
@@ -3731,8 +3765,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
         dt * rho * (gx * vx + gy * vy + gz * vz);
   }
 
-  /* Comoving magnetic expansion (MHD_RK only). */
-  if (eq.is_mhd && sp.comoving) {
+  /* Comoving magnetic expansion (MHD_RK only; CT uses sqrt(a) scaling on staggered B). */
+  if (eq.is_mhd && !eq.is_mhd_ct && sp.comoving) {
     const Real coef = static_cast<Real>(FLOAT(-0.5) * gd.dadt / gd.a);
     dU_base[static_cast<std::size_t>(eq.iBx) * du_stride] += dt * coef * bx;
     dU_base[static_cast<std::size_t>(eq.iBy) * du_stride] += dt * coef * by;
@@ -3862,34 +3896,44 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     return 1;
   }
 
-  /* Update MHD induction fields and apply Dedner exponential damping `gd.phi_damp` to Phi. */
+  /* Update MHD induction fields (MHD_RK) or read already-recentered CT B fields. */
   Real bx_new = Real(0.0), by_new = Real(0.0), bz_new = Real(0.0);
   Real b2_over_rho = Real(0.0);
   if (eq.is_mhd) {
     const int f_b1 = gd.bf_map[eq.iBx];
     const int f_b2 = gd.bf_map[eq.iBy];
     const int f_b3 = gd.bf_map[eq.iBz];
-    const int f_phi = gd.bf_map[eq.iPhi];
-    bx_new = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
-    by_new = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
-    bz_new = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
-    const Real phi_new = c1 * old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid] +
-                         omc1 * slab[static_cast<std::size_t>(f_phi) * fs + igrid] +
-                         c2 * du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
-    if (!enzo::is_finite_bits(bx_new) || !enzo::is_finite_bits(by_new) ||
-        !enzo::is_finite_bits(bz_new) || !enzo::is_finite_bits(phi_new)) {
-      return 1;
+    if (eq.is_mhd_ct) {
+      bx_new = slab[static_cast<std::size_t>(f_b1) * fs + igrid];
+      by_new = slab[static_cast<std::size_t>(f_b2) * fs + igrid];
+      bz_new = slab[static_cast<std::size_t>(f_b3) * fs + igrid];
+      if (!enzo::is_finite_bits(bx_new) || !enzo::is_finite_bits(by_new) ||
+          !enzo::is_finite_bits(bz_new)) {
+        return 1;
+      }
+    } else {
+      const int f_phi = gd.bf_map[eq.iPhi];
+      bx_new = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
+               omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
+               c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
+      by_new = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
+               omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
+               c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
+      bz_new = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
+               omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
+               c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
+      const Real phi_new = c1 * old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid] +
+                           omc1 * slab[static_cast<std::size_t>(f_phi) * fs + igrid] +
+                           c2 * du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
+      if (!enzo::is_finite_bits(bx_new) || !enzo::is_finite_bits(by_new) ||
+          !enzo::is_finite_bits(bz_new) || !enzo::is_finite_bits(phi_new)) {
+        return 1;
+      }
+      slab[static_cast<std::size_t>(f_b1) * fs + igrid] = bx_new;
+      slab[static_cast<std::size_t>(f_b2) * fs + igrid] = by_new;
+      slab[static_cast<std::size_t>(f_b3) * fs + igrid] = bz_new;
+      slab[static_cast<std::size_t>(f_phi) * fs + igrid] = phi_new * gd.phi_damp;
     }
-    slab[static_cast<std::size_t>(f_b1) * fs + igrid] = bx_new;
-    slab[static_cast<std::size_t>(f_b2) * fs + igrid] = by_new;
-    slab[static_cast<std::size_t>(f_b3) * fs + igrid] = bz_new;
-    slab[static_cast<std::size_t>(f_phi) * fs + igrid] = phi_new * gd.phi_damp;
     b2_over_rho = (bx_new * bx_new + by_new * by_new + bz_new * bz_new) / D_new;
 
     /* Floor cosmic-ray energy density on NaN or underflow below `cr_dens_floor`. */

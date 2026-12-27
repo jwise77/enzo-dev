@@ -156,14 +156,42 @@ void TestValidateSolverConfig() {
     CheckTrue(ValidateSolverConfig(hom).ok, "MHD_RK WENO3/WENO5/PPM5/MP5 + SSPRK3 must be valid");
   }
 
-  /* Non-RK solvers must reject MP5. */
+  /* Non-RK solvers must reject MP5; legacy MHD_Li rejects MP5/WENO5 and CT_SG07 is reserved. */
   {
     SolverConfigInput bad_ppm = ppm_ok;
     bad_ppm.recon = MP5;
     CheckTrue(!ValidateSolverConfig(bad_ppm).ok, "PPM_DirectEuler MP5 must fail");
     SolverConfigInput bad_ct = mhdct_ok;
     bad_ct.recon = MP5;
-    CheckTrue(!ValidateSolverConfig(bad_ct).ok, "MHD_Li MP5 must fail");
+    CheckTrue(!ValidateSolverConfig(bad_ct).ok, "Legacy MHD_Li MP5 must fail");
+    SolverConfigInput sg07 = mhdct_ok;
+    sg07.ct_method = CT_SG07;
+    CheckTrue(!ValidateSolverConfig(sg07).ok, "Reserved CT_SG07=5 must fail");
+  }
+  /* Wave 3 PR 5: RK UCT/4th-order CT methods on MHD_Li. */
+  for (int ct : {CT_UCT_HLL, CT_UCT_HLLD, CT_FourthOrder}) {
+    for (int r : {ZERO, PLM, PPM, WENO3, WENO5, PPM5, MP5}) {
+      SolverConfigInput uct = mhdct_ok;
+      uct.ct_method = ct;
+      uct.mhd_ct_use_specific_energy = 1;
+      uct.recon = r;
+      uct.time_stepping = 3;
+      uct.riemann = (ct == CT_UCT_HLL) ? HLL : HLLD;
+      CheckTrue(ValidateSolverConfig(uct).ok, "MHD_Li UCT/CT4 + RK recon must be valid");
+    }
+    SolverConfigInput bad_se = mhdct_ok;
+    bad_se.ct_method = ct;
+    bad_se.mhd_ct_use_specific_energy = 0;
+    bad_se.recon = PLM;
+    bad_se.riemann = HLLD;
+    CheckTrue(!ValidateSolverConfig(bad_se).ok,
+              "MHD_Li UCT/CT4 with MHDCTUseSpecificEnergy=0 must fail");
+    SolverConfigInput bad_riem = mhdct_ok;
+    bad_riem.ct_method = ct;
+    bad_riem.mhd_ct_use_specific_energy = 1;
+    bad_riem.recon = WENO5;
+    bad_riem.riemann = HLLC;
+    CheckTrue(!ValidateSolverConfig(bad_riem).ok, "MHD_Li UCT/CT4 with HLLC must fail");
   }
   {
     SolverConfigInput res = hdrk_ok;
