@@ -4,6 +4,9 @@
 /
 ***********************************************************************/
 
+#ifndef RADIATIVE_TRANSFER_SPECTRUM_TABLE_H_
+#define RADIATIVE_TRANSFER_SPECTRUM_TABLE_H_
+
 struct RadiativeTransferSpectrumTableType {
   int NumberOfColumnDensityBins;
 
@@ -11,3 +14,7 @@ struct RadiativeTransferSpectrumTableType {
   Real *fractionphotons_table[3];
   Real *meanenergy_table;
 };
+
+inline RadiativeTransferSpectrumTableType RadiativeTransferSpectrumTable{};
+
+#endif  // RADIATIVE_TRANSFER_SPECTRUM_TABLE_H_

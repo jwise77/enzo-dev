@@ -183,6 +183,7 @@ commands:
               git checkout -f << parameters.tag >>
               rm -rf build build.log
               if [ -f CMakeLists.txt ]; then
+                command -v ccache >/dev/null 2>&1 && ccache -z || true
                 cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
                 if [ "<< parameters.tag >>" = "tip" ]; then
                   (set -o pipefail; cmake --build build --parallel "$CI_CORES" 2>&1 | tee build.log)
@@ -212,18 +213,28 @@ commands:
             NODE_TOTAL="${CIRCLE_NODE_TOTAL:-1}"
             NODE_INDEX="${CIRCLE_NODE_INDEX:-0}"
             CTEST_JOBS="$(( CI_CORES >= 4 ? 2 : 1 ))"
-            # each configuration gets its own build dir so cached -D options
-            # from earlier steps cannot leak into later ones
+            command -v ccache >/dev/null 2>&1 && ccache -z || true
+            # Each configuration gets its own build dir so cached -D options
+            # from earlier steps cannot leak into later ones.
+            # Explicit balanced 6-shard assignment gives the two heaviest
+            # non-unity builds (fortran-abi LTO and nopch) dedicated nodes,
+            # while pairing the 8 unity-enabled feature/precision variants 2 per node.
             idx=0
             try_config() {
+              shard=$1; shift
               name=$1; shift
               cur_idx=$idx
               idx=$(( idx + 1 ))
-              if [ $(( cur_idx % NODE_TOTAL )) -ne "$NODE_INDEX" ]; then
-                echo "Skipping $name (shard $cur_idx, node $NODE_INDEX/$NODE_TOTAL)"
+              if [ "$NODE_TOTAL" -eq 6 ]; then
+                target_node=$shard
+              else
+                target_node=$(( cur_idx % NODE_TOTAL ))
+              fi
+              if [ "$target_node" -ne "$NODE_INDEX" ]; then
+                echo "Skipping $name (shard $target_node, node $NODE_INDEX/$NODE_TOTAL)"
                 return 0
               fi
-              echo "=== [$cur_idx] Building $name on node $NODE_INDEX/$NODE_TOTAL (CI_CORES=$CI_CORES) ==="
+              echo "=== [$cur_idx -> shard $target_node] Building $name on node $NODE_INDEX/$NODE_TOTAL (CI_CORES=$CI_CORES) ==="
               cmake -B build-$name -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
               if [ "$name" = "fortran-abi" ]; then
                 ./scripts/enzo-lint.sh fortran-abi -j "$CI_CORES" || exit 1
@@ -241,20 +252,22 @@ commands:
               fi
               rm -rf build-$name build-$name.log
             }
-            # Shard across NODE_TOTAL containers so each 4-vCPU node runs 2-3 builds.
-            # 0: fortran-abi, 1: prec32-part32, 2: prec64-part128, 3: openmp,
-            # 4: nopch, 5: prec32-part128, 6: fmtlib, 7: nompi-openmp,
-            # 8: nompi, 9: notransfer
-            try_config fortran-abi -DENZO_CHECK_FORTRAN_ABI=ON
-            try_config prec32-part32 -DENZO_PRECISION=32 -DENZO_PARTICLES=32
-            try_config prec64-part128 -DENZO_PRECISION=64 -DENZO_PARTICLES=128
-            try_config openmp -DENZO_USE_OPENMP=ON
-            try_config nopch -DENZO_ENABLE_PCH=OFF
-            try_config prec32-part128 -DENZO_PRECISION=32 -DENZO_PARTICLES=128
-            try_config fmtlib -DENZO_FORCE_FMTLIB=ON
-            try_config nompi-openmp -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON
-            try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF
-            try_config notransfer -DENZO_TRANSFER=OFF
+            # Shard 0: fortran-abi (dedicated; GCC LTO + no PCH + tools ON)
+            # Shard 1: nopch (dedicated; no PCH, non-unity + tools ON)
+            # Shard 2: prec32-part32 (unity + tools ON), notransfer (unity + tools OFF)
+            # Shard 3: prec64-part128 (unity + tools OFF), fmtlib (unity + tools OFF)
+            # Shard 4: openmp (unity + tools OFF), nompi-openmp (unity + tools OFF)
+            # Shard 5: prec32-part128 (unity + tools OFF), nompi (unity + tools ON)
+            try_config 0 fortran-abi -DENZO_CHECK_FORTRAN_ABI=ON
+            try_config 1 nopch -DENZO_ENABLE_PCH=OFF
+            try_config 2 prec32-part32 -DENZO_PRECISION=32 -DENZO_PARTICLES=32 -DENZO_UNITY_BUILD=ON
+            try_config 2 notransfer -DENZO_TRANSFER=OFF -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 3 prec64-part128 -DENZO_PRECISION=64 -DENZO_PARTICLES=128 -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 3 fmtlib -DENZO_FORCE_FMTLIB=ON -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 4 openmp -DENZO_USE_OPENMP=ON -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 4 nompi-openmp -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 5 prec32-part128 -DENZO_PRECISION=32 -DENZO_PARTICLES=128 -DENZO_UNITY_BUILD=ON -DENZO_BUILD_TOOLS=OFF
+            try_config 5 nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_UNITY_BUILD=ON
             command -v ccache >/dev/null 2>&1 && ccache -s || true
 
   build-docs:
@@ -299,9 +312,8 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v4-u2604-testsuite-{{ .Branch }}-{{ .Revision }}
-            - ccache-v4-u2604-testsuite-{{ .Branch }}-
-            - ccache-v4-u2604-testsuite-
+            - ccache-v5-u2604-testsuite-{{ .Revision }}
+            - ccache-v5-u2604-testsuite-
 
       - restore_cache:
           name: "Restore test answers."
@@ -325,7 +337,7 @@ jobs:
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v4-u2604-testsuite-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v5-u2604-testsuite-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 
@@ -337,7 +349,7 @@ jobs:
       - image: cimg/base:current-26.04
 
     resource_class: large
-    parallelism: 4
+    parallelism: 6
     working_directory: ~/enzo-dev
 
     steps:
@@ -363,15 +375,14 @@ jobs:
       - restore_cache:
           name: "Restore ccache."
           keys:
-            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
-            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-
-            - ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-
+            - ccache-v5-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Revision }}
+            - ccache-v5-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-
 
       - compile-test
 
       - save_cache:
           name: "Save ccache."
-          key: ccache-v4-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Branch }}-{{ .Revision }}
+          key: ccache-v5-u2604-compile-s{{ .Environment.CIRCLE_NODE_INDEX }}-{{ .Revision }}
           paths:
             - ~/.cache/ccache
 

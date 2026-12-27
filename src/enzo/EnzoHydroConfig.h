@@ -723,4 +723,6 @@ inline void WriteHighOrderSolverParams(FILE *fp, const HighOrderSolverParams &p)
 
 }  // namespace enzo::hydro
 
+inline enzo::hydro::HighOrderSolverParams HighOrderParams;
+
 #endif  // ENZO_HYDRO_CONFIG_H_

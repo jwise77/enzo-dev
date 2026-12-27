@@ -27,6 +27,7 @@
 #include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "RadiativeTransferSpectrumTable.h"
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
 

@@ -29,6 +29,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "RadiativeTransferHealpixRoutines64.h"
+#include "RadiativeTransferSpectrumTable.h"
 #include "ImplicitProblemABC.h"
 #include "gFLDProblem.h"
 #include "gFLDSplit.h"
@@ -47,6 +48,79 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
 int InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
 namespace enzo::rt {
+
+#ifdef TRANSFER
+bool IsFUVPhotoelectricHeatingEnabled() noexcept {
+  return enzo::star::GlobalIndividualStarParams().fuv_heating != 0;
+}
+
+bool IsRayTracedFUVActive() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer != FALSE) && (p.fuv_heating != 0) && (p.rt_optically_thin_fuv == 0);
+}
+
+bool IsOpticallyThinFUVActive() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (p.fuv_heating != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_fuv != 0);
+}
+
+bool IsRayTracedIRActive() noexcept {
+  if (RadiativeTransfer == FALSE) {
+    return false;
+  }
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  if (p.ir_radiation != 0 || p.rt_optically_thin_ir == 0) {
+    return p.rt_optically_thin_ir == 0;
+  }
+  return RadiativeTransferOpticallyThinH2 == FALSE;
+}
+
+bool IsOpticallyThinIRActive() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (p.ir_radiation != 0) && (RadiativeTransfer == FALSE || p.rt_optically_thin_ir != 0);
+}
+
+bool IsOpticallyThinLWActive() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer != FALSE && RadiativeTransferOpticallyThinH2 != FALSE) ||
+         (RadiativeTransfer == FALSE && p.lw_radiation != 0);
+}
+
+bool IsStandaloneOpticallyThinActive() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (RadiativeTransfer == FALSE) && (RadiativeTransferFLD == FALSE) &&
+         ((p.fuv_heating != 0) ||
+          ((p.lw_radiation != 0 || p.ir_radiation != 0) && MultiSpecies > 1));
+}
+
+std::uint64_t OpticallyThinTransportModeSignature() noexcept {
+  const auto &p = enzo::star::GlobalIndividualStarParams();
+  return (static_cast<std::uint64_t>(RadiativeTransfer != 0) << 0) |
+         (static_cast<std::uint64_t>(RadiativeTransferOpticallyThinH2 != 0) << 1) |
+         (static_cast<std::uint64_t>(p.lw_radiation != 0) << 2) |
+         (static_cast<std::uint64_t>(p.fuv_heating != 0) << 3) |
+         (static_cast<std::uint64_t>(p.ir_radiation != 0) << 4) |
+         (static_cast<std::uint64_t>(p.rt_optically_thin_fuv != 0) << 5) |
+         (static_cast<std::uint64_t>(p.rt_optically_thin_ir != 0) << 6) |
+         (static_cast<std::uint64_t>(p.pop3_radiation_model & 0x7) << 7) |
+         (static_cast<std::uint64_t>(p.blackbody_only != 0) << 10);
+}
+
+bool NeedsHMRadiationField() noexcept {
+  if (MultiSpecies <= 1 || RadiativeTransferFLD)
+    return false;
+  if (!RadiativeTransfer) {
+    return IsOpticallyThinFUVActive() || IsOpticallyThinIRActive();
+  }
+  return (RadiativeTransferOpticallyThinH2 == FALSE) || (ProblemType == 50) ||
+         (EnabledActiveParticlesCount > 0) || IsOpticallyThinFUVActive() ||
+         IsOpticallyThinIRActive() || IsRayTracedIRActive();
+}
+
+bool NeedsH2IIRadiationField() noexcept {
+  return NeedsHMRadiationField() && (RadiativeTransferH2IIDiss == TRUE);
+}
+#endif
 
 // Computes the deduplicated ordered list of radiative-transfer, star-feedback, FUV/PE, and
 // metal baryon field enums missing from existing_types[0..num_existing).
