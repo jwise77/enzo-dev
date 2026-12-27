@@ -104,9 +104,8 @@ inline int compute_second_order_a_slopes_from_corners_val(
   const bool d0_zero = (delf0 == Real(0.0));
   const Real delf0_safe =
       d0_zero ? (Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val)) : delf0;
-  const Real sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum / delf0_safe, Real(0.0)), Real(1.0));
-
   const Real inv_delf0 = Real(1.0) / delf0_safe;
+  const Real sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
   Real chi1 = (delf1 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
   Real chi2 = (delf2 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
   Real chi3 = (delf3 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
@@ -524,6 +523,31 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
         }
       }
     }
+  }
+}
+
+// Host-side vectorized single-y Z-pair builder for sliding-Y SecondOrderA prolongation:
+// loads only 3 parent Z-rows `(y, z-1..z+1)` per y-step instead of 9, cutting parent
+// loads and temporal blends 3x across consecutive y rows while preserving exact sums.
+template <typename ParentLoaderT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void build_second_order_a_zpair_row(const ParentLoaderT &load_p, int x0, int y, int z,
+                                           int len, enzo::RestrictPtr<Real> a0_out,
+                                           enzo::RestrictPtr<Real> a1_out,
+                                           enzo::RestrictPtr<Real> mid_out) noexcept {
+  const int z0 = z - 1;
+  const int z1 = z;
+  const int z2 = z + 1;
+  for (int t = 0; t < len; ++t) {
+    const int px = x0 + t;
+    const Real p0 = load_p(px, y, z0);
+    const Real p1 = load_p(px, y, z1);
+    const Real p2 = load_p(px, y, z2);
+    a0_out[t] = p0 + p1;
+    a1_out[t] = p1 + p2;
+    mid_out[t] = p1;
   }
 }
 

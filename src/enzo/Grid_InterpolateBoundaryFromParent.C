@@ -839,75 +839,113 @@ template <typename LoaderT>
 #if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
 __attribute__((min_vector_width(512)))
 #endif
-inline void prolong_r2_soa_shell_seg_host(
+inline void prolong_r2_soa_shell_strip_ywin_host(
     const LoaderT &load_p, enzo::RestrictPtr<Real> dst_f, std::size_t gd0_s, std::size_t gplane,
     int gd0, int gd1, int gd2, int gs0, int gs1, int gs2, int ge0, int ge1, int ge2, int base_i,
-    int base_j, int base_k, int off0, int j, int k, int ck_lo, int cj_lo, int seg_lo, int seg_hi,
-    Real tiny_val, Real eps_denom, std::int32_t &err_out) noexcept {
+    int base_j, int base_k, int off0, int off1, int k, int ck_lo, int j_lo, int j_hi, int seg_lo,
+    int seg_hi, Real tiny_val, Real eps_denom, std::int32_t &err_out) noexcept {
+  if (j_lo >= j_hi || seg_lo >= seg_hi) {
+    return;
+  }
   constexpr int kChunk = 128;
+  alignas(64) Real a0_buf[3][kChunk + 2], a1_buf[3][kChunk + 2], m_buf[3][kChunk + 2];
   alignas(64) Real s00[kChunk + 2], s10[kChunk + 2], s01[kChunk + 2], s11[kChunk + 2];
-  alignas(64) Real mid[kChunk + 2];
   alignas(64) Real fbar_b[kChunk], qx_b[kChunk], qy_b[kChunk], qz_b[kChunk];
+
   for (int c_lo = seg_lo; c_lo < seg_hi; c_lo += kChunk) {
     const int n = enzo::min(kChunk, seg_hi - c_lo);
-    enzo::prolong::build_second_order_a_yz_sums_row(
-        load_p, base_i + c_lo - 1, base_j + j, base_k + k, n + 2, s00, s10, s01, s11, mid);
-    const int err = enzo::prolong::compute_second_order_a_r2_quarter_slopes_row(
-        n, s00, s10, s01, s11, mid, tiny_val, eps_denom, fbar_b, qx_b, qy_b, qz_b);
-    if (err != 0 && err_out == 0) {
-      err_out = err;
-    }
+    const int len = n + 2;
+    const int x0 = base_i + c_lo - 1;
+    const int pz = base_k + k;
+
+    // Seed sliding Y window with rows (j_lo - 1) and (j_lo); each j step loads only (j + 1).
+    int r_prev = 0, r_cur = 1, r_next = 2;
+    enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j_lo - 1, pz, len,
+                                                  a0_buf[r_prev], a1_buf[r_prev], m_buf[r_prev]);
+    enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j_lo, pz, len,
+                                                  a0_buf[r_cur], a1_buf[r_cur], m_buf[r_cur]);
+
     const int t_fast_lo = (c_lo * 2 - off0 < 0) ? 1 : 0;
     const int t_fast_hi = ((c_lo + n - 1) * 2 - off0 + 1 >= gd0) ? (n - 1) : n;
-    for (int k1 = 0; k1 < 2; ++k1) {
-      const int ck = ck_lo + k1;
-      if (ck < 0 || ck >= gd2) {
-        continue;
-      }
-      const bool k_in = (ck >= gs2 && ck <= ge2);
-      const Real sz = (k1 == 0) ? Real(-1.0) : Real(1.0);
-      const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
-      for (int j1 = 0; j1 < 2; ++j1) {
-        const int cj = cj_lo + j1;
-        if (cj < 0 || cj >= gd1) {
-          continue;
+
+    for (int j = j_lo; j < j_hi; ++j) {
+      enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j + 1, pz, len,
+                                                    a0_buf[r_next], a1_buf[r_next], m_buf[r_next]);
+      const int cj_lo = j * 2 - off1;
+      if (cj_lo + 1 >= 0 && cj_lo < gd1) {
+        const Real *p_a0 = a0_buf[r_prev];
+        const Real *c_a0 = a0_buf[r_cur];
+        const Real *n_a0 = a0_buf[r_next];
+        const Real *p_a1 = a1_buf[r_prev];
+        const Real *c_a1 = a1_buf[r_cur];
+        const Real *n_a1 = a1_buf[r_next];
+        for (int t = 0; t < len; ++t) {
+          s00[t] = p_a0[t] + c_a0[t];
+          s10[t] = c_a0[t] + n_a0[t];
+          s01[t] = p_a1[t] + c_a1[t];
+          s11[t] = c_a1[t] + n_a1[t];
         }
-        const bool row_in = k_in && (cj >= gs1 && cj <= ge1);
-        const Real sy = (j1 == 0) ? Real(-1.0) : Real(1.0);
-        Real *dst_row = dst_f + k_off + static_cast<std::size_t>(cj) * gd0_s;
-        if (!row_in) {
-          if (t_fast_lo > 0) {
-            const int ci1 = c_lo * 2 - off0 + 1;
-            if (ci1 >= 0 && ci1 < gd0) {
-              dst_row[ci1] = fbar_b[0] + sy * qy_b[0] + sz * qz_b[0] + qx_b[0];
-            }
+        const int err = enzo::prolong::compute_second_order_a_r2_quarter_slopes_row(
+            n, s00, s10, s01, s11, m_buf[r_cur], tiny_val, eps_denom, fbar_b, qx_b, qy_b, qz_b);
+        if (err != 0 && err_out == 0) {
+          err_out = err;
+        }
+        for (int k1 = 0; k1 < 2; ++k1) {
+          const int ck = ck_lo + k1;
+          if (ck < 0 || ck >= gd2) {
+            continue;
           }
-          if (t_fast_hi > t_fast_lo) {
-            enzo::prolong::write_r2_soa_row_fast_host(
-                t_fast_hi - t_fast_lo, dst_row + (c_lo + t_fast_lo) * 2 - off0, fbar_b + t_fast_lo,
-                qx_b + t_fast_lo, qy_b + t_fast_lo, qz_b + t_fast_lo, sy, sz);
-          }
-          if (t_fast_hi < n && t_fast_hi >= t_fast_lo) {
-            const int t = n - 1;
-            const int ci0 = (c_lo + t) * 2 - off0;
-            if (ci0 >= 0 && ci0 < gd0) {
-              dst_row[ci0] = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t] - qx_b[t];
+          const bool k_in = (ck >= gs2 && ck <= ge2);
+          const Real sz = (k1 == 0) ? Real(-1.0) : Real(1.0);
+          const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+          for (int j1 = 0; j1 < 2; ++j1) {
+            const int cj = cj_lo + j1;
+            if (cj < 0 || cj >= gd1) {
+              continue;
             }
-          }
-        } else {
-          for (int t = 0; t < n; ++t) {
-            const int ci0 = (c_lo + t) * 2 - off0;
-            const Real base = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t];
-            if (ci0 >= 0 && ci0 < gd0 && !(ci0 >= gs0 && ci0 <= ge0)) {
-              dst_row[ci0] = base - qx_b[t];
-            }
-            const int ci1 = ci0 + 1;
-            if (ci1 >= 0 && ci1 < gd0 && !(ci1 >= gs0 && ci1 <= ge0)) {
-              dst_row[ci1] = base + qx_b[t];
+            const bool row_in = k_in && (cj >= gs1 && cj <= ge1);
+            const Real sy = (j1 == 0) ? Real(-1.0) : Real(1.0);
+            Real *dst_row = dst_f + k_off + static_cast<std::size_t>(cj) * gd0_s;
+            if (!row_in) {
+              if (t_fast_lo > 0) {
+                const int ci1 = c_lo * 2 - off0 + 1;
+                if (ci1 >= 0 && ci1 < gd0) {
+                  dst_row[ci1] = fbar_b[0] + sy * qy_b[0] + sz * qz_b[0] + qx_b[0];
+                }
+              }
+              if (t_fast_hi > t_fast_lo) {
+                enzo::prolong::write_r2_soa_row_fast_host(
+                    t_fast_hi - t_fast_lo, dst_row + (c_lo + t_fast_lo) * 2 - off0,
+                    fbar_b + t_fast_lo, qx_b + t_fast_lo, qy_b + t_fast_lo, qz_b + t_fast_lo, sy,
+                    sz);
+              }
+              if (t_fast_hi < n && t_fast_hi >= t_fast_lo) {
+                const int t = n - 1;
+                const int ci0 = (c_lo + t) * 2 - off0;
+                if (ci0 >= 0 && ci0 < gd0) {
+                  dst_row[ci0] = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t] - qx_b[t];
+                }
+              }
+            } else {
+              for (int t = 0; t < n; ++t) {
+                const int ci0 = (c_lo + t) * 2 - off0;
+                const Real base = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t];
+                if (ci0 >= 0 && ci0 < gd0 && !(ci0 >= gs0 && ci0 <= ge0)) {
+                  dst_row[ci0] = base - qx_b[t];
+                }
+                const int ci1 = ci0 + 1;
+                if (ci1 >= 0 && ci1 < gd0 && !(ci1 >= gs0 && ci1 <= ge0)) {
+                  dst_row[ci1] = base + qx_b[t];
+                }
+              }
             }
           }
         }
       }
+      const int old_prev = r_prev;
+      r_prev = r_cur;
+      r_cur = r_next;
+      r_next = old_prev;
     }
   }
 }
@@ -929,8 +967,8 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
       pts_i2, r0, r1, r2, off0, off1, off2);
   const int right_skip_i = (ge0 + 1 + off0) / r0;
 
-  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: uses 2x2 (y,z) row-sum
-  // reuse (3x fewer parent loads/temporal blends) and contiguous AVX-512 SIMD segments.
+  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: uses 3-row sliding Y window
+  // (3x fewer parent loads/temporal blends vs per-j 3x3) and contiguous AVX-512 SIMD segments.
   if (method == kMethodSecondOrderA && r0 == 2 && r1 == 2 && r2 == 2) {
     const std::size_t gd0_s = static_cast<std::size_t>(gd0);
     const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
@@ -945,7 +983,15 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
     while (i_max > i_min && (i_max - 1) * 2 - off0 >= gd0) {
       --i_max;
     }
-    if (i_min >= i_max) {
+    int j_min = 0;
+    while (j_min < cdim1 && j_min * 2 - off1 + 1 < 0) {
+      ++j_min;
+    }
+    int j_max = cdim1;
+    while (j_max > j_min && (j_max - 1) * 2 - off1 >= gd1) {
+      --j_max;
+    }
+    if (i_min >= i_max || j_min >= j_max) {
       return;
     }
     const int raw_hole_lo = (gs0 + off0 + 1) / 2;
@@ -953,35 +999,46 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
     const int hole_lo = enzo::max(i_min, enzo::min(i_max, raw_hole_lo));
     const int hole_hi = enzo::max(hole_lo, enzo::min(i_max, raw_hole_hi));
 
+    const int raw_j_hole_lo = (gs1 + off1 + 1) / 2;
+    const int raw_j_hole_hi = (ge1 + off1 >= 1) ? ((ge1 + off1 - 1) / 2 + 1) : 0;
+    const int j_hole_lo = enzo::max(j_min, enzo::min(j_max, raw_j_hole_lo));
+    const int j_hole_hi = enzo::max(j_hole_lo, enzo::min(j_max, raw_j_hole_hi));
+
     for (int k = 0; k < cdim2; ++k) {
       const int ck_lo = k * 2 - off2;
       if (ck_lo + 1 < 0 || ck_lo >= gd2) {
         continue;
       }
       const bool k_all_in = (ck_lo >= gs2 && ck_lo + 1 <= ge2);
-      for (int j = 0; j < cdim1; ++j) {
-        const int cj_lo = j * 2 - off1;
-        if (cj_lo + 1 < 0 || cj_lo >= gd1) {
-          continue;
+      if (!k_all_in || hole_lo >= hole_hi || j_hole_lo >= j_hole_hi) {
+        prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
+                                             gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, off1,
+                                             k, ck_lo, j_min, j_max, i_min, i_max, tiny_val,
+                                             eps_denom, err_out);
+      } else {
+        if (j_min < j_hole_lo) {
+          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                               off0, off1, k, ck_lo, j_min, j_hole_lo, i_min, i_max,
+                                               tiny_val, eps_denom, err_out);
         }
-        const bool kj_all_in = k_all_in && (cj_lo >= gs1 && cj_lo + 1 <= ge1);
-        if (!kj_all_in || hole_lo >= hole_hi) {
-          prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1, gs2,
-                                        ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k, ck_lo,
-                                        cj_lo, i_min, i_max, tiny_val, eps_denom, err_out);
-        } else {
-          if (i_min < hole_lo) {
-            prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
-                                          gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k,
-                                          ck_lo, cj_lo, i_min, hole_lo, tiny_val, eps_denom,
-                                          err_out);
-          }
-          if (hole_hi < i_max) {
-            prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
-                                          gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k,
-                                          ck_lo, cj_lo, hole_hi, i_max, tiny_val, eps_denom,
-                                          err_out);
-          }
+        if (i_min < hole_lo) {
+          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                               off0, off1, k, ck_lo, j_hole_lo, j_hole_hi, i_min,
+                                               hole_lo, tiny_val, eps_denom, err_out);
+        }
+        if (hole_hi < i_max) {
+          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                               off0, off1, k, ck_lo, j_hole_lo, j_hole_hi, hole_hi,
+                                               i_max, tiny_val, eps_denom, err_out);
+        }
+        if (j_hole_hi < j_max) {
+          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                               off0, off1, k, ck_lo, j_hole_hi, j_max, i_min, i_max,
+                                               tiny_val, eps_denom, err_out);
         }
       }
     }
