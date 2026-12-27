@@ -22,6 +22,42 @@
 
 namespace enzo::hydro {
 
+// Level-scoped cache of time-dependent cosmology/unit scalars shared across all
+// local grids during a single SetLevelTimeStep evaluation. Populated on the
+// master thread before the OpenMP grid loop and read-only inside worker threads.
+struct LevelTimeStepCache {
+  bool valid = false;
+  Coord time = Coord(0.0);
+  Real density_units = Real(1.0);
+  Real length_units = Real(1.0);
+  Real temperature_units = Real(1.0);
+  Real time_units = Real(1.0);
+  Real velocity_units = Real(1.0);
+  Coord a = Coord(1.0);
+  Coord dadt = Coord(0.0);
+  bool has_dt_expansion = false;
+  Real dt_expansion = static_cast<Real>(huge_number);
+};
+
+inline LevelTimeStepCache &active_level_timestep_cache() noexcept {
+  static LevelTimeStepCache cache;
+  return cache;
+}
+
+class ScopedLevelTimeStepCache {
+ public:
+  explicit ScopedLevelTimeStepCache(const LevelTimeStepCache &val) noexcept
+      : prev_(active_level_timestep_cache()) {
+    active_level_timestep_cache() = val;
+  }
+  ~ScopedLevelTimeStepCache() noexcept { active_level_timestep_cache() = prev_; }
+  ScopedLevelTimeStepCache(const ScopedLevelTimeStepCache &) = delete;
+  ScopedLevelTimeStepCache &operator=(const ScopedLevelTimeStepCache &) = delete;
+
+ private:
+  LevelTimeStepCache prev_;
+};
+
 // Purpose:
 //   Compute the maximum hydro CFL timestep dt and ZEUS artificial-viscosity timestep
 //   dtviscous over a single 1D/2D/3D grid patch in code time units, matching calc_dt.F
@@ -125,6 +161,56 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
       return;
     const std::size_t stride_j = static_cast<std::size_t>(idim);
     const std::size_t plane = stride_j * static_cast<std::size_t>(jdim);
+    // Vectorizable uniform-mesh fast path for unsplit PPM hydro (ihydro == 0, ipfree == 0).
+    if (ihydro == 0 && ipfree == 0 && i1 <= i2 && j1 <= j2 && k1 <= k2 && dx[i1] == dx[i2] &&
+        dy[j1] == dy[j2] && dz[k1] == dz[k2]) {
+      const Real inv_dx = static_cast<Real>(Coord(1.0) / dx[i1]);
+      const Real inv_dy = static_cast<Real>(Coord(1.0) / dy[j1]);
+      const Real inv_dz = static_cast<Real>(Coord(1.0) / dz[k1]);
+      const Real inv_dsum = inv_dx + inv_dy + inv_dz;
+      Real max_rate = Real(0.0);
+      int any_nan = 0;
+      for (int k = k1; k <= k2; ++k) {
+        const std::size_t slice = static_cast<std::size_t>(k) * plane;
+        for (int j = j1; j <= j2; ++j) {
+          const std::size_t row = slice + static_cast<std::size_t>(j) * stride_j;
+          const Real *dp = d + row;
+          const Real *pp = p + row;
+          const Real *up = u + row;
+          const Real *vp = v + row;
+          const Real *wp = w + row;
+          for (int i = i1; i <= i2; ++i) {
+            const Real di = dp[i];
+            const Real pi = pp[i];
+            any_nan |= static_cast<int>((di != di) || (pi != pi));
+            const Real cs = enzo::max(enzo::sqrt(gamma * pi / di), tiny_v);
+            const Real rate = cs * inv_dsum + enzo::abs(up[i] - vgx) * inv_dx +
+                              enzo::abs(vp[i] - vgy) * inv_dy + enzo::abs(wp[i] - vgz) * inv_dz;
+            if (rate > max_rate) {
+              max_rate = rate;
+            }
+          }
+        }
+      }
+      if (any_nan) {
+        for (int k = k1; k <= k2; ++k) {
+          const std::size_t slice = static_cast<std::size_t>(k) * plane;
+          for (int j = j1; j <= j2; ++j) {
+            const std::size_t row = slice + static_cast<std::size_t>(j) * stride_j;
+            for (int i = i1; i <= i2; ++i) {
+              const std::size_t idx = row + static_cast<std::size_t>(i);
+              if (d[idx] != d[idx] || p[idx] != p[idx]) {
+                enzo::print(stdout, "calc_dt {} {} {} {} {}\n", d[idx], p[idx], i + 1, j + 1, k + 1);
+              }
+            }
+          }
+        }
+      }
+      if (max_rate > Real(0.0)) {
+        dt = enzo::min(dt, static_cast<Real>(aye_c / static_cast<Coord>(max_rate)));
+      }
+      return;
+    }
     for (int k = k1; k <= k2; ++k) {
       const std::size_t slice = static_cast<std::size_t>(k) * plane;
       for (int j = j1; j <= j2; ++j) {

@@ -21,6 +21,7 @@
 #include "typedefs.h"
 #include "CommunicationUtilities.h"
 #include "global_data.h"
+#include "EnzoCFLHost.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
@@ -28,6 +29,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
 // Computes and assigns the shared integration timestep dtThisLevel (in code time
 // units) across all grids at AMR level, enforcing CFL/physics constraints, optional
@@ -77,6 +83,26 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
         }
       }
       const int nloc = static_cast<int>(local_grids.size());
+      enzo::hydro::LevelTimeStepCache lvl_cache{};
+      if (nloc > 0) {
+        lvl_cache.time = local_grids[0]->ReturnTime();
+        if (GetUnits(&lvl_cache.density_units, &lvl_cache.length_units,
+                     &lvl_cache.temperature_units, &lvl_cache.time_units,
+                     &lvl_cache.velocity_units, lvl_cache.time) == SUCCESS) {
+          bool cosmo_ok = true;
+          if (ComovingCoordinates) {
+            if (CosmologyComputeExpansionFactor(lvl_cache.time, &lvl_cache.a, &lvl_cache.dadt) ==
+                FAIL) {
+              cosmo_ok = false;
+            } else if (CosmologyComputeExpansionTimestep(lvl_cache.time, &lvl_cache.dt_expansion) ==
+                       SUCCESS) {
+              lvl_cache.has_dt_expansion = true;
+            }
+          }
+          lvl_cache.valid = cosmo_ok;
+        }
+      }
+      enzo::hydro::ScopedLevelTimeStepCache cache_guard(lvl_cache);
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : dtMin) private(dtGrid)
