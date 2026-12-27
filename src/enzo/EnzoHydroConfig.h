@@ -213,11 +213,24 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                          "4 (WENO5), 5 (ZERO), 8 (PPM5), 9 (MP5).\n",
                          cfg.recon, cfg.ct_method));
       }
-      if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLD) {
+      if (cfg.ct_method == CT_UCT_HLL && cfg.riemann != HLL && cfg.riemann != LLF) {
         return fail(
-            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = {}; "
-                         "valid values: 1 (HLL), 3 (LLF), 6 (HLLD).\n",
-                         cfg.riemann, cfg.ct_method));
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 6 "
+                         "(CT_UCT_HLL); valid values: 1 (HLL), 3 (LLF).\n",
+                         cfg.riemann));
+      }
+      if (cfg.ct_method == CT_UCT_HLLD && cfg.riemann != HLLD) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 7 "
+                         "(CT_UCT_HLLD); valid value: 6 (HLLD).\n",
+                         cfg.riemann));
+      }
+      if (cfg.ct_method == CT_FourthOrder && cfg.riemann != HLL && cfg.riemann != LLF &&
+          cfg.riemann != HLLD) {
+        return fail(
+            enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 8 "
+                         "(CT_FourthOrder); valid values: 1 (HLL), 3 (LLF), 6 (HLLD).\n",
+                         cfg.riemann));
       }
       // Legacy CT methods (0..4) accept only PLM/ZERO/Hancock reconstructions.
     } else if (cfg.ct_method < CT_None || cfg.ct_method > CT_Biermann) {
@@ -580,7 +593,7 @@ inline bool ReadHighOrderSolverParamLine(const char *line, HighOrderSolverParams
 // (hydro_method/riemann_solver >= 0). Aborts via ENZO_VFAIL on invalid or NaN inputs.
 // Host-only startup/restart setup.
 inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hydro_method = -1,
-                                          int riemann_solver = -1) {
+                                          int riemann_solver = -1, int ct_method = CT_None) {
   if (p.riemann_low_mach_fix < 0 || p.riemann_low_mach_fix > 2) {
     ENZO_VFAIL("RiemannLowMachFix must be 0 (off), 1 (Galilean), or 2 (lab-frame); got {}.\n",
                p.riemann_low_mach_fix);
@@ -600,35 +613,41 @@ inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hy
   }
   // Check solver-family compatibility when hydro_method and/or riemann_solver are supplied.
   if (hydro_method >= 0) {
-    if (p.conservative_grav_energy != 0 && !is_rk(static_cast<::hydro_method>(hydro_method))) {
+    const bool is_rk_fam =
+        is_rk(static_cast<::hydro_method>(hydro_method)) || is_rk_uct_mhd(hydro_method, ct_method);
+    if (p.conservative_grav_energy != 0 && !is_rk_fam) {
       ENZO_VFAIL(
-          "ConservativeGravityEnergyFlux = {} requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); "
-          "got HydroMethod = {}.\n",
-          p.conservative_grav_energy, hydro_method);
+          "ConservativeGravityEnergyFlux = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or "
+          "6 (MHD_Li) with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} "
+          "(MHD_CT_Method = {}).\n",
+          p.conservative_grav_energy, hydro_method, ct_method);
     }
-    if (p.well_balanced_gravity != 0 && !is_rk(static_cast<::hydro_method>(hydro_method))) {
+    if (p.well_balanced_gravity != 0 && !is_rk_fam) {
       ENZO_VFAIL(
-          "WellBalancedGravity = {} requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); "
-          "got HydroMethod = {}.\n",
-          p.well_balanced_gravity, hydro_method);
+          "WellBalancedGravity = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or 6 (MHD_Li) "
+          "with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} (MHD_CT_Method = {}).\n",
+          p.well_balanced_gravity, hydro_method, ct_method);
     }
   }
   if (hydro_method >= 0 && riemann_solver >= 0) {
     const bool valid_hllc = (hydro_method == HD_RK && riemann_solver == HLLC);
-    const bool valid_hlld = (hydro_method == MHD_RK && riemann_solver == HLLD);
+    const bool valid_hlld = ((hydro_method == MHD_RK || is_rk_uct_mhd(hydro_method, ct_method)) &&
+                             riemann_solver == HLLD);
     if (p.riemann_low_mach_fix != 0 && !valid_hllc && !valid_hlld) {
       ENZO_VFAIL(
           "RiemannLowMachFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
-          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
-          "{}, RiemannSolver = {}.\n",
-          p.riemann_low_mach_fix, hydro_method, riemann_solver);
+          "(HLLC), or HydroMethod = 4 (MHD_RK) / 6 (MHD_Li with MHD_CT_Method in {{6, 7, 8}}) "
+          "with RiemannSolver = 6 (HLLD); got HydroMethod = {}, RiemannSolver = {}, "
+          "MHD_CT_Method = {}.\n",
+          p.riemann_low_mach_fix, hydro_method, riemann_solver, ct_method);
     }
     if (p.riemann_carbuncle_fix != 0 && !valid_hllc && !valid_hlld) {
       ENZO_VFAIL(
           "RiemannCarbuncleFix = {} requires HydroMethod = 3 (HD_RK) with RiemannSolver = 4 "
-          "(HLLC) or HydroMethod = 4 (MHD_RK) with RiemannSolver = 6 (HLLD); got HydroMethod = "
-          "{}, RiemannSolver = {}.\n",
-          p.riemann_carbuncle_fix, hydro_method, riemann_solver);
+          "(HLLC), or HydroMethod = 4 (MHD_RK) / 6 (MHD_Li with MHD_CT_Method in {{6, 7, 8}}) "
+          "with RiemannSolver = 6 (HLLD); got HydroMethod = {}, RiemannSolver = {}, "
+          "MHD_CT_Method = {}.\n",
+          p.riemann_carbuncle_fix, hydro_method, riemann_solver, ct_method);
     }
   }
 }

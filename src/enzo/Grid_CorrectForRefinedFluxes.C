@@ -280,7 +280,9 @@ struct UfgPotInfo {
 // gravitational potential-work refluxing (RK + SelfGravity + RadiativeCooling == 0 only).
 inline UfgPotInfo query_ufg_potential(grid *parent, bool on_device) {
   UfgPotInfo info{};
-  if (parent == nullptr || !enzo::hydro::is_rk(HydroMethod) ||
+  if (parent == nullptr ||
+      !(enzo::hydro::is_rk(HydroMethod) ||
+        enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method)) ||
       HighOrderParams.conservative_grav_energy == 0 || SelfGravity == 0 || RadiativeCooling != 0 ||
       parent->ReturnGravitatingMassFieldCellSize() <= FLOAT(0.0)) {
     return info;

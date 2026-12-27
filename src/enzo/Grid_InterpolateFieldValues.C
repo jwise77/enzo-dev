@@ -1428,11 +1428,11 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
     /* Compute the start and end indicies (in this grid units) of this grid
        within it's parent */
     /* StartIndex = cells from left edge of parent active region
-	                      to left edge of grid total region
-		  + boundary cells of parent grid (current grid units). */
+                          to left edge of grid total region
+                  + boundary cells of parent grid (current grid units). */
     /*   EndIndex = cells from left  edge of parent active region
-	                      to right edge of grid total region
-		  + boundary cells of parent grid (current grid units). */
+                          to right edge of grid total region
+                  + boundary cells of parent grid (current grid units). */
     /* Ee adjust StartIndex and EndIndex to start and end at a parental
        cell edge - this means interpolating a larger region than is
        necessary. */
@@ -1448,7 +1448,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
           1;
 
       /* Record the offset between the real StartIndex and the one adjusted
-	 to conform with the parent. */
+         to conform with the parent. */
 
       Offset[dim] = StartIndex[dim] - int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
 

@@ -145,10 +145,17 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.stage = stage;
   sp.final_stage = sw.final_stage;
   sp.fallback = fallback;
-  /* On fallback after reverting to OldBaryonField and zeroing fluxes, take a full Euler step. */
-  sp.c1 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c1;
-  sp.c2 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c2;
-  sp.flux_coef = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.flux_coef;
+  /* On fallback after reverting to OldBaryonField and zeroing fluxes:
+     - final_stage takes a full Euler step (c1=1, c2=1, flux_coef=1);
+     - SSPRK3 stage 1 takes a half Euler step to t^n + 0.5*dt (c1=1, c2=0.5, flux_coef=1/3) so
+       stage 2 (c1=1/3, c2=2/3, flux_coef=2/3) sums flux/EMF weights to 1/3 + 2/3 = 1. */
+  const bool ssprk3_s1_fb = (fallback > 0 && TimeStepping == 3 && stage == 1);
+  sp.c1 = (fallback > 0 && (stage == sw.final_stage || ssprk3_s1_fb)) ? Real(1.0) : sw.c1;
+  sp.c2 =
+      (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : (ssprk3_s1_fb ? Real(0.5) : sw.c2);
+  sp.flux_coef = (fallback > 0 && stage == sw.final_stage)
+                     ? Real(1.0)
+                     : (ssprk3_s1_fb ? Real(1.0 / 3.0) : sw.flux_coef);
   const int eff_recon = (recon_override >= 0) ? recon_override : ReconstructionMethod;
   sp.recon = (fallback > 0) ? ZERO : eff_recon;
   sp.conservative_grav_energy = HighOrderParams.conservative_grav_energy;
@@ -501,7 +508,8 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
                             ? (mhd_base + g->GetMHDFieldOffset(3 + f))
                             : nullptr;
     }
-    gd.ct_emf_pad = (sp.ct_method == CT_FourthOrder && sp.fallback == 0) ? 2 : 1;
+    const int eff_g_ct = (gd.eff_nghost > 0) ? gd.eff_nghost : sp.nghost;
+    gd.ct_emf_pad = (sp.ct_method == CT_FourthOrder && sp.fallback == 0 && eff_g_ct >= 3) ? 2 : 1;
     // Compute padded face-EMF dimensions covering transverse halo edges.
     for (int ax = 0; ax < 3; ++ax) {
       if (ax >= gd.rank) {
@@ -533,7 +541,9 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
       }
       const auto sw = enzo::rk::rk_stage_weights(sp.time_stepping, sp.stage);
       FLOAT aSt = aMid;
-      if (!(sp.fallback > 0 && sp.stage == sp.final_stage)) {
+      if (sp.fallback > 0 && sp.time_stepping == 3 && sp.stage == 1) {
+        aSt = aN;
+      } else if (!(sp.fallback > 0 && sp.stage == sp.final_stage)) {
         if (CosmologyComputeExpansionFactor(tN + sw.when * gd.dt, &aSt, &dummy) == FAIL) {
           ENZO_FAIL("SolveRK2_Batch: Error in CT stage CosmologyComputeExpansionFactor.\n");
         }
@@ -544,7 +554,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
         gd.a_cur = aN;
         gd.a_next = aNp1;
       } else if (sp.time_stepping == 3 && sp.stage == 1) {
-        gd.a_cur = aNp1;
+        gd.a_cur = (sp.fallback > 0) ? aN : aNp1;
         gd.a_next = aMid;
       } else if (sp.time_stepping == 3 && sp.stage == 2) {
         gd.a_cur = aMid;
@@ -1069,22 +1079,17 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
     const int f_b1 = gd.bf_map[eq.iBx];
     const int f_b2 = gd.bf_map[eq.iBy];
     const int f_b3 = gd.bf_map[eq.iBz];
-    if (eq.is_mhd_ct) {
-      B1_p = slab[static_cast<std::size_t>(f_b1) * fs + igrid];
-      B2_p = slab[static_cast<std::size_t>(f_b2) * fs + igrid];
-      B3_p = slab[static_cast<std::size_t>(f_b3) * fs + igrid];
-      Phi_p = Real(0.0);
-    } else {
+    B1_p = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
+    B2_p = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
+    B3_p = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
+    if (!eq.is_mhd_ct) {
       const int f_phi = gd.bf_map[eq.iPhi];
-      B1_p = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
-      B2_p = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
-      B3_p = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
-             omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
-             c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
       Phi_p = c1 * old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid] +
               omc1 * slab[static_cast<std::size_t>(f_phi) * fs + igrid] +
               c2 * du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
@@ -3939,11 +3944,13 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
   Real *ct_emf_buf = nullptr;
   Real *ct_ept_buf = nullptr;
   Real *ct_estage_buf = nullptr;
-  const int ct_pt_pad_long =
-      (is_mhd_ct && sp.ct_method == CT_FourthOrder && sp.fallback == 0) ? 1 : 0;
+  const int ct_pt_pad_long = (is_mhd_ct && sp.ct_method == CT_FourthOrder && sp.fallback == 0 &&
+                              sp.use_transverse_lap == 0)
+                                 ? 1
+                                 : 0;
   if (is_mhd_ct) {
-    // Zero accumulated ElectricField on stage 0 (or Euler fallback recovery).
-    if (sp.stage == 0 || (sp.fallback > 0 && sp.stage == sp.final_stage)) {
+    // Zero accumulated ElectricField on stage 0 (or any fallback recovery).
+    if (sp.stage == 0 || sp.fallback > 0) {
       for (int f = 0; f < 3; ++f) {
         if (gd.elec_slab[f] != nullptr && gd.elec_size[f] > 0) {
           std::memset(gd.elec_slab[f], 0, static_cast<std::size_t>(gd.elec_size[f]) * sizeof(Real));
@@ -4066,9 +4073,10 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     }
   }
 
-  // Advance staggered CT magnetic field and re-center B1..B3 before FOFC / primitive update.
+  // Reconstruct CT stage edge EMFs while baryon_slab and mag_slab still hold untouched stage-input
+  // (v^(s), B^(s)); defer ElectricField accumulation, staggered B update, and B1..B3 re-centering
+  // until after FOFC so apply_fofc_face_delta subtracts exact F_HO(B^(s)).
   if (is_mhd_ct) {
-    const bool use_4th_ct = (sp.ct_method == CT_FourthOrder && sp.fallback == 0);
     for (int edim = 0; edim < 3; ++edim) {
       int lo[3] = {}, hi[3] = {};
       ct::ct_active_edge_bounds(gd, edim, ct_pt_pad_long, lo, hi);
@@ -4082,56 +4090,15 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
         }
       }
     }
-    // Average edge EMFs longitudinally (4th-order) and accumulate into ElectricField.
     for (int edim = 0; edim < 3; ++edim) {
       int lo[3] = {}, hi[3] = {};
       ct::ct_active_edge_bounds(gd, edim, 0, lo, hi);
       for (int k = lo[2]; k <= hi[2]; ++k) {
         for (int j = lo[1]; j <= hi[1]; ++j) {
           for (int i = lo[0]; i <= hi[0]; ++i) {
-            ct::finalize_ct_edge_emf_and_accum(gd, sp, edim, i, j, k, ct_pt_pad_long, ct_ept_buf,
-                                               ct_estage_buf);
+            ct::finalize_ct_edge_emf(gd, sp, edim, i, j, k, ct_pt_pad_long, ct_ept_buf,
+                                     ct_estage_buf);
           }
-        }
-      }
-    }
-    // Curl-update staggered MagneticField[0..2] across active faces.
-    int err_ct = 0;
-    for (int dimX = 0; dimX < 3; ++dimX) {
-      if (gd.rank == 1 && dimX == 0) {
-        continue;
-      }
-      const int hi0 = gd.end[0] + ((dimX == 0 && gd.rank >= 1) ? 1 : 0);
-      const int hi1 = gd.end[1] + ((dimX == 1 && gd.rank >= 2) ? 1 : 0);
-      const int hi2 = gd.end[2] + ((dimX == 2 && gd.rank >= 3) ? 1 : 0);
-      for (int k = gd.start[2]; k <= hi2; ++k) {
-        for (int j = gd.start[1]; j <= hi1; ++j) {
-          for (int i = gd.start[0]; i <= hi0; ++i) {
-            if (ct::update_staggered_mag_field_ct_cell(gd, sp, dimX, i, j, k, ct_estage_buf) != 0) {
-              err_ct = 1;
-            }
-          }
-        }
-      }
-    }
-    if (err_ct != 0) {
-      return FAIL;
-    }
-    // Re-center BaryonField[B1..B3] from the updated staggered MagneticField[0..2].
-    const int f_b1 = gd.bf_map[sp.eq.iBx];
-    const int f_b2 = gd.bf_map[sp.eq.iBy];
-    const int f_b3 = gd.bf_map[sp.eq.iBz];
-    Real *bslab = gd.baryon_slab;
-    const std::size_t fs = gd.baryon_stride;
-    for (int k = gd.start[2]; k <= gd.end[2]; ++k) {
-      for (int j = gd.start[1]; j <= gd.end[1]; ++j) {
-        for (int i = gd.start[0]; i <= gd.end[0]; ++i) {
-          Real bx = Real(0.0), by = Real(0.0), bz = Real(0.0);
-          ct::center_mag_field_ct_cell(gd, i, j, k, use_4th_ct, bx, by, bz);
-          const std::size_t ig = ct::cell_index_ct(gd, i, j, k);
-          bslab[static_cast<std::size_t>(f_b1) * fs + ig] = bx;
-          bslab[static_cast<std::size_t>(f_b2) * fs + ig] = by;
-          bslab[static_cast<std::size_t>(f_b3) * fs + ig] = bz;
         }
       }
     }
@@ -4318,6 +4285,61 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
               }
             }
           }
+        }
+      }
+    }
+  }
+
+  // Commit CT ElectricField accumulation, staggered MagneticField curl update, and B1..B3
+  // re-centering after FOFC finishes and before update_prim_cell reads post-stage B^(s+1).
+  if (is_mhd_ct) {
+    const bool use_4th_ct = (sp.ct_method == CT_FourthOrder && sp.fallback == 0);
+    for (int edim = 0; edim < 3; ++edim) {
+      int lo[3] = {}, hi[3] = {};
+      ct::ct_active_edge_bounds(gd, edim, 0, lo, hi);
+      for (int k = lo[2]; k <= hi[2]; ++k) {
+        for (int j = lo[1]; j <= hi[1]; ++j) {
+          for (int i = lo[0]; i <= hi[0]; ++i) {
+            ct::accum_ct_edge_emf_to_elec(gd, sp, edim, i, j, k, ct_estage_buf);
+          }
+        }
+      }
+    }
+    int err_ct = 0;
+    for (int dimX = 0; dimX < 3; ++dimX) {
+      if (gd.rank == 1 && dimX == 0) {
+        continue;
+      }
+      const int hi0 = gd.end[0] + ((dimX == 0 && gd.rank >= 1) ? 1 : 0);
+      const int hi1 = gd.end[1] + ((dimX == 1 && gd.rank >= 2) ? 1 : 0);
+      const int hi2 = gd.end[2] + ((dimX == 2 && gd.rank >= 3) ? 1 : 0);
+      for (int k = gd.start[2]; k <= hi2; ++k) {
+        for (int j = gd.start[1]; j <= hi1; ++j) {
+          for (int i = gd.start[0]; i <= hi0; ++i) {
+            if (ct::update_staggered_mag_field_ct_cell(gd, sp, dimX, i, j, k, ct_estage_buf) != 0) {
+              err_ct = 1;
+            }
+          }
+        }
+      }
+    }
+    if (err_ct != 0) {
+      return FAIL;
+    }
+    const int f_b1 = gd.bf_map[sp.eq.iBx];
+    const int f_b2 = gd.bf_map[sp.eq.iBy];
+    const int f_b3 = gd.bf_map[sp.eq.iBz];
+    Real *bslab = gd.baryon_slab;
+    const std::size_t fs = gd.baryon_stride;
+    for (int k = gd.start[2]; k <= gd.end[2]; ++k) {
+      for (int j = gd.start[1]; j <= gd.end[1]; ++j) {
+        for (int i = gd.start[0]; i <= gd.end[0]; ++i) {
+          Real bx = Real(0.0), by = Real(0.0), bz = Real(0.0);
+          ct::center_mag_field_ct_cell(gd, i, j, k, use_4th_ct, bx, by, bz);
+          const std::size_t ig = ct::cell_index_ct(gd, i, j, k);
+          bslab[static_cast<std::size_t>(f_b1) * fs + ig] = bx;
+          bslab[static_cast<std::size_t>(f_b2) * fs + ig] = by;
+          bslab[static_cast<std::size_t>(f_b3) * fs + ig] = bz;
         }
       }
     }
@@ -5113,12 +5135,14 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
   std::size_t ct_e_bytes = 0;
   const int dev_ct = enzo::target::target_device();
   const int ng_ct = sess.num_grids;
-  const int ct_pt_pad_long =
-      (sess.stage_params.ct_method == CT_FourthOrder && fallback == 0) ? 1 : 0;
+  const int ct_pt_pad_long = (sess.stage_params.ct_method == CT_FourthOrder && fallback == 0 &&
+                              sess.stage_params.use_transverse_lap == 0)
+                                 ? 1
+                                 : 0;
   const bool use_4th_ct = (sess.stage_params.ct_method == CT_FourthOrder && fallback == 0);
   if (is_mhd_ct) {
-    // Zero accumulated ElectricField on stage 0 (or Euler fallback recovery).
-    if (stage == 0 || (fallback > 0 && stage == sess.stage_params.final_stage)) {
+    // Zero accumulated ElectricField on stage 0 (or any fallback recovery).
+    if (stage == 0 || fallback > 0) {
       for (int gi = 0; gi < ng_ct; ++gi) {
         const auto &gd_h = sess.h_descs[gi];
         for (int f = 0; f < 3; ++f) {
@@ -5221,16 +5245,16 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     launch_gpu_rk_sources(sess, /*mode_filter=*/0, nullptr);
   }
 
-  // Step 3: Advance staggered CT magnetic field and re-center B1..B3 before FOFC / update.
+  // Step 3a: Compute CT stage edge EMFs while baryon_slab and mag_slab still hold untouched
+  // stage-input (v^(s), B^(s)); free d_ct_emf and d_ct_ept before FOFC and defer ElectricField,
+  // MagneticField, and B1..B3 writes until Step 3c (after FOFC).
   if (is_mhd_ct) {
     const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
     const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
     const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
-    std::int32_t *d_grid_fail = reinterpret_cast<std::int32_t *>(
-        static_cast<std::uint8_t *>(sess.d_meta) + sess.off_grid_fail);
     for (int gi = 0; gi < ng_ct; ++gi) {
       const auto &gd_h = sess.h_descs[gi];
-      // Pointwise edge EMFs (padded longitudinally for 4th-order edge averaging).
+      // Pointwise/line-averaged edge EMFs (padded longitudinally only when use_transverse_lap == 0).
       for (int edim = 0; edim < 3; ++edim) {
         int lo[3] = {}, hi[3] = {};
         ct::ct_active_edge_bounds(gd_h, edim, ct_pt_pad_long, lo, hi);
@@ -5254,7 +5278,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
               ct::compute_ct_edge_emf_pt(gd, *d_sp, edim, ei, ej, ek, d_ct_emf);
         }
       }
-      // Finalized stage edge EMFs accumulated into ElectricField[0..2].
+      // Finalize stage edge EMFs into d_ct_estage without mutating ElectricField yet.
       for (int edim = 0; edim < 3; ++edim) {
         int lo[3] = {}, hi[3] = {};
         ct::ct_active_edge_bounds(gd_h, edim, 0, lo, hi);
@@ -5274,69 +5298,24 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
           const int rem = static_cast<int>(idx % static_cast<std::size_t>(enx * eny));
           const int ej = elo[1] + rem / enx;
           const int ei = elo[0] + rem % enx;
-          ct::finalize_ct_edge_emf_and_accum(gd, *d_sp, edim, ei, ej, ek, ct_pt_pad_long, d_ct_ept,
-                                             d_ct_estage);
+          ct::finalize_ct_edge_emf(gd, *d_sp, edim, ei, ej, ek, ct_pt_pad_long, d_ct_ept,
+                                   d_ct_estage);
         }
-      }
-      // Curl-update staggered MagneticField[0..2] on device and latch non-finite failures.
-      for (int dimX = 0; dimX < 3; ++dimX) {
-        if (gd_h.rank == 1 && dimX == 0) {
-          continue;
-        }
-        const int nx = gd_h.active[0] + ((dimX == 0 && gd_h.rank >= 1) ? 1 : 0);
-        const int ny = gd_h.active[1] + ((dimX == 1 && gd_h.rank >= 2) ? 1 : 0);
-        const int nz = gd_h.active[2] + ((dimX == 2 && gd_h.rank >= 3) ? 1 : 0);
-        const std::size_t n_b = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                                static_cast<std::size_t>(nz);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_ct_estage, d_grid_fail) firstprivate(gi, dimX, nx, ny, n_b)
-        for (std::size_t idx = 0; idx < n_b; ++idx) {
-          const RkGridDesc &gd = d_descs[gi];
-          const int bk = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(nx * ny));
-          const int rem = static_cast<int>(idx % static_cast<std::size_t>(nx * ny));
-          const int bj = gd.start[1] + rem / nx;
-          const int bi = gd.start[0] + rem % nx;
-          if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) !=
-              0) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-            d_grid_fail[gi] = 1;
-          }
-        }
-      }
-      // Re-center B1..B3 on device before FOFC check and primitive update.
-      const std::size_t n_ac = static_cast<std::size_t>(gd_h.active_size);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs) firstprivate(gi, use_4th_ct, n_ac)
-      for (std::size_t idx = 0; idx < n_ac; ++idx) {
-        const RkGridDesc &gd = d_descs[gi];
-        const int ax = gd.active[0];
-        const int ay = gd.active[1];
-        const int ck = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(ax * ay));
-        const int rem = static_cast<int>(idx % static_cast<std::size_t>(ax * ay));
-        const int cj = gd.start[1] + rem / ax;
-        const int ci = gd.start[0] + rem % ax;
-        Real bx = Real(0.0), by = Real(0.0), bz = Real(0.0);
-        ct::center_mag_field_ct_cell(gd, ci, cj, ck, use_4th_ct, bx, by, bz);
-        const std::size_t ig = ct::cell_index_ct(gd, ci, cj, ck);
-        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBx]) * gd.baryon_stride + ig] =
-            bx;
-        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBy]) * gd.baryon_stride + ig] =
-            by;
-        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBz]) * gd.baryon_stride + ig] =
-            bz;
       }
     }
     enzo::device_pool::free_device_slab(d_ct_emf, ct_emf_bytes);
     enzo::device_pool::free_device_slab(d_ct_ept, ct_e_bytes);
-    enzo::device_pool::free_device_slab(d_ct_estage, ct_e_bytes);
+    d_ct_emf = nullptr;
+    d_ct_ept = nullptr;
   }
   if (sess.stage_params.use_fofc != 0 && fallback == 0 && sess.total_active_cells > 0) {
     const std::size_t mask_bytes = sess.total_active_cells * sizeof(std::int32_t);
     std::int32_t *d_mask =
         static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(mask_bytes));
     if (d_mask == nullptr) {
+      if (d_ct_estage != nullptr) {
+        enzo::device_pool::free_device_slab(d_ct_estage, ct_e_bytes);
+      }
       sess.release();
       return FAIL;
     }
@@ -5443,6 +5422,89 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
       }
       enzo::device_pool::free_device_slab(d_mask, mask_bytes);
     }
+  }
+  // Step 3c: Commit CT ElectricField accumulation, staggered MagneticField curl update, and
+  // B1..B3 re-centering on GPU after FOFC finishes and before primitive update.
+  if (is_mhd_ct) {
+    const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
+    const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
+    const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
+    std::int32_t *d_grid_fail = reinterpret_cast<std::int32_t *>(
+        static_cast<std::uint8_t *>(sess.d_meta) + sess.off_grid_fail);
+    for (int gi = 0; gi < ng_ct; ++gi) {
+      const auto &gd_h = sess.h_descs[gi];
+      for (int edim = 0; edim < 3; ++edim) {
+        int lo[3] = {}, hi[3] = {};
+        ct::ct_active_edge_bounds(gd_h, edim, 0, lo, hi);
+        const int nx = hi[0] - lo[0] + 1;
+        const int ny = hi[1] - lo[1] + 1;
+        const std::size_t n_e = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
+                                static_cast<std::size_t>(hi[2] - lo[2] + 1);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
+    is_device_ptr(d_sp, d_descs, d_ct_estage) firstprivate(gi, edim, n_e)
+        for (std::size_t idx = 0; idx < n_e; ++idx) {
+          const RkGridDesc &gd = d_descs[gi];
+          int elo[3] = {}, ehi[3] = {};
+          ct::ct_active_edge_bounds(gd, edim, 0, elo, ehi);
+          const int enx = ehi[0] - elo[0] + 1;
+          const int eny = ehi[1] - elo[1] + 1;
+          const int ek = elo[2] + static_cast<int>(idx / static_cast<std::size_t>(enx * eny));
+          const int rem = static_cast<int>(idx % static_cast<std::size_t>(enx * eny));
+          const int ej = elo[1] + rem / enx;
+          const int ei = elo[0] + rem % enx;
+          ct::accum_ct_edge_emf_to_elec(gd, *d_sp, edim, ei, ej, ek, d_ct_estage);
+        }
+      }
+      for (int dimX = 0; dimX < 3; ++dimX) {
+        if (gd_h.rank == 1 && dimX == 0) {
+          continue;
+        }
+        const int nx = gd_h.active[0] + ((dimX == 0 && gd_h.rank >= 1) ? 1 : 0);
+        const int ny = gd_h.active[1] + ((dimX == 1 && gd_h.rank >= 2) ? 1 : 0);
+        const int nz = gd_h.active[2] + ((dimX == 2 && gd_h.rank >= 3) ? 1 : 0);
+        const std::size_t n_b = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
+                                static_cast<std::size_t>(nz);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
+    is_device_ptr(d_sp, d_descs, d_ct_estage, d_grid_fail) firstprivate(gi, dimX, nx, ny, n_b)
+        for (std::size_t idx = 0; idx < n_b; ++idx) {
+          const RkGridDesc &gd = d_descs[gi];
+          const int bk = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(nx * ny));
+          const int rem = static_cast<int>(idx % static_cast<std::size_t>(nx * ny));
+          const int bj = gd.start[1] + rem / nx;
+          const int bi = gd.start[0] + rem % nx;
+          if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) !=
+              0) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            d_grid_fail[gi] = 1;
+          }
+        }
+      }
+      const std::size_t n_ac = static_cast<std::size_t>(gd_h.active_size);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
+    is_device_ptr(d_sp, d_descs) firstprivate(gi, use_4th_ct, n_ac)
+      for (std::size_t idx = 0; idx < n_ac; ++idx) {
+        const RkGridDesc &gd = d_descs[gi];
+        const int ax = gd.active[0];
+        const int ay = gd.active[1];
+        const int ck = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(ax * ay));
+        const int rem = static_cast<int>(idx % static_cast<std::size_t>(ax * ay));
+        const int cj = gd.start[1] + rem / ax;
+        const int ci = gd.start[0] + rem % ax;
+        Real bx = Real(0.0), by = Real(0.0), bz = Real(0.0);
+        ct::center_mag_field_ct_cell(gd, ci, cj, ck, use_4th_ct, bx, by, bz);
+        const std::size_t ig = ct::cell_index_ct(gd, ci, cj, ck);
+        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBx]) * gd.baryon_stride + ig] =
+            bx;
+        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBy]) * gd.baryon_stride + ig] =
+            by;
+        gd.baryon_slab[static_cast<std::size_t>(gd.bf_map[d_sp->eq.iBz]) * gd.baryon_stride + ig] =
+            bz;
+      }
+    }
+    enzo::device_pool::free_device_slab(d_ct_estage, ct_e_bytes);
+    d_ct_estage = nullptr;
   }
   // Step 4: Update primitive variables on GPU and download per-grid atomic failure latches.
   launch_gpu_rk_update_and_check(sess, &any_fail, grid_fail.data());

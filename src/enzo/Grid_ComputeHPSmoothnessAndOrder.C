@@ -260,7 +260,9 @@ int grid::ComputeHPSmoothnessAndOrder() {
   const int new_order =
       enzo::hp::classify_hp_order(SmoothnessMetric, e_max, LocalReconstructionOrder, HPParams);
   LocalReconstructionOrder = new_order;
-  ActiveGhostZones = enzo::hp::required_active_ghosts(new_order, HPParams);
+  const int active_ct =
+      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
+  ActiveGhostZones = enzo::hp::required_active_ghosts(new_order, HPParams, active_ct);
   EffectiveGhostZones = ActiveGhostZones;
   return SUCCESS;
 }
@@ -347,7 +349,9 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
         const int o = ord_buf[k];
         g->SetLocalReconstructionOrder(o);
         if (o >= 0) {
-          g->SetActiveGhostZones(enzo::hp::required_active_ghosts(o, HPParams));
+          const int active_ct =
+              enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
+          g->SetActiveGhostZones(enzo::hp::required_active_ghosts(o, HPParams, active_ct));
           g->SetEffectiveGhostZones(g->GetActiveGhostZones());
         }
         if (g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -385,8 +389,10 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
           }
         }
         if (p_cur > cg->GetLocalReconstructionOrder()) {
+          const int active_ct =
+              enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
           cg->SetLocalReconstructionOrder(p_cur);
-          cg->SetActiveGhostZones(enzo::hp::required_active_ghosts(p_cur, HPParams));
+          cg->SetActiveGhostZones(enzo::hp::required_active_ghosts(p_cur, HPParams, active_ct));
           cg->SetEffectiveGhostZones(cg->GetActiveGhostZones());
         }
       }

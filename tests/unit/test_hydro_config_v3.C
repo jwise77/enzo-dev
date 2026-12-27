@@ -183,7 +183,7 @@ void TestValidateSolverConfig() {
     bad_se.ct_method = ct;
     bad_se.mhd_ct_use_specific_energy = 0;
     bad_se.recon = PLM;
-    bad_se.riemann = HLLD;
+    bad_se.riemann = (ct == CT_UCT_HLL) ? HLL : HLLD;
     CheckTrue(!ValidateSolverConfig(bad_se).ok,
               "MHD_Li UCT/CT4 with MHDCTUseSpecificEnergy=0 must fail");
     SolverConfigInput bad_riem = mhdct_ok;
@@ -192,6 +192,33 @@ void TestValidateSolverConfig() {
     bad_riem.recon = WENO5;
     bad_riem.riemann = HLLC;
     CheckTrue(!ValidateSolverConfig(bad_riem).ok, "MHD_Li UCT/CT4 with HLLC must fail");
+  }
+  /* Strict CT_UCT_HLL / CT_UCT_HLLD / CT_FourthOrder Riemann-solver pairing. */
+  {
+    SolverConfigInput uct = mhdct_ok;
+    uct.mhd_ct_use_specific_energy = 1;
+    uct.recon = WENO5;
+    uct.time_stepping = 3;
+
+    uct.ct_method = CT_UCT_HLL;
+    uct.riemann = LLF;
+    CheckTrue(ValidateSolverConfig(uct).ok, "CT_UCT_HLL + LLF must be valid");
+    uct.riemann = HLLD;
+    CheckTrue(!ValidateSolverConfig(uct).ok, "CT_UCT_HLL + HLLD must fail");
+
+    uct.ct_method = CT_UCT_HLLD;
+    uct.riemann = HLL;
+    CheckTrue(!ValidateSolverConfig(uct).ok, "CT_UCT_HLLD + HLL must fail");
+    uct.riemann = LLF;
+    CheckTrue(!ValidateSolverConfig(uct).ok, "CT_UCT_HLLD + LLF must fail");
+
+    uct.ct_method = CT_FourthOrder;
+    uct.riemann = HLL;
+    CheckTrue(ValidateSolverConfig(uct).ok, "CT_FourthOrder + HLL must be valid");
+    uct.riemann = LLF;
+    CheckTrue(ValidateSolverConfig(uct).ok, "CT_FourthOrder + LLF must be valid");
+    uct.riemann = HLLD;
+    CheckTrue(ValidateSolverConfig(uct).ok, "CT_FourthOrder + HLLD must be valid");
   }
   {
     SolverConfigInput res = hdrk_ok;

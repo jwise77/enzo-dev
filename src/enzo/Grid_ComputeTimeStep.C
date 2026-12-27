@@ -547,7 +547,8 @@ Real grid::ComputeTimeStep() {
       const int d0 = GridDimension[0];
       const int d1 = GridDimension[1];
       const int d2 = GridDimension[2];
-      const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK);
+      const bool gpu_rk_uct_mhd = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+      const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK || gpu_rk_uct_mhd);
       const int s0 = full_grid ? 0 : GridStartIndex[0];
       const int s1 = full_grid ? 0 : GridStartIndex[1];
       const int s2 = full_grid ? 0 : GridStartIndex[2];
@@ -582,7 +583,8 @@ Real grid::ComputeTimeStep() {
                                        static_cast<std::size_t>(d0) +
                                    static_cast<std::size_t>(i_);
           return compute_cell_cfl_dt(d_bslab, fstride, cell, d0, d1, i_, j_, k_, e0, e1, e2, dx, dy,
-                                     dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v, fb, ep);
+                                     dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v, fb, ep,
+                                     gpu_rk_uct_mhd);
         });
       }
     }
@@ -1262,7 +1264,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   }
   const Real afloat = static_cast<Real>(a);
 
-  const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK);
+  const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK ||
+                          enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method));
   const std::uint32_t read_mask =
       enzo::target::kBaryons | (SelfGravity ? enzo::target::kAccel : enzo::target::kNone);
 

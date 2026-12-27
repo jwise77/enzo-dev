@@ -120,21 +120,30 @@ inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, in
 
 // Return the active ghost-zone depth required by a patch at polynomial order p_order.
 // Enforces at least 2 ghost layers at kOrderPC when hp-refinement is enabled so the 5-point
-// Lohner discontinuity sensor (i +- 2) has valid neighbors.
-inline constexpr int required_active_ghosts(int p_order, const HPRefinementParams &hp) noexcept {
+// Lohner discontinuity sensor (i +- 2) has valid neighbors, and enforces CT_FourthOrder's
+// 4-zone (or 5-zone with FOFC) halo floor when ct_method == CT_FourthOrder.
+inline constexpr int required_active_ghosts(int p_order, const HPRefinementParams &hp,
+                                            int ct_method = CT_None) noexcept {
+  int req = 0;
   if (p_order <= kOrderPC) {
     /* Sensor reads i +- 2 when adaptive hp-refinement is enabled. */
     const int base = required_ghosts_for_recon(ZERO, 0, hp.use_fofc, 0);
-    return (hp.enabled != 0 && base < 2) ? 2 : base;
+    req = (hp.enabled != 0 && base < 2) ? 2 : base;
+  } else if (p_order == kOrderPLM) {
+    req = required_ghosts_for_recon(PLM, 0, hp.use_fofc, 0);
+  } else if (p_order == kOrderMid) {
+    req = required_ghosts_for_recon(hp.mid_scheme, 0, hp.use_fofc, 0);
+  } else {
+    req = required_ghosts_for_recon(hp.high_scheme, hp.use_transverse_laplacian, hp.use_fofc,
+                                    hp.use_ppm_flattening);
   }
-  if (p_order == kOrderPLM) {
-    return required_ghosts_for_recon(PLM, 0, hp.use_fofc, 0);
+  if (ct_method == CT_FourthOrder) {
+    const int ct_req = (hp.use_fofc != 0) ? 5 : 4;
+    if (req < ct_req) {
+      req = ct_req;
+    }
   }
-  if (p_order == kOrderMid) {
-    return required_ghosts_for_recon(hp.mid_scheme, 0, hp.use_fofc, 0);
-  }
-  return required_ghosts_for_recon(hp.high_scheme, hp.use_transverse_laplacian, hp.use_fofc,
-                                   hp.use_ppm_flattening);
+  return req;
 }
 
 // Map an hp polynomial order level (kOrderPC..kOrderHigh) to the corresponding Enzo

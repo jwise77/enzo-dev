@@ -206,7 +206,7 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
       ENZO_VFAIL("HPImpedanceBufferLayers must be >= 0 (got {}).\n", p.impedance_buffer_layers);
     }
     // Expand grid ghost depth to satisfy the highest active hp reconstruction stencil.
-    const int req = required_active_ghosts(p.max_order, p);
+    const int req = required_active_ghosts(p.max_order, p, is_rk_uct ? ct_method : CT_None);
     if (number_of_ghost_zones < req) {
       number_of_ghost_zones = req;
     }

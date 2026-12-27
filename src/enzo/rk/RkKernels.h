@@ -1270,6 +1270,11 @@ ENZO_NOINLINE inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std
                                  us[m]);
   }
   for (int f = 0; f < ncons; ++f) {
+    if (sp.eq.is_mhd_ct != 0 && f == 8) {
+      ul[8] = Real(0.0);
+      ur[8] = Real(0.0);
+      continue;
+    }
     Real dr = Real(0.0);
     Real dl = Real(0.0);
     hp::reconstruct_scalar_hp(recon, us[0][f], us[1][f], us[2][f], us[3][f], us[4][f], Real(0.0),

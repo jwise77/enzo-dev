@@ -115,11 +115,22 @@ inline Real load_ct_face_emf_pad(const RkGridDesc &gd, int axis, int slot, int p
   return ct_emf_buf[gd.ct_emf_offset[axis] + static_cast<std::size_t>(slot) * stride + idx];
 }
 
+// Computes the populated cell-index bounds [g_lo, g_hi] along `axis`, respecting
+// trimmed HP effective ghost depth gd.eff_nghost when active.
+inline void ct_populated_bounds(const RkGridDesc &gd, int axis, int &g_lo, int &g_hi) noexcept {
+  const int eff_g = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[axis];
+  g_lo = (gd.start[axis] - eff_g > 0) ? (gd.start[axis] - eff_g) : 0;
+  g_hi = (gd.end[axis] + eff_g < gd.dims[axis] - 1) ? (gd.end[axis] + eff_g) : (gd.dims[axis] - 1);
+}
+
 // Computes the cell-centered magnetic field vector (bx_out, by_out, bz_out) from staggered
-// MagneticField[0..2] at padded cell (i, j, k). For active axes (d < gd.rank):
+// MagneticField[0..2] at active padded cell (i, j, k). For active axes (d < gd.rank):
 //   - 2nd-order: 0.5 * (B_{i-1/2} + B_{i+1/2})
-//   - 4th-order (Felker & Stone 2018 Eq. 26): (-B_{-1/2} + 13*B_{1/2} + 13*B_{3/2} - B_{5/2})/24
-//     falling back cleanly to 2nd-order at outermost ghost cells where [c-1, c+2] exits bounds.
+//   - 4th-order (Felker & Stone 2018 Eq. 26):
+//       interior (start < c < end): (-B_{-1/2} + 13*B_{1/2} + 13*B_{3/2} - B_{5/2}) / 24
+//       left boundary (c == start, active >= 3): (9*B_0 + 19*B_1 - 5*B_2 + B_3) / 24
+//       right boundary (c == end, active >= 3): (B_{-2} - 5*B_{-1} + 19*B_0 + 9*B_1) / 24
+//     reading strictly updated active faces [start, end + 1] without stale ghost faces.
 // Flat axes (d >= gd.rank) copy B directly without stepping out of bounds.
 inline void center_mag_field_ct_cell(const RkGridDesc &gd, int i, int j, int k, bool use_4th_order,
                                      Real &bx_out, Real &by_out, Real &bz_out) noexcept {
@@ -137,9 +148,17 @@ inline void center_mag_field_ct_cell(const RkGridDesc &gd, int i, int j, int k, 
     const std::size_t idx0 = mag_index(gd, d, i, j, k);
     if (d >= gd.rank) {
       b_out[d] = bf[idx0];
-    } else if (use_4th_order && c[d] >= 1 && c[d] + 2 < gd.mag_dims[d][d]) {
+    } else if (use_4th_order && c[d] > gd.start[d] && c[d] < gd.end[d]) {
       b_out[d] = (-bf[idx0 - s_d] + Real(13.0) * (bf[idx0] + bf[idx0 + s_d]) -
                   bf[idx0 + std::size_t(2) * s_d]) *
+                 Real(1.0 / 24.0);
+    } else if (use_4th_order && gd.active[d] >= 3 && c[d] == gd.start[d]) {
+      b_out[d] = (Real(9.0) * bf[idx0] + Real(19.0) * bf[idx0 + s_d] -
+                  Real(5.0) * bf[idx0 + std::size_t(2) * s_d] + bf[idx0 + std::size_t(3) * s_d]) *
+                 Real(1.0 / 24.0);
+    } else if (use_4th_order && gd.active[d] >= 3 && c[d] == gd.end[d]) {
+      b_out[d] = (bf[idx0 - std::size_t(2) * s_d] - Real(5.0) * bf[idx0 - s_d] +
+                  Real(19.0) * bf[idx0] + Real(9.0) * bf[idx0 + s_d]) *
                  Real(1.0 / 24.0);
     } else {
       b_out[d] = Real(0.5) * (bf[idx0] + bf[idx0 + s_d]);
@@ -155,7 +174,7 @@ inline void center_mag_field_ct_cell(const RkGridDesc &gd, int i, int j, int k, 
 // (base_i, base_j, base_k). Both left and right Riemann states share this exact value.
 // For CT_FourthOrder on rank >= 2, applies 4th-order transverse face de-averaging
 //   B_n^pt = <B_n> - (1/24) sum_{t != axis} (<B_n>_{t-1} - 2<B_n>_t + <B_n>_{t+1})
-// whenever transverse neighbors fit inside [0, mag_dims[axis][t] - 1].
+// whenever transverse neighbors fit inside populated [g_lo, g_hi] ghost bounds.
 inline Real load_staggered_face_bn(const RkGridDesc &gd, int axis, int base_i, int base_j,
                                    int base_k, int f_idx, bool use_4th_order) noexcept {
   const Real *bf = gd.mag_slab[axis];
@@ -178,7 +197,15 @@ inline Real load_staggered_face_bn(const RkGridDesc &gd, int axis, int base_i, i
   Real lap = Real(0.0);
   for (int m = 1; m <= 2; ++m) {
     const int t = (axis + m) % 3;
-    if (t >= gd.rank || p[t] <= 0 || p[t] >= gd.mag_dims[axis][t] - 1) {
+    if (t >= gd.rank) {
+      continue;
+    }
+    int g_lo = 0, g_hi = gd.mag_dims[axis][t] - 1;
+    ct_populated_bounds(gd, t, g_lo, g_hi);
+    if (g_hi > gd.mag_dims[axis][t] - 1) {
+      g_hi = gd.mag_dims[axis][t] - 1;
+    }
+    if (p[t] <= g_lo || p[t] >= g_hi) {
       continue;
     }
     const std::size_t st = (t == 0)
@@ -210,6 +237,75 @@ inline Real cell_centered_emf_comp(const RkGridDesc &gd, const RkStageParams &sp
   const Real b1 = (fb[a1] >= 0) ? slab[static_cast<std::size_t>(fb[a1]) * fs + cidx] : Real(0.0);
   const Real b2 = (fb[a2] >= 0) ? slab[static_cast<std::size_t>(fb[a2]) * fs + cidx] : Real(0.0);
   return v2 * b1 - v1 * b2;
+}
+
+// Computes the 4th-order pointwise cell-center ideal-MHD electric field E_{edim}^pt at padded
+// cell (pi, pj, pk) by de-averaging conserved (rho, rho*v_{a1}, rho*v_{a2}, B_{a1}, B_{a2})
+// across all active axes d < gd.rank via U^pt = <U> - (1/24) sum_d Delta_d^2 <U>, eliminating
+// the O(h^2) Jensen commutator error (<v2><B1> - <v1><B2> vs. v2^pt*B1^pt - v1^pt*B2^pt).
+// Falls back cleanly to cell_centered_emf_comp if rho_pt <= small_rho or non-finite.
+inline Real cell_centered_emf_comp_pt(const RkGridDesc &gd, const RkStageParams &sp, int edim,
+                                      int pi, int pj, int pk) noexcept {
+  const auto &eq = sp.eq;
+  const int a1 = (edim + 1) % 3;
+  const int a2 = (edim + 2) % 3;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const int fd = gd.bf_map[eq.iden];
+  const int fv[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
+  const int fb[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
+  const int f_v1 = fv[a1];
+  const int f_v2 = fv[a2];
+  const int f_b1 = fb[a1];
+  const int f_b2 = fb[a2];
+  const std::size_t strides[3] = {
+      std::size_t(1), static_cast<std::size_t>(gd.dims[0]),
+      static_cast<std::size_t>(gd.dims[0]) * static_cast<std::size_t>(gd.dims[1])};
+  const int c[3] = {pi, pj, pk};
+  const std::size_t cidx = cell_index_ct(gd, pi, pj, pk);
+
+  auto load_u = [&](std::size_t idx, Real &rho, Real &m1, Real &m2, Real &b1, Real &b2) noexcept {
+    rho = slab[static_cast<std::size_t>(fd) * fs + idx];
+    const Real v1 = (f_v1 >= 0) ? slab[static_cast<std::size_t>(f_v1) * fs + idx] : Real(0.0);
+    const Real v2 = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + idx] : Real(0.0);
+    m1 = rho * v1;
+    m2 = rho * v2;
+    b1 = (f_b1 >= 0) ? slab[static_cast<std::size_t>(f_b1) * fs + idx] : Real(0.0);
+    b2 = (f_b2 >= 0) ? slab[static_cast<std::size_t>(f_b2) * fs + idx] : Real(0.0);
+  };
+
+  Real rho0 = Real(0.0), m1_0 = Real(0.0), m2_0 = Real(0.0), b1_0 = Real(0.0), b2_0 = Real(0.0);
+  load_u(cidx, rho0, m1_0, m2_0, b1_0, b2_0);
+  Real l_rho = Real(0.0), l_m1 = Real(0.0), l_m2 = Real(0.0), l_b1 = Real(0.0), l_b2 = Real(0.0);
+  for (int d = 0; d < gd.rank; ++d) {
+    int g_lo = 0, g_hi = gd.dims[d] - 1;
+    ct_populated_bounds(gd, d, g_lo, g_hi);
+    if (c[d] <= g_lo || c[d] >= g_hi) {
+      continue;
+    }
+    const std::size_t sd = strides[d];
+    Real rm, m1m, m2m, b1m, b2m;
+    Real rp, m1p, m2p, b1p, b2p;
+    load_u(cidx - sd, rm, m1m, m2m, b1m, b2m);
+    load_u(cidx + sd, rp, m1p, m2p, b1p, b2p);
+    l_rho += (rm - Real(2.0) * rho0 + rp);
+    l_m1 += (m1m - Real(2.0) * m1_0 + m1p);
+    l_m2 += (m2m - Real(2.0) * m2_0 + m2p);
+    l_b1 += (b1m - Real(2.0) * b1_0 + b1p);
+    l_b2 += (b2m - Real(2.0) * b2_0 + b2p);
+  }
+  const Real c24 = Real(1.0 / 24.0);
+  const Real rho_pt = rho0 - c24 * l_rho;
+  if (!enzo::is_finite_bits(rho_pt) || !(rho_pt > sp.small_rho)) {
+    return cell_centered_emf_comp(gd, sp, edim, pi, pj, pk);
+  }
+  const Real inv_rho = Real(1.0) / rho_pt;
+  const Real v1_pt = (m1_0 - c24 * l_m1) * inv_rho;
+  const Real v2_pt = (m2_0 - c24 * l_m2) * inv_rho;
+  const Real b1_pt = b1_0 - c24 * l_b1;
+  const Real b2_pt = b2_0 - c24 * l_b2;
+  const Real e_pt = v2_pt * b1_pt - v1_pt * b2_pt;
+  return enzo::is_finite_bits(e_pt) ? e_pt : cell_centered_emf_comp(gd, sp, edim, pi, pj, pk);
 }
 
 // Helper for 2nd-order upwind Gardiner & Stone (2005) / UCT edge EMF derivative term:
@@ -280,14 +376,17 @@ inline Real compute_ct_edge_emf_2nd(const RkGridDesc &gd, const RkStageParams &s
   return Real(0.25) * (e1_m + e1_p + e2_m + e2_p + de1_m + de1_p + de2_m + de2_p);
 }
 
-// Evaluates the pointwise edge EMF E_{edim}^pt at padded edge (pi, pj, pk) for both 2nd-order
-// UCT (CT_UCT_HLL / CT_UCT_HLLD) and 4th-order CT (CT_FourthOrder).
-// For CT_FourthOrder with both orthogonal axes active, interpolates face EMFs to the edge
-// using 4-point deconvolution weights (-1, 7, 7, -1)/12 when face fluxes are transverse-averaged
-// (use_transverse_lap != 0) or Lagrange (-1, 9, 9, -1)/16 otherwise, then combines via
-//   E_edge = E1_e + E2_e - Ec_4x4
-// which is simultaneously 4th-order accurate in 2D/3D smooth flows and exact for 1D plane waves.
-// Falls back cleanly to compute_ct_edge_emf_2nd if stencils hit bounds or yield non-finite data.
+// Evaluates the edge EMF E_{edim} at padded edge (pi, pj, pk) for both 2nd-order UCT
+// (CT_UCT_HLL / CT_UCT_HLLD) and 4th-order CT (CT_FourthOrder).
+// For CT_FourthOrder with both orthogonal axes active:
+//   - When use_transverse_lap != 0 (deconv): ct_emf_buf holds transverse face averages, so
+//     e1_e and e2_e use deconvolution weights (-1, 7, 7, -1)/12 (already line-averaged along
+//     edim in 3D), while ec_e interpolates de-averaged pointwise cell EMFs via Lagrange
+//     weights (-1, 9, 9, -1)/16 plus +(1/24) Delta_edim^2 in 3D to match line averages.
+//   - When use_transverse_lap == 0: e1_e, e2_e, and ec_e all use Lagrange (-1, 9, 9, -1)/16
+//     on pointwise fluxes/EMFs, and finalize_ct_edge_emf applies +(1/24) Delta_edim^2 in 3D.
+// Respects populated effective ghost bounds [g_lo, g_hi] and falls back cleanly to 2nd-order
+// UCT if stencils exit populated bounds or produce non-finite data.
 inline Real compute_ct_edge_emf_pt(const RkGridDesc &gd, const RkStageParams &sp, int edim, int pi,
                                    int pj, int pk, const Real *ct_emf_buf) noexcept {
   const bool use_4th = (sp.ct_method == CT_FourthOrder && sp.fallback == 0);
@@ -301,16 +400,30 @@ inline Real compute_ct_edge_emf_pt(const RkGridDesc &gd, const RkStageParams &sp
   const int c1_hi = p[a1] + 1;
   const int c2_lo = p[a2] - 2;
   const int c2_hi = p[a2] + 1;
-  if (c1_lo < 0 || c1_hi >= gd.dims[a1] || c2_lo < 0 || c2_hi >= gd.dims[a2] ||
-      c2_lo < gd.start[a2] - gd.ct_emf_pad || c2_hi > gd.end[a2] + gd.ct_emf_pad ||
-      c1_lo < gd.start[a1] - gd.ct_emf_pad || c1_hi > gd.end[a1] + gd.ct_emf_pad) {
+  int g1_lo = 0, g1_hi = gd.dims[a1] - 1;
+  int g2_lo = 0, g2_hi = gd.dims[a2] - 1;
+  ct_populated_bounds(gd, a1, g1_lo, g1_hi);
+  ct_populated_bounds(gd, a2, g2_lo, g2_hi);
+  const bool deconv = (sp.use_transverse_lap != 0);
+  const int need_pad = deconv ? 1 : 0;
+  if (c1_lo - need_pad < g1_lo || c1_hi + need_pad > g1_hi || c2_lo - need_pad < g2_lo ||
+      c2_hi + need_pad > g2_hi || c2_lo < gd.start[a2] - gd.ct_emf_pad ||
+      c2_hi > gd.end[a2] + gd.ct_emf_pad || c1_lo < gd.start[a1] - gd.ct_emf_pad ||
+      c1_hi > gd.end[a1] + gd.ct_emf_pad) {
     return compute_ct_edge_emf_2nd(gd, sp, edim, pi, pj, pk, ct_emf_buf);
   }
+  int ge_lo = 0, ge_hi = gd.dims[edim] - 1;
+  if (deconv && edim < gd.rank) {
+    ct_populated_bounds(gd, edim, ge_lo, ge_hi);
+    if (p[edim] - 1 < ge_lo || p[edim] + 1 > ge_hi) {
+      return compute_ct_edge_emf_2nd(gd, sp, edim, pi, pj, pk, ct_emf_buf);
+    }
+  }
 
-  const bool deconv = (sp.use_transverse_lap != 0);
-  const Real w0 = deconv ? Real(-1.0 / 12.0) : Real(-1.0 / 16.0);
-  const Real w1 = deconv ? Real(7.0 / 12.0) : Real(9.0 / 16.0);
-  const Real w[4] = {w0, w1, w1, w0};
+  const Real wf0 = deconv ? Real(-1.0 / 12.0) : Real(-1.0 / 16.0);
+  const Real wf1 = deconv ? Real(7.0 / 12.0) : Real(9.0 / 16.0);
+  const Real wf[4] = {wf0, wf1, wf1, wf0};
+  const Real wl[4] = {Real(-1.0 / 16.0), Real(9.0 / 16.0), Real(9.0 / 16.0), Real(-1.0 / 16.0)};
 
   Real e1_e = Real(0.0);
   Real e2_e = Real(0.0);
@@ -318,20 +431,43 @@ inline Real compute_ct_edge_emf_pt(const RkGridDesc &gd, const RkStageParams &sp
   for (int m = 0; m < 4; ++m) {
     int q1[3] = {p[0], p[1], p[2]};
     q1[a2] = p[a2] + (m - 2);
-    e1_e += w[m] * load_ct_face_emf_pad(gd, a1, 2, q1[0], q1[1], q1[2], ct_emf_buf);
+    e1_e += wf[m] * load_ct_face_emf_pad(gd, a1, 2, q1[0], q1[1], q1[2], ct_emf_buf);
 
     int q2[3] = {p[0], p[1], p[2]};
     q2[a1] = p[a1] + (m - 2);
-    e2_e += w[m] * load_ct_face_emf_pad(gd, a2, 1, q2[0], q2[1], q2[2], ct_emf_buf);
+    e2_e += wf[m] * load_ct_face_emf_pad(gd, a2, 1, q2[0], q2[1], q2[2], ct_emf_buf);
 
     Real row_c = Real(0.0);
     for (int n = 0; n < 4; ++n) {
       int qc[3] = {p[0], p[1], p[2]};
       qc[a1] = p[a1] + (m - 2);
       qc[a2] = p[a2] + (n - 2);
-      row_c += w[n] * cell_centered_emf_comp(gd, sp, edim, qc[0], qc[1], qc[2]);
+      const Real ec_val = deconv ? cell_centered_emf_comp_pt(gd, sp, edim, qc[0], qc[1], qc[2])
+                                 : cell_centered_emf_comp(gd, sp, edim, qc[0], qc[1], qc[2]);
+      row_c += wl[n] * ec_val;
     }
-    ec_e += w[m] * row_c;
+    ec_e += wl[m] * row_c;
+  }
+  // In 3D with transverse-averaged face fluxes, e1_e and e2_e are already line-averaged along
+  // edim; add +(1/24) Delta_edim^2 of the edge-centered 2x2 cell EMF to ec_e to match.
+  if (deconv && edim < gd.rank) {
+    auto avg2x2_at = [&](int l_pos) noexcept -> Real {
+      Real acc = Real(0.0);
+      for (int m = -1; m <= 0; ++m) {
+        for (int n = -1; n <= 0; ++n) {
+          int qc[3] = {p[0], p[1], p[2]};
+          qc[edim] = l_pos;
+          qc[a1] = p[a1] + m;
+          qc[a2] = p[a2] + n;
+          acc += cell_centered_emf_comp(gd, sp, edim, qc[0], qc[1], qc[2]);
+        }
+      }
+      return Real(0.25) * acc;
+    };
+    const Real ec_m = avg2x2_at(p[edim] - 1);
+    const Real ec_0 = avg2x2_at(p[edim]);
+    const Real ec_p = avg2x2_at(p[edim] + 1);
+    ec_e += Real(1.0 / 24.0) * (ec_m - Real(2.0) * ec_0 + ec_p);
   }
   const Real e_val = e1_e + e2_e - ec_e;
   if (!enzo::is_finite_bits(e_val)) {
@@ -373,12 +509,12 @@ inline std::size_t ct_edge_buf_index(const int lo[3], const int hi[3], int pi, i
 
 // Finalizes one active stage edge EMF at padded edge (pi, pj, pk) by optionally applying
 // 4th-order longitudinal edge averaging <E> = E^pt + (1/24)*(E^pt(l-1) - 2*E^pt(l) + E^pt(l+1))
-// for CT_FourthOrder (3D), scaling by dt / sqrt(a_stage) to match Grid_MHD_UpdateMagneticField.C
-// half-comoving conventions, writing e_stage_buf, and accumulating sp.flux_coef * e_stage into
-// ElectricField[edim].
-inline void finalize_ct_edge_emf_and_accum(const RkGridDesc &gd, const RkStageParams &sp, int edim,
-                                           int pi, int pj, int pk, int pt_pad_long,
-                                           const Real *e_pt_buf, Real *e_stage_buf) noexcept {
+// for CT_FourthOrder (3D, when use_transverse_lap == 0 so face fluxes are not yet longitudinally
+// averaged), scaling by dt / sqrt(a_stage) to match Grid_MHD_UpdateMagneticField.C half-comoving
+// conventions, and storing the result in e_stage_buf without mutating ElectricField yet.
+inline void finalize_ct_edge_emf(const RkGridDesc &gd, const RkStageParams &sp, int edim, int pi,
+                                 int pj, int pk, int pt_pad_long, const Real *e_pt_buf,
+                                 Real *e_stage_buf) noexcept {
   int pt_lo[3] = {}, pt_hi[3] = {};
   int st_lo[3] = {}, st_hi[3] = {};
   ct_active_edge_bounds(gd, edim, pt_pad_long, pt_lo, pt_hi);
@@ -389,9 +525,10 @@ inline void finalize_ct_edge_emf_and_accum(const RkGridDesc &gd, const RkStagePa
   const bool use_4th = (sp.ct_method == CT_FourthOrder && sp.fallback == 0);
   const int a1 = (edim + 1) % 3;
   const int a2 = (edim + 2) % 3;
-  // Apply longitudinal edge averaging only when both orthogonal axes are active (3D edges),
-  // since 2.5D/1.5D flat-axis EMFs already pass the finite-volume face flux directly.
-  if (use_4th && pt_pad_long >= 1 && edim < gd.rank && a1 < gd.rank && a2 < gd.rank) {
+  // Apply longitudinal edge averaging only in 3D when face fluxes are pointwise
+  // (sp.use_transverse_lap == 0); transverse-averaged 3D fluxes are already line-averaged.
+  if (use_4th && sp.use_transverse_lap == 0 && pt_pad_long >= 1 && edim < gd.rank && a1 < gd.rank &&
+      a2 < gd.rank) {
     int pm[3] = {pi, pj, pk};
     int pp[3] = {pi, pj, pk};
     pm[edim] -= 1;
@@ -410,9 +547,20 @@ inline void finalize_ct_edge_emf_and_accum(const RkGridDesc &gd, const RkStagePa
   const Real e_stage = e_val * gd.dt * inv_sqrt_a;
   const std::size_t s_idx = ct_edge_buf_index(st_lo, st_hi, pi, pj, pk);
   e_stage_buf[gd.ct_estage_offset[edim] + s_idx] = e_stage;
-  if (gd.elec_slab[edim] != nullptr) {
-    gd.elec_slab[edim][elec_index(gd, edim, pi, pj, pk)] += sp.flux_coef * e_stage;
+}
+
+// Accumulates sp.flux_coef * e_stage into ElectricField[edim] at active edge (pi, pj, pk).
+// Invoked after FOFC completes so FOFC sees stage-input fields untouched.
+inline void accum_ct_edge_emf_to_elec(const RkGridDesc &gd, const RkStageParams &sp, int edim,
+                                      int pi, int pj, int pk, const Real *e_stage_buf) noexcept {
+  if (gd.elec_slab[edim] == nullptr) {
+    return;
   }
+  int st_lo[3] = {}, st_hi[3] = {};
+  ct_active_edge_bounds(gd, edim, 0, st_lo, st_hi);
+  const std::size_t s_idx = ct_edge_buf_index(st_lo, st_hi, pi, pj, pk);
+  gd.elec_slab[edim][elec_index(gd, edim, pi, pj, pk)] +=
+      sp.flux_coef * e_stage_buf[gd.ct_estage_offset[edim] + s_idx];
 }
 
 // Advances one staggered MagneticField[dimX] face at padded index (pi, pj, pk) through the

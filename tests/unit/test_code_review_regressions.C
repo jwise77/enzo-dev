@@ -2361,10 +2361,14 @@ void test_compiler_timer_staging_and_evolve_helpers() {
   ENZO_TEST_NEAR(a[3], Real(8.0), 4);
 
   // 2. EvolveLevelHelpers.h Runge-Kutta dispatch predicate & single-source RT cross-sections.
-  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(HD_RK));
-  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_RK));
-  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(PPM_DirectEuler));
-  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(Zeus_Hydro));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(HD_RK, CT_None));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_RK, CT_None));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_Li, CT_UCT_HLL));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_Li, CT_UCT_HLLD));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_Li, CT_FourthOrder));
+  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(MHD_Li, CT_BalsaraSpicer));
+  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(PPM_DirectEuler, CT_None));
+  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(Zeus_Hydro, CT_None));
   ENZO_TEST_NEAR(static_cast<double>(enzo_rt::ComputeH2IICrossSectionCGS(Real(8.0))),
                  3.35485518e-18, 6);
   ENZO_TEST_REQUIRE(static_cast<double>(enzo_rt::ComputeIRCrossSectionCGS(Real(0.5))) == 0.0);
