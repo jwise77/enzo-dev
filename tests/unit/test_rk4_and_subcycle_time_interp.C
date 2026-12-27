@@ -3108,14 +3108,12 @@ void test_c4_mhd_ct_amr_subcycle_mpi() {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &MyProcessorNumber);
   MPI_Comm_size(MPI_COMM_WORLD, &NumberOfProcessors);
 #else
-  (void)argc;
-  (void)argv;
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
 #endif

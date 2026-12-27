@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <vector>
 
 #define DEFINE_STORAGE
@@ -202,6 +203,7 @@ grid *make_grid(int rank, const int nact[3], int ngh, const int *ftypes, int nfi
     dims[d] = nact[d] + 2 * ngh;
   }
   g->PrepareGrid(rank, dims, left_edge, right_edge, 0);
+  g->SetHydroParameters(Real(0.4), 0, 0, 0);
   g->SetNumberOfBaryonFields(nfields);
   g->SetFieldTypes(nfields, ftypes);
   g->AllocateGrids();
@@ -1130,6 +1132,20 @@ void TestSpeciesFOFCAndParams() {
     int ngh = 3;
     enzo::hp::ValidateAndNormalizeHPParams(p, ngh, HD_RK, MP5);
     CheckTrue(ngh == 4, "MP5 + HPUseFOFC=1 raises ghosts to 4");
+  }
+
+  // Regression check: grid::grid() must zero-initialize PPM parameters even in dirty memory.
+  {
+    alignas(grid) unsigned char buf[sizeof(grid)];
+    std::memset(buf, 0x5a, sizeof(buf));
+    grid *g_init = new (buf) grid();
+    CheckTrue(g_init->ReturnPPMDiffusionParameter() == 0,
+              "grid() initializes PPMDiffusionParameter to 0");
+    CheckTrue(g_init->ReturnPPMFlatteningParameter() == 0,
+              "grid() initializes PPMFlatteningParameter to 0");
+    CheckTrue(g_init->ReturnPPMSteepeningParameter() == 0,
+              "grid() initializes PPMSteepeningParameter to 0");
+    g_init->~grid();
   }
 
   // Bit-level finiteness check in RkFOFC.h (CPU & mandatory GPU offload under fast-math).

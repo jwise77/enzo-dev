@@ -61,6 +61,14 @@ grid::grid() {
 
   SubgridFluxStorage = NULL;
   NumberOfSubgrids = 0;
+  ID = 0;
+  sfSeed = 0;
+  CourantSafetyNumber = Real(0.6);
+  PPMFlatteningParameter = 0;
+  PPMDiffusionParameter = 0;
+  PPMSteepeningParameter = 0;
+  PotentialSum = Real(0.0);
+  TimestepsSinceCreation = 0;
   LocalReconstructionOrder = -1;
   ActiveGhostZones = NumberOfGhostZones;
   EffectiveGhostZones = NumberOfGhostZones;
@@ -97,6 +105,13 @@ grid::grid() {
     AccelerationField[i] = NULL;
     OldAccelerationField[i] = NULL;
     GravitatingMassFieldDimension[i] = 0;
+    GravitatingMassFieldLeftEdge[i] = FLOAT(0.0);
+    GravitatingMassFieldParticlesLeftEdge[i] = FLOAT(0.0);
+    GravitatingMassFieldParticlesDimension[i] = 0;
+    ProcLayout[i] = 1;
+    ProcLocation[i] = 0;
+    ProcNeighbors[i][0] = 0;
+    ProcNeighbors[i][1] = 0;
     RandomForcingField[i] = NULL;
     PhaseFctMultEven[i] = NULL;  // WS
     PhaseFctMultOdd[i] = NULL;   // WS
@@ -104,24 +119,23 @@ grid::grid() {
   PhaseFctInitEven = NULL;  // WS
   PhaseFctInitOdd = NULL;   // WS
 
-  // Zero-initialize SGS Jacobian, filtered-field, and mixed-moment buffers when LES is active.
-  if (UseSGSModel == 1) {
-    for (i = 0; i < MAX_DIMENSION; i++)
-      for (j = 0; j < MAX_DIMENSION; j++) {
-        JacVel[i][j] = NULL;
-        JacB[i][j] = NULL;
-      }
-
-    for (i = 0; i < 7; i++)
-      FilteredFields[i] = NULL;
-
-    for (i = 0; i < 6; i++) {
-      FltrhoUU[i] = NULL;
-      FltBB[i] = NULL;
+  // Zero-initialize SGS Jacobian, filtered-field, and mixed-moment buffers unconditionally
+  // so toggling UseSGSModel after construction cannot expose uninitialized pointers in ~grid().
+  for (i = 0; i < MAX_DIMENSION; i++)
+    for (j = 0; j < MAX_DIMENSION; j++) {
+      JacVel[i][j] = NULL;
+      JacB[i][j] = NULL;
     }
-    for (i = 0; i < 3; i++)
-      FltUB[i] = NULL;
+
+  for (i = 0; i < 7; i++)
+    FilteredFields[i] = NULL;
+
+  for (i = 0; i < 6; i++) {
+    FltrhoUU[i] = NULL;
+    FltBB[i] = NULL;
   }
+  for (i = 0; i < 3; i++)
+    FltUB[i] = NULL;
 
   ParticleAcceleration[MAX_DIMENSION] = NULL;
   ActiveParticleAcceleration[MAX_DIMENSION] = NULL;
@@ -133,6 +147,7 @@ grid::grid() {
     OldBaryonField[i] = NULL;
     InterpolatedField[i] = NULL;
     FieldType[i] = FieldUndefined;
+    grid_BoundaryMassFluxContainer[i] = Real(0.0);
   }
 
   // Baryon, old-baryon, and MHD field SoA slab offsets, byte sizes, and dirty-zero masks.
@@ -261,6 +276,9 @@ grid::grid() {
     ParticleAttribute[i] = NULL;
 
   BoundaryFluxes = NULL;
+  EnergyInjection = NULL;
+  freefall_density = NULL;
+  freefall_pressure = NULL;
 
   /* Clear flagging field pointers */
 
@@ -271,8 +289,6 @@ grid::grid() {
 #ifdef TRANSFER
   NumberOfPhotonPackages = 0;
 
-  sfSeed = 0;
-  ID = 0;
   HasRadiation = FALSE;
   RTFieldsDirty = TRUE;
   kdissH2IDirty = TRUE;
@@ -284,14 +300,6 @@ grid::grid() {
 
   MaximumkphIfront = 0;
   IndexOfMaximumkph = INT_UNDEFINED;
-
-  /* Initialize top level parallelism information */
-  for (i = 0; i < MAX_DIMENSION; i++) {
-    ProcLayout[i] = 1;
-    ProcLocation[i] = 0;
-    ProcNeighbors[i][0] = 0;
-    ProcNeighbors[i][1] = 0;
-  }
 
   /* Initialize maximum radiation time step size */
   MaxRadiationDt = huge_number;
@@ -320,12 +328,17 @@ grid::grid() {
     OldElectricField[i] = NULL;
     MHDParentTemp[i] = NULL;
     MHDChildTemp[i] = NULL;
+    MHDParentTempPermanent[i] = 0;
+    MHDRefinementFactors[i] = 1;
     MHDProlongOffset[i] = 0;
     MHDProlongTempDim[i] = 1;
   }
   MHDProlongActive = false;
   MHDCT_temp_conserved_energy = NULL;
   dtParent = -1;
+  ParentDx = FLOAT(0.0);
+  ParentDy = FLOAT(0.0);
+  ParentDz = FLOAT(0.0);
 
   DyBx = NULL;
   DzBx = NULL;
@@ -349,6 +362,11 @@ grid::grid() {
     for (int dim = 0; dim < 3; dim++) {
       MHDAdd[field][dim] = (field == dim) ? 1 : 0;
       MagneticDims[field][dim] = -100;
+      ElectricDims[field][dim] = -100;
+      MHDStartIndex[field][dim] = 0;
+      MHDEndIndex[field][dim] = 0;
+      MHDeStartIndex[field][dim] = 0;
+      MHDeEndIndex[field][dim] = 0;
     }
   }
 
@@ -357,7 +375,4 @@ grid::grid() {
      (April 2012) only implemented for H2REG_STAR and completely
      ignored for all other star makers. */
   MakeStars = 0;
-
-  if (UseMagneticSupernovaFeedback)
-    std::vector<SuperNova> MagneticSupernovaList;
 }

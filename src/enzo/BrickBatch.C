@@ -1532,7 +1532,7 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
 
 // Evaluates `dst[i] = w0 * a[i] + w1 * b[i]` on device (OpenMP target) or host (OpenMP CPU).
 void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real w1,
-                          std::size_t count, bool on_device) noexcept {
+                          std::size_t count, [[maybe_unused]] bool on_device) noexcept {
   if (dst == nullptr || a == nullptr || b == nullptr || count == 0) {
     return;
   }
@@ -1547,7 +1547,6 @@ void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real
     return;
   }
 #endif
-  (void)on_device;
 #ifdef _OPENMP
 #pragma omp parallel for if (!omp_in_parallel() && count >= 16384) schedule(static)
 #endif
