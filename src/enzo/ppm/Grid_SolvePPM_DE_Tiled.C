@@ -1539,6 +1539,9 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
 // Reconstructs parabolic left/right states across `W` contiguous x-lanes in lockstep
 // (uniform dx, no flattening), giving full-width AVX-512 vectorization with zero remainder.
 template <int W>
+#if defined(__clang__) && defined(__AVX512F__)
+__attribute__((min_vector_width(512)))
+#endif
 inline void cpu_reconstruct_scalar_xstrip(enzo::RestrictPtr<const Real> q,
                                           enzo::RestrictPtr<Real> dq, enzo::RestrictPtr<Real> ql,
                                           enzo::RestrictPtr<Real> qr, int is, int ie) noexcept {
@@ -1583,6 +1586,9 @@ inline void cpu_reconstruct_scalar_xstrip(enzo::RestrictPtr<const Real> q,
 // Every memory gather/scatter across all hydro + passive colour fields is 100% unit-stride
 // contiguous (eliminating 16x cache-line waste and giving full-width AVX-512 SIMD across `W`).
 template <int W>
+#if defined(__clang__) && defined(__AVX512F__)
+__attribute__((min_vector_width(512)))
+#endif
 int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *colnum_all,
                        const Real *pres_grid, const PpmSubgridFaceDesc *subfaces, int n_subfaces,
                        int dir, int x0, int other_coord, PpmSweepParams sp, CpuPpmLineScratch &sc,

@@ -290,7 +290,9 @@ inline Real rc_lerp(Real a, Real b, Real w) noexcept {
   return a + w * (b - a);
 }
 
-/* Recursive compile-time-ranked 1D..5D multilinear Cloudy evaluator (C-order flat index). */
+/* Recursive compile-time-ranked 1D..5D multilinear Cloudy evaluator (C-order flat index).
+   Short-circuits exact clamped boundary weights (0.0 or 1.0) so primordial cells at the
+   lowest metallicity slice or ionized cells at xe == 1 halve/quarter 4D table loads bit-exactly. */
 template <int kRank, int kAxis = 0>
 inline Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data, std::size_t offset,
                                 const int (&idx)[kRank], const Real (&w)[kRank]) noexcept {
@@ -298,13 +300,20 @@ inline Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data, s
   if constexpr (kAxis == kRank - 1) {
     return rc_lerp(data[offset], data[offset + 1], w[kAxis]);
   } else {
+    const Real wk = w[kAxis];
+    if (wk == Real(0.0)) {
+      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, idx, w);
+    }
     std::size_t stride = 1;
     for (int d = kAxis + 1; d < kRank; ++d) {
       stride *= static_cast<std::size_t>(tv.cl_dim[d]);
     }
+    if (wk == Real(1.0)) {
+      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, idx, w);
+    }
     const Real v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, idx, w);
     const Real v1 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, idx, w);
-    return rc_lerp(v0, v1, w[kAxis]);
+    return rc_lerp(v0, v1, wk);
   }
 }
 
@@ -338,28 +347,81 @@ struct CloudyCellCache {
   bool valid = false;
 };
 
+struct CloudyGridCache {
+  Real log10_tCMB = Real(0.0);
+  Real z_min_lin = Real(0.0);
+  int i3_z = 0;
+  Real w3_z = Real(0.0);
+  int ci_cmb = 0;
+  Real cw_cmb = Real(0.0);
+  bool valid = false;
+};
+
+/* Precompute grid-constant Cloudy table quantities (T_CMB bin, min metallicity threshold,
+   and redshift bisection bin) ONCE per grid instead of per cell. */
+inline CloudyGridCache rc_init_cloudy_grid_cache(const RateCoolTableView &tv,
+                                                 const RateCoolParams &p) noexcept {
+  CloudyGridCache gc{};
+  if (p.imcool != 3 || tv.cl_cooling == nullptr || tv.cl_rank < 1) {
+    return gc;
+  }
+  const int rank = tv.cl_rank;
+  gc.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
+  const int t_ax = rank - 1;
+  rc_cloudy_axis(gc.log10_tCMB, tv.cl_par[t_ax], tv.cl_dim[t_ax], tv.cl_dpar[t_ax], gc.ci_cmb,
+                 gc.cw_cmb);
+  if (rank > 2 && tv.cl_dim[1] >= 2) {
+    gc.z_min_lin = rc_pow10(tv.cl_par[1][0]);
+  }
+  if (rank >= 5) {
+    rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], gc.i3_z, gc.w3_z);
+  }
+  gc.valid = true;
+  return gc;
+}
+
 /* Populate per-cell Cloudy axis cache c before subcycling at fixed density d and metal
-   density metal (same proper-scaled code units). Precomputes solar-normalized metallicity
-   metal / (d * z_solar), CMB floor log10(T_CMB [K]), metallicity axis (rank > 2), and
-   non-uniform redshift bisection axis (rank >= 5). Leaves c.valid false if imcool != 3. */
+   density metal (same proper-scaled code units). Reuses grid-constant T_CMB/redshift bins
+   and skips log10(Z) on primordial cells clamped at the lowest metallicity table slice. */
 inline void rc_init_cloudy_cell_cache(const RateCoolTableView &tv, const RateCoolParams &p, Real d,
-                                      Real metal, CloudyCellCache &c) noexcept {
+                                      Real metal, CloudyCellCache &c,
+                                      const CloudyGridCache *gc = nullptr) noexcept {
   c.metallicity = (p.imetal == 1) ? (metal / d / p.z_solar) : Real(0.0);
   if (p.imcool != 3 || tv.cl_cooling == nullptr || tv.cl_rank < 1) {
     c.valid = false;
     return;
   }
   const int rank = tv.cl_rank;
-  c.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
   c.met_safe = enzo::max(c.metallicity, p.tiny_val);
-  if (rank > 2) {
-    const Real log_Z = rc_log10(c.met_safe);
-    rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+  if (gc != nullptr && gc->valid) {
+    c.log10_tCMB = gc->log10_tCMB;
+    c.ci_cmb = gc->ci_cmb;
+    c.cw_cmb = gc->cw_cmb;
+    c.has_cmb = true;
+    if (rank > 2) {
+      if (gc->z_min_lin > Real(0.0) && c.met_safe <= gc->z_min_lin) {
+        c.i1_Z = 0;
+        c.w1_Z = Real(0.0);
+      } else {
+        const Real log_Z = rc_log10(c.met_safe);
+        rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+      }
+    }
+    if (rank >= 5) {
+      c.i3_z = gc->i3_z;
+      c.w3_z = gc->w3_z;
+    }
+  } else {
+    c.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
+    if (rank > 2) {
+      const Real log_Z = rc_log10(c.met_safe);
+      rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+    }
+    if (rank >= 5) {
+      rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], c.i3_z, c.w3_z);
+    }
+    c.has_cmb = false;
   }
-  if (rank >= 5) {
-    rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], c.i3_z, c.w3_z);
-  }
-  c.has_cmb = false;
   c.last_rhoH = Real(-1.0);
   c.valid = true;
 }
@@ -1177,7 +1239,8 @@ template <int kSpecCloudyRank = 0>
 ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
     Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
-    double edot_rt_he_v, Real divrho_sobolev, int iter_start, int iter_end) noexcept {
+    double edot_rt_he_v, Real divrho_sobolev, int iter_start, int iter_end,
+    const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
@@ -1186,7 +1249,10 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
   }
   bool converged = false;
   CloudyCellCache cloudy_cache{};
-  rc_init_cloudy_cell_cache(tv, p, st.d, st.metal, cloudy_cache);
+  rc_init_cloudy_cell_cache(tv, p, st.d, st.metal, cloudy_cache, gc);
+  const Real k31_base =
+      (kCloudy9Species || p.ispecies > 1) ? ((p.iradtrans == 0) ? p.k31 : (p.k31 + kdissH2I_v))
+                                          : Real(0.0);
 
   for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
@@ -1228,13 +1294,10 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       }
     }
 
-    Real k31s = Real(0.0);
-    if (kCloudy9Species || p.ispecies > 1) {
-      k31s = (p.iradtrans == 0) ? p.k31 : (p.k31 + kdissH2I_v);
-      if (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3) {
-        k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, st.d, st.H2I, divrho_sobolev, p.xbase1,
-                                             p.dom, cs.tgas, kCloudy9Species ? 2 : p.iradshield);
-      }
+    Real k31s = k31_base;
+    if (k31s > Real(0.0) && (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3)) {
+      k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, st.d, st.H2I, divrho_sobolev, p.xbase1, p.dom,
+                                           cs.tgas, kCloudy9Species ? 2 : p.iradshield);
     }
 
     const Real rt_kphHI = (kCloudy9Species || p.iradtrans == 1) ? kphHI_v : Real(0.0);

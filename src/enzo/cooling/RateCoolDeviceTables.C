@@ -549,7 +549,7 @@ template <int kSpecCloudyRank = 0>
 inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                   const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                   StiffCellWorkItem &st, bool load_initial, int iter_start,
-                                  int iter_end) noexcept {
+                                  int iter_end, const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
@@ -563,13 +563,15 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
   const Real ke_spec =
       kCloudy9Species ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
   const Real *d_arr = bslab + static_cast<std::size_t>(fidx.dens) * fstride;
+  const Real k31_raw = (p.iradtrans == 0) ? p.k31 : (p.k31 + rt.kdissH2I);
   const Real divrho =
-      (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3)))
+      (k31_raw > Real(0.0) &&
+       (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3))))
           ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
           : p.tiny_val;
   const bool conv = rc_advance_rate_cool_cell<kSpecCloudyRank>(
       tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
-      rt.edot_he, divrho, iter_start, iter_end);
+      rt.edot_he, divrho, iter_start, iter_end, gc);
   if (conv || iter_end >= kMaxSubcycleIters) {
     rc_make_consistent(p, st);
     rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
@@ -991,6 +993,7 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
 #endif
   constexpr std::size_t kSeg = 64;
   const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
+  const CloudyGridCache grid_cloudy_cache = rc_init_cloudy_grid_cache(tv, params);
   int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
@@ -1003,7 +1006,7 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
       StiffCellWorkItem st{};
       st.cell = rc_active_cell_coords(aidx, params, ax, ay, st.ix, st.iy, st.iz);
       rc_run_rate_cool_cell<kSpecCloudyRank>(tv, params, fidx, bslab, fstride, st, true, 1,
-                                             kMaxSubcycleIters);
+                                             kMaxSubcycleIters, &grid_cloudy_cache);
       if (st.iter > kFastMaxIters) {
         stiff_total += 1;
       }
