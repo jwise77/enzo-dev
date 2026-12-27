@@ -625,8 +625,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     });
   }
 
-  // Track projected per-rank compute load and VRAM headroom.
+  // Track projected per-rank compute load (total and transport-only) and VRAM headroom.
   std::vector<double> rank_load(static_cast<std::size_t>(nranks), 0.0);
+  std::vector<double> rank_trans(static_cast<std::size_t>(nranks), 0.0);
   std::vector<double> rank_mem(static_cast<std::size_t>(nranks), 0.0);
   if (base_rank_mem_bytes != nullptr) {
     for (int r = 0; r < nranks; ++r) {
@@ -649,6 +650,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     if (is_super[static_cast<std::size_t>(g)] == 0) {
       rank_load[static_cast<std::size_t>(p)] +=
           std::max(0.0, grids[g].t_transport_sec) + std::max(0.0, grids[g].t_coupled_sec);
+      rank_trans[static_cast<std::size_t>(p)] += std::max(0.0, grids[g].t_transport_sec);
     }
   }
 
@@ -660,15 +662,19 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     // Pre-reserve every super-grid's expected primary load before selecting secondary
     // replicas so earlier super-grids do not stack secondaries onto primary owners.
     std::vector<double> pre_res_load(super_grids.size(), 0.0);
+    std::vector<double> pre_res_trans(super_grids.size(), 0.0);
     for (std::size_t si = 0; si < super_grids.size(); ++si) {
       const int g = super_grids[si];
       const RTGridPlanInput &gi = grids[g];
       const int dr =
           std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
-      const double res = gi.t_coupled_sec + gi.t_transport_sec / static_cast<double>(dr);
+      const double res_t = gi.t_transport_sec / static_cast<double>(dr);
+      const double res = gi.t_coupled_sec + res_t;
       pre_res_load[si] = res;
+      pre_res_trans[si] = res_t;
       const int pp = std::clamp(cand_primary[static_cast<std::size_t>(g)], 0, nranks - 1);
       rank_load[static_cast<std::size_t>(pp)] += res;
+      rank_trans[static_cast<std::size_t>(pp)] += res_t;
     }
 
     cand_groups.reserve(super_grids.size());
@@ -685,6 +691,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       int prim_p = cand_primary[static_cast<std::size_t>(g)];
       rank_load[static_cast<std::size_t>(prim_p)] =
           std::max(0.0, rank_load[static_cast<std::size_t>(prim_p)] - pre_res_load[si]);
+      rank_trans[static_cast<std::size_t>(prim_p)] =
+          std::max(0.0, rank_trans[static_cast<std::size_t>(prim_p)] - pre_res_trans[si]);
       if (prim_p != home_p) {
         const double home_proj =
             rank_load[static_cast<std::size_t>(home_p)] + per_rep_trans + gi.t_coupled_sec;
@@ -700,6 +708,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
       if (desired_r <= 1) {
         rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+        rank_trans[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
         continue;
       }
 
@@ -750,8 +759,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           const double comm_pen =
               0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * eff_pen_bytes) +
               1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
+          // Secondary replicas execute ray transport only (never coupled chemistry),
+          // so score candidates by transport-phase load rank_trans[q].
           const double score =
-              rank_load[static_cast<std::size_t>(q)] + per_rep_trans + stack_pen + comm_pen;
+              rank_trans[static_cast<std::size_t>(q)] + per_rep_trans + stack_pen + comm_pen;
           if (score < best_score) {
             best_score = score;
             best_q = q;
@@ -824,6 +835,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       const int actual_r = static_cast<int>(chosen.size());
       if (actual_r <= 1) {
         rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+        rank_trans[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec;
       } else {
         // Step 4: Order secondary replicas by hardware topology distance from
         // `prim_p` so same-node replicas hold contiguous 48-cone sky wedges.
@@ -853,8 +865,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
           std::vector<int> order(static_cast<std::size_t>(actual_r));
           std::iota(order.begin(), order.end(), 0);
           std::sort(order.begin(), order.end(), [&](int a, int b) {
-            const double la = rank_load[static_cast<std::size_t>(chosen[a])];
-            const double lb = rank_load[static_cast<std::size_t>(chosen[b])];
+            const double la = rank_trans[static_cast<std::size_t>(chosen[a])];
+            const double lb = rank_trans[static_cast<std::size_t>(chosen[b])];
             if (la != lb) {
               return la < lb;
             }
@@ -872,8 +884,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
         for (int r = 0; r < actual_r; ++r) {
           const int q = chosen[static_cast<std::size_t>(r)];
           const int nc = cones_per_rep[static_cast<std::size_t>(r)];
-          rank_load[static_cast<std::size_t>(q)] +=
-              gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
+          const double cone_t = gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
+          rank_load[static_cast<std::size_t>(q)] += cone_t;
+          rank_trans[static_cast<std::size_t>(q)] += cone_t;
           if (r > 0) {
             rank_mem[static_cast<std::size_t>(q)] += std::max(0.0, gi.tier2_mem_bytes);
             rank_sec_count[static_cast<std::size_t>(q)] += 1;

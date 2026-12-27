@@ -240,6 +240,7 @@ class RTLoadBalanceOverlay {
     enzo::Coord orig_old_time = static_cast<enzo::Coord>(0);
     enzo::Real orig_dt = static_cast<enzo::Real>(0);
     bool ever_had_radiation = false;
+    bool borrowed_sm = false;
   };
 
   struct Tier2SecondaryState {
@@ -386,6 +387,7 @@ class RTLoadBalanceOverlay {
   std::vector<std::uint8_t> grid_replicated_flag_;
   std::vector<Tier1ShmSlotLayout> tier1_shm_slots_;
   std::vector<int> tier1_shm_slot_by_fid_;
+  std::vector<std::vector<grid *>> tier1_sm_pool_;
   bool tier1_shm_active_ = false;
   int cached_shm_avail_ = -1;
   NodeSharedArena cpu_node_arena_;

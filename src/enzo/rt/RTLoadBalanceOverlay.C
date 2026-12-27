@@ -1676,7 +1676,20 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       }
       st.compact_nbf = rp.sel.compact_nbf;
       st.compact_to_orig_slot = rp.sel.compact_to_orig;
+      st.borrowed_sm = true;
       tier1_primary_states_.emplace(sl.fid, st);
+    }
+
+    if (static_cast<int>(tier1_sm_pool_.size()) < n_shm_recv) {
+      tier1_sm_pool_.resize(static_cast<std::size_t>(n_shm_recv));
+    }
+    for (int k = 0; k < n_shm_recv; ++k) {
+      const Tier1ShmSlotLayout &sl =
+          tier1_shm_slots_[static_cast<std::size_t>(shm_rpreps[static_cast<std::size_t>(k)].slot_idx)];
+      auto &sm_vec = tier1_sm_pool_[static_cast<std::size_t>(k)];
+      if (static_cast<int>(sm_vec.size()) < sl.gsz) {
+        sm_vec.resize(static_cast<std::size_t>(sl.gsz));
+      }
     }
 
     enzo_omp::ParallelExceptionGuard shm_exc_guard;
@@ -1697,7 +1710,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         g->SetTimeStep(rp.hdr.home_dt);
 
         const int cap_fields = std::min<int>(MAX_NUMBER_OF_BARYON_FIELDS, rp.hdr.compact_nbf + 3);
-        g->EnsureBaryonSlabCapacity(cap_fields, sl.gsz, 0);
+        g->EnsureBaryonSlabCapacity(cap_fields, sl.gsz, 0, /*zero_new_fields=*/false);
         int mut_nbf = rp.hdr.compact_nbf;
         g->SetNumberOfBaryonFields(mut_nbf);
         for (int f = 0; f < rp.hdr.compact_nbf; ++f) {
@@ -1710,27 +1723,34 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
 
         const std::size_t sm_off_rel = enzo::staging::align128(sizeof(Tier1ShmSetupHdr));
         const auto *sm_src = reinterpret_cast<const std::int32_t *>(slot_ptr + sm_off_rel);
-        delete[] g->SubgridMarker;
-        g->SubgridMarker = new grid *[static_cast<std::size_t>(sl.gsz)];
+        grid **sm_buf = tier1_sm_pool_[static_cast<std::size_t>(k)].data();
+        g->SubgridMarker = sm_buf;
         for (int c = 0; c < sl.gsz; ++c) {
           const std::int32_t mfid = sm_src[c];
-          g->SubgridMarker[c] = (mfid >= 0 && mfid < total_grids_)
-                                    ? flat_grids_[static_cast<std::size_t>(mfid)]
-                                    : nullptr;
+          sm_buf[c] = (mfid >= 0 && mfid < total_grids_)
+                          ? flat_grids_[static_cast<std::size_t>(mfid)]
+                          : nullptr;
         }
 
         const std::size_t wire_off_rel = enzo::staging::align128(
             sm_off_rel + static_cast<std::size_t>(sl.gsz) * sizeof(std::int32_t));
         const std::uint8_t *wire_src = slot_ptr + wire_off_rel;
         const std::size_t act_bytes = static_cast<std::size_t>(sl.act) * sizeof(enzo::Real);
+        bool wired_slot[MAX_NUMBER_OF_BARYON_FIELDS] = {};
         for (int w = 0; w < rp.hdr.n_wire; ++w) {
           const int cs = rp.sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
+          wired_slot[cs] = true;
           if (g->FieldType[cs] == Density) {
             std::fill_n(g->BaryonField[cs], sl.gsz, static_cast<enzo::Real>(tiny_number));
           }
           enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(
               wire_src + static_cast<std::size_t>(w) * act_bytes, sl.dims, sl.sidx, sl.adims,
               g->BaryonField[cs]);
+        }
+        for (int f = 0; f < rp.hdr.compact_nbf; ++f) {
+          if (!wired_slot[f] && g->BaryonField[f] != nullptr) {
+            std::memset(g->BaryonField[f], 0, static_cast<std::size_t>(sl.gsz) * sizeof(enzo::Real));
+          }
         }
         g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
 
@@ -4355,7 +4375,11 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     auto restore_proxy_grid = [&](grid *g, const Tier1PrimarySavedState &st) {
       g->DeletePhotonPackages();
       g->ReleaseBaryonSlab();
-      g->DeleteSubgridMarker();
+      if (st.borrowed_sm) {
+        g->SubgridMarker = nullptr;
+      } else {
+        g->DeleteSubgridMarker();
+      }
       g->SetTime(st.orig_time);
       g->OldTime = st.orig_old_time;
       g->SetTimeStep(st.orig_dt);
@@ -4745,6 +4769,9 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
     if (st.flat_id >= 0 && st.flat_id < static_cast<int>(flat_grids_.size()) &&
         flat_grids_[static_cast<std::size_t>(st.flat_id)] != nullptr) {
       grid *g = flat_grids_[static_cast<std::size_t>(st.flat_id)];
+      if (st.borrowed_sm) {
+        g->SubgridMarker = nullptr;
+      }
       g->SetTime(st.orig_time);
       g->OldTime = st.orig_old_time;
       g->SetTimeStep(st.orig_dt);
