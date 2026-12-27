@@ -131,6 +131,101 @@ DeviceTableCache &table_cache() noexcept {
   return c;
 }
 
+struct HostPacked9SpCache {
+  std::mutex mtx;
+  TableFingerprint fp{};
+  bool valid = false;
+  int nratec = 0;
+  std::vector<Real> cool_9sp;
+  std::vector<Real> chem_9sp;
+};
+
+HostPacked9SpCache &host_packed_cache() noexcept {
+  static HostPacked9SpCache c;
+  return c;
+}
+
+void attach_host_packed_9sp(RateCoolTableView &hv) {
+  const TableFingerprint cur_fp = capture_fingerprint();
+  const int nr = cur_fp.nratec;
+  if (nr < 2 || hv.ceHI == nullptr || hv.ceHeI == nullptr || hv.ceHeII == nullptr ||
+      hv.ciHI == nullptr || hv.ciHeI == nullptr || hv.ciHeII == nullptr || hv.ciHeIS == nullptr ||
+      hv.reHII == nullptr || hv.reHeII1 == nullptr || hv.reHeII2 == nullptr ||
+      hv.reHeIII == nullptr || hv.brem == nullptr || hv.gaHI == nullptr || hv.gaH2 == nullptr ||
+      hv.gaHe == nullptr || hv.gaHp == nullptr || hv.gael == nullptr || hv.gphdl == nullptr ||
+      hv.k1 == nullptr || hv.k2 == nullptr || hv.k3 == nullptr || hv.k4 == nullptr ||
+      hv.k5 == nullptr || hv.k6 == nullptr || hv.k7 == nullptr || hv.k8 == nullptr ||
+      hv.k9 == nullptr || hv.k10 == nullptr || hv.k11 == nullptr || hv.k12 == nullptr ||
+      hv.k14 == nullptr || hv.k15 == nullptr || hv.k16 == nullptr || hv.k17 == nullptr ||
+      hv.k18 == nullptr || hv.k19 == nullptr || hv.k22 == nullptr || hv.ncrn == nullptr ||
+      hv.ncrd1 == nullptr || hv.ncrd2 == nullptr || hv.k13dd == nullptr) {
+    return;
+  }
+  HostPacked9SpCache &hc = host_packed_cache();
+  std::lock_guard<std::mutex> lk(hc.mtx);
+  if (!hc.valid || !(hc.fp == cur_fp) || hc.nratec != nr) {
+    const std::size_t un = static_cast<std::size_t>(nr);
+    hc.cool_9sp.assign(un * static_cast<std::size_t>(kPackedCool9SpStride), Real(0.0));
+    hc.chem_9sp.assign(un * static_cast<std::size_t>(kPackedChem9SpStride), Real(0.0));
+    for (int i = 0; i < nr; ++i) {
+      Real *co = hc.cool_9sp.data() +
+                 static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedCool9SpStride);
+      co[0] = hv.ceHI[i];
+      co[1] = hv.ceHeI[i];
+      co[2] = hv.ceHeII[i];
+      co[3] = hv.ciHI[i];
+      co[4] = hv.ciHeI[i];
+      co[5] = hv.ciHeII[i];
+      co[6] = hv.ciHeIS[i];
+      co[7] = hv.reHII[i];
+      co[8] = hv.reHeII1[i];
+      co[9] = hv.reHeII2[i];
+      co[10] = hv.reHeIII[i];
+      co[11] = hv.brem[i];
+      co[12] = hv.gaHI[i];
+      co[13] = hv.gaH2[i];
+      co[14] = hv.gaHe[i];
+      co[15] = hv.gaHp[i];
+      co[16] = hv.gael[i];
+      co[17] = hv.gphdl[i];
+
+      Real *ch = hc.chem_9sp.data() +
+                 static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedChem9SpStride);
+      ch[0] = hv.k1[i];
+      ch[1] = hv.k2[i];
+      ch[2] = hv.k3[i];
+      ch[3] = hv.k4[i];
+      ch[4] = hv.k5[i];
+      ch[5] = hv.k6[i];
+      ch[6] = hv.k7[i];
+      ch[7] = hv.k8[i];
+      ch[8] = hv.k9[i];
+      ch[9] = hv.k10[i];
+      ch[10] = hv.k11[i];
+      ch[11] = hv.k12[i];
+      ch[12] = hv.k14[i];
+      ch[13] = hv.k15[i];
+      ch[14] = hv.k16[i];
+      ch[15] = hv.k17[i];
+      ch[16] = hv.k18[i];
+      ch[17] = hv.k19[i];
+      ch[18] = hv.k22[i];
+      ch[19] = hv.ncrn[i];
+      ch[20] = hv.ncrd1[i];
+      ch[21] = hv.ncrd2[i];
+      for (int c = 0; c < 7; ++c) {
+        ch[22 + c] = hv.k13dd[static_cast<std::size_t>(c) * un + static_cast<std::size_t>(i)];
+      }
+    }
+    hc.fp = cur_fp;
+    hc.nratec = nr;
+    hc.valid = true;
+  }
+  hv.packed_cool_9sp = hc.cool_9sp.data();
+  hv.packed_chem_9sp = hc.chem_9sp.data();
+  hv.packed_nratec = hc.nratec;
+}
+
 // Builds a non-owning host RateCoolTableView aliasing global RateData,
 // CoolData, and CloudyCoolingData arrays and precomputing uniform grid
 // spacings (cl_dpar) for 1D-5D Cloudy lookup axes.
@@ -697,8 +792,9 @@ void free_device_tables() noexcept {
 // change replaces c.d_slab.
 RateCoolTableView get_table_view(bool for_device) {
   // Step 1: Build host view or return cached device view when fingerprint matches.
-  const RateCoolTableView hv = build_host_view();
+  RateCoolTableView hv = build_host_view();
   if (!for_device) {
+    attach_host_packed_9sp(hv);
     return hv;
   }
 
