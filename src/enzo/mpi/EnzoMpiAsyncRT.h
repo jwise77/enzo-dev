@@ -181,6 +181,34 @@ inline std::int64_t shm_atomic_fetch_add_acq_rel(std::int64_t &slot, std::int64_
 #endif
 }
 
+inline std::uint64_t shm_atomic_load_u64_acquire(const std::uint64_t &slot) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  return __atomic_load_n(&slot, __ATOMIC_ACQUIRE);
+#else
+  const std::uint64_t val = *static_cast<const volatile std::uint64_t *>(&slot);
+  std::atomic_thread_fence(std::memory_order_acquire);
+  return val;
+#endif
+}
+
+inline std::uint64_t shm_atomic_fetch_or_u64_release(std::uint64_t &slot,
+                                                     std::uint64_t bits) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  return __atomic_fetch_or(&slot, bits, __ATOMIC_RELEASE);
+#else
+#error "Unsupported compiler for C++17 64-bit shared-memory atomic fetch_or"
+#endif
+}
+
+inline std::uint64_t shm_atomic_exchange_u64_acq_rel(std::uint64_t &slot,
+                                                     std::uint64_t val) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  return __atomic_exchange_n(&slot, val, __ATOMIC_ACQ_REL);
+#else
+#error "Unsupported compiler for C++17 64-bit shared-memory atomic exchange"
+#endif
+}
+
 }  // namespace detail
 
 // Process-persistent termination backend reused across PhotonAsyncSession
@@ -202,6 +230,7 @@ class AsyncRTTermBackend {
 
   struct alignas(64) ShmTermSlot {
     long long counts[2][3];
+    alignas(64) std::uint64_t rx_nonempty_mask;
   };
 
   struct alignas(64) ShmSpscRingHdr {
@@ -785,6 +814,9 @@ class PhotonAsyncSession {
             std::memcpy(slots, vec.data() + first, (n_push - first) * sizeof(GroupPhotonList));
           }
           detail::shm_atomic_store_release(hdr->tail, t + static_cast<std::int64_t>(n_push));
+          detail::shm_atomic_fetch_or_u64_release(
+              backend_->shm_slots_[dst_nr].rx_nonempty_mask,
+              std::uint64_t(1) << static_cast<unsigned>(backend_->node_rank_));
           sent_msgs_ += static_cast<long long>(n_push);
           off = n_push;
         }
@@ -849,31 +881,36 @@ class PhotonAsyncSession {
     }
     std::size_t total_recvd = 0;
     if (use_shm_ring_) {
-      const int nsz = backend_->node_size_;
       const int me = backend_->node_rank_;
       const std::int64_t cap = backend_->shm_ring_cap_;
       const std::int64_t mask = cap - 1;
       std::size_t shm_got = 0;
-      for (int s = 0; s < nsz; ++s) {
-        if (s == me) {
-          continue;
-        }
-        auto *hdr = backend_->shm_ring_hdr(me, s);
-        const std::int64_t h = hdr->head;
-        const std::int64_t t = detail::shm_atomic_load_acquire(hdr->tail);
-        if (t > h) {
-          const std::size_t n = static_cast<std::size_t>(t - h);
-          const GroupPhotonList *slots = backend_->shm_ring_slots(me, s);
-          const std::size_t idx0 = static_cast<std::size_t>(h & mask);
-          const std::size_t first = std::min(n, static_cast<std::size_t>(cap) - idx0);
-          for (std::size_t k = 0; k < first; ++k) {
-            on_packet(slots[idx0 + k]);
+      auto &rmask = backend_->shm_slots_[me].rx_nonempty_mask;
+      if (detail::shm_atomic_load_u64_acquire(rmask) != 0u) {
+        std::uint64_t pending = detail::shm_atomic_exchange_u64_acq_rel(rmask, 0u);
+        while (pending != 0u) {
+          const int s = __builtin_ctzll(pending);
+          pending &= (pending - 1u);
+          if (s == me || s >= backend_->node_size_) {
+            continue;
           }
-          for (std::size_t k = 0; k < n - first; ++k) {
-            on_packet(slots[k]);
+          auto *hdr = backend_->shm_ring_hdr(me, s);
+          const std::int64_t h = hdr->head;
+          const std::int64_t t = detail::shm_atomic_load_acquire(hdr->tail);
+          if (t > h) {
+            const std::size_t n = static_cast<std::size_t>(t - h);
+            const GroupPhotonList *slots = backend_->shm_ring_slots(me, s);
+            const std::size_t idx0 = static_cast<std::size_t>(h & mask);
+            const std::size_t first = std::min(n, static_cast<std::size_t>(cap) - idx0);
+            for (std::size_t k = 0; k < first; ++k) {
+              on_packet(slots[idx0 + k]);
+            }
+            for (std::size_t k = 0; k < n - first; ++k) {
+              on_packet(slots[k]);
+            }
+            detail::shm_atomic_store_release(hdr->head, t);
+            shm_got += n;
           }
-          detail::shm_atomic_store_release(hdr->head, t);
-          shm_got += n;
         }
       }
       if (shm_got > 0) {

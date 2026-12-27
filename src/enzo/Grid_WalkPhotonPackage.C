@@ -3950,7 +3950,8 @@ struct MorayTransportPhaseAccess {
                 rem_tot += g_thr_states[t].remote_out.size();
               }
               if (!any_thr_err) {
-                if (rem_tot > 0 && (n_active == 0u || rem_tot >= 16u)) {
+                const bool shm_ring_on = cpu.async_session->using_shm_ring();
+                if (rem_tot > 0 && (n_active == 0u || shm_ring_on || rem_tot >= 16u)) {
                   auto &outgoing_remote = step.outgoing_remote;
                   outgoing_remote.clear();
                   outgoing_remote.reserve(rem_tot);
