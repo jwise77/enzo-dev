@@ -296,12 +296,15 @@ class NodeShmP2PChannel {
 #endif
     ++spins;
 #ifdef USE_MPI
-    if ((spins & 255u) == 0u) {
+    // Pump MPI/UCX rendezvous progress frequently once a peer wait exceeds ~64 spins
+    // so pending non-blocking MPI_Isends (e.g. DepositBaryons) cannot starve while
+    // this rank spins on SHM; keep sched_yield() sparse to avoid CFS wakeup stalls.
+    if (spins >= 64u && (spins & 7u) == 0u) {
       int flag = 0;
       MPI_Iprobe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &flag, MPI_STATUS_IGNORE);
     }
 #endif
-    if ((spins & 1023u) == 0u) {
+    if ((spins & 16383u) == 0u) {
 #if defined(__linux__) && defined(USE_MPI)
       sched_yield();
 #endif

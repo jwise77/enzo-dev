@@ -52,6 +52,7 @@ struct LevelSiblingCacheEntry {
   std::vector<HierarchyEntry *> entries;
   std::vector<grid *> grids;
   std::vector<std::uint64_t> instance_ids;
+  std::vector<int> proc_nums;
   std::vector<int> offsets;
   std::vector<grid *> flat_sibs;
 };
@@ -171,12 +172,13 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
-      // Reuse flattened sibling CSR lists on exact pointer, monotonic GridInstanceID, and BC match.
+      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, ProcessorNumber, and BC match.
       if (hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const std::size_t gi = static_cast<std::size_t>(grid1);
           if (ce.entries[gi] != Grids[grid1] || ce.grids[gi] != Grids[grid1]->GridData ||
-              ce.instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID()) {
+              ce.instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID() ||
+              ce.proc_nums[gi] != Grids[grid1]->GridData->ReturnProcessorNumber()) {
             hit = false;
             break;
           }
@@ -260,6 +262,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       ce.entries.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.grids.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.instance_ids.resize(static_cast<std::size_t>(NumberOfGrids));
+      ce.proc_nums.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.offsets.resize(static_cast<std::size_t>(NumberOfGrids) + 1u);
       int total_sibs = 0;
       for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
@@ -267,6 +270,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
         ce.entries[gi] = Grids[grid1];
         ce.grids[gi] = Grids[grid1]->GridData;
         ce.instance_ids[gi] = Grids[grid1]->GridData->GetGridInstanceID();
+        ce.proc_nums[gi] = Grids[grid1]->GridData->ReturnProcessorNumber();
         ce.offsets[gi] = total_sibs;
         total_sibs += SiblingList[grid1].NumberOfSiblings;
       }

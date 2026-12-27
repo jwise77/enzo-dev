@@ -23,7 +23,6 @@
 
 #include "macros_and_parameters.h"
 #include "mpi/EnzoMpi.h"
-#include "mpi/EnzoMpiNodeShmP2P.h"
 
 class grid;
 struct HierarchyEntry;
@@ -64,7 +63,6 @@ class HostMassOverlapExchange {
   enzo::mpi::SendRecvSlabPair<Real> recv_slab_;
   std::vector<MPI_Request> send_reqs_;
   std::vector<MPI_Request> recv_reqs_;
-  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs_;
   std::vector<RecvDest> recv_dests_;
   std::vector<RecvItem> recv_items_;
   std::size_t total_send_elems_ = 0;
