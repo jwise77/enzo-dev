@@ -383,44 +383,123 @@ struct IncrementalPartitionState {
   std::vector<double> node_mem;
 
   struct PeerPhaseHist {
-    std::vector<std::pair<int, int>> bins;  // (phases, active_grid_count)
+    std::array<std::pair<int, int>, 6> inline_bins{};
+    int n_inline = 0;
+    std::vector<std::pair<int, int>> overflow_bins;  // Rare fallback for > 6 distinct phase masks
+
+    bool empty() const noexcept { return n_inline == 0 && overflow_bins.empty(); }
+
+    void clear() noexcept {
+      n_inline = 0;
+      overflow_bins.clear();
+    }
+
     // Return maximum active message phase count across all bins (0 when empty).
     int max_phases() const noexcept {
       int m = 0;
-      for (const auto &kv : bins) {
+      for (int i = 0; i < n_inline; ++i) {
+        if (inline_bins[static_cast<std::size_t>(i)].second > 0 &&
+            inline_bins[static_cast<std::size_t>(i)].first > m) {
+          m = inline_bins[static_cast<std::size_t>(i)].first;
+        }
+      }
+      for (const auto &kv : overflow_bins) {
         if (kv.second > 0 && kv.first > m) {
           m = kv.first;
         }
       }
       return m;
     }
+
     // Adjust count for `phases` by `delta`, prune empty bins, and return new max.
     int update(int phases, int delta) {
-      for (auto it = bins.begin(); it != bins.end(); ++it) {
+      for (int i = 0; i < n_inline; ++i) {
+        if (inline_bins[static_cast<std::size_t>(i)].first == phases) {
+          const int nv = std::max(0, inline_bins[static_cast<std::size_t>(i)].second + delta);
+          if (nv == 0) {
+            inline_bins[static_cast<std::size_t>(i)] =
+                inline_bins[static_cast<std::size_t>(n_inline - 1)];
+            --n_inline;
+          } else {
+            inline_bins[static_cast<std::size_t>(i)].second = nv;
+          }
+          return max_phases();
+        }
+      }
+      for (auto it = overflow_bins.begin(); it != overflow_bins.end(); ++it) {
         if (it->first == phases) {
           it->second = std::max(0, it->second + delta);
           if (it->second == 0) {
-            bins.erase(it);
+            overflow_bins.erase(it);
           }
           return max_phases();
         }
       }
       if (delta > 0) {
-        bins.emplace_back(phases, delta);
+        if (n_inline < 6) {
+          inline_bins[static_cast<std::size_t>(n_inline++)] = {phases, delta};
+        } else {
+          overflow_bins.emplace_back(phases, delta);
+        }
       }
       return max_phases();
     }
   };
 
+  struct FlatPeerScratch {
+    std::vector<int> sib_counts;
+    std::vector<int> mig_counts;
+    std::vector<int> par_max_phase;
+    std::vector<PeerPhaseHist> par_hists;
+    std::vector<std::size_t> touched_sib;
+    std::vector<std::size_t> touched_mig;
+    std::vector<std::size_t> touched_par;
+
+    // Initializes scratch arrays on first use or resets only previously touched peer slots.
+    void prepare(std::size_t pp) {
+      if (sib_counts.size() < pp) {
+        sib_counts.assign(pp, 0);
+        mig_counts.assign(pp, 0);
+        par_max_phase.assign(pp, 0);
+        par_hists.assign(pp, PeerPhaseHist{});
+        touched_sib.clear();
+        touched_mig.clear();
+        touched_par.clear();
+        return;
+      }
+      for (std::size_t idx : touched_sib) {
+        sib_counts[idx] = 0;
+      }
+      for (std::size_t idx : touched_mig) {
+        mig_counts[idx] = 0;
+      }
+      for (std::size_t idx : touched_par) {
+        par_max_phase[idx] = 0;
+        par_hists[idx].clear();
+      }
+      touched_sib.clear();
+      touched_mig.clear();
+      touched_par.clear();
+    }
+  };
+
+  static FlatPeerScratch &flat_peer_scratch(int slot) noexcept {
+    static thread_local FlatPeerScratch s_ws[2];
+    return s_ws[slot & 1];
+  }
+
   // Sparse peer active-edge & involutive parent-phase counters (< 2 MB even at P = 16,384 ranks),
-  // backed by flat P x P tables when P <= kFlatPeerLimit (zero hash overhead on single/few nodes).
-  static constexpr int kFlatPeerLimit = 256;
+  // backed by reusable thread_local flat P x P tables with O(touched) clearing when P <= 512.
+  static constexpr int kFlatPeerLimit = 512;
   bool use_flat_peers = false;
   int flat_stride = 0;
-  std::vector<int> flat_sib_counts;
-  std::vector<int> flat_mig_counts;
-  std::vector<int> flat_par_max_phase;
-  std::vector<PeerPhaseHist> flat_par_hists;
+  int *flat_sib_counts = nullptr;
+  int *flat_mig_counts = nullptr;
+  int *flat_par_max_phase = nullptr;
+  PeerPhaseHist *flat_par_hists = nullptr;
+  std::vector<std::size_t> *flat_touched_sib = nullptr;
+  std::vector<std::size_t> *flat_touched_mig = nullptr;
+  std::vector<std::size_t> *flat_touched_par = nullptr;
   std::vector<std::unordered_map<int, int>> sib_peer_counts;
   std::vector<std::unordered_map<int, PeerPhaseHist>> par_peer_hists;
   std::vector<std::unordered_map<int, int>> mig_peer_counts;
@@ -518,9 +597,14 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      int &slot = flat_sib_counts[static_cast<std::size_t>(p * flat_stride + q)];
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(q);
+      int &slot = flat_sib_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta_edges);
+      if (old_cnt == 0 && new_cnt > 0) {
+        flat_touched_sib->push_back(idx);
+      }
       slot = new_cnt;
     } else {
       auto &mp = sib_peer_counts[static_cast<std::size_t>(p)];
@@ -557,10 +641,14 @@ struct IncrementalPartitionState {
     int old_ph = 0;
     int new_ph = 0;
     if (use_flat_peers) {
-      const std::size_t idx = static_cast<std::size_t>(p * flat_stride + par_p);
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(par_p);
       old_ph = flat_par_max_phase[idx];
       if (old_ph == 0 && delta <= 0) {
         return;
+      }
+      if (old_ph == 0 && delta > 0) {
+        flat_touched_par->push_back(idx);
       }
       new_ph = flat_par_hists[idx].update(phases, delta);
       flat_par_max_phase[idx] = new_ph;
@@ -578,7 +666,7 @@ struct IncrementalPartitionState {
         mp.emplace(par_p, std::move(h));
       } else {
         new_ph = it->second.update(phases, delta);
-        if (it->second.bins.empty()) {
+        if (it->second.empty()) {
           mp.erase(it);
         }
       }
@@ -602,9 +690,14 @@ struct IncrementalPartitionState {
     int old_cnt = 0;
     int new_cnt = 0;
     if (use_flat_peers) {
-      int &slot = flat_mig_counts[static_cast<std::size_t>(p * flat_stride + old_p)];
+      const std::size_t idx = static_cast<std::size_t>(p) * static_cast<std::size_t>(flat_stride) +
+                              static_cast<std::size_t>(old_p);
+      int &slot = flat_mig_counts[idx];
       old_cnt = slot;
       new_cnt = std::max(0, old_cnt + delta);
+      if (old_cnt == 0 && new_cnt > 0) {
+        flat_touched_mig->push_back(idx);
+      }
       slot = new_cnt;
     } else {
       auto &mp = mig_peer_counts[pi];
@@ -679,7 +772,7 @@ struct IncrementalPartitionState {
             int n_edges, int sib_phases, const enzo::topo::TopologyInfo &in_topo,
             const enzo::topo::TierCommModel &in_comm, const double *base_rank_mem,
             const double *base_node_mem, const double *debt_in, int k_reb, double r_cap,
-            double n_cap, const int *init_proc) {
+            double n_cap, const int *init_proc, int scratch_slot = 0) {
     // Step 1: Bind input grid descriptors and clear owned symmetrized CSR buffers.
     items = in_items;
     num_grids = n_grids;
@@ -830,24 +923,32 @@ struct IncrementalPartitionState {
       }
     }
 
-    // Step 5: Initialize coalesced peer-pair latency tracking tables (flat P x P arrays for
-    //         P <= 256, or sparse per-rank hash maps for larger rank counts).
+    // Step 5: Initialize coalesced peer-pair latency tracking tables (reusable flat P x P
+    //         arrays for P <= 512, or sparse per-rank hash maps for larger rank counts).
     use_flat_peers = (P <= kFlatPeerLimit);
     flat_stride = P;
     if (use_flat_peers) {
       const std::size_t pp = static_cast<std::size_t>(P) * static_cast<std::size_t>(P);
-      flat_sib_counts.assign(pp, 0);
-      flat_mig_counts.assign(pp, 0);
-      flat_par_max_phase.assign(pp, 0);
-      flat_par_hists.assign(pp, PeerPhaseHist{});
+      FlatPeerScratch &scratch = flat_peer_scratch(scratch_slot);
+      scratch.prepare(pp);
+      flat_sib_counts = scratch.sib_counts.data();
+      flat_mig_counts = scratch.mig_counts.data();
+      flat_par_max_phase = scratch.par_max_phase.data();
+      flat_par_hists = scratch.par_hists.data();
+      flat_touched_sib = &scratch.touched_sib;
+      flat_touched_mig = &scratch.touched_mig;
+      flat_touched_par = &scratch.touched_par;
       sib_peer_counts.clear();
       par_peer_hists.clear();
       mig_peer_counts.clear();
     } else {
-      flat_sib_counts.clear();
-      flat_mig_counts.clear();
-      flat_par_max_phase.clear();
-      flat_par_hists.clear();
+      flat_sib_counts = nullptr;
+      flat_mig_counts = nullptr;
+      flat_par_max_phase = nullptr;
+      flat_par_hists = nullptr;
+      flat_touched_sib = nullptr;
+      flat_touched_mig = nullptr;
+      flat_touched_par = nullptr;
       sib_peer_counts.assign(static_cast<std::size_t>(P), {});
       par_peer_hists.assign(static_cast<std::size_t>(P), {});
       mig_peer_counts.assign(static_cast<std::size_t>(P), {});
@@ -1323,7 +1424,146 @@ struct TopologyAssignWorkspace {
   std::vector<int> cands;
   // Set when a discrete-GPU launch-bound level prefers M_active=1 parent-rank concentration.
   bool gpu_launch_bound_conc = false;
+  int anch_shed_moves = 0;
 };
+
+// Offloads excess grids from overloaded ranks onto lightest or affinity-best
+// cap-feasible ranks in ws.anch_state, preserving locality across rebuilds.
+// Uses symmetrized anch_state.edge_begin/edge_end/sib_edges throughout.
+void RunStage0AnchoredShedding(TopologyAssignWorkspace &ws, double eff_tol_mult,
+                               double anch_mean_load, double &cur_anch_crit, int &anch_occupied) {
+  const GridBalanceItem *items = ws.items;
+  const int num_grids = ws.num_grids;
+  const int P = ws.P;
+  const enzo::topo::TopologyInfo &topo = *ws.topo;
+  auto &anch_state = ws.anch_state;
+
+  std::vector<std::vector<int>> anch_rgrids(static_cast<std::size_t>(P));
+  for (int g = 0; g < num_grids; ++g) {
+    anch_rgrids[static_cast<std::size_t>(anch_state.proc[static_cast<std::size_t>(g)])].push_back(
+        g);
+  }
+  for (int r = 0; r < P; ++r) {
+    auto &vg = anch_rgrids[static_cast<std::size_t>(r)];
+    if (vg.size() > 1) {
+      std::sort(vg.begin(), vg.end(),
+                [&](int a, int b) { return items[a].work_sec > items[b].work_sec; });
+    }
+  }
+  std::vector<std::uint8_t> anch_exhausted(static_cast<std::size_t>(P), 0);
+  std::vector<int> shed_cands;
+  shed_cands.reserve(32);
+  const int max_shed = std::min(num_grids / 4, 2 * P);
+  // Identify the most overloaded rank above eff_tol_mult and top 3 lightest peers.
+  for (int step = 0; step < max_shed; ++step) {
+    int p_hi = -1;
+    double hi_crit = eff_tol_mult * anch_mean_load;
+    int light_ranks[3] = {-1, -1, -1};
+    double light_vals[3] = {1.0e300, 1.0e300, 1.0e300};
+    for (int r = 0; r < P; ++r) {
+      const double rc = anch_state.rank_eff_crit(r);
+      if (anch_exhausted[static_cast<std::size_t>(r)] == 0 &&
+          anch_rgrids[static_cast<std::size_t>(r)].size() >= 2 && rc > hi_crit) {
+        hi_crit = rc;
+        p_hi = r;
+      }
+      if (rc < light_vals[2]) {
+        int pos = 2;
+        while (pos > 0 && rc < light_vals[pos - 1]) {
+          light_vals[pos] = light_vals[pos - 1];
+          light_ranks[pos] = light_ranks[pos - 1];
+          --pos;
+        }
+        light_vals[pos] = rc;
+        light_ranks[pos] = r;
+      }
+    }
+    if (p_hi < 0) {
+      break;
+    }
+    // Select up to 3 lightest peer ranks and top candidate grids on p_hi.
+    const auto &rg = anch_rgrids[static_cast<std::size_t>(p_hi)];
+    const int hi_node = topo.ranks[static_cast<std::size_t>(p_hi)].node_id;
+    int best_g = -1;
+    int best_dst = -1;
+    double best_pair_crit = hi_crit * (1.0 - 1.0e-4);
+    double best_comm_tie = 1.0e300;
+    const int max_try_g = std::min<int>(10, static_cast<int>(rg.size()));
+    for (int gi = 0; gi < max_try_g; ++gi) {
+      const int g = rg[static_cast<std::size_t>(gi)];
+      const GridBalanceItem &it = items[g];
+      const double mg = std::max(0.0, it.mem_bytes);
+      shed_cands.clear();
+      for (int li = 0; li < 3; ++li) {
+        if (light_ranks[li] >= 0 && light_ranks[li] != p_hi) {
+          shed_cands.push_back(light_ranks[li]);
+        }
+      }
+      if (it.parent_proc >= 0 && it.parent_proc < P && it.parent_proc != p_hi) {
+        shed_cands.push_back(it.parent_proc);
+      }
+      const int eb = anch_state.edge_begin(g);
+      const int ee = anch_state.edge_end(g);
+      int sib_added = 0;
+      for (int e = eb; e < ee && sib_added < 4; ++e) {
+        const int v = anch_state.sib_edges[e].neighbor_grid;
+        if (v >= 0 && v < num_grids) {
+          const int vp = anch_state.proc[static_cast<std::size_t>(v)];
+          if (vp != p_hi) {
+            shed_cands.push_back(vp);
+            ++sib_added;
+          }
+        }
+      }
+      // Deduplicate candidate destination ranks before evaluating memory caps and trial moves.
+      std::sort(shed_cands.begin(), shed_cands.end());
+      shed_cands.erase(std::unique(shed_cands.begin(), shed_cands.end()), shed_cands.end());
+
+      for (int dst : shed_cands) {
+        if (anch_state.rank_mem[static_cast<std::size_t>(dst)] + mg > ws.rank_cap) {
+          continue;
+        }
+        const int dst_node = topo.ranks[static_cast<std::size_t>(dst)].node_id;
+        if (dst_node != hi_node &&
+            anch_state.node_mem[static_cast<std::size_t>(dst_node)] + mg > ws.node_cap) {
+          continue;
+        }
+        anch_state.move_grid(g, dst);
+        const double pair_crit =
+            std::max(anch_state.rank_eff_crit(p_hi), anch_state.rank_eff_crit(dst));
+        const double comm_t = anch_state.total_steady_comm_sec;
+        if (pair_crit < best_pair_crit - 1.0e-12 ||
+            (std::abs(pair_crit - best_pair_crit) <= 1.0e-12 && comm_t < best_comm_tie)) {
+          best_pair_crit = pair_crit;
+          best_comm_tie = comm_t;
+          best_g = g;
+          best_dst = dst;
+        }
+        anch_state.move_grid(g, p_hi);
+      }
+    }
+    if (best_g < 0 || best_dst < 0) {
+      anch_exhausted[static_cast<std::size_t>(p_hi)] = 1;
+      continue;
+    }
+    // Commit best overload-relieving move and update rank grid lists.
+    anch_state.move_grid(best_g, best_dst);
+    auto &src_v = anch_rgrids[static_cast<std::size_t>(p_hi)];
+    auto it_rm = std::find(src_v.begin(), src_v.end(), best_g);
+    if (it_rm != src_v.end()) {
+      src_v.erase(it_rm);
+    }
+    anch_rgrids[static_cast<std::size_t>(best_dst)].push_back(best_g);
+    ++ws.anch_shed_moves;
+  }
+  cur_anch_crit = anch_state.max_critical_path();
+  anch_occupied = 0;
+  for (int p = 0; p < P; ++p) {
+    if (anch_state.rank_grid_count[static_cast<std::size_t>(p)] > 0) {
+      ++anch_occupied;
+    }
+  }
+}
 
 // Parameter bundle for one top-down Hilbert Painter's Partition + Jonker-Volgenant bipartite
 // assignment pass over Hilbert-sorted slice `[h_beg, h_end)` and active domains `dom_ids`.
@@ -1447,10 +1687,11 @@ void ScopeActiveRanksAroundAnchors(TopologyAssignWorkspace &ws) {
   const int max_M = std::min(P, num_grids);
   int best_M = 1;
   double cum_room = ws.rank_room[static_cast<std::size_t>(ws.cand_ranks[0])];
-  int max_tier_in_scope = 0;
-  auto eval_scoped_cost = [&](int m, int max_d) -> double {
+  double cum_alpha = 0.0;
+  double cum_gamma = 0.0;
+  auto eval_scoped_cost = [&](int m, double eff_alpha, double eff_gamma) -> double {
     const double comp_per_rank = total_work_sec / static_cast<double>(m);
-    if (m <= 1 || max_d <= 0) {
+    if (m <= 1 || (eff_alpha <= 0.0 && eff_gamma <= 0.0)) {
       return comp_per_rank;
     }
     const double sib_msgs =
@@ -1465,13 +1706,13 @@ void ScopeActiveRanksAroundAnchors(TopologyAssignWorkspace &ws) {
     const double est_bytes =
         (mean_sib_bytes_per_grid + (has_any_anchor ? mean_par_bytes_per_grid : 0.0)) *
         grids_per_rank;
-    const double est_comm = kCommOverlapFactor * ((sib_msgs + par_msgs) * comm_model.alpha(max_d) +
-                                                  est_bytes * comm_model.gamma(max_d));
+    const double est_comm =
+        kCommOverlapFactor * ((sib_msgs + par_msgs) * eff_alpha + est_bytes * eff_gamma);
     return comp_per_rank + est_comm;
   };
 
   // Evaluate cumulative memory feasibility and minimum estimated cost across m = 1..max_M.
-  double best_scope_cost = (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0)
+  double best_scope_cost = (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0.0, 0.0)
                                                        : std::numeric_limits<double>::infinity();
   if (ws.gpu_launch_bound_conc && has_any_anchor && cum_room >= total_lvl_mem) {
     best_M = 1;
@@ -1479,13 +1720,16 @@ void ScopeActiveRanksAroundAnchors(TopologyAssignWorkspace &ws) {
     for (int m = 2; m <= max_M; ++m) {
       const int r_new = ws.cand_ranks[static_cast<std::size_t>(m - 1)];
       cum_room += ws.rank_room[static_cast<std::size_t>(r_new)];
-      max_tier_in_scope = std::max(max_tier_in_scope,
-                                   enzo::topo::RankPairTierDistance(topo, ws.cand_ranks[0], r_new));
+      const int d_new = enzo::topo::RankPairTierDistance(topo, ws.cand_ranks[0], r_new);
+      cum_alpha += comm_model.alpha(d_new);
+      cum_gamma += comm_model.gamma(d_new);
       if (cum_room < total_lvl_mem && m < max_M) {
         best_M = m;
         continue;
       }
-      const double c = eval_scoped_cost(m, max_tier_in_scope);
+      // Average tier alpha/gamma across active ranks to avoid cliffs at minority switches.
+      const double inv_m = 1.0 / static_cast<double>(m - 1);
+      const double c = eval_scoped_cost(m, cum_alpha * inv_m, cum_gamma * inv_m);
       if (c < best_scope_cost * (1.0 - 1.0e-4) || !std::isfinite(best_scope_cost)) {
         best_scope_cost = c;
         best_M = m;
@@ -1551,10 +1795,14 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
   // Step 2: Partition the Hilbert slice into contiguous work-balanced chunks scaled by each
   // domain's active rank count, skipping empty prefix buckets.
   std::vector<double> caps(static_cast<std::size_t>(n_dom), 1.0);
+  bool hetero_caps = false;
   for (int k = 0; k < n_dom; ++k) {
     const int did = spec.dom_ids[static_cast<std::size_t>(k)];
     caps[static_cast<std::size_t>(k)] =
         static_cast<double>(std::max(1, spec.all_dom_rank_counts[static_cast<std::size_t>(did)]));
+    if (k > 0 && caps[static_cast<std::size_t>(k)] != caps[0]) {
+      hetero_caps = true;
+    }
   }
 
   std::vector<int> end_idx(static_cast<std::size_t>(n_dom), -1);
@@ -1656,6 +1904,70 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
     return penalty;
   };
 
+  // For small heterogeneous-capacity domain sets, evaluate exact domain-order
+  // permutations with capacity-matched Painter's partitions so communication
+  // affinity never assigns a heavy slice onto a smaller switch/group domain.
+  if (hetero_caps && n_dom <= 4) {
+    std::vector<int> perm(static_cast<std::size_t>(n_dom));
+    std::iota(perm.begin(), perm.end(), 0);
+    std::vector<double> perm_caps(static_cast<std::size_t>(n_dom), 1.0);
+    std::vector<int> perm_ends(static_cast<std::size_t>(n_dom), -1);
+    double best_cost = std::numeric_limits<double>::infinity();
+    std::vector<int> best_perm = perm;
+    std::vector<int> best_ends(static_cast<std::size_t>(n_dom), -1);
+
+    do {
+      for (int k = 0; k < n_dom; ++k) {
+        perm_caps[static_cast<std::size_t>(k)] = caps[static_cast<std::size_t>(perm[k])];
+      }
+      Partition1DPainters(sorted_work.data() + spec.h_beg, n_sub, perm_caps.data(), n_dom,
+                          perm_ends.data());
+      double tot_c = 0.0;
+      // Write winning permutation spans back into spec.spans_by_dom.
+      int pprev = 0;
+      for (int k = 0; k < n_dom; ++k) {
+        const int e = perm_ends[static_cast<std::size_t>(k)];
+        const int dj = perm[static_cast<std::size_t>(k)];
+        const int did = spec.dom_ids[static_cast<std::size_t>(dj)];
+        if (e >= pprev) {
+          const int cbeg = spec.h_beg + pprev;
+          const int cend = spec.h_beg + e + 1;
+          tot_c += eval_domain_cost(cbeg, cend, did,
+                                    spec.all_dom_mem_caps[static_cast<std::size_t>(did)]);
+          const double dom_debt = spec.all_dom_mean_debt[static_cast<std::size_t>(did)];
+          if (dom_debt != 0.0) {
+            double cw = 0.0;
+            for (int idx = cbeg; idx < cend; ++idx) {
+              cw += sorted_work[static_cast<std::size_t>(idx)];
+            }
+            tot_c += (2.0 * (cw / perm_caps[static_cast<std::size_t>(k)]) * dom_debt) /
+                     std::max(1.0e-12, mean_comp_all);
+          }
+          pprev = e + 1;
+        }
+        tot_c += 1.0e-11 * static_cast<double>(std::abs(k - dj));
+      }
+      if (tot_c < best_cost) {
+        best_cost = tot_c;
+        best_perm = perm;
+        best_ends = perm_ends;
+      }
+    } while (std::next_permutation(perm.begin(), perm.end()));
+
+    // Write winning permutation spans back into spec.spans_by_dom.
+    int pprev = 0;
+    for (int k = 0; k < n_dom; ++k) {
+      const int e = best_ends[static_cast<std::size_t>(k)];
+      if (e >= pprev) {
+        const int did =
+            spec.dom_ids[static_cast<std::size_t>(best_perm[static_cast<std::size_t>(k)])];
+        spec.spans_by_dom[static_cast<std::size_t>(did)] = {spec.h_beg + pprev, spec.h_beg + e + 1};
+        pprev = e + 1;
+      }
+    }
+    return;
+  }
+
   // Step 3: Populate row-major [n_chunks x n_dom] assignment cost matrix with capacity-mismatch
   // and straggler-debt cross-terms plus canonical Hilbert tie-breaking.
   std::vector<double> cost_mat(static_cast<std::size_t>(n_chunks) * static_cast<std::size_t>(n_dom),
@@ -1675,11 +1987,12 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
       double c = eval_domain_cost(chunks[static_cast<std::size_t>(ci)].beg,
                                   chunks[static_cast<std::size_t>(ci)].end, did,
                                   spec.all_dom_mem_caps[static_cast<std::size_t>(did)]);
-      // Penalize permuting a heavy chunk onto a domain with fewer active ranks than the bucket
-      // capacity Painter's Partition sized it for.
+      // Strongly penalize capacity-mismatched assignments so communication affinity
+      // cannot overload a smaller switch or node domain.
       const double chunk_per_rank = chunk_w / d_cap;
-      if (d_cap < chunks[static_cast<std::size_t>(ci)].orig_cap) {
-        c += chunk_per_rank - (chunk_w / chunks[static_cast<std::size_t>(ci)].orig_cap);
+      const double orig_cap = chunks[static_cast<std::size_t>(ci)].orig_cap;
+      if (d_cap < orig_cap) {
+        c += 1.0e6 * (chunk_per_rank - (chunk_w / orig_cap));
       }
       // Supermodular cross-term pairing heavier Painter's chunks with lower-straggler-debt
       // domains so uneven patch counts anti-stack across Nodes, Switches, and Groups.
@@ -1694,14 +2007,43 @@ void RunDomainTierSplit(TopologyAssignWorkspace &ws, const DomainTierSplitSpec &
     }
   }
 
-  // Step 4: Match chunks to domains optimally and record assigned Hilbert intervals.
+  // Step 4: Match chunks to domains optimally and re-partition if capacities changed.
   std::vector<int> match(static_cast<std::size_t>(n_chunks), 0);
   SolveMinCostAssignmentJV(cost_mat.data(), n_chunks, n_dom, match.data());
+  bool cap_mismatched = false;
   for (int ci = 0; ci < n_chunks; ++ci) {
-    const int dj = match[static_cast<std::size_t>(ci)];
-    const int did = spec.dom_ids[static_cast<std::size_t>(dj)];
-    spec.spans_by_dom[static_cast<std::size_t>(did)] = {chunks[static_cast<std::size_t>(ci)].beg,
-                                                        chunks[static_cast<std::size_t>(ci)].end};
+    if (caps[static_cast<std::size_t>(match[static_cast<std::size_t>(ci)])] !=
+        chunks[static_cast<std::size_t>(ci)].orig_cap) {
+      cap_mismatched = true;
+      break;
+    }
+  }
+  if (cap_mismatched) {
+    std::vector<double> matched_caps(static_cast<std::size_t>(n_chunks), 1.0);
+    for (int ci = 0; ci < n_chunks; ++ci) {
+      matched_caps[static_cast<std::size_t>(ci)] =
+          caps[static_cast<std::size_t>(match[static_cast<std::size_t>(ci)])];
+    }
+    std::vector<int> re_ends(static_cast<std::size_t>(n_chunks), -1);
+    Partition1DPainters(sorted_work.data() + spec.h_beg, n_sub, matched_caps.data(), n_chunks,
+                        re_ends.data());
+    int rprev = 0;
+    for (int ci = 0; ci < n_chunks; ++ci) {
+      const int e = re_ends[static_cast<std::size_t>(ci)];
+      if (e >= rprev) {
+        const int dj = match[static_cast<std::size_t>(ci)];
+        const int did = spec.dom_ids[static_cast<std::size_t>(dj)];
+        spec.spans_by_dom[static_cast<std::size_t>(did)] = {spec.h_beg + rprev, spec.h_beg + e + 1};
+        rprev = e + 1;
+      }
+    }
+  } else {
+    for (int ci = 0; ci < n_chunks; ++ci) {
+      const int dj = match[static_cast<std::size_t>(ci)];
+      const int did = spec.dom_ids[static_cast<std::size_t>(dj)];
+      spec.spans_by_dom[static_cast<std::size_t>(did)] = {chunks[static_cast<std::size_t>(ci)].beg,
+                                                          chunks[static_cast<std::size_t>(ci)].end};
+    }
   }
 }
 
@@ -2068,7 +2410,10 @@ void AssignIntraNodeNumaAnchoredLPT(TopologyAssignWorkspace &ws) {
         int chosen = -1;
         // Priority: parent_proc (d=0) -> old_proc -> root_subtree_proc -> lightest cap-feasible
         // rank in this NUMA domain -> lightest cap-feasible rank on this node.
-        if (on_this_dom_and_fits(it.parent_proc)) {
+        // Priority: old_proc (when saved bytes exist) -> parent_proc -> root_subtree_proc.
+        if (it.saved_old_bytes > 0.0 && on_this_dom_and_fits(it.old_proc)) {
+          chosen = it.old_proc;
+        } else if (on_this_dom_and_fits(it.parent_proc)) {
           chosen = it.parent_proc;
         } else if (on_this_dom_and_fits(it.old_proc)) {
           chosen = it.old_proc;
@@ -2204,7 +2549,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
   state.init(items, num_grids, ws.sib_edges, ws.num_sib_edges,
              ws.sibling_exchange_phases_per_subcycle, topo, *ws.comm_model, ws.base_rank_mem_bytes,
              ws.base_node_mem_bytes, ws.rank_straggler_debt_sec, ws.expected_subcycles_per_rebuild,
-             rank_cap, node_cap, ws.init_assign.data());
+             rank_cap, node_cap, ws.init_assign.data(), /*scratch_slot=*/1);
 
   rank_sorted.assign(static_cast<std::size_t>(P), {});
   for (int g = 0; g < num_grids; ++g) {
@@ -2323,7 +2668,38 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
       hi_grids.push_back(it->second);
     }
 
-    // Track top-4 lightest active ranks so Pass 1 avoids scanning all node peers per grid.
+    // Track top-4 lightest active ranks and second-heaviest critical path for O(deg) checks.
+    auto eval_crit_after_move = [&](int g1, int g2, int p_a, int p_b, int p2_rank,
+                                    double p2_val) -> double {
+      bool p2_touched = (p2_rank == p_a || p2_rank == p_b);
+      double hi = p2_val;
+      auto check_r = [&](int r) {
+        if (r == p2_rank) {
+          p2_touched = true;
+        }
+        if (state.rank_grid_count[static_cast<std::size_t>(r)] > 0) {
+          hi = std::max(hi, state.rank_eff_crit(r));
+        }
+      };
+      check_r(p_a);
+      check_r(p_b);
+      for (int e = state.edge_begin(g1); e < state.edge_end(g1); ++e) {
+        const int v = state.sib_edges[e].neighbor_grid;
+        if (v >= 0 && v < num_grids) {
+          check_r(state.proc[static_cast<std::size_t>(v)]);
+        }
+      }
+      if (g2 >= 0) {
+        for (int e = state.edge_begin(g2); e < state.edge_end(g2); ++e) {
+          const int v = state.sib_edges[e].neighbor_grid;
+          if (v >= 0 && v < num_grids) {
+            check_r(state.proc[static_cast<std::size_t>(v)]);
+          }
+        }
+      }
+      return p2_touched ? state.max_critical_path() : hi;
+    };
+
     std::vector<int> lightest_ranks;
     lightest_ranks.reserve(4);
     for (int g1 : hi_grids) {
@@ -2332,12 +2708,18 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
       }
       build_candidate_ranks(g1, cands, /*affinity_only=*/(num_grids > 256));
       lightest_ranks.clear();
+      int p2_rank = -1;
+      double p2_val = -std::numeric_limits<double>::infinity();
       for (int i = 0; i < best_M; ++i) {
         const int r = cand_ranks[static_cast<std::size_t>(i)];
         if (r == p_hi) {
           continue;
         }
         const double er = state.rank_eff_crit(r);
+        if (state.rank_grid_count[static_cast<std::size_t>(r)] > 0 && er > p2_val) {
+          p2_val = er;
+          p2_rank = r;
+        }
         if (lightest_ranks.size() < 4u) {
           lightest_ranks.push_back(r);
         } else {
@@ -2373,7 +2755,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
         }
         if (move_respects_caps(g1, q)) {
           state.move_grid(g1, q);
-          const double new_crit = state.max_critical_path();
+          const double new_crit = eval_crit_after_move(g1, -1, p_hi, q, p2_rank, p2_val);
           const double new_obj = new_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
           if (new_crit <= best_crit * (1.0 + 1.0e-12) && new_obj < best_obj) {
             best_obj = new_obj;
@@ -2400,7 +2782,7 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
             }
             state.move_grid(g1, q);
             state.move_grid(g2, p_hi);
-            const double new_crit = state.max_critical_path();
+            const double new_crit = eval_crit_after_move(g1, g2, p_hi, q, p2_rank, p2_val);
             const double new_obj = new_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
             if (new_crit <= best_crit * (1.0 + 1.0e-12) && new_obj < best_obj) {
               best_obj = new_obj;
@@ -2448,8 +2830,36 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
         std::max(state.max_raw_rank_load() * (1.0 + 1.0e-9),
                  (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
 
-    const int max_pass2_sweeps = (num_grids > 300) ? 1 : 2;
-    const bool allow_pass2_2opt = (topo.num_nodes > 1 && num_grids <= 2000);
+    auto check_ceilings_after_move = [&](int g1, int g2, int p_a, int p_b, double c_ceil,
+                                         double r_ceil) -> bool {
+      auto ok_r = [&](int r) -> bool {
+        if (state.rank_grid_count[static_cast<std::size_t>(r)] <= 0) {
+          return true;
+        }
+        return (state.rank_eff_crit(r) <= c_ceil && state.rank_load(r) <= r_ceil);
+      };
+      if (!ok_r(p_a) || !ok_r(p_b)) {
+        return false;
+      }
+      for (int e = state.edge_begin(g1); e < state.edge_end(g1); ++e) {
+        const int v = state.sib_edges[e].neighbor_grid;
+        if (v >= 0 && v < num_grids && !ok_r(state.proc[static_cast<std::size_t>(v)])) {
+          return false;
+        }
+      }
+      if (g2 >= 0) {
+        for (int e = state.edge_begin(g2); e < state.edge_end(g2); ++e) {
+          const int v = state.sib_edges[e].neighbor_grid;
+          if (v >= 0 && v < num_grids && !ok_r(state.proc[static_cast<std::size_t>(v)])) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const int max_pass2_sweeps = 1;
+    const bool allow_pass2_2opt = (topo.num_nodes > 1 && num_grids <= 128);
     for (int sweep = 0; sweep < max_pass2_sweeps; ++sweep) {
       bool improved_comm = false;
       for (int g1 = 0; g1 < num_grids; ++g1) {
@@ -2487,9 +2897,8 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
           if (state.rank_comp_sec[static_cast<std::size_t>(q)] + w1 <= raw_load_ceiling &&
               move_respects_caps(g1, q)) {
             state.move_grid(g1, q);
-            if (state.max_critical_path() <= crit_ceiling &&
-                state.max_raw_rank_load() <= raw_load_ceiling &&
-                state.total_steady_comm_sec < best_comm) {
+            if (state.total_steady_comm_sec < best_comm &&
+                check_ceilings_after_move(g1, -1, p1, q, crit_ceiling, raw_load_ceiling)) {
               best_comm = state.total_steady_comm_sec;
               best_dst = q;
               best_swap_g2 = -1;
@@ -2519,9 +2928,8 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
               }
               state.move_grid(g1, q);
               state.move_grid(g2, p1);
-              if (state.max_critical_path() <= crit_ceiling &&
-                  state.max_raw_rank_load() <= raw_load_ceiling &&
-                  state.total_steady_comm_sec < best_comm) {
+              if (state.total_steady_comm_sec < best_comm &&
+                  check_ceilings_after_move(g1, g2, p1, q, crit_ceiling, raw_load_ceiling)) {
                 best_comm = state.total_steady_comm_sec;
                 best_dst = q;
                 best_swap_g2 = g2;
@@ -2552,23 +2960,28 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     }
   }
 
-  // Step 4: Final Stage-0 migration-amortized churn guard. If the anchored baseline satisfied
-  // all memory caps, require >= 3% relative objective improvement before accepting a > 25% grid
-  // reshuffle so noise on fine levels does not trigger needless migration churn.
+  // Step 4: Smooth Stage-0 migration-amortized churn guard scaling required gain
+  // with extra grids moved beyond (optionally shed-refined) anch_state.
   if (anch_state.all_caps_satisfied()) {
-    int moved_cnt = 0;
+    int sfc_moved_cnt = 0;
+    int anch_moved_cnt = 0;
     for (int g = 0; g < num_grids; ++g) {
       if (state.proc[static_cast<std::size_t>(g)] != anchored_proc[static_cast<std::size_t>(g)]) {
-        ++moved_cnt;
+        ++sfc_moved_cnt;
+      }
+      if (anch_state.proc[static_cast<std::size_t>(g)] !=
+          anchored_proc[static_cast<std::size_t>(g)]) {
+        ++anch_moved_cnt;
       }
     }
-    const double moved_frac =
-        static_cast<double>(moved_cnt) / static_cast<double>(std::max(1, num_grids));
-    const double req_gain_mult = (moved_frac > 0.25) ? 0.97 : 1.0;
+    const double extra_moved_frac =
+        std::max(0, sfc_moved_cnt - anch_moved_cnt) / static_cast<double>(std::max(1, num_grids));
+    const double req_gain_mult = (extra_moved_frac > 0.15) ? (1.0 - 0.08 * extra_moved_frac) : 1.0;
     if (state.objective() >= req_gain_mult * anch_state.objective()) {
-      std::copy(anchored_proc.begin(), anchored_proc.end(), ws.out_proc);
+      std::copy(anch_state.proc.begin(), anch_state.proc.end(), ws.out_proc);
       if (ws.telemetry_out != nullptr) {
-        populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, 0, 0, *ws.telemetry_out);
+        populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, ws.anch_shed_moves, 0,
+                           *ws.telemetry_out);
       }
       return;
     }
@@ -2712,12 +3125,18 @@ void ComputeTopologyAwareAssignment(
   const bool gpu_prefers_concentrate =
       (topo.gpu_active && anch_occupied > 1 &&
        (ws.gpu_launch_bound_conc || ws.total_work_sec < anch_crit));
+  double cur_anch_crit = anch_crit;
   if (!gpu_prefers_concentrate && anch_occupied >= req_occ && ws.anch_state.all_caps_satisfied() &&
-      anch_mean_load > 0.0 && anch_crit <= eff_tol_mult * anch_mean_load) {
-    std::copy(ws.anchored_proc.begin(), ws.anchored_proc.end(), out_proc);
+      anch_mean_load > 0.0 && cur_anch_crit > eff_tol_mult * anch_mean_load && num_grids >= 4 &&
+      num_grids <= 2048) {
+    RunStage0AnchoredShedding(ws, eff_tol_mult, anch_mean_load, cur_anch_crit, anch_occupied);
+  }
+  if (!gpu_prefers_concentrate && anch_occupied >= req_occ && ws.anch_state.all_caps_satisfied() &&
+      anch_mean_load > 0.0 && cur_anch_crit <= eff_tol_mult * anch_mean_load) {
+    std::copy(ws.anch_state.proc.begin(), ws.anch_state.proc.end(), out_proc);
     if (telemetry_out != nullptr) {
-      populate_telemetry(ws.anch_state, anch_occupied, /*kept_hysteresis=*/true, 0, 0,
-                         *telemetry_out);
+      populate_telemetry(ws.anch_state, anch_occupied, /*kept_hysteresis=*/true, ws.anch_shed_moves,
+                         0, *telemetry_out);
     }
     return;
   }

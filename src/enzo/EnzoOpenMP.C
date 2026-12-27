@@ -4,6 +4,9 @@
 /
 ************************************************************************/
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
 #include <cstdlib>
 #include <cstdio>
 #include "macros_and_parameters.h"
@@ -24,14 +27,19 @@ static unsigned long long g_prof_bytes[PROF_COUNT];
 static int g_prof_enabled = -1;
 
 static const char *kProfNames[PROF_COUNT] = {
-    "PDF_DepPart", "PDF_PGMF1",  "PDF_PGMF2a", "PDF_PGMF2b", "PDF_COMF",     "PDF_L0Pot",
-    "PDF_Pot",     "EL_Grav",    "EL_SAB",     "EL_Hydro",   "EL_Cool",      "EL_PartPush",
-    "EL_Star",     "EL_PhysOth", "SBC_Parent", "SBC_Sib",    "UFG_Flux",     "UFG_Proj",
-    "EL_Other",    "RH_MoveUp",  "RH_Collect", "RH_FlagDep", "RH_FindSub",   "RH_Interp",
-    "RH_CopyOld",  "RH_Other",   "INIT_TOTAL", "IO_DUMP",    "EL_Dt",        "EL_Sib",
-    "EL_StarIF",   "EL_Flux",    "RT_Restart", "RT_Total",   "RT_Transport", "RT_LW",
-    "RT_Coupled",  "Grackle",    "DEV_H2D",    "DEV_D2H",    "DEV_Alloc"};
+    "PDF_DepPart", "PDF_PGMF1",   "PDF_PGMF2a",  "PDF_PGMF2b",  "PDF_COMF",     "PDF_L0Pot",
+    "PDF_Pot",     "EL_Grav",     "EL_SAB",      "EL_Hydro",    "EL_Cool",      "EL_PartPush",
+    "EL_Star",     "EL_PhysOth",  "SBC_Parent",  "SBC_Sib",     "UFG_Flux",     "UFG_Proj",
+    "EL_Other",    "RH_MoveUp",   "RH_Collect",  "RH_FlagDep",  "RH_FindSub",   "RH_Interp",
+    "RH_CopyOld",  "RH_Other",    "INIT_TOTAL",  "IO_DUMP",     "EL_Dt",        "EL_Sib",
+    "EL_StarIF",   "EL_Flux",     "RT_Restart",  "RT_Total",    "RT_Transport", "RT_LW",
+    "RT_Coupled",  "RT_SubgridM", "RT_OvSetup",  "RT_OvPlan",   "RT_OvT1",      "RT_OvT2",
+    "RT_OvTear",   "RT_OvBcast",  "RT_TrWalk",   "RT_TrAsync",  "RT_TrMerge",   "RT_TrT2Red",
+    "RT_TrRed",    "RT_InitFin",  "RT_TempFlds", "RT_SuperSrc", "RH_Share",     "RH_LB",
+    "Grackle",     "DEV_H2D",     "DEV_D2H",     "DEV_Alloc"};
 
+// Evaluates ENZO_OMP_PROFILE purely locally (zero MPI so lazy calls inside
+// ScopedProfile constructors or OpenMP regions can never deadlock).
 bool profile_enabled() {
   if (g_prof_enabled < 0) {
     const char *v = std::getenv("ENZO_OMP_PROFILE");
@@ -113,12 +121,69 @@ std::size_t profile_bytes(ProfSection sec) {
   return static_cast<std::size_t>(g_prof_bytes[sec]);
 }
 
-// Prints per-section, per-level (L0..L5 and L6+) wall-time summaries, optional device transfer
-// byte totals, and device_pool::print_transfer_report to stdout when ENZO_OMP_PROFILE is set.
+// Prints per-section, per-level (L0..L5 and L6+) wall-time summaries, optional
+// multi-rank [OMP_PROF_ALL] min/mean/max tables via MPI_Reduce, device transfer
+// byte totals, and device_pool::print_transfer_report to stdout. Must be called
+// on all ranks when MPI > 1 (rank 0 prints).
 void profile_report() {
-  if (!profile_enabled()) {
+  int my_rank = 0;
+  int nranks = 1;
+  int loc_enabled = profile_enabled() ? 1 : 0;
+  int any_enabled = loc_enabled;
+#ifdef USE_MPI
+  int mpi_init = 0;
+  int mpi_fin = 0;
+  MPI_Initialized(&mpi_init);
+  MPI_Finalized(&mpi_fin);
+  if (mpi_init && !mpi_fin) {
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &nranks);
+    if (nranks > 1) {
+      MPI_Allreduce(&loc_enabled, &any_enabled, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+  }
+#endif
+  if (any_enabled == 0) {
     return;
   }
+
+  double loc_tot[PROF_COUNT];
+  long long loc_calls[PROF_COUNT];
+  for (int s = 0; s < PROF_COUNT; ++s) {
+    double tot = 0.0;
+    long long calls = 0;
+    for (int lv = 0; lv < kProfMaxLevels; ++lv) {
+      tot += g_prof_time[s][lv];
+      calls += g_prof_calls[s][lv];
+    }
+    loc_tot[s] = tot;
+    loc_calls[s] = calls;
+  }
+
+  // Reduce per-section totals (sum/min/max) onto rank 0 for the summary tables.
+  double sum_tot[PROF_COUNT];
+  double min_tot[PROF_COUNT];
+  double max_tot[PROF_COUNT];
+  long long max_calls[PROF_COUNT];
+  for (int s = 0; s < PROF_COUNT; ++s) {
+    sum_tot[s] = loc_tot[s];
+    min_tot[s] = loc_tot[s];
+    max_tot[s] = loc_tot[s];
+    max_calls[s] = loc_calls[s];
+  }
+#ifdef USE_MPI
+  if (nranks > 1) {
+    MPI_Reduce(loc_tot, sum_tot, PROF_COUNT, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_tot, min_tot, PROF_COUNT, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_tot, max_tot, PROF_COUNT, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(loc_calls, max_calls, PROF_COUNT, MPI_LONG_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+  }
+#endif
+
+  if (my_rank != 0) {
+    return;
+  }
+
   std::printf("[OMP_PROF] %-14s %8s %8s %8s %8s %8s %8s %8s %8s %9s\n", "Section", "Total", "L0",
               "L1", "L2", "L3", "L4", "L5", "L6+", "Calls");
   double grand_tot = 0.0;
@@ -150,6 +215,19 @@ void profile_report() {
   std::printf("[OMP_PROF] %-14s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f\n", "SUM_SECTIONS",
               grand_tot, lvl_tot[0], lvl_tot[1], lvl_tot[2], lvl_tot[3], lvl_tot[4], lvl_tot[5],
               lvl_tot[6]);
+  if (nranks > 1) {
+    std::printf("[OMP_PROF_ALL] %-14s %8s %8s %8s %7s %9s\n", "Section", "Mean", "Min", "Max",
+                "Max/Mn", "MaxCalls");
+    for (int s = 0; s < PROF_COUNT; ++s) {
+      if (max_calls[s] == 0) {
+        continue;
+      }
+      const double mean = sum_tot[s] / static_cast<double>(nranks);
+      const double ratio = (mean > 1.0e-6) ? (max_tot[s] / mean) : 1.0;
+      std::printf("[OMP_PROF_ALL] %-14s %8.3f %8.3f %8.3f %7.2f %9lld\n", kProfNames[s], mean,
+                  min_tot[s], max_tot[s], ratio, max_calls[s]);
+    }
+  }
   // Emit device H2D/D2H/allocation byte totals only if at least one transfer call ran.
   long long h2d_calls = 0, d2h_calls = 0, alloc_calls = 0;
   for (int lv = 0; lv < kProfMaxLevels; lv++) {

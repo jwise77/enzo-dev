@@ -3169,7 +3169,8 @@ void pack_and_post_remote_parent_slices_mpi(
     std::vector<std::vector<RemoteParentItem>> &send_by_peer,
     std::vector<std::vector<RemoteParentItem>> &recv_by_peer, std::vector<int> &send_peers,
     std::vector<int> &recv_peers, std::vector<RemoteParentItem> &flat_recvs,
-    std::vector<Real> &send_buf, std::vector<Real> &recv_buf, std::vector<MPI_Request> &reqs) {
+    std::vector<Real> &send_buf, std::vector<Real> &recv_buf, std::vector<MPI_Request> &recv_reqs,
+    std::vector<MPI_Request> &send_reqs) {
   const bool accel_mode = is_accel_target(target);
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
@@ -3215,13 +3216,14 @@ void pack_and_post_remote_parent_slices_mpi(
   }
 
   // Pre-post non-blocking receives on `kParentBoundary`, then pack outgoing slices in parallel.
-  reqs.reserve(send_spans.size() + recv_spans.size());
+  recv_reqs.reserve(recv_spans.size());
+  send_reqs.reserve(send_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
 
   for (const PeerSpan &rs : recv_spans) {
     enzo::mpi::irecv_large(recv_buf.data() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, reqs);
+                           MPI_COMM_WORLD, recv_reqs);
   }
 
   const int n_sends = static_cast<int>(flat_sends.size());
@@ -3319,7 +3321,7 @@ void pack_and_post_remote_parent_slices_mpi(
 
   for (const PeerSpan &ss : send_spans) {
     enzo::mpi::isend_large(send_buf.data() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                           MPI_COMM_WORLD, reqs);
+                           MPI_COMM_WORLD, send_reqs);
   }
 }
 #endif  // USE_MPI
@@ -3451,24 +3453,29 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
 
 #ifdef USE_MPI
-  static std::vector<Real> s_parent_send_buf;
-  static std::vector<Real> s_parent_recv_buf;
+  std::vector<Real> parent_send_buf;
+  std::vector<Real> parent_recv_buf;
   std::vector<RemoteParentItem> flat_recvs;
-  std::vector<MPI_Request> reqs;
+  std::vector<MPI_Request> recv_reqs;
+  std::vector<MPI_Request> send_reqs;
   pack_and_post_remote_parent_slices_mpi(target, sbc_max_t, send_by_peer, recv_by_peer, send_peers,
-                                         recv_peers, flat_recvs, s_parent_send_buf,
-                                         s_parent_recv_buf, reqs);
+                                         recv_peers, flat_recvs, parent_send_buf, parent_recv_buf,
+                                         recv_reqs, send_reqs);
 #endif  // USE_MPI
 
   // Overlap rank-local shell-only prolongation while remote parent slices are in flight.
   prolong_host_parent_boundary_items(local_items, nullptr, /*is_remote=*/false, target, sbc_max_t);
 
 #ifdef USE_MPI
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  // Wait on inbound receives first so remote prolongation overlaps outbound send drainage.
+  if (!recv_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
-  prolong_host_parent_boundary_items(flat_recvs, s_parent_recv_buf.data(), /*is_remote=*/true,
-                                     target, sbc_max_t);
+  prolong_host_parent_boundary_items(flat_recvs, parent_recv_buf.data(), /*is_remote=*/true, target,
+                                     sbc_max_t);
+  if (!send_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
+  }
 #endif  // USE_MPI
 
   return true;
@@ -3577,15 +3584,17 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
   enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
 
-  std::vector<MPI_Request> reqs;
-  reqs.reserve(send_spans.size() + recv_spans.size());
+  std::vector<MPI_Request> recv_reqs;
+  std::vector<MPI_Request> send_reqs;
+  recv_reqs.reserve(recv_spans.size());
+  send_reqs.reserve(send_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
 
   // Step 1: Pre-post non-blocking receives before GPU pack+D2H.
   for (const PeerSpan &rs : recv_spans) {
     enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, reqs);
+                           MPI_COMM_WORLD, recv_reqs);
   }
 
   // Step 2: GPU-pack and time-blend outgoing parent sub-boxes, D2H once, and send.
@@ -3723,7 +3732,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     send_slab.sync_d2h(level, xfer_grp);
     for (const PeerSpan &ss : send_spans) {
       enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                             MPI_COMM_WORLD, reqs);
+                             MPI_COMM_WORLD, send_reqs);
     }
   }
 
@@ -3735,9 +3744,9 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     }
   }
 
-  // Step 4: Wait, upload received slices once, and prolong remotely received grids on GPU.
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  // Step 4: Wait on inbound receives first, upload and prolong overlapped with send drain.
+  if (!recv_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
   if (!flat_recvs.empty()) {
     recv_slab.sync_h2d(level, xfer_grp);
@@ -3802,6 +3811,9 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
         FAIL) {
       ENZO_FAIL("Error in run_interp_boundary_batch_gpu (remote parent batch).");
     }
+  }
+  if (!send_reqs.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
   }
 #endif  // USE_MPI
 

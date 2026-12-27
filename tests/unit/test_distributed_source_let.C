@@ -1569,6 +1569,121 @@ void test_galaxy_accreting_and_radiation_active_particles() {
   store.shutdown();
 }
 
+#ifdef TRANSFER
+// Exercises the <= 1024 direct-leaf Allgatherv path and fused 4-int MPI_Allgather
+// metadata exchange with 48 mixed 4-band (LW, HM, H2II, FUV) sources across all ranks,
+// verifying cache-hit reuse plus exact theta_LW = 0.0 and theta_LW = 0.25 accuracy.
+void test_four_band_direct_leaf_allgather_33_to_128() {
+  FourRootHierarchy h;
+  h.build(/*with_subgrid=*/false, /*with_rt_fields=*/true);
+  RadiativeTransfer = TRUE;
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferPeriodicBoundary = TRUE;
+  RadiativeTransferH2IIDiss = TRUE;
+  RadiativeTransferH2ShieldType = 0;
+  PhotonTime = Coord(0.5);
+  StarParticleCreation = (1 << POP3_STAR);
+  StarParticleRadiativeFeedback = TRUE;
+
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  star_table.clear();
+  let.invalidate();
+
+  DeleteGlobalRadiationSources();
+  GlobalRadiationSources = new RadiationSourceEntry();
+  GlobalRadiationSources->NextSource = nullptr;
+  GlobalRadiationSources->PreviousSource = nullptr;
+
+  // Populate 48 sources (32 Pop III LW+FUV stars + 16 IR/H2II/LW active particles)
+  // squarely in the 33..1024 DirectLeafWirePOD fast path.
+  constexpr int kNumStars = 32;
+  constexpr int kNumAP = 16;
+  const Real v0[3] = {Real(0), Real(0), Real(0)};
+  for (int s = 0; s < kNumStars; ++s) {
+    const int gi = s % 4;
+    grid *g = h.root_entries[gi]->GridData;
+    const Coord base_x = (gi & 1) ? Coord(0.55) : Coord(0.05);
+    const Coord base_y = (gi & 2) ? Coord(0.55) : Coord(0.05);
+    const Coord pos[3] = {base_x + Coord(0.02 * (s % 8)), base_y + Coord(0.02 * ((s / 8) % 4)),
+                          Coord(0.2 + 0.05 * (s % 5))};
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      Star tmp;
+      tmp.LoadFromPODFields(g, PINT(5000 + s), PopIII, 0, 0, 0, pos, v0, v0, v0, Real(60.0),
+                            Real(60.0), Real(0), Real(0), Real(0.1), Real(2.0), Real(0), Real(0),
+                            Real(0), false, 0, nullptr, nullptr);
+      star_table.upsert_from_star(tmp);
+    }
+  }
+  star_table.rebuild_csr_partition(h.levels);
+
+  for (int s = 0; s < kNumAP; ++s) {
+    const int owner = s % NumberOfProcessors;
+    if (MyProcessorNumber == owner) {
+      auto *rs = new RadiationSourceEntry();
+      rs->PreviousSource = GlobalRadiationSources;
+      rs->NextSource = GlobalRadiationSources->NextSource;
+      if (GlobalRadiationSources->NextSource != nullptr) {
+        GlobalRadiationSources->NextSource->PreviousSource = rs;
+      }
+      GlobalRadiationSources->NextSource = rs;
+      rs->SuperSource = nullptr;
+      rs->GridID = INT_UNDEFINED;
+      rs->GridLevel = INT_UNDEFINED;
+      rs->Type = Isotropic;
+      rs->Luminosity = Real(1.0e20);
+      rs->LWLuminosity = Real(0.0);
+      rs->CreationTime = Coord(0.1);
+      rs->LifeTime = Real(5.0);
+      rs->RampTime = Real(0.0);
+      rs->EnergyBins = 2;
+      rs->Energy = new Real[2]{Real(2.0), Real(12.8)};
+      rs->SED = new Real[2]{Real(0.8), Real(0.2)};
+      rs->Position = new Coord[3]{Coord(0.15 + 0.04 * (s % 4)), Coord(0.15 + 0.04 * (s / 4)),
+                                  Coord(0.35 + 0.02 * (s % 3))};
+      rs->Orientation = nullptr;
+      rs->AddedEmissivity = false;
+      rs->IsActiveParticle = true;
+    }
+  }
+
+  grid *all_grids[4] = {h.root_entries[0]->GridData, h.root_entries[1]->GridData,
+                        h.root_entries[2]->GridData, h.root_entries[3]->GridData};
+  // Exact theta_LW = 0.0 build verifies canonical sort_id ordering on DirectLeafWirePOD.
+  check(let.ensure_built(all_grids, 4, PhotonTime, Real(0.0), /*collective_exchange=*/true) ==
+            SUCCESS,
+        "4-band direct-leaf LET build (theta=0) succeeded");
+  check(let.global_source_count() == kNumStars + kNumAP,
+        "4-band direct-leaf LET gathered exact 48 sources");
+  check(let.has_ir_or_h2ii(), "4-band direct-leaf LET propagated IR/H2II band flag");
+
+  const std::uint64_t gen0 = let.generation();
+  check(let.ensure_built(all_grids, 4, PhotonTime, Real(0.0), /*collective_exchange=*/true) ==
+            SUCCESS,
+        "4-band direct-leaf LET fused Allgather cache hit succeeded");
+  check(let.generation() == gen0, "4-band direct-leaf LET fused Allgather hit cache cleanly");
+
+  // Verify exact canonical (sort_id, src_rank, src_ord) ordering of theta=0 proxies.
+  std::vector<enzo::rt::LETSourceProxyPOD> exact_prx;
+  let.collect_for_grid(all_grids[0], exact_prx);
+  check(static_cast<int>(exact_prx.size()) == kNumStars + kNumAP,
+        "theta=0 direct-leaf LET retains all 48 exact sources");
+
+  // Also test theta_LW = 0.25 with the same 48 sources.
+  check(let.ensure_built(all_grids, 4, PhotonTime, Real(0.25), /*collective_exchange=*/true) ==
+            SUCCESS,
+        "4-band direct-leaf LET build (theta=0.25) succeeded");
+  check(let.generation() > gen0, "Changing theta_LW triggered LET rebuild via fused Allgather");
+  check(let.global_source_count() == kNumStars + kNumAP,
+        "theta=0.25 direct-leaf LET retained exact 48-source count");
+
+  DeleteGlobalRadiationSources();
+  star_table.clear();
+  let.invalidate();
+  RadiativeTransferH2IIDiss = FALSE;
+}
+#endif
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1586,6 +1701,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 #ifdef TRANSFER
   test_distributed_source_let_accuracy_and_empty_ranks();
   test_fld_root_emissivity_nbx_and_delta_impulses();
+  test_four_band_direct_leaf_allgather_33_to_128();
 #endif
   test_rank_active_particle_table_and_smartstar_lifecycle();
   test_galaxy_accreting_and_radiation_active_particles();

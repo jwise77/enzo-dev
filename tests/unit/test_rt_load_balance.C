@@ -1137,7 +1137,7 @@ struct LiveRTDiagnostics {
   std::uint64_t total_ray_segments = 0;
 };
 
-LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
+LiveRTDiagnostics run_live_amr_rt_case(int lb_mode, bool two_super_grids = false) {
   TopGridData meta{};
   SetDefaultGlobalValues(meta);
   {
@@ -1266,9 +1266,12 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
   populate_rt_chem_fields(*root_g, owner_r);
   populate_rt_chem_fields(*sub0_g, owner_s0);
   populate_rt_chem_fields(*sub1_g, owner_s1);
-  // Seed dominant segment history on `sub0_g` so `sub0_g` triggers Tier-2 replication (`R_g = P`)
-  // while `root_g`/`sub1_g` exercise Tier-1 migration!
+  // Seed dominant segment history on `sub0_g` (and `sub1_g` when `two_super_grids` is true)
+  // so 1 or 2 Tier-2 super-grids trigger replication while `root_g` exercises Tier-1 migration.
   sub0_g->SetRTRaySegmentsLastStep(500000ull);
+  if (two_super_grids) {
+    sub1_g->SetRTRaySegmentsLastStep(500000ull);
+  }
   root_g->SetRTRaySegmentsLastStep(20000ull);
 
   HierarchyEntry root_he{}, sub0_he{}, sub1_he{};
@@ -1286,16 +1289,17 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
 
   CHECK(SetSubgridMarker(meta, LevelArray, 0, FALSE) == SUCCESS);
 
-  // Enroll 5 clustered multi-group sources inside `sub0_g` (2 sub-cell co-located + 3 nearby +
-  // 1 X-ray bin exercising Compton heating!).
+  // Enroll clustered multi-group sources inside `sub0_g` (plus `sub1_g` when
+  // `two_super_grids` is true so both Tier-2 groups emit and absorb photons).
   GlobalRadiationSources = new RadiationSourceEntry;
   GlobalRadiationSources->NextSource = nullptr;
   GlobalRadiationSources->PreviousSource = nullptr;
-  const double sx[5] = {0.380, 0.381, 0.415, 0.440, 0.465};
-  const double sy[5] = {0.500, 0.5005, 0.490, 0.515, 0.495};
-  const double sz[5] = {0.500, 0.5002, 0.510, 0.490, 0.505};
+  const double sx[7] = {0.380, 0.381, 0.415, 0.440, 0.465, 0.610, 0.640};
+  const double sy[7] = {0.500, 0.5005, 0.490, 0.515, 0.495, 0.485, 0.520};
+  const double sz[7] = {0.500, 0.5002, 0.510, 0.490, 0.505, 0.510, 0.495};
+  const int n_src = two_super_grids ? 7 : 5;
   RadiationSourceEntry *tail = GlobalRadiationSources;
-  for (int s = 0; s < 5; ++s) {
+  for (int s = 0; s < n_src; ++s) {
     auto *rs = new RadiationSourceEntry;
     rs->PreviousSource = tail;
     rs->NextSource = nullptr;
@@ -1493,6 +1497,23 @@ void test_node_shared_arena_and_live_evolve_photons_parity() {
   CHECK(approx_close(d1.sum_3d_ray_seg_field, d0.sum_3d_ray_seg_field, live_tol));
   CHECK(approx_close(d1.max_kph_ifront, d0.max_kph_ifront, live_tol));
   CHECK(d1.total_ray_segments == d0.total_ray_segments);
+
+  // 3) Two-super-grid Tier-2 CPU shared-memory parity (`gi = 0` and `gi = 1`):
+  //    verifies BroadcastTier2AbsorbersForSubstep uses PrepareTier2Structures offsets
+  //    without overwriting group 0 accumulators or leaving group 1 uninitialized.
+  const LiveRTDiagnostics d0_two = run_live_amr_rt_case(0, /*two_super_grids=*/true);
+  const LiveRTDiagnostics d1_two = run_live_amr_rt_case(1, /*two_super_grids=*/true);
+  CHECK(d0_two.sum_kph > 0.0 && d0_two.total_ray_segments > 0ull);
+  CHECK(approx_close(d1_two.sum_hi, d0_two.sum_hi, live_tol));
+  CHECK(approx_close(d1_two.sum_hii, d0_two.sum_hii, live_tol));
+  CHECK(approx_close(d1_two.sum_h2i, d0_two.sum_h2i, live_tol));
+  CHECK(approx_close(d1_two.sum_te, d0_two.sum_te, live_tol));
+  CHECK(approx_close(d1_two.sum_kph, d0_two.sum_kph, live_tol));
+  CHECK(approx_close(d1_two.sum_gamma, d0_two.sum_gamma, live_tol));
+  CHECK(approx_close(d1_two.sum_kdiss, d0_two.sum_kdiss, live_tol));
+  CHECK(approx_close(d1_two.sum_3d_ray_seg_field, d0_two.sum_3d_ray_seg_field, live_tol));
+  CHECK(approx_close(d1_two.max_kph_ifront, d0_two.max_kph_ifront, live_tol));
+  CHECK(d1_two.total_ray_segments == d0_two.total_ray_segments);
 }
 
 // ---------------------------------------------------------------------------
@@ -1633,6 +1654,169 @@ void test_review_regressions_substeps_twotier_and_collapse() {
   ss_mgr.Clear();
 }
 
+// Verifies enzo::staging::add_padded_* / or_padded_u8_* interior-only semantics
+// (ghost zones untouched) and NodeSharedArena POSIX /dev/shm / MPI_Win_allocate_shared
+// collective write-to-reader visibility.
+void test_staging_padded_reduction_and_shm_arena() {
+  const int dims[3] = {10, 8, 6};
+  const int start[3] = {2, 2, 1};
+  const int act[3] = {6, 4, 4};
+  const std::size_t full_sz = static_cast<std::size_t>(dims[0] * dims[1] * dims[2]);
+  const std::size_t act_sz = static_cast<std::size_t>(act[0] * act[1] * act[2]);
+
+  std::vector<enzo::Real> src(full_sz, enzo::Real(0));
+  std::vector<enzo::Real> dst_pad(full_sz, enzo::Real(10));
+  std::vector<enzo::Real> dst_tight(act_sz, enzo::Real(5));
+  std::vector<std::uint8_t> m_src(full_sz, 0);
+  std::vector<std::uint8_t> m_pad(full_sz, 0x04u);
+  std::vector<std::uint8_t> m_tight(act_sz, 0x02u);
+
+  for (int k = 0; k < dims[2]; ++k) {
+    for (int j = 0; j < dims[1]; ++j) {
+      for (int i = 0; i < dims[0]; ++i) {
+        const std::size_t idx = static_cast<std::size_t>((k * dims[1] + j) * dims[0] + i);
+        src[idx] = enzo::Real(1.0 + i + j * 10 + k * 100);
+        m_src[idx] = static_cast<std::uint8_t>((i + j + k) & 1 ? 0x01u : 0x08u);
+      }
+    }
+  }
+
+  enzo::staging::add_padded_interior_3d(src.data(), dims, start, act, dst_pad.data());
+  enzo::staging::add_padded_to_tight_3d(src.data(), dims, start, act, dst_tight.data());
+  enzo::staging::or_padded_u8_interior_3d(m_src.data(), dims, start, act, m_pad.data());
+  enzo::staging::or_padded_u8_to_tight_3d(m_src.data(), dims, start, act, m_tight.data());
+
+  // Confirm ghost cells stayed untouched while interior cells accumulated accurately.
+  for (int k = 0; k < dims[2]; ++k) {
+    for (int j = 0; j < dims[1]; ++j) {
+      for (int i = 0; i < dims[0]; ++i) {
+        const std::size_t idx = static_cast<std::size_t>((k * dims[1] + j) * dims[0] + i);
+        const bool in_act = (i >= start[0] && i < start[0] + act[0] && j >= start[1] &&
+                             j < start[1] + act[1] && k >= start[2] && k < start[2] + act[2]);
+        if (in_act) {
+          CHECK(std::fabs(static_cast<double>(dst_pad[idx] - (enzo::Real(10) + src[idx]))) <
+                1.0e-5);
+          CHECK(m_pad[idx] == static_cast<std::uint8_t>(0x04u | m_src[idx]));
+          const int ti = i - start[0];
+          const int tj = j - start[1];
+          const int tk = k - start[2];
+          const std::size_t tidx = static_cast<std::size_t>((tk * act[1] + tj) * act[0] + ti);
+          CHECK(std::fabs(static_cast<double>(dst_tight[tidx] - (enzo::Real(5) + src[idx]))) <
+                1.0e-5);
+          CHECK(m_tight[tidx] == static_cast<std::uint8_t>(0x02u | m_src[idx]));
+        } else {
+          CHECK(dst_pad[idx] == enzo::Real(10));
+          CHECK(m_pad[idx] == 0x04u);
+        }
+      }
+    }
+  }
+
+  // Exercise add_padded_* / or_padded_u8_* inside an active outer OpenMP parallel region
+  // to verify the !omp_in_parallel() guard prevents nested parallel fanout while staying exact.
+  {
+    std::vector<enzo::Real> pad_a(full_sz, enzo::Real(2));
+    std::vector<enzo::Real> pad_b(full_sz, enzo::Real(2));
+    std::vector<std::uint8_t> m_a(full_sz, 0x04u);
+    std::vector<std::uint8_t> m_b(full_sz, 0x04u);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int t = 0; t < 2; ++t) {
+      if (t == 0) {
+        enzo::staging::add_padded_interior_3d(src.data(), dims, start, act, pad_a.data());
+        enzo::staging::or_padded_u8_interior_3d(m_src.data(), dims, start, act, m_a.data());
+      } else {
+        enzo::staging::add_padded_interior_3d(src.data(), dims, start, act, pad_b.data());
+        enzo::staging::or_padded_u8_interior_3d(m_src.data(), dims, start, act, m_b.data());
+      }
+    }
+    for (std::size_t idx = 0; idx < full_sz; ++idx) {
+      CHECK(pad_a[idx] == pad_b[idx]);
+      CHECK(m_a[idx] == m_b[idx]);
+    }
+  }
+
+  // Verify subcone_to_replica preserves planner cone_to_replica load weights (e.g. R=5
+  // gives 9 cones to primary_proc and 10 to lightly loaded secondaries) while interleaving
+  // consecutive sub-cones evenly across all replicas.
+  {
+    enzo::topo::TopologyInfo topo5{};
+    topo5.num_ranks = 5;
+    topo5.num_nodes = 1;
+    topo5.ranks.resize(5);
+    for (int r = 0; r < 5; ++r) {
+      topo5.ranks[static_cast<std::size_t>(r)].mpi_rank = r;
+      topo5.ranks[static_cast<std::size_t>(r)].node_id = 0;
+    }
+    topo5.mpi_to_topo_index = {0, 1, 2, 3, 4};
+    enzo::topo::TierCommModel cm5{};
+    enzo::rt::RTGridPlanInput g5{};
+    g5.home_proc = 0;
+    g5.t_transport_sec = 5.0;
+    g5.t_coupled_sec = 0.5;
+    g5.tier1_mem_bytes = 1.0e5;
+    g5.tier2_mem_bytes = 1.0e5;
+    g5.tier2_absorber_bytes = 1.0e4;
+    g5.tier2_reduce_bytes = 1.0e4;
+    const double base_mem[5] = {0, 0, 0, 0, 0};
+    const double node_mem[1] = {0};
+    enzo::rt::RTLoadBalanceConfig cfg5{};
+    cfg5.mode = 1;
+    cfg5.max_replicas = 5;
+    cfg5.hysteresis = 0.0;
+    cfg5.min_benefit_sec = 0.0;
+    cfg5.expected_substeps = 2;
+    enzo::rt::RTLoadBalancePlan plan5{};
+    enzo::rt::ComputeATPHRLoadBalancePlan(&g5, 1, nullptr, 0, topo5, cm5, base_mem, node_mem, cfg5,
+                                          plan5);
+    CHECK(plan5.active && plan5.replica_groups.size() == 1);
+    const auto &grp5 = plan5.replica_groups[0];
+    CHECK(grp5.num_replicas == 5);
+    std::array<int, 5> c_cnt{}, s_cnt{};
+    for (int i = 0; i < 48; ++i) {
+      c_cnt[grp5.cone_to_replica[static_cast<std::size_t>(i)]]++;
+      s_cnt[grp5.subcone_to_replica[static_cast<std::size_t>(i)]]++;
+    }
+    CHECK(c_cnt == s_cnt);
+    CHECK(s_cnt[0] == 9);
+    // First 5 consecutive sub-cones must hit 5 distinct replicas.
+    std::array<int, 5> first5{};
+    for (int i = 0; i < 5; ++i) {
+      first5[grp5.subcone_to_replica[static_cast<std::size_t>(i)]]++;
+    }
+    for (int r = 0; r < 5; ++r) {
+      CHECK(first5[static_cast<std::size_t>(r)] == 1);
+    }
+  }
+
+  // Verify NodeSharedArena lifecycle and intra-node visibility.
+  enzo::rt::NodeSharedArena arena;
+#ifdef USE_MPI
+  const auto &topo = enzo::mpi::Topology::ensure_initialized();
+  void *ptr = arena.EnsureCollective(4096, topo.node_comm());
+  CHECK(ptr != nullptr);
+  if (topo.node_rank() == 0) {
+    auto *words = static_cast<std::uint64_t *>(ptr);
+    words[0] = 0xDEADBEEFCAFEBABEull;
+    words[7] = static_cast<std::uint64_t>(topo.node_size());
+  }
+  arena.SyncWriteToReaders(topo.node_comm());
+  if (arena.using_mpi_shared_win()) {
+    const auto *words = static_cast<const std::uint64_t *>(ptr);
+    CHECK(words[0] == 0xDEADBEEFCAFEBABEull);
+    CHECK(words[7] == static_cast<std::uint64_t>(topo.node_size()));
+  }
+  arena.Release();
+  CHECK(arena.base_ptr() == nullptr);
+#else
+  void *ptr = arena.EnsureCollective(4096);
+  CHECK(ptr != nullptr);
+  arena.Release();
+  CHECK(arena.base_ptr() == nullptr);
+#endif
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -1658,6 +1842,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_synthetic_64gpu_starburst_atphr_planner();
   test_node_shared_arena_and_live_evolve_photons_parity();
   test_review_regressions_substeps_twotier_and_collapse();
+  test_staging_padded_reduction_and_shm_arena();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

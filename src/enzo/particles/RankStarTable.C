@@ -119,6 +119,7 @@ void RankStarTable::clear() noexcept {
   last_grid_layout_epoch_ = 0u;
   std::fill_n(last_synced_level_epoch_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
   initial_discovery_done_ = false;
+  global_summary_dirty_ = true;
 }
 
 int RankStarTable::find_index_by_id(PINT id) const noexcept {
@@ -725,6 +726,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
 // the CSR partition and per-grid NumberOfStars counts. Rank-local and host-only (no MPI).
 int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
   initial_discovery_done_ = true;
+  global_summary_dirty_ = true;
   records_.clear();
   overflow_samples_.clear();
   indiv_sidecars_.clear();
@@ -1657,6 +1659,9 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
 #endif
   NumberOfStarParticles -= static_cast<PINT>(global_counts[0]);
   NumberOfOtherParticles -= static_cast<PINT>(global_counts[1]);
+  if (global_any != 0) {
+    global_summary_dirty_ = true;
+  }
   NumberOfDeletedParticles += static_cast<int>(global_counts[2]);
   if (MetaData != nullptr) {
     MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
@@ -1935,6 +1940,7 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
   G_TotalNumberOfStars = static_cast<int>(global_count);
   minStarLifetime = global_min_life;
   table.set_global_mbh_count(global_mbh_count);
+  table.set_global_summary_dirty(false);
   return SUCCESS;
 }
 

@@ -261,7 +261,14 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   }
 
   const double w_trans_target = total_trans_sec / static_cast<double>(nranks);
-  const double w_trans_cap = eta_rep * w_trans_target;
+  // On CPU with verified intra-node shared memory (MPI_Win_allocate_shared or /dev/shm),
+  // same-node Tier-2 broadcast and reduction avoid MPI/network copies, so use a tighter cap
+  // (0.35x) for same-node replication while keeping cross-node replication gated (> 0.65x).
+  const bool cpu_shm_node_avail =
+      (!topo.gpu_active && topo.num_ranks > topo.num_nodes && cfg.node_shared_memory_available);
+  const double w_trans_cap =
+      (cpu_shm_node_avail ? std::min(eta_rep, 0.35) : eta_rep) * w_trans_target;
+  const double w_xnode_thresh = 0.65 * w_trans_target;
   const int r_max = (cfg.max_replicas > 0) ? std::min({nranks, kMaxTier2Replicas, cfg.max_replicas})
                                            : std::min(nranks, kMaxTier2Replicas);
 
@@ -362,11 +369,207 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     lb_cfg.node_memory_headroom = 1.15;
 
     std::vector<int> act_assigned(static_cast<std::size_t>(n_act), 0);
-    enzo::lb::ComputeTopologyAwareAssignment(
-        items.data(), n_act, flat_edges.empty() ? nullptr : flat_edges.data(),
-        static_cast<int>(flat_edges.size()), /*sibling_exchange_phases_per_subcycle=*/1, topo,
-        comm_model, base_rank_mem_bytes, base_node_mem_bytes, /*rank_straggler_debt_sec=*/nullptr,
-        k_sub, lb_cfg, act_assigned.data(), nullptr);
+    if (cfg.hysteresis > 0.0 && nranks > 1) {
+      // Home-anchored incremental Tier-1 offload: start from home_proc (0 moves) and migrate
+      // only excess heavy active grids off overloaded ranks onto topologically closest
+      // underloaded ranks, preserving spatial locality and cutting setup/teardown traffic.
+      std::vector<double> s1_item_w(static_cast<std::size_t>(n_act), 0.0);
+      std::vector<double> s1_load(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<double> s1_mem(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<double> s1_node_mem(static_cast<std::size_t>(std::max(1, topo.num_nodes)), 0.0);
+      if (base_rank_mem_bytes != nullptr) {
+        for (int r = 0; r < nranks; ++r) {
+          s1_mem[static_cast<std::size_t>(r)] = std::max(0.0, base_rank_mem_bytes[r]);
+        }
+      }
+      if (base_node_mem_bytes != nullptr) {
+        for (int n = 0; n < std::max(1, topo.num_nodes); ++n) {
+          s1_node_mem[static_cast<std::size_t>(n)] = std::max(0.0, base_node_mem_bytes[n]);
+        }
+      }
+      std::vector<std::vector<int>> rank_grids(static_cast<std::size_t>(nranks));
+      double sum_s1_work = 0.0;
+      double node_mem_cap_base = 0.0;
+      for (double nm : s1_node_mem) {
+        node_mem_cap_base = std::max(node_mem_cap_base, nm);
+      }
+      const double node_mem_limit = (base_node_mem_bytes != nullptr && node_mem_cap_base > 0.0)
+                                        ? (lb_cfg.node_memory_headroom * node_mem_cap_base)
+                                        : 0.0;
+      // Seed each active grid on its home rank, capping replicated super-grid transport load.
+      for (int a = 0; a < n_act; ++a) {
+        const int g = act_fids[static_cast<std::size_t>(a)];
+        const int hp = items[static_cast<std::size_t>(a)].current_proc;
+        act_assigned[static_cast<std::size_t>(a)] = hp;
+        double eff_w = items[static_cast<std::size_t>(a)].work_sec;
+        if (allow_tier2 && w_trans_cap > 0.0 && r_max > 1 &&
+            grids[g].t_transport_sec > w_trans_cap * (1.0 + 1.0e-9)) {
+          const int dr = std::clamp(
+              static_cast<int>(std::ceil(grids[g].t_transport_sec / w_trans_cap)), 1, r_max);
+          eff_w = std::max(0.0, grids[g].t_coupled_sec) +
+                  grids[g].t_transport_sec / static_cast<double>(dr);
+        }
+        s1_item_w[static_cast<std::size_t>(a)] = eff_w;
+        s1_load[static_cast<std::size_t>(hp)] += eff_w;
+        sum_s1_work += eff_w;
+        rank_grids[static_cast<std::size_t>(hp)].push_back(a);
+      }
+      for (int r = 0; r < nranks; ++r) {
+        auto &rg = rank_grids[static_cast<std::size_t>(r)];
+        if (rg.size() > 1) {
+          std::sort(rg.begin(), rg.end(), [&](int aa, int ab) {
+            const double wa = s1_item_w[static_cast<std::size_t>(aa)];
+            const double wb = s1_item_w[static_cast<std::size_t>(ab)];
+            return (wa != wb) ? (wa > wb) : (aa < ab);
+          });
+        }
+      }
+
+      const double target_s1 = sum_s1_work / static_cast<double>(nranks);
+      const double hi_thresh = 1.15 * target_s1;
+      std::vector<std::uint8_t> moved_flag(static_cast<std::size_t>(n_act), 0);
+      std::vector<std::uint8_t> rank_exhausted(static_cast<std::size_t>(nranks), 0);
+      std::vector<double> nbr_affinity(static_cast<std::size_t>(nranks), 0.0);
+      std::vector<int> touched_ranks;
+      touched_ranks.reserve(32);
+
+      // Iteratively shed one heavy grid at a time from the most overloaded rank (> 1.15x).
+      const int max_moves = std::min(n_act, 4 * nranks + n_act / 2);
+      for (int mv = 0; mv < max_moves; ++mv) {
+        int p_hi = -1;
+        double max_l = hi_thresh;
+        for (int r = 0; r < nranks; ++r) {
+          if (rank_exhausted[static_cast<std::size_t>(r)] == 0 &&
+              s1_load[static_cast<std::size_t>(r)] > max_l) {
+            max_l = s1_load[static_cast<std::size_t>(r)];
+            p_hi = r;
+          }
+        }
+        if (p_hi < 0) {
+          break;
+        }
+        const auto &rg = rank_grids[static_cast<std::size_t>(p_hi)];
+        if (rg.size() <= 1) {
+          rank_exhausted[static_cast<std::size_t>(p_hi)] = 1;
+          continue;
+        }
+        const double excess = max_l - target_s1;
+        int best_a = -1;
+        int best_q = -1;
+        double best_gain = 0.0;
+        double best_tie_score = 1.0e300;
+        int tested = 0;
+
+        for (int a : rg) {
+          if (moved_flag[static_cast<std::size_t>(a)] != 0) {
+            continue;
+          }
+          const auto &it = items[static_cast<std::size_t>(a)];
+          const double wa = s1_item_w[static_cast<std::size_t>(a)];
+          if (!(wa > 0.0) || wa < std::max(0.015 * target_s1, 0.02 * excess)) {
+            continue;
+          }
+          if (++tested > 48) {
+            break;
+          }
+          // Accumulate neighbor ray-flux affinity to favor moving grids near their neighbors.
+          touched_ranks.clear();
+          for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
+            const int nb = flat_edges[static_cast<std::size_t>(ei)].neighbor_grid;
+            const int nbp = act_assigned[static_cast<std::size_t>(nb)];
+            if (nbr_affinity[static_cast<std::size_t>(nbp)] == 0.0) {
+              touched_ranks.push_back(nbp);
+            }
+            nbr_affinity[static_cast<std::size_t>(nbp)] +=
+                flat_edges[static_cast<std::size_t>(ei)].comm_bytes;
+          }
+
+          // Score feasible destinations balancing load, memory caps, tier cost, and flux affinity.
+          int cand_q = -1;
+          double cand_score = 1.0e300;
+          const int p_node =
+              (p_hi < static_cast<int>(topo.ranks.size())) ? topo.ranks[p_hi].node_id : 0;
+          for (int q = 0; q < nranks; ++q) {
+            if (q == p_hi) {
+              continue;
+            }
+            const double new_q = s1_load[static_cast<std::size_t>(q)] + wa;
+            if (new_q >= max_l - 1.0e-12) {
+              continue;
+            }
+            const int q_node =
+                (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+            if (node_mem_limit > 0.0 && q_node != p_node &&
+                q_node < static_cast<int>(s1_node_mem.size()) &&
+                s1_node_mem[static_cast<std::size_t>(q_node)] + it.mem_bytes > node_mem_limit) {
+              continue;
+            }
+            if (topo.gpu_active && q < static_cast<int>(topo.per_rank_vram_usable_bytes.size())) {
+              const double vcap = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(q)];
+              if (vcap > 0.0 && s1_mem[static_cast<std::size_t>(q)] + it.mem_bytes > 0.90 * vcap) {
+                continue;
+              }
+            }
+            // Apply tier comm cost, migration penalty, and ray-flux affinity bonus.
+            const int tier = enzo::topo::RankPairTierDistance(topo, p_hi, q);
+            const double t1_pen =
+                comm_model.gamma(tier) * it.saved_old_bytes + 0.05 * comm_model.alpha(tier);
+            const double aff_bonus = 0.25 * comm_model.gamma(std::max(1, tier)) *
+                                     nbr_affinity[static_cast<std::size_t>(q)];
+            const double score = new_q + t1_pen - aff_bonus;
+            if (score < cand_score) {
+              cand_score = score;
+              cand_q = q;
+            }
+          }
+          for (int tr : touched_ranks) {
+            nbr_affinity[static_cast<std::size_t>(tr)] = 0.0;
+          }
+          if (cand_q < 0) {
+            continue;
+          }
+          const double new_pair_max =
+              std::max(max_l - wa, s1_load[static_cast<std::size_t>(cand_q)] + wa);
+          const double gain = max_l - new_pair_max;
+          if (gain > best_gain + 1.0e-12 ||
+              (std::abs(gain - best_gain) <= 1.0e-12 && cand_score < best_tie_score)) {
+            best_gain = gain;
+            best_tie_score = cand_score;
+            best_a = a;
+            best_q = cand_q;
+          }
+        }
+        // Commit best shedding move and update per-rank load, memory, and grid lists.
+        if (best_a < 0 || best_q < 0 || !(best_gain > 1.0e-12)) {
+          rank_exhausted[static_cast<std::size_t>(p_hi)] = 1;
+          continue;
+        }
+        const auto &it = items[static_cast<std::size_t>(best_a)];
+        const double wa_mv = s1_item_w[static_cast<std::size_t>(best_a)];
+        moved_flag[static_cast<std::size_t>(best_a)] = 1;
+        act_assigned[static_cast<std::size_t>(best_a)] = best_q;
+        s1_load[static_cast<std::size_t>(p_hi)] -= wa_mv;
+        s1_load[static_cast<std::size_t>(best_q)] += wa_mv;
+        s1_mem[static_cast<std::size_t>(best_q)] += it.mem_bytes;
+        const int best_q_node =
+            (best_q < static_cast<int>(topo.ranks.size())) ? topo.ranks[best_q].node_id : 0;
+        if (best_q_node < static_cast<int>(s1_node_mem.size())) {
+          s1_node_mem[static_cast<std::size_t>(best_q_node)] += it.mem_bytes;
+        }
+        auto &src_vec = rank_grids[static_cast<std::size_t>(p_hi)];
+        auto it_rm = std::find(src_vec.begin(), src_vec.end(), best_a);
+        if (it_rm != src_vec.end()) {
+          src_vec.erase(it_rm);
+        }
+        rank_grids[static_cast<std::size_t>(best_q)].push_back(best_a);
+      }
+    } else {
+      enzo::lb::ComputeTopologyAwareAssignment(
+          items.data(), n_act, flat_edges.empty() ? nullptr : flat_edges.data(),
+          static_cast<int>(flat_edges.size()), /*sibling_exchange_phases_per_subcycle=*/1, topo,
+          comm_model, base_rank_mem_bytes, base_node_mem_bytes,
+          /*rank_straggler_debt_sec=*/nullptr, k_sub, lb_cfg, act_assigned.data(), nullptr);
+    }
 
     for (int a = 0; a < n_act; ++a) {
       const int g = act_fids[static_cast<std::size_t>(a)];
@@ -423,10 +626,26 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
   std::vector<RTReplicaGroupPlan> cand_groups;
   std::vector<int> cand_group_idx(static_cast<std::size_t>(num_grids), -1);
+  std::vector<int> rank_sec_count(static_cast<std::size_t>(nranks), 0);
 
   if (!super_grids.empty() && r_max > 1) {
+    // Pre-reserve every super-grid's expected primary load before selecting secondary
+    // replicas so earlier super-grids do not stack secondaries onto primary owners.
+    std::vector<double> pre_res_load(super_grids.size(), 0.0);
+    for (std::size_t si = 0; si < super_grids.size(); ++si) {
+      const int g = super_grids[si];
+      const RTGridPlanInput &gi = grids[g];
+      const int dr =
+          std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
+      const double res = gi.t_coupled_sec + gi.t_transport_sec / static_cast<double>(dr);
+      pre_res_load[si] = res;
+      const int pp = std::clamp(cand_primary[static_cast<std::size_t>(g)], 0, nranks - 1);
+      rank_load[static_cast<std::size_t>(pp)] += res;
+    }
+
     cand_groups.reserve(super_grids.size());
-    for (int g : super_grids) {
+    for (std::size_t si = 0; si < super_grids.size(); ++si) {
+      const int g = super_grids[si];
       const RTGridPlanInput &gi = grids[g];
       const int desired_r =
           std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
@@ -436,6 +655,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       // `home_proc[g]` exceed target load after dividing transport by `desired_r`, keep it home!
       const int home_p = std::clamp(gi.home_proc, 0, nranks - 1);
       int prim_p = cand_primary[static_cast<std::size_t>(g)];
+      rank_load[static_cast<std::size_t>(prim_p)] =
+          std::max(0.0, rank_load[static_cast<std::size_t>(prim_p)] - pre_res_load[si]);
       if (prim_p != home_p) {
         const double home_proj =
             rank_load[static_cast<std::size_t>(home_p)] + per_rep_trans + gi.t_coupled_sec;
@@ -466,12 +687,21 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
       const double t2_bytes =
           std::max(0.0, gi.tier2_absorber_bytes) + std::max(0.0, gi.tier2_reduce_bytes);
+      const int prim_node_id =
+          (prim_p < static_cast<int>(topo.ranks.size())) ? topo.ranks[prim_p].node_id : 0;
+      const bool same_node_only =
+          (cpu_shm_node_avail && cfg.hysteresis > 0.0 && gi.t_transport_sec <= w_xnode_thresh);
 
       for (int slot = 1; slot < desired_r; ++slot) {
         int best_q = -1;
         double best_score = 1.0e300;
         for (int q = 0; q < nranks; ++q) {
           if (taken[static_cast<std::size_t>(q)] != 0) {
+            continue;
+          }
+          const int q_node_id =
+              (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+          if (same_node_only && q_node_id != prim_node_id) {
             continue;
           }
           if (topo.gpu_active && q < static_cast<int>(topo.per_rank_vram_usable_bytes.size())) {
@@ -482,12 +712,18 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
           }
           const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
-          // Marginal communication preference: strongly favors intra-node NVLink / shared-memory
-          // (`tier <= 2`), then same switch (`tier == 3`), then same group (`tier == 4`).
+          // Apply intra-node shared-memory cost discount only when runtime SHM is verified.
+          const double eff_pen_bytes = (cpu_shm_node_avail && q_node_id == prim_node_id)
+                                           ? (0.05 * std::max(0.0, gi.tier2_reduce_bytes))
+                                           : t2_bytes;
+          // Anti-stacking penalty spreads secondary replicas across distinct ranks.
+          const double stack_pen =
+              0.40 * w_trans_cap * static_cast<double>(rank_sec_count[static_cast<std::size_t>(q)]);
           const double comm_pen =
-              comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes +
+              0.25 * (comm_model.alpha(tier) + comm_model.gamma(tier) * eff_pen_bytes) +
               1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
-          const double score = rank_load[static_cast<std::size_t>(q)] + per_rep_trans + comm_pen;
+          const double score =
+              rank_load[static_cast<std::size_t>(q)] + per_rep_trans + stack_pen + comm_pen;
           if (score < best_score) {
             best_score = score;
             best_q = q;
@@ -517,12 +753,15 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               break;
             }
           }
+          // Discount intra-node fan-out/reduction only when runtime SHM is verified.
           const double intra_fan_bytes =
-              topo.gpu_active ? t2_bytes : std::max(0.0, gi.tier2_reduce_bytes);
+              topo.gpu_active
+                  ? t2_bytes
+                  : ((cpu_shm_node_avail ? 0.05 : 1.0) * std::max(0.0, gi.tier2_reduce_bytes));
           // Same-node replicas incur only intra-node fan-out/reduction bytes.
           if (node_already_present) {
-            const double comp_gain = gi.t_transport_sec / static_cast<double>(cur_r) -
-                                     gi.t_transport_sec / static_cast<double>(cur_r + 1);
+            const double comp_gain = 1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
+                                            gi.t_transport_sec / static_cast<double>(cur_r + 1));
             const double marginal_comm = comm_model.gamma(std::min(2, tier)) * intra_fan_bytes;
             if (marginal_comm >= comp_gain) {
               break;
@@ -538,8 +777,8 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             }
             const int node_batch = std::max(1, std::min(desired_r - cur_r, avail_on_q_node));
             const double comp_gain_node =
-                gi.t_transport_sec / static_cast<double>(cur_r) -
-                gi.t_transport_sec / static_cast<double>(cur_r + node_batch);
+                1.6 * (gi.t_transport_sec / static_cast<double>(cur_r) -
+                       gi.t_transport_sec / static_cast<double>(cur_r + node_batch));
             const double node_comm = 2.0 * comm_model.alpha(tier) +
                                      comm_model.gamma(tier) * t2_bytes +
                                      static_cast<double>(node_batch - 1) *
@@ -609,10 +848,30 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
           if (r > 0) {
             rank_mem[static_cast<std::size_t>(q)] += std::max(0.0, gi.tier2_mem_bytes);
+            rank_sec_count[static_cast<std::size_t>(q)] += 1;
           }
           for (int k = 0; k < nc && cone_cursor < 48; ++k) {
             grp.cone_to_replica[static_cast<std::size_t>(cone_cursor++)] =
                 static_cast<std::uint8_t>(r);
+          }
+        }
+        // Build an interleaved 48-entry table with identical per-replica counts so
+        // split-ray sub-cone striping spreads narrow outer grids across replicas while
+        // preserving the planner's load-weighted replica shares.
+        std::vector<int> rem_counts = cones_per_rep;
+        int sub_cursor = 0;
+        while (sub_cursor < 48) {
+          bool progressed = false;
+          for (int r = actual_r - 1; r >= 0 && sub_cursor < 48; --r) {
+            if (rem_counts[static_cast<std::size_t>(r)] > 0) {
+              grp.subcone_to_replica[static_cast<std::size_t>(sub_cursor++)] =
+                  static_cast<std::uint8_t>(r);
+              --rem_counts[static_cast<std::size_t>(r)];
+              progressed = true;
+            }
+          }
+          if (!progressed) {
+            break;
           }
         }
         grp.replica_ranks = std::move(chosen);

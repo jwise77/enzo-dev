@@ -290,6 +290,12 @@ class RankStarTable {
   std::int64_t global_mbh_count() const noexcept { return global_mbh_count_; }
   void set_global_mbh_count(std::int64_t v) noexcept { global_mbh_count_ = v; }
 
+  // Rank-symmetric flag indicating whether G_TotalNumberOfStars,
+  // minStarLifetime, or global_mbh_count may have changed since the last
+  // RefreshGlobalStarCountAndMinLifetime collective.
+  bool global_summary_dirty() const noexcept { return global_summary_dirty_; }
+  void set_global_summary_dirty(bool v) noexcept { global_summary_dirty_ = v; }
+
  private:
   RankStarTable() = default;
 
@@ -315,6 +321,7 @@ class RankStarTable {
   std::uint64_t last_grid_layout_epoch_ = 0u;
   std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   bool initial_discovery_done_ = false;
+  bool global_summary_dirty_ = true;
 };
 
 }  // namespace enzo::particles

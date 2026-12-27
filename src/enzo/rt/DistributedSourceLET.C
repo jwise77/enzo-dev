@@ -961,19 +961,20 @@ int DistributedSourceLET::ensure_built_for_hierarchy(LevelHierarchyEntry *LevelA
 //   and opening angle `theta_lw_override` (code-length / distance threshold).
 //
 // Exchange & Multipole Design:
-//   Uses a global `MPI_MIN` cache check across target AABBs, star/AP epochs,
-//   optically thin mode signature, `PhotonTime`, and `theta_lw`. When active
-//   sources total <= 32, ranks perform one direct `MPI_Allgatherv` leaf
-//   exchange; otherwise ranks exchange depth <= 2 top-tree summaries (<= 73
-//   nodes/rank, switching to hierarchical node-leader gather + intra-node
-//   `MPI_Bcast` at `>= hierarchical_summary_min_ranks_`) and resolve opened
-//   remote subtrees via one-round `SparseExchangeNBX` request/reply messaging.
+//   Uses a single fused `MPI_Allgather` (4 ints/rank: cache hit, local leaf
+//   count, IR/H2+ flag, and FUV flag) so cache validation, band presence, and
+//   direct-leaf counts complete in one collective. When active sources total
+//   <= 1024, ranks perform one direct `MPI_Allgatherv` of compact leaf PODs;
+//   otherwise ranks exchange depth <= 2 top-tree summaries (<= 73 nodes/rank,
+//   switching to hierarchical node-leader gather + intra-node `MPI_Bcast` at
+//   `>= hierarchical_summary_min_ranks_`) and resolve opened remote subtrees
+//   via one-round `SparseExchangeNBX` request/reply messaging.
 //
 // Algorithm Steps:
-//   Step 1: Resolve `req_theta`, cluster target boxes, and check global cache.
-//   Step 2: Refresh periodicity flags, gather local leaves, build `local_nodes_`.
-//   Step 3: Reduce global source count and active-band flags across ranks.
-//   Step 4: Exchange remote essential nodes (direct-leaf or summary + NBX).
+//   Step 1: Resolve `req_theta`, cluster target boxes, and check local cache.
+//   Step 2: On local miss, refresh periodicity and gather rank-local leaves.
+//   Step 3: Run fused 4-int `MPI_Allgather` for cache agreement & band flags.
+//   Step 4: Build `local_nodes_` octree and exchange remote essential nodes.
 //   Step 5: Build `combined_items_` (canonically sorted if theta == 0) or tree.
 //   Step 6: Commit cache metadata and increment `generation_`.
 //
@@ -1020,59 +1021,20 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                          eval_photon_time == cached_photon_time_ && req_theta == theta_lw_)
                             ? 1
                             : 0;
-#ifdef USE_MPI
-  if (collective_exchange && NumberOfProcessors > 1) {
-    int global_hit = local_cache_hit;
-    MPI_Allreduce(&local_cache_hit, &global_hit, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-    local_cache_hit = global_hit;
-  }
-#endif
-  if (local_cache_hit != 0) {
-    return SUCCESS;
-  }
 
-  // Step 2: Refresh domain periodicity and gather rank-local source leaves.
-  for (int d = 0; d < 3; ++d) {
-    dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
-    per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
-  }
-
-  gather_local_luminous_sources(eval_photon_time);
-
-  // Enclose local leaves in a slightly padded root cube for local octree build.
-  local_nodes_.clear();
-  leaf_perm_.resize(local_leaves_.size());
-  for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
-    leaf_perm_[i] = static_cast<int>(i);
-  }
-  if (!local_leaves_.empty()) {
-    Coord lo_min[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
-    Coord hi_max[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
-    for (std::size_t i = 1; i < local_leaves_.size(); ++i) {
-      for (int d = 0; d < 3; ++d) {
-        lo_min[d] = std::min(lo_min[d], local_leaves_[i].pos[d]);
-        hi_max[d] = std::max(hi_max[d], local_leaves_[i].pos[d]);
-      }
-    }
-    Coord max_span = static_cast<Coord>(1.0e-12);
+  // Step 2: Gather rank-local luminous sources BEFORE the single fused metadata Allgather
+  // on local cache miss so cache validation, global source count, band flags, and direct-leaf
+  // Allgatherv counts complete in ONE collective instead of three. Defer local octree build
+  // until after the global cache-hit check succeeds in missing.
+  if (local_cache_hit == 0) {
     for (int d = 0; d < 3; ++d) {
-      max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+      dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
     }
-    const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
-    Coord root_c[3];
-    Coord root_h[3];
-    for (int d = 0; d < 3; ++d) {
-      root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
-      root_h[d] = half_cube;
-    }
-    std::vector<int> scratch(local_leaves_.size());
-    local_nodes_.reserve(local_leaves_.size() * 2);
-    build_octree_recursive(leaf_perm_, scratch, 0, static_cast<int>(local_leaves_.size()), root_c,
-                           root_h, 0);
+    gather_local_luminous_sources(eval_photon_time);
   }
 
   // Scan local leaves to flag presence of IR/H2+ and FUV bands.
-  remote_essential_nodes_.clear();
   int local_has_ir = 0;
   int local_has_fuv = 0;
   for (const auto &lf : local_leaves_) {
@@ -1083,46 +1045,120 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       local_has_fuv = 1;
     }
   }
+  const int my_cnt = static_cast<int>(local_leaves_.size());
+  std::vector<int> icnts;
 
-  // Step 3: Reduce global source count and active-band flags across ranks.
-  std::int64_t loc_meta[3] = {static_cast<std::int64_t>(local_leaves_.size()),
-                              static_cast<std::int64_t>(local_has_ir),
-                              static_cast<std::int64_t>(local_has_fuv)};
-  std::int64_t glb_meta[3] = {loc_meta[0], loc_meta[1], loc_meta[2]};
+  // Step 3: Fuse cache-hit check, per-rank leaf counts, and active-band flags.
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1) {
-    MPI_Allreduce(loc_meta, glb_meta, 3, enzo::mpi_type<std::int64_t>(), MPI_SUM, MPI_COMM_WORLD);
-  }
+    int my_meta[4] = {local_cache_hit, my_cnt, local_has_ir, local_has_fuv};
+    std::vector<int> all_meta(static_cast<std::size_t>(NumberOfProcessors) * 4u, 0);
+    MPI_Allgather(my_meta, 4, MPI_INT, all_meta.data(), 4, MPI_INT, MPI_COMM_WORLD);
+    int global_hit = 1;
+    int glb_cnt = 0;
+    int glb_ir = 0;
+    int glb_fuv = 0;
+    icnts.resize(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      const std::size_t base = static_cast<std::size_t>(r) * 4u;
+      if (all_meta[base] == 0) {
+        global_hit = 0;
+      }
+      icnts[static_cast<std::size_t>(r)] = all_meta[base + 1u];
+      glb_cnt += all_meta[base + 1u];
+      if (all_meta[base + 2u] != 0) {
+        glb_ir = 1;
+      }
+      if (all_meta[base + 3u] != 0) {
+        glb_fuv = 1;
+      }
+    }
+    if (global_hit != 0) {
+      return SUCCESS;
+    }
+    global_source_count_ = glb_cnt;
+    global_has_ir_or_h2ii_ = (glb_ir != 0);
+    global_has_fuv_ = (glb_fuv != 0);
+  } else
 #endif
-  global_source_count_ = static_cast<int>(glb_meta[0]);
-  global_has_ir_or_h2ii_ = (glb_meta[1] > 0);
-  global_has_fuv_ = (glb_meta[2] > 0);
+  {
+    if (local_cache_hit != 0) {
+      return SUCCESS;
+    }
+    global_source_count_ = my_cnt;
+    global_has_ir_or_h2ii_ = (local_has_ir != 0);
+    global_has_fuv_ = (local_has_fuv != 0);
+  }
+
+  // Step 4: Build local octree (deferred until global miss is confirmed) and exchange remote
+  // essential leaves/nodes across MPI ranks.
+  if (local_cache_hit == 0 || local_nodes_.empty()) {
+    // Enclose local leaves in a slightly padded root cube for local octree build.
+    local_nodes_.clear();
+    leaf_perm_.resize(local_leaves_.size());
+    for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
+      leaf_perm_[i] = static_cast<int>(i);
+    }
+    if (!local_leaves_.empty()) {
+      Coord lo_min[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+      Coord hi_max[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+      for (std::size_t i = 1; i < local_leaves_.size(); ++i) {
+        for (int d = 0; d < 3; ++d) {
+          lo_min[d] = std::min(lo_min[d], local_leaves_[i].pos[d]);
+          hi_max[d] = std::max(hi_max[d], local_leaves_[i].pos[d]);
+        }
+      }
+      Coord max_span = static_cast<Coord>(1.0e-12);
+      for (int d = 0; d < 3; ++d) {
+        max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+      }
+      const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
+      Coord root_c[3];
+      Coord root_h[3];
+      for (int d = 0; d < 3; ++d) {
+        root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
+        root_h[d] = half_cube;
+      }
+      std::vector<int> scratch(local_leaves_.size());
+      local_nodes_.reserve(local_leaves_.size() * 2);
+      build_octree_recursive(leaf_perm_, scratch, 0, static_cast<int>(local_leaves_.size()), root_c,
+                             root_h, 0);
+    }
+  }
+  remote_essential_nodes_.clear();
 
 #ifdef USE_MPI
-  // Step 4: Exchange remote essential leaves/nodes across MPI ranks.
-  if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
-      global_source_count_ <= 32) {
-    // Fast direct-leaf path for small global source counts: avoid building/exchanging
-    // 73-node top-tree summaries and two SparseExchangeNBX (MPI_Ibarrier) rounds.
-    const int my_cnt = static_cast<int>(local_leaves_.size());
-    std::vector<TopTreeSummaryWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
+  const bool use_direct_leaf_allgather = (collective_exchange && NumberOfProcessors > 1 &&
+                                          global_source_count_ > 0 && global_source_count_ <= 1024);
+  if (use_direct_leaf_allgather) {
+    // Fast direct-leaf path for moderate global source counts (<= 1024):
+    // compact 4-band leaf POD preserving exact Coord precision and canonical sort_id.
+    static_assert(kNumLETBands == 4, "DirectLeafWirePOD assumes 4 radiation bands");
+    struct DirectLeafWirePOD {
+      Coord pos[3];
+      double band_r2[kNumLETBands];
+      PINT sort_id;
+      std::int32_t owner_rank;
+      std::int32_t local_ord;
+    };
+    std::vector<DirectLeafWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
     for (int i = 0; i < my_cnt; ++i) {
       const auto &lf = local_leaves_[static_cast<std::size_t>(i)];
-      TopTreeSummaryWirePOD w{};
-      w.moments = make_point_moments(lf.pos, lf.band_r2);
-      w.single_sort_id = lf.sort_id;
-      w.owner_rank = MyProcessorNumber;
-      w.node_idx = lf.local_ord;
-      for (int c = 0; c < 8; ++c) {
-        w.children[c] = -1;
+      DirectLeafWirePOD w{};
+      for (int d = 0; d < 3; ++d) {
+        w.pos[d] = lf.pos[d];
       }
-      w.is_terminal_in_full_tree = 1U;
+      for (int b = 0; b < kNumLETBands; ++b) {
+        w.band_r2[b] = lf.band_r2[b];
+      }
+      w.sort_id = lf.sort_id;
+      w.owner_rank = MyProcessorNumber;
+      w.local_ord = lf.local_ord;
       my_wire[static_cast<std::size_t>(i)] = w;
     }
-    // Gather wire-packed leaves from every rank and keep non-local entries.
-    const MPI_Datatype sum_dt = enzo::mpi::contiguous_type<TopTreeSummaryWirePOD>();
-    std::vector<int> icnts(static_cast<std::size_t>(NumberOfProcessors), 0);
-    MPI_Allgather(&my_cnt, 1, MPI_INT, icnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    // Gather wire-packed leaves from every rank using counts from the fused Allgather,
+    // retaining only non-local entries with exact sort_id/owner_rank for deterministic theta=0.
+    const MPI_Datatype leaf_dt = enzo::mpi::contiguous_type<DirectLeafWirePOD>();
     std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
     int glb_tot = 0;
     for (int r = 0; r < NumberOfProcessors; ++r) {
@@ -1130,19 +1166,19 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       glb_tot += icnts[static_cast<std::size_t>(r)];
     }
     if (glb_tot > 0) {
-      std::vector<TopTreeSummaryWirePOD> all_wire(static_cast<std::size_t>(glb_tot));
-      MPI_Allgatherv(my_cnt > 0 ? my_wire.data() : nullptr, my_cnt, sum_dt, all_wire.data(),
-                     icnts.data(), displs.data(), sum_dt, MPI_COMM_WORLD);
+      std::vector<DirectLeafWirePOD> all_wire(static_cast<std::size_t>(glb_tot));
+      MPI_Allgatherv(my_cnt > 0 ? my_wire.data() : nullptr, my_cnt, leaf_dt, all_wire.data(),
+                     icnts.data(), displs.data(), leaf_dt, MPI_COMM_WORLD);
       remote_essential_nodes_.reserve(static_cast<std::size_t>(glb_tot));
       for (const auto &sw : all_wire) {
         if (sw.owner_rank == MyProcessorNumber) {
           continue;
         }
         LETRemoteNode rn{};
-        rn.moments = sw.moments;
-        rn.sort_id = sw.single_sort_id;
+        rn.moments = make_point_moments(sw.pos, sw.band_r2);
+        rn.sort_id = sw.sort_id;
         rn.src_rank = sw.owner_rank;
-        rn.src_ord = sw.node_idx;
+        rn.src_ord = sw.local_ord;
         remote_essential_nodes_.push_back(rn);
       }
     }

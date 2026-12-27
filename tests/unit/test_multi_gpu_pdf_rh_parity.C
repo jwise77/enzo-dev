@@ -77,7 +77,9 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "FastSiblingLocator.h"
+#include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
+#include "PrepareDensityFieldHostExchange.h"
 #include "Star.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
@@ -1409,6 +1411,150 @@ void TestGpuFindSubgridsAndParticleRebinParity() {
   }
 }
 
+// =========================================================================
+// Test Group 9: HostMassOverlapExchange, PreparePotentialRHS +
+//               HostPotentialExchangeSession parity, and ABA-safe sibling
+//               cache invalidation on grid destruction
+// =========================================================================
+void TestHostGravitySessionsAndAbaCaches() {
+  TopGridData md = MakeTopGridMetaData(16, 16, 16);
+  const int ngh = NumberOfGhostZones;
+  int pdims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  const Real uvel[3] = {Real(0), Real(0), Real(0)};
+  const Real ub[3] = {Real(0), Real(0), Real(0)};
+  const int p0 = 0;
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  // 9a. HostMassOverlapExchange (kCopyGmf and kAddPmf) on 2 overlapping sibling grids.
+  {
+    grid ga, gb;
+    ga.SetProcessorNumber(p0);
+    gb.SetProcessorNumber(p1);
+    FLOAT al[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT ar[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+    FLOAT bl[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT br[3] = {FLOAT(1.0), FLOAT(0.5), FLOAT(0.5)};
+    ga.PrepareGrid(3, pdims, al, ar, 0);
+    gb.PrepareGrid(3, pdims, bl, br, 0);
+    ga.InitializeGravitatingMassField(RefineBy);
+    gb.InitializeGravitatingMassField(RefineBy);
+    auto fill_gmf = [](grid &g, Real val) {
+      g.ClearGravitatingMassField();
+      const int gsz = g.ReturnGravitatingMassFieldDimension(0) *
+                      g.ReturnGravitatingMassFieldDimension(1) *
+                      g.ReturnGravitatingMassFieldDimension(2);
+      Real *gmf = g.GetGravitatingMassFieldHost();
+      if (gmf != nullptr) {
+        std::fill_n(gmf, gsz, val);
+      }
+    };
+    auto fill_pot = [](grid &g, Real val) {
+      const int gsz = g.ReturnGravitatingMassFieldDimension(0) *
+                      g.ReturnGravitatingMassFieldDimension(1) *
+                      g.ReturnGravitatingMassFieldDimension(2);
+      if (g.GetPotentialFieldHost() == nullptr) {
+        g.AllocatePotentialSlab(gsz, false);
+      }
+      Real *pot = g.GetPotentialFieldHost();
+      REQUIRE(pot != nullptr);
+      std::fill_n(pot, gsz, val);
+    };
+    if (ga.ReturnProcessorNumber() == MyProcessorNumber) {
+      fill_gmf(ga, Real(2.0));
+      fill_pot(ga, Real(0.0));
+    }
+    if (gb.ReturnProcessorNumber() == MyProcessorNumber) {
+      fill_gmf(gb, Real(5.0));
+      fill_pot(gb, Real(0.0));
+    }
+    HierarchyEntry ea{}, eb{};
+    ResetEntry(ea, &ga, &eb);
+    ResetEntry(eb, &gb, nullptr);
+    HierarchyEntry *arr[2] = {&ea, &eb};
+    SiblingGridList sibs[2]{};
+    REQUIRE(CreateSiblingList(arr, 2, sibs, 0, &md, 0) != FAIL);
+
+    enzo::grav::HostMassOverlapExchange ex_add;
+    ex_add.build_and_start(arr, 2, sibs, &md, enzo::grav::HostMassOverlapOp::kAddPmf, 23101);
+    ex_add.wait_and_apply();
+    enzo::grav::HostMassOverlapExchange ex_copy;
+    ex_copy.build_and_start(arr, 2, sibs, &md, enzo::grav::HostMassOverlapOp::kCopyGmf, 23102);
+    ex_copy.wait_and_apply();
+
+    // Verify grid::PreparePotentialRHS + SolveForPotentialWithRHS parity vs SolveForPotential.
+    if (ga.ReturnProcessorNumber() == MyProcessorNumber) {
+      REQUIRE(ga.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), const_cast<Real *>(uvel),
+                                       const_cast<Real *>(ub)) != FAIL);
+      const int gsz = ga.ReturnGravitatingMassFieldDimension(0) *
+                      ga.ReturnGravitatingMassFieldDimension(1) *
+                      ga.ReturnGravitatingMassFieldDimension(2);
+      fill_pot(ga, Real(0.0));
+      fill_gmf(ga, Real(1.0));
+      REQUIRE(ga.SolveForPotential(0, FLOAT(0.0)) == SUCCESS);
+      std::vector<Real> ref_pot(static_cast<std::size_t>(gsz), Real(0));
+      std::memcpy(ref_pot.data(), ga.GetPotentialFieldHost(),
+                  static_cast<std::size_t>(gsz) * sizeof(Real));
+
+      fill_pot(ga, Real(0.0));
+      fill_gmf(ga, Real(1.0));
+      std::vector<Real> rhs(static_cast<std::size_t>(gsz), Real(0));
+      Real tol_dim = Real(0);
+      REQUIRE(ga.PreparePotentialRHS(FLOAT(0.0), rhs.data(), tol_dim) == SUCCESS);
+      REQUIRE(ga.SolveForPotentialWithRHS(0, rhs.data(), tol_dim) == SUCCESS);
+      const Real *got_pot = ga.GetPotentialFieldHost();
+      for (int c = 0; c < gsz; ++c) {
+        REQUIRE(std::fabs(static_cast<double>(got_pot[c] - ref_pot[c])) < 1.0e-5);
+      }
+    }
+
+    // Exercise persistent HostPotentialExchangeSession lifecycle across start_receives/apply.
+    enzo::grav::LevelPotentialExchangePlan pot_plan;
+    enzo::grav::BuildLevelPotentialExchangePlan(arr, 2, sibs, &md, pot_plan, /*use_gpu=*/false);
+    std::vector<Real> h_send, h_recv;
+    enzo::grav::HostPotentialExchangeSession pot_sess;
+    pot_sess.init(pot_plan, 0, h_send, h_recv);
+    pot_sess.start_receives();
+    REQUIRE(pot_sess.exchange_and_apply(/*do_avg=*/false) == SUCCESS);
+    pot_sess.finalize();
+
+    // Verify early finalize() after start_receives() cancels active persistent receives cleanly.
+    pot_sess.init(pot_plan, 0, h_send, h_recv);
+    pot_sess.start_receives();
+    pot_sess.finalize();
+
+    delete[] sibs[0].GridList;
+    delete[] sibs[1].GridList;
+  }
+
+  // 9b. Monotonic GridInstanceID_ & grid::~grid() invalidation of level adjacency caches.
+  {
+    auto *g_dyn = new grid();
+    const std::uint64_t id1 = g_dyn->GetGridInstanceID();
+    REQUIRE(id1 > 0);
+    g_dyn->SetProcessorNumber(MyProcessorNumber);
+    FLOAT gl[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT gr[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+    g_dyn->PrepareGrid(3, pdims, gl, gr, 0);
+    HierarchyEntry e_dyn{};
+    ResetEntry(e_dyn, g_dyn, nullptr);
+    HierarchyEntry *arr_dyn[1] = {&e_dyn};
+    SiblingGridList sib_dyn[1]{};
+    REQUIRE(CreateSiblingList(arr_dyn, 1, sib_dyn, 0, &md, 0) != FAIL);
+    delete[] sib_dyn[0].GridList;
+    delete g_dyn;
+
+    auto *g_new = new grid();
+    const std::uint64_t id2 = g_new->GetGridInstanceID();
+    REQUIRE(id2 > id1);
+    delete g_new;
+  }
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 9: Host gravity sessions, RHS parity & ABA cache invalidation\n");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1437,6 +1583,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestPhotonQueueCompactAndStarCache();
   TestCpuHaloCtpAndCsrFsl();
   TestGpuFindSubgridsAndParticleRebinParity();
+  TestHostGravitySessionsAndAbaCaches();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

@@ -756,8 +756,9 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
   if (ndest <= 0) {
     return;
   }
+  [[maybe_unused]] const bool par_apply = (ndest >= 2 && overlaps.size() >= 8u);
 #ifdef _OPENMP
-#pragma omp parallel for if (ndest >= 2) schedule(dynamic, 1)
+#pragma omp parallel for if (par_apply) schedule(dynamic, 1)
 #endif
   for (int d = 0; d < ndest; ++d) {
     const PotDestDesc &dd = dests[static_cast<std::size_t>(d)];
@@ -879,7 +880,7 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
     if (has_sends) {
       const int nfaces = static_cast<int>(plan.send_faces.size());
 #ifdef _OPENMP
-#pragma omp parallel for if (nfaces >= 2) schedule(dynamic, 1)
+#pragma omp parallel for if (nfaces >= 2 && plan.total_send_elems >= 4096u) schedule(dynamic, 1)
 #endif
       for (int fi = 0; fi < nfaces; ++fi) {
         const PotFacePackDesc &fd = plan.send_faces[static_cast<std::size_t>(fi)];
@@ -926,6 +927,166 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
 #else
   if (!plan.local_dests.empty()) {
     apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);
+  }
+#endif
+  return SUCCESS;
+}
+
+HostPotentialExchangeSession::~HostPotentialExchangeSession() noexcept {
+  finalize();
+}
+
+// Frees persistent MPI_Recv_init / MPI_Send_init requests when MPI is still active
+// and clears all session references. Safe to invoke repeatedly.
+void HostPotentialExchangeSession::finalize() noexcept {
+#ifdef USE_MPI
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (!finalized) {
+    if (recvs_started_) {
+      for (MPI_Request &req : recv_reqs_) {
+        if (req != MPI_REQUEST_NULL) {
+          MPI_Cancel(&req);
+          MPI_Wait(&req, MPI_STATUS_IGNORE);
+        }
+      }
+      recvs_started_ = false;
+    }
+    for (MPI_Request &req : recv_reqs_) {
+      if (req != MPI_REQUEST_NULL) {
+        MPI_Request_free(&req);
+      }
+    }
+    for (MPI_Request &req : send_reqs_) {
+      if (req != MPI_REQUEST_NULL) {
+        MPI_Request_free(&req);
+      }
+    }
+  }
+  recv_reqs_.clear();
+  send_reqs_.clear();
+#endif
+  plan_ = nullptr;
+  h_send_ = nullptr;
+  h_recv_ = nullptr;
+  has_sends_ = false;
+  has_recvs_ = false;
+  recvs_started_ = false;
+}
+
+// Binds fixed host send/recv buffers to persistent MPI_Recv_init / MPI_Send_init
+// requests using irecv_init_large / isend_init_large. Callers must not resize
+// h_send or h_recv while the session remains initialized.
+void HostPotentialExchangeSession::init(LevelPotentialExchangePlan &plan,
+                                        [[maybe_unused]] int level, std::vector<Real> &h_send,
+                                        std::vector<Real> &h_recv) {
+  finalize();
+  plan_ = &plan;
+  h_send_ = &h_send;
+  h_recv_ = &h_recv;
+#ifdef USE_MPI
+  has_sends_ = !plan.send_spans.empty() && plan.total_send_elems > 0;
+  has_recvs_ = !plan.recv_spans.empty() && plan.total_recv_elems > 0;
+  if (has_sends_ && h_send.size() < plan.total_send_elems) {
+    h_send.resize(plan.total_send_elems);
+  }
+  if (has_recvs_ && h_recv.size() < plan.total_recv_elems) {
+    h_recv.resize(plan.total_recv_elems);
+  }
+  constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  if (has_recvs_) {
+    recv_reqs_.reserve(plan.recv_spans.size());
+    for (const PotPeerSpan &rs : plan.recv_spans) {
+      if (rs.count > 0) {
+        enzo::mpi::irecv_init_large(h_recv.data() + rs.offset, rs.count, mpi_real, rs.peer,
+                                    kPotFaceTag, MPI_COMM_WORLD, recv_reqs_);
+      }
+    }
+  }
+  if (has_sends_) {
+    send_reqs_.reserve(plan.send_spans.size());
+    for (const PotPeerSpan &ss : plan.send_spans) {
+      if (ss.count > 0) {
+        enzo::mpi::isend_init_large(h_send.data() + ss.offset, ss.count, mpi_real, ss.peer,
+                                    kPotFaceTag, MPI_COMM_WORLD, send_reqs_);
+      }
+    }
+  }
+#endif
+}
+
+// Pre-posts persistent inbound MPI receives prior to multigrid V-cycles so
+// early peer sends land directly in registered buffers.
+void HostPotentialExchangeSession::start_receives() {
+#ifdef USE_MPI
+  if (!recv_reqs_.empty() && !recvs_started_) {
+    MPI_Startall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data());
+    recvs_started_ = true;
+  }
+#endif
+}
+
+// Packs outbound faces with OpenMP, starts persistent sends, overlaps local
+// shell updates, completes inbound receives first, applies received faces, and
+// finally completes outbound sends.
+int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
+  if (plan_ == nullptr) {
+    return SUCCESS;
+  }
+#ifdef USE_MPI
+  if (!recv_reqs_.empty() && !recvs_started_) {
+    MPI_Startall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data());
+    recvs_started_ = true;
+  }
+  if (has_sends_) {
+    const int nfaces = static_cast<int>(plan_->send_faces.size());
+    Real *send_base = h_send_->data();
+#ifdef _OPENMP
+#pragma omp parallel for if (nfaces >= 2 && plan_->total_send_elems >= 4096u) schedule(dynamic, 1)
+#endif
+    for (int fi = 0; fi < nfaces; ++fi) {
+      const PotFacePackDesc &fd = plan_->send_faces[static_cast<std::size_t>(fi)];
+      if (fd.d_src == nullptr) {
+        continue;
+      }
+      Real *dst = send_base + fd.buf_off;
+      const std::size_t row_bytes = static_cast<std::size_t>(fd.d0) * sizeof(Real);
+      std::size_t out_off = 0;
+      for (int k = 0; k < fd.d2; ++k) {
+        const std::size_t sk =
+            static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1);
+        for (int j = 0; j < fd.d1; ++j) {
+          const std::size_t sidx =
+              (sk + static_cast<std::size_t>(j + fd.so1)) * static_cast<std::size_t>(fd.odim0) +
+              static_cast<std::size_t>(fd.so0);
+          std::memcpy(dst + out_off, fd.d_src + sidx, row_bytes);
+          out_off += static_cast<std::size_t>(fd.d0);
+        }
+      }
+    }
+    if (!send_reqs_.empty()) {
+      MPI_Startall(static_cast<int>(send_reqs_.size()), send_reqs_.data());
+    }
+  }
+  if (!plan_->local_dests.empty()) {
+    apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
+  }
+  // Complete receives first so inbound shell application overlaps outbound send drain.
+  if (!recv_reqs_.empty()) {
+    MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
+    recvs_started_ = false;
+  }
+  if (has_recvs_ && !plan_->recv_dests.empty()) {
+    apply_pot_dests_host(plan_->recv_dests, plan_->recv_overlaps, do_avg, h_recv_->data(),
+                         &plan_->recv_ov_buf_off);
+  }
+  if (!send_reqs_.empty()) {
+    MPI_Waitall(static_cast<int>(send_reqs_.size()), send_reqs_.data(), MPI_STATUSES_IGNORE);
+  }
+#else
+  if (!plan_->local_dests.empty()) {
+    apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
   }
 #endif
   return SUCCESS;

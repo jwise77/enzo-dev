@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 #ifdef USE_MPI
 #include <unistd.h>
@@ -218,6 +219,66 @@ MPI_Comm next_nbx_epoch_comm(MPI_Comm parent_comm) {
   return active;
 }
 
+namespace {
+
+int g_nbx_tag_epoch_keyval = MPI_KEYVAL_INVALID;
+bool g_nbx_tag_self_registered = false;
+
+void cleanup_nbx_tag_epoch_keyval() noexcept {
+  if (g_nbx_tag_epoch_keyval == MPI_KEYVAL_INVALID) {
+    return;
+  }
+  int finalized = 0;
+  MPI_Finalized(&finalized);
+  if (!finalized) {
+    MPI_Comm_delete_attr(MPI_COMM_WORLD, g_nbx_tag_epoch_keyval);
+    MPI_Comm_free_keyval(&g_nbx_tag_epoch_keyval);
+  }
+  g_nbx_tag_epoch_keyval = MPI_KEYVAL_INVALID;
+  g_nbx_tag_self_registered = false;
+}
+
+}  // namespace
+
+// Rotate per-(comm, base_tag) tags across 4 disjoint windows of stride 4096 so
+// back-to-back NBX and known-peer P2P exchanges cannot cross-match across epochs.
+int next_nbx_epoch_tag(MPI_Comm parent_comm, int base_tag) {
+  if (parent_comm == MPI_COMM_NULL) {
+    return base_tag;
+  }
+  using TagEpochMap = std::unordered_map<int, std::uint32_t>;
+  if (g_nbx_tag_epoch_keyval == MPI_KEYVAL_INVALID) {
+    auto delete_fn = [](MPI_Comm, int, void *attr_val, void *) -> int {
+      delete static_cast<TagEpochMap *>(attr_val);
+      return MPI_SUCCESS;
+    };
+    if (MPI_Comm_create_keyval(MPI_COMM_NULL_COPY_FN, +delete_fn, &g_nbx_tag_epoch_keyval,
+                               nullptr) != MPI_SUCCESS) {
+      ENZO_FAIL("enzo::mpi::next_nbx_epoch_tag: MPI_Comm_create_keyval failed.\n");
+    }
+  }
+  if (!g_nbx_tag_self_registered) {
+    g_nbx_tag_self_registered = true;
+    register_finalize_callback(&cleanup_nbx_tag_epoch_keyval);
+  }
+  void *attr_ptr = nullptr;
+  int flag = 0;
+  MPI_Comm_get_attr(parent_comm, g_nbx_tag_epoch_keyval, &attr_ptr, &flag);
+  TagEpochMap *epoch_map = nullptr;
+  if (!flag || attr_ptr == nullptr) {
+    epoch_map = new TagEpochMap();
+    MPI_Comm_set_attr(parent_comm, g_nbx_tag_epoch_keyval, epoch_map);
+  } else {
+    epoch_map = static_cast<TagEpochMap *>(attr_ptr);
+  }
+  const std::uint32_t ep = (*epoch_map)[base_tag]++;
+  constexpr int kEpochTagStride = 4096;
+  if (base_tag >= 0 && base_tag < kEpochTagStride) {
+    return base_tag + static_cast<int>(ep & 3U) * kEpochTagStride;
+  }
+  return base_tag;
+}
+
 // Return the positive byte extent of a committed MPI_Datatype via MPI_Type_get_extent,
 // aborting with ENZO_FAIL on MPI error or non-positive extent.
 std::size_t type_extent_bytes(MPI_Datatype type) {
@@ -281,6 +342,36 @@ int irecv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int
                               [&](std::uint8_t *p, int c) {
                                 MPI_Request req = MPI_REQUEST_NULL;
                                 const int rc = MPI_Irecv(p, c, type, source, tag, comm, &req);
+                                if (rc == MPI_SUCCESS) {
+                                  reqs_out.push_back(req);
+                                }
+                                return rc;
+                              });
+}
+
+// Initialize persistent MPI_Send_init chunks for count elements via
+// for_each_large_chunk, appending each created MPI_Request to reqs_out.
+int isend_init_large(const void *buf, std::size_t count, MPI_Datatype type, int dest, int tag,
+                     MPI_Comm comm, std::vector<MPI_Request> &reqs_out, std::size_t chunk_limit) {
+  return for_each_large_chunk(static_cast<const std::uint8_t *>(buf), count, type, chunk_limit,
+                              [&](const std::uint8_t *p, int c) {
+                                MPI_Request req = MPI_REQUEST_NULL;
+                                const int rc = MPI_Send_init(p, c, type, dest, tag, comm, &req);
+                                if (rc == MPI_SUCCESS) {
+                                  reqs_out.push_back(req);
+                                }
+                                return rc;
+                              });
+}
+
+// Initialize persistent MPI_Recv_init chunks for count elements via
+// for_each_large_chunk, appending each created MPI_Request to reqs_out.
+int irecv_init_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag,
+                     MPI_Comm comm, std::vector<MPI_Request> &reqs_out, std::size_t chunk_limit) {
+  return for_each_large_chunk(static_cast<std::uint8_t *>(buf), count, type, chunk_limit,
+                              [&](std::uint8_t *p, int c) {
+                                MPI_Request req = MPI_REQUEST_NULL;
+                                const int rc = MPI_Recv_init(p, c, type, source, tag, comm, &req);
                                 if (rc == MPI_SUCCESS) {
                                   reqs_out.push_back(req);
                                 }

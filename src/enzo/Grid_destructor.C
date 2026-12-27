@@ -21,6 +21,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "mctp/RankMCTracerStore.h"
+#include "LevelAdjacencyCache.h"
 #include "SuperNova.h"
 #include "particles/HierarchyAABBIndex.h"
 #ifdef TRANSFER
@@ -41,6 +42,7 @@ grid::~grid() {
   int i, j;
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  InvalidateCachedSiblingLists();
 
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete[] CellLeftEdge[i];

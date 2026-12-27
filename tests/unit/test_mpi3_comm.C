@@ -637,7 +637,6 @@ void test_photon_async_session() {
           reply.push_back(make_pkt(0, 200 + id, TRUE));
           sess.post_outgoing(reply);
         }
-        sess.note_local_work();
         continue;
       }
       if (!paused_q.empty()) {
@@ -648,7 +647,6 @@ void test_photon_async_session() {
           std::vector<RemotePhotonPacket> again;
           again.push_back(make_pkt(1, 500 + pid, FALSE));
           sess.post_outgoing(again);
-          sess.note_local_work();
           continue;
         }
       }
@@ -2133,6 +2131,167 @@ void test_check_for_stop_next() {
   }
 }
 
+// Verifies epoch-isolated known_peer_exchange_p2p (multi-epoch, ascending src_rank),
+// persistent isend_init_large / irecv_init_large reuse, and PhotonAsyncSession
+// reset_for_reuse() Mattern termination across repeated cascades.
+void test_known_peer_p2p_and_persistent_large() {
+#ifdef USE_MPI
+  if (g_size >= 2) {
+    // 1. Back-to-back multi-epoch known_peer_exchange_p2p on overlapping peer sets.
+    for (int ep = 0; ep < 4; ++ep) {
+      std::map<int, std::vector<int>> sends;
+      for (int dst = 0; dst < g_size; ++dst) {
+        if (dst == g_rank) {
+          continue;
+        }
+        sends[dst] = {ep * 10000 + g_rank * 100 + dst, ep + 1};
+      }
+      std::vector<int> seen_srcs;
+      bool ok = true;
+      enzo::mpi::known_peer_exchange_p2p<int>(
+          sends, g_size - 1, enzo::mpi::Tag::kKnownPeerP2p, MPI_COMM_WORLD,
+          [&](int src, const int *data, std::size_t count) {
+            seen_srcs.push_back(src);
+            if (count != 2 || data[0] != ep * 10000 + src * 100 + g_rank || data[1] != ep + 1) {
+              ok = false;
+            }
+          });
+      bool sorted_ok = (static_cast<int>(seen_srcs.size()) == g_size - 1);
+      for (std::size_t i = 1; i < seen_srcs.size(); ++i) {
+        if (seen_srcs[i] <= seen_srcs[i - 1]) {
+          sorted_ok = false;
+        }
+      }
+      check(ok && sorted_ok,
+            "known_peer_exchange_p2p delivers ascending src_rank with zero epoch collision");
+    }
+
+    // 1b. Multi-chunk known_peer_exchange_p2p exercising <, ==, and > chunk_limit payloads.
+    {
+      constexpr std::size_t kTestChunk = 5;
+      const std::size_t sizes[4] = {3, kTestChunk, 2 * kTestChunk, 2 * kTestChunk + 3};
+      std::map<int, std::vector<int>> sends;
+      for (int dst = 0; dst < g_size; ++dst) {
+        if (dst == g_rank) {
+          continue;
+        }
+        const std::size_t n = sizes[(g_rank + dst) % 4];
+        auto &v = sends[dst];
+        v.resize(n);
+        for (std::size_t k = 0; k < n; ++k) {
+          v[k] = g_rank * 10000 + dst * 100 + static_cast<int>(k);
+        }
+      }
+      std::vector<int> seen_srcs;
+      bool chunk_ok = true;
+      enzo::mpi::known_peer_exchange_p2p<int>(
+          sends, g_size - 1, enzo::mpi::Tag::kKnownPeerP2p, MPI_COMM_WORLD,
+          [&](int src, const int *data, std::size_t count) {
+            seen_srcs.push_back(src);
+            const std::size_t exp_n = sizes[(src + g_rank) % 4];
+            if (count != exp_n) {
+              chunk_ok = false;
+              return;
+            }
+            for (std::size_t k = 0; k < exp_n; ++k) {
+              if (data[k] != src * 10000 + g_rank * 100 + static_cast<int>(k)) {
+                chunk_ok = false;
+                break;
+              }
+            }
+          },
+          kTestChunk);
+      check(chunk_ok && static_cast<int>(seen_srcs.size()) == g_size - 1,
+            "known_peer_exchange_p2p multi-chunk reassembly matches exact payloads");
+    }
+
+    // 2. Persistent isend_init_large / irecv_init_large across 3 start/wait cycles.
+    const int send_peer = (g_rank + 1) % g_size;
+    const int recv_peer = (g_rank + g_size - 1) % g_size;
+    const std::size_t n_elems = 128;
+    std::vector<double> send_buf(n_elems, 0.0);
+    std::vector<double> recv_buf(n_elems, -1.0);
+    std::vector<MPI_Request> sreqs;
+    std::vector<MPI_Request> rreqs;
+    enzo::mpi::irecv_init_large(recv_buf.data(), n_elems, MPI_DOUBLE, recv_peer, 22701,
+                                MPI_COMM_WORLD, rreqs);
+    enzo::mpi::isend_init_large(send_buf.data(), n_elems, MPI_DOUBLE, send_peer, 22701,
+                                MPI_COMM_WORLD, sreqs);
+    bool persist_ok = true;
+    for (int cyc = 0; cyc < 3; ++cyc) {
+      for (std::size_t i = 0; i < n_elems; ++i) {
+        send_buf[i] = static_cast<double>(cyc * 1000 + g_rank * 10 + static_cast<int>(i));
+      }
+      MPI_Startall(static_cast<int>(rreqs.size()), rreqs.data());
+      MPI_Startall(static_cast<int>(sreqs.size()), sreqs.data());
+      MPI_Waitall(static_cast<int>(sreqs.size()), sreqs.data(), MPI_STATUSES_IGNORE);
+      MPI_Waitall(static_cast<int>(rreqs.size()), rreqs.data(), MPI_STATUSES_IGNORE);
+      for (std::size_t i = 0; i < n_elems; ++i) {
+        const double exp = static_cast<double>(cyc * 1000 + recv_peer * 10 + static_cast<int>(i));
+        if (recv_buf[i] != exp) {
+          persist_ok = false;
+        }
+      }
+    }
+    for (MPI_Request &r : sreqs) {
+      MPI_Request_free(&r);
+    }
+    for (MPI_Request &r : rreqs) {
+      MPI_Request_free(&r);
+    }
+    check(persist_ok, "isend_init_large/irecv_init_large reusable across multiple cycles");
+  }
+
+  // 3. PhotonAsyncSession Mattern double-snapshot termination across reset_for_reuse().
+  {
+    enzo::mpi::PhotonAsyncSession sess(22702, MPI_COMM_WORLD);
+    for (int round = 0; round < 3; ++round) {
+      int seen = 0;
+      std::vector<RemotePhotonPacket> init_out;
+      if (g_size > 1) {
+        RemotePhotonPacket rp{};
+        rp.ToProcessor = (g_rank + 1) % g_size;
+        rp.pkt.PausedPhoton = FALSE;
+        rp.pkt.ToLevel = 0;
+        rp.pkt.ToGrid = round;
+        rp.pkt.buffer.Type = 1;
+        init_out.push_back(rp);
+        sess.post_outgoing(init_out);
+      }
+      bool forwarded = (g_size <= 1);
+      auto on_pkt = [&](const GroupPhotonList &gp) {
+        ++seen;
+        if (!forwarded && gp.ToGrid == round) {
+          forwarded = true;
+          RemotePhotonPacket hop{};
+          hop.ToProcessor = (g_rank + 1) % g_size;
+          hop.pkt.PausedPhoton = TRUE;
+          hop.pkt.ToLevel = 0;
+          hop.pkt.ToGrid = round + 100;
+          std::vector<RemotePhotonPacket> hops = {hop};
+          sess.post_outgoing(hops);
+        }
+      };
+      for (;;) {
+        const auto st = sess.step_consensus(false, 0, on_pkt);
+        if (st == enzo::mpi::ConsensusStatus::kDone) {
+          break;
+        }
+        if (st == enzo::mpi::ConsensusStatus::kError) {
+          check(false, "PhotonAsyncSession Mattern cascade returned error");
+          break;
+        }
+      }
+      int global_seen = 0;
+      MPI_Allreduce(&seen, &global_seen, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      const int expected = (g_size > 1) ? (2 * g_size) : 0;
+      check(global_seen == expected, "PhotonAsyncSession Mattern termination exact across reuse");
+      sess.reset_for_reuse();
+    }
+  }
+#endif
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -2163,6 +2322,7 @@ int main(int argc, char *argv[]) {
   test_unified_communication_transpose();
   test_pr10f_nonblocking_combine_and_failfast();
   test_check_for_stop_next();
+  test_known_peer_p2p_and_persistent_large();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();

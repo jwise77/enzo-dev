@@ -119,6 +119,11 @@ void free_registered_types() noexcept;
 MPI_Comm next_nbx_epoch_comm(MPI_Comm parent_comm);
 void free_registered_nbx_comms() noexcept;
 
+// Rotates per-(comm, base_tag) tags across 4 disjoint windows of stride 4096
+// (staying below MPI_TAG_UB >= 32767) so back-to-back sparse/known-peer
+// exchanges cannot cross-match across epoch boundaries.
+int next_nbx_epoch_tag(MPI_Comm parent_comm, int base_tag);
+
 // Lazily commits and caches a process-global contiguous MPI_BYTE datatype
 // of size sizeof(T), registered for automatic MPI_Type_free teardown before
 // MPI_Finalize.
@@ -143,6 +148,16 @@ int isend_large(const void *buf, std::size_t count, MPI_Datatype type, int dest,
 
 int irecv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag, MPI_Comm comm,
                 std::vector<MPI_Request> &reqs_out, std::size_t chunk_limit = kLargeChunkLimit);
+
+// Persistent large-count request builders (MPI_Send_init / MPI_Recv_init)
+// for repeated halo exchanges reusing fixed host buffers across iterations.
+int isend_init_large(const void *buf, std::size_t count, MPI_Datatype type, int dest, int tag,
+                     MPI_Comm comm, std::vector<MPI_Request> &reqs_out,
+                     std::size_t chunk_limit = kLargeChunkLimit);
+
+int irecv_init_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag,
+                     MPI_Comm comm, std::vector<MPI_Request> &reqs_out,
+                     std::size_t chunk_limit = kLargeChunkLimit);
 
 int bcast_large(void *buf, std::size_t count, MPI_Datatype type, int root, MPI_Comm comm,
                 std::size_t chunk_limit = kLargeChunkLimit);

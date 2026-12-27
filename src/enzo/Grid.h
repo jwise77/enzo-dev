@@ -134,6 +134,7 @@ class grid {
   FLOAT OldTime;                       // time corresponding to OldBaryonField
   int SubgridsAreStatic;               //
   int ID;                              // Grid ID Number
+  std::uint64_t GridInstanceID_;       // Process-local monotonic construction ID (ABA-safe)
   int sfSeed;
   //
   //  Baryon grid data
@@ -518,6 +519,7 @@ class grid {
 
   void SetGridID(int id) { ID = id; };
   int GetGridID(void) { return ID; };
+  std::uint64_t GetGridInstanceID(void) const noexcept { return GridInstanceID_; };
 
   /* Return, set level of this grid */
   int GetLevel() { return GridLevel; };
@@ -1255,6 +1257,10 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Gravity: Allocate and make initial guess for PotentialField. */
 
   int SolveForPotential(int level, FLOAT PotentialTime = -1);
+  int PreparePotentialRHS(FLOAT PotentialTime, Real *out_rhs, Real &out_tol);
+  int SolveForPotentialWithRHS(int level, Real *rhs, Real tol_dim);
+  static int SolveForPotentialBatchWithRHS(grid *Grids[], Real *const rhs_ptrs[], const Real tols[],
+                                           int NumberOfGrids, int level);
   static int SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level,
                                     FLOAT PotentialTime = -1);
   static int SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,

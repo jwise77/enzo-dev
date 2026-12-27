@@ -50,6 +50,139 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *
 #define TOLERANCE 2.0e-6
 #define MAX_ITERATION 20
 
+namespace {
+
+// Computes time-centered expansion factor a(t), Poisson RHS scaling factor,
+// cell count, and multigrid tolerance shared by SolveForPotential and
+// PreparePotentialRHS.
+void compute_potential_rhs_params(int grid_rank, const int gmf_dims[MAX_DIMENSION],
+                                  FLOAT gmf_cell_size, FLOAT grid_time, Real grid_dt,
+                                  FLOAT &potential_time, int &size_out, Real &constant_out,
+                                  Real &tol_dim_out) {
+  if (potential_time < 0) {
+    potential_time = grid_time + 0.5 * grid_dt;
+  }
+  FLOAT a = 1;
+  FLOAT dadt = 0;
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(potential_time, &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+    }
+  }
+  int size = 1;
+  Real inv_vol = 1;
+  for (int dim = 0; dim < grid_rank; ++dim) {
+    size *= gmf_dims[dim];
+    inv_vol *= (gmf_dims[dim] - 1);
+  }
+  const Real base_tol = TOLERANCE * enzo::pow(0.1, 3 - grid_rank);
+  tol_dim_out = enzo::max(sqrt(Real(size)) * Real(1e-6), base_tol);
+  constant_out = GravitationalConstant * inv_vol * enzo::pow(gmf_cell_size, 2) / a;
+  size_out = size;
+}
+
+}  // namespace
+
+// Precomputes the scaled host Poisson RHS (GravitatingMassField * Constant) and
+// multigrid convergence tolerance once per level across all PotentialIterations.
+int grid::PreparePotentialRHS(FLOAT PotentialTime, Real *out_rhs, Real &out_tol) {
+  if (MyProcessorNumber != ProcessorNumber || GravitatingMassField == NULL || out_rhs == NULL) {
+    return SUCCESS;
+  }
+  int size = 1;
+  Real Constant = 0;
+  compute_potential_rhs_params(GridRank, GravitatingMassFieldDimension,
+                               GravitatingMassFieldCellSize, Time, dtFixed, PotentialTime, size,
+                               Constant, out_tol);
+  if (enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+  }
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 8192) num_threads(inner_nt) schedule(static)
+#endif
+  for (int i = 0; i < size; ++i) {
+    out_rhs[i] = GravitatingMassField[i] * Constant;
+  }
+  return SUCCESS;
+}
+
+// Solves host multigrid Poisson relaxation on PotentialField reusing a
+// precomputed scaled RHS array and convergence tolerance.
+int grid::SolveForPotentialWithRHS(int level, Real *rhs, Real tol_dim) {
+  if (MyProcessorNumber != ProcessorNumber || GravitatingMassField == NULL || rhs == NULL) {
+    return SUCCESS;
+  }
+  LCAPERF_START("grid_SolveForPotential");
+  START_GRID_TIMER;
+  const int GravitySmooth = 0;
+  Real norm = huge_number;
+  Real mean = norm;
+  if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
+                      GravitySmooth, tol_dim, MAX_ITERATION) == FAIL) {
+    ENZO_FAIL("Error in MultigridDriver.\n");
+  }
+  LCAPERF_STOP("grid_SolveForPotential");
+  END_GRID_TIMER(0);
+  return SUCCESS;
+}
+
+// Batched host multigrid Poisson solve reusing precomputed scaled RHS arrays
+// and tolerances across up to kMaxBatch 3D grids on the owning rank.
+int grid::SolveForPotentialBatchWithRHS(grid *Grids[], Real *const rhs_ptrs[], const Real tols[],
+                                        int NumberOfGrids, int level) {
+  static constexpr int kMaxBatch = 32;
+  if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      if (Grids[g]->SolveForPotentialWithRHS(level, rhs_ptrs[g], tols[g]) == FAIL) {
+        return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+  int nb = 0;
+  grid *active_grids[kMaxBatch];
+  Real *act_rhs[kMaxBatch];
+  Real *act_sol[kMaxBatch];
+  Real act_tols[kMaxBatch];
+  int dims[kMaxBatch][MAX_DIMENSION];
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    grid *cur = Grids[g];
+    if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL ||
+        rhs_ptrs[g] == NULL) {
+      continue;
+    }
+    if (cur->GridRank != 3) {
+      for (int gg = 0; gg < NumberOfGrids; ++gg) {
+        if (Grids[gg]->SolveForPotentialWithRHS(level, rhs_ptrs[gg], tols[gg]) == FAIL) {
+          return FAIL;
+        }
+      }
+      return SUCCESS;
+    }
+    for (int d = 0; d < 3; ++d) {
+      dims[nb][d] = cur->GravitatingMassFieldDimension[d];
+    }
+    active_grids[nb] = cur;
+    act_rhs[nb] = rhs_ptrs[g];
+    act_sol[nb] = cur->PotentialField;
+    act_tols[nb] = tols[g];
+    ++nb;
+  }
+  // Collect locally owned 3D grids up to kMaxBatch and delegate to MultigridSolverBatch.
+  if (nb == 0) {
+    return SUCCESS;
+  }
+  if (nb == 1) {
+    return active_grids[0]->SolveForPotentialWithRHS(level, act_rhs[0], act_tols[0]);
+  }
+  if (MultigridSolverBatch(nb, act_rhs, act_sol, dims, act_tols, MAX_ITERATION) == FAIL) {
+    ENZO_FAIL("Error in MultigridSolverBatch.\n");
+  }
+  return SUCCESS;
+}
+
 /*
  * Purpose:
  *   Solves the discrete Poisson equation for the gravitational potential field on a single
@@ -88,29 +221,13 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
 
   // Step 1: Compute time-centered expansion factor a(t), RHS scaling, and tolerance.
 
-  int dim, size = 1, i;
-  Real tol_dim = TOLERANCE * enzo::pow(0.1, 3 - GridRank);
-  //  if (GridRank == 3)
-  //    tol_dim = 1.0e-5;
-
-  /* Compute adot/a at time = t+1/2dt (time-centered). */
-
-  if (PotentialTime < 0)
-    PotentialTime = Time + 0.5 * dtFixed;
-  FLOAT a = 1, dadt;
-  if (ComovingCoordinates)
-    if (CosmologyComputeExpansionFactor(PotentialTime, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
-    }
-
-  /* Compute right hand side. */
-
-  Real InverseVolumeElement = 1;
-  for (dim = 0; dim < GridRank; dim++) {
-    size *= GravitatingMassFieldDimension[dim];
-    InverseVolumeElement *= (GravitatingMassFieldDimension[dim] - 1);
-  }
-  tol_dim = enzo::max(sqrt(Real(size)) * 1e-6, tol_dim);
+  int size = 1;
+  int i = 0;
+  Real tol_dim = 0;
+  Real Constant = 0;
+  compute_potential_rhs_params(GridRank, GravitatingMassFieldDimension,
+                               GravitatingMassFieldCellSize, Time, dtFixed, PotentialTime, size,
+                               Constant, tol_dim);
 
   thread_local std::vector<Real> pot_rhs_buf;
   if (pot_rhs_buf.size() < static_cast<std::size_t>(size)) {
@@ -119,8 +236,6 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   Real *rhs = pot_rhs_buf.data();
 
   // Step 2: Dispatch 3D GPU multigrid solve using device-pool RHS slab when offload is active.
-  Real Constant =
-      GravitationalConstant * InverseVolumeElement * enzo::pow(GravitatingMassFieldCellSize, 2) / a;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && GridRank == 3) {
@@ -499,6 +614,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
 
     // Step 2: Preserve collective exchange symmetry even when this rank has zero local patches.
     const int nb = static_cast<int>(active_grids.size());
+    // Collect locally owned 3D grids up to kMaxBatch and delegate to MultigridSolverBatch.
     if (nb == 0) {
       if (between_iters_cb != nullptr) {
         for (int it = 0; it < NumIterations; ++it) {

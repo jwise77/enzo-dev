@@ -50,6 +50,7 @@ struct RTLoadBalanceConfig {
   double min_benefit_sec = kDefaultMinHysteresisBenefitSec;
   double observed_overlay_overhead_sec = 0.0;
   double replica_threshold_eta = kDefaultReplicaThresholdEta;
+  bool node_shared_memory_available = false;  // Set true only after runtime SHM verification.
 };
 
 struct RTGridPlanInput {
@@ -78,6 +79,7 @@ struct RTReplicaGroupPlan {
   int num_replicas = 1;
   std::vector<int> replica_ranks;  // replica_ranks[0] == primary_proc[grid_flat_id]
   std::array<std::uint8_t, 48> cone_to_replica{};
+  std::array<std::uint8_t, 48> subcone_to_replica{};
 };
 
 struct RTLoadBalancePlan {

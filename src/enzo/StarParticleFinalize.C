@@ -232,6 +232,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
 
     // Also remove any merged losers from RankStarTable if enrolled, and re-bin COM-shifted winners.
     auto &table = enzo::particles::RankStarTable::instance();
+    table.set_global_summary_dirty(true);
     // Write merged center-of-mass kinematics, total mass, and metallicity back to survivors.
     for (const auto &upd : survivors) {
       const int idx = table.find_index_by_id(upd.winner_id);
@@ -458,6 +459,13 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     enzo::stars::InvalidateStarCache();
   }
 
+  // Mark summary dirty on strictly rank-symmetric predicates that can alter
+  // global star count, minStarLifetime, or global_mbh_count.
+  if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARMAKE_METHOD(POP3_STAR) ||
+      STARMAKE_METHOD(SINK_PARTICLE) || enzo::star::GlobalPopIIINSMParams().enabled != 0 ||
+      MBHAccretion > 0) {
+    table.set_global_summary_dirty(true);
+  }
   store.flush_pending_device_mirrors();
 
   LCAPERF_STOP("StarParticleFinalize");

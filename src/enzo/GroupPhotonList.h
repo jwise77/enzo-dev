@@ -13,27 +13,27 @@
 #include "PhotonPackage.h"
 
 struct PhotonBuffer {
-  enzo::Real Photons;
-  int Type;
-  enzo::Real Energy;
-  enzo::Real ColumnDensity;
-  double CrossSection;
+  enzo::Coord SourcePosition[3];
+  enzo::Coord CurrentTime;
   enzo::Coord EmissionTimeInterval;
   enzo::Coord EmissionTime;
-  enzo::Coord CurrentTime;
   enzo::Coord Radius;
-  std::int64_t ipix;
-  std::int32_t level;
-  enzo::Coord SourcePosition[3];
+  double CrossSection;
+  enzo::Real Photons;
+  enzo::Real Energy;
+  enzo::Real ColumnDensity;
   enzo::Real SourcePositionDiff;
+  std::int64_t ipix;
   std::int32_t SuperSourceID;
+  std::int16_t Type;
+  std::int16_t level;
 
   // Flatten an AoS PhotonRaySlot into this MPI-serializable PhotonBuffer,
-  // converting Type to int and packing SourcePosition[3]. Transient
+  // converting Type/level to 16-bit integers and packing SourcePosition[3]. Transient
   // GridFlatID is intentionally omitted because grid indices are rank-local.
   inline void pack_from(const PhotonRaySlot &ray) noexcept {
     Photons = ray.Photons;
-    Type = static_cast<int>(ray.Type);
+    Type = static_cast<std::int16_t>(ray.Type);
     Energy = ray.Energy;
     ColumnDensity = ray.ColumnDensity;
     CrossSection = ray.CrossSection;
@@ -42,7 +42,7 @@ struct PhotonBuffer {
     CurrentTime = ray.CurrentTime;
     Radius = ray.Radius;
     ipix = ray.ipix;
-    level = ray.level;
+    level = static_cast<std::int16_t>(ray.level);
     SourcePosition[0] = ray.SourcePositionX;
     SourcePosition[1] = ray.SourcePositionY;
     SourcePosition[2] = ray.SourcePositionZ;
@@ -72,7 +72,7 @@ struct PhotonBuffer {
     slot.CurrentTime = CurrentTime;
     slot.Radius = Radius;
     slot.ipix = ipix;
-    slot.level = level;
+    slot.level = static_cast<std::int32_t>(level);
     slot.SourcePositionX = SourcePosition[0];
     slot.SourcePositionY = SourcePosition[1];
     slot.SourcePositionZ = SourcePosition[2];
@@ -90,10 +90,10 @@ struct PhotonBuffer {
 };
 
 struct GroupPhotonList {
-  char PausedPhoton;
-  int ToLevel;
-  int ToGrid;
   PhotonBuffer buffer;
+  std::int32_t ToGrid;
+  std::int16_t ToLevel;
+  char PausedPhoton;
 };
 
 struct RemotePhotonPacket {

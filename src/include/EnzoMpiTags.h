@@ -81,6 +81,8 @@ enum : int {
   kIndivStarMustRefineNbx,
   kUfgFlux,
   kUfgProject,
+  kRtAsyncLeaderTerm,
+  kKnownPeerP2p,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };
