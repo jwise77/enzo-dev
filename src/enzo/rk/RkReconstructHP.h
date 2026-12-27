@@ -903,6 +903,29 @@ inline bool cell_shock_plm_triggered(T rm2, T rm1, T r0, T rp1, T rp2, T pm2, T 
   return enzo::max(enzo::max(l_rho, l_p), cw) > thresh;
 }
 
+// Build 5-point hydrostatic pressure-perturbation stencil dp5_out[0..4] around center cell m = 2
+// (Kappeli & Mishra 2016, A&A 587, A94) for uniform physical cell width h_phys = a * dx.
+// Sets dp5_out[2] = 0 identically and outputs peq_plus_rface = p[2] + 0.5*rho[2]*g[2]*h_phys
+// (right face of cell 2) and peq_minus_lface = p[2] - 0.5*rho[2]*g[2]*h_phys (left face).
+template <typename T>
+inline void build_hydrostatic_dp_stencil(const T rho5[5], const T p5[5], const T g5[5], T h_phys,
+                                         T dp5_out[5], T &peq_plus_rface,
+                                         T &peq_minus_lface) noexcept {
+  const T half_h = T(0.5) * h_phys;
+  const T peq2 = p5[2];
+  const T peq3 = peq2 + half_h * (rho5[2] * g5[2] + rho5[3] * g5[3]);
+  const T peq4 = peq3 + half_h * (rho5[3] * g5[3] + rho5[4] * g5[4]);
+  const T peq1 = peq2 - half_h * (rho5[1] * g5[1] + rho5[2] * g5[2]);
+  const T peq0 = peq1 - half_h * (rho5[0] * g5[0] + rho5[1] * g5[1]);
+  dp5_out[0] = p5[0] - peq0;
+  dp5_out[1] = p5[1] - peq1;
+  dp5_out[2] = T(0.0);
+  dp5_out[3] = p5[3] - peq3;
+  dp5_out[4] = p5[4] - peq4;
+  peq_plus_rface = peq2 + half_h * rho5[2] * g5[2];
+  peq_minus_lface = peq2 - half_h * rho5[2] * g5[2];
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::rk::hp

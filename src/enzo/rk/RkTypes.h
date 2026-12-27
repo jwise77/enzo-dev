@@ -171,6 +171,10 @@ struct RkStageParams {
   int cell_shock_fallback = 0; /* HPCellShockFallback: cell-local PLM on shocked faces */
   int low_mach_fix = 0;        /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
   int carbuncle_fix = 0;       /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
+  int conservative_grav_energy = 0;   /* ConservativeGravityEnergyFlux (0/1) */
+  int well_balanced_gravity = 0;      /* WellBalancedGravity (0/1) */
+  int has_non_self_gravity_accel = 0; /* Uniform/PointSource/Disk/External/RadPressure */
+  int grav_diff_type = 1;             /* DIFFERENCE_TYPE_NORMAL (1) for potential gradient */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -255,9 +259,13 @@ struct RkGridDesc {
   int subface_count[3] = {0, 0, 0};
   int nbf = 0;
   int has_accel = 0;
+  int pot_dims[3] = {1, 1, 1};
+  int pot_offset[3] = {0, 0, 0};
+  Real pot_cell_size[3] = {Real(1.0), Real(1.0), Real(1.0)};
   Real *baryon_slab = nullptr;
   const Real *old_baryon_slab = nullptr;
   const Real *accel_slab = nullptr;
+  const Real *pot_slab = nullptr;
   Real *mctp_mass_flux[3] = {nullptr, nullptr, nullptr};
   /* Staggered Constrained Transport fields and padded face-EMF scratch metadata. */
   int mag_dims[3][3] = {};

@@ -181,11 +181,11 @@ inline Real load_staggered_face_bn(const RkGridDesc &gd, int axis, int base_i, i
     if (t >= gd.rank || p[t] <= 0 || p[t] >= gd.mag_dims[axis][t] - 1) {
       continue;
     }
-    const std::size_t st =
-        (t == 0) ? std::size_t(1)
-                 : ((t == 1) ? static_cast<std::size_t>(gd.mag_dims[axis][0])
-                             : static_cast<std::size_t>(gd.mag_dims[axis][0]) *
-                                   static_cast<std::size_t>(gd.mag_dims[axis][1]));
+    const std::size_t st = (t == 0)
+                               ? std::size_t(1)
+                               : ((t == 1) ? static_cast<std::size_t>(gd.mag_dims[axis][0])
+                                           : static_cast<std::size_t>(gd.mag_dims[axis][0]) *
+                                                 static_cast<std::size_t>(gd.mag_dims[axis][1]));
     lap += (bf[idx0 - st] - Real(2.0) * bn + bf[idx0 + st]);
   }
   const Real bn_pt = bn - Real(1.0 / 24.0) * lap;
@@ -396,10 +396,10 @@ inline void finalize_ct_edge_emf_and_accum(const RkGridDesc &gd, const RkStagePa
     int pp[3] = {pi, pj, pk};
     pm[edim] -= 1;
     pp[edim] += 1;
-    const Real em = e_pt_buf[gd.ct_estage_offset[edim] +
-                             ct_edge_buf_index(pt_lo, pt_hi, pm[0], pm[1], pm[2])];
-    const Real ep = e_pt_buf[gd.ct_estage_offset[edim] +
-                             ct_edge_buf_index(pt_lo, pt_hi, pp[0], pp[1], pp[2])];
+    const Real em =
+        e_pt_buf[gd.ct_estage_offset[edim] + ct_edge_buf_index(pt_lo, pt_hi, pm[0], pm[1], pm[2])];
+    const Real ep =
+        e_pt_buf[gd.ct_estage_offset[edim] + ct_edge_buf_index(pt_lo, pt_hi, pp[0], pp[1], pp[2])];
     const Real e_avg = e_val + Real(1.0 / 24.0) * (em - Real(2.0) * e_val + ep);
     if (enzo::is_finite_bits(e_avg)) {
       e_val = e_avg;
@@ -438,10 +438,10 @@ inline int update_staggered_mag_field_ct_cell(const RkGridDesc &gd, const RkStag
     ct_active_edge_bounds(gd, dimZ, 0, lo, hi);
     int p2[3] = {p[0], p[1], p[2]};
     p2[dimY] += 1;
-    const Real e1 = e_stage_buf[gd.ct_estage_offset[dimZ] +
-                                ct_edge_buf_index(lo, hi, p[0], p[1], p[2])];
-    const Real e2 = e_stage_buf[gd.ct_estage_offset[dimZ] +
-                                ct_edge_buf_index(lo, hi, p2[0], p2[1], p2[2])];
+    const Real e1 =
+        e_stage_buf[gd.ct_estage_offset[dimZ] + ct_edge_buf_index(lo, hi, p[0], p[1], p[2])];
+    const Real e2 =
+        e_stage_buf[gd.ct_estage_offset[dimZ] + ct_edge_buf_index(lo, hi, p2[0], p2[1], p2[2])];
     curl += static_cast<Real>(FLOAT(1.0) / gd.cell_width[dimY]) * (e2 - e1);
   }
   if (dimZ < gd.rank) {
@@ -449,10 +449,10 @@ inline int update_staggered_mag_field_ct_cell(const RkGridDesc &gd, const RkStag
     ct_active_edge_bounds(gd, dimY, 0, lo, hi);
     int p2[3] = {p[0], p[1], p[2]};
     p2[dimZ] += 1;
-    const Real e3 = e_stage_buf[gd.ct_estage_offset[dimY] +
-                                ct_edge_buf_index(lo, hi, p[0], p[1], p[2])];
-    const Real e4 = e_stage_buf[gd.ct_estage_offset[dimY] +
-                                ct_edge_buf_index(lo, hi, p2[0], p2[1], p2[2])];
+    const Real e3 =
+        e_stage_buf[gd.ct_estage_offset[dimY] + ct_edge_buf_index(lo, hi, p[0], p[1], p[2])];
+    const Real e4 =
+        e_stage_buf[gd.ct_estage_offset[dimY] + ct_edge_buf_index(lo, hi, p2[0], p2[1], p2[2])];
     curl -= static_cast<Real>(FLOAT(1.0) / gd.cell_width[dimZ]) * (e4 - e3);
   }
 

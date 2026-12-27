@@ -354,8 +354,7 @@ void init_alfven_wave(grid &g, double &l_par_out) {
     const double ap1 = (amp / klen) * std::sin(phi);
     const double ap2 = (amp / klen) * std::cos(phi);
     // Background guide field: A_bg = 0.5 * b_par * (n x r)
-    const double abg[3] = {0.5 * b_par * (n[1] * z - n[2] * y),
-                           0.5 * b_par * (n[2] * x - n[0] * z),
+    const double abg[3] = {0.5 * b_par * (n[1] * z - n[2] * y), 0.5 * b_par * (n[2] * x - n[0] * z),
                            0.5 * b_par * (n[0] * y - n[1] * x)};
     for (int d = 0; d < 3; ++d) {
       A[d] = abg[d] + ap1 * t1[d] + ap2 * t2[d];
@@ -439,8 +438,8 @@ void init_alfven_wave(grid &g, double &l_par_out) {
       }
       const double dx = static_cast<double>(g.GetCellWidth(0, 0));
       const double dy = static_cast<double>(g.GetCellWidth(1, 0));
-      const double sinc2_b = (std::sin(0.5 * kx * dx) / (0.5 * kx * dx)) *
-                             (std::sin(0.5 * ky * dy) / (0.5 * ky * dy));
+      const double sinc2_b =
+          (std::sin(0.5 * kx * dx) / (0.5 * kx * dx)) * (std::sin(0.5 * ky * dy) / (0.5 * ky * dy));
       for (int j = 0; j < g.GetMagneticDim(0, 1); ++j) {
         for (int i = 0; i < g.GetMagneticDim(0, 0); ++i) {
           const double b_avg = (az[static_cast<std::size_t>((j + 1) * ex_dim[0] + i)] -
@@ -575,13 +574,12 @@ double run_alfven_2d_error(int N, int ct_method, int recon, bool use_transverse,
       err_vz += std::fabs(static_cast<double>(g.AccessBaryonField(4)[j * d0 + i]) +
                           amp * std::sin(phi) * sinc2);
       err_bx += std::fabs(static_cast<double>(g.AccessBaryonField(5)[j * d0 + i]) -
-                          (1.0 / std::sqrt(2.0) +
-                           amp / std::sqrt(2.0) * std::cos(phi) * sinc2));
+                          (1.0 / std::sqrt(2.0) + amp / std::sqrt(2.0) * std::cos(phi) * sinc2));
     }
   }
   const double inv_n2 = 1.0 / static_cast<double>(N * N);
-  std::printf("    [N=%d ct=%d recon=%d trans=%d] err_bz=%.3e err_vz=%.3e err_bx=%.3e\n",
-              N, ct_method, recon, use_transverse ? 1 : 0, err_bz * inv_n2, err_vz * inv_n2,
+  std::printf("    [N=%d ct=%d recon=%d trans=%d] err_bz=%.3e err_vz=%.3e err_bx=%.3e\n", N,
+              ct_method, recon, use_transverse ? 1 : 0, err_bz * inv_n2, err_vz * inv_n2,
               err_bx * inv_n2);
   std::fflush(stdout);
   return err_bz * inv_n2;
@@ -624,10 +622,11 @@ void TestAlfvenConvergenceAndDivB() {
   const double rate_weno12 = std::log2(err_ct4_16 / std::max(err_ct4_32, 1.0e-30));
   const double rate_weno23 = std::log2(err_ct4_32 / std::max(err_ct4_64, 1.0e-30));
   const double rate_mp5 = std::log2(err_mp5_16 / std::max(err_mp5_32, 1.0e-30));
-  std::printf("  2D Alfven: plm16=%.3e w5_1d=%.3e->%.3e (%.2f) w5_4th=%.3e->%.3e->%.3e "
-              "(%.2f, %.2f) mp5_4th=%.3e->%.3e (%.2f)\n",
-              err_plm, err_w5_1d_16, err_w5_1d_32, rate_w1d, err_ct4_16, err_ct4_32, err_ct4_64,
-              rate_weno12, rate_weno23, err_mp5_16, err_mp5_32, rate_mp5);
+  std::printf(
+      "  2D Alfven: plm16=%.3e w5_1d=%.3e->%.3e (%.2f) w5_4th=%.3e->%.3e->%.3e "
+      "(%.2f, %.2f) mp5_4th=%.3e->%.3e (%.2f)\n",
+      err_plm, err_w5_1d_16, err_w5_1d_32, rate_w1d, err_ct4_16, err_ct4_32, err_ct4_64,
+      rate_weno12, rate_weno23, err_mp5_16, err_mp5_32, rate_mp5);
   std::fflush(stdout);
   CheckTrue(err_ct4_16 < err_plm, "CT_FourthOrder + WENO5 beats 2nd-order PLM");
   CheckTrue(err_mp5_16 < err_plm, "CT_FourthOrder + MP5 beats 2nd-order PLM");
@@ -664,18 +663,18 @@ void init_field_loop_2d(grid &g, bool comoving_test, bool do_periodic_fill = tru
   const double dy = static_cast<double>(g.GetCellWidth(1, 0));
   for (int j = 0; j < g.GetMagneticDim(0, 1); ++j) {
     for (int i = 0; i < g.GetMagneticDim(0, 0); ++i) {
-      g.GetMagneticFieldHost(0)[j * g.GetMagneticDim(0, 0) + i] = static_cast<Real>(
-          (az[static_cast<std::size_t>((j + 1) * ex0 + i)] -
-           az[static_cast<std::size_t>(j * ex0 + i)]) /
-          dy);
+      g.GetMagneticFieldHost(0)[j * g.GetMagneticDim(0, 0) + i] =
+          static_cast<Real>((az[static_cast<std::size_t>((j + 1) * ex0 + i)] -
+                             az[static_cast<std::size_t>(j * ex0 + i)]) /
+                            dy);
     }
   }
   for (int j = 0; j < g.GetMagneticDim(1, 1); ++j) {
     for (int i = 0; i < g.GetMagneticDim(1, 0); ++i) {
-      g.GetMagneticFieldHost(1)[j * g.GetMagneticDim(1, 0) + i] = static_cast<Real>(
-          -(az[static_cast<std::size_t>(j * ex0 + (i + 1))] -
-            az[static_cast<std::size_t>(j * ex0 + i)]) /
-          dx);
+      g.GetMagneticFieldHost(1)[j * g.GetMagneticDim(1, 0) + i] =
+          static_cast<Real>(-(az[static_cast<std::size_t>(j * ex0 + (i + 1))] -
+                              az[static_cast<std::size_t>(j * ex0 + i)]) /
+                            dx);
     }
   }
   std::fill_n(g.GetMagneticFieldHost(2), g.GetMagneticSize(2), Real(0.0));
@@ -763,15 +762,17 @@ void TestFieldLoopUniformAndComoving() {
     for (int j = s1; j <= e1; ++j) {
       for (int i = s0; i <= e0 + 1; ++i) {
         const int idx = j * g.GetMagneticDim(0, 0) + i;
-        max_diff = std::max(
-            max_diff, std::fabs(static_cast<double>(g.GetMagneticFieldHost(0)[idx] - b0_snap[idx])));
+        max_diff =
+            std::max(max_diff,
+                     std::fabs(static_cast<double>(g.GetMagneticFieldHost(0)[idx] - b0_snap[idx])));
       }
     }
     for (int j = s1; j <= e1 + 1; ++j) {
       for (int i = s0; i <= e0; ++i) {
         const int idx = j * g.GetMagneticDim(1, 0) + i;
-        max_diff = std::max(
-            max_diff, std::fabs(static_cast<double>(g.GetMagneticFieldHost(1)[idx] - b1_snap[idx])));
+        max_diff =
+            std::max(max_diff,
+                     std::fabs(static_cast<double>(g.GetMagneticFieldHost(1)[idx] - b1_snap[idx])));
       }
     }
     CheckTrue(max_diff < kParityTol, "Comoving MHD_UpdateMagneticField matches stage update");
@@ -816,18 +817,18 @@ void TestOrszagTangAndBlastWithFOFCAndHP() {
     const double dy = static_cast<double>(g.GetCellWidth(1, 0));
     for (int j = 0; j < g.GetMagneticDim(0, 1); ++j) {
       for (int i = 0; i < g.GetMagneticDim(0, 0); ++i) {
-        g.GetMagneticFieldHost(0)[j * g.GetMagneticDim(0, 0) + i] = static_cast<Real>(
-            (az[static_cast<std::size_t>((j + 1) * ex0 + i)] -
-             az[static_cast<std::size_t>(j * ex0 + i)]) /
-            dy);
+        g.GetMagneticFieldHost(0)[j * g.GetMagneticDim(0, 0) + i] =
+            static_cast<Real>((az[static_cast<std::size_t>((j + 1) * ex0 + i)] -
+                               az[static_cast<std::size_t>(j * ex0 + i)]) /
+                              dy);
       }
     }
     for (int j = 0; j < g.GetMagneticDim(1, 1); ++j) {
       for (int i = 0; i < g.GetMagneticDim(1, 0); ++i) {
-        g.GetMagneticFieldHost(1)[j * g.GetMagneticDim(1, 0) + i] = static_cast<Real>(
-            -(az[static_cast<std::size_t>(j * ex0 + (i + 1))] -
-              az[static_cast<std::size_t>(j * ex0 + i)]) /
-            dx);
+        g.GetMagneticFieldHost(1)[j * g.GetMagneticDim(1, 0) + i] =
+            static_cast<Real>(-(az[static_cast<std::size_t>(j * ex0 + (i + 1))] -
+                                az[static_cast<std::size_t>(j * ex0 + i)]) /
+                              dx);
       }
     }
     std::fill_n(g.GetMagneticFieldHost(2), g.GetMagneticSize(2), Real(0.0));
@@ -1022,8 +1023,9 @@ void TestBatchCopyAndMPISeam() {
     double max_diff = 0.0;
     for (int f = 0; f < 3; ++f) {
       for (int i = 0; i < g.GetMagneticSize(f); ++i) {
-        max_diff = std::max(max_diff, std::fabs(static_cast<double>(g.GetMagneticFieldHost(f)[i] -
-                                                                    g.GetOldMagneticFieldHost(f)[i])));
+        max_diff =
+            std::max(max_diff, std::fabs(static_cast<double>(g.GetMagneticFieldHost(f)[i] -
+                                                             g.GetOldMagneticFieldHost(f)[i])));
       }
     }
     CheckNear(max_diff, 0.0, 0.0, "CopyBaryonFieldToOldBaryonFieldBatch kMhdCt exact");
