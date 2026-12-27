@@ -1,4 +1,5 @@
 #include "EnzoFormat.h"
+#include "EnzoHydroConfig.h"
 #include "EnzoParamIO.h"
 #include "EnzoTableBroadcast.h"
 #include "EnzoTypes.h"
@@ -517,6 +518,85 @@ void test_param_section_alignment_and_roundtrip() {
   }
 }
 
+void test_high_order_solver_params_roundtrip() {
+  enzo::hydro::HighOrderSolverParams def{};
+  ENZO_TEST_REQUIRE(!enzo::hydro::HasNonDefaultHighOrderParams(def));
+  enzo::hydro::ValidateHighOrderSolverParams(def);
+
+  std::FILE *fp_def = std::tmpfile();
+  ENZO_TEST_REQUIRE(fp_def != nullptr);
+  enzo::hydro::WriteHighOrderSolverParams(fp_def, def);
+  ENZO_TEST_REQUIRE(std::ftell(fp_def) == 0);
+  std::fclose(fp_def);
+
+  enzo::hydro::HighOrderSolverParams in{};
+  in.riemann_low_mach_fix = 1;
+  in.riemann_low_mach_ceiling = static_cast<enzo::Real>(0.2);
+  in.riemann_carbuncle_fix = 1;
+  ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(in));
+  enzo::hydro::ValidateHighOrderSolverParams(in, HD_RK, HLLC);
+  enzo::hydro::ValidateHighOrderSolverParams(in, MHD_RK, HLLD);
+
+  std::FILE *fp = std::tmpfile();
+  ENZO_TEST_REQUIRE(fp != nullptr);
+  enzo::hydro::WriteHighOrderSolverParams(fp, in);
+  ENZO_TEST_REQUIRE(std::fseek(fp, 0, SEEK_SET) == 0);
+
+  enzo::hydro::HighOrderSolverParams out{};
+  char line[256] = {0};
+  int matched = 0;
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    if (enzo::hydro::ReadHighOrderSolverParamLine(line, out)) {
+      ++matched;
+    }
+  }
+  std::fclose(fp);
+  ENZO_TEST_REQUIRE(matched == 3);
+  ENZO_TEST_REQUIRE(out.riemann_low_mach_fix == 1);
+  ENZO_TEST_NEAR(out.riemann_low_mach_ceiling, static_cast<enzo::Real>(0.2),
+                 static_cast<enzo::Real>(1.0));
+  ENZO_TEST_REQUIRE(out.riemann_carbuncle_fix == 1);
+
+  // Verify validation rejects invalid ranges and incompatible solvers.
+  auto expect_invalid = [](const enzo::hydro::HighOrderSolverParams &bad, int hm = -1,
+                           int rs = -1) {
+    bool threw = false;
+    try {
+      enzo::hydro::ValidateHighOrderSolverParams(bad, hm, rs);
+    } catch (...) {
+      threw = true;
+    }
+    ENZO_TEST_REQUIRE(threw);
+  };
+  {
+    auto bad = def;
+    bad.riemann_low_mach_fix = 3;
+    expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.riemann_low_mach_ceiling = static_cast<enzo::Real>(0.0);
+    expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.riemann_low_mach_ceiling = static_cast<enzo::Real>(1.5);
+    expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.riemann_carbuncle_fix = 2;
+    expect_invalid(bad);
+  }
+  expect_invalid(in, HD_RK, HLL);
+  expect_invalid(in, MHD_RK, HLL);
+  expect_invalid(in, PPM_DirectEuler, HLLC);
+
+  if (enzo::is_mpi_root()) {
+    enzo::print("  [PASS] test_high_order_solver_params_roundtrip\n");
+  }
+}
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -532,6 +612,7 @@ int main() {
   test_particle_splitter_per_axis_params();
   test_param_io_error_checks();
   test_param_section_alignment_and_roundtrip();
+  test_high_order_solver_params_roundtrip();
 #ifndef ENZO_NO_HDF5
   test_vector_attribute_handler();
 #endif

@@ -52,6 +52,7 @@ CORE_READER_FILES: Set[str] = {
     "src/enzo/GrackleReadParameters.C",
     "src/enzo/ReadUnits.C",
     "src/enzo/HPRefinementParameters.C",
+    "src/enzo/EnzoHydroConfig.h",
     "src/enzo/lb/EnzoLoadBalanceConfig.C",
     "src/enzo/EnzoChemicalRegistry.C",
     "src/enzo/star/IndividualStarParams.C",
@@ -73,6 +74,7 @@ CORE_WRITER_FILES: Set[str] = {
     "src/enzo/GrackleWriteParameters.C",
     "src/enzo/WriteUnits.C",
     "src/enzo/HPRefinementParameters.C",
+    "src/enzo/EnzoHydroConfig.h",
     "src/enzo/lb/EnzoLoadBalanceConfig.C",
     "src/enzo/EnzoChemicalRegistry.C",
     "src/enzo/star/IndividualStarParams.C",
@@ -1280,6 +1282,7 @@ def analyze_parameters(repo: Path) -> dict:
                     modular_cfg_headers = {
                         "src/enzo/lb/EnzoLoadBalanceConfig.C": ("cfg.", "src/enzo/lb/EnzoLoadBalanceConfig.h"),
                         "src/enzo/HPRefinementParameters.C": ("p.", "src/enzo/HPRefinementParameters.h"),
+                        "src/enzo/EnzoHydroConfig.h": ("p.", "src/enzo/EnzoHydroConfig.h"),
                         "src/enzo/EnzoChemicalRegistry.C": ("cfg.", "src/enzo/EnzoChemicalRegistry.h"),
                         "src/enzo/star/IndividualStarParams.C": ("p.", "src/enzo/star/IndividualStarParams.h"),
                         "src/enzo/star/PopIIINSMPhysics.C": ("p.", "src/enzo/star/PopIIINSMPhysics.h"),

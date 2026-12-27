@@ -1668,6 +1668,28 @@ General Hydrodynamics Parameters
     solver will fallback to the HLL Riemann solver that is more
     diffusive only for the failing cell.  Only active when using the
     HLLC or TwoShock Riemann solver.  Default: OFF.
+``RiemannLowMachFix`` (external; only if ``HydroMethod`` is 3 with ``RiemannSolver`` = 4 or ``HydroMethod`` is 4 with ``RiemannSolver`` = 6)
+    Controls opt-in low-Mach pressure-jump dissipation scaling for the
+    Runge-Kutta HLLC (``LM-HLLC``) and HLLD (``LHLLD``) Riemann solvers,
+    reducing excessive acoustic dissipation at low Mach numbers while
+    recovering standard HLLC/HLLD above ``RiemannLowMachCeiling``:
+
+    * ``0``: Disabled (default; bit-exact to standard HLLC/HLLD).
+    * ``1``: Galilean-invariant 3D velocity-jump scaling using
+      ``max(|v_R - v_L| / c_max, 1e-3)``.
+    * ``2``: Lab-frame scaling using ``max(|v_L|, |v_R|) / c_max``.
+
+    Default: 0
+``RiemannLowMachCeiling`` (external; only if ``RiemannLowMachFix`` > 0)
+    Mach-number ceiling in ``(0, 1]`` above which the low-Mach scaling
+    factor smoothly reaches ``1.0`` and recovers standard HLLC/HLLD
+    dissipation. Default: 0.3
+``RiemannCarbuncleFix`` (external; only if ``HydroMethod`` is 3 with ``RiemannSolver`` = 4 or ``HydroMethod`` is 4 with ``RiemannSolver`` = 6)
+    Enables multidimensional shock pressure-jump blending from HLLC/HLLD
+    toward HLL inside strong compressing shock layers to suppress
+    carbuncle and odd-even decoupling instabilities (``0`` = off,
+    ``1`` = on). Zero overhead and no transverse stencil loads when
+    ``0`` or in 1D. Default: 0
 ``ReconstructionMethod`` (external; only if ``HydroMethod`` is 3 or 4)
     This integer specifies the reconstruction method for the MUSCL solver. Choice of
 

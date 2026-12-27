@@ -21,6 +21,7 @@
 #define GLOBAL_DATA_DEFINED__
 
 #include <stdio.h>
+#include "EnzoHydroConfig.h"
 #include "HPRefinementParameters.h"
 #ifdef MEMORY_POOL
 namespace MPool {
@@ -876,6 +877,7 @@ EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
 EXTERN int TimeStepping;
 EXTERN enzo::hp::HPRefinementParams HPParams;
+EXTERN enzo::hydro::HighOrderSolverParams HighOrderParams;
 EXTERN int EOSType;
 EXTERN Real EOSCriticalDensity;
 EXTERN Real EOSGamma;

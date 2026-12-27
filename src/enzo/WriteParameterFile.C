@@ -537,6 +537,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
      10. Hybrid hp-Refinement (emitted only when non-default)
      ========================================================================== */
   enzo::hp::WriteHPParams(fptr, HPParams);
+  enzo::hydro::WriteHighOrderSolverParams(fptr, HighOrderParams);
 
   /* ==========================================================================
      11. Gravity & External Potentials

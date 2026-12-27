@@ -1047,6 +1047,9 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   if (enzo::hp::ReadHPParamLine(line, HPParams)) {
     ret++;
   }
+  if (enzo::hydro::ReadHighOrderSolverParamLine(line, HighOrderParams)) {
+    ret++;
+  }
   if (enzo::read_param(line, "MixSpeciesAndColors", legacy_discard_int) == 1) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kMixSpeciesAndColors);
     ret++;
@@ -2004,6 +2007,7 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
 
   enzo::hp::ValidateAndNormalizeHPParams(HPParams, NumberOfGhostZones, HydroMethod,
                                          ReconstructionMethod);
+  enzo::hydro::ValidateHighOrderSolverParams(HighOrderParams, HydroMethod, RiemannSolver);
   if (HPParams.enabled != 0 && HPParams.max_order >= enzo::hp::kOrderMid && TimeStepping == 1) {
     ENZO_FAIL(
         "UseHPRefinement = 1 with HPMaxOrder >= 2 requires TimeStepping = 2 (RK2) or "
