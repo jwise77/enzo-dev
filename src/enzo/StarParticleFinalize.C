@@ -460,10 +460,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   // Mark summary dirty on strictly rank-symmetric predicates that can alter
-  // global star count, minStarLifetime, or global_mbh_count.
-  if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARMAKE_METHOD(POP3_STAR) ||
-      STARMAKE_METHOD(SINK_PARTICLE) || enzo::star::GlobalPopIIINSMParams().enabled != 0 ||
-      MBHAccretion > 0) {
+  // global star count, minStarLifetime, or global_mbh_count outside the exact
+  // birth/activation/death/mass-depletion hooks already tracked above.
+  if (STARMAKE_METHOD(INDIVIDUAL_STAR) || STARMAKE_METHOD(SINK_PARTICLE) ||
+      enzo::star::GlobalPopIIINSMParams().enabled != 0 || MBHAccretion > 0) {
     table.set_global_summary_dirty(true);
   }
   store.flush_pending_device_mirrors();

@@ -20,6 +20,9 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#if defined(__AVX512F__)
+#include <immintrin.h>
+#endif
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDeviceIntrinsics.h"
@@ -1221,7 +1224,8 @@ inline Real mg_restrict_plane_row_host(const Real *src, int sk, int sjm, int sj0
 // Restricts one interior coarse (j, k) row (1 <= ii < dd1 - 1) using separable
 // 3x3x3 quadratic TSC-like weights scaled by empirical 0.52 (matching Fortran
 // mg_restrict), and copies the two x-boundary endpoints via nearest-neighbor lookup.
-// Host-only helper; fact1..3 equal (sd - 1) / (dd - 1).
+// Contracts the 9 fine (y, z) rows with unit-stride SIMD into an L1 stack row
+// before horizontal x contraction so no 27-point gathers are emitted.
 inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, int splane, int dd1,
                                           int dplane, int k, int j, Real fact1, Real fact2,
                                           Real fact3) noexcept {
@@ -1250,11 +1254,97 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
 
-  // SIMD x-sweep evaluates quadratic weights per coarse point and contracts 3 z-planes;
-  // trailing stores populate the clamped x = 0 and x = dd1 - 1 endpoints.
+  constexpr int kMaxStackRow = 1024;
+  if (sd1 <= kMaxStackRow) {
+    alignas(64) Real row_yz[kMaxStackRow];
+    const Real w00 = dzm * dym;
+    const Real w01 = dzm * dy0;
+    const Real w02 = dzm * dyp;
+    const Real w10 = dz0 * dym;
+    const Real w11 = dz0 * dy0;
+    const Real w12 = dz0 * dyp;
+    const Real w20 = dzp * dym;
+    const Real w21 = dzp * dy0;
+    const Real w22 = dzp * dyp;
+    const Real *r00 = src + skm + sjm;
+    const Real *r01 = src + skm + sj0;
+    const Real *r02 = src + skm + sjp;
+    const Real *r10 = src + sk0 + sjm;
+    const Real *r11 = src + sk0 + sj0;
+    const Real *r12 = src + sk0 + sjp;
+    const Real *r20 = src + skp + sjm;
+    const Real *r21 = src + skp + sj0;
+    const Real *r22 = src + skp + sjp;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
+    for (int i = 0; i < sd1; ++i) {
+      row_yz[i] = w00 * r00[i] + w01 * r01[i] + w02 * r02[i] + w10 * r10[i] + w11 * r11[i] +
+                  w12 * r12[i] + w20 * r20[i] + w21 * r21[i] + w22 * r22[i];
+    }
+
+    if (sd1 == 2 * dd1 - 1) {
+      const Real c0 = r_coef3 * Real(0.75);
+      const Real c1 = r_coef3 * Real(0.125);
+#if defined(__AVX512F__)
+      if constexpr (sizeof(Real) == 4) {
+        const __m512 vc0 = _mm512_set1_ps(c0);
+        const __m512 vc1 = _mm512_set1_ps(c1);
+        const __m512i idx_even =
+            _mm512_setr_epi32(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30);
+        const __m512i idx_odd =
+            _mm512_setr_epi32(1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31);
+        int ii = 1;
+        for (; ii + 16 <= dd1 - 1; ii += 16) {
+          // Load row_yz[2*ii - 1 .. 2*ii + 32] (34 elements = 2 full ZMM + 2 scalars).
+          const Real *p = row_yz + (2 * ii - 1);
+          const __m512 v0 = _mm512_loadu_ps(p);
+          const __m512 v1 = _mm512_loadu_ps(p + 16);
+          const __m512 v2 = _mm512_loadu_ps(p + 2);
+          const __m512 v3 = _mm512_loadu_ps(p + 18);
+          const __m512 vm = _mm512_permutex2var_ps(v0, idx_even, v1);
+          const __m512 vmid = _mm512_permutex2var_ps(v0, idx_odd, v1);
+          const __m512 vp = _mm512_permutex2var_ps(v2, idx_even, v3);
+          const __m512 out = _mm512_fmadd_ps(vc0, vmid, _mm512_mul_ps(vc1, _mm512_add_ps(vm, vp)));
+          _mm512_storeu_ps(&dst[dbase + ii], out);
+        }
+        for (; ii < dd1 - 1; ++ii) {
+          const int i1 = 2 * ii;
+          dst[dbase + ii] = c0 * row_yz[i1] + c1 * (row_yz[i1 - 1] + row_yz[i1 + 1]);
+        }
+        dst[dbase] = src[sk0 + sj0];
+        dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+        return;
+      }
+#endif
+#if defined(__clang__)
+#pragma clang loop vectorize(disable)
+#endif
+      for (int ii = 1; ii < dd1 - 1; ++ii) {
+        const int i1 = 2 * ii;
+        dst[dbase + ii] = c0 * row_yz[i1] + c1 * (row_yz[i1 - 1] + row_yz[i1 + 1]);
+      }
+    } else {
+#if defined(__clang__)
+#pragma clang loop vectorize(disable)
+#endif
+      for (int ii = 1; ii < dd1 - 1; ++ii) {
+        const Real x = Real(ii) * fact1 + Real(0.5);
+        const int i1 = static_cast<int>(x);
+        const Real tmx = Real(i1 + 1) - x;
+        const Real tpx = x - Real(i1);
+        const Real dxm = Real(0.5) * tmx * tmx;
+        const Real dxp = Real(0.5) * tpx * tpx;
+        const Real dx0 = Real(1.0) - dxp - dxm;
+        dst[dbase + ii] =
+            r_coef3 * (row_yz[i1 - 1] * dxm + row_yz[i1] * dx0 + row_yz[i1 + 1] * dxp);
+      }
+    }
+    dst[dbase] = src[sk0 + sj0];
+    dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+    return;
+  }
+
   for (int ii = 1; ii < dd1 - 1; ii++) {
     const Real x = Real(ii) * fact1 + Real(0.5);
     const int i1 = static_cast<int>(x);
@@ -1320,8 +1410,8 @@ inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, int sd1, int s
 }
 
 // Trilinearly interpolates coarse correction src onto one fine (j, k) row of dst
-// and adds it in place. Clamps fine coordinates to [0.5001, sd - 0.5001] to match
-// Fortran mg_prolong boundary stencils without out-of-bounds reads.
+// and adds it in place. Contracts the 4 coarse (y, z) rows with unit-stride SIMD
+// into an L1 stack row before horizontal x interpolation (zero gathers).
 inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2, int sd3, int dd1,
                                     int dplane, int k, int j, Real fact1, Real fact2,
                                     Real fact3) noexcept {
@@ -1347,9 +1437,68 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
 
+  constexpr int kMaxStackRow = 1024;
+  if (sd1 <= kMaxStackRow) {
+    alignas(64) Real row_yz[kMaxStackRow];
+    const Real w00 = dy * dz;
+    const Real w01 = om_dy * dz;
+    const Real w10 = dy * om_dz;
+    const Real w11 = om_dy * om_dz;
+    const Real *r00 = src + s00;
+    const Real *r01 = src + s01;
+    const Real *r10 = src + s10;
+    const Real *r11 = src + s11;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
+    for (int i = 0; i < sd1; ++i) {
+      row_yz[i] = w00 * r00[i] + w01 * r01[i] + w10 * r10[i] + w11 * r11[i];
+    }
+
+    if (dd1 == 2 * sd1 - 1 && sd1 >= 2) {
+      dst[dbase] += row_yz[0] * Real(0.9999) + row_yz[1] * Real(0.0001);
+      int m = 0;
+#if defined(__AVX512F__)
+      if constexpr (sizeof(Real) == 4) {
+        const __m512 vhalf = _mm512_set1_ps(0.5f);
+        const __m512i lo_idx =
+            _mm512_setr_epi32(0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
+        const __m512i hi_idx =
+            _mm512_setr_epi32(8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
+        for (; m + 16 <= sd1 - 2; m += 16) {
+          const __m512 va = _mm512_loadu_ps(row_yz + m);
+          const __m512 vb = _mm512_loadu_ps(row_yz + m + 1);
+          const __m512 vavg = _mm512_mul_ps(vhalf, _mm512_add_ps(va, vb));
+          const __m512 out0 = _mm512_permutex2var_ps(vavg, lo_idx, vb);
+          const __m512 out1 = _mm512_permutex2var_ps(vavg, hi_idx, vb);
+          Real *dptr = dst + dbase + 2 * m + 1;
+          _mm512_storeu_ps(dptr, _mm512_add_ps(_mm512_loadu_ps(dptr), out0));
+          _mm512_storeu_ps(dptr + 16, _mm512_add_ps(_mm512_loadu_ps(dptr + 16), out1));
+        }
+      }
+#endif
+      for (; m < sd1 - 2; ++m) {
+        dst[dbase + 2 * m + 1] += Real(0.5) * (row_yz[m] + row_yz[m + 1]);
+        dst[dbase + 2 * m + 2] += row_yz[m + 1];
+      }
+      dst[dbase + 2 * (sd1 - 2) + 1] += Real(0.5) * (row_yz[sd1 - 2] + row_yz[sd1 - 1]);
+      dst[dbase + dd1 - 1] += row_yz[sd1 - 2] * Real(0.0001) + row_yz[sd1 - 1] * Real(0.9999);
+      return;
+    }
+
+#if defined(__clang__)
+#pragma clang loop vectorize(disable)
+#endif
+    for (int ii = 0; ii < dd1; ++ii) {
+      const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
+      const int i1 = static_cast<int>(x + Real(0.5)) - 1;
+      const Real dx = Real(i1 + 1) + Real(0.5) - x;
+      const Real om_dx = Real(1.0) - dx;
+      dst[dbase + ii] += row_yz[i1] * dx + row_yz[i1 + 1] * om_dx;
+    }
+    return;
+  }
+
   for (int ii = 0; ii < dd1; ii++) {
     const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
     const int i1 = static_cast<int>(x + Real(0.5)) - 1;
@@ -1357,6 +1506,123 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
     const Real om_dx = Real(1.0) - dx;
     dst[dbase + ii] += mg_trilinear_interp_3d<false, int>(
         src, s00 + i1, s01 + i1, s10 + i1, s11 + i1, dx, om_dx, dy, om_dy, dz, om_dz);
+  }
+}
+
+// Unit-stride masked AVX-512 single-row RB-GS update (zero gathers/scatters on FP32).
+inline void mg_rbgs_row_host(enzo::RestrictPtr<Real> sol, enzo::RestrictPtr<const Real> rhs,
+                             int base, int d1, int plane, int istart, Real h3,
+                             Real coef3) noexcept {
+#if defined(__AVX512F__)
+  if constexpr (sizeof(Real) == 4) {
+    const __mmask16 kmask =
+        (istart == 1) ? static_cast<__mmask16>(0x5555u) : static_cast<__mmask16>(0xAAAAu);
+    const __m512 vh3 = _mm512_set1_ps(h3);
+    const __m512 vcoef3 = _mm512_set1_ps(coef3);
+    int ii = 1;
+    for (; ii + 16 <= d1 - 1; ii += 16) {
+      const int idx = base + ii;
+      __m512 s = _mm512_add_ps(_mm512_loadu_ps(&sol[idx - 1]), _mm512_loadu_ps(&sol[idx + 1]));
+      s = _mm512_add_ps(s, _mm512_loadu_ps(&sol[idx - d1]));
+      s = _mm512_add_ps(s, _mm512_loadu_ps(&sol[idx + d1]));
+      s = _mm512_add_ps(s, _mm512_loadu_ps(&sol[idx - plane]));
+      s = _mm512_add_ps(s, _mm512_loadu_ps(&sol[idx + plane]));
+      s = _mm512_fnmadd_ps(vh3, _mm512_loadu_ps(&rhs[idx]), s);
+      _mm512_mask_storeu_ps(&sol[idx], kmask, _mm512_mul_ps(vcoef3, s));
+    }
+    const int rem = (d1 - 1) - ii;
+    if (rem > 0) {
+      const __mmask16 tmask = kmask & static_cast<__mmask16>((1u << rem) - 1u);
+      if (tmask != 0) {
+        const int idx = base + ii;
+        __m512 s = _mm512_add_ps(_mm512_maskz_loadu_ps(tmask, &sol[idx - 1]),
+                                 _mm512_maskz_loadu_ps(tmask, &sol[idx + 1]));
+        s = _mm512_add_ps(s, _mm512_maskz_loadu_ps(tmask, &sol[idx - d1]));
+        s = _mm512_add_ps(s, _mm512_maskz_loadu_ps(tmask, &sol[idx + d1]));
+        s = _mm512_add_ps(s, _mm512_maskz_loadu_ps(tmask, &sol[idx - plane]));
+        s = _mm512_add_ps(s, _mm512_maskz_loadu_ps(tmask, &sol[idx + plane]));
+        s = _mm512_fnmadd_ps(vh3, _mm512_maskz_loadu_ps(tmask, &rhs[idx]), s);
+        _mm512_mask_storeu_ps(&sol[idx], tmask, _mm512_mul_ps(vcoef3, s));
+      }
+    }
+    return;
+  }
+#endif
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int ii = istart; ii < d1 - 1; ii += 2) {
+    mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
+  }
+}
+
+// Unit-stride masked AVX-512 fused 2-plane RB-GS update (plane k red + plane k-1 black),
+// forwarding the freshly updated plane-k vector directly in register to plane k-1.
+inline void mg_rbgs_fused2_row_host(enzo::RestrictPtr<Real> sol, enzo::RestrictPtr<const Real> rhs,
+                                    int base_k, int base_km1, int d1, int plane, int istart,
+                                    Real h3, Real coef3) noexcept {
+#if defined(__AVX512F__)
+  if constexpr (sizeof(Real) == 4) {
+    const __mmask16 kmask =
+        (istart == 1) ? static_cast<__mmask16>(0x5555u) : static_cast<__mmask16>(0xAAAAu);
+    const __m512 vh3 = _mm512_set1_ps(h3);
+    const __m512 vcoef3 = _mm512_set1_ps(coef3);
+    int ii = 1;
+    for (; ii + 16 <= d1 - 1; ii += 16) {
+      const int ik = base_k + ii;
+      __m512 sk = _mm512_add_ps(_mm512_loadu_ps(&sol[ik - 1]), _mm512_loadu_ps(&sol[ik + 1]));
+      sk = _mm512_add_ps(sk, _mm512_loadu_ps(&sol[ik - d1]));
+      sk = _mm512_add_ps(sk, _mm512_loadu_ps(&sol[ik + d1]));
+      sk = _mm512_add_ps(sk, _mm512_loadu_ps(&sol[ik - plane]));
+      sk = _mm512_add_ps(sk, _mm512_loadu_ps(&sol[ik + plane]));
+      sk = _mm512_fnmadd_ps(vh3, _mm512_loadu_ps(&rhs[ik]), sk);
+      const __m512 vnew_k = _mm512_mul_ps(vcoef3, sk);
+      _mm512_mask_storeu_ps(&sol[ik], kmask, vnew_k);
+
+      const int ikm1 = base_km1 + ii;
+      __m512 sm = _mm512_add_ps(_mm512_loadu_ps(&sol[ikm1 - 1]), _mm512_loadu_ps(&sol[ikm1 + 1]));
+      sm = _mm512_add_ps(sm, _mm512_loadu_ps(&sol[ikm1 - d1]));
+      sm = _mm512_add_ps(sm, _mm512_loadu_ps(&sol[ikm1 + d1]));
+      sm = _mm512_add_ps(sm, _mm512_loadu_ps(&sol[ikm1 - plane]));
+      sm = _mm512_add_ps(sm, vnew_k);
+      sm = _mm512_fnmadd_ps(vh3, _mm512_loadu_ps(&rhs[ikm1]), sm);
+      _mm512_mask_storeu_ps(&sol[ikm1], kmask, _mm512_mul_ps(vcoef3, sm));
+    }
+    const int rem = (d1 - 1) - ii;
+    if (rem > 0) {
+      const __mmask16 tmask = kmask & static_cast<__mmask16>((1u << rem) - 1u);
+      if (tmask != 0) {
+        const int ik = base_k + ii;
+        __m512 sk = _mm512_add_ps(_mm512_maskz_loadu_ps(tmask, &sol[ik - 1]),
+                                  _mm512_maskz_loadu_ps(tmask, &sol[ik + 1]));
+        sk = _mm512_add_ps(sk, _mm512_maskz_loadu_ps(tmask, &sol[ik - d1]));
+        sk = _mm512_add_ps(sk, _mm512_maskz_loadu_ps(tmask, &sol[ik + d1]));
+        sk = _mm512_add_ps(sk, _mm512_maskz_loadu_ps(tmask, &sol[ik - plane]));
+        sk = _mm512_add_ps(sk, _mm512_maskz_loadu_ps(tmask, &sol[ik + plane]));
+        sk = _mm512_fnmadd_ps(vh3, _mm512_maskz_loadu_ps(tmask, &rhs[ik]), sk);
+        const __m512 vnew_k = _mm512_mul_ps(vcoef3, sk);
+        _mm512_mask_storeu_ps(&sol[ik], tmask, vnew_k);
+
+        const int ikm1 = base_km1 + ii;
+        __m512 sm = _mm512_add_ps(_mm512_maskz_loadu_ps(tmask, &sol[ikm1 - 1]),
+                                  _mm512_maskz_loadu_ps(tmask, &sol[ikm1 + 1]));
+        sm = _mm512_add_ps(sm, _mm512_maskz_loadu_ps(tmask, &sol[ikm1 - d1]));
+        sm = _mm512_add_ps(sm, _mm512_maskz_loadu_ps(tmask, &sol[ikm1 + d1]));
+        sm = _mm512_add_ps(sm, _mm512_maskz_loadu_ps(tmask, &sol[ikm1 - plane]));
+        sm = _mm512_add_ps(sm, vnew_k);
+        sm = _mm512_fnmadd_ps(vh3, _mm512_maskz_loadu_ps(tmask, &rhs[ikm1]), sm);
+        _mm512_mask_storeu_ps(&sol[ikm1], tmask, _mm512_mul_ps(vcoef3, sm));
+      }
+    }
+    return;
+  }
+#endif
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int ii = istart; ii < d1 - 1; ii += 2) {
+    mg_rbgs_cell_3d<false, int>(sol, rhs, base_k + ii, d1, plane, h3, coef3);
+    mg_rbgs_cell_3d<false, int>(sol, rhs, base_km1 + ii, d1, plane, h3, coef3);
   }
 }
 
@@ -1376,37 +1642,21 @@ inline void mg_relax_3d_serial_host(enzo::RestrictPtr<Real> sol, enzo::RestrictP
   for (int j = 1; j < d2 - 1; ++j) {
     const int base = plane + j * d1;
     const int istart = 1 + ((1 + j) & 1);
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-    for (int ii = istart; ii < d1 - 1; ii += 2) {
-      mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
-    }
+    mg_rbgs_row_host(sol, rhs, base, d1, plane, istart, h3, coef3);
   }
   for (int k = 2; k < d3 - 1; ++k) {
     for (int j = 1; j < d2 - 1; ++j) {
       const int base_k = (k * d2 + j) * d1;
       const int base_km1 = base_k - plane;
       const int istart = 1 + ((k + j) & 1);
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-      for (int ii = istart; ii < d1 - 1; ii += 2) {
-        mg_rbgs_cell_3d<false, int>(sol, rhs, base_k + ii, d1, plane, h3, coef3);
-        mg_rbgs_cell_3d<false, int>(sol, rhs, base_km1 + ii, d1, plane, h3, coef3);
-      }
+      mg_rbgs_fused2_row_host(sol, rhs, base_k, base_km1, d1, plane, istart, h3, coef3);
     }
   }
   const int k_last = d3 - 2;
   for (int j = 1; j < d2 - 1; ++j) {
     const int base = (k_last * d2 + j) * d1;
     const int istart = 1 + ((k_last + j + 1) & 1);
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-    for (int ii = istart; ii < d1 - 1; ii += 2) {
-      mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
-    }
+    mg_rbgs_row_host(sol, rhs, base, d1, plane, istart, h3, coef3);
   }
 }
 
@@ -3369,12 +3619,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
             for (int j = 1; j < d2 - 1; j++) {
               const int base = (k * d2 + j) * d1;
               const int istart = 1 + ((k + j + ipass) & 1);
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-              for (int ii = istart; ii < d1 - 1; ii += 2) {
-                mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
-              }
+              mg_rbgs_row_host(sol, rhs, base, d1, plane, istart, h3, coef3);
             }
           }
         }
@@ -3999,12 +4244,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
           enzo::RestrictPtr<const Real> rhs = RHS[b][0];
           const int base = (k * d2 + j) * d1;
           const int istart = 1 + ((k + j + ipass) & 1);
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-          for (int ii = istart; ii < d1 - 1; ii += 2) {
-            mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
-          }
+          mg_rbgs_row_host(sol, rhs, base, d1, plane, istart, h3, coef3);
         }
       }
     };

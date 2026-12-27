@@ -296,6 +296,16 @@ class RankStarTable {
   bool global_summary_dirty() const noexcept { return global_summary_dirty_; }
   void set_global_summary_dirty(bool v) noexcept { global_summary_dirty_ = v; }
 
+  // Local-rank sticky flag set when a local star's type, lifetime, or >1e-9 Msun
+  // active-mass predicate changes; folded into apply_removals_collective's existing
+  // MPI_Allreduce (zero extra collectives) to update global_summary_dirty_ symmetrically.
+  void mark_local_summary_mutated() noexcept { local_summary_mutated_ = true; }
+  bool consume_local_summary_mutated() noexcept {
+    const bool v = local_summary_mutated_;
+    local_summary_mutated_ = false;
+    return v;
+  }
+
  private:
   RankStarTable() = default;
 
@@ -322,6 +332,7 @@ class RankStarTable {
   std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   bool initial_discovery_done_ = false;
   bool global_summary_dirty_ = true;
+  bool local_summary_mutated_ = false;
 };
 
 }  // namespace enzo::particles
