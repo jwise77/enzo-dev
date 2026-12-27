@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "EnzoAccelKernels.h"
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
@@ -55,6 +56,58 @@ inline constexpr bool prim_uses_pressure(const RkStageParams &sp) noexcept {
 inline constexpr Real effective_p_floor(const RkStageParams &sp) noexcept {
   constexpr Real kTinyP = (sizeof(Real) == 4) ? Real(1.0e-30) : Real(1.0e-300);
   return (sp.p_floor > kTinyP) ? sp.p_floor : kTinyP;
+}
+
+// Return true when Kappeli & Mishra (2016) well-balanced hydrostatic reconstruction is active
+// for the current stage, grid, and sweep axis.
+inline constexpr bool is_well_balanced_active(const RkGridDesc &gd, const RkStageParams &sp,
+                                              int axis) noexcept {
+  return (sp.well_balanced_gravity != 0) && (sp.fallback == 0) && (gd.has_accel != 0) &&
+         (gd.accel_slab != nullptr) && prim_uses_pressure(sp) && (axis < gd.rank);
+}
+
+// Load gravitational potential at padded baryon cell (i, j, k), mapping via pot_offset and
+// clamping to [0, pot_dims[d] - 1].
+inline Real load_bar_potential(const RkGridDesc &gd, int i, int j, int k) noexcept {
+  const int pd0 = gd.pot_dims[0];
+  const int pd1 = gd.pot_dims[1];
+  const int pd2 = gd.pot_dims[2];
+  const int xi = i + gd.pot_offset[0];
+  const int yi = ((gd.rank > 1) ? j : 0) + gd.pot_offset[1];
+  const int zi = ((gd.rank > 2) ? k : 0) + gd.pot_offset[2];
+  const int px = (xi < 0) ? 0 : ((xi >= pd0) ? (pd0 - 1) : xi);
+  const int py = (yi < 0) ? 0 : ((yi >= pd1) ? (pd1 - 1) : yi);
+  const int pz = (zi < 0) ? 0 : ((zi >= pd2) ? (pd2 - 1) : zi);
+  const std::size_t sidx = (static_cast<std::size_t>(pz) * static_cast<std::size_t>(pd1) +
+                            static_cast<std::size_t>(py)) *
+                               static_cast<std::size_t>(pd0) +
+                           static_cast<std::size_t>(px);
+  return gd.pot_slab[sidx];
+}
+
+// Compute Mullen et al. (2021) face-paired conservative gravitational energy work contribution
+// along `axis` for cell (i, j, k):
+//   -scale * 0.5 * ((Phi_{i+e_a} - Phi_i) * (geofacr * fr_dens) +
+//                   (Phi_i - Phi_{i-e_a}) * (geofacl * fl_dens)).
+// Evaluates in FLOAT for MHD to match accumulate_axis_divergence precision.
+inline Real eval_potential_grav_work_axis(const RkGridDesc &gd, const RkStageParams &sp, int axis,
+                                          int i, int j, int k, Real geofacl, Real geofacr,
+                                          FLOAT scale_d, Real scale_r, Real fl_dens,
+                                          Real fr_dens) noexcept {
+  const int dx = (axis == 0) ? 1 : 0;
+  const int dy = (axis == 1) ? 1 : 0;
+  const int dz = (axis == 2) ? 1 : 0;
+  const Real phi_c = load_bar_potential(gd, i, j, k);
+  const Real phi_l = load_bar_potential(gd, i - dx, j - dy, k - dz);
+  const Real phi_r = load_bar_potential(gd, i + dx, j + dy, k + dz);
+  if (sp.eq.is_mhd) {
+    const FLOAT work = FLOAT(-0.5) * scale_d *
+                       (static_cast<FLOAT>(phi_r - phi_c) * static_cast<FLOAT>(geofacr * fr_dens) +
+                        static_cast<FLOAT>(phi_c - phi_l) * static_cast<FLOAT>(geofacl * fl_dens));
+    return static_cast<Real>(work);
+  }
+  return -scale_r * Real(0.5) *
+         ((phi_r - phi_c) * (geofacr * fr_dens) + (phi_c - phi_l) * (geofacl * fl_dens));
 }
 
 inline Real minmod2(Real a, Real b) noexcept {
@@ -1300,16 +1353,53 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
 
   /* Component-wise path applies contact steepening solely to density (f == 0). */
   const Real p_floor_eff = effective_p_floor(sp);
+  const bool wb_active = is_well_balanced_active(gd, sp, axis);
+  const Real h_phys = wb_active ? static_cast<Real>(gd.a * gd.cell_width[axis]) : Real(0.0);
+  Real dp_side[2][5] = {};
+  Real peq_r_side[2] = {};
+  Real peq_l_side[2] = {};
+  if (wb_active) {
+    const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+    Real g6[6] = {};
+    for (int m = 0; m < 6; ++m) {
+      const int cp = clamp_populated_pos(c_l - 2 + m, g_lo, g_hi);
+      g6[m] = g_axis[base_cell + static_cast<std::size_t>(cp) * s_axis];
+    }
+    for (int side = 0; side < 2; ++side) {
+      Real rho5[5] = {};
+      Real p5[5] = {};
+      Real g5[5] = {};
+      for (int m = 0; m < 5; ++m) {
+        rho5[m] = ps[m + side][0];
+        p5[m] = (m == 2) ? enzo::max(ps[m + side][1], p_floor_eff) : ps[m + side][1];
+        g5[m] = g6[m + side];
+      }
+      hp::build_hydrostatic_dp_stencil(rho5, p5, g5, h_phys, dp_side[side], peq_r_side[side],
+                                       peq_l_side[side]);
+    }
+  }
   if (!do_char) {
     for (int f = 0; f < nc; ++f) {
       Real dummy_r = Real(0.0);
       Real dummy_l = Real(0.0);
-      const Real sl_f = (f == 0) ? steep_l : Real(0.0);
-      const Real sr_f = (f == 0) ? steep_r : Real(0.0);
-      hp::reconstruct_scalar_hp(recon, ps[0][f], ps[1][f], ps[2][f], ps[3][f], ps[4][f], flat_l,
-                                priml[f], dummy_r, sp.theta_limiter, sl_f);
-      hp::reconstruct_scalar_hp(recon, ps[1][f], ps[2][f], ps[3][f], ps[4][f], ps[5][f], flat_r,
-                                dummy_l, primr[f], sp.theta_limiter, sr_f);
+      // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+      if (wb_active && f == 1) {
+        hp::reconstruct_scalar_hp(recon, dp_side[0][0], dp_side[0][1], Real(0.0), dp_side[0][3],
+                                  dp_side[0][4], flat_l, priml[1], dummy_r, sp.theta_limiter,
+                                  Real(0.0));
+        hp::reconstruct_scalar_hp(recon, dp_side[1][0], dp_side[1][1], Real(0.0), dp_side[1][3],
+                                  dp_side[1][4], flat_r, dummy_l, primr[1], sp.theta_limiter,
+                                  Real(0.0));
+        priml[1] += peq_r_side[0];
+        primr[1] += peq_l_side[1];
+      } else {
+        const Real sl_f = (f == 0) ? steep_l : Real(0.0);
+        const Real sr_f = (f == 0) ? steep_r : Real(0.0);
+        hp::reconstruct_scalar_hp(recon, ps[0][f], ps[1][f], ps[2][f], ps[3][f], ps[4][f], flat_l,
+                                  priml[f], dummy_r, sp.theta_limiter, sl_f);
+        hp::reconstruct_scalar_hp(recon, ps[1][f], ps[2][f], ps[3][f], ps[4][f], ps[5][f], flat_r,
+                                  dummy_l, primr[f], sp.theta_limiter, sr_f);
+      }
     }
   } else {
     /* Hydro 5-wave characteristic projection (Stone et al. 2008) in cell-local eigenbasis. */
@@ -1330,17 +1420,32 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         if ((recon == WENO3 || recon == WENO5) && p_st_max < Real(1.0e-3) * rho0 * v2_c) {
           for (int f = 0; f < 5; ++f) {
             Real qp = Real(0.0), qm = Real(0.0);
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            hp::reconstruct_scalar_hp(recon, ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                      ps[off + 4][f], Real(0.0), qp, qm, sp.theta_limiter,
-                                      Real(0.0));
-            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                         ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              hp::reconstruct_scalar_hp(recon, dp_side[side][0], dp_side[side][1], Real(0.0),
+                                        dp_side[side][3], dp_side[side][4], Real(0.0), qp, qm,
+                                        sp.theta_limiter, Real(0.0));
+              hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                           dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              hp::reconstruct_scalar_hp(recon, ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                        ps[off + 4][f], Real(0.0), qp, qm, sp.theta_limiter,
+                                        Real(0.0));
+              hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                           ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            out[f] = (side == 0) ? qp : qm;
           }
           out[0] = enzo::max(out[0], sp.small_rho);
           out[1] = enzo::max(out[1], p_floor_eff);
@@ -1350,9 +1455,9 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
         Real w_st[5][5] = {};
         for (int m = 0; m < 5; ++m) {
+          const Real dp_m = wb_active ? dp_side[side][m] : (ps[m + off][1] - p0);
           const Real dW[5] = {ps[m + off][0] - ps[ctr][0], ps[m + off][2] - ps[ctr][2],
-                              ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4],
-                              ps[m + off][1] - p0};
+                              ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4], dp_m};
           hp::hd_prim_to_char5(dW, rho0, cs0, w_st[m]);
         }
         Real wp[5] = {};
@@ -1370,54 +1475,105 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         const int map_c[5] = {0, 4, 1, 2, 3};
         if (recon == PLM) {
           for (int f = 0; f < 5; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            const Real hdq = hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f],
-                                                               dWp[map_c[f]]);
-            out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              const Real hdq = hp::plm_enforce_prim_monotonicity(dp_side[side][1], Real(0.0),
+                                                                 dp_side[side][3], dWp[map_c[1]]);
+              out[1] = (side == 0) ? (peq_r_side[side] + hdq) : (peq_l_side[side] - hdq);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              const Real hdq = hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c,
+                                                                 ps[ctr + 1][f], dWp[map_c[f]]);
+              out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+            }
           }
+          // Apply WENO3/WENO5 primitive bounds and flattening to characteristic deltas.
         } else if (recon == WENO3 || recon == WENO5) {
           for (int f = 0; f < 5; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dWp[map_c[f]];
-            Real qm = q_c + dWm[map_c[f]];
-            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                         ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dWp[map_c[1]];
+              Real qm = dWm[map_c[1]];
+              hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                           dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dWp[map_c[f]];
+              Real qm = q_c + dWm[map_c[f]];
+              hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                           ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            out[f] = (side == 0) ? qp : qm;
           }
         } else if (recon == MP5) {
           for (int f = 0; f < 5; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dWp[map_c[f]];
-            Real qm = q_c + dWm[map_c[f]];
-            hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                        ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dWp[map_c[1]];
+              Real qm = dWm[map_c[1]];
+              hp::mp5_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                          dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dWp[map_c[f]];
+              Real qm = q_c + dWm[map_c[f]];
+              hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                          ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            out[f] = (side == 0) ? qp : qm;
           }
         } else {
           /* PPM/PPM5 path: steepen contact on density (f == 0), then monotonicity & flatten. */
           for (int f = 0; f < 5; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dWp[map_c[f]];
-            Real qm = q_c + dWm[map_c[f]];
-            if (f == 0 && steep_s > Real(0.0)) {
-              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
-                                               ps[off + 4][0], steep_s, qp, qm);
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dWp[map_c[1]];
+              Real qm = dWm[map_c[1]];
+              hp::ppm_enforce_prim_monotonicity(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                                dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dWp[map_c[f]];
+              Real qm = q_c + dWm[map_c[f]];
+              if (f == 0 && steep_s > Real(0.0)) {
+                hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                                 ps[off + 4][0], steep_s, qp, qm);
+              }
+              hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                                ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                              ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
-            }
-            out[f] = (side == 0) ? qp : qm;
           }
         }
         out[0] = enzo::max(out[0], sp.small_rho);
@@ -1441,8 +1597,13 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         Real wp_st[5] = {};
         for (int m = 0; m < 5; ++m) {
           const int k = m + off;
-          const Real dW[7] = {ps[k][0] - ps[ctr][0], ps[k][2] - ps[ctr][2], ps[k][3] - ps[ctr][3],
-                              ps[k][4] - ps[ctr][4], ps[k][1] - p0,         ps[k][6] - ps[ctr][6],
+          const Real dp_m = wb_active ? dp_side[side][m] : (ps[k][1] - p0);
+          const Real dW[7] = {ps[k][0] - ps[ctr][0],
+                              ps[k][2] - ps[ctr][2],
+                              ps[k][3] - ps[ctr][3],
+                              ps[k][4] - ps[ctr][4],
+                              dp_m,
+                              ps[k][6] - ps[ctr][6],
                               ps[k][7] - ps[ctr][7]};
           hp::mhd_prim_to_char7(dW, eig, w_st[m]);
           hp::glm_prim_to_char2(ps[k][5] - ps[ctr][5], ps[k][8] - ps[ctr][8], sp.c_h, wm_st[m],
@@ -1473,54 +1634,105 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         /* Apply primitive-space monotonicity/bounds and CW84 flattening across 9 slots. */
         if (recon == PLM) {
           for (int f = 0; f < 9; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            const Real hdq =
-                hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dp_all[f]);
-            out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              const Real hdq = hp::plm_enforce_prim_monotonicity(dp_side[side][1], Real(0.0),
+                                                                 dp_side[side][3], dp_all[1]);
+              out[1] = (side == 0) ? (peq_r_side[side] + hdq) : (peq_l_side[side] - hdq);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              const Real hdq =
+                  hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dp_all[f]);
+              out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+            }
           }
+          // Apply WENO3/WENO5 primitive bounds and flattening to characteristic deltas.
         } else if (recon == WENO3 || recon == WENO5) {
           for (int f = 0; f < 9; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dp_all[f];
-            Real qm = q_c + dm_all[f];
-            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                         ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dp_all[1];
+              Real qm = dm_all[1];
+              hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                           dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dp_all[f];
+              Real qm = q_c + dm_all[f];
+              hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                           ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            out[f] = (side == 0) ? qp : qm;
           }
         } else if (recon == MP5) {
           for (int f = 0; f < 9; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dp_all[f];
-            Real qm = q_c + dm_all[f];
-            hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                        ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dp_all[1];
+              Real qm = dm_all[1];
+              hp::mp5_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                          dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dp_all[f];
+              Real qm = q_c + dm_all[f];
+              hp::mp5_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                          ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            out[f] = (side == 0) ? qp : qm;
           }
         } else {
           /* PPM/PPM5 applies contact steepening solely to density before limiting/flatten. */
           for (int f = 0; f < 9; ++f) {
-            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-            Real qp = q_c + dp_all[f];
-            Real qm = q_c + dm_all[f];
-            if (f == 0 && steep_s > Real(0.0)) {
-              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
-                                               ps[off + 4][0], steep_s, qp, qm);
+            // Blend reconstructed pressure perturbation toward zero under shock flattening.
+            // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+            if (wb_active && f == 1) {
+              Real qp = dp_all[1];
+              Real qm = dm_all[1];
+              hp::ppm_enforce_prim_monotonicity(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                                dp_side[side][3], dp_side[side][4], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp *= (Real(1.0) - flat_s);
+                qm *= (Real(1.0) - flat_s);
+              }
+              out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+            } else {
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              Real qp = q_c + dp_all[f];
+              Real qm = q_c + dm_all[f];
+              if (f == 0 && steep_s > Real(0.0)) {
+                hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                                 ps[off + 4][0], steep_s, qp, qm);
+              }
+              hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                                ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
+              out[f] = (side == 0) ? qp : qm;
             }
-            hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                              ps[off + 4][f], qp, qm);
-            if (flat_s > Real(0.0)) {
-              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
-            }
-            out[f] = (side == 0) ? qp : qm;
           }
         }
         out[0] = enzo::max(out[0], sp.small_rho);
@@ -1554,7 +1766,13 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         ps[5][1], ps[2][2], ps[4][2], sp.small_rho, s_p_floor, sp.cell_shock_threshold);
     if (shock_l) {
       for (int f = 0; f < nc; ++f) {
-        priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+        // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+        if (wb_active && f == 1) {
+          priml[1] = plm_left_state(dp_side[0][1], Real(0.0), dp_side[0][3], sp.theta_limiter) +
+                     peq_r_side[0];
+        } else {
+          priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+        }
       }
       if (eq.cr_model) {
         priml[9] = enzo::max(priml[9], sp.cr_dens_floor);
@@ -1562,7 +1780,13 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
     }
     if (shock_r) {
       for (int f = 0; f < nc; ++f) {
-        primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+        // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+        if (wb_active && f == 1) {
+          primr[1] = plm_right_state(dp_side[1][1], Real(0.0), dp_side[1][3], sp.theta_limiter) +
+                     peq_l_side[1];
+        } else {
+          primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+        }
       }
       if (eq.cr_model) {
         primr[9] = enzo::max(primr[9], sp.cr_dens_floor);
@@ -2260,6 +2484,8 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
 
   Real priml[kMaxRkCoreEq] = {};
   Real primr[kMaxRkCoreEq] = {};
+  const bool wb_active = is_well_balanced_active(gd, sp, axis);
+  const Real h_phys = wb_active ? static_cast<Real>(gd.a * gd.cell_width[axis]) : Real(0.0);
 
   // Step 2: Reconstruct left/right primitive states along `axis` (PLM, CharProj, or 6-cell).
   if constexpr (!CharProj && ReconMode == PLM) {
@@ -2268,6 +2494,8 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     const std::size_t c2 = cell_at(c_l + 1);
     const std::size_t c3 = cell_at(c_l + 2);
     const Real th = sp.theta_limiter;
+    Real r4[4] = {};
+    Real p4[4] = {};
     if constexpr (!IsMHD) {
       Real q0[5], q1[5], q2[5], q3[5];
       load_swept_ideal_hydro5(gd, c0, axis, sp, p_floor_base, q0);
@@ -2275,19 +2503,63 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       load_swept_ideal_hydro5(gd, c2, axis, sp, p_floor_base, q2);
       load_swept_ideal_hydro5(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 5; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
+      if (wb_active) {
+        r4[0] = q0[0];
+        r4[1] = q1[0];
+        r4[2] = q2[0];
+        r4[3] = q3[0];
+        p4[0] = q0[1];
+        p4[1] = q1[1];
+        p4[2] = q2[1];
+        p4[3] = q3[1];
+      }
     } else {
+      // Load ideal-gas MHD swept 9-variable stencil for component-wise PLM.
       Real q0[9], q1[9], q2[9], q3[9];
       load_swept_ideal_mhd9(gd, c0, axis, sp, p_floor_base, q0);
       load_swept_ideal_mhd9(gd, c1, axis, sp, p_floor_base, q1);
       load_swept_ideal_mhd9(gd, c2, axis, sp, p_floor_base, q2);
       load_swept_ideal_mhd9(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 9; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
+      if (wb_active) {
+        r4[0] = q0[0];
+        r4[1] = q1[0];
+        r4[2] = q2[0];
+        r4[3] = q3[0];
+        p4[0] = q0[1];
+        p4[1] = q1[1];
+        p4[2] = q2[1];
+        p4[3] = q3[1];
+      }
+    }
+    if (wb_active) {
+      // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
+      const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+      const Real g4[4] = {g_axis[c0], g_axis[c1], g_axis[c2], g_axis[c3]};
+      Real dp_l[5] = {}, dp_r[5] = {};
+      Real peq_l_r = Real(0.0), peq_l_l = Real(0.0), peq_r_r = Real(0.0), peq_r_l = Real(0.0);
+      const Real rl5[5] = {r4[0], r4[0], r4[1], r4[2], r4[2]};
+      const Real pl5[5] = {p4[0], p4[0], p4[1], p4[2], p4[2]};
+      const Real gl5[5] = {g4[0], g4[0], g4[1], g4[2], g4[2]};
+      hp::build_hydrostatic_dp_stencil(rl5, pl5, gl5, h_phys, dp_l, peq_l_r, peq_l_l);
+      const Real rr5[5] = {r4[1], r4[1], r4[2], r4[3], r4[3]};
+      const Real pr5[5] = {p4[1], p4[1], p4[2], p4[3], p4[3]};
+      const Real gr5[5] = {g4[1], g4[1], g4[2], g4[3], g4[3]};
+      hp::build_hydrostatic_dp_stencil(rr5, pr5, gr5, h_phys, dp_r, peq_r_r, peq_r_l);
+      priml[1] = plm_left_state(dp_l[1], Real(0.0), dp_l[3], th) + peq_l_r;
+      primr[1] = plm_right_state(dp_r[1], Real(0.0), dp_r[3], th) + peq_r_l;
     }
   } else if constexpr (CharProj && !IsMHD && ReconMode == PLM) {
     /* Lean 4-cell, 5-variable char-projected PLM for ideal-gas Hydro (single-pass load). */
@@ -2296,19 +2568,36 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     for (int m = 0; m < 4; ++m) {
       load_swept_ideal_hydro5(gd, cs[m], axis, sp, p_floor_base, ps[m]);
     }
+    Real g4[4] = {};
+    if (wb_active) {
+      // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
+      const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+      for (int m = 0; m < 4; ++m) {
+        g4[m] = g_axis[cs[m]];
+      }
+    }
     const int map_c[5] = {0, 4, 1, 2, 3};
     for (int side = 0; side < 2; ++side) {
       const int ctr = 1 + side;
       Real *out = (side == 0) ? priml : primr;
       const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
       const Real p0 = enzo::max(ps[ctr][1], p_floor_base);
+      Real dp5[5] = {};
+      Real peq_r = Real(0.0), peq_l = Real(0.0);
+      if (wb_active) {
+        const Real r5[5] = {ps[ctr - 1][0], ps[ctr - 1][0], ps[ctr][0], ps[ctr + 1][0],
+                            ps[ctr + 1][0]};
+        const Real p5[5] = {ps[ctr - 1][1], ps[ctr - 1][1], p0, ps[ctr + 1][1], ps[ctr + 1][1]};
+        const Real g5[5] = {g4[ctr - 1], g4[ctr - 1], g4[ctr], g4[ctr + 1], g4[ctr + 1]};
+        hp::build_hydrostatic_dp_stencil(r5, p5, g5, h_phys, dp5, peq_r, peq_l);
+      }
       const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
       const Real dWm[5] = {ps[ctr - 1][0] - ps[ctr][0], ps[ctr - 1][2] - ps[ctr][2],
                            ps[ctr - 1][3] - ps[ctr][3], ps[ctr - 1][4] - ps[ctr][4],
-                           ps[ctr - 1][1] - p0};
+                           wb_active ? dp5[1] : (ps[ctr - 1][1] - p0)};
       const Real dWp_in[5] = {ps[ctr + 1][0] - ps[ctr][0], ps[ctr + 1][2] - ps[ctr][2],
                               ps[ctr + 1][3] - ps[ctr][3], ps[ctr + 1][4] - ps[ctr][4],
-                              ps[ctr + 1][1] - p0};
+                              wb_active ? dp5[3] : (ps[ctr + 1][1] - p0)};
       Real wm[5], wp_in[5], w_slope[5];
       hp::hd_prim_to_char5(dWm, rho0, cs0, wm);
       hp::hd_prim_to_char5(dWp_in, rho0, cs0, wp_in);
@@ -2321,10 +2610,17 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       Real dWp[5];
       hp::hd_char5_to_prim(w_slope, rho0, cs0, dWp);
       for (int f = 0; f < 5; ++f) {
-        const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-        const Real hdq =
-            hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dWp[map_c[f]]);
-        out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+        // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+        if (wb_active && f == 1) {
+          const Real hdq =
+              hp::plm_enforce_prim_monotonicity(dp5[1], Real(0.0), dp5[3], dWp[map_c[1]]);
+          out[1] = (side == 0) ? (peq_r + hdq) : (peq_l - hdq);
+        } else {
+          const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+          const Real hdq =
+              hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dWp[map_c[f]]);
+          out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+        }
       }
     }
   } else if constexpr (CharProj && !IsMHD) {
@@ -2335,6 +2631,27 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     Real ps[6][5];
     for (int m = 0; m < 6; ++m) {
       load_swept_ideal_hydro5(gd, cs[m], axis, sp, p_floor_base, ps[m]);
+    }
+    Real dp_side[2][5] = {};
+    Real peq_r_side[2] = {};
+    Real peq_l_side[2] = {};
+    if (wb_active) {
+      // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
+      const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+      Real g6[6] = {};
+      for (int m = 0; m < 6; ++m) {
+        g6[m] = g_axis[cs[m]];
+      }
+      for (int side = 0; side < 2; ++side) {
+        Real r5[5], p5[5], g5[5];
+        for (int m = 0; m < 5; ++m) {
+          r5[m] = ps[m + side][0];
+          p5[m] = (m == 2) ? enzo::max(ps[m + side][1], p_floor_base) : ps[m + side][1];
+          g5[m] = g6[m + side];
+        }
+        hp::build_hydrostatic_dp_stencil(r5, p5, g5, h_phys, dp_side[side], peq_r_side[side],
+                                         peq_l_side[side]);
+      }
     }
 
     // Compute CW84 shock flattening coefficients for left (c_l) and right (c_l+1) cells.
@@ -2401,17 +2718,32 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           if (p_st_max < Real(1.0e-3) * rho0 * v2_c) {
             for (int f = 0; f < 5; ++f) {
               Real qp = Real(0.0), qm = Real(0.0);
-              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
-              hp::reconstruct_scalar_hp(recon_val, ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                        ps[off + 4][f], Real(0.0), qp, qm, sp.theta_limiter,
-                                        Real(0.0));
-              hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
-                                           ps[off + 4][f], qp, qm);
-              if (flat_s > Real(0.0)) {
-                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
-                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              // Blend reconstructed pressure perturbation toward zero under shock flattening.
+              // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+              if (wb_active && f == 1) {
+                hp::reconstruct_scalar_hp(recon_val, dp_side[side][0], dp_side[side][1], Real(0.0),
+                                          dp_side[side][3], dp_side[side][4], Real(0.0), qp, qm,
+                                          sp.theta_limiter, Real(0.0));
+                hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                             dp_side[side][3], dp_side[side][4], qp, qm);
+                if (flat_s > Real(0.0)) {
+                  qp *= (Real(1.0) - flat_s);
+                  qm *= (Real(1.0) - flat_s);
+                }
+                out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+              } else {
+                const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+                hp::reconstruct_scalar_hp(recon_val, ps[off][f], ps[off + 1][f], q_c,
+                                          ps[off + 3][f], ps[off + 4][f], Real(0.0), qp, qm,
+                                          sp.theta_limiter, Real(0.0));
+                hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                             ps[off + 4][f], qp, qm);
+                if (flat_s > Real(0.0)) {
+                  qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                  qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+                }
+                out[f] = (side == 0) ? qp : qm;
               }
-              out[f] = (side == 0) ? qp : qm;
             }
             continue;
           }
@@ -2421,9 +2753,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
       Real w_st[5][5];
       for (int m = 0; m < 5; ++m) {
+        const Real dp_m = wb_active ? dp_side[side][m] : (ps[m + off][1] - p0);
         const Real dW[5] = {ps[m + off][0] - ps[ctr][0], ps[m + off][2] - ps[ctr][2],
-                            ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4],
-                            ps[m + off][1] - p0};
+                            ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4], dp_m};
         hp::hd_prim_to_char5(dW, rho0, cs0, w_st[m]);
       }
       Real wp[5], wm[5];
@@ -2436,9 +2768,43 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       hp::hd_char5_to_prim(wm, rho0, cs0, dWm);
       // Enforce primitive monotonicity/steepening/flattening bounds on projected states.
       for (int f = 0; f < 5; ++f) {
+        // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+        if (wb_active && f == 1) {
+          Real qp = dWp[map_c[1]];
+          Real qm = dWm[map_c[1]];
+          // Apply non-WB primitive bounds and optional shock flattening for slot f.
+          if constexpr (ReconMode == WENO3 || ReconMode == WENO5) {
+            hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                         dp_side[side][3], dp_side[side][4], qp, qm);
+          } else if constexpr (ReconMode == MP5) {
+            hp::mp5_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                        dp_side[side][3], dp_side[side][4], qp, qm);
+          } else if constexpr (ReconMode == PPM || ReconMode == PPM5) {
+            hp::ppm_enforce_prim_monotonicity(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                              dp_side[side][3], dp_side[side][4], qp, qm);
+          } else {
+            if (recon_val == WENO3 || recon_val == WENO5) {
+              hp::weno_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                           dp_side[side][3], dp_side[side][4], qp, qm);
+            } else if (recon_val == MP5) {
+              hp::mp5_enforce_prim_bounds(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                          dp_side[side][3], dp_side[side][4], qp, qm);
+            } else {
+              hp::ppm_enforce_prim_monotonicity(dp_side[side][0], dp_side[side][1], Real(0.0),
+                                                dp_side[side][3], dp_side[side][4], qp, qm);
+            }
+          }
+          if (flat_s > Real(0.0)) {
+            qp *= (Real(1.0) - flat_s);
+            qm *= (Real(1.0) - flat_s);
+          }
+          out[1] = (side == 0) ? (peq_r_side[side] + qp) : (peq_l_side[side] + qm);
+          continue;
+        }
         const Real q_c = (f == 1) ? p0 : ps[ctr][f];
         Real qp = q_c + dWp[map_c[f]];
         Real qm = q_c + dWm[map_c[f]];
+        // Apply non-WB primitive bounds and optional shock flattening for slot f.
         if constexpr (ReconMode == WENO3 || ReconMode == WENO5) {
           hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
                                        ps[off + 4][f], qp, qm);
@@ -2489,12 +2855,24 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           ps[5][1], ps[2][2], ps[4][2], sp.small_rho, p_floor_base, sp.cell_shock_threshold);
       if (shock_l) {
         for (int f = 0; f < 5; ++f) {
-          priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+          // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+          if (wb_active && f == 1) {
+            priml[1] = plm_left_state(dp_side[0][1], Real(0.0), dp_side[0][3], sp.theta_limiter) +
+                       peq_r_side[0];
+          } else {
+            priml[f] = plm_left_state(ps[1][f], ps[2][f], ps[3][f], sp.theta_limiter);
+          }
         }
       }
       if (shock_r) {
         for (int f = 0; f < 5; ++f) {
-          primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+          // Reconstruct pressure perturbation dp around peq or fall back to full scalar.
+          if (wb_active && f == 1) {
+            primr[1] = plm_right_state(dp_side[1][1], Real(0.0), dp_side[1][3], sp.theta_limiter) +
+                       peq_l_side[1];
+          } else {
+            primr[f] = plm_right_state(ps[2][f], ps[3][f], ps[4][f], sp.theta_limiter);
+          }
         }
       }
       if (force_plm_out != nullptr) {
@@ -2602,7 +2980,35 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     };
 
     recon_arr_hp(rho6, 0, steep_l, steep_r);
-    recon_arr_hp(p6, 1, Real(0.0), Real(0.0));
+    if (wb_active) {
+      // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
+      const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+      Real g6[6] = {};
+      for (int m = 0; m < 6; ++m) {
+        g6[m] = g_axis[cs[m]];
+      }
+      Real dp_l[5] = {}, dp_r[5] = {};
+      Real peq_l_r = Real(0.0), peq_l_l = Real(0.0), peq_r_r = Real(0.0), peq_r_l = Real(0.0);
+      hp::build_hydrostatic_dp_stencil(rho6, p6, g6, h_phys, dp_l, peq_l_r, peq_l_l);
+      hp::build_hydrostatic_dp_stencil(rho6 + 1, p6 + 1, g6 + 1, h_phys, dp_r, peq_r_r, peq_r_l);
+      Real dummy_r = Real(0.0), dummy_l = Real(0.0);
+      if (shock_l) {
+        priml[1] = plm_left_state(dp_l[1], Real(0.0), dp_l[3], sp.theta_limiter) + peq_l_r;
+      } else {
+        hp::reconstruct_scalar_hp(recon_val, dp_l[0], dp_l[1], Real(0.0), dp_l[3], dp_l[4], flat_l,
+                                  priml[1], dummy_r, sp.theta_limiter, Real(0.0));
+        priml[1] += peq_l_r;
+      }
+      if (shock_r) {
+        primr[1] = plm_right_state(dp_r[1], Real(0.0), dp_r[3], sp.theta_limiter) + peq_r_l;
+      } else {
+        hp::reconstruct_scalar_hp(recon_val, dp_r[0], dp_r[1], Real(0.0), dp_r[3], dp_r[4], flat_r,
+                                  dummy_l, primr[1], sp.theta_limiter, Real(0.0));
+        primr[1] += peq_r_l;
+      }
+    } else {
+      recon_arr_hp(p6, 1, Real(0.0), Real(0.0));
+    }
     recon_arr_hp(vn6, 2, Real(0.0), Real(0.0));
     recon_bf_hp(f_vt1, 3);
     recon_bf_hp(f_vt2, 4);
@@ -2816,13 +3222,39 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     Real p0[kMaxRkCoreEq] = {};
     Real pp1[kMaxRkCoreEq] = {};
     Real pp2[kMaxRkCoreEq] = {};
-    load_swept_core_prim(gd, clamped_cell(iprim - 1), axis, sp, pm1);
-    load_swept_core_prim(gd, clamped_cell(iprim), axis, sp, p0);
-    load_swept_core_prim(gd, clamped_cell(iprim + 1), axis, sp, pp1);
-    load_swept_core_prim(gd, clamped_cell(iprim + 2), axis, sp, pp2);
+    const std::size_t c0 = clamped_cell(iprim - 1);
+    const std::size_t c1 = clamped_cell(iprim);
+    const std::size_t c2 = clamped_cell(iprim + 1);
+    const std::size_t c3 = clamped_cell(iprim + 2);
+    load_swept_core_prim(gd, c0, axis, sp, pm1);
+    load_swept_core_prim(gd, c1, axis, sp, p0);
+    load_swept_core_prim(gd, c2, axis, sp, pp1);
+    load_swept_core_prim(gd, c3, axis, sp, pp2);
+    const bool wb_active = is_well_balanced_active(gd, sp, axis);
     for (int f = 0; f < nc; ++f) {
+      if (wb_active && f == 1) {
+        continue;
+      }
       priml[f] = plm_left_state(pm1[f], p0[f], pp1[f], sp.theta_limiter);
       primr[f] = plm_right_state(p0[f], pp1[f], pp2[f], sp.theta_limiter);
+    }
+    if (wb_active) {
+      const Real h_phys = static_cast<Real>(gd.a * gd.cell_width[axis]);
+      // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
+      const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
+      const Real g4[4] = {g_axis[c0], g_axis[c1], g_axis[c2], g_axis[c3]};
+      Real dp_l[5] = {}, dp_r[5] = {};
+      Real peq_l_r = Real(0.0), peq_l_l = Real(0.0), peq_r_r = Real(0.0), peq_r_l = Real(0.0);
+      const Real rl5[5] = {pm1[0], pm1[0], p0[0], pp1[0], pp1[0]};
+      const Real pl5[5] = {pm1[1], pm1[1], p0[1], pp1[1], pp1[1]};
+      const Real gl5[5] = {g4[0], g4[0], g4[1], g4[2], g4[2]};
+      hp::build_hydrostatic_dp_stencil(rl5, pl5, gl5, h_phys, dp_l, peq_l_r, peq_l_l);
+      const Real rr5[5] = {p0[0], p0[0], pp1[0], pp2[0], pp2[0]};
+      const Real pr5[5] = {p0[1], p0[1], pp1[1], pp2[1], pp2[1]};
+      const Real gr5[5] = {g4[1], g4[1], g4[2], g4[3], g4[3]};
+      hp::build_hydrostatic_dp_stencil(rr5, pr5, gr5, h_phys, dp_r, peq_r_r, peq_r_l);
+      priml[1] = plm_left_state(dp_l[1], Real(0.0), dp_l[3], sp.theta_limiter) + peq_l_r;
+      primr[1] = plm_right_state(dp_r[1], Real(0.0), dp_r[3], sp.theta_limiter) + peq_r_l;
     }
     priml[0] = enzo::max(priml[0], sp.small_rho);
     primr[0] = enzo::max(primr[0], sp.small_rho);
@@ -3305,6 +3737,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
         const int f = eq.neq + s;
         flux_dst[static_cast<std::size_t>(f) * flux_stride] *= inv_sum;
       }
+      // Clamp upwind-limited species mass-fraction jumps across grid seams.
       if (apply_seam_cap) {
         Real x0_sum = Real(0.0);
         for (int s = 0; s < eq.nspecies; ++s) {
@@ -3330,6 +3763,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
               theta = enzo::min(theta, (x_cap - x0) / (v - x0));
             }
           }
+          // Rescale overshooting species mass fractions toward the upwind baseline x0.
           if (theta < Real(1.0)) {
             theta = enzo::max(Real(0.0), theta);
             for (int s = 0; s < eq.nspecies; ++s) {
@@ -3727,8 +4161,35 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     dU_base[static_cast<std::size_t>(eq.iS1) * du_stride] += dt * gx * rho;
     dU_base[static_cast<std::size_t>(eq.iS2) * du_stride] += dt * gy * rho;
     dU_base[static_cast<std::size_t>(eq.iS3) * du_stride] += dt * gz * rho;
-    dU_base[static_cast<std::size_t>(eq.iEtot) * du_stride] +=
-        dt * rho * (gx * vx + gy * vy + gz * vz);
+    if (sp.conservative_grav_energy != 0 && gd.pot_slab != nullptr) {
+      // Self-gravity work is accumulated conservatively across cell faces; apply only the
+      // non-self-gravity residual (g_tot - g_pot) . v when external accelerations are active.
+      if (sp.has_non_self_gravity_accel != 0) {
+        const int pd0 = gd.pot_dims[0];
+        const int pd1 = gd.pot_dims[1];
+        const std::size_t splane = static_cast<std::size_t>(pd0) * static_cast<std::size_t>(pd1);
+        const int pi = i + gd.pot_offset[0];
+        const int pj = (gd.rank > 1) ? (j + gd.pot_offset[1]) : 0;
+        const int pk = (gd.rank > 2) ? (k + gd.pot_offset[2]) : 0;
+        const std::size_t sidx = static_cast<std::size_t>(pk) * splane +
+                                 static_cast<std::size_t>(pj) * static_cast<std::size_t>(pd0) +
+                                 static_cast<std::size_t>(pi);
+        auto pot_grad = [&](std::size_t stride, Real cell_sz) noexcept -> Real {
+          return enzo::accel::compute_potential_gradient_axis(gd.pot_slab, sidx, stride, cell_sz,
+                                                              sp.grav_diff_type);
+        };
+        const Real g_pot_x = pot_grad(std::size_t(1), gd.pot_cell_size[0]);
+        const Real g_pot_y = (gd.rank > 1)
+                                 ? pot_grad(static_cast<std::size_t>(pd0), gd.pot_cell_size[1])
+                                 : Real(0.0);
+        const Real g_pot_z = (gd.rank > 2) ? pot_grad(splane, gd.pot_cell_size[2]) : Real(0.0);
+        dU_base[static_cast<std::size_t>(eq.iEtot) * du_stride] +=
+            dt * rho * ((gx - g_pot_x) * vx + (gy - g_pot_y) * vy + (gz - g_pot_z) * vz);
+      }
+    } else {
+      dU_base[static_cast<std::size_t>(eq.iEtot) * du_stride] +=
+          dt * rho * (gx * vx + gy * vy + gz * vz);
+    }
   }
 
   /* Comoving magnetic expansion (MHD_RK only). */

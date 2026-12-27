@@ -147,8 +147,15 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.flux_coef = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.flux_coef;
   const int eff_recon = (recon_override >= 0) ? recon_override : ReconstructionMethod;
   sp.recon = (fallback > 0) ? ZERO : eff_recon;
-  sp.cons_plm =
-      (fallback == 0 && is_mhd && eff_recon == PLM && ConservativeReconstruction == 1) ? 1 : 0;
+  sp.conservative_grav_energy = HighOrderParams.conservative_grav_energy;
+  sp.well_balanced_gravity = (fallback == 0) ? HighOrderParams.well_balanced_gravity : 0;
+  // WellBalancedGravity = 1 takes precedence over conserved-variable reconstruction paths
+  // (ConservativeReconstruction = 1 and HPUseTransverseLaplacian = 1) so every smooth and
+  // shocked face uses a consistent hydrostatic primitive reconstruction.
+  sp.cons_plm = (fallback == 0 && sp.well_balanced_gravity == 0 && is_mhd && eff_recon == PLM &&
+                 ConservativeReconstruction == 1)
+                    ? 1
+                    : 0;
   sp.riemann = (fallback > 0) ? LLF : RiemannSolver;
   sp.ppm_diffusion = (!is_mhd && fallback == 0 &&
                       (eff_recon == PLM || eff_recon == PPM || eff_recon == WENO3 ||
@@ -163,10 +170,10 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.use_char_proj = (fallback == 0) ? enzo::hp::effective_char_projection(
                                            HPParams, is_mhd, EOSType, Gamma, eff_recon)
                                      : 0;
-  sp.use_transverse_lap =
-      (fallback == 0 && (eff_recon == WENO5 || eff_recon == PPM5 || eff_recon == MP5))
-          ? HPParams.use_transverse_laplacian
-          : 0;
+  sp.use_transverse_lap = (fallback == 0 && sp.well_balanced_gravity == 0 &&
+                           (eff_recon == WENO5 || eff_recon == PPM5 || eff_recon == MP5))
+                              ? HPParams.use_transverse_laplacian
+                              : 0;
   sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
   sp.use_species_fofc = (fallback == 0 && sp.use_fofc != 0) ? HPParams.use_species_fofc : 0;
   sp.use_shock_flat =
@@ -183,8 +190,16 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.flux_correction = FluxCorrection ? 1 : 0;
   sp.nghost = NumberOfGhostZones;
   sp.problem_type = ProblemType;
-  sp.has_gravity_src =
-      (SelfGravity || ExternalGravity || UniformGravity || PointSourceGravity > 0) ? 1 : 0;
+#ifdef TRANSFER
+  const bool has_rad_press = (RadiationPressure != 0);
+#else
+  const bool has_rad_press = false;
+#endif
+  sp.has_non_self_gravity_accel =
+      (UniformGravity || PointSourceGravity > 0 || DiskGravity || ExternalGravity || has_rad_press)
+          ? 1
+          : 0;
+  sp.has_gravity_src = (SelfGravity || sp.has_non_self_gravity_accel != 0) ? 1 : 0;
   sp.has_gas_drag = (UseGasDrag != 0 && GasDragCoefficient != 0.0) ? 1 : 0;
   sp.has_driving = UseDrivingField ? 1 : 0;
   sp.has_shearing =
@@ -375,14 +390,48 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.drive_map[2] = d3;
   }
 
-  // Step 3: Bind baryon, old-baryon, and optional acceleration slabs for target residency.
-  const bool has_acc = (sp.has_gravity_src != 0) && (g->HasAccelerationField(0) != false);
+  // Step 3: Bind baryon, old-baryon, acceleration, and optional potential slabs for residency.
+  const bool has_acc = ((sp.has_gravity_src != 0) || (sp.well_balanced_gravity != 0)) &&
+                       (g->HasAccelerationField(0) != false);
   gd.has_accel = has_acc ? 1 : 0;
+  const bool want_pot =
+      (sp.conservative_grav_energy != 0) && (SelfGravity != 0) &&
+      (level <= MaximumGravityRefinementLevel) &&
+      (g->ReturnGravitatingMassFieldCellSize() > FLOAT(0.0)) &&
+      (g->GetPotentialFieldHost() != nullptr || g->GetDevicePotentialField() != nullptr);
+  bool has_pot = false;
+  if (want_pot) {
+#if defined(GRAVITY_6S)
+    constexpr int kGravMargin = 3;
+#elif defined(GRAVITY_4S)
+    constexpr int kGravMargin = 2;
+#else
+    constexpr int kGravMargin = 1;
+#endif
+    const int pot_margin = (sp.has_non_self_gravity_accel != 0) ? kGravMargin : 1;
+    has_pot = true;
+    for (int d = 0; d < gd.rank; ++d) {
+      gd.pot_dims[d] = g->ReturnGravitatingMassFieldDimension(d);
+      // Match Grid_ComputeAccelerationField.C:73 using CellLeftEdge[d][0], not GridLeftEdge[d].
+      gd.pot_offset[d] =
+          enzo::nint((g->GetCellLeftEdgeOrigin(d) - g->ReturnGravitatingMassFieldLeftEdge(d)) /
+                     g->GetCellWidth(d, 0));
+      gd.pot_cell_size[d] = static_cast<Real>(gd.a * g->ReturnGravitatingMassFieldCellSize());
+      if (gd.pot_dims[d] <= 0 || gd.start[d] + gd.pot_offset[d] - pot_margin < 0 ||
+          gd.end[d] + gd.pot_offset[d] + pot_margin >= gd.pot_dims[d]) {
+        has_pot = false;
+        break;
+      }
+    }
+  }
 
   if (on_device) {
     std::uint32_t rmask = enzo::target::kOldBaryons;
     if (has_acc) {
       rmask |= enzo::target::kAccel;
+    }
+    if (has_pot) {
+      rmask |= enzo::target::kPotential;
     }
     g->RequireOnDevice(rmask, enzo::target::AccessMode::kReadOnly);
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -392,16 +441,23 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     gd.old_baryon_stride = static_cast<std::size_t>(g->GetOldBaryonFieldStride());
     gd.accel_slab = has_acc ? g->GetDeviceAccelSlab() : nullptr;
     gd.accel_stride = has_acc ? static_cast<std::size_t>(g->GetAccelFieldStride()) : 0;
+    gd.pot_slab = has_pot ? g->GetDevicePotentialField() : nullptr;
   } else {
-    g->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons |
-                         (has_acc ? enzo::target::kAccel : enzo::target::kNone),
-                     enzo::target::AccessMode::kReadWrite);
+    std::uint32_t hmask = enzo::target::kBaryons | enzo::target::kOldBaryons;
+    if (has_acc) {
+      hmask |= enzo::target::kAccel;
+    }
+    if (has_pot) {
+      hmask |= enzo::target::kPotential;
+    }
+    g->RequireOnHost(hmask, enzo::target::AccessMode::kReadWrite);
     gd.baryon_slab = g->GetBaryonSlabHost();
     gd.old_baryon_slab = g->GetOldBaryonSlabHost();
     gd.baryon_stride = static_cast<std::size_t>(g->GetBaryonFieldStride());
     gd.old_baryon_stride = static_cast<std::size_t>(g->GetOldBaryonFieldStride());
     gd.accel_slab = has_acc ? g->GetAccelSlabHost() : nullptr;
     gd.accel_stride = has_acc ? static_cast<std::size_t>(g->GetAccelFieldStride()) : 0;
+    gd.pot_slab = has_pot ? g->GetPotentialFieldHost() : nullptr;
   }
 
   // Step 4: Prepare per-axis Monte Carlo tracer mass-flux buffers; zero on stage 0/fallback.
@@ -774,6 +830,12 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
       dubase[static_cast<std::size_t>(f) * du_stride] -= delta;
     }
   }
+  if (sp.conservative_grav_energy != 0 && gd.pot_slab != nullptr) {
+    const Real fl_d = fbase[static_cast<std::size_t>(eq.iD) * fstride + iflux];
+    const Real fr_d = fbase[static_cast<std::size_t>(eq.iD) * fstride + iflux + f_off];
+    dubase[static_cast<std::size_t>(eq.iEtot) * du_stride] += eval_potential_grav_work_axis(
+        gd, sp, axis, i, j, k, geofacl, geofacr, scale_d, scale_r, fl_d, fr_d);
+  }
 
   // Accumulate density flux into MCTP face buffer; add upper end[axis] face on last cell.
   if (gd.mctp_mass_flux[axis] != nullptr) {
@@ -961,6 +1023,7 @@ inline RkStageParams make_fofc_low_order_params(const RkStageParams &sp) noexcep
   sp_lo.cell_shock_fallback = 0;
   sp_lo.low_mach_fix = 0;
   sp_lo.carbuncle_fix = 0;
+  sp_lo.well_balanced_gravity = 0;
   sp_lo.use_species_fofc = 0;
   return sp_lo;
 }
@@ -1084,6 +1147,31 @@ inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
 #pragma omp atomic update
 #endif
       dubase_r[static_cast<std::size_t>(f) * du_stride] += sc_r * df_cs[f];
+    }
+  }
+  // Keep conservative gravitational energy work consistent with the FOFC mass-flux delta.
+  if (sp.conservative_grav_energy != 0 && gd.pot_slab != nullptr &&
+      (dubase_l != nullptr || dubase_r != nullptr)) {
+    int lc_pad[3] = {0, 0, 0};
+    lc_pad[axis] = gd.start[axis] + f_idx - 1;
+    lc_pad[t1_a] = t1;
+    lc_pad[t2_a] = t2;
+    int rc_pad[3] = {lc_pad[0], lc_pad[1], lc_pad[2]};
+    rc_pad[axis] = gd.start[axis] + f_idx;
+    const Real dphi = load_bar_potential(gd, rc_pad[0], rc_pad[1], rc_pad[2]) -
+                      load_bar_potential(gd, lc_pad[0], lc_pad[1], lc_pad[2]);
+    const Real half_dphi_df = Real(0.5) * dphi * df_cs[eq.iD];
+    if (dubase_l != nullptr) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase_l[static_cast<std::size_t>(eq.iEtot) * du_stride] -= sc_l * half_dphi_df;
+    }
+    if (dubase_r != nullptr) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase_r[static_cast<std::size_t>(eq.iEtot) * du_stride] -= sc_r * half_dphi_df;
     }
   }
   // Step 3: Keep Monte Carlo tracer face mass fluxes consistent with FOFC density flux.
@@ -1394,12 +1482,29 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
                          const Real *const pp1[kMaxRkCoreEq], const Real *const pp2[kMaxRkCoreEq],
                          const Real *flat_row, const Real *steep_row,
                          Real *const ql_out[kMaxRkCoreEq], Real *const qr_out[kMaxRkCoreEq],
-                         const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr) noexcept {
+                         const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr,
+                         const Real *gm2 = nullptr, const Real *gm1 = nullptr,
+                         const Real *g0 = nullptr, const Real *gp1 = nullptr,
+                         const Real *gp2 = nullptr, Real h_phys = Real(0.0)) noexcept {
   const Real small_rho = sp.small_rho;
   const bool uses_p = prim_uses_pressure(sp);
   const Real p_floor =
       uses_p ? effective_p_floor(sp) : (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30));
   const Real theta = sp.theta_limiter;
+  const bool wb_active =
+      (g0 != nullptr) && (gm1 != nullptr) && (gp1 != nullptr) && (h_phys > Real(0.0)) && uses_p;
+  auto load_dp3 = [&](int i, Real dp5[5], Real &peq_r, Real &peq_l) noexcept {
+    const Real r5[5] = {pm1[0][i], pm1[0][i], p0[0][i], pp1[0][i], pp1[0][i]};
+    const Real p5[5] = {pm1[1][i], pm1[1][i], enzo::max(p0[1][i], p_floor), pp1[1][i], pp1[1][i]};
+    const Real g5[5] = {gm1[i], gm1[i], g0[i], gp1[i], gp1[i]};
+    hp::build_hydrostatic_dp_stencil(r5, p5, g5, h_phys, dp5, peq_r, peq_l);
+  };
+  auto load_dp5 = [&](int i, Real dp5[5], Real &peq_r, Real &peq_l) noexcept {
+    const Real r5[5] = {pm2[0][i], pm1[0][i], p0[0][i], pp1[0][i], pp2[0][i]};
+    const Real p5[5] = {pm2[1][i], pm1[1][i], enzo::max(p0[1][i], p_floor), pp1[1][i], pp2[1][i]};
+    const Real g5[5] = {gm2[i], gm1[i], g0[i], gp1[i], gp2[i]};
+    hp::build_hydrostatic_dp_stencil(r5, p5, g5, h_phys, dp5, peq_r, peq_l);
+  };
 
   // Apply cell-local primitive PLM fallback on shocked cells for Recon > PLM.
   auto apply_cell_shock_fallback = [&]() noexcept {
@@ -1425,10 +1530,20 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         if (shk) {
           for (int f = 0; f < nc; ++f) {
             Real ql = Real(0.0), qr = Real(0.0);
-            hp::plm_cell(pm1[f][i], p0[f][i], pp1[f][i], theta, ql, qr);
+            if (wb_active && f == 1) {
+              Real dp5[5] = {};
+              Real peq_r = Real(0.0), peq_l = Real(0.0);
+              load_dp3(i, dp5, peq_r, peq_l);
+              hp::plm_cell(dp5[1], Real(0.0), dp5[3], theta, ql, qr);
+              ql += peq_r;
+              qr += peq_l;
+            } else {
+              hp::plm_cell(pm1[f][i], p0[f][i], pp1[f][i], theta, ql, qr);
+            }
             ql_out[f][i] = ql;
             qr_out[f][i] = qr;
           }
+          // Clamp reconstructed MHD density, pressure, and optional CR energy density floors.
           ql_out[0][i] = enzo::max(ql_out[0][i], small_rho);
           qr_out[0][i] = enzo::max(qr_out[0][i], small_rho);
           ql_out[1][i] = enzo::max(ql_out[1][i], p_floor);
@@ -1463,6 +1578,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
   if constexpr (!UseChar) {
     if constexpr (Recon == PLM) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
         const Real *sp1 = pp1[f];
@@ -1474,6 +1592,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
     } else if constexpr (Recon == PPM) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1491,6 +1612,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       // WENO3 primitive reconstruction blends reconstructed faces toward cell average by fl.
     } else if constexpr (Recon == WENO3) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1510,6 +1634,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       // WENO-Z5 primitive reconstruction with optional CW84 shock flattening.
     } else if constexpr (Recon == WENO5) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1528,6 +1655,9 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
     } else if constexpr (Recon == PPM5) {
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1540,9 +1670,13 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           hp::ppm5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], fl, ql[i], qr[i]);
         }
       }
+      // Apply MP5 monotonicity-preserving bounds and flattening to characteristic MHD deltas.
     } else if constexpr (Recon == MP5) {
       // MP5 monotonic 5th-order primitive reconstruction with optional CW84 flattening.
       for (int f = 0; f < nc; ++f) {
+        if (wb_active && f == 1) {
+          continue;
+        }
         const Real *sm2 = pm2[f];
         const Real *sm1 = pm1[f];
         const Real *s0 = p0[f];
@@ -1557,6 +1691,28 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
     }
     // Enforce density and pressure (or specific-energy) positivity floors on face states.
+    if (wb_active) {
+      Real *ql1 = ql_out[1], *qr1 = qr_out[1];
+      for (int i = 0; i < n_cells; ++i) {
+        const Real fl = (flat_row != nullptr) ? flat_row[i] : Real(0.0);
+        Real dp5[5] = {};
+        Real peq_r = Real(0.0), peq_l = Real(0.0);
+        if constexpr (Recon == PLM) {
+          load_dp3(i, dp5, peq_r, peq_l);
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::plm_cell(dp5[1], Real(0.0), dp5[3], theta, qp, qm);
+          ql1[i] = peq_r + qp;
+          qr1[i] = peq_l + qm;
+        } else {
+          load_dp5(i, dp5, peq_r, peq_l);
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::reconstruct_scalar_hp(Recon, dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], fl, qp, qm,
+                                    theta, Real(0.0));
+          ql1[i] = peq_r + qp;
+          qr1[i] = peq_l + qm;
+        }
+      }
+    }
     Real *ql0 = ql_out[0], *qr0 = qr_out[0];
     Real *ql1 = ql_out[1], *qr1 = qr_out[1];
     for (int i = 0; i < n_cells; ++i) {
@@ -1650,6 +1806,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           ql[i] = qp;
           qr[i] = qm;
         }
+        // Apply MP5 monotonicity-preserving bounds and flattening to characteristic MHD deltas.
       } else if constexpr (Recon == MP5) {
         for (int i = 0; i < n_cells; ++i) {
           Real qp = Real(0.0), qm = Real(0.0);
@@ -1675,8 +1832,14 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         const Real rho_over_cs = rho * inv_cs;
         const Real cs_over_rho = cs / rho;
 
+        Real dp5[5] = {};
+        Real peq_r = p, peq_l = p;
+        if (wb_active) {
+          load_dp3(i, dp5, peq_r, peq_l);
+        }
         const Real dr_l = r0[i] - rm1[i], dr_r = rp1[i] - r0[i];
-        const Real dp_l = p_0[i] - p_m1[i], dp_r = p_p1[i] - p_0[i];
+        const Real dp_l = wb_active ? -dp5[1] : (p_0[i] - p_m1[i]);
+        const Real dp_r = wb_active ? dp5[3] : (p_p1[i] - p_0[i]);
         const Real du_l = vx0[i] - vxm1[i], du_r = vxp1[i] - vx0[i];
 
         const Real pt_l = dp_l * inv_cs2, vt_l = du_l * rho_over_cs;
@@ -1693,13 +1856,15 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
             hp::plm_enforce_prim_monotonicity(rm1[i], r0[i], rp1[i], Real(0.5) * (w0 + w1 + w4));
         const Real half_du = hp::plm_enforce_prim_monotonicity(vxm1[i], vx0[i], vxp1[i],
                                                                Real(0.5) * cs_over_rho * (w4 - w0));
-        const Real half_dp =
-            hp::plm_enforce_prim_monotonicity(p_m1[i], p, p_p1[i], Real(0.5) * cs2 * (w0 + w4));
+        const Real half_dp = wb_active ? hp::plm_enforce_prim_monotonicity(
+                                             dp5[1], Real(0.0), dp5[3], Real(0.5) * cs2 * (w0 + w4))
+                                       : hp::plm_enforce_prim_monotonicity(
+                                             p_m1[i], p, p_p1[i], Real(0.5) * cs2 * (w0 + w4));
 
         ql0[i] = enzo::max(r0[i] + half_dr, small_rho);
         qr0[i] = enzo::max(r0[i] - half_dr, small_rho);
-        ql1[i] = enzo::max(p + half_dp, p_floor);
-        qr1[i] = enzo::max(p - half_dp, p_floor);
+        ql1[i] = enzo::max(peq_r + half_dp, p_floor);
+        qr1[i] = enzo::max(peq_l - half_dp, p_floor);
         ql2[i] = vx0[i] + half_du;
         qr2[i] = vx0[i] - half_du;
       }
@@ -1735,6 +1900,11 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
         Real qp0 = rho_c, qm0 = rho_c;
         Real qp1 = p_c, qm1 = p_c;
         Real qp2 = vx_c, qm2 = vx_c;
+        Real dp5[5] = {};
+        Real peq_r = p_c, peq_l = p_c;
+        if (wb_active) {
+          load_dp5(i, dp5, peq_r, peq_l);
+        }
         bool use_prim_hypersonic = false;
         if constexpr (kCheckHyp && (Recon == WENO3 || Recon == WENO5)) {
           const Real p_st_max =
@@ -1747,11 +1917,19 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           if (use_prim_hypersonic) {
             if constexpr (Recon == WENO3) {
               hp::weno3_cell(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], qp0, qm0);
-              hp::weno3_cell(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+              if (wb_active) {
+                hp::weno3_cell(dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], qp1, qm1);
+              } else {
+                hp::weno3_cell(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+              }
               hp::weno3_cell(vxm2[i], vxm1[i], vx_c, vxp1[i], vxp2[i], qp2, qm2);
             } else if constexpr (Recon == WENO5) {
               hp::wenoz5_cell(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], qp0, qm0);
-              hp::wenoz5_cell(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+              if (wb_active) {
+                hp::wenoz5_cell(dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], qp1, qm1);
+              } else {
+                hp::wenoz5_cell(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+              }
               hp::wenoz5_cell(vxm2[i], vxm1[i], vx_c, vxp1[i], vxp2[i], qp2, qm2);
             }
           }
@@ -1768,8 +1946,10 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
 
           const Real drm2 = rm2[i] - rho_c, drm1 = rm1[i] - rho_c;
           const Real drp1 = rp1[i] - rho_c, drp2 = rp2[i] - rho_c;
-          const Real ptm2 = (p_m2[i] - p_c) * inv_cs2, ptm1 = (p_m1[i] - p_c) * inv_cs2;
-          const Real ptp1 = (p_p1[i] - p_c) * inv_cs2, ptp2 = (p_p2[i] - p_c) * inv_cs2;
+          const Real ptm2 = (wb_active ? dp5[0] : (p_m2[i] - p_c)) * inv_cs2;
+          const Real ptm1 = (wb_active ? dp5[1] : (p_m1[i] - p_c)) * inv_cs2;
+          const Real ptp1 = (wb_active ? dp5[3] : (p_p1[i] - p_c)) * inv_cs2;
+          const Real ptp2 = (wb_active ? dp5[4] : (p_p2[i] - p_c)) * inv_cs2;
           const Real vtm2 = (vxm2[i] - vx_c) * rho_over_cs, vtm1 = (vxm1[i] - vx_c) * rho_over_cs;
           const Real vtp1 = (vxp1[i] - vx_c) * rho_over_cs, vtp2 = (vxp2[i] - vx_c) * rho_over_cs;
 
@@ -1800,6 +1980,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
             hp::ppm5_cell(w0_m2, w0_m1, Real(0.0), w0_p1, w0_p2, Real(0.0), w0p, w0m);
             hp::ppm5_cell(w1_m2, w1_m1, Real(0.0), w1_p1, w1_p2, Real(0.0), w1p, w1m);
             hp::ppm5_cell(w4_m2, w4_m1, Real(0.0), w4_p1, w4_p2, Real(0.0), w4p, w4m);
+            // Apply MP5 monotonicity-preserving bounds and flattening to characteristic MHD deltas.
           } else if constexpr (Recon == MP5) {
             hp::mp5_cell(w0_m2, w0_m1, Real(0.0), w0_p1, w0_p2, Real(0.0), w0p, w0m);
             hp::mp5_cell(w1_m2, w1_m1, Real(0.0), w1_p1, w1_p2, Real(0.0), w1p, w1m);
@@ -1814,8 +1995,8 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           }
           qp0 = rho_c + (w0p + w1p + w4p);
           qm0 = rho_c + (w0m + w1m + w4m);
-          qp1 = p_c + cs2 * (w0p + w4p);
-          qm1 = p_c + cs2 * (w0m + w4m);
+          qp1 = (wb_active ? Real(0.0) : p_c) + cs2 * (w0p + w4p);
+          qm1 = (wb_active ? Real(0.0) : p_c) + cs2 * (w0m + w4m);
           qp2 = vx_c + cs_over_rho * (w4p - w0p);
           qm2 = vx_c + cs_over_rho * (w4m - w0m);
         }
@@ -1827,17 +2008,25 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
             hp::ppm_apply_contact_steepening(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], st, qp0, qm0);
           }
         }
+        // Bound reconstructed primitive/dp deltas and apply optional CW84 shock flattening.
+        const Real p_bnd_m2 = wb_active ? dp5[0] : p_m2[i];
+        const Real p_bnd_m1 = wb_active ? dp5[1] : p_m1[i];
+        const Real p_bnd_0 = wb_active ? Real(0.0) : p_c;
+        const Real p_bnd_p1 = wb_active ? dp5[3] : p_p1[i];
+        const Real p_bnd_p2 = wb_active ? dp5[4] : p_p2[i];
         if constexpr (Recon == WENO3 || Recon == WENO5) {
           hp::weno_enforce_prim_bounds(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], qp0, qm0);
-          hp::weno_enforce_prim_bounds(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+          hp::weno_enforce_prim_bounds(p_bnd_m2, p_bnd_m1, p_bnd_0, p_bnd_p1, p_bnd_p2, qp1, qm1);
           hp::weno_enforce_prim_bounds(vxm2[i], vxm1[i], vx_c, vxp1[i], vxp2[i], qp2, qm2);
+          // Apply MP5 monotonicity-preserving bounds and flattening to characteristic MHD deltas.
         } else if constexpr (Recon == MP5) {
           hp::mp5_enforce_prim_bounds(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], qp0, qm0);
-          hp::mp5_enforce_prim_bounds(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+          hp::mp5_enforce_prim_bounds(p_bnd_m2, p_bnd_m1, p_bnd_0, p_bnd_p1, p_bnd_p2, qp1, qm1);
           hp::mp5_enforce_prim_bounds(vxm2[i], vxm1[i], vx_c, vxp1[i], vxp2[i], qp2, qm2);
         } else {
           hp::ppm_enforce_prim_monotonicity(rm2[i], rm1[i], rho_c, rp1[i], rp2[i], qp0, qm0);
-          hp::ppm_enforce_prim_monotonicity(p_m2[i], p_m1[i], p_c, p_p1[i], p_p2[i], qp1, qm1);
+          hp::ppm_enforce_prim_monotonicity(p_bnd_m2, p_bnd_m1, p_bnd_0, p_bnd_p1, p_bnd_p2, qp1,
+                                            qm1);
           hp::ppm_enforce_prim_monotonicity(vxm2[i], vxm1[i], vx_c, vxp1[i], vxp2[i], qp2, qm2);
         }
         if constexpr (kHasFlat) {
@@ -1846,11 +2035,15 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
             const Real omf = Real(1.0) - fl;
             qp0 = fl * rho_c + omf * qp0;
             qm0 = fl * rho_c + omf * qm0;
-            qp1 = fl * p_c + omf * qp1;
-            qm1 = fl * p_c + omf * qm1;
+            qp1 = fl * p_bnd_0 + omf * qp1;
+            qm1 = fl * p_bnd_0 + omf * qm1;
             qp2 = fl * vx_c + omf * qp2;
             qm2 = fl * vx_c + omf * qm2;
           }
+        }
+        if (wb_active) {
+          qp1 += peq_r;
+          qm1 += peq_l;
         }
         ql0[i] = enzo::max(qp0, small_rho);
         qr0[i] = enzo::max(qm0, small_rho);
@@ -1894,7 +2087,17 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     const Real fl = (flat_row != nullptr) ? flat_row[i] : Real(0.0);
     const Real st = (steep_row != nullptr) ? steep_row[i] : Real(0.0);
     const auto eig = hp::make_mhd_eigen7(rho, p_c, p0[5][i], p0[6][i], p0[7][i], gamma);
+    Real dp5[5] = {};
+    Real peq_r = p_c, peq_l = p_c;
+    if (wb_active) {
+      if constexpr (Recon == PLM) {
+        load_dp3(i, dp5, peq_r, peq_l);
+      } else {
+        load_dp5(i, dp5, peq_r, peq_l);
+      }
+    }
 
+    // Project 5-cell primitive (or hydrostatic dp) deltas onto 7 MHD + 2 GLM waves.
     const Real *src_s[5][kMaxRkCoreEq] = {};
     for (int f = 0; f < nc; ++f) {
       src_s[0][f] = pm2[f];
@@ -1910,9 +2113,18 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       if (m == 2) {
         continue;
       }
-      const Real dW[7] = {src_s[m][0][i] - rho_c,    src_s[m][2][i] - p0[2][i],
-                          src_s[m][3][i] - p0[3][i], src_s[m][4][i] - p0[4][i],
-                          src_s[m][1][i] - p_c,      src_s[m][6][i] - p0[6][i],
+      if constexpr (Recon == PLM) {
+        if (m == 0 || m == 4) {
+          continue;
+        }
+      }
+      const Real dp_m = wb_active ? dp5[m] : (src_s[m][1][i] - p_c);
+      const Real dW[7] = {src_s[m][0][i] - rho_c,
+                          src_s[m][2][i] - p0[2][i],
+                          src_s[m][3][i] - p0[3][i],
+                          src_s[m][4][i] - p0[4][i],
+                          dp_m,
+                          src_s[m][6][i] - p0[6][i],
                           src_s[m][7][i] - p0[7][i]};
       hp::mhd_prim_to_char7(dW, eig, w_st[m]);
       hp::glm_prim_to_char2(src_s[m][5][i] - p0[5][i], src_s[m][8][i] - p0[8][i], sp.c_h, wm_st[m],
@@ -1941,56 +2153,102 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     const Real dm_all[9] = {dWm[0], dWm[4], dWm[1], dWm[2], dWm[3], dBn_m, dWm[5], dWm[6], dPhi_m};
     if constexpr (Recon == PLM) {
       for (int f = 0; f < 9; ++f) {
-        const Real q_c = (f == 1) ? p_c : p0[f][i];
-        const Real hdq = hp::plm_enforce_prim_monotonicity(pm1[f][i], q_c, pp1[f][i], dp_all[f]);
-        ql_out[f][i] = q_c + hdq;
-        qr_out[f][i] = q_c - hdq;
+        if (wb_active && f == 1) {
+          const Real hdq = hp::plm_enforce_prim_monotonicity(dp5[1], Real(0.0), dp5[3], dp_all[1]);
+          ql_out[1][i] = peq_r + hdq;
+          qr_out[1][i] = peq_l - hdq;
+        } else {
+          const Real q_c = (f == 1) ? p_c : p0[f][i];
+          const Real hdq = hp::plm_enforce_prim_monotonicity(pm1[f][i], q_c, pp1[f][i], dp_all[f]);
+          ql_out[f][i] = q_c + hdq;
+          qr_out[f][i] = q_c - hdq;
+        }
       }
+      // Apply WENO3/WENO5 bounds and flattening to characteristic MHD deltas.
     } else if constexpr (Recon == WENO3 || Recon == WENO5) {
       for (int f = 0; f < 9; ++f) {
-        const Real q_c = (f == 1) ? p_c : p0[f][i];
-        Real qp = q_c + dp_all[f];
-        Real qm = q_c + dm_all[f];
-        hp::weno_enforce_prim_bounds(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp, qm);
-        if (fl > Real(0.0)) {
-          qp = fl * q_c + (Real(1.0) - fl) * qp;
-          qm = fl * q_c + (Real(1.0) - fl) * qm;
+        if (wb_active && f == 1) {
+          Real qp = dp_all[1];
+          Real qm = dm_all[1];
+          hp::weno_enforce_prim_bounds(dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], qp, qm);
+          if (fl > Real(0.0)) {
+            qp *= (Real(1.0) - fl);
+            qm *= (Real(1.0) - fl);
+          }
+          ql_out[1][i] = peq_r + qp;
+          qr_out[1][i] = peq_l + qm;
+        } else {
+          const Real q_c = (f == 1) ? p_c : p0[f][i];
+          Real qp = q_c + dp_all[f];
+          Real qm = q_c + dm_all[f];
+          hp::weno_enforce_prim_bounds(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp, qm);
+          if (fl > Real(0.0)) {
+            qp = fl * q_c + (Real(1.0) - fl) * qp;
+            qm = fl * q_c + (Real(1.0) - fl) * qm;
+          }
+          ql_out[f][i] = qp;
+          qr_out[f][i] = qm;
         }
-        ql_out[f][i] = qp;
-        qr_out[f][i] = qm;
       }
+      // Apply MP5 monotonicity-preserving bounds and flattening to characteristic MHD deltas.
     } else if constexpr (Recon == MP5) {
       for (int f = 0; f < 9; ++f) {
-        const Real q_c = (f == 1) ? p_c : p0[f][i];
-        Real qp = q_c + dp_all[f];
-        Real qm = q_c + dm_all[f];
-        hp::mp5_enforce_prim_bounds(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp, qm);
-        if (fl > Real(0.0)) {
-          qp = fl * q_c + (Real(1.0) - fl) * qp;
-          qm = fl * q_c + (Real(1.0) - fl) * qm;
+        if (wb_active && f == 1) {
+          Real qp = dp_all[1];
+          Real qm = dm_all[1];
+          hp::mp5_enforce_prim_bounds(dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], qp, qm);
+          if (fl > Real(0.0)) {
+            qp *= (Real(1.0) - fl);
+            qm *= (Real(1.0) - fl);
+          }
+          ql_out[1][i] = peq_r + qp;
+          qr_out[1][i] = peq_l + qm;
+        } else {
+          const Real q_c = (f == 1) ? p_c : p0[f][i];
+          Real qp = q_c + dp_all[f];
+          Real qm = q_c + dm_all[f];
+          hp::mp5_enforce_prim_bounds(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp, qm);
+          if (fl > Real(0.0)) {
+            qp = fl * q_c + (Real(1.0) - fl) * qp;
+            qm = fl * q_c + (Real(1.0) - fl) * qm;
+          }
+          ql_out[f][i] = qp;
+          qr_out[f][i] = qm;
         }
-        ql_out[f][i] = qp;
-        qr_out[f][i] = qm;
       }
-      // PPM/PPM5 path: optional density contact steepening, monotonicity, and flattening.
+      // Enforce PPM/PPM5 monotonicity bounds and flattening on characteristic MHD deltas.
     } else {
       for (int f = 0; f < 9; ++f) {
-        const Real q_c = (f == 1) ? p_c : p0[f][i];
-        Real qp = q_c + dp_all[f];
-        Real qm = q_c + dm_all[f];
-        if (f == 0 && st > Real(0.0)) {
-          hp::ppm_apply_contact_steepening(pm2[0][i], pm1[0][i], q_c, pp1[0][i], pp2[0][i], st, qp,
-                                           qm);
+        if (wb_active && f == 1) {
+          Real qp = dp_all[1];
+          Real qm = dm_all[1];
+          hp::ppm_enforce_prim_monotonicity(dp5[0], dp5[1], Real(0.0), dp5[3], dp5[4], qp, qm);
+          if (fl > Real(0.0)) {
+            qp *= (Real(1.0) - fl);
+            qm *= (Real(1.0) - fl);
+          }
+          ql_out[1][i] = peq_r + qp;
+          qr_out[1][i] = peq_l + qm;
+        } else {
+          const Real q_c = (f == 1) ? p_c : p0[f][i];
+          Real qp = q_c + dp_all[f];
+          Real qm = q_c + dm_all[f];
+          if (f == 0 && st > Real(0.0)) {
+            hp::ppm_apply_contact_steepening(pm2[0][i], pm1[0][i], q_c, pp1[0][i], pp2[0][i], st,
+                                             qp, qm);
+          }
+          hp::ppm_enforce_prim_monotonicity(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp,
+                                            qm);
+          if (fl > Real(0.0)) {
+            qp = fl * q_c + (Real(1.0) - fl) * qp;
+            qm = fl * q_c + (Real(1.0) - fl) * qm;
+          }
+          ql_out[f][i] = qp;
+          qr_out[f][i] = qm;
         }
-        hp::ppm_enforce_prim_monotonicity(pm2[f][i], pm1[f][i], q_c, pp1[f][i], pp2[f][i], qp, qm);
-        if (fl > Real(0.0)) {
-          qp = fl * q_c + (Real(1.0) - fl) * qp;
-          qm = fl * q_c + (Real(1.0) - fl) * qm;
-        }
-        ql_out[f][i] = qp;
-        qr_out[f][i] = qm;
       }
     }
+    // Clamp reconstructed MHD density, pressure, and optional CR energy density floors.
     ql_out[0][i] = enzo::max(ql_out[0][i], small_rho);
     qr_out[0][i] = enzo::max(qr_out[0][i], small_rho);
     ql_out[1][i] = enzo::max(ql_out[1][i], p_floor);
@@ -2014,24 +2272,30 @@ void dispatch_reconstruct_row_cpu(
     const Real *const pm1[kMaxRkCoreEq], const Real *const p0[kMaxRkCoreEq],
     const Real *const pp1[kMaxRkCoreEq], const Real *const pp2[kMaxRkCoreEq], const Real *flat_row,
     const Real *steep_row, Real *const ql_out[kMaxRkCoreEq], Real *const qr_out[kMaxRkCoreEq],
-    const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr) noexcept {
+    const RkStageParams &sp, std::uint8_t *shock_cell_out = nullptr, const Real *gm2 = nullptr,
+    const Real *gm1 = nullptr, const Real *g0 = nullptr, const Real *gp1 = nullptr,
+    const Real *gp2 = nullptr, Real h_phys = Real(0.0)) noexcept {
   auto run_for_recon = [&](auto recon_tag) noexcept {
     constexpr int R = decltype(recon_tag)::value;
     if (!is_mhd) {
       if (do_char) {
         reconstruct_row_cpu<R, true, false>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                            steep_row, ql_out, qr_out, sp, shock_cell_out);
+                                            steep_row, ql_out, qr_out, sp, shock_cell_out, gm2, gm1,
+                                            g0, gp1, gp2, h_phys);
       } else {
         reconstruct_row_cpu<R, false, false>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                             steep_row, ql_out, qr_out, sp, shock_cell_out);
+                                             steep_row, ql_out, qr_out, sp, shock_cell_out, gm2,
+                                             gm1, g0, gp1, gp2, h_phys);
       }
     } else {
       if (do_char) {
         reconstruct_row_cpu<R, true, true>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row, steep_row,
-                                           ql_out, qr_out, sp, shock_cell_out);
+                                           ql_out, qr_out, sp, shock_cell_out, gm2, gm1, g0, gp1,
+                                           gp2, h_phys);
       } else {
         reconstruct_row_cpu<R, false, true>(n_cells, nc, pm2, pm1, p0, pp1, pp2, flat_row,
-                                            steep_row, ql_out, qr_out, sp, shock_cell_out);
+                                            steep_row, ql_out, qr_out, sp, shock_cell_out, gm2, gm1,
+                                            g0, gp1, gp2, h_phys);
       }
     }
   };
@@ -2583,6 +2847,7 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
           return 1;
         }
       }
+      // Apply velocity-rank-specialized conservative update with finiteness guards.
       Real v3n = Real(0.0);
       if constexpr (kV3) {
         const Real s3n = c1 * ro * v3_old[ai] + omc1 * rc * v3_cur[ai] + c2 * du_s3[ai];
@@ -2711,6 +2976,9 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                          ((recon == WENO3 || recon == WENO5 || recon == PPM5 || recon == MP5) &&
                           sp.use_shock_flat != 0)));
   const bool do_steep = (sp.fallback == 0) && uses_p && (recon == PPM && sp.ppm_steepening != 0);
+  const bool do_wb = (sp.well_balanced_gravity != 0) && (sp.fallback == 0) && (gd.has_accel != 0) &&
+                     (gd.accel_slab != nullptr) && uses_p;
+  const bool do_cons_grav = (sp.conservative_grav_energy != 0) && (gd.pot_slab != nullptr);
   const bool do_carbuncle = (sp.fallback == 0) && uses_p && (sp.carbuncle_fix != 0) &&
                             (gd.rank > 1) && (sp.riemann == HLLC || sp.riemann == HLLD);
 
@@ -2911,8 +3179,16 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           }
         }
 
+        const Real h_phys_x = do_wb ? static_cast<Real>(gd.a * gd.cell_width[0]) : Real(0.0);
+        const bool x_has_g2 = do_wb && (i_rec0 - 2 >= 0) && (i_rec0 + n_rec - 1 + 2 < gd.dims[0]);
+        const Real *gx0 = do_wb ? (gd.accel_slab + row_cell) : nullptr;
+        const Real *gxm1 = do_wb ? (gx0 - 1) : nullptr;
+        const Real *gxp1 = do_wb ? (gx0 + 1) : nullptr;
+        const Real *gxm2 = x_has_g2 ? (gx0 - 2) : gx0;
+        const Real *gxp2 = x_has_g2 ? (gx0 + 2) : gx0;
         dispatch_reconstruct_row_cpu(recon, do_char, eq.is_mhd != 0, n_rec, nc, pm2, pm1, p0, pp1,
-                                     pp2, fl_x, steep_buf, ql_a, qr_p, sp, shock_a_buf);
+                                     pp2, fl_x, steep_buf, ql_a, qr_p, sp, shock_a_buf, gxm2, gxm1,
+                                     gx0, gxp1, gxp2, h_phys_x);
 
         /* Face f_idx in [0, act_x] has left state ql_a[f][f_idx] and right state qr_p[f][f_idx+1].
          */
@@ -2961,6 +3237,15 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
             for (int ai = 0; ai < act_x; ++ai) {
               du_dst[ai] = -(fr_arr[ai + 1] - fr_arr[ai]) * dtdx_r;
             }
+          }
+        }
+        if (do_cons_grav) {
+          Real *du_e = dU_buf + static_cast<std::size_t>(eq.iEtot) * du_stride + row_du;
+          const Real *fd_arr = flx_a[eq.iD];
+          for (int ai = 0; ai < act_x; ++ai) {
+            du_e[ai] += eval_potential_grav_work_axis(gd, sp, 0, gd.start[0] + ai, j, k, Real(1.0),
+                                                      Real(1.0), dtdx_d, dtdx_r, fd_arr[ai],
+                                                      fd_arr[ai + 1]);
           }
         }
 
@@ -3151,8 +3436,18 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
             }
           }
 
+          const Real h_phys_a = do_wb ? static_cast<Real>(gd.a * gd.cell_width[axis]) : Real(0.0);
+          const Real *ga_base =
+              do_wb ? (gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride) : nullptr;
+          const Real *ga0 = do_wb ? (ga_base + row_cell) : nullptr;
+          const Real *ga_zero = do_wb ? (ga_base + sd_zero) : nullptr;
+          const Real *gam1 = do_wb ? (ga_zero + off_m1) : nullptr;
+          const Real *gam2 = do_wb ? (ga_zero + off_m2) : nullptr;
+          const Real *gap1 = do_wb ? (ga_zero + off_p1) : nullptr;
+          const Real *gap2 = do_wb ? (ga_zero + off_p2) : nullptr;
           dispatch_reconstruct_row_cpu(recon, do_char, eq.is_mhd != 0, act_x, nc, pm2, pm1, p0, pp1,
-                                       pp2, fl_row, steep_buf, ql_curr, qr_p, sp, shk_curr);
+                                       pp2, fl_row, steep_buf, ql_curr, qr_p, sp, shk_curr, gam2,
+                                       gam1, ga0, gap1, gap2, h_phys_a);
 
           // Solve Riemann, species, and Lapidus fluxes at face between ql_prev and qr_p.
           const int local_f = pos - pos_lo;
@@ -3212,6 +3507,18 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
                   for (int ai = 0; ai < act_x; ++ai) {
                     du_dst[ai] -= (fr_arr[ai] - fl_arr[ai]) * dtdx_r;
                   }
+                }
+              }
+              if (do_cons_grav) {
+                Real *du_e = dU_buf + static_cast<std::size_t>(eq.iEtot) * du_stride + row_du;
+                const Real *fd_l = flx_prev[eq.iD];
+                const Real *fd_r = flx_curr[eq.iD];
+                const int j_du = gd.start[1] + aj_du;
+                const int k_du = gd.start[2] + ak_du;
+                for (int ai = 0; ai < act_x; ++ai) {
+                  du_e[ai] += eval_potential_grav_work_axis(gd, sp, axis, gd.start[0] + ai, j_du,
+                                                            k_du, Real(1.0), Real(1.0), dtdx_d,
+                                                            dtdx_r, fd_l[ai], fd_r[ai]);
                 }
               }
 
@@ -3401,6 +3708,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       (sp.eq.dual_energy != 0) || (is_mhd && sp.eq.cr_model != 0) || (sp.coordinate != Cartesian) ||
       (is_mhd && sp.has_gas_drag != 0) ||
       (sp.has_gravity_src != 0 && gd.has_accel != 0 && gd.accel_slab != nullptr) ||
+      (sp.conservative_grav_energy != 0 && gd.pot_slab != nullptr) ||
       (is_mhd && sp.comoving != 0) || (sp.has_driving != 0 && gd.drive_map[0] >= 0) ||
       (sp.has_shearing != 0 && sp.shearing_dir >= 0 && sp.shearing_other_dir >= 0);
   const bool has_host_hooks = (UseSGSModel != 0) || (is_mhd && UseMagneticSupernovaFeedback != 0);
@@ -4521,9 +4829,11 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
           d_mask[idx] = (t != 0) ? fofc_pass : 0;
           any_new |= t;
         }
+        // Skip already-flagged cells and check provisional state positivity for FOFC.
         if (any_new == 0) {
           break;
         }
+        // Apply FOFC flux deltas along each active axis on newly troubled interior faces.
         for (int axis = 0; axis < max_rank; ++axis) {
           const bool has_sfd = (sess.stage_params.flux_correction && sess.num_subfaces[axis] > 0);
           const RkSubgridFaceDesc *d_sfd = reinterpret_cast<const RkSubgridFaceDesc *>(
@@ -4549,6 +4859,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
             if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
               continue;
             }
+            // Skip non-interior faces so sibling/MPI seams stay strictly symmetric.
             const int f_idx = fcoords[axis];
             if (f_idx <= 0 || f_idx >= gd.active[axis]) {
               continue;

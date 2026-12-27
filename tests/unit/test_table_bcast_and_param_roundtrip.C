@@ -529,6 +529,8 @@ void test_high_order_solver_params_roundtrip() {
   in.riemann_low_mach_fix = 1;
   in.riemann_low_mach_ceiling = static_cast<enzo::Real>(0.2);
   in.riemann_carbuncle_fix = 1;
+  in.conservative_grav_energy = 1;
+  in.well_balanced_gravity = 1;
   ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(in));
   enzo::hydro::ValidateHighOrderSolverParams(in, HD_RK, HLLC);
   enzo::hydro::ValidateHighOrderSolverParams(in, MHD_RK, HLLD);
@@ -547,11 +549,13 @@ void test_high_order_solver_params_roundtrip() {
     }
   }
   std::fclose(fp);
-  ENZO_TEST_REQUIRE(matched == 3);
+  ENZO_TEST_REQUIRE(matched == 5);
   ENZO_TEST_REQUIRE(out.riemann_low_mach_fix == 1);
   ENZO_TEST_NEAR(out.riemann_low_mach_ceiling, static_cast<enzo::Real>(0.2),
                  static_cast<enzo::Real>(1.0));
   ENZO_TEST_REQUIRE(out.riemann_carbuncle_fix == 1);
+  ENZO_TEST_REQUIRE(out.conservative_grav_energy == 1);
+  ENZO_TEST_REQUIRE(out.well_balanced_gravity == 1);
 
   // Verify validation rejects invalid ranges and incompatible solvers.
   auto expect_invalid = [](const enzo::hydro::HighOrderSolverParams &bad, int hm = -1,
@@ -583,6 +587,34 @@ void test_high_order_solver_params_roundtrip() {
     auto bad = def;
     bad.riemann_carbuncle_fix = 2;
     expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.conservative_grav_energy = 2;
+    expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.well_balanced_gravity = -1;
+    expect_invalid(bad);
+  }
+  {
+    auto grav_only = def;
+    grav_only.conservative_grav_energy = 1;
+    ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(grav_only));
+    enzo::hydro::ValidateHighOrderSolverParams(grav_only, HD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(grav_only, MHD_RK, HLL);
+    expect_invalid(grav_only, PPM_DirectEuler);
+    expect_invalid(grav_only, Zeus_Hydro);
+  }
+  {
+    auto wb_only = def;
+    wb_only.well_balanced_gravity = 1;
+    ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(wb_only));
+    enzo::hydro::ValidateHighOrderSolverParams(wb_only, HD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(wb_only, MHD_RK, HLL);
+    expect_invalid(wb_only, PPM_DirectEuler);
+    expect_invalid(wb_only, MHD_Li);
   }
   expect_invalid(in, HD_RK, HLL);
   expect_invalid(in, MHD_RK, HLL);
