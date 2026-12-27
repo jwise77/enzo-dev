@@ -280,14 +280,15 @@ void compute_parent_gmf_box_geom(grid *child, grid *parent, int Refinement[MAX_D
   parent->ComputeRefinementFactors(child, Refinement);
   const FLOAT child_cs = child->ReturnGravitatingMassFieldCellSize();
   for (int dim = 0; dim < 3; ++dim) {
+    const FLOAT dim_dx = child->GetCellWidthSafe(dim);
+    const FLOAT gm_dx = (dim_dx > FLOAT(0)) ? dim_dx : child_cs;
     if (subgrid_extra_out != nullptr) {
       subgrid_extra_out[dim] = enzo::nint(
-          (child->GetGridLeftEdge(dim) - child->ReturnGravitatingMassFieldLeftEdge(dim)) /
-          child_cs);
+          (child->GetGridLeftEdge(dim) - child->ReturnGravitatingMassFieldLeftEdge(dim)) / gm_dx);
     }
     ParentOffset[dim] = enzo::nint((child->ReturnGravitatingMassFieldLeftEdge(dim) -
                                     parent->ReturnGravitatingMassFieldLeftEdge(dim)) /
-                                   child_cs);
+                                   gm_dx);
     pstart[dim] = ParentOffset[dim] / Refinement[dim] - 1;
     ptdim[dim] = (ParentOffset[dim] + child->ReturnGravitatingMassFieldDimension(dim) - 1) /
                      Refinement[dim] -

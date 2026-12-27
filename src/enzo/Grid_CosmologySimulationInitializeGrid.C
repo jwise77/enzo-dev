@@ -567,7 +567,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           BaryonField[0][i] = enzo::max(BaryonField[0][i], DENSITY_FLOOR);
       }
 
-      if (is_nested && QuantumPressure == 1) {
+      if (is_nested && QuantumPressure == 1 && ReadData) {
         if (ReadFile("GridRePsi", GridRank, GridDimension, GridStartIndex, GridEndIndex, Offset,
                      BaryonField[RePsiNum], &tempbuffer, 0, 1) == FAIL) {
           ENZO_FAIL("Error reading real part of wave function.\n");

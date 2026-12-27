@@ -2482,6 +2482,21 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
   for (int i = 0; i < MetaData.TopGridRank; i++)
     TopGridDx[i] = (DomainRightEdge[i] - DomainLeftEdge[i]) / MetaData.TopGridDims[i];
 
+  // Enzo's self-gravity solvers assume isotropic (cubic) cells.
+  if (SelfGravity && MetaData.TopGridRank > 1) {
+    for (int i = 1; i < MetaData.TopGridRank; i++) {
+      const FLOAT dx_scale = enzo::max(enzo::abs(TopGridDx[0]), enzo::abs(TopGridDx[i]));
+      if (dx_scale > FLOAT(0) && enzo::abs(TopGridDx[i] - TopGridDx[0]) > FLOAT(1e-6) * dx_scale) {
+        ENZO_VFAIL(
+            "SelfGravity requires cubic top-grid cells (equal dx along all axes), "
+            "but TopGridDx[0] = {:g} and TopGridDx[{}] = {:g}. "
+            "Set DomainRightEdge - DomainLeftEdge proportional to TopGridDimensions "
+            "(e.g., DomainRightEdge = 1 1 2 for TopGridDimensions = 16 16 32).\n",
+            static_cast<double>(TopGridDx[0]), i, static_cast<double>(TopGridDx[i]));
+      }
+    }
+  }
+
   /* Cosmic ray diffusion should be off if Cosmic rays are off */
   if (CRDiffusion > 0 && CRModel == 0) {
     ENZO_FAIL("CRDiffusion can only be used if CRModel is turned on!!\n");

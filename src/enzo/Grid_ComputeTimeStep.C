@@ -738,9 +738,12 @@ Real grid::ComputeTimeStep() {
     }
   }
 
-  // Step 2: Host baryon CFL for PPM_DirectEuler, Zeus_Hydro, and MHD_Li.
+  // Step 2: Host baryon CFL for PPM_DirectEuler, Zeus_Hydro, MHD_Li, and
+  // NoHydro non-FDM tests (which rely on ProblemType 63 free-fall or sound-speed
+  // CFL limits). Skip when QuantumPressure is active with NoHydro.
 
-  if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK)) {
+  if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK) &&
+      !(QuantumPressure && HydroMethod == NoHydro)) {
     /* Find fields: density, total energy, velocity1-3. */
 
     int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;

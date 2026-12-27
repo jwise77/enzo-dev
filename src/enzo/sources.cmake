@@ -1004,6 +1004,10 @@ set(ENZO_CORE_SOURCES
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
     rk/Grid_ComputeHPSmoothness_Device.C
+)
+
+# Bundled UUID sources compiled only when ENZO_USE_UUID is ON
+set(ENZO_UUID_SOURCES
     uuid/clear.c
     uuid/compare.c
     uuid/copy.c
