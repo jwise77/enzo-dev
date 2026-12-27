@@ -14,6 +14,7 @@
 /
 ************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -710,18 +711,34 @@ inline void cpu_reconstruct_scalar_line_uniform(enzo::RestrictPtr<const Real> q,
   for (int i = is - 2; i <= ie + 2; ++i) {
     dq[i] = ppm_monotonized_slope(q[i - 1], q[i], q[i + 1], kHalf, kHalf);
   }
+  if (ppm_flattening == 0) {
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-  for (int i = is - 1; i <= ie + 1; ++i) {
-    const Real qm1 = q[i - 1];
-    const Real q0 = q[i];
-    const Real qp1 = q[i + 1];
-    const Real qli = kHalf * (qm1 + q0) + kSixth * (dq[i - 1] - dq[i]);
-    const Real qri = kHalf * (q0 + qp1) + kSixth * (dq[i] - dq[i + 1]);
-    const PpmParabolaLR lr = ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
-    ql[i] = lr.ql;
-    qr[i] = lr.qr;
+    for (int i = is - 1; i <= ie + 1; ++i) {
+      const Real qm1 = q[i - 1];
+      const Real q0 = q[i];
+      const Real qp1 = q[i + 1];
+      const Real qli = kHalf * (qm1 + q0) + kSixth * (dq[i - 1] - dq[i]);
+      const Real qri = kHalf * (q0 + qp1) + kSixth * (dq[i] - dq[i + 1]);
+      const PpmParabolaLR lr = ppm_mono_flat_check(qm1, q0, qp1, qli, qri, 0, Real(0.0));
+      ql[i] = lr.ql;
+      qr[i] = lr.qr;
+    }
+  } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+    for (int i = is - 1; i <= ie + 1; ++i) {
+      const Real qm1 = q[i - 1];
+      const Real q0 = q[i];
+      const Real qp1 = q[i + 1];
+      const Real qli = kHalf * (qm1 + q0) + kSixth * (dq[i - 1] - dq[i]);
+      const Real qri = kHalf * (q0 + qp1) + kSixth * (dq[i] - dq[i + 1]);
+      const PpmParabolaLR lr = ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
+      ql[i] = lr.ql;
+      qr[i] = lr.qr;
+    }
   }
 }
 
@@ -759,8 +776,8 @@ inline void cpu_reconstruct_scalar_line_general(
 // Evaluates characteristic interface states and Riemann fluxes at interface `i` (between
 // cells `i-1` and `i`) within thread-local pencil scratch `sc`, saving hydro fluxes,
 // `u_adv`, and passive-colour scaling/weights. `force_hll=true` runs HLL for fallback.
-inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, int i, int is,
-                                       const PpmSweepParams &sp, bool force_hll) noexcept {
+inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, Real dx_i, Real diff_i, int i,
+                                       int is, const PpmSweepParams &sp, bool force_hll) noexcept {
   const PpmHydroParabolas pm{sc.dl[i - 1], sc.dr[i - 1], sc.pl[i - 1],  sc.pr[i - 1],
                              sc.ul[i - 1], sc.ur[i - 1], sc.vl[i - 1],  sc.vr[i - 1],
                              sc.wl[i - 1], sc.wr[i - 1], sc.gel[i - 1], sc.ger[i - 1]};
@@ -773,10 +790,10 @@ inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, in
   const PpmRiemannOut r =
       force_hll ? ppm_riemann_hll(st, sc.d[i - 1], sc.d[i], sc.e[i - 1], sc.e[i], sc.u[i - 1],
                                   sc.u[i], sc.v[i - 1], sc.v[i], sc.w[i - 1], sc.w[i], sc.ge[i - 1],
-                                  sc.ge[i], sc.diff[i], dx[i], sp)
+                                  sc.ge[i], diff_i, dx_i, sp)
                 : ppm_solve_riemann(st, sc.d[i - 1], sc.d[i], sc.e[i - 1], sc.e[i], sc.u[i - 1],
                                     sc.u[i], sc.v[i - 1], sc.v[i], sc.w[i - 1], sc.w[i],
-                                    sc.ge[i - 1], sc.ge[i], sc.diff[i], dx[i], sp);
+                                    sc.ge[i - 1], sc.ge[i], diff_i, dx_i, sp);
   sc.df[i] = r.df;
   sc.ef[i] = r.ef;
   sc.uf[i] = r.uf;
@@ -821,7 +838,8 @@ inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, in
 int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnum_all,
                      const Real *pres_grid, const Real *diff_grid,
                      const PpmSubgridFaceDesc *subfaces, int n_subfaces, int dir, int t1_coord,
-                     int t2_coord, PpmSweepParams sp, CpuPpmLineScratch &sc) {
+                     int t2_coord, PpmSweepParams sp, CpuPpmLineScratch &sc,
+                     bool is_last_pruned = false) {
   const int nx = gd.dims[0];
   const int ny = gd.dims[1];
   const int nline = gd.dims[dir];
@@ -896,10 +914,10 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
     if (diff_src != nullptr) {
       std::memcpy(sc.diff, diff_src, nbytes);
-    } else {
-      std::fill_n(sc.diff, nline, Real(0.0));
     }
-    std::fill_n(sc.flat, nline, Real(0.0));
+    if (sp.ppm_flattening != 0) {
+      std::fill_n(sc.flat, nline, Real(0.0));
+    }
   } else {
     // Strided gather for y- and z-pencils (stride_dir = nx or nx*ny).
     for (int i = 0; i < nline; ++i) {
@@ -912,8 +930,14 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       sc.w[i] = w_on ? w_src[off] : Real(0.0);
       sc.ge[i] = (ge_src != nullptr) ? ge_src[off] : Real(0.0);
       sc.gr[i] = (gr_src != nullptr) ? gr_src[off] : Real(0.0);
-      sc.flat[i] = Real(0.0);
-      sc.diff[i] = (diff_src != nullptr) ? diff_src[off] : Real(0.0);
+    }
+    if (diff_src != nullptr) {
+      for (int i = 0; i < nline; ++i) {
+        sc.diff[i] = diff_src[static_cast<std::size_t>(i) * stride_dir];
+      }
+    }
+    if (sp.ppm_flattening != 0) {
+      std::fill_n(sc.flat, nline, Real(0.0));
     }
   }
 
@@ -951,14 +975,8 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   }
 
   /* Step 2: Interpolation coefficients (fast uniform-dx path avoids ~15 divs/cell) */
-  bool uniform_dx = true;
+  const bool uniform_dx = (gd.uniform_dx[dir] != 0);
   const Real dx0 = dx[0];
-  for (int i = 1; i < nline; ++i) {
-    if (dx[i] != dx0) {
-      uniform_dx = false;
-      break;
-    }
-  }
   if (uniform_dx) {
     const Real dx2i_u = Real(0.5) / dx0;
     const Real dxdt2_u = Real(0.5) * sp.dt / dx0;
@@ -1087,23 +1105,39 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         dd_a[i] = ppm_monotonized_slope(d_a[i - 1], d_a[i], d_a[i + 1], kHalf, kHalf);
       }
       // Uniform density parabola edges with optional contact steepening and flattening.
-      for (int i = is - 1; i <= ie + 1; ++i) {
-        const Real dm1 = d_a[i - 1];
-        const Real d0 = d_a[i];
-        const Real dp1 = d_a[i + 1];
-        Real dl_v = kHalf * (dm1 + d0) + kSixth * (dd_a[i - 1] - dd_a[i]);
-        Real dr_v = kHalf * (d0 + dp1) + kSixth * (dd_a[i] - dd_a[i + 1]);
-        if (sp.ppm_steepening != 0) {
-          const Real stv =
-              ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1], p_a[i + 1], dx0,
-                                dx0, dx0, dx0, dx0, sp.gamma, sp.tiny_val);
-          dl_v = (Real(1.0) - stv) * dl_v + stv * (dm1 + kHalf * dd_a[i - 1]);
-          dr_v = (Real(1.0) - stv) * dr_v + stv * (dp1 - kHalf * dd_a[i + 1]);
+      if (sp.ppm_steepening == 0 && sp.ppm_flattening == 0) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+        for (int i = is - 1; i <= ie + 1; ++i) {
+          const Real dm1 = d_a[i - 1];
+          const Real d0 = d_a[i];
+          const Real dp1 = d_a[i + 1];
+          const Real dl_v = kHalf * (dm1 + d0) + kSixth * (dd_a[i - 1] - dd_a[i]);
+          const Real dr_v = kHalf * (d0 + dp1) + kSixth * (dd_a[i] - dd_a[i + 1]);
+          const PpmParabolaLR dp_lr = ppm_mono_flat_check(dm1, d0, dp1, dl_v, dr_v, 0, Real(0.0));
+          dl_a[i] = dp_lr.ql;
+          dr_a[i] = dp_lr.qr;
         }
-        const PpmParabolaLR dp_lr =
-            ppm_mono_flat_check(dm1, d0, dp1, dl_v, dr_v, sp.ppm_flattening, flat_a[i]);
-        dl_a[i] = dp_lr.ql;
-        dr_a[i] = dp_lr.qr;
+      } else {
+        for (int i = is - 1; i <= ie + 1; ++i) {
+          const Real dm1 = d_a[i - 1];
+          const Real d0 = d_a[i];
+          const Real dp1 = d_a[i + 1];
+          Real dl_v = kHalf * (dm1 + d0) + kSixth * (dd_a[i - 1] - dd_a[i]);
+          Real dr_v = kHalf * (d0 + dp1) + kSixth * (dd_a[i] - dd_a[i + 1]);
+          if (sp.ppm_steepening != 0) {
+            const Real stv =
+                ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1], p_a[i + 1], dx0,
+                                  dx0, dx0, dx0, dx0, sp.gamma, sp.tiny_val);
+            dl_v = (Real(1.0) - stv) * dl_v + stv * (dm1 + kHalf * dd_a[i - 1]);
+            dr_v = (Real(1.0) - stv) * dr_v + stv * (dp1 - kHalf * dd_a[i + 1]);
+          }
+          const PpmParabolaLR dp_lr =
+              ppm_mono_flat_check(dm1, d0, dp1, dl_v, dr_v, sp.ppm_flattening, flat_a[i]);
+          dl_a[i] = dp_lr.ql;
+          dr_a[i] = dp_lr.qr;
+        }
       }
       // Remaining primitive fields share uniform-dx single-pass slope reconstruction.
       cpu_reconstruct_scalar_line_uniform(sc.p, sc.dp, sc.pl, sc.pr, sc.flat, is, ie,
@@ -1176,8 +1210,10 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   }
 
   /* Step 4: Interface states + Riemann solver */
+  const bool has_diff = (diff_src != nullptr);
   for (int i = is; i <= ie + 1; ++i) {
-    cpu_eval_interface_riemann(sc, dx, i, is, sp, false);
+    cpu_eval_interface_riemann(sc, uniform_dx ? dx0 : dx[i], has_diff ? sc.diff[i] : Real(0.0), i,
+                               is, sp, false);
   }
 
   /* Step 4b: RiemannSolverFallback to HLL if any active cell yields dnu <= 0 */
@@ -1185,7 +1221,8 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     for (int i = is; i <= ie; ++i) {
       if (sc.d[i] + sc.df[i] - sc.df[i + 1] <= Real(0.0) || sc.e[i] < Real(0.0)) {
         for (int fi = i; fi <= i + 1; ++fi) {
-          cpu_eval_interface_riemann(sc, dx, fi, is, sp, true);
+          cpu_eval_interface_riemann(sc, uniform_dx ? dx0 : dx[fi],
+                                     has_diff ? sc.diff[fi] : Real(0.0), fi, is, sp, true);
         }
       }
     }
@@ -1350,14 +1387,18 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     sc.ge[i] = upd.ge;
   }
 
-  /* Step 7: Dual-energy sync (pgas2d_dual over [is - 3, ie + 3]) */
+  /* Step 7: Dual-energy sync (pgas2d_dual over [is - 3, ie + 3], or active-only on final pruned sweep) */
   if (sp.dual_energy == 1) {
     const int i_lo = enzo::max(int(0), is - 3);
     const int i_hi = enzo::min(nline - 1, ie + 3);
-    for (int i = i_lo; i <= i_hi; ++i) {
+    const int de_lo = is_last_pruned ? enzo::max(i_lo, is - 1) : i_lo;
+    const int de_hi = is_last_pruned ? enzo::min(i_hi, ie + 1) : i_hi;
+    const int sync_lo = is_last_pruned ? is : i_lo;
+    const int sync_hi = is_last_pruned ? ie : i_hi;
+    for (int i = de_lo; i <= de_hi; ++i) {
       sc.de_prod[i] = sc.d[i] * sc.e[i];
     }
-    for (int i = i_lo; i <= i_hi; ++i) {
+    for (int i = sync_lo; i <= sync_hi; ++i) {
       const int im1 = (i > i_lo) ? (i - 1) : i_lo;
       const int ip1 = (i < i_hi) ? (i + 1) : i_hi;
       const PpmDualSyncOut ds =
@@ -1368,7 +1409,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* Step 8: Scatter updated fields back to BaryonSlab (including [is-3..ie+3] for e, ge) */
+  /* Step 8: Scatter updated fields back to BaryonSlab (including [is-3..ie+3] for e, ge unless final pruned) */
   Real *d_dst = bslab + static_cast<std::size_t>(gd.fb.dens) * fstride + base_cell;
   Real *e_dst = bslab + static_cast<std::size_t>(gd.fb.te) * fstride + base_cell;
   Real *u_dst = bslab + static_cast<std::size_t>(u_f) * fstride + base_cell;
@@ -1378,22 +1419,55 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
                      ? (bslab + static_cast<std::size_t>(gd.fb.ge) * fstride + base_cell)
                      : nullptr;
 
-  const int w_lo = (sp.dual_energy == 1) ? enzo::max(int(0), is - 3) : is;
-  const int w_hi = (sp.dual_energy == 1) ? enzo::min(nline - 1, ie + 3) : ie;
-  for (int i = w_lo; i <= w_hi; ++i) {
-    const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
-    e_dst[off] = sc.e[i];
-    if (ge_dst != nullptr) {
-      ge_dst[off] = sc.ge[i];
+  const int w_lo = (sp.dual_energy == 1 && !is_last_pruned) ? enzo::max(int(0), is - 3) : is;
+  const int w_hi = (sp.dual_energy == 1 && !is_last_pruned) ? enzo::min(nline - 1, ie + 3) : ie;
+  if (stride_dir == 1) {
+    const std::size_t n_act_bytes = static_cast<std::size_t>(ie - is + 1) * sizeof(Real);
+    const std::size_t n_w_bytes = static_cast<std::size_t>(w_hi - w_lo + 1) * sizeof(Real);
+    std::memcpy(d_dst + is, sc.d + is, n_act_bytes);
+    std::memcpy(e_dst + w_lo, sc.e + w_lo, n_w_bytes);
+    std::memcpy(u_dst + is, sc.u + is, n_act_bytes);
+    if (v_dst != nullptr) {
+      std::memcpy(v_dst + is, sc.v + is, n_act_bytes);
     }
-    if (i >= is && i <= ie) {
+    if (w_dst != nullptr) {
+      std::memcpy(w_dst + is, sc.w + is, n_act_bytes);
+    }
+    if (ge_dst != nullptr) {
+      std::memcpy(ge_dst + w_lo, sc.ge + w_lo, n_w_bytes);
+    }
+  } else {
+    for (int i = is; i <= ie; ++i) {
+      const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
       d_dst[off] = sc.d[i];
+      e_dst[off] = sc.e[i];
       u_dst[off] = sc.u[i];
       if (v_dst != nullptr) {
         v_dst[off] = sc.v[i];
       }
       if (w_dst != nullptr) {
         w_dst[off] = sc.w[i];
+      }
+      if (ge_dst != nullptr) {
+        ge_dst[off] = sc.ge[i];
+      }
+    }
+    if (w_lo < is) {
+      for (int i = w_lo; i < is; ++i) {
+        const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
+        e_dst[off] = sc.e[i];
+        if (ge_dst != nullptr) {
+          ge_dst[off] = sc.ge[i];
+        }
+      }
+    }
+    if (w_hi > ie) {
+      for (int i = ie + 1; i <= w_hi; ++i) {
+        const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
+        e_dst[off] = sc.e[i];
+        if (ge_dst != nullptr) {
+          ge_dst[off] = sc.ge[i];
+        }
       }
     }
   }
@@ -2083,12 +2157,6 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   const std::size_t total_cells = plan.total_cells;
   const int max_rank = plan.max_rank;
 
-  thread_local std::vector<Real> cpu_pres_buf;
-  if (cpu_pres_buf.size() < total_cells) {
-    cpu_pres_buf.resize(total_cells);
-  }
-  Real *pres_all = cpu_pres_buf.data();
-
 #ifdef _OPENMP
   const int nt_max = enzo_omp::in_parallel() ? 1 : enzo_omp::max_threads();
   const std::size_t nt_alloc = static_cast<std::size_t>(nt_max > 0 ? nt_max : 1);
@@ -2096,6 +2164,154 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   const int nt_max = 1;
   const std::size_t nt_alloc = 1;
 #endif
+
+  // Match GPU transverse ghost-plane pruning: bit-exact on all active cells and subgrid fluxes,
+  // disabled when ppm_diffusion != 0 or ng == 1 (standalone single-grid test callers).
+  const bool can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
+
+  thread_local std::vector<CpuPpmLineScratch> cpu_line_tls;
+  if (cpu_line_tls.size() < nt_alloc) {
+    cpu_line_tls.resize(nt_alloc);
+  }
+  CpuPpmLineScratch *const cpu_line_ptr = cpu_line_tls.data();
+  const PpmGridDesc *const descs_ptr = h_descs.data();
+  const Real *const cw_ptr = plan.h_cw_all.data();
+  const int *const colnum_ptr = plan.h_colnum_all.data();
+
+  // Check whether per-grid L2-resident fused execution has enough balanced grids to keep all
+  // threads busy (each thread runs pressure -> x -> y -> z on one grid in private L2 cache,
+  // avoiding multi-MB pres_all allocation, serial task-vector builds, and 3x DRAM re-reads).
+  std::size_t max_gcells = 0;
+  for (int g = 0; g < ng; ++g) {
+    if (descs_ptr[g].total_cells > max_gcells) {
+      max_gcells = descs_ptr[g].total_cells;
+    }
+  }
+  const bool use_fused_per_grid =
+      (base_sp.ppm_diffusion == 0) &&
+      (nt_max == 1 || (ng >= nt_max && max_gcells * static_cast<std::size_t>(nt_max) <=
+                                           total_cells * static_cast<std::size_t>(2)));
+
+  if (use_fused_per_grid) {
+    thread_local std::vector<int> grid_order;
+    grid_order.resize(static_cast<std::size_t>(ng));
+    for (int g = 0; g < ng; ++g) {
+      grid_order[static_cast<std::size_t>(g)] = g;
+    }
+    if (ng > 1 && nt_max > 1) {
+      std::sort(grid_order.begin(), grid_order.end(), [&](int a, int b) {
+        return descs_ptr[a].total_cells > descs_ptr[b].total_cells;
+      });
+    }
+    thread_local std::vector<std::vector<Real>> pres_tls;
+    if (pres_tls.size() < nt_alloc) {
+      pres_tls.resize(nt_alloc);
+    }
+    std::vector<Real> *const pres_tls_ptr = pres_tls.data();
+    int any_fail = 0;
+    int fail_dir = -1;
+    const int *const order_ptr = grid_order.data();
+#ifdef _OPENMP
+    const int grid_nt = enzo::max(1, enzo::min(nt_max, ng));
+#pragma omp parallel if (grid_nt > 1) num_threads(grid_nt)
+#endif
+    {
+#ifdef _OPENMP
+      const std::size_t tid = static_cast<std::size_t>(omp_get_thread_num());
+#else
+      const std::size_t tid = 0;
+#endif
+      CpuPpmLineScratch &sc = cpu_line_ptr[tid];
+      std::vector<Real> &pres_vec = pres_tls_ptr[tid];
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+      for (int gi = 0; gi < ng; ++gi) {
+        const int g = order_ptr[gi];
+        const PpmGridDesc &gd = descs_ptr[g];
+        const std::size_t gcells = gd.total_cells;
+        if (pres_vec.size() < gcells) {
+          pres_vec.resize(gcells);
+        }
+        Real *const pres_grid = pres_vec.data();
+        for (std::size_t cell = 0; cell < gcells; ++cell) {
+          pres_grid[cell] =
+              ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
+                                        base_sp.problem_type, base_sp.self_gravity);
+        }
+        const PpmSweepParams sp = make_grid_sweep_params(base_sp, gd.dt, gd.rank, gd.gravity_on);
+        for (int step = 0; step < max_rank; ++step) {
+          const int dir = (ixyz + step) % max_rank;
+          if (dir >= gd.rank || gd.active[dir] <= 1) {
+            continue;
+          }
+          const int t1_axis = (dir + 1) % 3;
+          const int t2_axis = (dir + 2) % 3;
+          const int prune0 = (can_prune_transverse && step >= 1) ? ixyz : -1;
+          const int prune1 = (can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
+          const bool is_last_pruned = (can_prune_transverse && step == max_rank - 1);
+          const bool prune_t1 = (t1_axis == prune0 || t1_axis == prune1);
+          const bool prune_t2 = (t2_axis == prune0 || t2_axis == prune1);
+          const int t1_lo = prune_t1 ? gd.start[t1_axis] : 0;
+          const int t1_hi = prune_t1 ? gd.end[t1_axis] : (gd.dims[t1_axis] - 1);
+          const int t2_lo = prune_t2 ? gd.start[t2_axis] : 0;
+          const int t2_hi = prune_t2 ? gd.end[t2_axis] : (gd.dims[t2_axis] - 1);
+          const PpmSubgridFaceDesc *sf_ptr =
+              (gd.subgrid_count[dir] > 0) ? (h_subfaces[dir].data() + gd.subgrid_offset[dir])
+                                          : nullptr;
+          bool grid_failed = false;
+          if (dir == 1) {
+            for (int t1 = t1_lo; t1 <= t1_hi && !grid_failed; ++t1) {
+              for (int t2 = t2_lo; t2 <= t2_hi; ++t2) {
+                if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_grid, nullptr, sf_ptr,
+                                     gd.subgrid_count[dir], dir, t1, t2, sp, sc,
+                                     is_last_pruned) == FAIL) {
+                  grid_failed = true;
+                  break;
+                }
+              }
+            }
+          } else {
+            for (int t2 = t2_lo; t2 <= t2_hi && !grid_failed; ++t2) {
+              for (int t1 = t1_lo; t1 <= t1_hi; ++t1) {
+                if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_grid, nullptr, sf_ptr,
+                                     gd.subgrid_count[dir], dir, t1, t2, sp, sc,
+                                     is_last_pruned) == FAIL) {
+                  grid_failed = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (grid_failed) {
+#ifdef _OPENMP
+#pragma omp critical(ppm_cpu_grid_fail)
+#endif
+            {
+              any_fail = 1;
+              if (fail_dir < 0) {
+                fail_dir = dir;
+              }
+            }
+            break;
+          }
+        }
+        if (EOSType > 0) {
+          active_grids[g]->ComputePressure(active_grids[g]->ReturnTime(), pres_grid);
+        }
+      }
+    }
+    if (any_fail != 0) {
+      ENZO_VFAIL("SolvePPM_DE_Batch (CPU): negative density/energy in sweep dir={}.\n", fail_dir);
+    }
+    return SUCCESS;
+  }
+
+  thread_local std::vector<Real> cpu_pres_buf;
+  if (cpu_pres_buf.size() < total_cells) {
+    cpu_pres_buf.resize(total_cells);
+  }
+  Real *pres_all = cpu_pres_buf.data();
 
   compute_ppm_cpu_initial_pressure(plan, pres_all, nt_max);
 
@@ -2113,22 +2329,13 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   }
 
   thread_local std::vector<CpuDiffLineScratch> cpu_diff_tls;
-  thread_local std::vector<CpuPpmLineScratch> cpu_line_tls;
-  if (cpu_line_tls.size() < nt_alloc) {
-    cpu_line_tls.resize(nt_alloc);
-  }
   if (base_sp.ppm_diffusion != 0 && cpu_diff_tls.size() < nt_alloc) {
     cpu_diff_tls.resize(nt_alloc);
   }
-  CpuPpmLineScratch *const cpu_line_ptr = cpu_line_tls.data();
   CpuDiffLineScratch *const cpu_diff_ptr =
       (base_sp.ppm_diffusion != 0) ? cpu_diff_tls.data() : nullptr;
 
   // Execute directional sweeps in cyclic `(ixyz + step) % max_rank` order.
-  const PpmGridDesc *const descs_ptr = h_descs.data();
-  const Real *const cw_ptr = plan.h_cw_all.data();
-  const int *const colnum_ptr = plan.h_colnum_all.data();
-
   for (int step = 0; step < max_rank; ++step) {
     const int dir = (ixyz + step) % max_rank;
     if (!plan.any_active_dir[dir]) {
@@ -2137,20 +2344,29 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
     tasks.clear();
     const int t1_axis = (dir + 1) % 3;
     const int t2_axis = (dir + 2) % 3;
+    const int prune0 = (can_prune_transverse && step >= 1) ? ixyz : -1;
+    const int prune1 = (can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
+    const bool is_last_pruned = (can_prune_transverse && step == max_rank - 1);
+    const bool prune_t1 = (t1_axis == prune0 || t1_axis == prune1);
+    const bool prune_t2 = (t2_axis == prune0 || t2_axis == prune1);
     for (int g = 0; g < ng; ++g) {
       if (dir >= h_descs[g].rank || h_descs[g].active[dir] <= 1) {
         continue;
       }
+      const int t1_lo = prune_t1 ? h_descs[g].start[t1_axis] : 0;
+      const int t1_hi = prune_t1 ? h_descs[g].end[t1_axis] : (h_descs[g].dims[t1_axis] - 1);
+      const int t2_lo = prune_t2 ? h_descs[g].start[t2_axis] : 0;
+      const int t2_hi = prune_t2 ? h_descs[g].end[t2_axis] : (h_descs[g].dims[t2_axis] - 1);
       if (dir == 1) {
         // For y-sweep (t1=z, t2=x), iterate x inner so adjacent tasks hit contiguous cache lines.
-        for (int t1 = 0; t1 < h_descs[g].dims[t1_axis]; ++t1) {
-          for (int t2 = 0; t2 < h_descs[g].dims[t2_axis]; ++t2) {
+        for (int t1 = t1_lo; t1 <= t1_hi; ++t1) {
+          for (int t2 = t2_lo; t2 <= t2_hi; ++t2) {
             tasks.push_back(CpuSliceTask{g, t1, t2});
           }
         }
       } else {
-        for (int t2 = 0; t2 < h_descs[g].dims[t2_axis]; ++t2) {
-          for (int t1 = 0; t1 < h_descs[g].dims[t1_axis]; ++t1) {
+        for (int t2 = t2_lo; t2 <= t2_hi; ++t2) {
+          for (int t1 = t1_lo; t1 <= t1_hi; ++t1) {
             tasks.push_back(CpuSliceTask{g, t1, t2});
           }
         }
@@ -2190,7 +2406,8 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
             (gd.subgrid_count[dir] > 0) ? (sf_dir_ptr + gd.subgrid_offset[dir]) : nullptr;
         const Real *diff_ptr = (diff_all != nullptr) ? (diff_all + gd.cell_offset) : nullptr;
         if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset, diff_ptr, sf_ptr,
-                             gd.subgrid_count[dir], dir, tk.t1, tk.t2, sp, sc) == FAIL) {
+                             gd.subgrid_count[dir], dir, tk.t1, tk.t2, sp, sc,
+                             is_last_pruned) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

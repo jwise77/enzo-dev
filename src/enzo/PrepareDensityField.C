@@ -1288,11 +1288,11 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     std::vector<int> light_pot_grids;
     heavy_pot_grids.reserve(nloc_pot);
     light_pot_grids.reserve(nloc_pot);
-    const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.50) : 1.0e30;
+    const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.45) : 1.0e30;
     for (int idx = 0; idx < nloc_pot; idx++) {
       int g1 = local_pot_grids[idx];
       double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 131072.0 && w > pot_heavy_thresh))) {
+      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh))) {
         heavy_pot_grids.push_back(g1);
       } else {
         light_pot_grids.push_back(g1);

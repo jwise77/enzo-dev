@@ -61,7 +61,10 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  LCAPERF_START("grid_CopyBaryonFieldToOldBaryonField");
+  const bool do_lcaperf = !enzo_omp::in_parallel();
+  if (do_lcaperf) {
+    LCAPERF_START("grid_CopyBaryonFieldToOldBaryonField");
+  }
 
   /* compute the field size */
 
@@ -134,16 +137,34 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   const int host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   const int total_fields = host_baryon_fields + ((copy_sab && !d2d_sab) ? GridRank : 0);
+  const bool contiguous_baryons =
+      (host_baryon_fields > 0 && BaryonSlab_ != NULL && OldBaryonSlab_ != NULL &&
+       BaryonFieldStride_ == OldBaryonFieldStride_ && BaryonFieldStride_ >= size);
+  const bool contiguous_accel =
+      (copy_sab && !d2d_sab && AccelSlab_ != NULL && OldAccelSlab_ != NULL &&
+       AccelFieldStride_ == OldAccelFieldStride_ && AccelFieldStride_ >= size);
+  if (inner_nt <= 1 && size < 16384 && contiguous_baryons &&
+      (!(copy_sab && !d2d_sab) || contiguous_accel)) {
+    memcpy(OldBaryonSlab_, BaryonSlab_,
+           static_cast<std::size_t>(host_baryon_fields) *
+               static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real));
+    if (copy_sab && !d2d_sab) {
+      memcpy(OldAccelSlab_, AccelSlab_,
+             static_cast<std::size_t>(GridRank) * static_cast<std::size_t>(AccelFieldStride_) *
+                 sizeof(Real));
+    }
+  } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 16384 && total_fields > 1) schedule(static)
 #endif
-  for (int f = 0; f < total_fields; f++) {
-    if (f < host_baryon_fields) {
-      memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
-    } else {
-      const int af = f - host_baryon_fields;
-      memcpy(OldAccelerationField[af], AccelerationField[af],
-             static_cast<std::size_t>(size) * sizeof(Real));
+    for (int f = 0; f < total_fields; f++) {
+      if (f < host_baryon_fields) {
+        memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
+      } else {
+        const int af = f - host_baryon_fields;
+        memcpy(OldAccelerationField[af], AccelerationField[af],
+               static_cast<std::size_t>(size) * sizeof(Real));
+      }
     }
   }
 
@@ -178,7 +199,9 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     }
   }  //end if(UseMHDCT)
 
-  LCAPERF_STOP("grid_CopyBaryonFieldToOldBaryonField");
+  if (do_lcaperf) {
+    LCAPERF_STOP("grid_CopyBaryonFieldToOldBaryonField");
+  }
   return SUCCESS;
 }
 
@@ -344,7 +367,99 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       });
   return SUCCESS;
 #else
-  // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
+  // Step 2: On CPU with multiple grids, prepare Old* slabs serially on the host thread
+  // (keeping host slab pool allocations strictly single-threaded), then stream all
+  // contiguous/per-field memcpys in parallel across OpenMP threads.
+  if (num_grids > 1 && !enzo_omp::in_parallel() && !enzo::hydro::is_mhd_ct(HydroMethod)) {
+    const int nt = enzo::min(enzo_omp::max_threads(), num_grids);
+    if (nt > 1) {
+      struct HostCopySpan {
+        Real *dst;
+        const Real *src;
+        std::size_t bytes;
+      };
+      thread_local std::vector<HostCopySpan> spans;
+      spans.clear();
+      spans.reserve(static_cast<std::size_t>(num_grids) * 2u);
+      const bool any_grav = enzo::amr::any_gravity_source_active(
+          SelfGravity, UniformGravity, PointSourceGravity, DiskGravity, ExternalGravity);
+
+      for (int gi = 0; gi < num_grids; ++gi) {
+        grid *g = grids[gi];
+        g->OldTime = g->Time;
+        if (g->ProcessorNumber != MyProcessorNumber) {
+          continue;
+        }
+        int size = 1;
+        for (int dim = 0; dim < g->GridRank; ++dim) {
+          size *= g->GridDimension[dim];
+        }
+        for (int f = 0; f < g->NumberOfBaryonFields; ++f) {
+          if (g->BaryonField[f] == NULL) {
+            ENZO_FAIL("BaryonField missing.\n");
+          }
+        }
+        g->EnsureOldBaryonSlab(g->NumberOfBaryonFields, size);
+        g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        g->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+        if (g->NumberOfBaryonFields > 0) {
+          if (g->BaryonSlab_ != NULL && g->OldBaryonSlab_ != NULL &&
+              g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
+              g->BaryonFieldStride_ >= size) {
+            spans.push_back(HostCopySpan{
+                g->OldBaryonSlab_, g->BaryonSlab_,
+                static_cast<std::size_t>(g->NumberOfBaryonFields) *
+                    static_cast<std::size_t>(g->BaryonFieldStride_) * sizeof(Real)});
+          } else {
+            const std::size_t fbytes = static_cast<std::size_t>(size) * sizeof(Real);
+            for (int f = 0; f < g->NumberOfBaryonFields; ++f) {
+              spans.push_back(HostCopySpan{g->OldBaryonField[f], g->BaryonField[f], fbytes});
+            }
+          }
+        }
+        if (copy_old_accel && any_grav && g->NumberOfBaryonFields > 0) {
+          for (int f = 0; f < g->GridRank; ++f) {
+            if (g->AccelerationField[f] == NULL) {
+              ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
+            }
+          }
+          g->EnsureOldAccelSlab(size, false);
+          g->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+          g->RequireOnHost(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+          if (g->AccelSlab_ != NULL && g->OldAccelSlab_ != NULL &&
+              g->AccelFieldStride_ == g->OldAccelFieldStride_ && g->AccelFieldStride_ >= size) {
+            spans.push_back(HostCopySpan{
+                g->OldAccelSlab_, g->AccelSlab_,
+                static_cast<std::size_t>(g->GridRank) *
+                    static_cast<std::size_t>(g->AccelFieldStride_) * sizeof(Real)});
+          } else {
+            const std::size_t fbytes = static_cast<std::size_t>(size) * sizeof(Real);
+            for (int f = 0; f < g->GridRank; ++f) {
+              spans.push_back(
+                  HostCopySpan{g->OldAccelerationField[f], g->AccelerationField[f], fbytes});
+            }
+          }
+        }
+      }
+
+      const std::size_t nspans = spans.size();
+      const HostCopySpan *const spans_ptr = spans.data();
+      const int copy_nt = enzo::min(nt, static_cast<int>(nspans));
+      if (copy_nt > 1) {
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(copy_nt) schedule(dynamic, 1)
+#endif
+        for (std::size_t si = 0; si < nspans; ++si) {
+          std::memcpy(spans_ptr[si].dst, spans_ptr[si].src, spans_ptr[si].bytes);
+        }
+      } else {
+        for (std::size_t si = 0; si < nspans; ++si) {
+          std::memcpy(spans_ptr[si].dst, spans_ptr[si].src, spans_ptr[si].bytes);
+        }
+      }
+      return SUCCESS;
+    }
+  }
   for (int gi = 0; gi < num_grids; ++gi) {
     if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
       return FAIL;
