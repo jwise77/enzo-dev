@@ -5,7 +5,7 @@
 /  PURPOSE:
 /    Defines the lightweight POD parameter struct enzo::hp::HPRefinementParams
 /    for variable-order finite-volume reconstruction (ZERO, PLM, PPM/WENO3,
-/    WENO5-Z/PPM5), characteristic projection, 4th-order transverse FV
+/    WENO5-Z/PPM5/MP5), characteristic projection, 4th-order transverse FV
 /    quadrature, and a posteriori First-Order Flux Correction (FOFC).
 /
 /  REFERENCES:
@@ -39,18 +39,19 @@ ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kOrderPC = 0;   /* 1st-order piecewise constant (ZERO) */
 inline constexpr int kOrderPLM = 1;  /* 2nd-order PLM */
 inline constexpr int kOrderMid = 2;  /* 3rd-order PPM or WENO3 */
-inline constexpr int kOrderHigh = 4; /* 5th-order WENO5-Z or PPM5 */
+inline constexpr int kOrderHigh = 4; /* 5th-order WENO5-Z, PPM5, or MP5 */
 
 struct HPRefinementParams {
   int enabled = 0;                   /* UseHPRefinement (0 or 1) */
   int min_order = kOrderPLM;         /* HPMinOrder (0, 1, 2) */
   int max_order = kOrderHigh;        /* HPMaxOrder (1, 2, 4) */
   int mid_scheme = PPM;              /* HPMidOrderScheme: PPM (1) or WENO3 (3) */
-  int high_scheme = WENO5;           /* HPHighOrderScheme: WENO5 (4) or PPM5 (8) */
+  int high_scheme = WENO5;           /* HPHighOrderScheme: WENO5 (4), PPM5 (8), or MP5 (9) */
   int use_transverse_laplacian = 0;  /* HPUseTransverseLaplacian (0=1D sweep, 1=4th-ord FV) */
   int use_char_projection = -1;      /* HPCharacteristicProjection (-1=auto, 0=prim, 1=5/7-wave) */
   int use_fofc = 0;                  /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_ppm_flattening = 0;        /* HPUseShockFlattening (CW84 flattening in WENO3/5 & PPM5) */
+  int use_species_fofc = 0;          /* HPUseSpeciesFOFC (0/1): FOFC on negative/NaN species */
+  int use_ppm_flattening = 0;        /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
   int use_high_order_prolong = 1;    /* HPUseHighOrderProlongation (PR 6B) */
   int trim_active_ghosts = 1;        /* HPTrimActiveGhostZones (PR 6B) */
   int impedance_buffer_layers = 1;   /* HPImpedanceBufferLayers (PR 6C) */
@@ -88,14 +89,14 @@ inline constexpr int effective_char_projection(const HPRefinementParams &p, bool
     return p.use_char_projection;
   }
   return (!is_mhd && (eff_recon == PLM || eff_recon == PPM || eff_recon == WENO3 ||
-                      eff_recon == WENO5 || eff_recon == PPM5))
+                      eff_recon == WENO5 || eff_recon == PPM5 || eff_recon == MP5))
              ? 1
              : 0;
 }
 
 // Return the minimum ghost-zone depth required for reconstruction method recon (1=ZERO,
-// 2=PLM, 3=PPM/WENO3/1D WENO5/PPM5), plus 1 extra layer when FOFC, 4th-order transverse
-// Laplacians, or CW84 neighbor-max shock flattening (for WENO5/PPM5) are active.
+// 2=PLM, 3=PPM/WENO3/1D WENO5/PPM5/MP5), plus 1 extra layer when FOFC, 4th-order transverse
+// Laplacians, or CW84 neighbor-max shock flattening (for WENO5/PPM5/MP5) are active.
 inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, int use_fofc,
                                                int use_ppm5_flat) noexcept {
   const int fofc_pad = (use_fofc != 0) ? 1 : 0;
@@ -108,10 +109,10 @@ inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, in
   if (recon == PPM || recon == WENO3) {
     return 3 + fofc_pad;
   }
-  /* WENO5 (4) / PPM5 (8): 3 ghosts for 1D sweep; 4 with FOFC, transverse Laplacians,
-     or CW84 neighbor-max shock flattening. */
+  /* WENO5 (4) / PPM5 (8) / MP5 (9): 3 ghosts for 1D sweep; 4 with FOFC, transverse
+     Laplacians, or CW84 neighbor-max shock flattening. */
   const int extra = (use_fofc != 0 || use_transverse != 0 ||
-                     ((recon == WENO5 || recon == PPM5) && use_ppm5_flat != 0))
+                     ((recon == WENO5 || recon == PPM5 || recon == MP5) && use_ppm5_flat != 0))
                         ? 1
                         : 0;
   return 3 + extra;
@@ -155,7 +156,7 @@ inline constexpr int recon_method_for_order(int p_order, int global_recon,
   return hp.high_scheme;
 }
 
-// Inverse mapping from an Enzo reconstruction enum (ZERO, PLM, PPM/WENO3, WENO5/PPM5) to
+// Inverse mapping from an Enzo reconstruction enum (ZERO, PLM, PPM/WENO3, WENO5/PPM5/MP5) to
 // its hp order level (kOrderPC..kOrderHigh); defaults unrecognized values to kOrderPLM.
 inline constexpr int order_for_recon_method(int recon) noexcept {
   if (recon == ZERO) {
@@ -167,7 +168,7 @@ inline constexpr int order_for_recon_method(int recon) noexcept {
   if (recon == PPM || recon == WENO3) {
     return kOrderMid;
   }
-  if (recon == WENO5 || recon == PPM5) {
+  if (recon == WENO5 || recon == PPM5 || recon == MP5) {
     return kOrderHigh;
   }
   return kOrderPLM;

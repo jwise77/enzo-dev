@@ -25,6 +25,10 @@
 
 namespace enzo::rk {
 
+// 1D grids omit Velocity2/Velocity3 from BaryonField while RkEqLayout keeps 3 momentum slots,
+// so eq.ntotal can reach MAX_NUMBER_OF_BARYON_FIELDS + 2 on a full 1D baryon slab.
+inline constexpr int kMaxRkEquations = MAX_NUMBER_OF_BARYON_FIELDS + 2;
+
 enum class RkRegionMode : int {
   kFull = 0,
   kInteriorOnly = 1,
@@ -145,7 +149,7 @@ struct RkStageParams {
   int time_stepping = 2; /* 1 = Euler, 2 = SSP-RK2, 3 = SSP-RK3 */
   int stage = 0;         /* 0 .. final_stage */
   int final_stage = 1;
-  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5 */
+  int recon = PLM;             /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5, MP5 */
   int cons_plm = 0;            /* ConservativeReconstruction modifier for MHD_RK PLM */
   int riemann = HLL;           /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
   int ppm_diffusion = 0;       /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
@@ -154,7 +158,8 @@ struct RkStageParams {
   int use_char_proj = 0;       /* HPCharacteristicProjection (5/7+2-wave) */
   int use_transverse_lap = 0;  /* HPUseTransverseLaplacian (4th-order FV) */
   int use_fofc = 0;            /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 flattening in WENO3/5 & PPM5) */
+  int use_species_fofc = 0;    /* HPUseSpeciesFOFC (FOFC on negative/NaN species & colors) */
+  int use_shock_flat = 0;      /* HPUseShockFlattening (CW84 in WENO3/5, PPM5, MP5) */
   int cell_shock_fallback = 0; /* HPCellShockFallback: cell-local PLM on shocked faces */
   int low_mach_fix = 0;        /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
   int carbuncle_fix = 0;       /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
@@ -224,7 +229,7 @@ struct RkGridDesc {
   Real dt = Real(0.0);
   Real min_coeff = Real(0.0);
   Real phi_damp = Real(1.0);
-  int bf_map[MAX_NUMBER_OF_BARYON_FIELDS];
+  int bf_map[kMaxRkEquations];
   int drive_map[3] = {-1, -1, -1};
   int de_idx = -1;
   int hi_idx = -1;

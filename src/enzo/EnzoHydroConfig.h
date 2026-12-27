@@ -95,13 +95,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
     return fail(enzo::format("Invalid HydroMethod = {} (valid range: 0..6).\n", cfg.hydro));
   }
 
-  /* Reserved higher-order reconstruction/Riemann/prolongation IDs (PR 6B / future). */
-  if (cfg.recon == MP5) {
-    return fail(
-        enzo::format("ReconstructionMethod = {} (MP5) is reserved for upcoming higher-order FV "
-                     "solvers and is not yet implemented.\n",
-                     cfg.recon));
-  }
+  /* Reserved higher-order Riemann solver ID (future). */
   if (cfg.riemann == Roe) {
     return fail(
         "RiemannSolver = 7 (Roe) is reserved for upcoming higher-order solvers and is not yet "
@@ -133,18 +127,18 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "(HydroMethod = 0); valid values: 1 (HLL), 4 (HLLC), 5 (TwoShock).\n",
                        cfg.riemann));
     }
-    // HD_RK supports 1-3 stage RK stepping with HLL/LLF/HLLC and PLM/PPM/WENO3/WENO5/ZERO/PPM5.
+    // HD_RK supports 1-3 stage RK stepping with HLL/LLF/HLLC and PLM/PPM/WENO3/WENO5/ZERO/PPM5/MP5.
   } else if (cfg.hydro == HD_RK) {
     if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
       return fail(enzo::format("Invalid TimeStepping = {} for HD_RK (valid: 1, 2, or 3).\n",
                                cfg.time_stepping));
     }
     if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 && cfg.recon != WENO5 &&
-        cfg.recon != ZERO && cfg.recon != PPM5) {
+        cfg.recon != ZERO && cfg.recon != PPM5 && cfg.recon != MP5) {
       return fail(
           enzo::format("ReconstructionMethod = {} is not supported by HD_RK (HydroMethod = 3); "
                        "valid values: 0 (PLM), 1 (PPM), 3 (WENO3), 4 (WENO5), 5 (ZERO), "
-                       "8 (PPM5).\n",
+                       "8 (PPM5), 9 (MP5).\n",
                        cfg.recon));
     }
     if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLC) {
@@ -160,11 +154,11 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                                cfg.time_stepping));
     }
     if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 && cfg.recon != WENO5 &&
-        cfg.recon != ZERO && cfg.recon != PPM5) {
+        cfg.recon != ZERO && cfg.recon != PPM5 && cfg.recon != MP5) {
       return fail(
           enzo::format("ReconstructionMethod = {} is not supported by MHD_RK (HydroMethod = 4); "
                        "valid values: 0 (PLM), 1 (PPM), 3 (WENO3), 4 (WENO5), 5 (ZERO), "
-                       "8 (PPM5).\n",
+                       "8 (PPM5), 9 (MP5).\n",
                        cfg.recon));
     }
     if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLD) {

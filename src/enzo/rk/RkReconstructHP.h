@@ -9,6 +9,8 @@
 /      - 3rd-order WENO3-Z2 (Borges et al. 2008; Don & Borges 2013)
 /      - 5th-order WENO5-Z (Borges et al. 2008, Eq. 42)
 /      - 5th-order PPM5 (Mignone 2014, Eqs. 45-46, B.4) + CW84 flattening
+/      - 5th-order MP5 (Suresh & Huynh 1997, Eqs. 2.1-2.30)
+/      - Zhang & Shu (2010) positivity-preserving passive-scalar limiter
 /      - Closed-form 5-wave hydro & 7+2-wave Dedner-MHD characteristic
 /        projection on primitive differences (Stone et al. 2008 App. A;
 /        Dedner et al. 2002)
@@ -16,10 +18,12 @@
 /  REFERENCES:
 /    Colella & Woodward (1984), JCP 54, 174
 /    Jiang & Shu (1996), JCP 126, 202
+/    Suresh & Huynh (1997), JCP 136, 83
 /    Dedner et al. (2002), JCP 175, 645
 /    Borges et al. (2008), JCP 227, 3191
 /    Colella & Sekora (2008), JCP 227, 7069
 /    Stone et al. (2008), ApJS 178, 137
+/    Zhang & Shu (2010), JCP 229, 3091
 /    Don & Borges (2013), JCP 250, 347
 /    Mignone (2014), JCP 270, 784
 /
@@ -28,7 +32,6 @@
 #ifndef ENZO_RK_RECONSTRUCT_HP_H_
 #define ENZO_RK_RECONSTRUCT_HP_H_
 
-#include "EnzoDeviceIntrinsics.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
@@ -42,8 +45,17 @@ ENZO_BEGIN_DECLARE_TARGET
 /* ---------- 2nd-order PLM (Stone & Norman 1992 Van Leer / MC) ---------- */
 template <typename T>
 inline T plm_vanleer_slope(T dql, T dqr) noexcept {
-  const T prod = dql * dqr;
-  return (prod > T(0.0)) ? (T(2.0) * prod / (dql + dqr)) : T(0.0);
+  // Guard FP32 against trace-element product underflow (sqrt(FLT_MIN) ~ 1e-19); preserve the
+  // FP64 product test (sqrt(DBL_MIN) ~ 1.5e-154) for bitwise parity with enzo4 answer tests.
+  if constexpr (sizeof(T) <= 4) {
+    if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
+      return T(0.0);
+    }
+    return (T(2.0) * dql) * (dqr / (dql + dqr));
+  } else {
+    const T prod = dql * dqr;
+    return (prod > T(0.0)) ? (T(2.0) * prod / (dql + dqr)) : T(0.0);
+  }
 }
 
 /* Generalized Monotonized Central (MC) slope limiter (van Leer 1977; Colella 1985):
@@ -52,8 +64,14 @@ template <typename T>
 inline T plm_slope_limited(T qm1, T q0, T qp1, T theta) noexcept {
   const T dql = q0 - qm1;
   const T dqr = qp1 - q0;
-  if (!(dql * dqr > T(0.0))) {
-    return T(0.0);
+  if constexpr (sizeof(T) <= 4) {
+    if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
+      return T(0.0);
+    }
+  } else {
+    if (!(dql * dqr > T(0.0))) {
+      return T(0.0);
+    }
   }
   const T abs_l = enzo::abs(dql);
   const T abs_r = enzo::abs(dqr);
@@ -535,6 +553,129 @@ inline void ppm5_cell(T qm2, T qm1, T q0, T qp1, T qp2, T flat_f, T &q_face_plus
   q_face_plus_left = ar;
 }
 
+/* ---------- 5th-order MP5 (Suresh & Huynh 1997, JCP 136, 83, Eqs. 2.1-2.30) ---------- */
+// Scale-free, multiplication-free two-argument minmod (immune to FP32 underflow/overflow).
+template <typename T>
+inline T mp5_minmod(T a, T b) noexcept {
+  if (a > T(0) && b > T(0)) {
+    return enzo::min(a, b);
+  }
+  if (a < T(0) && b < T(0)) {
+    return enzo::max(a, b);
+  }
+  return T(0);
+}
+
+// Scale-free, multiplication-free four-argument minmod (immune to FP32 underflow/overflow).
+template <typename T>
+inline T mp5_minmod4(T a, T b, T c, T d) noexcept {
+  if (a > T(0) && b > T(0) && c > T(0) && d > T(0)) {
+    return enzo::min(enzo::min(a, b), enzo::min(c, d));
+  }
+  if (a < T(0) && b < T(0) && c < T(0) && d < T(0)) {
+    return enzo::max(enzo::max(a, b), enzo::max(c, d));
+  }
+  return T(0);
+}
+
+// Scale-free, zero-division MP5 limiter (Suresh & Huynh 1997, Eqs. 2.12-2.30) for edge q_in
+// at the right face (i+1/2^L) of stencil (qm2, qm1, q0, qp1, qp2). Pass reversed stencil for
+// the left face (i-1/2^R). Uses exact <= 0 early exit (no epsilon bias across scales).
+template <typename T>
+inline T mp5_limit_edge(T q_in, T qm2, T qm1, T q0, T qp1, T qp2) noexcept {
+  constexpr T alpha = T(4.0);
+  const T q_mp = q0 + mp5_minmod(qp1 - q0, alpha * (q0 - qm1));
+  const T dq_in = q_in - q0;
+  const T dq_mp = q_in - q_mp;
+  if ((dq_in >= T(0) && dq_mp <= T(0)) || (dq_in <= T(0) && dq_mp >= T(0))) {
+    return q_in;
+  }
+
+  const T dm1 = qm2 - T(2) * qm1 + q0;
+  const T d0 = qm1 - T(2) * q0 + qp1;
+  const T dp1 = q0 - T(2) * qp1 + qp2;
+  const T dm4_p = mp5_minmod4(T(4) * d0 - dp1, T(4) * dp1 - d0, d0, dp1);
+  const T dm4_m = mp5_minmod4(T(4) * d0 - dm1, T(4) * dm1 - d0, d0, dm1);
+
+  const T q_ul = q0 + alpha * (q0 - qm1);
+  const T q_av = T(0.5) * (q0 + qp1);
+  const T q_md = q_av - T(0.5) * dm4_p;
+  const T q_lc = q0 + T(0.5) * (q0 - qm1) + T(4.0 / 3.0) * dm4_m;
+
+  const T q_min =
+      enzo::max(enzo::min(q0, enzo::min(qp1, q_md)), enzo::min(q0, enzo::min(q_ul, q_lc)));
+  const T q_max =
+      enzo::min(enzo::max(q0, enzo::max(qp1, q_md)), enzo::max(q0, enzo::max(q_ul, q_lc)));
+  return enzo::max(q_min, enzo::min(q_max, q_in));
+}
+
+// 5th-order MP5-limited edge value at right face i+1/2^L from stencil (qm2, qm1, q0, qp1, qp2).
+template <typename T>
+inline T mp5_edge_limited(T qm2, T qm1, T q0, T qp1, T qp2) noexcept {
+  const T q_or = ppm5_edge(qm2, qm1, q0, qp1, qp2);
+  return mp5_limit_edge(q_or, qm2, qm1, q0, qp1, qp2);
+}
+
+// 5th-order MP5 cell reconstruction (Suresh & Huynh 1997) with CW84 flattening weight flat_f.
+// Outputs q_face_plus_left = q_{i+1/2}^L and q_face_minus_right = q_{i-1/2}^R.
+template <typename T>
+inline void mp5_cell(T qm2, T qm1, T q0, T qp1, T qp2, T flat_f, T &q_face_plus_left,
+                     T &q_face_minus_right) noexcept {
+  T ql = mp5_edge_limited(qm2, qm1, q0, qp1, qp2);
+  T qr = mp5_edge_limited(qp2, qp1, q0, qm1, qm2);
+  if (flat_f > T(0)) {
+    const T omf = T(1) - flat_f;
+    ql = flat_f * q0 + omf * ql;
+    qr = flat_f * q0 + omf * qr;
+  }
+  q_face_plus_left = ql;
+  q_face_minus_right = qr;
+}
+
+// Primitive monotonicity-preserving guard after characteristic projection for MP5.
+template <typename T>
+inline void mp5_enforce_prim_bounds(T qm2, T qm1, T q0, T qp1, T qp2, T &qp_plus_left,
+                                    T &qm_minus_right) noexcept {
+  qp_plus_left = mp5_limit_edge(qp_plus_left, qm2, qm1, q0, qp1, qp2);
+  qm_minus_right = mp5_limit_edge(qm_minus_right, qp2, qp1, q0, qm1, qm2);
+}
+
+// Single-source Zhang & Shu (2010, JCP 229, 3091) + MP5 curvature-aware passive-scalar limiter.
+// Preserves exact 0.0 in unenriched vacuum, enforces non-negativity across 4-point Gauss-Lobatto
+// quadrature points, and bounds face states by the 5-cell maximum q_hi5.
+template <typename T>
+inline void limit_passive_scalar_cell_zhang_shu(T qm2, T qm1, T q0, T qp1, T qp2, T &q_plus_left,
+                                                T &q_minus_right) noexcept {
+  if (!enzo::is_finite_bits(q0) || !(q0 > T(0))) {
+    q_plus_left = T(0);
+    q_minus_right = T(0);
+    return;
+  }
+  if (!enzo::is_finite_bits(qm2) || !enzo::is_finite_bits(qm1) || !enzo::is_finite_bits(qp1) ||
+      !enzo::is_finite_bits(qp2) || !enzo::is_finite_bits(q_plus_left) ||
+      !enzo::is_finite_bits(q_minus_right)) {
+    q_plus_left = q0;
+    q_minus_right = q0;
+    return;
+  }
+  q_plus_left = mp5_limit_edge(q_plus_left, qm2, qm1, q0, qp1, qp2);
+  q_minus_right = mp5_limit_edge(q_minus_right, qp2, qp1, q0, qm1, qm2);
+  const T q_hi5 =
+      enzo::max(T(0), enzo::max(enzo::max(qm2, qm1), enzo::max(q0, enzo::max(qp1, qp2))));
+  q_plus_left = enzo::min(q_plus_left, q_hi5);
+  q_minus_right = enzo::min(q_minus_right, q_hi5);
+  const T q_tilde = (T(6.0) * q0 - T(0.5) * (q_plus_left + q_minus_right)) * T(0.2);
+  const T m_val = enzo::min(enzo::min(q_plus_left, q_minus_right), q_tilde);
+  if (m_val < T(0)) {
+    const T denom = q0 - m_val;
+    const T theta = (denom > T(0)) ? enzo::min(T(1), q0 / denom) : T(0);
+    q_plus_left = q0 + theta * (q_plus_left - q0);
+    q_minus_right = q0 + theta * (q_minus_right - q0);
+  }
+  q_plus_left = enzo::max(T(0), q_plus_left);
+  q_minus_right = enzo::max(T(0), q_minus_right);
+}
+
 /* ---------- Closed-Form 5-Wave Adiabatic Hydro Characteristic Projection ----------
    Stone et al. (2008), ApJS 178, 137, Appendix A Eqs. A10-A13.
    State ordering: [0]=rho, [1]=vn, [2]=vt1, [3]=vt2, [4]=P.
@@ -737,6 +878,8 @@ inline void reconstruct_scalar_hp(int recon, T qm2, T qm1, T q0, T qp1, T qp2, T
     }
   } else if (recon == PPM5) {
     ppm5_cell(qm2, qm1, q0, qp1, qp2, flat_f, q_plus_left, q_minus_right);
+  } else if (recon == MP5) {
+    mp5_cell(qm2, qm1, q0, qp1, qp2, flat_f, q_plus_left, q_minus_right);
   } else {
     q_plus_left = q0;
     q_minus_right = q0;
@@ -744,7 +887,7 @@ inline void reconstruct_scalar_hp(int recon, T qm2, T qm1, T q0, T qp1, T qp2, T
 }
 
 // Single-source cell-local shock trigger for demoting higher-order stencils (PPM, WENO3,
-// WENO5, PPM5) to primitive PLM on shocked faces without extra memory loads.
+// WENO5, PPM5, MP5) to primitive PLM on shocked faces without extra memory loads.
 // Evaluates max(lohner_indicator_5pt(rho), lohner_indicator_5pt(p), patch_shock_indicator(p, vn))
 // and returns true on values > thresh or non-finite IEEE bit patterns (immune to target-fast).
 template <typename T>
@@ -754,8 +897,7 @@ inline bool cell_shock_plm_triggered(T rm2, T rm1, T r0, T rp1, T rp2, T pm2, T 
   const T l_rho = enzo::hp::lohner_indicator_5pt(rm2, rm1, r0, rp1, rp2, rho_floor);
   const T l_p = enzo::hp::lohner_indicator_5pt(pm2, pm1, p0, pp1, pp2, p_floor);
   const T cw = enzo::hp::patch_shock_indicator(pm2, pm1, pp1, pp2, vm1, vp1);
-  if (!enzo::device::is_finite_bits(l_rho) || !enzo::device::is_finite_bits(l_p) ||
-      !enzo::device::is_finite_bits(cw)) {
+  if (!enzo::is_finite_bits(l_rho) || !enzo::is_finite_bits(l_p) || !enzo::is_finite_bits(cw)) {
     return true;
   }
   return enzo::max(enzo::max(l_rho, l_p), cw) > thresh;
