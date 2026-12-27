@@ -234,12 +234,14 @@ c     degenerate limit where psb = rho*(sa-ua)*(sa-sm) - Bx^2 -> 0.
         slm = sa - sm
         psb = qb(1)*slu*slm - qb(5)**2
 
-c     Degenerate parallel-shock limit (sm ~ ua, sa ~ ua +/- cfa,
-c     Bx^2 >= gamma*pg, By ~ Bz ~ 0): clamp transverse field to zero.
-        if(abs(sm -ua) .le. eps .and.
-     +       (abs(sa-sam) .le. eps .or. abs(sa-sap) .le. eps)
-     +  .and. qb(5)**2 .ge .gamma*pg.and.
-     +  abs(qb(6)) .le. eps .and. abs(qb(7)) .le. eps) then
+c     Degenerate parallel-shock / switch-on limit (near-zero psb, or
+c     sm ~ ua, sa ~ ua +/- cfa, Bx^2 >= gamma*pg, By ~ Bz ~ 0).
+        if (abs(psb) .le. 1.e-12_RKIND *
+     +      max(abs(qb(1)*slu*slm), qb(5)**2, 1._RKIND) .or.
+     +      (abs(sm - ua) .le. eps .and.
+     +       (abs(sa - sam) .le. eps .or. abs(sa - sap) .le. eps)
+     +       .and. qb(5)**2 .ge. gamma*pg .and.
+     +       abs(qb(6)) .le. eps .and. abs(qb(7)) .le. eps)) then
 
           qz(1) = qb(1)
           qz(2) = qb(1)*ua

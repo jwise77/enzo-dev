@@ -399,6 +399,69 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  /* Helper: build same-level connected components of touching grids (identical across MPI ranks).
+     Invokes callback(component_indices) for each component containing >= 2 grids. */
+  const bool ct_active = enzo::hydro::is_mhd_ct(HydroMethod);
+  auto for_each_ct_component = [&](const std::vector<grid *> &lv_grids, auto &&fn) {
+    const std::size_t n = lv_grids.size();
+    if (n < 2) {
+      return;
+    }
+    std::vector<char> visited(n, 0);
+    std::vector<std::size_t> comp;
+    comp.reserve(n);
+    for (std::size_t seed = 0; seed < n; ++seed) {
+      if (visited[seed]) {
+        continue;
+      }
+      comp.clear();
+      comp.push_back(seed);
+      visited[seed] = 1;
+      for (std::size_t head = 0; head < comp.size(); ++head) {
+        grid *ga = lv_grids[comp[head]];
+        const int rank = ga->GetGridRank();
+        for (std::size_t j = 0; j < n; ++j) {
+          if (!visited[j] && grid_boxes_touch_or_overlap(ga, lv_grids[j], rank, MetaData)) {
+            visited[j] = 1;
+            comp.push_back(j);
+          }
+        }
+      }
+      if (comp.size() >= 2) {
+        fn(comp);
+      }
+    }
+  };
+
+  /* Step 3b: Enforce same-level connected-component LocalReconstructionOrder consensus (min)
+     for staggered Constrained Transport so abutting sibling patches compute identical shared-edge
+     EMFs across MPI/subgrid seams. */
+  if (ct_active) {
+    const int active_ct =
+        enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
+    for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
+      auto &lv_grids = levels[static_cast<std::size_t>(lv)];
+      for_each_ct_component(lv_grids, [&](const std::vector<std::size_t> &comp) {
+        int p_comp = -1;
+        for (std::size_t idx : comp) {
+          const int o = lv_grids[idx]->GetLocalReconstructionOrder();
+          if (o >= 0 && (p_comp < 0 || o < p_comp)) {
+            p_comp = o;
+          }
+        }
+        if (p_comp < 0) {
+          return;
+        }
+        const int req_g = enzo::hp::required_active_ghosts(p_comp, HPParams, active_ct);
+        for (std::size_t idx : comp) {
+          lv_grids[idx]->SetLocalReconstructionOrder(p_comp);
+          lv_grids[idx]->SetActiveGhostZones(req_g);
+          lv_grids[idx]->SetEffectiveGhostZones(req_g);
+        }
+      });
+    }
+  }
+
   /* Step 4: Bottom-up EffectiveGhostZones enforcing parent-stencil lemma (G = 4). */
   for (int lv = MaximumRefinementLevel - 1; lv >= 0; --lv) {
     const auto &fine_vec = levels[static_cast<std::size_t>(lv + 1)];
@@ -408,14 +471,14 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     for (grid *cg : levels[static_cast<std::size_t>(lv)]) {
       int max_eff = cg->GetActiveGhostZones();
       const int rank = cg->GetGridRank();
-      const bool global_hp_prolong =
-          (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
+      const bool global_hp_prolong = !ct_active && (InterpolationMethod == FourthOrderPPM5 ||
+                                                    InterpolationMethod == FifthOrderWENOZ);
       for (grid *fg : fine_vec) {
         if (grid_boxes_touch_or_overlap(cg, fg, rank, MetaData)) {
           /* InterpolateBoundaryFromParent fills all NumberOfGhostZones of child fg. */
           const int c_eff = NumberOfGhostZones;
           const int s_p =
-              (global_hp_prolong || (HPParams.use_high_order_prolong != 0 &&
+              (global_hp_prolong || (!ct_active && HPParams.use_high_order_prolong != 0 &&
                                      fg->GetLocalReconstructionOrder() >= enzo::hp::kOrderHigh))
                   ? 2
                   : 1;
@@ -428,6 +491,23 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
         }
       }
       cg->SetEffectiveGhostZones(max_eff);
+    }
+  }
+
+  /* Step 4b: Propagate max EffectiveGhostZones across touching same-level CT components so
+     sibling patches use identical ct_emf_pad and stencil clamping along shared faces/edges. */
+  if (ct_active) {
+    for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
+      auto &lv_grids = levels[static_cast<std::size_t>(lv)];
+      for_each_ct_component(lv_grids, [&](const std::vector<std::size_t> &comp) {
+        int eff_comp = 0;
+        for (std::size_t idx : comp) {
+          eff_comp = enzo::max(eff_comp, lv_grids[idx]->GetEffectiveGhostZones());
+        }
+        for (std::size_t idx : comp) {
+          lv_grids[idx]->SetEffectiveGhostZones(eff_comp);
+        }
+      });
     }
   }
 

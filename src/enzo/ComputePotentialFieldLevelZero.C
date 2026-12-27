@@ -351,6 +351,16 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList Sib
 
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
+  // Re-extrapolate outer-domain isolated potential faces after sibling copies so corner/edge
+  // ghost tubes overhanging sibling ghost slabs reflect the neighbor tile's potential.
+  if (NumberOfGrids > 1 && Grids[0]->GridData->ReturnGravityBoundaryType() != TopGridPeriodic) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (Grids[grid1]->GridData->SetIsolatedPotentialBoundary(/*external_only=*/true) == FAIL) {
+        ENZO_FAIL("Error in grid->SetIsolatedPotentialBoundary(external_only).\n");
+      }
+    }
+  }
+
   /* Clean up. */
 
   delete[] InitialRegion;

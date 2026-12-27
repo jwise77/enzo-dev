@@ -471,9 +471,9 @@ void ActiveParticleType::PopulateFromGridParticle(grid *_grid, ActiveParticleFor
   this->CurrentGrid = _grid;
   this->Mass = _grid->ParticleMass[particle_index];
   this->type = this->GetEnabledParticleID();
-  this->BirthTime = _grid->ParticleAttribute[0][particle_index];
-  this->DynamicalTime = _grid->ParticleAttribute[1][particle_index];
-  this->Metallicity = _grid->ParticleAttribute[2][particle_index];
+  this->BirthTime = _grid->GetParticleAttributeAt(0, particle_index);
+  this->DynamicalTime = _grid->GetParticleAttributeAt(1, particle_index);
+  this->Metallicity = _grid->GetParticleAttributeAt(2, particle_index);
   this->pos[0] = _grid->ParticlePosition[0][particle_index];
   this->pos[1] = _grid->ParticlePosition[1][particle_index];
   this->pos[2] = _grid->ParticlePosition[2][particle_index];

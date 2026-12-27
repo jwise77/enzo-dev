@@ -1278,7 +1278,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Gravity: set the potential boundary for isolated BC's */
 
-  int SetIsolatedPotentialBoundary();
+  int SetIsolatedPotentialBoundary(bool external_only = false);
 
   /* Gravity: Set the external acceleration fields. */
 
@@ -3574,7 +3574,8 @@ iveParticles;
                         int grid);
   int ComputeElectricField(Real dT, Real **Fluxes);
   int MHD_Curl(int *Start, int *End, int Method);
-  int CenterMagneticField(int *Start = NULL, int *End = NULL);
+  int CenterMagneticField(int *Start = NULL, int *End = NULL, bool preserve_thermal_energy = false);
+  int CenterMagneticFieldGhostOnly(bool preserve_thermal_energy = true);
 
   int ClearAvgElectricField();
   int MHD_UpdateMagneticField(int level, LevelHierarchyEntry *Level,

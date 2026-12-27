@@ -76,8 +76,8 @@ class BrickBatch {
   void release() noexcept;
 
   // Partition local grids in `grids[0..num_grids-1]` into uniform virtual bricks
-  // over active interior cells `[GridStartIndex, GridEndIndex]` (or full `[0, dims-1]`
-  // when `include_ghosts == true`).
+  // over active interior cells `[GridStartIndex, GridEndIndex]` (or populated effective
+  // halo `[start - eff_g, end + eff_g]` clamped to `[0, dims-1]` when `include_ghosts == true`).
   void build_from_grids(grid *const *grids, int num_grids, std::uint32_t read_mask,
                         std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                         BrickShape shape = {}, bool allow_gpu = true, bool include_ghosts = false);

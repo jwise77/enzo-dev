@@ -101,6 +101,7 @@
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
+#include "HPRefinementParameters.h"
 #include "mctp/MonteCarloTracerTypes.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -381,6 +382,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                               LevelArray[level]) == FAIL) {
       ENZO_FAIL("Error in SetBoundaryConditions");
     }
+  }
+  auto eff_ghosts_of = [](grid *g) -> int {
+    return (g != NULL && g->GetEffectiveGhostZones() > 0) ? g->GetEffectiveGhostZones()
+                                                          : NumberOfGhostZones;
+  };
+  std::vector<int> populated_eff_g(static_cast<std::size_t>(NumberOfGrids), 0);
+  auto record_populated_eff_g = [&]() {
+    for (int g_i = 0; g_i < NumberOfGrids; ++g_i) {
+      populated_eff_g[static_cast<std::size_t>(g_i)] = eff_ghosts_of(Grids[g_i]->GridData);
+    }
+  };
+  if (CheckpointRestart == FALSE) {
+    record_populated_eff_g();
   }
 
   Grids[0]->GridData->SetNumberOfColours();
@@ -959,6 +973,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                             LevelArray[level]);
+      record_populated_eff_g();
 
       int any_cleaned = 0;
       enzo::mpi::AsyncReduction<int> clean_red;
@@ -1002,6 +1017,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         if (any_cleaned > 0) {
           SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level]);
+          record_populated_eff_g();
         }
       }
 
@@ -1176,9 +1192,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      fluxes for this subgrid .
      (Note: this must be done after CorrectForRefinedFluxes). */
 
-    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                            LevelArray[level]);
+    if (enzo::hydro::is_mhd_ct(HydroMethod) || LevelArray[level + 1] != NULL) {
+      if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                LevelArray[level]) == FAIL) {
+        ENZO_FAIL("Error in SetBoundaryConditions");
+      }
+      record_populated_eff_g();
     }
 
     EXTRA_OUTPUT_MACRO(51, "After SBC")
@@ -1235,8 +1254,33 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
     StepsSinceRebuildHierarchy[level]++;
     if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
-        (level > 0 && !AncestorWillRebuildHierarchy(level)))
+        (level > 0 && !AncestorWillRebuildHierarchy(level))) {
       RebuildHierarchy(MetaData, LevelArray, level);
+      if (HPParams.enabled != 0 && dtThisLevelSoFar[level] < dtLevelAbove) {
+        int need_hp_halo_refresh = 0;
+        for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+          if (eff_ghosts_of(Grids[grid1]->GridData) >
+              populated_eff_g[static_cast<std::size_t>(grid1)]) {
+            need_hp_halo_refresh = 1;
+            break;
+          }
+        }
+#ifdef USE_MPI
+        if (NumberOfProcessors > 1) {
+          int global_need = 0;
+          MPI_Allreduce(&need_hp_halo_refresh, &global_need, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+          need_hp_halo_refresh = global_need;
+        }
+#endif
+        if (need_hp_halo_refresh != 0) {
+          if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level]) == FAIL) {
+            ENZO_FAIL("Error in SetBoundaryConditions after HP order promotion.\n");
+          }
+          record_populated_eff_g();
+        }
+      }
+    }
 
     cycle++;
     LevelCycleCount[level]++;

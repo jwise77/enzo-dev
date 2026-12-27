@@ -105,6 +105,7 @@ Enzo has accumulated substantial copy-pasted code across hydro/MHD solvers, `Gri
 ### Single-Point Configuration & Validated Parameter Structs
 - Do not duplicate parameter parsing or scatter loose configuration globals across `*Initialize.C`, `SetDefaultGlobalValues.C`, `ReadParameterFile.C`, and `WriteParameterFile.C`.
 - Group related module or problem parameters into a cohesive struct (like `TestProblemData`, `RadiativeTransferParameters`, or `CoolData`), parse and serialize once via `EnzoParamIO.h` (`enzo::read_param`, `enzo::write_param`), validate physical positivity/ordering invariants once at startup (`ENZO_FAIL` / `ENZO_VFAIL`), avoid speculative unimplemented parameter keys, and never apply silent narrower clamps inside `Grid_*` inner loops that contradict documented parameter bounds.
+- **Mandatory Parameter Documentation (`doc/manual/source/parameters/index.rst`)**: Every new runtime or problem-initializer parameter—and any change to an existing parameter's name, type, default value, valid bounds, enum options, units, or runtime behavior—**must** be documented in `doc/manual/source/parameters/index.rst` (and any relevant physics or test-problem guide under `doc/manual/source/`) in the same pull request.
 
 ### Subgrid Star & Active-Particle Reuse Over File Cloning (`ActiveParticle_*`, `Star`, `star_maker*.F`)
 - Never clone an existing `star_maker*.F` or `ActiveParticle_*.C` file to add a star-formation, accretion, or feedback variant, and avoid scattering `if (ParticleType == ...)` cascades across candidate selection, lifetimes, luminosities, and feedback.
@@ -174,7 +175,7 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
    - Clean up temporary `build_gpu_*` directories inside the workspace before finishing (never stage or commit them).
 4. **Test Suite & Documentation**:
    - Run affected tests or the CircleCI `push` suite via `run/test_runner.py`.
-   - Build Sphinx docs with warnings-as-errors (`python -m sphinx -M html doc/manual/source doc/manual/source/_build -W`) when modifying documentation.
+   - Update `doc/manual/source/parameters/index.rst` (and any affected user/test-problem pages) whenever adding or modifying any parameter, and build Sphinx docs with warnings-as-errors (`python -m sphinx -M html doc/manual/source doc/manual/source/_build -W`, removing `_build` afterward or building into `/tmp/enzo_doc_build`).
 
 ---
 

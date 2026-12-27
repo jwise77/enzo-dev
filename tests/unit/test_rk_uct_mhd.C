@@ -68,6 +68,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData);
 void InitializeRadiativeTransferFields(TopGridData *MetaData);
 int InitializeCosmologyTable();
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
+                                        const TopGridData *MetaData);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 void my_exit(int status) {
   std::exit(status);
 }
@@ -1436,6 +1441,54 @@ void TestComputeTimeStepThreeWayParity() {
     std::printf("  C3 CFL CPU parity: host=%.8e batch=%.8e\n", static_cast<double>(dt_host),
                 static_cast<double>(dt_batch_cpu));
   }
+
+  // Verify HP-trimmed effective ghost zones (eff=2 < ngh=5) ignore unpopulated outer ghost rings.
+  {
+    TopGridData meta_hp;
+    const int dims_hp[3] = {12, 12, 1};
+    init_ct_meta(meta_hp, 2, dims_hp, CT_UCT_HLLD, PLM, HLLD, 2, 5);
+    grid g_hp;
+    build_ct_grid(g_hp, 2, dims_hp, le, re);
+    g_hp.SetHydroParameters(Real(0.4), 0, 0, 0);
+    init_field_loop_2d(g_hp, false);
+    g_hp.SetEffectiveGhostZones(2);
+    // Inject extreme Alfven spike in unpopulated outer ghost cell (0, 0) outside [s-2, e+2].
+    const int d0_hp = g_hp.GetGridDimension(0);
+    const int outer_idx = 0;
+    g_hp.AccessBaryonField(0)[outer_idx] = Real(1.0e-8);
+    g_hp.AccessBaryonField(5)[outer_idx] = Real(100.0);
+    g_hp.AccessBaryonField(1)[outer_idx] = Real(1.0e12);
+    // Keep a smooth baseline copy with unperturbed (0, 0) to confirm exact invariance.
+    grid g_ref_hp;
+    build_ct_grid(g_ref_hp, 2, dims_hp, le, re);
+    g_ref_hp.SetHydroParameters(Real(0.4), 0, 0, 0);
+    init_field_loop_2d(g_ref_hp, false);
+    g_ref_hp.SetEffectiveGhostZones(2);
+    CheckTrue(d0_hp == g_ref_hp.GetGridDimension(0), "C3 HP trimmed dim sanity");
+
+    const auto saved_mode = enzo::target::device_mode();
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+    const Real dt_ref_cpu = g_ref_hp.ComputeTimeStep();
+    const Real dt_hp_cpu = g_hp.ComputeTimeStep();
+    HierarchyEntry he_hp{};
+    he_hp.GridData = &g_hp;
+    HierarchyEntry *arr_hp[1] = {&he_hp};
+    const Real dt_hp_batch_cpu = g_hp.ComputeTimeStepBatched(arr_hp, 1, 0);
+    CheckNear(static_cast<double>(dt_hp_cpu), static_cast<double>(dt_ref_cpu), kParityTol,
+              "C3 HP trimmed host ComputeTimeStep ignores unpopulated outer ghost ring");
+    CheckNear(static_cast<double>(dt_hp_batch_cpu), static_cast<double>(dt_ref_cpu), kParityTol,
+              "C3 HP trimmed ComputeTimeStepBatched (CPU) ignores outer ghost ring");
+    enzo::target::set_device_mode(saved_mode);
+    if (enzo::target::gpu_active()) {
+      g_hp.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real dt_hp_gpu_single = g_hp.ComputeTimeStep();
+      const Real dt_hp_gpu_batch = g_hp.ComputeTimeStepBatched(arr_hp, 1, 0);
+      CheckNear(static_cast<double>(dt_hp_gpu_single), static_cast<double>(dt_ref_cpu), kParityTol,
+                "C3 HP trimmed single-grid GPU ComputeTimeStep ignores outer ghost ring");
+      CheckNear(static_cast<double>(dt_hp_gpu_batch), static_cast<double>(dt_ref_cpu), kParityTol,
+                "C3 HP trimmed ComputeTimeStepBatched (GPU) ignores outer ghost ring");
+    }
+  }
 }
 
 // Verify C4: SSPRK3 stage == 1 LLF fallback under ComovingCoordinates preserves exact
@@ -1869,6 +1922,640 @@ void TestBatchCopyAndMPISeam() {
 #endif
 }
 
+void TestCTHPComponentConsensusAndEnergySync() {
+  if (MyProcessorNumber == 0) {
+    std::printf("TestCTHPComponentConsensusAndEnergySync...\n");
+  }
+
+  // Part 1: Verify ComputeHPOrderAndImpedanceHierarchy enforces min-order and max-ghost
+  // consensus across touching same-level CT sibling patches while preserving disjoint patches.
+  TopGridData meta{};
+  const int dims[3] = {16, 16, 16};
+  init_ct_meta(meta, 3, dims, CT_FourthOrder, PLM, HLLD, 2, 5);
+  for (int d = 0; d < 3; ++d) {
+    meta.LeftFaceBoundaryCondition[d] = outflow;
+    meta.RightFaceBoundaryCondition[d] = outflow;
+  }
+  HPParams.enabled = 1;
+  HPParams.min_order = enzo::hp::kOrderPLM;
+  HPParams.max_order = enzo::hp::kOrderHigh;
+  HPParams.mid_scheme = PPM;
+  HPParams.high_scheme = MP5;
+  HPParams.smooth_quantile = Real(0.90);
+  HPParams.shock_threshold = Real(0.45);
+  HPParams.use_fofc = 1;
+  HPParams.impedance_buffer_layers = 0;
+  HPParams.trunc_high_threshold = Real(1.0e-5);
+  HPParams.trunc_low_threshold = Real(1.0e-6);
+  MaximumRefinementLevel = 1;
+  RefineBy = 2;
+
+  const int act0[3] = {16, 16, 16};
+  const FLOAT le0[3] = {0.0, 0.0, 0.0};
+  const FLOAT re0[3] = {1.0, 1.0, 1.0};
+  grid g_root;
+  build_ct_grid(g_root, 3, act0, le0, re0, 0, 0);
+
+  // Two touching level-1 sibling patches and one disjoint level-1 patch.
+  const int act1[3] = {8, 8, 8};
+  const FLOAT le1a[3] = {0.0, 0.0, 0.0};
+  const FLOAT re1a[3] = {0.25, 0.25, 0.25};
+  const FLOAT le1b[3] = {0.25, 0.0, 0.0};
+  const FLOAT re1b[3] = {0.50, 0.25, 0.25};
+  const FLOAT le1c[3] = {0.75, 0.75, 0.75};
+  const FLOAT re1c[3] = {1.00, 1.00, 1.00};
+  grid g_a, g_b, g_c;
+  build_ct_grid(g_a, 3, act1, le1a, re1a, 0, 1);
+  build_ct_grid(g_b, 3, act1, le1b, re1b, 0, 1);
+  build_ct_grid(g_c, 3, act1, le1c, re1c, 0, 1);
+
+  auto fill_uniform = [](grid &g, Real rho, Real p, Real bx, Real by, Real bz) {
+    const int gsz = g.GetGridDimension(0) * g.GetGridDimension(1) * g.GetGridDimension(2);
+    const Real te =
+        p / ((Gamma - Real(1.0)) * rho) + Real(0.5) * (bx * bx + by * by + bz * bz) / rho;
+    std::fill_n(g.AccessBaryonField(0), gsz, rho);
+    std::fill_n(g.AccessBaryonField(1), gsz, te);
+    for (int f = 2; f <= 4; ++f) {
+      std::fill_n(g.AccessBaryonField(f), gsz, Real(0.0));
+    }
+    std::fill_n(g.AccessBaryonField(5), gsz, bx);
+    std::fill_n(g.AccessBaryonField(6), gsz, by);
+    std::fill_n(g.AccessBaryonField(7), gsz, bz);
+    for (int f = 0; f < 3; ++f) {
+      const Real bv = (f == 0) ? bx : ((f == 1) ? by : bz);
+      std::fill_n(g.GetMagneticFieldHost(f), g.GetMagneticSize(f), bv);
+    }
+  };
+  fill_uniform(g_root, Real(1.0), Real(1.0), Real(0.0), Real(0.0), Real(1.0));
+  fill_uniform(g_a, Real(1.0), Real(1.0), Real(0.0), Real(0.0), Real(1.0));
+  fill_uniform(g_b, Real(1.0), Real(1.0), Real(0.0), Real(0.0), Real(1.0));
+  fill_uniform(g_c, Real(1.0), Real(1.0), Real(0.0), Real(0.0), Real(1.0));
+
+  // Populate smooth sinusoidal density waves across g_b and g_c (including ghosts) so their
+  // patch truncation-error sensor triggers kOrderHigh while smoothness stays below threshold.
+  auto fill_smooth_wave = [](grid &g) {
+    const int d0 = g.GetGridDimension(0), d1 = g.GetGridDimension(1), d2 = g.GetGridDimension(2);
+    const int s0 = g.GetGridStartIndex(0);
+    Real *rho = g.AccessBaryonField(0);
+    Real *te = g.AccessBaryonField(1);
+    const Real gm1 = Gamma - Real(1.0);
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
+          const int idx = (k * d1 + j) * d0 + i;
+          const Real rv =
+              Real(1.0) + Real(0.10) * static_cast<Real>(std::sin(kTwoPi * (i - s0) / 8.0));
+          rho[idx] = rv;
+          te[idx] = Real(1.0) / (gm1 * rv) + Real(0.5) / rv;
+        }
+      }
+    }
+  };
+  fill_smooth_wave(g_b);
+  fill_smooth_wave(g_c);
+
+  // Inject a sharp density jump on g_a only so its sensor drops below kOrderHigh.
+  {
+    const int d0 = g_a.GetGridDimension(0), d1 = g_a.GetGridDimension(1);
+    const int s0 = g_a.GetGridStartIndex(0), e0 = g_a.GetGridEndIndex(0);
+    const int s1 = g_a.GetGridStartIndex(1), e1 = g_a.GetGridEndIndex(1);
+    const int s2 = g_a.GetGridStartIndex(2), e2 = g_a.GetGridEndIndex(2);
+    Real *rho = g_a.AccessBaryonField(0);
+    for (int k = s2; k <= e2; ++k) {
+      for (int j = s1; j <= e1; ++j) {
+        for (int i = s0; i <= e0; ++i) {
+          if (i >= (s0 + e0) / 2) {
+            rho[(k * d1 + j) * d0 + i] = Real(50.0);
+          }
+        }
+      }
+    }
+  }
+
+  LevelHierarchyEntry e_root{}, e_a{}, e_b{}, e_c{};
+  e_root.GridData = &g_root;
+  e_a.GridData = &g_a;
+  e_b.GridData = &g_b;
+  e_c.GridData = &g_c;
+  e_a.NextGridThisLevel = &e_b;
+  e_b.NextGridThisLevel = &e_c;
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {};
+  levels[0] = &e_root;
+  levels[1] = &e_a;
+
+  CheckTrue(ComputeHPOrderAndImpedanceHierarchy(levels, &meta) != FAIL,
+            "ComputeHPOrderAndImpedanceHierarchy succeeded");
+  CheckTrue(g_a.GetLocalReconstructionOrder() < enzo::hp::kOrderHigh,
+            "Shocked CT patch g_a lowered order");
+  CheckTrue(g_b.GetLocalReconstructionOrder() == g_a.GetLocalReconstructionOrder(),
+            "Touching CT sibling g_b matched g_a order");
+  CheckTrue(g_b.GetEffectiveGhostZones() == g_a.GetEffectiveGhostZones(),
+            "Touching CT sibling g_b matched g_a effective ghosts");
+  CheckTrue(g_c.GetLocalReconstructionOrder() == enzo::hp::kOrderHigh,
+            "Disjoint smooth CT patch g_c stayed at high order");
+
+  // Part 2: Verify CenterMagneticField(..., preserve_thermal_energy=true) and
+  // CenterMagneticFieldGhostOnly(true) preserve specific thermal energy in a beta=1e-3 cell.
+  const Real rho0 = Real(1.0);
+  const Real bz0 = Real(100.0);  // e_mag = 5000
+  const Real e_th0 = Real(5.0);  // beta = 1e-3 * (gamma - 1) ~ 6.7e-4
+  fill_uniform(g_b, rho0, e_th0 * rho0 * (Gamma - Real(1.0)), Real(0.0), Real(0.0), bz0);
+  // Perturb staggered BzF on both active and ghost faces.
+  const int md0 = g_b.GetMagneticDim(2, 0);
+  const int md1 = g_b.GetMagneticDim(2, 1);
+  const int s0 = g_b.GetGridStartIndex(0);
+  const int s1 = g_b.GetGridStartIndex(1);
+  const int s2 = g_b.GetGridStartIndex(2);
+  Real *bzf = g_b.GetMagneticFieldHost(2);
+  bzf[(s2 * md1 + s1) * md0 + s0] = bz0 + Real(2.0);
+  bzf[((s2 - 1) * md1 + s1) * md0 + s0] = bz0 - Real(3.0);
+
+  const int d0 = g_b.GetGridDimension(0), d1 = g_b.GetGridDimension(1);
+  const int i_act = (s2 * d1 + s1) * d0 + s0;
+  const int i_gh = ((s2 - 1) * d1 + s1) * d0 + s0;
+  const Real te_act_before = g_b.AccessBaryonField(1)[i_act];
+  CheckTrue(g_b.CenterMagneticFieldGhostOnly(/*preserve_thermal_energy=*/true) != FAIL,
+            "CenterMagneticFieldGhostOnly succeeded");
+  CheckNear(static_cast<double>(g_b.AccessBaryonField(1)[i_act]),
+            static_cast<double>(te_act_before), 1.0e-12,
+            "GhostOnly did not mutate active cell TotalEnergy");
+  const Real b1_g = g_b.AccessBaryonField(5)[i_gh];
+  const Real b2_g = g_b.AccessBaryonField(6)[i_gh];
+  const Real b3_g = g_b.AccessBaryonField(7)[i_gh];
+  const Real e_th_gh =
+      g_b.AccessBaryonField(1)[i_gh] - Real(0.5) * (b1_g * b1_g + b2_g * b2_g + b3_g * b3_g) / rho0;
+  CheckNear(static_cast<double>(e_th_gh), static_cast<double>(e_th0),
+            (sizeof(Real) == 4) ? 5.0e-3 : 1.0e-10, "GhostOnly preserved low-beta thermal energy");
+
+  CheckTrue(g_b.CenterMagneticField(nullptr, nullptr, /*preserve_thermal_energy=*/true) != FAIL,
+            "CenterMagneticField preserve_thermal_energy succeeded");
+  const Real b1_a = g_b.AccessBaryonField(5)[i_act];
+  const Real b2_a = g_b.AccessBaryonField(6)[i_act];
+  const Real b3_a = g_b.AccessBaryonField(7)[i_act];
+  const Real e_th_act = g_b.AccessBaryonField(1)[i_act] -
+                        Real(0.5) * (b1_a * b1_a + b2_a * b2_a + b3_a * b3_a) / rho0;
+  CheckNear(static_cast<double>(e_th_act), static_cast<double>(e_th0),
+            (sizeof(Real) == 4) ? 5.0e-3 : 1.0e-10,
+            "CenterMagneticField preserved low-beta thermal energy");
+}
+
+#ifdef USE_MPI
+// Regression test for parent+sibling perimeter ghost centering on CT_UCT_HLLD (ct = 7):
+// two touching 3D level-1 siblings (split along z across 2 MPI ranks) inside a level-0 parent
+// undergo parent prolongation + sibling copy + post-sibling CenterMagneticField across 2 RK2
+// subcycles. Before the fix, pre-sibling centering left B1/B2 mismatched at perimeter corners
+// where parent-prolonged transverse ghosts met the shared z seam, producing O(1e-3) div(B).
+void TestCTUCTHLLDAMRParentSiblingPerimeterDivB() {
+  if (NumberOfProcessors < 2) {
+    return;
+  }
+  if (MyProcessorNumber == 0) {
+    std::printf("TestCTUCTHLLDAMRParentSiblingPerimeterDivB...\n");
+  }
+
+  TopGridData meta{};
+  const int dims0[3] = {16, 16, 16};
+  init_ct_meta(meta, 3, dims0, CT_UCT_HLLD, PLM, HLLD, 2, 4);
+  for (int d = 0; d < 3; ++d) {
+    meta.LeftFaceBoundaryCondition[d] = outflow;
+    meta.RightFaceBoundaryCondition[d] = outflow;
+  }
+  MaximumRefinementLevel = 1;
+  RefineBy = 2;
+  ConservativeInterpolation = FALSE;
+  HPParams.enabled = 0;
+
+  const FLOAT le_p[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re_p[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const int act1[3] = {16, 16, 8};
+  const FLOAT le0[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  const FLOAT re0[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.50)};
+  const FLOAT le1[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.50)};
+  const FLOAT re1[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+
+  grid g_parent, g0, g1;
+  build_ct_grid(g_parent, 3, dims0, le_p, re_p, 0, 0, true);
+  build_ct_grid(g0, 3, act1, le0, re0, 0, 1, true);
+  build_ct_grid(g1, 3, act1, le1, re1, 1, 1, true);
+
+  auto fill_divfree_3d = [](grid &g) {
+    if (g.ReturnProcessorNumber() != MyProcessorNumber) {
+      return;
+    }
+    g.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                    enzo::target::AccessMode::kReadWrite);
+    const int d0 = g.GetGridDimension(0), d1 = g.GetGridDimension(1), d2 = g.GetGridDimension(2);
+    const int s0 = g.GetGridStartIndex(0), s1 = g.GetGridStartIndex(1), s2 = g.GetGridStartIndex(2);
+    const double dx = static_cast<double>(g.GetCellWidth(0, 0));
+    const double dy = static_cast<double>(g.GetCellWidth(1, 0));
+    const double dz = static_cast<double>(g.GetCellWidth(2, 0));
+    const double x0 = static_cast<double>(g.GetGridLeftEdge(0)) - s0 * dx;
+    const double y0 = static_cast<double>(g.GetGridLeftEdge(1)) - s1 * dy;
+    const double z0 = static_cast<double>(g.GetGridLeftEdge(2)) - s2 * dz;
+    auto Ax = [](double, double y, double z) {
+      return 0.08 * std::sin(kTwoPi * y) * std::cos(kTwoPi * z);
+    };
+    auto Ay = [](double x, double, double z) {
+      return 0.06 * std::cos(kTwoPi * x) * std::sin(kTwoPi * z);
+    };
+    auto Az = [](double x, double y, double) {
+      return 0.10 * std::sin(kTwoPi * x) * std::sin(kTwoPi * y);
+    };
+
+    // B_x = dAz/dy - dAy/dz on x-faces
+    {
+      const int md0 = g.GetMagneticDim(0, 0), md1 = g.GetMagneticDim(0, 1);
+      const int md2 = g.GetMagneticDim(0, 2);
+      Real *bx = g.GetMagneticFieldHost(0);
+      for (int k = 0; k < md2; ++k) {
+        const double z = z0 + k * dz;
+        const double zp = z + dz;
+        for (int j = 0; j < md1; ++j) {
+          const double y = y0 + j * dy;
+          const double yp = y + dy;
+          for (int i = 0; i < md0; ++i) {
+            const double x = x0 + i * dx;
+            const double val =
+                (Az(x, yp, z) - Az(x, y, z)) / dy - (Ay(x, y, zp) - Ay(x, y, z)) / dz;
+            bx[(k * md1 + j) * md0 + i] = static_cast<Real>(val);
+          }
+        }
+      }
+    }
+    // B_y = dAx/dz - dAz/dx on y-faces
+    {
+      const int md0 = g.GetMagneticDim(1, 0), md1 = g.GetMagneticDim(1, 1);
+      const int md2 = g.GetMagneticDim(1, 2);
+      Real *by = g.GetMagneticFieldHost(1);
+      for (int k = 0; k < md2; ++k) {
+        const double z = z0 + k * dz;
+        const double zp = z + dz;
+        for (int j = 0; j < md1; ++j) {
+          const double y = y0 + j * dy;
+          for (int i = 0; i < md0; ++i) {
+            const double x = x0 + i * dx;
+            const double xp = x + dx;
+            const double val =
+                (Ax(x, y, zp) - Ax(x, y, z)) / dz - (Az(xp, y, z) - Az(x, y, z)) / dx;
+            by[(k * md1 + j) * md0 + i] = static_cast<Real>(val);
+          }
+        }
+      }
+    }
+    // B_z = dAy/dx - dAx/dy on z-faces
+    {
+      const int md0 = g.GetMagneticDim(2, 0), md1 = g.GetMagneticDim(2, 1);
+      const int md2 = g.GetMagneticDim(2, 2);
+      Real *bz = g.GetMagneticFieldHost(2);
+      for (int k = 0; k < md2; ++k) {
+        const double z = z0 + k * dz;
+        for (int j = 0; j < md1; ++j) {
+          const double y = y0 + j * dy;
+          const double yp = y + dy;
+          for (int i = 0; i < md0; ++i) {
+            const double x = x0 + i * dx;
+            const double xp = x + dx;
+            const double val =
+                (Ay(xp, y, z) - Ay(x, y, z)) / dx - (Ax(x, yp, z) - Ax(x, y, z)) / dy;
+            bz[(k * md1 + j) * md0 + i] = static_cast<Real>(val) + Real(0.5);
+          }
+        }
+      }
+    }
+    int cstart[3] = {1, 1, 1};
+    int cend[3] = {d0 - 2, d1 - 2, d2 - 2};
+    g.CenterMagneticField(cstart, cend);
+    const Real gm1 = Gamma - Real(1.0);
+    for (int k = 0; k < d2; ++k) {
+      const double z = z0 + (k + 0.5) * dz;
+      for (int j = 0; j < d1; ++j) {
+        const double y = y0 + (j + 0.5) * dy;
+        for (int i = 0; i < d0; ++i) {
+          const double x = x0 + (i + 0.5) * dx;
+          const int idx = (k * d1 + j) * d0 + i;
+          const Real rho = Real(1.0) + Real(0.2) * static_cast<Real>(std::sin(kTwoPi * z));
+          const Real vx = Real(0.6) * static_cast<Real>(std::sin(kTwoPi * y));
+          const Real vy = Real(0.5) * static_cast<Real>(std::cos(kTwoPi * x));
+          const Real vz = Real(0.4) * static_cast<Real>(std::sin(kTwoPi * x));
+          const Real bx = g.AccessBaryonField(5)[idx];
+          const Real by = g.AccessBaryonField(6)[idx];
+          const Real bz = g.AccessBaryonField(7)[idx];
+          const Real p = Real(1.0);
+          g.AccessBaryonField(0)[idx] = rho;
+          g.AccessBaryonField(2)[idx] = vx;
+          g.AccessBaryonField(3)[idx] = vy;
+          g.AccessBaryonField(4)[idx] = vz;
+          g.AccessBaryonField(1)[idx] = p / (gm1 * rho) +
+                                        Real(0.5) * (vx * vx + vy * vy + vz * vz) +
+                                        Real(0.5) * (bx * bx + by * by + bz * bz) / rho;
+        }
+      }
+    }
+  };
+
+  fill_divfree_3d(g_parent);
+  fill_divfree_3d(g0);
+  fill_divfree_3d(g1);
+  if (MyProcessorNumber == 0) {
+    CheckTrue(g_parent.CopyBaryonFieldToOldBaryonField(false) != FAIL,
+              "AMR parent CopyBaryonFieldToOldBaryonField");
+    g_parent.SetTime(FLOAT(0.01));
+    g_parent.SetTimeStep(Real(0.01));
+  } else {
+    g_parent.SetTime(FLOAT(0.01));
+    g_parent.SetTimeStep(Real(0.01));
+  }
+
+  HierarchyEntry h_p{}, h0{}, h1{};
+  h_p.GridData = &g_parent;
+  h_p.NextGridNextLevel = &h0;
+  h0.GridData = &g0;
+  h0.ParentGrid = &h_p;
+  h0.NextGridThisLevel = &h1;
+  h1.GridData = &g1;
+  h1.ParentGrid = &h_p;
+  HierarchyEntry *l1_grids[2] = {&h0, &h1};
+  SiblingGridList sib[2]{};
+  sib[0].NumberOfSiblings = 1;
+  sib[0].GridList = new grid *[1]{&g1};
+  sib[1].NumberOfSiblings = 1;
+  sib[1].GridList = new grid *[1]{&g0};
+  LevelHierarchyEntry l0{}, l1{};
+  l0.GridData = &g0;
+  l0.GridHierarchyEntry = &h0;
+  l0.NextGridThisLevel = &l1;
+  l1.GridData = &g1;
+  l1.GridHierarchyEntry = &h1;
+
+  grid *loc_g = (MyProcessorNumber == 0) ? &g0 : &g1;
+  const Real dt = Real(0.0025);
+  g0.SetTimeStep(dt);
+  g1.SetTimeStep(dt);
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  int nsub[1] = {0};
+  fluxes *const *sf[1] = {nullptr};
+
+  for (int step = 0; step < 2; ++step) {
+    CheckTrue(g0.CopyBaryonFieldToOldBaryonField(false) != FAIL, "AMR g0 copy old");
+    CheckTrue(g1.CopyBaryonFieldToOldBaryonField(false) != FAIL, "AMR g1 copy old");
+    for (int st = 0; st <= final_stage; ++st) {
+      CheckTrue(SetBoundaryConditions(l1_grids, 2, sib, 1, &meta, nullptr, &l0) != FAIL,
+                "AMR L1 SetBoundaryConditions before stage");
+      grid *arr[1] = {loc_g};
+      CheckTrue(grid::SolveRK2_Batch(arr, 1, st, 1, nsub, sf,
+                                     static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr,
+                                     nullptr) != FAIL,
+                "AMR L1 SolveRK2_Batch stage");
+    }
+    g0.SetTime(g0.ReturnTime() + static_cast<FLOAT>(dt));
+    g1.SetTime(g1.ReturnTime() + static_cast<FLOAT>(dt));
+  }
+  CheckTrue(SetBoundaryConditions(l1_grids, 2, sib, 1, &meta, nullptr, &l0) != FAIL,
+            "AMR L1 SetBoundaryConditions post-step");
+  const double divb_loc = compute_max_divb(*loc_g);
+  std::printf("  AMR CT_UCT_HLLD rank=%d: max |div(B)| = %.3e\n", MyProcessorNumber, divb_loc);
+  std::fflush(stdout);
+  CheckTrue(divb_loc < kDivBTol, "AMR CT_UCT_HLLD parent+sibling |div(B)|_max < tol");
+
+  delete[] sib[0].GridList;
+  delete[] sib[1].GridList;
+}
+#endif
+
+void TestMultiLevelRebuildSiblingSeamProlongation() {
+  if (NumberOfProcessors != 1) {
+    return;
+  }
+  std::printf("TestMultiLevelRebuildSiblingSeamProlongation...\n");
+
+  TopGridData meta{};
+  const int dims0[3] = {16, 16, 16};
+  init_ct_meta(meta, 3, dims0, CT_UCT_HLLD, PLM, HLLD, 2, 4);
+  // Exercise CT prolongation + intermediate sibling ghost filling on the 8-field CT grid.
+  DualEnergyFormalism = 0;
+  SelfGravity = 0;
+  meta.StaticHierarchy = 0;
+  MaximumRefinementLevel = 2;
+  RefineBy = 2;
+  ConservativeInterpolation = FALSE;
+  SubgridSizeAutoAdjust = FALSE;
+  MaximumSubgridSize = 2048;
+  MinimumSubgridEdge = 4;
+  NumberOfBufferZones = 1;
+  MinimumEfficiency = Real(0.3);
+  HPParams.enabled = 0;
+  for (int d = 0; d < 3; ++d) {
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+    CellFlaggingMethod[d] = -99999;
+    RefineRegionLeftEdge[d] = FLOAT(0.0);
+    RefineRegionRightEdge[d] = FLOAT(1.0);
+    MustRefineRegionLeftEdge[d] = FLOAT(0.25);
+    MustRefineRegionRightEdge[d] = FLOAT(0.75);
+  }
+  CellFlaggingMethod[0] = 12;
+  MustRefineRegionMinRefinementLevel = 2;
+
+  const int act0[3] = {16, 16, 8};
+  const FLOAT le0a[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re0a[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(0.5)};
+  const FLOAT le0b[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.5)};
+  const FLOAT re0b[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  grid *g_root0 = new grid;
+  grid *g_root1 = new grid;
+  build_ct_grid(*g_root0, 3, act0, le0a, re0a, 0, 0, true);
+  build_ct_grid(*g_root1, 3, act0, le0b, re0b, 0, 0, true);
+  const Real rho0 = Real(2.0);
+  const Real p0 = Real(1.5);
+  const Real bx0 = Real(0.15);
+  const Real by0 = Real(-0.20);
+  const Real bz0 = Real(0.35);
+  const Real ge0 = p0 / ((Gamma - Real(1.0)) * rho0);
+  const Real te0 = ge0 + Real(0.5) * (bx0 * bx0 + by0 * by0 + bz0 * bz0) / rho0;
+  const Real b_vec[3] = {bx0, by0, bz0};
+  auto fill_uniform_root = [&](grid *gr) {
+    const int gsz = gr->GetGridDimension(0) * gr->GetGridDimension(1) * gr->GetGridDimension(2);
+    std::fill_n(gr->AccessBaryonField(0), gsz, rho0);
+    std::fill_n(gr->AccessBaryonField(1), gsz, te0);
+    for (int f = 2; f <= 4; ++f) {
+      std::fill_n(gr->AccessBaryonField(f), gsz, Real(0.0));
+    }
+    std::fill_n(gr->AccessBaryonField(5), gsz, bx0);
+    std::fill_n(gr->AccessBaryonField(6), gsz, by0);
+    std::fill_n(gr->AccessBaryonField(7), gsz, bz0);
+    for (int f = 0; f < 3; ++f) {
+      std::fill_n(gr->GetMagneticFieldHost(f), gr->GetMagneticSize(f), b_vec[f]);
+    }
+    gr->SetTime(FLOAT(0.0));
+    gr->SetTimeStep(Real(0.01));
+  };
+  fill_uniform_root(g_root0);
+  fill_uniform_root(g_root1);
+
+  HierarchyEntry h_root0{}, h_root1{};
+  h_root0.GridData = g_root0;
+  h_root0.NextGridThisLevel = &h_root1;
+  h_root1.GridData = g_root1;
+  LevelHierarchyEntry l0_0{}, l0_1{};
+  l0_0.GridData = g_root0;
+  l0_0.GridHierarchyEntry = &h_root0;
+  l0_0.NextGridThisLevel = &l0_1;
+  l0_1.GridData = g_root1;
+  l0_1.GridHierarchyEntry = &h_root1;
+  LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY] = {};
+  level_array[0] = &l0_0;
+
+  CheckTrue(RebuildHierarchy(&meta, level_array, 0) != FAIL,
+            "Multi-level RebuildHierarchy(0) succeeded");
+
+  int n_l1 = 0;
+  for (LevelHierarchyEntry *e = level_array[1]; e != nullptr; e = e->NextGridThisLevel) {
+    ++n_l1;
+  }
+  int n_l2 = 0;
+  double max_rho_err = 0.0;
+  double max_te_err = 0.0;
+  double max_divb = 0.0;
+  double max_b_err = 0.0;
+  for (LevelHierarchyEntry *e = level_array[2]; e != nullptr; e = e->NextGridThisLevel) {
+    ++n_l2;
+    grid *g = e->GridData;
+    const int d0 = g->GetGridDimension(0);
+    const int d1 = g->GetGridDimension(1);
+    for (int k = g->GetGridStartIndex(2); k <= g->GetGridEndIndex(2); ++k) {
+      for (int j = g->GetGridStartIndex(1); j <= g->GetGridEndIndex(1); ++j) {
+        for (int i = g->GetGridStartIndex(0); i <= g->GetGridEndIndex(0); ++i) {
+          const int idx = (k * d1 + j) * d0 + i;
+          max_rho_err =
+              std::max(max_rho_err, std::fabs(static_cast<double>(g->AccessBaryonField(0)[idx]) -
+                                              static_cast<double>(rho0)));
+          max_te_err =
+              std::max(max_te_err, std::fabs(static_cast<double>(g->AccessBaryonField(1)[idx]) -
+                                             static_cast<double>(te0)));
+          max_b_err =
+              std::max(max_b_err, std::fabs(static_cast<double>(g->AccessBaryonField(5)[idx]) -
+                                            static_cast<double>(bx0)));
+          max_b_err =
+              std::max(max_b_err, std::fabs(static_cast<double>(g->AccessBaryonField(6)[idx]) -
+                                            static_cast<double>(by0)));
+          max_b_err =
+              std::max(max_b_err, std::fabs(static_cast<double>(g->AccessBaryonField(7)[idx]) -
+                                            static_cast<double>(bz0)));
+        }
+      }
+    }
+    max_divb = std::max(max_divb, compute_max_divb(*g));
+  }
+  // Verify InterpolateBoundaryFromParent writes every staggered ghost face including the
+  // outermost +x/+y/+z ring (MagneticDims[f][f] - 1) when NumberOfGhostZones is even (Offset=0).
+  double max_ghost_b_err = 0.0;
+  double max_ghost_divb = 0.0;
+  auto check_all_b_and_divb = [&](grid *g) {
+    const int d0 = g->GetGridDimension(0);
+    const int d1 = g->GetGridDimension(1);
+    const int d2 = g->GetGridDimension(2);
+    for (int f = 0; f < 3; ++f) {
+      const int md0 = g->GetMagneticDim(f, 0);
+      const int md1 = g->GetMagneticDim(f, 1);
+      const int md2 = g->GetMagneticDim(f, 2);
+      const Real *bf = g->GetMagneticFieldHost(f);
+      for (int idx = 0; idx < md0 * md1 * md2; ++idx) {
+        max_ghost_b_err = std::max(max_ghost_b_err, std::fabs(static_cast<double>(bf[idx]) -
+                                                              static_cast<double>(b_vec[f])));
+      }
+    }
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
+          const int idx = (k * d1 + j) * d0 + i;
+          max_ghost_b_err = std::max(max_ghost_b_err,
+                                     std::fabs(static_cast<double>(g->AccessBaryonField(5)[idx]) -
+                                               static_cast<double>(bx0)));
+          max_ghost_b_err = std::max(max_ghost_b_err,
+                                     std::fabs(static_cast<double>(g->AccessBaryonField(6)[idx]) -
+                                               static_cast<double>(by0)));
+          max_ghost_b_err = std::max(max_ghost_b_err,
+                                     std::fabs(static_cast<double>(g->AccessBaryonField(7)[idx]) -
+                                               static_cast<double>(bz0)));
+          double divb = 0.0;
+          for (int d = 0; d < 3; ++d) {
+            const int md0 = g->GetMagneticDim(d, 0);
+            const int md1 = g->GetMagneticDim(d, 1);
+            const Real *bf = g->GetMagneticFieldHost(d);
+            const int off = (d == 0) ? 1 : ((d == 1) ? md0 : (md0 * md1));
+            const int midx = i + md0 * (j + md1 * k);
+            const double dx = static_cast<double>(g->GetCellWidth(d, 0));
+            divb += (static_cast<double>(bf[midx + off]) - static_cast<double>(bf[midx])) / dx;
+          }
+          max_ghost_divb = std::max(max_ghost_divb, std::fabs(divb));
+        }
+      }
+    }
+  };
+  for (int lvl = 1; lvl <= 2; ++lvl) {
+    for (LevelHierarchyEntry *e = level_array[lvl]; e != nullptr; e = e->NextGridThisLevel) {
+      grid *g = e->GridData;
+      grid *parent = e->GridHierarchyEntry->ParentGrid->GridData;
+      if (lvl == 1) {
+        for (int f = 0; f < 3; ++f) {
+          const int md0 = g->GetMagneticDim(f, 0);
+          const int md1 = g->GetMagneticDim(f, 1);
+          const int md2 = g->GetMagneticDim(f, 2);
+          const int ms0 = g->GetGridStartIndex(0);
+          const int me0 = g->GetGridEndIndex(0) + ((f == 0) ? 1 : 0);
+          const int ms1 = g->GetGridStartIndex(1);
+          const int me1 = g->GetGridEndIndex(1) + ((f == 1) ? 1 : 0);
+          const int ms2 = g->GetGridStartIndex(2);
+          const int me2 = g->GetGridEndIndex(2) + ((f == 2) ? 1 : 0);
+          Real *bf = g->GetMagneticFieldHost(f);
+          for (int k = 0; k < md2; ++k) {
+            for (int j = 0; j < md1; ++j) {
+              for (int i = 0; i < md0; ++i) {
+                if (i < ms0 || i > me0 || j < ms1 || j > me1 || k < ms2 || k > me2) {
+                  bf[(k * md1 + j) * md0 + i] = Real(-999.0);
+                }
+              }
+            }
+          }
+        }
+      }
+      CheckTrue(g->InterpolateBoundaryFromParent(parent) != FAIL,
+                "InterpolateBoundaryFromParent succeeded on rebuilt grid");
+      CheckTrue(g->CenterMagneticField() != FAIL,
+                "CenterMagneticField succeeded after InterpolateBoundaryFromParent");
+      check_all_b_and_divb(g);
+    }
+  }
+  std::printf(
+      "  Rebuild L1=%d grids, L2=%d grids: max_rho_err=%.3e max_te_err=%.3e "
+      "max_b_err=%.3e max_divb=%.3e max_ghost_b_err=%.3e max_ghost_divb=%.3e\n",
+      n_l1, n_l2, max_rho_err, max_te_err, max_b_err, max_divb, max_ghost_b_err, max_ghost_divb);
+  CheckTrue(n_l1 >= 2, "RebuildHierarchy created >= 2 touching L1 sibling grids");
+  CheckTrue(n_l2 >= 1, "RebuildHierarchy created >= 1 L2 grid spanning L1 seam");
+  CheckTrue(max_rho_err < 1.0e-12, "L2 uniform rho preserved across L1 sibling seam");
+  CheckTrue(max_te_err < 1.0e-12, "L2 uniform te preserved across L1 sibling seam");
+  CheckTrue(max_b_err < 1.0e-12, "L2 uniform B preserved across L1 sibling seam");
+  CheckTrue(max_divb < kDivBTol, "L2 div(B) preserved across L1 sibling seam");
+  CheckTrue(max_ghost_b_err < 1.0e-12,
+            "All ghost staggered and centered B (incl. outermost +x/+y/+z ring) exact");
+  CheckTrue(max_ghost_divb < kDivBTol, "Full-box staggered div(B) < tol incl. outermost ghosts");
+
+  // Clean up dynamically allocated L1/L2 entries and root grid.
+  for (int lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 1; --lvl) {
+    LevelHierarchyEntry *e = level_array[lvl];
+    while (e != nullptr) {
+      LevelHierarchyEntry *next = e->NextGridThisLevel;
+      delete e->GridData;
+      delete e->GridHierarchyEntry;
+      delete e;
+      e = next;
+    }
+    level_array[lvl] = nullptr;
+  }
+  delete g_root0;
+  delete g_root1;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1888,6 +2575,8 @@ int main(int argc, char **argv) {
 
   TestHPGhostZoneValidation();
   if (NumberOfProcessors == 1) {
+    TestCTHPComponentConsensusAndEnergySync();
+    TestMultiLevelRebuildSiblingSeamProlongation();
     TestCT4QuadraticAnd3DLongitudinalAccuracy();
     TestAlfvenConvergenceAndDivB();
     TestFieldLoopUniformAndComoving();
@@ -1899,6 +2588,9 @@ int main(int argc, char **argv) {
     TestPlanarBrioWuExactness();
   }
   TestBatchCopyAndMPISeam();
+#ifdef USE_MPI
+  TestCTUCTHLLDAMRParentSiblingPerimeterDivB();
+#endif
 
 #ifdef USE_MPI
   int global_fail = 0;

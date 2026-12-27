@@ -132,7 +132,9 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
       }
     }
   }
-  CenterMagneticField();
+  const bool preserve_te = (TimeIsBeforeSetLevelTimestep == FALSE) && (NextLevel != NULL) &&
+                           (rk_uct || MHDCTUseSpecificEnergy != FALSE);
+  CenterMagneticField(NULL, NULL, preserve_te);
 
   //Also update AvgElectricField, if this is a subgrid, and
   //after UpdateFromFinerGrids

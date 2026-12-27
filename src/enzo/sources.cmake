@@ -999,6 +999,7 @@ set(ENZO_CORE_SOURCES
     MHD3DTestInitialize.C
     MHDTurbulenceInitialize.C
     MHDDecayingRandomFieldInitialize.C
+    MolecularCloudInitialize.C
     SuperNovaSeedField.C
     HPRefinementParameters.C
     rk/Grid_RK2Entrypoints.C

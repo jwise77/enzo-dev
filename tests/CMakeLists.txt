@@ -67,6 +67,9 @@ enzo_add_unit_test(test_table_bcast_and_param_roundtrip
 enzo_add_unit_test(test_problem_init_helpers
     unit/test_problem_init_helpers.C
 )
+add_executable(test_molecular_cloud_init unit/test_molecular_cloud_init.C)
+target_link_libraries(test_molecular_cloud_init PRIVATE enzo_lib)
+add_test(NAME test_molecular_cloud_init COMMAND test_molecular_cloud_init)
 add_executable(test_time_dump_paths unit/test_time_dump_paths.C)
 target_link_libraries(test_time_dump_paths PRIVATE enzo_lib)
 add_test(NAME test_time_dump_paths COMMAND test_time_dump_paths)
