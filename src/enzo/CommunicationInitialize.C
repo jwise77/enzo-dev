@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cctype>
 #include <stdio.h>
+#include <string>
 #include <string.h>
 #include <thread>
 #include <unistd.h>
@@ -56,6 +57,76 @@ void my_exit(int exit_status);
 
 #ifdef USE_MPI
 void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
+
+#ifdef __linux__
+// Guard Linux UCX runs against unbounded /dev/xpmem VMA attachment caching
+// (`UCX_RCACHE_MAX_REGIONS=inf`), which leaks tens of thousands of remote
+// `rw-s` VMAs across AMR regrids/MPI hops, causing progressive multi-cycle
+// slowdowns and multi-minute MPI_Finalize stalls. Opt out via
+// ENZO_ALLOW_UCX_XPMEM=1 or by explicitly naming `xpmem` in UCX_TLS.
+static bool configure_ucx_xpmem_guard(std::string &applied_tls) noexcept {
+  const char *allow = std::getenv("ENZO_ALLOW_UCX_XPMEM");
+  if (allow != nullptr && allow[0] != '\0' && allow[0] != '0') {
+    return false;
+  }
+  if (access("/dev/xpmem", F_OK) != 0) {
+    return false;
+  }
+  const char *cur = std::getenv("UCX_TLS");
+  if (cur == nullptr || cur[0] == '\0') {
+    applied_tls = "^xpmem";
+    setenv("UCX_TLS", applied_tls.c_str(), 1);
+    return true;
+  }
+  const std::string tls_str(cur);
+  if (tls_str[0] == '^') {
+    if (tls_str.find("xpmem") == std::string::npos) {
+      applied_tls = tls_str + ",xpmem";
+      setenv("UCX_TLS", applied_tls.c_str(), 1);
+      return true;
+    }
+    return false;
+  }
+  // Split comma-separated tokens; respect explicit `xpmem`, expand generic `sm`/`shm`
+  // into `posix,cma` (avoiding XPMEM while keeping fast intra-node POSIX SHM + CMA).
+  bool has_explicit_xpmem = false;
+  bool replaced_sm = false;
+  std::string rebuilt;
+  std::size_t pos = 0;
+  while (pos <= tls_str.size()) {
+    const std::size_t comma = tls_str.find(',', pos);
+    const std::string tok =
+        (comma == std::string::npos) ? tls_str.substr(pos) : tls_str.substr(pos, comma - pos);
+    if (tok == "xpmem") {
+      has_explicit_xpmem = true;
+      break;
+    }
+    if (!rebuilt.empty() && !tok.empty()) {
+      rebuilt.push_back(',');
+    }
+    if (tok == "sm" || tok == "shm") {
+      rebuilt += "posix,cma";
+      replaced_sm = true;
+    } else if (tok == "all") {
+      applied_tls = "^xpmem";
+      setenv("UCX_TLS", applied_tls.c_str(), 1);
+      return true;
+    } else {
+      rebuilt += tok;
+    }
+    if (comma == std::string::npos) {
+      break;
+    }
+    pos = comma + 1;
+  }
+  if (!has_explicit_xpmem && replaced_sm && !rebuilt.empty()) {
+    applied_tls = rebuilt;
+    setenv("UCX_TLS", applied_tls.c_str(), 1);
+    return true;
+  }
+  return false;
+}
+#endif  // __linux__
 #endif
 
 /*
@@ -80,6 +151,11 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
  */
 int CommunicationInitialize(int *argc, char **argv[]) {
 #ifdef USE_MPI
+
+#ifdef __linux__
+  std::string guarded_ucx_tls;
+  const bool ucx_xpmem_guarded = configure_ucx_xpmem_guard(guarded_ucx_tls);
+#endif
 
   /* Initialize MPI and get info. */
 
@@ -117,6 +193,13 @@ int CommunicationInitialize(int *argc, char **argv[]) {
     enzo::print("MPI_Init: NumberOfProcessors = {} ({} node(s), {} rank(s)/node)\n",
                 NumberOfProcessors, enzo::mpi::Topology::instance().num_nodes(),
                 enzo::mpi::Topology::instance().node_size());
+#ifdef __linux__
+    if (ucx_xpmem_guarded) {
+      enzo::print("MPI_Init: Guarded UCX_TLS={} (excluding leaky /dev/xpmem VMA cache; "
+                  "set ENZO_ALLOW_UCX_XPMEM=1 to disable)\n",
+                  guarded_ucx_tls);
+    }
+#endif
   }
 
 #else /* USE_MPI */
