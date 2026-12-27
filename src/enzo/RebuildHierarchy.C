@@ -73,8 +73,6 @@ void InvalidateStarCache() noexcept;
 /* function prototypes */
 
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level);
-int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
-                 int &FlaggedGrids);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int ReportMemoryUsage(const char *header = NULL);
 int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal);

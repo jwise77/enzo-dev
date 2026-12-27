@@ -65,10 +65,13 @@
 #undef DEFINE_STORAGE
 #undef EXTERN
 
+#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "HPRefinementParameters.h"
 #include "ProperNesting.h"
+#include "particles/RankParticleStore.h"
 
 #ifdef TRANSFER
 class ImplicitProblemABC;
@@ -282,8 +285,8 @@ void AddGaussianPeak(grid *g, const FLOAT center[3], Real sigma, Real amp_rho, R
   Real *te = FieldPtr(g, 1);
   const Real inv_2s2 = Real(0.5) / (sigma * sigma);
   for (int k = gs2; k <= ge2; ++k) {
-    const Real dz =
-        static_cast<Real>(g->GetCellLeftEdge(2, k) + FLOAT(0.5) * g->GetCellWidth(2, k) - center[2]);
+    const Real dz = static_cast<Real>(g->GetCellLeftEdge(2, k) +
+                                      FLOAT(0.5) * g->GetCellWidth(2, k) - center[2]);
     for (int j = gs1; j <= ge1; ++j) {
       const Real dy = static_cast<Real>(g->GetCellLeftEdge(1, j) +
                                         FLOAT(0.5) * g->GetCellWidth(1, j) - center[1]);
@@ -334,6 +337,14 @@ void BuildSplitRootHierarchy(TopGridData &md, LevelHierarchyEntry *LevelArray[],
   AddLevel(LevelArray, head, 0);
 }
 
+// Projects a physical coordinate along axis d onto an integer lattice of dom_d cells
+// spanning [DomainLeftEdge[d], DomainRightEdge[d]].
+inline std::int64_t EdgeToLatticeIndex(FLOAT edge, int d, std::int64_t dom_d) noexcept {
+  const FLOAT span = DomainRightEdge[d] - DomainLeftEdge[d];
+  const FLOAT frac = (span > FLOAT(0)) ? ((edge - DomainLeftEdge[d]) / span) : FLOAT(0);
+  return enzo::nint<std::int64_t>(frac * static_cast<FLOAT>(dom_d));
+}
+
 // Verifies that every active cell on level L >= 2 has its full N_nest neighborhood
 // on level (L-1) covered by active cells of LevelArray[L-1] (wrapping periodic axes,
 // clamping non-periodic physical boundaries).
@@ -353,13 +364,12 @@ void AssertHierarchyProperlyNested(const TopGridData &md, LevelHierarchyEntry *L
                    md.LeftFaceBoundaryCondition[2] == periodic};
 
     std::vector<enzo::amr::IntBox3D> parent_boxes;
-    for (LevelHierarchyEntry *pt = LevelArray[lv - 1]; pt != nullptr;
-         pt = pt->NextGridThisLevel) {
+    for (LevelHierarchyEntry *pt = LevelArray[lv - 1]; pt != nullptr; pt = pt->NextGridThisLevel) {
       grid *pg = pt->GridData;
       enzo::amr::IntBox3D bx;
       for (int d = 0; d < 3; ++d) {
         const int nx = pg->GetGridEndIndex(d) - pg->GetGridStartIndex(d) + 1;
-        bx.lo[d] = enzo::nint<std::int64_t>(pg->GetGridLeftEdge(d) * static_cast<FLOAT>(dom[d]));
+        bx.lo[d] = EdgeToLatticeIndex(pg->GetGridLeftEdge(d), d, dom[d]);
         bx.hi[d] = bx.lo[d] + nx - 1;
       }
       parent_boxes.push_back(bx);
@@ -369,10 +379,8 @@ void AssertHierarchyProperlyNested(const TopGridData &md, LevelHierarchyEntry *L
       grid *cg = ct->GridData;
       enzo::amr::IntBox3D cproj;
       for (int d = 0; d < 3; ++d) {
-        cproj.lo[d] =
-            enzo::nint<std::int64_t>(cg->GetGridLeftEdge(d) * static_cast<FLOAT>(dom[d]));
-        cproj.hi[d] =
-            enzo::nint<std::int64_t>(cg->GetGridRightEdge(d) * static_cast<FLOAT>(dom[d])) - 1;
+        cproj.lo[d] = EdgeToLatticeIndex(cg->GetGridLeftEdge(d), d, dom[d]);
+        cproj.hi[d] = EdgeToLatticeIndex(cg->GetGridRightEdge(d), d, dom[d]) - 1;
       }
       enzo::amr::IntBox3D exp_box = cproj;
       for (int d = 0; d < 3; ++d) {
@@ -429,21 +437,17 @@ SnapshotCoverageSignature(const TopGridData &md, LevelHierarchyEntry *LevelArray
                          std::int64_t>>
       out;
   for (int lv = 1; lv <= MaximumRefinementLevel; ++lv) {
-    const std::int64_t dom = static_cast<std::int64_t>(md.TopGridDims[0]) << lv;
+    const std::int64_t dom[3] = {static_cast<std::int64_t>(md.TopGridDims[0]) << lv,
+                                 static_cast<std::int64_t>(md.TopGridDims[1]) << lv,
+                                 static_cast<std::int64_t>(md.TopGridDims[2]) << lv};
     for (LevelHierarchyEntry *t = LevelArray[lv]; t != nullptr; t = t->NextGridThisLevel) {
       grid *g = t->GridData;
-      const std::int64_t l0 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(0) * static_cast<FLOAT>(dom));
-      const std::int64_t r0 =
-          enzo::nint<std::int64_t>(g->GetGridRightEdge(0) * static_cast<FLOAT>(dom)) - 1;
-      const std::int64_t l1 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(1) * static_cast<FLOAT>(dom));
-      const std::int64_t r1 =
-          enzo::nint<std::int64_t>(g->GetGridRightEdge(1) * static_cast<FLOAT>(dom)) - 1;
-      const std::int64_t l2 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(2) * static_cast<FLOAT>(dom));
-      const std::int64_t r2 =
-          enzo::nint<std::int64_t>(g->GetGridRightEdge(2) * static_cast<FLOAT>(dom)) - 1;
+      const std::int64_t l0 = EdgeToLatticeIndex(g->GetGridLeftEdge(0), 0, dom[0]);
+      const std::int64_t r0 = EdgeToLatticeIndex(g->GetGridRightEdge(0), 0, dom[0]) - 1;
+      const std::int64_t l1 = EdgeToLatticeIndex(g->GetGridLeftEdge(1), 1, dom[1]);
+      const std::int64_t r1 = EdgeToLatticeIndex(g->GetGridRightEdge(1), 1, dom[1]) - 1;
+      const std::int64_t l2 = EdgeToLatticeIndex(g->GetGridLeftEdge(2), 2, dom[2]);
+      const std::int64_t r2 = EdgeToLatticeIndex(g->GetGridRightEdge(2), 2, dom[2]) - 1;
       out.emplace_back(lv, l0, r0, l1, r1, l2, r2);
     }
   }
@@ -533,9 +537,8 @@ void TestNestedCosmologyValidation() {
   right[2][0] = right[2][1] = right[2][2] = FLOAT(0.6875);
 
   // Under p=2 (needs 3), must fail with (1) and (2) guidance
-  const std::string msg_p2 = ExpectFatalWithMessage([&]() {
-    enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true);
-  });
+  const std::string msg_p2 = ExpectFatalWithMessage(
+      [&]() { enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true); });
   REQUIRE(msg_p2.find("(1)") != std::string::npos);
   REQUIRE(msg_p2.find("(2)") != std::string::npos);
   REQUIRE(msg_p2.find("p-order") != std::string::npos);
@@ -543,9 +546,8 @@ void TestNestedCosmologyValidation() {
   // Under p=4 (needs 4), must fail with guidance
   NumberOfGhostZones = 4;
   InterpolationMethod = FifthOrderWENOZ;
-  const std::string msg_p4 = ExpectFatalWithMessage([&]() {
-    enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true);
-  });
+  const std::string msg_p4 = ExpectFatalWithMessage(
+      [&]() { enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true); });
   REQUIRE(msg_p4.find("(1)") != std::string::npos);
   REQUIRE(msg_p4.find("(2)") != std::string::npos);
 
@@ -591,9 +593,8 @@ void TestNestedCosmologyValidation() {
   StaticRefineRegionLeftEdge[1][1] = StaticRefineRegionLeftEdge[1][2] = FLOAT(0.3125);
   StaticRefineRegionRightEdge[1][0] = StaticRefineRegionRightEdge[1][1] =
       StaticRefineRegionRightEdge[1][2] = FLOAT(0.6875);
-  const std::string msg_st = ExpectFatalWithMessage([&]() {
-    enzo::amr::ValidateNestedCosmologyProperNesting(1, levels, left, right, md, true);
-  });
+  const std::string msg_st = ExpectFatalWithMessage(
+      [&]() { enzo::amr::ValidateNestedCosmologyProperNesting(1, levels, left, right, md, true); });
   REQUIRE(msg_st.find("StaticRefineRegion") != std::string::npos);
 
   if (g_rank == 0) {
@@ -625,8 +626,10 @@ void TestRebuildHierarchyProperNesting() {
     // Cross-sibling halo dilation must create level-1 coverage on BOTH sides of x = 0.50.
     bool saw_left = false, saw_right = false;
     for (LevelHierarchyEntry *t = LevelArray[1]; t != nullptr; t = t->NextGridThisLevel) {
-      if (t->GridData->GetGridLeftEdge(0) < FLOAT(0.5)) saw_left = true;
-      if (t->GridData->GetGridRightEdge(0) > FLOAT(0.5)) saw_right = true;
+      if (t->GridData->GetGridLeftEdge(0) < FLOAT(0.5))
+        saw_left = true;
+      if (t->GridData->GetGridRightEdge(0) > FLOAT(0.5))
+        saw_right = true;
     }
     REQUIRE(saw_left && saw_right);
 
@@ -640,7 +643,8 @@ void TestRebuildHierarchyProperNesting() {
     TopGridData md{};
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
     const FLOAT peak[3] = {FLOAT(0.5 / 32.0), FLOAT(0.5), FLOAT(0.5)};
-    BuildSplitRootHierarchy(md, LevelArray, 32, 32, 32, 2, reflecting, peak, Real(0.06), Real(20.0));
+    BuildSplitRootHierarchy(md, LevelArray, 32, 32, 32, 2, reflecting, peak, Real(0.06),
+                            Real(20.0));
     CellFlaggingMethod[0] = 2;
     MinimumMassForRefinement[0] = Real(2.0 / (32.0 * 32.0 * 32.0));
     MinimumMassForRefinementLevelExponent[0] = Real(-3.0);
@@ -701,10 +705,12 @@ void TestNonConvexNotchClipping() {
   auto set_flag = [&](int i, int j, int k) { flags[(k * 16 + j) * 16 + i] = 1; };
   for (int k = 4; k <= 10; ++k) {
     for (int j = 2; j <= 6; ++j) {
-      for (int i = 0; i <= 5; ++i) set_flag(i, j, k);
+      for (int i = 0; i <= 5; ++i)
+        set_flag(i, j, k);
     }
     for (int j = 10; j <= 14; ++j) {
-      for (int i = 4; i <= 10; ++i) set_flag(i, j, k);
+      for (int i = 4; i <= 10; ++i)
+        set_flag(i, j, k);
     }
   }
   const int total_flags_before = static_cast<int>(std::count(flags.begin(), flags.end(), 1));
@@ -715,16 +721,17 @@ void TestNonConvexNotchClipping() {
 
   // Zero intersection with forbidden notch AND 100% of flagged cells retained.
   for (const auto &b : boxes) {
-    const bool hit = (b.lo[0] <= forb[0].hi[0] && b.hi[0] >= forb[0].lo[0] &&
-                      b.lo[1] <= forb[0].hi[1] && b.hi[1] >= forb[0].lo[1] &&
-                      b.lo[2] <= forb[0].hi[2] && b.hi[2] >= forb[0].lo[2]);
+    const bool hit =
+        (b.lo[0] <= forb[0].hi[0] && b.hi[0] >= forb[0].lo[0] && b.lo[1] <= forb[0].hi[1] &&
+         b.hi[1] >= forb[0].lo[1] && b.lo[2] <= forb[0].hi[2] && b.hi[2] >= forb[0].lo[2]);
     REQUIRE(!hit);
   }
   int covered = 0;
   for (int k = 0; k < 16; ++k) {
     for (int j = 0; j < 16; ++j) {
       for (int i = 0; i < 16; ++i) {
-        if (flags[(k * 16 + j) * 16 + i] == 0) continue;
+        if (flags[(k * 16 + j) * 16 + i] == 0)
+          continue;
         bool in_any = false;
         for (const auto &b : boxes) {
           if (i >= b.lo[0] && i <= b.hi[0] && j >= b.lo[1] && j <= b.hi[1] && k >= b.lo[2] &&
@@ -755,21 +762,21 @@ void ComputeTotalMassAndEnergy(const TopGridData &md, LevelHierarchyEntry *Level
       continue;
     }
     std::vector<enzo::amr::IntBox3D> child_proj;
+    const std::int64_t dom[3] = {static_cast<std::int64_t>(md.TopGridDims[0]) << lv,
+                                 static_cast<std::int64_t>(md.TopGridDims[1]) << lv,
+                                 static_cast<std::int64_t>(md.TopGridDims[2]) << lv};
     if (lv + 1 <= MaximumRefinementLevel) {
-      const std::int64_t dom = static_cast<std::int64_t>(md.TopGridDims[0]) << lv;
       for (LevelHierarchyEntry *ct = LevelArray[lv + 1]; ct != nullptr;
            ct = ct->NextGridThisLevel) {
         grid *cg = ct->GridData;
         enzo::amr::IntBox3D bx;
         for (int d = 0; d < 3; ++d) {
-          bx.lo[d] = enzo::nint<std::int64_t>(cg->GetGridLeftEdge(d) * static_cast<FLOAT>(dom));
-          bx.hi[d] =
-              enzo::nint<std::int64_t>(cg->GetGridRightEdge(d) * static_cast<FLOAT>(dom)) - 1;
+          bx.lo[d] = EdgeToLatticeIndex(cg->GetGridLeftEdge(d), d, dom[d]);
+          bx.hi[d] = EdgeToLatticeIndex(cg->GetGridRightEdge(d), d, dom[d]) - 1;
         }
         child_proj.push_back(bx);
       }
     }
-    const std::int64_t dom = static_cast<std::int64_t>(md.TopGridDims[0]) << lv;
     for (LevelHierarchyEntry *t = LevelArray[lv]; t != nullptr; t = t->NextGridThisLevel) {
       grid *g = t->GridData;
       if (g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -780,12 +787,9 @@ void ComputeTotalMassAndEnergy(const TopGridData &md, LevelHierarchyEntry *Level
       const int gs0 = g->GetGridStartIndex(0), ge0 = g->GetGridEndIndex(0);
       const int gs1 = g->GetGridStartIndex(1), ge1 = g->GetGridEndIndex(1);
       const int gs2 = g->GetGridStartIndex(2), ge2 = g->GetGridEndIndex(2);
-      const std::int64_t off0 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(0) * static_cast<FLOAT>(dom));
-      const std::int64_t off1 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(1) * static_cast<FLOAT>(dom));
-      const std::int64_t off2 =
-          enzo::nint<std::int64_t>(g->GetGridLeftEdge(2) * static_cast<FLOAT>(dom));
+      const std::int64_t off0 = EdgeToLatticeIndex(g->GetGridLeftEdge(0), 0, dom[0]);
+      const std::int64_t off1 = EdgeToLatticeIndex(g->GetGridLeftEdge(1), 1, dom[1]);
+      const std::int64_t off2 = EdgeToLatticeIndex(g->GetGridLeftEdge(2), 2, dom[2]);
       const double dv = static_cast<double>(g->GetCellWidth(0, 0)) *
                         static_cast<double>(g->GetCellWidth(1, 0)) *
                         static_cast<double>(g->GetCellWidth(2, 0));
@@ -980,6 +984,354 @@ void TestCpuVsGpuSubgridParity() {
   }
 }
 
+// Group 7: Shifted domains, non-grid-aligned StaticRefineRegion snapping, 2D rank,
+// DM-only runtime plans, and GPU dirty-VRAM / >8 static-region PMFF regressions.
+void TestShifted2DDmOnlyAndGpuRegressions() {
+  // 7a. Shifted domain [-2, 6]^3 validation + BuildLevelFlaggingAndNestingPlan.
+  {
+    TopGridData md{};
+    ResetTestGlobals(md, 64, 64, 64, periodic);
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = FLOAT(-2.0);
+      DomainRightEdge[d] = FLOAT(6.0);
+      RefineRegionLeftEdge[d] = FLOAT(-2.0);
+      RefineRegionRightEdge[d] = FLOAT(6.0);
+    }
+    int levels[3] = {0, 1, 2};
+    FLOAT left[3][MAX_DIMENSION] = {};
+    FLOAT right[3][MAX_DIMENSION] = {};
+    for (int d = 0; d < 3; ++d) {
+      left[0][d] = FLOAT(-2.0);
+      right[0][d] = FLOAT(6.0);
+      left[1][d] = FLOAT(0.0);
+      right[1][d] = FLOAT(4.0);
+      left[2][d] = FLOAT(0.5);
+      right[2][d] = FLOAT(3.5);
+    }
+    // Level-1 dx = 8/128 = 0.0625; 2-cell inset (0.125) fails under p=2 (n_nest=3).
+    left[2][0] = FLOAT(0.125);
+    const std::string msg_sh = ExpectFatalWithMessage([&]() {
+      enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true);
+    });
+    REQUIRE(msg_sh.find("(1)") != std::string::npos);
+
+    // 3-cell inset (0.1875) passes cleanly.
+    left[2][0] = FLOAT(0.1875);
+    REQUIRE(enzo::amr::ValidateNestedCosmologyProperNesting(3, levels, left, right, md, true) ==
+            SUCCESS);
+
+    // Non-grid-aligned StaticRefineRegion covering box snapped on parent_lvl - 1:
+    // On [0, 1]^3 with 64^3 root, 0.246 snaps to coarse cell 16 (x=0.25), not fine cell 31.
+    ResetTestGlobals(md, 64, 64, 64, periodic);
+    StaticRefineRegionLevel[0] = 0;
+    StaticRefineRegionLeftEdge[0][0] = FLOAT(0.246);
+    StaticRefineRegionLeftEdge[0][1] = StaticRefineRegionLeftEdge[0][2] = FLOAT(0.25);
+    StaticRefineRegionRightEdge[0][0] = StaticRefineRegionRightEdge[0][1] =
+        StaticRefineRegionRightEdge[0][2] = FLOAT(0.75);
+    StaticRefineRegionLevel[1] = 1;
+    StaticRefineRegionLeftEdge[1][0] = FLOAT(0.25) + FLOAT(2.0 / 128.0);
+    StaticRefineRegionLeftEdge[1][1] = StaticRefineRegionLeftEdge[1][2] = FLOAT(0.3125);
+    StaticRefineRegionRightEdge[1][0] = StaticRefineRegionRightEdge[1][1] =
+        StaticRefineRegionRightEdge[1][2] = FLOAT(0.6875);
+    // Degenerate static region should be skipped cleanly without aborting.
+    StaticRefineRegionLevel[2] = 1;
+    StaticRefineRegionLeftEdge[2][0] = FLOAT(0.5);
+    StaticRefineRegionRightEdge[2][0] = FLOAT(0.5);
+    StaticRefineRegionLeftEdge[2][1] = StaticRefineRegionLeftEdge[2][2] = FLOAT(0.25);
+    StaticRefineRegionRightEdge[2][1] = StaticRefineRegionRightEdge[2][2] = FLOAT(0.75);
+    const std::string msg_snap = ExpectFatalWithMessage([&]() {
+      enzo::amr::ValidateNestedCosmologyProperNesting(1, levels, left, right, md, true);
+    });
+    REQUIRE(msg_snap.find("StaticRefineRegion") != std::string::npos);
+
+    // Shifted-domain [-2, 6]^3 planner across split seam x = 2.0.
+    ResetTestGlobals(md, 32, 32, 32, periodic);
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = FLOAT(-2.0);
+      DomainRightEdge[d] = FLOAT(6.0);
+      RefineRegionLeftEdge[d] = FLOAT(-2.0);
+      RefineRegionRightEdge[d] = FLOAT(6.0);
+    }
+    grid g0, g1;
+    const FLOAT le0[3] = {FLOAT(-2.0), FLOAT(-2.0), FLOAT(-2.0)};
+    const FLOAT re0[3] = {FLOAT(2.0), FLOAT(6.0), FLOAT(6.0)};
+    const FLOAT le1[3] = {FLOAT(2.0), FLOAT(-2.0), FLOAT(-2.0)};
+    const FLOAT re1[3] = {FLOAT(6.0), FLOAT(6.0), FLOAT(6.0)};
+    InitUniformHydroGrid(&g0, 0, 16, 32, 32, le0, re0, Real(1.0), Real(1.0));
+    InitUniformHydroGrid(&g1, 1 % NumberOfProcessors, 16, 32, 32, le1, re1, Real(1.0), Real(1.0));
+    HierarchyEntry he0{}, he1{};
+    he0.GridData = &g0;
+    he1.GridData = &g1;
+    HierarchyEntry *arr[2] = {&he0, &he1};
+    enzo::amr::LevelFlaggingAndNestingPlan plan;
+    enzo::amr::BuildLevelFlaggingAndNestingPlan(arr, 2, 0, &md, plan);
+    REQUIRE(plan.dom_cells[0] == 32 && plan.dom_cells[1] == 32 && plan.dom_cells[2] == 32);
+    REQUIRE(plan.has_any_halos());
+  }
+
+  // 7b. 2D (TopGridRank = 2) cross-sibling dilation and forbidden-box generation (bz == 0).
+  {
+    TopGridData md{};
+    ResetTestGlobals(md, 16, 16, 1, reflecting);
+    md.TopGridRank = 2;
+    md.TopGridDims[2] = 1;
+    NumberOfBufferZones = 1;
+    ProperNestingBufferZones = 2;
+    MaximumRefinementLevel = 2;
+
+    const int ng = NumberOfGhostZones;
+    int dims[MAX_DIMENSION] = {8 + 2 * ng, 16 + 2 * ng, 1};
+    FLOAT le0[MAX_DIMENSION] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.0)};
+    FLOAT re0[MAX_DIMENSION] = {FLOAT(0.50), FLOAT(0.75), FLOAT(1.0)};
+    FLOAT le1[MAX_DIMENSION] = {FLOAT(0.50), FLOAT(0.25), FLOAT(0.0)};
+    FLOAT re1[MAX_DIMENSION] = {FLOAT(0.75), FLOAT(0.75), FLOAT(1.0)};
+    const int ftypes[4] = {Density, TotalEnergy, Velocity1, Velocity2};
+    grid g0, g1;
+    g0.SetProcessorNumber(0);
+    g1.SetProcessorNumber(1 % NumberOfProcessors);
+    g0.PrepareGrid(2, dims, le0, re0, 0);
+    g1.PrepareGrid(2, dims, le1, re1, 0);
+    g0.SetFieldTypes(4, ftypes);
+    g1.SetFieldTypes(4, ftypes);
+    if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+      g0.AllocateGrids();
+    }
+    if (g1.ReturnProcessorNumber() == MyProcessorNumber) {
+      g1.AllocateGrids();
+    }
+
+    HierarchyEntry he0{}, he1{};
+    he0.GridData = &g0;
+    he1.GridData = &g1;
+    HierarchyEntry *arr[2] = {&he0, &he1};
+    enzo::amr::LevelFlaggingAndNestingPlan plan;
+    enzo::amr::BuildLevelFlaggingAndNestingPlan(arr, 2, 1, &md, plan);
+    REQUIRE(plan.rank == 2);
+    REQUIRE(plan.n_nest == 2);
+    REQUIRE(plan.b_eff == 1);
+    REQUIRE(plan.has_any_halos());
+
+    // Prepare raw masks: flag cell (i=7, j=8) on g0 right against the x=0.50 sibling seam.
+    const int nloc = static_cast<int>(plan.local_grid_indices.size());
+    std::vector<std::vector<std::uint8_t>> raw_masks(static_cast<std::size_t>(nloc));
+    for (int li = 0; li < nloc; ++li) {
+      const int gi = plan.local_grid_indices[static_cast<std::size_t>(li)];
+      raw_masks[static_cast<std::size_t>(li)].assign(8u * 16u, 0);
+      if (gi == 0) {
+        raw_masks[static_cast<std::size_t>(li)][8u * 8u + 7u] = 1;
+      }
+      // Verify 2D forbidden boxes have z-bounds [0, 0] and never cover the shared interior seam.
+      REQUIRE(!plan.local_forbidden[static_cast<std::size_t>(li)].empty());
+      for (const auto &fb : plan.local_forbidden[static_cast<std::size_t>(li)]) {
+        REQUIRE(fb.lo[2] == 0 && fb.hi[2] == 0);
+        if (gi == 0) {
+          // Shared seam on g0 is i=7, j in [2..13] (interior away from y-edges).
+          const bool hits_seam_mid =
+              (fb.lo[0] <= 7 && fb.hi[0] >= 7 && fb.lo[1] <= 8 && fb.hi[1] >= 8);
+          REQUIRE(!hits_seam_mid);
+        } else {
+          // Shared seam on g1 is i=0, j in [2..13].
+          const bool hits_seam_mid =
+              (fb.lo[0] <= 0 && fb.hi[0] >= 0 && fb.lo[1] <= 8 && fb.hi[1] >= 8);
+          REQUIRE(!hits_seam_mid);
+        }
+      }
+    }
+
+    std::vector<std::uint8_t> send_buf;
+    std::vector<std::uint8_t> recv_buf;
+    if (plan.has_any_remote_halos()) {
+      enzo::amr::PackLocalOutboundFlagHalosHost(plan, raw_masks, send_buf);
+      recv_buf.resize(plan.total_recv_bytes);
+      REQUIRE(enzo::amr::ExchangeLevelFlaggingHalos(plan, send_buf.data(), recv_buf.data()) ==
+              SUCCESS);
+    }
+
+    for (int li = 0; li < nloc; ++li) {
+      const int gi = plan.local_grid_indices[static_cast<std::size_t>(li)];
+      std::vector<std::uint8_t> final_mask(8u * 16u, 0);
+      const int fc = enzo::amr::DilateAndMaskActiveFlagsHost(
+          plan, li, arr[gi]->GridData, raw_masks, recv_buf.empty() ? nullptr : recv_buf.data(),
+          false, 1, final_mask.data());
+      REQUIRE(fc > 0);
+      if (gi == 1) {
+        // Dilated halo from g0(i=7, j=8) must light up g1(i=0, j=7..9).
+        REQUIRE(final_mask[8u * 8u + 0u] == 1);
+        REQUIRE(final_mask[7u * 8u + 0u] == 1);
+        REQUIRE(final_mask[9u * 8u + 0u] == 1);
+      }
+    }
+  }
+
+  // 7c. DM-only runtime plan (NumberOfBaryonFields == 0 with HydroMethod == PPM_DirectEuler).
+  {
+    TopGridData md{};
+    ResetTestGlobals(md, 32, 32, 32, periodic);
+    HydroMethod = PPM_DirectEuler;
+    ProperNestingBufferZones = -1;
+    NumberOfBufferZones = 1;
+    MaximumRefinementLevel = 3;
+    REQUIRE(enzo::amr::EffectiveFlaggingBufferZones(0, false) == 1);
+    REQUIRE(enzo::amr::EffectiveFlaggingBufferZones(1, false) == 1);
+
+    const int ng = NumberOfGhostZones;
+    int dims[3] = {16 + 2 * ng, 32 + 2 * ng, 32 + 2 * ng};
+    FLOAT le0[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    FLOAT re0[3] = {FLOAT(0.50), FLOAT(0.75), FLOAT(0.75)};
+    FLOAT le1[3] = {FLOAT(0.50), FLOAT(0.25), FLOAT(0.25)};
+    FLOAT re1[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+    grid dm0, dm1;
+    dm0.SetProcessorNumber(0);
+    dm1.SetProcessorNumber(1 % NumberOfProcessors);
+    dm0.PrepareGrid(3, dims, le0, re0, 0);
+    dm1.PrepareGrid(3, dims, le1, re1, 0);
+    REQUIRE(dm0.ReturnNumberOfBaryonFields() == 0);
+    REQUIRE(dm1.ReturnNumberOfBaryonFields() == 0);
+
+    HierarchyEntry he0{}, he1{};
+    he0.GridData = &dm0;
+    he1.GridData = &dm1;
+    HierarchyEntry *arr[2] = {&he0, &he1};
+    enzo::amr::LevelFlaggingAndNestingPlan plan;
+    enzo::amr::BuildLevelFlaggingAndNestingPlan(arr, 2, 1, &md, plan);
+    REQUIRE(plan.n_nest == 1);
+    REQUIRE(plan.b_eff == 1);
+  }
+
+  // 7d. GPU C1 regression: dirty EnzoDevicePool slab on static-only non-periodic grid (Method 0).
+  {
+    const auto run_static_only = [&]() {
+      TopGridData md{};
+      LevelHierarchyEntry *la[MAX_DEPTH_OF_HIERARCHY];
+      const FLOAT peak[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+      BuildSplitRootHierarchy(md, la, 16, 16, 16, 1, reflecting, peak, Real(0.1), Real(0.0));
+      CellFlaggingMethod[0] = 0;
+      NumberOfBufferZones = 2;
+      MaximumRefinementLevel = 1;
+      StaticRefineRegionLevel[0] = 0;
+      StaticRefineRegionLeftEdge[0][0] = StaticRefineRegionLeftEdge[0][1] =
+          StaticRefineRegionLeftEdge[0][2] = FLOAT(0.375);
+      StaticRefineRegionRightEdge[0][0] = StaticRefineRegionRightEdge[0][1] =
+          StaticRefineRegionRightEdge[0][2] = FLOAT(0.625);
+
+      if (enzo::target::gpu_active()) {
+        // Poison device pool with 0xFF slab matching 2 * align128(16^3) bytes.
+        const std::size_t act_al = enzo::staging::align128(16u * 16u * 16u);
+        const std::size_t poison_sz = 2u * act_al;
+        std::vector<std::uint8_t> h_poison(poison_sz, std::uint8_t(0xFF));
+        enzo::staging::ScopedDeviceSlab poison_slab(poison_sz, /*zero_fill=*/false);
+        auto *d_poison = poison_slab.as<std::uint8_t>();
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(d_poison, h_poison.data(), poison_sz);
+        } else {
+          enzo::device_pool::memcpy_h2d(d_poison, h_poison.data(), poison_sz, 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+      }
+
+      REQUIRE(RebuildHierarchy(&md, la, 0) == SUCCESS);
+      const auto sig = SnapshotCoverageSignature(md, la);
+      FreeHierarchyLevels(la, MAX_DEPTH_OF_HIERARCHY - 1);
+      return sig;
+    };
+
+    const auto sig_first = run_static_only();
+    REQUIRE(sig_first.size() == 1u);
+    // Exact [0.375, 0.625]^3 on 32^3 level-1 lattice -> [12..19]^3.
+    const auto expected_box =
+        std::make_tuple(1, std::int64_t(12), std::int64_t(19), std::int64_t(12), std::int64_t(19),
+                        std::int64_t(12), std::int64_t(19));
+    REQUIRE(sig_first[0] == expected_box);
+
+    if (enzo::target::gpu_active()) {
+      const auto prev_mode = enzo::target::device_mode();
+      enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+      const auto sig_cpu = run_static_only();
+      enzo::target::set_device_mode(prev_mode);
+      REQUIRE(sig_first == sig_cpu);
+    }
+  }
+
+  // 7e. GPU C3 regression: CellFlaggingMethod=4 (PMFF) + 10 (> 8) overlapping StaticRefineRegions.
+  {
+    const auto run_pmff_many_static = [&]() {
+      enzo::particles::RankParticleStore::instance().shutdown();
+      TopGridData md{};
+      LevelHierarchyEntry *la[MAX_DEPTH_OF_HIERARCHY];
+      const FLOAT peak[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+      BuildSplitRootHierarchy(md, la, 16, 16, 16, 2, periodic, peak, Real(0.1), Real(0.0));
+      CellFlaggingMethod[0] = 4;
+      MinimumMassForRefinement[0] = Real(0.005);
+      MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+      NumberOfBufferZones = 1;
+      MaximumRefinementLevel = 1;
+
+      // Seed dark-matter particles on each owned root tile.
+      int tile_idx = 0;
+      for (LevelHierarchyEntry *t = la[0]; t != nullptr; t = t->NextGridThisLevel, ++tile_idx) {
+        grid *g = t->GridData;
+        if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+          const int np = 8;
+          g->AllocateNewParticles(np);
+          g->SetNumberOfParticles(np);
+          Coord *px = g->GetParticlePositionHost(0);
+          Coord *py = g->GetParticlePositionHost(1);
+          Coord *pz = g->GetParticlePositionHost(2);
+          Real *vx = g->GetParticleVelocityHost(0);
+          Real *vy = g->GetParticleVelocityHost(1);
+          Real *vz = g->GetParticleVelocityHost(2);
+          Real *pm = g->GetParticleMassHost();
+          PINT *pid = g->GetParticleNumberHost();
+          int *pt = g->GetParticleTypeHost();
+          const FLOAT xbase = (tile_idx == 0) ? FLOAT(0.20) : FLOAT(0.70);
+          for (int p = 0; p < np; ++p) {
+            px[p] = xbase + FLOAT(0.01) * static_cast<FLOAT>(p);
+            py[p] = FLOAT(0.50);
+            pz[p] = FLOAT(0.50);
+            vx[p] = vy[p] = vz[p] = Real(0.0);
+            pm[p] = Real(50.0);
+            pid[p] = static_cast<PINT>(tile_idx * 100 + p + 1);
+            pt[p] = PARTICLE_TYPE_DARK_MATTER;
+          }
+        }
+      }
+
+      // Register 10 (> 8) distinct StaticRefineRegion boxes overlapping both root tiles.
+      for (int s = 0; s < 10; ++s) {
+        StaticRefineRegionLevel[s] = 0;
+        StaticRefineRegionLeftEdge[s][0] = FLOAT(0.25);
+        StaticRefineRegionRightEdge[s][0] = FLOAT(0.75);
+        StaticRefineRegionLeftEdge[s][1] = FLOAT(0.0625) * static_cast<FLOAT>(s + 1);
+        StaticRefineRegionRightEdge[s][1] = FLOAT(0.0625) * static_cast<FLOAT>(s + 2);
+        StaticRefineRegionLeftEdge[s][2] = FLOAT(0.375);
+        StaticRefineRegionRightEdge[s][2] = FLOAT(0.625);
+      }
+
+      REQUIRE(RebuildHierarchy(&md, la, 0) == SUCCESS);
+      const auto sig = SnapshotCoverageSignature(md, la);
+      FreeHierarchyLevels(la, MAX_DEPTH_OF_HIERARCHY - 1);
+      enzo::particles::RankParticleStore::instance().shutdown();
+      return sig;
+    };
+
+    const auto sig_first = run_pmff_many_static();
+    REQUIRE(!sig_first.empty());
+    if (enzo::target::gpu_active()) {
+      const auto prev_mode = enzo::target::device_mode();
+      enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+      const auto sig_cpu = run_pmff_many_static();
+      enzo::target::set_device_mode(prev_mode);
+      REQUIRE(sig_first == sig_cpu);
+    }
+  }
+
+  if (g_rank == 0) {
+    std::fprintf(
+        stdout,
+        "  [PASS] Group 7: Shifted domain, 2D rank, DM-only runtime, & GPU C1/C3 regressions\n");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1003,6 +1355,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestNonConvexNotchClipping();
   TestSubcycledConservationAndGhostSync();
   TestCpuVsGpuSubgridParity();
+  TestShifted2DDmOnlyAndGpuRegressions();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

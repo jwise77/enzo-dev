@@ -1808,14 +1808,13 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
   }
 
-  // Check per-grid 3D cubic geometry, baryon fields, and ghost padding for Path A.
+  // Check per-grid 3D cubic geometry, baryon fields, and ghost padding across ALL level
+  // grids (replicated metadata) so Path A eligibility is globally rank-symmetric without
+  // an MPI collective (safe when AllLocal=true is invoked standalone on a single rank).
   std::vector<grid *> owned_grids;
   if (try_gpu_bitmask) {
     owned_grids.reserve(all_level_grids.size());
     for (grid *g : all_level_grids) {
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
-      }
       if (g->GetGridRank() != 3 || g->ReturnNumberOfBaryonFields() <= 0) {
         try_gpu_bitmask = false;
         break;
@@ -1826,7 +1825,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
         try_gpu_bitmask = false;
         break;
       }
-      owned_grids.push_back(g);
+      if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+        owned_grids.push_back(g);
+      }
     }
   }
 

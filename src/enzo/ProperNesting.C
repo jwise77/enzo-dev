@@ -196,11 +196,12 @@ struct LatticeCsrHash {
   }
 
   // Queries deduplicated grid IDs overlapping query_box (wrapping periodic axes via shifts).
-  void query(const IntBox3D &query_box, const bool periodic_axis[3],
-             std::vector<int> &seen_stamp, int stamp, std::vector<int> &out_ids) const {
+  void query(const IntBox3D &query_box, const bool periodic_axis[3], std::vector<int> &seen_stamp,
+             int stamp, std::vector<int> &out_ids) const {
     out_ids.clear();
-    int lo_b[3] = {0, 0, 0};
-    int hi_b[3] = {0, 0, 0};
+    int nseg[3] = {1, 1, 1};
+    int lo_b[3][2] = {{0, 0}, {0, 0}, {0, 0}};
+    int hi_b[3][2] = {{0, 0}, {0, 0}, {0, 0}};
     // Wrap query bin ranges across periodic domain edges or clamp on non-periodic axes.
     for (int d = 0; d < rank; ++d) {
       if (nbins[d] <= 1) {
@@ -208,36 +209,47 @@ struct LatticeCsrHash {
       }
       if (periodic_axis[d] && (query_box.lo[d] < 0 || query_box.hi[d] >= dom_cells[d])) {
         if (query_box.hi[d] - query_box.lo[d] + 1 >= dom_cells[d]) {
-          lo_b[d] = 0;
-          hi_b[d] = nbins[d] - 1;
+          lo_b[d][0] = 0;
+          hi_b[d][0] = nbins[d] - 1;
         } else {
-          // Wrap endpoints into [0, dom_cells[d]-1]; handle wrapped interval explicitly.
+          // Wrap endpoints into [0, dom_cells[d]-1]; split wrapped range into up to 2 bin spans.
           const std::int64_t wl = ((query_box.lo[d] % dom_cells[d]) + dom_cells[d]) % dom_cells[d];
           const std::int64_t wh = ((query_box.hi[d] % dom_cells[d]) + dom_cells[d]) % dom_cells[d];
-          if (wl <= wh) {
-            lo_b[d] = map_bin(wl, d);
-            hi_b[d] = map_bin(wh, d);
+          const int b_wl = map_bin(wl, d);
+          const int b_wh = map_bin(wh, d);
+          if (wl <= wh || b_wl <= b_wh + 1) {
+            lo_b[d][0] = (wl <= wh) ? b_wl : 0;
+            hi_b[d][0] = (wl <= wh) ? b_wh : (nbins[d] - 1);
           } else {
-            lo_b[d] = 0;
-            hi_b[d] = nbins[d] - 1;
+            nseg[d] = 2;
+            lo_b[d][0] = 0;
+            hi_b[d][0] = b_wh;
+            lo_b[d][1] = b_wl;
+            hi_b[d][1] = nbins[d] - 1;
           }
         }
       } else {
-        lo_b[d] = map_bin(query_box.lo[d], d);
-        hi_b[d] = map_bin(query_box.hi[d], d);
+        lo_b[d][0] = map_bin(query_box.lo[d], d);
+        hi_b[d][0] = map_bin(query_box.hi[d], d);
       }
     }
-    for (int k = lo_b[2]; k <= hi_b[2]; ++k) {
-      for (int j = lo_b[1]; j <= hi_b[1]; ++j) {
-        for (int i = lo_b[0]; i <= hi_b[0]; ++i) {
-          const int cell = (k * nbins[1] + j) * nbins[0] + i;
-          const int c0 = offsets[static_cast<std::size_t>(cell)];
-          const int c1 = offsets[static_cast<std::size_t>(cell) + 1u];
-          for (int ci = c0; ci < c1; ++ci) {
-            const int gid = grid_ids[static_cast<std::size_t>(ci)];
-            if (seen_stamp[static_cast<std::size_t>(gid)] != stamp) {
-              seen_stamp[static_cast<std::size_t>(gid)] = stamp;
-              out_ids.push_back(gid);
+    for (int s2 = 0; s2 < nseg[2]; ++s2) {
+      for (int k = lo_b[2][s2]; k <= hi_b[2][s2]; ++k) {
+        for (int s1 = 0; s1 < nseg[1]; ++s1) {
+          for (int j = lo_b[1][s1]; j <= hi_b[1][s1]; ++j) {
+            for (int s0 = 0; s0 < nseg[0]; ++s0) {
+              for (int i = lo_b[0][s0]; i <= hi_b[0][s0]; ++i) {
+                const int cell = (k * nbins[1] + j) * nbins[0] + i;
+                const int c0 = offsets[static_cast<std::size_t>(cell)];
+                const int c1 = offsets[static_cast<std::size_t>(cell) + 1u];
+                for (int ci = c0; ci < c1; ++ci) {
+                  const int gid = grid_ids[static_cast<std::size_t>(ci)];
+                  if (seen_stamp[static_cast<std::size_t>(gid)] != stamp) {
+                    seen_stamp[static_cast<std::size_t>(gid)] = stamp;
+                    out_ids.push_back(gid);
+                  }
+                }
+              }
             }
           }
         }
@@ -249,8 +261,8 @@ struct LatticeCsrHash {
 // Enumerates the periodic shifts in {-dom_cells[d], 0, +dom_cells[d]} along active periodic
 // axes and invokes fn(shift) for each shift vector.
 template <typename Fn>
-void for_each_periodic_shift(int rank, const bool periodic_axis[3],
-                             const std::int64_t dom_cells[3], Fn &&fn) {
+void for_each_periodic_shift(int rank, const bool periodic_axis[3], const std::int64_t dom_cells[3],
+                             Fn &&fn) {
   const int nz_s = (rank > 2 && periodic_axis[2]) ? 1 : 0;
   const int ny_s = (rank > 1 && periodic_axis[1]) ? 1 : 0;
   const int nx_s = (rank > 0 && periodic_axis[0]) ? 1 : 0;
@@ -316,9 +328,10 @@ inline void dilate_line_1d(const std::uint8_t *in, std::uint8_t *out, int len, i
 }
 
 // Formats remediation guidance for nested cosmology / static-region proper-nesting failures.
-void report_nested_padding_failure(const char *kind, int obj_idx, int target_level, int parent_level,
-                                   int axis, bool is_right_face, std::int64_t actual_pad,
-                                   int req_pad, FLOAT parent_dx, int refine_by) {
+void report_nested_padding_failure(const char *kind, int obj_idx, int target_level,
+                                   int parent_level, int axis, bool is_right_face,
+                                   std::int64_t actual_pad, int req_pad, FLOAT parent_dx,
+                                   int refine_by) {
   const double actual_len = static_cast<double>(actual_pad) * static_cast<double>(parent_dx);
   const double req_len = static_cast<double>(req_pad) * static_cast<double>(parent_dx);
   const int req_fine_pad = req_pad * refine_by;
@@ -340,10 +353,9 @@ void report_nested_padding_failure(const char *kind, int obj_idx, int target_lev
 
 // Checks one level-target_level box (projected to parent_level lattice) against cover_boxes.
 void check_box_nesting_or_fail(const char *kind, int obj_idx, int target_level, int parent_level,
-                               const IntBox3D &child_proj,
-                               const std::vector<IntBox3D> &cover_boxes, int rank, int req_pad,
-                               const std::int64_t dom_cells[3], const bool periodic_axis[3],
-                               const FLOAT parent_dx[3]) {
+                               const IntBox3D &child_proj, const std::vector<IntBox3D> &cover_boxes,
+                               int rank, int req_pad, const std::int64_t dom_cells[3],
+                               const bool periodic_axis[3], const FLOAT parent_dx[3]) {
   const IntBox3D expanded = expand_box_3d(child_proj, req_pad, rank);
   std::vector<IntBox3D> uncovered;
   uncovered.reserve(16);
@@ -478,9 +490,9 @@ int EffectiveProperNestingMarginForBaryonPresence(bool has_baryons) noexcept {
     g_req = enzo::hp::required_active_ghosts(HPParams.max_order, HPParams, active_ct);
   } else if (enzo::hydro::is_rk(HydroMethod) ||
              enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method)) {
-    g_req = enzo::hp::required_ghosts_for_recon(ReconstructionMethod,
-                                                HPParams.use_transverse_laplacian,
-                                                HPParams.use_fofc, HPParams.use_ppm_flattening);
+    g_req =
+        enzo::hp::required_ghosts_for_recon(ReconstructionMethod, HPParams.use_transverse_laplacian,
+                                            HPParams.use_fofc, HPParams.use_ppm_flattening);
     if (enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) && MHD_CT_Method == CT_FourthOrder) {
       g_req = std::max(g_req, (HPParams.use_fofc != 0) ? 5 : 4);
     }
@@ -505,9 +517,9 @@ int EffectiveProperNestingMargin() noexcept {
 // Returns the flagging buffer dilation width on level, enforcing the integer
 // geometric-series staircase floor ceil(N_nest * sum_{m=1..K} r^{-m}) when
 // proper nesting is active so compact cores are not choked off below L_max.
-int EffectiveFlaggingBufferZones(int level) noexcept {
+int EffectiveFlaggingBufferZones(int level, bool has_baryons) noexcept {
   const int base_buf = std::max(0, NumberOfBufferZones);
-  const int n_nest = EffectiveProperNestingMargin();
+  const int n_nest = EffectiveProperNestingMarginForBaryonPresence(has_baryons);
   if (n_nest <= 0 || MaximumRefinementLevel <= 1 || level >= MaximumRefinementLevel - 1) {
     return base_buf;
   }
@@ -548,9 +560,17 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
   }
 
   // Step 1: Resolve rank, periodic axes, effective buffer/nesting widths, and lattice dims.
+  bool has_baryons = false;
+  for (int gi = 0; gi < count; ++gi) {
+    if (Grids[gi] != nullptr && Grids[gi]->GridData != nullptr &&
+        Grids[gi]->GridData->ReturnNumberOfBaryonFields() > 0) {
+      has_baryons = true;
+      break;
+    }
+  }
   plan.rank = std::clamp(MetaData->TopGridRank, 1, MAX_DIMENSION);
-  plan.b_eff = EffectiveFlaggingBufferZones(level);
-  plan.n_nest = (level >= 1) ? EffectiveProperNestingMargin() : 0;
+  plan.b_eff = EffectiveFlaggingBufferZones(level, has_baryons);
+  plan.n_nest = (level >= 1) ? EffectiveProperNestingMarginForBaryonPresence(has_baryons) : 0;
   for (int d = 0; d < plan.rank; ++d) {
     plan.dom_cells[d] = static_cast<std::int64_t>(MetaData->TopGridDims[d]) *
                         ipow_i64_clamped(std::max(1, RefineBy), level);
@@ -596,7 +616,7 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
   }
 
   plan.local_forbidden.resize(plan.local_grid_indices.size());
-  if (plan.b_eff <= 0 && plan.n_nest <= 0) {
+  if ((plan.b_eff <= 0 && plan.n_nest <= 0) || plan.local_grid_indices.empty()) {
     return;
   }
 
@@ -617,25 +637,19 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
   int stamp = 0;
 
   // Step 4: Populate deterministic cross-sibling halo copies (including self-periodic wrap)
-  // and proper-nesting forbidden boxes for every relevant grid.
+  // and proper-nesting forbidden boxes strictly from O(G_loc) local-grid queries.
   const std::int64_t query_pad = std::max(plan.b_eff, plan.n_nest);
-  for (int dst_idx = 0; dst_idx < count; ++dst_idx) {
-    const int dst_proc = owners[static_cast<std::size_t>(dst_idx)];
-    const int dst_loc = plan.global_to_local[static_cast<std::size_t>(dst_idx)];
-    const bool dst_is_local = (dst_proc == MyProcessorNumber);
-    // Remote dst grids only need to be visited when we may owe them MPI halo sends.
-    if (!dst_is_local && (plan.b_eff <= 0 || NumberOfProcessors <= 1)) {
-      continue;
-    }
-
-    const IntBox3D &dst_box = boxes[static_cast<std::size_t>(dst_idx)];
-    const IntBox3D qbox = expand_box_3d(dst_box, query_pad, plan.rank);
+  const int nloc = static_cast<int>(plan.local_grid_indices.size());
+  for (int loc_ord = 0; loc_ord < nloc; ++loc_ord) {
+    const int g_idx = plan.local_grid_indices[static_cast<std::size_t>(loc_ord)];
+    const IntBox3D &g_box = boxes[static_cast<std::size_t>(g_idx)];
+    const IntBox3D qbox = expand_box_3d(g_box, query_pad, plan.rank);
     hash.query(qbox, plan.is_periodic, seen_stamp, ++stamp, candidates);
 
-    if (dst_is_local && plan.n_nest > 0) {
-      const IntBox3D nest_exp = expand_box_3d(dst_box, plan.n_nest, plan.rank);
+    if (plan.n_nest > 0) {
+      const IntBox3D nest_exp = expand_box_3d(g_box, plan.n_nest, plan.rank);
       uncovered.clear();
-      SubtractBox3D(nest_exp, dst_box, uncovered);
+      SubtractBox3D(nest_exp, g_box, uncovered);
       for (int d = 0; d < plan.rank; ++d) {
         if (!plan.is_periodic[d]) {
           std::vector<IntBox3D> clamped;
@@ -654,47 +668,49 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
       uncovered.clear();
     }
 
-    const IntBox3D halo_exp =
-        (plan.b_eff > 0) ? expand_box_3d(dst_box, plan.b_eff, plan.rank) : dst_box;
+    const IntBox3D halo_exp_local =
+        (plan.b_eff > 0) ? expand_box_3d(g_box, plan.b_eff, plan.rank) : g_box;
 
-    // Subtract overlapping siblings from uncovered nesting slabs and emit exterior halo copies.
-    for (int src_idx : candidates) {
-      const int src_proc = owners[static_cast<std::size_t>(src_idx)];
-      const int src_loc = plan.global_to_local[static_cast<std::size_t>(src_idx)];
-      const IntBox3D &src_box = boxes[static_cast<std::size_t>(src_idx)];
+    // Process each candidate neighbor symmetrically: inbound (nbr -> g_idx) and
+    // outbound remote sends (g_idx -> nbr) so Step 4 scales as O(G_loc).
+    for (int nbr_idx : candidates) {
+      const int nbr_proc = owners[static_cast<std::size_t>(nbr_idx)];
+      const int nbr_loc = plan.global_to_local[static_cast<std::size_t>(nbr_idx)];
+      const IntBox3D &nbr_box = boxes[static_cast<std::size_t>(nbr_idx)];
 
+      // Inbound to local g_idx (uncovered nesting subtraction + local_copies / remote_recvs).
       for_each_periodic_shift(
           plan.rank, plan.is_periodic, plan.dom_cells, [&](const std::int64_t shift[3]) {
             const bool zero_shift = (shift[0] == 0 && shift[1] == 0 && shift[2] == 0);
-            if (src_idx == dst_idx && zero_shift) {
+            if (nbr_idx == g_idx && zero_shift) {
               return;
             }
             IntBox3D shifted;
             for (int d = 0; d < 3; ++d) {
-              shifted.lo[d] = src_box.lo[d] + shift[d];
-              shifted.hi[d] = src_box.hi[d] + shift[d];
+              shifted.lo[d] = nbr_box.lo[d] + shift[d];
+              shifted.hi[d] = nbr_box.hi[d] + shift[d];
             }
 
             if (!uncovered.empty()) {
               SubtractBoxesFromList(uncovered, shifted);
             }
 
-            if (plan.b_eff <= 0 || (!dst_is_local && src_proc != MyProcessorNumber)) {
+            if (plan.b_eff <= 0) {
               return;
             }
             IntBox3D ix;
-            if (!intersect_box_3d(halo_exp, shifted, ix)) {
+            if (!intersect_box_3d(halo_exp_local, shifted, ix)) {
               return;
             }
             slices.clear();
-            SubtractBox3D(ix, dst_box, slices);
+            SubtractBox3D(ix, g_box, slices);
             for (std::size_t p_ord = 0; p_ord < slices.size(); ++p_ord) {
               const IntBox3D &sl = slices[p_ord];
               FlagHaloCopyDesc desc{};
-              desc.dst_idx = dst_idx;
-              desc.src_idx = src_idx;
-              desc.dst_local_ord = dst_loc;
-              desc.src_local_ord = src_loc;
+              desc.dst_idx = g_idx;
+              desc.src_idx = nbr_idx;
+              desc.dst_local_ord = loc_ord;
+              desc.src_local_ord = nbr_loc;
               desc.shift[0] = shift[0];
               desc.shift[1] = shift[1];
               desc.shift[2] = shift[2];
@@ -702,32 +718,70 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
               std::size_t cnt = 1;
               for (int d = 0; d < 3; ++d) {
                 desc.src_lo[d] = static_cast<int>(sl.lo[d] - shifted.lo[d]);
-                desc.dst_pad_lo[d] = (d < plan.rank)
-                                         ? static_cast<int>(sl.lo[d] - dst_box.lo[d] + plan.b_eff)
-                                         : 0;
+                desc.dst_pad_lo[d] =
+                    (d < plan.rank) ? static_cast<int>(sl.lo[d] - g_box.lo[d] + plan.b_eff) : 0;
                 desc.ext[d] = static_cast<int>(sl.hi[d] - sl.lo[d] + 1);
                 cnt *= static_cast<std::size_t>(desc.ext[d]);
               }
               desc.count = cnt;
-              if (dst_is_local && src_proc == MyProcessorNumber) {
+              if (nbr_proc == MyProcessorNumber) {
                 plan.local_copies.push_back(desc);
-              } else if (src_proc == MyProcessorNumber && dst_proc != MyProcessorNumber) {
-                send_by_peer[static_cast<std::size_t>(dst_proc)].push_back(desc);
-              } else if (dst_is_local && src_proc != MyProcessorNumber) {
-                recv_by_peer[static_cast<std::size_t>(src_proc)].push_back(desc);
+              } else {
+                recv_by_peer[static_cast<std::size_t>(nbr_proc)].push_back(desc);
               }
             }
           });
+
+      // Outbound from local g_idx to remote nbr_idx (matches receiver's inbound descriptor).
+      if (plan.b_eff > 0 && NumberOfProcessors > 1 && nbr_proc != MyProcessorNumber) {
+        const IntBox3D halo_exp_dst = expand_box_3d(nbr_box, plan.b_eff, plan.rank);
+        for_each_periodic_shift(
+            plan.rank, plan.is_periodic, plan.dom_cells, [&](const std::int64_t shift[3]) {
+              IntBox3D shifted_src;
+              for (int d = 0; d < 3; ++d) {
+                shifted_src.lo[d] = g_box.lo[d] + shift[d];
+                shifted_src.hi[d] = g_box.hi[d] + shift[d];
+              }
+              IntBox3D ix;
+              if (!intersect_box_3d(halo_exp_dst, shifted_src, ix)) {
+                return;
+              }
+              slices.clear();
+              SubtractBox3D(ix, nbr_box, slices);
+              for (std::size_t p_ord = 0; p_ord < slices.size(); ++p_ord) {
+                const IntBox3D &sl = slices[p_ord];
+                FlagHaloCopyDesc desc{};
+                desc.dst_idx = nbr_idx;
+                desc.src_idx = g_idx;
+                desc.dst_local_ord = -1;
+                desc.src_local_ord = loc_ord;
+                desc.shift[0] = shift[0];
+                desc.shift[1] = shift[1];
+                desc.shift[2] = shift[2];
+                desc.piece_ord = static_cast<int>(p_ord);
+                std::size_t cnt = 1;
+                for (int d = 0; d < 3; ++d) {
+                  desc.src_lo[d] = static_cast<int>(sl.lo[d] - shifted_src.lo[d]);
+                  desc.dst_pad_lo[d] =
+                      (d < plan.rank) ? static_cast<int>(sl.lo[d] - nbr_box.lo[d] + plan.b_eff) : 0;
+                  desc.ext[d] = static_cast<int>(sl.hi[d] - sl.lo[d] + 1);
+                  cnt *= static_cast<std::size_t>(desc.ext[d]);
+                }
+                desc.count = cnt;
+                send_by_peer[static_cast<std::size_t>(nbr_proc)].push_back(desc);
+              }
+            });
+      }
     }
 
     // Dilate surviving uncovered halo slabs inward by n_nest to obtain local forbidden boxes.
-    if (dst_is_local && plan.n_nest > 0 && !uncovered.empty()) {
-      auto &forb = plan.local_forbidden[static_cast<std::size_t>(dst_loc)];
+    if (plan.n_nest > 0 && !uncovered.empty()) {
+      auto &forb = plan.local_forbidden[static_cast<std::size_t>(loc_ord)];
       for (const IntBox3D &u : uncovered) {
         const IntBox3D u_exp = expand_box_3d(u, plan.n_nest, plan.rank);
         IntBox3D f_glob;
-        if (intersect_box_3d(u_exp, dst_box, f_glob)) {
-          forb.push_back(to_local_box(f_glob, dst_box));
+        if (intersect_box_3d(u_exp, g_box, f_glob)) {
+          forb.push_back(to_local_box(f_glob, g_box));
         }
       }
       prune_contained_local_boxes(forb);
@@ -780,9 +834,9 @@ void PackLocalOutboundFlagHalosHost(const LevelFlaggingAndNestingPlan &plan,
       const std::size_t z_off =
           static_cast<std::size_t>(desc.src_lo[2] + k) * static_cast<std::size_t>(sy * sx);
       for (int j = 0; j < desc.ext[1]; ++j) {
-        const std::size_t row_off = z_off + static_cast<std::size_t>(desc.src_lo[1] + j) *
-                                                static_cast<std::size_t>(sx) +
-                                    static_cast<std::size_t>(desc.src_lo[0]);
+        const std::size_t row_off =
+            z_off + static_cast<std::size_t>(desc.src_lo[1] + j) * static_cast<std::size_t>(sx) +
+            static_cast<std::size_t>(desc.src_lo[0]);
         std::memcpy(dst + out_off, src + row_off, static_cast<std::size_t>(desc.ext[0]));
         out_off += static_cast<std::size_t>(desc.ext[0]);
       }
@@ -831,8 +885,8 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
   const int nx = plan.local_act_dims[static_cast<std::size_t>(loc_ord)].lo[0];
   const int ny = plan.local_act_dims[static_cast<std::size_t>(loc_ord)].lo[1];
   const int nz = plan.local_act_dims[static_cast<std::size_t>(loc_ord)].lo[2];
-  const std::size_t nact = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                           static_cast<std::size_t>(nz);
+  const std::size_t nact =
+      static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
 
   // Step 1: Dilate raw flags into out_final (direct copy if b == 0, else separable 3-axis sweep).
   if (b <= 0) {
@@ -873,8 +927,8 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
         const std::size_t dz_off = static_cast<std::size_t>(desc.dst_pad_lo[2] + k) * p_plane;
         for (int j = 0; j < desc.ext[1]; ++j) {
           std::memcpy(
-              pad + dz_off + static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px +
-                                                      desc.dst_pad_lo[0]),
+              pad + dz_off +
+                  static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px + desc.dst_pad_lo[0]),
               src + sz_off + static_cast<std::size_t>((desc.src_lo[1] + j) * sx + desc.src_lo[0]),
               static_cast<std::size_t>(desc.ext[0]));
         }
@@ -892,9 +946,10 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
         for (int k = 0; k < desc.ext[2]; ++k) {
           const std::size_t dz_off = static_cast<std::size_t>(desc.dst_pad_lo[2] + k) * p_plane;
           for (int j = 0; j < desc.ext[1]; ++j) {
-            std::memcpy(pad + dz_off + static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px +
-                                                                desc.dst_pad_lo[0]),
-                        src + in_off, static_cast<std::size_t>(desc.ext[0]));
+            std::memcpy(
+                pad + dz_off +
+                    static_cast<std::size_t>((desc.dst_pad_lo[1] + j) * px + desc.dst_pad_lo[0]),
+                src + in_off, static_cast<std::size_t>(desc.ext[0]));
             in_off += static_cast<std::size_t>(desc.ext[0]);
           }
         }
@@ -903,8 +958,10 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
 
     // Separable sliding-window sweeps: X -> Y -> Z (O(N) independent of b).
     std::uint8_t *tmp_x = sc.alloc<std::uint8_t>(static_cast<std::size_t>(nx * py * pz));
-    std::uint8_t *line_in = sc.alloc<std::uint8_t>(static_cast<std::size_t>(std::max({px, py, pz})));
-    std::uint8_t *line_out = sc.alloc<std::uint8_t>(static_cast<std::size_t>(std::max({px, py, pz})));
+    std::uint8_t *line_in =
+        sc.alloc<std::uint8_t>(static_cast<std::size_t>(std::max({px, py, pz})));
+    std::uint8_t *line_out =
+        sc.alloc<std::uint8_t>(static_cast<std::size_t>(std::max({px, py, pz})));
     for (int k = 0; k < pz; ++k) {
       const std::size_t pz_off = static_cast<std::size_t>(k) * p_plane;
       const std::size_t xz_off = static_cast<std::size_t>(k * py * nx);
@@ -958,19 +1015,25 @@ int DilateAndMaskActiveFlagsHost(const LevelFlaggingAndNestingPlan &plan, int lo
   const int gs1 = g->GetGridStartIndex(1);
   const int gs2 = g->GetGridStartIndex(2);
   for (int k = 0; k < nz; ++k) {
-    const bool z_in = (rank < 3) || (g->GetCellLeftEdge(2, gs2 + k) + FLOAT(0.5) * g->GetCellWidth(2, gs2 + k) >= RefineRegionLeftEdge[2] &&
-                                     g->GetCellLeftEdge(2, gs2 + k) + FLOAT(0.5) * g->GetCellWidth(2, gs2 + k) <= RefineRegionRightEdge[2]);
+    const bool z_in =
+        (rank < 3) || (g->GetCellLeftEdge(2, gs2 + k) + FLOAT(0.5) * g->GetCellWidth(2, gs2 + k) >=
+                           RefineRegionLeftEdge[2] &&
+                       g->GetCellLeftEdge(2, gs2 + k) + FLOAT(0.5) * g->GetCellWidth(2, gs2 + k) <=
+                           RefineRegionRightEdge[2]);
     for (int j = 0; j < ny; ++j) {
-      const bool yz_in = z_in && ((rank < 2) || (g->GetCellLeftEdge(1, gs1 + j) + FLOAT(0.5) * g->GetCellWidth(1, gs1 + j) >= RefineRegionLeftEdge[1] &&
-                                                 g->GetCellLeftEdge(1, gs1 + j) + FLOAT(0.5) * g->GetCellWidth(1, gs1 + j) <= RefineRegionRightEdge[1]));
+      const bool yz_in =
+          z_in && ((rank < 2) ||
+                   (g->GetCellLeftEdge(1, gs1 + j) + FLOAT(0.5) * g->GetCellWidth(1, gs1 + j) >=
+                        RefineRegionLeftEdge[1] &&
+                    g->GetCellLeftEdge(1, gs1 + j) + FLOAT(0.5) * g->GetCellWidth(1, gs1 + j) <=
+                        RefineRegionRightEdge[1]));
       std::uint8_t *row = out_final + static_cast<std::size_t>((k * ny + j) * nx);
       if (!yz_in) {
         std::memset(row, 0, static_cast<std::size_t>(nx));
         continue;
       }
       for (int i = 0; i < nx; ++i) {
-        const FLOAT cx =
-            g->GetCellLeftEdge(0, gs0 + i) + FLOAT(0.5) * g->GetCellWidth(0, gs0 + i);
+        const FLOAT cx = g->GetCellLeftEdge(0, gs0 + i) + FLOAT(0.5) * g->GetCellWidth(0, gs0 + i);
         if (cx < RefineRegionLeftEdge[0] || cx > RefineRegionRightEdge[0]) {
           row[i] = 0;
         }
@@ -1121,12 +1184,18 @@ void ClipSubgridBoxesAgainstForbiddenRegions(const std::vector<LocalBox3D> &forb
           for (int i = i0; i <= i1; ++i) {
             if (row[i] != 0) {
               found = true;
-              if (i < tlo[0]) tlo[0] = i;
-              if (i > thi[0]) thi[0] = i;
-              if (j < tlo[1]) tlo[1] = j;
-              if (j > thi[1]) thi[1] = j;
-              if (k < tlo[2]) tlo[2] = k;
-              if (k > thi[2]) thi[2] = k;
+              if (i < tlo[0])
+                tlo[0] = i;
+              if (i > thi[0])
+                thi[0] = i;
+              if (j < tlo[1])
+                tlo[1] = j;
+              if (j > thi[1])
+                thi[1] = j;
+              if (k < tlo[2])
+                tlo[2] = k;
+              if (k > thi[2])
+                thi[2] = k;
             }
           }
         }
@@ -1203,13 +1272,25 @@ int ValidateNestedCosmologyProperNesting(int num_initial_grids, const int grid_l
     if (StaticRefineRegionLevel[reg] < 1) {
       continue;
     }
+    bool valid_reg = true;
+    for (int d = 0; d < rank; ++d) {
+      if (StaticRefineRegionLeftEdge[reg][d] >= StaticRefineRegionRightEdge[reg][d]) {
+        valid_reg = false;
+        break;
+      }
+    }
+    if (!valid_reg) {
+      continue;
+    }
     const int target_lvl = StaticRefineRegionLevel[reg] + 1;
     const int parent_lvl = target_lvl - 1;
+    std::int64_t dom_coarse[3] = {1, 1, 1};
     std::int64_t dom_cells[3] = {1, 1, 1};
     FLOAT parent_dx[3] = {FLOAT(1), FLOAT(1), FLOAT(1)};
     for (int d = 0; d < rank; ++d) {
-      dom_cells[d] =
-          static_cast<std::int64_t>(MetaData.TopGridDims[d]) * ipow_i64_clamped(r, parent_lvl);
+      dom_coarse[d] =
+          static_cast<std::int64_t>(MetaData.TopGridDims[d]) * ipow_i64_clamped(r, parent_lvl - 1);
+      dom_cells[d] = dom_coarse[d] * r;
       parent_dx[d] = (DomainRightEdge[d] - DomainLeftEdge[d]) / static_cast<FLOAT>(dom_cells[d]);
     }
     std::vector<IntBox3D> cover;
@@ -1218,14 +1299,50 @@ int ValidateNestedCosmologyProperNesting(int num_initial_grids, const int grid_l
         cover.push_back(edges_to_lattice_box(grid_left[p], grid_right[p], rank, dom_cells));
       }
     }
+    // Snap covering static regions on parent_lvl - 1 (which sets runtime level-parent_lvl bounds)
+    // and scale by RefineBy so non-grid-aligned coordinates never overestimate coverage.
     for (int sr = 0; sr < MAX_STATIC_REGIONS; ++sr) {
-      if (StaticRefineRegionLevel[sr] >= parent_lvl - 1) {
-        cover.push_back(edges_to_lattice_box(StaticRefineRegionLeftEdge[sr],
-                                             StaticRefineRegionRightEdge[sr], rank, dom_cells));
+      if (StaticRefineRegionLevel[sr] < parent_lvl - 1) {
+        continue;
+      }
+      bool valid_sr = true;
+      for (int d = 0; d < rank; ++d) {
+        if (StaticRefineRegionLeftEdge[sr][d] >= StaticRefineRegionRightEdge[sr][d]) {
+          valid_sr = false;
+          break;
+        }
+      }
+      if (!valid_sr) {
+        continue;
+      }
+      const IntBox3D coarse_cb = edges_to_lattice_box(
+          StaticRefineRegionLeftEdge[sr], StaticRefineRegionRightEdge[sr], rank, dom_coarse);
+      IntBox3D cb;
+      bool non_empty = true;
+      for (int d = 0; d < rank; ++d) {
+        if (coarse_cb.lo[d] > coarse_cb.hi[d]) {
+          non_empty = false;
+          break;
+        }
+        cb.lo[d] = coarse_cb.lo[d] * r;
+        cb.hi[d] = (coarse_cb.hi[d] + 1) * r - 1;
+      }
+      if (non_empty) {
+        cover.push_back(cb);
       }
     }
     const IntBox3D child_proj = edges_to_lattice_box(
         StaticRefineRegionLeftEdge[reg], StaticRefineRegionRightEdge[reg], rank, dom_cells);
+    bool child_non_empty = true;
+    for (int d = 0; d < rank; ++d) {
+      if (child_proj.lo[d] > child_proj.hi[d]) {
+        child_non_empty = false;
+        break;
+      }
+    }
+    if (!child_non_empty) {
+      continue;
+    }
     check_box_nesting_or_fail("StaticRefineRegion", reg, target_lvl, parent_lvl, child_proj, cover,
                               rank, n_nest, dom_cells, periodic_axis, parent_dx);
   }

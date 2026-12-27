@@ -7,8 +7,8 @@
 /  modified1:
 /
 /  PURPOSE:
-/    Level-wide and single-grid subgrid discovery using shared proper
-/    nesting, cross-sibling flagging halo dilation, GPU fast path with
+/    Level-wide subgrid discovery using shared proper nesting,
+/    cross-sibling flagging halo dilation, GPU fast path with
 /    rank-symmetric CPU fallback, and post-Berger-Rigoutsos notch clipping.
 /
 ************************************************************************/
@@ -235,11 +235,20 @@ int FindSubgridsLevel(HierarchyEntry *Grids[], int count, int level, const TopGr
   // Phase C: Separable dilation, region/static/forbidden masking, BR splitting, notch clip.
   const bool do_static =
       (MustRefineParticlesCreateParticles != 3 && MustRefineParticlesCreateParticles != 4);
+#ifdef MPI_INSTRUMENTATION
+  int inst_flagging_count = 0;
+  Real inst_flagging_pct = Real(0.0);
+#endif
   {
     enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
+#ifdef MPI_INSTRUMENTATION
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) \
+    reduction(+ : TotalFlaggedCells, FlaggedGrids, inst_flagging_count, inst_flagging_pct)
+#else
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) \
     reduction(+ : TotalFlaggedCells, FlaggedGrids)
+#endif
 #endif
     for (int oi = 0; oi < nloc; ++oi) {
       const int loc_ord = fs_order[static_cast<std::size_t>(oi)];
@@ -282,41 +291,21 @@ int FindSubgridsLevel(HierarchyEntry *Grids[], int count, int level, const TopGr
       if (local_fc > 0) {
         FlaggedGrids += 1;
       }
+#ifdef MPI_INSTRUMENTATION
+      inst_flagging_count += 1;
+      if (nact > 0) {
+        inst_flagging_pct += Real(local_fc) / Real(nact);
+      }
+#endif
     }
     if (exc_guard.check_or_rethrow() == FAIL) {
       return FAIL;
     }
   }
+#ifdef MPI_INSTRUMENTATION
+  flagging_count += inst_flagging_count;
+  flagging_pct += inst_flagging_pct;
+#endif
 
   return SUCCESS;
-}
-
-/*
- * Legacy single-grid wrapper delegating to FindSubgridsLevel when invoked standalone.
- */
-int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
-                 int &FlaggedGrids) {
-  Grid->NextGridNextLevel = NULL;
-  if (level >= MaximumRefinementLevel ||
-      MyProcessorNumber != Grid->GridData->ReturnProcessorNumber()) {
-    return SUCCESS;
-  }
-  TopGridData md{};
-  md.TopGridRank = Grid->GridData->GetGridRank();
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    md.LeftFaceBoundaryCondition[d] = DomainLeftBoundaryCondition[d];
-    md.RightFaceBoundaryCondition[d] = DomainRightBoundaryCondition[d];
-    md.TopGridDims[d] = 1;
-  }
-  for (int d = 0; d < md.TopGridRank; ++d) {
-    const FLOAT span = DomainRightEdge[d] - DomainLeftEdge[d];
-    const FLOAT cw = Grid->GridData->GetCellWidth(d, 0);
-    std::int64_t total_cells = (cw > FLOAT(0)) ? enzo::nint<std::int64_t>(span / cw) : 1;
-    for (int l = 0; l < level; ++l) {
-      total_cells /= std::max(1, RefineBy);
-    }
-    md.TopGridDims[d] = static_cast<int>(std::max<std::int64_t>(1, total_cells));
-  }
-  HierarchyEntry *arr[1] = {Grid};
-  return FindSubgridsLevel(arr, 1, level, &md, TotalFlaggedCells, FlaggedGrids);
 }

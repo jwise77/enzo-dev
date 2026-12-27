@@ -103,7 +103,7 @@ int EffectiveProperNestingMarginForBaryonPresence(bool has_baryons) noexcept;
 
 // Computes the effective flagging buffer dilation width on level, incorporating the
 // geometric-series staircase floor when proper nesting is active.
-int EffectiveFlaggingBufferZones(int level) noexcept;
+int EffectiveFlaggingBufferZones(int level, bool has_baryons = true) noexcept;
 
 // Builds the exact int64-lattice cross-sibling flagging halo schedule and per-grid
 // proper-nesting forbidden boxes for Grids[0..count-1] on level. Zero MPI messages.

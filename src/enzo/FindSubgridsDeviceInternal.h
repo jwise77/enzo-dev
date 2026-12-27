@@ -29,7 +29,7 @@ struct LocalBox3D;
 namespace enzo::amr::subgrid_detail {
 
 ENZO_BEGIN_DECLARE_TARGET
-inline constexpr int kMaxGpuStaticBoxes = 8;
+inline constexpr int kMaxGpuStaticBoxes = MAX_STATIC_REGIONS;
 inline constexpr int kMaxTeamSigInts = 1536;
 inline constexpr int kMaxGpuSubtreeSigInts = 128;
 inline constexpr int kMaxGpuSubtreeAxisDim = 64;

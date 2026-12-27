@@ -122,6 +122,15 @@ void run_gpu_halo_exchange_and_dilation(const std::vector<FlagGridDesc> &h_grids
                                         int nloc, int b, std::uint8_t *d_act_raw,
                                         std::uint8_t *d_dilated, std::size_t total_act_bytes,
                                         int level) {
+  // Zero d_dilated up front so grids skipping dilation (including early exit when
+  // h_tz.back() == 0 on static-region-only levels) never expose dirty pool bytes to Kernel 2.
+  if (total_act_bytes > 0) {
+    if (enzo::target::unified_memory_compiled()) {
+      std::memset(d_dilated, 0, total_act_bytes);
+    } else {
+      enzo::device_pool::zero_device_slab(d_dilated, total_act_bytes);
+    }
+  }
   // Compute padded and separable-sweep workspace offsets per local grid.
   std::size_t total_pad = 0;
   std::size_t total_tx = 0;
@@ -368,13 +377,6 @@ void run_gpu_halo_exchange_and_dilation(const std::vector<FlagGridDesc> &h_grids
             d_pad[di] = d_recv[c.buf_off + lin];
           });
     }
-  }
-
-  // Zero d_dilated for grids that skip dilation so final mask reads clean zeros.
-  if (enzo::target::unified_memory_compiled()) {
-    std::memset(d_dilated, 0, total_act_bytes);
-  } else {
-    enzo::device_pool::zero_device_slab(d_dilated, total_act_bytes);
   }
 
   // Separable X -> Y -> Z sliding-window dilation passes on GPU (O(N) for arbitrary b).
@@ -1145,6 +1147,13 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
       FlaggedGrids += 1;
       flagged_idx.push_back(gi);
     }
+#ifdef MPI_INSTRUMENTATION
+    const int nact = h_grids[static_cast<std::size_t>(gi)].nact;
+    flagging_count += 1;
+    if (nact > 0) {
+      flagging_pct += Real(fc) / Real(nact);
+    }
+#endif
   }
 
   enzo::amr::subgrid_detail::run_wave_bfs_and_create_subgrids(d_act, h_grids, flagged_idx,
