@@ -697,6 +697,9 @@ struct ENZO_CACHELINE_ALIGNED CpuPpmLineScratch {
 
 // Reconstructs parabolic left/right states for a 1D scalar pencil while computing each cell's
 // monotonized slope ONCE (3x fewer divisions than calling ppm_reconstruct_scalar_cell per cell).
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
 inline void cpu_reconstruct_scalar_line_uniform(enzo::RestrictPtr<const Real> q,
                                                 enzo::RestrictPtr<Real> dq,
                                                 enzo::RestrictPtr<Real> ql,
@@ -835,6 +838,9 @@ inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, Real dx_i, Real di
 // `dir` and private `CpuPpmLineScratch`, reads immutable precomputed `pres_grid` and
 // `diff_grid` snapshots, and returns `FAIL` if any active cell yields negative density or
 // energy error status. All quantities are in Enzo code units.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
 int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnum_all,
                      const Real *pres_grid, const Real *diff_grid,
                      const PpmSubgridFaceDesc *subfaces, int n_subfaces, int dir, int t1_coord,

@@ -29,6 +29,70 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 
+namespace {
+
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+void compute_pressure_dual_h2_chunk(
+    int n, enzo::RestrictPtr<Real> pressure, enzo::RestrictPtr<const Real> dens,
+    enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> de,
+    enzo::RestrictPtr<const Real> hi, enzo::RestrictPtr<const Real> hii,
+    enzo::RestrictPtr<const Real> he1, enzo::RestrictPtr<const Real> he2,
+    enzo::RestrictPtr<const Real> he3, enzo::RestrictPtr<const Real> h2i,
+    enzo::RestrictPtr<const Real> h2ii, Real gm1, Real inv_gm1, Real tiny_v, Real min_sup_gm1,
+    Real temp_units) noexcept {
+  int any_vib = 0;
+  for (int i = 0; i < n; ++i) {
+    const Real d = dens[i];
+    Real p = gm1 * d * ge[i];
+    if (!(p >= tiny_v)) {
+      p = tiny_v;
+    }
+    const Real min_p = min_sup_gm1 * d * d;
+    if (!(p >= min_p)) {
+      p = min_p;
+    }
+    const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+    const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+    const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+    if (nh2 > Real(1.0e-3) * nd) {
+      any_vib = 1;
+    }
+    const Real gamma1_m1 = (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
+    pressure[i] = p * (gamma1_m1 * inv_gm1);
+  }
+  if (any_vib) {
+    for (int i = 0; i < n; ++i) {
+      const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+      const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+      const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+      if (nh2 > Real(1.0e-3) * nd) {
+        const Real d = dens[i];
+        Real p = gm1 * d * ge[i];
+        if (!(p >= tiny_v)) {
+          p = tiny_v;
+        }
+        const Real min_p = min_sup_gm1 * d * d;
+        if (!(p >= min_p)) {
+          p = min_p;
+        }
+        const Real temp = enzo::max(temp_units * p / (nd + nh2), Real(1.0));
+        const Real x = Real(6100.0) / temp;
+        if (x < Real(10.0)) {
+          const Real ex = enzo::exp(x);
+          const Real exm1 = ex - Real(1.0);
+          const Real gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
+          const Real gamma1_m1 = (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+          pressure[i] = p * (gamma1_m1 * inv_gm1);
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
 /* function prototypes */
 
 int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient,
@@ -100,6 +164,59 @@ int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyC
       no_interp ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons),
       enzo::target::AccessMode::kReadOnly);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+
+  // Fused single-pass OpenMP + AVX-512 fast path for DualEnergy ideal gas with MultiSpecies > 1
+  // (avoids loading unused TotalEnergy/Velocities and eliminates the serial 2nd H2 pass).
+  if (use_dual && no_interp && EOSType == 0 && !is_mhd && !is_zeus && MultiSpecies > 1 &&
+      !((ProblemType == 60 || ProblemType == 61) && SelfGravity == 1) && !(CRModel && IncludeCRs)) {
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
+    int HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
+        return FAIL;
+      }
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    }
+    Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 Time) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in GetUnits.\n");
+        return FAIL;
+      }
+      ENZO_FAIL("Error in GetUnits.\n");
+    }
+    const Real gm1 = Gamma - Real(1.0);
+    const Real inv_gm1 = Real(1.0) / gm1;
+    const Real tiny_v = static_cast<Real>(tiny_number);
+    const Real min_sup_gm1 = MinimumSupportEnergyCoefficient * gm1;
+    const Real *dens_p = BaryonField[DensNum];
+    const Real *ge_p = BaryonField[GENum];
+    const Real *de_p = BaryonField[DeNum];
+    const Real *hi_p = BaryonField[HINum];
+    const Real *hii_p = BaryonField[HIINum];
+    const Real *he1_p = BaryonField[HeINum];
+    const Real *he2_p = BaryonField[HeIINum];
+    const Real *he3_p = BaryonField[HeIIINum];
+    const Real *h2i_p = BaryonField[H2INum];
+    const Real *h2ii_p = BaryonField[H2IINum];
+    constexpr int kChunk = 256;
+    const int nchunks = (size + kChunk - 1) / kChunk;
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
+#endif
+    for (int ch = 0; ch < nchunks; ++ch) {
+      const int c0 = ch * kChunk;
+      const int n = enzo::min(kChunk, size - c0);
+      compute_pressure_dual_h2_chunk(n, pressure + c0, dens_p + c0, ge_p + c0, de_p + c0, hi_p + c0,
+                                     hii_p + c0, he1_p + c0, he2_p + c0, he3_p + c0, h2i_p + c0,
+                                     h2ii_p + c0, gm1, inv_gm1, tiny_v, min_sup_gm1,
+                                     TemperatureUnits);
+    }
+    return SUCCESS;
+  }
 
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
