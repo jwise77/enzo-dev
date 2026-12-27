@@ -43,6 +43,7 @@
 #include "communication.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 
 namespace enzo::grav {
 
@@ -965,6 +966,8 @@ void HostPotentialExchangeSession::finalize() noexcept {
   }
   recv_reqs_.clear();
   send_reqs_.clear();
+  shm_recvs_.clear();
+  shm_sends_.clear();
 #endif
   plan_ = nullptr;
   h_send_ = nullptr;
@@ -995,21 +998,33 @@ void HostPotentialExchangeSession::init(LevelPotentialExchangePlan &plan,
   }
   constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+  shm.ensure_initialized();
   if (has_recvs_) {
     recv_reqs_.reserve(plan.recv_spans.size());
+    shm_recvs_.reserve(plan.recv_spans.size());
     for (const PotPeerSpan &rs : plan.recv_spans) {
       if (rs.count > 0) {
-        enzo::mpi::irecv_init_large(h_recv.data() + rs.offset, rs.count, mpi_real, rs.peer,
-                                    kPotFaceTag, MPI_COMM_WORLD, recv_reqs_);
+        if (shm.can_fit_bytes(rs.count * sizeof(Real))) {
+          shm_recvs_.push_back({rs.peer, rs.offset, rs.count});
+        } else {
+          enzo::mpi::irecv_init_large(h_recv.data() + rs.offset, rs.count, mpi_real, rs.peer,
+                                      kPotFaceTag, MPI_COMM_WORLD, recv_reqs_);
+        }
       }
     }
   }
   if (has_sends_) {
     send_reqs_.reserve(plan.send_spans.size());
+    shm_sends_.reserve(plan.send_spans.size());
     for (const PotPeerSpan &ss : plan.send_spans) {
       if (ss.count > 0) {
-        enzo::mpi::isend_init_large(h_send.data() + ss.offset, ss.count, mpi_real, ss.peer,
-                                    kPotFaceTag, MPI_COMM_WORLD, send_reqs_);
+        if (shm.can_fit_bytes(ss.count * sizeof(Real))) {
+          shm_sends_.push_back({ss.peer, ss.offset, ss.count});
+        } else {
+          enzo::mpi::isend_init_large(h_send.data() + ss.offset, ss.count, mpi_real, ss.peer,
+                                      kPotFaceTag, MPI_COMM_WORLD, send_reqs_);
+        }
       }
     }
   }
@@ -1065,6 +1080,12 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
         }
       }
     }
+    if (!shm_sends_.empty()) {
+      auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+      for (const auto &ss : shm_sends_) {
+        shm.send_bytes(ss.peer, send_base + ss.elem_offset, ss.elem_count * sizeof(Real));
+      }
+    }
     if (!send_reqs_.empty()) {
       MPI_Startall(static_cast<int>(send_reqs_.size()), send_reqs_.data());
     }
@@ -1073,6 +1094,10 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
     apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
   }
   // Complete receives first so inbound shell application overlaps outbound send drain.
+  if (!shm_recvs_.empty()) {
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+    shm.wait_and_copy_recvs(shm_recvs_, h_recv_->data());
+  }
   if (!recv_reqs_.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
     recvs_started_ = false;

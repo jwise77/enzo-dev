@@ -145,6 +145,7 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
   op_ = op;
   send_reqs_.clear();
   recv_reqs_.clear();
+  shm_recvs_.clear();
   recv_dests_.clear();
   recv_items_.clear();
   send_slab_.reset();
@@ -296,10 +297,12 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     recv_dests_[d].end = recv_items_.size();
   }
 
-  // Step 3: Borrow grow-only persistent host slabs, post irecv_large, pack, and post isend_large.
+  // Step 3: Borrow grow-only persistent host slabs, post irecv_large (or SHM), pack, and send.
   static std::vector<Real> g_mass_send_pool;
   static std::vector<Real> g_mass_recv_pool;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kMassOverlap);
+  shm.ensure_initialized();
   // Borrow persistent slabs and launch non-blocking receives before packing sends.
   if (total_recv_elems_ > 0) {
     if (g_mass_recv_pool.size() < total_recv_elems_) {
@@ -308,9 +311,14 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     recv_slab_ = enzo::mpi::SendRecvSlabPair<Real>::borrow(g_mass_recv_pool.data(), nullptr,
                                                            total_recv_elems_, /*on_dev=*/false);
     recv_reqs_.reserve(recv_spans.size());
+    shm_recvs_.reserve(recv_spans.size());
     for (const PeerSpan &sp : recv_spans) {
-      enzo::mpi::irecv_large(recv_slab_.host_ptr() + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
-                             MPI_COMM_WORLD, recv_reqs_);
+      if (shm.can_fit_bytes(sp.count * sizeof(Real))) {
+        shm_recvs_.push_back({sp.peer, sp.off, sp.count});
+      } else {
+        enzo::mpi::irecv_large(recv_slab_.host_ptr() + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
+                               MPI_COMM_WORLD, recv_reqs_);
+      }
     }
   }
   if (total_send_elems_ > 0) {
@@ -347,8 +355,12 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     }
     send_reqs_.reserve(send_spans.size());
     for (const PeerSpan &sp : send_spans) {
-      enzo::mpi::isend_large(send_base + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
-                             MPI_COMM_WORLD, send_reqs_);
+      if (shm.can_fit_bytes(sp.count * sizeof(Real))) {
+        shm.send_bytes(sp.peer, send_base + sp.off, sp.count * sizeof(Real));
+      } else {
+        enzo::mpi::isend_large(send_base + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
+                               MPI_COMM_WORLD, send_reqs_);
+      }
     }
   }
 #endif  // USE_MPI
@@ -358,6 +370,11 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
 // (deterministic ascending peer/overlap order) overlaps outbound send drainage.
 void HostMassOverlapExchange::wait_and_apply() {
 #ifdef USE_MPI
+  if (!shm_recvs_.empty()) {
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kMassOverlap);
+    shm.wait_and_copy_recvs(shm_recvs_, recv_slab_.host_ptr());
+    shm_recvs_.clear();
+  }
   if (!recv_reqs_.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
     recv_reqs_.clear();

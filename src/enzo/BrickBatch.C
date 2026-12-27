@@ -38,6 +38,7 @@
 #include "BrickBatch.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 
 namespace enzo::amr {
 
@@ -781,6 +782,7 @@ struct SiblingHaloSessionImpl {
   enzo::mpi::SendRecvSlabPair<Real> recv_slab{0, false};
   std::vector<MPI_Request> requests;
   std::vector<MPI_Request> send_requests;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs;
 #endif
 
   // Synchronizes any pending async GPU D2D task on `local_dep_tok`, frees device block
@@ -819,6 +821,7 @@ struct SiblingHaloSessionImpl {
     recv_blocks.clear();
     requests.clear();
     send_requests.clear();
+    shm_recvs.clear();
     send_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
     recv_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
 #endif
@@ -1398,23 +1401,34 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
   }
 
-  // Step 5: Post non-blocking MPI exchanges using P2P on host/small-P or cached collectives.
+  // Step 5: Post non-blocking MPI exchanges using SHM/P2P on host/small-P or cached collectives.
   if (!on_dev) {
-    // Post non-blocking P2P receives into `requests` and sends into `send_requests` so
+    // Post non-blocking P2P receives into `requests` (or SHM) and sends into `send_requests` so
     // `finish()` completes receives first and overlaps unpacking with outbound send drain.
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kSiblingHalo);
+    shm.ensure_initialized();
     st->requests.reserve(recv_spans.size());
     st->send_requests.reserve(send_spans.size());
+    st->shm_recvs.reserve(recv_spans.size());
     for (const PeerSpan &rs : recv_spans) {
-      enzo::mpi::irecv_large(st->recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
-                             kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+      if (shm.can_fit_bytes(rs.count * sizeof(Real))) {
+        st->shm_recvs.push_back({rs.peer, rs.offset, rs.count});
+      } else {
+        enzo::mpi::irecv_large(st->recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
+                               kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+      }
     }
     if (!send_blocks.empty()) {
       PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
                      st->send_slab.device_ptr(), false);
     }
     for (const PeerSpan &ss : send_spans) {
-      enzo::mpi::isend_large(st->send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
-                             kCoalescedHaloTag, MPI_COMM_WORLD, st->send_requests);
+      if (shm.can_fit_bytes(ss.count * sizeof(Real))) {
+        shm.send_bytes(ss.peer, st->send_slab.mpi_ptr() + ss.offset, ss.count * sizeof(Real));
+      } else {
+        enzo::mpi::isend_large(st->send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
+                               kCoalescedHaloTag, MPI_COMM_WORLD, st->send_requests);
+      }
     }
   } else {
     const bool use_direct_p2p = (NumberOfProcessors <= 4);
@@ -1512,6 +1526,11 @@ int SiblingHaloSession::finish() {
 #endif
 
 #ifdef USE_MPI
+  if (!st->shm_recvs.empty()) {
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kSiblingHalo);
+    shm.wait_and_copy_recvs(st->shm_recvs, st->recv_slab.mpi_ptr());
+    st->shm_recvs.clear();
+  }
   if (!st->requests.empty()) {
     MPI_Waitall(static_cast<int>(st->requests.size()), st->requests.data(), MPI_STATUSES_IGNORE);
     st->requests.clear();

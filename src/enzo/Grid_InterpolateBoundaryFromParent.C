@@ -38,6 +38,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoScratchPool.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 #include "EnzoTarget.h"
 #include "EnzoChemicalRegistry.h"
 #include "rk/RkProlongHP.h"
@@ -3419,7 +3420,8 @@ void pack_and_post_remote_parent_slices_mpi(
     std::vector<std::vector<RemoteParentItem>> &recv_by_peer, std::vector<int> &send_peers,
     std::vector<int> &recv_peers, std::vector<RemoteParentItem> &flat_recvs,
     enzo::ScratchScope &mpi_scratch, Real *&send_buf_ptr, Real *&recv_buf_ptr,
-    std::vector<MPI_Request> &recv_reqs, std::vector<MPI_Request> &send_reqs) {
+    std::vector<MPI_Request> &recv_reqs, std::vector<MPI_Request> &send_reqs,
+    std::vector<enzo::mpi::ShmP2PRecvSpan> &shm_recvs) {
   const bool accel_mode = is_accel_target(target);
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
@@ -3468,17 +3470,25 @@ void pack_and_post_remote_parent_slices_mpi(
   send_buf_ptr = (total_send_elems > 0) ? mpi_scratch.alloc<Real>(total_send_elems) : nullptr;
   recv_buf_ptr = (total_recv_elems > 0) ? mpi_scratch.alloc<Real>(total_recv_elems) : nullptr;
 
-  // Pre-post non-blocking receives on `kParentBoundary`, then pack outgoing slices in parallel.
+  // Pre-post non-blocking receives on `kParentBoundary` (or SHM), then pack outgoing slices.
   recv_reqs.clear();
   send_reqs.clear();
+  shm_recvs.clear();
   recv_reqs.reserve(recv_spans.size());
   send_reqs.reserve(send_spans.size());
+  shm_recvs.reserve(recv_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
+  auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kParentBoundary);
+  shm.ensure_initialized();
 
   for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_buf_ptr + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, recv_reqs);
+    if (shm.can_fit_bytes(rs.count * sizeof(Real))) {
+      shm_recvs.push_back({rs.peer, rs.offset, rs.count});
+    } else {
+      enzo::mpi::irecv_large(recv_buf_ptr + rs.offset, rs.count, mpi_real, rs.peer, kTag,
+                             MPI_COMM_WORLD, recv_reqs);
+    }
   }
 
   const int n_sends = static_cast<int>(flat_sends.size());
@@ -3605,8 +3615,12 @@ void pack_and_post_remote_parent_slices_mpi(
   }
 
   for (const PeerSpan &ss : send_spans) {
-    enzo::mpi::isend_large(send_buf_ptr + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                           MPI_COMM_WORLD, send_reqs);
+    if (shm.can_fit_bytes(ss.count * sizeof(Real))) {
+      shm.send_bytes(ss.peer, send_buf_ptr + ss.offset, ss.count * sizeof(Real));
+    } else {
+      enzo::mpi::isend_large(send_buf_ptr + ss.offset, ss.count, mpi_real, ss.peer, kTag,
+                             MPI_COMM_WORLD, send_reqs);
+    }
   }
 }
 #endif  // USE_MPI
@@ -3748,9 +3762,10 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   static std::vector<RemoteParentItem> flat_recvs;
   static std::vector<MPI_Request> recv_reqs;
   static std::vector<MPI_Request> send_reqs;
+  static std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs;
   pack_and_post_remote_parent_slices_mpi(target, sbc_max_t, send_by_peer, recv_by_peer, send_peers,
                                          recv_peers, flat_recvs, mpi_scratch, parent_send_ptr,
-                                         parent_recv_ptr, recv_reqs, send_reqs);
+                                         parent_recv_ptr, recv_reqs, send_reqs, shm_recvs);
 #else
   for (int p : send_peers) {
     send_by_peer[static_cast<std::size_t>(p)].clear();
@@ -3765,6 +3780,11 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
 
 #ifdef USE_MPI
   // Wait on inbound receives first so remote prolongation overlaps outbound send drainage.
+  if (!shm_recvs.empty()) {
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kParentBoundary);
+    shm.wait_and_copy_recvs(shm_recvs, parent_recv_ptr);
+    shm_recvs.clear();
+  }
   if (!recv_reqs.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }

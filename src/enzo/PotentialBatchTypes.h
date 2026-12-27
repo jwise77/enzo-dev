@@ -24,6 +24,7 @@
 #include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 
 struct HierarchyEntry;
 struct SiblingGridList;
@@ -230,6 +231,8 @@ class HostPotentialExchangeSession {
 #ifdef USE_MPI
   std::vector<MPI_Request> recv_reqs_;
   std::vector<MPI_Request> send_reqs_;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs_;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_sends_;
 #endif
 };
 
