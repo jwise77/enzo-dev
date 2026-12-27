@@ -37,6 +37,7 @@
 #include "EnzoHollowShell3D.h"
 #include "EnzoOpenMP.h"
 #include "EnzoProlongationKernels.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "EnzoChemicalRegistry.h"
 #include "rk/RkProlongHP.h"
@@ -849,6 +850,49 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
       gd0, gd1, gd2, gs0, gs1, gs2, ge0, ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1,
       pts_i2, r0, r1, r2, off0, off1, off2);
   const int right_skip_i = (ge0 + 1 + off0) / r0;
+
+  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: skips per-cell method
+  // dispatch and variable-refinement loops by calling write_r2_soa_ghost_2x2x2 directly.
+  if (method == kMethodSecondOrderA && r0 == 2 && r1 == 2 && r2 == 2) {
+    const std::size_t gd0_s = static_cast<std::size_t>(gd0);
+    const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
+    const int base_i = ps0 + psc0;
+    const int base_j = ps1 + psc1;
+    const int base_k = ps2 + psc2;
+    for (int k = 0; k < cdim2; ++k) {
+      const int ck_lo = k * 2 - off2;
+      if (ck_lo + 1 < 0 || ck_lo >= gd2) {
+        continue;
+      }
+      const bool k_all_in = (ck_lo >= gs2 && ck_lo + 1 <= ge2);
+      for (int j = 0; j < cdim1; ++j) {
+        const int cj_lo = j * 2 - off1;
+        if (cj_lo + 1 < 0 || cj_lo >= gd1) {
+          continue;
+        }
+        const bool kj_all_in = k_all_in && (cj_lo >= gs1 && cj_lo + 1 <= ge1);
+        for (int i = 0; i < cdim0; ++i) {
+          const int ci_lo = i * 2 - off0;
+          if (ci_lo + 1 < 0 || ci_lo >= gd0) {
+            continue;
+          }
+          if (kj_all_in && ci_lo >= gs0 && ci_lo + 1 <= ge0) {
+            if (right_skip_i > i) {
+              i = right_skip_i - 1;
+            }
+            continue;
+          }
+          Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+          enzo::prolong::compute_second_order_a_slopes_3d(load_p, base_i + i, base_j + j,
+                                                          base_k + k, tiny_val, eps_denom,
+                                                          &err_out, fbar, fx, fy, fz);
+          write_r2_soa_ghost_2x2x2(dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1, gs2, ge0, ge1,
+                                   ge2, ci_lo, cj_lo, ck_lo, fbar, fx, fy, fz);
+        }
+      }
+    }
+    return;
+  }
 
   for (int k = 0; k < cdim2; ++k) {
     const int ck_lo = k * r2 - off2;
@@ -3124,10 +3168,17 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
                                           std::vector<std::vector<RemoteParentItem>> &recv_by_peer,
                                           std::vector<int> &send_peers,
                                           std::vector<int> &recv_peers) {
+  local_items.clear();
   local_items.reserve(static_cast<std::size_t>(NumberOfGrids));
+  send_peers.clear();
+  recv_peers.clear();
   const int nranks = std::max(1, NumberOfProcessors);
-  send_by_peer.assign(static_cast<std::size_t>(nranks), {});
-  recv_by_peer.assign(static_cast<std::size_t>(nranks), {});
+  if (static_cast<int>(send_by_peer.size()) < nranks) {
+    send_by_peer.resize(static_cast<std::size_t>(nranks));
+  }
+  if (static_cast<int>(recv_by_peer.size()) < nranks) {
+    recv_by_peer.resize(static_cast<std::size_t>(nranks));
+  }
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *child = Grids[g1]->GridData;
@@ -3163,14 +3214,14 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
 
 #ifdef USE_MPI
 // Posts non-blocking receives, packs pre-blended outgoing parent slices in parallel, and posts
-// sends.
+// sends using pooled uninitialized ScratchScope buffers (zero per-call mmap/zero-fill churn).
 void pack_and_post_remote_parent_slices_mpi(
     BoundaryFieldTarget target, int sbc_max_t,
     std::vector<std::vector<RemoteParentItem>> &send_by_peer,
     std::vector<std::vector<RemoteParentItem>> &recv_by_peer, std::vector<int> &send_peers,
     std::vector<int> &recv_peers, std::vector<RemoteParentItem> &flat_recvs,
-    std::vector<Real> &send_buf, std::vector<Real> &recv_buf, std::vector<MPI_Request> &recv_reqs,
-    std::vector<MPI_Request> &send_reqs) {
+    enzo::ScratchScope &mpi_scratch, Real *&send_buf_ptr, Real *&recv_buf_ptr,
+    std::vector<MPI_Request> &recv_reqs, std::vector<MPI_Request> &send_reqs) {
   const bool accel_mode = is_accel_target(target);
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
@@ -3180,49 +3231,55 @@ void pack_and_post_remote_parent_slices_mpi(
     std::size_t offset = 0;
     std::size_t count = 0;
   };
-  std::vector<PeerSpan> send_spans;
-  std::vector<RemoteParentItem> flat_sends;
+  static std::vector<PeerSpan> send_spans;
+  static std::vector<RemoteParentItem> flat_sends;
+  send_spans.clear();
+  flat_sends.clear();
   std::size_t total_send_elems = 0;
   send_spans.reserve(send_peers.size());
   for (int p : send_peers) {
     const std::size_t p_off = total_send_elems;
-    for (RemoteParentItem &it : send_by_peer[static_cast<std::size_t>(p)]) {
+    auto &vec = send_by_peer[static_cast<std::size_t>(p)];
+    for (RemoteParentItem &it : vec) {
       it.buf_offset = total_send_elems;
       total_send_elems += it.total_elems;
       flat_sends.push_back(it);
     }
+    vec.clear();
     send_spans.push_back({p, p_off, total_send_elems - p_off});
   }
 
-  // Lay out incoming peer spans and resize grow-only staging buffers.
-  std::vector<PeerSpan> recv_spans;
+  // Lay out incoming peer spans and claim uninitialized scratch slices.
+  static std::vector<PeerSpan> recv_spans;
+  recv_spans.clear();
+  flat_recvs.clear();
   std::size_t total_recv_elems = 0;
   recv_spans.reserve(recv_peers.size());
   for (int p : recv_peers) {
     const std::size_t p_off = total_recv_elems;
-    for (RemoteParentItem &it : recv_by_peer[static_cast<std::size_t>(p)]) {
+    auto &vec = recv_by_peer[static_cast<std::size_t>(p)];
+    for (RemoteParentItem &it : vec) {
       it.buf_offset = total_recv_elems;
       total_recv_elems += it.total_elems;
       flat_recvs.push_back(it);
     }
+    vec.clear();
     recv_spans.push_back({p, p_off, total_recv_elems - p_off});
   }
 
-  if (send_buf.size() < total_send_elems) {
-    send_buf.resize(total_send_elems);
-  }
-  if (recv_buf.size() < total_recv_elems) {
-    recv_buf.resize(total_recv_elems);
-  }
+  send_buf_ptr = (total_send_elems > 0) ? mpi_scratch.alloc<Real>(total_send_elems) : nullptr;
+  recv_buf_ptr = (total_recv_elems > 0) ? mpi_scratch.alloc<Real>(total_recv_elems) : nullptr;
 
   // Pre-post non-blocking receives on `kParentBoundary`, then pack outgoing slices in parallel.
+  recv_reqs.clear();
+  send_reqs.clear();
   recv_reqs.reserve(recv_spans.size());
   send_reqs.reserve(send_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
 
   for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_buf.data() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
+    enzo::mpi::irecv_large(recv_buf_ptr + rs.offset, rs.count, mpi_real, rs.peer, kTag,
                            MPI_COMM_WORLD, recv_reqs);
   }
 
@@ -3234,7 +3291,8 @@ void pack_and_post_remote_parent_slices_mpi(
       int f1;
     };
     const bool split_s = (sbc_max_t > 1 && n_sends < 2 * sbc_max_t);
-    std::vector<SendSlice> sslices;
+    static std::vector<SendSlice> sslices;
+    sslices.clear();
     sslices.reserve(static_cast<std::size_t>(n_sends) * (split_s ? 6 : 1));
     for (int idx = 0; idx < n_sends; ++idx) {
       const RemoteParentItem &it = flat_sends[static_cast<std::size_t>(idx)];
@@ -3251,7 +3309,7 @@ void pack_and_post_remote_parent_slices_mpi(
     const int nss = static_cast<int>(sslices.size());
     const SendSlice *sslices_ptr = sslices.data();
     const RemoteParentItem *sends_ptr = flat_sends.data();
-    Real *const send_base = send_buf.data();
+    Real *const send_base = send_buf_ptr;
 #ifdef _OPENMP
 #pragma omp parallel for if (nss > 1) schedule(dynamic, 1)
 #endif
@@ -3320,7 +3378,7 @@ void pack_and_post_remote_parent_slices_mpi(
   }
 
   for (const PeerSpan &ss : send_spans) {
-    enzo::mpi::isend_large(send_buf.data() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
+    enzo::mpi::isend_large(send_buf_ptr + ss.offset, ss.count, mpi_real, ss.peer, kTag,
                            MPI_COMM_WORLD, send_reqs);
   }
 }
@@ -3442,25 +3500,33 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     return false;
   }
 
-  std::vector<RemoteParentItem> local_items;
-  std::vector<std::vector<RemoteParentItem>> send_by_peer;
-  std::vector<std::vector<RemoteParentItem>> recv_by_peer;
-  std::vector<int> send_peers;
-  std::vector<int> recv_peers;
+  static std::vector<RemoteParentItem> local_items;
+  static std::vector<std::vector<RemoteParentItem>> send_by_peer;
+  static std::vector<std::vector<RemoteParentItem>> recv_by_peer;
+  static std::vector<int> send_peers;
+  static std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
                                        recv_by_peer, send_peers, recv_peers);
 
   const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
 
 #ifdef USE_MPI
-  std::vector<Real> parent_send_buf;
-  std::vector<Real> parent_recv_buf;
-  std::vector<RemoteParentItem> flat_recvs;
-  std::vector<MPI_Request> recv_reqs;
-  std::vector<MPI_Request> send_reqs;
+  enzo::ScratchScope mpi_scratch;
+  Real *parent_send_ptr = nullptr;
+  Real *parent_recv_ptr = nullptr;
+  static std::vector<RemoteParentItem> flat_recvs;
+  static std::vector<MPI_Request> recv_reqs;
+  static std::vector<MPI_Request> send_reqs;
   pack_and_post_remote_parent_slices_mpi(target, sbc_max_t, send_by_peer, recv_by_peer, send_peers,
-                                         recv_peers, flat_recvs, parent_send_buf, parent_recv_buf,
-                                         recv_reqs, send_reqs);
+                                         recv_peers, flat_recvs, mpi_scratch, parent_send_ptr,
+                                         parent_recv_ptr, recv_reqs, send_reqs);
+#else
+  for (int p : send_peers) {
+    send_by_peer[static_cast<std::size_t>(p)].clear();
+  }
+  for (int p : recv_peers) {
+    recv_by_peer[static_cast<std::size_t>(p)].clear();
+  }
 #endif  // USE_MPI
 
   // Overlap rank-local shell-only prolongation while remote parent slices are in flight.
@@ -3471,7 +3537,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   if (!recv_reqs.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
   }
-  prolong_host_parent_boundary_items(flat_recvs, parent_recv_buf.data(), /*is_remote=*/true, target,
+  prolong_host_parent_boundary_items(flat_recvs, parent_recv_ptr, /*is_remote=*/true, target,
                                      sbc_max_t);
   if (!send_reqs.empty()) {
     MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
