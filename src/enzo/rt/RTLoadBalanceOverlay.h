@@ -353,6 +353,10 @@ class RTLoadBalanceOverlay {
     int num_grids = 0;
     std::vector<CachedLevelAdjStamp> stamps;
     std::vector<std::pair<int, int>> touching_pairs;
+    // CSR view of `touching_pairs` (edges directed ia -> ib with ia < ib) so Step 6
+    // iterates only active RT grids (~6% of hierarchy) instead of all ~400k pairs.
+    std::vector<int> pair_off;
+    std::vector<int> pair_nbr;
   };
 
   void FlattenHierarchy(HierarchyEntry **Grids[], const int *nGrids);
@@ -381,6 +385,14 @@ class RTLoadBalanceOverlay {
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
   std::vector<Tier2ShmGroupLayout> tier2_shm_layouts_;
   std::array<CachedLevelFluxAdj, 64> cached_level_adj_{};
+  // Persistent flattened hierarchy caches reused across substeps when all levels hit.
+  int cached_flat_total_grids_ = -1;
+  std::vector<RTGridGeomPOD> cached_geoms_;
+  std::vector<std::uint64_t> cached_hkeys_;
+  std::vector<int> cached_gsz_;
+  std::vector<int> cached_act_;
+  std::vector<double> cached_pad_real_b_;
+  std::vector<double> cached_lin_cells_;
   std::vector<int> cached_world_to_node_;
   int cached_w2n_nprocs_ = -1;
   int cached_w2n_node_size_ = -1;

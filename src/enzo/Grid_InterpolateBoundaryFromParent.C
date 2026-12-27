@@ -834,6 +834,83 @@ bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryField
          check_subgrid_shell_eligible(grid_rank, nbf, target, field_types, SecondOrderBFlag);
 }
 
+template <typename LoaderT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void prolong_r2_soa_shell_seg_host(
+    const LoaderT &load_p, enzo::RestrictPtr<Real> dst_f, std::size_t gd0_s, std::size_t gplane,
+    int gd0, int gd1, int gd2, int gs0, int gs1, int gs2, int ge0, int ge1, int ge2, int base_i,
+    int base_j, int base_k, int off0, int j, int k, int ck_lo, int cj_lo, int seg_lo, int seg_hi,
+    Real tiny_val, Real eps_denom, std::int32_t &err_out) noexcept {
+  constexpr int kChunk = 128;
+  alignas(64) Real s00[kChunk + 2], s10[kChunk + 2], s01[kChunk + 2], s11[kChunk + 2];
+  alignas(64) Real mid[kChunk + 2];
+  alignas(64) Real fbar_b[kChunk], qx_b[kChunk], qy_b[kChunk], qz_b[kChunk];
+  for (int c_lo = seg_lo; c_lo < seg_hi; c_lo += kChunk) {
+    const int n = enzo::min(kChunk, seg_hi - c_lo);
+    enzo::prolong::build_second_order_a_yz_sums_row(
+        load_p, base_i + c_lo - 1, base_j + j, base_k + k, n + 2, s00, s10, s01, s11, mid);
+    const int err = enzo::prolong::compute_second_order_a_r2_quarter_slopes_row(
+        n, s00, s10, s01, s11, mid, tiny_val, eps_denom, fbar_b, qx_b, qy_b, qz_b);
+    if (err != 0 && err_out == 0) {
+      err_out = err;
+    }
+    const int t_fast_lo = (c_lo * 2 - off0 < 0) ? 1 : 0;
+    const int t_fast_hi = ((c_lo + n - 1) * 2 - off0 + 1 >= gd0) ? (n - 1) : n;
+    for (int k1 = 0; k1 < 2; ++k1) {
+      const int ck = ck_lo + k1;
+      if (ck < 0 || ck >= gd2) {
+        continue;
+      }
+      const bool k_in = (ck >= gs2 && ck <= ge2);
+      const Real sz = (k1 == 0) ? Real(-1.0) : Real(1.0);
+      const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+      for (int j1 = 0; j1 < 2; ++j1) {
+        const int cj = cj_lo + j1;
+        if (cj < 0 || cj >= gd1) {
+          continue;
+        }
+        const bool row_in = k_in && (cj >= gs1 && cj <= ge1);
+        const Real sy = (j1 == 0) ? Real(-1.0) : Real(1.0);
+        Real *dst_row = dst_f + k_off + static_cast<std::size_t>(cj) * gd0_s;
+        if (!row_in) {
+          if (t_fast_lo > 0) {
+            const int ci1 = c_lo * 2 - off0 + 1;
+            if (ci1 >= 0 && ci1 < gd0) {
+              dst_row[ci1] = fbar_b[0] + sy * qy_b[0] + sz * qz_b[0] + qx_b[0];
+            }
+          }
+          if (t_fast_hi > t_fast_lo) {
+            enzo::prolong::write_r2_soa_row_fast_host(
+                t_fast_hi - t_fast_lo, dst_row + (c_lo + t_fast_lo) * 2 - off0, fbar_b + t_fast_lo,
+                qx_b + t_fast_lo, qy_b + t_fast_lo, qz_b + t_fast_lo, sy, sz);
+          }
+          if (t_fast_hi < n && t_fast_hi >= t_fast_lo) {
+            const int t = n - 1;
+            const int ci0 = (c_lo + t) * 2 - off0;
+            if (ci0 >= 0 && ci0 < gd0) {
+              dst_row[ci0] = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t] - qx_b[t];
+            }
+          }
+        } else {
+          for (int t = 0; t < n; ++t) {
+            const int ci0 = (c_lo + t) * 2 - off0;
+            const Real base = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t];
+            if (ci0 >= 0 && ci0 < gd0 && !(ci0 >= gs0 && ci0 <= ge0)) {
+              dst_row[ci0] = base - qx_b[t];
+            }
+            const int ci1 = ci0 + 1;
+            if (ci1 >= 0 && ci1 < gd0 && !(ci1 >= gs0 && ci1 <= ge0)) {
+              dst_row[ci1] = base + qx_b[t];
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 // Host-side 3D hollow-shell prolongation over all coarse cells covering one child field's
 // ghost zone. Reads parent data via `load_p` and writes ghost cells of `dst_f` (code units),
 // latching `err_out` on slope error; caller ensures host-resident buffers and valid bounds.
@@ -851,14 +928,30 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
       pts_i2, r0, r1, r2, off0, off1, off2);
   const int right_skip_i = (ge0 + 1 + off0) / r0;
 
-  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: skips per-cell method
-  // dispatch and variable-refinement loops by calling write_r2_soa_ghost_2x2x2 directly.
+  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: uses 2x2 (y,z) row-sum
+  // reuse (3x fewer parent loads/temporal blends) and contiguous AVX-512 SIMD segments.
   if (method == kMethodSecondOrderA && r0 == 2 && r1 == 2 && r2 == 2) {
     const std::size_t gd0_s = static_cast<std::size_t>(gd0);
     const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
     const int base_i = ps0 + psc0;
     const int base_j = ps1 + psc1;
     const int base_k = ps2 + psc2;
+    int i_min = 0;
+    while (i_min < cdim0 && i_min * 2 - off0 + 1 < 0) {
+      ++i_min;
+    }
+    int i_max = cdim0;
+    while (i_max > i_min && (i_max - 1) * 2 - off0 >= gd0) {
+      --i_max;
+    }
+    if (i_min >= i_max) {
+      return;
+    }
+    const int raw_hole_lo = (gs0 + off0 + 1) / 2;
+    const int raw_hole_hi = (ge0 + off0 >= 1) ? ((ge0 + off0 - 1) / 2 + 1) : 0;
+    const int hole_lo = enzo::max(i_min, enzo::min(i_max, raw_hole_lo));
+    const int hole_hi = enzo::max(hole_lo, enzo::min(i_max, raw_hole_hi));
+
     for (int k = 0; k < cdim2; ++k) {
       const int ck_lo = k * 2 - off2;
       if (ck_lo + 1 < 0 || ck_lo >= gd2) {
@@ -871,23 +964,23 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
           continue;
         }
         const bool kj_all_in = k_all_in && (cj_lo >= gs1 && cj_lo + 1 <= ge1);
-        for (int i = 0; i < cdim0; ++i) {
-          const int ci_lo = i * 2 - off0;
-          if (ci_lo + 1 < 0 || ci_lo >= gd0) {
-            continue;
+        if (!kj_all_in || hole_lo >= hole_hi) {
+          prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1, gs2,
+                                        ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k, ck_lo,
+                                        cj_lo, i_min, i_max, tiny_val, eps_denom, err_out);
+        } else {
+          if (i_min < hole_lo) {
+            prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
+                                          gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k,
+                                          ck_lo, cj_lo, i_min, hole_lo, tiny_val, eps_denom,
+                                          err_out);
           }
-          if (kj_all_in && ci_lo >= gs0 && ci_lo + 1 <= ge0) {
-            if (right_skip_i > i) {
-              i = right_skip_i - 1;
-            }
-            continue;
+          if (hole_hi < i_max) {
+            prolong_r2_soa_shell_seg_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
+                                          gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, j, k,
+                                          ck_lo, cj_lo, hole_hi, i_max, tiny_val, eps_denom,
+                                          err_out);
           }
-          Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
-          enzo::prolong::compute_second_order_a_slopes_3d(load_p, base_i + i, base_j + j,
-                                                          base_k + k, tiny_val, eps_denom,
-                                                          &err_out, fbar, fx, fy, fz);
-          write_r2_soa_ghost_2x2x2(dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1, gs2, ge0, ge1,
-                                   ge2, ci_lo, cj_lo, ck_lo, fbar, fx, fy, fz);
         }
       }
     }
@@ -1014,8 +1107,8 @@ int run_interp_boundary_host_shell_only(
 #pragma omp parallel if (par_fields) num_threads(inner_nt)
 #endif
   {
-    std::vector<Real> hollow_tmp;
-    if (unpack_hollow) {
+    thread_local std::vector<Real> hollow_tmp;
+    if (unpack_hollow && hollow_tmp.size() < ptsz_s) {
       hollow_tmp.resize(ptsz_s);
     }
 #ifdef _OPENMP
