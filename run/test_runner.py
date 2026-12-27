@@ -3,6 +3,7 @@
 
 from __future__ import print_function
 
+import io
 import optparse
 import os.path
 import os
@@ -67,6 +68,36 @@ from yt.utilities.answer_testing.framework import \
     VerifySimulationSameTest
 from yt.utilities.exceptions import YTNoOldAnswer
 
+# Preloaded read-only snapshots of local shelve reference databases keyed by
+# reference_name. Populated once in the parent process before forking workers
+# so parallel answer comparisons never acquire concurrent gdbm file locks.
+_PRELOADED_REF_STORAGE = {}
+_PARALLEL_TEST_COLLECTION = None
+
+def _preload_reference_storage(reference_name):
+    if reference_name is None or reference_name in _PRELOADED_REF_STORAGE:
+        return
+    try:
+        with shelve.open(reference_name, flag="r") as db:
+            _PRELOADED_REF_STORAGE[reference_name] = dict(db.items())
+    except (dbm.error, FileNotFoundError, OSError):
+        pass
+
+def _local_storage_get_readonly(self, ds_name, default=None):
+    if self.reference_name is None:
+        return default
+    answer_name = f"{ds_name}"
+    cached = _PRELOADED_REF_STORAGE.get(self.reference_name)
+    if cached is not None:
+        return cached.get(answer_name, default)
+    try:
+        with shelve.open(self.reference_name, flag="r", protocol=-1) as ds:
+            return ds.get(answer_name, default)
+    except (dbm.error, FileNotFoundError, OSError):
+        return default
+
+AnswerTestLocalStorage.get = _local_storage_get_readonly
+
 def _vss_normalized_sim_name(ds):
     if ds is None:
         return "None"
@@ -121,20 +152,27 @@ def _vss_call(self):
         parent = os.path.basename(os.path.dirname(raw_path))
         dir_suffix = os.path.join(parent, basename) if parent else basename
         storage_prefix = f"{self.prefix}_" if self.prefix != "" else ""
-        try:
-            db = shelve.open(self.reference_storage.reference_name, flag="r")
-        except dbm.error:
-            raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
-        try:
-            key_suffixes = (
-                [f"/{dir_suffix}"] if parent else []
-            ) + [f"/{basename}", f"_{basename}"]
-            matched_key = _vss_find_unique_key(db.keys(), storage_prefix, key_suffixes)
+        key_suffixes = (
+            [f"/{dir_suffix}"] if parent else []
+        ) + [f"/{basename}", f"_{basename}"]
+        cached = _PRELOADED_REF_STORAGE.get(self.reference_storage.reference_name)
+        if cached is not None:
+            matched_key = _vss_find_unique_key(cached.keys(), storage_prefix, key_suffixes)
             if matched_key is None:
                 raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
-            dd = db[matched_key]
-        finally:
-            db.close()
+            dd = cached[matched_key]
+        else:
+            try:
+                db = shelve.open(self.reference_storage.reference_name, flag="r")
+            except (dbm.error, FileNotFoundError, OSError):
+                raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
+            try:
+                matched_key = _vss_find_unique_key(db.keys(), storage_prefix, key_suffixes)
+                if matched_key is None:
+                    raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
+                dd = db[matched_key]
+            finally:
+                db.close()
 
         desc_key = self.description if self.description in dd else None
         if desc_key is None:
@@ -401,6 +439,67 @@ class ResultsSummary(Plugin):
             outfile.write('\n')
 
 
+def _run_test_worker(test_idx):
+    """Execute one simulation's nose/yt answer tests in a forked worker."""
+    col = _PARALLEL_TEST_COLLECTION
+    my_test = col.test_container[test_idx]
+
+    answer_plugin = None
+    reporting_plugin = None
+    xunit_plugin = None
+    for plug in my_test.plugins:
+        if isinstance(plug, AnswerTesting):
+            answer_plugin = plug
+        elif isinstance(plug, ResultsSummary):
+            reporting_plugin = plug
+        elif isinstance(plug, Xunit):
+            xunit_plugin = plug
+
+    if reporting_plugin is not None:
+        reporting_plugin.successes = []
+        reporting_plugin.failures = []
+        reporting_plugin.errors = []
+    if xunit_plugin is not None:
+        xunit_plugin.errorlist = []
+        xunit_plugin.stats = {'errors': 0, 'failures': 0, 'passes': 0, 'skipped': 0}
+        xunit_plugin.report = lambda stream: None
+    if answer_plugin is not None:
+        answer_plugin.result_storage.clear()
+        if getattr(answer_plugin, "storage", None) is not None:
+            answer_plugin.storage.dump = lambda _rs: None
+
+    buf = io.StringIO()
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
+    try:
+        sys.stdout = buf
+        sys.stderr = buf
+        print(f"Testing simulation #{my_test.test_num}")
+        my_test.run_test()
+    finally:
+        sys.stdout = orig_stdout
+        sys.stderr = orig_stderr
+
+    store_payload = None
+    if answer_plugin is not None and answer_plugin.store_results:
+        store_payload = {
+            k: (dict(v) if isinstance(v, dict) else v)
+            for k, v in answer_plugin.result_storage.items()
+        }
+
+    return (
+        test_idx,
+        getattr(my_test, "run_finished", False),
+        dict(my_test.results),
+        list(reporting_plugin.successes) if reporting_plugin is not None else [],
+        list(reporting_plugin.failures) if reporting_plugin is not None else [],
+        list(reporting_plugin.errors) if reporting_plugin is not None else [],
+        list(xunit_plugin.errorlist) if xunit_plugin is not None else [],
+        dict(xunit_plugin.stats) if xunit_plugin is not None else {},
+        store_payload,
+        buf.getvalue(),
+    )
+
+
 class EnzoTestCollection(object):
     def __init__(self, tests = None, verbose=True, args = None,
                  plugins = None):
@@ -494,11 +593,87 @@ class EnzoTestCollection(object):
 
     def run_all_tests(self, ntasks):
         print(f"Running all {len(self.test_container)} tests.")
-        for test in self.test_container:
-            self.run_single_test(test)
-        # Conflicts with concurrent tests (file locks on stored answer; avoid for now)
-        # with multiprocessing.Pool(ntasks) as pool:
-        #     pool.map(self.run_single_test, self.test_container)
+        answer_plugin = None
+        reporting_plugin = None
+        pdb_plugin = None
+        xunit_plugin = None
+        for plug in self.plugins:
+            if isinstance(plug, AnswerTesting):
+                answer_plugin = plug
+            elif isinstance(plug, ResultsSummary):
+                reporting_plugin = plug
+            elif isinstance(plug, debug.Pdb):
+                pdb_plugin = plug
+            elif isinstance(plug, Xunit):
+                xunit_plugin = plug
+
+        if (
+            answer_plugin is not None
+            and not answer_plugin.store_results
+            and isinstance(getattr(answer_plugin, "storage", None), AnswerTestLocalStorage)
+        ):
+            _preload_reference_storage(answer_plugin.storage.reference_name)
+
+        use_parallel = (
+            ntasks > 1
+            and len(self.test_container) > 1
+            and not (pdb_plugin is not None and pdb_plugin.enabled)
+            and multiprocessing.get_start_method(allow_none=True) == 'fork'
+        )
+        if not use_parallel:
+            for test in self.test_container:
+                self.run_single_test(test)
+            return
+
+        global _PARALLEL_TEST_COLLECTION
+        _PARALLEL_TEST_COLLECTION = self
+        collected = {}
+        try:
+            with multiprocessing.Pool(ntasks) as pool:
+                for res in pool.imap_unordered(
+                    _run_test_worker, range(len(self.test_container))
+                ):
+                    test_idx = res[0]
+                    out_text = res[-1]
+                    if out_text:
+                        sys.stdout.write(out_text)
+                        sys.stdout.flush()
+                    collected[test_idx] = res
+        finally:
+            _PARALLEL_TEST_COLLECTION = None
+
+        for idx in range(len(self.test_container)):
+            (
+                _test_idx,
+                run_finished,
+                test_results,
+                successes,
+                failures,
+                errors,
+                xunit_errorlist,
+                xunit_stats,
+                store_payload,
+                _out_text,
+            ) = collected[idx]
+            self.test_container[idx].run_finished = run_finished
+            self.test_container[idx].results = test_results
+            if reporting_plugin is not None:
+                reporting_plugin.successes.extend(successes)
+                reporting_plugin.failures.extend(failures)
+                reporting_plugin.errors.extend(errors)
+            if xunit_plugin is not None:
+                xunit_plugin.errorlist.extend(xunit_errorlist)
+                for key in ('errors', 'failures', 'passes', 'skipped'):
+                    xunit_plugin.stats[key] += xunit_stats.get(key, 0)
+            if store_payload is not None and answer_plugin is not None:
+                for key, val in store_payload.items():
+                    if key == "tainted":
+                        if val:
+                            answer_plugin.result_storage["tainted"] = True
+                    elif isinstance(val, dict):
+                        answer_plugin.result_storage[key].update(val)
+                    else:
+                        answer_plugin.result_storage[key] = val
 
     def add_test(self, fn):
         # We now do something dangerous: we exec the file directly and grab
