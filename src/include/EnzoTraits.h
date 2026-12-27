@@ -16,9 +16,7 @@
 #include <mpi.h>
 #endif
 
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 #include <hdf5.h>
-#endif
 
 #if defined(USE_LIBYT) && defined(YT_INT)
 #include <vector>
@@ -79,7 +77,6 @@ inline int mpi_count(T n) noexcept {
 #endif  // USE_MPI
 
 // --- HDF5 Memory & File Datatype Traits ---
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 template <typename T>
 inline hid_t hdf5_mem_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -108,7 +105,7 @@ inline hid_t hdf5_mem_type() noexcept {
 // Map an in-memory integer or floating-point type T (cv-qualifiers stripped) to its canonical
 // big-endian HDF5 on-disk datatype for cross-endian checkpoint portability. long double uses
 // H5T_NATIVE_LDOUBLE because no portable big-endian extended-precision HDF5 type exists.
-// Host-only (!USE_HDF4 && !ENZO_NO_HDF5); fails at compile time for unsupported T.
+// Host-only; fails at compile time for unsupported T.
 template <typename T>
 inline hid_t hdf5_file_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -138,7 +135,6 @@ inline hid_t hdf5_file_real_type() noexcept {
   return hdf5_file_type<Real>();
 #endif
 }
-#endif  // !USE_HDF4 && !ENZO_NO_HDF5
 
 // --- NumPy & libyt Datatype Traits ---
 #if defined(USE_PYTHON) && defined(NPY_FLOAT)

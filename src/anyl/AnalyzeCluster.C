@@ -19,9 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
-#ifdef USE_HDF4
-#include <df.h>
-#endif /* USE_HDF4 */
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
@@ -122,7 +119,7 @@ int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 //   Step 5: Compute bulk velocities and Bryan & Norman virial temperature.
 //   Step 6: Accumulate, reduce, normalize, and derive radial profiles.
 //   Step 7: Compute single-bin rvir averages, spins, and optional clumping.
-//   Step 8: Optionally accumulate disk projections, HDF4 images, and vertical.
+//   Step 8: Optionally accumulate disk projections and vertical profiles.
 //   Step 9: On root, write profile tables and optional K-S summary files.
 //
 // MPI / Conservation Notes:
@@ -808,7 +805,7 @@ int main(int argc, char *argv[]) {
         my_exit(EXIT_FAILURE);
       }
 
-    // Step 8: If requested, compute disk profiles, 6-plane HDF4 projections
+    // Step 8: If requested, compute disk profiles, 6-plane projections
     // (gas 0..2, star 3..5), and vertical profiles. Note SumProfileSlice
     // reduces 6 columns each for 100..105 and 150..155 onto root only.
 
@@ -866,42 +863,6 @@ int main(int argc, char *argv[]) {
           for (j = 0; j < NumberOfPoints; j++)
             if (ProfileWeight[j][i] > 0)
               ProfileValue[j][i] /= ProfileWeight[j][i];
-
-#ifdef USE_HDF4
-        /* Save disk image. */
-
-        int ret = HDF_FAIL;
-        char DiskImageName[MAX_LINE_LENGTH];
-        std::int32_t OutDims[2];
-        OutDims[0] = OutDims[1] = parameters.DiskImageSize;
-        if (DFSDsetdims(2, OutDims) == HDF_FAIL) {
-          enzo::print(stderr, "Error in DFSDsetdims.\n");
-          return FAIL;
-        }
-
-        enzo::copy_str(DiskImageName, Name);
-        enzo::append_str(DiskImageName, ".DiskImage");
-
-        float *float_temp = new float[image_size];
-        for (j = 0; j < nimages; j++) {
-          for (i = 0; i < image_size; i++)
-            float_temp[i] = float(DiskImage[j][i]);
-
-          if (j == 0)
-            ret = DFSDputdata(DiskImageName, 2, OutDims, (void *)float_temp);
-          if (j != 0)
-            ret = DFSDadddata(DiskImageName, 2, OutDims, (void *)float_temp);
-
-          if (ret == HDF_FAIL) {
-            enzo::print(stderr, "Error in DFSDput/adddata.\n");
-            return FAIL;
-          }
-        }
-
-        /* Clean up. */
-
-        delete[] float_temp;
-#endif  //USE_HDF4
 
       }  // end: if (MyProcessorNumber == ROOT_PROCESSOR)
 

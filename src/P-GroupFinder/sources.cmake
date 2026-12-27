@@ -3,7 +3,6 @@ set(P_GROUPFINDER_SOURCES
     main.c
     io_input.c
     io_enzo.c
-    io_hdf.c
     io_hdf5.c
     ../enzo/h5utilities.C
     cmpfunc.c

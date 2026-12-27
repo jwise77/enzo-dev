@@ -4,7 +4,6 @@
 #include "EnzoTableBroadcast.h"
 #include "EnzoTypes.h"
 
-#ifndef ENZO_NO_HDF5
 #include "macros_and_parameters.h"
 #include "EnzoTraits.h"
 #include "ParticleAttributeHandler.h"
@@ -13,7 +12,6 @@ class ActiveParticleType {
  public:
   virtual ~ActiveParticleType() = default;
 };
-#endif
 
 #include <cmath>
 #include <cstdint>
@@ -326,7 +324,6 @@ void test_particle_splitter_per_axis_params() {
   }
 }
 
-#ifndef ENZO_NO_HDF5
 struct MockVectorParticle : public ActiveParticleType {
   std::vector<enzo::Real> history;
 };
@@ -394,7 +391,6 @@ void test_vector_attribute_handler() {
   }
   ENZO_TEST_REQUIRE(pr == pad_buf.data() + pad_buf.size());
 }
-#endif
 
 void test_param_io_error_checks() {
   double dval = 42.5;
@@ -613,9 +609,7 @@ int main() {
   test_param_io_error_checks();
   test_param_section_alignment_and_roundtrip();
   test_high_order_solver_params_roundtrip();
-#ifndef ENZO_NO_HDF5
   test_vector_attribute_handler();
-#endif
 
   if (enzo::is_mpi_root()) {
     enzo::print("test_table_bcast_and_param_roundtrip PASSED (ranks={})\n", enzo::mpi_size());

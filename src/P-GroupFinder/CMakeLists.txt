@@ -15,13 +15,9 @@ target_include_directories(P-GroupFinder PRIVATE
     ${CMAKE_SOURCE_DIR}/src/enzo
 )
 
-if (ENZO_USE_HDF4)
-    target_link_libraries(P-GroupFinder PRIVATE HDF4::HDF4)
-else()
-    target_compile_definitions(P-GroupFinder PRIVATE USE_HDF5)
-    target_link_libraries(P-GroupFinder PRIVATE ${HDF5_LIBRARIES})
-    target_include_directories(P-GroupFinder PRIVATE ${HDF5_INCLUDE_DIRS})
-endif()
+target_compile_definitions(P-GroupFinder PRIVATE USE_HDF5)
+target_link_libraries(P-GroupFinder PRIVATE ${HDF5_LIBRARIES})
+target_include_directories(P-GroupFinder PRIVATE ${HDF5_INCLUDE_DIRS})
 
 if (ENZO_USE_MPI)
     target_link_libraries(P-GroupFinder PRIVATE MPI::MPI_CXX)

@@ -40,12 +40,8 @@ target_include_directories(enzo_lib_deps INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-if (ENZO_USE_HDF4)
-    target_link_libraries(enzo_lib_deps INTERFACE HDF4::HDF4)
-else()
-    target_link_libraries(enzo_lib_deps INTERFACE ${HDF5_LIBRARIES})
-    target_include_directories(enzo_lib_deps INTERFACE ${HDF5_INCLUDE_DIRS})
-endif()
+target_link_libraries(enzo_lib_deps INTERFACE ${HDF5_LIBRARIES})
+target_include_directories(enzo_lib_deps INTERFACE ${HDF5_INCLUDE_DIRS})
 
 if (ENZO_USE_MPI)
     target_link_libraries(enzo_lib_deps INTERFACE MPI::MPI_CXX MPI::MPI_Fortran)
@@ -178,9 +174,7 @@ if (ENZO_ENABLE_PCH
         string(APPEND _enzo_pch_content "#include <mpi.h>\n")
         # Only precompile <hdf5.h> when MPI is enabled so parallel-HDF5
         # installations never leak <mpi.h> into non-MPI translation units.
-        if (NOT ENZO_USE_HDF4)
-            string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
-        endif()
+        string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
     endif()
     if (ENZO_USE_OPENMP)
         string(APPEND _enzo_pch_content "#include <omp.h>\n")

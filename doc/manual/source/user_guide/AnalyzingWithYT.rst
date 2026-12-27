@@ -39,12 +39,6 @@ visualization and data analysis packages that are HDF5-compatible. See the
 page on Data Vizualization for more information about this. The NCSA HDF group
 has an excellent tutorial on working with HDF5.
 
-Note that as of the Enzo 2.0 code release, Enzo still supports reading the HDF4
-data format, but not writing to it. We strongly suggest that new users
-completely avoid this and use the HDF5 version instead. Enzo's parallel IO
-only works with HDF5, and we are encouraging users migrate as soon as is
-feasible.
-
 Writing your own tools, I - the Enzo Grid Hierarchy
 ---------------------------------------------------
 
