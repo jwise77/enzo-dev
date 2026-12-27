@@ -38,6 +38,7 @@ CourantSafetyNumber       = 0.5
 #
 StaticHierarchy           = 0       // dynamic hierarchy
 MaximumRefinementLevel    = 1       // use 0 AMR levels
+ProperNestingBufferZones  = 0
 RefineBy = 2
 CellFlaggingMethod = 2
 MinimumOverDensityForRefinement = 8.0

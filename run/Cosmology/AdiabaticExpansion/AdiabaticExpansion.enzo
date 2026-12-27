@@ -69,3 +69,4 @@ PotentialIterations = 0
 WritePotential  = 1
 ComputePotential = 1
 Debug1 = 1
+ProperNestingBufferZones = 0

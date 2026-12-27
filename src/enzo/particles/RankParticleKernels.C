@@ -1794,11 +1794,13 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       !(MustRefineMethod >= 0 && level <= MustRefineParticlesRefineToLevel) &&
       !(level < MustRefineParticlesRefineToLevel && MustRefineParticlesCreateParticles > 0);
   if (try_gpu_bitmask) {
-    if (MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
+    // In legacy mode (ProperNestingBufferZones == 0) with buffer dilation, Method 4
+    // requires full host ParticleMassFlaggingField ghost zones for legacy dilation parity.
+    if ((ProperNestingBufferZones == 0 && NumberOfBufferZones > 0) ||
+        MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
         ProblemType == 7 || ProblemType == 28 || ProblemType == 31 || EOSType != 0 ||
         (HydroMethod == MHD_Li && EOSType == 3) || GadgetEquilibriumCooling || CRModel ||
-        HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0 ||
-        NumberOfBufferZones > 2) {
+        HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0) {
       try_gpu_bitmask = false;
     }
     for (int m = 0; m < MAX_FLAGGING_METHODS && try_gpu_bitmask; ++m) {
@@ -1809,26 +1811,16 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
   }
 
-  // Check per-grid 3D cubic geometry, baryon fields, and ghost padding for Path A.
+  // Check per-grid 3D cubic geometry, baryon fields, and ghost padding across ALL level
+  // grids (replicated metadata) so Path A eligibility is globally rank-symmetric without
+  // an MPI collective (safe when AllLocal=true is invoked standalone on a single rank).
   std::vector<grid *> owned_grids;
   if (try_gpu_bitmask) {
     owned_grids.reserve(all_level_grids.size());
     for (grid *g : all_level_grids) {
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
-      }
       if (g->GetGridRank() != 3 || g->ReturnNumberOfBaryonFields() <= 0) {
         try_gpu_bitmask = false;
         break;
-      }
-      if (NumberOfBufferZones > 1) {
-        for (int d = 0; d < 3; ++d) {
-          if (g->GetGridStartIndex(d) < NumberOfBufferZones + 1 ||
-              g->GetGridEndIndex(d) + NumberOfBufferZones + 1 >= g->GetGridDimension(d)) {
-            try_gpu_bitmask = false;
-            break;
-          }
-        }
       }
       const FLOAT cw0 = g->GetCellWidthSafe(0);
       if (cw0 <= FLOAT(0) || g->GetCellWidthSafe(1) != cw0 || g->GetCellWidthSafe(2) != cw0 ||
@@ -1836,7 +1828,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
         try_gpu_bitmask = false;
         break;
       }
-      owned_grids.push_back(g);
+      if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+        owned_grids.push_back(g);
+      }
     }
   }
 

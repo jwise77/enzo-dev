@@ -37,6 +37,7 @@ StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 2
 CellFlaggingMethod        = 3    // refine on shocks
 NumberOfBufferZones       = 1
+ProperNestingBufferZones  = 0
 RefineBy                  = 2
 FluxCorrection            = 1
 MinimumEfficiency         = 0.4  // good value for 3D

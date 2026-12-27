@@ -522,6 +522,7 @@ if (DatabaseLocation)
     yt_set_UserParameterString("DatabaseLocation", DatabaseLocation);
 enzo::set_libyt_user_param("ExtraOutputs", MAX_EXTRA_OUTPUTS, ExtraOutputs);
 enzo::set_libyt_user_param("CorrectParentBoundaryFlux", 1, &CorrectParentBoundaryFlux);
+enzo::set_libyt_user_param("ProperNestingBufferZones", 1, &ProperNestingBufferZones);
 enzo::set_libyt_user_param("EnabledActiveParticlesCount", 1, &EnabledActiveParticlesCount);
 enzo::set_libyt_user_param("ActiveParticleDensityThreshold", 1, &ActiveParticleDensityThreshold);
 enzo::set_libyt_user_param("SmartStarAccretion", 1, &SmartStarAccretion);

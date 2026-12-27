@@ -47,6 +47,7 @@ DataDumpName              = riemann2d_amr_
 #
 StaticHierarchy           = 0
 MaximumRefinementLevel    = 2
+ProperNestingBufferZones  = 0
 RefineBy                  = 2
 CellFlaggingMethod        = 1       // slope in density
 MinimumSlopeForRefinement = 0.05

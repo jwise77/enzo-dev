@@ -69,6 +69,7 @@ UseMinimumPressureSupport   = 0
 #
 StaticHierarchy                       = 0
 MaximumRefinementLevel                = 5
+ProperNestingBufferZones              = 0
 MaximumGravityRefinementLevel         = 5
 MaximumParticleRefinementLevel        = 5
 RefineBy                              = 2

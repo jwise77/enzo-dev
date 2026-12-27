@@ -32,6 +32,7 @@ PPMSteepeningParameter = 1       // steepening on
 #
 StaticHierarchy           = 0    // static hierarchy
 MaximumRefinementLevel    = 2
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 1
 MinimumEfficiency         = 0.5

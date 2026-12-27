@@ -52,6 +52,7 @@ InterpolationMethod    = 1       // SecondOrderA
 #
 StaticHierarchy                 = 0    // dynamic hierarchy
 MaximumRefinementLevel          = 3    // use up to 3 levels
+ProperNestingBufferZones        = 0
 RefineBy                        = 2    // refinement factor
 CellFlaggingMethod              = 2    // baryon overdensity
 MinimumOverDensityForRefinement = 2.0  // times the initial overdensity

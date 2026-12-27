@@ -36,6 +36,7 @@ HydroMethod            = 2
 #
 StaticHierarchy                 = 0    // dynamic hierarchy
 MaximumRefinementLevel          = 6    // use up to 3 levels
+ProperNestingBufferZones        = 0
 MaximumGravityRefinementLevel   = 6
 RefineBy                        = 2    // refinement factor
 MinimumOverDensityForRefinement = 0.1

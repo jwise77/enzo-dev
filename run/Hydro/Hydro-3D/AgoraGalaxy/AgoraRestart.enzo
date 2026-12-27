@@ -124,6 +124,7 @@ MinimumSubgridEdge = 24
 MaximumSubgridSize = 50000
 MinimumEfficiency = 0.3
 NumberOfBufferZones = 4
+ProperNestingBufferZones = 0
 
 #
 #  set some global parameters

@@ -34,6 +34,7 @@ Gamma                          = 1.6666667
 StaticHierarchy                = 0
 RefineBy                       = 2
 MaximumRefinementLevel         = 1
+ProperNestingBufferZones       = 0
 CellFlaggingMethod             = 4 8
 MinimumMassForRefinement       = 1.0e-6
 IndividualStarRefineToLevel    = 1

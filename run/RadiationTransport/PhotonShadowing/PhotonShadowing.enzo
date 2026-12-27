@@ -37,6 +37,7 @@ RightFaceBoundaryCondition = 3 3 3
 
 StaticHierarchy            = 0        // AMR
 MaximumRefinementLevel     = 2        // use up to __ levels
+ProperNestingBufferZones   = 0
 RefineBy                   = 2        // refinement factor
 CellFlaggingMethod         = 2        // use baryon mass for refinement 
 MinimumOverDensityForRefinement = 2   // times the initial density

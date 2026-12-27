@@ -45,6 +45,7 @@ MaximumRefinementLevel    = 2
 CellFlaggingMethod        = 1 3     // shocks & slope (density, total energy)
 MinimumSlopeForRefinement = 0.4
 NumberOfBufferZones       = 2
+ProperNestingBufferZones  = 0
 RefineBy                  = 2
 FluxCorrection            = 1
 MinimumEfficiency         = 0.9     // good value for 2D
