@@ -42,6 +42,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
+#include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 
@@ -927,17 +928,15 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
       enzo::particles::AdvanceRankParticlesLevel(Grids, NumberOfGrids, level);
   state_out.t_part_sec = std::max(0.0, ReturnWallTime() - t_p0);
 
-  if (!enzo::target::gpu_active()) {
-    return SUCCESS;
-  }
-
   bool use_grackle_flag = false;
 #ifdef USE_GRACKLE
   use_grackle_flag = (grackle_data->use_grackle == TRUE);
 #endif
-  // Batch non-equilibrium rate/cool solves on GPU (skip ProblemType 62, Grackle, and Gadget).
+  // Batch non-equilibrium rate/cool solves on GPU and CPU (skip ProblemType 62, Grackle, Gadget).
   if (!use_grackle_flag && MultiSpecies && RadiativeCooling && GadgetEquilibriumCooling == 0 &&
-      ProblemType != 62) {
+      ProblemType != 62 &&
+      (enzo::target::gpu_active() ||
+       (!enzo::cooling::ForceLegacyFortranCooling() && MetalCooling != CEN_METAL_COOLING))) {
     std::vector<grid *> phys_grids;
     phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
     double tot_cool_cells = 0.0;
@@ -962,6 +961,10 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
       }
     }
     state_out.batched_rate_cool = true;
+  }
+
+  if (!enzo::target::gpu_active()) {
+    return SUCCESS;
   }
 
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);
