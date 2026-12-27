@@ -19,6 +19,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "HPRefinementParameters.h"
 #include "phys_constants.h"
 #include "Fluxes.h"
 #include "GridList.h"

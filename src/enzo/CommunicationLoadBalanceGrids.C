@@ -22,6 +22,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "HPRefinementParameters.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
