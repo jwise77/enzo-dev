@@ -11,7 +11,7 @@ target_include_directories(enzo_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-if (NOT ENZO_USE_HDF4 AND HDF5_INCLUDE_DIRS)
+if (HDF5_INCLUDE_DIRS)
     target_include_directories(enzo_core PUBLIC ${HDF5_INCLUDE_DIRS})
 endif()
 

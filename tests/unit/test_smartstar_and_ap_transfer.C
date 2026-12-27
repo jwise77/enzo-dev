@@ -310,7 +310,6 @@ ActiveParticleType_SmartStar *MakeSampleSmartStar(PINT id, Real mass, FLOAT birt
   return ss;
 }
 
-#ifndef ENZO_NO_HDF5
 void TestHDF5VectorHandlerRoundTrip() {
   if (MyProcessorNumber != ROOT_PROCESSOR) {
     return;
@@ -386,7 +385,6 @@ void TestHDF5VectorHandlerRoundTrip() {
   }
   REQUIRE(threw);
 }
-#endif
 
 void TestRankActiveParticleGatherAndMigrate() {
   int dims[3] = {10, 10, 10};
@@ -828,7 +826,6 @@ void TestMoveSubgridActiveParticles() {
 #endif
 }
 
-#ifndef ENZO_NO_HDF5
 void TestWriteDataCubesMultiRank() {
   const int proc0 = 0;
   const int proc1 = (NumberOfProcessors > 1) ? 1 : 0;
@@ -930,7 +927,6 @@ void TestWriteDataCubesMultiRank() {
   g0.DeleteParticles();
   g1.DeleteParticles();
 }
-#endif
 
 void TestMoveSubgridStarsMultiRank() {
   const int src_proc = 0;
@@ -1637,18 +1633,14 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 
   TestSchaererLifetimeClamping();
   TestConvergentMassFlowGauss();
-#ifndef ENZO_NO_HDF5
   TestHDF5VectorHandlerRoundTrip();
-#endif
   TestRankActiveParticleGatherAndMigrate();
   TestStarAccreteCompactionAndSolarMass();
   TestUnalignedParticleAttributeHandler();
   TestMoveSubgridActiveParticles();
   TestMoveSubgridStarsMultiRank();
   TestSmartStarSNAndMetals();
-#ifndef ENZO_NO_HDF5
   TestWriteDataCubesMultiRank();
-#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_smartstar_and_ap_transfer PASSED (nprocs=%d)\n",

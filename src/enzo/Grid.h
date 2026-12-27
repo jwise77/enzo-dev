@@ -13,9 +13,7 @@
 #define GRID_DEFINED__
 #include <array>
 #include <vector>
-#ifndef USE_HDF4
 #include <hdf5.h>
-#endif
 #include "ProtoSubgrid.h"
 #include "region.h"
 #include "StarParticleData.h"

@@ -1,6 +1,4 @@
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 #include <hdf5.h>
-#endif
 
 #include "EnzoTypes.h"
 #include "EnzoTraits.h"
@@ -90,7 +88,6 @@ int main() {
 #endif
 
   // 4. Verify HDF5 datatype traits
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<float>() == H5T_NATIVE_FLOAT);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<double>() == H5T_NATIVE_DOUBLE);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<long double>() == H5T_NATIVE_LDOUBLE);
@@ -105,7 +102,6 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::hdf5_file_real_type() == H5T_IEEE_F64BE);
 #else
   ENZO_TEST_REQUIRE(enzo::hdf5_file_real_type() == enzo::hdf5_file_type<enzo::Real>());
-#endif
 #endif
 
   std::puts("test_enzo_types PASSED");

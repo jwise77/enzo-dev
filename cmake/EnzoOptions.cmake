@@ -65,7 +65,16 @@ option(ENZO_TESTING "Enable hooks for test suites" OFF)
 option(ENZO_TRANSFER "Enable adaptive ray tracing for radiative transfer" ON)
 option(ENZO_USE_HYPRE "Enable HYPRE bindings for implicit solvers" OFF)
 option(ENZO_EMISSIVITY "Enable emissivity field allocation" OFF)
-option(ENZO_USE_HDF4 "Use HDF4 instead of HDF5" OFF)
+# Transitional guard for retired HDF4 option
+if (DEFINED ENZO_USE_HDF4 AND NOT "${ENZO_USE_HDF4}" STREQUAL "")
+    if (ENZO_USE_HDF4)
+        message(FATAL_ERROR
+            "ENZO_USE_HDF4 is no longer supported; Enzo 4.0 requires HDF5.")
+    else()
+        message(WARNING
+            "ENZO_USE_HDF4 is deprecated and ignored; Enzo 4.0 unconditionally uses HDF5.")
+    endif()
+endif()
 option(ENZO_BITWISE_IDENTICALITY "Use blocking potential solves for bitwise identicality" OFF)
 option(ENZO_GRAVITY_4S "Use 4th order gravity solver" OFF)
 option(ENZO_USE_GRACKLE "Enable Grackle chemistry and cooling library" OFF)
@@ -178,10 +187,6 @@ endif()
 
 if (ENZO_EMISSIVITY)
     list(APPEND ENZO_COMPILE_DEFINITIONS EMISSIVITY)
-endif()
-
-if (ENZO_USE_HDF4)
-    list(APPEND ENZO_COMPILE_DEFINITIONS USE_HDF4)
 endif()
 
 if (ENZO_BITWISE_IDENTICALITY)

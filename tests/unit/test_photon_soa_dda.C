@@ -1,6 +1,4 @@
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 #include <hdf5.h>
-#endif
 
 #include <chrono>
 #include <cmath>

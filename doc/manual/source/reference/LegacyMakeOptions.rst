@@ -135,5 +135,4 @@ Algorithmic & Library settings
 **photon-[no\|yes]**	         Include radiative transfer (adaptive ray tracing)
 **hypre-[no\|yes]**              Include HYPRE libraries (implicit RT solvers)
 **cuda-[no\|yes]**               Set whether to use CUDA (GPU-computing)
-**use-hdf4-[no\|yes]**           Set whether to use HDF4
 ==============================  =====================================

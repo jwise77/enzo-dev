@@ -8,7 +8,7 @@ Supports full-tree baseline audits and targeted per-wave / per-PR gating:
   - Routine header comment requirement above signatures (--require-headers-min-lines)
   - Maximum contiguous uncommented code run inside routines (--max-uncommented-run)
   - Approved #ifdef UNUSED allowlist enforcement (--check-unused-blocks)
-  - Retired NEW_GRID_IO / USE_HDF5_GROUPS guard checks (--check-retired-macros)
+  - Retired macro/header guard checks (--check-retired-macros)
 """
 
 from __future__ import annotations
@@ -1011,14 +1011,17 @@ def check_unused_blocks(repo_root: Path) -> List[str]:
 
 def check_retired_macros(repo_root: Path) -> List[str]:
   errors: List[str] = []
-  retired_re = re.compile(r"\b(NEW_GRID_IO|USE_HDF5_GROUPS)\b|sse2neon\.h")
+  retired_re = re.compile(
+      r"\b(NEW_GRID_IO|USE_HDF5_GROUPS|USE_HDF4|ENZO_NO_HDF5)\b|sse2neon\.h"
+  )
+  src_only_re = re.compile(r"\bENZO_USE_HDF4\b")
   for rel in git_tracked_files(repo_root, ["src/", "cmake/", "CMakeLists.txt"]):
     child = repo_root / rel
     if not child.is_file():
       continue
     text = child.read_text(encoding="utf-8", errors="replace")
     for idx, line in enumerate(text.splitlines(), start=1):
-      if retired_re.search(line):
+      if retired_re.search(line) or (rel.startswith("src/") and src_only_re.search(line)):
         errors.append(f"Retired macro/header reference in {rel}:{idx}: {line.strip()}")
   return errors
 
@@ -1195,7 +1198,7 @@ def main() -> int:
   parser.add_argument(
       "--check-retired-macros",
       action="store_true",
-      help="Fail if NEW_GRID_IO, USE_HDF5_GROUPS, or sse2neon.h exists in src/ or cmake/",
+      help="Fail if NEW_GRID_IO, USE_HDF5_GROUPS, USE_HDF4, ENZO_USE_HDF4 (src/), ENZO_NO_HDF5, or sse2neon.h exists",
   )
   parser.add_argument(
       "--top",

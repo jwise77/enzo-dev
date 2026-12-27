@@ -2,9 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifdef USE_HDF4
-#include "hdf.h"
-#endif
 #ifdef USE_HDF5
 #include "hdf5.h"
 #endif
@@ -78,12 +75,6 @@ void walk_tree_and_unbind(void);
 void enzoLoadPositions(char *fname, int files);
 int enzoFindFiles(char *fname);
 void enzoCountLocalParticles(char *fname, int files);
-
-#ifdef USE_HDF4
-void ReadParticleField_FLOAT64(int32 sd_id, char *label, int nPart, double **data);
-void ReadParticleField_FLOAT32(int32 sd_id, char *label, int nPart, float **data);
-void ReadParticleField_INT(int32 sd_id, char *label, int nPart, int **data);
-#endif
 
 #ifdef USE_HDF5
 void ReadParticleFieldHDF5_INT(hid_t group_id, const char *label, int nPart, PINT **data);

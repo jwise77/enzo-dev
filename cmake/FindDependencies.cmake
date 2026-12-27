@@ -4,11 +4,7 @@
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
 # HDF5 Dependency
-if (ENZO_USE_HDF4)
-    find_package(HDF4 REQUIRED)
-else()
-    find_package(HDF5 REQUIRED COMPONENTS C)
-endif()
+find_package(HDF5 REQUIRED COMPONENTS C)
 
 # MPI Dependency
 if (ENZO_USE_MPI)

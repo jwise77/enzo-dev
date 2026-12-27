@@ -20,9 +20,7 @@
 #include <mpi.h>
 #endif
 
-#ifndef ENZO_NO_HDF5
 #include <hdf5.h>
-#endif
 
 #define DEFINE_STORAGE
 #include "EnzoTiming.h"
@@ -609,7 +607,6 @@ void TestIssue194() {
   REQUIRE_TRUE(std::fabs(static_cast<double>(wrapped[3] - Coord(0.00025))) < 1.0e-6);
   REQUIRE_TRUE(std::fabs(static_cast<double>(wrapped[4] - Coord(0.75))) < 1.0e-6);
 
-#ifndef ENZO_NO_HDF5
   // End-to-end HDF5 verification through RankParticleStore::write_rank_particles_hdf5
   // with axis 0 periodic and axis 1 reflecting.
   for (int d = 0; d < 3; ++d) {
@@ -679,7 +676,6 @@ void TestIssue194() {
     REQUIRE_TRUE(disk_x[i] >= Coord(0.0) && disk_x[i] < Coord(1.0));
     REQUIRE_TRUE(disk_y[i] == raw_y[i]);
   }
-#endif
   std::printf("  [PASS] TestIssue194\n");
 }
 

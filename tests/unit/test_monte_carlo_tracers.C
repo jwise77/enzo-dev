@@ -24,9 +24,7 @@
 #include <mpi.h>
 #endif
 
-#ifndef ENZO_NO_HDF5
 #include <hdf5.h>
-#endif
 
 #include <unistd.h>
 #include <algorithm>
@@ -863,7 +861,6 @@ void test_amr_subcycled_advection_and_thermo_history() {
   // -------------------------------------------------------------------------
   // Test 5: Mode 0 & Mode 1 HDF5 Checkpoint Round-Trip Parity
   // -------------------------------------------------------------------------
-#ifndef ENZO_NO_HDF5
   const int pid = static_cast<int>(::getpid());
   // Mode 0 (/GridXXXXXXXX/MonteCarloTracer* + NumberOfMonteCarloTracersPerCell)
   {
@@ -946,7 +943,6 @@ void test_amr_subcycled_advection_and_thermo_history() {
     }
     ::unlink(h5path1);
   }
-#endif
 
   clear_level_array(LevelArray);
   store.clear();

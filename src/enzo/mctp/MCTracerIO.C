@@ -13,9 +13,7 @@
 
 #include "preincludes.h"
 
-#ifndef USE_HDF4
 #include <hdf5.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -46,8 +44,6 @@
 namespace enzo::mctp {
 
 namespace {
-
-#ifndef USE_HDF4
 
 // Probes whether HDF5 dataset `name` exists under `loc_id` while suppressing HDF5 error stacks.
 bool dataset_exists_quiet(hid_t loc_id, const char *name) {
@@ -171,8 +167,6 @@ void extract_grid_box(grid *g, int &rank, int dims[3], int start[3], int end[3],
   }
 }
 
-#endif  // !USE_HDF4
-
 }  // namespace
 
 // Writes Mode 0 (`IOFormat == 0`) per-grid HDF5 datasets (`NumberOfMonteCarloTracersPerCell`
@@ -190,12 +184,8 @@ void extract_grid_box(grid *g, int &rank, int dims[3], int start[3], int end[3],
 //   Step 4: Pack SoA staging buffers and write core 1D and active attribute datasets.
 //
 // Residency & Invariants:
-// - Host-only, collective-free write on the owning MPI rank; no-op under `USE_HDF4`.
-int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
-                                       [[maybe_unused]] std::int64_t group_id_i64) const {
-#ifdef USE_HDF4
-  return SUCCESS;
-#else
+// - Host-only, collective-free write on the owning MPI rank.
+int RankMCTracerStore::write_grid_hdf5(grid *g, std::int64_t group_id_i64) const {
   if (!is_active() || MCTracerParams.IOFormat != 0 || g == nullptr || group_id_i64 < 0 ||
       g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
@@ -338,7 +328,6 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
   }
 
   return SUCCESS;
-#endif
 }
 
 // Reads Mode 0 per-grid HDF5 tracer datasets for `g` during restart, or defers to
@@ -357,14 +346,9 @@ int RankMCTracerStore::write_grid_hdf5([[maybe_unused]] grid *g,
 //
 // Residency & Invariants:
 // - Host-only, collective-free read on owning MPI rank; sets `seeded_or_loaded_ = true` once
-//   Mode 0 presence (even `n_tr == 0`) is confirmed; no-op under `USE_HDF4`.
-int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]] int disk_grid_id,
-                                      [[maybe_unused]] std::int64_t group_id_i64,
-                                      [[maybe_unused]] const char *procfilename,
-                                      [[maybe_unused]] bool read_data) {
-#ifdef USE_HDF4
-  return SUCCESS;
-#else
+//   Mode 0 presence (even `n_tr == 0`) is confirmed.
+int RankMCTracerStore::read_grid_hdf5(grid *g, int disk_grid_id, std::int64_t group_id_i64,
+                                      const char *procfilename, bool read_data) {
   if (!is_active() || !read_data || g == nullptr ||
       g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
@@ -510,18 +494,14 @@ int RankMCTracerStore::read_grid_hdf5([[maybe_unused]] grid *g, [[maybe_unused]]
 
   close_local();
   return SUCCESS;
-#endif
 }
 
 // Writes Mode 1 (`IOFormat == 1`) rank-contiguous HDF5 group `/RankMCTracers` into `file_id_i64`
 // for all local grids in `TopGrid`, indexed by 1-based `grid_ids` and CSR `grid_offsets`.
 // Reconstructs code-unit cell-center positions for `kGasCell` tracers and appends active
-// attribute datasets using `EnzoTraits.h` types. Host-only, collective-free; no-op under HDF4.
-int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_id_i64,
-                                            [[maybe_unused]] HierarchyEntry *TopGrid) const {
-#ifdef USE_HDF4
-  return SUCCESS;
-#else
+// attribute datasets using `EnzoTraits.h` types. Host-only, collective-free.
+int RankMCTracerStore::write_rank_mctp_hdf5(std::int64_t file_id_i64,
+                                            HierarchyEntry *TopGrid) const {
   if (!is_active() || MCTracerParams.IOFormat != 1 || file_id_i64 < 0 || TopGrid == nullptr) {
     return SUCCESS;
   }
@@ -626,7 +606,6 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
 
   H5Gclose(grp);
   return SUCCESS;
-#endif
 }
 
 // Reads Mode 1 (`/RankMCTracers`) rank-contiguous HDF5 tracer data for all deferred local grids
@@ -645,12 +624,9 @@ int RankMCTracerStore::write_rank_mctp_hdf5([[maybe_unused]] std::int64_t file_i
 //
 // Residency & Invariants:
 // - Host-only, collective-free per owning MPI rank; skips missing files or checkpoints without
-//   `/RankMCTracers` cleanly; no-op under `USE_HDF4`.
-int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] HierarchyEntry *TopGrid,
-                                                      [[maybe_unused]] TopGridData &MetaData) {
-#ifdef USE_HDF4
-  return SUCCESS;
-#else
+//   `/RankMCTracers` cleanly.
+int RankMCTracerStore::read_rank_mctp_hdf5_if_present(HierarchyEntry *TopGrid,
+                                                      TopGridData &MetaData) {
   if (!is_active() || TopGrid == nullptr) {
     restart_sources_.clear();
     return SUCCESS;
@@ -810,7 +786,6 @@ int RankMCTracerStore::read_rank_mctp_hdf5_if_present([[maybe_unused]] Hierarchy
     seeded_or_loaded_ = true;
   }
   return SUCCESS;
-#endif
 }
 
 }  // namespace enzo::mctp

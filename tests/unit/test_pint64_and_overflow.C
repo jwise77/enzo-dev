@@ -8,9 +8,7 @@
 #include <string>
 #include <unistd.h>
 
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 #include <hdf5.h>
-#endif
 
 #include "EnzoTestHelpers.h"
 
@@ -39,7 +37,6 @@ int main() {
   ENZO_TEST_REQUIRE(total_flagged > static_cast<std::int64_t>(std::numeric_limits<int>::max()));
 
   // 3. HDF5 legacy 32-bit particle_index upcast to 64-bit PINT + >INT_MAX roundtrip
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
   const std::string path =
       "/tmp/enzo_test_pint64_" + std::to_string(static_cast<long long>(getpid())) + ".h5";
   hid_t fid = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
@@ -93,7 +90,6 @@ int main() {
     ENZO_TEST_REQUIRE(read64[i] == wide_ids[i]);
   }
   std::remove(path.c_str());
-#endif
 
   std::puts("test_pint64_and_overflow PASSED");
   return 0;

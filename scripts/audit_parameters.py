@@ -128,7 +128,6 @@ ALWAYS_VALID_MACROS: Set[str] = {
     "BITWISE_IDENTICALITY",
     "USE_MPI",
     "USE_HDF5",
-    "ENZO_NO_HDF5",
     "H5_USE_16_API",
     "HAVE_UNISTD_H",
     "HAVE_SYS_TIME_H",

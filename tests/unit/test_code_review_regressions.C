@@ -29,9 +29,7 @@
 #include <mpi.h>
 #endif
 
-#ifndef ENZO_NO_HDF5
 #include <hdf5.h>
-#endif
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -1273,7 +1271,6 @@ void test_round4_regressions() {
     ENZO_TEST_REQUIRE(get_field_id("Velocity") == gVelocity);
   }
 
-#ifndef ENZO_NO_HDF5
   // 5. Multi-grid WriteDataCubes / WriteCube 1D particle hyperslab offsets (C-R4-1).
   {
     TopGridData meta{};
@@ -1361,7 +1358,6 @@ void test_round4_regressions() {
     g0.DeleteParticles();
     g1.DeleteParticles();
   }
-#endif
 
   std::printf("  [PASS] test_round4_regressions\n");
 }

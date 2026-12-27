@@ -15,9 +15,6 @@
 #include <string.h>
 #include <math.h>
 
-#ifdef USE_HDF4
-#include "hdf.h"
-#endif
 #ifdef USE_HDF5
 #include "hdf5.h"
 #endif
@@ -267,7 +264,7 @@ int enzoFindFiles(char *fname) {
  *
  * Step 1: Allocate slab counters, staging buffer Pbuf_local, and per-grid arrays.
  * Step 2: Parse .hierarchy to determine each grid's AMR level, region, and HDF5 path.
- * Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF4 or HDF5).
+ * Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF5).
  * Step 4: Convert coordinates/velocities/masses to Gadget units and assign x-slabs.
  * Step 5: Reduce slab/boundary counts across ranks, compute shadows, and sort by slab.
  *
@@ -293,7 +290,7 @@ void enzoCountLocalParticles(char *fname, int files) {
   float *vel[3] = {NULL, NULL, NULL}, *mass = NULL;
   PINT *ptype = NULL;
 
-#if defined(USE_HDF4) || defined(USE_HDF5)
+#ifdef USE_HDF5
   // Particle HDF labels
   const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
                                          "particle_position_z"};
@@ -305,10 +302,6 @@ void enzoCountLocalParticles(char *fname, int files) {
 #endif
 
   // HDF variables
-#ifdef USE_HDF4
-  int32 sd_id;
-  intn hdf_status;
-#endif
 #ifdef USE_HDF5
   hid_t h5_file, group_id;
   herr_t error;
@@ -410,7 +403,7 @@ void enzoCountLocalParticles(char *fname, int files) {
     fflush(stdout);
   }
 
-  // Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF4 or HDF5).
+  // Step 3: Round-robin across MPI ranks to read grid particle datasets (HDF5).
   const int progress_step = (files >= 20) ? (files / 20) : 1;
   for (i = 0; i < files; i++) {
     if (i % progress_step == 0 && ThisTask == 0) {
@@ -423,23 +416,6 @@ void enzoCountLocalParticles(char *fname, int files) {
     if (!NpartInGrids[i] || !inside[i]) {
       continue;
     }
-
-#ifdef USE_HDF4
-    enzo::format_to_buf(buf, "{}.grid{:04d}", fname, i + 1);
-    if ((sd_id = SDstart(buf, DFACC_READ)) == FAIL) {
-      enzo::print(stderr, "enzoCountLocalParticles: error opening {}\n", buf);
-      MPI_Finalize();
-      exit(1);
-    }
-    for (dim = 0; dim < 3; dim++) {
-      ReadParticleField_FLOAT64(sd_id, ParticlePositionLabel[dim], NpartInGrids[i], &pos[dim]);
-      ReadParticleField_FLOAT32(sd_id, ParticleVelocityLabel[dim], NpartInGrids[i], &vel[dim]);
-    }  // ENDFOR dim
-    ReadParticleField_FLOAT32(sd_id, ParticleMassLabel, NpartInGrids[i], &mass);
-    ReadParticleField_INT(sd_id, ParticleIDLabel, NpartInGrids[i], &id);
-    if (ParticleTypeInFile == 1)
-      ReadParticleField_INT(sd_id, ParticleTypeLabel, NpartInGrids[i], &ptype);
-#endif
 
     // Read 64-bit positions, 32-bit velocities/masses, and IDs from Packed AMR HDF5 group.
 #ifdef USE_HDF5
@@ -517,9 +493,6 @@ void enzoCountLocalParticles(char *fname, int files) {
 
     }  // ENDFOR particles
 
-#ifdef USE_HDF4
-    hdf_status = SDend(sd_id);
-#endif
 #ifdef USE_HDF5
     error = 0;
     error += H5Gclose(group_id);
