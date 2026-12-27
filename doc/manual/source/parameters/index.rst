@@ -1706,19 +1706,39 @@ General Hydrodynamics Parameters
     cold hypersonic or magnetically dominated cells. Non-self-gravity
     accelerations remain handled by subtracting the self-gravity
     potential gradient. Default: 0
-``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3 or 4)
+``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
     Enables well-balanced hydrostatic pressure reconstruction following
-    Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK`` and ``MHD_RK``
-    (``0`` = off, ``1`` = on). Decomposes stencil pressures around a
-    local trapezoidal hydrostatic equilibrium profile before limiting
-    and characteristic projection, preserving smooth and discrete
-    hydrostatic atmospheres with orders-of-magnitude smaller spurious
-    velocities. When enabled, ``WellBalancedGravity = 1`` takes
+    Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK``, ``MHD_RK``,
+    and RK-UCT ``MHD_Li`` (``0`` = off, ``1`` = on). Decomposes stencil
+    pressures around a local trapezoidal hydrostatic equilibrium profile
+    before limiting and characteristic projection, preserving smooth and
+    discrete hydrostatic atmospheres with orders-of-magnitude smaller
+    spurious velocities. When enabled, ``WellBalancedGravity = 1`` takes
     precedence over conserved-variable reconstruction options
     (``HPUseTransverseLaplacian = 1`` and
     ``ConservativeReconstruction = 1``) so smooth and shocked faces use
     a consistent well-balanced primitive reconstruction. Zero extra
     memory loads when ``0``. Default: 0
+``RK4GravityPerStage`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
+    Controls self-gravity Poisson solve scheduling under
+    ``TimeStepping = 4`` (``SSP-RK(5,4)``). When ``0`` (default), uses
+    a 2-solve predictor/interpolated schedule: stage 0 solves at
+    ``t^n``, stage 1 solves one predictor at ``t^{n+1}``, and stages
+    1 through 4 linearly interpolate both ``AccelerationField`` and
+    ``PotentialField`` to ``(1 - c_s) * Field^n + c_s * Field^{pred}``,
+    keeping ``ConservativeGravityEnergyFlux = 1`` coherent with zero
+    extra Poisson solves on stages 2 through 4. When ``1``, runs a full
+    self-gravity Poisson solve at every stage abscissa ``c_s``.
+    Default: 0
+``AMRHighOrderTimeInterp`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
+    Enables continuous Runge-Kutta dense-output monotone cubic Hermite
+    temporal interpolation of parent-grid boundaries during AMR
+    subcycling (``0`` = standard linear temporal interpolation,
+    ``1`` = smoothness-aware Fritsch-Carlson monotone cubic Hermite
+    using dense-output endpoint derivatives at ``t^n`` and ``t^{n+1}``
+    for ``TimeStepping = 2, 3, 4``). Allocates transient parent slope
+    slabs only on non-leaf levels and releases them once finer
+    subcycles finish. Default: 0
 ``ReconstructionMethod`` (external; only if ``HydroMethod`` is 3 or 4)
     This integer specifies the reconstruction method for the MUSCL solver. Choice of
 
@@ -2004,10 +2024,14 @@ with Enzo version 4.1.
     ``UsePhysicalUnit = 1``). Default: 1e-10 (``MHD_Li`` keeps internal
     csmin = 1e-13 unless explicitly set).
 ``TimeStepping`` (external)
-    Explicit Runge-Kutta time-integration scheme for ``HD_RK`` and
-    ``MHD_RK`` (1 - Forward Euler, 2 - SSP-RK2, 3 - two-slab Shu-Osher
-    SSPRK3). Using ``UseHPRefinement = 1`` with ``HPMaxOrder >= 2``
-    requires ``TimeStepping = 2`` or ``3``. Default: 2
+    Explicit Runge-Kutta time-integration scheme for ``HD_RK``,
+    ``MHD_RK``, and RK-UCT ``MHD_Li`` (``MHD_CT_Method`` in 6, 7, 8):
+    1 - Forward Euler, 2 - SSP-RK2, 3 - two-slab Shu-Osher SSPRK3,
+    4 - 5-stage 4th-order low-storage Spiteri-Ruuth / Ketcheson
+    ``SSP-RK(5,4)`` (effective SSP CFL multiplier 1.50818 capped at
+    ``max(CourantSafetyNumber, 0.95)``). Using ``UseHPRefinement = 1``
+    with ``HPMaxOrder >= 2`` requires ``TimeStepping = 2``, ``3``, or
+    ``4``. Default: 2
 ``Theta_Limiter`` (external)
     Generalized minmod slope-limiter parameter shared across ``HD_RK``,
     ``MHD_RK``, and ``MHD_Li`` (1.0 = minmod, 2.0 = MC). Default: 1.5
@@ -2066,8 +2090,9 @@ legacy uniform-order behavior and are omitted from parameter dumps.
 
 ``UseHPRefinement`` (external)
     Enables dynamic per-patch polynomial-order adaptation (0 - off,
-    1 - on). Requires ``HydroMethod = 3`` or ``4`` and, when
-    ``HPMaxOrder >= 2``, ``TimeStepping = 2`` or ``3``. Default: 0
+    1 - on). Requires ``HydroMethod = 3``, ``4``, or RK-UCT ``6`` and,
+    when ``HPMaxOrder >= 2``, ``TimeStepping = 2``, ``3``, or ``4``.
+    Default: 0
 ``HPMinOrder`` (external)
     Minimum polynomial reconstruction order assigned to smooth
     quiescent patches (0 - ``ZERO``, 1 - ``PLM``, 2 -

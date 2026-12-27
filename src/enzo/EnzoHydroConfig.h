@@ -119,6 +119,12 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
 
   // PPM_DirectEuler supports Cartesian coordinates with PPM recon and HLL/HLLC/TwoShock.
   if (is_ppm_de(cfg.hydro)) {
+    if (cfg.time_stepping < 1 || cfg.time_stepping > 3) {
+      return fail(
+          enzo::format("Invalid TimeStepping = {} for PPM_DirectEuler (HydroMethod = 0); "
+                       "TimeStepping = 4 (SSP-RK(5,4)) requires an RK hydro/MHD solver.\n",
+                       cfg.time_stepping));
+    }
     if (cfg.coordinate != Cartesian) {
       return fail(
           enzo::format("Coordinate = {} is not supported by PPM_DirectEuler (HydroMethod = 0); "
@@ -137,10 +143,19 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "(HydroMethod = 0); valid values: 1 (HLL), 4 (HLLC), 5 (TwoShock).\n",
                        cfg.riemann));
     }
-    // HD_RK supports 1-3 stage RK stepping with HLL/LLF/HLLC and PLM/PPM/WENO3/WENO5/ZERO/PPM5/MP5.
+  } else if (is_zeus(cfg.hydro)) {
+    if (cfg.time_stepping < 1 || cfg.time_stepping > 3) {
+      return fail(
+          enzo::format("Invalid TimeStepping = {} for Zeus_Hydro (HydroMethod = 2); "
+                       "TimeStepping = 4 (SSP-RK(5,4)) requires an RK hydro/MHD solver.\n",
+                       cfg.time_stepping));
+    }
+    // HD_RK supports 1-5 stage RK stepping (TimeStepping 1..4) with HLL/LLF/HLLC and
+    // PLM/PPM/WENO3/WENO5/ZERO/PPM5/MP5.
   } else if (cfg.hydro == HD_RK) {
-    if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
-      return fail(enzo::format("Invalid TimeStepping = {} for HD_RK (valid: 1, 2, or 3).\n",
+    if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3 &&
+        cfg.time_stepping != 4) {
+      return fail(enzo::format("Invalid TimeStepping = {} for HD_RK (valid: 1, 2, 3, or 4).\n",
                                cfg.time_stepping));
     }
     if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 && cfg.recon != WENO5 &&
@@ -159,8 +174,9 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
     }
     // MHD_RK replaces HLLC with HLLD and requires DualEnergyFormalism when CRModel is enabled.
   } else if (cfg.hydro == MHD_RK) {
-    if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
-      return fail(enzo::format("Invalid TimeStepping = {} for MHD_RK (valid: 1, 2, or 3).\n",
+    if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3 &&
+        cfg.time_stepping != 4) {
+      return fail(enzo::format("Invalid TimeStepping = {} for MHD_RK (valid: 1, 2, 3, or 4).\n",
                                cfg.time_stepping));
     }
     if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 && cfg.recon != WENO5 &&
@@ -199,10 +215,11 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
         return fail(enzo::format("MHD_CT_Method = {} requires MHDCTUseSpecificEnergy = 1.\n",
                                  cfg.ct_method));
       }
-      if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3) {
+      if (cfg.time_stepping != 1 && cfg.time_stepping != 2 && cfg.time_stepping != 3 &&
+          cfg.time_stepping != 4) {
         return fail(
             enzo::format("Invalid TimeStepping = {} for MHD_Li with MHD_CT_Method = {} "
-                         "(valid: 1, 2, or 3).\n",
+                         "(valid: 1, 2, 3, or 4).\n",
                          cfg.time_stepping, cfg.ct_method));
       }
       if (cfg.recon != ZERO && cfg.recon != PLM && cfg.recon != PPM && cfg.recon != WENO3 &&
@@ -213,6 +230,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                          "4 (WENO5), 5 (ZERO), 8 (PPM5), 9 (MP5).\n",
                          cfg.recon, cfg.ct_method));
       }
+      // Validate Riemann solver compatibility with the selected RK-UCT CT method.
       if (cfg.ct_method == CT_UCT_HLL && cfg.riemann != HLL && cfg.riemann != LLF) {
         return fail(
             enzo::format("RiemannSolver = {} is not supported by MHD_Li with MHD_CT_Method = 6 "
@@ -237,6 +255,13 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
       return fail(
           enzo::format("Invalid MHD_CT_Method = {} (valid: 0..4 or 6..8).\n", cfg.ct_method));
     } else {
+      if (cfg.time_stepping < 1 || cfg.time_stepping > 3) {
+        return fail(
+            enzo::format("Invalid TimeStepping = {} for legacy MHD_Li (HydroMethod = 6, "
+                         "MHD_CT_Method = {}); TimeStepping = 4 (SSP-RK(5,4)) requires "
+                         "MHD_CT_Method in {{6, 7, 8}}.\n",
+                         cfg.time_stepping, cfg.ct_method));
+      }
       if (cfg.recon != PLM && cfg.recon != ZERO && cfg.recon != Hancock) {
         return fail(
             enzo::format("ReconstructionMethod = {} is not supported by legacy MHD_Li "
@@ -556,14 +581,17 @@ class DeprecationTracker {
 /* ---------- High-Order Riemann & Accuracy Solver Parameters ---------- */
 
 /* Single-point POD configuration for opt-in all-speed / carbuncle-guarded RK Riemann
-   solvers (PR 2) and conservative / well-balanced RK gravity (PR 4). All fields default
-   to off so legacy decks remain bit-exact. */
+   solvers (PR 2), conservative / well-balanced RK gravity (PR 4), and SSP-RK(5,4) gravity /
+   high-order AMR subcycle temporal interpolation (PR 6). All fields default to off so legacy
+   decks remain bit-exact. */
 struct HighOrderSolverParams {
   int riemann_low_mach_fix = 0;              /* RiemannLowMachFix: 0=off, 1=Galilean, 2=lab-frame */
   Real riemann_low_mach_ceiling = Real(0.3); /* RiemannLowMachCeiling in (0, 1] */
   int riemann_carbuncle_fix = 0;             /* RiemannCarbuncleFix: 0=off, 1=multidim HLL blend */
   int conservative_grav_energy = 0;          /* ConservativeGravityEnergyFlux: 0=off, 1=Mullen+21 */
   int well_balanced_gravity = 0; /* WellBalancedGravity: 0=off, 1=Kappeli & Mishra 2016 */
+  int rk4_gravity_per_stage = 0; /* RK4GravityPerStage: 0=2-solve predictor/interp, 1=per-stage */
+  int amr_high_order_time_interp = 0; /* AMRHighOrderTimeInterp: 0=linear, 1=dense Hermite */
 };
 
 // Return true if any field in p differs from default HighOrderSolverParams values; used by
@@ -574,11 +602,14 @@ inline bool HasNonDefaultHighOrderParams(const HighOrderSolverParams &p) noexcep
          p.riemann_low_mach_ceiling != d.riemann_low_mach_ceiling ||
          p.riemann_carbuncle_fix != d.riemann_carbuncle_fix ||
          p.conservative_grav_energy != d.conservative_grav_energy ||
-         p.well_balanced_gravity != d.well_balanced_gravity;
+         p.well_balanced_gravity != d.well_balanced_gravity ||
+         p.rk4_gravity_per_stage != d.rk4_gravity_per_stage ||
+         p.amr_high_order_time_interp != d.amr_high_order_time_interp;
 }
 
-// Parse a single parameter-file line for RiemannLowMach*, RiemannCarbuncleFix, and
-// Conservative/WellBalanced gravity keys into p. Returns true if at least one key matched.
+// Parse a single parameter-file line for RiemannLowMach*, RiemannCarbuncleFix,
+// Conservative/WellBalanced gravity, RK4GravityPerStage, and AMRHighOrderTimeInterp keys into p.
+// Returns true if at least one key matched.
 inline bool ReadHighOrderSolverParamLine(const char *line, HighOrderSolverParams &p) {
   int ret = 0;
   ret += enzo::read_param(line, "RiemannLowMachFix", p.riemann_low_mach_fix);
@@ -586,6 +617,8 @@ inline bool ReadHighOrderSolverParamLine(const char *line, HighOrderSolverParams
   ret += enzo::read_param(line, "RiemannCarbuncleFix", p.riemann_carbuncle_fix);
   ret += enzo::read_param(line, "ConservativeGravityEnergyFlux", p.conservative_grav_energy);
   ret += enzo::read_param(line, "WellBalancedGravity", p.well_balanced_gravity);
+  ret += enzo::read_param(line, "RK4GravityPerStage", p.rk4_gravity_per_stage);
+  ret += enzo::read_param(line, "AMRHighOrderTimeInterp", p.amr_high_order_time_interp);
   return ret > 0;
 }
 
@@ -611,6 +644,12 @@ inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hy
   if (p.well_balanced_gravity != 0 && p.well_balanced_gravity != 1) {
     ENZO_VFAIL("WellBalancedGravity must be 0 or 1; got {}.\n", p.well_balanced_gravity);
   }
+  if (p.rk4_gravity_per_stage != 0 && p.rk4_gravity_per_stage != 1) {
+    ENZO_VFAIL("RK4GravityPerStage must be 0 or 1; got {}.\n", p.rk4_gravity_per_stage);
+  }
+  if (p.amr_high_order_time_interp != 0 && p.amr_high_order_time_interp != 1) {
+    ENZO_VFAIL("AMRHighOrderTimeInterp must be 0 or 1; got {}.\n", p.amr_high_order_time_interp);
+  }
   // Check solver-family compatibility when hydro_method and/or riemann_solver are supplied.
   if (hydro_method >= 0) {
     const bool is_rk_fam =
@@ -628,7 +667,21 @@ inline void ValidateHighOrderSolverParams(const HighOrderSolverParams &p, int hy
           "with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} (MHD_CT_Method = {}).\n",
           p.well_balanced_gravity, hydro_method, ct_method);
     }
+    if (p.rk4_gravity_per_stage != 0 && !is_rk_fam) {
+      ENZO_VFAIL(
+          "RK4GravityPerStage = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or 6 (MHD_Li) "
+          "with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} (MHD_CT_Method = {}).\n",
+          p.rk4_gravity_per_stage, hydro_method, ct_method);
+    }
+    if (p.amr_high_order_time_interp != 0 && !is_rk_fam) {
+      ENZO_VFAIL(
+          "AMRHighOrderTimeInterp = {} requires HydroMethod = 3 (HD_RK), 4 (MHD_RK), or "
+          "6 (MHD_Li) with MHD_CT_Method in {{6, 7, 8}}; got HydroMethod = {} "
+          "(MHD_CT_Method = {}).\n",
+          p.amr_high_order_time_interp, hydro_method, ct_method);
+    }
   }
+  // Validate low-Mach and carbuncle Riemann fixes against supported HLLC/HLLD solvers.
   if (hydro_method >= 0 && riemann_solver >= 0) {
     const bool valid_hllc = (hydro_method == HD_RK && riemann_solver == HLLC);
     const bool valid_hlld = ((hydro_method == MHD_RK || is_rk_uct_mhd(hydro_method, ct_method)) &&
@@ -664,6 +717,8 @@ inline void WriteHighOrderSolverParams(FILE *fp, const HighOrderSolverParams &p)
   sec.write("RiemannCarbuncleFix", p.riemann_carbuncle_fix);
   sec.write("ConservativeGravityEnergyFlux", p.conservative_grav_energy);
   sec.write("WellBalancedGravity", p.well_balanced_gravity);
+  sec.write("RK4GravityPerStage", p.rk4_gravity_per_stage);
+  sec.write("AMRHighOrderTimeInterp", p.amr_high_order_time_interp);
 }
 
 }  // namespace enzo::hydro

@@ -232,6 +232,50 @@ void TestValidateSolverConfig() {
     res.interp = FifthOrderWENOZ;
     CheckTrue(ValidateSolverConfig(res).ok, "FifthOrderWENOZ must be valid in PR 6B");
   }
+  /* Wave 4 PR 6: TimeStepping = 4 (SSP-RK(5,4)) unlocked on HD_RK, MHD_RK, and RK-UCT MHD_Li;
+     rejected on PPM_DirectEuler, Zeus_Hydro, legacy MHD_Li (0..4), and TimeStepping = 5. */
+  {
+    SolverConfigInput rk4_hd = hdrk_ok;
+    rk4_hd.recon = WENO5;
+    rk4_hd.time_stepping = 4;
+    CheckTrue(ValidateSolverConfig(rk4_hd).ok, "HD_RK + TimeStepping=4 must be valid");
+    rk4_hd.time_stepping = 5;
+    CheckTrue(!ValidateSolverConfig(rk4_hd).ok, "HD_RK + TimeStepping=5 must fail");
+
+    SolverConfigInput rk4_mhd = mhdrk_ok;
+    rk4_mhd.recon = MP5;
+    rk4_mhd.time_stepping = 4;
+    CheckTrue(ValidateSolverConfig(rk4_mhd).ok, "MHD_RK + TimeStepping=4 must be valid");
+    rk4_mhd.time_stepping = 5;
+    CheckTrue(!ValidateSolverConfig(rk4_mhd).ok, "MHD_RK + TimeStepping=5 must fail");
+
+    for (int ct : {CT_UCT_HLL, CT_UCT_HLLD, CT_FourthOrder}) {
+      SolverConfigInput rk4_ct = mhdct_ok;
+      rk4_ct.ct_method = ct;
+      rk4_ct.mhd_ct_use_specific_energy = 1;
+      rk4_ct.recon = WENO5;
+      rk4_ct.riemann = (ct == CT_UCT_HLL) ? HLL : HLLD;
+      rk4_ct.time_stepping = 4;
+      CheckTrue(ValidateSolverConfig(rk4_ct).ok, "MHD_Li UCT/CT4 + TimeStepping=4 must be valid");
+      rk4_ct.time_stepping = 5;
+      CheckTrue(!ValidateSolverConfig(rk4_ct).ok, "MHD_Li UCT/CT4 + TimeStepping=5 must fail");
+    }
+
+    SolverConfigInput bad_ppm_ts4 = ppm_ok;
+    bad_ppm_ts4.time_stepping = 4;
+    CheckTrue(!ValidateSolverConfig(bad_ppm_ts4).ok, "PPM_DirectEuler + TimeStepping=4 must fail");
+
+    SolverConfigInput bad_zeus_ts4{Zeus_Hydro, PLM, TwoShock, Cartesian, 4, SecondOrderA, 0, 0};
+    CheckTrue(!ValidateSolverConfig(bad_zeus_ts4).ok, "Zeus_Hydro + TimeStepping=4 must fail");
+
+    for (int legacy_ct : {CT_None, CT_BalsaraSpicer, CT_Athena_LF, CT_Athena_Switch, CT_Biermann}) {
+      SolverConfigInput bad_leg = mhdct_ok;
+      bad_leg.ct_method = legacy_ct;
+      bad_leg.time_stepping = 4;
+      CheckTrue(!ValidateSolverConfig(bad_leg).ok,
+                "Legacy MHD_Li (0..4) + TimeStepping=4 must fail");
+    }
+  }
 }
 
 void TestDeprecationTracker() {

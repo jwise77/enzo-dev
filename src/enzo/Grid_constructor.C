@@ -160,7 +160,22 @@ grid::grid() {
   // Clear MHD-CT face-centered B, edge-centered E, prolongation temps, and derivative arrays.
   for (i = 0; i < 3; i++) {
     OldMHDFieldOffsets_[i] = 0;
+    Rk4BAccSlab_[i] = NULL;
+    Rk4BAccBytes_[i] = 0;
   }
+  Rk4UAccSlab_ = NULL;
+  Rk4UAccBytes_ = 0;
+  Rk4AccOnDevice_ = false;
+  DenseSlope0Host_ = NULL;
+  DenseSlope1Host_ = NULL;
+  DenseSlope0Dev_ = NULL;
+  DenseSlope1Dev_ = NULL;
+  DenseSlopeBytes_ = 0;
+  DenseSlopeStride_ = 0;
+  DenseSlopeNumFields_ = 0;
+  DenseSlopeHostValid_ = false;
+  DenseSlopeDevValid_ = false;
+  DenseSlopeValid_ = false;
   // Gravity potential, gravitating mass, acceleration, and flagging field slab descriptors.
   PotentialSlab_ = NULL;
   PotentialSlabEnd_ = NULL;

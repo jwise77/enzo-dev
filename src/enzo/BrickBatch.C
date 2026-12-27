@@ -1528,4 +1528,377 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
   return sess.finish();
 }
 
+// Evaluates `dst[i] = w0 * a[i] + w1 * b[i]` on device (OpenMP target) or host (OpenMP CPU).
+void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real w1,
+                          std::size_t count, bool on_device) noexcept {
+  if (dst == nullptr || a == nullptr || b == nullptr || count == 0) {
+    return;
+  }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (on_device && enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(dst, a, b)
+    for (std::size_t i = 0; i < count; ++i) {
+      dst[i] = w0 * a[i] + w1 * b[i];
+    }
+    return;
+  }
+#endif
+  (void)on_device;
+#ifdef _OPENMP
+#pragma omp parallel for if (!omp_in_parallel() && count >= 16384) schedule(static)
+#endif
+  for (std::size_t i = 0; i < count; ++i) {
+    dst[i] = w0 * a[i] + w1 * b[i];
+  }
+}
+
+namespace {
+
+// Returns true if baryon field type `ft` is evolved directly by RK hydro/MHD kernels and
+// therefore has valid interior dense-output slopes recorded by `accumulate_dense_output_cell`.
+bool is_rk_dense_evolved_field(int ft) noexcept {
+  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+    return true;
+  }
+  switch (ft) {
+    case Density:
+    case TotalEnergy:
+    case InternalEnergy:
+    case Velocity1:
+    case Velocity2:
+    case Velocity3:
+    case Bfield1:
+    case Bfield2:
+    case Bfield3:
+    case PhiField:
+    case CRDensity:
+    case ElectronDensity:
+    case HIDensity:
+    case HIIDensity:
+    case HeIDensity:
+    case HeIIDensity:
+    case HeIIIDensity:
+    case HMDensity:
+    case H2IDensity:
+    case H2IIDensity:
+    case DIDensity:
+    case DIIDensity:
+    case HDIDensity:
+    case Metallicity:
+    case SNColour:
+    case MetalSNIaDensity:
+    case MetalSNIIDensity:
+    case ExtraType0:
+    case ExtraType1:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Fills ghost cells (and non-evolved fields or all cells on fallback grids) of a local grid's
+// dense-output slope slabs `(S0, S1)` with `New - Old` so outer non-periodic physical boundaries,
+// auxiliary non-hydro fields, and fallback grids reduce smoothly to linear temporal interpolation.
+void init_grid_dense_slope_boundaries(grid *g, bool fill_all_cells, bool on_dev) {
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  if (nbf <= 0) {
+    return;
+  }
+  const int d0 = g->GetGridDimension(0);
+  const int d1 = g->GetGridDimension(1);
+  const int d2 = g->GetGridDimension(2);
+  const int gs0 = g->GetGridStartIndex(0);
+  const int gs1 = g->GetGridStartIndex(1);
+  const int gs2 = g->GetGridStartIndex(2);
+  const int ge0 = g->GetGridEndIndex(0);
+  const int ge1 = g->GetGridEndIndex(1);
+  const int ge2 = g->GetGridEndIndex(2);
+  const int ncells = d0 * d1 * d2;
+  if (ncells <= 0) {
+    return;
+  }
+
+  // Build a bitmask of fields whose interior slopes were accumulated by the RK hydro/MHD step.
+  std::uint64_t evolved_mask = 0u;
+  if (!fill_all_cells) {
+    for (int f = 0; f < nbf && f < 64; ++f) {
+      if (is_rk_dense_evolved_field(
+              static_cast<int>(g->GetBoundaryTargetFieldType(BoundaryFieldTarget::Baryons, f)))) {
+        evolved_mask |= (std::uint64_t(1) << f);
+      }
+    }
+  }
+
+  // Ensure New/Old baryon slabs and dense-output slopes are coherent in the chosen execution space.
+  const std::uint32_t fmask = enzo::target::kBaryons | enzo::target::kOldBaryons;
+  if (on_dev) {
+    g->RequireOnDevice(fmask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnDevice();
+  } else {
+    g->RequireOnHost(fmask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnHost();
+  }
+  const Real *pnew = on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
+  const Real *pold = on_dev ? g->GetDeviceOldBaryonSlab() : g->GetOldBaryonSlabHost();
+  Real *s0 = on_dev ? g->GetDeviceDenseOutputSlope0() : g->GetDenseOutputSlope0Host();
+  Real *s1 = on_dev ? g->GetDeviceDenseOutputSlope1() : g->GetDenseOutputSlope1Host();
+  if (pnew == nullptr || pold == nullptr || s0 == nullptr || s1 == nullptr) {
+    return;
+  }
+  const std::size_t new_str = static_cast<std::size_t>(g->GetBaryonFieldStride());
+  const std::size_t old_str = static_cast<std::size_t>(g->GetOldBaryonFieldStride());
+  const std::size_t ds_str = static_cast<std::size_t>(g->GetDenseOutputSlopeStride());
+  const std::size_t plane = static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (on_dev && enzo::target::gpu_active()) {
+    // GPU path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+    const std::size_t total = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ncells);
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(pnew, pold, s0, s1)
+    for (std::size_t idx = 0; idx < total; ++idx) {
+      const int f = static_cast<int>(idx / static_cast<std::size_t>(ncells));
+      const std::size_t cell = idx - static_cast<std::size_t>(f) * static_cast<std::size_t>(ncells);
+      const int k = static_cast<int>(cell / plane);
+      const int rem = static_cast<int>(cell - static_cast<std::size_t>(k) * plane);
+      const int j = rem / d0;
+      const int i = rem - j * d0;
+      const bool in_interior =
+          (i >= gs0 && i <= ge0 && j >= gs1 && j <= ge1 && k >= gs2 && k <= ge2);
+      const bool field_evolved =
+          !fill_all_cells && (f < 64) && (((evolved_mask >> f) & std::uint64_t(1)) != 0u);
+      if (in_interior && field_evolved) {
+        continue;
+      }
+      const Real diff = pnew[static_cast<std::size_t>(f) * new_str + cell] -
+                        pold[static_cast<std::size_t>(f) * old_str + cell];
+      const std::size_t didx = static_cast<std::size_t>(f) * ds_str + cell;
+      s0[didx] = diff;
+      s1[didx] = diff;
+    }
+    g->MarkDenseOutputSlopesDeviceModified();
+    return;
+  }
+#endif
+
+  // Host path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+  for (int f = 0; f < nbf; ++f) {
+    const bool field_evolved =
+        !fill_all_cells && (f < 64) && (((evolved_mask >> f) & std::uint64_t(1)) != 0u);
+    const Real *nf = pnew + static_cast<std::size_t>(f) * new_str;
+    const Real *of = pold + static_cast<std::size_t>(f) * old_str;
+    Real *s0f = s0 + static_cast<std::size_t>(f) * ds_str;
+    Real *s1f = s1 + static_cast<std::size_t>(f) * ds_str;
+    for (int k = 0; k < d2; ++k) {
+      const bool k_in = (k >= gs2 && k <= ge2);
+      for (int j = 0; j < d1; ++j) {
+        const bool kj_in = k_in && (j >= gs1 && j <= ge1);
+        const std::size_t row = static_cast<std::size_t>(k) * plane +
+                                static_cast<std::size_t>(j) * static_cast<std::size_t>(d0);
+        for (int i = 0; i < d0; ++i) {
+          if (field_evolved && kj_in && i >= gs0 && i <= ge0) {
+            continue;
+          }
+          const std::size_t cell = row + static_cast<std::size_t>(i);
+          const Real diff = nf[cell] - of[cell];
+          s0f[cell] = diff;
+          s1f[cell] = diff;
+        }
+      }
+    }
+  }
+  g->MarkDenseOutputSlopesHostModified();
+}
+
+}  // namespace
+
+// Populates ghost zones of parent dense-output slope slabs `(S0, S1)` across sibling and
+// periodic boundaries using rank-symmetric coalesced MPI transfers (single round-trip packing
+// both `S0` and `S1`). Outer non-periodic ghosts and fallback grids default to `New - Old`.
+// Entered unconditionally by all MPI ranks even when a rank owns 0 grids on `level`.
+int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
+                                   SiblingGridList SiblingList[], TopGridData *MetaData,
+                                   int level) {
+  if (NumberOfGrids <= 0 || Grids == nullptr || SiblingList == nullptr || MetaData == nullptr) {
+    return SUCCESS;
+  }
+  const bool on_dev = enzo::target::gpu_active();
+
+  // Step 1: Ensure every local grid has initialized dense-output slope slabs and ghost defaults.
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *g = Grids[g1]->GridData;
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnNumberOfBaryonFields() == 0) {
+      continue;
+    }
+    const bool was_valid = g->HasValidDenseOutputSlopes();
+    if (!was_valid) {
+      g->AllocateDenseOutputSlopes(on_dev, /*zero_init=*/false);
+    }
+    init_grid_dense_slope_boundaries(g, /*fill_all_cells=*/!was_valid, on_dev);
+  }
+
+  // Step 2: Discover sibling + periodic overlaps and emit paired `(S0, S1)` halo copy blocks.
+  const int nranks = std::max(1, NumberOfProcessors);
+  std::vector<HaloCopyBlock> local_blocks;
+  std::vector<std::vector<HaloCopyBlock>> send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<HaloCopyBlock>> recv_by_peer(static_cast<std::size_t>(nranks));
+
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *dst = Grids[g1]->GridData;
+    const int dst_proc = dst->ReturnProcessorNumber();
+    const bool dst_local = (dst_proc == MyProcessorNumber);
+    const int nsib = SiblingList[g1].NumberOfSiblings;
+    for (int g2 = 0; g2 < nsib; ++g2) {
+      grid *src = SiblingList[g1].GridList[g2];
+      const int src_proc = src->ReturnProcessorNumber();
+      const bool src_local = (src_proc == MyProcessorNumber);
+      if (!dst_local && !src_local) {
+        continue;
+      }
+      enumerate_periodic_overlaps(
+          dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
+          BoundaryFieldTarget::Baryons, [&](const HaloCopyBlock &base_blk) {
+            if (dst_local && src_local) {
+              HaloCopyBlock b0 = base_blk;
+              b0.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope0() : src->GetDenseOutputSlope0Host();
+              b0.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope0() : dst->GetDenseOutputSlope0Host();
+              b0.src_stride = src->GetDenseOutputSlopeStride();
+              b0.dst_stride = dst->GetDenseOutputSlopeStride();
+              HaloCopyBlock b1 = base_blk;
+              b1.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope1() : src->GetDenseOutputSlope1Host();
+              b1.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope1() : dst->GetDenseOutputSlope1Host();
+              b1.src_stride = src->GetDenseOutputSlopeStride();
+              b1.dst_stride = dst->GetDenseOutputSlopeStride();
+              if (b0.src_slab != nullptr && b0.dst_slab != nullptr) {
+                local_blocks.push_back(b0);
+              }
+              if (b1.src_slab != nullptr && b1.dst_slab != nullptr) {
+                local_blocks.push_back(b1);
+              }
+            } else if (src_local) {
+              // Outgoing cross-rank slope pair for remote sibling grid.
+              HaloCopyBlock b0 = base_blk;
+              b0.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope0() : src->GetDenseOutputSlope0Host();
+              b0.src_stride = src->GetDenseOutputSlopeStride();
+              HaloCopyBlock b1 = base_blk;
+              b1.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope1() : src->GetDenseOutputSlope1Host();
+              b1.src_stride = src->GetDenseOutputSlopeStride();
+              send_by_peer[static_cast<std::size_t>(dst_proc)].push_back(b0);
+              send_by_peer[static_cast<std::size_t>(dst_proc)].push_back(b1);
+            } else if (dst_local) {
+              HaloCopyBlock b0 = base_blk;
+              b0.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope0() : dst->GetDenseOutputSlope0Host();
+              b0.dst_stride = dst->GetDenseOutputSlopeStride();
+              HaloCopyBlock b1 = base_blk;
+              b1.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope1() : dst->GetDenseOutputSlope1Host();
+              b1.dst_stride = dst->GetDenseOutputSlopeStride();
+              recv_by_peer[static_cast<std::size_t>(src_proc)].push_back(b0);
+              recv_by_peer[static_cast<std::size_t>(src_proc)].push_back(b1);
+            }
+          });
+    }
+  }
+
+  // Step 3: Execute coalesced MPI exchange (when multi-rank) and local D2D/host copies.
+#ifdef USE_MPI
+  std::vector<HaloCopyBlock> send_blocks;
+  std::vector<HaloCopyBlock> recv_blocks;
+  struct PeerRange {
+    int peer;
+    std::size_t off;
+    std::size_t cnt;
+  };
+  std::vector<PeerRange> send_ranges;
+  std::vector<PeerRange> recv_ranges;
+  std::size_t total_send = 0;
+  std::size_t total_recv = 0;
+  for (int p = 0; p < nranks; ++p) {
+    const auto pu = static_cast<std::size_t>(p);
+    if (!send_by_peer[pu].empty()) {
+      const std::size_t off = total_send;
+      for (auto &blk : send_by_peer[pu]) {
+        blk.buf_offset = total_send;
+        total_send += blk.total_elems;
+        send_blocks.push_back(blk);
+      }
+      send_ranges.push_back({p, off, total_send - off});
+    }
+    if (!recv_by_peer[pu].empty()) {
+      const std::size_t off = total_recv;
+      for (auto &blk : recv_by_peer[pu]) {
+        blk.buf_offset = total_recv;
+        total_recv += blk.total_elems;
+        recv_blocks.push_back(blk);
+      }
+      recv_ranges.push_back({p, off, total_recv - off});
+    }
+  }
+
+  // Post receives, pack and send outgoing slope slabs, and overlap rank-local halo copies.
+  std::vector<MPI_Request> reqs;
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, on_dev);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, on_dev);
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  constexpr int kTag = enzo::mpi::Tag::kCoalescedHalo;
+  for (const auto &rr : recv_ranges) {
+    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rr.off, rr.cnt, mpi_real, rr.peer, kTag,
+                           MPI_COMM_WORLD, reqs);
+  }
+  if (!send_blocks.empty()) {
+    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                   on_dev ? send_slab.device_ptr() : send_slab.mpi_ptr(), on_dev);
+    if (on_dev) {
+      send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kOldBaryons);
+    }
+    for (const auto &sr : send_ranges) {
+      enzo::mpi::isend_large(send_slab.mpi_ptr() + sr.off, sr.cnt, mpi_real, sr.peer, kTag,
+                             MPI_COMM_WORLD, reqs);
+    }
+  }
+#endif
+
+  if (!local_blocks.empty()) {
+    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
+  }
+
+  // Complete MPI receives, unpack incoming slope slabs, and mark local slopes modified.
+#ifdef USE_MPI
+  if (!reqs.empty()) {
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!recv_blocks.empty()) {
+    if (on_dev) {
+      recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kOldBaryons);
+    }
+    UnpackHaloBlocks(recv_blocks.data(), static_cast<int>(recv_blocks.size()),
+                     on_dev ? recv_slab.device_ptr() : recv_slab.mpi_ptr(), on_dev);
+  }
+#endif
+
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *g = Grids[g1]->GridData;
+    if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber &&
+        g->HasValidDenseOutputSlopes()) {
+      if (on_dev) {
+        g->MarkDenseOutputSlopesDeviceModified();
+      } else {
+        g->MarkDenseOutputSlopesHostModified();
+      }
+    }
+  }
+  return SUCCESS;
+}
+
 }  // namespace enzo::amr

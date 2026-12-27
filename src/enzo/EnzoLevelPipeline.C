@@ -44,6 +44,7 @@
 #include "particles/RankParticleStore.h"
 
 extern int RK2SecondStepBaryonDeposit;
+extern FLOAT RK4BaryonDepositStageWhen;
 
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
@@ -660,11 +661,186 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   return use_flat_ppm;
 }
 
+namespace {
+
+// Transient per-level snapshot of `(AccelerationField, PotentialField)` at `t^n` and `t^{n+1}`
+// for the default 2-solve predictor/interpolated self-gravity schedule under `TimeStepping = 4`.
+// Allocated on stage 0/1 from `EnzoDevicePool` and released immediately after stage 4 (0 B idle).
+struct Rk4GridGravSnap {
+  grid *g = nullptr;
+  Real *acc0 = nullptr;
+  Real *acc1 = nullptr;
+  std::size_t acc_elems = 0;
+  Real *pot0 = nullptr;
+  Real *pot1 = nullptr;
+  std::size_t pot_elems = 0;
+  bool on_dev = false;
+};
+
+struct Rk4LevelGravSnap {
+  std::vector<Rk4GridGravSnap> grids;
+
+  // Releases all pooled device and host gravity snapshot buffers held for this level.
+  void release() noexcept {
+    for (auto &s : grids) {
+      const std::size_t ab = s.acc_elems * sizeof(Real);
+      const std::size_t pb = s.pot_elems * sizeof(Real);
+      if (s.on_dev) {
+        if (s.acc0 != nullptr)
+          enzo::device_pool::free_device_slab(s.acc0, ab);
+        if (s.acc1 != nullptr)
+          enzo::device_pool::free_device_slab(s.acc1, ab);
+        if (s.pot0 != nullptr)
+          enzo::device_pool::free_device_slab(s.pot0, pb);
+        if (s.pot1 != nullptr)
+          enzo::device_pool::free_device_slab(s.pot1, pb);
+      } else {
+        if (s.acc0 != nullptr)
+          enzo::device_pool::free_host_slab(s.acc0, ab);
+        if (s.acc1 != nullptr)
+          enzo::device_pool::free_host_slab(s.acc1, ab);
+        if (s.pot0 != nullptr)
+          enzo::device_pool::free_host_slab(s.pot0, pb);
+        if (s.pot1 != nullptr)
+          enzo::device_pool::free_host_slab(s.pot1, pb);
+      }
+    }
+    grids.clear();
+  }
+
+  ~Rk4LevelGravSnap() noexcept { release(); }
+};
+
+Rk4LevelGravSnap &rk4_level_grav_cache(int level) noexcept {
+  static Rk4LevelGravSnap cache[MAX_DEPTH_OF_HIERARCHY];
+  const int cl = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
+  return cache[cl];
+}
+
+// Captures local grids' `(AccelerationField, PotentialField)` at stage 0 (`t^n`, `is_pred=false`)
+// or stage 1 (`t^{n+1}`, `is_pred=true`) into pooled device or host buffers.
+void snapshot_rk4_gravity_level(Rk4LevelGravSnap &snap, grid *const *loc_grids, int nloc,
+                                bool is_pred) {
+  const bool gpu_on = enzo::target::gpu_active();
+  const bool unified = enzo::target::unified_memory_compiled();
+  const bool dev_pool = gpu_on && !unified;
+  if (!is_pred) {
+    snap.release();
+    snap.grids.resize(static_cast<std::size_t>(nloc));
+  } else if (static_cast<int>(snap.grids.size()) != nloc) {
+    return;
+  }
+
+  for (int i = 0; i < nloc; ++i) {
+    grid *g = loc_grids[i];
+    auto &s = snap.grids[static_cast<std::size_t>(i)];
+    if (!is_pred) {
+      s.g = g;
+      s.on_dev = dev_pool;
+    } else if (s.g != g) {
+      continue;
+    }
+    // Snapshot cell-centered AccelerationField when allocated for this grid.
+    const int rank = g->GetGridRank();
+    const int acc_stride = g->GetAccelFieldStride();
+    const bool has_acc = (rank > 0 && acc_stride > 0 &&
+                          (g->GetAccelSlabHost() != nullptr || g->GetDeviceAccelSlab() != nullptr));
+    if (has_acc) {
+      const std::size_t ne = static_cast<std::size_t>(rank) * static_cast<std::size_t>(acc_stride);
+      const std::size_t nb = ne * sizeof(Real);
+      if (gpu_on) {
+        g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      } else {
+        g->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      }
+      const Real *src = gpu_on ? g->GetDeviceAccelSlab() : g->GetAccelSlabHost();
+      if (src != nullptr && (!is_pred || s.acc_elems == ne)) {
+        Real *&dst = is_pred ? s.acc1 : s.acc0;
+        dst = static_cast<Real *>(dev_pool ? enzo::device_pool::alloc_device_slab(nb)
+                                           : enzo::device_pool::alloc_host_slab(nb));
+        if (dst != nullptr) {
+          if (dev_pool) {
+            enzo::device_pool::memcpy_d2d(dst, src, nb);
+          } else {
+            std::memcpy(dst, src, nb);
+          }
+          if (!is_pred) {
+            s.acc_elems = ne;
+          }
+        }
+      }
+    }
+
+    // Snapshot PotentialField coherently alongside AccelerationField for g_res = 0.
+    const int pot_sz = g->GetPotentialSlabSize();
+    const bool has_pot = (pot_sz > 0 && (g->GetPotentialFieldHost() != nullptr ||
+                                         g->GetDevicePotentialField() != nullptr));
+    if (has_pot) {
+      const std::size_t ne = static_cast<std::size_t>(pot_sz);
+      const std::size_t nb = ne * sizeof(Real);
+      if (gpu_on) {
+        g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      } else {
+        g->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      }
+      const Real *src = gpu_on ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+      if (src != nullptr && (!is_pred || s.pot_elems == ne)) {
+        Real *&dst = is_pred ? s.pot1 : s.pot0;
+        dst = static_cast<Real *>(dev_pool ? enzo::device_pool::alloc_device_slab(nb)
+                                           : enzo::device_pool::alloc_host_slab(nb));
+        if (dst != nullptr) {
+          if (dev_pool) {
+            enzo::device_pool::memcpy_d2d(dst, src, nb);
+          } else {
+            std::memcpy(dst, src, nb);
+          }
+          if (!is_pred) {
+            s.pot_elems = ne;
+          }
+        }
+      }
+    }
+  }
+}
+
+// Linearly interpolates both `AccelerationField` and `PotentialField` to
+// `(1 - weight_pred) * Field^n + weight_pred * Field^{pred}` for all local grids on `level`.
+void blend_rk4_gravity_level(const Rk4LevelGravSnap &snap, Real weight_pred) {
+  const bool gpu_on = enzo::target::gpu_active();
+  const Real w0 = Real(1.0) - weight_pred;
+  const Real w1 = weight_pred;
+  for (const auto &s : snap.grids) {
+    if (s.g == nullptr) {
+      continue;
+    }
+    if (s.acc0 != nullptr && s.acc1 != nullptr && s.acc_elems > 0) {
+      if (gpu_on) {
+        s.g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      } else {
+        s.g->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      }
+      Real *dst = gpu_on ? s.g->GetDeviceAccelSlab() : s.g->GetAccelSlabHost();
+      enzo::amr::BlendLinearFieldPair(dst, s.acc0, s.acc1, w0, w1, s.acc_elems, gpu_on);
+    }
+    if (s.pot0 != nullptr && s.pot1 != nullptr && s.pot_elems > 0) {
+      if (gpu_on) {
+        s.g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
+      } else {
+        s.g->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
+      }
+      Real *dst = gpu_on ? s.g->GetDevicePotentialField() : s.g->GetPotentialFieldHost();
+      enzo::amr::BlendLinearFieldPair(dst, s.pot0, s.pot1, w0, w1, s.pot_elems, gpu_on);
+    }
+  }
+}
+
+}  // namespace
+
 // Purpose:
-//   Unified single-source CPU/GPU Runge-Kutta stage driver for HD_RK and MHD_RK hydro/MHD
+//   Unified single-source CPU/GPU Runge-Kutta stage driver for HD_RK, MHD_RK, and RK-UCT MHD_Li
 //   solvers within EvolveLevel, handling stage-0 snapshot/flux setup, later-stage boundary
-//   synchronization, optional GPU-MPI halo overlap, midpoint gravity, and final-stage
-//   non-ideal diffusion terms.
+//   synchronization, optional GPU-MPI halo overlap, stage/predictor self-gravity, dense-output
+//   slope halo exchange, and final-stage non-ideal diffusion terms.
 //
 // Governing Discretization:
 //   Queries stage count and fractional evaluation time When via enzo::rk::rk_stage_weights
@@ -777,6 +953,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
             loc_grids[i]->ReturnNumberOfBaryonFields(), prefer_dev);
       }
       batch_zero_sflux.flush();
+      if (TimeStepping == 4 && SelfGravity != 0 && HighOrderParams.rk4_gravity_per_stage == 0) {
+        snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                   /*is_pred=*/false);
+      }
       if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/0, level, loc_nsub.data(),
                                loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
                                nullptr, nullptr) == FAIL) {
@@ -792,6 +972,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     RK2DepositGuard(int ts, int st) { RK2SecondStepBaryonDeposit = (ts == 2 && st == 1) ? 1 : 0; }
     ~RK2DepositGuard() { RK2SecondStepBaryonDeposit = 0; }
   } rk2_deposit_guard(TimeStepping, stage);
+  struct RK4DepositStageGuard {
+    explicit RK4DepositStageGuard(FLOAT w) { RK4BaryonDepositStageWhen = w; }
+    ~RK4DepositStageGuard() { RK4BaryonDepositStageWhen = FLOAT(0.0); }
+  };
   bool has_reflecting_bc = false;
   for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
     if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
@@ -861,29 +1045,78 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       return FAIL;
     }
     if (need_stage1_grav) {
-      const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
-      if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) == FAIL) {
-        return FAIL;
-      }
-      ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
-                          top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
-                          /*call_problem_specific=*/false);
-      if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                  Level, LevelCycleCount[level]) == FAIL) {
-        return FAIL;
+      const bool rk4_2solve = (TimeStepping == 4 && HighOrderParams.rk4_gravity_per_stage == 0);
+      if (rk4_2solve) {
+        // Default SSP-RK(5,4) 2-solve predictor/interpolated self-gravity schedule: solve once at
+        // t^{n+1} on stage 1 (accounting for stage-1 baryon time offset c_1*dt) and linearly
+        // blend (AccelerationField, PotentialField) to (1 - c_s) * F^n + c_s * F^{pred}.
+        if (stage == 1) {
+          RK4DepositStageGuard rk4_dep_guard(enzo::rk::rk_stage_weights(4, 1).when);
+          if (PrepareDensityField(LevelArray, level, MetaData, FLOAT(1.0),
+                                  SiblingGridListStorage) == FAIL) {
+            return FAIL;
+          }
+          ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
+                              top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
+                              /*call_problem_specific=*/false);
+          if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      Level, LevelCycleCount[level]) == FAIL) {
+            return FAIL;
+          }
+          if (nloc > 0) {
+            snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                       /*is_pred=*/true);
+          }
+        }
+        if (nloc > 0) {
+          const Real c_s = static_cast<Real>(enzo::rk::rk_stage_weights(4, stage).when);
+          blend_rk4_gravity_level(rk4_level_grav_cache(level), c_s);
+        }
+      } else {
+        const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
+        RK4DepositStageGuard rk4_dep_guard((TimeStepping == 4) ? When : FLOAT(0.0));
+        if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) ==
+            FAIL) {
+          return FAIL;
+        }
+        ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
+                            top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
+                            /*call_problem_specific=*/false);
+        if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    Level, LevelCycleCount[level]) == FAIL) {
+          return FAIL;
+        }
       }
     }
     if (nloc > 0) {
       if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
                                loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
                                nullptr, nullptr) == FAIL) {
+        if (TimeStepping == 4 && need_stage1_grav && HighOrderParams.rk4_gravity_per_stage == 0) {
+          rk4_level_grav_cache(level).release();
+        }
         return FAIL;
       }
     }
+    if (stage == final_stage && TimeStepping == 4 && need_stage1_grav &&
+        HighOrderParams.rk4_gravity_per_stage == 0) {
+      rk4_level_grav_cache(level).release();
+    }
   }
 
-  // Step 5: Apply final-stage diffusion and distribute stage wall cost by HP-weighted size.
+  // Step 5: Apply final-stage diffusion, refresh dense-output halos, and attribute wall cost.
   const int rk_rc = apply_final_stage_diffusion();
+  if (rk_rc != FAIL && stage == final_stage && HighOrderParams.amr_high_order_time_interp != 0 &&
+      TimeStepping >= 2 && level < MaximumRefinementLevel) {
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              Level) == FAIL) {
+      return FAIL;
+    }
+    if (enzo::amr::ExchangeLevelDenseOutputSlopes(Grids, NumberOfGrids, SiblingList, MetaData,
+                                                  level) == FAIL) {
+      return FAIL;
+    }
+  }
   if (rk_rc != FAIL && nloc > 0) {
     const double dt_rk = std::max(0.0, ReturnWallTime() - t_rk_stage0) *
                          (enzo::target::gpu_active()

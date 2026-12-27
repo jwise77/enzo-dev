@@ -311,6 +311,8 @@ inline constexpr Real compute_hp_hydro_order_cost(int p_order, const HPRefinemen
   }
   if (time_stepping == 3) {
     w *= Real(1.5);
+  } else if (time_stepping == 4) {
+    w *= Real(2.5);
   }
   return w;
 }

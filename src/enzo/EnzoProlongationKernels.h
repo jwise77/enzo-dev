@@ -524,6 +524,102 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
   }
 }
 
+ENZO_BEGIN_DECLARE_TARGET
+
+// Returns true for non-negative density/energy/species/color baryon field types that require
+// strict positivity protection during cubic Hermite AMR subcycle temporal interpolation.
+inline constexpr bool is_positive_baryon_field_type(int ft) noexcept {
+  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+    return true;
+  }
+  switch (ft) {
+    case Density:
+    case TotalEnergy:
+    case InternalEnergy:
+    case CRDensity:
+    case ElectronDensity:
+    case HIDensity:
+    case HIIDensity:
+    case HeIDensity:
+    case HeIIDensity:
+    case HeIIIDensity:
+    case HMDensity:
+    case H2IDensity:
+    case H2IIDensity:
+    case DIDensity:
+    case DIIDensity:
+    case HDIDensity:
+    case Metallicity:
+    case SNColour:
+    case MetalSNIaDensity:
+    case MetalSNIIDensity:
+    case FDMDensity:
+    case ExtraType0:
+    case ExtraType1:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Evaluates coarse-grid parent cell value at subcycle fraction theta = coef2 = 1 - coef1 using
+// continuous RK dense-output cubic Hermite interpolation with smoothness-aware Fritsch-Carlson
+// (1980) monotonicity limiting. Preserves true O(dt_c^4) accuracy through smooth temporal extrema
+// while preventing undershoots/overshoots across stiff post-step cooling/SN jumps and shocks.
+// Falls back bit-identically to linear `coef1 * q_old + coef2 * q_new` when !has_slopes.
+inline Real eval_temporal_parent_cell(Real q_old, Real q_new, Real s0, Real s1, bool has_slopes,
+                                      Real coef1, Real coef2, bool is_pos_field) noexcept {
+  const Real q_lin = coef1 * q_old + coef2 * q_new;
+  if (!has_slopes || coef1 <= Real(0.0) || coef2 <= Real(0.0) || !enzo::is_finite_bits(s0) ||
+      !enzo::is_finite_bits(s1) || !enzo::is_finite_bits(q_old) || !enzo::is_finite_bits(q_new)) {
+    return q_lin;
+  }
+  const Real th = coef2;
+  const Real th2 = th * th;
+  const Real th3 = th2 * th;
+  const Real h00 = Real(1.0) - Real(3.0) * th2 + Real(2.0) * th3;
+  const Real h01 = Real(3.0) * th2 - Real(2.0) * th3;
+  const Real h10 = th - Real(2.0) * th2 + th3;
+  const Real h11 = -th2 + th3;
+  const Real q_h = h00 * q_old + h01 * q_new + h10 * s0 + h11 * s1;
+
+  // Apply smoothness-aware discontinuity/operator-split detector and positivity guard.
+  const Real delta = q_new - q_old;
+  const Real s_avg = Real(0.5) * (s0 + s1);
+  const Real s_abs = Real(0.5) * (enzo::abs(s0) + enzo::abs(s1));
+  const Real denom = enzo::max(enzo::abs(delta) + s_abs, Real(1.0e-30));
+  const Real sigma = enzo::abs(delta - s_avg) / denom;
+
+  const bool pos_viol =
+      is_pos_field && (q_old > Real(0.0)) && (q_new > Real(0.0)) &&
+      (!enzo::is_finite_bits(q_h) || q_h <= Real(0.0) || q_h < Real(0.5) * enzo::min(q_old, q_new));
+  if (!enzo::is_finite_bits(q_h) || sigma > Real(0.5) || pos_viol) {
+    if (delta == Real(0.0)) {
+      return q_old;
+    }
+    Real m0 = (s0 * delta > Real(0.0)) ? s0 : Real(0.0);
+    Real m1 = (s1 * delta > Real(0.0)) ? s1 : Real(0.0);
+    const Real alpha = m0 / delta;
+    const Real beta = m1 / delta;
+    const Real r2 = alpha * alpha + beta * beta;
+    if (r2 > Real(9.0)) {
+      const Real tau = Real(3.0) / enzo::sqrt(r2);
+      m0 *= tau;
+      m1 *= tau;
+    }
+    const Real q_mon = h00 * q_old + h01 * q_new + h10 * m0 + h11 * m1;
+    const Real q_lo = enzo::min(q_old, q_new);
+    const Real q_hi = enzo::max(q_old, q_new);
+    if (!enzo::is_finite_bits(q_mon)) {
+      return q_lin;
+    }
+    return enzo::min(q_hi, enzo::max(q_lo, q_mon));
+  }
+  return q_h;
+}
+
+ENZO_END_DECLARE_TARGET
+
 }  // namespace enzo::prolong
 
 #endif  // ENZO_PROLONGATION_KERNELS_H_

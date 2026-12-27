@@ -1148,6 +1148,282 @@ void grid::ReleaseOldBaryonSlab() noexcept {
                         enzo::target::FieldGroupIndex::kOldBaryons};
   release_multi_slab(ref, DeviceState_,
                      [this](const Real *p) noexcept { return IsSlabOwnedOldBaryonPtr(p); });
+  this->ReleaseDenseOutputSlopes();
+}
+
+// Allocates or migrates transient SSP-RK(5,4) conserved accumulator slabs (`Rk4UAccSlab_` and
+// optional staggered `Rk4BAccSlab_[0..2]`) from EnzoDevicePool. Reuses existing matching slabs
+// across stages 2..4 and copies across host/device if execution space switches mid-step.
+void grid::AllocateRk4Accumulator(std::size_t u_elems, const int b_elems[3], bool on_device) {
+  const bool unified = enzo::target::unified_memory_compiled();
+  const bool eff_dev = on_device && enzo::target::gpu_active() && !unified;
+  const std::size_t u_bytes = u_elems * sizeof(Real);
+  std::size_t b_bytes[3] = {0, 0, 0};
+  if (b_elems != nullptr) {
+    for (int f = 0; f < 3; ++f) {
+      b_bytes[f] = (b_elems[f] > 0) ? (static_cast<std::size_t>(b_elems[f]) * sizeof(Real)) : 0u;
+    }
+  }
+  const bool same_sizes =
+      (Rk4UAccSlab_ != NULL && Rk4UAccBytes_ == u_bytes && Rk4BAccBytes_[0] == b_bytes[0] &&
+       Rk4BAccBytes_[1] == b_bytes[1] && Rk4BAccBytes_[2] == b_bytes[2]);
+  if (same_sizes && Rk4AccOnDevice_ == eff_dev) {
+    return;
+  }
+  // Migrate existing stage-2/3 accumulator across host<->device if execution space changed.
+  if (same_sizes && Rk4AccOnDevice_ != eff_dev) {
+    Real *new_u = static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(u_bytes)
+                                              : enzo::device_pool::alloc_host_slab(u_bytes));
+    if (eff_dev) {
+      enzo::device_pool::memcpy_h2d(new_u, Rk4UAccSlab_, u_bytes, GridLevel,
+                                    enzo::target::FieldGroupIndex::kCount);
+      enzo::device_pool::free_host_slab(Rk4UAccSlab_, Rk4UAccBytes_);
+    } else {
+      enzo::device_pool::memcpy_d2h(new_u, Rk4UAccSlab_, u_bytes, GridLevel,
+                                    enzo::target::FieldGroupIndex::kCount);
+      enzo::device_pool::free_device_slab(Rk4UAccSlab_, Rk4UAccBytes_);
+    }
+    Rk4UAccSlab_ = new_u;
+    // Migrate staggered CT magnetic accumulator faces when present.
+    for (int f = 0; f < 3; ++f) {
+      if (b_bytes[f] > 0 && Rk4BAccSlab_[f] != NULL) {
+        Real *new_b = static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(b_bytes[f])
+                                                  : enzo::device_pool::alloc_host_slab(b_bytes[f]));
+        if (eff_dev) {
+          enzo::device_pool::memcpy_h2d(new_b, Rk4BAccSlab_[f], b_bytes[f], GridLevel,
+                                        enzo::target::FieldGroupIndex::kCount);
+          enzo::device_pool::free_host_slab(Rk4BAccSlab_[f], Rk4BAccBytes_[f]);
+        } else {
+          enzo::device_pool::memcpy_d2h(new_b, Rk4BAccSlab_[f], b_bytes[f], GridLevel,
+                                        enzo::target::FieldGroupIndex::kCount);
+          enzo::device_pool::free_device_slab(Rk4BAccSlab_[f], Rk4BAccBytes_[f]);
+        }
+        Rk4BAccSlab_[f] = new_b;
+      }
+    }
+    Rk4AccOnDevice_ = eff_dev;
+    return;
+  }
+
+  this->ReleaseRk4Accumulator();
+  if (u_bytes > 0) {
+    Rk4UAccSlab_ = static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(u_bytes)
+                                               : enzo::device_pool::alloc_host_slab(u_bytes));
+    Rk4UAccBytes_ = u_bytes;
+  }
+  for (int f = 0; f < 3; ++f) {
+    if (b_bytes[f] > 0) {
+      Rk4BAccSlab_[f] =
+          static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(b_bytes[f])
+                                      : enzo::device_pool::alloc_host_slab(b_bytes[f]));
+      Rk4BAccBytes_[f] = b_bytes[f];
+    }
+  }
+  Rk4AccOnDevice_ = eff_dev;
+}
+
+// Releases transient SSP-RK(5,4) accumulator slabs back to EnzoDevicePool (0 B idle retention).
+void grid::ReleaseRk4Accumulator() noexcept {
+  if (Rk4UAccSlab_ != NULL) {
+    if (Rk4AccOnDevice_) {
+      enzo::device_pool::free_device_slab(Rk4UAccSlab_, Rk4UAccBytes_);
+    } else {
+      enzo::device_pool::free_host_slab(Rk4UAccSlab_, Rk4UAccBytes_);
+    }
+    Rk4UAccSlab_ = NULL;
+    Rk4UAccBytes_ = 0;
+  }
+  for (int f = 0; f < 3; ++f) {
+    if (Rk4BAccSlab_[f] != NULL) {
+      if (Rk4AccOnDevice_) {
+        enzo::device_pool::free_device_slab(Rk4BAccSlab_[f], Rk4BAccBytes_[f]);
+      } else {
+        enzo::device_pool::free_host_slab(Rk4BAccSlab_[f], Rk4BAccBytes_[f]);
+      }
+      Rk4BAccSlab_[f] = NULL;
+      Rk4BAccBytes_[f] = 0;
+    }
+  }
+  Rk4AccOnDevice_ = false;
+}
+
+// Allocates transient dense-output endpoint-slope slabs S0 and S1 matching BaryonField stride
+// for AMRHighOrderTimeInterp = 1 on non-leaf parent grids.
+void grid::AllocateDenseOutputSlopes(bool on_device, bool zero_init) {
+  const int nbf = NumberOfBaryonFields;
+  const int stride = (BaryonFieldStride_ > 0) ? BaryonFieldStride_ : this->GetGridSize();
+  if (nbf <= 0 || stride <= 0) {
+    this->ReleaseDenseOutputSlopes();
+    return;
+  }
+  const std::size_t bytes =
+      static_cast<std::size_t>(nbf) * static_cast<std::size_t>(stride) * sizeof(Real);
+  if (bytes != DenseSlopeBytes_ || DenseSlopeStride_ != stride || DenseSlopeNumFields_ != nbf) {
+    this->ReleaseDenseOutputSlopes();
+  }
+  DenseSlopeBytes_ = bytes;
+  DenseSlopeStride_ = stride;
+  DenseSlopeNumFields_ = nbf;
+
+  const bool unified = enzo::target::unified_memory_compiled();
+  if (unified) {
+    if (DenseSlope0Host_ == NULL) {
+      DenseSlope0Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+    }
+    if (DenseSlope1Host_ == NULL) {
+      DenseSlope1Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+    }
+    DenseSlope0Dev_ = DenseSlope0Host_;
+    DenseSlope1Dev_ = DenseSlope1Host_;
+    if (zero_init) {
+      std::memset(DenseSlope0Host_, 0, bytes);
+      std::memset(DenseSlope1Host_, 0, bytes);
+    }
+    DenseSlopeHostValid_ = true;
+    DenseSlopeDevValid_ = true;
+    DenseSlopeValid_ = true;
+    return;
+  }
+
+  // Discrete GPU/host allocation path: allocate only in the active execution space.
+  if (on_device && enzo::target::gpu_active()) {
+    if (DenseSlope0Dev_ == NULL) {
+      DenseSlope0Dev_ = static_cast<Real *>(enzo::device_pool::alloc_device_slab(bytes));
+    }
+    if (DenseSlope1Dev_ == NULL) {
+      DenseSlope1Dev_ = static_cast<Real *>(enzo::device_pool::alloc_device_slab(bytes));
+    }
+    if (zero_init) {
+      enzo::device_pool::zero_device_slab(DenseSlope0Dev_, bytes);
+      enzo::device_pool::zero_device_slab(DenseSlope1Dev_, bytes);
+    }
+    DenseSlopeDevValid_ = true;
+    DenseSlopeHostValid_ = false;
+    DenseSlopeValid_ = true;
+  } else {
+    if (DenseSlope0Host_ == NULL) {
+      DenseSlope0Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+    }
+    if (DenseSlope1Host_ == NULL) {
+      DenseSlope1Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+    }
+    if (zero_init) {
+      std::memset(DenseSlope0Host_, 0, bytes);
+      std::memset(DenseSlope1Host_, 0, bytes);
+    }
+    DenseSlopeHostValid_ = true;
+    DenseSlopeDevValid_ = false;
+    DenseSlopeValid_ = true;
+  }
+}
+
+// Ensures dense-output slopes S0, S1 are coherent on the host (lazy D2H on discrete GPU).
+void grid::EnsureDenseOutputSlopesOnHost() noexcept {
+  if (!DenseSlopeValid_ || DenseSlopeBytes_ == 0 || DenseSlopeHostValid_) {
+    return;
+  }
+  if (!DenseSlopeDevValid_ || DenseSlope0Dev_ == NULL || DenseSlope1Dev_ == NULL) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    DenseSlope0Host_ = DenseSlope0Dev_;
+    DenseSlope1Host_ = DenseSlope1Dev_;
+    DenseSlopeHostValid_ = true;
+    return;
+  }
+  if (DenseSlope0Host_ == NULL) {
+    DenseSlope0Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(DenseSlopeBytes_));
+  }
+  if (DenseSlope1Host_ == NULL) {
+    DenseSlope1Host_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(DenseSlopeBytes_));
+  }
+  enzo::device_pool::memcpy_d2h(DenseSlope0Host_, DenseSlope0Dev_, DenseSlopeBytes_, GridLevel,
+                                enzo::target::FieldGroupIndex::kOldBaryons);
+  enzo::device_pool::memcpy_d2h(DenseSlope1Host_, DenseSlope1Dev_, DenseSlopeBytes_, GridLevel,
+                                enzo::target::FieldGroupIndex::kOldBaryons);
+  DenseSlopeHostValid_ = true;
+}
+
+// Ensures dense-output slopes S0, S1 are coherent on the GPU device (lazy H2D on discrete GPU).
+void grid::EnsureDenseOutputSlopesOnDevice() noexcept {
+  if (!DenseSlopeValid_ || DenseSlopeBytes_ == 0 || !enzo::target::gpu_active() ||
+      DenseSlopeDevValid_) {
+    return;
+  }
+  if (!DenseSlopeHostValid_ || DenseSlope0Host_ == NULL || DenseSlope1Host_ == NULL) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    DenseSlope0Dev_ = DenseSlope0Host_;
+    DenseSlope1Dev_ = DenseSlope1Host_;
+    DenseSlopeDevValid_ = true;
+    return;
+  }
+  if (DenseSlope0Dev_ == NULL) {
+    DenseSlope0Dev_ = static_cast<Real *>(enzo::device_pool::alloc_device_slab(DenseSlopeBytes_));
+  }
+  if (DenseSlope1Dev_ == NULL) {
+    DenseSlope1Dev_ = static_cast<Real *>(enzo::device_pool::alloc_device_slab(DenseSlopeBytes_));
+  }
+  enzo::device_pool::memcpy_h2d(DenseSlope0Dev_, DenseSlope0Host_, DenseSlopeBytes_, GridLevel,
+                                enzo::target::FieldGroupIndex::kOldBaryons);
+  enzo::device_pool::memcpy_h2d(DenseSlope1Dev_, DenseSlope1Host_, DenseSlopeBytes_, GridLevel,
+                                enzo::target::FieldGroupIndex::kOldBaryons);
+  DenseSlopeDevValid_ = true;
+}
+
+// Evicts device copies of S0/S1 under VRAM pressure (discard_device == false) or releases both
+// host and device slabs when the parent level finishes subcycling (discard_device == true).
+std::size_t grid::EvictDenseOutputSlopes(bool discard_device) noexcept {
+  const bool unified = enzo::target::unified_memory_compiled();
+  if (discard_device) {
+    const std::size_t freed =
+        (!unified && DenseSlope0Dev_ != NULL) ? (std::size_t(2) * DenseSlopeBytes_) : 0u;
+    this->ReleaseDenseOutputSlopes();
+    return freed;
+  }
+  if (unified || DenseSlope0Dev_ == NULL) {
+    return 0u;
+  }
+  if (DenseSlopeValid_) {
+    this->EnsureDenseOutputSlopesOnHost();
+  }
+  const std::size_t freed = std::size_t(2) * DenseSlopeBytes_;
+  enzo::device_pool::free_device_slab(DenseSlope0Dev_, DenseSlopeBytes_);
+  enzo::device_pool::free_device_slab(DenseSlope1Dev_, DenseSlopeBytes_);
+  DenseSlope0Dev_ = NULL;
+  DenseSlope1Dev_ = NULL;
+  DenseSlopeDevValid_ = false;
+  return freed;
+}
+
+// Releases all host and device storage for dense-output slopes S0 and S1.
+void grid::ReleaseDenseOutputSlopes() noexcept {
+  const bool unified = enzo::target::unified_memory_compiled();
+  if (!unified) {
+    if (DenseSlope0Dev_ != NULL) {
+      enzo::device_pool::free_device_slab(DenseSlope0Dev_, DenseSlopeBytes_);
+    }
+    if (DenseSlope1Dev_ != NULL) {
+      enzo::device_pool::free_device_slab(DenseSlope1Dev_, DenseSlopeBytes_);
+    }
+  }
+  if (DenseSlope0Host_ != NULL) {
+    enzo::device_pool::free_host_slab(DenseSlope0Host_, DenseSlopeBytes_);
+  }
+  if (DenseSlope1Host_ != NULL) {
+    enzo::device_pool::free_host_slab(DenseSlope1Host_, DenseSlopeBytes_);
+  }
+  DenseSlope0Host_ = NULL;
+  DenseSlope1Host_ = NULL;
+  DenseSlope0Dev_ = NULL;
+  DenseSlope1Dev_ = NULL;
+  DenseSlopeBytes_ = 0;
+  DenseSlopeStride_ = 0;
+  DenseSlopeNumFields_ = 0;
+  DenseSlopeHostValid_ = false;
+  DenseSlopeDevValid_ = false;
+  DenseSlopeValid_ = false;
 }
 
 // Frees MagneticField, ElectricField, and AvgElectricField slots (skipping slab-owned

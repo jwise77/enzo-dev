@@ -73,6 +73,7 @@ extern "C" void FORTRAN_NAME(dep_grid_ngp)(Real *source, Real *dest, Real *temp,
                                            int *refine1, int *refine2, int *refine3);
 
 int RK2SecondStepBaryonDeposit = 0;
+FLOAT RK4BaryonDepositStageWhen = FLOAT(0.0);
 extern bool g_enzo_atomic_deposit_baryons;
 
 /* InterpolateBoundaryFromParent function */
@@ -240,12 +241,18 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   // nonzero).
   if (enzo::target::gpu_active() && GridRank == 3 && TargetGrid == this &&
       ProcessorNumber == MyProcessorNumber && QuantumPressure == 0) {
+    FLOAT eff_time = Time;
+    if (TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0)) {
+      eff_time = Time + RK4BaryonDepositStageWhen * dtFixed;
+    }
     FLOAT a = 1, dadt;
     if (ComovingCoordinates)
-      if (CosmologyComputeExpansionFactor(0.5 * (Time + DepositTime), &a, &dadt) == FAIL) {
+      if (CosmologyComputeExpansionFactor(0.5 * (eff_time + DepositTime), &a, &dadt) == FAIL) {
         ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
       }
-    Real dt = static_cast<Real>((DepositTime - Time) / a);
+    Real dt = static_cast<Real>((DepositTime - eff_time) / a);
+    if (TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0) && dt < Real(0.0))
+      dt = Real(0.0);
     if (HydroMethod < 3 || RK2SecondStepBaryonDeposit == 1)
       dt = Real(0.0);
 
@@ -512,12 +519,20 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   if (ProcessorNumber == MyProcessorNumber) {
     /* Compute the dt to advance from current time to DepositTime. */
 
+    FLOAT eff_time = Time;
+    if (TargetGrid == this && TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0)) {
+      eff_time = Time + RK4BaryonDepositStageWhen * dtFixed;
+    }
     FLOAT a = 1, dadt;
     if (ComovingCoordinates)
-      if (CosmologyComputeExpansionFactor(0.5 * (Time + DepositTime), &a, &dadt) == FAIL) {
+      if (CosmologyComputeExpansionFactor(0.5 * (eff_time + DepositTime), &a, &dadt) == FAIL) {
         ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
       }
-    Real dt = (DepositTime - Time) / a;
+    Real dt = (DepositTime - eff_time) / a;
+    if (TargetGrid == this && TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0) &&
+        dt < Real(0.0)) {
+      dt = Real(0.0);
+    }
     if (HydroMethod < 3)
       dt = 0;
 

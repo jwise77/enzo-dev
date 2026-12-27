@@ -80,8 +80,19 @@ void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number, fluxes 
 void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_level,
                                  bool discard_device, std::size_t min_level_bytes) {
   if (target_level < 0 || target_level >= MAX_DEPTH_OF_HIERARCHY ||
-      LevelArray[target_level] == NULL || !enzo::target::gpu_active() ||
-      enzo::target::unified_memory_compiled()) {
+      LevelArray[target_level] == NULL) {
+    return;
+  }
+  // Always discard transient parent dense-output slopes on level exit (CPU, UM, and GPU).
+  if (discard_device) {
+    for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
+      grid *g = t->GridData;
+      if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
+        g->EvictDenseOutputSlopes(/*discard_device=*/true);
+      }
+    }
+  }
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
     return;
   }
   // Step 1: Parse and cache eviction mode and optional low-watermark env vars.
@@ -122,6 +133,7 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
       const auto &ds = g->GetDeviceState();
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldBaryons);
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldAccel);
+      resident_bytes += g->GetDeviceDenseOutputSlopeBytes();
       if (discard_device) {
         resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kGravMass);
       }
@@ -187,6 +199,7 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
     grid *g = t->GridData;
     if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
       freed_bytes += g->EvictFromDevice(mask, discard_device);
+      freed_bytes += g->EvictDenseOutputSlopes(discard_device);
     }
   }
   if (freed_bytes > 0 && !discard_device) {
