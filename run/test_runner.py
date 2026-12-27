@@ -3,6 +3,8 @@
 
 from __future__ import print_function
 
+import concurrent.futures
+import inspect
 import io
 import optparse
 import os.path
@@ -629,16 +631,45 @@ class EnzoTestCollection(object):
         _PARALLEL_TEST_COLLECTION = self
         collected = {}
         try:
-            with multiprocessing.Pool(ntasks) as pool:
-                for res in pool.imap_unordered(
-                    _run_test_worker, range(len(self.test_container))
-                ):
-                    test_idx = res[0]
-                    out_text = res[-1]
-                    if out_text:
-                        sys.stdout.write(out_text)
-                        sys.stdout.flush()
-                    collected[test_idx] = res
+            # Recycle each worker after a single simulation (max_tasks_per_child=1)
+            # so yt datasets, HaloCatalogs, matplotlib figures, and imported nose
+            # test modules do not accumulate across simulations and exceed container
+            # RAM limits. Prefer ProcessPoolExecutor over multiprocessing.Pool so
+            # any unexpected worker death fails fast (BrokenProcessPool) instead of
+            # hanging until CI timeout.
+            ppe_params = inspect.signature(
+                concurrent.futures.ProcessPoolExecutor
+            ).parameters
+            if "max_tasks_per_child" in ppe_params:
+                ctx = multiprocessing.get_context("fork")
+                with concurrent.futures.ProcessPoolExecutor(
+                    max_workers=ntasks,
+                    mp_context=ctx,
+                    max_tasks_per_child=1,
+                ) as executor:
+                    futures = [
+                        executor.submit(_run_test_worker, i)
+                        for i in range(len(self.test_container))
+                    ]
+                    for fut in concurrent.futures.as_completed(futures):
+                        res = fut.result()
+                        test_idx = res[0]
+                        out_text = res[-1]
+                        if out_text:
+                            sys.stdout.write(out_text)
+                            sys.stdout.flush()
+                        collected[test_idx] = res
+            else:
+                with multiprocessing.Pool(ntasks, maxtasksperchild=1) as pool:
+                    for res in pool.imap_unordered(
+                        _run_test_worker, range(len(self.test_container))
+                    ):
+                        test_idx = res[0]
+                        out_text = res[-1]
+                        if out_text:
+                            sys.stdout.write(out_text)
+                            sys.stdout.flush()
+                        collected[test_idx] = res
         finally:
             _PARALLEL_TEST_COLLECTION = None
 
