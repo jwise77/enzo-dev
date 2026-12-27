@@ -127,11 +127,62 @@ enum class ConsensusStatus {
 };
 
 #ifdef USE_MPI
+namespace detail {
+
+// C++17-compatible lock-free 64-bit shared-memory atomics for MPI_Win_allocate_shared
+// POD slots (compatible with -DENZO_FORCE_FMTLIB=ON C++17 builds where std::atomic_ref
+// is unavailable).
+inline std::int64_t shm_atomic_load_acquire(const std::int64_t &slot) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  return __atomic_load_n(&slot, __ATOMIC_ACQUIRE);
+#elif defined(__cpp_lib_atomic_ref) && __cpp_lib_atomic_ref >= 201806L
+  return std::atomic_ref<std::int64_t>(const_cast<std::int64_t &>(slot))
+      .load(std::memory_order_acquire);
+#else
+  const std::int64_t val = *static_cast<const volatile std::int64_t *>(&slot);
+  std::atomic_thread_fence(std::memory_order_acquire);
+  return val;
+#endif
+}
+
+inline void shm_atomic_store_relaxed(std::int64_t &slot, std::int64_t val) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  __atomic_store_n(&slot, val, __ATOMIC_RELAXED);
+#elif defined(__cpp_lib_atomic_ref) && __cpp_lib_atomic_ref >= 201806L
+  std::atomic_ref<std::int64_t>(slot).store(val, std::memory_order_relaxed);
+#else
+  *static_cast<volatile std::int64_t *>(&slot) = val;
+#endif
+}
+
+inline void shm_atomic_store_release(std::int64_t &slot, std::int64_t val) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  __atomic_store_n(&slot, val, __ATOMIC_RELEASE);
+#elif defined(__cpp_lib_atomic_ref) && __cpp_lib_atomic_ref >= 201806L
+  std::atomic_ref<std::int64_t>(slot).store(val, std::memory_order_release);
+#else
+  std::atomic_thread_fence(std::memory_order_release);
+  *static_cast<volatile std::int64_t *>(&slot) = val;
+#endif
+}
+
+inline std::int64_t shm_atomic_fetch_add_acq_rel(std::int64_t &slot, std::int64_t delta) noexcept {
+#if defined(__GNUC__) || defined(__clang__) || defined(__INTEL_LLVM_COMPILER)
+  return __atomic_fetch_add(&slot, delta, __ATOMIC_ACQ_REL);
+#elif defined(__cpp_lib_atomic_ref) && __cpp_lib_atomic_ref >= 201806L
+  return std::atomic_ref<std::int64_t>(slot).fetch_add(delta, std::memory_order_acq_rel);
+#else
+#error "Unsupported compiler for C++17 64-bit shared-memory atomic fetch_add"
+#endif
+}
+
+}  // namespace detail
+
 // Process-persistent termination backend reused across PhotonAsyncSession
 // instances on MPI_COMM_WORLD so RT substeps avoid recreating communicators
 // or MPI_Win_allocate_shared windows on every call. Uses double-buffered
-// epoch slots and C++20 std::atomic_ref so lagging followers reading epoch e
-// never race with fast ranks entering epoch e + 1.
+// epoch slots and C++17-compatible lock-free 64-bit shared-memory atomics so
+// lagging followers reading epoch e never race with fast ranks entering e + 1.
 class AsyncRTTermBackend {
  public:
   struct alignas(64) ShmTermHeader {
@@ -139,6 +190,8 @@ class AsyncRTTermBackend {
     std::int64_t done_epoch;
     long long global_counts[2][3];
   };
+  static_assert(alignof(ShmTermHeader) >= alignof(std::int64_t),
+                "ShmTermHeader must align 64-bit atomic fields");
 
   struct alignas(64) ShmTermSlot {
     long long counts[2][3];
@@ -600,26 +653,24 @@ class PhotonAsyncSession {
       if (use_shm) {
         MPI_Win_sync(backend_->shm_win_);
         if (backend_->node_rank_ == 0) {
-          std::atomic_ref<std::int64_t> arrive_ref(backend_->shm_hdr_->arrive_count[slot_idx]);
-          if (arrive_ref.load(std::memory_order_acquire) ==
+          std::int64_t &arrive_slot = backend_->shm_hdr_->arrive_count[slot_idx];
+          if (detail::shm_atomic_load_acquire(arrive_slot) ==
               static_cast<std::int64_t>(backend_->node_size_)) {
             sum_shm_node_slots(slot_idx);
-            arrive_ref.store(0, std::memory_order_relaxed);
+            detail::shm_atomic_store_relaxed(arrive_slot, 0);
             if (backend_->leader_size_ <= 1) {
               for (int k = 0; k < 3; ++k) {
                 recv_counts_[k] = node_counts_[k];
                 backend_->shm_hdr_->global_counts[slot_idx][k] = node_counts_[k];
               }
-              std::atomic_ref<std::int64_t>(backend_->shm_hdr_->done_epoch)
-                  .store(my_shm_epoch_, std::memory_order_release);
+              detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
               MPI_Win_sync(backend_->shm_win_);
               return finish_snapshot();
             }
             launch_leader_exchange();
           }
         } else {
-          std::atomic_ref<std::int64_t> done_ref(backend_->shm_hdr_->done_epoch);
-          if (done_ref.load(std::memory_order_acquire) >= my_shm_epoch_) {
+          if (detail::shm_atomic_load_acquire(backend_->shm_hdr_->done_epoch) >= my_shm_epoch_) {
             for (int k = 0; k < 3; ++k) {
               recv_counts_[k] = backend_->shm_hdr_->global_counts[slot_idx][k];
             }
@@ -681,8 +732,7 @@ class PhotonAsyncSession {
           for (int k = 0; k < 3; ++k) {
             backend_->shm_hdr_->global_counts[slot_idx][k] = recv_counts_[k];
           }
-          std::atomic_ref<std::int64_t>(backend_->shm_hdr_->done_epoch)
-              .store(my_shm_epoch_, std::memory_order_release);
+          detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
           MPI_Win_sync(backend_->shm_win_);
           return finish_snapshot();
         }
@@ -739,20 +789,19 @@ class PhotonAsyncSession {
       my_sl.counts[next_slot][0] = send_counts_[0];
       my_sl.counts[next_slot][1] = send_counts_[1];
       my_sl.counts[next_slot][2] = send_counts_[2];
-      std::atomic_ref<std::int64_t> arrive_ref(backend_->shm_hdr_->arrive_count[next_slot]);
-      const std::int64_t arrived = arrive_ref.fetch_add(1, std::memory_order_acq_rel) + 1;
+      std::int64_t &arrive_slot = backend_->shm_hdr_->arrive_count[next_slot];
+      const std::int64_t arrived = detail::shm_atomic_fetch_add_acq_rel(arrive_slot, 1) + 1;
       MPI_Win_sync(backend_->shm_win_);
       phase_ = ConsensusPhase::kNodeReduce;
       if (backend_->node_rank_ == 0 && arrived == static_cast<std::int64_t>(backend_->node_size_)) {
         sum_shm_node_slots(next_slot);
-        arrive_ref.store(0, std::memory_order_relaxed);
+        detail::shm_atomic_store_relaxed(arrive_slot, 0);
         if (backend_->leader_size_ <= 1) {
           for (int k = 0; k < 3; ++k) {
             recv_counts_[k] = node_counts_[k];
             backend_->shm_hdr_->global_counts[next_slot][k] = node_counts_[k];
           }
-          std::atomic_ref<std::int64_t>(backend_->shm_hdr_->done_epoch)
-              .store(my_shm_epoch_, std::memory_order_release);
+          detail::shm_atomic_store_release(backend_->shm_hdr_->done_epoch, my_shm_epoch_);
           MPI_Win_sync(backend_->shm_win_);
           return finish_snapshot();
         }
