@@ -111,41 +111,252 @@ inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, boo
   return eq;
 }
 
-/* In-place 2-slab SSP-RK stage weights (Gottlieb, Shu & Tadmor 2001):
-   U^{next} = c1 * U^n + (1 - c1) * U^{(s)} + c2 * dt * L(U^{(s)})
-   SubgridFluxes += flux_coef * dt * F(U^{(s)})
-   when = gravity evaluation abscissa in [0, 1]. */
+/* Low-storage SSP-RK stage weights (Gottlieb, Shu & Tadmor 2001; Spiteri & Ruuth 2002;
+   Ketcheson 2008). Preserves OldBaryonField (U^n) untouched across all stages via one
+   transient accumulator register A for TimeStepping = 4 (SSP-RK(5,4)):
+     if acc_init_u != 0:   A  = acc_init_u * U^{(s)}
+     if acc_add_u  != 0:   A += acc_add_u  * U^{(s)} + acc_add_du * dU^{(s)}
+     U^{next} = c1 * (use_acc_as_base ? A : U^n) + u_cur_coef * U^{(s)} + c2 * dU^{(s)}
+     if acc_set_new != 0:  A  = acc_set_new * U^{next}    (fallback recovery on stages 2, 3)
+     SubgridFluxes += flux_coef * dt * F(U^{(s)})
+     S0 += dense_d0 * dq^{(s)},   S1 += dense_d1 * dq^{(s)}
+     when = stage evaluation abscissa in [0, 1]. */
 struct RkStageWeights {
   Real c1 = Real(1.0);
+  Real u_cur_coef = Real(0.0);
   Real c2 = Real(1.0);
   Real flux_coef = Real(0.5);
   FLOAT when = FLOAT(0.0);
   int final_stage = 1;
+  Real acc_init_u = Real(0.0);
+  Real acc_add_u = Real(0.0);
+  Real acc_add_du = Real(0.0);
+  Real acc_set_new = Real(0.0);
+  bool use_acc_as_base = false;
+  Real dense_d0 = Real(0.0);
+  Real dense_d1 = Real(0.0);
 };
 
-// OpenMP target region for SSP-RK stage weight lookup (no device globals).
+// OpenMP target region for SSP-RK stage weight & CFL lookup (no device globals).
 ENZO_BEGIN_DECLARE_TARGET
-// Returns SSP-RK stage coefficients (c1, c2, flux_coef), gravity abscissa when in [0, 1], and
-// final_stage index for Euler (1), SSP-RK2 Heun (2, default), or SSP-RK3 Shu-Osher (3).
+
+// Returns SSP CFL multiplier for explicit RK time-stepping: 1.50818004918983 for SSP-RK(5,4)
+// (TimeStepping == 4, Spiteri & Ruuth 2002) and 1.0 for TimeStepping = 1..3 so legacy runs
+// remain bit-exact.
+inline constexpr Real rk_ssp_cfl_factor(int time_stepping) noexcept {
+  return (time_stepping == 4) ? Real(1.50818004918983) : Real(1.0);
+}
+
+// Returns effective CFL safety number for RK solvers under TimeStepping = 4, capped at
+// max(cfl, 0.95) for single-step wave-speed safety while leaving TimeStepping = 1..3 bit-exact.
+inline Real effective_rk_cfl(Real cfl, bool is_rk_solver, int time_stepping) noexcept {
+  if (!is_rk_solver || time_stepping != 4) {
+    return cfl;
+  }
+  return enzo::min(cfl * rk_ssp_cfl_factor(time_stepping), enzo::max(cfl, Real(0.95)));
+}
+
+// Returns SSP-RK stage coefficients, accumulator weights, dense-output weights, gravity abscissa
+// when in [0, 1], and final_stage index for Euler (1), SSP-RK2 Heun (2, default), SSP-RK3
+// Shu-Osher (3), or 5-stage 4th-order SSP-RK(5,4) (4, Spiteri & Ruuth 2002 / Ketcheson 2008).
 inline constexpr RkStageWeights rk_stage_weights(int time_stepping, int stage) noexcept {
+  if (time_stepping == 4) {
+    /* 5-stage, 4th-order low-storage SSP-RK(5,4) with exact 16-digit IEEE754 weights. */
+    if (stage == 0) {
+      return {Real(1.0),
+              Real(0.0),
+              Real(0.391752226571890),
+              Real(0.146811876084787),
+              FLOAT(0.0),
+              4,
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              false,
+              Real(1.0),
+              Real(0.106780443818230)};
+    }
+    if (stage == 1) {
+      return {Real(0.444370493651235),
+              Real(0.555629506348765),
+              Real(0.368410593050371),
+              Real(0.248482909444976),
+              FLOAT(0.391752226571890),
+              4,
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              false,
+              Real(0.0),
+              Real(-0.269878801803560)};
+    }
+    // Stage 2: snapshot A = 0.517231671970585 * U^(2) before overwriting U^(2).
+    if (stage == 2) {
+      return {Real(0.620101851488403),
+              Real(0.379898148511597),
+              Real(0.251891774271694),
+              Real(0.104258830331981),
+              FLOAT(0.586079689311540),
+              4,
+              Real(0.517231671970585),
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              false,
+              Real(0.0),
+              Real(0.028042101885690)};
+    }
+    if (stage == 3) {
+      return {Real(0.178079954393132),
+              Real(0.821920045606868),
+              Real(0.544974750228521),
+              Real(0.274438900901351),
+              FLOAT(0.474542363121400),
+              4,
+              Real(0.0),
+              Real(0.096059710526147),
+              Real(0.063692468666290),
+              Real(0.0),
+              false,
+              Real(0.0),
+              Real(-0.060809942630259)};
+    }
+    // Stage 4: final combination from accumulator A and U^(4); sum(flux_coef) == 1.0.
+    return {Real(1.0),
+            Real(0.386708617503268),
+            Real(0.226007483236906),
+            Real(0.226007483236906),
+            FLOAT(0.935010630967653),
+            4,
+            Real(0.0),
+            Real(0.0),
+            Real(0.0),
+            Real(0.0),
+            true,
+            Real(0.0),
+            Real(1.195866198729899)};
+  }
   if (time_stepping == 3) {
     /* Shu-Osher 3-stage, 3rd-order SSP-RK3 (flux weights: 1/6, 1/6, 2/3). */
     if (stage == 0) {
-      return {Real(1.0), Real(1.0), Real(1.0 / 6.0), FLOAT(0.0), 2};
+      return {Real(1.0), Real(0.0), Real(1.0), Real(1.0 / 6.0), FLOAT(0.0), 2,         Real(0.0),
+              Real(0.0), Real(0.0), Real(0.0), false,           Real(1.0),  Real(-0.5)};
     }
     if (stage == 1) {
-      return {Real(0.75), Real(0.25), Real(1.0 / 6.0), FLOAT(1.0), 2};
+      return {Real(0.75), Real(0.25), Real(0.25), Real(1.0 / 6.0), FLOAT(1.0), 2,        Real(0.0),
+              Real(0.0),  Real(0.0),  Real(0.0),  false,           Real(0.0),  Real(0.5)};
     }
-    return {Real(1.0 / 3.0), Real(2.0 / 3.0), Real(2.0 / 3.0), FLOAT(0.5), 2};
+    return {
+        Real(1.0 / 3.0), Real(2.0 / 3.0), Real(2.0 / 3.0), Real(2.0 / 3.0), FLOAT(0.5), 2,
+        Real(0.0),       Real(0.0),       Real(0.0),       Real(0.0),       false,      Real(0.0),
+        Real(1.0)};
   }
   if (time_stepping == 1) {
-    return {Real(1.0), Real(1.0), Real(1.0), FLOAT(0.0), 0};
+    return {Real(1.0), Real(0.0), Real(1.0), Real(1.0), FLOAT(0.0), 0,        Real(0.0),
+            Real(0.0), Real(0.0), Real(0.0), false,     Real(0.0),  Real(0.0)};
   }
   /* Default: 2-stage SSP-RK2 (Heun). */
   if (stage == 0) {
-    return {Real(1.0), Real(1.0), Real(0.5), FLOAT(0.0), 1};
+    return {Real(1.0), Real(0.0), Real(1.0), Real(0.5), FLOAT(0.0), 1,        Real(0.0),
+            Real(0.0), Real(0.0), Real(0.0), false,     Real(1.0),  Real(0.0)};
   }
-  return {Real(0.5), Real(0.5), Real(0.5), FLOAT(0.5), 1};
+  return {Real(0.5), Real(0.5), Real(0.5), Real(0.5), FLOAT(0.5), 1,        Real(0.0),
+          Real(0.0), Real(0.0), Real(0.0), false,     Real(0.0),  Real(1.0)};
+}
+
+// Returns exact SSP-positive, flux-conserving fallback stage weights after reverting to U^n
+// and zeroing SubgridFluxes/ElectricField/mctp_mass_flux on positivity failure. Every branch
+// satisfies c2 <= 1 and telescopes sum(flux_coef) == 1.0 to machine precision across remaining
+// stages.
+inline constexpr RkStageWeights rk_fallback_stage_weights(int time_stepping, int stage) noexcept {
+  const RkStageWeights sw = rk_stage_weights(time_stepping, stage);
+  if (time_stepping == 4) {
+    if (stage == 0) {
+      return sw;
+    }
+    if (stage == 1) {
+      return {Real(1.0),
+              Real(0.0),
+              Real(0.586079689311540),
+              Real(0.395294785529763),
+              FLOAT(0.0),
+              4,
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              false,
+              Real(0.0),
+              Real(0.0)};
+    }
+    // Stage 2/3 fallback: advance from U^n and overwrite accumulator A from U_next.
+    if (stage == 2) {
+      return {Real(1.0),
+              Real(0.0),
+              Real(0.536499695832808),
+              Real(0.499553615861744),
+              FLOAT(0.0),
+              4,
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              Real(0.517231671970585),
+              false,
+              Real(0.0),
+              Real(0.0)};
+    }
+    if (stage == 3) {
+      return {Real(1.0),
+              Real(0.0),
+              Real(0.773992516763094),
+              Real(0.773992516763094),
+              FLOAT(0.0),
+              4,
+              Real(0.0),
+              Real(0.0),
+              Real(0.0),
+              Real(0.613291382496732),
+              false,
+              Real(0.0),
+              Real(0.0)};
+    }
+    return {Real(1.0), Real(0.0), Real(1.0), Real(1.0), FLOAT(0.0), 4,        Real(0.0),
+            Real(0.0), Real(0.0), Real(0.0), false,     Real(0.0),  Real(0.0)};
+  }
+  if (stage == sw.final_stage) {
+    return {Real(1.0), Real(0.0), Real(1.0), Real(1.0), FLOAT(0.0), sw.final_stage, Real(0.0),
+            Real(0.0), Real(0.0), Real(0.0), false,     Real(0.0),  Real(0.0)};
+  }
+  if (time_stepping == 3 && stage == 1) {
+    return {Real(1.0), Real(0.0), Real(0.5), Real(1.0 / 3.0), FLOAT(0.0), 2,        Real(0.0),
+            Real(0.0), Real(0.0), Real(0.0), false,           Real(0.0),  Real(0.0)};
+  }
+  return sw;
+}
+
+// Returns the target stage completion abscissa c_{s+1} in [0, 1] for half-comoving CT scaling.
+inline constexpr FLOAT rk_stage_next_when(int time_stepping, int stage) noexcept {
+  if (time_stepping == 4) {
+    if (stage == 0) {
+      return FLOAT(0.391752226571890);
+    }
+    if (stage == 1) {
+      return FLOAT(0.586079689311540);
+    }
+    if (stage == 2) {
+      return FLOAT(0.474542363121400);
+    }
+    if (stage == 3) {
+      return FLOAT(0.935010630967653);
+    }
+    return FLOAT(1.0);
+  }
+  if (time_stepping == 3) {
+    return (stage == 1) ? FLOAT(0.5) : FLOAT(1.0);
+  }
+  return FLOAT(1.0);
 }
 ENZO_END_DECLARE_TARGET
 
@@ -190,8 +401,17 @@ struct RkStageParams {
   int cr_heating = 0;
   int multispecies = 0;
   Real c1 = Real(1.0);
+  Real u_cur_coef = Real(0.0);
   Real c2 = Real(1.0);
   Real flux_coef = Real(0.5);
+  Real acc_init_u = Real(0.0);
+  Real acc_add_u = Real(0.0);
+  Real acc_add_du = Real(0.0);
+  Real acc_set_new = Real(0.0);
+  int use_acc_as_base = 0;
+  int record_dense_output = 0;
+  Real dense_d0 = Real(0.0);
+  Real dense_d1 = Real(0.0);
   Real gamma = Real(5.0 / 3.0);
   Real theta_limiter = Real(1.5);
   Real low_mach_ceiling = Real(0.3); /* RiemannLowMachCeiling in (0, 1] */
@@ -277,11 +497,19 @@ struct RkGridDesc {
   int ct_emf_pad = 1;
   FLOAT a_n = FLOAT(1.0);
   FLOAT a_stage = FLOAT(1.0);
+  FLOAT dadt_stage = FLOAT(0.0);
   FLOAT a_cur = FLOAT(1.0);
   FLOAT a_next = FLOAT(1.0);
   Real *mag_slab[3] = {nullptr, nullptr, nullptr};
   const Real *old_mag_slab[3] = {nullptr, nullptr, nullptr};
   Real *elec_slab[3] = {nullptr, nullptr, nullptr};
+  Real *u_acc_slab = nullptr;
+  Real *b_acc_slab[3] = {nullptr, nullptr, nullptr};
+  Real *dense_s0_slab = nullptr;
+  Real *dense_s1_slab = nullptr;
+  std::size_t dense_stride = 0;
+  Real *dense_mag_s0_slab[3] = {nullptr, nullptr, nullptr};
+  Real *dense_mag_s1_slab[3] = {nullptr, nullptr, nullptr};
   std::size_t ct_emf_offset[3] = {0, 0, 0};
   std::size_t ct_estage_offset[3] = {0, 0, 0};
 };

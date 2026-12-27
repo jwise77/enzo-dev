@@ -93,7 +93,9 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "BrickBatch.h"
 #include "EnzoLevelPipeline.h"
+#include "rk/RkTypes.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
 #endif
@@ -539,7 +541,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Prepare the density field (including particle density). */
 
       const enzo::lb::WallTimer lb_pdf_timer(LoadBalancing == 5 || diag_on);
-      When = 0.5;
+      When = (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method) && TimeStepping == 4) ? FLOAT(0.0)
+                                                                                  : FLOAT(0.5);
       PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
       const double t_lb_pdf_sec = lb_pdf_timer.elapsed();
 
@@ -555,13 +558,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
-      // Step 4: Unified Euler (1-stage) and Runge-Kutta (RK2 / SSPRK3) hydro
+      // Step 4: Unified Euler (1-stage) and Runge-Kutta (RK2 / SSPRK3 / SSPRK54) hydro
       // evolution, including gravity and acceleration BCs on stage 0.
 
       double t_lb_hydro_accum = 0.0;
-      const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod, MHD_CT_Method)
-                                       ? ((TimeStepping == 3) ? 3 : ((TimeStepping == 1) ? 1 : 2))
-                                       : 1;
+      const int num_hydro_stages =
+          IsRungeKuttaHydro(HydroMethod, MHD_CT_Method)
+              ? (enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage + 1)
+              : 1;
       for (int stage = 0; stage < num_hydro_stages; ++stage) {
         if (stage == 0) {
           enzo::level::LevelPipeline::ComputeLevelGravity(Grids, HydroGridOrder, NumberOfGrids,
@@ -960,6 +964,15 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                             LevelArray[level]);
 
+      if (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method) &&
+          HighOrderParams.amr_high_order_time_interp != 0 && TimeStepping >= 2 &&
+          level < MaximumRefinementLevel) {
+        if (enzo::amr::ExchangeLevelDenseOutputSlopes(Grids, NumberOfGrids, SiblingList, MetaData,
+                                                      level) == FAIL) {
+          return FAIL;
+        }
+      }
+
       int any_cleaned = 0;
       enzo::mpi::AsyncReduction<int> clean_red;
       if (UsePoissonDivergenceCleaning != 0) {
@@ -1002,6 +1015,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         if (any_cleaned > 0) {
           SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level]);
+          if (IsRungeKuttaHydro(HydroMethod, MHD_CT_Method) &&
+              HighOrderParams.amr_high_order_time_interp != 0 && TimeStepping >= 2 &&
+              level < MaximumRefinementLevel) {
+            if (enzo::amr::ExchangeLevelDenseOutputSlopes(Grids, NumberOfGrids, SiblingList,
+                                                          MetaData, level) == FAIL) {
+              return FAIL;
+            }
+          }
         }
       }
 

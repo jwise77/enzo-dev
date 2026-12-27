@@ -274,6 +274,7 @@ inline Real cell_centered_emf_comp_pt(const RkGridDesc &gd, const RkStageParams 
     b2 = (f_b2 >= 0) ? slab[static_cast<std::size_t>(f_b2) * fs + idx] : Real(0.0);
   };
 
+  // Compute discrete 2nd-order Laplacian of conserved (rho, rho*v, B) to deconvolve cell means.
   Real rho0 = Real(0.0), m1_0 = Real(0.0), m2_0 = Real(0.0), b1_0 = Real(0.0), b2_0 = Real(0.0);
   load_u(cidx, rho0, m1_0, m2_0, b1_0, b2_0);
   Real l_rho = Real(0.0), l_m1 = Real(0.0), l_m2 = Real(0.0), l_b1 = Real(0.0), l_b2 = Real(0.0);
@@ -420,6 +421,7 @@ inline Real compute_ct_edge_emf_pt(const RkGridDesc &gd, const RkStageParams &sp
     }
   }
 
+  // Evaluate 4th-order transverse-interpolated face EMFs and 4x4 cell-centered EMF at edge.
   const Real wf0 = deconv ? Real(-1.0 / 12.0) : Real(-1.0 / 16.0);
   const Real wf1 = deconv ? Real(7.0 / 12.0) : Real(9.0 / 16.0);
   const Real wf[4] = {wf0, wf1, wf1, wf0};
@@ -604,6 +606,7 @@ inline int update_staggered_mag_field_ct_cell(const RkGridDesc &gd, const RkStag
     curl -= static_cast<Real>(FLOAT(1.0) / gd.cell_width[dimZ]) * (e4 - e3);
   }
 
+  // Combine half-comoving sqrt(a)*B with SSP-RK / RK4 accumulator weights and rescale by 1/sqrt(a).
   const std::size_t bidx = mag_index(gd, dimX, pi, pj, pk);
   const Real b_old = gd.old_mag_slab[dimX][bidx];
   const Real b_cur = gd.mag_slab[dimX][bidx];
@@ -611,10 +614,49 @@ inline int update_staggered_mag_field_ct_cell(const RkGridDesc &gd, const RkStag
   const Real sq_ac = (sp.comoving != 0) ? static_cast<Real>(enzo::sqrt(gd.a_cur)) : Real(1.0);
   const Real inv_sq_anext =
       (sp.comoving != 0) ? static_cast<Real>(FLOAT(1.0) / enzo::sqrt(gd.a_next)) : Real(1.0);
-  const Real b_new =
-      (sp.c1 * sq_an * b_old + (Real(1.0) - sp.c1) * sq_ac * b_cur - sp.c2 * curl) * inv_sq_anext;
+  const Real b_tilde_cur = sq_ac * b_cur;
+  Real *b_acc = gd.b_acc_slab[dimX];
+  const bool use_acc = (sp.use_acc_as_base != 0 && b_acc != nullptr);
+  const Real b_tilde_base = use_acc ? b_acc[bidx] : (sq_an * b_old);
+  const Real b_tilde_new = sp.c1 * b_tilde_base + sp.u_cur_coef * b_tilde_cur - sp.c2 * curl;
+  const Real b_new = b_tilde_new * inv_sq_anext;
   if (!enzo::is_finite_bits(b_new)) {
     return 1;
+  }
+  if (b_acc != nullptr) {
+    if (sp.acc_init_u != Real(0.0)) {
+      b_acc[bidx] = sp.acc_init_u * b_tilde_cur;
+    } else if (sp.acc_add_u != Real(0.0) || sp.acc_add_du != Real(0.0)) {
+      b_acc[bidx] += sp.acc_add_u * b_tilde_cur - sp.acc_add_du * curl;
+    } else if (sp.acc_set_new != Real(0.0)) {
+      b_acc[bidx] = sp.acc_set_new * b_tilde_new;
+    }
+  }
+  // Accumulate divergence-free physical-unit CT stage slopes (including -0.5*dadt/a drag).
+  if (sp.record_dense_output != 0 && gd.dense_mag_s0_slab[dimX] != nullptr &&
+      gd.dense_mag_s1_slab[dimX] != nullptr) {
+    const Real d0 = sp.dense_d0;
+    const Real d1 = sp.dense_d1;
+    if (d0 != Real(0.0) || d1 != Real(0.0)) {
+      const Real inv_sq_ast =
+          (sp.comoving != 0) ? static_cast<Real>(FLOAT(1.0) / enzo::sqrt(gd.a_stage)) : Real(1.0);
+      const Real comov_drag =
+          (sp.comoving != 0)
+              ? static_cast<Real>(FLOAT(-0.5) * gd.dadt_stage * gd.dt / gd.a_stage) * b_cur
+              : Real(0.0);
+      const Real db_stage = -inv_sq_ast * curl + comov_drag;
+      if (sp.stage == 0) {
+        gd.dense_mag_s0_slab[dimX][bidx] = d0 * db_stage;
+        gd.dense_mag_s1_slab[dimX][bidx] = d1 * db_stage;
+      } else {
+        if (d0 != Real(0.0)) {
+          gd.dense_mag_s0_slab[dimX][bidx] += d0 * db_stage;
+        }
+        if (d1 != Real(0.0)) {
+          gd.dense_mag_s1_slab[dimX][bidx] += d1 * db_stage;
+        }
+      }
+    }
   }
   gd.mag_slab[dimX][bidx] = b_new;
   return 0;

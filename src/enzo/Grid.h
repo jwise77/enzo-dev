@@ -172,6 +172,34 @@ class grid {
   Real *OldMHDFieldSlabEnd_;
   std::size_t OldMHDFieldSlabBytes_;
   std::size_t OldMHDFieldOffsets_[3];
+  /* Transient SSP-RK(5,4) low-storage accumulator (allocated on stage 2, freed after stage 4). */
+  Real *Rk4UAccSlab_;
+  std::size_t Rk4UAccBytes_;
+  Real *Rk4BAccSlab_[3];
+  std::size_t Rk4BAccBytes_[3];
+  bool Rk4AccOnDevice_;
+  /* Transient RK dense-output endpoint slopes S0, S1 (dt_c * dq/dt at t^n and t^{n+1}) for
+     AMRHighOrderTimeInterp = 1 on non-leaf parent levels (0 B on leaves / when disabled). */
+  Real *DenseSlope0Host_;
+  Real *DenseSlope1Host_;
+  Real *DenseSlope0Dev_;
+  Real *DenseSlope1Dev_;
+  std::size_t DenseSlopeBytes_;
+  int DenseSlopeStride_;
+  int DenseSlopeNumFields_;
+  bool DenseSlopeHostValid_;
+  bool DenseSlopeDevValid_;
+  bool DenseSlopeValid_;
+  /* Transient divergence-free staggered CT magnetic dense-output slopes (S0_B, S1_B). */
+  Real *DenseMagSlope0Host_[3];
+  Real *DenseMagSlope1Host_[3];
+  Real *DenseMagSlope0Dev_[3];
+  Real *DenseMagSlope1Dev_[3];
+  std::size_t DenseMagSlopeBytes_[3];
+  int DenseMagSlopeSize_[3];
+  bool DenseMagSlopeHostValid_;
+  bool DenseMagSlopeDevValid_;
+  bool DenseMagSlopeValid_;
   Real *PotentialSlab_;
   Real *PotentialSlabEnd_;
   std::size_t PotentialSlabBytes_;
@@ -1795,7 +1823,8 @@ iveParticles;
   /* Send a region from a real grid to a 'fake' grid on another processor. */
 
   int CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, int NewOrOld,
-                              int RegionStart[], int RegionDim[]);
+                              int RegionStart[], int RegionDim[], bool PreblendHighOrder = false,
+                              Real BlendCoef1 = Real(0.0), Real BlendCoef2 = Real(1.0));
 
   /* Send a region from a 'fake' grid to a real grid on another processor. */
 
@@ -2542,6 +2571,99 @@ iveParticles;
   void ReleaseMHDSlab() noexcept;
   void ReleaseOldMHDSlab() noexcept;
 
+  /* Transient SSP-RK(5,4) accumulator & RK dense-output endpoint-slope slab API. */
+  void AllocateRk4Accumulator(std::size_t u_elems, const int b_elems[3], bool on_device);
+  void ReleaseRk4Accumulator() noexcept;
+  Real *GetRk4UAccSlab() const noexcept { return Rk4UAccSlab_; }
+  Real *GetRk4BAccSlab(int f) const noexcept { return (f >= 0 && f < 3) ? Rk4BAccSlab_[f] : NULL; }
+  bool IsRk4AccOnDevice() const noexcept { return Rk4AccOnDevice_; }
+
+  void AllocateDenseOutputSlopes(bool on_device, bool zero_init = true);
+  void EnsureDenseOutputSlopesOnHost() noexcept;
+  void EnsureDenseOutputSlopesOnDevice() noexcept;
+  void InvalidateDenseOutputSlopes() noexcept {
+    DenseSlopeValid_ = false;
+    DenseMagSlopeValid_ = false;
+  }
+  std::size_t EvictDenseOutputSlopes(bool discard_device) noexcept;
+  void ReleaseDenseOutputSlopes() noexcept;
+  void ReleaseDenseMagSlopes() noexcept;
+  bool HasValidDenseOutputSlopes() const noexcept {
+    return DenseSlopeValid_ && DenseSlopeNumFields_ == NumberOfBaryonFields &&
+           DenseSlopeStride_ > 0 &&
+           ((DenseSlopeHostValid_ && DenseSlope0Host_ != NULL && DenseSlope1Host_ != NULL) ||
+            (DenseSlopeDevValid_ && DenseSlope0Dev_ != NULL && DenseSlope1Dev_ != NULL));
+  }
+  // Returns true when staggered CT magnetic dense-output slopes are allocated and valid.
+  bool HasValidDenseMagSlopes() const noexcept {
+    if (!DenseMagSlopeValid_) {
+      return false;
+    }
+    bool any_face = false;
+    for (int f = 0; f < 3; ++f) {
+      if (MagneticSize[f] <= 0) {
+        continue;
+      }
+      any_face = true;
+      if (DenseMagSlopeSize_[f] != MagneticSize[f]) {
+        return false;
+      }
+      const bool ok_h = DenseMagSlopeHostValid_ && DenseMagSlope0Host_[f] != NULL &&
+                        DenseMagSlope1Host_[f] != NULL;
+      const bool ok_d =
+          DenseMagSlopeDevValid_ && DenseMagSlope0Dev_[f] != NULL && DenseMagSlope1Dev_[f] != NULL;
+      if (!ok_h && !ok_d) {
+        return false;
+      }
+    }
+    return any_face;
+  }
+  int GetDenseOutputSlopeStride() const noexcept { return DenseSlopeStride_; }
+  Real *GetDenseOutputSlope0Host() const noexcept { return DenseSlope0Host_; }
+  Real *GetDenseOutputSlope1Host() const noexcept { return DenseSlope1Host_; }
+  Real *GetDeviceDenseOutputSlope0() const noexcept { return DenseSlope0Dev_; }
+  Real *GetDeviceDenseOutputSlope1() const noexcept { return DenseSlope1Dev_; }
+  Real *GetDenseMagSlope0Host(int f) const noexcept {
+    return (f >= 0 && f < 3) ? DenseMagSlope0Host_[f] : NULL;
+  }
+  Real *GetDenseMagSlope1Host(int f) const noexcept {
+    return (f >= 0 && f < 3) ? DenseMagSlope1Host_[f] : NULL;
+  }
+  Real *GetDeviceDenseMagSlope0(int f) const noexcept {
+    return (f >= 0 && f < 3) ? DenseMagSlope0Dev_[f] : NULL;
+  }
+  Real *GetDeviceDenseMagSlope1(int f) const noexcept {
+    return (f >= 0 && f < 3) ? DenseMagSlope1Dev_[f] : NULL;
+  }
+  std::size_t GetDeviceDenseOutputSlopeBytes() const noexcept {
+    if (enzo::target::unified_memory_compiled()) {
+      return std::size_t(0);
+    }
+    std::size_t tot = (DenseSlope0Dev_ != NULL) ? (std::size_t(2) * DenseSlopeBytes_) : 0u;
+    for (int f = 0; f < 3; ++f) {
+      if (DenseMagSlope0Dev_[f] != NULL) {
+        tot += std::size_t(2) * DenseMagSlopeBytes_[f];
+      }
+    }
+    return tot;
+  }
+  void MarkDenseOutputSlopesHostModified() noexcept {
+    DenseSlopeHostValid_ = true;
+    DenseSlopeDevValid_ = enzo::target::unified_memory_compiled();
+  }
+  void MarkDenseOutputSlopesDeviceModified() noexcept {
+    DenseSlopeDevValid_ = true;
+    DenseSlopeHostValid_ = enzo::target::unified_memory_compiled();
+  }
+  void MarkDenseMagSlopesHostModified() noexcept {
+    DenseMagSlopeHostValid_ = true;
+    DenseMagSlopeDevValid_ = enzo::target::unified_memory_compiled();
+  }
+  void MarkDenseMagSlopesDeviceModified() noexcept {
+    DenseMagSlopeDevValid_ = true;
+    DenseMagSlopeHostValid_ = enzo::target::unified_memory_compiled();
+  }
+
   /* Gravity, Acceleration, Particle, & Flagging 128B-padded slab API. */
   void AllocatePotentialSlab(int size, bool zero_init = false);
   void EnsurePotentialSlab(int size, bool zero_init = false);
@@ -2719,6 +2841,7 @@ iveParticles;
     return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kOldMhdCt));
   }
   Real *GetPotentialFieldHost() const noexcept { return PotentialField; }
+  int GetPotentialSlabSize() const noexcept { return PotentialSlabSize_; }
   Real *GetGravitatingMassFieldHost() const noexcept { return GravitatingMassField; }
   Real *GetGravitatingMassFieldParticlesHost() const noexcept {
     return GravitatingMassFieldParticles;
@@ -2729,6 +2852,9 @@ iveParticles;
   }
   Real *GetParticleAccelerationHost(int dim) const noexcept {
     return (dim >= 0 && dim < MAX_DIMENSION + 1) ? ParticleAcceleration[dim] : NULL;
+  }
+  Real *GetActiveParticleAccelerationHost(int dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION + 1) ? ActiveParticleAcceleration[dim] : NULL;
   }
   Real *GetParticleMassFlaggingFieldHost() const noexcept { return ParticleMassFlaggingField; }
   void DeleteParticleMassFlaggingField() noexcept {
