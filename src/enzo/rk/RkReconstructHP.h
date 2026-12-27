@@ -45,10 +45,17 @@ ENZO_BEGIN_DECLARE_TARGET
 /* ---------- 2nd-order PLM (Stone & Norman 1992 Van Leer / MC) ---------- */
 template <typename T>
 inline T plm_vanleer_slope(T dql, T dqr) noexcept {
-  if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
-    return T(0.0);
+  // Guard FP32 against trace-element product underflow (sqrt(FLT_MIN) ~ 1e-19); preserve the
+  // FP64 product test (sqrt(DBL_MIN) ~ 1.5e-154) for bitwise parity with enzo4 answer tests.
+  if constexpr (sizeof(T) <= 4) {
+    if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
+      return T(0.0);
+    }
+    return (T(2.0) * dql) * (dqr / (dql + dqr));
+  } else {
+    const T prod = dql * dqr;
+    return (prod > T(0.0)) ? (T(2.0) * prod / (dql + dqr)) : T(0.0);
   }
-  return (T(2.0) * dql) * (dqr / (dql + dqr));
 }
 
 /* Generalized Monotonized Central (MC) slope limiter (van Leer 1977; Colella 1985):
@@ -57,8 +64,14 @@ template <typename T>
 inline T plm_slope_limited(T qm1, T q0, T qp1, T theta) noexcept {
   const T dql = q0 - qm1;
   const T dqr = qp1 - q0;
-  if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
-    return T(0.0);
+  if constexpr (sizeof(T) <= 4) {
+    if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
+      return T(0.0);
+    }
+  } else {
+    if (!(dql * dqr > T(0.0))) {
+      return T(0.0);
+    }
   }
   const T abs_l = enzo::abs(dql);
   const T abs_r = enzo::abs(dqr);
