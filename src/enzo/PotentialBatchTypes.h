@@ -85,9 +85,11 @@ struct LevelPotentialExchangePlan {
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
   std::vector<PotOverlapDesc> local_overlaps;
+  std::vector<grid *> local_overlap_src_grids;
   int max_local_shell = 0;
   std::vector<PotPeerSpan> send_spans;
   std::vector<PotFacePackDesc> send_faces;
+  std::vector<grid *> send_face_src_grids;
   std::size_t total_send_elems = 0;
   std::vector<PotPeerSpan> recv_spans;
   std::vector<PotDestDesc> recv_dests;
@@ -197,6 +199,10 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
+
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
+    int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
+    TopGridData *MetaData);
 
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                          Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);

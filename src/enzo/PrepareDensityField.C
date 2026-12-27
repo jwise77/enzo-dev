@@ -1318,8 +1318,9 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     const bool use_host_pot_plan = pot_mpi_barriers_safe && !use_gpu_pdf &&
                                    NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
                                    PotentialIterations >= 1;
-    enzo::grav::LevelPotentialExchangePlan pot_plan;
-    // Ensure device/host potential slabs exist before building peer exchange plans.
+    enzo::grav::LevelPotentialExchangePlan local_gpu_pot_plan;
+    enzo::grav::LevelPotentialExchangePlan *pot_plan_ptr = &local_gpu_pot_plan;
+    // Ensure device/host potential slabs exist before building/reusing peer exchange plans.
     if (use_gpu_pot_plan || use_host_pot_plan) {
       for (int idx = 0; idx < nloc_pot; ++idx) {
         grid *pg = Grids[local_pot_grids[idx]]->GridData;
@@ -1334,9 +1335,15 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           }
         }
       }
-      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                  pot_plan, use_gpu_pot_plan);
+      if (use_host_pot_plan) {
+        pot_plan_ptr = &enzo::grav::GetCachedHostLevelPotentialExchangePlan(
+            level, Grids, NumberOfGrids, SiblingList, MetaData);
+      } else {
+        enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
+                                                    local_gpu_pot_plan, true);
+      }
     }
+    enzo::grav::LevelPotentialExchangePlan &pot_plan = *pot_plan_ptr;
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
     if (use_fused_pot_iters) {

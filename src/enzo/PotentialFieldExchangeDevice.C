@@ -78,9 +78,11 @@ void LevelPotentialExchangePlan::clear() {
   local_dests.clear();
   local_dest_grids.clear();
   local_overlaps.clear();
+  local_overlap_src_grids.clear();
   max_local_shell = 0;
   send_spans.clear();
   send_faces.clear();
+  send_face_src_grids.clear();
   total_send_elems = 0;
   recv_spans.clear();
   recv_dests.clear();
@@ -150,6 +152,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   const int nranks = std::max(1, NumberOfProcessors);
   const int nthr = (NumberOfGrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;
   std::vector<std::vector<PotOverlapDesc>> loc_ovs_by_g1(static_cast<std::size_t>(NumberOfGrids));
+  std::vector<std::vector<grid *>> loc_ov_src_by_g1(static_cast<std::size_t>(NumberOfGrids));
 
   const bool fast_peer_bins = (nranks <= 64);
   std::vector<std::vector<std::vector<RawRemoteFace>>> thr_send_bins;
@@ -190,6 +193,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                              dst->GetCellLeftEdge(1, dst->GetGridDimension(1) - 1),
                              dst->GetCellLeftEdge(2, dst->GetGridDimension(2) - 1)};
     auto &my_loc_ovs = loc_ovs_by_g1[static_cast<std::size_t>(g1)];
+    auto &my_loc_srcs = loc_ov_src_by_g1[static_cast<std::size_t>(g1)];
     const int nsib = SiblingList[g1].NumberOfSiblings;
 
     auto process_src = [&](grid *src) {
@@ -316,6 +320,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               ov.odim1 = OtherDim[1];
               ov.do_avg = (fmask << 1);
               my_loc_ovs.push_back(ov);
+              my_loc_srcs.push_back(src);
             }
           });
     };
@@ -362,6 +367,9 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     loc_dests_raw.push_back(dd);
     loc_ovs_raw.push_back(std::move(ovs));
     plan.local_dest_grids.push_back(dst);
+    const auto &srcs_g1 = loc_ov_src_by_g1[static_cast<std::size_t>(g1)];
+    plan.local_overlap_src_grids.insert(plan.local_overlap_src_grids.end(), srcs_g1.begin(),
+                                        srcs_g1.end());
   }
   finalize_pot_dests(loc_dests_raw, loc_ovs_raw, plan.local_dests, plan.local_overlaps,
                      plan.max_local_shell);
@@ -380,6 +388,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     fd.d2 = rf.d2;
     fd.buf_off = plan.total_send_elems;
     plan.send_faces.push_back(fd);
+    plan.send_face_src_grids.push_back(rf.src);
     plan.total_send_elems += rf.elems;
   };
 
@@ -498,6 +507,132 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   }
   finalize_pot_dests(recv_dests_raw, recv_ovs_raw, plan.recv_dests, plan.recv_overlaps,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
+}
+
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
+    int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
+    TopGridData *MetaData) {
+  struct CachedHostPotPlan {
+    bool valid = false;
+    int num_grids = 0;
+    int bc[6] = {};
+    std::vector<grid *> grids;
+    std::vector<int> procs;
+    std::vector<grid **> sib_ptrs;
+    std::vector<int> sib_counts;
+    std::vector<int> gdims;
+    LevelPotentialExchangePlan plan;
+  };
+  static CachedHostPotPlan cache[MAX_DEPTH_OF_HIERARCHY];
+  const int slot = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
+  CachedHostPotPlan &entry = cache[slot];
+
+  bool hit = (entry.valid && entry.num_grids == NumberOfGrids && MetaData != nullptr &&
+              Grids != nullptr && SiblingList != nullptr && MetaData->TopGridRank == 3);
+  if (hit) {
+    for (int d = 0; d < 3; ++d) {
+      if (entry.bc[d] != static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]) ||
+          entry.bc[3 + d] != static_cast<int>(MetaData->RightFaceBoundaryCondition[d])) {
+        hit = false;
+        break;
+      }
+    }
+  }
+  if (hit) {
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      grid *gd = Grids[g]->GridData;
+      const std::size_t idx = static_cast<std::size_t>(g);
+      if (gd != entry.grids[idx] || gd->ReturnProcessorNumber() != entry.procs[idx] ||
+          SiblingList[g].GridList != entry.sib_ptrs[idx] ||
+          SiblingList[g].NumberOfSiblings != entry.sib_counts[idx] ||
+          gd->ReturnGravitatingMassFieldDimension(0) != entry.gdims[idx * 3u] ||
+          gd->ReturnGravitatingMassFieldDimension(1) != entry.gdims[idx * 3u + 1u] ||
+          gd->ReturnGravitatingMassFieldDimension(2) != entry.gdims[idx * 3u + 2u]) {
+        hit = false;
+        break;
+      }
+    }
+  }
+  if (hit) {
+    LevelPotentialExchangePlan &p = entry.plan;
+    if (p.local_dests.size() == p.local_dest_grids.size() &&
+        p.local_overlaps.size() == p.local_overlap_src_grids.size() &&
+        p.send_faces.size() == p.send_face_src_grids.size() &&
+        p.recv_dests.size() == p.recv_dest_grids.size()) {
+      bool ptrs_ok = true;
+      for (std::size_t i = 0; i < p.local_dests.size(); ++i) {
+        Real *ptr = p.local_dest_grids[i]->GetPotentialFieldHost();
+        if (ptr == nullptr) {
+          ptrs_ok = false;
+          break;
+        }
+        p.local_dests[i].d_dst = ptr;
+      }
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.local_overlaps.size(); ++i) {
+          Real *ptr = p.local_overlap_src_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.local_overlaps[i].d_src = ptr;
+        }
+      }
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.send_faces.size(); ++i) {
+          Real *ptr = p.send_face_src_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.send_faces[i].d_src = ptr;
+        }
+      }
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.recv_dests.size(); ++i) {
+          Real *ptr = p.recv_dest_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.recv_dests[i].d_dst = ptr;
+        }
+      }
+      if (ptrs_ok) {
+        return p;
+      }
+    }
+  }
+
+  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
+                                  /*use_gpu=*/false);
+  entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
+                 NumberOfGrids > 0 && MetaData->TopGridRank == 3);
+  entry.num_grids = NumberOfGrids;
+  if (entry.valid) {
+    for (int d = 0; d < 3; ++d) {
+      entry.bc[d] = static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]);
+      entry.bc[3 + d] = static_cast<int>(MetaData->RightFaceBoundaryCondition[d]);
+    }
+    const std::size_t ng = static_cast<std::size_t>(NumberOfGrids);
+    entry.grids.resize(ng);
+    entry.procs.resize(ng);
+    entry.sib_ptrs.resize(ng);
+    entry.sib_counts.resize(ng);
+    entry.gdims.resize(ng * 3u);
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      grid *gd = Grids[g]->GridData;
+      const std::size_t idx = static_cast<std::size_t>(g);
+      entry.grids[idx] = gd;
+      entry.procs[idx] = gd->ReturnProcessorNumber();
+      entry.sib_ptrs[idx] = SiblingList[g].GridList;
+      entry.sib_counts[idx] = SiblingList[g].NumberOfSiblings;
+      entry.gdims[idx * 3u] = gd->ReturnGravitatingMassFieldDimension(0);
+      entry.gdims[idx * 3u + 1u] = gd->ReturnGravitatingMassFieldDimension(1);
+      entry.gdims[idx * 3u + 2u] = gd->ReturnGravitatingMassFieldDimension(2);
+    }
+  }
+  return entry.plan;
 }
 
 /*
