@@ -727,6 +727,7 @@ set(ENZO_CORE_SOURCES
     projplane.F
     prolong.F
     prolong_tsc.F
+    ProperNesting.C
     ProtostellarCollapseInitialize.C
     ProtoSubgrid_AcceptableGrid.C
     ProtoSubgrid_CleanUp.C

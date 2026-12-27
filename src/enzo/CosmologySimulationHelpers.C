@@ -36,6 +36,7 @@
 #include "CommunicationUtilities.h"
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologySimulationHelpers.h"
+#include "ProperNesting.h"
 #include "phys_constants.h"
 
 void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
@@ -682,6 +683,15 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
 
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       cfg.GridDimension[gridnum][dim] -= 2 * NumberOfGhostZones;
+  }
+
+  // Validate proper-nesting padding on nested cosmology initial grids (>2 grids)
+  // and any multi-level StaticRefineRegion boxes before reading IC data files.
+  if (enzo::amr::ValidateNestedCosmologyProperNesting(
+          CosmologySimulationNumberOfInitialGrids, cfg.GridLevel, cfg.GridLeftEdge,
+          cfg.GridRightEdge, MetaData, cfg.DensityName != NULL) == FAIL) {
+    delete[] dummy;
+    return FAIL;
   }
 
   // Step 5: Initialize the previously-generated grids.

@@ -51,6 +51,7 @@ void InvalidateStarCache() noexcept;
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "LevelAdjacencyCache.h"
+#include "ProperNesting.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
@@ -654,39 +655,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       TotalFlaggedCells = FlaggedGrids = 0;
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FINDSUB, i);
-        if (!enzo::level::LevelPipeline::FindSubgridsLevelDevice(GridHierarchyPointer, grids, i,
-                                                                 TotalFlaggedCells, FlaggedGrids)) {
-          std::vector<int> fs_order(grids);
-          for (j = 0; j < grids; j++)
-            fs_order[j] = j;
-          if (grids > 1) {
-            std::sort(fs_order.begin(), fs_order.end(), [&](int a, int b) {
-              return GridHierarchyPointer[a]->GridData->GetActiveSize() >
-                     GridHierarchyPointer[b]->GridData->GetActiveSize();
-            });
-            enzo::level::LevelPipeline::EnsureGridsOnHost(GridHierarchyPointer, grids,
-                                                          enzo::target::kBaryons,
-                                                          enzo::target::AccessMode::kReadOnly);
-          }
-          /* Host fallback: run LPT-sorted grids concurrently via OpenMP after
-             syncing baryon fields to host memory; trap exceptions safely. */
-          enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
-    reduction(+ : TotalFlaggedCells, FlaggedGrids)
-#endif
-          for (j = 0; j < grids; j++) {
-            std::int64_t local_cells = 0;
-            int local_grids = 0;
-            exc_guard.run([&]() -> int {
-              return FindSubgrids(GridHierarchyPointer[fs_order[j]], i, local_cells, local_grids);
-            });
-            TotalFlaggedCells += local_cells;
-            FlaggedGrids += local_grids;
-          }
-          if (exc_guard.check_or_rethrow() == FAIL) {
-            return FAIL;
-          }
+        if (FindSubgridsLevel(GridHierarchyPointer, grids, i, MetaData, TotalFlaggedCells,
+                              FlaggedGrids) == FAIL) {
+          return FAIL;
         }
       }
       /* Sum flagged counts globally across ranks for diagnostic reporting. */

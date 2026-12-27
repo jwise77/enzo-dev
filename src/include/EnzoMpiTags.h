@@ -83,6 +83,7 @@ enum : int {
   kUfgProject,
   kRtAsyncLeaderTerm,
   kKnownPeerP2p,
+  kFlaggingHalo,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

@@ -579,6 +579,7 @@ int ParseAMRAndBoundaryLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "MaximumSubgridSize", MaximumSubgridSize);
   ret += enzo::read_param(line, "CriticalGridRatio", CriticalGridRatio);
   ret += enzo::read_param(line, "NumberOfBufferZones", NumberOfBufferZones);
+  ret += enzo::read_param(line, "ProperNestingBufferZones", ProperNestingBufferZones);
   ret += enzo::read_param(line, "FastSiblingLocatorEntireDomain", FastSiblingLocatorEntireDomain);
   ret += enzo::read_param(line, "MustRefineRegionMinRefinementLevel",
                           MustRefineRegionMinRefinementLevel);
@@ -1940,6 +1941,12 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   if (SubgridSizeAutoAdjustCoresPerUnit <= 0) {
     ENZO_VFAIL("SubgridSizeAutoAdjustCoresPerUnit ({}) must be >= 1.\n",
                SubgridSizeAutoAdjustCoresPerUnit);
+  }
+  if (ProperNestingBufferZones < -1) {
+    ENZO_VFAIL(
+        "ProperNestingBufferZones ({}) must be >= -1 (-1 = auto prolongation stencil, "
+        "0 = disabled, >= 1 = explicit parent cells).\n",
+        ProperNestingBufferZones);
   }
   if (RepartitionRootGridsOnRestart == TRUE &&
       (CheckpointRestart == TRUE || enzo::hydro::is_mhd_ct(HydroMethod) ||

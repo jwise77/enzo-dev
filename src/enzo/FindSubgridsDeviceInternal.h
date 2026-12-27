@@ -21,6 +21,10 @@
 #include "macros_and_parameters.h"
 
 struct HierarchyEntry;
+namespace enzo::amr {
+struct LevelFlaggingAndNestingPlan;
+struct LocalBox3D;
+}  // namespace enzo::amr
 
 namespace enzo::amr::subgrid_detail {
 
@@ -51,6 +55,13 @@ struct FlagGridDesc {
   int r0_lo = 0, r1_lo = 0, r2_lo = 0;
   int rx = 1, rplane = 1, rsize = 1;
   int static_off = 0, n_static = 0;
+  int forb_off = 0, n_forb = 0;
+  std::size_t pad_off = 0;
+  std::size_t tx_off = 0;
+  std::size_t ty_off = 0;
+  std::uint8_t has_inbound_halo = 0;
+  std::uint8_t skip_k1 = 0;
+  std::uint8_t pad[2] = {0, 0};
   Real cell_vol = Real(1.0);
   Real temp_units = Real(1.0);
   FLOAT dx2 = FLOAT(0.0);
@@ -63,8 +74,6 @@ struct FlagGridDesc {
   std::int16_t hei_f = -1, heii_f = -1, heiii_f = -1;
   std::int16_t hm_f = -1, h2i_f = -1, h2ii_f = -1;
   std::int16_t metal_f = -1;
-  std::uint8_t skip_k1 = 0;
-  std::uint8_t pad[3] = {0, 0, 0};
 };
 
 struct GpuProtoBoxDesc {
@@ -112,10 +121,30 @@ struct HostSplitNode {
   int num_children = 0;
 };
 
+struct GpuFlagForbBoxDesc {
+  int lo[3] = {0, 0, 0};
+  int hi[3] = {0, 0, 0};
+};
+
+struct GpuFlagHaloCopyDesc {
+  std::size_t src_off = 0;
+  std::size_t dst_off = 0;
+  int src_nx = 1;
+  int src_ny = 1;
+  int dst_px = 1;
+  int dst_py = 1;
+  int src_lo[3] = {0, 0, 0};
+  int dst_lo[3] = {0, 0, 0};
+  int ext[3] = {1, 1, 1};
+  std::size_t buf_off = 0;
+  std::size_t count = 0;
+};
+
 void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
                                       const std::vector<FlagGridDesc> &h_grids,
                                       const std::vector<int> &flagged_idx,
                                       const std::vector<HierarchyEntry *> &local_entries,
+                                      const enzo::amr::LevelFlaggingAndNestingPlan &plan,
                                       int level);
 
 }  // namespace enzo::amr::subgrid_detail

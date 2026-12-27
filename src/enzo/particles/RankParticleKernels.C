@@ -1797,8 +1797,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     if (MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
         ProblemType == 7 || ProblemType == 28 || ProblemType == 31 || EOSType != 0 ||
         (HydroMethod == MHD_Li && EOSType == 3) || GadgetEquilibriumCooling || CRModel ||
-        HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0 ||
-        NumberOfBufferZones > 2) {
+        HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0) {
       try_gpu_bitmask = false;
     }
     for (int m = 0; m < MAX_FLAGGING_METHODS && try_gpu_bitmask; ++m) {
@@ -1820,15 +1819,6 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       if (g->GetGridRank() != 3 || g->ReturnNumberOfBaryonFields() <= 0) {
         try_gpu_bitmask = false;
         break;
-      }
-      if (NumberOfBufferZones > 1) {
-        for (int d = 0; d < 3; ++d) {
-          if (g->GetGridStartIndex(d) < NumberOfBufferZones + 1 ||
-              g->GetGridEndIndex(d) + NumberOfBufferZones + 1 >= g->GetGridDimension(d)) {
-            try_gpu_bitmask = false;
-            break;
-          }
-        }
       }
       const FLOAT cw0 = g->GetCellWidthSafe(0);
       if (cw0 <= FLOAT(0) || g->GetCellWidthSafe(1) != cw0 || g->GetCellWidthSafe(2) != cw0 ||
