@@ -303,7 +303,12 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
        TestProblemData.GloverChemistryModel == 0 && OutputOnDensity == 0 &&
        StopFirstTimeAtDensity <= 0.0 && StopFirstTimeAtMetalEnrichedDensity <= 0.0 &&
        MetaData->TopGridRank == 3);
-  const bool use_flat_ppm = (ppm_flat_eligible && (use_gpu_ppm || local_grids < 4 * max_t));
+  // Route all single-source PPM_DE levels through SolvePPM_DE_Batch (which already dispatches
+  // L2-resident fused per-grid OpenMP for balanced levels and flat slice-parallel for skewed
+  // levels) so transverse ghost-plane pruning (`can_prune_transverse`) and shared cosmology/
+  // units setup apply to coarse levels with local_grids >= 4*max_t as well.
+  const bool use_flat_ppm =
+      (ppm_flat_eligible && (use_gpu_ppm || use_ss_ppm || local_grids < 4 * max_t));
 
   // When CPU runs have many local grids (>= 4*max_t), peel off dominant grids (>= 32^3 active
   // cells and above average share / 2) for flat slice parallelism and return the rest.
