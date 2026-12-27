@@ -204,6 +204,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
                          int TotalStarParticleCountPrevious[], int &OutputNow);
 int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int EL_level);
 int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level);
+#include "MustRefineParticleMassBins.h"
 
 #ifdef TRANSFER
 int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
@@ -374,6 +375,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     //EMISSIVITY if cleared here will not reach the FLD solver in 2.0, finding better place
     /* Adjust MustRefineParticlesRefineToLevel parameter if requested */
     AdjustMustRefineParticlesRefineToLevel(MetaData, level);
+    if (level == 0) {
+      DetectMustRefineParticleMassBins(LevelArray, MetaData);
+    }
   }
 
   // Step 2: Populate ghost zones from parents/siblings (skipped on checkpoint

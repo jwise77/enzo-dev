@@ -388,6 +388,9 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("MustRefineParticlesRefineToLevelAutoAdjust",
               MustRefineParticlesRefineToLevelAutoAdjust);
     sec.write("MustRefineParticlesMinimumMass", MustRefineParticlesMinimumMass);
+    sec.write("MustRefineParticlesBufferSize", MustRefineParticlesBufferSize);
+    sec.write("MustRefineParticlesNumMassBins", MustRefineParticlesNumMassBins);
+    sec.write("MustRefineParticlesMaskNestedRegions", MustRefineParticlesMaskNestedRegions);
     sec.write_array("MustRefineParticlesLeftEdge", MustRefineParticlesLeftEdge, rank);
     sec.write_array("MustRefineParticlesRightEdge", MustRefineParticlesRightEdge, rank);
     sec.write("UseCoolingRefineRegion", UseCoolingRefineRegion);

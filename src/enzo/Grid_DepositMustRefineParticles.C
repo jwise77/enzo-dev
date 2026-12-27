@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "EnzoCICPrimitives.h"
+#include "MustRefineParticleMassBins.h"
 
 /*
  * Purpose:
@@ -59,7 +60,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
   FLOAT LeftEdge[MAX_DIMENSION], CellSize;
   int ParticleBufferSize;
 
-  ParticleBufferSize = 1;
+  ParticleBufferSize = MustRefineParticlesBufferSize;
   if (ProblemType == 106 || ProblemType == 107)
     ParticleBufferSize = 16;
 
@@ -146,6 +147,21 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     // set flag for this particle
     for (int j = 0; j < NumberOfRules; j++)
       IsParticleMustRefine[i] *= rules[j];
+
+    // Prune DM / must-refine particles whose IC mass-bin target level <= current level.
+    if (IsParticleMustRefine[i] != 0 && MustRefineParticlesNumMassBins > 0 &&
+        MustRefineParticlesMassBinsDetected &&
+        NumberOfParticleAttributes > DM_BIRTH_GRID_LEVEL_ATTR_INDEX &&
+        ParticleAttribute[DM_BIRTH_GRID_LEVEL_ATTR_INDEX] != NULL &&
+        (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER ||
+         ParticleType[i] == PARTICLE_TYPE_MUST_REFINE)) {
+      const Real raw_lvl = ParticleAttribute[DM_BIRTH_GRID_LEVEL_ATTR_INDEX][i];
+      const int birth_ic_lvl =
+          (raw_lvl >= Real(0)) ? static_cast<int>(raw_lvl + Real(0.5)) : INT_UNDEFINED;
+      if (GetMustRefineParticleBinTargetLevel(birth_ic_lvl) <= level) {
+        IsParticleMustRefine[i] = 0;
+      }
+    }
 
     // anti-rules
     if (NumberOfAntiRules > 0) {

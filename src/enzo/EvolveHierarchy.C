@@ -86,6 +86,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]);
 
 #include "DumpPathHelpers.h"
+#include "MustRefineParticleMassBins.h"
 
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
@@ -353,6 +354,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   }
 */
 
+  /* Detect DM IC mass bins before the initial hierarchy rebuild (fresh start and restart). */
+  DetectMustRefineParticleMassBins(LevelArray, &MetaData);
+
   /* Particle Splitter. Split particles into 13 (=1+12) child
      particles. The hierarchy is rebuilt inside this routine. */
 
@@ -618,6 +622,14 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
             iprm.refine_to_level++;
           } else if (iprm.refine_to_level < 0 && MustRefineParticlesRefineToLevel > 0) {
             MustRefineParticlesRefineToLevel++;
+          }
+          if (MustRefineParticlesNumMassBins > 0 && MustRefineParticlesMassBinsDetected) {
+            if (iprm.refine_to_level < 0 && MustRefineParticlesRefineToLevel > 0) {
+              MustRefineParticlesMassBinsDetected = FALSE;
+            } else {
+              MustRefineParticlesBinTargetLevel[MustRefineParticlesNumMassBins - 1] =
+                  MaximumRefinementLevel;
+            }
           }
         }
       }

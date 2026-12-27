@@ -697,6 +697,16 @@ EXTERN int MustRefineParticlesRefineToLevelAutoAdjust;
 EXTERN Real MustRefineParticlesMinimumMass;
 
 /* For CellFlaggingMethod = 8,
+   buffer size, per-IC-grid mass-bin refinement, and temporary nested-IC masking */
+
+EXTERN int MustRefineParticlesBufferSize;
+EXTERN int MustRefineParticlesNumMassBins;
+EXTERN int MustRefineParticlesMaskNestedRegions;
+EXTERN int MustRefineParticlesMassBinsDetected;
+EXTERN int MustRefineParticlesMassBinICLevel[MAX_MUST_REFINE_MASS_BINS];
+EXTERN int MustRefineParticlesBinTargetLevel[MAX_MUST_REFINE_MASS_BINS];
+
+/* For CellFlaggingMethod = 8,
    region in which particles are flagged as MustRefine particles */
 
 EXTERN FLOAT MustRefineParticlesLeftEdge[MAX_DIMENSION];

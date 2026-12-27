@@ -291,6 +291,30 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
   }
 }
 
+// Clears temporary StaticRefineRegion slots registered solely for nested-IC
+// dark-matter particle masking when CosmologySimulationSubgridsAreStatic == FALSE.
+void ClearTempMaskStaticRegions(CosmologySimulationConfig &cfg) {
+  if (cfg.NumTempMaskStaticRegions <= 0) {
+    return;
+  }
+  for (int i = 0; i < cfg.NumTempMaskStaticRegions; ++i) {
+    const int region = cfg.TempMaskStaticRegions[i];
+    if (region >= 0 && region < MAX_STATIC_REGIONS) {
+      StaticRefineRegionLevel[region] = INT_UNDEFINED;
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        StaticRefineRegionLeftEdge[region][d] = FLOAT_UNDEFINED;
+        StaticRefineRegionRightEdge[region][d] = FLOAT_UNDEFINED;
+      }
+    }
+  }
+  cfg.NumTempMaskStaticRegions = 0;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print(
+        "MustRefineParticlesMaskNestedRegions: cleared temporary StaticRefineRegions after IC "
+        "initialization\n");
+  }
+}
+
 }  // namespace
 
 // Shared initialization driver for CosmologySimulationInitialize (is_nested =
@@ -661,7 +685,9 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, cfg.GridDimension[gridnum],
                                    cfg.GridLeftEdge[gridnum], cfg.GridRightEdge[gridnum], 0);
 
-    if (cfg.SubgridsAreStatic == TRUE) {
+    const bool temp_mask_only = (is_nested && cfg.SubgridsAreStatic == FALSE &&
+                                 MustRefineParticlesMaskNestedRegions == TRUE);
+    if (cfg.SubgridsAreStatic == TRUE || temp_mask_only) {
       for (region = 0; region < MAX_STATIC_REGIONS; region++) {
         if (StaticRefineRegionLevel[region] == INT_UNDEFINED) {
           StaticRefineRegionLevel[region] = cfg.GridLevel[gridnum] - 1;
@@ -678,6 +704,21 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
       }
       if (region == MAX_STATIC_REGIONS) {
         ENZO_FAIL("Out of static refine regions\n");
+      }
+      if (temp_mask_only) {
+        cfg.TempMaskStaticRegions[cfg.NumTempMaskStaticRegions++] = region;
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          enzo::print(
+              "MustRefineParticlesMaskNestedRegions: populated StaticRefineRegion[{}] level={} "
+              "for gridnum={} LE=[{:g},{:g},{:g}] RE=[{:g},{:g},{:g}]\n",
+              region, StaticRefineRegionLevel[region], gridnum,
+              static_cast<double>(cfg.GridLeftEdge[gridnum][0]),
+              static_cast<double>(cfg.GridLeftEdge[gridnum][1]),
+              static_cast<double>(cfg.GridLeftEdge[gridnum][2]),
+              static_cast<double>(cfg.GridRightEdge[gridnum][0]),
+              static_cast<double>(cfg.GridRightEdge[gridnum][1]),
+              static_cast<double>(cfg.GridRightEdge[gridnum][2]));
+        }
       }
     }
 
@@ -756,6 +797,10 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
     WriteCosmologySimParameters(is_nested, Outfptr, cfg, MetaData, MagneticUnits);
   }
 
+  if (ParallelRootGridIO != TRUE && cfg.NumTempMaskStaticRegions > 0) {
+    ClearTempMaskStaticRegions(cfg);
+  }
+
   delete[] dummy;
   return SUCCESS;
 }
@@ -766,7 +811,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
 // all-reduces per-grid particle counts via MPI_SUM, assigns contiguous global
 // PINT particle IDs (or sets MustCollectParticlesToLevelZero when nested runs
 // lack ParallelParticleIO/CalculatePositions), and rebuilds parent links.
-int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
+int CosmologySimulationReInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg,
                                         HierarchyEntry *TopGrid, TopGridData &MetaData) {
   const bool multi_grid_suffix = (CosmologySimulationNumberOfInitialGrids > 1);
   const int num_reinit_grids = is_nested ? CosmologySimulationNumberOfInitialGrids : 1;
@@ -880,6 +925,9 @@ int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulatio
     PrintMemoryUsage("Recursive pc set");
   } else {
     RebuildNestedInitialParentLinks(TopGrid);
+    if (cfg.NumTempMaskStaticRegions > 0) {
+      ClearTempMaskStaticRegions(cfg);
+    }
   }
 
   return SUCCESS;

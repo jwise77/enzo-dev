@@ -349,6 +349,11 @@ int grid::CosmologySimulationInitializeGridImpl(
   if (io_log)
     enzo::print(log_fptr, "ReadData = {}\n", ReadData);
 
+  int fallback_level = 0;
+  for (int tr = TotalRefinement; tr > 1 && RefineBy > 1; tr /= RefineBy) {
+    ++fallback_level;
+  }
+
   if (!is_nested) {
     if (ParallelRootGridIO == TRUE && TotalRefinement == -1) {
       for (dim = 0; dim < GridRank; dim++)
@@ -432,11 +437,26 @@ int grid::CosmologySimulationInitializeGridImpl(
           (SubDomainRightEdge[dim] - SubDomainLeftEdge[dim]) / ((Real)field_dims_attr[dim]);
       Offset[dim] = enzo::nint((GridLeftEdge[dim] - SubDomainLeftEdge[dim]) / SubCellWidth[dim]);
     }
+    if (TopGridDims[0] > 0 && CellWidth[0] != NULL && CellWidth[0][0] > FLOAT(0)) {
+      int tr =
+          enzo::nint(static_cast<double>(DomainRightEdge[0] - DomainLeftEdge[0]) /
+                     (static_cast<double>(TopGridDims[0]) * static_cast<double>(CellWidth[0][0])));
+      fallback_level = 0;
+      for (; tr > 1 && RefineBy > 1; tr /= RefineBy) {
+        ++fallback_level;
+      }
+    }
     if (io_log)
       enzo::print(log_fptr, "CSIG Offsets {} {} {}\n", Offset[0], Offset[1], Offset[2]);
   }
 
-  level = (InitialGridNumber > 0) ? StaticRefineRegionLevel[InitialGridNumber - 1] + 1 : 0;
+  if (InitialGridNumber > 0) {
+    level = (StaticRefineRegionLevel[InitialGridNumber - 1] != INT_UNDEFINED)
+                ? StaticRefineRegionLevel[InitialGridNumber - 1] + 1
+                : fallback_level;
+  } else {
+    level = 0;
+  }
 
   // Step 2: Build and apply standard or nested baryon field schema and bind slot indices.
 
@@ -1156,6 +1176,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           tempbuffer = NULL;
         }
 
+        // Read optional particle velocity, mass, and type datasets for this IC grid slice.
         if (CosmologySimulationParticleVelocityName != NULL) {
           for (dim = 0; dim < GridRank; dim++) {
             if (ReadFile(CosmologySimulationParticleVelocityName, 1, Dim, Start, End, PartOffset,
@@ -1177,6 +1198,54 @@ int grid::CosmologySimulationInitializeGridImpl(
                           ParticleType, &int_tempbuffer, 0, 1) == FAIL) {
             ENZO_FAIL("Error reading particle types.");
           }
+        }
+
+        // Compact out coarse nested-IC particles overlapped by same-level StaticRefineRegion boxes.
+        if (is_nested && MustRefineParticlesMaskNestedRegions && NumberOfParticles > 0) {
+          int kept = 0;
+          for (i = 0; i < NumberOfParticles; i++) {
+            bool masked = false;
+            for (int region = 0; region < MAX_STATIC_REGIONS; region++) {
+              if (StaticRefineRegionLevel[region] == INT_UNDEFINED ||
+                  StaticRefineRegionLevel[region] != level) {
+                continue;
+              }
+              bool inside = true;
+              for (dim = 0; dim < GridRank; dim++) {
+                if (ParticlePosition[dim][i] < StaticRefineRegionLeftEdge[region][dim] ||
+                    ParticlePosition[dim][i] >= StaticRefineRegionRightEdge[region][dim]) {
+                  inside = false;
+                  break;
+                }
+              }
+              if (inside) {
+                masked = true;
+                break;
+              }
+            }
+            // Keep unmasked particles in place by compacting positions, velocities, mass, type, ID.
+            if (!masked) {
+              if (kept != i) {
+                for (dim = 0; dim < GridRank; dim++) {
+                  ParticlePosition[dim][kept] = ParticlePosition[dim][i];
+                  ParticleVelocity[dim][kept] = ParticleVelocity[dim][i];
+                }
+                ParticleMass[kept] = ParticleMass[i];
+                if (ParticleType != NULL) {
+                  ParticleType[kept] = ParticleType[i];
+                }
+                ParticleNumber[kept] = ParticleNumber[i];
+              }
+              kept++;
+            }
+          }
+          if (MyProcessorNumber == ROOT_PROCESSOR) {
+            enzo::print(
+                "MustRefineParticlesMaskNestedRegions: grid {} level {} masked {} of {} "
+                "particles\n",
+                InitialGridNumber, level, NumberOfParticles - kept, NumberOfParticles);
+          }
+          NumberOfParticles = kept;
         }
       }
 
@@ -1240,6 +1309,16 @@ int grid::CosmologySimulationInitializeGridImpl(
       if (CosmologySimulationParticleTypeName == NULL) {
         for (i = 0; i < NumberOfParticles; i++)
           ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
+      }
+
+      if (MustRefineParticlesNumMassBins > 0 &&
+          NumberOfParticleAttributes > DM_BIRTH_GRID_LEVEL_ATTR_INDEX) {
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER ||
+              ParticleType[i] == PARTICLE_TYPE_MUST_REFINE) {
+            ParticleAttribute[DM_BIRTH_GRID_LEVEL_ATTR_INDEX][i] = Real(InitialGridNumber);
+          }
+        }
       }
 
       if (is_nested) {

@@ -635,6 +635,14 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MustRefineParticlesCreateParticles = 0;
   MustRefineParticlesRefineToLevelAutoAdjust = FALSE;
   MustRefineParticlesMinimumMass = 0.0;
+  MustRefineParticlesBufferSize = 1;
+  MustRefineParticlesNumMassBins = 0;
+  MustRefineParticlesMaskNestedRegions = FALSE;
+  MustRefineParticlesMassBinsDetected = FALSE;
+  for (i = 0; i < MAX_MUST_REFINE_MASS_BINS; i++) {
+    MustRefineParticlesMassBinICLevel[i] = INT_UNDEFINED;
+    MustRefineParticlesBinTargetLevel[i] = INT_UNDEFINED;
+  }
   ComovingCoordinates = FALSE;  // No comoving coordinates
   // Step 6: Star formation/feedback, conduction, SMBH/Pop III/MBH, H2
   // star maker, ramps, movies, sinks, and Stanford hydro/RK-MHD params.

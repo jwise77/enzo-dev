@@ -23,6 +23,7 @@ set(ENZO_CORE_SOURCES
     AdiabaticExpansionInitialize.C
     AdjustRefineRegion.C
     AdjustMustRefineParticlesRefineToLevel.C
+    DetectMustRefineParticleMassBins.C
     AMRH5writer.C
     AnalysisBaseClass.C
     AnalysisBaseClass_HDF5Utils.C
