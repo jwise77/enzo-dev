@@ -16,6 +16,9 @@ set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()
+if (ENZO_USE_UUID)
+    list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_UUID_SOURCES})
+endif()
 
 # Compile non-vendor Enzo .c sources as C++ so all Enzo targets share C++ precision/format headers
 # (third-party uuid/*.c stays isolated C)

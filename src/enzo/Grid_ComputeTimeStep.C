@@ -740,7 +740,8 @@ Real grid::ComputeTimeStep() {
 
   // Step 2: Host baryon CFL for PPM_DirectEuler, Zeus_Hydro, and MHD_Li.
 
-  if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK)) {
+  if (NumberOfBaryonFields > 0 && HydroMethod != NoHydro && (HydroMethod != HD_RK) &&
+      (HydroMethod != MHD_RK)) {
     /* Find fields: density, total energy, velocity1-3. */
 
     int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;

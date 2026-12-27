@@ -113,14 +113,11 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
      the region dim (in parent units). */
 
   for (dim = 0; dim < GridRank; dim++) {
-    SubGridExtra[dim] = enzo::nint((GridLeftEdge[dim] - GravitatingMassFieldLeftEdge[dim]) /
-                                   GravitatingMassFieldCellSize);
-    // SubGridExtra[dim] = nint((CellLeftEdge[dim][0] -
-    //  			      GravitatingMassFieldLeftEdge[dim])
-    //  			     /GravitatingMassFieldCellSize);
+    const FLOAT gm_dx = (CellWidth[dim] != NULL) ? CellWidth[dim][0] : GravitatingMassFieldCellSize;
+    SubGridExtra[dim] = enzo::nint((GridLeftEdge[dim] - GravitatingMassFieldLeftEdge[dim]) / gm_dx);
     ParentOffset[dim] = enzo::nint(
         (GravitatingMassFieldLeftEdge[dim] - ParentGrid->GravitatingMassFieldLeftEdge[dim]) /
-        GravitatingMassFieldCellSize);
+        gm_dx);
     ParentStartIndex[dim] = ParentOffset[dim] / Refinement[dim] - 1;
     ParentTempDim[dim] =
         (ParentOffset[dim] + GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -

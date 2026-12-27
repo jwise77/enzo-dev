@@ -140,13 +140,20 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FD
 
       /* Determine the size of the fields. */
 
+      int size = 1;
       for (dim = 0; dim < GridRank; dim++)
+        size *= GridDimension[dim];
 
-        /* Allocate space for the fields. */
+      /* Allocate space for the fields (zero-initialized; unit density default). */
 
-        if (ReadData == TRUE) {
-          this->AllocateGrids();
+      if (ReadData == TRUE) {
+        this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+        if (FDMCollapseAbsBdName == NULL) {
+          for (int i = 0; i < size; i++) {
+            BaryonField[0][i] = Real(1.0);
+          }
         }
+      }
 
       if (FDMCollapseAbsBdName != NULL && ReadData) {
         if (ReadFile(FDMCollapseAbsBdName, GridRank, GridDimension, GridStartIndex, GridEndIndex,

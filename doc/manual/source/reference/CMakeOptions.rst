@@ -61,7 +61,7 @@ Option                  Default      Description
 **ENZO_USE_HDF4**       ``OFF``      Use HDF4 instead of HDF5.
 **ENZO_USE_GRACKLE**    ``OFF``      Enable Grackle chemistry and cooling library integration.
 **ENZO_USE_HYPRE**      ``OFF``      Enable HYPRE linear solver library (for implicit FLD RT).
-**ENZO_USE_UUID**       ``ON``       Enable libuuid unique run identifier generation.
+**ENZO_USE_UUID**       ``ON``       Enable libuuid unique run identifier generation (defaults to ``OFF`` on macOS).
 ======================  ===========  ==============================================================
 
 Build Performance Options

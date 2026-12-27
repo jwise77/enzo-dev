@@ -79,8 +79,13 @@ int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity) 
   int Offset[] = {0, 0, 0};
   Real *tempbuffer = NULL;
 
-  // Allocate Fields
+  // Allocate Fields (zero-initialized; default unit density when not reading absorbing boundary)
   this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+  if (!FDMCollapseAbsorbingBoundary) {
+    for (i = 0; i < size; i++) {
+      BaryonField[0][i] = Real(1.0);
+    }
+  }
 
   if (FDMCollapseAbsorbingBoundary) {
     // Read Density, use it as the absorption coefficient on the boundary

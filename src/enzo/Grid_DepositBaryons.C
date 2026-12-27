@@ -177,6 +177,9 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   // clamping self-deposits to TargetGrid's active region.
 
   for (dim = 0; dim < GridRank; dim++) {
+    const FLOAT target_dx = (TargetGrid->CellWidth[dim] != NULL)
+                                ? TargetGrid->CellWidth[dim][0]
+                                : TargetGrid->GravitatingMassFieldCellSize;
     /* GridOffset is the number of TargetGrid cells from the edge of
        the TargetGrid mass field and the region to be deposited by this
        grid.  It must not extended beyond the active region of TargetGrid
@@ -184,35 +187,34 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
     GridOffset[dim] =
         enzo::nint((GridLeftEdge[dim] - TargetGrid->GravitatingMassFieldLeftEdge[dim]) /
-                   TargetGrid->GravitatingMassFieldCellSize) -
+                   target_dx) -
         1;
 
     if (TargetGrid == this)
       GridOffset[dim] =
           enzo::max(GridOffset[dim], enzo::nint((TargetGrid->GridLeftEdge[dim] -
                                                  TargetGrid->GravitatingMassFieldLeftEdge[dim]) /
-                                                TargetGrid->GravitatingMassFieldCellSize));
+                                                target_dx));
 
     /* GridStart is the distance (float) in target grid cell units between
        the exact value of GridOffset and it's integer version. */
 
-    GridStart[dim] = (GridLeftEdge[dim] - TargetGrid->GravitatingMassFieldLeftEdge[dim]) /
-                         TargetGrid->GravitatingMassFieldCellSize -
-                     Real(GridOffset[dim]);
+    GridStart[dim] =
+        (GridLeftEdge[dim] - TargetGrid->GravitatingMassFieldLeftEdge[dim]) / target_dx -
+        Real(GridOffset[dim]);
 
     /* RegionDim is the size, in TargetGrid cell units, of the region (patch)
        to be deposited. It must not extend beyond the edge of the active
        region of TargetGrid. */
 
-    GridOffsetEnd[dim] =
-        enzo::nint((GridRightEdge[dim] - TargetGrid->GravitatingMassFieldLeftEdge[dim]) /
-                   TargetGrid->GravitatingMassFieldCellSize);
+    GridOffsetEnd[dim] = enzo::nint(
+        (GridRightEdge[dim] - TargetGrid->GravitatingMassFieldLeftEdge[dim]) / target_dx);
 
     if (TargetGrid == this)
       GridOffsetEnd[dim] =
           enzo::min(GridOffsetEnd[dim], enzo::nint((TargetGrid->GridRightEdge[dim] -
                                                     TargetGrid->GravitatingMassFieldLeftEdge[dim]) /
-                                                   TargetGrid->GravitatingMassFieldCellSize) -
+                                                   target_dx) -
                                             1);
 
     RegionDim[dim] = GridOffsetEnd[dim] - GridOffset[dim] + 1;
