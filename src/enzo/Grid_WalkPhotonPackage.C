@@ -3711,8 +3711,52 @@ struct MorayTransportPhaseAccess {
             }
 
 #ifdef USE_MPI
-            // Pipeline non-blocking MPI_Isends between split waves when substantial work
-            // remains so downstream ranks start walking immediately instead of stalling.
+            // Pipeline non-blocking /dev/shm & MPI_Isend outgoing packets and pull
+            // already-arrived incoming packets directly into `*cur_q` while the OpenMP
+            // team stays hot (avoiding hundreds of parallel-region teardowns/re-entries).
+#ifndef BITWISE_IDENTICALITY
+            if (cpu.async_session != nullptr) {
+              bool any_thr_err = false;
+              std::size_t rem_tot = 0;
+              for (int t = 0; t < nthr; ++t) {
+                if (g_thr_states[t].err_flag) {
+                  any_thr_err = true;
+                }
+                rem_tot += g_thr_states[t].remote_out.size();
+              }
+              if (!any_thr_err) {
+                if (rem_tot > 0 && (n_active == 0u || rem_tot >= 16u)) {
+                  auto &outgoing_remote = step.outgoing_remote;
+                  outgoing_remote.clear();
+                  outgoing_remote.reserve(rem_tot);
+                  for (int t = 0; t < nthr; ++t) {
+                    if (!g_thr_states[t].remote_out.empty()) {
+                      outgoing_remote.insert(outgoing_remote.end(),
+                                             g_thr_states[t].remote_out.begin(),
+                                             g_thr_states[t].remote_out.end());
+                      g_thr_states[t].remote_out.clear();
+                    }
+                  }
+                  if (RadiativeTransferSourceClustering) {
+                    enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+                  }
+                  if (!outgoing_remote.empty()) {
+                    cpu.async_session->post_outgoing(outgoing_remote);
+                    outgoing_remote.clear();
+                  }
+                }
+                if (n_active == 0u || cpu.async_session->using_shm_ring()) {
+                  cpu.async_session->poll_incoming([&](const GroupPhotonList &gp) {
+                    enzo::mpi::unpack_remote_photon_packet(
+                        gp, step.Grids, step.nGrids, MyProcessorNumber,
+                        RadiativeTransferSourceClustering != FALSE, /*warn_invalid=*/false, *cur_q,
+                        [&](int dfid) { step.record_paused_grid(dfid); });
+                  });
+                  n_active = cur_q->size();
+                }
+              }
+            }
+#else
             if (cpu.async_session != nullptr && n_active >= 64u) {
               std::size_t rem_tot = 0;
               for (int t = 0; t < nthr; ++t) {
@@ -3739,6 +3783,7 @@ struct MorayTransportPhaseAccess {
                 }
               }
             }
+#endif
 #endif
 
             if (n_active > 0) {
@@ -3956,8 +4001,10 @@ struct MorayTransportPhaseAccess {
 
       int global_merges = local_merges;
       if (NumberOfProcessors > 1 && RadiativeTransferSourceClustering) {
-        if (!frontier_any_ready) {
-          global_merges = 0;
+        if (ss_count > 0) {
+          // ComputeFrontierReadySuperSources already ran on globally allreduced cpu_paused_hist:
+          // frontier_any_ready == true mathematically guarantees >= 1 ready paused ray merged.
+          global_merges = frontier_any_ready ? 1 : 0;
         } else {
           const double t_mg0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
           global_merges = CommunicationMaxValue(local_merges);

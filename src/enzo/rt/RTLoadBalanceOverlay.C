@@ -2806,6 +2806,64 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       g->StageBaryonSubsetToHost(abs_slots.data(), static_cast<int>(abs_slots.size()));
     }
 
+    // Fast path for single-node CPU SHM groups (all replicas on `my_node`): copy absorbers
+    // and SubgridMarker directly into `cpu_node_arena_` in parallel without intermediate
+    // `tight_abs` pack + zero-fill + unpack traffic.
+    bool all_replicas_on_my_node = use_cpu_shm && my_node_layouts[gi].has_sec_on_my_node;
+    if (all_replicas_on_my_node) {
+      for (int s = 1; s < grp.num_replicas; ++s) {
+        const int dst = grp.replica_ranks[static_cast<std::size_t>(s)];
+        const int dst_node =
+            (dst < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[dst].node_id : dst;
+        if (dst_node != my_node) {
+          all_replicas_on_my_node = false;
+          break;
+        }
+      }
+    }
+    if (all_replicas_on_my_node) {
+      char *const shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
+      if (shm_base != nullptr) {
+        const auto &lay = my_node_layouts[gi];
+        shm_base[lay.meta_off] = static_cast<char>(extra_temp_mask);
+        if (need_sm) {
+          auto *sm_dst = reinterpret_cast<std::int32_t *>(shm_base + lay.sm_off);
+          if (g->SubgridMarker != nullptr) {
+            grid *const *sm_ptr = g->SubgridMarker;
+            for (int c = 0; c < gsz; ++c) {
+              grid *mg = sm_ptr[c];
+              sm_dst[c] = (mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1;
+            }
+          } else {
+            std::fill_n(sm_dst, gsz, static_cast<std::int32_t>(-1));
+          }
+        }
+        const std::size_t gsz_bytes = static_cast<std::size_t>(gsz) * sizeof(enzo::Real);
+#ifdef _OPENMP
+#pragma omp parallel for if (n_abs >= 2 && gsz >= 4096) schedule(static)
+#endif
+        for (int a = 0; a < n_abs; ++a) {
+          auto *dst = reinterpret_cast<enzo::Real *>(
+              shm_base + lay.abs_offs[static_cast<std::size_t>(a)]);
+          const int sl = abs_slots[static_cast<std::size_t>(a)];
+          if (sl >= 0 && g->BaryonField[sl] != nullptr) {
+            std::memcpy(dst, g->BaryonField[sl], gsz_bytes);
+          } else {
+            std::memset(dst, 0, gsz_bytes);
+          }
+        }
+        if ((extra_temp_mask & 1u) != 0u && src_temp_h2 != nullptr) {
+          std::memcpy(shm_base + lay.abs_offs[static_cast<std::size_t>(n_abs)], src_temp_h2,
+                      gsz_bytes);
+        }
+        if ((extra_temp_mask & 2u) != 0u && src_temp_comp != nullptr) {
+          std::memcpy(shm_base + lay.abs_offs[static_cast<std::size_t>(n_abs + 1)], src_temp_comp,
+                      gsz_bytes);
+        }
+      }
+      continue;
+    }
+
     // Pack flattened SubgridMarker IDs once (first substep) and tight interior absorber data.
     if (need_sm) {
       sm_flat.assign(static_cast<std::size_t>(gsz), -1);
@@ -3568,7 +3626,11 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
           active_slots.push_back(si);
         }
         // Sum active same-node secondary accumulator slabs directly into primary BaryonField.
+        // Parallelize across independent fields when this rank owns only 1 Tier-2 primary group.
         if (!active_slots.empty()) {
+#ifdef _OPENMP
+#pragma omp parallel for if (n_my_lays == 1 && nk_eff >= 2) schedule(static)
+#endif
           for (int k = 0; k < nk_eff; ++k) {
             const int sl = acc_slots[static_cast<std::size_t>(k)];
             if (sl < 0 || g->BaryonField[sl] == nullptr) {
