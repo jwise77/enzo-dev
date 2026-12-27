@@ -456,7 +456,8 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
           const bool skip_no_interp_proj =
               (SendField == JUST_BARYONS || SendField == BARYONS_MAGNETIC ||
                SendField == BARYONS_ELECTRIC) &&
-              FieldTypeNoInterpolate(FieldType[field]) == TRUE && FieldType[field] != RaySegments;
+              FieldTypeNoInterpolate(FieldType[field]) == TRUE && FieldType[field] != RaySegments &&
+              FieldType[field] != PeHeatingRate;
           if (!skip_no_interp_proj) {
             FORTRAN_NAME(copy3d)(&buffer[index], BaryonField[field], RegionDim, RegionDim + 1,
                                  RegionDim + 2, GridDimension, GridDimension + 1, GridDimension + 2,

@@ -410,6 +410,38 @@ inline enzo::Real EvaluateUnabsorbedLWFUVIncrement(enzo::Real ray_photons,
                                              fuv_code_factor);
 }
 
+// Converts code-unit FUVRate into attenuated Habing ISRF G_0 = (F_FUV / 1.59e-3) * atten for
+// Grackle grain charging and dust temperature (use_isrf_field = 1). Pass dx_shield_cm > 0 in
+// optically-thin FUV mode (dust_model == 1 applies exp(-1.33e-21 * D(Z) * dx * n_H)) and
+// dx_shield_cm <= 0 in ray-traced Moray FUV mode where FUVRate is already dust-attenuated.
+inline enzo::Real ComputeCellGrackleISRFHabing(enzo::Real fuv_code, enzo::Real rho, enzo::Real met,
+                                               enzo::Real hi, enzo::Real hii, enzo::Real hm,
+                                               enzo::Real h2i, enzo::Real h2ii, int multi_species,
+                                               double h_mass_frac, int pe_dust_model,
+                                               double dens_units_cgs, double vel_units_cgs,
+                                               double len_units_cgs, double time_units_cgs,
+                                               double dx_shield_cm) noexcept {
+  const double fuv_d = static_cast<double>(fuv_code);
+  if (!(fuv_d > 0.0)) {
+    return enzo::Real(0.0);
+  }
+  const double flux_conv =
+      VolumetricHeatingCodeToCgs(dens_units_cgs, vel_units_cgs, time_units_cgs) * len_units_cgs;
+  double atten = 1.0;
+  if (dx_shield_cm > 0.0 && pe_dust_model == 1 && rho > enzo::Real(0.0) && met > enzo::Real(0.0)) {
+    const double z_gas = static_cast<double>(met) / static_cast<double>(rho);
+    const double d_norm = NormalizedDustToGasRatio(z_gas);
+    if (d_norm > 0.0) {
+      const double n_h_cgs = ComputeCellHNumberDensityCgs(
+          rho, hi, hii, hm, h2i, h2ii, multi_species, h_mass_frac, dens_units_cgs);
+      if (n_h_cgs > 0.0) {
+        atten = std::exp(-kSigmaCellShieldFUV_cm2 * d_norm * dx_shield_cm * n_h_cgs);
+      }
+    }
+  }
+  return static_cast<enzo::Real>((fuv_d * flux_conv / kHabingFluxCgs) * atten);
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::pe

@@ -104,6 +104,9 @@ if (ENZO_USE_UUID)
 endif()
 
 target_link_libraries(enzo_lib_deps INTERFACE m dl)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(enzo_lib_deps INTERFACE rt)
+endif()
 
 if (ENZO_OMP_OFFLOAD)
     # Compile OpenMP target translation units once as an OBJECT library.
