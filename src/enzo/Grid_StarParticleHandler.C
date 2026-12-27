@@ -2600,6 +2600,81 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     LCAPERF_STOP("grid_StarParticleHandler");
   }
 
+  // Step 3b: Host CPU fast pre-filter for POP3_STAR / STAR_CLUSTER / INDIVIDUAL_STAR
+  // (mirrors Step 3 GPU pre-filter: avoids allocating temp grid + ComputeTemperatureField +
+  // ComputeCoolingTime across 99.9%+ of grids that have zero cells above OverDensityThreshold).
+  bool cpu_pop3_cluster_only = !enzo::target::gpu_active() && (GridRank == 3) &&
+                               (StarParticleCreation != 0) &&
+                               ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
+                               ((StarParticleFeedback & ~pop3_cluster_mask) == 0) &&
+                               (StarMakerTypeIaSNe == 0) && (StarMakerPlanetaryNebulae == 0);
+#ifdef EMISSIVITY
+  if (StarMakerEmissivityField > 0)
+    cpu_pop3_cluster_only = false;
+#endif
+  if (cpu_pop3_cluster_only) {
+    if (StarParticleCreation == (1 << STAR_CLUSTER)) {
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (StarClusterRegionLeftEdge[d] >= GridRightEdge[d] ||
+            StarClusterRegionRightEdge[d] <= GridLeftEdge[d]) {
+          return SUCCESS;
+        }
+      }
+    }
+    if (!(this->MakeStars || !StarFormationOncePerRootGridTimeStep)) {
+      return SUCCESS;
+    }
+    int DensNum = (FieldType[0] == Density) ? 0 : FindField(Density, FieldType, NumberOfBaryonFields);
+    if (DensNum >= 0 && BaryonField[DensNum] != NULL) {
+      struct StarFilterUnitsMemo {
+        bool valid = false;
+        FLOAT time = FLOAT(0.0);
+        Real dens_units = Real(1.0);
+      };
+      thread_local StarFilterUnitsMemo units_memo;
+      if (!units_memo.valid || units_memo.time != Time) {
+        Real d_u = 1, l_u = 1, t_u = 1, ti_u = 1, v_u = 1;
+        if (GetUnits(&d_u, &l_u, &t_u, &ti_u, &v_u, Time) == FAIL) {
+          ENZO_FAIL("Error in GetUnits.");
+        }
+        units_memo.dens_units = d_u;
+        units_memo.time = Time;
+        units_memo.valid = true;
+      }
+      Real OverDensityThreshold = 0;
+      bool req_div = false;
+      ComputeStarCandidateFilterCriteria(units_memo.dens_units, OverDensityThreshold, req_div);
+      const Real *const rho = BaryonField[DensNum];
+      const int d0 = GridDimension[0];
+      const int plane = d0 * GridDimension[1];
+      const int gs0 = GridStartIndex[0], ge0 = GridEndIndex[0];
+      const int gs1 = GridStartIndex[1], ge1 = GridEndIndex[1];
+      const int gs2 = GridStartIndex[2], ge2 = GridEndIndex[2];
+      bool has_cand = false;
+      for (int k = gs2; k <= ge2 && !has_cand; ++k) {
+        const int kbase = k * plane;
+        for (int j = gs1; j <= ge1 && !has_cand; ++j) {
+          const Real *const row = rho + kbase + j * d0;
+          Real rmax = Real(0.0);
+          for (int i = gs0; i <= ge0; ++i) {
+            if (row[i] > rmax) {
+              rmax = row[i];
+            }
+          }
+          if (rmax >= OverDensityThreshold) {
+            has_cand = true;
+          }
+        }
+      }
+      if (!has_cand) {
+        if (StarFormationOncePerRootGridTimeStep) {
+          this->MakeStars = 0;
+        }
+        return SUCCESS;
+      }
+    }
+  }
+
   // Step 4: Host prepare, creation, and feedback phases sharing one ScratchScope.
   enzo::ScratchScope scratch;
   enzo::star::StarHandlerGridCtx hctx;
