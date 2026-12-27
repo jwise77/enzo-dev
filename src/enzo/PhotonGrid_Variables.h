@@ -15,7 +15,9 @@ PhotonPackageSoA PausedPhotonPackages;
 grid **SubgridMarker;  // pointers to subgrids/siblings/parents for each cell
 int HasRadiation;
 int RTFieldsDirty;
+int OldRTFieldsDirty;
 int kdissH2IDirty;
+int OldKdissH2IDirty;
 int kdissH2IActiveNonZero;
 std::uint64_t kdissH2ICacheGen;
 int RTGridFlatID;

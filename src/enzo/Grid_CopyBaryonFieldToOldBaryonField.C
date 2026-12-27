@@ -55,6 +55,10 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   /* update the old baryon field time */
 
   OldTime = Time;
+#ifdef TRANSFER
+  OldRTFieldsDirty = (HasRadiation || RTFieldsDirty) ? TRUE : FALSE;
+  OldKdissH2IDirty = kdissH2IDirty;
+#endif
 
   /* Return if this doesn't concern us. */
 
@@ -387,6 +391,10 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       for (int gi = 0; gi < num_grids; ++gi) {
         grid *g = grids[gi];
         g->OldTime = g->Time;
+#ifdef TRANSFER
+        g->OldRTFieldsDirty = (g->HasRadiation || g->RTFieldsDirty) ? TRUE : FALSE;
+        g->OldKdissH2IDirty = g->kdissH2IDirty;
+#endif
         if (g->ProcessorNumber != MyProcessorNumber) {
           continue;
         }

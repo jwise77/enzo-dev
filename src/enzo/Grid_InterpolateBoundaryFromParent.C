@@ -951,7 +951,9 @@ int run_interp_boundary_host_shell_only(
     const int ParentDim[MAX_DIMENSION], const int Refinement[MAX_DIMENSION],
     const int Offset[MAX_DIMENSION], int ParentTempSize, int nbf, const int TargetFieldTypes[],
     const int SecondOrderBFlag[], Real coef1, Real coef2, bool same_time, int inner_nt,
-    int f_begin = 0, int f_end = -1, bool do_restore_energy = true) {
+    int f_begin = 0, int f_end = -1, bool do_restore_energy = true,
+    const int *hollow_in_lo = nullptr, const int *hollow_in_hi = nullptr,
+    int recv_field_stride = 0) {
   const bool accel_mode = enzo::amr::is_accel_target(target);
   const int gd0 = child->GetGridDimension(0);
   const int gd1 = child->GetGridDimension(1);
@@ -991,84 +993,153 @@ int run_interp_boundary_host_shell_only(
   // Step 2: Parallelize over `[fb, fe)` and resolve direct-recv or parent host field pointers.
   const int fb = enzo::max(0, f_begin);
   const int fe = (f_end < 0 || f_end > nbf) ? nbf : f_end;
+#ifdef TRANSFER
+  const bool skip_rt_rates =
+      (direct_recv_buf == nullptr && !accel_mode && !parent->RadiationPresent() &&
+       !parent->ReturnRTFieldsDirty() && (same_time || !parent->ReturnOldRTFieldsDirty()) &&
+       !child->RadiationPresent() && !child->ReturnRTFieldsDirty());
+  const bool skip_kdiss =
+      (direct_recv_buf == nullptr && !accel_mode && !parent->ReturnKdissH2IDirty() &&
+       (same_time || !parent->ReturnOldKdissH2IDirty()) && !child->ReturnKdissH2IDirty());
+#endif
+  const bool unpack_hollow =
+      (direct_recv_buf != nullptr && recv_is_preblended && hollow_in_lo != nullptr &&
+       hollow_in_hi != nullptr && recv_field_stride > 0);
 #ifdef _OPENMP
   const bool par_fields = (inner_nt > 1 && (fe - fb) > 1 && cdim0 * cdim1 * cdim2 >= 256);
 #endif
   int failed_field = -1;
 
 #ifdef _OPENMP
-#pragma omp parallel for if (par_fields) num_threads(inner_nt) schedule(dynamic, 1)
+#pragma omp parallel if (par_fields) num_threads(inner_nt)
 #endif
-  for (int f = fb; f < fe; ++f) {
-    const field_type ft = static_cast<field_type>(TargetFieldTypes[f]);
-    if (ft == RaySegments && FieldTypeNoInterpolate(ft) == TRUE) {
-      continue;
+  {
+    std::vector<Real> hollow_tmp;
+    if (unpack_hollow) {
+      hollow_tmp.resize(ptsz_s);
     }
-    Real *dst_f = child->GetBoundaryTargetFieldHost(target, f);
-    if (dst_f == nullptr) {
-      continue;
-    }
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+    for (int f = fb; f < fe; ++f) {
+      const field_type ft = static_cast<field_type>(TargetFieldTypes[f]);
+      if (ft == RaySegments && FieldTypeNoInterpolate(ft) == TRUE) {
+        continue;
+      }
+#ifdef TRANSFER
+      if (skip_rt_rates && ((FieldTypeIsRadiation(ft) == TRUE && ft != kdissH2I) ||
+                            (ft >= RadPressure0 && ft <= RadPressure2))) {
+        continue;
+      }
+      if (skip_kdiss && ft == kdissH2I) {
+        continue;
+      }
+#endif
+      Real *dst_f = child->GetBoundaryTargetFieldHost(target, f);
+      if (dst_f == nullptr) {
+        continue;
+      }
 
-    const Real *pnew_f = (direct_recv_buf != nullptr)
-                             ? (direct_recv_buf + static_cast<std::size_t>(f) * ptsz_s)
-                             : parent->GetBoundaryTargetFieldHost(target, f);
-    const Real *pold_f =
-        (direct_recv_buf != nullptr)
-            ? ((same_time || recv_is_preblended)
-                   ? pnew_f
-                   : (direct_recv_buf + static_cast<std::size_t>(nbf + f) * ptsz_s))
-            : (same_time ? pnew_f : parent->GetBoundaryTargetOldFieldHost(target, f));
-    if (accel_mode && pold_f == nullptr) {
-      pold_f = pnew_f;
-    }
-
-    // Step 3: Zero-fill `DebugField` / missing parent ghosts, else run hollow-shell prolongation.
-    if (ft == DebugField || pnew_f == nullptr || pold_f == nullptr) {
-      for (int kk = 0; kk < gd2; ++kk) {
-        const bool k_in = (kk >= gs2 && kk <= ge2);
-        for (int jj = 0; jj < gd1; ++jj) {
-          const bool kj_in = k_in && (jj >= gs1 && jj <= ge1);
-          const std::size_t row =
-              static_cast<std::size_t>(kk) * gplane + static_cast<std::size_t>(jj) * gd0_s;
-          if (!kj_in) {
-            std::fill_n(dst_f + row, gd0_s, Real(0.0));
+      const Real *pnew_f = nullptr;
+      const Real *pold_f = nullptr;
+      if (unpack_hollow) {
+        const Real *src_s =
+            direct_recv_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(recv_field_stride);
+        Real *dst_s = hollow_tmp.data();
+        const int ptd0 = ParentDim[0];
+        const int ptd1 = ParentDim[1];
+        const int ptd2 = ParentDim[2];
+        const int il0 = hollow_in_lo[0], ih0 = hollow_in_hi[0];
+        const int il1 = hollow_in_lo[1], ih1 = hollow_in_hi[1];
+        const int il2 = hollow_in_lo[2], ih2 = hollow_in_hi[2];
+        const int rcnt = ptd0 - 1 - ih0;
+        std::size_t in_off = 0;
+        for (int k = 0; k < ptd2; ++k) {
+          const std::size_t kbase = static_cast<std::size_t>(k) * pplane_s;
+          if (k < il2 || k > ih2) {
+            std::memcpy(dst_s + kbase, src_s + in_off, pplane_s * sizeof(Real));
+            in_off += pplane_s;
           } else {
-            std::fill_n(dst_f + row, static_cast<std::size_t>(gs0), Real(0.0));
-            std::fill_n(dst_f + row + static_cast<std::size_t>(ge0 + 1),
-                        static_cast<std::size_t>(gd0 - ge0 - 1), Real(0.0));
+            for (int j = 0; j < ptd1; ++j) {
+              const std::size_t row = kbase + static_cast<std::size_t>(j) * pd0_s;
+              if (j < il1 || j > ih1) {
+                std::memcpy(dst_s + row, src_s + in_off, pd0_s * sizeof(Real));
+                in_off += pd0_s;
+              } else {
+                std::memcpy(dst_s + row, src_s + in_off, static_cast<std::size_t>(il0) * sizeof(Real));
+                in_off += static_cast<std::size_t>(il0);
+                std::memcpy(dst_s + row + static_cast<std::size_t>(ih0 + 1), src_s + in_off,
+                            static_cast<std::size_t>(rcnt) * sizeof(Real));
+                in_off += static_cast<std::size_t>(rcnt);
+              }
+            }
           }
         }
+        pnew_f = dst_s;
+        pold_f = dst_s;
+      } else {
+        pnew_f = (direct_recv_buf != nullptr)
+                     ? (direct_recv_buf + static_cast<std::size_t>(f) * ptsz_s)
+                     : parent->GetBoundaryTargetFieldHost(target, f);
+        pold_f =
+            (direct_recv_buf != nullptr)
+                ? ((same_time || recv_is_preblended)
+                       ? pnew_f
+                       : (direct_recv_buf + static_cast<std::size_t>(nbf + f) * ptsz_s))
+                : (same_time ? pnew_f : parent->GetBoundaryTargetOldFieldHost(target, f));
       }
-      continue;
-    }
+      if (accel_mode && pold_f == nullptr) {
+        pold_f = pnew_f;
+      }
 
-    // Dispatch pure-new/preblended loader (`pold_f == pnew_f`) vs temporal-blend loader.
-    const std::uint8_t method = static_cast<std::uint8_t>(enzo::prolong::classify_prolong_method(
-        /*is_debug=*/false, FieldTypeNoInterpolate(ft) == TRUE, /*is_ray_segments=*/false,
-        HydroMethod == Zeus_Hydro, InterpolationMethod, SecondOrderBFlag[f]));
+      // Step 3: Zero-fill `DebugField` / missing parent ghosts, else run hollow-shell prolongation.
+      if (ft == DebugField || pnew_f == nullptr || pold_f == nullptr) {
+        for (int kk = 0; kk < gd2; ++kk) {
+          const bool k_in = (kk >= gs2 && kk <= ge2);
+          for (int jj = 0; jj < gd1; ++jj) {
+            const bool kj_in = k_in && (jj >= gs1 && jj <= ge1);
+            const std::size_t row =
+                static_cast<std::size_t>(kk) * gplane + static_cast<std::size_t>(jj) * gd0_s;
+            if (!kj_in) {
+              std::fill_n(dst_f + row, gd0_s, Real(0.0));
+            } else {
+              std::fill_n(dst_f + row, static_cast<std::size_t>(gs0), Real(0.0));
+              std::fill_n(dst_f + row + static_cast<std::size_t>(ge0 + 1),
+                          static_cast<std::size_t>(gd0 - ge0 - 1), Real(0.0));
+            }
+          }
+        }
+        continue;
+      }
 
-    std::int32_t loc_err = 0;
-    const std::uint8_t pflag = static_cast<std::uint8_t>(SecondOrderBFlag[f]);
-    if (pold_f == pnew_f) {
-      const InterpField3DLoader load_p{pnew_f, pd0_s, pplane_s};
-      prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
-                                  ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1, pts_i2,
-                                  cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2, tiny_val,
-                                  eps_denom, loc_err);
-    } else {
-      const InterpTemporalParentLoader load_p{pold_f, pnew_f, coef1, coef2, pd0_s, pplane_s};
-      prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
-                                  ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1, pts_i2,
-                                  cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2, tiny_val,
-                                  eps_denom, loc_err);
-    }
-    if (loc_err != 0) {
+      // Dispatch pure-new/preblended loader (`pold_f == pnew_f`) vs temporal-blend loader.
+      const std::uint8_t method = static_cast<std::uint8_t>(enzo::prolong::classify_prolong_method(
+          /*is_debug=*/false, FieldTypeNoInterpolate(ft) == TRUE, /*is_ray_segments=*/false,
+          HydroMethod == Zeus_Hydro, InterpolationMethod, SecondOrderBFlag[f]));
+
+      std::int32_t loc_err = 0;
+      const std::uint8_t pflag = static_cast<std::uint8_t>(SecondOrderBFlag[f]);
+      if (pold_f == pnew_f) {
+        const InterpField3DLoader load_p{pnew_f, pd0_s, pplane_s};
+        prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
+                                    ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1,
+                                    pts_i2, cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2,
+                                    tiny_val, eps_denom, loc_err);
+      } else {
+        const InterpTemporalParentLoader load_p{pold_f, pnew_f, coef1, coef2, pd0_s, pplane_s};
+        prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
+                                    ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1,
+                                    pts_i2, cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2,
+                                    tiny_val, eps_denom, loc_err);
+      }
+      if (loc_err != 0) {
 #ifdef _OPENMP
 #pragma omp critical(interp_boundary_host_shell_err)
 #endif
-      {
-        if (failed_field < 0 || f < failed_field) {
-          failed_field = f;
+        {
+          if (failed_field < 0 || f < failed_field) {
+            failed_field = f;
+          }
         }
       }
     }
@@ -3078,6 +3149,10 @@ struct RemoteParentItem {
   int Refinement[MAX_DIMENSION] = {1, 1, 1};
   int Offset[MAX_DIMENSION] = {0, 0, 0};
   int ParentTempSize = 1;
+  int shell_elems = 1;
+  int hollow_in_lo[MAX_DIMENSION] = {0, 0, 0};
+  int hollow_in_hi[MAX_DIMENSION] = {-1, -1, -1};
+  bool use_hollow_shell = false;
   Real coef1 = Real(0.0);
   Real coef2 = Real(1.0);
   bool same_time = true;
@@ -3128,7 +3203,8 @@ bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
 
 // Computes parent sub-box geometry and time-interpolation weights for a host batch item.
 bool compute_remote_parent_item_geom(grid *child, grid *parent, int peer_proc,
-                                     BoundaryFieldTarget target, RemoteParentItem &item) {
+                                     BoundaryFieldTarget target, RemoteParentItem &item,
+                                     bool allow_hollow_shell = false) {
   const int nbf = child->GetBoundaryTargetNumFields(target);
   if (child->ReturnNumberOfBaryonFields() <= 0 || nbf <= 0) {
     return false;
@@ -3156,7 +3232,33 @@ bool compute_remote_parent_item_geom(grid *child, grid *parent, int peer_proc,
         bad_dim, item.ParentStartIndex[bad_dim], item.ParentTempDim[bad_dim],
         parent->GetGridDimension(bad_dim));
   }
-  item.total_elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(item.ParentTempSize);
+  item.use_hollow_shell = false;
+  item.shell_elems = item.ParentTempSize;
+  if (allow_hollow_shell && child->GetGridRank() == 3) {
+    bool ok_hollow = true;
+    int inner_vol = 1;
+    for (int d = 0; d < 3; ++d) {
+      const int r = item.Refinement[d];
+      const int psc = item.ParentTempStartIndex[d] / r;
+      const int gs = child->GetGridStartIndex(d);
+      const int ge = child->GetGridEndIndex(d);
+      const int ilo = psc + (gs - 1 + item.Offset[d]) / r + 2;
+      const int ihi = psc + (ge + 1 + item.Offset[d]) / r - 2;
+      if (ilo <= ihi && ilo >= 1 && ihi <= item.ParentTempDim[d] - 2) {
+        item.hollow_in_lo[d] = ilo;
+        item.hollow_in_hi[d] = ihi;
+        inner_vol *= (ihi - ilo + 1);
+      } else {
+        ok_hollow = false;
+        break;
+      }
+    }
+    if (ok_hollow && inner_vol > 0 && inner_vol < item.ParentTempSize) {
+      item.use_hollow_shell = true;
+      item.shell_elems = item.ParentTempSize - inner_vol;
+    }
+  }
+  item.total_elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(item.shell_elems);
   return item.total_elems > 0;
 }
 
@@ -3167,7 +3269,8 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
                                           std::vector<std::vector<RemoteParentItem>> &send_by_peer,
                                           std::vector<std::vector<RemoteParentItem>> &recv_by_peer,
                                           std::vector<int> &send_peers,
-                                          std::vector<int> &recv_peers) {
+                                          std::vector<int> &recv_peers,
+                                          bool allow_hollow_shell = false) {
   local_items.clear();
   local_items.reserve(static_cast<std::size_t>(NumberOfGrids));
   send_peers.clear();
@@ -3192,7 +3295,8 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
       }
     } else if (parent_proc == MyProcessorNumber && child_proc != MyProcessorNumber) {
       RemoteParentItem item{};
-      if (compute_remote_parent_item_geom(child, parent, child_proc, target, item)) {
+      if (compute_remote_parent_item_geom(child, parent, child_proc, target, item,
+                                          allow_hollow_shell)) {
         auto &vec = send_by_peer[static_cast<std::size_t>(child_proc)];
         if (vec.empty()) {
           send_peers.push_back(child_proc);
@@ -3201,7 +3305,8 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
       }
     } else if (child_proc == MyProcessorNumber && parent_proc != MyProcessorNumber) {
       RemoteParentItem item{};
-      if (compute_remote_parent_item_geom(child, parent, parent_proc, target, item)) {
+      if (compute_remote_parent_item_geom(child, parent, parent_proc, target, item,
+                                          allow_hollow_shell)) {
         auto &vec = recv_by_peer[static_cast<std::size_t>(parent_proc)];
         if (vec.empty()) {
           recv_peers.push_back(parent_proc);
@@ -3325,51 +3430,80 @@ void pack_and_post_remote_parent_slices_mpi(
       const int ps0 = it.ParentStartIndex[0];
       const int ps1 = it.ParentStartIndex[1];
       const int ps2 = it.ParentStartIndex[2];
-      const std::size_t ptsz_s = static_cast<std::size_t>(it.ParentTempSize);
+      const std::size_t f_stride_s = static_cast<std::size_t>(it.shell_elems);
       const std::size_t ptd0_s = static_cast<std::size_t>(ptd0);
       const Real c1 = it.coef1;
       const Real c2 = it.coef2;
       Real *dst_base = send_base + it.buf_offset;
+      const bool hollow = it.use_hollow_shell;
+      const int il0 = it.hollow_in_lo[0], ih0 = it.hollow_in_hi[0];
+      const int il1 = it.hollow_in_lo[1], ih1 = it.hollow_in_hi[1];
+      const int il2 = it.hollow_in_lo[2], ih2 = it.hollow_in_hi[2];
+      const int rcnt = ptd0 - 1 - ih0;
 
       for (int f = sl.f0; f < sl.f1; ++f) {
-        Real *dst_f = dst_base + static_cast<std::size_t>(f) * ptsz_s;
+        Real *dst_f = dst_base + static_cast<std::size_t>(f) * f_stride_s;
         const Real *pnew = parent->GetBoundaryTargetFieldHost(target, f);
         const Real *pold = it.same_time ? pnew : parent->GetBoundaryTargetOldFieldHost(target, f);
         if (accel_mode && pold == nullptr) {
           pold = pnew;
         }
         if (pnew == nullptr || pold == nullptr) {
-          std::fill_n(dst_f, ptsz_s, Real(0.0));
+          std::fill_n(dst_f, f_stride_s, Real(0.0));
           continue;
         }
-        // Copy contiguous x-rows directly when `pold == pnew`, else SIMD-blend `c1*old + c2*new`.
+        // Copy contiguous x-rows (or hollow-shell strips) directly or SIMD-blend `c1*old + c2*new`.
         std::size_t out_off = 0;
         if (pold == pnew) {
           for (int k = 0; k < ptd2; ++k) {
             const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
+            const bool k_mid = hollow && (k >= il2 && k <= ih2);
             for (int j = 0; j < ptd1; ++j) {
               const std::size_t row =
                   kbase + static_cast<std::size_t>(ps1 + j) * pd0_s + static_cast<std::size_t>(ps0);
-              std::memcpy(dst_f + out_off, pnew + row, ptd0_s * sizeof(Real));
-              out_off += ptd0_s;
+              if (k_mid && j >= il1 && j <= ih1) {
+                std::memcpy(dst_f + out_off, pnew + row, static_cast<std::size_t>(il0) * sizeof(Real));
+                out_off += static_cast<std::size_t>(il0);
+                std::memcpy(dst_f + out_off, pnew + row + static_cast<std::size_t>(ih0 + 1),
+                            static_cast<std::size_t>(rcnt) * sizeof(Real));
+                out_off += static_cast<std::size_t>(rcnt);
+              } else {
+                std::memcpy(dst_f + out_off, pnew + row, ptd0_s * sizeof(Real));
+                out_off += ptd0_s;
+              }
             }
           }
         } else {
           for (int k = 0; k < ptd2; ++k) {
             const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
+            const bool k_mid = hollow && (k >= il2 && k <= ih2);
             for (int j = 0; j < ptd1; ++j) {
               const std::size_t row =
                   kbase + static_cast<std::size_t>(ps1 + j) * pd0_s + static_cast<std::size_t>(ps0);
               enzo::RestrictPtr<const Real> r_old = pold + row;
               enzo::RestrictPtr<const Real> r_new = pnew + row;
-              enzo::RestrictPtr<Real> r_dst = dst_f + out_off;
+              if (k_mid && j >= il1 && j <= ih1) {
+                enzo::RestrictPtr<Real> r_dst_l = dst_f + out_off;
+                for (int i = 0; i < il0; ++i) {
+                  r_dst_l[i] = c1 * r_old[i] + c2 * r_new[i];
+                }
+                out_off += static_cast<std::size_t>(il0);
+                enzo::RestrictPtr<Real> r_dst_r = dst_f + out_off;
+                for (int i = 0; i < rcnt; ++i) {
+                  const int ii = ih0 + 1 + i;
+                  r_dst_r[i] = c1 * r_old[ii] + c2 * r_new[ii];
+                }
+                out_off += static_cast<std::size_t>(rcnt);
+              } else {
+                enzo::RestrictPtr<Real> r_dst = dst_f + out_off;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-              for (int i = 0; i < ptd0; ++i) {
-                r_dst[i] = c1 * r_old[i] + c2 * r_new[i];
+                for (int i = 0; i < ptd0; ++i) {
+                  r_dst[i] = c1 * r_old[i] + c2 * r_new[i];
+                }
+                out_off += ptd0_s;
               }
-              out_off += ptd0_s;
             }
           }
         }
@@ -3459,7 +3593,10 @@ void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &ite
           is_remote ? it.ParentTempDim : it.ParentDim, it.Refinement, it.Offset, it.ParentTempSize,
           it.nbf, ft, s2b, is_remote ? Real(0.0) : it.coef1, is_remote ? Real(1.0) : it.coef2,
           is_remote ? true : it.same_time, /*inner_nt=*/1, pt.f0, pt.f1,
-          /*do_restore_energy=*/pt.full_grid);
+          /*do_restore_energy=*/pt.full_grid,
+          (is_remote && it.use_hollow_shell) ? it.hollow_in_lo : nullptr,
+          (is_remote && it.use_hollow_shell) ? it.hollow_in_hi : nullptr,
+          (is_remote && it.use_hollow_shell) ? it.shell_elems : 0);
     });
   }
   if (exc_guard.check_or_rethrow() == FAIL) {
@@ -3506,7 +3643,8 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   static std::vector<int> send_peers;
   static std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
-                                       recv_by_peer, send_peers, recv_peers);
+                                       recv_by_peer, send_peers, recv_peers,
+                                       /*allow_hollow_shell=*/true);
 
   const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
 
@@ -3569,7 +3707,8 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   std::vector<int> send_peers;
   std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
-                                       recv_by_peer, send_peers, recv_peers);
+                                       recv_by_peer, send_peers, recv_peers,
+                                       /*allow_hollow_shell=*/true);
 
   std::vector<int> local_grids;
   local_grids.reserve(local_items.size());
