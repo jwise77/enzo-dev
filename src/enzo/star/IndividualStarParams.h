@@ -85,6 +85,8 @@ struct IndividualStarParams {
   int feedback_mode = 0;                                    // IndividualStarFeedbackKinematics
   Real feedback_kinetic_fraction = static_cast<Real>(0.0);  // Used when feedback_mode == 2
   int print_sn_stats = 0;
+  Real temperature_limit = static_cast<Real>(-1.0);        // [K]; <= 0 disables mass-loading cap
+  Real temperature_limit_factor = static_cast<Real>(2.0);  // Max per-step density multiplier (>= 1)
 
   // --- Yields & Abundances ---
   int surface_abundances = 0;

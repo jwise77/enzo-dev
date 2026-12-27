@@ -388,6 +388,7 @@ set(ENZO_CORE_SOURCES
     Grid_ComputePressure.C
     Grid_ComputeRandomForcingFields.C
     Grid_ComputeTemperatureField.C
+    Grid_ApplyTemperatureLimit.C
     Grid_ComputeTimeStep.C
     Grid_ComputeVectorAnalysisFields.C
     Grid_ComputeVertexCenteredField.C

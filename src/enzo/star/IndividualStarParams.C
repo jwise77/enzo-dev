@@ -98,6 +98,8 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret +=
       enzo::read_param(line, "IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
   ret += enzo::read_param(line, "IndividualStarPrintSNStats", p.print_sn_stats);
+  ret += enzo::read_param(line, "IndividualStarTemperatureLimit", p.temperature_limit);
+  ret += enzo::read_param(line, "IndividualStarTemperatureLimitFactor", p.temperature_limit_factor);
 
   // Step 3: Yields & Abundances
   ret += enzo::read_param(line, "IndividualStarSurfaceAbundances", p.surface_abundances);
@@ -252,6 +254,13 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
     ENZO_VFAIL("PhotoelectricHeatingDustModel = {} is invalid (expected 0 or 1).\n",
                p.pe_dust_model);
   }
+  if (p.temperature_limit > static_cast<Real>(0) &&
+      !(p.temperature_limit_factor >= static_cast<Real>(1.0))) {
+    ENZO_VFAIL(
+        "IndividualStarTemperatureLimitFactor = {} must be >= 1.0 when "
+        "IndividualStarTemperatureLimit = {} > 0.\n",
+        p.temperature_limit_factor, p.temperature_limit);
+  }
 }
 
 // Serializes IndividualStarParams to parameter/checkpoint file fptr via enzo::ParamSection.
@@ -308,6 +317,8 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   sec.write("IndividualStarFeedbackMode", p.feedback_mode);
   sec.write("IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
   sec.write("IndividualStarPrintSNStats", p.print_sn_stats);
+  sec.write("IndividualStarTemperatureLimit", p.temperature_limit);
+  sec.write("IndividualStarTemperatureLimitFactor", p.temperature_limit_factor);
 
   // Yields, Abundances, & Table Paths
   sec.write("IndividualStarSurfaceAbundances", p.surface_abundances);
