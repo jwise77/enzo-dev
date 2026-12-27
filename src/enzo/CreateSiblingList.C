@@ -46,7 +46,6 @@ namespace {
 struct LevelSiblingCacheEntry {
   bool valid = false;
   int rank = 0;
-  std::uint64_t geom_hash = 0;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
   std::vector<HierarchyEntry *> entries;
@@ -58,42 +57,20 @@ struct LevelSiblingCacheEntry {
 
 static std::array<LevelSiblingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_level_sib_cache;
 
-inline std::uint64_t fnv_mix_bytes(std::uint64_t h, const void *ptr, std::size_t nbytes) noexcept {
-  const auto *b = static_cast<const unsigned char *>(ptr);
-  for (std::size_t i = 0; i < nbytes; ++i) {
-    h ^= static_cast<std::uint64_t>(b[i]);
-    h *= 1099511628211ull;
-  }
-  return h;
-}
-
-inline std::uint64_t compute_level_geom_hash(HierarchyEntry **Grids, int NumberOfGrids,
-                                             int top_rank) noexcept {
-  std::uint64_t h = 14695981039346656037ull;
-  h = fnv_mix_bytes(h, &NumberOfGrids, sizeof(NumberOfGrids));
-  for (int g = 0; g < NumberOfGrids; ++g) {
-    grid *gd = Grids[g]->GridData;
-    int r = top_rank;
-    int dims[MAX_DIMENSION] = {1, 1, 1};
-    FLOAT le[MAX_DIMENSION] = {};
-    FLOAT re[MAX_DIMENSION] = {};
-    gd->ReturnGridInfo(&r, dims, le, re);
-    for (int d = 0; d < r; ++d) {
-      h = fnv_mix_bytes(h, &dims[d], sizeof(dims[d]));
-      h = fnv_mix_bytes(h, &le[d], sizeof(le[d]));
-      h = fnv_mix_bytes(h, &re[d], sizeof(re[d]));
-    }
-  }
-  return h;
-}
-
 }  // namespace
 
 // Invalidates all cached per-level sibling adjacency CSR tables; invoked by
-// grid::~grid() to eliminate stale pointer and allocator ABA hazards.
+// grid::~grid() for level-0 or uninitialized-level grids.
 void InvalidateCachedSiblingLists() noexcept {
   for (auto &ce : g_level_sib_cache) {
     ce.valid = false;
+  }
+}
+
+// Invalidates cached sibling adjacency CSR table for a single AMR level.
+void InvalidateCachedSiblingList(int level) noexcept {
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    g_level_sib_cache[static_cast<std::size_t>(level)].valid = false;
   }
 }
 
@@ -161,11 +138,9 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
   if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
-    std::uint64_t cur_ghash = 0;
     if (use_cache) {
-      cur_ghash = compute_level_geom_hash(Grids, NumberOfGrids, MetaData->TopGridRank);
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
-      bool hit = ce.valid && ce.rank == MetaData->TopGridRank && ce.geom_hash == cur_ghash &&
+      bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
                  static_cast<int>(ce.grids.size()) == NumberOfGrids;
       if (hit) {
         for (int d = 0; d < MetaData->TopGridRank; ++d) {
@@ -176,7 +151,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
-      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
+      // Reuse flattened sibling CSR lists on exact pointer, monotonic GridInstanceID, and BC match.
       if (hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const std::size_t gi = static_cast<std::size_t>(grid1);
@@ -243,7 +218,6 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       ce.valid = true;
       ce.rank = MetaData->TopGridRank;
-      ce.geom_hash = cur_ghash;
       for (int d = 0; d < MAX_DIMENSION; ++d) {
         ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
         ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];

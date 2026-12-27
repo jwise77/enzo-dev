@@ -12,6 +12,7 @@
 #define ENZO_LEVEL_ADJACENCY_CACHE_H_
 
 void InvalidateCachedSiblingLists() noexcept;
+void InvalidateCachedSiblingList(int level) noexcept;
 void InvalidateCachedSublingLists() noexcept;
 
 #endif  // ENZO_LEVEL_ADJACENCY_CACHE_H_

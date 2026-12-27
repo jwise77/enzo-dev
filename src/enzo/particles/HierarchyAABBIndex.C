@@ -24,6 +24,7 @@
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankParticleStore.h"
 
 namespace enzo::particles {
 
@@ -287,6 +288,8 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
 
   // Invalidate any empty/derefined levels across the entire hierarchy depth so dangling grid_ptr
   // leaves can never survive partial-range ensure_built calls, and refresh [l0, l1] trees.
+  const auto &pstore = RankParticleStore::instance();
+  const std::uint64_t store_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     if (LevelArray[l] == nullptr) {
       if (levels_[l].valid) {
@@ -296,17 +299,28 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
     }
     if (l >= l0 && l <= l1) {
       LevelHierarchyEntry *head = LevelArray[l];
+      const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
+      LevelTree &tree = levels_[l];
+      // O(1) epoch fast-path when RankParticleStore manages this hierarchy and neither
+      // topology epoch, store layout epoch, nor level head changed (grid destruction
+      // invalidates `tree.valid` directly in grid::~grid()).
+      if (store_ep > 0u && tree.valid && tree.built_topology_epoch == topo_ep &&
+          tree.built_store_epoch == store_ep && tree.built_head == head &&
+          tree.built_head_grid == head->GridData) {
+        continue;
+      }
       int count = 0;
       int lvl_ndim = ndim_;
       const std::uint64_t fp = compute_level_fingerprint(head, count, lvl_ndim);
-      const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
-      LevelTree &tree = levels_[l];
       if (!tree.valid || tree.built_topology_epoch != topo_ep || tree.num_grids != count ||
           tree.geometry_fingerprint != fp) {
         rebuild_level(l, head);
         tree.built_topology_epoch = topo_ep;
         tree.geometry_fingerprint = fp;
       }
+      tree.built_store_epoch = store_ep;
+      tree.built_head = head;
+      tree.built_head_grid = head->GridData;
     }
   }
 
