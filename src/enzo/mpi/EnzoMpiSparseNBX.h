@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -228,7 +229,15 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
 
   // Probe and receive exactly expected_recv_peers payloads, collecting by
   // source rank so callback delivery is deterministic regardless of arrival order.
-  std::vector<std::pair<int, std::vector<T>>> received;
+  // Use uninitialized storage for single-chunk messages (overwritten immediately by
+  // MPI_Mrecv) to avoid redundant zero-fill page-fault storms on large payloads.
+  struct RecvSlot {
+    int src = -1;
+    std::unique_ptr<T[]> raw_buf;
+    std::size_t raw_size = 0;
+    std::vector<T> multi_buf;
+  };
+  std::vector<RecvSlot> received;
   received.reserve(static_cast<std::size_t>(std::max(0, expected_recv_peers)));
   for (int r = 0; r < expected_recv_peers; ++r) {
     MPI_Message msg = MPI_MESSAGE_NULL;
@@ -242,28 +251,40 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
       ENZO_FAIL("known_peer_exchange_p2p: invalid MPI_Get_count (possible tag collision).\n");
     }
     const int src = status.MPI_SOURCE;
-    std::vector<T> buf(static_cast<std::size_t>(count));
-    if (MPI_Mrecv(buf.data(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
-      ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
+    RecvSlot slot{};
+    slot.src = src;
+    if (static_cast<std::size_t>(count) < eff_limit) {
+      if (count > 0) {
+        slot.raw_buf.reset(new T[static_cast<std::size_t>(count)]);
+        slot.raw_size = static_cast<std::size_t>(count);
+      }
+      if (MPI_Mrecv(slot.raw_buf.get(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
+      }
+    } else {
+      slot.multi_buf.resize(static_cast<std::size_t>(count));
+      if (MPI_Mrecv(slot.multi_buf.data(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+        ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
+      }
+      while (static_cast<std::size_t>(count) == eff_limit) {
+        MPI_Message cmsg = MPI_MESSAGE_NULL;
+        MPI_Status cstatus;
+        if (MPI_Mprobe(src, ex_tag, ex_comm, &cmsg, &cstatus) != MPI_SUCCESS) {
+          ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mprobe failed.\n");
+        }
+        if (MPI_Get_count(&cstatus, dtype, &count) != MPI_SUCCESS || count == MPI_UNDEFINED ||
+            count < 0) {
+          ENZO_FAIL("known_peer_exchange_p2p: invalid continuation MPI_Get_count.\n");
+        }
+        const std::size_t prev_sz = slot.multi_buf.size();
+        slot.multi_buf.resize(prev_sz + static_cast<std::size_t>(count));
+        T *recv_ptr = (count > 0) ? (slot.multi_buf.data() + prev_sz) : nullptr;
+        if (MPI_Mrecv(recv_ptr, count, dtype, &cmsg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+          ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mrecv failed.\n");
+        }
+      }
     }
-    while (static_cast<std::size_t>(count) == eff_limit) {
-      MPI_Message cmsg = MPI_MESSAGE_NULL;
-      MPI_Status cstatus;
-      if (MPI_Mprobe(src, ex_tag, ex_comm, &cmsg, &cstatus) != MPI_SUCCESS) {
-        ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mprobe failed.\n");
-      }
-      if (MPI_Get_count(&cstatus, dtype, &count) != MPI_SUCCESS || count == MPI_UNDEFINED ||
-          count < 0) {
-        ENZO_FAIL("known_peer_exchange_p2p: invalid continuation MPI_Get_count.\n");
-      }
-      const std::size_t prev_sz = buf.size();
-      buf.resize(prev_sz + static_cast<std::size_t>(count));
-      T *recv_ptr = (count > 0) ? (buf.data() + prev_sz) : nullptr;
-      if (MPI_Mrecv(recv_ptr, count, dtype, &cmsg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
-        ENZO_FAIL("known_peer_exchange_p2p: continuation MPI_Mrecv failed.\n");
-      }
-    }
-    received.emplace_back(src, std::move(buf));
+    received.push_back(std::move(slot));
   }
 
   if (!send_reqs.empty()) {
@@ -274,10 +295,12 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
   }
 
   std::sort(received.begin(), received.end(),
-            [](const auto &a, const auto &b) { return a.first < b.first; });
+            [](const RecvSlot &a, const RecvSlot &b) { return a.src < b.src; });
   for (const auto &entry : received) {
-    if (!entry.second.empty()) {
-      on_receive_chunk(entry.first, entry.second.data(), entry.second.size());
+    if (entry.raw_size > 0) {
+      on_receive_chunk(entry.src, entry.raw_buf.get(), entry.raw_size);
+    } else if (!entry.multi_buf.empty()) {
+      on_receive_chunk(entry.src, entry.multi_buf.data(), entry.multi_buf.size());
     }
   }
 }

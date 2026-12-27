@@ -322,7 +322,8 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
                                         ,
                                         MPI_Comm node_comm
 #endif
-) {
+                                        ,
+                                        bool zero_fill) {
   const std::size_t alloc_sz = std::max<std::size_t>(256, total_bytes);
 #ifdef USE_MPI
   int mpi_init = 0;
@@ -338,49 +339,58 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
     int nsize = 1;
     MPI_Comm_rank(node_comm, &nrank);
     MPI_Comm_size(node_comm, &nsize);
-    const MPI_Aint loc_bytes = (nrank == 0) ? static_cast<MPI_Aint>(alloc_sz) : 0;
-    void *loc_ptr = nullptr;
-    // Temporarily switch node_comm to MPI_ERRORS_RETURN so MPI_ERR_RMA_SHARED (e.g., on
-    // non-shared communicators or constrained /dev/shm) triggers the fallback cleanly
-    // instead of invoking Enzo's fatal MPI error handler.
-    MPI_Errhandler prev_eh = MPI_ERRHANDLER_NULL;
-    const bool have_eh = (MPI_Comm_get_errhandler(node_comm, &prev_eh) == MPI_SUCCESS);
-    if (have_eh) {
-      MPI_Comm_set_errhandler(node_comm, MPI_ERRORS_RETURN);
-    }
-    const int win_rc = MPI_Win_allocate_shared(loc_bytes, static_cast<int>(alignof(double)),
-                                               MPI_INFO_NULL, node_comm, &loc_ptr, &win_);
-    if (have_eh) {
-      MPI_Comm_set_errhandler(node_comm, prev_eh);
-      MPI_Errhandler_free(&prev_eh);
-    }
-    // Require unanimous allocation success across `node_comm` so all node ranks agree on
-    // whether to read from the shared window or fall back to POSIX /dev/shm / private heap.
-    int local_ok = (win_rc == MPI_SUCCESS && win_ != MPI_WIN_NULL) ? 1 : 0;
-    int all_ok = local_ok;
-    MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, node_comm);
-    if (all_ok) {
-      MPI_Aint q_sz = 0;
-      int disp_unit = 1;
-      void *shared_base = nullptr;
-      MPI_Win_shared_query(win_, 0, &q_sz, &disp_unit, &shared_base);
-      MPI_Win_lock_all(MPI_MODE_NOCHECK, win_);
-      if (nrank == 0 && shared_base != nullptr) {
-        std::memset(shared_base, 0, alloc_sz);
+    // Add 25% growth headroom (4 KiB aligned) so minor substep size fluctuations
+    // do not trigger repeated munmap/shm_open/mmap churn.
+    const std::size_t grown_sz =
+        ((alloc_sz + alloc_sz / 4u + 4095u) & ~static_cast<std::size_t>(4095u));
+
+    static bool s_mpi_win_shared_unavailable = false;
+    if (!s_mpi_win_shared_unavailable) {
+      const MPI_Aint loc_bytes = (nrank == 0) ? static_cast<MPI_Aint>(grown_sz) : 0;
+      void *loc_ptr = nullptr;
+      // Temporarily switch node_comm to MPI_ERRORS_RETURN so MPI_ERR_RMA_SHARED (e.g., on
+      // non-shared communicators or constrained /dev/shm) triggers the fallback cleanly
+      // instead of invoking Enzo's fatal MPI error handler.
+      MPI_Errhandler prev_eh = MPI_ERRHANDLER_NULL;
+      const bool have_eh = (MPI_Comm_get_errhandler(node_comm, &prev_eh) == MPI_SUCCESS);
+      if (have_eh) {
+        MPI_Comm_set_errhandler(node_comm, MPI_ERRORS_RETURN);
       }
-      // Publish zero-initialization from node rank 0 to all peer readers before returning.
-      MPI_Win_sync(win_);
-      MPI_Barrier(node_comm);
-      base_ptr_ = shared_base;
-      allocated_bytes_ = alloc_sz;
-      using_shared_win_ = true;
-      using_posix_shm_ = false;
-      bound_comm_ = node_comm;
-      return base_ptr_;
-    }
-    if (win_ != MPI_WIN_NULL) {
-      MPI_Win_free(&win_);
-      win_ = MPI_WIN_NULL;
+      const int win_rc = MPI_Win_allocate_shared(loc_bytes, static_cast<int>(alignof(double)),
+                                                 MPI_INFO_NULL, node_comm, &loc_ptr, &win_);
+      if (have_eh) {
+        MPI_Comm_set_errhandler(node_comm, prev_eh);
+        MPI_Errhandler_free(&prev_eh);
+      }
+      // Require unanimous allocation success across `node_comm` so all node ranks agree on
+      // whether to read from the shared window or fall back to POSIX /dev/shm / private heap.
+      int local_ok = (win_rc == MPI_SUCCESS && win_ != MPI_WIN_NULL) ? 1 : 0;
+      int all_ok = local_ok;
+      MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, node_comm);
+      if (all_ok) {
+        MPI_Aint q_sz = 0;
+        int disp_unit = 1;
+        void *shared_base = nullptr;
+        MPI_Win_shared_query(win_, 0, &q_sz, &disp_unit, &shared_base);
+        MPI_Win_lock_all(MPI_MODE_NOCHECK, win_);
+        if (zero_fill && nrank == 0 && shared_base != nullptr) {
+          std::memset(shared_base, 0, grown_sz);
+        }
+        // Publish zero-initialization from node rank 0 to all peer readers before returning.
+        MPI_Win_sync(win_);
+        MPI_Barrier(node_comm);
+        base_ptr_ = shared_base;
+        allocated_bytes_ = grown_sz;
+        using_shared_win_ = true;
+        using_posix_shm_ = false;
+        bound_comm_ = node_comm;
+        return base_ptr_;
+      }
+      if (win_ != MPI_WIN_NULL) {
+        MPI_Win_free(&win_);
+        win_ = MPI_WIN_NULL;
+      }
+      s_mpi_win_shared_unavailable = true;
     }
 
 #if defined(__linux__)
@@ -398,7 +408,7 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
                       static_cast<long>(getpid()), seq);
         fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
         if (fd >= 0) {
-          if (ftruncate(fd, static_cast<off_t>(alloc_sz)) == 0) {
+          if (ftruncate(fd, static_cast<off_t>(grown_sz)) == 0) {
             root_ok = 1;
           } else {
             close(fd);
@@ -416,7 +426,7 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
           fd = shm_open(shm_name, O_RDWR, 0600);
         }
         if (fd >= 0) {
-          mapped = mmap(nullptr, alloc_sz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+          mapped = mmap(nullptr, grown_sz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
           close(fd);
           fd = -1;
         }
@@ -429,21 +439,23 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
           shm_unlink(shm_name);
         }
         if (all_map_ok) {
-          if (nrank == 0) {
-            std::memset(mapped, 0, alloc_sz);
+          // Newly ftruncate'd POSIX /dev/shm objects are kernel zero-filled on Linux;
+          // only touch pages on rank 0 when explicitly requested.
+          if (zero_fill && nrank == 0) {
+            std::memset(mapped, 0, grown_sz);
           }
           std::atomic_thread_fence(std::memory_order_seq_cst);
           MPI_Barrier(node_comm);
           base_ptr_ = mapped;
-          allocated_bytes_ = alloc_sz;
-          posix_shm_bytes_ = alloc_sz;
+          allocated_bytes_ = grown_sz;
+          posix_shm_bytes_ = grown_sz;
           using_shared_win_ = true;
           using_posix_shm_ = true;
           bound_comm_ = node_comm;
           return base_ptr_;
         }
         if (map_ok) {
-          munmap(mapped, alloc_sz);
+          munmap(mapped, grown_sz);
         }
       }
     }
@@ -898,27 +910,107 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   all_priors = loc_priors;
 #endif
 
-  // Step 4: Build per-grid geometries, byte budgets, and predicted segment / coupled costs.
+  // Step 4: Validate/populate per-level ABA-safe geometry, Hilbert key, and layout cache
+  // (keyed on HierarchyEntry*, grid*, and monotonic GridInstanceID), then predict segments.
   std::vector<RTGridGeomPOD> geoms(static_cast<std::size_t>(total_grids_));
+  std::vector<std::uint64_t> cached_hkeys(static_cast<std::size_t>(total_grids_), 0);
+  std::vector<int> cached_gsz(static_cast<std::size_t>(total_grids_), 1);
+  std::vector<int> cached_act(static_cast<std::size_t>(total_grids_), 1);
+  std::vector<double> cached_pad_real_b(static_cast<std::size_t>(total_grids_), 0.0);
+  std::vector<double> cached_lin_cells(static_cast<std::size_t>(total_grids_), 4.0);
+  {
+    int lvl_fid_cursor = 0;
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      const int ng = nGrids[l];
+      if (ng <= 0) {
+        continue;
+      }
+      CachedLevelFluxAdj &cadj = cached_level_adj_[static_cast<std::size_t>(l)];
+      int hit_int = (cadj.valid && cadj.num_grids == ng &&
+                     static_cast<int>(cadj.stamps.size()) == ng)
+                        ? 1
+                        : 0;
+      if (hit_int) {
 #ifdef _OPENMP
-#pragma omp parallel for if (total_grids_ >= 256) schedule(static)
+#pragma omp parallel for if (ng >= 512) schedule(static) reduction(& : hit_int)
 #endif
-  for (int fid = 0; fid < total_grids_; ++fid) {
-    grid *g = flat_grids_[static_cast<std::size_t>(fid)];
-    int r = 3;
-    int gd[MAX_DIMENSION] = {1, 1, 1};
-    FLOAT le[MAX_DIMENSION] = {};
-    FLOAT re[MAX_DIMENSION] = {};
-    g->ReturnGridInfo(&r, gd, le, re);
-    RTGridGeomPOD &gm = geoms[static_cast<std::size_t>(fid)];
-    gm.level = flat_levels_[static_cast<std::size_t>(fid)];
-    for (int d = 0; d < 3; ++d) {
-      gm.active_dims[d] = (d < r && gd[d] > 1) ? std::max(1, gd[d] - 2 * NumberOfGhostZones) : 1;
-      gm.left_edge[d] = (d < r) ? le[d] : static_cast<Coord>(0);
-      gm.right_edge[d] = (d < r) ? re[d] : static_cast<Coord>(1);
+        for (int k = 0; k < ng; ++k) {
+          const int fid = lvl_fid_cursor + k;
+          const CachedLevelAdjStamp &st = cadj.stamps[static_cast<std::size_t>(k)];
+          grid *g = flat_grids_[static_cast<std::size_t>(fid)];
+          if (st.entry != flat_entries_[static_cast<std::size_t>(fid)] || st.g != g ||
+              st.instance_id != g->GetGridInstanceID()) {
+            hit_int = 0;
+          }
+        }
+      }
+      if (!hit_int) {
+        cadj.valid = true;
+        cadj.pairs_valid = false;
+        cadj.num_grids = ng;
+        cadj.stamps.resize(static_cast<std::size_t>(ng));
+        cadj.touching_pairs.clear();
+#ifdef _OPENMP
+#pragma omp parallel for if (ng >= 256) schedule(static)
+#endif
+        for (int k = 0; k < ng; ++k) {
+          const int fid = lvl_fid_cursor + k;
+          grid *g = flat_grids_[static_cast<std::size_t>(fid)];
+          CachedLevelAdjStamp &st = cadj.stamps[static_cast<std::size_t>(k)];
+          st.entry = flat_entries_[static_cast<std::size_t>(fid)];
+          st.g = g;
+          st.instance_id = g->GetGridInstanceID();
+          int r = 3;
+          int gd[MAX_DIMENSION] = {1, 1, 1};
+          FLOAT le[MAX_DIMENSION] = {};
+          FLOAT re[MAX_DIMENSION] = {};
+          g->ReturnGridInfo(&r, gd, le, re);
+          st.geom.level = l;
+          st.gsz = 1;
+          st.act = 1;
+          for (int d = 0; d < 3; ++d) {
+            if (d < r && gd[d] > 1) {
+              st.dims[d] = gd[d];
+              st.sidx[d] = NumberOfGhostZones;
+              st.adims[d] = std::max(1, gd[d] - 2 * NumberOfGhostZones);
+            } else {
+              st.dims[d] = 1;
+              st.sidx[d] = 0;
+              st.adims[d] = 1;
+            }
+            st.gsz *= st.dims[d];
+            st.act *= st.adims[d];
+            st.geom.active_dims[d] = st.adims[d];
+            st.geom.left_edge[d] = (d < r) ? le[d] : static_cast<Coord>(0);
+            st.geom.right_edge[d] = (d < r) ? re[d] : static_cast<Coord>(1);
+          }
+          st.geom.dx = static_cast<Real>((st.geom.right_edge[0] - st.geom.left_edge[0]) /
+                                         static_cast<Coord>(st.geom.active_dims[0]));
+          FLOAT center[MAX_DIMENSION] = {};
+          for (int d = 0; d < 3; ++d) {
+            center[d] = FLOAT(0.5) * (st.geom.left_edge[d] + st.geom.right_edge[d]);
+          }
+          st.hkey = HilbertKey3D_U64(center, 3);
+          st.pad_real_b =
+              static_cast<double>(grid::ComputePaddedFieldStride(st.gsz)) * sizeof(Real);
+          st.linear_cells = std::max(4.0, std::cbrt(static_cast<double>(st.act)));
+        }
+      }
+#ifdef _OPENMP
+#pragma omp parallel for if (ng >= 512) schedule(static)
+#endif
+      for (int k = 0; k < ng; ++k) {
+        const int fid = lvl_fid_cursor + k;
+        const CachedLevelAdjStamp &st = cadj.stamps[static_cast<std::size_t>(k)];
+        geoms[static_cast<std::size_t>(fid)] = st.geom;
+        cached_hkeys[static_cast<std::size_t>(fid)] = st.hkey;
+        cached_gsz[static_cast<std::size_t>(fid)] = st.gsz;
+        cached_act[static_cast<std::size_t>(fid)] = st.act;
+        cached_pad_real_b[static_cast<std::size_t>(fid)] = st.pad_real_b;
+        cached_lin_cells[static_cast<std::size_t>(fid)] = st.linear_cells;
+      }
+      lvl_fid_cursor += ng;
     }
-    gm.dx = static_cast<Real>((gm.right_edge[0] - gm.left_edge[0]) /
-                              static_cast<Coord>(gm.active_dims[0]));
   }
 
   Real dom_w[3] = {Real(1), Real(1), Real(1)};
@@ -993,19 +1085,16 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                   : 0) +
       n_t2_acc;
 
-  // Step 5: Compute Hilbert keys, Kalman predicted seconds, and Tier-1/Tier-2 byte estimates.
+  // Step 5: Populate per-grid plan inputs from cached geometry/Hilbert keys and Kalman costs.
   std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
+  std::vector<std::uint8_t> grid_rt_active(static_cast<std::size_t>(total_grids_), 0u);
 #ifdef _OPENMP
 #pragma omp parallel for if (total_grids_ >= 256) schedule(static)
 #endif
   for (int fid = 0; fid < total_grids_; ++fid) {
     RTGridPlanInput &pi = plan_inputs[static_cast<std::size_t>(fid)];
     pi.geom = geoms[static_cast<std::size_t>(fid)];
-    FLOAT center[MAX_DIMENSION] = {};
-    for (int d = 0; d < 3; ++d) {
-      center[d] = FLOAT(0.5) * (pi.geom.left_edge[d] + pi.geom.right_edge[d]);
-    }
-    pi.hkey = HilbertKey3D_U64(center, 3);
+    pi.hkey = cached_hkeys[static_cast<std::size_t>(fid)];
     pi.home_proc = home_procs_[static_cast<std::size_t>(fid)];
     HierarchyEntry *he = flat_entries_[static_cast<std::size_t>(fid)];
     if (he->ParentGrid != nullptr && he->ParentGrid->GridData != nullptr) {
@@ -1016,18 +1105,18 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       }
     }
     const double seg = pred_segs[static_cast<std::size_t>(fid)];
-    const double n_act = static_cast<double>(pi.geom.active_cells());
+    const int gsz = cached_gsz[static_cast<std::size_t>(fid)];
+    const int act = cached_act[static_cast<std::size_t>(fid)];
+    const double n_act = static_cast<double>(act);
     const bool has_rad = (seg > 0.0 || prior_rad[static_cast<std::size_t>(fid)] != 0);
     // Estimate per-grid wire traffic (interior active cells) vs padded slab residency bytes.
     pi.t_transport_sec = kalman.PredictTransportSec(seg, det_lb, gpu_on);
     pi.t_coupled_sec = kalman.PredictCoupledSec(n_act, has_rad, coupled_on, det_lb, gpu_on);
+    grid_rt_active[static_cast<std::size_t>(fid)] =
+        (pi.t_transport_sec + pi.t_coupled_sec > 0.0) ? 1u : 0u;
 
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
-                       act);
-    const double act_real_b = static_cast<double>(act) * sizeof(Real);
-    const double pad_real_b =
-        static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
+    const double act_real_b = n_act * sizeof(Real);
+    const double pad_real_b = cached_pad_real_b[static_cast<std::size_t>(fid)];
 
     pi.tier1_setup_bytes =
         static_cast<double>(t1_sel.wire_setup_compact_slots.size()) * act_real_b +
@@ -1051,11 +1140,9 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       per_axis[d] = allow_per && (MetaData->LeftFaceBoundaryCondition[d] == periodic ||
                                   MetaData->RightFaceBoundaryCondition[d] == periodic);
     }
-    // Use tight per-level bounding boxes with 32^3 bins + OpenMP so zoom-in AMR levels
-    // (e.g. 117k L5 grids concentrated in 10% of the box) avoid O(N_bin^2) serial collisions.
     constexpr int kBinDim = 32;
     constexpr int kNumBins = kBinDim * kBinDim * kBinDim;
-    std::vector<std::vector<int>> bins(kNumBins);
+    std::vector<std::vector<int>> bins;
 
     int fid_cursor = 0;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -1064,57 +1151,14 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
         fid_cursor += ng;
         continue;
       }
-      // Reuse ABA-safe cached per-level touching-grid pairs when hierarchy entries, grid
-      // pointers, monotonic GridInstanceIDs, and exact Coord edge bytes match.
       CachedLevelFluxAdj &cadj = cached_level_adj_[static_cast<std::size_t>(l)];
-      bool cache_hit =
-          (cadj.valid && cadj.num_grids == ng && static_cast<int>(cadj.stamps.size()) == ng);
-      std::uint64_t ghash = 14695981039346656037ull;
-      auto mix_bytes = [&](const void *ptr, std::size_t nbytes) {
-        const auto *b = static_cast<const std::uint8_t *>(ptr);
-        for (std::size_t bi = 0; bi < nbytes; ++bi) {
-          ghash ^= static_cast<std::uint64_t>(b[bi]);
-          ghash *= 1099511628211ull;
-        }
-      };
-      for (int k = 0; k < ng; ++k) {
-        const int fid = fid_cursor + k;
-        HierarchyEntry *he = flat_entries_[static_cast<std::size_t>(fid)];
-        grid *g = flat_grids_[static_cast<std::size_t>(fid)];
-        const std::uint64_t iid = g->GetGridInstanceID();
-        const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(fid)].geom;
-        mix_bytes(&he, sizeof(he));
-        mix_bytes(&g, sizeof(g));
-        mix_bytes(&iid, sizeof(iid));
-        mix_bytes(gm.left_edge, sizeof(gm.left_edge));
-        mix_bytes(gm.right_edge, sizeof(gm.right_edge));
-        if (cache_hit) {
-          const CachedLevelAdjStamp &st = cadj.stamps[static_cast<std::size_t>(k)];
-          if (st.entry != he || st.g != g || st.instance_id != iid ||
-              std::memcmp(st.left_edge, gm.left_edge, sizeof(gm.left_edge)) != 0 ||
-              std::memcmp(st.right_edge, gm.right_edge, sizeof(gm.right_edge)) != 0) {
-            cache_hit = false;
-          }
-        }
-      }
       // Cache miss: recompute 32^3 binned touching pairs in parallel and sort deterministically.
-      if (!cache_hit || ghash != cadj.geom_hash) {
-        cadj.valid = true;
-        cadj.num_grids = ng;
-        cadj.geom_hash = ghash;
-        cadj.stamps.resize(static_cast<std::size_t>(ng));
-        // Collect unique grid indices per 32^3 spatial bin before parallel pair testing.
-        for (int k = 0; k < ng; ++k) {
-          const int fid = fid_cursor + k;
-          CachedLevelAdjStamp &st = cadj.stamps[static_cast<std::size_t>(k)];
-          st.entry = flat_entries_[static_cast<std::size_t>(fid)];
-          st.g = flat_grids_[static_cast<std::size_t>(fid)];
-          st.instance_id = st.g->GetGridInstanceID();
-          const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(fid)].geom;
-          std::memcpy(st.left_edge, gm.left_edge, sizeof(gm.left_edge));
-          std::memcpy(st.right_edge, gm.right_edge, sizeof(gm.right_edge));
-        }
+      if (!cadj.pairs_valid) {
+        cadj.pairs_valid = true;
         cadj.touching_pairs.clear();
+        if (bins.empty()) {
+          bins.resize(kNumBins);
+        }
         double lvl_lo[3], lvl_hi[3];
         const RTGridGeomPOD &g0 = plan_inputs[static_cast<std::size_t>(fid_cursor)].geom;
         for (int d = 0; d < 3; ++d) {
@@ -1179,7 +1223,6 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
 #pragma omp for schedule(dynamic, 64)
 #endif
           // Compute touching-pair AABBs against candidate neighbors in overlapping bins.
-          // Evaluate padded AABB overlap with optional periodic wrap shifts.
           for (int ia = 0; ia < ng; ++ia) {
             const RTGridGeomPOD &gu = plan_inputs[static_cast<std::size_t>(fid_cursor + ia)].geom;
             const double pad = 0.5 * static_cast<double>(gu.dx);
@@ -1244,17 +1287,11 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       for (const auto &pr : cadj.touching_pairs) {
         const int fu = fid_cursor + pr.first;
         const int fv = fid_cursor + pr.second;
-        if (plan_inputs[static_cast<std::size_t>(fu)].t_transport_sec +
-                    plan_inputs[static_cast<std::size_t>(fu)].t_coupled_sec <=
-                0.0 ||
-            plan_inputs[static_cast<std::size_t>(fv)].t_transport_sec +
-                    plan_inputs[static_cast<std::size_t>(fv)].t_coupled_sec <=
-                0.0) {
+        if (grid_rt_active[static_cast<std::size_t>(fu)] == 0u ||
+            grid_rt_active[static_cast<std::size_t>(fv)] == 0u) {
           continue;
         }
-        const RTGridGeomPOD &gu = plan_inputs[static_cast<std::size_t>(fu)].geom;
-        const double linear_cells =
-            std::max(4.0, std::cbrt(static_cast<double>(gu.active_cells())));
+        const double linear_cells = cached_lin_cells[static_cast<std::size_t>(fu)];
         const double face_b = 2.0 * linear_cells * linear_cells * sizeof(GroupPhotonList);
         const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
         const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
@@ -1286,26 +1323,29 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   cfg.cost_model = det_lb ? 0 : RadiativeTransferLoadBalanceCostModel;
   cfg.hysteresis = static_cast<double>(RadiativeTransferLoadBalanceHysteresis);
   cfg.observed_overlay_overhead_sec = sync_overlay_overhead_sec;
-  // Probe runtime node shared-memory availability before applying intra-node discounts.
+  // Probe runtime node shared-memory availability once per process.
   {
 #ifdef USE_MPI
-    int local_shm_avail = 0;
-    if (!gpu_on && topo.num_ranks > topo.num_nodes) {
-      const auto &mpi_topo_chk = enzo::mpi::Topology::ensure_initialized();
-      if (cpu_node_arena_.using_mpi_shared_win() || mpi_topo_chk.node_comm_is_shared()) {
-        local_shm_avail = 1;
-      }
+    if (cached_shm_avail_ < 0) {
+      int local_shm_avail = 0;
+      if (!gpu_on && topo.num_ranks > topo.num_nodes) {
+        const auto &mpi_topo_chk = enzo::mpi::Topology::ensure_initialized();
+        if (cpu_node_arena_.using_mpi_shared_win() || mpi_topo_chk.node_comm_is_shared()) {
+          local_shm_avail = 1;
+        }
 #if defined(__linux__)
-      else if (access("/dev/shm", R_OK | W_OK | X_OK) == 0) {
-        local_shm_avail = 1;
-      }
+        else if (access("/dev/shm", R_OK | W_OK | X_OK) == 0) {
+          local_shm_avail = 1;
+        }
 #endif
+      }
+      int global_shm_avail = local_shm_avail;
+      if (!gpu_on && NumberOfProcessors > 1) {
+        MPI_Allreduce(&local_shm_avail, &global_shm_avail, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      }
+      cached_shm_avail_ = (global_shm_avail != 0) ? 1 : 0;
     }
-    int global_shm_avail = local_shm_avail;
-    if (!gpu_on && NumberOfProcessors > 1) {
-      MPI_Allreduce(&local_shm_avail, &global_shm_avail, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-    }
-    cfg.node_shared_memory_available = (global_shm_avail != 0);
+    cfg.node_shared_memory_available = (!gpu_on && cached_shm_avail_ != 0);
 #else
     cfg.node_shared_memory_available = false;
 #endif
@@ -1321,20 +1361,17 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     cfg.expected_substeps = 1;
   }
 
-  // Compute deterministic parked home-rank and home-node memory baselines across all ranks so
-  // Stage-1 memory caps and Stage-2 `0.90 * vcap` GPU VRAM headroom include parked home slabs!
+  // Compute deterministic parked home-rank and home-node memory baselines across all ranks
+  // using cached grid footprints (eliminating 41k redundant get_grid_3d_layout calls).
   const int nranks_topo = std::max(1, topo.num_ranks);
   const int nnodes_topo = std::max(1, topo.num_nodes);
   std::vector<double> base_rank_mem(static_cast<std::size_t>(nranks_topo), 0.0);
   std::vector<double> base_node_mem(static_cast<std::size_t>(nnodes_topo), 0.0);
+  const double cnbf_d = static_cast<double>(std::max(0, canonical_nbf_));
   for (int fid = 0; fid < total_grids_; ++fid) {
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
-                       act);
-    const double pad_real_b =
-        static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
-    const double home_bytes = static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
-                              static_cast<double>(gsz) * sizeof(grid *);
+    const double home_bytes =
+        cnbf_d * cached_pad_real_b[static_cast<std::size_t>(fid)] +
+        static_cast<double>(cached_gsz[static_cast<std::size_t>(fid)]) * sizeof(grid *);
     const int hp = std::clamp(home_procs_[static_cast<std::size_t>(fid)], 0, nranks_topo - 1);
     base_rank_mem[static_cast<std::size_t>(hp)] += home_bytes;
     const int hn = (hp < static_cast<int>(topo.ranks.size()))
@@ -1425,6 +1462,9 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
 #ifdef TRANSFER
   // Step 1: Fast-path when no Tier-1 moves are planned.
   tier1_primary_states_.clear();
+  tier1_shm_slots_.clear();
+  tier1_shm_slot_by_fid_.clear();
+  tier1_shm_active_ = false;
   out_primary_emitters.clear();
 
   if (!plan_.has_tier1_moves) {
@@ -1453,10 +1493,281 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   }
 
 #ifdef USE_MPI
-  // Step 3: Collect outgoing move tasks and compute deterministic per-peer packet offsets.
-  std::map<int, std::vector<std::uint8_t>> peer_sends;
+  // Step 3: Build deterministic same-node POSIX /dev/shm Tier-1 layout (zero MPI, zero
+  // per-substep malloc/zero-fill/munmap) when running on CPU with adaptive RT, and route
+  // any cross-node or photon-carrying moves through known_peer_exchange_p2p.
   const bool carry_photons = (RadiativeTransferAdaptiveTimestep == FALSE);
   const bool gpu_on = enzo::target::gpu_active();
+  const auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
+  const auto &hw_topo = enzo::topo::DiscoverHardwareTopology();
+  const int my_node = (MyProcessorNumber < static_cast<int>(hw_topo.ranks.size()))
+                          ? hw_topo.ranks[MyProcessorNumber].node_id
+                          : mpi_topo.node_id();
+
+  struct Tier1ShmSetupHdr {
+    std::int32_t fid = -1;
+    std::int32_t orig_nbf = 0;
+    std::int32_t compact_nbf = 0;
+    std::int32_t n_wire = 0;
+    std::int32_t gsz = 1;
+    std::int32_t act = 1;
+    enzo::Coord home_time = static_cast<enzo::Coord>(0);
+    enzo::Real home_dt = static_cast<enzo::Real>(0);
+    int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  };
+
+  tier1_shm_slot_by_fid_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), -1);
+  if (!gpu_on && !carry_photons && mpi_topo.node_size() > 1 &&
+      mpi_topo.node_comm() != MPI_COMM_NULL && canonical_nbf_ > 0) {
+    const std::size_t max_fields_u = static_cast<std::size_t>(canonical_nbf_);
+    std::size_t setup_bytes = 0;
+    std::size_t td_bytes = 0;
+    for (int fid = 0; fid < total_grids_; ++fid) {
+      const int hp = home_procs_[static_cast<std::size_t>(fid)];
+      const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
+      if (hp == pp) {
+        continue;
+      }
+      const int hp_node =
+          (hp < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[hp].node_id : 0;
+      const int pp_node =
+          (pp < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[pp].node_id : 0;
+      if (hp_node != my_node || pp_node != my_node) {
+        continue;
+      }
+      Tier1ShmSlotLayout sl{};
+      sl.fid = fid;
+      sl.home_proc = hp;
+      sl.primary_proc = pp;
+      int eidx[3] = {0, 0, 0};
+      get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], sl.dims, sl.sidx, eidx,
+                         sl.adims, sl.gsz, sl.act);
+
+      sl.setup_off = enzo::staging::align128(setup_bytes);
+      const std::size_t sm_off_rel = enzo::staging::align128(sizeof(Tier1ShmSetupHdr));
+      const std::size_t wire_off_rel =
+          enzo::staging::align128(sm_off_rel + static_cast<std::size_t>(sl.gsz) * sizeof(std::int32_t));
+      setup_bytes = enzo::staging::align128(
+          sl.setup_off + wire_off_rel +
+          max_fields_u * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
+
+      sl.td_off = enzo::staging::align128(td_bytes);
+      const std::size_t td_hdr_slots_rel =
+          enzo::staging::align128(256u + max_fields_u * sizeof(int));
+      td_bytes = enzo::staging::align128(
+          sl.td_off + td_hdr_slots_rel +
+          max_fields_u * static_cast<std::size_t>(sl.act) * sizeof(enzo::Real));
+
+      tier1_shm_slots_.push_back(sl);
+    }
+
+    if (!tier1_shm_slots_.empty()) {
+      const std::size_t req_shm = std::max(setup_bytes, td_bytes);
+      tier1_shm_arena_.EnsureCollective(req_shm, mpi_topo.node_comm(), /*zero_fill=*/false);
+      if (tier1_shm_arena_.using_mpi_shared_win() && tier1_shm_arena_.base_ptr() != nullptr) {
+        tier1_shm_active_ = true;
+        for (std::size_t si = 0; si < tier1_shm_slots_.size(); ++si) {
+          tier1_shm_slot_by_fid_[static_cast<std::size_t>(tier1_shm_slots_[si].fid)] =
+              static_cast<int>(si);
+        }
+      } else {
+        tier1_shm_slots_.clear();
+      }
+    }
+  }
+
+  // Same-node POSIX /dev/shm Tier-1 pack + barrier + parallel unpack.
+  if (tier1_shm_active_) {
+    char *const shm_base = static_cast<char *>(tier1_shm_arena_.base_ptr());
+    std::vector<int> local_shm_send_idxs;
+    std::vector<int> local_shm_recv_idxs;
+    for (int si = 0; si < static_cast<int>(tier1_shm_slots_.size()); ++si) {
+      if (tier1_shm_slots_[static_cast<std::size_t>(si)].home_proc == MyProcessorNumber) {
+        local_shm_send_idxs.push_back(si);
+      } else if (tier1_shm_slots_[static_cast<std::size_t>(si)].primary_proc == MyProcessorNumber) {
+        local_shm_recv_idxs.push_back(si);
+      }
+    }
+
+    const int n_shm_send = static_cast<int>(local_shm_send_idxs.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (n_shm_send >= 2) schedule(dynamic, 1)
+#endif
+    for (int k = 0; k < n_shm_send; ++k) {
+      const Tier1ShmSlotLayout &sl =
+          tier1_shm_slots_[static_cast<std::size_t>(local_shm_send_idxs[static_cast<std::size_t>(k)])];
+      grid *g = flat_grids_[static_cast<std::size_t>(sl.fid)];
+      Tier1ShmSetupHdr hdr{};
+      hdr.fid = static_cast<std::int32_t>(sl.fid);
+      hdr.orig_nbf = static_cast<std::int32_t>(g->ReturnNumberOfBaryonFields());
+      g->ReturnFieldType(hdr.orig_ft);
+      const Tier1FieldSelection sel = select_tier1_compact_fields(hdr.orig_ft, hdr.orig_nbf);
+      hdr.compact_nbf = static_cast<std::int32_t>(sel.compact_nbf);
+      hdr.n_wire = static_cast<std::int32_t>(sel.wire_setup_compact_slots.size());
+      hdr.gsz = static_cast<std::int32_t>(sl.gsz);
+      hdr.act = static_cast<std::int32_t>(sl.act);
+      hdr.home_time = g->ReturnTime();
+      hdr.home_dt = g->ReturnTimeStep();
+
+      std::uint8_t *slot_ptr = reinterpret_cast<std::uint8_t *>(shm_base + sl.setup_off);
+      std::memcpy(slot_ptr, &hdr, sizeof(hdr));
+
+      const std::size_t sm_off_rel = enzo::staging::align128(sizeof(Tier1ShmSetupHdr));
+      auto *sm_dst = reinterpret_cast<std::int32_t *>(slot_ptr + sm_off_rel);
+      if (g->SubgridMarker != nullptr) {
+        grid *const *sm_ptr = g->SubgridMarker;
+        const std::int32_t self_fid = static_cast<std::int32_t>(sl.fid);
+        for (int c = 0; c < sl.gsz; ++c) {
+          grid *mg = sm_ptr[c];
+          sm_dst[c] =
+              (mg == g) ? self_fid
+                        : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
+        }
+      } else {
+        std::fill_n(sm_dst, sl.gsz, static_cast<std::int32_t>(-1));
+      }
+
+      const std::size_t wire_off_rel = enzo::staging::align128(
+          sm_off_rel + static_cast<std::size_t>(sl.gsz) * sizeof(std::int32_t));
+      std::uint8_t *wire_dst = slot_ptr + wire_off_rel;
+      const std::size_t act_bytes = static_cast<std::size_t>(sl.act) * sizeof(enzo::Real);
+      for (std::size_t w = 0; w < sel.wire_setup_orig_slots.size(); ++w) {
+        const int orig_slot = sel.wire_setup_orig_slots[w];
+        enzo::staging::pack_subbox_3d_bytes<enzo::Real>(g->BaryonField[orig_slot], sl.dims, sl.sidx,
+                                                        sl.adims, wire_dst + w * act_bytes);
+      }
+    }
+
+    tier1_shm_arena_.SyncWriteToReaders(mpi_topo.node_comm());
+
+    struct ShmRecvPrep {
+      int slot_idx = -1;
+      Tier1ShmSetupHdr hdr{};
+      Tier1FieldSelection sel{};
+    };
+    const int n_shm_recv = static_cast<int>(local_shm_recv_idxs.size());
+    std::vector<ShmRecvPrep> shm_rpreps(static_cast<std::size_t>(n_shm_recv));
+    for (int k = 0; k < n_shm_recv; ++k) {
+      const int si = local_shm_recv_idxs[static_cast<std::size_t>(k)];
+      const Tier1ShmSlotLayout &sl = tier1_shm_slots_[static_cast<std::size_t>(si)];
+      const std::uint8_t *slot_ptr =
+          reinterpret_cast<const std::uint8_t *>(shm_base + sl.setup_off);
+      ShmRecvPrep &rp = shm_rpreps[static_cast<std::size_t>(k)];
+      rp.slot_idx = si;
+      std::memcpy(&rp.hdr, slot_ptr, sizeof(rp.hdr));
+      rp.sel = select_tier1_compact_fields(rp.hdr.orig_ft, rp.hdr.orig_nbf);
+
+      grid *g = flat_grids_[static_cast<std::size_t>(sl.fid)];
+      Tier1PrimarySavedState st{};
+      st.flat_id = sl.fid;
+      st.home_proc = sl.home_proc;
+      st.orig_nbf = g->ReturnNumberOfBaryonFields();
+      st.orig_time = g->ReturnTime();
+      st.orig_old_time = g->OldTime;
+      st.orig_dt = g->ReturnTimeStep();
+      int proxy_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+      g->ReturnFieldType(proxy_ft);
+      for (int f = 0; f < st.orig_nbf; ++f) {
+        st.orig_field_types[static_cast<std::size_t>(f)] = proxy_ft[f];
+      }
+      st.compact_nbf = rp.sel.compact_nbf;
+      st.compact_to_orig_slot = rp.sel.compact_to_orig;
+      tier1_primary_states_.emplace(sl.fid, st);
+    }
+
+    enzo_omp::ParallelExceptionGuard shm_exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_shm_recv >= 2) schedule(dynamic, 1)
+#endif
+    for (int k = 0; k < n_shm_recv; ++k) {
+      shm_exc_guard.run([&]() -> int {
+        const ShmRecvPrep &rp = shm_rpreps[static_cast<std::size_t>(k)];
+        const Tier1ShmSlotLayout &sl = tier1_shm_slots_[static_cast<std::size_t>(rp.slot_idx)];
+        const std::uint8_t *slot_ptr =
+            reinterpret_cast<const std::uint8_t *>(shm_base + sl.setup_off);
+        grid *g = flat_grids_[static_cast<std::size_t>(sl.fid)];
+
+        g->SetProcessorNumber(MyProcessorNumber);
+        g->SetTime(rp.hdr.home_time);
+        g->OldTime = rp.hdr.home_time;
+        g->SetTimeStep(rp.hdr.home_dt);
+
+        const int cap_fields = std::min<int>(MAX_NUMBER_OF_BARYON_FIELDS, rp.hdr.compact_nbf + 3);
+        g->EnsureBaryonSlabCapacity(cap_fields, sl.gsz, 0);
+        int mut_nbf = rp.hdr.compact_nbf;
+        g->SetNumberOfBaryonFields(mut_nbf);
+        for (int f = 0; f < rp.hdr.compact_nbf; ++f) {
+          g->FieldType[f] = rp.sel.compact_ft[static_cast<std::size_t>(f)];
+        }
+        for (int f = rp.hdr.compact_nbf; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+          g->FieldType[f] = FieldUndefined;
+          g->BaryonField[f] = nullptr;
+        }
+
+        const std::size_t sm_off_rel = enzo::staging::align128(sizeof(Tier1ShmSetupHdr));
+        const auto *sm_src = reinterpret_cast<const std::int32_t *>(slot_ptr + sm_off_rel);
+        delete[] g->SubgridMarker;
+        g->SubgridMarker = new grid *[static_cast<std::size_t>(sl.gsz)];
+        for (int c = 0; c < sl.gsz; ++c) {
+          const std::int32_t mfid = sm_src[c];
+          g->SubgridMarker[c] = (mfid >= 0 && mfid < total_grids_)
+                                    ? flat_grids_[static_cast<std::size_t>(mfid)]
+                                    : nullptr;
+        }
+
+        const std::size_t wire_off_rel = enzo::staging::align128(
+            sm_off_rel + static_cast<std::size_t>(sl.gsz) * sizeof(std::int32_t));
+        const std::uint8_t *wire_src = slot_ptr + wire_off_rel;
+        const std::size_t act_bytes = static_cast<std::size_t>(sl.act) * sizeof(enzo::Real);
+        for (int w = 0; w < rp.hdr.n_wire; ++w) {
+          const int cs = rp.sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
+          if (g->FieldType[cs] == Density) {
+            std::fill_n(g->BaryonField[cs], sl.gsz, static_cast<enzo::Real>(tiny_number));
+          }
+          enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(
+              wire_src + static_cast<std::size_t>(w) * act_bytes, sl.dims, sl.sidx, sl.adims,
+              g->BaryonField[cs]);
+        }
+        g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+
+        g->SetRadiation(FALSE);
+        g->MarkRTFieldsDirty();
+        g->MarkKdissH2IDirty();
+        g->SetRTRaySegmentsLastStep(0);
+        return SUCCESS;
+      });
+    }
+    shm_exc_guard.check_or_rethrow();
+  }
+
+  // If Tier-2 is inactive, forward emitters hosted on same-node SHM-moved grids cleanly.
+  // (When Tier-2 is active, SetupForEvolvePhotons immediately calls RefreshSubstepEmitters.)
+  if (!plan_.has_tier2_replicas && !gpu_on && !carry_photons) {
+    std::map<int, std::vector<CoalescedEmitter>> shm_emit_sends;
+    if (tier1_shm_active_) {
+      for (const auto &kv : emitters_by_fid) {
+        const int fid = kv.first;
+        if (fid >= 0 && fid < total_grids_ &&
+            tier1_shm_slot_by_fid_[static_cast<std::size_t>(fid)] >= 0) {
+          const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
+          auto &dst_vec = shm_emit_sends[pp];
+          for (std::size_t idx : kv.second) {
+            CoalescedEmitter moved_em = home_emitters[idx];
+            moved_em.owner_rank = pp;
+            dst_vec.push_back(moved_em);
+          }
+        }
+      }
+    }
+    enzo::mpi::SparseExchangeNBX<CoalescedEmitter>(
+        shm_emit_sends, enzo::mpi::Tag::kRtOverlayEmittersNbx, MPI_COMM_WORLD,
+        [&](int /*src*/, const CoalescedEmitter *arr, std::size_t cnt) {
+          out_primary_emitters.insert(out_primary_emitters.end(), arr, arr + cnt);
+        });
+  }
+
+  // Step 3b: Collect remaining cross-node / photon-carrying / fallback move tasks for P2P.
+  std::map<int, std::vector<std::uint8_t>> peer_sends;
 
   struct Tier1SendTask {
     int fid = -1;
@@ -1480,7 +1791,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   for (int fid = 0; fid < total_grids_; ++fid) {
     const int hp = home_procs_[static_cast<std::size_t>(fid)];
     const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
-    if (hp == pp || hp != MyProcessorNumber) {
+    if (hp == pp || hp != MyProcessorNumber ||
+        tier1_shm_slot_by_fid_[static_cast<std::size_t>(fid)] >= 0) {
       continue;
     }
 
@@ -1599,12 +1911,13 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     }
   }
 
-  // Step 4: Exchange Tier-1 payloads via epoch-safe known-peer P2P (zero global barrier).
+  // Step 4: Exchange remaining cross-node / fallback Tier-1 payloads via epoch-safe P2P.
   std::unordered_set<int> expected_t1_srcs;
   for (int fid = 0; fid < total_grids_; ++fid) {
     const int hp = home_procs_[static_cast<std::size_t>(fid)];
     const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
-    if (hp != pp && pp == MyProcessorNumber) {
+    if (hp != pp && pp == MyProcessorNumber &&
+        tier1_shm_slot_by_fid_[static_cast<std::size_t>(fid)] < 0) {
       expected_t1_srcs.insert(hp);
     }
   }
@@ -1986,7 +2299,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     }
     if (max_node_bytes > 0) {
       MPI_Comm shm_comm = (mpi_topo.node_size() > 1) ? mpi_topo.node_comm() : MPI_COMM_NULL;
-      cpu_node_arena_.EnsureCollective(max_node_bytes, shm_comm);
+      cpu_node_arena_.EnsureCollective(max_node_bytes, shm_comm, /*zero_fill=*/false);
     }
     if (NumberOfProcessors > 1) {
       int loc_shm_ok = (mpi_topo.node_size() > 1 && max_node_bytes > 0 &&
@@ -3841,6 +4154,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       enzo::Real max_kph_ifront = enzo::Real(0);
       std::uint64_t ray_segments = 0;
     };
+    static_assert(sizeof(ReturnHeaderPOD) <= 256u,
+                  "ReturnHeaderPOD exceeds Tier-1 SHM header reservation");
 
     const bool carry_photons = (RadiativeTransferAdaptiveTimestep == FALSE);
     const bool coupled_on = (RadiativeTransferCoupledRateSolver != FALSE);
@@ -3852,6 +4167,14 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 #endif
 
     const bool gpu_on = enzo::target::gpu_active();
+    const auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
+    const bool use_t1_shm =
+        (tier1_shm_active_ && !gpu_on && !carry_photons && tier1_shm_arena_.base_ptr() != nullptr &&
+         mpi_topo.node_comm() != MPI_COMM_NULL);
+    const std::size_t td_hdr_slots_rel =
+        enzo::staging::align128(256u + static_cast<std::size_t>(std::max(0, canonical_nbf_)) *
+                                           sizeof(int));
+
     // Track per-peer return sizes so OpenMP pack tasks write disjoint slices without locks.
     std::map<int, std::vector<std::uint8_t>> peer_sends;
     struct TeardownSendTask {
@@ -3863,7 +4186,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       std::vector<int> ret_compact_slots;
       std::vector<int> ret_orig_slots;
       std::size_t peer_offset = 0;
+      int shm_slot_idx = -1;
     };
+    std::vector<TeardownSendTask> td_shm_tasks;
     std::vector<TeardownSendTask> td_tasks;
     td_tasks.reserve(tier1_primary_states_.size());
     std::map<int, std::size_t> td_peer_sizes;
@@ -3934,16 +4259,74 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       hdr.max_kph_ifront = g->ReturnMaximumkphIfront();
       hdr.ray_segments = g->GetRTRaySegmentsLastStep();
 
-      const std::size_t pkt_bytes =
-          sizeof(ReturnHeaderPOD) +
-          task.ret_orig_slots.size() *
-              (sizeof(int) + static_cast<std::size_t>(act) * sizeof(enzo::Real)) +
-          static_cast<std::size_t>(std::max(0, hdr.n_carry_photons)) * sizeof(PhotonBuffer);
-      // Reserve contiguous peer buffer slices so parallel pack tasks remain lock-free.
-      std::size_t &ps = td_peer_sizes[st.home_proc];
-      task.peer_offset = ps;
-      ps += pkt_bytes;
-      td_tasks.push_back(std::move(task));
+      const int shm_si =
+          (use_t1_shm && fid >= 0 && fid < static_cast<int>(tier1_shm_slot_by_fid_.size()))
+              ? tier1_shm_slot_by_fid_[static_cast<std::size_t>(fid)]
+              : -1;
+      if (shm_si >= 0) {
+        task.shm_slot_idx = shm_si;
+        td_shm_tasks.push_back(std::move(task));
+      } else {
+        const std::size_t pkt_bytes =
+            sizeof(ReturnHeaderPOD) +
+            task.ret_orig_slots.size() *
+                (sizeof(int) + static_cast<std::size_t>(act) * sizeof(enzo::Real)) +
+            static_cast<std::size_t>(std::max(0, hdr.n_carry_photons)) * sizeof(PhotonBuffer);
+        // Reserve contiguous peer buffer slices so parallel pack tasks remain lock-free.
+        std::size_t &ps = td_peer_sizes[st.home_proc];
+        task.peer_offset = ps;
+        ps += pkt_bytes;
+        td_tasks.push_back(std::move(task));
+      }
+    }
+
+    auto restore_proxy_grid = [&](grid *g, const Tier1PrimarySavedState &st) {
+      g->DeletePhotonPackages();
+      g->ReleaseBaryonSlab();
+      g->DeleteSubgridMarker();
+      g->SetTime(st.orig_time);
+      g->OldTime = st.orig_old_time;
+      g->SetTimeStep(st.orig_dt);
+      int orig_nbf_tmp = st.orig_nbf;
+      g->SetNumberOfBaryonFields(orig_nbf_tmp);
+      for (int f = 0; f < st.orig_nbf; ++f) {
+        g->FieldType[f] = st.orig_field_types[static_cast<std::size_t>(f)];
+      }
+      for (int f = st.orig_nbf; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+        g->FieldType[f] = FieldUndefined;
+      }
+    };
+
+    // Pack same-node returned grids directly into persistent POSIX /dev/shm arena in parallel.
+    if (use_t1_shm && !td_shm_tasks.empty()) {
+      char *const shm_base = static_cast<char *>(tier1_shm_arena_.base_ptr());
+      const int n_shm_td = static_cast<int>(td_shm_tasks.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (n_shm_td >= 2) schedule(dynamic, 1)
+#endif
+      for (int ti = 0; ti < n_shm_td; ++ti) {
+        const TeardownSendTask &task = td_shm_tasks[static_cast<std::size_t>(ti)];
+        const Tier1PrimarySavedState &st = *task.st;
+        const Tier1ShmSlotLayout &sl =
+            tier1_shm_slots_[static_cast<std::size_t>(task.shm_slot_idx)];
+        grid *g = flat_grids_[static_cast<std::size_t>(st.flat_id)];
+        std::uint8_t *slot_ptr = reinterpret_cast<std::uint8_t *>(shm_base + sl.td_off);
+        std::memcpy(slot_ptr, &task.hdr, sizeof(task.hdr));
+        if (!task.ret_orig_slots.empty()) {
+          std::memcpy(slot_ptr + 256u, task.ret_orig_slots.data(),
+                      task.ret_orig_slots.size() * sizeof(int));
+          std::uint8_t *fdst = slot_ptr + td_hdr_slots_rel;
+          const std::size_t act_bytes =
+              static_cast<std::size_t>(task.hdr.act_cells) * sizeof(enzo::Real);
+          for (std::size_t fi = 0; fi < task.ret_compact_slots.size(); ++fi) {
+            const int cs = task.ret_compact_slots[fi];
+            enzo::staging::pack_subbox_3d_bytes<enzo::Real>(g->BaryonField[cs], task.dims,
+                                                            task.sidx, task.adims,
+                                                            fdst + fi * act_bytes);
+          }
+        }
+        restore_proxy_grid(g, st);
+      }
     }
 
     for (const auto &kv : td_peer_sizes) {
@@ -3980,22 +4363,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           enzo::staging::write_pod_bytes(dst, cur, pb);
         }
       }
-
-      // Free temporary primary slab & SubgridMarker and restore proxy metadata cleanly!
-      g->DeletePhotonPackages();
-      g->ReleaseBaryonSlab();
-      g->DeleteSubgridMarker();
-      g->SetTime(st.orig_time);
-      g->OldTime = st.orig_old_time;
-      g->SetTimeStep(st.orig_dt);
-      int orig_nbf_tmp = st.orig_nbf;
-      g->SetNumberOfBaryonFields(orig_nbf_tmp);
-      for (int f = 0; f < st.orig_nbf; ++f) {
-        g->FieldType[f] = st.orig_field_types[static_cast<std::size_t>(f)];
-      }
-      for (int f = st.orig_nbf; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
-        g->FieldType[f] = FieldUndefined;
-      }
+      restore_proxy_grid(g, st);
     }
 
     // Step 3: Restore `ProcessorNumber = home_procs_[fid]` across all ranks before unpacking
@@ -4006,12 +4374,103 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           home_procs_[static_cast<std::size_t>(fid)]);
     }
 
-    // Step 4: Exchange return packets via epoch-safe known-peer P2P (zero global barrier).
+    // Step 4a: Unpack ALL same-node returned grids in ONE flat OpenMP parallel loop directly
+    // from POSIX /dev/shm (zero MPI, zero per-peer fragmentation, zero inner-loop heap allocs).
+    if (use_t1_shm) {
+      tier1_shm_arena_.SyncWriteToReaders(mpi_topo.node_comm());
+      const char *const shm_base = static_cast<const char *>(tier1_shm_arena_.base_ptr());
+      std::vector<int> shm_recv_idxs;
+      for (int si = 0; si < static_cast<int>(tier1_shm_slots_.size()); ++si) {
+        if (tier1_shm_slots_[static_cast<std::size_t>(si)].home_proc == MyProcessorNumber) {
+          shm_recv_idxs.push_back(si);
+        }
+      }
+      const int n_shm_recv = static_cast<int>(shm_recv_idxs.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (n_shm_recv >= 2) schedule(dynamic, 1)
+#endif
+      for (int ri = 0; ri < n_shm_recv; ++ri) {
+        const Tier1ShmSlotLayout &sl =
+            tier1_shm_slots_[static_cast<std::size_t>(shm_recv_idxs[static_cast<std::size_t>(ri)])];
+        const std::uint8_t *slot_ptr =
+            reinterpret_cast<const std::uint8_t *>(shm_base + sl.td_off);
+        ReturnHeaderPOD hdr{};
+        std::memcpy(&hdr, slot_ptr, sizeof(hdr));
+        grid *g = flat_grids_[static_cast<std::size_t>(hdr.flat_id)];
+
+        int updated_slots[MAX_NUMBER_OF_BARYON_FIELDS];
+        const int n_upd = std::clamp(static_cast<int>(hdr.n_returned_fields), 0,
+                                     MAX_NUMBER_OF_BARYON_FIELDS);
+        if (n_upd > 0) {
+          std::memcpy(updated_slots, slot_ptr + 256u, static_cast<std::size_t>(n_upd) * sizeof(int));
+        }
+
+        int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        const int orig_nbf = g->ReturnNumberOfBaryonFields();
+        g->ReturnFieldType(orig_ft);
+        int zero_rt_slots[MAX_NUMBER_OF_BARYON_FIELDS];
+        int n_zero_rt = 0;
+        if (hdr.has_radiation == FALSE &&
+            (g->RadiationPresent() == TRUE || g->ReturnRTFieldsDirty() == TRUE)) {
+          for (int f = 0; f < orig_nbf; ++f) {
+            if (is_rt_rate_or_output_field(orig_ft[f])) {
+              bool in_upd = false;
+              for (int u = 0; u < n_upd; ++u) {
+                if (updated_slots[u] == f) {
+                  in_upd = true;
+                  break;
+                }
+              }
+              if (!in_upd && n_zero_rt < MAX_NUMBER_OF_BARYON_FIELDS) {
+                zero_rt_slots[n_zero_rt++] = f;
+              }
+            }
+          }
+        }
+
+        const std::uint8_t *fsrc_base = slot_ptr + td_hdr_slots_rel;
+        const std::size_t act_bytes =
+            static_cast<std::size_t>(hdr.act_cells) * sizeof(enzo::Real);
+        for (int u = 0; u < n_upd; ++u) {
+          const int orig_sl = updated_slots[u];
+          if (is_rt_rate_or_output_field(orig_ft[orig_sl])) {
+            std::memset(g->BaryonField[orig_sl], 0,
+                        static_cast<std::size_t>(sl.gsz) * sizeof(enzo::Real));
+          }
+          enzo::staging::unpack_subbox_3d_bytes<enzo::Real>(
+              fsrc_base + static_cast<std::size_t>(u) * act_bytes, sl.dims, sl.sidx, sl.adims,
+              g->BaryonField[orig_sl]);
+        }
+        for (int z = 0; z < n_zero_rt; ++z) {
+          std::memset(g->BaryonField[zero_rt_slots[z]], 0,
+                      static_cast<std::size_t>(sl.gsz) * sizeof(enzo::Real));
+        }
+
+        if (n_upd > 0 || n_zero_rt > 0) {
+          g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+        }
+        g->SetRadiation(static_cast<char>(hdr.has_radiation));
+        if (hdr.has_radiation != FALSE) {
+          g->RTFieldsDirty = TRUE;
+        }
+        if (hdr.kdiss_dirty) {
+          g->MarkKdissH2IDirty();
+        }
+        g->MaximumkphIfront = hdr.max_kph_ifront;
+        g->IndexOfMaximumkph = hdr.max_kph_idx;
+        g->SetRTRaySegmentsLastStep(hdr.ray_segments);
+        g->SetNumberOfPhotonPackages(0);
+      }
+    }
+
+    // Step 4b: Exchange remaining cross-node / fallback return packets via epoch-safe P2P.
     std::unordered_set<int> expected_td_srcs;
     for (int fid = 0; fid < total_grids_; ++fid) {
       const int hp = home_procs_[static_cast<std::size_t>(fid)];
       const int pp = plan_.primary_proc[static_cast<std::size_t>(fid)];
-      if (hp != pp && hp == MyProcessorNumber) {
+      const bool is_shm = (use_t1_shm && fid < static_cast<int>(tier1_shm_slot_by_fid_.size()) &&
+                           tier1_shm_slot_by_fid_[static_cast<std::size_t>(fid)] >= 0);
+      if (hp != pp && hp == MyProcessorNumber && !is_shm) {
         expected_td_srcs.insert(pp);
       }
     }
@@ -4180,6 +4639,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   }
   active_ = false;
   sm_broadcast_done_ = false;
+  tier1_shm_active_ = false;
+  tier1_shm_slots_.clear();
+  tier1_shm_slot_by_fid_.clear();
   plan_ = RTLoadBalancePlan{};
   grid_replicated_flag_.clear();
   flat_grids_.clear();
@@ -4200,7 +4662,11 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
   if (!active_) {
     if (release_shared_arena) {
       cpu_node_arena_.Release();
+      tier1_shm_arena_.Release();
     }
+    tier1_shm_active_ = false;
+    tier1_shm_slots_.clear();
+    tier1_shm_slot_by_fid_.clear();
     flat_grids_.clear();
     flat_entries_.clear();
     flat_levels_.clear();
@@ -4212,6 +4678,7 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
   ReleaseTier2Structures();
   if (release_shared_arena) {
     cpu_node_arena_.Release();
+    tier1_shm_arena_.Release();
   }
   for (auto &kv : tier1_primary_states_) {
     const Tier1PrimarySavedState &st = kv.second;
@@ -4230,6 +4697,9 @@ void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept 
     }
   }
   tier1_primary_states_.clear();
+  tier1_shm_active_ = false;
+  tier1_shm_slots_.clear();
+  tier1_shm_slot_by_fid_.clear();
   active_ = false;
   sm_broadcast_done_ = false;
   plan_ = RTLoadBalancePlan{};

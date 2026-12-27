@@ -108,7 +108,8 @@ class NodeSharedArena {
                          ,
                          MPI_Comm node_comm
 #endif
-  );
+                         ,
+                         bool zero_fill = true);
 
   void SyncWriteToReaders(
 #ifdef USE_MPI
@@ -317,18 +318,38 @@ class RTLoadBalanceOverlay {
     std::vector<Tier2ShmSecSlot> local_sec_slots;
   };
 
+  struct Tier1ShmSlotLayout {
+    int fid = -1;
+    int home_proc = 0;
+    int primary_proc = 0;
+    std::size_t setup_off = 0;
+    std::size_t td_off = 0;
+    int dims[3] = {1, 1, 1};
+    int sidx[3] = {0, 0, 0};
+    int adims[3] = {1, 1, 1};
+    int gsz = 1;
+    int act = 1;
+  };
+
   struct CachedLevelAdjStamp {
     HierarchyEntry *entry = nullptr;
     grid *g = nullptr;
     std::uint64_t instance_id = 0;
-    enzo::Coord left_edge[3] = {};
-    enzo::Coord right_edge[3] = {};
+    RTGridGeomPOD geom{};
+    std::uint64_t hkey = 0;
+    int dims[3] = {1, 1, 1};
+    int sidx[3] = {0, 0, 0};
+    int adims[3] = {1, 1, 1};
+    int gsz = 1;
+    int act = 1;
+    double pad_real_b = 0.0;
+    double linear_cells = 4.0;
   };
 
   struct CachedLevelFluxAdj {
     bool valid = false;
+    bool pairs_valid = false;
     int num_grids = 0;
-    std::uint64_t geom_hash = 0;
     std::vector<CachedLevelAdjStamp> stamps;
     std::vector<std::pair<int, int>> touching_pairs;
   };
@@ -362,7 +383,12 @@ class RTLoadBalanceOverlay {
   int cached_w2n_nprocs_ = -1;
   int cached_w2n_node_size_ = -1;
   std::vector<std::uint8_t> grid_replicated_flag_;
+  std::vector<Tier1ShmSlotLayout> tier1_shm_slots_;
+  std::vector<int> tier1_shm_slot_by_fid_;
+  bool tier1_shm_active_ = false;
+  int cached_shm_avail_ = -1;
   NodeSharedArena cpu_node_arena_;
+  NodeSharedArena tier1_shm_arena_;
 #ifdef USE_MPI
   MPI_Request pending_kalman_req_ = MPI_REQUEST_NULL;
   RTRankTimingSample pending_kalman_send_sample_{};
