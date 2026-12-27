@@ -1803,11 +1803,13 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         const auto *sm_src = reinterpret_cast<const std::int32_t *>(slot_ptr + sm_off_rel);
         grid **sm_buf = tier1_sm_pool_[static_cast<std::size_t>(k)].data();
         g->SubgridMarker = sm_buf;
+        const std::int32_t self_fid = static_cast<std::int32_t>(sl.fid);
+        grid *const *const fg_ptr = flat_grids_.data();
         for (int c = 0; c < sl.gsz; ++c) {
           const std::int32_t mfid = sm_src[c];
-          sm_buf[c] = (mfid >= 0 && mfid < total_grids_)
-                          ? flat_grids_[static_cast<std::size_t>(mfid)]
-                          : nullptr;
+          sm_buf[c] = (mfid == self_fid)
+                          ? g
+                          : ((mfid >= 0 && mfid < total_grids_) ? fg_ptr[mfid] : nullptr);
         }
 
         const std::size_t wire_off_rel = enzo::staging::align128(
@@ -1827,7 +1829,11 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         }
         for (int f = 0; f < rp.hdr.compact_nbf; ++f) {
           if (!wired_slot[f] && g->BaryonField[f] != nullptr) {
-            std::memset(g->BaryonField[f], 0, static_cast<std::size_t>(sl.gsz) * sizeof(enzo::Real));
+            const int ft = g->FieldType[f];
+            if (!is_rt_rate_or_output_field(ft) && ft != RaySegments) {
+              std::memset(g->BaryonField[f], 0,
+                          static_cast<std::size_t>(sl.gsz) * sizeof(enzo::Real));
+            }
           }
         }
         g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
@@ -4301,7 +4307,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
                                    [[maybe_unused]] const int *nGrids) {
 #ifdef TRANSFER
   // Step 1: Guard inactive overlay, start teardown timer, and release Tier-2 allocations.
-  FinishPendingKalmanAllgather();
+  // Keep any pending Kalman MPI_Iallgather in flight across teardown and subsequent hydro/gravity
+  // (completed at the start of the next SetupForEvolvePhotons / TeardownIfActive) so fast ranks
+  // overlap Tier-1 SHM packing with lagging RT_Coupled ranks instead of blocking pre-pack.
   if (!active_) {
     return SUCCESS;
   }

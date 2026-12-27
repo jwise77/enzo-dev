@@ -95,11 +95,10 @@ inline void unpack_remote_photon_packet(const GroupPhotonList &gp, HierarchyT *G
     return;
   }
   // Reject packets targeting unowned grids, except active rays allowed on
-  // local overlay-transport replicas.
+  // local overlay-transport replicas (short-circuit local owner check first!).
   auto *dst = Grids[lvl][gi]->GridData;
-  const bool allow_sec_replica =
-      (gp.PausedPhoton == FALSE) && enzo::rt::IsOverlayLocalTransportGridPtr(dst, my_proc);
-  if (dst->ReturnProcessorNumber() != my_proc && !allow_sec_replica) {
+  if (dst->ReturnProcessorNumber() != my_proc &&
+      !(gp.PausedPhoton == FALSE && enzo::rt::IsOverlayLocalTransportGridPtr(dst, my_proc))) {
     if (warn_invalid) {
       enzo::print(
           "P{}: WARNING: CommunicationTransferPhotonsSoA: Grid {}/{} owned by P{}, not P{}. "
@@ -760,16 +759,11 @@ class PhotonAsyncSession {
     }
   }
 
-  // Buckets outgoing remote photon packets by peer rank and transmits each peer
-  // via eager non-blocking MPI_Isend in chunks of at most kMaxPacketsPerSend
-  // (100k packets), recycling buffers from free_send_bufs_ and accounting
-  // sent_msgs_ for Mattern termination. Reaps only when in-flight sends grow.
-  void post_outgoing(const std::vector<RemotePhotonPacket> &outgoing) {
+  // Buckets outgoing remote photon packets into peer_buckets_ without flushing yet.
+  void enqueue_outgoing(const std::vector<RemotePhotonPacket> &outgoing) {
     if (nranks_ <= 1 || outgoing.empty()) {
-      reap_sends();
       return;
     }
-    active_peers_.clear();
     for (const RemotePhotonPacket &rp : outgoing) {
       const int dst = static_cast<int>(rp.ToProcessor);
       if (dst >= 0 && dst < nranks_ && dst != my_rank_) {
@@ -780,6 +774,14 @@ class PhotonAsyncSession {
         bkt.push_back(rp.pkt);
       }
     }
+  }
+
+  // Transmits all peer_buckets_ previously populated by enqueue_outgoing().
+  void flush_outgoing() {
+    if (nranks_ <= 1 || active_peers_.empty()) {
+      reap_sends();
+      return;
+    }
     auto pop_send_buf = [&]() -> std::vector<GroupPhotonList> {
       if (!free_send_bufs_.empty()) {
         std::vector<GroupPhotonList> b = std::move(free_send_bufs_.back());
@@ -789,8 +791,6 @@ class PhotonAsyncSession {
       }
       return {};
     };
-    // Transmit queued peer buckets via intra-node lock-free SPSC SHM rings when
-    // available (falling back to MPI_Isend only on ring overflow or inter-node peers).
     const bool any_sent = !active_peers_.empty();
     for (int dst : active_peers_) {
       auto &vec = peer_buckets_[static_cast<std::size_t>(dst)];
@@ -869,6 +869,18 @@ class PhotonAsyncSession {
     if (any_sent) {
       idle_polls_ = 0;
     }
+  }
+
+  // Buckets outgoing remote photon packets by peer rank and transmits each peer
+  // via intra-node lock-free SPSC SHM rings or eager non-blocking MPI_Isend.
+  void post_outgoing(const std::vector<RemotePhotonPacket> &outgoing) {
+    if (nranks_ <= 1 || outgoing.empty()) {
+      reap_sends();
+      return;
+    }
+    active_peers_.clear();
+    enqueue_outgoing(outgoing);
+    flush_outgoing();
   }
 
   // Drains all currently queued incoming photon chunks from intra-node SPSC

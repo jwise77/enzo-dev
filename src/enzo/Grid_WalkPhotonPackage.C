@@ -297,6 +297,7 @@ struct ThrRTState {
   std::vector<std::pair<PhotonRaySlot, int>> paused_out;
   std::vector<std::pair<PhotonRaySlot, int>> finished_out;
   std::vector<RemotePhotonPacket> remote_out;
+  bool has_paused_remote = false;
   int err_flag = 0;
 
   // Reset per-thread sparse tile index maps, ray-segment counters, arenas, and
@@ -320,6 +321,7 @@ struct ThrRTState {
     paused_out.clear();
     finished_out.clear();
     remote_out.clear();
+    has_paused_remote = false;
     err_flag = 0;
   }
 
@@ -498,6 +500,9 @@ inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, int dst_
   rp.pkt.ToLevel = dst_ctx.level;
   rp.pkt.ToGrid = dst_ctx.grid_num;
   rp.pkt.buffer.pack_from(ray);
+  if (paused_flag != FALSE) {
+    thr.has_paused_remote = true;
+  }
   thr.remote_out.push_back(rp);
 }
 
@@ -3942,33 +3947,47 @@ struct MorayTransportPhaseAccess {
 #ifndef BITWISE_IDENTICALITY
             if (cpu.async_session != nullptr) {
               bool any_thr_err = false;
+              bool any_paused_rem = false;
               std::size_t rem_tot = 0;
               for (int t = 0; t < nthr; ++t) {
                 if (g_thr_states[t].err_flag) {
                   any_thr_err = true;
+                }
+                if (g_thr_states[t].has_paused_remote) {
+                  any_paused_rem = true;
                 }
                 rem_tot += g_thr_states[t].remote_out.size();
               }
               if (!any_thr_err) {
                 const bool shm_ring_on = cpu.async_session->using_shm_ring();
                 if (rem_tot > 0 && (n_active == 0u || shm_ring_on || rem_tot >= 16u)) {
-                  auto &outgoing_remote = step.outgoing_remote;
-                  outgoing_remote.clear();
-                  outgoing_remote.reserve(rem_tot);
-                  for (int t = 0; t < nthr; ++t) {
-                    if (!g_thr_states[t].remote_out.empty()) {
-                      outgoing_remote.insert(outgoing_remote.end(),
-                                             g_thr_states[t].remote_out.begin(),
-                                             g_thr_states[t].remote_out.end());
-                      g_thr_states[t].remote_out.clear();
-                    }
-                  }
-                  if (RadiativeTransferSourceClustering) {
-                    enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
-                  }
-                  if (!outgoing_remote.empty()) {
-                    cpu.async_session->post_outgoing(outgoing_remote);
+                  if (RadiativeTransferSourceClustering && any_paused_rem) {
+                    auto &outgoing_remote = step.outgoing_remote;
                     outgoing_remote.clear();
+                    outgoing_remote.reserve(rem_tot);
+                    for (int t = 0; t < nthr; ++t) {
+                      if (!g_thr_states[t].remote_out.empty()) {
+                        outgoing_remote.insert(outgoing_remote.end(),
+                                               g_thr_states[t].remote_out.begin(),
+                                               g_thr_states[t].remote_out.end());
+                        g_thr_states[t].remote_out.clear();
+                        g_thr_states[t].has_paused_remote = false;
+                      }
+                    }
+                    enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+                    if (!outgoing_remote.empty()) {
+                      cpu.async_session->post_outgoing(outgoing_remote);
+                      outgoing_remote.clear();
+                    }
+                  } else {
+                    for (int t = 0; t < nthr; ++t) {
+                      if (!g_thr_states[t].remote_out.empty()) {
+                        cpu.async_session->enqueue_outgoing(g_thr_states[t].remote_out);
+                        g_thr_states[t].remote_out.clear();
+                        g_thr_states[t].has_paused_remote = false;
+                      }
+                    }
+                    cpu.async_session->flush_outgoing();
                   }
                 }
                 if (n_active == 0u || cpu.async_session->using_shm_ring()) {
@@ -4113,13 +4132,18 @@ struct MorayTransportPhaseAccess {
 
       /* Collect off-rank outgoing photons and any locally paused rays */
       outgoing_remote.clear();
+      bool any_paused_rem_outer = false;
       for (int t = 0; t < rt_max_t; t++) {
         ThrRTState &ts = g_thr_states[t];
         if (ts.err_flag)
           any_err = 1;
         if (!ts.remote_out.empty()) {
+          if (ts.has_paused_remote) {
+            any_paused_rem_outer = true;
+          }
           outgoing_remote.insert(outgoing_remote.end(), ts.remote_out.begin(), ts.remote_out.end());
           ts.remote_out.clear();
+          ts.has_paused_remote = false;
         }
         if (!ts.paused_out.empty()) {
           for (const auto &pr : ts.paused_out) {
@@ -4132,7 +4156,7 @@ struct MorayTransportPhaseAccess {
       }
 
       // Precombine outgoing paused packets before entering async or blocking MPI exchange.
-      if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
+      if (RadiativeTransferSourceClustering && any_paused_rem_outer && !outgoing_remote.empty()) {
         enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
       }
 
