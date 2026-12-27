@@ -906,6 +906,62 @@ void run_benchmark() {
   }
 }
 
+void test_case8_fallback_associativity_and_error_codes() {
+  // Exact IEEE-754 non-associativity triple where left-associated (d_old + df_l) - df_r > 0
+  // while conservative update grouping d_old + (df_l - df_r) == 0.
+  const Real d_old = Real(0.5);
+  const Real df_l = (sizeof(Real) == 8) ? static_cast<Real>(-0.5 + std::ldexp(1.0, -54))
+                                        : static_cast<Real>(-0.5f + std::ldexp(1.0f, -25));
+  const Real df_r = (sizeof(Real) == 8) ? static_cast<Real>(std::ldexp(1.0, -55))
+                                        : static_cast<Real>(std::ldexp(1.0f, -26));
+
+  const volatile Real v_d = d_old;
+  const volatile Real v_fl = df_l;
+  const volatile Real v_fr = df_r;
+  const Real left_assoc = (v_d + v_fl) - v_fr;
+  REQUIRE(left_assoc > Real(0.0));
+  REQUIRE(enzo::ppm::ppm_updated_density(d_old, df_l, df_r) == Real(0.0));
+  REQUIRE(enzo::ppm::ppm_needs_riemann_fallback(d_old, Real(1.0), df_l, df_r));
+
+  enzo::ppm::PpmSweepParams sp{};
+  sp.gamma = Real(5.0 / 3.0);
+  sp.dt = Real(1.0e-3);
+  sp.dual_energy = 1;
+  sp.gravity_on = 0;
+  sp.small_rho = Real(0.0);
+
+  // err == 1 when dnu <= 0 and DensityFloor (small_rho) == 0.
+  const auto u_zero_d = enzo::ppm::ppm_euler_update_cell(
+      d_old, Real(1.0), Real(0.0), Real(0.0), Real(0.0), Real(1.0), Real(0.0), Real(1.0), df_l,
+      df_r, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), sp);
+  REQUIRE(u_zero_d.err == 1);
+
+  // err == 0 with d == small_rho when small_rho > 0 and e_old > 0, ge_old > 0.
+  sp.small_rho = Real(1.0e-12);
+  const auto u_floored = enzo::ppm::ppm_euler_update_cell(
+      d_old, Real(1.0), Real(0.0), Real(0.0), Real(0.0), Real(1.0), Real(0.0), Real(1.0), df_l,
+      df_r, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), sp);
+  REQUIRE(u_floored.err == 0);
+  REQUIRE(u_floored.d == sp.small_rho);
+
+  // err == 3 when incoming total energy e_old < 0.
+  sp.small_rho = Real(0.0);
+  const auto u_neg_e = enzo::ppm::ppm_euler_update_cell(
+      Real(1.0), Real(-0.1), Real(0.0), Real(0.0), Real(0.0), Real(1.0), Real(0.0), Real(1.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), sp);
+  REQUIRE(u_neg_e.err == 3);
+
+  // err == 2 when dual-energy ge_new < 0.
+  const auto u_neg_ge = enzo::ppm::ppm_euler_update_cell(
+      Real(1.0), Real(1.0), Real(0.0), Real(0.0), Real(0.0), Real(-0.2), Real(0.0), Real(1.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), sp);
+  REQUIRE(u_neg_ge.err == 2);
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -957,6 +1013,7 @@ int main(int argc, char *argv[]) {
     test_case5_amr_subgrid_fluxes_zero_pcie();
     test_case6_steady_state_residency();
     test_case7_amr_parent_subgrid_boundary_parity();
+    test_case8_fallback_associativity_and_error_codes();
     std::printf("PASS: test_ppm_single_source_parity (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

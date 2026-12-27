@@ -1270,6 +1270,20 @@ inline PpmRiemannOut ppm_solve_riemann(const PpmInterfaceHydro &st, Real d_m, Re
 
 /* ---------- Conservative Update (euler.F) & Dual-Energy Sync (pgas2d_dual.F) ---------- */
 
+// Evaluates updated Eulerian cell density using identical grouping across fallback predicates
+// and conservative updates (prevents IEEE-754 (d + df_l) - df_r vs d + (df_l - df_r) drift).
+inline constexpr Real ppm_updated_density(Real d_old, Real df_l, Real df_r) noexcept {
+  return d_old + (df_l - df_r);
+}
+
+inline constexpr bool ppm_needs_riemann_fallback(Real d_old, Real e_old, Real df_l,
+                                                 Real df_r) noexcept {
+  return ppm_updated_density(d_old, df_l, df_r) <= Real(0.0) || e_old < Real(0.0);
+}
+
+// Applies the 1D conservative Eulerian cell update (matching euler.F) using the shared
+// ppm_updated_density grouping and optional sp.small_rho floor prior to positivity checks.
+// Returns err = 0 on success, 1 if dnu <= 0, 2 if updated gas energy ge < 0, or 3 if e_old < 0.
 inline PpmCellUpdateOut ppm_euler_update_cell(Real d_old, Real e_old, Real u_old, Real v_old,
                                               Real w_old, Real ge_old, Real gr_val, Real dx_i,
                                               Real df_l, Real df_r, Real ef_l, Real ef_r, Real uf_l,
@@ -1278,12 +1292,14 @@ inline PpmCellUpdateOut ppm_euler_update_cell(Real d_old, Real e_old, Real u_old
                                               const PpmSweepParams &sp) noexcept {
   PpmCellUpdateOut out{};
   out.err = 0;
-  Real dnu = d_old + (df_l - df_r);
-  if (dnu <= Real(0.0) || e_old < Real(0.0)) {
-    out.err = 1;
-  }
+  Real dnu = ppm_updated_density(d_old, df_l, df_r);
   if (sp.small_rho > Real(0.0)) {
     dnu = enzo::max(dnu, sp.small_rho);
+  }
+  if (dnu <= Real(0.0)) {
+    out.err = 1;
+  } else if (e_old < Real(0.0)) {
+    out.err = 3;
   }
   const Real dnuinv = Real(1.0) / dnu;
   Real u_new = (u_old * d_old + (uf_l - uf_r)) * dnuinv;
