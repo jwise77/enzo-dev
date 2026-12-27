@@ -3176,17 +3176,17 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       run_host_mhd_ct_boundary_prolongation(this, ParentGrid, ParentDim, ParentStartIndex,
                                             ParentTempDim, TempDim, Refinement, Offset, coef1,
                                             coef2, recv_is_preblended);
-      // For legacy non-RK MHD_Li, sync ghost cell-centered B1..B3 with prolonged staggered
-      // MagneticField here. RK-UCT / 4th-order CT grids re-center after sibling exchanges in
-      // SetBoundaryConditions so parent+sibling perimeter ghost cells share identical B1..B3.
-      if (!enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method)) {
-        if (this->CenterMagneticFieldGhostOnly(/*preserve_thermal_energy=*/true) == FAIL) {
-          ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
-        }
-        if (DualEnergyFormalism) {
-          if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
-            ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
-          }
+      // Sync ghost cell-centered B1..B3 with prolonged staggered MagneticField before sibling
+      // copies, shifting specific TotalEnergy so parent-prolonged low-beta ghost cells preserve
+      // thermal pressure when DualEnergyFormalism == 0.
+      const bool preserve_te = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ||
+                               (MHDCTUseSpecificEnergy != FALSE);
+      if (this->CenterMagneticFieldGhostOnly(preserve_te) == FAIL) {
+        ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
+      }
+      if (DualEnergyFormalism) {
+        if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+          ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
         }
       }
     }

@@ -118,6 +118,7 @@ class ActiveParticleType {
   void IncreaseLevel(int x) { level += x; };
   void SetLevel(int i) { level = i; };
   void SetGridID(int i) { GridID = i; };
+  void SetID(PINT id) { Identifier = id; };
   void AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
   void AddMass(double dM) { Mass += dM; };
   void AdjustMassByFactor(double factor) { Mass *= factor; };

@@ -13,8 +13,9 @@
 /    tracers, and optional embedded star/sink/active particles.
 /
 /    Uses Enzo's native CellFlaggingMethod criteria (MustRefineRegion 12,
-/    Jeans length 6, mass/density 2 with level exponent -3) and
-/    StopFirstTimeAtLevel without adding a new refinement criterion.
+/    Jeans length 6, and Lagrangian baryon-mass criterion 2 preserving
+/    Enzo's default level exponent 0) and StopFirstTimeAtLevel without
+/    adding a new refinement criterion.
 /
 ************************************************************************/
 
@@ -79,7 +80,7 @@ int enzo::mc::SynthesizeFFTTurbulenceCube(int turb_res, int seed, int minmode, i
                                           double turb_sol, enzo::mc::TurbulenceCube &out,
                                           bool crop_central) {
   out = enzo::mc::TurbulenceCube{};
-  if (turb_res < 16 || (turb_res % 2) != 0 || !(radius > 0.0)) {
+  if (turb_res < 16 || turb_res > 1024 || (turb_res % 2) != 0 || !(radius > 0.0)) {
     return FAIL;
   }
 
@@ -287,8 +288,8 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
       mu_was_set_in_deck = true;
     }
     FLOAT dummy_box[3] = {};
-    if (enzo::read_param_array(line, "MustRefineRegionLeftEdge", dummy_box, 3) == 1 ||
-        enzo::read_param_array(line, "MustRefineRegionRightEdge", dummy_box, 3) == 1) {
+    if (enzo::read_param_array(line, "MustRefineRegionLeftEdge", dummy_box, 3) == 3 ||
+        enzo::read_param_array(line, "MustRefineRegionRightEdge", dummy_box, 3) == 3) {
       must_refine_box_in_deck = true;
     }
 
@@ -301,7 +302,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
       }
       ret += 1;
     }
-    if (enzo::read_param_array(line, "MolecularCloudCenter", cfg.center, 3) == 1) {
+    if (enzo::read_param_array(line, "MolecularCloudCenter", cfg.center, 3) == 3) {
       cfg.has_explicit_center = true;
       ret += 1;
     }
@@ -357,7 +358,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
     ret += enzo::read_param(line, "MolecularCloudTurbSeed", cfg.turb_seed);
 
     ret += enzo::read_param(line, "MolecularCloudBTurb", cfg.bturb);
-    if (enzo::read_param_array(line, "MolecularCloudBFixed", cfg.b_fixed, 3) == 1) {
+    if (enzo::read_param_array(line, "MolecularCloudBFixed", cfg.b_fixed, 3) == 3) {
       cfg.has_b_fixed = (cfg.b_fixed[0] != Real(0.0) || cfg.b_fixed[1] != Real(0.0) ||
                          cfg.b_fixed[2] != Real(0.0));
       ret += 1;
@@ -377,7 +378,7 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
     ret += enzo::read_param(line, "MolecularCloudMetallicity", cfg.metallicity);
 
     ret += enzo::read_param(line, "MolecularCloudStarMass", cfg.star_mass);
-    if (enzo::read_param_array(line, "MolecularCloudStarPosition", cfg.star_pos, 3) == 1) {
+    if (enzo::read_param_array(line, "MolecularCloudStarPosition", cfg.star_pos, 3) == 3) {
       cfg.has_explicit_star_pos = true;
       ret += 1;
     }
@@ -505,6 +506,9 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
   if (!(cfg.edge_width >= Real(0.0)) || !(cfg.core_radius >= Real(0.0))) {
     ENZO_FAIL("MolecularCloudInitialize: require non-negative EdgeWidth and CoreRadius.\n");
   }
+  if (cfg.core_radius > cfg.radius) {
+    ENZO_FAIL("MolecularCloudInitialize: require CoreRadius <= Radius.\n");
+  }
   if (!(cfg.density_exponent > Real(-2.5))) {
     ENZO_FAIL("MolecularCloudInitialize: require DensityExponent > -2.5 for finite E_grav.\n");
   }
@@ -520,10 +524,10 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
   if (!(cfg.turb_sol >= Real(0.0) && cfg.turb_sol <= Real(1.0))) {
     ENZO_FAIL("MolecularCloudInitialize: require TurbSolenoidal in [0, 1].\n");
   }
-  if (cfg.turb_res < 16 || (cfg.turb_res % 2) != 0 || cfg.minmode < 1 ||
+  if (cfg.turb_res < 16 || cfg.turb_res > 1024 || (cfg.turb_res % 2) != 0 || cfg.minmode < 1 ||
       cfg.maxmode < cfg.minmode) {
     ENZO_FAIL(
-        "MolecularCloudInitialize: require even TurbResolution >= 16 and "
+        "MolecularCloudInitialize: require even TurbResolution in [16, 1024] and "
         "1 <= MinMode <= MaxMode.\n");
   }
   if (!(cfg.bturb >= Real(0.0)) || !(cfg.spin >= Real(0.0)) || !(cfg.alpha_turb >= Real(0.0)) ||
@@ -625,14 +629,13 @@ void ResolveDerivedCloudState(MolecularCloudConfig &cfg, const CloudUnits &units
 
   if (cfg.mach_turb >= Real(0.0)) {
     cfg.vrms = cfg.mach_turb * cfg.cs_cloud;
-    const double egrav_d = static_cast<double>(cfg.Egrav);
     cfg.alpha_turb = static_cast<Real>(
-        (egrav_d > 0.0) ? (static_cast<double>(cfg.mass) * static_cast<double>(cfg.vrms) *
-                           static_cast<double>(cfg.vrms) / egrav_d)
-                        : 0.0);
+        (cfg.Egrav > 0.0) ? (static_cast<double>(cfg.mass) * static_cast<double>(cfg.vrms) *
+                             static_cast<double>(cfg.vrms) / cfg.Egrav)
+                          : 0.0);
   } else {
-    const double vt2 = static_cast<double>(cfg.alpha_turb) * static_cast<double>(cfg.Egrav) /
-                       static_cast<double>(cfg.mass);
+    const double vt2 =
+        static_cast<double>(cfg.alpha_turb) * cfg.Egrav / static_cast<double>(cfg.mass);
     cfg.vrms = static_cast<Real>(std::sqrt(std::max(0.0, vt2)));
   }
 
@@ -648,8 +651,7 @@ void ResolveDerivedCloudState(MolecularCloudConfig &cfg, const CloudUnits &units
     } else if (cfg.bturb > Real(0.0)) {
       const double r = static_cast<double>(cfg.radius);
       const double vol_cloud = (4.0 / 3.0) * enzo::phys::pi * r * r * r;
-      const double b_mag = std::sqrt(2.0 * static_cast<double>(cfg.bturb) *
-                                     static_cast<double>(cfg.Egrav) / vol_cloud);
+      const double b_mag = std::sqrt(2.0 * static_cast<double>(cfg.bturb) * cfg.Egrav / vol_cloud);
       cfg.b_vec[cfg.b_axis] = static_cast<Real>(b_mag);
     }
   }
@@ -823,7 +825,8 @@ CloudKinematics CalibrateCloudKinematicsOnLevel0(HierarchyEntry &TopGrid,
                                                  const MolecularCloudConfig &cfg,
                                                  const TurbulenceCube &turb_cube) {
   double sum[10] = {};
-  const bool has_rot = (cfg.spin > Real(0.0) || cfg.f_kepler > Real(0.0));
+  const bool has_rot =
+      (cfg.f_kepler >= Real(0.0)) ? (cfg.f_kepler > Real(0.0)) : (cfg.spin > Real(0.0));
 
   for (HierarchyEntry *cur = &TopGrid; cur != nullptr; cur = cur->NextGridThisLevel) {
     grid *g = cur->GridData;
@@ -908,19 +911,21 @@ CloudKinematics CalibrateCloudKinematicsOnLevel0(HierarchyEntry &TopGrid,
   const double target_e_turb =
       (cfg.mach_turb >= Real(0.0))
           ? (0.5 * kin.m_cloud * static_cast<double>(cfg.vrms) * static_cast<double>(cfg.vrms))
-          : (0.5 * static_cast<double>(cfg.alpha_turb) * static_cast<double>(cfg.Egrav));
+          : (0.5 * static_cast<double>(cfg.alpha_turb) * cfg.Egrav);
   const bool want_turb =
       (cfg.mach_turb >= Real(0.0)) ? (cfg.mach_turb > Real(0.0)) : (cfg.alpha_turb > Real(0.0));
   if (kin.e_turb_raw > 1.0e-30 && want_turb && target_e_turb > 0.0) {
     kin.turb_scale = std::sqrt(target_e_turb / kin.e_turb_raw);
   }
 
-  if (cfg.f_kepler > Real(0.0) && cfg.radius > Real(0.0)) {
-    const double rad = static_cast<double>(cfg.radius);
-    const double v_kep = std::sqrt(cfg.G_code * static_cast<double>(cfg.mass) / rad);
-    kin.rot_scale = (static_cast<double>(cfg.f_kepler) * v_kep) / rad;
+  if (cfg.f_kepler >= Real(0.0)) {
+    if (cfg.f_kepler > Real(0.0) && cfg.radius > Real(0.0)) {
+      const double rad = static_cast<double>(cfg.radius);
+      const double v_kep = std::sqrt(cfg.G_code * static_cast<double>(cfg.mass) / rad);
+      kin.rot_scale = (static_cast<double>(cfg.f_kepler) * v_kep) / rad;
+    }
   } else if (kin.e_rot_raw > 1.0e-30 && cfg.spin > Real(0.0)) {
-    const double target_e_rot = static_cast<double>(cfg.spin) * static_cast<double>(cfg.Egrav);
+    const double target_e_rot = static_cast<double>(cfg.spin) * cfg.Egrav;
     kin.rot_scale = std::sqrt(target_e_rot / kin.e_rot_raw);
   }
   return kin;
@@ -1140,20 +1145,46 @@ int CollectHierarchyGrids(HierarchyEntry *entry, int cur_level, std::vector<grid
   return max_lvl;
 }
 
+// Ensures NumberOfParticleAttributes is sized for embedded stars or ActiveParticles
+// (4 for individual/single stars storing InitialMass, 3 otherwise) before serialization.
+void EnsureMolecularCloudParticleAttributes(const std::vector<StarRecord> &stars) {
+  if (stars.empty()) {
+    return;
+  }
+  bool need_four_attrs = false;
+  for (const StarRecord &sp : stars) {
+    const int pt = enzo::abs(sp.particle_type);
+    if (sp.particle_type >= 0 &&
+        (pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+         pt == PARTICLE_TYPE_SINGLE_STAR)) {
+      need_four_attrs = true;
+      break;
+    }
+  }
+  const int min_attrs = need_four_attrs ? 4 : 3;
+  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes < min_attrs) {
+    NumberOfParticleAttributes = min_attrs;
+  }
+}
+
 // Deposits optional embedded stars, sinks, or active particles onto their finest
 // enclosing leaf grids so ParticleMass = M_code / dx_finest^3 matches host cell volume.
-int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRecord> &stars,
-                               const CloudUnits &units, FLOAT sim_time) {
+int DepositMolecularCloudStars(HierarchyEntry &TopGrid, TopGridData &MetaData,
+                               const std::vector<StarRecord> &stars, const CloudUnits &units,
+                               FLOAT sim_time, PINT base_id) {
   if (stars.empty()) {
     return SUCCESS;
   }
 
-  // Load PARSEC / Pop III lifetime tables only when individual star types are requested.
+  EnsureMolecularCloudParticleAttributes(stars);
+
+  // Load PARSEC, OSTAR2002 radiation, and yield tables when individual stars are requested.
   bool need_indiv_table = false;
   for (const StarRecord &sp : stars) {
     const int pt = enzo::abs(sp.particle_type);
     if (sp.particle_type >= 0 && pt == PARTICLE_TYPE_INDIVIDUAL_STAR) {
       need_indiv_table = true;
+      break;
     }
   }
   if (need_indiv_table) {
@@ -1161,6 +1192,19 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
     if (enzo::star::ParsecZamsTable::instance().ensure_loaded(indiv_params.table_directory) ==
         FAIL) {
       ENZO_FAIL("MolecularCloudInitialize: Failed to load PARSEC ZAMS table.\n");
+    }
+    if (StarParticleRadiativeFeedback || RadiativeTransfer || indiv_params.fuv_heating != 0 ||
+        indiv_params.lw_radiation != 0 || indiv_params.ir_radiation != 0) {
+      if (enzo::star::Ostar2002Table::instance().ensure_loaded(indiv_params.table_directory) ==
+          FAIL) {
+        ENZO_FAIL("MolecularCloudInitialize: Failed to load OSTAR2002 radiation table.\n");
+      }
+    }
+    if (MultiMetals == 2 && enzo::chem::GlobalConfig().follow_stellar_yields != 0) {
+      if (enzo::star::StellarYieldTableSet::instance().ensure_loaded(
+              indiv_params.stellar_yields_filename, indiv_params.table_directory) == FAIL) {
+        ENZO_FAIL("MolecularCloudInitialize: Failed to load IndividualStarYields.h5.\n");
+      }
     }
   }
 
@@ -1192,8 +1236,9 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
     }
   }
 
-  int local_std_stars = 0;
-  int local_ap_stars = 0;
+  PINT local_std_stars = 0;
+  PINT local_ap_stars = 0;
+  PINT local_std_particles = 0;
   const int solar_table = enzo::chem::GlobalConfig().solar_table;
   auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
   const bool need_chem_tbl = (MultiMetals == 2);
@@ -1228,14 +1273,17 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
       g->AllocateNewParticles(n_ap);
       g->SetNumberOfParticles(n_ap);
       for (int qi = 0; qi < n_ap; ++qi) {
-        const StarRecord &sp = stars[assigned_ap[static_cast<std::size_t>(qi)]];
+        const std::size_t si = assigned_ap[static_cast<std::size_t>(qi)];
+        const StarRecord &sp = stars[si];
+        const PINT pid = base_id + static_cast<PINT>(si);
         const Real pmass = static_cast<Real>(static_cast<double>(sp.mass) / cell_vol);
         const Real z_abs = sp.metallicity_solar * CoolData.SolarMetalFractionByMass;
         const Real attr[3] = {static_cast<Real>(sim_time - sp.age), Real(0.0), z_abs};
-        g->SetParticleAt(qi, pmass, static_cast<PINT>(qi), PARTICLE_TYPE_MUST_REFINE, sp.pos,
-                         sp.vel, attr, std::min(3, NumberOfParticleAttributes));
+        g->SetParticleAt(qi, pmass, pid, PARTICLE_TYPE_MUST_REFINE, sp.pos, sp.vel, attr,
+                         std::min(3, NumberOfParticleAttributes));
         ActiveParticleType *ap = EnabledActiveParticles[0]->particle_instance->clone();
         ap->PopulateFromGridParticle(g, fdata, qi);
+        ap->SetID(pid);
         new_aps.insert(*ap);
         ++local_ap_stars;
       }
@@ -1245,12 +1293,6 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
       g->CorrectActiveParticleCounts();
       g->SetActiveParticleTypeCounts(ap_type_id, n_ap);
       g->ReallocateActiveParticleAcceleration();
-      PINT next_ap_id = std::max<PINT>(
-          {PINT(0), (NextActiveParticleID == INT_UNDEFINED) ? PINT(0) : NextActiveParticleID,
-           (NextParticleID == INT_UNDEFINED) ? PINT(0) : NextParticleID});
-      g->SetNewActiveParticleIndex(next_ap_id);
-      NextActiveParticleID = next_ap_id;
-      NextParticleID = std::max<PINT>(NextParticleID, next_ap_id);
     }
 
     // Deposit standard Enzo particles (MUST_REFINE, STAR, INDIVIDUAL_STAR, POPIII).
@@ -1262,7 +1304,7 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
       for (int pi = 0; pi < n_loc; ++pi) {
         const std::size_t si = assigned_std[static_cast<std::size_t>(pi)];
         const StarRecord &sp = stars[si];
-        const PINT pid = static_cast<PINT>(si);
+        const PINT pid = base_id + static_cast<PINT>(si);
         const int ptype = (sp.particle_type < 0) ? PARTICLE_TYPE_MUST_REFINE : sp.particle_type;
         const int abs_pt = enzo::abs(ptype);
         const Real pmass = static_cast<Real>(static_cast<double>(sp.mass) / cell_vol);
@@ -1323,6 +1365,7 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
                               : 0U;
           chem_tbl.upsert_entry(hdr, fracs.empty() ? nullptr : fracs.data(), ntags);
         }
+        ++local_std_particles;
         if (abs_pt != PARTICLE_TYPE_DARK_MATTER && abs_pt != PARTICLE_TYPE_TRACER) {
           ++local_std_stars;
         }
@@ -1330,23 +1373,29 @@ int DepositMolecularCloudStars(HierarchyEntry &TopGrid, const std::vector<StarRe
     }
   }
 
-  int counts[2] = {local_std_stars, local_ap_stars};
+  PINT counts[3] = {local_std_stars, local_ap_stars, local_std_particles};
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(MPI_IN_PLACE, counts, 2, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, counts, 3, enzo::mpi_type<PINT>(), MPI_SUM, MPI_COMM_WORLD);
   }
 #endif
-  NumberOfStarParticles = counts[0];
-  NumberOfActiveParticles = counts[1];
+  NumberOfStarParticles = static_cast<int>(counts[0]);
+  NumberOfActiveParticles = static_cast<int>(counts[1]);
+  MetaData.NumberOfParticles = counts[2];
+  const PINT next_id = base_id + static_cast<PINT>(stars.size());
+  NextParticleID = next_id;
+  NextActiveParticleID = next_id;
   return SUCCESS;
 }
 
 // Writes resolved MolecularCloud* parameters to Outfptr (amr.out) on ROOT_PROCESSOR.
+// Serializes already code-normalized values under UnitSystem = 0 (code) and preserves
+// sentinel MolecularCloudMu = -1 when not explicitly overridden so round-trip runs match.
 void WriteMolecularCloudSummaryParams(FILE *Outfptr, const MolecularCloudConfig &cfg) {
   if (MyProcessorNumber != ROOT_PROCESSOR || Outfptr == nullptr) {
     return;
   }
-  enzo::write_param(Outfptr, "MolecularCloudUnitSystem", static_cast<int>(cfg.unit_system));
+  enzo::write_param(Outfptr, "MolecularCloudUnitSystem", static_cast<int>(UnitSystem::kCode));
   enzo::write_param_array(Outfptr, "MolecularCloudCenter", cfg.center, 3);
   enzo::write_param(Outfptr, "MolecularCloudRadius", cfg.radius);
   enzo::write_param(Outfptr, "MolecularCloudMass", cfg.mass);
@@ -1355,9 +1404,11 @@ void WriteMolecularCloudSummaryParams(FILE *Outfptr, const MolecularCloudConfig 
   enzo::write_param(Outfptr, "MolecularCloudDensityExponent", cfg.density_exponent);
   enzo::write_param(Outfptr, "MolecularCloudPhiMode", cfg.phimode);
   enzo::write_param(Outfptr, "MolecularCloudDensityContrast", cfg.density_contrast);
-  enzo::write_param(Outfptr, "MolecularCloudTemperature", cfg.cloud_temp);
+  if (UsePhysicalUnit != 0 || cfg.has_explicit_temp) {
+    enzo::write_param(Outfptr, "MolecularCloudTemperature", cfg.cloud_temp);
+  }
   enzo::write_param(Outfptr, "MolecularCloudAmbientTemperature", cfg.ambient_temp);
-  enzo::write_param(Outfptr, "MolecularCloudMu", cfg.mu_cloud);
+  enzo::write_param(Outfptr, "MolecularCloudMu", cfg.has_explicit_mu ? cfg.mu : Real(-1.0));
   enzo::write_param(Outfptr, "MolecularCloudSpin", cfg.spin);
   enzo::write_param(Outfptr, "MolecularCloudFKepler", cfg.f_kepler);
   enzo::write_param(Outfptr, "MolecularCloudOmegaExponent", cfg.omega_exponent);
@@ -1371,15 +1422,31 @@ void WriteMolecularCloudSummaryParams(FILE *Outfptr, const MolecularCloudConfig 
   enzo::write_param(Outfptr, "MolecularCloudTurbResolution", cfg.turb_res);
   enzo::write_param(Outfptr, "MolecularCloudTurbSeed", cfg.turb_seed);
   enzo::write_param(Outfptr, "MolecularCloudBTurb", cfg.bturb);
+  if (cfg.has_b_fixed) {
+    enzo::write_param_array(Outfptr, "MolecularCloudBFixed", cfg.b_fixed, 3);
+  }
   enzo::write_param(Outfptr, "MolecularCloudBAxis", cfg.b_axis);
   enzo::write_param(Outfptr, "MolecularCloudH2Fraction", cfg.chem_f_H2);
   enzo::write_param(Outfptr, "MolecularCloudHIIFraction", cfg.chem_f_HII);
   enzo::write_param(Outfptr, "MolecularCloudAmbientHIIFraction", cfg.amb_chem_f_HII);
   enzo::write_param(Outfptr, "MolecularCloudUseMetals", cfg.use_metals);
   enzo::write_param(Outfptr, "MolecularCloudMetallicity", cfg.metallicity);
+  if (cfg.star_mass > Real(0.0)) {
+    enzo::write_param(Outfptr, "MolecularCloudStarMass", cfg.star_mass);
+    enzo::write_param_array(Outfptr, "MolecularCloudStarPosition", cfg.star_pos, 3);
+    enzo::write_param_array(Outfptr, "MolecularCloudStarVelocity", cfg.star_vel, 3);
+    enzo::write_param(Outfptr, "MolecularCloudStarAge", cfg.star_age);
+    enzo::write_param(Outfptr, "MolecularCloudStarType", cfg.star_type);
+  }
+  if (!cfg.star_file.empty()) {
+    enzo::write_param(Outfptr, "MolecularCloudStarFile", cfg.star_file.c_str());
+  }
   enzo::write_param(Outfptr, "MolecularCloudRefineAtStart", cfg.refine_at_start);
   enzo::write_param(Outfptr, "MolecularCloudMinRefinementLevel", cfg.min_refinement_level);
   enzo::write_param(Outfptr, "MolecularCloudAMRJeansCells", cfg.amr_jeans_cells);
+  if (cfg.amr_thresh > Real(0.0)) {
+    enzo::write_param(Outfptr, "MolecularCloudAMRThreshold", cfg.amr_thresh);
+  }
   enzo::write_param(Outfptr, "MolecularCloudStopAtMaxLevel", cfg.stop_at_max_level);
 }
 
@@ -1443,8 +1510,13 @@ int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   ConfigureMolecularCloudAMRFlags(MetaData, cfg, must_refine_box_in_deck);
   const enzo::init::FieldSchema schema = BuildMolecularCloudFieldSchema(MetaData, cfg, want_metals);
 
-  // Step 3 (Pass 0): Register schema and allocate root grid prior to partitioning.
+  // Step 3 (Pass 0): Size particle attributes, register schema, and allocate root grid.
   if (SetBaryonFields == 0) {
+    if (!cfg.star_file.empty() || cfg.star_mass > Real(0.0)) {
+      std::vector<StarRecord> pass0_stars;
+      ReadAndBroadcastStarCatalog(cfg, units, pass0_stars);
+      EnsureMolecularCloudParticleAttributes(pass0_stars);
+    }
     TopGrid.GridData->ApplyFieldSchema(schema);
     if (ParallelRootGridIO == FALSE &&
         TopGrid.GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -1517,7 +1589,11 @@ int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   // Step 5 (Pass 1): Deposit stars, refine initial AMR hierarchy, and re-deposit on leaves.
-  if (DepositMolecularCloudStars(TopGrid, stars, units, MetaData.Time) == FAIL) {
+  const PINT base_particle_id =
+      std::max<PINT>({PINT(0), (NextParticleID == INT_UNDEFINED) ? PINT(0) : NextParticleID,
+                      (NextActiveParticleID == INT_UNDEFINED) ? PINT(0) : NextActiveParticleID});
+  if (DepositMolecularCloudStars(TopGrid, MetaData, stars, units, MetaData.Time,
+                                 base_particle_id) == FAIL) {
     ENZO_FAIL("MolecularCloudInitialize: Error depositing initial stars.\n");
   }
 
@@ -1559,7 +1635,8 @@ int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
           }
         }
       }
-      if (DepositMolecularCloudStars(TopGrid, stars, units, MetaData.Time) == FAIL) {
+      if (DepositMolecularCloudStars(TopGrid, MetaData, stars, units, MetaData.Time,
+                                     base_particle_id) == FAIL) {
         ENZO_FAIL("MolecularCloudInitialize: Error re-depositing stars on leaf grids.\n");
       }
     }
@@ -1588,9 +1665,7 @@ int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     const double b_mag = std::sqrt(static_cast<double>(
         cfg.b_vec[0] * cfg.b_vec[0] + cfg.b_vec[1] * cfg.b_vec[1] + cfg.b_vec[2] * cfg.b_vec[2]));
     const double beta_rot =
-        (cfg.Egrav > Real(0.0))
-            ? (kin.rot_scale * kin.rot_scale * kin.e_rot_raw / static_cast<double>(cfg.Egrav))
-            : 0.0;
+        (cfg.Egrav > 0.0) ? (kin.rot_scale * kin.rot_scale * kin.e_rot_raw / cfg.Egrav) : 0.0;
     enzo::print(
         "# MolecularCloud: R={:.6g} M={:.6g} rho_avg={:.8g} rho_amb={:.6g} cs={:.6g} vrms={:.6g}\n"
         "#                 t_ff={:.8g} (Myr={:.6g}) mu_cloud={:.5f} alpha_turb={:.4f} "

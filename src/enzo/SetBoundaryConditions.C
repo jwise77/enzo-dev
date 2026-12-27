@@ -487,8 +487,19 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
             rec_end[d] = g_hi;
           }
         }
-        if (g->CenterMagneticField(rec_start, rec_end) == FAIL) {
-          ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for RK-UCT/CT MHD.\n");
+        if (level > 0 && !DualEnergyFormalism && !is_ct4) {
+          int act_start[3] = {g->GetGridStartIndex(0), g->GetGridStartIndex(1),
+                              g->GetGridStartIndex(2)};
+          int act_end[3] = {g->GetGridEndIndex(0), g->GetGridEndIndex(1), g->GetGridEndIndex(2)};
+          if (g->CenterMagneticFieldGhostOnly(/*preserve_thermal_energy=*/true) == FAIL ||
+              g->CenterMagneticField(act_start, act_end, /*preserve_thermal_energy=*/false) ==
+                  FAIL) {
+            ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for RK-UCT/CT MHD.\n");
+          }
+        } else {
+          if (g->CenterMagneticField(rec_start, rec_end) == FAIL) {
+            ENZO_FAIL("SetBoundaryConditions: CenterMagneticField failed for RK-UCT/CT MHD.\n");
+          }
         }
         if (level > 0 && DualEnergyFormalism) {
           if (g->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
@@ -516,7 +527,8 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGri
 /*
  * Wrapper that optionally defers sibling halo exchanges into
  * `defer_sibling_session` for overlap with compute. Rejects reflecting domain
- * faces when deferral is active because reflections require completed halos.
+ * faces and non-periodic multi-grid level-0 external boundaries when deferral
+ * is active because post-sibling external BCs/reflections require completed halos.
  */
 int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
                                   SiblingGridList SiblingList[], int level, TopGridData *MetaData,
@@ -530,6 +542,14 @@ int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
         ENZO_FAIL(
             "SetBoundaryConditionsDeferred does not support reflecting boundaries when deferring "
             "sibling halo exchange.\n");
+      }
+      if (level == 0 && NumberOfGrids > 1 && !enzo::amr::is_accel_target(target) &&
+          Exterior != nullptr &&
+          (MetaData->LeftFaceBoundaryCondition[dim] != periodic ||
+           MetaData->RightFaceBoundaryCondition[dim] != periodic)) {
+        ENZO_FAIL(
+            "SetBoundaryConditionsDeferred does not support non-periodic multi-grid level-0 "
+            "external boundaries when deferring sibling halo exchange.\n");
       }
     }
   }

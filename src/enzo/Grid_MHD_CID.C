@@ -150,7 +150,10 @@ int grid::MHD_ProlongFinalize(void) {
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
-  if (this->CenterMagneticField() == FAIL) {
+  const bool preserve_te =
+      !DualEnergyFormalism &&
+      (enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) || MHDCTUseSpecificEnergy != FALSE);
+  if (this->CenterMagneticField(NULL, NULL, preserve_te) == FAIL) {
     ENZO_FAIL("error with CenterMagneticField");
   }
   if (DualEnergyFormalism) {

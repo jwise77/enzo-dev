@@ -120,8 +120,11 @@ void PopulateRebuiltIntermediateLevelHalos(LevelHierarchyEntry *LevelArray[], in
   if (n_fine > 0) {
     for (int fg = 0; fg < n_fine; ++fg) {
       FineGrids[fg]->GridData->SetLevel(fine_level);
+      if (HPParams.enabled != 0) {
+        FineGrids[fg]->GridData->SetEffectiveGhostZones(NumberOfGhostZones);
+      }
     }
-    SiblingGridList *FineSiblingList = new SiblingGridList[n_fine];
+    SiblingGridList *FineSiblingList = new SiblingGridList[n_fine]();
     auto cleanup = [&]() {
       for (int fg = 0; fg < n_fine; ++fg) {
         delete[] FineSiblingList[fg].GridList;
@@ -1106,13 +1109,17 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                                 subgrids, MetaData, ChainingMesh);
 #endif
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
-        // Re-center cell-centered B1..B3 (and sync TotalEnergy under DEF) after copying
-        // staggered MagneticField faces from old fine grids over prolonged zones.
+        // Re-center cell-centered B1..B3 (preserving thermal energy in low-beta zones when
+        // DualEnergyFormalism == 0, or syncing TotalEnergy under DEF) after copying staggered
+        // MagneticField faces from old fine grids over prolonged zones.
         if (enzo::hydro::is_mhd_ct(HydroMethod) && subgrids > 0) {
+          const bool preserve_te =
+              !DualEnergyFormalism && (enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ||
+                                       MHDCTUseSpecificEnergy != FALSE);
           for (j = 0; j < subgrids; j++) {
             grid *child_g = SubgridHierarchyPointer[j]->GridData;
             if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
-              if (child_g->CenterMagneticField() == FAIL) {
+              if (child_g->CenterMagneticField(NULL, NULL, preserve_te) == FAIL) {
                 ENZO_FAIL("RebuildHierarchy: CenterMagneticField failed after CopyZones.\n");
               }
               if (DualEnergyFormalism) {
@@ -1210,8 +1217,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       }
 
       /* Populate ghost zones on newly built intermediate level `i + 1` before
-         flagging it or prolonging `i + 2` across its sibling seams. */
-      if (LevelArray[i + 1] != NULL && i + 1 < MaximumRefinementLevel) {
+         flagging it or prolonging `i + 2` across its sibling seams (and on
+         `MaximumRefinementLevel` when HP refinement is active so smoothness
+         sensors read populated sibling halos). */
+      if (LevelArray[i + 1] != NULL && (i + 1 < MaximumRefinementLevel || HPParams.enabled != 0)) {
         PopulateRebuiltIntermediateLevelHalos(LevelArray, i + 1, MetaData);
       }
 

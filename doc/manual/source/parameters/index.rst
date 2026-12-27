@@ -7421,8 +7421,9 @@ staggered Constrained Transport faces (``MHD_Li``). Requires
     ``0.02 * MolecularCloudRadius``. Default: -1.0
 ``MolecularCloudCoreRadius`` (external)
     Inner softening core radius for power-law density and differential
-    rotation profiles. Negative values default to
-    ``0.02 * MolecularCloudRadius``. Default: -1.0
+    rotation profiles (must satisfy ``<= MolecularCloudRadius``).
+    Negative values default to ``0.02 * MolecularCloudRadius``.
+    Default: -1.0
 ``MolecularCloudDensityExponent`` (external)
     Radial power-law density slope :math:`\rho(r) \propto r^\alpha`
     inside the cloud (must satisfy ``> -2.5`` for finite gravitational
@@ -7482,13 +7483,13 @@ staggered Constrained Transport faces (``MHD_Li``). Requires
     Maximum integer FFT wavenumber mode :math:`k_{\max} \ge k_{\min}`
     controlling the exponential cutoff. Default: 64
 ``MolecularCloudTurbResolution`` (external)
-    Side length :math:`N` (even integer ``>= 16``) of the 3D FFT box
-    spanning :math:`[-2R, +2R]^3`. Default: 256
+    Side length :math:`N` (even integer in ``[16, 1024]``) of the 3D FFT
+    box spanning :math:`[-2R, +2R]^3`. Default: 256
 ``MolecularCloudTurbSeed`` (external)
     Integer PRNG seed for turbulent Fourier mode generation. Default: 42
 ``MolecularCloudBTurb`` (external)
     Uniform magnetic field strength parameterized by
-    :math:`E_{\mathrm{mag}} / E_{\mathrm{turb}} = B_{\mathrm{turb}}^2`
+    :math:`E_{\mathrm{mag}} / |E_{\mathrm{grav}}| = B_{\mathrm{turb}}`
     along ``MolecularCloudBAxis`` (must be ``>= 0``; requires an MHD
     ``HydroMethod``). Overridden by ``MolecularCloudBFixed`` when
     non-zero. Default: 0.0

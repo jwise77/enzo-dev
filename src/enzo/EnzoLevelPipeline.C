@@ -1185,13 +1185,18 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     ~RK4DepositStageGuard() { RK4BaryonDepositStageWhen = FLOAT(0.0); }
   };
   bool has_reflecting_bc = false;
+  bool has_nonperiodic_bc = false;
   for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
     if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
         MetaData->RightFaceBoundaryCondition[dim] == reflecting) {
       has_reflecting_bc = true;
-      break;
+    }
+    if (MetaData->LeftFaceBoundaryCondition[dim] != periodic ||
+        MetaData->RightFaceBoundaryCondition[dim] != periodic) {
+      has_nonperiodic_bc = true;
     }
   }
+  const bool need_l0_post_sib_ext_bc = (level == 0 && NumberOfGrids > 1 && has_nonperiodic_bc);
   // Require estimated 2x conserved-field scratch to fit in max(free_vram / 2, 64 MiB).
   const bool need_stage1_grav = (SelfGravity != 0 && enzo::hydro::is_active(HydroMethod) != 0);
   bool vram_fits_overlap = true;
@@ -1216,8 +1221,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   const bool can_overlap =
       allow_halo_overlap && enzo::target::gpu_active() && vram_fits_overlap && !HPParams.enabled &&
       NumberOfProcessors > 1 && enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 &&
-      !enzo::hydro::is_mhd_ct(HydroMethod) && !has_reflecting_bc && !need_stage1_grav &&
-      !UseSGSModel &&
+      !enzo::hydro::is_mhd_ct(HydroMethod) && !has_reflecting_bc && !need_l0_post_sib_ext_bc &&
+      !need_stage1_grav && !UseSGSModel &&
       !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
 
   // Step 4: Overlap interior RK fluxes with deferred MPI halo exchange when eligible.

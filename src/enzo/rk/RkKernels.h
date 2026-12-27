@@ -614,7 +614,7 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
   const Real denom = rho_ds - Bx * Bx;
   const Real denom_scale = enzo::max(enzo::abs(rho_ds), Bx * Bx);
   /* Guard switch-on / parallel-shock degeneracies where rho*(S-vx)*(S-S_M) approaches Bx^2. */
-  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * enzo::max(denom_scale, Real(1.0))) ||
+  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * denom_scale) ||
       ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
        (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
        (Bx * Bx >= cs2_p) &&

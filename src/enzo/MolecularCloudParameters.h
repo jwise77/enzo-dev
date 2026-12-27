@@ -137,7 +137,7 @@ struct MolecularCloudConfig {
   Real rho_avg = Real(1.0);
   Real rho_cloud_norm = Real(1.0);
   Real rho_ambient = Real(1.0e-3);
-  Real Egrav = Real(1.0);
+  double Egrav = 1.0;
   Real mu_cloud = Real(2.33);
   Real mu_ambient = Real(2.33);
   Real c_iso_sq = Real(1.0);
@@ -300,7 +300,8 @@ inline void SphericalGeometryPoint(const MolecularCloudConfig &cfg, double x, do
 inline double EvaluateCloudDensity(const MolecularCloudConfig &cfg, double r, double phi,
                                    double ramp, double &rho_cloud_out) noexcept {
   const double rad = static_cast<double>(cfg.radius);
-  const double r_core = std::max(r, static_cast<double>(cfg.core_radius));
+  const double rc_eff = std::min(rad, static_cast<double>(cfg.core_radius));
+  const double r_core = std::max(r, rc_eff);
   const double alpha = static_cast<double>(cfg.density_exponent);
   const double radial_factor = (alpha == 0.0) ? 1.0 : std::pow(r_core / rad, alpha);
   rho_cloud_out = static_cast<double>(cfg.rho_cloud_norm) * radial_factor;
@@ -487,7 +488,7 @@ inline void ComputeCloudBulkNormalization(MolecularCloudConfig &cfg) noexcept {
   cfg.rho_ambient = static_cast<Real>(rho_avg / static_cast<double>(cfg.density_contrast));
   const double alpha_factor = (3.0 + alpha) / (5.0 + 2.0 * alpha);
   const double egrav = alpha_factor * cfg.G_code * m * m / r;
-  cfg.Egrav = static_cast<Real>((egrav > 0.0) ? egrav : 1.0);
+  cfg.Egrav = (egrav > 0.0) ? egrav : 1.0;
 }
 
 }  // namespace enzo::mc
