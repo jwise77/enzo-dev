@@ -531,6 +531,8 @@ void test_high_order_solver_params_roundtrip() {
   in.riemann_carbuncle_fix = 1;
   in.conservative_grav_energy = 1;
   in.well_balanced_gravity = 1;
+  in.rk4_gravity_per_stage = 1;
+  in.amr_high_order_time_interp = 1;
   ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(in));
   enzo::hydro::ValidateHighOrderSolverParams(in, HD_RK, HLLC);
   enzo::hydro::ValidateHighOrderSolverParams(in, MHD_RK, HLLD);
@@ -549,13 +551,15 @@ void test_high_order_solver_params_roundtrip() {
     }
   }
   std::fclose(fp);
-  ENZO_TEST_REQUIRE(matched == 5);
+  ENZO_TEST_REQUIRE(matched == 7);
   ENZO_TEST_REQUIRE(out.riemann_low_mach_fix == 1);
   ENZO_TEST_NEAR(out.riemann_low_mach_ceiling, static_cast<enzo::Real>(0.2),
                  static_cast<enzo::Real>(1.0));
   ENZO_TEST_REQUIRE(out.riemann_carbuncle_fix == 1);
   ENZO_TEST_REQUIRE(out.conservative_grav_energy == 1);
   ENZO_TEST_REQUIRE(out.well_balanced_gravity == 1);
+  ENZO_TEST_REQUIRE(out.rk4_gravity_per_stage == 1);
+  ENZO_TEST_REQUIRE(out.amr_high_order_time_interp == 1);
 
   // Verify validation rejects invalid ranges and incompatible solvers.
   auto expect_invalid = [](const enzo::hydro::HighOrderSolverParams &bad, int hm = -1, int rs = -1,
@@ -597,6 +601,42 @@ void test_high_order_solver_params_roundtrip() {
     auto bad = def;
     bad.well_balanced_gravity = -1;
     expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.rk4_gravity_per_stage = 2;
+    expect_invalid(bad);
+  }
+  {
+    auto bad = def;
+    bad.amr_high_order_time_interp = -1;
+    expect_invalid(bad);
+  }
+  {
+    auto rk4g = def;
+    rk4g.rk4_gravity_per_stage = 1;
+    ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(rk4g));
+    enzo::hydro::ValidateHighOrderSolverParams(rk4g, HD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(rk4g, MHD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(rk4g, MHD_Li, HLL, CT_UCT_HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(rk4g, MHD_Li, HLLD, CT_UCT_HLLD);
+    enzo::hydro::ValidateHighOrderSolverParams(rk4g, MHD_Li, HLLD, CT_FourthOrder);
+    expect_invalid(rk4g, PPM_DirectEuler);
+    expect_invalid(rk4g, Zeus_Hydro);
+    expect_invalid(rk4g, MHD_Li, HLLD, CT_BalsaraSpicer);
+  }
+  {
+    auto amrti = def;
+    amrti.amr_high_order_time_interp = 1;
+    ENZO_TEST_REQUIRE(enzo::hydro::HasNonDefaultHighOrderParams(amrti));
+    enzo::hydro::ValidateHighOrderSolverParams(amrti, HD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(amrti, MHD_RK, HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(amrti, MHD_Li, HLL, CT_UCT_HLL);
+    enzo::hydro::ValidateHighOrderSolverParams(amrti, MHD_Li, HLLD, CT_UCT_HLLD);
+    enzo::hydro::ValidateHighOrderSolverParams(amrti, MHD_Li, HLLD, CT_FourthOrder);
+    expect_invalid(amrti, PPM_DirectEuler);
+    expect_invalid(amrti, Zeus_Hydro);
+    expect_invalid(amrti, MHD_Li, HLLD, CT_BalsaraSpicer);
   }
   {
     auto grav_only = def;

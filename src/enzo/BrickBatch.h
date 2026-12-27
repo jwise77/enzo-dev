@@ -405,6 +405,16 @@ int ExchangeSiblingHalosCoalesced(
     TopGridData *MetaData, int level = 0,
     enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
+// Linearly blends two same-length arrays (`dst[i] = w0 * a[i] + w1 * b[i]`) on GPU when
+// `on_device` is true (or OpenMP CPU otherwise); used for 2-solve RK4 gravity interpolation.
+void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real w1,
+                          std::size_t count, bool on_device) noexcept;
+
+// Initializes outer/unmapped dense-output slopes `(S0, S1)` to `New - Old` and exchanges
+// coarse sibling + periodic ghost halos of `(S0, S1)` across all MPI ranks unconditionally.
+int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
+                                   SiblingGridList SiblingList[], TopGridData *MetaData, int level);
+
 }  // namespace enzo::amr
 
 #endif  // ENZO_BRICK_BATCH_H_

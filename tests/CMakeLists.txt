@@ -606,6 +606,21 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_rk4_and_subcycle_time_interp unit/test_rk4_and_subcycle_time_interp.C)
+target_link_libraries(test_rk4_and_subcycle_time_interp PRIVATE enzo_lib)
+add_test(NAME test_rk4_and_subcycle_time_interp COMMAND test_rk4_and_subcycle_time_interp)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_rk4_and_subcycle_time_interp_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rk4_and_subcycle_time_interp>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rk4_and_subcycle_time_interp_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -630,6 +645,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_rk_mp5_and_cma PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_uct_mhd PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_conservative_gravity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rk4_and_subcycle_time_interp PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_accuracy_and_convergence PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rank_particle_store PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_particle_true_deletion_ids PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -663,6 +679,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rk_mp5_and_cma.C
         unit/test_rk_uct_mhd.C
         unit/test_rk_conservative_gravity.C
+        unit/test_rk4_and_subcycle_time_interp.C
         unit/test_rk_accuracy_and_convergence.C
         unit/test_hp_quantile_and_hot_shock.C
     )

@@ -47,6 +47,7 @@
 #include "EnzoScratchPool.h"
 #include "particles/RankParticleKernels.h"
 #include "phys_constants.h"
+#include "rk/RkTypes.h"
 
 /* function prototypes */
 
@@ -575,7 +576,7 @@ Real grid::ComputeTimeStep() {
       const Real vgx = GridVelocity[0];
       const Real vgy = (GridRank > 1) ? GridVelocity[1] : Real(0.0);
       const Real vgz = (GridRank > 2) ? GridVelocity[2] : Real(0.0);
-      const Real cfl = CourantSafetyNumber;
+      const Real cfl = enzo::rk::effective_rk_cfl(CourantSafetyNumber, full_grid, TimeStepping);
       const Real zc2 = ZEUSQuadraticArtificialViscosity;
       // Flatten 1D reduction index to (i_, j_, k_) directly on device slab.
       if (d_bslab != nullptr && total > 0) {
@@ -965,10 +966,11 @@ Real grid::ComputeTimeStep() {
         }
       }
     }
+    const Real eff_cfl = enzo::rk::effective_rk_cfl(CourantSafetyNumber, true, TimeStepping);
     if (is_mhd_rk) {
-      dtMHD = CourantSafetyNumber / dt_temp;
+      dtMHD = eff_cfl / dt_temp;
     } else {
-      dtBaryons = CourantSafetyNumber / dt_temp;
+      dtBaryons = eff_cfl / dt_temp;
     }
   }
 
@@ -1303,7 +1305,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                                       VelocityUnits, DensityUnits);
   const Real huge_v = static_cast<Real>(huge_number);
   const Real tiny_v = ep.tiny_val;
-  const Real cfl = first_local->CourantSafetyNumber;
+  const Real cfl =
+      enzo::rk::effective_rk_cfl(first_local->CourantSafetyNumber, full_grid, TimeStepping);
   const Real zc2 = ZEUSQuadraticArtificialViscosity;
   const bool check_accel = (SelfGravity != 0);
   bool check_rpres = false;

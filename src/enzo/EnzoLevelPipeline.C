@@ -46,6 +46,7 @@
 #include "particles/RankParticleStore.h"
 
 extern int RK2SecondStepBaryonDeposit;
+extern FLOAT RK4BaryonDepositStageWhen;
 
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
@@ -662,11 +663,392 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   return use_flat_ppm;
 }
 
+namespace {
+
+// Transient per-level snapshot of `(AccelerationField, PotentialField, ParticleAcceleration,
+// ActiveParticleAcceleration)` for `TimeStepping = 4` self-gravity schedules.
+// - Default 2-solve (`RK4GravityPerStage == 0`): captures `t^n` (stage 0) and `t^{n+1}` (stage 1),
+//   blends `(AccelerationField, PotentialField)` to `c_s` on stages 1..4, and after stage 4
+//   restores `(AccelerationField, PotentialField)` to `t^{n+1}` and centers particle accelerations
+//   at exact leapfrog midpoint `t^{n+1/2} = 0.5*(F^n + F^{pred})`.
+// - Opt-in 5-solve (`RK4GravityPerStage == 1`): captures particle accelerations at `c_2` (stage 2)
+//   and `c_3` (stage 3) plus `(AccelerationField, PotentialField)` at `c_3` (stage 3), then after
+//   stage 4 (`c_4`) interpolates particle accelerations to `t^{n+1/2}` and extrapolates
+//   `(AccelerationField, PotentialField)` linearly from `(c_3, c_4)` to `t^{n+1}`.
+// Released immediately after stage 4 (0 B idle).
+struct Rk4GridGravSnap {
+  grid *g = nullptr;
+  Real *acc0 = nullptr;
+  Real *acc1 = nullptr;
+  std::size_t acc_elems = 0;
+  Real *pot0 = nullptr;
+  Real *pot1 = nullptr;
+  std::size_t pot_elems = 0;
+  Real *pacc0 = nullptr;
+  Real *pacc1 = nullptr;
+  int pacc_npart = 0;
+  int pacc_ncomp = 0;
+  std::vector<Real> apacc0;
+  std::vector<Real> apacc1;
+  int apacc_npart = 0;
+  int apacc_ncomp = 0;
+  bool on_dev = false;
+};
+
+struct Rk4LevelGravSnap {
+  std::vector<Rk4GridGravSnap> grids;
+
+  // Releases all pooled device and host gravity snapshot buffers held for this level.
+  void release() noexcept {
+    for (auto &s : grids) {
+      const std::size_t ab = s.acc_elems * sizeof(Real);
+      const std::size_t pb = s.pot_elems * sizeof(Real);
+      const std::size_t pab = static_cast<std::size_t>(s.pacc_npart) *
+                              static_cast<std::size_t>(s.pacc_ncomp) * sizeof(Real);
+      if (s.on_dev) {
+        if (s.acc0 != nullptr) {
+          enzo::device_pool::free_device_slab(s.acc0, ab);
+        }
+        if (s.acc1 != nullptr) {
+          enzo::device_pool::free_device_slab(s.acc1, ab);
+        }
+        if (s.pot0 != nullptr) {
+          enzo::device_pool::free_device_slab(s.pot0, pb);
+        }
+        if (s.pot1 != nullptr) {
+          enzo::device_pool::free_device_slab(s.pot1, pb);
+        }
+        if (s.pacc0 != nullptr) {
+          enzo::device_pool::free_device_slab(s.pacc0, pab);
+        }
+        if (s.pacc1 != nullptr) {
+          enzo::device_pool::free_device_slab(s.pacc1, pab);
+        }
+      } else {
+        // Free host-pooled gravity snapshot slabs.
+        if (s.acc0 != nullptr) {
+          enzo::device_pool::free_host_slab(s.acc0, ab);
+        }
+        if (s.acc1 != nullptr) {
+          enzo::device_pool::free_host_slab(s.acc1, ab);
+        }
+        if (s.pot0 != nullptr) {
+          enzo::device_pool::free_host_slab(s.pot0, pb);
+        }
+        if (s.pot1 != nullptr) {
+          enzo::device_pool::free_host_slab(s.pot1, pb);
+        }
+        if (s.pacc0 != nullptr) {
+          enzo::device_pool::free_host_slab(s.pacc0, pab);
+        }
+        if (s.pacc1 != nullptr) {
+          enzo::device_pool::free_host_slab(s.pacc1, pab);
+        }
+      }
+    }
+    grids.clear();
+  }
+
+  ~Rk4LevelGravSnap() noexcept { release(); }
+};
+
+Rk4LevelGravSnap &rk4_level_grav_cache(int level) noexcept {
+  static Rk4LevelGravSnap cache[MAX_DEPTH_OF_HIERARCHY];
+  const int cl = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
+  return cache[cl];
+}
+
+// Captures selected gravity fields (`acc/pot` and/or `ParticleAcceleration`/active-particle
+// accelerations) into slot 0 (`slot = 0`) or slot 1 (`slot = 1`) of `snap`.
+void snapshot_rk4_gravity_level(Rk4LevelGravSnap &snap, grid *const *loc_grids, int nloc,
+                                bool reset_snap, int baryon_slot, int part_slot) {
+  const bool gpu_on = enzo::target::gpu_active();
+  const bool unified = enzo::target::unified_memory_compiled();
+  const bool dev_pool = gpu_on && !unified;
+  if (reset_snap) {
+    snap.release();
+    snap.grids.resize(static_cast<std::size_t>(nloc));
+  } else if (static_cast<int>(snap.grids.size()) != nloc) {
+    return;
+  }
+
+  for (int i = 0; i < nloc; ++i) {
+    grid *g = loc_grids[i];
+    auto &s = snap.grids[static_cast<std::size_t>(i)];
+    if (reset_snap) {
+      s.g = g;
+      s.on_dev = dev_pool;
+    } else if (s.g != g) {
+      continue;
+    }
+
+    if (baryon_slot == 0 || baryon_slot == 1) {
+      const bool is_slot1 = (baryon_slot == 1);
+      // Snapshot cell-centered AccelerationField when allocated for this grid.
+      const int rank = g->GetGridRank();
+      const int acc_stride = g->GetAccelFieldStride();
+      const bool has_acc =
+          (rank > 0 && acc_stride > 0 &&
+           (g->GetAccelSlabHost() != nullptr || g->GetDeviceAccelSlab() != nullptr));
+      if (has_acc) {
+        const std::size_t ne =
+            static_cast<std::size_t>(rank) * static_cast<std::size_t>(acc_stride);
+        const std::size_t nb = ne * sizeof(Real);
+        if (gpu_on) {
+          g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+        } else {
+          g->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+        }
+        const Real *src = gpu_on ? g->GetDeviceAccelSlab() : g->GetAccelSlabHost();
+        if (src != nullptr && (!is_slot1 || s.acc_elems == ne)) {
+          Real *&dst = is_slot1 ? s.acc1 : s.acc0;
+          if (dst != nullptr) {
+            if (dev_pool) {
+              enzo::device_pool::free_device_slab(dst, s.acc_elems * sizeof(Real));
+            } else {
+              enzo::device_pool::free_host_slab(dst, s.acc_elems * sizeof(Real));
+            }
+            dst = nullptr;
+          }
+          dst = static_cast<Real *>(dev_pool ? enzo::device_pool::alloc_device_slab(nb)
+                                             : enzo::device_pool::alloc_host_slab(nb));
+          if (dst != nullptr) {
+            if (dev_pool) {
+              enzo::device_pool::memcpy_d2d(dst, src, nb);
+            } else {
+              std::memcpy(dst, src, nb);
+            }
+            if (!is_slot1) {
+              s.acc_elems = ne;
+            }
+          }
+        }
+      }
+
+      // Snapshot PotentialField coherently alongside AccelerationField for g_res = 0.
+      const int pot_sz = g->GetPotentialSlabSize();
+      const bool has_pot = (pot_sz > 0 && (g->GetPotentialFieldHost() != nullptr ||
+                                           g->GetDevicePotentialField() != nullptr));
+      if (has_pot) {
+        const std::size_t ne = static_cast<std::size_t>(pot_sz);
+        const std::size_t nb = ne * sizeof(Real);
+        if (gpu_on) {
+          g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+        } else {
+          g->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+        }
+        const Real *src = gpu_on ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+        if (src != nullptr && (!is_slot1 || s.pot_elems == ne)) {
+          Real *&dst = is_slot1 ? s.pot1 : s.pot0;
+          if (dst != nullptr) {
+            if (dev_pool) {
+              enzo::device_pool::free_device_slab(dst, s.pot_elems * sizeof(Real));
+            } else {
+              enzo::device_pool::free_host_slab(dst, s.pot_elems * sizeof(Real));
+            }
+            dst = nullptr;
+          }
+          dst = static_cast<Real *>(dev_pool ? enzo::device_pool::alloc_device_slab(nb)
+                                             : enzo::device_pool::alloc_host_slab(nb));
+          if (dst != nullptr) {
+            if (dev_pool) {
+              enzo::device_pool::memcpy_d2d(dst, src, nb);
+            } else {
+              std::memcpy(dst, src, nb);
+            }
+            if (!is_slot1) {
+              s.pot_elems = ne;
+            }
+          }
+        }
+      }
+    }
+
+    if (part_slot == 0 || part_slot == 1) {
+      const bool is_slot1 = (part_slot == 1);
+      // Snapshot regular ParticleAcceleration component-wise (supports standalone & store slices).
+      const int npart = g->ReturnNumberOfParticles();
+      if (npart > 0) {
+        const int ncomp_cfg = g->GetParticleAccelNumComponents();
+        const int ncomp =
+            (ncomp_cfg > 0) ? ncomp_cfg : (g->GetGridRank() + (ComputePotential ? 1 : 0));
+        if (gpu_on) {
+          g->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
+        } else {
+          g->RequireOnHost(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
+        }
+        bool any_comp = false;
+        for (int d = 0; d < ncomp; ++d) {
+          const Real *sd =
+              gpu_on ? g->GetDeviceParticleAcceleration(d) : g->GetParticleAccelerationHost(d);
+          if (sd != nullptr) {
+            any_comp = true;
+            break;
+          }
+        }
+        if (any_comp && (!is_slot1 || (s.pacc_npart == npart && s.pacc_ncomp == ncomp))) {
+          const std::size_t comp_bytes = static_cast<std::size_t>(npart) * sizeof(Real);
+          const std::size_t tot_bytes = static_cast<std::size_t>(ncomp) * comp_bytes;
+          Real *&dst = is_slot1 ? s.pacc1 : s.pacc0;
+          if (dst != nullptr) {
+            const std::size_t prev_b = static_cast<std::size_t>(s.pacc_npart) *
+                                       static_cast<std::size_t>(s.pacc_ncomp) * sizeof(Real);
+            if (dev_pool) {
+              enzo::device_pool::free_device_slab(dst, prev_b);
+            } else {
+              enzo::device_pool::free_host_slab(dst, prev_b);
+            }
+            dst = nullptr;
+          }
+          dst = static_cast<Real *>(dev_pool ? enzo::device_pool::alloc_device_slab(tot_bytes)
+                                             : enzo::device_pool::alloc_host_slab(tot_bytes));
+          if (dst != nullptr) {
+            // Copy each particle acceleration component into the packed contiguous snapshot buffer.
+            for (int d = 0; d < ncomp; ++d) {
+              const Real *sd =
+                  gpu_on ? g->GetDeviceParticleAcceleration(d) : g->GetParticleAccelerationHost(d);
+              Real *dd = dst + static_cast<std::size_t>(d) * static_cast<std::size_t>(npart);
+              if (sd != nullptr) {
+                if (dev_pool) {
+                  enzo::device_pool::memcpy_d2d(dd, sd, comp_bytes);
+                } else {
+                  std::memcpy(dd, sd, comp_bytes);
+                }
+              } else if (dev_pool) {
+                enzo::device_pool::zero_device_slab(dd, comp_bytes);
+              } else {
+                std::memset(dd, 0, comp_bytes);
+              }
+            }
+            if (!is_slot1) {
+              s.pacc_npart = npart;
+              s.pacc_ncomp = ncomp;
+            }
+          }
+        }
+      }
+
+      // Snapshot host ActiveParticleAcceleration when active particles are present.
+      const int nap = g->ReturnNumberOfActiveParticles();
+      if (nap > 0) {
+        const int ap_ncomp = g->GetGridRank() + (ComputePotential ? 1 : 0);
+        bool any_ap = false;
+        for (int d = 0; d < ap_ncomp; ++d) {
+          if (g->GetActiveParticleAccelerationHost(d) != nullptr) {
+            any_ap = true;
+            break;
+          }
+        }
+        if (any_ap && (!is_slot1 || (s.apacc_npart == nap && s.apacc_ncomp == ap_ncomp))) {
+          auto &vec = is_slot1 ? s.apacc1 : s.apacc0;
+          vec.assign(static_cast<std::size_t>(ap_ncomp) * static_cast<std::size_t>(nap), Real(0.0));
+          for (int d = 0; d < ap_ncomp; ++d) {
+            const Real *src_ap = g->GetActiveParticleAccelerationHost(d);
+            if (src_ap != nullptr) {
+              std::memcpy(vec.data() + static_cast<std::size_t>(d) * static_cast<std::size_t>(nap),
+                          src_ap, static_cast<std::size_t>(nap) * sizeof(Real));
+            }
+          }
+          if (!is_slot1) {
+            s.apacc_npart = nap;
+            s.apacc_ncomp = ap_ncomp;
+          }
+        }
+      }
+    }
+  }
+}
+
+// Linearly combines `(AccelerationField, PotentialField)` using `w0 * slot0 + w1 * slot1`
+// (or `w0 * slot0 + w1 * current` when `use_current_as_slot1` is true).
+void blend_rk4_gravity_level(const Rk4LevelGravSnap &snap, Real w0, Real w1,
+                             bool use_current_as_slot1 = false) {
+  const bool gpu_on = enzo::target::gpu_active();
+  const auto acc_mode = use_current_as_slot1 ? enzo::target::AccessMode::kReadWrite
+                                             : enzo::target::AccessMode::kWriteOverwrite;
+  for (const auto &s : snap.grids) {
+    if (s.g == nullptr) {
+      continue;
+    }
+    if (s.acc0 != nullptr && (use_current_as_slot1 || s.acc1 != nullptr) && s.acc_elems > 0) {
+      if (gpu_on) {
+        s.g->RequireOnDevice(enzo::target::kAccel, acc_mode);
+      } else {
+        s.g->RequireOnHost(enzo::target::kAccel, acc_mode);
+      }
+      Real *dst = gpu_on ? s.g->GetDeviceAccelSlab() : s.g->GetAccelSlabHost();
+      const Real *b_src = use_current_as_slot1 ? dst : s.acc1;
+      if (dst != nullptr && b_src != nullptr) {
+        enzo::amr::BlendLinearFieldPair(dst, s.acc0, b_src, w0, w1, s.acc_elems, gpu_on);
+      }
+    }
+    if (s.pot0 != nullptr && (use_current_as_slot1 || s.pot1 != nullptr) && s.pot_elems > 0) {
+      if (gpu_on) {
+        s.g->RequireOnDevice(enzo::target::kPotential, acc_mode);
+      } else {
+        s.g->RequireOnHost(enzo::target::kPotential, acc_mode);
+      }
+      Real *dst = gpu_on ? s.g->GetDevicePotentialField() : s.g->GetPotentialFieldHost();
+      const Real *b_src = use_current_as_slot1 ? dst : s.pot1;
+      if (dst != nullptr && b_src != nullptr) {
+        enzo::amr::BlendLinearFieldPair(dst, s.pot0, b_src, w0, w1, s.pot_elems, gpu_on);
+      }
+    }
+  }
+}
+
+// Linearly combines `ParticleAcceleration` and `ActiveParticleAcceleration` to `w0 * slot0 + w1 *
+// slot1` so `UpdateParticlePositions` receives an exact midpoint `t^{n+1/2}` leapfrog kick.
+void blend_rk4_particle_accel_level(const Rk4LevelGravSnap &snap, Real w0, Real w1) {
+  const bool gpu_on = enzo::target::gpu_active();
+  for (const auto &s : snap.grids) {
+    if (s.g == nullptr) {
+      continue;
+    }
+    if (s.pacc0 != nullptr && s.pacc1 != nullptr && s.pacc_npart > 0 && s.pacc_ncomp > 0 &&
+        s.g->ReturnNumberOfParticles() == s.pacc_npart) {
+      if (gpu_on) {
+        s.g->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadWrite);
+      } else {
+        s.g->RequireOnHost(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadWrite);
+      }
+      const std::size_t np = static_cast<std::size_t>(s.pacc_npart);
+      for (int d = 0; d < s.pacc_ncomp; ++d) {
+        Real *dst =
+            gpu_on ? s.g->GetDeviceParticleAcceleration(d) : s.g->GetParticleAccelerationHost(d);
+        if (dst == nullptr) {
+          continue;
+        }
+        const Real *a0 = s.pacc0 + static_cast<std::size_t>(d) * np;
+        const Real *a1 = s.pacc1 + static_cast<std::size_t>(d) * np;
+        enzo::amr::BlendLinearFieldPair(dst, a0, a1, w0, w1, np, gpu_on);
+      }
+    }
+    if (!s.apacc0.empty() && !s.apacc1.empty() && s.apacc_npart > 0 && s.apacc_ncomp > 0 &&
+        s.g->ReturnNumberOfActiveParticles() == s.apacc_npart) {
+      const std::size_t nap = static_cast<std::size_t>(s.apacc_npart);
+      for (int d = 0; d < s.apacc_ncomp; ++d) {
+        Real *dst = s.g->GetActiveParticleAccelerationHost(d);
+        if (dst == nullptr) {
+          continue;
+        }
+        const Real *a0 = s.apacc0.data() + static_cast<std::size_t>(d) * nap;
+        const Real *a1 = s.apacc1.data() + static_cast<std::size_t>(d) * nap;
+        for (std::size_t p = 0; p < nap; ++p) {
+          dst[p] = w0 * a0[p] + w1 * a1[p];
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
 // Purpose:
-//   Unified single-source CPU/GPU Runge-Kutta stage driver for HD_RK and MHD_RK hydro/MHD
+//   Unified single-source CPU/GPU Runge-Kutta stage driver for HD_RK, MHD_RK, and RK-UCT MHD_Li
 //   solvers within EvolveLevel, handling stage-0 snapshot/flux setup, later-stage boundary
-//   synchronization, optional GPU-MPI halo overlap, midpoint gravity, and final-stage
-//   non-ideal diffusion terms.
+//   synchronization, optional GPU-MPI halo overlap, stage/predictor self-gravity, dense-output
+//   slope halo exchange, and final-stage non-ideal diffusion terms.
 //
 // Governing Discretization:
 //   Queries stage count and fractional evaluation time When via enzo::rk::rk_stage_weights
@@ -779,6 +1161,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
             loc_grids[i]->ReturnNumberOfBaryonFields(), prefer_dev);
       }
       batch_zero_sflux.flush();
+      if (TimeStepping == 4 && SelfGravity != 0 && HighOrderParams.rk4_gravity_per_stage == 0) {
+        snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                   /*reset_snap=*/true, /*baryon_slot=*/0, /*part_slot=*/0);
+      }
       if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/0, level, loc_nsub.data(),
                                loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
                                nullptr, nullptr) == FAIL) {
@@ -794,6 +1180,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     RK2DepositGuard(int ts, int st) { RK2SecondStepBaryonDeposit = (ts == 2 && st == 1) ? 1 : 0; }
     ~RK2DepositGuard() { RK2SecondStepBaryonDeposit = 0; }
   } rk2_deposit_guard(TimeStepping, stage);
+  struct RK4DepositStageGuard {
+    explicit RK4DepositStageGuard(FLOAT w) { RK4BaryonDepositStageWhen = w; }
+    ~RK4DepositStageGuard() { RK4BaryonDepositStageWhen = FLOAT(0.0); }
+  };
   bool has_reflecting_bc = false;
   for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
     if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
@@ -863,28 +1253,104 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       return FAIL;
     }
     if (need_stage1_grav) {
-      const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
-      if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) == FAIL) {
-        return FAIL;
-      }
-      ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
-                          top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
-                          /*call_problem_specific=*/false);
-      if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                  Level, LevelCycleCount[level]) == FAIL) {
-        return FAIL;
+      const bool rk4_2solve = (TimeStepping == 4 && HighOrderParams.rk4_gravity_per_stage == 0);
+      if (rk4_2solve) {
+        // Default SSP-RK(5,4) 2-solve predictor/interpolated self-gravity schedule: solve once at
+        // t^{n+1} on stage 1 (accounting for stage-1 baryon time offset c_1*dt) and linearly
+        // blend (AccelerationField, PotentialField) to (1 - c_s) * F^n + c_s * F^{pred}.
+        if (stage == 1) {
+          RK4DepositStageGuard rk4_dep_guard(enzo::rk::rk_stage_weights(4, 1).when);
+          if (PrepareDensityField(LevelArray, level, MetaData, FLOAT(1.0),
+                                  SiblingGridListStorage) == FAIL) {
+            return FAIL;
+          }
+          ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
+                              top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
+                              /*call_problem_specific=*/false);
+          if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      Level, LevelCycleCount[level]) == FAIL) {
+            return FAIL;
+          }
+          if (nloc > 0) {
+            snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                       /*reset_snap=*/false, /*baryon_slot=*/1, /*part_slot=*/1);
+          }
+        }
+        if (nloc > 0) {
+          const Real c_s = static_cast<Real>(enzo::rk::rk_stage_weights(4, stage).when);
+          blend_rk4_gravity_level(rk4_level_grav_cache(level), Real(1.0) - c_s, c_s);
+        }
+      } else {
+        const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
+        RK4DepositStageGuard rk4_dep_guard((TimeStepping == 4) ? When : FLOAT(0.0));
+        if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) ==
+            FAIL) {
+          if (TimeStepping == 4) {
+            rk4_level_grav_cache(level).release();
+          }
+          return FAIL;
+        }
+        ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
+                            top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
+                            /*call_problem_specific=*/false);
+        if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    Level, LevelCycleCount[level]) == FAIL) {
+          if (TimeStepping == 4) {
+            rk4_level_grav_cache(level).release();
+          }
+          return FAIL;
+        }
+        if (TimeStepping == 4 && nloc > 0) {
+          if (stage == 2) {
+            // Capture c_2 particle accelerations to bracket exact t^{n+1/2} with stage 3 (c_3).
+            snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                       /*reset_snap=*/true, /*baryon_slot=*/-1, /*part_slot=*/0);
+          } else if (stage == 3) {
+            // Capture c_3 (AccelerationField, PotentialField) for t^{n+1} extrapolation and
+            // c_3 particle accelerations for exact t^{n+1/2} midpoint interpolation.
+            snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
+                                       /*reset_snap=*/false, /*baryon_slot=*/0, /*part_slot=*/1);
+          }
+        }
       }
     }
     if (nloc > 0) {
       if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
                                loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
                                nullptr, nullptr) == FAIL) {
+        if (TimeStepping == 4 && need_stage1_grav) {
+          rk4_level_grav_cache(level).release();
+        }
         return FAIL;
       }
     }
+    if (stage == final_stage && TimeStepping == 4 && need_stage1_grav) {
+      if (nloc > 0) {
+        if (HighOrderParams.rk4_gravity_per_stage == 0) {
+          // Restore parent (AccelerationField, PotentialField) to t^{n+1} and center particle
+          // accelerations at exact leapfrog midpoint 0.5 * (F^n + F^{pred}).
+          blend_rk4_gravity_level(rk4_level_grav_cache(level), Real(0.0), Real(1.0));
+          blend_rk4_particle_accel_level(rk4_level_grav_cache(level), Real(0.5), Real(0.5));
+        } else {
+          // Extrapolate (AccelerationField, PotentialField) linearly from (c_3, c_4) to t^{n+1}
+          // and interpolate particle accelerations between (c_2, c_3) to exact t^{n+1/2}.
+          const double c2 = static_cast<double>(enzo::rk::rk_stage_weights(4, 2).when);
+          const double c3 = static_cast<double>(enzo::rk::rk_stage_weights(4, 3).when);
+          const double c4 = static_cast<double>(enzo::rk::rk_stage_weights(4, 4).when);
+          const Real w4_ext = static_cast<Real>((1.0 - c3) / (c4 - c3));
+          const Real w3_ext = Real(1.0) - w4_ext;
+          blend_rk4_gravity_level(rk4_level_grav_cache(level), w3_ext, w4_ext,
+                                  /*use_current_as_slot1=*/true);
+          const Real w3_mid = static_cast<Real>((c2 - 0.5) / (c2 - c3));
+          const Real w2_mid = Real(1.0) - w3_mid;
+          blend_rk4_particle_accel_level(rk4_level_grav_cache(level), w2_mid, w3_mid);
+        }
+      }
+      rk4_level_grav_cache(level).release();
+    }
   }
 
-  // Step 5: Apply final-stage diffusion and distribute stage wall cost by HP-weighted size.
+  // Step 5: Apply final-stage diffusion and attribute wall cost.
   const int rk_rc = apply_final_stage_diffusion();
   if (rk_rc != FAIL && nloc > 0) {
     const double dt_rk = std::max(0.0, ReturnWallTime() - t_rk_stage0) *

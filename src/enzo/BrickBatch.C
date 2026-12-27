@@ -26,6 +26,7 @@
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "HPRefinementParameters.h"
 #include "Fluxes.h"
@@ -1533,6 +1534,1012 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
     return FAIL;
   }
   return sess.finish();
+}
+
+// Evaluates `dst[i] = w0 * a[i] + w1 * b[i]` on device (OpenMP target) or host (OpenMP CPU).
+void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real w1,
+                          std::size_t count, [[maybe_unused]] bool on_device) noexcept {
+  if (dst == nullptr || a == nullptr || b == nullptr || count == 0) {
+    return;
+  }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (on_device && enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(dst, a, b)
+    for (std::size_t i = 0; i < count; ++i) {
+      dst[i] = w0 * a[i] + w1 * b[i];
+    }
+    return;
+  }
+#endif
+#ifdef _OPENMP
+#pragma omp parallel for if (!omp_in_parallel() && count >= 16384) schedule(static)
+#endif
+  for (std::size_t i = 0; i < count; ++i) {
+    dst[i] = w0 * a[i] + w1 * b[i];
+  }
+}
+
+namespace {
+
+// Returns true if baryon field type `ft` is evolved directly by RK hydro/MHD kernels and
+// therefore has valid interior dense-output slopes recorded by `accumulate_dense_output_cell`.
+bool is_rk_dense_evolved_field(int ft) noexcept {
+  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+    return true;
+  }
+  switch (ft) {
+    case Density:
+    case TotalEnergy:
+    case InternalEnergy:
+    case Velocity1:
+    case Velocity2:
+    case Velocity3:
+    case Bfield1:
+    case Bfield2:
+    case Bfield3:
+    case PhiField:
+    case CRDensity:
+    case ElectronDensity:
+    case HIDensity:
+    case HIIDensity:
+    case HeIDensity:
+    case HeIIDensity:
+    case HeIIIDensity:
+    case HMDensity:
+    case H2IDensity:
+    case H2IIDensity:
+    case DIDensity:
+    case DIIDensity:
+    case HDIDensity:
+    case Metallicity:
+    case SNColour:
+    case MetalSNIaDensity:
+    case MetalSNIIDensity:
+    case ExtraType0:
+    case ExtraType1:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Fills ghost cells (and non-evolved fields or all cells on fallback grids) of a local grid's
+// dense-output slope slabs `(S0, S1)` with `New - Old` so outer non-periodic physical boundaries,
+// auxiliary non-hydro fields, and fallback grids reduce smoothly to linear temporal interpolation.
+void init_grid_dense_slope_boundaries(grid *g, bool fill_all_cells, bool on_dev) {
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  if (nbf <= 0) {
+    return;
+  }
+  const int d0 = g->GetGridDimension(0);
+  const int d1 = g->GetGridDimension(1);
+  const int d2 = g->GetGridDimension(2);
+  const int gs0 = g->GetGridStartIndex(0);
+  const int gs1 = g->GetGridStartIndex(1);
+  const int gs2 = g->GetGridStartIndex(2);
+  const int ge0 = g->GetGridEndIndex(0);
+  const int ge1 = g->GetGridEndIndex(1);
+  const int ge2 = g->GetGridEndIndex(2);
+  const int ncells = d0 * d1 * d2;
+  if (ncells <= 0) {
+    return;
+  }
+
+  // Build a 128-bit mask of fields whose interior slopes were accumulated by the RK hydro/MHD step.
+  std::uint64_t evolved_mask0 = 0u;
+  std::uint64_t evolved_mask1 = 0u;
+  if (!fill_all_cells) {
+    for (int f = 0; f < nbf && f < 128; ++f) {
+      if (is_rk_dense_evolved_field(
+              static_cast<int>(g->GetBoundaryTargetFieldType(BoundaryFieldTarget::Baryons, f)))) {
+        if (f < 64) {
+          evolved_mask0 |= (std::uint64_t(1) << static_cast<unsigned>(f));
+        } else {
+          evolved_mask1 |= (std::uint64_t(1) << static_cast<unsigned>(f - 64));
+        }
+      }
+    }
+  }
+
+  // Ensure New/Old baryon slabs and dense-output slopes are coherent in the chosen execution space.
+  const std::uint32_t fmask = enzo::target::kBaryons | enzo::target::kOldBaryons;
+  if (on_dev) {
+    g->RequireOnDevice(fmask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnDevice();
+  } else {
+    g->RequireOnHost(fmask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnHost();
+  }
+  const Real *pnew = on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
+  const Real *pold = on_dev ? g->GetDeviceOldBaryonSlab() : g->GetOldBaryonSlabHost();
+  Real *s0 = on_dev ? g->GetDeviceDenseOutputSlope0() : g->GetDenseOutputSlope0Host();
+  Real *s1 = on_dev ? g->GetDeviceDenseOutputSlope1() : g->GetDenseOutputSlope1Host();
+  if (pnew == nullptr || pold == nullptr || s0 == nullptr || s1 == nullptr) {
+    return;
+  }
+  const std::size_t new_str = static_cast<std::size_t>(g->GetBaryonFieldStride());
+  const std::size_t old_str = static_cast<std::size_t>(g->GetOldBaryonFieldStride());
+  const std::size_t ds_str = static_cast<std::size_t>(g->GetDenseOutputSlopeStride());
+  const std::size_t plane = static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (on_dev && enzo::target::gpu_active()) {
+    // GPU path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+    const std::size_t total = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ncells);
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(pnew, pold, s0, s1)
+    for (std::size_t idx = 0; idx < total; ++idx) {
+      const int f = static_cast<int>(idx / static_cast<std::size_t>(ncells));
+      const std::size_t cell = idx - static_cast<std::size_t>(f) * static_cast<std::size_t>(ncells);
+      const int k = static_cast<int>(cell / plane);
+      const int rem = static_cast<int>(cell - static_cast<std::size_t>(k) * plane);
+      const int j = rem / d0;
+      const int i = rem - j * d0;
+      const bool in_interior =
+          (i >= gs0 && i <= ge0 && j >= gs1 && j <= ge1 && k >= gs2 && k <= ge2);
+      const bool bit_set =
+          (f < 64)
+              ? (((evolved_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+              : ((f < 128) &&
+                 (((evolved_mask1 >> static_cast<unsigned>(f - 64)) & std::uint64_t(1)) != 0u));
+      const bool field_evolved = !fill_all_cells && bit_set;
+      if (in_interior && field_evolved) {
+        continue;
+      }
+      const Real diff = pnew[static_cast<std::size_t>(f) * new_str + cell] -
+                        pold[static_cast<std::size_t>(f) * old_str + cell];
+      const std::size_t didx = static_cast<std::size_t>(f) * ds_str + cell;
+      s0[didx] = diff;
+      s1[didx] = diff;
+    }
+    g->MarkDenseOutputSlopesDeviceModified();
+    return;
+  }
+#endif
+
+  // Host path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+  for (int f = 0; f < nbf; ++f) {
+    const bool bit_set =
+        (f < 64) ? (((evolved_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+                 : ((f < 128) &&
+                    (((evolved_mask1 >> static_cast<unsigned>(f - 64)) & std::uint64_t(1)) != 0u));
+    const bool field_evolved = !fill_all_cells && bit_set;
+    const Real *nf = pnew + static_cast<std::size_t>(f) * new_str;
+    const Real *of = pold + static_cast<std::size_t>(f) * old_str;
+    Real *s0f = s0 + static_cast<std::size_t>(f) * ds_str;
+    Real *s1f = s1 + static_cast<std::size_t>(f) * ds_str;
+    for (int k = 0; k < d2; ++k) {
+      const bool k_in = (k >= gs2 && k <= ge2);
+      for (int j = 0; j < d1; ++j) {
+        const bool kj_in = k_in && (j >= gs1 && j <= ge1);
+        const std::size_t row = static_cast<std::size_t>(k) * plane +
+                                static_cast<std::size_t>(j) * static_cast<std::size_t>(d0);
+        for (int i = 0; i < d0; ++i) {
+          if (field_evolved && kj_in && i >= gs0 && i <= ge0) {
+            continue;
+          }
+          const std::size_t cell = row + static_cast<std::size_t>(i);
+          const Real diff = nf[cell] - of[cell];
+          s0f[cell] = diff;
+          s1f[cell] = diff;
+        }
+      }
+    }
+  }
+  g->MarkDenseOutputSlopesHostModified();
+}
+
+// Fills ghost faces (or all faces on fallback grids) of staggered CT magnetic dense-output slopes
+// `(S0_B, S1_B)` with `MagneticField - OldMagneticField` (preserving discrete div(B) = 0).
+void init_grid_dense_mag_slope_boundaries(grid *g, bool fill_all_faces, bool on_dev) {
+  if (!enzo::hydro::is_mhd_ct(HydroMethod) || !g->HasValidDenseMagSlopes()) {
+    return;
+  }
+  const int rank = g->GetGridRank();
+  const int gs0 = g->GetGridStartIndex(0);
+  const int gs1 = g->GetGridStartIndex(1);
+  const int gs2 = g->GetGridStartIndex(2);
+  const int ge0 = g->GetGridEndIndex(0);
+  const int ge1 = g->GetGridEndIndex(1);
+  const int ge2 = g->GetGridEndIndex(2);
+
+  // Stage MHD-CT new/old slabs and staggered slopes in the active execution space.
+  const std::uint32_t mhd_mask = enzo::target::kMhdCt | enzo::target::kOldMhdCt;
+  if (on_dev) {
+    g->RequireOnDevice(mhd_mask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnDevice();
+  } else {
+    g->RequireOnHost(mhd_mask, enzo::target::AccessMode::kReadOnly);
+    g->EnsureDenseOutputSlopesOnHost();
+  }
+  const Real *mhd_new_base = on_dev ? g->GetDeviceMHDSlab() : nullptr;
+  const Real *mhd_old_base = on_dev ? g->GetDeviceOldMHDSlab() : nullptr;
+
+  // Populate non-interior (or all fallback) faces with `MagneticField - OldMagneticField`.
+  for (int f = 0; f < 3; ++f) {
+    const int msz = g->GetMagneticSize(f);
+    if (msz <= 0) {
+      continue;
+    }
+    const Real *pnew =
+        on_dev ? ((mhd_new_base != nullptr) ? (mhd_new_base + g->GetMHDFieldOffset(f)) : nullptr)
+               : g->GetMagneticFieldHost(f);
+    const Real *pold =
+        on_dev ? ((mhd_old_base != nullptr) ? (mhd_old_base + g->GetOldMHDFieldOffset(f)) : nullptr)
+               : g->GetOldMagneticFieldHost(f);
+    Real *s0 = on_dev ? g->GetDeviceDenseMagSlope0(f) : g->GetDenseMagSlope0Host(f);
+    Real *s1 = on_dev ? g->GetDeviceDenseMagSlope1(f) : g->GetDenseMagSlope1Host(f);
+    if (pnew == nullptr || pold == nullptr || s0 == nullptr || s1 == nullptr) {
+      continue;
+    }
+    const int md0 = g->GetMagneticDim(f, 0);
+    const int md1 = g->GetMagneticDim(f, 1);
+    const int hi0 = ge0 + ((f == 0 && rank >= 1) ? 1 : 0);
+    const int hi1 = ge1 + ((f == 1 && rank >= 2) ? 1 : 0);
+    const int hi2 = ge2 + ((f == 2 && rank >= 3) ? 1 : 0);
+    const bool all_faces = fill_all_faces || (rank == 1 && f == 0);
+    const std::size_t mplane = static_cast<std::size_t>(md0) * static_cast<std::size_t>(md1);
+
+    // Fill ghost (or all fallback) faces with `MagneticField - OldMagneticField`.
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = on_dev;
+    enzo::exec::parallel_for_1d(msz, pol, [=](int idx_i) {
+      const std::size_t idx = static_cast<std::size_t>(idx_i);
+      const int k = static_cast<int>(idx / mplane);
+      const int rem = static_cast<int>(idx - static_cast<std::size_t>(k) * mplane);
+      const int j = rem / md0;
+      const int i = rem - j * md0;
+      const bool in_interior =
+          (i >= gs0 && i <= hi0 && j >= gs1 && j <= hi1 && k >= gs2 && k <= hi2);
+      if (!all_faces && in_interior) {
+        return;
+      }
+      const Real diff = pnew[idx] - pold[idx];
+      s0[idx] = diff;
+      s1[idx] = diff;
+    });
+  }
+  if (on_dev) {
+    g->MarkDenseMagSlopesDeviceModified();
+  } else {
+    g->MarkDenseMagSlopesHostModified();
+  }
+}
+
+// Mirrors staggered CT magnetic dense-output slopes `(S0_B, S1_B)` across reflecting external
+// domain boundaries, negating the normal component (`f == dim`) to preserve symmetry and div(B)=0.
+void mirror_grid_dense_mag_slopes_reflecting(grid *g,
+                                             const boundary_type LeftFaceBoundaryCondition[],
+                                             const boundary_type RightFaceBoundaryCondition[],
+                                             bool on_dev) {
+  if (!enzo::hydro::is_mhd_ct(HydroMethod) || !g->HasValidDenseMagSlopes()) {
+    return;
+  }
+  const int rank = g->GetGridRank();
+  const int GhostZones = NumberOfGhostZones;
+  int left_off[MAX_DIMENSION] = {0, 0, 0};
+  int right_off[MAX_DIMENSION] = {0, 0, 0};
+  bool any_refl = false;
+  for (int dim = 0; dim < rank; ++dim) {
+    left_off[dim] =
+        enzo::nint((g->GetGridLeftEdge(dim) - DomainLeftEdge[dim]) / g->GetCellWidth(dim, 0));
+    right_off[dim] =
+        enzo::nint((DomainRightEdge[dim] - g->GetGridRightEdge(dim)) / g->GetCellWidth(dim, 0));
+    if ((LeftFaceBoundaryCondition[dim] == reflecting && left_off[dim] < GhostZones) ||
+        (RightFaceBoundaryCondition[dim] == reflecting && right_off[dim] < GhostZones)) {
+      any_refl = true;
+    }
+  }
+  if (!any_refl) {
+    return;
+  }
+
+  const int d[3] = {g->GetGridDimension(0), g->GetGridDimension(1), g->GetGridDimension(2)};
+  const int s[3] = {g->GetGridStartIndex(0), g->GetGridStartIndex(1), g->GetGridStartIndex(2)};
+  const int e[3] = {g->GetGridEndIndex(0), g->GetGridEndIndex(1), g->GetGridEndIndex(2)};
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = on_dev;
+
+  for (int f = 0; f < 3; ++f) {
+    Real *s0 = on_dev ? g->GetDeviceDenseMagSlope0(f) : g->GetDenseMagSlope0Host(f);
+    Real *s1 = on_dev ? g->GetDeviceDenseMagSlope1(f) : g->GetDenseMagSlope1Host(f);
+    if (s0 == nullptr || s1 == nullptr || g->GetMagneticSize(f) <= 0) {
+      continue;
+    }
+    const int md0 = g->GetMagneticDim(f, 0);
+    const int md1 = g->GetMagneticDim(f, 1);
+    const int md2 = g->GetMagneticDim(f, 2);
+    const std::size_t mplane = static_cast<std::size_t>(md0) * static_cast<std::size_t>(md1);
+
+    // Mirror left-face staggered ghost slabs across each reflecting domain axis.
+    for (int dim = 0; dim < rank; ++dim) {
+      const Real sgn = (f == dim) ? Real(-1.0) : Real(1.0);
+      const int md_dim = (dim == 0) ? md0 : ((dim == 1) ? md1 : md2);
+      const bool is_norm = (f == dim);
+
+      if (LeftFaceBoundaryCondition[dim] == reflecting && left_off[dim] < GhostZones) {
+        const int ng = s[dim] - left_off[dim];
+        if (ng > 0) {
+          const int nface =
+              (dim == 0) ? (ng * md1 * md2) : ((dim == 1) ? (md0 * ng * md2) : (md0 * md1 * ng));
+          const int s_dim = s[dim];
+          enzo::exec::parallel_for_1d(nface, pol, [=](int rem) {
+            int i = 0, j = 0, k = 0;
+            int si = 0, sj = 0, sk = 0;
+            // Decode face-slice coordinates and map across left wall `s_dim`.
+            if (dim == 0) {
+              k = rem / (ng * md1);
+              const int rem2 = rem - k * ng * md1;
+              j = rem2 / ng;
+              i = rem2 - j * ng;
+              si = is_norm ? (2 * s_dim - i) : (2 * s_dim - 1 - i);
+              sj = j;
+              sk = k;
+            } else if (dim == 1) {
+              k = rem / (md0 * ng);
+              const int rem2 = rem - k * md0 * ng;
+              j = rem2 / md0;
+              i = rem2 - j * md0;
+              si = i;
+              sj = is_norm ? (2 * s_dim - j) : (2 * s_dim - 1 - j);
+              sk = k;
+            } else {
+              k = rem / (md0 * md1);
+              const int rem2 = rem - k * md0 * md1;
+              j = rem2 / md0;
+              i = rem2 - j * md0;
+              si = i;
+              sj = j;
+              sk = is_norm ? (2 * s_dim - k) : (2 * s_dim - 1 - k);
+            }
+            const int sc = (dim == 0) ? si : ((dim == 1) ? sj : sk);
+            if (sc < 0 || sc >= md_dim) {
+              return;
+            }
+            const std::size_t dst = static_cast<std::size_t>(i) +
+                                    static_cast<std::size_t>(j) * static_cast<std::size_t>(md0) +
+                                    static_cast<std::size_t>(k) * mplane;
+            const std::size_t src = static_cast<std::size_t>(si) +
+                                    static_cast<std::size_t>(sj) * static_cast<std::size_t>(md0) +
+                                    static_cast<std::size_t>(sk) * mplane;
+            s0[dst] = sgn * s0[src];
+            s1[dst] = sgn * s1[src];
+          });
+        }
+      }
+
+      // Mirror right-face staggered ghost slabs across reflecting upper domain edge `e_dim`.
+      if (RightFaceBoundaryCondition[dim] == reflecting && right_off[dim] < GhostZones) {
+        const int ng = d[dim] - e[dim] - 1 - right_off[dim];
+        if (ng > 0) {
+          const int nface =
+              (dim == 0) ? (ng * md1 * md2) : ((dim == 1) ? (md0 * ng * md2) : (md0 * md1 * ng));
+          const int e_dim = e[dim];
+          enzo::exec::parallel_for_1d(nface, pol, [=](int rem) {
+            int i = 0, j = 0, k = 0;
+            int si = 0, sj = 0, sk = 0;
+            // Decode right-face ghost coordinates and map across upper wall.
+            if (dim == 0) {
+              k = rem / (ng * md1);
+              const int rem2 = rem - k * ng * md1;
+              j = rem2 / ng;
+              const int kg = rem2 - j * ng;
+              i = md0 - 1 - kg;
+              si = is_norm ? (2 * (e_dim + 1) - i) : (2 * e_dim + 1 - i);
+              sj = j;
+              sk = k;
+            } else if (dim == 1) {
+              k = rem / (md0 * ng);
+              const int rem2 = rem - k * md0 * ng;
+              const int kg = rem2 / md0;
+              i = rem2 - kg * md0;
+              j = md1 - 1 - kg;
+              si = i;
+              sj = is_norm ? (2 * (e_dim + 1) - j) : (2 * e_dim + 1 - j);
+              sk = k;
+            } else {
+              // Z-axis right-face staggered reflection using plane stride `md0 * md1`.
+              const int kg = rem / (md0 * md1);
+              const int rem2 = rem - kg * md0 * md1;
+              j = rem2 / md0;
+              i = rem2 - j * md0;
+              k = md2 - 1 - kg;
+              si = i;
+              sj = j;
+              sk = is_norm ? (2 * (e_dim + 1) - k) : (2 * e_dim + 1 - k);
+            }
+            const int sc = (dim == 0) ? si : ((dim == 1) ? sj : sk);
+            if (sc < 0 || sc >= md_dim) {
+              return;
+            }
+            const std::size_t dst = static_cast<std::size_t>(i) +
+                                    static_cast<std::size_t>(j) * static_cast<std::size_t>(md0) +
+                                    static_cast<std::size_t>(k) * mplane;
+            const std::size_t src = static_cast<std::size_t>(si) +
+                                    static_cast<std::size_t>(sj) * static_cast<std::size_t>(md0) +
+                                    static_cast<std::size_t>(sk) * mplane;
+            s0[dst] = sgn * s0[src];
+            s1[dst] = sgn * s1[src];
+          });
+        }
+      }
+    }
+  }
+}
+
+// Re-centers cell-centered `Bfield1..Bfield3` dense-output slopes `(S0, S1)` directly from
+// staggered divergence-free `(S0_B, S1_B)` so cell-centered and staggered slopes agree.
+void recenter_mhd_ct_dense_slopes(grid *g, bool on_dev) {
+  if (!enzo::hydro::is_mhd_ct(HydroMethod) || !g->HasValidDenseOutputSlopes() ||
+      !g->HasValidDenseMagSlopes()) {
+    return;
+  }
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  int fb[3] = {-1, -1, -1};
+  for (int f = 0; f < nbf; ++f) {
+    const field_type ft = g->GetBoundaryTargetFieldType(BoundaryFieldTarget::Baryons, f);
+    if (ft == Bfield1) {
+      fb[0] = f;
+    } else if (ft == Bfield2) {
+      fb[1] = f;
+    } else if (ft == Bfield3) {
+      fb[2] = f;
+    }
+  }
+  if (fb[0] < 0 || fb[1] < 0 || fb[2] < 0) {
+    return;
+  }
+  Real *bs0 = on_dev ? g->GetDeviceDenseOutputSlope0() : g->GetDenseOutputSlope0Host();
+  Real *bs1 = on_dev ? g->GetDeviceDenseOutputSlope1() : g->GetDenseOutputSlope1Host();
+  const std::size_t ds_str = static_cast<std::size_t>(g->GetDenseOutputSlopeStride());
+  if (bs0 == nullptr || bs1 == nullptr || ds_str == 0) {
+    return;
+  }
+  const int rank = g->GetGridRank();
+  const int d0 = g->GetGridDimension(0);
+  const int d1 = g->GetGridDimension(1);
+  const int d2 = g->GetGridDimension(2);
+  const int gs0 = g->GetGridStartIndex(0), gs1 = g->GetGridStartIndex(1),
+            gs2 = g->GetGridStartIndex(2);
+  const int ge0 = g->GetGridEndIndex(0), ge1 = g->GetGridEndIndex(1), ge2 = g->GetGridEndIndex(2);
+  const int ncells = d0 * d1 * d2;
+  if (ncells <= 0) {
+    return;
+  }
+  const std::size_t plane = static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1);
+  const bool use_4th = (MHD_CT_Method == CT_FourthOrder);
+
+  // Project each staggered magnetic slope component onto cell centers (4th- or 2nd-order).
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = on_dev;
+
+  for (int comp = 0; comp < 3; ++comp) {
+    const Real *ms0 = on_dev ? g->GetDeviceDenseMagSlope0(comp) : g->GetDenseMagSlope0Host(comp);
+    const Real *ms1 = on_dev ? g->GetDeviceDenseMagSlope1(comp) : g->GetDenseMagSlope1Host(comp);
+    if (ms0 == nullptr || ms1 == nullptr) {
+      continue;
+    }
+    const int md0 = g->GetMagneticDim(comp, 0);
+    const int md1 = g->GetMagneticDim(comp, 1);
+    const int gs_c = (comp == 0) ? gs0 : ((comp == 1) ? gs1 : gs2);
+    const int ge_c = (comp == 0) ? ge0 : ((comp == 1) ? ge1 : ge2);
+    const int d_c = (comp == 0) ? d0 : ((comp == 1) ? d1 : d2);
+    const int act_c = ge_c - gs_c + 1;
+    const std::size_t step =
+        (comp == 0) ? std::size_t(1)
+                    : ((comp == 1) ? static_cast<std::size_t>(md0)
+                                   : static_cast<std::size_t>(md0) * static_cast<std::size_t>(md1));
+    const std::size_t mplane = static_cast<std::size_t>(md0) * static_cast<std::size_t>(md1);
+    Real *dst0 = bs0 + static_cast<std::size_t>(fb[comp]) * ds_str;
+    Real *dst1 = bs1 + static_cast<std::size_t>(fb[comp]) * ds_str;
+
+    // Evaluate cell-centered magnetic slope using Felker-Stone 4th-order or 2nd-order weights.
+    enzo::exec::parallel_for_1d(ncells, pol, [=](int idx_i) {
+      const std::size_t cell = static_cast<std::size_t>(idx_i);
+      const int k = static_cast<int>(cell / plane);
+      const int rem = static_cast<int>(cell - static_cast<std::size_t>(k) * plane);
+      const int j = rem / d0;
+      const int i = rem - j * d0;
+      const std::size_t midx = static_cast<std::size_t>(i) +
+                               static_cast<std::size_t>(j) * static_cast<std::size_t>(md0) +
+                               static_cast<std::size_t>(k) * mplane;
+      if (comp >= rank) {
+        dst0[cell] = ms0[midx];
+        dst1[cell] = ms1[midx];
+        return;
+      }
+      const int c = (comp == 0) ? i : ((comp == 1) ? j : k);
+      const bool in_int = (c >= gs_c && c <= ge_c);
+      auto eval_center = [&](const Real *ms) noexcept -> Real {
+        if (use_4th && in_int && act_c >= 3 && c == gs_c) {
+          return (Real(9.0) * ms[midx] + Real(19.0) * ms[midx + step] -
+                  Real(5.0) * ms[midx + std::size_t(2) * step] + ms[midx + std::size_t(3) * step]) *
+                 Real(1.0 / 24.0);
+        }
+        if (use_4th && in_int && act_c >= 3 && c == ge_c) {
+          return (ms[midx - std::size_t(2) * step] - Real(5.0) * ms[midx - step] +
+                  Real(19.0) * ms[midx] + Real(9.0) * ms[midx + step]) *
+                 Real(1.0 / 24.0);
+        }
+        if (use_4th && c > 0 && c < d_c - 1) {
+          return (-ms[midx - step] + Real(13.0) * (ms[midx] + ms[midx + step]) -
+                  ms[midx + std::size_t(2) * step]) *
+                 Real(1.0 / 24.0);
+        }
+        return Real(0.5) * (ms[midx] + ms[midx + step]);
+      };
+      dst0[cell] = eval_center(ms0);
+      dst1[cell] = eval_center(ms1);
+    });
+  }
+}
+
+// Mirrors baryon dense-output slopes `(S0, S1)` across reflecting external domain boundaries,
+// negating normal velocity (`Velocity1 + dim`) and magnetic (`Bfield1 + dim`) components.
+void mirror_grid_dense_slopes_reflecting(grid *g, const boundary_type LeftFaceBoundaryCondition[],
+                                         const boundary_type RightFaceBoundaryCondition[],
+                                         bool on_dev) {
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  if (nbf <= 0 || !g->HasValidDenseOutputSlopes()) {
+    return;
+  }
+  const int rank = g->GetGridRank();
+  const int GhostZones = NumberOfGhostZones;
+  int left_off[MAX_DIMENSION] = {0, 0, 0};
+  int right_off[MAX_DIMENSION] = {0, 0, 0};
+  bool any_refl = false;
+  for (int dim = 0; dim < rank; ++dim) {
+    left_off[dim] =
+        enzo::nint((g->GetGridLeftEdge(dim) - DomainLeftEdge[dim]) / g->GetCellWidth(dim, 0));
+    right_off[dim] =
+        enzo::nint((DomainRightEdge[dim] - g->GetGridRightEdge(dim)) / g->GetCellWidth(dim, 0));
+    if ((LeftFaceBoundaryCondition[dim] == reflecting && left_off[dim] < GhostZones) ||
+        (RightFaceBoundaryCondition[dim] == reflecting && right_off[dim] < GhostZones)) {
+      any_refl = true;
+    }
+  }
+  if (!any_refl) {
+    return;
+  }
+
+  // Resolve dense-output slope slabs and axis dimensions before per-axis reflection sweeps.
+  Real *s0 = on_dev ? g->GetDeviceDenseOutputSlope0() : g->GetDenseOutputSlope0Host();
+  Real *s1 = on_dev ? g->GetDeviceDenseOutputSlope1() : g->GetDenseOutputSlope1Host();
+  const std::size_t ds_str = static_cast<std::size_t>(g->GetDenseOutputSlopeStride());
+  if (s0 == nullptr || s1 == nullptr || ds_str == 0) {
+    return;
+  }
+
+  const int d0 = g->GetGridDimension(0);
+  const int d1 = g->GetGridDimension(1);
+  const int d2 = g->GetGridDimension(2);
+  const int s_idx[3] = {g->GetGridStartIndex(0), g->GetGridStartIndex(1), g->GetGridStartIndex(2)};
+  const int e_idx[3] = {g->GetGridEndIndex(0), g->GetGridEndIndex(1), g->GetGridEndIndex(2)};
+  const int d_arr[3] = {d0, d1, d2};
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = on_dev;
+
+  for (int dim = 0; dim < rank; ++dim) {
+    // Identify normal velocity/magnetic field slots and RaySegments exclusion mask.
+    const field_type norm_vel = static_cast<field_type>(Velocity1 + dim);
+    const field_type norm_bf = static_cast<field_type>(Bfield1 + dim);
+    int vel_f = -1;
+    int bf_f = -1;
+    std::uint64_t ray_mask0 = 0u;
+    std::uint64_t ray_mask1 = 0u;
+    for (int f = 0; f < nbf && f < 128; ++f) {
+      const field_type ft = g->GetBoundaryTargetFieldType(BoundaryFieldTarget::Baryons, f);
+      if (ft == RaySegments) {
+        if (f < 64) {
+          ray_mask0 |= (std::uint64_t(1) << static_cast<unsigned>(f));
+        } else {
+          ray_mask1 |= (std::uint64_t(1) << static_cast<unsigned>(f - 64));
+        }
+      } else if (ft == norm_vel) {
+        vel_f = f;
+      } else if (ft == norm_bf) {
+        bf_f = f;
+      }
+    }
+
+    // Mirror left-face ghost cells across `s_idx[dim]` with sign flip on normal components.
+    if (LeftFaceBoundaryCondition[dim] == reflecting && left_off[dim] < GhostZones) {
+      const int ng = s_idx[dim] - left_off[dim];
+      if (ng > 0) {
+        const int nface =
+            (dim == 0) ? (ng * d1 * d2) : ((dim == 1) ? (d0 * ng * d2) : (d0 * d1 * ng));
+        const int total = nface * nbf;
+        const int s_d = s_idx[dim];
+        enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+          const int f = idx / nface;
+          const bool is_ray =
+              (f < 64)
+                  ? (((ray_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+                  : ((f < 128) &&
+                     (((ray_mask1 >> static_cast<unsigned>(f - 64)) & std::uint64_t(1)) != 0u));
+          if (is_ray) {
+            return;
+          }
+          const Real sgn = (f == vel_f || f == bf_f) ? Real(-1.0) : Real(1.0);
+          const int rem = idx - f * nface;
+          const std::size_t fbase = static_cast<std::size_t>(f) * ds_str;
+          std::size_t dst = 0u;
+          std::size_t src = 0u;
+          // Map left-face ghost cell `(i, j, k)` to its mirrored interior source cell.
+          if (dim == 0) {
+            const int k = rem / (ng * d1);
+            const int rem2 = rem - k * ng * d1;
+            const int j = rem2 / ng;
+            const int i = rem2 - j * ng;
+            const int si = 2 * s_d - 1 - i;
+            if (si < 0 || si >= d0) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(si) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+          } else if (dim == 1) {
+            const int k = rem / (d0 * ng);
+            const int rem2 = rem - k * d0 * ng;
+            const int j = rem2 / d0;
+            const int i = rem2 - j * d0;
+            const int sj = 2 * s_d - 1 - j;
+            if (sj < 0 || sj >= d1) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(sj) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+          } else {
+            // Z-axis left-face reflection using plane stride `d0 * d1`.
+            const int k = rem / (d0 * d1);
+            const int rem2 = rem - k * d0 * d1;
+            const int j = rem2 / d0;
+            const int i = rem2 - j * d0;
+            const int sk = 2 * s_d - 1 - k;
+            if (sk < 0 || sk >= d2) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(sk) * static_cast<std::size_t>(d0 * d1);
+          }
+          s0[dst] = sgn * s0[src];
+          s1[dst] = sgn * s1[src];
+        });
+      }
+    }
+
+    // Mirror right-face ghost cells across `e_idx[dim]` with sign flip on normal components.
+    if (RightFaceBoundaryCondition[dim] == reflecting && right_off[dim] < GhostZones) {
+      const int ng = d_arr[dim] - e_idx[dim] - 1 - right_off[dim];
+      if (ng > 0) {
+        const int nface =
+            (dim == 0) ? (ng * d1 * d2) : ((dim == 1) ? (d0 * ng * d2) : (d0 * d1 * ng));
+        const int total = nface * nbf;
+        const int e_d = e_idx[dim];
+        enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+          const int f = idx / nface;
+          const bool is_ray =
+              (f < 64)
+                  ? (((ray_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+                  : ((f < 128) &&
+                     (((ray_mask1 >> static_cast<unsigned>(f - 64)) & std::uint64_t(1)) != 0u));
+          if (is_ray) {
+            return;
+          }
+          const Real sgn = (f == vel_f || f == bf_f) ? Real(-1.0) : Real(1.0);
+          const int rem = idx - f * nface;
+          const std::size_t fbase = static_cast<std::size_t>(f) * ds_str;
+          std::size_t dst = 0u;
+          std::size_t src = 0u;
+          // Map right-face ghost cell `(i, j, k)` to its mirrored interior source cell.
+          if (dim == 0) {
+            const int k = rem / (ng * d1);
+            const int rem2 = rem - k * ng * d1;
+            const int j = rem2 / ng;
+            const int kg = rem2 - j * ng;
+            const int i = d0 - 1 - kg;
+            const int si = 2 * e_d + 1 - i;
+            if (si < 0 || si >= d0) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(si) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+          } else if (dim == 1) {
+            const int k = rem / (d0 * ng);
+            const int rem2 = rem - k * d0 * ng;
+            const int kg = rem2 / d0;
+            const int i = rem2 - kg * d0;
+            const int j = d1 - 1 - kg;
+            const int sj = 2 * e_d + 1 - j;
+            if (sj < 0 || sj >= d1) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(sj) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+          } else {
+            // Z-axis right-face reflection using plane stride `d0 * d1`.
+            const int kg = rem / (d0 * d1);
+            const int rem2 = rem - kg * d0 * d1;
+            const int j = rem2 / d0;
+            const int i = rem2 - j * d0;
+            const int k = d2 - 1 - kg;
+            const int sk = 2 * e_d + 1 - k;
+            if (sk < 0 || sk >= d2) {
+              return;
+            }
+            dst = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(k) * static_cast<std::size_t>(d0 * d1);
+            src = fbase + static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(j) * static_cast<std::size_t>(d0) +
+                  static_cast<std::size_t>(sk) * static_cast<std::size_t>(d0 * d1);
+          }
+          s0[dst] = sgn * s0[src];
+          s1[dst] = sgn * s1[src];
+        });
+      }
+    }
+  }
+}
+
+}  // namespace
+
+// Populates ghost zones of parent dense-output slope slabs `(S0, S1)` (and staggered CT
+// magnetic slopes `(S0_B, S1_B)` when MHD-CT is active) across sibling, periodic, and reflecting
+// boundaries using rank-symmetric coalesced MPI transfers. Outer non-periodic non-reflecting
+// ghosts and fallback grids default to `New - Old`.
+// Entered unconditionally by all MPI ranks even when a rank owns 0 grids on `level`.
+int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
+                                   SiblingGridList SiblingList[], TopGridData *MetaData,
+                                   int level) {
+  if (NumberOfGrids <= 0 || Grids == nullptr || SiblingList == nullptr || MetaData == nullptr) {
+    return SUCCESS;
+  }
+  const bool on_dev = enzo::target::gpu_active();
+  const bool is_ct = enzo::hydro::is_mhd_ct(HydroMethod);
+
+  // Step 1: Ensure every local grid has initialized dense-output slope slabs and ghost defaults.
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *g = Grids[g1]->GridData;
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnNumberOfBaryonFields() == 0) {
+      continue;
+    }
+    const bool was_valid = g->HasValidDenseOutputSlopes();
+    const bool was_mag_valid = is_ct && g->HasValidDenseMagSlopes();
+    if (!was_valid || (is_ct && !was_mag_valid)) {
+      g->AllocateDenseOutputSlopes(on_dev, /*zero_init=*/false);
+    }
+    init_grid_dense_slope_boundaries(g, /*fill_all_cells=*/!was_valid, on_dev);
+    if (is_ct) {
+      init_grid_dense_mag_slope_boundaries(g, /*fill_all_faces=*/!was_mag_valid, on_dev);
+    }
+  }
+
+  // Step 2: Discover sibling + periodic overlaps and emit paired `(S0, S1)` (and staggered CT)
+  // halo copy blocks.
+  const int nranks = std::max(1, NumberOfProcessors);
+  std::vector<HaloCopyBlock> local_blocks;
+  std::vector<std::vector<HaloCopyBlock>> send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<HaloCopyBlock>> recv_by_peer(static_cast<std::size_t>(nranks));
+
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *dst = Grids[g1]->GridData;
+    const int dst_proc = dst->ReturnProcessorNumber();
+    const bool dst_local = (dst_proc == MyProcessorNumber);
+    const int nsib = SiblingList[g1].NumberOfSiblings;
+    for (int g2 = 0; g2 < nsib; ++g2) {
+      grid *src = SiblingList[g1].GridList[g2];
+      const int src_proc = src->ReturnProcessorNumber();
+      const bool src_local = (src_proc == MyProcessorNumber);
+      if (!dst_local && !src_local) {
+        continue;
+      }
+      enumerate_periodic_overlaps(
+          dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
+          BoundaryFieldTarget::Baryons, [&](const HaloCopyBlock &base_blk) {
+            auto push_pair = [&](const HaloCopyBlock &b0, const HaloCopyBlock &b1) {
+              if (dst_local && src_local) {
+                if (b0.src_slab != nullptr && b0.dst_slab != nullptr) {
+                  local_blocks.push_back(b0);
+                }
+                if (b1.src_slab != nullptr && b1.dst_slab != nullptr) {
+                  local_blocks.push_back(b1);
+                }
+              } else if (src_local) {
+                send_by_peer[static_cast<std::size_t>(dst_proc)].push_back(b0);
+                send_by_peer[static_cast<std::size_t>(dst_proc)].push_back(b1);
+              } else if (dst_local) {
+                recv_by_peer[static_cast<std::size_t>(src_proc)].push_back(b0);
+                recv_by_peer[static_cast<std::size_t>(src_proc)].push_back(b1);
+              }
+            };
+
+            // Emit baryon (S0, S1) halo copy pair for this overlap box.
+            HaloCopyBlock b0 = base_blk;
+            HaloCopyBlock b1 = base_blk;
+            if (src_local) {
+              b0.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope0() : src->GetDenseOutputSlope0Host();
+              b1.src_slab =
+                  on_dev ? src->GetDeviceDenseOutputSlope1() : src->GetDenseOutputSlope1Host();
+              b0.src_stride = src->GetDenseOutputSlopeStride();
+              b1.src_stride = src->GetDenseOutputSlopeStride();
+            }
+            if (dst_local) {
+              b0.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope0() : dst->GetDenseOutputSlope0Host();
+              b1.dst_slab =
+                  on_dev ? dst->GetDeviceDenseOutputSlope1() : dst->GetDenseOutputSlope1Host();
+              b0.dst_stride = dst->GetDenseOutputSlopeStride();
+              b1.dst_stride = dst->GetDenseOutputSlopeStride();
+            }
+            push_pair(b0, b1);
+
+            // Emit staggered MHD-CT magnetic slope pairs `(S0_B[0..2], S1_B[0..2])`.
+            if (is_ct) {
+              for (int mf = 0; mf < 3; ++mf) {
+                HaloCopyBlock mb0 = base_blk;
+                mb0.num_fields = 1;
+                mb0.src_dim0 = src->GetGridDimension(0) + ((mf == 0) ? 1 : 0);
+                mb0.src_dim1 = src->GetGridDimension(1) + ((mf == 1) ? 1 : 0);
+                mb0.dst_dim0 = dst->GetGridDimension(0) + ((mf == 0) ? 1 : 0);
+                mb0.dst_dim1 = dst->GetGridDimension(1) + ((mf == 1) ? 1 : 0);
+                mb0.dim0 = base_blk.dim0 + ((mf == 0) ? 1 : 0);
+                mb0.dim1 = base_blk.dim1 + ((mf == 1) ? 1 : 0);
+                mb0.dim2 = base_blk.dim2 + ((mf == 2) ? 1 : 0);
+                mb0.total_elems = static_cast<std::size_t>(mb0.dim0) *
+                                  static_cast<std::size_t>(mb0.dim1) *
+                                  static_cast<std::size_t>(mb0.dim2);
+                HaloCopyBlock mb1 = mb0;
+                if (src_local) {
+                  mb0.src_slab =
+                      on_dev ? src->GetDeviceDenseMagSlope0(mf) : src->GetDenseMagSlope0Host(mf);
+                  mb1.src_slab =
+                      on_dev ? src->GetDeviceDenseMagSlope1(mf) : src->GetDenseMagSlope1Host(mf);
+                  mb0.src_stride = src->GetMagneticSize(mf);
+                  mb1.src_stride = src->GetMagneticSize(mf);
+                }
+                if (dst_local) {
+                  mb0.dst_slab =
+                      on_dev ? dst->GetDeviceDenseMagSlope0(mf) : dst->GetDenseMagSlope0Host(mf);
+                  mb1.dst_slab =
+                      on_dev ? dst->GetDeviceDenseMagSlope1(mf) : dst->GetDenseMagSlope1Host(mf);
+                  mb0.dst_stride = dst->GetMagneticSize(mf);
+                  mb1.dst_stride = dst->GetMagneticSize(mf);
+                }
+                push_pair(mb0, mb1);
+              }
+            }
+          });
+    }
+  }
+
+  // Step 3: Execute coalesced MPI exchange (when multi-rank) and local D2D/host copies.
+#ifdef USE_MPI
+  std::vector<HaloCopyBlock> send_blocks;
+  std::vector<HaloCopyBlock> recv_blocks;
+  struct PeerRange {
+    int peer;
+    std::size_t off;
+    std::size_t cnt;
+  };
+  std::vector<PeerRange> send_ranges;
+  std::vector<PeerRange> recv_ranges;
+  std::size_t total_send = 0;
+  std::size_t total_recv = 0;
+  for (int p = 0; p < nranks; ++p) {
+    const auto pu = static_cast<std::size_t>(p);
+    if (!send_by_peer[pu].empty()) {
+      const std::size_t off = total_send;
+      for (auto &blk : send_by_peer[pu]) {
+        blk.buf_offset = total_send;
+        total_send += blk.total_elems;
+        send_blocks.push_back(blk);
+      }
+      send_ranges.push_back({p, off, total_send - off});
+    }
+    if (!recv_by_peer[pu].empty()) {
+      const std::size_t off = total_recv;
+      for (auto &blk : recv_by_peer[pu]) {
+        blk.buf_offset = total_recv;
+        total_recv += blk.total_elems;
+        recv_blocks.push_back(blk);
+      }
+      recv_ranges.push_back({p, off, total_recv - off});
+    }
+  }
+
+  // Post receives, pack and send outgoing slope slabs, and overlap rank-local halo copies.
+  std::vector<MPI_Request> reqs;
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, on_dev);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, on_dev);
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  constexpr int kTag = enzo::mpi::Tag::kCoalescedHalo;
+  for (const auto &rr : recv_ranges) {
+    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rr.off, rr.cnt, mpi_real, rr.peer, kTag,
+                           MPI_COMM_WORLD, reqs);
+  }
+  if (!send_blocks.empty()) {
+    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                   on_dev ? send_slab.device_ptr() : send_slab.mpi_ptr(), on_dev);
+    if (on_dev) {
+      send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kOldBaryons);
+    }
+    for (const auto &sr : send_ranges) {
+      enzo::mpi::isend_large(send_slab.mpi_ptr() + sr.off, sr.cnt, mpi_real, sr.peer, kTag,
+                             MPI_COMM_WORLD, reqs);
+    }
+  }
+#endif
+
+  if (!local_blocks.empty()) {
+    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
+  }
+
+  // Complete MPI receives, unpack incoming slope slabs, and mark local slopes modified.
+#ifdef USE_MPI
+  if (!reqs.empty()) {
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!recv_blocks.empty()) {
+    if (on_dev) {
+      recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kOldBaryons);
+    }
+    UnpackHaloBlocks(recv_blocks.data(), static_cast<int>(recv_blocks.size()),
+                     on_dev ? recv_slab.device_ptr() : recv_slab.mpi_ptr(), on_dev);
+  }
+#endif
+
+  // Step 4: Mirror reflecting external boundaries, re-center MHD-CT cell slopes, and mark dirty.
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *g = Grids[g1]->GridData;
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        !g->HasValidDenseOutputSlopes()) {
+      continue;
+    }
+    if (is_ct && g->HasValidDenseMagSlopes()) {
+      mirror_grid_dense_mag_slopes_reflecting(g, MetaData->LeftFaceBoundaryCondition,
+                                              MetaData->RightFaceBoundaryCondition, on_dev);
+      recenter_mhd_ct_dense_slopes(g, on_dev);
+    }
+    mirror_grid_dense_slopes_reflecting(g, MetaData->LeftFaceBoundaryCondition,
+                                        MetaData->RightFaceBoundaryCondition, on_dev);
+    if (on_dev) {
+      g->MarkDenseOutputSlopesDeviceModified();
+      if (is_ct && g->HasValidDenseMagSlopes()) {
+        g->MarkDenseMagSlopesDeviceModified();
+      }
+    } else {
+      g->MarkDenseOutputSlopesHostModified();
+      if (is_ct && g->HasValidDenseMagSlopes()) {
+        g->MarkDenseMagSlopesHostModified();
+      }
+    }
+  }
+  return SUCCESS;
 }
 
 }  // namespace enzo::amr
