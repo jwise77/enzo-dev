@@ -179,6 +179,20 @@ endif()
 add_executable(test_multi_gpu_pdf_rh_parity unit/test_multi_gpu_pdf_rh_parity.C)
 target_link_libraries(test_multi_gpu_pdf_rh_parity PRIVATE enzo_lib)
 add_test(NAME test_multi_gpu_pdf_rh_parity COMMAND test_multi_gpu_pdf_rh_parity)
+add_executable(test_amr_proper_nesting unit/test_amr_proper_nesting.C)
+target_link_libraries(test_amr_proper_nesting PRIVATE enzo_lib)
+add_test(NAME test_amr_proper_nesting COMMAND test_amr_proper_nesting)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_amr_proper_nesting_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_amr_proper_nesting>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_amr_proper_nesting_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_multi_gpu_pdf_rh_parity_mpi2
@@ -639,6 +653,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_code_review_regressions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_amr_proper_nesting PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_low_mach_riemann PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)

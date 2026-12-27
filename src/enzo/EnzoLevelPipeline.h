@@ -34,6 +34,10 @@ class grid;
 class ExternalBoundary;
 class ProtoSubgrid;
 
+namespace enzo::amr {
+struct LevelFlaggingAndNestingPlan;
+}  // namespace enzo::amr
+
 namespace enzo::level {
 
 // Partitions a level's grid list into "heavy" grids (executed sequentially with
@@ -147,6 +151,8 @@ struct LevelPipeline {
 
   // ---- Low-level device batch operations (implemented in Grid_*.C) ----
   static bool FindSubgridsLevelDevice(HierarchyEntry *Grids[], int count, int level,
+                                      const TopGridData *MetaData,
+                                      const enzo::amr::LevelFlaggingAndNestingPlan &plan,
                                       std::int64_t &TotalFlaggedCells, int &FlaggedGrids);
   static void InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g, const std::uint8_t *mask);
 

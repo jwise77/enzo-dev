@@ -69,6 +69,7 @@ MinimumEfficiency           = 0.8
 InterpolationMethod         = 1
 ConservativeInterpolation   = 0
 NumberOfBufferZones         = 2
+ProperNestingBufferZones    = 0
 
 #
 # The following parameters define the shock tube problem

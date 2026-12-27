@@ -384,7 +384,6 @@ class grid {
   // Friends
   //
   friend int ExternalBoundary::Prepare(grid *TopGrid);
-  friend int ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid);
   friend class Star;
   friend class ActiveParticleType;
   friend class ActiveParticleType_AccretingParticle;
@@ -1003,10 +1002,6 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int SetFlaggingFieldMultiRefineRegions(int level);
 
-  /* Set flagging field from static regions */
-
-  int SetFlaggingFieldStaticRegions(int level, int &NumberOfFlaggedCells);
-
   /* Delete flagging field */
 
   void DeleteFlaggingField();
@@ -1101,11 +1096,6 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Flag all cells which have more than a specified metal mass */
 
   int FlagCellsToBeRefinedByMetalMass(int level);
-
-  /* Flagging all cell adjacent to a previous flagged cell.  Also, remove all
-   Flagged cells in the boundary zones and within one zone of the boundary. */
-
-  int FlagBufferZones();
 
   /* Inherit properties (rank, baryon field types, etc.) from ParentGrid
    (gg # 5,6) */

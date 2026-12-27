@@ -33,6 +33,7 @@ ParticleCourantSafetyNumber = 0.4
 #
 StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 2    // use up to this many extra levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 8
 MustRefineParticlesRefineToLevel = 2

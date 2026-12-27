@@ -270,6 +270,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   RepartitionRootGridsOnRestart = FALSE;
   OptimalRootGridsPerComputeUnit = 0;  // 0 = auto (4/GPU rank, 2/CPU workgroup)
   NumberOfBufferZones = 1;
+  ProperNestingBufferZones = -1;  // -1 = auto p-order-coupled prolongation stencil
 
   for (i = 0; i < MAX_FLAGGING_METHODS; i++) {
     MinimumSlopeForRefinement[i] = 0.3;

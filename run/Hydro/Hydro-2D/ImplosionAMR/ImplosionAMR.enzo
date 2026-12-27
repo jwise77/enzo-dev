@@ -39,6 +39,7 @@ CourantSafetyNumber       = 0.8     // ppm - 0.8; zeus - 0.5
 #
 StaticHierarchy           = 0       // dynamic hierarchy
 MaximumRefinementLevel    = 3       // use up to 2 levels
+ProperNestingBufferZones  = 0
 CellFlaggingMethod        = 1       // slope in density
 RefineBy                  = 2
 MinimumSlopeForRefinement = 0.03

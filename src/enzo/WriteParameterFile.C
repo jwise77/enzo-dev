@@ -329,6 +329,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("MaximumSubgridSize", MaximumSubgridSize);
     sec.write("CriticalGridRatio", CriticalGridRatio);
     sec.write("NumberOfBufferZones", NumberOfBufferZones);
+    sec.write("ProperNestingBufferZones", ProperNestingBufferZones);
     sec.write("FastSiblingLocatorEntireDomain", FastSiblingLocatorEntireDomain);
     for (dim = 0; dim < MAX_DEPTH_OF_HIERARCHY; dim++) {
       if (RebuildHierarchyCycleSkip[dim] != 1) {

@@ -1213,7 +1213,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      fluxes for this subgrid .
      (Note: this must be done after CorrectForRefinedFluxes). */
 
-    if (enzo::hydro::is_mhd_ct(HydroMethod) || LevelArray[level + 1] != NULL) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) ||
+        (ProperNestingBufferZones != 0 && LevelArray[level + 1] != NULL)) {
       if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level]) == FAIL) {
         ENZO_FAIL("Error in SetBoundaryConditions");

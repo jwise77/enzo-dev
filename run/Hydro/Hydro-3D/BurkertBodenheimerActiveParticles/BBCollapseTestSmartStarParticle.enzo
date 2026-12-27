@@ -78,6 +78,7 @@ Mu  			    = 3.0
 #
 StaticHierarchy           = 0          // dynamic hierarchy
 MaximumRefinementLevel    = 4         // use up to 4 levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2          // refinement factor
 CellFlaggingMethod        = 2 6         // refine on baryon mass and Jeans Length
 MinimumEfficiency         = 0.3

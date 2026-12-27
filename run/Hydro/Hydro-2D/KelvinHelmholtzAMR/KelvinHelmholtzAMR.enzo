@@ -48,6 +48,7 @@ CourantSafetyNumber       = 0.4
 #
 StaticHierarchy           = 0       // dynamic hierarchy
 MaximumRefinementLevel    = 1
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 9    // Shear for refinement
 MinimumShearForRefinement = 0.06

@@ -29,6 +29,7 @@ PPMDiffusionParameter  = 0       // diffusion off
 #
 StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 1    // use up to 2 levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 0
 #

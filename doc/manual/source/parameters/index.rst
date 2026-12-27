@@ -1248,6 +1248,31 @@ Hierarchy Control Parameters
     leaving the refined region before the next regrid. This integer
     parameter controls the number required, which should almost always
     be one. Default: 1
+``ProperNestingBufferZones`` (external)
+    Controls the proper-nesting margin (in parent level-*l* active
+    cells) separating every level-*(l+1)* subgrid from exposed
+    level-*l* coarse-fine boundaries, preventing level jumps of 2 or
+    more across internal grid seams and keeping non-convex sibling
+    corners properly nested. Non-periodic physical domain boundaries
+    are treated as covered so refinement can still reach external
+    walls. Setting ``-1`` (default) selects the automatic
+    *p*-order-coupled prolongation-stencil width
+    ``max(1, ceil(g_req / RefineBy) + N_slope)`` (for ``RefineBy = 2``:
+    4 parent cells for 5th-order prolongation, 3 for PPM/WENO3 with
+    ``SecondOrderA``, 2 for RK PLM without FOFC, and 1 for RK ZERO
+    with ``FirstOrderA`` or ``NoHydro``). Setting ``0`` restores full
+    legacy AMR refinement behavior (disabling proper-nesting margins,
+    staircase buffer padding, cross-sibling flagging halo dilation,
+    ghost-stripped mass flagging, and post-restriction sibling boundary
+    refresh) for exact answer-bank reproducibility, and setting a
+    positive integer specifies an explicit margin in parent cells.
+    When enabled, coarse levels automatically apply a geometric-series
+    buffer staircase floor so compact peaks are not choked off by the
+    nesting inset, flagging buffer zones propagate seamlessly across
+    level-*l* sibling and MPI seams, and nested cosmology runs with
+    more than two initial grids (or multi-level static refinement
+    regions) verify initial padding before loading initial-condition
+    files. Default: -1
 ``MinimumSubgridEdge`` (external)
     The minimum length of the edge of a subgrid.  See :ref:`running_large_simulations`. Default: 6
 ``MaximumSubgridSize`` (external)

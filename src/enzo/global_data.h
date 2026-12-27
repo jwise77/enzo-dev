@@ -247,6 +247,11 @@ EXTERN Real CriticalGridRatio;
 
 EXTERN int NumberOfBufferZones;
 
+/* Margin (in parent active cells) separating level l+1 subgrids from exposed
+   level l boundaries: -1 = auto prolongation stencil, 0 = off, >= 1 = explicit. */
+
+EXTERN int ProperNestingBufferZones;
+
 /* The left and right boundaries of the entire computational domain. */
 
 EXTERN FLOAT DomainLeftEdge[MAX_DIMENSION];
